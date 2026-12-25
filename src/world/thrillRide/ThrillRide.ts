@@ -1,0 +1,292 @@
+import { Group, Quaternion, Vector3, type PerspectiveCamera } from 'three';
+import type { FrameContext } from '../../core/types';
+import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
+import { KID_EYE_HEIGHT, KID_HIP_HEIGHT } from '../../art/models/kid';
+import { highlightObject } from '../highlight';
+import { pressAction, type InteractZone } from '../interact';
+import { RideShots } from './shots';
+import type { StationSpots } from './station';
+import type { CoursePose, RideCourse, RideShot, ShotCut, ThrillRideSystem } from './types';
+
+/** One place to sit: which car, and where its rider's feet go in that car's frame. */
+export interface RideSeat {
+  readonly car: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface ThrillRideOptions {
+  readonly name: string;
+  /** "Rollercoaster": the chip reads "Ride Rollercoaster". */
+  readonly title: string;
+  /** The ride's own frame (`frame.ts`); everything of it is drawn in here. */
+  readonly frame: Group;
+  readonly course: RideCourse;
+  /** The cars, first to last, already in {@link frame}, and metres from one to the next. */
+  readonly cars: readonly Group[];
+  readonly pitch: number;
+  /** Hers first, then her pet's beside her, then everyone else's. */
+  readonly seats: readonly RideSeat[];
+  readonly station: StationSpots;
+  readonly shots: readonly RideShot[];
+  /** In the first car's frame: where the camera that looks back at her is bolted. */
+  readonly herEye: readonly [number, number, number];
+  /** How fast the ride goes and whether she is on it, each frame she is: its wind and its wheels. */
+  readonly sound?: { start(): void; update(speed: number, dt: number): void; stop(): void };
+}
+
+/** Seconds a train stands in the station: while her view goes into her eyes, and with nobody getting on. */
+const HER_WAIT = 2.2;
+const EMPTY_WAIT = 16;
+/** How long pulling away and rolling in take: the course is run at its own pace between. */
+const PULL_AWAY = 1.6;
+const REACH = 9;
+
+/**
+ * **A big ride, running**: a train round a fixed course by the clock, her in
+ * the front of it, and the view cut between her eyes, her face and the train
+ * going by (`shots.ts`). The rollercoaster and the log flume are this with
+ * their own course, cars and station.
+ */
+export class ThrillRide implements ThrillRideSystem {
+  readonly name: string;
+  readonly group: Group;
+  readonly shots: RideShots;
+  onRideChange: ((riding: boolean) => void) | null = null;
+  onCut: ShotCut | null = null;
+
+  private readonly options: ThrillRideOptions;
+  private player: Player | null = null;
+  private riding = false;
+  /** Seconds into the lap, or null standing in the station. */
+  private lap: number | null = null;
+  private stood = 0;
+  private readonly pose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
+  private readonly at = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly ahead = new Vector3();
+
+  constructor(options: ThrillRideOptions) {
+    this.options = options;
+    this.name = options.name;
+    // The plot's own piece: the frame hangs in it.
+    this.group = (options.frame.parent ?? options.frame) as Group;
+    this.group.name = options.name;
+    const seat = options.seats[0]!;
+    const car = options.cars[seat.car]!;
+    // A camera looks down its own −Z and a car goes along its +Z.
+    const eyes = new Group();
+    eyes.position.set(seat.x, seat.y, seat.z);
+    eyes.rotation.y = Math.PI;
+    car.add(eyes);
+    this.shots = new RideShots(options.shots, {
+      eyeMount: eyes,
+      eye: { x: 0, y: KID_EYE_HEIGHT, z: 0 },
+      car,
+      herEye: options.herEye,
+      herAim: [seat.x * 0.45, seat.y + KID_EYE_HEIGHT * 0.82, seat.z],
+      frame: options.frame,
+    });
+    this.place(0);
+  }
+
+  get camera(): PerspectiveCamera {
+    return this.shots.camera;
+  }
+
+  get isRiding(): boolean {
+    return this.riding;
+  }
+
+  get showsHer(): boolean {
+    return this.shots.view !== 'eyes';
+  }
+
+  /** How far round the course the middle of the train is, metres. */
+  get along(): number {
+    return this.lap === null ? 0 : this.options.course.distanceAt(this.lap);
+  }
+
+  /** Puts the train at a moment of its lap — for a check or a picture. */
+  setLap(seconds: number): void {
+    this.lap = seconds;
+  }
+
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  resize(width: number, height: number): void {
+    this.shots.resize(width, height);
+  }
+
+  stationAt(): { readonly x: number; readonly z: number } {
+    const spot = this.world(this.options.station.foot, this.at);
+    return { x: spot.x, z: spot.z };
+  }
+
+  private world(local: Vector3, into: Vector3): Vector3 {
+    return this.options.frame.localToWorld(into.copy(local));
+  }
+
+  private readonly holder: RideHolder = {
+    holding: 'a big ride',
+    letGo: () => this.letHerOff(),
+    companion: { beside: (seat) => this.companionSeat(seat) },
+  };
+
+  private companionSeat(seat: CompanionSeat): boolean {
+    const place = this.options.seats[1];
+    if (!this.riding || !place) return false;
+    const car = this.options.cars[place.car]!;
+    car.updateWorldMatrix(true, false);
+    // A pet stands on the cushion she would sit on.
+    car.localToWorld(this.at.set(place.x, place.y + KID_HIP_HEIGHT, place.z));
+    seat.x = this.at.x;
+    seat.y = this.at.y;
+    seat.z = this.at.z;
+    car.getWorldQuaternion(seat.turn);
+    seat.facing = this.yawOf(seat.turn);
+    return true;
+  }
+
+  private yawOf(turn: Quaternion): number {
+    const way = this.ahead.set(0, 0, 1).applyQuaternion(turn);
+    return Math.atan2(way.x, way.z);
+  }
+
+  /** Is she on foot on the platform? */
+  private onPlatform(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    const { station, frame } = this.options;
+    const local = frame.worldToLocal(this.at.copy(player.position));
+    return local.y > station.deckY - 0.5 && station.onDeck(local.x, local.z);
+  }
+
+  private get inTheStation(): boolean {
+    return this.lap === null;
+  }
+
+  interactZones(): InteractZone[] {
+    if (!this.inTheStation || this.riding || !this.onPlatform()) return [];
+    const { station, cars, title, name } = this.options;
+    const stand = this.world(station.enter, new Vector3());
+    const car = cars[0]!.getWorldPosition(new Vector3());
+    return [
+      {
+        id: `${name}-train`,
+        label: title,
+        x: car.x,
+        y: stand.y,
+        z: car.z,
+        pickRadius: 2.4,
+        standX: stand.x,
+        standZ: stand.z,
+        standY: stand.y,
+        standRadius: REACH,
+        selectRank: 1,
+        verb: 'Ride',
+        highlight: highlightObject(cars[0]!),
+        actions: () => pressAction(`Ride ${title}`, () => void this.board(), 'lift'),
+      },
+    ];
+  }
+
+  requestBoard(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    if (!this.onPlatform()) {
+      const spot = this.world(this.options.station.enter, this.at);
+      player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.options.frame.getWorldQuaternion(this.turn)) + Math.PI);
+    }
+    // Asked for by name: the train is brought in for her.
+    this.lap = null;
+    return this.board();
+  }
+
+  private board(): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inTheStation) return false;
+    this.stood = 0;
+    this.riding = true;
+    player.beginRide(this.holder);
+    this.shots.begin();
+    this.place(0);
+    this.seatHer();
+    this.shots.update(0, 0, 0);
+    this.options.sound?.start();
+    this.onRideChange?.(true);
+    return true;
+  }
+
+  endRide(): void {
+    if (this.riding) this.letHerOff();
+  }
+
+  /** Off at the head of the way out, whether the ride is over or she asked. */
+  private letHerOff(): void {
+    if (!this.riding || !this.player) return;
+    this.riding = false;
+    this.options.sound?.stop();
+    const spot = this.world(this.options.station.leave, this.at);
+    const facing = this.yawOf(this.options.frame.getWorldQuaternion(this.turn));
+    this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });
+    this.onRideChange?.(false);
+  }
+
+  /** The cars, with the train's middle `distance` round the course. */
+  private place(distance: number): void {
+    const { cars, pitch, course } = this.options;
+    const lead = ((cars.length - 1) * pitch) / 2;
+    cars.forEach((car, i) => {
+      course.poseAt(distance + lead - i * pitch, this.pose);
+      car.position.copy(this.pose.position);
+      car.quaternion.copy(this.pose.turn);
+    });
+  }
+
+  private seatHer(): void {
+    const player = this.player;
+    const seat = this.options.seats[0]!;
+    if (!player) return;
+    const car = this.options.cars[seat.car]!;
+    car.updateWorldMatrix(true, false);
+    car.localToWorld(this.at.set(seat.x, seat.y, seat.z));
+    car.getWorldQuaternion(this.turn);
+    player.setRideFrame(this.at, this.turn, this.yawOf(this.turn));
+  }
+
+  update(context: FrameContext): void {
+    const { dt, elapsed } = context;
+    const { course } = this.options;
+    if (this.lap === null) {
+      this.stood += dt;
+      if (this.stood >= (this.riding ? HER_WAIT : EMPTY_WAIT) && (this.riding || !this.onPlatform())) this.lap = 0;
+    } else {
+      // Pulling away gently and rolling in to a stop; at the ride's own pace between.
+      const pace = Math.min(1, 0.12 + this.lap / PULL_AWAY, 0.06 + (course.seconds - this.lap) / 0.8);
+      this.lap += dt * pace;
+      if (this.lap >= course.seconds - 0.004) {
+        this.lap = null;
+        this.stood = 0;
+      }
+    }
+    const along = this.along;
+    this.place(along);
+    if (!this.riding) return;
+    this.seatHer();
+    const cut = this.shots.choose(along);
+    const speed = this.lap === null ? 0 : course.speedAt(along);
+    this.shots.update(dt, elapsed, speed);
+    this.options.sound?.update(speed, dt);
+    if (cut) this.onCut?.(this.showsHer);
+    if (this.lap === null && this.stood === 0 && dt > 0) this.letHerOff();
+  }
+
+  dispose(): void {
+    this.options.sound?.stop();
+    this.shots.dispose();
+  }
+}

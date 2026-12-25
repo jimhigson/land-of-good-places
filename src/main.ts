@@ -1,5 +1,6 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
+import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
@@ -1012,7 +1013,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
   // first frame rather than arriving a moment after. And the fireworks picnic
-  // area's furniture (`art/models/picnicArea.ts`).
+  // area's furniture (`art/models/picnicArea.ts`), and the rollercoaster
+  // (`world/fastCoaster/part.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1026,6 +1028,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
     PICNIC_AREA_GLB.load(),
+    FAST_COASTER_PART.load(),
   ]);
   return module.Game;
 }

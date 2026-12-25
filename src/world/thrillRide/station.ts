@@ -1,0 +1,162 @@
+import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PALETTE } from '../../core/palette';
+import { toonMaterial } from '../../art/style/materials';
+import type { Physics } from '../../physics/Physics';
+import { stairRampCollider } from '../../physics/stairRamp';
+
+/**
+ * **A big ride's platform and its two staircases**, in the ride's own frame:
+ * a deck beside the track on its +z side, the way in climbing one way along
+ * its front and the way out coming down the other, so both start and end in
+ * the middle where the path does.
+ */
+export interface StationPlan {
+  /** The deck's top, its track-side edge, how deep it is, and half its length along the track. */
+  readonly deckY: number;
+  readonly edgeZ: number;
+  readonly depth: number;
+  readonly half: number;
+}
+
+export const STAIR_WIDTH = 1.9;
+const TREAD = 0.32;
+const RISE = 0.21;
+/** Between the two staircases' feet, in the middle. */
+const FEET_APART = 1.2;
+const RAIL = 0.95;
+const SLAB = 0.3;
+
+/** Where the walking bits of a station are, in the ride's own frame. */
+export interface StationSpots {
+  /** Stood at the head of the entry stairs, and where a rider is put down. */
+  readonly enter: Vector3;
+  readonly leave: Vector3;
+  /** The foot of the entry stairs. */
+  readonly foot: Vector3;
+  readonly deckY: number;
+  onDeck(x: number, z: number): boolean;
+}
+
+export interface BuiltStation {
+  readonly group: Group;
+  readonly spots: StationSpots;
+}
+
+export function buildStation(physics: Physics, frame: Group, plan: StationPlan, ground: (x: number, z: number) => number, name: string): BuiltStation {
+  const { deckY, edgeZ, depth, half } = plan;
+  const front = edgeZ + depth;
+  const group = new Group();
+  group.name = `${name}:station`;
+  frame.add(group);
+  const wood = toonMaterial(PALETTE.woodLight);
+  const stone = toonMaterial(PALETTE.stonePinkLight);
+  const trim = toonMaterial(PALETTE.markerPink);
+
+  const add = (parts: BufferGeometry[], material: typeof wood, part: string): Mesh => {
+    const geometry = mergeGeometries(parts);
+    if (!geometry) throw new Error(`${name}: its ${part} would not merge`);
+    for (const p of parts) p.dispose();
+    const mesh = new Mesh(geometry, material);
+    mesh.name = `${name}:${part}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): BufferGeometry =>
+    new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+
+  const deck = add([box(-half, half, deckY - SLAB, deckY, edgeZ, front)], wood, 'deck');
+  const footZ = front + STAIR_WIDTH / 2;
+  const footY = Math.min(ground(-FEET_APART / 2, footZ), ground(FEET_APART / 2, footZ));
+  const risers = Math.ceil((deckY - footY) / RISE);
+  const rise = (deckY - footY) / risers;
+  const run = (risers - 1) * TREAD;
+  const legs: BufferGeometry[] = [];
+  for (const x of [-half + 0.4, 0, half - 0.4]) {
+    for (const z of [edgeZ + 0.5, front - 0.4]) {
+      const y = ground(x, z) - 0.4;
+      legs.push(new CylinderGeometry(0.17, 0.22, deckY - SLAB - y, 8).translate(x, (deckY - SLAB + y) / 2, z));
+    }
+  }
+  const flights: Mesh[] = [];
+  const m = new Matrix4();
+  const rails: BufferGeometry[] = [];
+  const post = (x: number, y: number, z: number): void => {
+    rails.push(new CylinderGeometry(0.06, 0.06, RAIL, 6).translate(x, y + RAIL / 2, z));
+  };
+  const beam = (a: Vector3, b: Vector3): void => {
+    const span = new Vector3().subVectors(b, a);
+    const length = span.length();
+    for (const lift of [RAIL, RAIL * 0.55]) {
+      const g = new BoxGeometry(0.09, 0.09, length);
+      const at = new Vector3().lerpVectors(a, b, 0.5);
+      at.y += lift;
+      g.applyMatrix4(m.compose(at, new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), span.clone().normalize()), new Vector3(1, 1, 1)));
+      rails.push(g);
+    }
+  };
+  for (const side of [-1, 1] as const) {
+    const x0 = (side * FEET_APART) / 2;
+    const steps: BufferGeometry[] = [];
+    for (let k = 1; k < risers; k += 1) {
+      const a = x0 + side * (k - 1) * TREAD;
+      const b = a + side * TREAD;
+      const top = footY + k * rise;
+      const bottom = Math.max(footY - 0.4, top - 1.1);
+      steps.push(box(Math.min(a, b), Math.max(a, b), bottom, top, front, front + STAIR_WIDTH));
+    }
+    const headX = x0 + side * run;
+    const end = side * half;
+    steps.push(box(Math.min(headX, end), Math.max(headX, end), deckY - SLAB, deckY, front, front + STAIR_WIDTH));
+    flights.push(add(steps, stone, side < 0 ? 'stairs in' : 'stairs out'));
+    const outer = front + STAIR_WIDTH;
+    // Up the stair's outside, round the landing's end, and back to the track.
+    const line = [
+      new Vector3(x0 + side * 0.2, footY + rise, outer),
+      new Vector3(headX, deckY, outer),
+      new Vector3(end, deckY, outer),
+      new Vector3(end, deckY, edgeZ + 0.1),
+    ];
+    for (let i = 0; i + 1 < line.length; i += 1) beam(line[i]!, line[i + 1]!);
+    for (const p of line) post(p.x, p.y, p.z);
+    // Between the deck and the open side of the stair.
+    const a = new Vector3(side * 0.05, deckY, front);
+    const b = new Vector3(headX, deckY, front);
+    beam(a, b);
+    post(b.x, b.y, b.z);
+    legs.push(new CylinderGeometry(0.17, 0.22, deckY - SLAB - ground(end, outer) + 0.4, 8).translate(end - side * 0.4, (deckY - SLAB + ground(end, outer) - 0.4) / 2, outer - 0.3));
+  }
+  const legMesh = add(legs, stone, 'legs');
+  const railMesh = add(rails, trim, 'rails');
+
+  frame.updateWorldMatrix(true, true);
+  physics.solid(deck, 'box', `${name} platform`);
+  physics.solid(legMesh, 'mesh', `${name} station legs`);
+  physics.solid(railMesh, 'mesh', `${name} station rail`);
+  flights.forEach((flight, i) => {
+    physics.solid(flight, 'mesh', `${name} stairs`);
+    const side = i === 0 ? -1 : 1;
+    const x0 = (side * FEET_APART) / 2;
+    const at = (x: number, y: number, z: number): Vector3 => frame.localToWorld(new Vector3(x, y, z));
+    const outer = front + STAIR_WIDTH;
+    physics.addStatic(
+      stairRampCollider(physics.R, {
+        drawn: [at(x0, footY + rise * 0.5, front), at(x0, footY + rise * 0.5, outer)],
+        foot: [at(x0, footY + rise, front), at(x0, footY + rise, outer)],
+        top: [at(x0 + side * run, deckY, front), at(x0 + side * run, deckY, outer)],
+      }),
+      `${name} stairs ramp`,
+    );
+  });
+
+  const spots: StationSpots = {
+    enter: new Vector3(-half + 1.1, deckY, edgeZ + depth / 2),
+    leave: new Vector3(half - 1.6, deckY, edgeZ + depth / 2),
+    foot: new Vector3(-FEET_APART / 2 + 0.9, footY, footZ),
+    deckY,
+    onDeck: (x, z) => Math.abs(x) <= half && z >= edgeZ && z <= front + STAIR_WIDTH && !(Math.abs(x) < FEET_APART / 2 + run && z > front),
+  };
+  return { group, spots };
+}

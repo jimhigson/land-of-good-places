@@ -44,6 +44,8 @@ import * as reptileHouseGlb from '../../src/art/assets/reptileHouseGlb.ts';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel.ts';
 import * as glassesGlb from '../../src/art/assets/glassesGlb.ts';
 import { GLASSES_GLB } from '../../src/art/models/glasses.ts';
+import * as fastCoaster from '../../src/world/fastCoaster/FastCoaster.ts';
+import { FAST_COASTER_PART } from '../../src/world/fastCoaster/part.ts';
 import * as picnicAreaGlb from '../../src/art/assets/picnicAreaGlb.ts';
 import { PICNIC_AREA_GLB } from '../../src/art/models/picnicArea.ts';
 
@@ -69,8 +71,10 @@ REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
 GLASSES_GLB.provide(glassesGlb);
 // The fireworks picnic area's furniture, which `new World` stands.
 PICNIC_AREA_GLB.provide(picnicAreaGlb);
+// The rollercoaster, which `new World` stands on its plot.
+FAST_COASTER_PART.provide(fastCoaster);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, FAST_COASTER_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

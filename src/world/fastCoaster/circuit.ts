@@ -32,14 +32,17 @@ const DRAG = 0.0011;
 const BRAKING = 7;
 
 /** The lanes the circuit runs along, by z: a train's width and a child's reach apart, everywhere. */
-const LANE_STATION = 13;
+export const FAST_STATION_LANE = 13;
+const LANE_STATION = FAST_STATION_LANE;
 const LANE_LIFT = -13;
 const LANE_DROP = 0;
 const LANE_LOOPED = 5;
 const LANE_HOME = -7.5;
 /** Where the station's lane turns for the lift, where the fast turn begins, and where the far ends turn. */
 const RIGHT = 15;
-const FAST_RIGHT = 22;
+const FAST_RIGHT = 21;
+/** How high the train climbs out of the loop into the fast turn: well over the lift's lane, which it crosses. */
+const FAST_TURN_HEIGHT = 12;
 const LEFT = -17;
 
 /** The drop: how steep, how sharply over the top and how gently out of it (4 g at the speed it has there). */
@@ -129,10 +132,10 @@ function authored(): P4[] {
   const after = y;
   const straight = FAST_RIGHT - x;
   const round = (Math.PI * (LANE_LOOPED - LANE_HOME)) / 2;
-  const climb = (d: number): number => eased([[0, after], [straight + round * 0.85, 9.6]], d);
+  const climb = (d: number): number => eased([[0, after], [straight + round * 0.78, FAST_TURN_HEIGHT]], d);
   line(x, FAST_RIGHT, LANE_LOOPED, (t) => climb(t * straight));
   turn(FAST_RIGHT, LANE_LOOPED, LANE_HOME, 1, (t) => climb(straight + t * round));
-  line(FAST_RIGHT, LEFT, LANE_HOME, (t) => eased([[0, 9.6], [0.5, 2.6], [1, 5.5]], t));
+  line(FAST_RIGHT, LEFT, LANE_HOME, (t) => eased([[0, FAST_TURN_HEIGHT], [0.5, 2.6], [1, 5.5]], t));
   turn(LEFT, LANE_HOME, LANE_STATION, -1, (t) => eased([[0, 5.5], [1, S]], t));
   line(LEFT, 0, LANE_STATION, () => S);
   return out;
