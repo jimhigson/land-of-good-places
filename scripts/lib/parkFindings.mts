@@ -200,6 +200,9 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     let flowers = 0;
     let elsewhere = 0;
 
+    // The Skyride's way out is one-way: its deck, and the lift down from it, are
+    // reached off the ride and never by walking in from the entrance.
+    const offRideOnly = new Set(world.rideLifts.all.filter((lift) => lift.downOnly).flatMap((lift) => lift.interactZones().map((zone) => zone.id)));
     for (const zone of zones) {
       if (zone.id.startsWith('flower:')) {
         flowers += 1;
@@ -209,6 +212,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
         elsewhere += 1;
         continue;
       }
+      if (offRideOnly.has(zone.id)) continue;
       out.push({ label: zone.id, x: zone.standX, z: zone.standZ, ...(zone.standY === undefined ? {} : { y: standYOf(zone) }) });
     }
 

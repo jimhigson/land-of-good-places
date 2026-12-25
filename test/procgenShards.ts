@@ -126,6 +126,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/tvLayout.test.ts',
     // The action button's priorities, on the real router, selection and chips (#1058): milliseconds.
     'test/ui/actionPriority.test.ts',
+    // The menu of pets in her backpack, by key, pad and press: milliseconds.
+    'test/ui/petMenu.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.

@@ -85,6 +85,8 @@ describe("the castle's front door, with nothing provided up front", () => {
     await import('../../procgen/install.ts');
     const { Vector3: Vector3Class } = await import('three');
     const { CASTLE_INTERIOR } = await import('../../src/world/interiors');
+    // The steps up to the slide stand on the castle from the first frame: `main.ts` fetches them with the game.
+    await (await import('../../src/art/models/slideSteps')).SLIDE_STEPS_GLB.load();
     const { Physics } = await import('../../src/physics/Physics');
     const { AnchorPlots } = await import('../../src/world/AnchorPlots');
     const { IsoCamera } = await import('../../src/core/IsoCamera');

@@ -177,3 +177,15 @@ export const STATION_SIGN_BOARD_WIDTH = 2.8;
 export const STATION_SIGN_POST_IN = 0.3;
 /** The arch's middle, this far up the flight from its first riser: over the first tread. */
 export const STATION_SIGN_Z_IN = 0.17;
+
+/**
+ * **The lift's middle across the track, each platform** (`lift/RideLift.ts`;
+ * Jim, 19 Dec 2026: *"rides will need a lift up where they have stairs to get
+ * in"*). It stands off the platform's far end, its top door opening onto the
+ * deck through a gap in the far-end railing (`cruiser_station_build.py` reads
+ * this and the lift's door width for the gap) and its bottom door facing away
+ * along the track. Towards the track rather than the outer edge: the crowd's
+ * two places to wait are by the outer railing (`cruiserRiders.ts`, x 5.8), and
+ * she is stepped out of the lift 2.5 m clear of the nearer.
+ */
+export const STATION_LIFT_X = 3.3;

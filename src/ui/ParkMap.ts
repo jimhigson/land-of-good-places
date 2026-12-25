@@ -429,7 +429,7 @@ export class ParkMap {
    * castle's tower roofs and the hotel's canopy and flag were drawn outside it:
    * taps on them walked her round behind the building (#794's third QA round).
    */
-  private readonly pictures: { readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
+  private readonly pictures: { readonly id: string; readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
   /**
    * **Every building's picture, made from its real model** (Jim, 19 December
    * 2026: *"a flat version of the real model is perfect"*), once each, the
@@ -812,6 +812,12 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "You're already here!");
       return;
     }
+    // **A tap on a ride boarded from a deck is a tap on the deck** — the
+    // Skyride's, the Rail Race's: up in the air over the spot tapped, so the
+    // floor under it is the lawn or a wall, and the pick walked her under the
+    // platform or was refused. Up to it by the stairs, or by the lift for her
+    // in her wheelchair (`world/lift/RideLifts.ts`).
+    const deck = tapped ? null : this.rideDeckTapped(px, py);
     const y = this.floorAt(wx, wz, from.y);
     // Issue #309: an attraction's stand point may sit inside its own collision
     // footprint — a shop counter, a booth — which is exactly what `isReachable`
@@ -828,6 +834,7 @@ export class ParkMap {
     // the building's, and she goes to its door.
     const door = tapped?.building.wayOut() ?? null;
     const go =
+      (deck ? (this.deps.attractionAt(deck.x, deck.y, deck.z) ?? (() => this.deps.walkTo(deck.x, deck.y, deck.z))) : null) ??
       (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, y, wz)) ??
       (door
         ? () => this.deps.walkTo(door.x, door.y, door.z)
@@ -896,6 +903,15 @@ export class ParkMap {
       const picture = this.pictures[i];
       if (!picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) continue;
       return picture.building ? { building: picture.building, onGround: false } : null;
+    }
+    return null;
+  }
+
+  /** Where she boards the ride whose picture is on top under the finger, if it is one boarded from a deck; else `null`. */
+  private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
+    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
+      const picture = this.pictures[i];
+      if (picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) return this.deps.world.rideDeck(picture.id);
     }
     return null;
   }
@@ -1204,7 +1220,7 @@ export class ParkMap {
       }
       visibleFeatures += 1;
       const silhouette = this.paintPictureAt(ctx, feature, at, true);
-      this.pictures.push({ building: this.leavableOn(feature), silhouette });
+      this.pictures.push({ id: feature.id, building: this.leavableOn(feature), silhouette });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
       // why "The Castle" painted straight over the Ball Pit.

@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import { angleDelta, lerp, smoothstep } from '../../core/mathUtils';
-import { SKY_MIDDLE, type Shot } from './programme';
+import { SKY_MIDDLE } from './picnicPlan';
+import type { Shot } from './programme';
 
 /**
  * **Where the camera is in every shot**, in the picnic area's own frame

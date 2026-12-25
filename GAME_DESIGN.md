@@ -139,6 +139,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   offer shows. The first low one: facing one of her companions from up to 4 m,
   with nothing else on offer, the button puts it in her backpack. It says
   "RiPika return!" (his words), with that companion's own name.
+- **The pets in her backpack have a button of their own** (Jim, 25 Dec 2026:
+  *"a third icon in the top-left menu that's a representation of any pets in the
+  backpack, shown as the head of one of them. Then, this opens a drop-down menu
+  of all pets with their heads and clicking one brings it out."*). It is there
+  only while somebody is in the backpack, and always last in the row. B on a
+  keyboard, the right stick pressed in (R3) on a controller. The list stays open
+  so several can be called out, and closes when the backpack is empty.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that

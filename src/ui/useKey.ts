@@ -56,3 +56,14 @@ export function dexKeyHtml(): string {
     `<span class="use-key__pad use-key__pad--start" aria-hidden="true">${DEX_PAD_BUTTON_LABEL}</span></kbd>`
   );
 }
+
+/**
+ * The pet menu's key: B on a keyboard, "R3" (the right stick pressed in) on a
+ * controller — `GAMEPAD_ACTION_BINDINGS` button 11.
+ */
+export function petKeyHtml(): string {
+  return (
+    '<kbd class="use-key"><span class="use-key__kb">B</span>' +
+    '<span class="use-key__pad use-key__pad--start" aria-hidden="true">R3</span></kbd>'
+  );
+}
