@@ -13,14 +13,14 @@ export type Device = 'pad' | 'key' | 'mouse' | 'touch';
 export interface InputCase {
   readonly name: string;
   /** The page it opens on; cases that share one are run one after another. */
-  readonly page: '/' | '/slots' | '/spawn?pos=0,20' | '/book' | '/claw-machine';
+  readonly page: '/' | '/slots' | '/spawn?pos=0,20' | '/book' | '/claw-machine' | '/keeb-kerb';
   /** The `screens.add` name, when it is a screen: then everything on it must be reached. */
   readonly screen?: string;
   /** Runs in the page, to open it. `boardRide(id)` and friends are what the deep links use. */
   readonly open?: string;
   /** In the page: is it open? A screen is asked of the layer itself. */
   readonly isOpen?: string;
-  /** How it is opened by hand, where that is what is being proved. */
+  /** How it is opened by hand, where that is what is being proved; after {@link open}, which only takes her there. */
   readonly openBy?: Readonly<Record<Device, string>>;
   /** What a mouse and a finger press to leave; a controller presses B, a keyboard Escape. */
   readonly out?: string;
@@ -56,6 +56,16 @@ export const CASES: readonly InputCase[] = [
   { name: 'petMenu', page: PARK, isOpen: 'game.petMenu.isOpen', openBy: { pad: '11', key: 'KeyB', mouse: '.pill--pets', touch: '.pill--pets' }, out: '.petmenu-elsewhere' },
   { name: 'parkMap', page: PARK, isOpen: 'game.parkMap.isOpen', openBy: { pad: '8', key: 'KeyM', mouse: '.pill--map', touch: '.pill--map' }, out: '.parkmap-close' },
   { name: 'cuteODex', page: PARK, isOpen: 'game.cuteODex.isOpen', openBy: { pad: '9', key: 'KeyI', mouse: '.pill--dex', touch: '.pill--dex' }, out: '.cutodex-card .shop-close' },
+  { name: 'actionChip', page: PARK, open: `(({ x, z }) => game.player.teleport(x, z))(game.world.shopStands()[0])`, isOpen: 'game.shopping.uiOpen', openBy: { pad: '3', key: 'KeyE', mouse: '.action-chip', touch: '.action-chip' }, out: '.shop-panel[data-open="true"] .shop-close' },
+  { name: 'lift', page: PARK, screen: 'lift', open: `game.miniGames.boardRide('railRaceLift')`, openBy: { pad: '3', key: 'KeyE', mouse: '.lift-call', touch: '.lift-call' }, use: '.lift-floor:not([data-here="true"])' },
+  { name: 'wardrobe', page: PARK, screen: 'wardrobe', open: `game.miniGames.boardRide('hotelDressing')`, out: '.charcreate--scene .charcreate-go' },
+  { name: 'selfie', page: PARK, screen: 'selfie', open: 'game.takeSelfie()', out: '.selfie-button:last-of-type' },
+  { name: 'journeySkip', page: PARK, screen: 'journeySkip', open: `import('/src/ui/JourneySkip.ts').then((m) => { const skip = new m.JourneySkip(); skip.onPress(() => { window.__used = true; skip.dispose(); }); skip.show(); })`, use: '.journey-skip--ready button' },
+  { name: 'tiltQuestion', page: PARK, screen: 'tiltQuestion', open: `import('/src/ui/TiltQuestion.ts').then((m) => m.askAboutTilt(document.getElementById('ui-root')))`, out: '.tilt-question button:last-of-type' },
+  { name: 'bookReader', page: '/book', isOpen: 'game.bookReader.isOpen', out: '.book-close' },
+  { name: 'clawMachine', page: '/claw-machine', isOpen: 'game.world.arcade.clawPlaying', out: '.claw-close .shop-close' },
+  { name: 'keebKerb', page: '/keeb-kerb', isOpen: 'game.miniGames.active', out: '.kk-leave' },
+  { name: 'bootFailure', page: PARK, screen: 'bootFailure', open: `(document.getElementById('boot-splash') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'boot-splash' })), import('/src/ui/bootFailure.ts').then((m) => m.showBootFailure('check:every-device, on purpose')))`, use: '.boot-again' },
   ride('ferrisWheel', 'spaceFerrisWheel', 'game.world.ferrisWheel.isRiding'),
   ride('balloon', 'hotAirBalloon', 'game.world.balloon.isRiding'),
   ride('skyCruiser', 'skyCruiser', 'game.world.coaster.isRiding'),
@@ -63,3 +73,57 @@ export const CASES: readonly InputCase[] = [
   curtain('dodgems', 'dodgems'),
   curtain('waterFight', 'waterFight'),
 ];
+
+/**
+ * Every file outside `core/input/` that listens on something of its own or makes
+ * a button: the cases that prove it, or why there is none.
+ */
+export const FILES: Readonly<Record<string, readonly string[] | string>> = {
+  'src/ui/CharacterCreation.ts': ['characterCreation'],
+  'src/ui/OptionCarousel.ts': ['characterCreation'],
+  'src/ui/ColourWheelPicker.ts': ['colourWheel'],
+  'src/ui/NameKeyboard.ts': ['nameLetters'],
+  'src/ui/spellWithButtons.ts': ['nameLetters'],
+  'src/ui/SlotPicker.ts': ['slotPicker'],
+  'src/ui/ShopPanel.ts': ['shop'],
+  'src/ui/FacePaintPanel.ts': ['facePaint'],
+  'src/world/KeychainShop.ts': ['keyringRack'],
+  'src/ui/UpdateGate.ts': ['updateGate'],
+  'src/ui/PetMenu.ts': ['petMenu'],
+  'src/ui/ParkMap.ts': ['parkMap'],
+  'src/ui/CuteODex.ts': ['cuteODex'],
+  'src/ui/ScreenControls.ts': ['ferrisWheel', 'balloon', 'dodgems'],
+  'src/minigames/overlay.ts': ['dodgems', 'waterFight', 'spookyHouse'],
+  'src/minigames/spookyHouse/hotspots.ts': ['spookyHouse'],
+  'src/minigames/keebKerb/controls.ts': ['keebKerb'],
+  'src/minigames/keebKerb/hud.ts': ['keebKerb'],
+  'src/ui/ActionChips.ts': ['actionChip'],
+  'src/ui/LiftPanel.ts': ['lift'],
+  'src/ui/JourneySkip.ts': ['journeySkip'],
+  'src/ui/TiltQuestion.ts': ['tiltQuestion'],
+  'src/ui/bootFailure.ts': ['bootFailure'],
+  'src/selfie/PhotoPrint.ts': ['selfie'],
+  'src/ui/Hud.ts': ['selfie', 'cuteODex'],
+  'src/world/arcade/clawHud.ts': ['clawMachine'],
+  'src/world/library/reader/BookReader.ts': ['bookReader'],
+  'src/ui/DexShelfView.ts': 'the same shelf by finger and mouse that the arrows and stick walk (`CuteODex.steer`); only its opening and closing are proved',
+  'src/ui/DexReveal.ts': 'any press goes on, and it shows only as something is collected',
+  'src/ui/DexPrize.ts': 'the party at 100%: the Cute-o-dex\'s way out closes it (`CuteODex.close`), and a finger or the mouse its button',
+  'src/ui/WhatsNew.ts': 'one button: the use button or the way out closes it (`Game.controlOwners`, `whatsNew`), and it shows once a release',
+  'src/ui/RaceHud.ts': 'boost and duck for a thumb; the keys, the pad and the two mouse buttons do the same (`RailRace`), and the race ends by itself',
+  'src/ui/ParkUnavailableScreen.ts': 'drawn on the bootFailure screen, for a park with no file; the layer drives it as that',
+  'src/ui/PerfOverlay.ts': 'a developer\'s, behind `?perf=1`',
+};
+
+/** A screen no case opens, and why. */
+export const SCREENS_WITHOUT_A_CASE: Readonly<Record<string, string>> = {};
+
+/** The files that may listen to the whole window, and why. */
+export const WINDOW_LISTENERS: Readonly<Record<string, string>> = {
+  'src/core/audio.ts': 'sound may start only at a gesture, whichever it is',
+  'src/update-adoption.ts': 'only notes that she has touched the page',
+  'src/ui/TapBurst.ts': 'draws sparkles where a click fell; presses nothing',
+  'src/ui/UpdateGate.ts': 'keeps the keyboard from the park under it; the case proves its button',
+  'src/ui/CuteODex.ts': 'shortcuts besides the layer (C, the page keys, any key puts a new thing away); the arrows and the stick are `CuteODex.steer`',
+  'src/world/library/reader/BookReader.ts': 'the page keys, besides the layer; the arrows and the stick are `BookReader.steer`',
+};

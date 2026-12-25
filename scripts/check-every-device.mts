@@ -175,12 +175,14 @@ async function until(page: Page, what: string, holds: () => Promise<boolean>): P
 }
 
 async function run(page: Page, device: Device, it: InputCase): Promise<string> {
+  if (it.open) await page.evaluate(`{ const game = window.game; void (${it.open}); }`);
   if (it.openBy) {
+    if (it.open) await page.waitForTimeout(1500); // she has only just been put there
     const by = it.openBy[device];
     if (device === 'pad') await padButton(page, Number(by));
     else if (device === 'key') await key(page, by);
     else await point(page, device, by);
-  } else if (it.open) await page.evaluate(`{ const game = window.game; void (${it.open}); }`);
+  }
   await until(page, `never opened (on top: ${await topScreen(page)})`, () => isOpen(page, it));
   await page.waitForTimeout(600); // its way in: a curtain, a sweep, a card sliding up
   let note = '';
@@ -224,6 +226,7 @@ async function open(browser: Browser, device: Device, path: string): Promise<Pag
   return page;
 }
 
+await fetch(BASE); // no server: say so once, not once a case
 const browser = await launchServedBrowser(chromium, { args: process.platform === 'darwin' ? ['--use-angle=metal'] : [] });
 try {
   for (const device of DEVICES) {
