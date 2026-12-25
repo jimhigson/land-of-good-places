@@ -9,9 +9,11 @@
  * drop down the middle into the pool, and round the pool to the station.
  *
  * The water carries the logs, so their speed is the water's
- * ({@link FlumePoint.v}); only the drop is gravity's, and the pool takes that
+ * ({@link CircuitPoint.v}); only the drop is gravity's, and the pool takes that
  * speed off again.
  */
+
+import { apart, evenly, smoothed, type CircuitPoint, type P3, type P4 } from '../thrillRide/circuit';
 
 /** The water in the pool, the station and round to the lift, over the ground; and along the top. */
 export const FLUME_WATER = 0.8;
@@ -44,32 +46,21 @@ const WIND = 0.7;
 /** The drop: how steep, how sharply over the top and how gently out of it. */
 const DROP_ANGLE = (50 * Math.PI) / 180;
 const DROP_OVER = 3.6;
-const DROP_OUT = 8.5;
+const DROP_OUT = 11;
 
 export const FLUME_STEP = 0.25;
 /** How far the joins between pieces are eased, metres. */
 const EASE = 1;
 
-type P3 = [number, number, number];
-
 /** What the channel is there. */
 export type FlumePart = 'channel' | 'lift' | 'drop' | 'pool';
 
-/** One place on the circuit: where the water's surface is, which way it runs, how fast, and when a log is there. */
-export interface FlumePoint {
-  readonly s: number;
-  readonly p: P3;
-  readonly t: P3;
-  readonly v: number;
-  readonly time: number;
-}
-
 /** The circuit as authored, before its joins are eased: points about 0.1 m apart, from the middle of the station. */
-function authored(): P3[] {
-  const out: P3[] = [];
+function authored(): P4[] {
+  const out: P4[] = [];
   const line = (x0: number, x1: number, z: (t: number) => number, y: (t: number) => number): void => {
     const n = Math.ceil(Math.abs(x1 - x0) / 0.1);
-    for (let i = 0; i < n; i += 1) out.push([x0 + ((x1 - x0) * i) / n, y(i / n), z(i / n)]);
+    for (let i = 0; i < n; i += 1) out.push([x0 + ((x1 - x0) * i) / n, y(i / n), z(i / n), 0]);
   };
   /** Half a turn from lane to lane at the end `x`, bulging the way `side` says. */
   const turn = (x: number, z0: number, z1: number, side: 1 | -1, y: number): void => {
@@ -78,7 +69,7 @@ function authored(): P3[] {
     const n = Math.ceil((Math.PI * r) / 0.1);
     for (let i = 0; i < n; i += 1) {
       const a = (Math.PI * i) / n;
-      out.push([x + side * r * Math.sin(a), y, mid + (z0 - mid) * Math.cos(a)]);
+      out.push([x + side * r * Math.sin(a), y, mid + (z0 - mid) * Math.cos(a), 0]);
     }
   };
   const W = FLUME_WATER;
@@ -96,7 +87,7 @@ function authored(): P3[] {
     const n = Math.ceil(length / 0.05);
     const step = length / n;
     for (let i = 0; i < n; i += 1) {
-      if (i % 2 === 0) out.push([x, y, FLUME_DROP_LANE]);
+      if (i % 2 === 0) out.push([x, y, FLUME_DROP_LANE, 0]);
       x -= Math.cos(pitch + (per * step) / 2) * step;
       y -= Math.sin(pitch + (per * step) / 2) * step;
       pitch += per * step;
@@ -115,40 +106,11 @@ function authored(): P3[] {
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a: P3): number => Math.hypot(a[0], a[1], a[2]);
 
-/** A closed run of points, evenly spaced along itself. */
-function evenly(points: readonly P3[], step: number): { readonly points: P3[]; readonly step: number } {
-  const run = [0];
-  for (let i = 0; i < points.length; i += 1) run.push(run[i]! + len(sub(points[(i + 1) % points.length]!, points[i]!)));
-  const total = run[points.length]!;
-  const count = Math.round(total / step);
-  const out: P3[] = [];
-  let k = 0;
-  for (let i = 0; i < count; i += 1) {
-    const want = (i / count) * total;
-    while (run[k + 1]! < want) k += 1;
-    const a = points[k]!;
-    const b = points[(k + 1) % points.length]!;
-    const u = (want - run[k]!) / (run[k + 1]! - run[k]! || 1);
-    out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]);
-  }
-  return { points: out, step: total / count };
-}
-
-/** Points smoothed round the closed run by a bell `sigma` metres wide. */
-function smoothed(points: readonly P3[], step: number, sigma: number): P3[] {
-  const reach = Math.ceil((3 * sigma) / step);
-  const w: number[] = [];
-  for (let k = -reach; k <= reach; k += 1) w.push(Math.exp(-((k * step) ** 2) / (2 * sigma * sigma)));
-  const sum = w.reduce((a, b) => a + b, 0);
-  const n = points.length;
-  return points.map((_, i) => {
-    const at: P3 = [0, 0, 0];
-    for (let k = -reach; k <= reach; k += 1) {
-      const p = points[(((i + k) % n) + n) % n]!;
-      for (let c = 0; c < 3; c += 1) at[c]! += (p[c]! * w[k + reach]!) / sum;
-    }
-    return at;
-  });
+/** Round the closed run of points, metres. */
+function round(points: readonly P4[]): number {
+  let total = 0;
+  for (let i = 0; i < points.length; i += 1) total += apart(points[(i + 1) % points.length]!, points[i]!);
+  return total;
 }
 
 /** Where along the circuit each part of it begins, metres. */
@@ -162,10 +124,13 @@ export interface FlumeMarks {
   readonly poolOut: number;
 }
 
-function run(): { readonly points: readonly FlumePoint[]; readonly marks: FlumeMarks } {
-  const first = evenly(authored(), 0.1);
-  const { points: p, step } = evenly(smoothed(first.points, first.step, EASE), FLUME_STEP);
-  const n = p.length;
+function run(): { readonly points: readonly CircuitPoint[]; readonly marks: FlumeMarks } {
+  let raw = authored();
+  raw = smoothed(evenly(raw, Math.round(round(raw) / 0.1)), 0.1, EASE);
+  const total = round(raw);
+  const n = Math.round(total / FLUME_STEP);
+  const step = total / n;
+  const p = evenly(raw, n).map((q): P3 => [q[0], q[1], q[2]]);
   const find = (from: number, ok: (q: P3) => boolean): number => {
     for (let i = from; i < n; i += 1) if (ok(p[i]!)) return i;
     throw new Error('flume: its circuit has no such place');
@@ -189,12 +154,22 @@ function run(): { readonly points: readonly FlumePoint[]; readonly marks: FlumeM
     else towards((n - i) * step < 5 ? FLUME_STATION_SPEED : POOL_SPEED, 0.3);
     v.push(speed);
   }
-  let time = 0;
-  const points = p.map((q, i): FlumePoint => {
+  const t = p.map((_, i): P3 => {
     const d = sub(p[(i + 1) % n]!, p[(i - 1 + n) % n]!);
     const l = len(d);
-    const point: FlumePoint = { s: i * step, p: q, t: [d[0] / l, d[1] / l, d[2] / l], v: v[i]!, time };
-    time += (2 * step) / (v[i]! + v[(i + 1) % n]!);
+    return [d[0] / l, d[1] / l, d[2] / l];
+  });
+  let time = 0;
+  const points = p.map((q, i): CircuitPoint => {
+    const T = t[i]!;
+    // Water lies level from side to side: up is square to the way it runs, and never leant.
+    const flat = Math.hypot(T[0], T[2]);
+    const up: P3 = [(-T[1] * T[0]) / flat, flat, (-T[1] * T[2]) / flat];
+    const bend = sub(t[(i + 1) % n]!, t[(i - 1 + n) % n]!).map((c) => (c * v[i]! ** 2) / (2 * step * GRAVITY)) as P3;
+    const pull = bend[0] * up[0] + (bend[1] + 1) * up[1] + bend[2] * up[2];
+    const side = (bend[0] * -T[2] + bend[2] * T[0]) / flat;
+    const point: CircuitPoint = { s: i * step, p: q, t: T, up, v: v[i]!, time, pull, side };
+    time += step / v[i]!;
     return point;
   });
   return {
@@ -207,10 +182,7 @@ const RUN = /* @__PURE__ */ run();
 /** **The circuit, run**: about every {@link FLUME_STEP} metres round it from the middle of the station. */
 export const FLUME_CIRCUIT = RUN.points;
 export const FLUME_MARKS = RUN.marks;
-const STEP = FLUME_CIRCUIT[1]!.s;
-export const FLUME_LENGTH = FLUME_CIRCUIT.length * STEP;
-export const FLUME_SECONDS =
-  FLUME_CIRCUIT[FLUME_CIRCUIT.length - 1]!.time + (2 * STEP) / (FLUME_CIRCUIT[FLUME_CIRCUIT.length - 1]!.v + FLUME_CIRCUIT[0]!.v);
+export const FLUME_LENGTH = FLUME_CIRCUIT.length * FLUME_CIRCUIT[1]!.s;
 
 /** What the channel is `s` metres round. */
 export function flumePartAt(s: number): FlumePart {
