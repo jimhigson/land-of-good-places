@@ -12,6 +12,7 @@ import {
   STEPS_STRINGER_THICK,
   STEPS_HALF_WIDTH,
   STEPS_TREAD_RISE,
+  STEPS_TREAD_THICK,
 } from '../../world/slide/stepsSize';
 import { SLIDE_STEPS_GLB_BASE64 } from '../assets/slideStepsGlb';
 import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
@@ -82,8 +83,9 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
   // One fewer tread than there are rises: the platform is the last.
   const rises = Math.max(2, Math.round(rise / STEPS_TREAD_RISE));
   const each = rise / rises;
+  const treadTop = (i: number): number => -i * each - 0.01;
   const treads: BufferGeometry[] = [];
-  for (let i = 1; i < rises; i += 1) treads.push(piece('tread', move(0, -i * each - 0.01, -STEPS_PLATFORM_LENGTH - i * each)));
+  for (let i = 1; i < rises; i += 1) treads.push(piece('tread', move(0, treadTop(i), -STEPS_PLATFORM_LENGTH - i * each)));
 
   const uprights: BufferGeometry[] = [];
   const railAcross = STEPS_HALF_WIDTH - STEPS_STRINGER_THICK / 2;
@@ -94,7 +96,11 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
     const down = 0.25 + ((rise - 0.35) * i) / bays;
     spots.push([STEPS_PLATFORM_LENGTH + down, -down]);
   }
-  const top = poles > STEPS_PLATFORM_LENGTH ? -(poles - STEPS_PLATFORM_LENGTH) - STEPS_STRINGER_DEPTH / 2 : -STEPS_PLATFORM_THICK / 2;
+  let top = poles > STEPS_PLATFORM_LENGTH ? -(poles - STEPS_PLATFORM_LENGTH) - STEPS_STRINGER_DEPTH / 2 : -STEPS_PLATFORM_THICK / 2;
+  // Its flat end never in a tread's own plane, or the two flicker: under it, by CLEAR_OF_TREAD.
+  for (let i = 1; i < rises; i += 1) {
+    for (const face of [treadTop(i), treadTop(i) - STEPS_TREAD_THICK]) if (Math.abs(top - face) < CLEAR_OF_TREAD) top = face - CLEAR_OF_TREAD;
+  }
   // The struts lean from the poles to the platform's far end from them, at 45° where there is room under them.
   const strutTo = poles < STEPS_PLATFORM_LENGTH / 2 ? STEPS_PLATFORM_LENGTH - 0.2 : 0.2;
   const strutFoot = Math.min(top - 0.05, Math.max(-0.1 - Math.abs(poles - strutTo), STRUT_LOWEST - rise));
@@ -121,3 +127,5 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
 
 /** The lowest a strut leaves its pole, over the roof's floor: clear of the battlement it leans out over, and of her head as she walks under it (2.12 m). */
 const STRUT_LOWEST = 2.3;
+/** How far a pole's end is kept from the faces of the treads. */
+const CLEAR_OF_TREAD = 0.02;
