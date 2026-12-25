@@ -1,4 +1,4 @@
-import { GARDEN_HALF_SIZE } from '../../core/constants';
+import { GARDEN_HALF_SIZE } from '../parkSize';
 
 /**
  * Where the park entrance sits, geometrically.

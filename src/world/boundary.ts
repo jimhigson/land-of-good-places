@@ -7,7 +7,8 @@ import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { boundarySolver } from './prebuilt/solverPort';
 import { parkFileProblem, unplain } from './prebuilt/plainData';
-import { GARDEN_PLAY_RADIUS, RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
+import { RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
+import { GARDEN_PLAY_RADIUS } from './parkSize';
 import { ENTRANCE_ANGLE, ENTRANCE_WALL_RADIUS } from './entrance/layout';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from './parkManifest';
 

@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../core/constants';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 import type { Collider, Physics } from '../physics/Physics';
 import { PARK_BOUNDARY } from './boundary';
 import { terrainHeight } from './terrain';

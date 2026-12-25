@@ -3,7 +3,7 @@ import { SPACE_GARDEN, spaceAt } from './spaces';
 import { screenBasis3D, type ScreenBasis3D } from '../core/screenBasis';
 import { INDOOR_UP, tiltToSphere, upAt } from './terrain';
 import { headingTurn } from './headingTurn';
-import { GROUND_SPHERE_RADIUS } from '../core/constants';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 
 /**
  * **Which way is up, for a thing that might be indoors or out.**

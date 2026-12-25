@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../src/core/constants';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize';
 import { upAt } from '../../src/world/terrain';
 import { altitudeOver, bench, depthInto, groundAt, herBody, plantBox, stand, walk } from './physicsBench';
 

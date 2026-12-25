@@ -1,5 +1,5 @@
 import { RAIL_RACE_STATION_TOWER_REACH } from '../../art/models/railRaceStation';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { STATION_EDGE_REACH } from './stationDimensions';
 
 /**

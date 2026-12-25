@@ -29,7 +29,8 @@
  * Two independent controls, because "the terrain is nonsense out there" is
  * exactly the kind of claim that is satisfying and wrong.
  */
-import { GROUND_SPHERE_RADIUS, BUS_MAX_GRADE } from '../src/core/constants.ts';
+import { BUS_MAX_GRADE } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { terrainHeight, capHeight } from '../src/world/terrain.ts';
 
 const R = GROUND_SPHERE_RADIUS;

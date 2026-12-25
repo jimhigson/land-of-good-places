@@ -16,7 +16,7 @@ const { buildHeadlessPark } = await import('./park-harness.mts');
 const seed = process.env['LGP_SEED'] ?? 'default(canonical)';
 buildHeadlessPark();
 
-const { GROUND_SPHERE_RADIUS } = await import('../src/core/constants.ts');
+const { GROUND_SPHERE_RADIUS } = await import('../src/world/parkSize.ts');
 const { BRIDGE_RISE, TRAIN_CLEARANCE_Y } = await import('../src/world/train/clearance.ts');
 const { terrainHeight } = await import('../src/world/terrain.ts');
 const { computeCrossings } = await import('../src/world/train/crossings.ts');

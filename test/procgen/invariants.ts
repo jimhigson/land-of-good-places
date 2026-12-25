@@ -154,14 +154,12 @@ import {
   PLAYER_RADIUS,
   WALKABLE_GAP,
   RIM_OUTSET_START,
-  GROUND_SPHERE_RADIUS,
   BUS_MAX_GRADE,
-  gradientAtParkRadius,
-  parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
   JUMP_SPEED,
 } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, gradientAtParkRadius, parkRadiusForGradient } from '../../src/world/parkSize.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
   ENTRANCE_GATE_X,

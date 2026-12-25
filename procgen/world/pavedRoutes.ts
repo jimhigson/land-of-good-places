@@ -21,7 +21,7 @@ import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector } from '../../src/wor
 import { OFF_PATH_COST_MULTIPLIER } from '../../src/world/paving';
 import { PATH_GRAPH, isOnPath } from '../../src/world/pathGraph';
 import type { PathNode } from '../../src/world/paths';
-import { GARDEN_PLAY_RADIUS } from '../../src/core/constants';
+import { GARDEN_PLAY_RADIUS } from '../../src/world/parkSize';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary';
 import { PLAYER_PUT_DOWN } from '../../src/entities/Player';
 import { standingLevel, type FloorView } from './floorUnderfoot';

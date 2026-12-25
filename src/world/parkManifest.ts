@@ -2,15 +2,13 @@ import type { AnchorFootprint } from './anchors';
 import { CASTLE_DOORMAT_LOCAL } from './building/frontDoor';
 import { TOWER_DOORMAT_REACH, TOWER_DRAWN_DOOR_ALONG } from './hotel/towerDimensions';
 import {
-  REPTILE_BOUNDING_RADIUS,
   REPTILE_DRAWN_DOOR_ALONG,
   REPTILE_FOOTPRINT_RADIUS,
   REPTILE_LIPS_REACH,
 } from './reptileHouse/layout';
-import { LIBRARY_BOUNDING_RADIUS, LIBRARY_DOORMAT_Z, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
-import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
+import { LIBRARY_DOORMAT_Z, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
+import { ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import {
-  SPOOKY_HOUSE_BOUNDING_RADIUS,
   SPOOKY_HOUSE_DOOR_REACH,
   SPOOKY_HOUSE_FOOTPRINT_RADIUS,
 } from './spookyHouse/layout';
@@ -26,7 +24,6 @@ import {
 import { parkSeedAsked } from './parkSeedPool';
 import {
   CRUISER_STATION_PLOT_ID,
-  STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS,
   STATION_PLOT_RADIUS as CRUISER_STATION_RADIUS,
 } from './coaster/stationPlot';
 import {
@@ -37,8 +34,10 @@ import {
   BALL_PIT_STEP_IN,
   BALL_PIT_WALL_FOOT_RADIUS,
 } from './building/ballPitSize';
+import { PLOT_RADII, type PlotId } from './plotRadii';
 import { generationSeed, restartFor } from './parkRestart';
-import { BUILT_SOLID_MARGIN, CASTLE_PLOT_REACH, PARK_SURFACE_SCALE, SPUR_PAVED_REACH } from '../core/constants';
+import { BUILT_SOLID_MARGIN, SPUR_PAVED_REACH } from '../core/constants';
+import { PARK_SURFACE_SCALE } from './parkSize';
 import { assertDeterministicMath } from '../core/deterministicMath';
 
 // Every park is built from here, so refuse here: a park generated with the
@@ -136,7 +135,7 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
 export const LAYOUT_VERSION = 8;
 
 export interface ManifestEntry {
-  readonly id: string;
+  readonly id: PlotId;
   readonly footprint: AnchorFootprint;
   /** Radius used for path routing, scenery exclusion and solver spacing. */
   readonly boundingRadius: number;
@@ -265,7 +264,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'fountain',
     footprint: { kind: 'circle', radius: 9.4 },
-    boundingRadius: 10.5,
+    boundingRadius: PLOT_RADII.fountain,
     band: { min: 0, max: 12 },
     solveOrder: 0,
   },
@@ -280,7 +279,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // nudge off the plot centre and the widest turret radius, summed on the
     // worst bearing. See `CASTLE_PLOT_REACH`, and `check:park`'s
     // `anchor.reach:building`, which holds every drawn vertex inside it.
-    boundingRadius: CASTLE_PLOT_REACH,
+    boundingRadius: PLOT_RADII.building,
     band: { min: 26, max: 60 },
     // The front door faces +Z on every bearing (`building/frontDoor.ts`): the
     // doormat is at the foot of its steps, not on the plot edge facing the middle.
@@ -305,19 +304,19 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // (`waterFight/plot.ts`), so the furthest thing built is the rectangle's own
     // corner (~16.9 m); 19 is kept so the layout every seed has does not move.
     // `check:park`'s `anchor.reach:waterFight` holds this at zero allowance.
-    boundingRadius: 19,
+    boundingRadius: PLOT_RADII.waterFight,
     band: { min: 24, max: 80 },
   },
   {
     id: 'dodgems',
     footprint: { kind: 'rect', halfX: 12, halfZ: 10 },
-    boundingRadius: 19,
+    boundingRadius: PLOT_RADII.dodgems,
     band: { min: 24, max: 80 },
   },
   {
     id: 'ferrisWheel',
     footprint: { kind: 'circle', radius: 11 },
-    boundingRadius: 13,
+    boundingRadius: PLOT_RADII.ferrisWheel,
     band: { min: 24, max: 80 },
   },
   // The ginormous slide leaves the building's roof and lands here, so the
@@ -333,7 +332,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'ballPit',
     footprint: { kind: 'circle', radius: BALL_PIT_REACH + 0.95 },
-    boundingRadius: BALL_PIT_REACH + 2.45,
+    boundingRadius: PLOT_RADII.ballPit,
     band: { min: 10, max: 80 },
     // The far end 2.5 m past the near, from 4 m and 6 before it (issue #241):
     // the slide's chute has a 75 m rideable ceiling (length is gradient — see
@@ -364,7 +363,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'hotel',
     footprint: { kind: 'circle', radius: 8 },
-    boundingRadius: 9,
+    boundingRadius: PLOT_RADII.hotel,
     band: { min: 10, max: 90 },
     near: { id: 'building', min: 28, max: 42 },
     // The doormat just outside the doorway's jambs — not past the crystal
@@ -392,7 +391,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'reptileHouse',
     footprint: { kind: 'circle', radius: REPTILE_FOOTPRINT_RADIUS },
-    boundingRadius: REPTILE_BOUNDING_RADIUS,
+    boundingRadius: PLOT_RADII.reptileHouse,
     band: { min: 24, max: 90 },
     door: { reach: REPTILE_LIPS_REACH + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: REPTILE_DRAWN_DOOR_ALONG },
     // ALL assets face the camera (Jim, 7 Aug): the mouth, the tongue and the
@@ -413,7 +412,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'library',
     footprint: { kind: 'circle', radius: LIBRARY_FOOTPRINT_RADIUS },
-    boundingRadius: LIBRARY_BOUNDING_RADIUS,
+    boundingRadius: PLOT_RADII.library,
     band: { min: 24, max: 90 },
     door: {
       reach: LIBRARY_DOORMAT_Z,
@@ -436,7 +435,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'arcade',
     footprint: { kind: 'circle', radius: ARCADE_FOOTPRINT_RADIUS },
-    boundingRadius: ARCADE_BOUNDING_RADIUS,
+    boundingRadius: PLOT_RADII.arcade,
     band: { min: 24, max: 90 },
     door: { reach: ARCADE_FRAME_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: ARCADE_DOOR_LEAVES_Z },
     // ALL assets face the camera (Jim, 7 Aug): the coin-door, the canopy and
@@ -476,7 +475,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: 'stall.spookyHouse',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: SPOOKY_HOUSE_FOOTPRINT_RADIUS },
-    boundingRadius: SPOOKY_HOUSE_BOUNDING_RADIUS,
+    boundingRadius: PLOT_RADII['stall.spookyHouse'],
     band: { min: 13, max: 60 },
     door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
   },
@@ -484,7 +483,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: 'stall.waterFight',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    boundingRadius: PLOT_RADII['stall.waterFight'],
     band: { min: 13, max: 90 },
     near: { id: 'waterFight', min: 17, max: 22 },
   },
@@ -492,7 +491,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: 'stall.dodgems',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    boundingRadius: PLOT_RADII['stall.dodgems'],
     band: { min: 13, max: 90 },
     near: { id: 'dodgems', min: 17, max: 22 },
   },
@@ -511,7 +510,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: CRUISER_STATION_PLOT_ID,
     footprint: { kind: 'circle', radius: CRUISER_STATION_RADIUS },
-    boundingRadius: CRUISER_STATION_BOUNDING_RADIUS,
+    boundingRadius: PLOT_RADII.cruiserStation,
     band: { min: 13, max: 90 },
     near: { id: 'building', min: 32, max: 48 },
   },
@@ -519,7 +518,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: 'stall.facePaint',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: 2.8 },
-    boundingRadius: 3.6,
+    boundingRadius: PLOT_RADII['stall.facePaint'],
     band: { min: 13, max: 60 },
   },
   // The keychain stall (#119/#225): a garden cart, not a walk-in booth, so it
@@ -592,7 +591,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: 'stall.keychain',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    boundingRadius: PLOT_RADII['stall.keychain'],
     band: { min: 13, max: 26 },
     // Just OUTSIDE the statue ring (issue #269: a true circle at
     // `RING_RADIUS` = fountain radius + 5.5 now runs round the plaza, and

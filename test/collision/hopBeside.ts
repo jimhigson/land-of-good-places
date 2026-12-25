@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import { Physics, SKIN } from '../../src/physics/Physics';
-import { GROUND_SPHERE_RADIUS, JUMP_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { JUMP_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize';
 import { HER, bench, depthInto, groundAt, idleFrame, herBody, plantBox, plumbBox, stand } from './physicsBench';
 
 /**

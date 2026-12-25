@@ -1,4 +1,5 @@
-import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { CART_ENVELOPE } from '../coaster/cart';
 import { Vector3 } from 'three';
 import { terrainHeight, upAt } from '../terrain';

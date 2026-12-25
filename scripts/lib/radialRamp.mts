@@ -16,7 +16,7 @@
  */
 import { Vector3 } from 'three';
 import type { Collider, Physics } from '../../src/physics/Physics.ts';
-import { GROUND_SPHERE_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 
 export interface RampSpec {

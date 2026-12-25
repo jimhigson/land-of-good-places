@@ -1,7 +1,8 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 import { Physics, type Solid } from '../../src/physics/Physics';
 import { CharacterBody } from '../../src/physics/CharacterBody';
-import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS } from '../../src/core/constants';
+import { PLAYER_RADIUS } from '../../src/core/constants';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { upAt, yAtRadius } from '../../src/world/terrain';
 

@@ -123,7 +123,8 @@
  *   up 1.1 she does not get to the top in 20 s at 60 fps on 8 of 40 runs.
  */
 import { Physics } from '../src/physics/Physics.ts';
-import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
+import { PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';

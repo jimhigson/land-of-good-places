@@ -8,7 +8,7 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../core/constants';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { Rng } from '../core/mathUtils';
 import { CULLS_ITSELF } from './cullSquares';
 

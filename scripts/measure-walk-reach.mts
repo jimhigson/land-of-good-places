@@ -72,11 +72,11 @@ import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 import { RadialRamp } from './lib/radialRamp.mts';
 import {
   BUILDING_STEP_UP,
-  GROUND_SPHERE_RADIUS,
   MAX_FRAME_DELTA,
   PLAYER_RADIUS,
   SPRINT_PEAK_GRADE_BUDGET,
 } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import {
   BUILDING_CENTRE_X,
