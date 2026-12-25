@@ -937,9 +937,6 @@ export class KeychainShop implements GameSystem {
 
     if (!this.open) return;
     this.updateTurn(context);
-
-    const { input } = context;
-    if (input.justPressed('menu') || input.justPressed('cancel')) this.closeView();
   }
 
   /**

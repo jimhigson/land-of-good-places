@@ -446,13 +446,6 @@ export class Game {
    * opened back onto the arcade ({@link tick}).
    */
   private keebKerbPrizeWaiting: PrizeParadeItem | null = null;
-  /**
-   * The Cute-o-dex had the screen when this frame's input arrived — read by
-   * `Shopping`, which a collect's reveal can open the book over, so that the
-   * Escape that closes the book is not also read, later in the same frame, as
-   * closing the shop under it.
-   */
-  private dexHadTheScreen = false;
   /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
   private openAtCabinet: (() => boolean) | null = null;
 
@@ -994,6 +987,19 @@ export class Game {
     });
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
+    // The keyring rack is things in the world, not buttons: a direction chooses
+    // the next one that way, as a tap on it does, and the use button its chip.
+    screens.add({
+      name: 'keyringRack',
+      root: uiRoot,
+      isOpen: () => this.world.keychainShop.viewOpen,
+      back: () => this.world.keychainShop.closeView(),
+      move: (dx, dy) => this.selection.step(dx, dy),
+      press: () => {
+        if (this.selection.selected) this.selection.handleInteractPress();
+        else this.selection.step(0, 0);
+      },
+    });
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -1049,7 +1055,7 @@ export class Game {
     // where the player's position for this frame has just been settled.
     // A collect's reveal opens the Cute-o-dex over an open shop; while it is
     // up the shop leaves the keys alone, and is there again when it closes.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, () => this.dexHadTheScreen || this.cuteODex.isOpen);
+    this.shopping = new Shopping(uiRoot, this.player, this.world);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -2260,22 +2266,17 @@ export class Game {
       this.cuteODex.openBook();
       return;
     }
-    // Escape belongs to whichever of these is up, which reads it later this
-    // frame to close itself; the park must not pause behind it as well.
-    if (
-      input.justPressed('menu') &&
-      !this.shopping.uiOpen &&
-      !this.world.facePaintStall.uiOpen &&
-      !this.world.keychainShop.viewOpen &&
-      !this.world.arcade.clawPlaying
-    ) {
+    // Escape is a mini-game's way out, and the claw machine's, which read it
+    // later this frame; the park must not pause behind them as well.
+    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying) {
       gameStore.setPaused(!gameStore.get().paused);
     }
   }
 
   /**
    * The ride she is on that Escape, Start, B, Backspace or the touch End ride
-   * button ends, or `null`: the Sky Cruiser (back to its station) and the park
+   * button ends, or `null`: the Sky Cruiser (back to its station), the balloon,
+   * the fireworks, the Ferris Wheel and the park
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
@@ -2284,6 +2285,7 @@ export class Game {
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
     if (this.world.train.isRiding) return this.world.train;
+    if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
     return null;
   }
 
@@ -2973,7 +2975,6 @@ export class Game {
     // has the controls: `ParkMap.press`, which refuses what the pill refuses.
     if (this.input.justPressed('map')) this.parkMap.press();
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
-    this.dexHadTheScreen = this.cuteODex.isOpen;
     if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
 
     // Mini-games run on the loop's real delta, not the frame context's: the

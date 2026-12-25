@@ -213,11 +213,11 @@ body {
    d-pad last pointed at — the one A will press — because `:focus-visible`
    follows the browser's idea of the last input, and a gamepad is not one. */
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
-  :is(button, summary, a[href], [role='button']):not(
+  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box):not(
       :disabled,
       [aria-disabled='true'],
       [data-show='false']
-    ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true'])::after {
+    ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true'], :has(> input:focus))::after {
     content: '';
     position: absolute;
     /* Just outside the button, so it reads as an outline around the thing
@@ -248,11 +248,11 @@ body {
    rectangle painted over the button, which is what the rule above would
    degrade to unsupported. */
 @supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  :is(button, summary, a[href], [role='button']):not(
+  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box):not(
       :disabled,
       [aria-disabled='true'],
       [data-show='false']
-    ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true']) {
+    ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true'], :has(> input:focus)) {
     outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
     outline-offset: calc(var(--lgp-highlight-width) * 0.7);
   }
@@ -3666,11 +3666,16 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   border-color: var(--shop-accent);
 }
 
-/* No room for the rainbow ring of the HIGHLIGHT RULE on these: a plain one. */
-:is(input, [role='slider'])[data-pad-focus='true'],
+/* The rainbow ring says it (the HIGHLIGHT RULE); the browser's own would be a second. */
+[data-pad-focus='true'],
 [role='slider']:focus-visible {
-  outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
-  outline-offset: 0.125rem;
+  outline: none;
+}
+
+.charcreate-name-box {
+  position: relative;
+  flex: 1;
+  border-radius: 999px;
 }
 
 .charcreate-name-row {
@@ -3696,67 +3701,6 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   .name-letters {
     display: none;
   }
-}
-
-.name-keyboard {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  background: rgba(74, 58, 82, 0.45);
-}
-
-.name-keyboard-card {
-  display: grid;
-  gap: 0.5rem;
-  padding: 1rem;
-  border-radius: 1.5rem;
-  background: #fffaf2;
-}
-
-.name-keyboard-name {
-  min-height: 3rem;
-  text-align: center;
-  font-size: 2rem;
-  font-weight: 800;
-  white-space: pre;
-}
-
-.name-keyboard-row {
-  display: flex;
-  justify-content: center;
-  gap: 0.5rem;
-}
-
-.name-key {
-  appearance: none;
-  width: min(3.5rem, 11.5vw);
-  height: 3.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: 1rem;
-  background: #fff;
-  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
-  color: var(--lgp-ink);
-  font: inherit;
-  font-size: 1.5rem;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.name-key:focus-visible {
-  outline: none;
-}
-
-.name-key--wide {
-  flex: 1;
-  width: auto;
-  font-size: 1.125rem;
-}
-
-.name-key--done {
-  background: #ffd84d;
 }
 
 .charcreate-swatches {
@@ -4002,6 +3946,16 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));
   gap: 0.5rem;
+}
+
+/* Wide enough for "Wheelchair", its longest word. */
+.charcreate-styles[role='tablist'] {
+  /* …but never fewer than three across on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 30%), 1fr));
+}
+
+.charcreate-styles[role='tablist'] > .charcreate-style-btn {
+  padding-inline: 0.125rem;
 }
 
 .charcreate-style-btn {

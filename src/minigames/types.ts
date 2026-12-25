@@ -86,6 +86,8 @@ export interface MiniGameContext {
    * unless it is meant to be pressed.
    */
   readonly overlay: HTMLElement;
+  /** She asked to leave: the same as the ✕. */
+  leave(): void;
   /** Call when the game is over. The framework wipes back to the park. */
   finish(result: MiniGameResult): void;
 }
