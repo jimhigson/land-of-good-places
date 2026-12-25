@@ -599,6 +599,13 @@ export class World implements GameSystem {
         drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
       },
     });
+    // The big rides' ground, before anything asks where it may stand.
+    this.groundClaims.commit('thrillRides', {
+      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
+        const plot = PARK_LAYOUT.entries.get(id);
+        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
+      }),
+    });
     const phase = decideWorldPhase(
       this.physics,
       this.groundClaims,
@@ -623,12 +630,6 @@ export class World implements GameSystem {
     // stands — everything solid and everything drawn is here but the crowd,
     // who are built after it and walk round the deck like anything else.
     // Chosen, not solved: see `balloon/placement.ts`.
-    this.groundClaims.commit('thrillRides', {
-      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
-        const plot = PARK_LAYOUT.entries.get(id);
-        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
-      }),
-    });
     const drawnPark = readDrawnPark(this);
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
