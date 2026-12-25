@@ -152,7 +152,7 @@ export class FlumeSplash {
     this.v.applyQuaternion(log.quaternion);
     this.v.toArray(this.going, i * 3);
     this.life[i] = 0;
-    this.size[i] = rng.range(0.06, 0.19) * (0.6 + 0.5 * strength);
+    this.size[i] = rng.range(0.05, 0.155) * (0.6 + 0.5 * strength);
   }
 
   private moveDrops(dt: number, up: Vector3): void {
@@ -205,9 +205,15 @@ export class FlumeSplash {
     this.wet = WET;
   }
 
+  /** She is off the ride: the next one starts dry. */
+  dryPicture(): void {
+    this.wet = 0;
+  }
+
   /** After the view is set: the drops stay on it and run down, in her own eyes only. */
   onPicture(dt: number, camera: PerspectiveCamera, hers: boolean): void {
-    this.wet = Math.max(0, this.wet - dt);
+    // They wait for her eyes: the splash itself is seen from outside.
+    if (hers) this.wet = Math.max(0, this.wet - dt);
     this.lens.visible = hers && this.wet > 0;
     if (!this.lens.visible) return;
     const gone = 1 - this.wet / WET;
@@ -238,7 +244,7 @@ function waveGeometry(): BufferGeometry {
       const t = i / long;
       const z = FLUME_LOG_HALF_LENGTH + 0.45 - t * 4.6;
       // Up fast at the nose, highest beside her, and down to nothing astern, its crest in rounded tongues.
-      const swell = Math.sin(Math.PI * t ** 0.62) ** 0.8;
+      const swell = Math.sin(Math.PI * t ** 0.62) ** 0.55;
       const tongue = Math.abs(Math.sin(t * Math.PI * 5));
       const out = FLUME_LOG_HALF_WIDTH * Math.min(1, 0.35 + t * 2.6) + t * 1.5;
       for (let j = 0; j <= tall; j += 1) {

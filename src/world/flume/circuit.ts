@@ -55,6 +55,16 @@ const EASE = 1;
 /** What the channel is there. */
 export type FlumePart = 'channel' | 'lift' | 'drop' | 'pool';
 
+/** The lift's share of its climb, `t` of the way along it: straight, and gently into it at the foot, so a log's nose is not driven into the belt. */
+function climb(t: number): number {
+  const from = 0.02;
+  const bend = 0.2;
+  const slope = 1 / (0.96 - from - bend / 2);
+  const u = t - from;
+  if (u <= 0) return 0;
+  return Math.min(1, u < bend ? (slope * u * u) / (2 * bend) : slope * (u - bend / 2));
+}
+
 /** The circuit as authored, before its joins are eased: points about 0.1 m apart, from the middle of the station. */
 function authored(): P4[] {
   const out: P4[] = [];
@@ -75,7 +85,7 @@ function authored(): P4[] {
   const W = FLUME_WATER;
   line(0, LIFT_FROM, () => FLUME_STATION_LANE, () => W);
   turn(LIFT_FROM, FLUME_STATION_LANE, FLUME_LIFT_LANE, 1, W);
-  line(LIFT_FROM, LIFT_TO, () => FLUME_LIFT_LANE, (t) => W + (FLUME_TOP - W) * Math.min(1, Math.max(0, (t - 0.05) / 0.9)));
+  line(LIFT_FROM, LIFT_TO, () => FLUME_LIFT_LANE, (t) => W + (FLUME_TOP - W) * climb(t));
   turn(LIFT_TO, FLUME_LIFT_LANE, LANE_TOP, -1, FLUME_TOP);
   line(LIFT_TO, TOP_RIGHT, (t) => LANE_TOP + WIND * Math.sin(4 * Math.PI * t) * Math.sin(Math.PI * t), () => FLUME_TOP);
   turn(TOP_RIGHT, LANE_TOP, FLUME_DROP_LANE, 1, FLUME_TOP);

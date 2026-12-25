@@ -120,7 +120,7 @@ function clearOfTheWay(q: Vector3, gap: number, except: number): boolean {
     const c = FLUME_CIRCUIT[i]!;
     const round = Math.abs(c.s - except);
     if (Math.min(round, FLUME_LENGTH - round) < 3) continue;
-    if (q.y < c.p[1] + FLUME_FLOOR - 0.4 || q.y > c.p[1] + FLUME_ENVELOPE.above + gap) continue;
+    if (q.y < c.p[1] + FLUME_FLOOR - 0.1 || q.y > c.p[1] + FLUME_ENVELOPE.above + gap) continue;
     if (Math.hypot(q.x - c.p[0], q.z - c.p[2]) < FLUME_OUTSIDE + gap) return false;
   }
   return true;
@@ -151,8 +151,8 @@ export function planTrestles(ground: (x: number, z: number) => number): readonly
   for (let i = 0; i < count; i += 1) {
     const s = FLUME_CHANNEL_FROM + ((i + 0.5) * (FLUME_CHANNEL_TO - FLUME_CHANNEL_FROM)) / count;
     let found: FlumeTrestle | null = null;
-    for (const rake of [0, 1.6, -1.6, 2.8, -2.8]) {
-      for (const shift of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) found ??= at(s + shift, rake);
+    for (const rake of [0, 1.6, -1.6, 2.8, -2.8, 3.8, -3.8]) {
+      for (const shift of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4]) found ??= at(s + shift, rake);
     }
     if (found) out.push(found);
   }

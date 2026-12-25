@@ -13,9 +13,11 @@ export interface FlumeClock {
 
 /** A log rests on the water at two places, this far each way from its middle. */
 const REST = 1.05;
+/** …and its ends reach this far, which the foot of the lift and of the drop lift it by. */
+const ENDS = 1.55;
 /** How far the water swings a log from side to side, noses it about, rolls it and lifts it. */
-const SWING = 0.1;
-const NOSE = 0.045;
+const SWING = 0.07;
+const NOSE = 0.032;
 const ROLL = 0.045;
 const BOB = 0.035;
 /** Metres over which the water's hold fades in and out at the lift and the drop. */
@@ -47,6 +49,8 @@ function drift(s: number): number {
 export function flumeCourse(clock: FlumeClock): RideCourse {
   const back: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   const front: CoursePose = { position: new Vector3(), turn: new Quaternion() };
+  const tail: CoursePose = { position: new Vector3(), turn: new Quaternion() };
+  const nose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   const way = new Vector3();
   const side = new Vector3();
   const up = new Vector3();
@@ -61,6 +65,8 @@ export function flumeCourse(clock: FlumeClock): RideCourse {
       FLUME_WAY.poseAt(distance - REST, back);
       FLUME_WAY.poseAt(distance + REST, front);
       FLUME_WAY.poseAt(distance, into);
+      FLUME_WAY.poseAt(distance - ENDS, tail);
+      FLUME_WAY.poseAt(distance + ENDS, nose);
       way.subVectors(front.position, back.position).normalize();
       side.crossVectors(Y, way).normalize();
       up.crossVectors(way, side);
@@ -71,7 +77,7 @@ export function flumeCourse(clock: FlumeClock): RideCourse {
       const { position } = into;
       position.x += ((front.position.x + back.position.x) / 2 - position.x) / 2;
       position.z += ((front.position.z + back.position.z) / 2 - position.z) / 2;
-      position.y = Math.max(position.y, (front.position.y + back.position.y) / 2);
+      position.y = Math.max(position.y, (front.position.y + back.position.y) / 2, (nose.position.y + tail.position.y) / 2);
       position.addScaledVector(side, free * SWING * drift(s));
       position.y += free * BOB * (Math.sin(s * 1.7) * 0.6 + Math.sin(t * 1.9 + s) * 0.4);
       into.turn.setFromRotationMatrix(frame.makeBasis(side, up, way));

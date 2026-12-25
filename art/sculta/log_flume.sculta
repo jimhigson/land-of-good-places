@@ -37,7 +37,7 @@ _bark = loft([(-HL, hull(HW * 0.8, SIDE + 0.06, DEEP - 0.06, 1)), (-HL + 0.45, h
 _hollow = loft([(-HL + 0.28, hull(HW - 0.2, SIDE + 0.4, SIDE + 0.4 - FEET, 0)), (HL - 0.62, hull(HW - 0.16, SIDE + 0.4, SIDE + 0.4 - FEET, 0))])
 _stub = cyl(0.13, 0.3, segs=10) | rot(0, 62, 0) | move(HW + 0.02, 0.62, SIDE - 0.14)
 # The sawn front: a whole round of the trunk, standing proud of the hull.
-FY = 0.3
+FY = 0.4
 def disc(r, k) = [(r * (1 - k * (i % 2)) * cos(2 * pi * i / 28), FY + 0.92 * r * (1 - k * (i % 2)) * sin(2 * pi * i / 28)) for i in range(28)]
 _round = extrude2d(disc(0.72, 0.03), HL - 0.4, HL - 0.05)
 log_bark = along(_bark | cut(_hollow) | add(_round)) | add(_stub)
