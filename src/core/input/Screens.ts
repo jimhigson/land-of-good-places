@@ -115,15 +115,20 @@ export class Screens {
   /** The use button, down: `InteractRouter`'s claim in the park, and A or Space here. */
   press(): void {
     if (!this.on) return;
-    const at = this.current();
+    let at = this.current();
     if (!at) {
       this.light(this.starting());
-      return;
+      // The first press only shows her where she is, unless there is one thing to press.
+      if (this.things().length > 1) return;
+      at = this.lit;
+      if (!at) return;
     }
     const working = workings.get(at);
     if (working?.press) {
       this.holding = working;
       working.press();
+      // It may have handed her on to the next thing.
+      if (document.activeElement !== at) this.light(this.current());
       return;
     }
     at.click();
@@ -230,6 +235,8 @@ export class Screens {
       const b = each.getBoundingClientRect();
       // Edge to edge the way she pushed, and how far it misses to the side.
       const ahead = dx !== 0 ? (dx > 0 ? b.left - a.right : a.left - b.right) : dy > 0 ? b.top - a.bottom : a.top - b.bottom;
+      // Sideways stays in its row; up and down may go to a row that is not in line.
+      if (dx !== 0 && (b.top >= a.bottom || b.bottom <= a.top)) continue;
       const middle = dx !== 0 ? (b.left + b.right - a.left - a.right) * dx : (b.top + b.bottom - a.top - a.bottom) * dy;
       if (middle <= 1 || ahead < -Math.min(dx !== 0 ? a.width : a.height, dx !== 0 ? b.width : b.height) / 2) continue;
       const miss =
