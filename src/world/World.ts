@@ -1,4 +1,4 @@
-import { Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
+import { Box3, Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -90,6 +90,15 @@ import { findPicnicSite } from './fireworks/site';
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
   readonly entrance?: EntranceOptions;
+}
+
+/** The round of the ferris wheel, for whatever has to see past it: its middle, and half its height. */
+function ferrisSphere(wheel: Object3D): Sphere {
+  const box = new Box3().setFromObject(wheel);
+  const sphere = box.getBoundingSphere(new Sphere());
+  // flat-ok: the wheel's own size, however it leans
+  sphere.radius = (box.max.y - box.min.y) / 2;
+  return sphere;
 }
 
 /**
@@ -593,6 +602,7 @@ export class World implements GameSystem {
       claims: this.groundClaims,
       drawn: drawnPark.drawn,
       rails: drawnPark.skyride,
+      screens: [ferrisSphere(this.anchorPlots.getGroup('ferrisWheel'))],
       targets: [
         ...lateTapTargets(this, tapZones),
         ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
@@ -1075,7 +1085,9 @@ export class World implements GameSystem {
     // at the rendered shot, not guessed in advance.
     const hideBehindKeychainView = this.keychainShop.viewOpen;
     // While the fireworks are on, the children watching them are the crowd.
-    this.npcs.group.visible = !hideBehindKeychainView && !(this.fireworks?.showing ?? false);
+    const fireworksOn = this.fireworks?.showing ?? false;
+    this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
+    this.labels.quiet = fireworksOn;
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
     this.lampPosts.setHiddenBehindView(hideBehindKeychainView);
     // Last: the arrival moves the player, and everything above has already had

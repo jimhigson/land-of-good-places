@@ -86,7 +86,7 @@ function shells(): readonly Shell[] {
     list.push({ at, kind, x: SKY_MIDDLE.x + x, y: SKY_MIDDLE.y + y, z: SKY_MIDDLE.z + z, size, ...colours });
   };
   // The first rocket, alone, as the camera settles behind their shoulders.
-  add(6.9, 'peony', 0, 2, 0, 15, { colour: COLOURS[0], second: COLOURS[1] });
+  add(6.9, 'peony', 0, 2, 0, 18, { colour: COLOURS[0], second: COLOURS[1] });
   const kinds: readonly BurstKind[] = ['peony', 'ring', 'double', 'palm', 'crackle', 'peony', 'willow', 'double'];
   // Then one every second and a bit, wandering across the sky.
   let side = 1;
@@ -95,26 +95,26 @@ function shells(): readonly Shell[] {
     // The two set pieces have the sky to themselves.
     if (SET_PIECES.some((piece) => Math.abs(piece.at - at) < 1)) continue;
     side = -side;
-    add(at, kinds[next % kinds.length]!, side * rng.range(5, 19), rng.range(-7, 8), rng.range(-9, 9), rng.range(10, 14.5));
+    add(at, kinds[next % kinds.length]!, side * rng.range(5, 19), rng.range(-7, 8), rng.range(-9, 9), rng.range(13, 18));
     next += 1;
   }
   for (const piece of SET_PIECES) add(piece.at, piece.kind, 0, 1, 0, piece.size, { colour: piece.colour, second: 0xfff0c4 });
   // The finale: faster and faster, across the whole sky…
   for (let at = FINALE_AT + 0.2, k = 0; at < LAST_BURST_AT - 1.2; at += Math.max(0.36, 0.62 - k * 0.012), k += 1) {
     side = -side;
-    add(at, kinds[(k * 3) % kinds.length]!, side * rng.range(3, 25), rng.range(-9, 10), rng.range(-11, 11), rng.range(11, 16));
+    add(at, kinds[(k * 3) % kinds.length]!, side * rng.range(3, 25), rng.range(-9, 10), rng.range(-11, 11), rng.range(14, 20));
   }
   // …and one last curtain of gold, right across it.
   for (const [k, x] of [-24, -12, 0, 12, 24].entries()) {
-    add(LAST_BURST_AT - 0.5 + Math.abs(k - 2) * 0.18, 'willow', x, 5 - Math.abs(k - 2) * 1.5, 0, 17, { colour: GOLD, second: 0xfff0c4 });
+    add(LAST_BURST_AT - 0.5 + Math.abs(k - 2) * 0.18, 'willow', x, 5 - Math.abs(k - 2) * 1.5, 0, 21, { colour: GOLD, second: 0xfff0c4 });
   }
   return list.sort((a, b) => a.at - b.at);
 }
 
 /** The heart and the star, each over the children's shoulders with nothing else beside it. */
 const SET_PIECES = [
-  { at: shotStart(5) + 1.2, kind: 'heart', size: 13, colour: 0xff7ab8 },
-  { at: shotStart(8) + 1.1, kind: 'star', size: 14, colour: 0xffd45e },
+  { at: shotStart(5) + 1.2, kind: 'heart', size: 17, colour: 0xff7ab8 },
+  { at: shotStart(8) + 1.1, kind: 'star', size: 18, colour: 0xffd45e },
 ] as const;
 
 export const SHELLS: readonly Shell[] = shells();

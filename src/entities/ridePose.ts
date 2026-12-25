@@ -779,8 +779,9 @@ export function applyFireworksPose(model: RidePoseTarget, elapsed: number, postu
       return;
     case 'pointing':
       // One arm up at the sky, jabbing at it a little; the other in her lap.
-      model.rightArm.rotation.x = -2.2 + Math.sin(elapsed * 5) * 0.08;
-      model.rightArm.rotation.z = -0.12;
+      // Out to the side, here and in the cheer: straight up, a short arm is lost inside her head.
+      model.rightArm.rotation.x = -2.3 + Math.sin(elapsed * 5) * 0.08;
+      model.rightArm.rotation.z = 0.95 + Math.sin(elapsed * 5) * 0.12;
       return;
     case 'clapping': {
       // Hands out in front, together and apart.
@@ -795,18 +796,18 @@ export function applyFireworksPose(model: RidePoseTarget, elapsed: number, postu
       // Both hands up by her cheeks, head back.
       model.leftArm.rotation.x = -2.05;
       model.rightArm.rotation.x = -2.05;
-      model.leftArm.rotation.z = 0.5;
-      model.rightArm.rotation.z = -0.5;
+      model.leftArm.rotation.z = -0.35;
+      model.rightArm.rotation.z = 0.35;
       model.head.rotation.x = GAZE_CHIN - 0.12;
       model.head.rotation.z = 0;
       return;
     case 'cheering': {
       // Both arms thrown up and waving, rocking side to side.
-      const wave = Math.sin(elapsed * 9) * 0.2;
+      const wave = Math.sin(elapsed * 9) * 0.28;
       model.leftArm.rotation.x = -2.75;
       model.rightArm.rotation.x = -2.75;
-      model.leftArm.rotation.z = -0.3 + wave;
-      model.rightArm.rotation.z = 0.3 + wave;
+      model.leftArm.rotation.z = -0.95 + wave;
+      model.rightArm.rotation.z = 0.95 + wave;
       model.body.rotation.z = Math.sin(elapsed * 4.5) * 0.06;
       return;
     }

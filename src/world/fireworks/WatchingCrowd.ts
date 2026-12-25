@@ -1,3 +1,4 @@
+import { Quaternion } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { CROWD_BACKPACK_KINDS } from '../../art/models/backpacks';
 import { CROWD_HAIR_STYLES } from '../../art/models/hair';
@@ -33,6 +34,8 @@ interface Watcher {
   readonly phase: number;
   /** 0..1, hers for the whole show: who jumps, and who does what. */
   readonly keen: number;
+  /** How she stands on the ground there: a posture writes the root's angles, so it is put back after each. */
+  readonly turn: Quaternion;
   mood: FireworksPosture | null;
 }
 
@@ -70,7 +73,7 @@ export class WatchingCrowd {
       // Nobody stands quite square to the show.
       faceOnGround(root, place.facing + (standing ? rng.range(-0.22, 0.22) : 0));
       avatar.setExpression('happy');
-      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), mood: null });
+      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), turn: root.quaternion.clone(), mood: null });
     });
   }
 
@@ -93,6 +96,7 @@ export class WatchingCrowd {
         avatar.setExpression(mood === 'gasping' || mood === 'gazing' ? 'neutral' : 'happy');
       }
       applyFireworksPose(rig, elapsed + phase, mood);
+      rig.root.quaternion.copy(watcher.turn);
       if (avatar.wheelchair) sitLegsInWheelchair(rig);
       else if (standing) {
         const jumps = keen < shot.jumping ? Math.abs(Math.sin((elapsed + phase) * Math.PI * JUMPS_A_SECOND)) : 0;

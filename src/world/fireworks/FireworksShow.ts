@@ -45,8 +45,10 @@ const EVENING = 0.71;
 const FOG_NEAR = 130;
 const FOG_FAR = 520;
 /** The bursts' light on the park: the most of it, and how slowly it comes and goes, seconds. */
-const GLOW_MOST = 0.55;
+const GLOW_MOST = 0.85;
 const GLOW_SLOWNESS = 0.55;
+/** …and how much light there always is once it is dark, so the children's faces are never lost. */
+const GLOW_LEAST = 0.62;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -67,6 +69,8 @@ type Phase = 'idle' | 'starting' | 'on' | 'leaving';
 export class FireworksShow implements GameSystem {
   readonly name = 'fireworks';
   readonly group = new Group();
+  /** The children and the sparks: nothing until the first show, and drawn only during one. */
+  readonly stage = new Group();
   readonly area: PicnicArea;
   /** The one camera the show is seen through: it is moved, cut and lensed, never swapped. */
   readonly camera = new PerspectiveCamera(60, 1, 0.1, 700);
@@ -102,7 +106,9 @@ export class FireworksShow implements GameSystem {
     this.dayNight = dayNight;
     this.area = new PicnicArea(physics, site);
     this.group.name = 'fireworks';
-    this.group.add(this.area.group);
+    this.stage.name = 'fireworks:stage';
+    this.stage.visible = false;
+    this.group.add(this.area.group, this.stage);
     this.frame = this.area.frame();
     this.camera.name = 'fireworks:camera';
     this.camera.up.setFromMatrixColumn(this.frame, 1);
@@ -129,7 +135,7 @@ export class FireworksShow implements GameSystem {
 
   /** True while the show is what is on the screen: the park's own children are off it. */
   get showing(): boolean {
-    return this.phase !== 'idle' && this.crowd !== null && this.crowd.group.visible;
+    return this.phase !== 'idle' && this.stage.visible;
   }
 
   /** Where the show has got to, for an instrument: seconds in, and the shot's kind. */
@@ -162,7 +168,7 @@ export class FireworksShow implements GameSystem {
         reachX: site.x,
         reachZ: site.z,
         verb: 'Watch',
-        highlight: highlightObject(this.area.group),
+        highlight: highlightObject(this.area.tables),
         actions: () => pressAction('Watch Fireworks', () => void this.requestWatch(), undefined, WATCH_THING),
       },
     ];
@@ -222,11 +228,10 @@ export class FireworksShow implements GameSystem {
       this.sparks.mesh.matrixAutoUpdate = false;
       this.sparks.mesh.matrix.copy(this.frame);
       this.sparks.mesh.matrixWorldNeedsUpdate = true;
-      this.group.add(this.crowd.group, this.sparks.mesh);
+      this.stage.add(this.crowd.group, this.sparks.mesh);
       this.sparks.setLens(MathUtils.degToRad(this.camera.fov), this.viewHeight);
     }
-    this.crowd.group.visible = true;
-    this.sparks.mesh.visible = true;
+    this.stage.visible = true;
     const { herSeat, petPlaces } = this.area;
     player.setRidePose(herSeat.x, herSeat.y, herSeat.z, herSeat.facing);
     player.ridePosture = 'gazing';
@@ -249,8 +254,7 @@ export class FireworksShow implements GameSystem {
     if (this.phase !== 'leaving') return;
     this.phase = 'idle';
     this.dayNight.setShowLook(null);
-    if (this.crowd) this.crowd.group.visible = false;
-    if (this.sparks) this.sparks.mesh.visible = false;
+    this.stage.visible = false;
   }
 
   update(context: FrameContext): void {
@@ -332,7 +336,7 @@ export class FireworksShow implements GameSystem {
     }
     const step = 1 - Math.exp(-dt / GLOW_SLOWNESS);
     const most = this.clock > LAST_BURST_AT + SHELL_LIGHT ? 0 : GLOW_MOST;
-    this.look.glow += (Math.min(1, wanted * 0.6) * most - this.look.glow) * step;
+    this.look.glow += (Math.max(GLOW_LEAST, Math.min(1, wanted * 0.6) * most) - this.look.glow) * step;
     if (latest >= 0) this.look.glowColour.lerp(this.shellColour.setHex(SHELLS[latest]!.colour), step);
   }
 

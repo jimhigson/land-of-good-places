@@ -218,6 +218,9 @@ export class FoliageFade implements GameSystem {
     }
   }
 
+  /** Nothing fades while this is set: the shot is not about her (the fireworks' drones fly over the castle). */
+  resting = false;
+
   update(context: FrameContext): void {
     const { dt, playerPosition } = context;
     const occluders = this.scenery.foliageOccluders;
@@ -379,6 +382,7 @@ export class FoliageFade implements GameSystem {
     z: number,
     radius: number,
   ): boolean {
+    if (this.resting) return false;
     const abx = player.x - camera.x;
     const aby = player.y - camera.y;
     const abz = player.z - camera.z;

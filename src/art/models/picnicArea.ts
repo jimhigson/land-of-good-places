@@ -58,6 +58,8 @@ export function createPicnicPiece(piece: PicnicPiece): Group {
     const material: MeshToonMaterial = toonMaterial(style.colour, style.glows ? { emissive: style.colour, emissiveIntensity: 0.55 } : {});
     const mesh = solid(new Mesh(part.geometry, material));
     mesh.name = name;
+    // Sculta's normals are split at hard edges; her rainbow outline wants them joined.
+    mesh.userData['smoothShell'] = true;
     mesh.position.copy(part.position);
     mesh.quaternion.copy(part.quaternion);
     mesh.scale.copy(part.scale);

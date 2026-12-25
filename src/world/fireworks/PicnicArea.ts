@@ -64,10 +64,12 @@ export interface PicnicSeat extends PicnicPlace {
 }
 
 /** Between a bench's outer edge and her feet when she gets up off it, metres. */
-const STAND_OFF = 0.85;
+const STAND_OFF = 0.87;
 
 export class PicnicArea {
   readonly group = new Group();
+  /** The tables, which her rainbow outlines when the fireworks are hers to watch. */
+  readonly tables = new Group();
   readonly site: PicnicSite;
   readonly seats: readonly PicnicSeat[];
   /** Where children stand to watch; the first three have the room round them a wheelchair wants. */
@@ -80,13 +82,14 @@ export class PicnicArea {
   constructor(physics: Physics, site: PicnicSite) {
     this.site = site;
     this.group.name = 'fireworksPicnic';
+    this.group.add(this.tables);
     const { layout } = site;
     const put = (piece: PicnicPiece, spot: Spot, turn = 0): Object3D => {
       const root = createPicnicPiece(piece);
       const { x, z } = this.at(spot);
       root.position.set(x, terrainHeight(x, z), z);
       faceOnGround(root, site.facing + turn);
-      this.group.add(root);
+      (piece === 'table' ? this.tables : this.group).add(root);
       this.makeSolid(physics, root);
       return root;
     };

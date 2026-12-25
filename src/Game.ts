@@ -1384,6 +1384,7 @@ export class Game {
         this.transitions.irisWipe(() => {
           cut();
           this.cameraOverride = on && fireworks.isRiding ? fireworks.camera : null;
+          this.foliageFade.resting = this.cameraOverride !== null;
           if (!on) this.camera.snapToPlayer(this.player.position);
         });
       };

@@ -37,16 +37,16 @@ export function frameShot(shot: Shot, u: number, eye: Vector3, aim: Vector3): nu
 function shoulder(take: number, u: number, eye: Vector3, aim: Vector3): number {
   switch (take) {
     case 0:
-      eye.set(lerp(0.35, -0.35, u), 2.55, lerp(-2.6, -2.3, u));
-      aim.set(0, 18, 40);
+      eye.set(lerp(0.35, -0.35, u), 2.9, lerp(-3.4, -3.0, u));
+      aim.set(0, 16.5, 40);
       return 62;
     case 1:
-      eye.set(lerp(-3.4, -2.7, u), 2.6, -2.7);
-      aim.set(0, 18.5, 42);
+      eye.set(lerp(-3.4, -2.7, u), 2.85, -3.1);
+      aim.set(0, 16.5, 42);
       return 60;
     default:
-      eye.set(lerp(3.2, 2.4, u), 2.6, -2.7);
-      aim.set(0, 18.5, 42);
+      eye.set(lerp(3.2, 2.4, u), 2.85, -3.1);
+      aim.set(0, 16.5, 42);
       return 60;
   }
 }
@@ -55,21 +55,21 @@ function reaction(take: number, u: number, eye: Vector3, aim: Vector3): number {
   switch (take) {
     case 0:
       // All of them, from the front.
-      eye.set(lerp(1.4, 0.4, u), 2.5, lerp(8.6, 7.8, u));
+      eye.set(lerp(1.4, 0.4, u), 2.7, lerp(9.4, 8.4, u));
       aim.set(0, 1.0, 0);
       return 46;
     case 1:
       // Her, and her pets in front of her.
-      eye.set(lerp(1.0, 0.5, u), 1.75, 4.6);
-      aim.set(0.45, 1.05, 1.1);
-      return 42;
+      eye.set(lerp(0.02, -0.16, u), 1.9, 3.2);
+      aim.set(0.25, 1.15, 1.0);
+      return 58;
     case 2:
       // Along the front row, low.
-      eye.set(lerp(-5.2, -4.4, u), 1.7, 5.6);
+      eye.set(lerp(-3.9, -3.2, u), 1.8, 6.2);
       aim.set(lerp(-1.4, -0.4, u), 1.2, 1.9);
       return 44;
     default:
-      eye.set(lerp(4.6, 3.6, u), 2.1, lerp(6.6, 6.9, u));
+      eye.set(lerp(3.5, 2.8, u), 2.1, lerp(6.6, 6.9, u));
       aim.set(lerp(0.8, 0, u), 1.15, 0.8);
       return 46;
   }

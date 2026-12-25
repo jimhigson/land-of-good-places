@@ -1,10 +1,15 @@
+import { Object3D, Ray, type Sphere, Vector3 } from 'three';
 import type { GroundClaims } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
+import { angleDelta } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import type { ObstacleTops } from '../balloon/flight';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
-import { groundRadiusAt } from '../terrain';
+import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
+import { groundRadiusAt, liftFromGround } from '../terrain';
+import { faceOnGround } from '../up';
+import { SKY_MIDDLE } from './programme';
 import { PICNIC_LAYOUTS, type PicnicLayout } from './picnicPlan';
 
 /**
@@ -38,8 +43,8 @@ const LONGEST_WALK_IN = 26;
 const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
 /** The share of the way out to the wall it likes best: out from the middle, so the park lies in front of the tables. */
 const BEST_SHARE = 0.68;
-/** Seen from a bench, anything standing higher than this in front hides the fireworks, radians. */
-const CLEAR_ABOVE = 0.2;
+/** What a sky wholly hidden behind the castle costs a spot: more than anything else about it can. */
+const HIDDEN_COST = 60;
 
 export interface PicnicSite {
   readonly x: number;
@@ -54,12 +59,16 @@ export interface PicnicAsk {
   readonly claims: GroundClaims | null;
   readonly drawn: ObstacleTops;
   readonly targets: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[];
+  /** Big things to see round that a ray slips through the middle of: the ferris wheel. */
+  readonly screens: readonly Sphere[];
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
 
 export interface PicnicSearch {
   readonly site: PicnicSite | null;
+  /** How much of the fireworks' sky is hidden from the benches, 0..1. */
+  readonly hidden: number;
   readonly refusals: Readonly<Record<string, number>>;
 }
 
@@ -75,6 +84,7 @@ function search(ask: PicnicAsk): PicnicSearch {
   const extent = PARK_BOUNDARY.extent;
   for (const layout of PICNIC_LAYOUTS) {
     let best: PicnicSite | null = null;
+    let bestHidden = 1;
     let bestScore = Number.POSITIVE_INFINITY;
     for (let x = Math.ceil(extent.minX / GRID) * GRID; x <= extent.maxX; x += GRID) {
       for (let z = Math.ceil(extent.minZ / GRID) * GRID; z <= extent.maxZ; z += GRID) {
@@ -92,17 +102,18 @@ function search(ask: PicnicAsk): PicnicSearch {
           refusals['no way in from a path'] = (refusals['no way in from a path'] ?? 0) + 1;
           continue;
         }
-        const facing = Math.atan2(-x, -z);
-        const score = far + walk * 0.35 + hidden(ask, layout, x, z, facing) * 1.5;
+        const { facing, hidden } = bestView(ask, x, z);
+        const score = far + walk * 0.35 + hidden * HIDDEN_COST + Math.abs(angleDelta(Math.atan2(-x, -z), facing)) * TURN_COST;
         if (score < bestScore) {
           bestScore = score;
           best = { x, z, facing, layout };
+          bestHidden = hidden;
         }
       }
     }
-    if (best) return { site: best, refusals };
+    if (best) return { site: best, hidden: bestHidden, refusals };
   }
-  return { site: null, refusals };
+  return { site: null, hidden: 1, refusals };
 }
 
 /** Why `layout` may not stand at (x, z), or null if it may. */
@@ -123,6 +134,10 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
     if (Math.abs(groundRadiusAt(x + Math.sin(a) * radius, z + Math.cos(a) * radius) - middle) > MOST_UNEVEN) return 'not level';
   }
   if (!ask.physics.groundClear(x, z, radius, COLUMN)) return 'something solid on it';
+  // And bit by bit: a thin floor laid on the grass (the water fight's lawn) can lie wholly inside the big column, meeting none of its sides.
+  for (const spot of across(radius)) {
+    if (!ask.physics.groundClear(x + spot.x, z + spot.z, 1, 2)) return 'something solid on it';
+  }
   // Drawn but not solid — a string of lights — may hang over the tables, as
   // long as it is over everybody's head and the cameras'.
   for (const spot of across(layout.radius)) {
@@ -157,18 +172,69 @@ function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): num
   return shortest;
 }
 
-/** How much of the sky the fireworks fill is hidden from the benches by what stands in front of them, 0..~6. */
-function hidden(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number, facing: number): number {
-  const eye = groundRadiusAt(x, z) + 1.4;
-  let total = 0;
-  for (const across of [-4, 0, 4]) {
-    let steepest = 0;
-    for (let ahead = layout.radius + 2; ahead < 34; ahead += 3) {
-      const px = x + Math.sin(facing) * ahead + Math.cos(facing) * across;
-      const pz = z + Math.cos(facing) * ahead - Math.sin(facing) * across;
-      steepest = Math.max(steepest, Math.atan2(ask.drawn.topNear(px, pz, 1) - eye, ahead));
+/** The ways the benches may face, off straight in at the middle of the park, radians, best first. */
+const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4] as const;
+/** What a turn off straight in costs, a radian. */
+const TURN_COST = 1.6;
+
+/** The way to face for the clearest sky over the park, and how much of it is still hidden, 0..1. */
+function bestView(ask: PicnicAsk, x: number, z: number): { facing: number; hidden: number } {
+  const straightIn = Math.atan2(-x, -z);
+  let best = { facing: straightIn, hidden: Number.POSITIVE_INFINITY };
+  let bestCost = Number.POSITIVE_INFINITY;
+  for (const turn of TURNS) {
+    const hidden = hiddenSky(ask, x, z, straightIn + turn);
+    const cost = hidden * HIDDEN_COST + Math.abs(turn) * TURN_COST;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = { facing: straightIn + turn, hidden };
     }
-    total += Math.max(0, steepest - CLEAR_ABOVE) * 8;
   }
-  return total;
+  return best;
 }
+
+/**
+ * How much of the sky the fireworks fill is behind something solid, seen from
+ * the benches: a ray to each of a spread of points over it
+ * (`programme.ts`'s `SKY_MIDDLE`, and a burst's width round it).
+ */
+function hiddenSky(ask: PicnicAsk, x: number, z: number, facing: number): number {
+  const { physics } = ask;
+  liftFromGround(x, z, EYES, _eye);
+  _stand.position.copy(_eye);
+  faceOnGround(_stand, facing);
+  _stand.updateMatrixWorld(true);
+  let hidden = 0;
+  let asked = 0;
+  for (const [across, share] of SKY_ACROSS) {
+    for (const [up, weight] of SKY_UP) {
+      _way.set(SKY_MIDDLE.x + across, SKY_MIDDLE.y + up - EYES, SKY_MIDDLE.z).applyMatrix4(_stand.matrixWorld).sub(_eye);
+      const reach = _way.length();
+      _way.divideScalar(reach);
+      const hit = physics.world.castRay(
+        new physics.R.Ray({ x: _eye.x, y: _eye.y, z: _eye.z }, { x: _way.x, y: _way.y, z: _way.z }),
+        reach,
+        true,
+        physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+        undefined,
+        undefined,
+        undefined,
+        (collider) => physics.infoOf(collider)?.what !== PARK_EDGE_SOLID,
+      );
+      asked += share * weight;
+      _sight.set(_eye, _way);
+      if (hit || ask.screens.some((screen) => _sight.intersectsSphere(screen))) hidden += share * weight;
+    }
+  }
+  return hidden / asked;
+}
+
+/** A child's eyes on a bench, metres over the lawn. */
+const EYES = 1.6;
+/** Where across and how far up the fireworks' sky the rays go, metres from its middle, and what each is worth. */
+const SKY_ACROSS = [[-20, 0.6], [-10, 1], [0, 1.4], [10, 1], [20, 0.6]] as const;
+const SKY_UP = [[-22, 0.7], [-13, 1], [0, 1.2], [10, 0.8]] as const;
+const _eye = /* @__PURE__ */ new Vector3();
+const _sight = /* @__PURE__ */ new Ray();
+const _way = /* @__PURE__ */ new Vector3();
+const _stand = /* @__PURE__ */ new Object3D();

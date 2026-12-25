@@ -55,8 +55,8 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
       { x: -4.05, z: 0.2 },
       { x: 0, z: 0.2 },
       { x: 4.05, z: 0.2 },
-      { x: -2.05, z: -3.75 },
-      { x: 2.05, z: -3.75 },
+      { x: -2.05, z: -4.05 },
+      { x: 2.05, z: -4.05 },
     ],
     lanterns: [
       { x: -5.35, z: -2.6 },
@@ -73,7 +73,7 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
     standing: [
       { x: -2.02, z: 0.3 },
       { x: 2.02, z: 0.3 },
-      { x: 0, z: -3.6 },
+      { x: 0, z: -3.9 },
       { x: -4.3, z: -3.5 },
       { x: 4.3, z: -3.5 },
       { x: -5.0, z: -1.95 },
@@ -90,8 +90,8 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
       { x: 1.0, z: 3.4 },
       { x: 2.2, z: 2.8 },
       { x: 3.7, z: 2.6 },
-      { x: -1.6, z: -5.8 },
-      { x: 1.6, z: -5.8 },
+      { x: -1.7, z: -6.15 },
+      { x: 1.7, z: -6.15 },
     ],
   },
   {

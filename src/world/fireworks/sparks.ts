@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  DoubleSide,
   Color,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -88,7 +89,8 @@ const VERTEX = /* glsl */ `
     // White-hot as it lights, its own colour, then the shell's second one as it dies.
     vec3 colour = mix(vec3(1.0, 0.96, 0.86), aColour, smoothstep(0.0, 0.14, burnt));
     colour = mix(colour, aSecond, smoothstep(0.55, 0.9, burnt));
-    float bright = smoothstep(0.0, 0.03, burnt) * pow(1.0 - burnt, 1.15);
+    // Dimmest where they are all still on top of one another.
+    float bright = mix(0.12, 1.0, smoothstep(0.0, 0.16, burnt)) * (1.0 - smoothstep(0.45, 1.0, burnt));
     float glitter = 0.5 + 0.5 * sin(uTime * 26.0 + aLook.z * 40.0);
     bright *= mix(1.0, glitter, step(0.001, aLook.z) * smoothstep(0.35, 0.6, burnt));
     vColour = colour * bright;
@@ -283,6 +285,7 @@ export function buildSparks(shells: readonly Shell[]): Sparks {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
+    side: DoubleSide,
   });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'fireworks:sparks';

@@ -165,6 +165,8 @@ export class LabelManager {
   private readonly accepted: Entry[] = [];
   private readonly contenders: Entry[] = [];
   private readonly itemBest = new Map<string, Entry>();
+  /** No label is drawn at all while this is set: a scene is on (the fireworks). */
+  quiet = false;
   private clock = 0;
   private nextSeq = 0;
 
@@ -218,7 +220,7 @@ export class LabelManager {
 
     // 1 — who wants to be drawn, and where.
     for (const entry of this.entries) {
-      entry.wanted = entry.label.measure(view, entry.rect) && onScreen(entry.rect, view);
+      entry.wanted = !this.quiet && entry.label.measure(view, entry.rect) && onScreen(entry.rect, view);
       entry.verdict = 'unwanted';
     }
 
