@@ -60,7 +60,7 @@ const FLOOR_COS = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
 const _up = /* @__PURE__ */ new Vector3();
 
 /** A growable typed buffer. */
-class Grow<T extends Float64Array | Int32Array | Uint8Array> {
+class Grow<T extends Float32Array | Int32Array | Uint8Array> {
   data: T;
   length = 0;
   private readonly make: (n: number) => T;
@@ -70,8 +70,14 @@ class Grow<T extends Float64Array | Int32Array | Uint8Array> {
   }
   room(n: number): void {
     if (this.length + n <= this.data.length) return;
-    let size = this.data.length * 2;
-    while (size < this.length + n) size *= 2;
+    this.resize(Math.ceil(Math.max(this.data.length * 1.5, this.length + n)));
+  }
+  /** Gives back the room a whole read grew and did not use, but for a little: the park's shapes were a quarter slack. */
+  trim(): void {
+    const size = Math.max(1024, Math.ceil(this.length * 1.05));
+    if (size < this.data.length) this.resize(size);
+  }
+  private resize(size: number): void {
     const next = this.make(size);
     next.set(this.data.subarray(0, this.length) as never);
     this.data = next;
@@ -85,7 +91,12 @@ class Grow<T extends Float64Array | Int32Array | Uint8Array> {
   }
 }
 
-const f64 = (n: number): Float64Array => new Float64Array(n);
+/**
+ * Single floats, as the engine's own vertices are: the park's shapes are
+ * 130,000 pieces and 160,000 floors, 80 MB of the phone's memory in doubles,
+ * and a coordinate 300 m out is still good to a sixtieth of a millimetre.
+ */
+const f32 = (n: number): Float32Array => new Float32Array(n);
 const i32 = (n: number): Int32Array => new Int32Array(n);
 const u8 = (n: number): Uint8Array => new Uint8Array(n);
 
@@ -105,7 +116,8 @@ interface Block {
  * across), its vertices `(a, b, h)` at `verts[vertFrom[p] * 3 ..]`, its edges
  * (pairs of its own vertex numbers) at `edges[edgeFrom[p] * 2 ..]`, its extent
  * in its own frame at `extent[p * 6 ..]` (a, a, b, b, h, h: min and max), and
- * its plan extent at `plan[p * 4 ..]`. A floor `f` is a world triangle at
+ * its plan extent at `plan[p * 4 ..]`. Every sheet's edges are the same three,
+ * written once. A floor `f` is a world triangle at
  * `floor[f * 9 ..]` with its plan extent at `floorPlan[f * 4 ..]`.
  */
 export class RouteShapes {
@@ -128,17 +140,17 @@ export class RouteShapes {
 
   readonly kind = new Grow(u8);
   readonly live = new Grow(u8);
-  readonly frame = new Grow(f64);
-  readonly extent = new Grow(f64);
-  readonly plan = new Grow(f64);
+  readonly frame = new Grow(f32);
+  readonly extent = new Grow(f32);
+  readonly plan = new Grow(f32);
   readonly vertFrom = new Grow(i32);
   readonly vertCount = new Grow(i32);
-  readonly verts = new Grow(f64);
+  readonly verts = new Grow(f32);
   readonly edgeFrom = new Grow(i32);
   readonly edgeCount = new Grow(i32);
   readonly edges = new Grow(i32);
-  readonly floor = new Grow(f64);
-  readonly floorPlan = new Grow(f64);
+  readonly floor = new Grow(f32);
+  readonly floorPlan = new Grow(f32);
   readonly floorLive = new Grow(u8);
   /**
    * Per piece: 1 when it is an **upright prism** in its own frame — every
@@ -158,7 +170,7 @@ export class RouteShapes {
   /** Per solid piece: its whole outline seen from above, `(a, b)` points at `hulls[hullFrom[p] * 2 ..]`, `hullCount[p]` of them. */
   readonly hullFrom = new Grow(i32);
   readonly hullCount = new Grow(i32);
-  readonly hulls = new Grow(f64);
+  readonly hulls = new Grow(f32);
 
   private readonly blocks = new Map<number, Block>();
   private readonly pieceTiles = new Map<number, number[]>();
@@ -198,6 +210,7 @@ export class RouteShapes {
       physics.world.forEachCollider((collider) => {
         if (isStill(collider)) this.read(collider);
       });
+      for (const grow of this.buffers()) grow.trim();
     }
     this.revision = physics.revision;
   }
@@ -209,10 +222,16 @@ export class RouteShapes {
    */
   epoch = 0;
 
+  private buffers(): Grow<Float32Array | Int32Array | Uint8Array>[] {
+    return [this.kind, this.live, this.floored, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls];
+  }
+
   private clear(): void {
     this.epoch += 1;
     this.cuts.clear();
-    for (const grow of [this.kind, this.live, this.floored, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls]) grow.clear();
+    for (const grow of this.buffers()) grow.clear();
+    // A sheet's edges: its three sides, whichever sheet it is.
+    for (const corner of [0, 1, 1, 2, 2, 0]) this.edges.push(corner);
     this.blocks.clear();
     this.pieceTiles.clear();
     this.floorTiles.clear();
@@ -391,11 +410,11 @@ export class RouteShapes {
     plan[3] = -Infinity;
   }
 
-  private endPiece(p: number, vertices: number, edgesFrom: number): void {
+  private endPiece(p: number, vertices: number, edgesFrom: number, edges: number): void {
     this.vertCount.push(vertices);
     this.readOutline(p, vertices);
     this.edgeFrom.push(edgesFrom);
-    this.edgeCount.push(this.edges.length / 2 - edgesFrom);
+    this.edgeCount.push(edges);
     for (let i = 0; i < 6; i += 1) this.extent.push(this.box[i] ?? 0);
     for (let i = 0; i < 4; i += 1) this.plan.push(this.planBox[i] ?? 0);
     this.index(this.pieceTiles, p, this.planBox[0] ?? 0, this.planBox[1] ?? 0, this.planBox[2] ?? 0, this.planBox[3] ?? 0);
@@ -453,14 +472,7 @@ export class RouteShapes {
     this.pushVert(p, ax, ay, az, this.box, this.planBox);
     this.pushVert(p, bx, by, bz, this.box, this.planBox);
     this.pushVert(p, cx, cy, cz, this.box, this.planBox);
-    const edgesFrom = this.edges.length / 2;
-    this.edges.push(0);
-    this.edges.push(1);
-    this.edges.push(1);
-    this.edges.push(2);
-    this.edges.push(2);
-    this.edges.push(0);
-    this.endPiece(p, 3, edgesFrom);
+    this.endPiece(p, 3, 0, 3);
   }
 
   private addSolid(points: Float64Array, faces: Uint32Array | null, mx: number, my: number, mz: number, kind: number): void {
@@ -491,7 +503,7 @@ export class RouteShapes {
         }
       }
     }
-    this.endPiece(p, count, edgesFrom);
+    this.endPiece(p, count, edgesFrom, this.edges.length / 2 - edgesFrom);
   }
 
   private addFloor(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number): void {
@@ -632,7 +644,7 @@ export class RouteShapes {
    * 5, the hulls were 12 of a whole lay's 54 ms. Piece numbers are never
    * reused until {@link clear}, which empties this too.
    */
-  cutOf(p: number, bucket: number, step: number, span: number): Float64Array {
+  cutOf(p: number, bucket: number, step: number, span: number): Float32Array {
     let bySpan = this.cuts.get(span);
     if (!bySpan) {
       bySpan = new Map();
@@ -643,14 +655,14 @@ export class RouteShapes {
     if (!cut) {
       if (bySpan.size >= CUTS_KEPT) bySpan.clear();
       const n = this.bandOutline(p, bucket * step, bucket * step + span);
-      cut = this.outline.slice(0, n * 2);
+      cut = Float32Array.from(this.outline.subarray(0, n * 2));
       bySpan.set(key, cut);
     }
     return cut;
   }
 
   /** {@link cutOf}'s keep: per band span, per piece and bucket. */
-  private readonly cuts = new Map<number, Map<number, Float64Array>>();
+  private readonly cuts = new Map<number, Map<number, Float32Array>>();
 }
 
 /** Room per piece in {@link RouteShapes.cutOf}'s keys: buckets of a piece's own height either side of nought. */
@@ -721,7 +733,7 @@ function convexHull(pts: Float64Array, n: number, out: Float64Array): number {
  * **How far the point `(x, y)` is from the convex polygon** of `n` points in
  * `poly` (anticlockwise; 1 is a point, 2 a segment): 0 inside it.
  */
-export function distanceToOutline(x: number, y: number, poly: Float64Array, n: number, from = 0): number {
+export function distanceToOutline(x: number, y: number, poly: Float32Array, n: number, from = 0): number {
   if (n <= 0) return Infinity;
   const o = from * 2;
   if (n === 1) return Math.hypot(x - (poly[o] ?? 0), y - (poly[o + 1] ?? 0));
