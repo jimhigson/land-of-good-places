@@ -17,13 +17,18 @@ import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
 import {
   STATION_HEIGHT,
+  STATION_PLATFORM_HALF_LENGTH,
   STATION_PLATFORM_INNER_X,
   STATION_PLATFORM_OUTER_X,
 } from './cruiserStationDimensions';
 import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
+  SIDE_SIGN,
   STATION_DOOR,
   STATION_ENTRY_SPOT,
+  STATION_LIFT,
+  STATION_RISER,
+  STATION_SIDES,
   STATION_WAY_OUT,
   STATION_FOOT,
   STATION_STAIRS_TOP,
@@ -71,6 +76,9 @@ import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import type { Physics } from '../../physics/Physics';
+import type { RideLifts } from '../lift/RideLifts';
+import type { RideLift } from '../lift/RideLift';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 
@@ -366,6 +374,8 @@ export interface CoasterOptions {
    * already keeps for it. See `pylons.ts`'s search for why it needs one.
    */
   readonly clearTreesNear: (x: number, z: number, radius: number) => number;
+  /** Where the station's lifts are kept (`World.rideLifts`): one beside each platform's stairs. */
+  readonly lifts: RideLifts;
 }
 
 export class Coaster implements GameSystem {
@@ -467,6 +477,8 @@ export class Coaster implements GameSystem {
   private stationFrame: StationFrame | null = null;
   /** The station as built — its gate — or null with no station. */
   private station: BuiltCruiserStation | null = null;
+  /** Each platform's lift, with the station (`lift/RideLift.ts`). */
+  readonly lifts: Partial<Record<StationSide, RideLift>> = {};
   /**
    * She is leaving the ride: on the exit platform, or just through its gate.
    * The one-way gate opens for her only then (Jim, 17 Dec 2026: *"the exit
@@ -528,6 +540,12 @@ export class Coaster implements GameSystem {
       this.stationFrame = new StationFrame(this.stationPose.x, this.stationBase(), this.stationPose.z);
       this.station = buildCruiserStation(physics, this.route, this.stationPose);
       this.group.add(this.station.root);
+      // A lift off each platform's far end, for anyone the stairs are not the
+      // way up for (Jim, 19 Dec 2026) — built with the station, so a pylon
+      // searched after it keeps off the shaft too.
+      for (const side of STATION_SIDES) {
+        this.lifts[side] = physics.ownedBy('sky cruiser', () => options.lifts.build(physics, this.liftSite(side)));
+      }
       // The crowd's riders, up its stairs and back down them (Jim, 17 Dec 2026).
       this.riders = new CruiserRiders({
         floorAt: (x, z, into) => this.stationFloor(x, z, into),
@@ -537,6 +555,7 @@ export class Coaster implements GameSystem {
         mayClaim: (car, seat) => this.mayClaim(car, seat),
         herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
         seatTurn: (car, seat, into) => this.seatTurn(car, seat, into),
+        lift: (side) => this.lifts[side] ?? null,
       });
       setCruiserService(this.riders);
     }
@@ -814,6 +833,62 @@ export class Coaster implements GameSystem {
     return claims;
   }
 
+  /**
+   * **Where a platform's lift stands** ({@link STATION_LIFT}): its shaft's
+   * middle and its turn as the station draws them, at its base (the lift
+   * stands its own foot on the lawn down the planet's up through that,
+   * `rideLiftFoot`), its top door turned onto the deck's far end and rising
+   * to the deck as drawn.
+   */
+  private liftSite(side: StationSide): Parameters<RideLifts['build']>[1] {
+    const pose = this.stationPose!;
+    const frame = this.stationFrame!;
+    const x = SIDE_SIGN[side] * STATION_LIFT.x;
+    const base = this.stationBase();
+    const at = (lx: number, lz: number, y: number): Vector3 => {
+      const flat = stationToWorld(pose, x + lx, STATION_LIFT.z + lz, { x: 0, z: 0 });
+      return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
+    };
+    const middle = at(0, 0, base);
+    // The top door opens towards the deck: along the station's +Z.
+    const towards = at(0, 1, base);
+    const topSill = at(0, RIDE_LIFT_HALF_DEPTH, base + STATION_HEIGHT);
+    return {
+      what: `the Skyride's ${side} lift`,
+      middle: { x: middle.x, y: middle.y, z: middle.z },
+      towards: { x: towards.x, y: towards.y, z: towards.z },
+      topSill: { x: topSill.x, y: topSill.y, z: topSill.z },
+      bottomName: 'Ground',
+      topName: side === 'entry' ? 'Skyride' : 'Skyride exit',
+      isUp: (px, py, pz) => this.onPlatform(side, px, py, pz),
+      onStairs: (px, py, pz) => this.onStairs(side, px, py, pz),
+      ...(side === 'exit' ? { boardAt: () => this.boardingSpot() } : {}),
+      // Away from the track, where the crowd waits on the deck too.
+      outer: at(SIDE_SIGN[side], 0, base),
+    };
+  }
+
+  /** Is a world point up on platform `side`, not on the ground under it nor on its stairs? */
+  private onPlatform(side: StationSide, x: number, y: number, z: number): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return false;
+    const flat = frame.flat({ x, y, z }, new Vector3());
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    return flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW && overThePlatform(side, local.x, local.z);
+  }
+
+  /** Is a world point on side `side`'s stairs or their landing, off the ground? */
+  private onStairs(side: StationSide, x: number, y: number, z: number): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return false;
+    const flat = frame.flat({ x, y, z }, new Vector3());
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    if (local.x * SIDE_SIGN[side] < 0 || local.z <= STATION_PLATFORM_HALF_LENGTH) return false;
+    return stationFloorAt(local.x, local.z) > 0 && flat.y > this.stationBase() + STATION_RISER / 2;
+  }
+
   /** The station's base: the rail's flat height at the stop, less the deck's. */
   private stationBase(): number {
     return this.route.pointAt(this.stopDistance, this.point).y - STATION_HEIGHT;
@@ -901,6 +976,11 @@ export class Coaster implements GameSystem {
     const track = stationToWorld(pose, 0, STATION_ENTRY_SPOT.z, { x: 0, z: 0 });
     frame.drawn({ x: spot.x, y: this.stationBase() + STATION_HEIGHT, z: spot.z }, into);
     return { at: into, facing: Math.atan2(track.x - spot.x, track.z - spot.z) };
+  }
+
+  /** Where she waits on the entry platform, on its deck, or null with no station: where the park map sends her for the ride. */
+  boardingSpot(): Vector3 | null {
+    return this.entrySpot(new Vector3())?.at ?? null;
   }
 
   /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */

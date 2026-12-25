@@ -336,6 +336,11 @@ export class NpcCharacter {
     this.avatar.rig.root.position.copy(this.position);
   }
 
+  /** Does this child use a wheelchair? A ride's stairs are not her way up: its lift is. */
+  get usesWheelchair(): boolean {
+    return this.avatar.wheelchair !== undefined;
+  }
+
   /** True while a scripted sequence owns this character's pose outright. */
   get scripted(): boolean {
     return this.scriptedFlag;

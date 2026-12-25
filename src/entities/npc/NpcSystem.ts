@@ -843,6 +843,7 @@ export class NpcSystem implements GameSystem {
         climberBudget,
         riderBudget,
         cruiserBudget,
+        wheelchair,
         chatBudget: this.chatBudget,
         ballPitBudget,
         arrivesByBus: i < this.arrivingByBus,

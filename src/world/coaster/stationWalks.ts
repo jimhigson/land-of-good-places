@@ -8,6 +8,7 @@ import {
   STATION_AREAS,
   STATION_EXIT_FOOT,
   STATION_FOOT,
+  STATION_LIFT_SHAFT,
   STATION_POSTS,
   STATION_SIDES,
   stationFromWorld,
@@ -16,6 +17,7 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_OUTER_X, STATION_POST_RADIUS } from './cruiserStationDimensions';
+import { PATH_KERB_OVERHANG } from '../../core/constants';
 import { StationFrame } from './stationFrame';
 
 /** A point on the flat world's ground, (x, z). */
@@ -131,6 +133,7 @@ export function pavedWalk(walk: readonly WalkPoint[], side: StationSide, ground:
 /** The furthest anything {@link walkOffTheStation} keeps off is from the station's middle, its own frame. */
 const STATION_REACH = Math.max(
   Math.hypot(FLIGHTS.lowerX1, LANDING_Z1),
+  Math.hypot(STATION_LIFT_SHAFT.x1, STATION_LIFT_SHAFT.z0),
   Math.hypot(STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH),
   ...STATION_POSTS.map((post) => Math.hypot(post.x, post.z) + STATION_POST_RADIUS),
 );
@@ -182,6 +185,13 @@ export function walkOffTheStation(
       }
       for (const post of STATION_POSTS) {
         if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'goes through a post';
+      }
+      // Each platform's lift, by the whole width of the walk's paving and its
+      // kerb: the lift stands beside the path, not in it.
+      const off = STATION_APPROACH_WIDTH / 2 + PATH_KERB_OVERHANG + DRAWN_AGREEMENT;
+      const across = Math.abs(x);
+      if (across > STATION_LIFT_SHAFT.x0 - off && across < STATION_LIFT_SHAFT.x1 + off && z > STATION_LIFT_SHAFT.z0 - off && z < STATION_LIFT_SHAFT.z1) {
+        return "goes through a platform's lift";
       }
     }
   }

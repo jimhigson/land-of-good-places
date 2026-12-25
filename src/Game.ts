@@ -363,6 +363,8 @@ export class Game {
   readonly parkWarmup: ShaderWarmup;
   readonly liftPanel: LiftPanel;
   readonly hotelLiftPanel: LiftPanel;
+  /** One more of the same panel for each ride's lift (`world/lift/RideLifts.ts`), in the park. */
+  readonly rideLiftPanels: readonly LiftPanel[];
   readonly parade: Parade;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
@@ -697,6 +699,13 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // Up to a ride's deck, or down from one, by its lift where that is her way
+    // rather than the stairs (`world/lift/RideLifts.ts`).
+    this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
+    this.world.rideLifts.walker = {
+      walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walking: () => this.tapNavigator.isNavigating,
+    };
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until
@@ -1128,6 +1137,16 @@ export class Game {
     );
     this.addSystem(this.hotelLiftPanel);
 
+    // Each ride's lift drives one more (Jim, 19 Dec 2026: *"rides will need a
+    // lift up where they have stairs to get in, re-using lift code from
+    // before"*). Its two stops are in the park, so only the one whose doors
+    // she is at ever shows.
+    this.rideLiftPanels = this.world.rideLifts.all.map((lift) => {
+      const panel = new LiftPanel(uiRoot, lift, () => this.uiOwnsTheScreen() && !this.player.riding);
+      this.addSystem(panel);
+      return panel;
+    });
+
     // GAME_DESIGN.md's SELECTION RULE, built once for the whole game: one thing
     // in the park is selected at a time — by standing at it, hovering it or
     // tapping it — and that is what the rainbow outlines and what the chips
@@ -1143,7 +1162,7 @@ export class Game {
       zones: () => this.currentZones(),
       blocked: () => this.selectionBlocked(),
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
-      walking: () => this.tapNavigator.isNavigating,
+      walking: () => this.tapNavigator.isNavigating || this.world.rideLifts.onTrip,
       flash: (zone) => this.highlights.flashZone(zone),
       pointsAtOther: () => this.tvWatch?.pointing() === true,
     });
@@ -1206,6 +1225,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
+          ...this.rideLiftPanels.map((panel, i) => ({
+            name: `rideLiftPanel:${i}`,
+            active: () => panel.awaitingPress,
+            run: () => panel.pressFocused(),
+          })),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
@@ -1692,6 +1716,10 @@ export class Game {
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
+      // Not rides either: the bottom door of the lift up to each ride's deck
+      // (`/skyride-lift`, `/rail-race-lift`).
+      if (stallId === 'skyrideLift') return this.world.rideLifts.requestAtLift(this.world.coaster.lifts.entry);
+      if (stallId === 'railRaceLift') return this.world.rideLifts.requestAtLift(this.world.railRaceLift);
       return false;
     };
 
@@ -3767,6 +3795,12 @@ export class Game {
       this.camera.setZoomTarget(this.cruiserZoom);
     };
     this.cruiserWalking = true;
+    // Not by the stairs, for her in her wheelchair: across the exit platform
+    // to its lift, and down in that.
+    const lift = way && this.player.usesWheelchair ? this.world.coaster.lifts.exit : undefined;
+    if (lift && this.tapNavigator.walkFor([lift.standAt(1)], (arrived) => {
+      if (!arrived || !lift.carry(0, done)) done();
+    })) return;
     if (!way || !this.tapNavigator.walkFor(way, done)) done();
   }
 

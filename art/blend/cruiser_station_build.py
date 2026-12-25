@@ -66,6 +66,7 @@ from cruiser_station_constants import (  # noqa: E402
     LANDING_Y,
     LANDING_Z1,
     LOWER_FLIGHT_X1,
+    RIDE_LIFT_DOOR_HALF_WIDTH,
     RISER,
     SOFFIT_DROP,
     STATION_ARRIVAL_POST_Z,
@@ -87,6 +88,7 @@ from cruiser_station_constants import (  # noqa: E402
     STATION_STAIR_TREAD,
     STATION_GATE_HEIGHT,
     STATION_GATE_LEAF,
+    STATION_LIFT_X,
     UPPER_FLIGHT_X0,
 )
 
@@ -107,6 +109,9 @@ POST_SUNK = 0.1
 #: (``RAIL_POST * 0.75`` from that line) stands 2 cm in from the edge, clear of
 #: the 1 cm band ``check:coplanar`` holds a pair of faces apart by.
 RAIL_IN = 0.09
+#: How far past the lift's doorway either side the far railing stops: its
+#: newels stand in front of the shaft's jambs, never in the doorway.
+LIFT_GAP_MARGIN = 0.15
 #: The platform's posts' tops: 5 cm under the deck's top, hidden in it.
 POST_TOP = STATION_HEIGHT - 0.05
 #: The SKYRIDE board's thickness.
@@ -414,8 +419,13 @@ def build_side(deck, stairs, posts, railings, balls) -> None:
     # near end beside the stairs' head. The track side is closed: riders hop
     # over it into a car (a cartoon hop), and an opening there was a 3 m drop
     # onto the track whenever the car was out. On the exit, the gate stands
-    # across the head of the stairs (`build_gate`).
-    rails.run((i_x, far), (o_x, far), y, y)
+    # across the head of the stairs (`build_gate`). The far end opens in the
+    # middle onto the lift's top door (`STATION_LIFT` in cruiserStation.ts).
+    gap0 = STATION_LIFT_X - RIDE_LIFT_DOOR_HALF_WIDTH - LIFT_GAP_MARGIN
+    gap1 = STATION_LIFT_X + RIDE_LIFT_DOOR_HALF_WIDTH + LIFT_GAP_MARGIN
+    assert i_x < gap0 and gap1 < o_x, "the lift's doorway runs past the platform's far end"
+    rails.run((i_x, far), (gap0, far), y, y)
+    rails.run((gap1, far), (o_x, far), y, y)
     rails.run((o_x, far), (o_x, near), y, y)
     rails.run((i_x, far), (i_x, near), y, y)
     rails.run((i_x, near), (u_x, near), y, y)

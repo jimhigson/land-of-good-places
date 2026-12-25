@@ -130,6 +130,8 @@ export interface WanderOptions {
   readonly riderBudget?: ActivityBudget;
   /** Shared across every child, so the Sky Cruiser has a few riders at a time, not the park (`CruiserTrip`). */
   readonly cruiserBudget?: ActivityBudget;
+  /** This child uses a wheelchair: up and down by a ride's lift, never its stairs. */
+  readonly wheelchair?: boolean;
   /** Shared across every child, so standing still draws one or two chatters, not a mob. */
   readonly chatBudget?: ChatBudget;
   /** Shared across every child, so the ball pit has a few children playing in it, not the park. */
@@ -206,7 +208,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // about the train, so it can be built anywhere in here.
     this.train = new TrainTrip(options.riderBudget);
     // Draws nothing until she is near the Sky Cruiser's stairs, so it too can be built anywhere in here.
-    this.cruiser = new CruiserTrip(options.cruiserBudget);
+    this.cruiser = new CruiserTrip(options.cruiserBudget, options.wheelchair);
     // Stagger the first decision so the whole park does not set off in step.
     // The first destination is chosen on the first frame the child is actually
     // steered, rather than here: choosing needs a position, to know which space
