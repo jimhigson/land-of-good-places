@@ -82,6 +82,35 @@ export function stepsCover(place: SlideStepsPlace, x: number, z: number, radius:
   return Math.abs(across) < STEPS_HALF_WIDTH + radius && behind > -radius && behind < stepsFootBehind(place) + radius;
 }
 
+/** How far past the flight's foot she stands to start up it, metres: her body (0.62 m round) clear of the first tread. */
+const STAND_OFF = 1;
+
+/**
+ * **The way up**, roof-local with `y` over the roof's floor: a stride short of
+ * the foot, the foot, the top of the slope, and the platform's middle, where
+ * she sits down on the slide.
+ */
+export function stepsWalk(place: SlideStepsPlace): readonly { readonly x: number; readonly y: number; readonly z: number }[] {
+  const foot = stepsFootBehind(place);
+  return [
+    { ...stepsPoint(place, 0, foot + STAND_OFF), y: 0 },
+    { ...stepsPoint(place, 0, foot), y: 0 },
+    { ...stepsPoint(place, 0, STEPS_PLATFORM_LENGTH), y: place.rise },
+    { ...stepsPoint(place, 0, STEPS_PLATFORM_LENGTH / 2), y: place.rise },
+  ];
+}
+
+/** Is she stood on the platform, `height` over the roof's floor? A stride on from the top step, not on the roof under it. */
+export function onStepsPlatform(place: SlideStepsPlace, x: number, z: number, height: number): boolean {
+  if (Math.abs(height - place.rise) > PLATFORM_REACH) return false;
+  const f = stepsForward(place);
+  const dx = x - place.x;
+  const dz = z - place.z;
+  return Math.abs(dx * f.z - dz * f.x) < STEPS_HALF_WIDTH && dx * f.x + dz * f.z > -(STEPS_PLATFORM_LENGTH - 0.2);
+}
+/** How far off the platform's height her feet may be and be on it, metres: a small hop's. */
+const PLATFORM_REACH = 0.6;
+
 /** On the castle in the park, castle-local: from the chute's own start, over the battlement, down onto the roof. */
 export const CASTLE_SLIDE_STEPS: SlideStepsPlace = lazyView(() => {
   const curve = chuteCurve(SLIDE_PLAN.points);

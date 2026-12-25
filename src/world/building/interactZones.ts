@@ -7,7 +7,7 @@ import {
 } from '../interact';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { GreatHallSeat } from './castleFurniture';
-import { SLIDE_PLAN } from '../slide/plan';
+import { ROOF_SLIDE_STEPS, stepsWalk } from '../slide/steps';
 import { CASTLE_DOORMAT_LOCAL } from './frontDoor';
 import {
   BUILDING_BASE_Y,
@@ -182,15 +182,17 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
     // SELECTION RULE, is never outlined either.
   });
 
+  const slideTop = stepsWalk(ROOF_SLIDE_STEPS).at(-1)!;
   zones.push({
     id: 'giantSlide',
     label: 'Ginormous slide',
-    x: floorX(CASTLE_ROOF, SLIDE_PLAN.entryX),
-    y: BUILDING_BASE_Y,
-    z: floorZ(CASTLE_ROOF, SLIDE_PLAN.entryZ),
+    // On the platform at the top of its steps: standing there is boarding it.
+    x: floorX(CASTLE_ROOF, slideTop.x),
+    y: BUILDING_BASE_Y + slideTop.y,
+    z: floorZ(CASTLE_ROOF, slideTop.z),
     pickRadius: 2.4,
-    standX: floorX(CASTLE_ROOF, SLIDE_PLAN.entryX),
-    standZ: floorZ(CASTLE_ROOF, SLIDE_PLAN.entryZ),
+    standX: floorX(CASTLE_ROOF, slideTop.x),
+    standZ: floorZ(CASTLE_ROOF, slideTop.z),
   });
 
   // Tapping the loo walks her *in* and then presses — `TOILET_STAND` is now a

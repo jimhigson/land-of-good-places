@@ -12,7 +12,7 @@ import {
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
-import { SLIDE_PLAN } from '../slide/plan';
+import { ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint } from '../slide/steps';
 import { interiorMaterial, softMaterial } from './parts';
 import { markSolidInstances } from './solidMarks';
 import {
@@ -573,9 +573,14 @@ export function keepOutsFor(deck: number): KeepOut[] {
     // grown-up who waits to come down it with you.
     blocked.push(
       { x: ROOF_PAVILION_X, z: ROOF_PAVILION_Z, radius: 8 },
-      { x: SLIDE_PLAN.entryX, z: SLIDE_PLAN.entryZ, radius: 5 },
       { x: GROWN_UP_X, z: GROWN_UP_Z, radius: 4 },
     );
+    // The slide's steps, from under the platform to where she starts up them,
+    // with the paving beside them.
+    for (let behind = 0; behind < stepsFootBehind(ROOF_SLIDE_STEPS) + 1; behind += 1.5) {
+      blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, behind), radius: 2.6 });
+    }
+    blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, stepsFootBehind(ROOF_SLIDE_STEPS) + 1), radius: 3 });
     // **The four corner turrets** (#462). Solid stone standing on the plate's
     // own corners, so the grass, the planting troughs and the bench scatter all
     // have to know where they are — three consumers, one list, asked of

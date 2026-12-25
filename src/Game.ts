@@ -1569,6 +1569,7 @@ export class Game {
       // castle — so these two ids exist only for its deep links, which is the
       // difference between QA testing the ride and QA testing the stairs.
       if (stallId === 'ginormousSlide') return this.world.building.requestBoardSlide(false);
+      if (stallId === 'slideSteps') return this.world.building.requestSlideSteps();
       if (stallId === 'ginormousSlideWithGrownUp') {
         return this.world.building.requestBoardSlide(true);
       }
