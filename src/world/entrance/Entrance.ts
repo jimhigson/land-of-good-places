@@ -17,7 +17,7 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import type { Physics } from '../../physics/Physics';
 import type { Player } from '../../entities/Player';
 import { buildPawPrint } from './catBus';
-import { buildGateArch } from './gateArch';
+import { buildGateArch, isInGateArchSpan } from './gateArch';
 import { ROAD_HALF_WIDTH, ROAD_TILE_METRES, roadMaterial } from './road';
 import {
   entranceRoadAt,
@@ -127,6 +127,22 @@ function welcomeSignModel(): NonNullable<typeof WELCOME_SIGN_MODEL.loaded> {
   return model;
 }
 
+/** Points along the welcome sign's whole width, no more than a metre apart, were it centred at (x, z). */
+function welcomeSignSamples(x: number, z: number): [number, number][] {
+  const { WELCOME_SIGN_REACH_X } = welcomeSignModel();
+  const samples = Math.ceil((2 * WELCOME_SIGN_REACH_X) / 1.0);
+  return Array.from({ length: samples + 1 }, (_, i) => {
+    const localX = -WELCOME_SIGN_REACH_X + (2 * WELCOME_SIGN_REACH_X * i) / samples;
+    return [x + Math.cos(WELCOME_SIGN_YAW) * localX, z - Math.sin(WELCOME_SIGN_YAW) * localX];
+  });
+}
+
+/** Would any of the welcome sign, centred at (x, z), stand in the gate's own clear span? */
+function welcomeSignInGateway(x: number, z: number): boolean {
+  const { WELCOME_SIGN_REACH_Z } = welcomeSignModel();
+  return welcomeSignSamples(x, z).some(([px, pz]) => isInGateArchSpan(px, pz, WELCOME_SIGN_REACH_Z));
+}
+
 /**
  * The closest distance any sampled point of the welcome sign's real footprint
  * comes to the train's *solved* centre line, were the sign centred at (x, z).
@@ -140,14 +156,10 @@ function welcomeSignModel(): NonNullable<typeof WELCOME_SIGN_MODEL.loaded> {
  * exists to catch rather than repeat.
  */
 function welcomeSignFootprintClearance(route: TrainRoute, x: number, z: number): number {
-  const { WELCOME_SIGN_REACH_X, WELCOME_SIGN_REACH_Z } = welcomeSignModel();
+  const { WELCOME_SIGN_REACH_Z } = welcomeSignModel();
   let worst = Infinity;
   const point = new Vector3();
-  const samples = Math.ceil((2 * WELCOME_SIGN_REACH_X) / 1.0);
-  for (let i = 0; i <= samples; i += 1) {
-    const localX = -WELCOME_SIGN_REACH_X + (2 * WELCOME_SIGN_REACH_X * i) / samples;
-    const px = x + Math.cos(WELCOME_SIGN_YAW) * localX;
-    const pz = z - Math.sin(WELCOME_SIGN_YAW) * localX;
+  for (const [px, pz] of welcomeSignSamples(x, z)) {
     route.pointAt(route.distanceNear(px, pz), point);
     const gap = Math.hypot(point.x - px, point.z - pz) - WELCOME_SIGN_REACH_Z;
     if (gap < worst) worst = gap;
@@ -197,6 +209,8 @@ function findWelcomeSignSpot(route: TrainRoute): { x: number; z: number } {
       // nobody re-scattered to make room.
       if (x < 3) continue;
       if (Math.hypot(x - ENTRANCE_CLEAR_X, z - ENTRANCE_CLEAR_Z) > ENTRANCE_CLEAR_RADIUS - 3) continue;
+
+      if (welcomeSignInGateway(x, z)) continue;
 
       const clearance = welcomeSignFootprintClearance(route, x, z);
       if (clearance > bestOverall.clearance) bestOverall = { x, z, clearance };

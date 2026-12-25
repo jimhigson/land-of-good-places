@@ -65,6 +65,7 @@ export class RidePlace {
     let y = 0;
     for (let i = 0; i < 4; i += 1) {
       const at = this.world({ x, y, z }, this.up);
+      // flat-ok: only its zero matters: each turn moves the point until it is on the lawn.
       const off = at.y - terrainHeight(at.x, at.z);
       const { x: wx, y: wy, z: wz } = at;
       y -= off * upAt(wx, wy, wz, this.up).y;

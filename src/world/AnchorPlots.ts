@@ -257,6 +257,7 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
 
   const patch =
     anchor.footprint.kind === 'circle'
+      // flat-ok: bent onto the planet with the rest of the placeholder, by its caller.
       ? new Mesh(new RingGeometry(0, anchor.footprint.radius, 44, sphereGridSegments(anchor.footprint.radius)).rotateX(-Math.PI / 2), patchMaterial)
       : new Mesh(
           new BoxGeometry(anchor.footprint.halfX * 2, 0.02, anchor.footprint.halfZ * 2),
