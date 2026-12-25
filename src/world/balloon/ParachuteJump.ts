@@ -95,6 +95,10 @@ const SWINGS_ABOUT = 2.05;
 const PETS_BELOW = 0.7;
 /** Two landing spots are kept this far apart, metres: her and each of her line. */
 const LANDED_APART = 1.25;
+/** …and each of her line within this far of her, metres, where there is room. */
+const LANDED_TOGETHER = 7;
+/** How many spots too tight for her line she passes over before she takes the first after all. */
+const TIGHT_SPOTS = 5;
 
 /** Where each of her line floats while it comes down, round her and behind: rings, nearest first. */
 const SLOT_RINGS = [
@@ -477,20 +481,47 @@ export class ParachuteJump {
     else if (onTop) this.leaving = floor;
   }
 
-  /** Low enough to pick: her spot, and a spot near it for each of her line, none on another. */
+  /**
+   * Low enough to pick: her spot, and a spot near it for each of her line, none
+   * on another. A spot with no room round it for them — a gap under a slide —
+   * is passed over for the next nearest that has it.
+   */
   private commit(spot: { x: number; z: number }): void {
-    this.spot = { x: spot.x, z: spot.z };
-    this.guideTo = this.spot;
-    const taken: { x: number; z: number }[] = [this.spot];
-    for (let slot = 0; slot < this.drops.length; slot += 1) {
-      const drop = this.drops[slot]!;
-      const want = this.slotGround(slot, this.spot.x, this.spot.z);
-      const found =
-        nearestLanding(this.ask, want.x, want.z, 4, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, this.spot) ??
-        nearestLanding(this.ask, this.spot.x, this.spot.z, 12, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
-      drop.spot = found;
-      if (found) taken.push(found);
+    let hers = { x: spot.x, z: spot.z };
+    let theirs = this.spotsRound(hers);
+    const tight = [hers];
+    while (theirs.includes(null) && tight.length < TIGHT_SPOTS) {
+      const next = nearestLanding(this.ask, spot.x, spot.z, SEARCH_REACH, LANDING_ROOM, { spots: tight, apart: LANDED_TOGETHER / 2 });
+      if (!next) break;
+      const round = this.spotsRound(next);
+      if (!round.includes(null)) {
+        hers = next;
+        theirs = round;
+        break;
+      }
+      tight.push(next);
     }
+    this.spot = hers;
+    this.guideTo = hers;
+    const taken = [hers, ...theirs.filter((found) => found !== null)];
+    for (let slot = 0; slot < this.drops.length; slot += 1) {
+      const found = theirs[slot] ?? nearestLanding(this.ask, hers.x, hers.z, SEARCH_REACH, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
+      this.drops[slot]!.spot = found;
+      if (found && !theirs[slot]) taken.push(found);
+    }
+  }
+
+  /** A spot for each of her line round (x, z), within {@link LANDED_TOGETHER} of it; null for each there is no room for. */
+  private spotsRound(hers: { x: number; z: number }): ({ x: number; z: number } | null)[] {
+    const taken = [hers];
+    return this.drops.map((_, slot) => {
+      const want = this.slotGround(slot, hers.x, hers.z);
+      const found =
+        nearestLanding(this.ask, want.x, want.z, 4, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, hers) ??
+        nearestLanding(this.ask, hers.x, hers.z, LANDED_TOGETHER, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
+      if (found) taken.push(found);
+      return found;
+    });
   }
 
   /** Each of her line: towards its place round her, or its own spot once she has picked hers, and down. */
