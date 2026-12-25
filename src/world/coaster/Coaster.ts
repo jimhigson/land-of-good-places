@@ -848,6 +848,7 @@ export class Coaster implements GameSystem {
       topName: side === 'entry' ? 'Skyride' : 'Skyride exit',
       isUp: (px, py, pz) => this.onPlatform(side, px, py, pz),
       onStairs: (px, py, pz) => this.onStairs(side, px, py, pz),
+      ...(side === 'exit' ? { boardAt: () => this.boardingSpot() } : {}),
       // Away from the track, where the crowd waits on the deck too.
       outer: at(SIDE_SIGN[side], 0, base),
     };

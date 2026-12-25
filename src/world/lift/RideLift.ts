@@ -75,6 +75,13 @@ export interface RideLiftSite {
   readonly topName: string;
   /** Is a world point up where the top door lets her out (the deck it serves), rather than below it? */
   isUp(x: number, y: number, z: number): boolean;
+  /**
+   * Where somebody on the ground who asked to be up there is taken instead:
+   * the Skyride's way out is no way in, so a tap on it, or on a car standing at
+   * it, takes her up to where the cars are boarded. Left out where the deck is
+   * the one to board from.
+   */
+  readonly boardAt?: () => { readonly x: number; readonly y: number; readonly z: number } | null;
   /** Is a world point on the stairs between the ground and that deck — neither up nor down? */
   onStairs(x: number, y: number, z: number): boolean;
   /**

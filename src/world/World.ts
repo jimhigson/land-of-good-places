@@ -583,7 +583,7 @@ export class World implements GameSystem {
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
     this.flowers = new Flowers(this.physics);
-    this.flowers.keepClearOfTapZones(tapZones);
+    this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now

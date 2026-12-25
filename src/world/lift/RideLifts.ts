@@ -108,6 +108,8 @@ export class RideLifts {
       const stairs = lift.site.onStairs(x, y, z);
       const there = stairs ? !up : lift.site.isUp(x, y, z);
       if (there === up) continue;
+      const board = there ? lift.site.boardAt?.() : null;
+      if (board) return this.byLift(board.x, board.y, board.z);
       const from = there ? 0 : 1;
       const to = there ? 1 : 0;
       this.trip = { lift, from, to, then: stairs ? lift.standAt(to, new Vector3()) : { x, y, z } };
