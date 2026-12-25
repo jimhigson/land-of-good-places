@@ -25,6 +25,9 @@ export const SEAT_ALONG = 0.6;
 /** How far a table reaches front and back of its middle line, benches and all. */
 export const TABLE_REACH = BENCH_OFFSET + BENCH_HALF_DEPTH;
 
+/** The middle of the sky the fireworks fill, in the picnic area's own frame (`PicnicArea.frame`). */
+export const SKY_MIDDLE = { x: 0, y: 35, z: 62 } as const;
+
 export interface Spot {
   readonly x: number;
   readonly z: number;

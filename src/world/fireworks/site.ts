@@ -9,8 +9,7 @@ import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import { groundRadiusAt, liftFromGround } from '../terrain';
 import { faceOnGround } from '../up';
-import { SKY_MIDDLE } from './programme';
-import { PICNIC_LAYOUTS, type PicnicLayout } from './picnicPlan';
+import { PICNIC_LAYOUTS, SKY_MIDDLE, type PicnicLayout } from './picnicPlan';
 
 /**
  * **Where the fireworks' picnic area goes** — the balloon deck's way

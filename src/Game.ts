@@ -56,7 +56,8 @@ import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
-import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
+import { catalogueThing, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
+import { PetMenu } from './ui/PetMenu';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -363,7 +364,11 @@ export class Game {
   readonly parkWarmup: ShaderWarmup;
   readonly liftPanel: LiftPanel;
   readonly hotelLiftPanel: LiftPanel;
+  /** One more of the same panel for each ride's lift (`world/lift/RideLifts.ts`), in the park. */
+  readonly rideLiftPanels: readonly LiftPanel[];
   readonly parade: Parade;
+  /** The pets in her backpack, at the top left. */
+  private readonly petMenu: PetMenu;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
   readonly wornFlower: WornFlower;
@@ -697,13 +702,17 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // Up to a ride's deck, or down from one, by its lift where that is her way
+    // rather than the stairs (`world/lift/RideLifts.ts`).
+    this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
+    this.world.rideLifts.walker = {
+      walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walking: () => this.tapNavigator.isNavigating,
+    };
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until
-    // she is there, no marker — the pet is the mark. Not a sprint: the first
-    // sprint of a save earns the "Dust cloud" secret, whose reveal and
-    // Cute-o-dex would stop the catch half-way and hand her a secret she did
-    // not find herself.
+    // she is there, no marker — the pet is the mark. Not a sprint.
     const catchRun: CatchRun = {
       start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),
@@ -946,6 +955,12 @@ export class Game {
       whereInPark: () => this.whereInPark(),
       leaveBuilding: (then) => this.leaveBuilding(then),
     });
+    // After the map's, which mounts itself: last in the row.
+    this.petMenu = new PetMenu({
+      bringOut: (uid) => this.parade.bringOut(uid),
+      mayOpen: () => this.petMenuMayOpen(),
+    });
+    this.hud.mountPetMenu(this.petMenu.root);
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -1074,6 +1089,8 @@ export class Game {
     // would link programs the park's warm-up never did. Made here instead,
     // behind the same covers, after the park's own warm-up.
     queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
+    // And every child's face on the map, for the same reason.
+    queuePictureWarm(this.parkMap.faceJobs());
     let iconsMade = 0;
     this.revealHold.setWork({
       get pending() {
@@ -1128,6 +1145,16 @@ export class Game {
     );
     this.addSystem(this.hotelLiftPanel);
 
+    // Each ride's lift drives one more (Jim, 19 Dec 2026: *"rides will need a
+    // lift up where they have stairs to get in, re-using lift code from
+    // before"*). Its two stops are in the park, so only the one whose doors
+    // she is at ever shows.
+    this.rideLiftPanels = this.world.rideLifts.all.map((lift) => {
+      const panel = new LiftPanel(uiRoot, lift, () => this.uiOwnsTheScreen() && !this.player.riding);
+      this.addSystem(panel);
+      return panel;
+    });
+
     // GAME_DESIGN.md's SELECTION RULE, built once for the whole game: one thing
     // in the park is selected at a time — by standing at it, hovering it or
     // tapping it — and that is what the rainbow outlines and what the chips
@@ -1143,7 +1170,7 @@ export class Game {
       zones: () => this.currentZones(),
       blocked: () => this.selectionBlocked(),
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
-      walking: () => this.tapNavigator.isNavigating,
+      walking: () => this.tapNavigator.isNavigating || this.world.rideLifts.onTrip,
       flash: (zone) => this.highlights.flashZone(zone),
       pointsAtOther: () => this.tvWatch?.pointing() === true,
     });
@@ -1172,6 +1199,13 @@ export class Game {
             name: 'cuteODex',
             active: () => this.cuteODex.isOpen,
             run: () => this.cuteODex.pressChosen(),
+          },
+          {
+            // The menu of pets in her backpack: E, F, Enter or Y brings out
+            // the one that is lit, as A and Space do in `tick`.
+            name: 'petMenu',
+            active: () => this.petMenu.isOpen,
+            run: () => this.petMenu.pressChosen(),
           },
           {
             // An open library book has the screen: E, Enter or X presses the
@@ -1206,6 +1240,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
+          ...this.rideLiftPanels.map((panel, i) => ({
+            name: `rideLiftPanel:${i}`,
+            active: () => panel.awaitingPress,
+            run: () => panel.pressFocused(),
+          })),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
@@ -1707,6 +1746,10 @@ export class Game {
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
+      // Not rides either: the bottom door of the lift up to each ride's deck
+      // (`/skyride-lift`, `/rail-race-lift`).
+      if (stallId === 'skyrideLift') return this.world.rideLifts.requestAtLift(this.world.coaster.lifts.entry);
+      if (stallId === 'railRaceLift') return this.world.rideLifts.requestAtLift(this.world.railRaceLift);
       return false;
     };
 
@@ -2083,6 +2126,11 @@ export class Game {
     );
   }
 
+  /** The pets menu opens whenever its button is there to press and nothing is over the park. */
+  private petMenuMayOpen(): boolean {
+    return !this.uiOwnsTheScreen() && !this.dressUp && !gameStore.get().paused;
+  }
+
   /**
    * The ride she is on that Escape, Start, B, Backspace or the touch End ride
    * button ends, or `null`: the Sky Cruiser (back to its station) and the park
@@ -2201,6 +2249,8 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
+      // Her controls are the menu's while it is open, so a chip would lie.
+      this.petMenu.isOpen ||
       gameStore.get().paused
     );
   }
@@ -2701,6 +2751,7 @@ export class Game {
     this.whatsNew.dispose();
     this.fastForward.dispose();
     this.parkMap.dispose();
+    this.petMenu.dispose();
     this.hud.dispose();
     this.sky.dispose();
     this.engine.dispose();
@@ -2765,6 +2816,7 @@ export class Game {
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
+    this.petMenu.update();
     // **Select (Back/View, button 8) on a pad opens and shuts the map** (was Y,
     // then LB; Jim, 24 Dec 2026), as `M` does on a keyboard (ParkMap's own key
     // listener) and the menu's Map pill does by touch: the same `toggle`, so the
@@ -2841,6 +2893,9 @@ export class Game {
         this.bookReader.steer(this.input.moveX);
         if (this.input.justPressed('jump')) this.bookReader.pressFocused();
       }
+    } else if (this.petMenu.control(this.input, tick.dt)) {
+      // The pets in her backpack had this frame's controls: `PetMenu.control`.
+      // The park plays on behind it, but nothing after this hears them.
     } else if (this.parkMap.isOpen) {
       // Escape and B close the map, same as every overlay. `M` is handled
       // inside `ParkMap` itself, and Y above. The park beside it plays on.
@@ -3784,6 +3839,12 @@ export class Game {
       this.camera.setZoomTarget(this.cruiserZoom);
     };
     this.cruiserWalking = true;
+    // Not by the stairs, for her in her wheelchair: across the exit platform
+    // to its lift, and down in that.
+    const lift = way && this.player.usesWheelchair ? this.world.coaster.lifts.exit : undefined;
+    if (lift && this.tapNavigator.walkFor([lift.standAt(1)], (arrived) => {
+      if (!arrived || !lift.carry(0, done)) done();
+    })) return;
     if (!way || !this.tapNavigator.walkFor(way, done)) done();
   }
 

@@ -22,13 +22,23 @@ import {
   STATION_BRIDGE_WIDTH,
   STATION_CART_GAP,
   STATION_EDGE_REACH,
+  STATION_FLIGHT_COUNT,
+  STATION_LANDING_DEPTH,
+  STATION_LANE_WIDTH,
+  STATION_LIFT_ACROSS,
+  STATION_LIFT_ALONG,
   STATION_PLATFORM_WIDTH,
+  STATION_RISER,
+  STATION_RISERS_PER_FLIGHT,
+  STATION_TREAD,
   STATION_SLAB,
   STATION_TRACK_REACH_MAX,
   STATION_TRACK_REACH_MIN,
   STATION_TRACK_RISE_MAX,
 } from './stationDimensions';
 import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
+import type { RideLiftSite } from '../lift/RideLift';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 
 /**
  * **Where the Rail Race station stands, and which way round** — the one owner,
@@ -263,6 +273,50 @@ const ARRIVAL_AHEAD = 1.5;
 export function railRaceStationArrival(placement: StationPlacement = railRaceStationPlacement()): { x: number; z: number } {
   const at = placed(placement, { x: RAIL_RACE_STATION_FOOT.x, y: 0, z: RAIL_RACE_STATION_FOOT.z + ARRIVAL_AHEAD }, new Vector3());
   return { x: at.x, z: at.z };
+}
+
+/** The top landing's height, and where along the tower it begins: the back landing's front edge. */
+const TOP_LANDING_Y = STATION_FLIGHT_COUNT * STATION_RISERS_PER_FLIGHT * STATION_RISER;
+const TOP_LANDING_FRONT_Z = -((2 * STATION_LANDING_DEPTH + (STATION_RISERS_PER_FLIGHT - 1) * STATION_TREAD) / 2) + STATION_LANDING_DEPTH;
+
+/**
+ * **Where the Rail Race's lift stands** ({@link STATION_LIFT_ACROSS}): beside
+ * the top landing, its middle and its turn given as the station draws them
+ * (the lift stands its own foot on the lawn down the planet's up through
+ * that, `rideLiftFoot`), its top door turned to the tower and rising to the
+ * landing as drawn. Up is the top landing, the bridge and the platform over
+ * the wall.
+ */
+export function railRaceLiftSite(placement: StationPlacement = railRaceStationPlacement()): RideLiftSite {
+  const at = (x: number, y: number, z: number): Vector3 => placed(placement, { x, y, z }, new Vector3());
+  const middle = at(STATION_LIFT_ACROSS, 0, STATION_LIFT_ALONG);
+  // Turned by a point at the middle's own height, never by the sill: the sill
+  // is 8.5 m up a frame leant onto the planet, so its (x, z) has slid outwards
+  // by 8.5 m x sin(lean) — 2 m on the default park, which turned the lift off
+  // its tower: its top stand spot fell inside the landing (check:exits).
+  const towards = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, 0, STATION_LIFT_ALONG);
+  const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
+  const local = new Vector3();
+  return {
+    what: "the Rail Race's lift",
+    middle: { x: middle.x, y: middle.y, z: middle.z },
+    towards: { x: towards.x, y: towards.y, z: towards.z },
+    topSill: { x: sill.x, y: sill.y, z: sill.z },
+    bottomName: 'Ground',
+    topName: 'Rail Race',
+    isUp: (x, y, z) => {
+      unplaced(placement, { x, y, z }, local);
+      return local.y > TOP_LANDING_Y - 1.2 && local.z < TOP_LANDING_FRONT_Z + 0.1 && Math.abs(local.x) < STATION_LANE_WIDTH + 0.3;
+    },
+    onStairs: (x, y, z) => {
+      unplaced(placement, { x, y, z }, local);
+      const plan = RAIL_RACE_STATION_TOWER_PLAN;
+      // flat-ok: the station's own unbent frame, where its up is y
+      // A tap on a rail or a tread's end is just outside the plan; that high up it is no lawn.
+      const over = local.y > 1 ? 1 : 0; // flat-ok: the station's own unbent frame, where its up is y
+      return local.y > STATION_RISER / 2 && local.y <= TOP_LANDING_Y - 1.2 && Math.abs(local.x) <= plan.halfX + over && local.z >= plan.minZ - over && local.z <= plan.maxZ + over;
+    },
+  };
 }
 
 /**

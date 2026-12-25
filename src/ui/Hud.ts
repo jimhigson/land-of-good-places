@@ -121,6 +121,11 @@ export class Hud {
     this.moneyPill.after(pill);
   }
 
+  /** The pets-in-her-backpack button (`ui/PetMenu.ts`), last in the row: it comes and goes, and must move nothing. */
+  mountPetMenu(root: HTMLElement): void {
+    this.menu.append(root);
+  }
+
   /**
    * Whether the top row is offered at all — the purse and every button in it.
    * False while an attraction has her (issue #404).

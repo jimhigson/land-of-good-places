@@ -18,10 +18,11 @@
 // companion, and the arcade's wild one is a Keeb-Kerb, so a room furnished
 // here before that body is provided would throw.
 import './keebKerbPetBody.mts';
-import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
+import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, FIREWORKS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
 import { LAZY_BODIES } from '../../src/world/building/shops/catalogue.ts';
 import * as reptileHall from '../../src/world/reptileHouse/hall.ts';
 import * as ferrisShow from '../../src/world/ferrisWheel/show.ts';
+import * as fireworksShow from '../../src/world/fireworks/show.ts';
 import * as libraryRoom from '../../src/world/library/room.ts';
 import * as arcadeRoom from '../../src/world/arcade/room.ts';
 import * as hotelInterior from '../../src/world/hotel/interior.ts';
@@ -50,9 +51,14 @@ import * as fastCoaster from '../../src/world/fastCoaster/FastCoaster.ts';
 import { FAST_COASTER_PART } from '../../src/world/fastCoaster/part.ts';
 import * as picnicAreaGlb from '../../src/art/assets/picnicAreaGlb.ts';
 import { PICNIC_AREA_GLB } from '../../src/art/models/picnicArea.ts';
+import * as slideStepsGlb from '../../src/art/assets/slideStepsGlb.ts';
+import { SLIDE_STEPS_GLB } from '../../src/art/models/slideSteps.ts';
+import * as parachuteKit from '../../src/world/balloon/parachuteKit.ts';
+import { PARACHUTE } from '../../src/world/balloon/parachutePart.ts';
 
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
+FIREWORKS_SHOW.provide(fireworksShow);
 LIBRARY_ROOM.provide(libraryRoom);
 ARCADE_ROOM.provide(arcadeRoom);
 HOTEL_INTERIOR.provide(hotelInterior);
@@ -76,8 +82,12 @@ PICNIC_AREA_GLB.provide(picnicAreaGlb);
 // The rollercoaster and the log flume, which `new World` stands on their plots.
 LOG_FLUME_PART.provide(logFlume);
 FAST_COASTER_PART.provide(fastCoaster);
+// The steps up to the slide, which `new World` stands on the castle.
+SLIDE_STEPS_GLB.provide(slideStepsGlb);
+// The balloon's parachute jump and its pack.
+PARACHUTE.provide(parachuteKit);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

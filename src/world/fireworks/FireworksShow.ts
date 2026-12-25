@@ -12,12 +12,12 @@ import { highlightObject } from '../highlight';
 import { groundPoint } from '../terrain';
 import { pressAction, type InteractZone } from '../interact';
 import { PicnicArea } from './PicnicArea';
-import { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, SKY_MIDDLE, shotStart } from './programme';
-import { frameShot } from './shots';
+import { FIREWORKS_SHOW } from '../interiors';
+import { SKY_MIDDLE } from './picnicPlan';
 import type { PicnicSite } from './site';
-import { FireworksSounds } from './sounds';
-import { buildSparks, CLIMB_SECONDS, type Sparks } from './sparks';
-import { WatchingCrowd } from './WatchingCrowd';
+import type { FireworksSounds } from './sounds';
+import type { Sparks } from './sparks';
+import type { WatchingCrowd } from './WatchingCrowd';
 
 /**
  * **The fireworks show** (issue #1043; Jim, 25 Dec 2026: *"a fireworks show,
@@ -50,6 +50,10 @@ const GLOW_COMES = 0.14;
 const GLOW_GOES = 0.6;
 /** Light there always is once it is dark, so the children's faces are never lost. */
 const FACES = 0.3;
+/** The show is fetched once she is this near the picnic area's middle, metres: seconds before she can press. */
+const FETCH_WITHIN = 30;
+/** Asked for before it has landed, it still starts if she is within this of where she pressed, metres. */
+const STILL_HERE = 1;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -63,6 +67,13 @@ const WATCH_THING: ModelThing = {
 /** Her line of companions, as the show sees them: the banquet's seam, and the telly's cheer. */
 export interface FireworksPets extends Pick<PetTableLink, 'sendPetsToTable' | 'callPetsBackFromTable'> {
   cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number;
+}
+
+/** The show itself (`show.ts`), only asked while one is on, which is after {@link FireworksShow.requestWatch} has it. */
+function theShow(): typeof import('./show') {
+  const show = FIREWORKS_SHOW.loaded;
+  if (!show) throw new Error('FireworksShow: the show was asked for before it had loaded');
+  return show;
 }
 
 type Phase = 'idle' | 'starting' | 'on' | 'leaving';
@@ -89,7 +100,9 @@ export class FireworksShow implements GameSystem {
   private shot = -1;
   private crowd: WatchingCrowd | null = null;
   private sparks: Sparks | null = null;
-  private readonly sounds = new FireworksSounds();
+  private sounds: FireworksSounds | null = null;
+  /** She has asked, and the show is on its way. */
+  private waiting = false;
   /** The next shell to go up, and to burst. */
   private nextUp = 0;
   private nextBurst = 0;
@@ -145,7 +158,7 @@ export class FireworksShow implements GameSystem {
 
   /** Where the show has got to, for an instrument: seconds in, and the shot's kind. */
   get progress(): { readonly seconds: number; readonly shot: string | null } {
-    return { seconds: this.clock, shot: this.phase === 'on' ? (SHOTS[this.shot]?.kind ?? null) : null };
+    return { seconds: this.clock, shot: this.phase === 'on' ? (theShow().SHOTS[this.shot]?.kind ?? null) : null };
   }
 
   private readonly holder: RideHolder = {
@@ -191,7 +204,22 @@ export class FireworksShow implements GameSystem {
   /** **The show, please** — from the chip, or `/fireworks`. */
   requestWatch(): boolean {
     const player = this.player;
-    if (!player || player.riding || this.phase !== 'idle') return false;
+    if (!player || player.riding || this.phase !== 'idle' || this.waiting) return false;
+    if (!FIREWORKS_SHOW.loaded) {
+      this.waiting = true;
+      const at = player.position.clone();
+      FIREWORKS_SHOW.load().then(
+        () => {
+          this.waiting = false;
+          if (player.position.distanceTo(at) <= STILL_HERE) this.requestWatch();
+        },
+        (error: unknown) => {
+          this.waiting = false;
+          console.error('Land of Good Places: the fireworks failed to load', error);
+        },
+      );
+      return true;
+    }
     const { site } = this.area;
     if (Math.hypot(player.position.x - site.x, player.position.z - site.z) > site.layout.radius + 3) this.requestStand();
     this.phase = 'starting';
@@ -216,7 +244,7 @@ export class FireworksShow implements GameSystem {
     if (!this.isRiding) return;
     const { stand } = this.area.herSeat;
     this.phase = 'leaving';
-    this.sounds.hush();
+    this.sounds?.hush();
     this.pets?.callPetsBackFromTable();
     this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });
     this.screen(false, () => this.curtainDown());
@@ -228,8 +256,10 @@ export class FireworksShow implements GameSystem {
     // Let go before the iris had even shut: there is no show to begin.
     if (this.phase !== 'starting' || !player) return;
     if (!this.crowd || !this.sparks) {
-      this.crowd = new WatchingCrowd(this.area);
-      this.sparks = buildSparks(SHELLS);
+      const kit = theShow();
+      this.sounds = new kit.FireworksSounds();
+      this.crowd = new kit.WatchingCrowd(this.area);
+      this.sparks = kit.buildSparks(kit.SHELLS);
       this.sparks.mesh.matrixAutoUpdate = false;
       this.sparks.mesh.matrix.copy(this.frame);
       this.sparks.mesh.matrixWorldNeedsUpdate = true;
@@ -249,7 +279,7 @@ export class FireworksShow implements GameSystem {
     this.nightFrom = now < 0.2 ? 1 + now : Math.max(now, EVENING);
     this.look.glow = 0;
     this.phase = 'on';
-    this.sounds.begin();
+    this.sounds?.begin();
     this.dayNight.setShowLook(this.look);
     this.play(0);
   }
@@ -265,15 +295,21 @@ export class FireworksShow implements GameSystem {
   update(context: FrameContext): void {
     if (this.phase === 'on') {
       this.play(context.dt);
-      if (this.clock >= SHOW_SECONDS) this.letHerGo();
+      if (this.clock >= theShow().SHOW_SECONDS) this.letHerGo();
     } else if (this.phase === 'leaving' && this.showing) {
       this.play(context.dt);
+    } else if (!FIREWORKS_SHOW.loaded && this.player && !FIREWORKS_SHOW.fetching) {
+      const { site } = this.area;
+      const { x, z } = this.player.position;
+      // One that will not come is asked for again when she presses, or on the next frame it may be.
+      if (Math.hypot(x - site.x, z - site.z) < FETCH_WITHIN) FIREWORKS_SHOW.load().catch(() => undefined);
     }
   }
 
   /** Jumps the show to `seconds` in — for an instrument, and for nothing in the game. */
   skipTo(seconds: number): void {
     if (this.phase !== 'on') return;
+    const { CLIMB_SECONDS, SHELLS, SHOW_SECONDS } = theShow();
     this.clock = Math.max(0, Math.min(seconds, SHOW_SECONDS - 0.01));
     this.nextUp = SHELLS.filter((shell) => shell.at - CLIMB_SECONDS <= this.clock).length;
     this.nextBurst = SHELLS.filter((shell) => shell.at <= this.clock).length;
@@ -284,6 +320,7 @@ export class FireworksShow implements GameSystem {
   private play(dt: number): void {
     const { crowd, sparks, player } = this;
     if (!crowd || !sparks || !player) return;
+    const { frameShot, SHOTS, shotStart } = theShow();
     this.clock += dt;
     let index = SHOTS.length - 1;
     while (index > 0 && shotStart(index) > this.clock) index -= 1;
@@ -294,10 +331,10 @@ export class FireworksShow implements GameSystem {
         player.ridePosture = shot.moods[0]!;
         if (shot.kind === 'reaction' && index > 0) {
           this.pets?.cheerPetsAtPlaces('big', 0.3);
-          if (shot.jumping > 0.1) this.sounds.cheer();
-          else this.sounds.ooh();
+          if (shot.jumping > 0.1) this.sounds?.cheer();
+          else this.sounds?.ooh();
         }
-        if (shot.kind === 'farewell') this.sounds.cheer();
+        if (shot.kind === 'farewell') this.sounds?.cheer();
       }
     }
     this.fire();
@@ -318,13 +355,14 @@ export class FireworksShow implements GameSystem {
 
   /** Every rocket and burst whose moment has come, heard. */
   private fire(): void {
+    const { CLIMB_SECONDS, SHELLS } = theShow();
     const heard = this.phase === 'on';
     while (this.nextUp < SHELLS.length && SHELLS[this.nextUp]!.at - CLIMB_SECONDS <= this.clock) {
-      if (heard && (this.nextUp < 24 || this.nextUp % 3 === 0)) this.sounds.whistle(CLIMB_SECONDS, this.nextUp);
+      if (heard && (this.nextUp < 24 || this.nextUp % 3 === 0)) this.sounds?.whistle(CLIMB_SECONDS, this.nextUp);
       this.nextUp += 1;
     }
     while (this.nextBurst < SHELLS.length && SHELLS[this.nextBurst]!.at <= this.clock) {
-      if (heard) this.sounds.burst(SHELLS[this.nextBurst]!, this.nextBurst);
+      if (heard) this.sounds?.burst(SHELLS[this.nextBurst]!, this.nextBurst);
       this.nextBurst += 1;
     }
   }
@@ -335,6 +373,7 @@ export class FireworksShow implements GameSystem {
    * the finale comes, the whole picture never flickers.
    */
   private glow(dt: number): void {
+    const { LAST_BURST_AT, SHELLS } = theShow();
     let wanted = 0;
     let latest = -1;
     for (let i = this.nextBurst - 1; i >= 0 && this.clock - SHELLS[i]!.at < SHELL_LIGHT; i -= 1) {

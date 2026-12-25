@@ -1,5 +1,6 @@
 import { Rng } from '../../core/mathUtils';
 import type { FireworksPosture } from '../../entities/ridePose';
+import { SKY_MIDDLE } from './picnicPlan';
 
 /**
  * **The show, written down**: every shot and every firework, second by second.
@@ -9,9 +10,6 @@ import type { FireworksPosture } from '../../entities/ridePose';
  * All places are in the picnic area's own frame (`PicnicArea.frame`): metres
  * right, up, and towards the fireworks.
  */
-
-/** The middle of the sky the fireworks fill. */
-export const SKY_MIDDLE = { x: 0, y: 35, z: 62 } as const;
 
 export type BurstKind = 'peony' | 'double' | 'ring' | 'heart' | 'star' | 'willow' | 'crackle' | 'palm';
 

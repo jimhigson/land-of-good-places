@@ -2374,6 +2374,46 @@ kbd {
   text-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.45);
 }
 
+/* Where to look, for a thing not found yet: a big paper label over the grey thing. */
+.dex-reveal-clue {
+  margin: 0;
+  max-width: 22rem;
+  padding: 0.625rem 1.125rem 0.75rem;
+  border: 0.1875rem solid var(--lgp-pink-deep);
+  border-radius: 1.25rem;
+  background: #fff;
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.dex-reveal-clue[hidden] {
+  display: none;
+}
+
+/* A phone on its side: beside the thing, not across it. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .dex-reveal[data-found='false'] .dex-reveal-words {
+    left: calc(50% + 34vh);
+    top: 0;
+    bottom: 0;
+    justify-content: center;
+  }
+}
+
+/* A secret's drawing not found yet: crushed to the shelf's own shadow (`paintEmoji`). */
+.dex-reveal[data-found='false'] .dex-reveal-emoji {
+  filter: brightness(0);
+  opacity: 0.26;
+}
+
+/* No sunbeams: nothing has been won. */
+.dex-reveal[data-found='false'] .dex-reveal-rays {
+  display: none;
+}
+
 .dex-reveal-use {
   pointer-events: auto;
   padding: 0.375rem 1.25rem 0.5rem;
@@ -2863,6 +2903,126 @@ kbd {
   .dexprize-card {
     animation: none;
   }
+}
+
+/* -------------------------------------------- the pets in her backpack
+
+   `ui/PetMenu.ts`: a third button in the top row, and the list under it. */
+
+.petmenu {
+  position: relative;
+  display: flex;
+  /* Last in the row whoever is added to it after: it comes and goes, and must
+     move nothing. */
+  order: 1;
+}
+
+.pill--pets {
+  position: relative;
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+  font-family: inherit;
+  color: var(--lgp-ink);
+  background: linear-gradient(180deg, #fff 0%, #ffe9a8 150%);
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+
+.pill--pets:active,
+.pill--pets[data-active='true'] {
+  transform: translateY(0.1875rem);
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
+}
+
+.pill--pets .thing-icon {
+  font-size: 1.8rem;
+}
+
+/* Its key, hung on the bottom edge so the button stays its round 3rem. */
+.pill--pets .use-key {
+  position: absolute;
+  left: 50%;
+  bottom: -1.25rem;
+  transform: translateX(-50%);
+  line-height: 1.2;
+}
+
+/* The whole screen behind the list: a press anywhere else shuts it. Under the
+   row's own buttons, which still work. */
+.petmenu-elsewhere {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: auto;
+}
+
+.petmenu-list {
+  display: none;
+  position: absolute;
+  top: calc(100% + 1.375rem);
+  left: 0;
+  z-index: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 88vw;
+  max-height: calc(100dvh - 7.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.75rem;
+  background: var(--lgp-cream);
+  border: 0.1875rem solid #fff;
+  border-radius: 1.5rem;
+  box-shadow: var(--lgp-shadow);
+  pointer-events: auto;
+}
+
+.petmenu[data-open='true'] .petmenu-elsewhere {
+  display: block;
+}
+
+.petmenu[data-open='true'] .petmenu-list {
+  display: flex;
+}
+
+/* A phone held upright: from the row's left edge, so a long name has the width,
+   and stopping above her in the middle of the screen, so she can be seen, and
+   whoever hops out. The rest of the list scrolls. */
+@media (max-width: 40rem) {
+  .petmenu {
+    position: static;
+  }
+
+  .petmenu-list {
+    max-height: calc(43dvh - 5rem);
+  }
+}
+
+.petmenu-pet {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0.25rem 1rem 0.25rem 0.5rem;
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+  text-align: left;
+  color: var(--lgp-ink);
+  background: #fff;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.08);
+  border-radius: 999px;
+}
+
+.petmenu-pet .thing-icon {
+  flex: none;
+  font-size: 1.8rem;
 }
 
 /* ------------------------------------------------------------- the park map */

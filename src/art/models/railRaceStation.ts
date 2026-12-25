@@ -3,7 +3,7 @@ import { RAIL_RACE_STATION_GLB_BASE64 } from '../assets/railRaceStationGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
-import { STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD } from '../../world/railRace/stationDimensions';
+import { STATION_EDGE_REACH, STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD } from '../../world/railRace/stationDimensions';
 
 /**
  * **The Rail Race station, as authored geometry** — a tower of five
@@ -232,17 +232,20 @@ export const RAIL_RACE_STATION_FLIGHTS: readonly {
 });
 
 /**
- * **The bridge and the platform, as drawn**, in the station's own frame,
- * measured off their nodes: the deck's top (`top`); the bridge from the top
- * landing's back edge (`bridgeFrom`) to the edge line (`edge`), where the
- * platform starts; and the platform's far end at the track (`end`) — so its
- * drawn reach past the edge line is `edge - end`. {@link createRailRaceStation}
+ * **The bridge and the platform**, in the station's own frame, measured off
+ * their nodes: the deck's top (`top`); the bridge from the top landing's back
+ * edge (`bridgeFrom`) to the edge line (`edge`, {@link STATION_EDGE_REACH}
+ * out), where the platform starts; and the platform's far end at the track
+ * (`end`) — so its drawn reach past the edge line is `edge - end`.
+ * `drawnEdge` is where the mesh has that line: the bridge is drawn longer than
+ * it stands ({@link stationFitMatrix} brings it in). {@link createRailRaceStation}
  * fits these to a park's track; `world/railRace/station.ts` places them.
  */
 export const RAIL_RACE_STATION_DECK: {
   readonly top: number;
   readonly bridgeFrom: number;
   readonly edge: number;
+  readonly drawnEdge: number;
   readonly end: number;
   readonly halfWidth: number;
 } = (() => {
@@ -253,7 +256,7 @@ export const RAIL_RACE_STATION_DECK: {
   const b = bridge.boundingBox!;
   const p = platform.boundingBox!;
   // flat-ok: the GLB's own authored frame, before `warpToSphere` bends it onto the park — the deck is level there by construction
-  return { top: p.max.y, bridgeFrom: b.max.z, edge: p.max.z, end: p.min.z, halfWidth: p.max.x };
+  return { top: p.max.y, bridgeFrom: b.max.z, edge: -STATION_EDGE_REACH, drawnEdge: p.max.z, end: -STATION_EDGE_REACH - (p.max.z - p.min.z), halfWidth: p.max.x };
 })();
 
 /**
@@ -272,23 +275,29 @@ export const AS_DRAWN: StationFit = { reach: RAIL_RACE_STATION_DECK.edge - RAIL_
 
 /**
  * **The one map a node of the station is fitted by**, in the station's own
- * frame: the bridge's nodes ramp, `lift` at the edge line and nothing at the
+ * frame: the bridge's nodes are brought in from where they are drawn to the
+ * edge line, each from its own end at the top landing, and ramp, `lift` at the edge line and nothing at the
  * top landing, every point lifted by how far along the bridge it is; the
  * platform's stretch out from the edge line to `reach` and stand `lift` up.
  * Everything else is as drawn (`null`). Exported so a measure can carry a
  * point of the drawing exactly where the game draws it.
  */
 export function stationFitMatrix(name: string, fit: StationFit): Matrix4 | null {
-  const { bridgeFrom, edge } = RAIL_RACE_STATION_DECK;
+  const { bridgeFrom, edge, drawnEdge } = RAIL_RACE_STATION_DECK;
   if (BRIDGE_NODES.has(name)) {
-    // y' = y + lift * (bridgeFrom - z) / (bridgeFrom - edge)
+    // z' = edge + (z - drawnEdge) * along, then y' = y + lift * (bridgeFrom - z') / (bridgeFrom - edge)
+    const { geometry } = part(name);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const from = geometry.boundingBox!.max.z;
+    const along = (from - edge) / (from - drawnEdge);
+    const shift = edge - drawnEdge * along;
     const slope = fit.lift / (bridgeFrom - edge);
-    return new Matrix4().set(1, 0, 0, 0, 0, 1, -slope, slope * bridgeFrom, 0, 0, 1, 0, 0, 0, 0, 1);
+    return new Matrix4().set(1, 0, 0, 0, 0, 1, -slope * along, slope * (bridgeFrom - shift), 0, 0, along, shift, 0, 0, 0, 1);
   }
   if (RAIL_RACE_STATION_PLATFORM_NODES.includes(name)) {
-    // z' = edge + (z - edge) * stretch, y' = y + lift
+    // z' = edge + (z - drawnEdge) * stretch, y' = y + lift
     const stretch = fit.reach / AS_DRAWN.reach;
-    return new Matrix4().set(1, 0, 0, 0, 0, 1, 0, fit.lift, 0, 0, stretch, edge * (1 - stretch), 0, 0, 0, 1);
+    return new Matrix4().set(1, 0, 0, 0, 0, 1, 0, fit.lift, 0, 0, stretch, edge - drawnEdge * stretch, 0, 0, 0, 1);
   }
   return null;
 }

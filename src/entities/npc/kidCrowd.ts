@@ -1,5 +1,7 @@
 import {
   Color,
+  Group,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshToonMaterial,
@@ -231,6 +233,16 @@ export class KidCrowd {
   /** Bare height per style — spikes reach 0.2 m higher than a bob. */
   private readonly heights: ReadonlyMap<HairStyle, number>;
   private readonly fixedColours: readonly number[];
+  /** The crowd's one body material, white: {@link portraitOf} tints copies of it. */
+  private readonly bodyMaterial: MeshToonMaterial;
+  /** Every eye colour's faces, `FACE_ORDER.length` at a time — what a member's face `variant` indexes. */
+  private readonly faceMaterials: readonly Material[];
+  /**
+   * The body material in each colour a portrait has needed, kept as long as
+   * the crowd: freeing one per picture would free its shader program too, and
+   * link it again for the next child's.
+   */
+  private readonly portraitMaterials = new Map<number, Material>();
   /** Everybody is in a Santa hat (`KidOptions.seasonalHat`), so nobody's hair may be one no hat fits over. */
   private readonly inHats: boolean;
   /**
@@ -376,6 +388,9 @@ export class KidCrowd {
       }
     }
 
+    this.bodyMaterial = bodyMaterial;
+    this.faceMaterials = faceMaterials;
+
     // Only the parts that carry the silhouette cast a shadow. Every caster is
     // drawn again in the shadow pass, so a whole child casting is twice a
     // child's worth of draw calls for a soft blob on the grass that a head and
@@ -508,6 +523,7 @@ export class KidCrowd {
       // `modelHeight` would sit inside a spiky-haired child's hair.
       height: (this.heights.get(hairStyle) ?? this.modelHeight) * scale,
       drawnParts: (visit) => this.crowd.forEachDrawnPart(member, visit),
+      portrait: () => this.portraitOf(member, rig, colours, eyeVariant),
       setExpression: (expression: Expression) => {
         if (facePart < 0) return;
         const variant = FACE_ORDER.indexOf(expression);
@@ -519,6 +535,44 @@ export class KidCrowd {
 
   dispose(): void {
     this.crowd.dispose();
+    for (const material of this.portraitMaterials.values()) material.dispose();
+    this.portraitMaterials.clear();
+  }
+
+  /**
+   * **One child's head as real meshes** ({@link NpcAvatar.portrait}): every part
+   * of hers that is drawn on her head — her own hair and no other style, her
+   * eyes, a Santa hat in season — in her own colours, placed as she wears them.
+   * Shares the crowd's geometry; owns nothing.
+   */
+  private portraitOf(member: CrowdMember, rig: KidRig, colours: KidColours, eyeVariant: number): Object3D {
+    member.root.updateWorldMatrix(true, true);
+    const portrait = new Group();
+    portrait.name = 'npc.portrait';
+    const toHead = new Matrix4().copy(rig.head.matrixWorld).invert();
+    this.crowd.partSources.forEach((source, part) => {
+      const proxy = member.proxies[part];
+      if (!proxy || !member.shown[part] || !isUnder(proxy, rig.head)) return;
+      const face = part === this.facePartIndex ? this.faceMaterials[eyeVariant * EYE_VARIANT_OFFSET] : undefined;
+      const mesh = new Mesh(source.geometry, face ?? this.portraitMaterial(this.colourFor(part, colours)));
+      mesh.name = source.name;
+      mesh.renderOrder = source.renderOrder;
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.multiplyMatrices(toHead, proxy.matrixWorld);
+      portrait.add(mesh);
+    });
+    return portrait;
+  }
+
+  private portraitMaterial(colour: number): Material {
+    let material = this.portraitMaterials.get(colour);
+    if (!material) {
+      const tinted = cloneMaterial(this.bodyMaterial);
+      tinted.color.setHex(colour);
+      material = tinted;
+      this.portraitMaterials.set(colour, material);
+    }
+    return material;
   }
 
   /**
@@ -585,6 +639,11 @@ export class KidCrowd {
 }
 
 // ------------------------------------------------------------------ helpers
+
+function isUnder(node: Object3D, ancestor: Object3D): boolean {
+  for (let at: Object3D | null = node; at; at = at.parent) if (at === ancestor) return true;
+  return false;
+}
 
 function materialColour(mesh: Mesh): number {
   const material = mesh.material;

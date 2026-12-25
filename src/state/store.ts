@@ -53,6 +53,16 @@ export const FLOWER_ICON: Readonly<Record<FlowerColour, IconName>> = {
   white: 'flower',
 };
 
+/** What the Cute-o-dex says about each colour until she has picked one — `ShopItem.hint`'s rules. */
+export const FLOWER_HINT: Readonly<Record<FlowerColour, string>> = {
+  yellow: 'Big sunny flowers in the park grass are for you.',
+  red: 'Something big and red grows in the park grass.',
+  blue: 'Pick big flowers until you find a blue one.',
+  violet: 'A purple one may grow if you keep picking.',
+  pink: 'Look in the park grass for big pink petals.',
+  white: 'A big snowy flower hides in the park grass.',
+};
+
 function flowerDisplayName(colour: FlowerColour): string {
   return `${colour[0]?.toUpperCase()}${colour.slice(1)} flower`;
 }
@@ -205,6 +215,11 @@ export function walksInParade(kind: InventoryKind): boolean {
   return PARADE_KINDS.has(kind) && kind !== 'balloon';
 }
 
+/** The companions she has put away, not walking with her and not in her hands, in the order she got them. */
+export function companionsInBackpack(state: GameState): readonly InventoryItem[] {
+  return state.inventory.filter((item) => walksInParade(item.kind) && !item.following && item.uid !== state.carriedUid);
+}
+
 /**
  * Which bit of the player a thing goes on, or `null` for something that is not
  * worn at all.
@@ -325,7 +340,7 @@ class GameStore {
   private notifyQueued = false;
   /** Monotonic change counter — see the {@link revision} getter. */
   private changes = 0;
-  /** Told the id of every cute thing {@link collect} files — see {@link onCollect}. */
+  /** Told the id of every new cute thing {@link collect} files — see {@link onCollect}. */
   private readonly collectListeners = new Set<(id: string) => void>();
   /** Above zero while {@link quietly} is filing things that are not a find. */
   private quietDepth = 0;
@@ -342,11 +357,12 @@ class GameStore {
   }
 
   /**
-   * **She has just collected something.** Called with its Cute-o-dex id every
-   * time {@link collect} files one — a purchase, an egg's prize, a flower, a
-   * book read, a secret, a keepsake — and the second time as well as the
-   * first. The Cute-o-dex listens, to show the thing big and fly it into its
-   * space (Jim, 16 Dec 2026). Not a state change, so not a {@link subscribe}:
+   * **She has just collected something new.** Called with its Cute-o-dex id the
+   * first time {@link collect} files one — a purchase, an egg's prize, a flower,
+   * a book read, a secret, a keepsake — and never again for one she already has
+   * (Jim, 25 Dec 2026: *"if you collect something you already have it just
+   * doesn't show anything"*). The Cute-o-dex listens, to show the thing big and
+   * fly it into its space (Jim, 16 Dec 2026). Not a state change, so not a {@link subscribe}:
    * the state says *what* she has, never *that she just got it*.
    */
   onCollect(listener: (id: string) => void): () => void {
@@ -569,7 +585,7 @@ class GameStore {
 
     if (isEdible(spec.kind)) {
       // No inventory entry, no uid, no `purchaseCount` — nothing owns it. The
-      // book still counts it, so eating three ice creams reads as `×3`.
+      // book still files it.
       this.collect(spec.id, spec.displayName, spec.category, 'eaten');
       this.notify();
       return { outcome: 'eaten', id: spec.id };
@@ -975,6 +991,7 @@ class GameStore {
     placement: CutePlacement = 'parade',
   ): void {
     const existing = this.state.collection[id];
+    const isNew = existing?.discovered !== true;
     if (existing) {
       existing.count += 1;
       existing.discovered = true;
@@ -990,7 +1007,7 @@ class GameStore {
     }
     // Told before the notify, so a subscriber redrawing on it already knows
     // a reveal is on its way (the Cute-o-dex holds its 100% burst for it).
-    if (this.quietDepth === 0) for (const listener of this.collectListeners) listener(id);
+    if (isNew && this.quietDepth === 0) for (const listener of this.collectListeners) listener(id);
     this.notify();
   }
 

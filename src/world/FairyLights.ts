@@ -270,7 +270,12 @@ export class FairyLights implements GameSystem {
   private readonly litCandidates: { at: Vector3; index: number }[] = [];
 
   /** Draws the chains the world phase decided ({@link fairyPoleBuilder}). */
-  constructor(physics: Physics, chains: readonly FairyChain[]) {
+  constructor(
+    physics: Physics,
+    chains: readonly FairyChain[],
+    /** Is there something tall in a string's way here — a ride's lift, up to its deck? Its two poles then have no string between them. */
+    inTheWay: (point: Vector3) => boolean = () => false,
+  ) {
     this.group.name = 'fairy-lights';
     const rng = new Rng(0x11a17);
 
@@ -412,6 +417,7 @@ export class FairyLights implements GameSystem {
         // because the numbers had been copied, which is the two-definitions bug
         // this branch exists to kill, in the code written to kill it.
         const span = fairySpan(from, to);
+        if (span.cable.some(inTheWay) || span.bulbs.some(inTheWay)) continue;
         const points = span.cable;
         bulbPositions.push(...span.bulbs);
 

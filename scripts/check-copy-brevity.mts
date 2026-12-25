@@ -79,6 +79,7 @@ import { BOOKS, type LibraryBook } from '../src/world/library/books.ts';
 import { libraryCopyForBrevity } from '../src/world/library/libraryLines.ts';
 import { READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { SECRETS } from '../src/state/secrets.ts';
+import { FLOWER_HINT } from '../src/state/store.ts';
 
 /**
  * The longest a title may be, in characters.
@@ -201,6 +202,7 @@ function collect(): Copy[] {
       shape: 'line',
       text: item.blurb,
     });
+    copy.push({ key: `hint:${item.id}`, where: 'src/world/building/shops/catalogue.ts', shape: 'line', text: item.hint });
   }
 
   // The Reptile House's nameplates and chips — fifteen exhibits, one table.
@@ -229,7 +231,10 @@ function collect(): Copy[] {
   // picture book's page is the whole of what a child reads at once, so it is
   // a `line` — one sentence, at most fifty characters, the same as a shop
   // blurb; a chapter book's page is a `chapterPage` ({@link bookCopy}).
-  for (const book of BOOKS) copy.push(...bookCopy(book));
+  for (const book of BOOKS) {
+    copy.push(...bookCopy(book));
+    copy.push({ key: `bookHint:${book.id}`, where: "the book's own entry", shape: 'line', text: book.hint });
+  }
   const chapterBooks = BOOKS.filter((book) => book.kind === 'chapter');
   process.stderr.write(
     `check:brevity: the library's books — ${BOOKS.length - chapterBooks.length} picture books, ` +
@@ -272,9 +277,14 @@ function collect(): Copy[] {
       `${library.filter((entry) => entry.shape === 'title').length} titles (the chips and the card)\n`,
   );
 
+  for (const [colour, hint] of Object.entries(FLOWER_HINT)) {
+    copy.push({ key: `hint:flower.${colour}`, where: 'src/state/store.ts', shape: 'line', text: hint });
+  }
+
   // The Cute-o-dex's secrets: a found card shows its name and what she did.
   for (const secret of SECRETS) {
     copy.push({ key: `secretName:${secret.id}`, where: 'src/state/secrets.ts', shape: 'title', text: secret.name });
+    copy.push({ key: `secretHint:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.hint });
     copy.push({ key: `secretDone:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.done });
   }
   if (SECRETS.length === 0) throw new Error('check:brevity: SECRETS is empty — the secrets loop measured nothing');

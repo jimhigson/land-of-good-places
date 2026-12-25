@@ -18,6 +18,7 @@ export type GameAction =
   | 'menu' // open the pause / park menu
   | 'inventory' // open the Cute-o-dex, where her things are
   | 'map' // open and shut the park map (M on a keyboard, Select on a pad)
+  | 'pets' // open and shut the menu of pets in her backpack (B on a keyboard, the right stick pressed in on a pad)
   | 'photo' // photo mode shutter
   | 'sprint' // run faster
   | 'zoomIn'
@@ -62,6 +63,7 @@ export const GAME_ACTIONS: readonly GameAction[] = [
   'menu',
   'inventory',
   'map',
+  'pets',
   'photo',
   'sprint',
   'zoomIn',
@@ -87,6 +89,7 @@ export const KEYBOARD_ACTION_BINDINGS: Readonly<Record<string, GameAction>> = {
   Escape: 'menu',
   Backspace: 'cancel',
   KeyI: 'inventory',
+  KeyB: 'pets', // B for backpack
   KeyP: 'photo',
   ShiftLeft: 'sprint',
   ShiftRight: 'sprint',
@@ -164,6 +167,7 @@ export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   8: 'map', // Select / Back / View: the park map (Jim, 24 Dec 2026)
   9: 'inventory', // Start: opens the Cute-o-dex, and closes it again (Jim, 24 Dec 2026)
   10: 'sprint',
+  11: 'pets', // R3, the right stick pressed in: the one button nothing else had
   13: 'duck',
 };
 

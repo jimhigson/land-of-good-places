@@ -1,17 +1,27 @@
 import {
+  BackSide,
+  Bone,
   Box3,
+  BoxGeometry,
+  Color,
   DirectionalLight,
   Group,
   HemisphereLight,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  Skeleton,
+  SkinnedMesh,
   Vector3,
-  type InstancedMesh,
   type Material,
+  type MeshToonMaterial,
   type Object3D,
   type PerspectiveCamera,
   type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../core/palette';
-import { disposeTree } from '../art/style/materials';
+import { disposeTree, isOutlineMesh, markShared, toonMaterial } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 
@@ -61,6 +71,9 @@ export const HOP_HEIGHT = 0.12;
  */
 export const SECRET_EMOJI_SIZE = 0.4;
 
+/** The one flat colour of a thing not found yet, standing in its space. */
+export const SHADOW_COLOUR = 0x8f7a86;
+
 /** A model built for one cubby, scaled and centred to stand in it — {@link buildCubbyThing}. */
 export interface CubbyThing {
   readonly handle: AssetHandle;
@@ -92,12 +105,13 @@ export function addCubbyLights(scene: Scene): void {
 /**
  * The model for a cubby, sized and centred to stand in it — `null` for a
  * thing with no model (a secret), `'wait'` while its body loads. Given a
- * `shadow`, it is a silhouette: every surface that one flat colour.
+ * `disguise`, that is put on its body: {@link silhouette} on the shelf,
+ * {@link GreyedOut} when it is brought up front.
  */
-export function buildCubbyThing(thing: ShelfThing, shadow: Material | null): CubbyThing | null | 'wait' {
+export function buildCubbyThing(thing: ShelfThing, disguise: ((root: Object3D) => void) | null): CubbyThing | null | 'wait' {
   const handle = shelfModel(thing);
   if (handle === null || handle === 'wait') return handle;
-  if (shadow) silhouette(handle.root, shadow);
+  disguise?.(handle.root);
 
   // Measured at rest and unturned, then scaled so the biggest way it goes
   // fits the space: a sticker sheet and a puff stand the same size here, the
@@ -167,7 +181,7 @@ export function hashPhase(text: string): number {
  * back towards the thing's own colours. (Vertex colours need nothing: the
  * shadow material does not read them.)
  */
-function silhouette(root: Object3D, shadow: Material): void {
+export function silhouette(root: Object3D, shadow: Material): void {
   root.traverse((object) => {
     const mesh = object as Partial<InstancedMesh>;
     if (!mesh.material) return;
@@ -175,4 +189,93 @@ function silhouette(root: Object3D, shadow: Material): void {
     // Only the mesh's own reference: the attribute itself may be shared.
     if (mesh.instanceColor) mesh.instanceColor = null;
   });
+}
+
+/** A thing not found yet, up front: its body and its ink, before it settles into its space's flat shadow. */
+const GREY_BODY = 0xb9b1b8;
+const GREY_INK = 0x7a6f78;
+
+/**
+ * **A thing not found yet, greyed out** (Jim, 25 Dec 2026: *"a grey'ed out
+ * version of the item should zoom in"*): every surface one grey, still lit, so
+ * its shape reads, with no colours and no face to give it away. As it flies
+ * home {@link settle} turns it into the flat shadow its space draws
+ * ({@link SHADOW_COLOUR}), so the hand-over does not jump.
+ *
+ * Two shared materials for every thing there is, so {@link warm} can compile
+ * all it will ever need before the first press.
+ */
+export class GreyedOut {
+  private readonly body: MeshToonMaterial = markShared(toonMaterial(GREY_BODY));
+  private readonly ink = markShared(new MeshBasicMaterial({ color: GREY_INK, side: BackSide }));
+  /** Every surface wearing the grey, and what it wore before. */
+  private readonly worn: [Mesh, Material][] = [];
+  private readonly bodyGrey = new Color(GREY_BODY);
+  private readonly inkGrey = new Color(GREY_INK);
+  private readonly shadow = new Color(SHADOW_COLOUR);
+
+  /** Put on a model's body — {@link buildCubbyThing}'s `disguise`. */
+  readonly wear = (root: Object3D): void => {
+    root.traverse((object) => {
+      const mesh = object as Mesh & Partial<InstancedMesh>;
+      if (!mesh.material) return;
+      const own = mesh.material as Material & { map?: unknown };
+      this.worn.push([mesh, own]);
+      // A painted-on face is a see-through patch: greyed it would be a square.
+      if (own.transparent && own.map) mesh.visible = false;
+      mesh.material = isOutlineMesh(mesh) ? this.ink : this.body;
+      // Only the mesh's own reference: the attribute itself may be shared.
+      if (mesh.instanceColor) mesh.instanceColor = null;
+    });
+  };
+
+  /**
+   * Gives a model its own surfaces back, before it is thrown away: a model that
+   * disposes of whatever it is wearing would take these two with it, and the
+   * next press would compile them again.
+   */
+  takeOff(): void {
+    for (const [mesh, own] of this.worn) mesh.material = own;
+    this.worn.length = 0;
+  }
+
+  /** 0: greyed out, up front. 1: the flat shadow in its space. */
+  settle(amount: number): void {
+    this.body.color.copy(this.bodyGrey).multiplyScalar(1 - amount);
+    this.body.emissive.copy(this.shadow).multiplyScalar(amount);
+    this.ink.color.copy(this.inkGrey).lerp(this.shadow, amount);
+  }
+
+  /** Compiles both, for each kind of mesh a model is made of, under `scene`'s lights. */
+  async warm(renderer: WebGLRenderer, camera: PerspectiveCamera, scene: Scene): Promise<void> {
+    const box = new BoxGeometry();
+    const all = new Group();
+    const instanced = [this.body, this.ink].map((material) => new InstancedMesh(box, material, 1));
+    all.add(new Mesh(box, this.body), new Mesh(box, this.ink), ...instanced);
+    // Keeb-Kerb's figure is the one skinned body on the shelf, and has two
+    // morph targets, which its shader is compiled for by number.
+    // `check:book-reader` holds every unfound thing to linking nothing new.
+    const skeleton = new Skeleton([new Bone()]);
+    const figure = new BoxGeometry();
+    const { position, normal } = figure.attributes;
+    if (position && normal) {
+      figure.morphAttributes.position = [position, position];
+      figure.morphAttributes.normal = [normal, normal];
+    }
+    for (const material of [this.body, this.ink]) {
+      const skinned = new SkinnedMesh(figure, material);
+      skinned.bind(skeleton);
+      all.add(skinned);
+    }
+    await renderer.compileAsync(all, camera, scene);
+    for (const mesh of instanced) mesh.dispose();
+    skeleton.dispose();
+    figure.dispose();
+    box.dispose();
+  }
+
+  dispose(): void {
+    this.body.dispose();
+    this.ink.dispose();
+  }
 }

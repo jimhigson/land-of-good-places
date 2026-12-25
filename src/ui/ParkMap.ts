@@ -16,7 +16,8 @@ import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
-import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder } from './parkMapArt';
+import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder, mapLabelFont, paintMapName } from './parkMapArt';
+import { MapChildren, childFacePicture, type FacePicture, type MapBox, type MapChild } from './parkMapChildren';
 import { iconLabel } from './Hud';
 import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
 import { BatchedSources, ModelIconCache, type ModelIcon } from './modelIcon';
@@ -293,6 +294,11 @@ export interface ParkMapDeps {
    * for none.
    */
   destination?(): Readonly<{ x: number; z: number }> | null;
+  /**
+   * A child's face, instead of the picture of her own head the renderer makes —
+   * for a check with no renderer (`check:park-map`).
+   */
+  readonly faceOf?: (child: MapChild) => FacePicture;
 }
 
 /**
@@ -304,12 +310,7 @@ export interface ParkStand extends WayOut {
 }
 
 /** Where a place name ended up on the canvas, so the next one can avoid it. */
-interface LabelBox {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly bottom: number;
-}
+type LabelBox = MapBox;
 
 /** A name that found room: where it goes, and the box it reserved. */
 interface LabelPlacement {
@@ -321,6 +322,27 @@ interface LabelPlacement {
   readonly box: LabelBox;
 }
 
+/** A canvas a part of the map is kept on between redraws. */
+interface MapLayer {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+}
+
+function mapLayer(): MapLayer {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('ParkMap: 2D canvas context unavailable');
+  return { canvas, ctx };
+}
+
+/** How far her marker's dot and beak reach from its middle, and the destination ring from its own, CSS pixels. */
+const MARKER_RADIUS_PX = 16;
+const DESTINATION_RADIUS_PX = 18;
+
+function boxRound(px: number, py: number, radius: number): MapBox {
+  return { left: px - radius, right: px + radius, top: py - radius, bottom: py + radius };
+}
+
 export class ParkMap {
   private readonly root: HTMLElement;
   private readonly button: HTMLButtonElement;
@@ -329,14 +351,22 @@ export class ParkMap {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly closeButton: HTMLButtonElement;
   /**
-   * **The map as last drawn, without her.** The park plays on while the map is
-   * open, so her marker moves every frame she walks; repainting the whole map
-   * for that (the lawn, every path, every picture, every name placed) would
-   * spend a phone's frame on things that have not moved. So the drawing is kept
-   * here once, and a frame she moved is this copied back plus the marker.
+   * **The map as last drawn, without the people.** The park plays on while the
+   * map is open, so her marker and the children's faces move every frame they
+   * walk; repainting the whole map for that (the lawn, every path, every
+   * picture, every name placed) would spend a phone's frame on things that have
+   * not moved. So the drawing is kept here once, in two layers with the faces
+   * between them — the ground, and every ride's picture and name over it — and
+   * a frame somebody moved is these copied back plus the people ({@link compose}).
    */
-  private readonly base: HTMLCanvasElement;
-  private readonly baseCtx: CanvasRenderingContext2D;
+  private readonly ground: MapLayer;
+  private readonly things: MapLayer;
+  /** The children of the park's crowd, as little faces — `parkMapChildren.ts`. */
+  private readonly children: MapChildren;
+  /** What a child's name must be clear of: the names, the pictures, and {@link markerBoxes}. */
+  private readonly takenByOthers: readonly (readonly MapBox[])[];
+  /** Round her marker and the destination ring as last painted. */
+  private readonly markerBoxes: MapBox[] = [];
   /**
    * The building she was in last frame (`null` in the park) — see
    * {@link update}: going into one shuts the map.
@@ -418,6 +448,8 @@ export class ParkMap {
    * see {@link pictures}.
    */
   private readonly iconBoxes: LabelBox[] = [];
+  /** The pictures whole, which a child's name — the least of the names — keeps clear of. */
+  private readonly pictureBoxes: MapBox[] = [];
   /**
    * **Every picture on the map, in the order drawn**, with what it covers —
    * its silhouette, recorded from the very fills that painted it
@@ -429,7 +461,7 @@ export class ParkMap {
    * castle's tower roofs and the hotel's canopy and flag were drawn outside it:
    * taps on them walked her round behind the building (#794's third QA round).
    */
-  private readonly pictures: { readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
+  private readonly pictures: { readonly id: string; readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
   /**
    * **Every building's picture, made from its real model** (Jim, 19 December
    * 2026: *"a flat version of the real model is perfect"*), once each, the
@@ -483,10 +515,10 @@ export class ParkMap {
     this.canvas.addEventListener('wheel', (event) => this.onCanvasWheel(event), { passive: false });
     this.canvasWrap.append(this.canvas);
 
-    this.base = document.createElement('canvas');
-    const baseCtx = this.base.getContext('2d');
-    if (!baseCtx) throw new Error('ParkMap: 2D canvas context unavailable');
-    this.baseCtx = baseCtx;
+    this.ground = mapLayer();
+    this.things = mapLayer();
+    this.children = new MapChildren(deps.world.npcs.children, deps.faceOf ?? ((child) => childFacePicture(deps.renderer, child)));
+    this.takenByOthers = [this.labelBoxes, this.iconBoxes, this.pictureBoxes, this.markerBoxes];
 
     // **The ✕, and the only way to close the map by pointer.** There is no
     // margin round the map any more to tap "outside" of — it runs edge to edge
@@ -529,6 +561,11 @@ export class ParkMap {
     else this.openMap();
   }
 
+  /** The children's faces, one job each, for a cover to make before the map is ever opened. */
+  faceJobs(): readonly (() => void)[] {
+    return this.children.faceJobs();
+  }
+
   /**
    * **Whether a pointer event is the map's.** `PointerControls` listens on the
    * whole window, so the park's own pinch and drag-to-look would otherwise see
@@ -546,6 +583,7 @@ export class ParkMap {
     this.button.dataset.active = 'true';
     // Opened inside a building, it stays open there — see `update`.
     this.lastInside = this.deps.whereInPark()?.inside ?? null;
+    this.children.reset();
     // Drawn now, on the opening frame: the split is laid out the moment
     // `data-open` changes, and measuring the canvas below forces that layout.
     this.render();
@@ -554,7 +592,7 @@ export class ParkMap {
   /**
    * Every frame, from `Game.tick`. Shuts the map the frame something else
    * takes the park ({@link mustShut}), or the frame she goes into a building;
-   * otherwise moves her marker if she has moved.
+   * otherwise moves her marker and the children's faces if anybody has moved.
    *
    * **Into a building, the map slides away** (Jim, 16 December 2026: *"the map
    * indoors should slide out of view too, ie auto-close when entering a
@@ -580,7 +618,7 @@ export class ParkMap {
         return;
       }
     }
-    this.refreshMarker(at);
+    this.refreshPeople(at);
   }
 
   close(): void {
@@ -812,6 +850,12 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "You're already here!");
       return;
     }
+    // **A tap on a ride boarded from a deck is a tap on the deck** — the
+    // Skyride's, the Rail Race's: up in the air over the spot tapped, so the
+    // floor under it is the lawn or a wall, and the pick walked her under the
+    // platform or was refused. Up to it by the stairs, or by the lift for her
+    // in her wheelchair (`world/lift/RideLifts.ts`).
+    const deck = tapped ? null : this.rideDeckTapped(px, py);
     const y = this.floorAt(wx, wz, from.y);
     // Issue #309: an attraction's stand point may sit inside its own collision
     // footprint — a shop counter, a booth — which is exactly what `isReachable`
@@ -828,6 +872,7 @@ export class ParkMap {
     // the building's, and she goes to its door.
     const door = tapped?.building.wayOut() ?? null;
     const go =
+      (deck ? (this.deps.attractionAt(deck.x, deck.y, deck.z) ?? (() => this.deps.walkTo(deck.x, deck.y, deck.z))) : null) ??
       (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, y, wz)) ??
       (door
         ? () => this.deps.walkTo(door.x, door.y, door.z)
@@ -896,6 +941,15 @@ export class ParkMap {
       const picture = this.pictures[i];
       if (!picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) continue;
       return picture.building ? { building: picture.building, onGround: false } : null;
+    }
+    return null;
+  }
+
+  /** Where she boards the ride whose picture is on top under the finger, if it is one boarded from a deck; else `null`. */
+  private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
+    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
+      const picture = this.pictures[i];
+      if (picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) return this.deps.world.rideDeck(picture.id);
     }
     return null;
   }
@@ -1008,6 +1062,7 @@ export class ParkMap {
     // Fresh page, fresh list of where the labels ended up (see `placeLabel`).
     this.labelBoxes.length = 0;
     this.iconBoxes.length = 0;
+    this.pictureBoxes.length = 0;
     this.pictures.length = 0;
     this.syncCanvasSize();
     // The ✕ floats over the map's corner, so no name is written under it.
@@ -1031,16 +1086,19 @@ export class ParkMap {
     this.scale = projection.scale;
 
     this.pictureMs = 0;
-    this.renderOutdoor();
+    // The ground, kept; then everything standing on it, kept on its own.
+    this.renderGround();
+    this.keepAs(this.ground);
+    this.ctx.clearRect(0, 0, this.canvasCssWidth, this.canvasCssHeight);
+    this.renderThings();
+    this.keepAs(this.things);
     // What the pictures cost, on the render that made them (the first, as a
     // rule), and how many are of real models — read off the DOM by QA.
     if (this.pictureMs > 0) this.canvas.dataset.pictureMs = this.pictureMs.toFixed(1);
     this.canvas.dataset.modelPictures = String(this.features().filter((each) => this.modelPicture(each)).length);
-    // Kept without her, then she is put on top — see `base`.
-    this.base.width = this.canvas.width;
-    this.base.height = this.canvas.height;
-    this.baseCtx.drawImage(this.canvas, 0, 0);
-    this.paintMarker(this.deps.whereInPark());
+    // The people go on last — see `ground`.
+    this.children.follow(this.projection, this.currentView().zoom, performance.now(), true);
+    this.compose(this.deps.whereInPark());
     // How many names actually got placed, for QA to read off the DOM.
     // Counting painted text runs from outside over-counts, because a long name
     // is drawn as two lines — which is exactly how a "9 of 14" was reported to
@@ -1058,7 +1116,37 @@ export class ParkMap {
     this.canvas.dataset.missingLabels = JSON.stringify(this.missingLabelNames);
   }
 
-  private renderOutdoor(): void {
+  /** Copies the canvas, as it is painted now, into `layer`. */
+  private keepAs(layer: MapLayer): void {
+    // Sized as the canvas is, which also wipes what it held.
+    layer.canvas.width = this.canvas.width;
+    layer.canvas.height = this.canvas.height;
+    layer.ctx.drawImage(this.canvas, 0, 0);
+  }
+
+  /**
+   * **The map with everybody on it**: the ground, the children's faces, every
+   * ride's picture and name over them, the children's names where there is
+   * room, and her own marker on top of it all.
+   */
+  private compose(at: ParkStand | null): void {
+    this.copyBack(this.ground);
+    this.children.paintFaces(this.ctx);
+    this.copyBack(this.things);
+    this.placeMarker(at);
+    this.children.paintNames(this.ctx, this.takenByOthers);
+    this.paintMarker(at);
+  }
+
+  private copyBack(layer: MapLayer): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer.canvas, 0, 0);
+    ctx.restore();
+  }
+
+  private renderGround(): void {
     const ctx = this.ctx;
     const w = this.canvasCssWidth;
     const h = this.canvasCssHeight;
@@ -1135,6 +1223,10 @@ export class ParkMap {
     this.strokeCurvePoints(trainPoints, true, MAP_PALETTE.grey, 1.8, [7, 6]);
 
     ctx.restore();
+  }
+
+  private renderThings(): void {
+    const ctx = this.ctx;
 
     // --- every attraction: its own little picture, and its name -------------
     // Positions come from `parkMapContent.ts` and nowhere else, so what is
@@ -1204,7 +1296,7 @@ export class ParkMap {
       }
       visibleFeatures += 1;
       const silhouette = this.paintPictureAt(ctx, feature, at, true);
-      this.pictures.push({ building: this.leavableOn(feature), silhouette });
+      this.pictures.push({ id: feature.id, building: this.leavableOn(feature), silhouette });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
       // why "The Castle" painted straight over the Ball Pit.
@@ -1220,6 +1312,7 @@ export class ParkMap {
         bottom: box.bottom - boxH * 0.1,
       };
       this.iconBoxes.push(core);
+      this.pictureBoxes.push(box);
       placed.push({ px: fx, py: fy, size, label });
     }
     this.visibleFeatureCount = visibleFeatures;
@@ -1256,30 +1349,41 @@ export class ParkMap {
   private paintMarker(at: ParkStand | null): void {
     // Where she is going goes down first, so her own marker is always on top
     // of it when she arrives.
+    const to = this.destinationDrawn;
+    if (to) this.drawDestinationMarker(to.px, to.py);
+    if (at) this.drawPlayerMarker(at.x, at.z, at.facing);
+  }
+
+  /** Where {@link paintMarker} is about to put her and her destination, for the names to keep clear of. */
+  private placeMarker(at: ParkStand | null): void {
+    this.markerBoxes.length = 0;
     const to = this.deps.destination?.() ?? null;
+    this.destinationDrawn = null;
     if (to) {
-      const [dx, dy] = this.planeToCanvas(to.x, to.z);
-      this.destinationDrawn = { px: dx, py: dy };
-      this.drawDestinationMarker(dx, dy);
-    } else {
-      this.destinationDrawn = null;
+      const [px, py] = this.planeToCanvas(to.x, to.z);
+      this.destinationDrawn = { px, py };
+      this.markerBoxes.push(boxRound(px, py, DESTINATION_RADIUS_PX));
     }
-    if (!at) {
-      this.markerDrawn = null;
-      return;
+    this.markerDrawn = null;
+    if (at) {
+      const [px, py] = this.planeToCanvas(at.x, at.z);
+      this.markerDrawn = { px, py, facing: at.facing };
+      this.markerBoxes.push(boxRound(px, py, MARKER_RADIUS_PX));
     }
-    const [px, py] = this.planeToCanvas(at.x, at.z);
-    this.markerDrawn = { px, py, facing: at.facing };
-    this.drawPlayerMarker(at.x, at.z, at.facing);
   }
 
   /**
-   * **She has moved: the map without her, copied back, and her marker where she
-   * is now.** Nothing is done for a move smaller than half a canvas pixel or a
-   * turn too small to see — most frames, as most of the park is a long way
-   * across a map.
+   * **Somebody has moved: the map without the people, copied back, and everybody
+   * where they are now.** Nothing is done for a move smaller than half a canvas
+   * pixel or a turn too small to see, as most of the park is a long way across
+   * a map.
    */
-  private refreshMarker(at: ParkStand | null): void {
+  private refreshPeople(at: ParkStand | null): void {
+    const childrenMoved = this.children.follow(this.projection, this.currentView().zoom, performance.now(), false);
+    if (childrenMoved || this.markerMoved(at)) this.compose(at);
+  }
+
+  private markerMoved(at: ParkStand | null): boolean {
     const was = this.markerDrawn;
     const to = this.deps.destination?.() ?? null;
     const wasTo = this.destinationDrawn;
@@ -1288,18 +1392,13 @@ export class ParkMap {
       const [dx, dy] = this.planeToCanvas(to.x, to.z);
       destinationSame = Math.abs(dx - wasTo.px) < 0.5 && Math.abs(dy - wasTo.py) < 0.5;
     }
-    if (!at && !was && destinationSame) return;
+    if (!at && !was && destinationSame) return false;
     if (at && was && destinationSame) {
       const [px, py] = this.planeToCanvas(at.x, at.z);
       const turned = Math.abs(Math.atan2(Math.sin(at.facing - was.facing), Math.cos(at.facing - was.facing)));
-      if (Math.abs(px - was.px) < 0.5 && Math.abs(py - was.py) < 0.5 && turned < 0.02) return;
+      if (Math.abs(px - was.px) < 0.5 && Math.abs(py - was.py) < 0.5 && turned < 0.02) return false;
     }
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.base, 0, 0);
-    ctx.restore();
-    this.paintMarker(at);
+    return true;
   }
 
   /**
@@ -1607,7 +1706,7 @@ export class ParkMap {
     const ctx = this.ctx;
     ctx.save();
     const size = minTextPx();
-    ctx.font = `700 ${size}px 'Baloo 2', 'Nunito', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif`;
+    ctx.font = mapLabelFont(size);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
 
@@ -1675,21 +1774,7 @@ export class ParkMap {
 
   /** Paints a name that {@link placeLabel} already found room for. */
   private paintLabel(placement: LabelPlacement): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.font = `700 ${placement.size}px 'Baloo 2', 'Nunito', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.fillStyle = hexToCss(PALETTE.ink);
-    for (let i = 0; i < placement.lines.length; i += 1) {
-      const line = placement.lines[i] as string;
-      const ly = placement.py + i * placement.lineHeight;
-      ctx.strokeText(line, placement.px, ly);
-      ctx.fillText(line, placement.px, ly);
-    }
-    ctx.restore();
+    paintMapName(this.ctx, placement.lines, placement.px, placement.py, placement.size, placement.lineHeight);
   }
 
   /**

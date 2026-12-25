@@ -139,6 +139,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   offer shows. The first low one: facing one of her companions from up to 4 m,
   with nothing else on offer, the button puts it in her backpack. It says
   "RiPika return!" (his words), with that companion's own name.
+- **The pets in her backpack have a button of their own** (Jim, 25 Dec 2026:
+  *"a third icon in the top-left menu that's a representation of any pets in the
+  backpack, shown as the head of one of them. Then, this opens a drop-down menu
+  of all pets with their heads and clicking one brings it out."*). It is there
+  only while somebody is in the backpack, and always last in the row. B on a
+  keyboard, the right stick pressed in (R3) on a controller. The list stays open
+  so several can be called out, and closes when the backpack is empty.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that
@@ -1116,8 +1123,7 @@ Every cute thing you buy or find:
   found and what's still missing. *The book's **Secrets** page holds things
   you have **done** rather than things you own (27 July 2026 — built): they
   are listed in `state/secrets.ts`, count towards the total and the
-  completion prize, and show only a silhouette until you happen upon them.
-  The dust cloud is the first.*
+  completion prize, and show only a silhouette until you happen upon them.*
 - Can be displayed in **your own bedroom** in the building, arranged on shelves
 - You can **carry your favourite** in your hands as you walk
 
@@ -1136,8 +1142,9 @@ Every cute thing you buy or find:
   follow — see the GC work, this must not allocate per puff.* *Built:
   `art/effects/dustPuff.ts`, a pool of twelve. Puffs are timed off
   `walkPhase`, so one lands per footfall; "running" is a speed rather than
-  the sprint key, so wading with sprint held does not count. It is also the
-  first entry in the Cute-o-dex's Secrets page — see below.*
+  the sprint key, so wading with sprint held does not count. It was a Cute-o-dex secret too until Jim
+  dropped that on 25 December 2026 ("too easy to collect right away and a bit
+  confusing when you get it"); the dust itself stays.*
 - **Picking a flower is a little animation** (27 July 2026 — queued, not
   started): the character **bends down** to pick it, then **lifts it up and
   smells it**, with a happy expression, before it goes into the collection.

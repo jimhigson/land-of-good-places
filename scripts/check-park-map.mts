@@ -15,6 +15,8 @@
  * npm run check:park-map -- --mutate=focal        # zoom stops pinning
  * npm run check:park-map -- --mutate=pan-sign     # drag goes the wrong way
  * npm run check:park-map -- --mutate=unturned     # map not turned with the game (assertion 3)
+ * npm run check:park-map -- --mutate=child-place  # and child-face, child-indoors, child-names,
+ *                                                 # child-over, child-pile, child-portrait (assertion 9)
  * ```
  *
  * #234 is the reason this exists, and it is worth stating exactly, because it
@@ -148,7 +150,12 @@ import { DEG } from '../src/core/mathUtils.ts';
 import { screenBasis } from '../src/core/screenBasis.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { ANCHORS_BY_ID, anchorGroupName, type AnchorId } from '../src/world/anchors.ts';
-import { Vector3 } from 'three';
+import { Vector3, type Object3D } from 'three';
+import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
+import { ParkMap } from '../src/ui/ParkMap.ts';
+import { NAMES_FROM_ZOOM, NAMES_UNTIL_ZOOM } from '../src/ui/parkMapChildren.ts';
+import { minTextPx } from '../src/core/uiScale.ts';
+import { headPortrait } from '../src/entities/npc/npcAvatar.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
 import { STALL_PLACEMENTS } from '../src/minigames/stallPlacement.ts';
 import { BOOTHLESS_RIDES, parkMapFeatures, type MapFeature } from '../src/ui/parkMapContent.ts';
@@ -174,6 +181,7 @@ import {
 } from '../src/world/entrance/layout.ts';
 import { entranceRoadAt } from '../src/world/entrance/roadRoute.ts';
 import { buildHeadlessPark } from './park-harness.mts';
+import { overlayElement, setViewport } from './headless-dom.mjs';
 
 // --------------------------------------------------------------- thresholds
 
@@ -218,6 +226,13 @@ const MUTATIONS = [
   'focal',
   'pan-sign',
   'unturned',
+  'child-place',
+  'child-face',
+  'child-indoors',
+  'child-names',
+  'child-over',
+  'child-pile',
+  'child-portrait',
 ] as const;
 if (mutation && !MUTATIONS.includes(mutation as (typeof MUTATIONS)[number])) {
   console.error(`Unknown --mutate=${mutation}. Use one of: ${MUTATIONS.join(', ')}.`);
@@ -1157,6 +1172,315 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
   notes.push(
     `drag tracking: worst drift ${worstPanPx.toFixed(2)} px` +
       (worstPanWhere ? ` (${worstPanWhere})` : ''),
+  );
+}
+
+// --- 9. the children, on the map she looks at --------------------------------
+
+/**
+ * **Every child in the park is on the map, as herself.** Jim, 25 December 2026:
+ * *"show children walking around as a small icon of their faces and when zoomed
+ * in enough show a larger icon plus their names"*.
+ *
+ * The real `ParkMap`, over the real park's crowd, drawing into canvases that
+ * write down what was painted, in order. Each face is a blank picture with its
+ * child's name on it (`ParkMapDeps.faceOf`), so "whose face, where, and over
+ * or under what" is read off the paint. The faces themselves are asked of the
+ * models: the head a child's picture is taken of must be, part for part and
+ * colour for colour, the head the crowd draws on her.
+ *
+ * **Not covered**: the pixels of a face. There is no renderer here.
+ */
+{
+  /** One thing painted, in canvas CSS pixels. */
+  type Painted =
+    | { kind: 'image'; tag: string; left: number; top: number; right: number; bottom: number }
+    | { kind: 'text'; text: string; x: number; y: number; alpha: number }
+    | { kind: 'arc'; radius: number }
+    /** The whole canvas painted over: nothing before it shows. */
+    | { kind: 'cover' };
+  interface RecordingCanvas {
+    width: number;
+    height: number;
+    readonly painted: Painted[];
+    readonly tag?: string;
+  }
+  const recordingCanvas = (): RecordingCanvas => {
+    let width = 1;
+    let height = 1;
+    const painted: Painted[] = [];
+    const state: Record<string, unknown> = { globalAlpha: 1 };
+    const saved: Record<string, unknown>[] = [];
+    const cover = (): void => {
+      painted.length = 0;
+      painted.push({ kind: 'cover' });
+    };
+    const methods: Record<string, (...args: never[]) => unknown> = {
+      save: () => void saved.push({ ...state }),
+      restore: () => void Object.assign(state, saved.pop()),
+      measureText: ((text: string) => ({ width: text.length * 11 })) as never,
+      getTransform: () => ({}),
+      clearRect: () => void (painted.length = 0),
+      fillRect: ((x: number, y: number, w: number, h: number) => {
+        if (x === 0 && y === 0 && w >= width && h >= height) cover();
+      }) as never,
+      arc: ((_x: number, _y: number, radius: number) => void painted.push({ kind: 'arc', radius })) as never,
+      fillText: ((text: string, x: number, y: number) =>
+        void painted.push({ kind: 'text', text, x, y, alpha: state.globalAlpha as number })) as never,
+      drawImage: ((image: RecordingCanvas, left: number, top: number, w: number, h: number) => {
+        if (image.tag !== undefined) painted.push({ kind: 'image', tag: image.tag, left, top, right: left + w, bottom: top + h });
+        else for (const each of image.painted) each.kind === 'cover' ? cover() : painted.push(each);
+      }) as never,
+    };
+    const ctx = new Proxy(state, { get: (_o, key) => methods[String(key)] ?? state[String(key)] ?? (() => undefined) });
+    return {
+      get width() { return width; },
+      set width(next) { width = next; painted.length = 0; },
+      get height() { return height; },
+      set height(next) { height = next; painted.length = 0; },
+      painted,
+      getContext: () => ctx,
+      style: {},
+      dataset: {},
+      addEventListener() {},
+    } as RecordingCanvas;
+  };
+
+  const globals = globalThis as any;
+  const makeElement = document.createElement.bind(document);
+  document.createElement = ((tag: string) => (tag === 'canvas' ? recordingCanvas() : makeElement(tag))) as never;
+  globals.ResizeObserver = class { observe() {} disconnect() {} };
+  globals.Path2D = function () { return new Proxy({}, { get: () => () => undefined }); };
+  // The map's own clock, a frame at a time.
+  const realNow = performance.now.bind(performance);
+  let clock = 1000;
+  performance.now = () => clock;
+
+  const children = park.world.npcs.children;
+  // The crowd starts the game in a bunch at the gate. Here everybody has got
+  // about: one beside each thing on the map, close enough to be behind it.
+  children.forEach((child, i) => {
+    const feature = checkedFeatures[i % checkedFeatures.length]!;
+    child.position.set(feature.x + 3 + (i % 3), child.position.y, feature.z + 2);
+  });
+  // Somebody has gone indoors, and somebody else is standing on the player's
+  // spot: both are what the map has to get right, whatever this seed rolled.
+  const indoors = children[3]!;
+  const her = { x: children[5]!.position.x, y: children[5]!.position.y, z: children[5]!.position.z, facing: 0, inside: null };
+  const castle = CASTLE_FLOORS[0]!;
+  indoors.position.set(castle.originX, indoors.position.y, castle.originZ);
+
+  const nextAfter = (name: string): string => children[(children.findIndex((each) => each.name === name) + 1) % children.length]!.name;
+  const facesMade: string[] = [];
+  const host = overlayElement() as any;
+  host.closest = () => null;
+  const map = new ParkMap(host, {
+    world: park.world,
+    renderer: null,
+    blocked: () => false,
+    whereInPark: () => her,
+    faceOf: (child: { name: string }) => {
+      facesMade.push(child.name);
+      return { width: 100, height: 100, tag: `face:${mutation === 'child-face' ? nextAfter(child.name) : child.name}` };
+    },
+  } as any) as any;
+  for (const feature of map.features()) {
+    map.modelPictures.get(feature.id, () => ({ canvas: { width: 64, height: 64, tag: `picture:${feature.id}` }, alphaAt: () => 255 }));
+  }
+
+  if (mutation === 'child-place') {
+    const follow = map.children.follow.bind(map.children);
+    map.children.follow = (projection: MapProjection, ...rest: unknown[]) =>
+      follow({ ...projection, toCanvas: (x: number, z: number) => projection.toCanvas(x + 3, z) }, ...rest);
+  }
+  if (mutation === 'child-indoors') {
+    const paint = map.children.paintFaces.bind(map.children);
+    map.children.paintFaces = (ctx: unknown) => {
+      Object.assign(map.children.spots[3], { shown: true, px: 50, py: 50 });
+      paint(ctx);
+    };
+  }
+  if (mutation === 'child-names') {
+    const follow = map.children.follow.bind(map.children);
+    map.children.follow = (projection: MapProjection, zoom: number, ...rest: unknown[]) => follow(projection, zoom * 3, ...rest);
+  }
+  if (mutation === 'child-over') {
+    const compose = map.compose.bind(map);
+    map.compose = (at: unknown) => {
+      compose(at);
+      map.children.paintFaces(map.ctx);
+    };
+  }
+  if (mutation === 'child-pile') {
+    const fits = map.children.fits.bind(map.children);
+    map.children.fits = (...args: unknown[]) => fits(...args) || true;
+  }
+
+  const overlapping = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.01 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.01;
+  const namesOfChildren = new Set(children.map((child) => child.name));
+  let views = 0;
+  let facesDrawn = 0;
+  let namesDrawn = 0;
+  let worstPx = 0;
+  let mostAFrame = 0;
+  let roomForName = 0;
+  let step = 1.5;
+  const frame = (): void => {
+    const before = facesMade.length;
+    clock += 16;
+    map.update();
+    mostAFrame = Math.max(mostAFrame, facesMade.length - before);
+  };
+
+  for (const [width, height, name] of [[640, 800, 'half a computer'], [390, 422, 'half a phone']] as const) {
+    setViewport(width, height);
+    map.closeButton.getBoundingClientRect = () => ({ left: width - 77, right: width - 12, top: 15, bottom: 80 });
+    map.openMap();
+    if (!map.isOpen) failures.push(`THE MAP DID NOT OPEN on ${name}: assertion 9 measured nothing there.`);
+    for (let i = 0; i < 40; i += 1) frame();
+
+    const looks: { zoom: number; at: { x: number; z: number } | null }[] = [
+      { zoom: 1, at: null },
+      { zoom: 1.7, at: her },
+      { zoom: 3, at: her },
+      ...children.filter((child) => child !== indoors).slice(6, 12).map((child) => ({ zoom: MAP_MAX_ZOOM, at: { x: child.position.x, z: child.position.z } })),
+    ];
+    for (const { zoom, at } of looks) {
+      const where = `at zoom ${zoom}x on ${name} ${width}x${height}`;
+      if (at) map.setView({ zoom, centreX: at.x, centreZ: at.z });
+      for (let i = 0; i < 60; i += 1) frame();
+      // Then everybody walks a little, and the map has to follow.
+      for (let i = 0; i < 30; i += 1) {
+        for (const child of children) child.position.x += step / 30;
+        frame();
+      }
+      step = -step;
+      // Long enough for a name that lost its place to have taken another.
+      for (let i = 0; i < 120; i += 1) frame();
+      const painted = map.canvas.painted as Painted[];
+      const projection = outdoorParkMapProjection(width, height, map.currentView());
+      const faces = painted.flatMap((each, order) => (each.kind === 'image' && each.tag.startsWith('face:') ? [{ ...each, order }] : []));
+      const pictures = painted.flatMap((each, order) => (each.kind === 'image' && each.tag.startsWith('picture:') ? [{ ...each, order }] : []));
+      const texts = painted.flatMap((each, order) => (each.kind === 'text' ? [{ ...each, order }] : []));
+      const markerAt = painted.findIndex((each) => each.kind === 'arc' && each.radius === 9);
+      views += 1;
+
+      // Everybody who should be there, once, where she stands; nobody else.
+      for (const child of children) {
+        const [px, py] = projection.toCanvas(child.position.x, child.position.z);
+        const mine = faces.filter((face) => face.tag === `face:${child.name}`);
+        const onTheMap = child !== indoors && px >= 0 && py >= 0 && px <= width && py <= height;
+        if (onTheMap && mine.length !== 1) {
+          failures.push(`CHILD MISSING ${where}: ${child.name} stands at canvas (${px.toFixed(1)}, ${py.toFixed(1)}) and her face is drawn ${mine.length} times.`);
+        }
+        if (child === indoors && mine.length > 0) {
+          failures.push(`INDOORS ON THE PARK'S MAP ${where}: ${child.name} is inside the castle and her face is drawn.`);
+          continue;
+        }
+        for (const face of mine) {
+          const off = Math.hypot((face.left + face.right) / 2 - px, (face.top + face.bottom) / 2 - py);
+          worstPx = Math.max(worstPx, off);
+          // Half a pixel each way is when a face is next repainted.
+          if (off > Math.SQRT1_2 + 0.01) {
+            failures.push(`CHILD IN THE WRONG PLACE ${where}: the face of ${child.name} is ${off.toFixed(1)} px from where she stands.`);
+          }
+        }
+      }
+      facesDrawn += faces.length;
+
+      // Under every ride's picture and name, and under the player's marker.
+      const lastFace = Math.max(-1, ...faces.map((face) => face.order));
+      const firstOver = Math.min(...pictures.map((each) => each.order), ...texts.map((each) => each.order));
+      if (markerAt < 0) failures.push(`NO MARKER ${where}: the player's own marker was not painted.`);
+      if (lastFace > firstOver || lastFace > markerAt) {
+        failures.push(`A FACE ON TOP ${where}: a face was painted at step ${lastFace}, over a ride's picture or name (step ${firstOver}) or the player's marker (step ${markerAt}).`);
+      }
+
+      // Names, only when zoomed in, each clear of everything else written.
+      const size = minTextPx();
+      const boxOf = (each: { text: string; x: number; y: number }) => {
+        const half = (each.text.length * 11) / 2;
+        return { left: each.x - half, right: each.x + half, top: each.y, bottom: each.y + size };
+      };
+      const names = texts.filter((each) => namesOfChildren.has(each.text));
+      const others = texts.filter((each) => !namesOfChildren.has(each.text));
+      if (zoom < NAMES_UNTIL_ZOOM && names.length > 0) {
+        failures.push(`NAMES TOO SOON ${where}: ${names.length} children's names are written on the zoomed-out map.`);
+      }
+      namesDrawn += names.length;
+      const [hx, hy] = projection.toCanvas(her.x, her.z);
+      const marker = { left: hx - 9, right: hx + 9, top: hy - 9, bottom: hy + 9 };
+      names.forEach((each, i) => {
+        const box = boxOf(each);
+        const hit =
+          others.find((other) => overlapping(box, boxOf(other)))?.text ??
+          names.slice(i + 1).find((other) => overlapping(box, boxOf(other)))?.text ??
+          pictures.find((picture) => overlapping(box, picture))?.tag ??
+          (overlapping(box, marker) ? "the player's marker" : undefined);
+        if (hit) failures.push(`NAMES PILED UP ${where}: "${each.text}" is written over ${hit}.`);
+        if (!faces.some((face) => face.tag === `face:${each.text}`)) failures.push(`A NAME WITH NO FACE ${where}: "${each.text}".`);
+      });
+      // Zoomed in, a child with plain room under her face has her name.
+      if (zoom < NAMES_FROM_ZOOM) continue;
+      const cross = { left: width - 77, right: width - 12, top: 15, bottom: 80 };
+      for (const face of faces) {
+        const text = face.tag.slice('face:'.length);
+        const box = boxOf({ text, x: (face.left + face.right) / 2, y: face.bottom });
+        const roomy = { left: box.left - 16, right: box.right + 16, top: box.top - 16, bottom: box.bottom + 16 };
+        if (roomy.left < 0 || roomy.right > width || roomy.bottom > height || roomy.top < 0) continue;
+        const inTheWay = [marker, cross, ...pictures, ...faces.filter((other) => other !== face), ...texts.filter((other) => other.text !== text).map(boxOf)];
+        if (inTheWay.some((other) => overlapping(roomy, other))) continue;
+        roomForName += 1;
+        if (!names.some((each) => each.text === text)) failures.push(`NO NAME ${where}: ${text} has room under her face and no name.`);
+      }
+    }
+    map.close();
+  }
+  if (roomForName === 0) failures.push('NO CHILD EVER HAD ROOM FOR A NAME: the names were never asked for.');
+  if (facesMade.length !== children.length || mostAFrame > 1) {
+    failures.push(`FACES MADE MORE THAN ONCE, OR ALL AT ONCE: ${facesMade.length} for ${children.length} children, at most ${mostAFrame} in a frame.`);
+  }
+  performance.now = realNow;
+
+  // Her own face: the head pictured is the head the crowd draws on her.
+  const looks = new Set<string>();
+  let crowdHeads = 0;
+  const inCrowd = children.filter((child) => child.avatar.member);
+  children.forEach((child) => {
+    const avatar = child.avatar;
+    const somebodyElse = inCrowd[(inCrowd.indexOf(child) + 1) % inCrowd.length]!.avatar;
+    const portrait = headPortrait(mutation === 'child-portrait' ? somebodyElse : avatar);
+    if (!avatar.member) {
+      if (portrait !== avatar.rig.head) failures.push(`NOT HER OWN HEAD: ${child.name} is pictured from somebody else's head.`);
+      return;
+    }
+    crowdHeads += 1;
+    const crowd = (park.world.npcs as any).kids.crowd;
+    const parts = crowd.parts as any[];
+    const drawn: string[] = [];
+    parts.forEach((part, p) => {
+      const proxy = avatar.member!.proxies[p]!;
+      let up: Object3D | null = proxy;
+      while (up && up !== avatar.rig.head) up = up.parent;
+      if (!up || !avatar.member!.shown[p]) return;
+      const at = (avatar.member!.index * parts.length + p) * 3;
+      const tint = [0, 1, 2].map((c) => (crowd.colour[at + c] as number).toFixed(3)).join(',');
+      const map = part.variants[avatar.member!.variant[p]!].material.map;
+      drawn.push(`${part.source.geometry.uuid} ${tint} ${map?.uuid ?? '-'}`);
+    });
+    const pictured = portrait.children.map((mesh: any) =>
+      `${mesh.geometry.uuid} ${['r', 'g', 'b'].map((c) => (mesh.material.color[c] as number).toFixed(3)).join(',')} ${mesh.material.map?.uuid ?? '-'}`,
+    );
+    looks.add(pictured.sort().join('|'));
+    if (drawn.length === 0 || drawn.sort().join('|') !== pictured.join('|')) {
+      failures.push(`NOT HER OWN FACE: ${child.name}'s picture has ${pictured.length} parts, not the ${drawn.length} the park draws on her head, in her colours.`);
+    }
+  });
+
+  notes.push(
+    `children: ${children.length} in the crowd, ${facesDrawn} faces and ${namesDrawn} names over ${views} views (${roomForName} with plain room for one), ` +
+      `worst ${worstPx.toFixed(2)} px from where she stands; ${crowdHeads} heads matched part for part, ${looks.size} different`,
   );
 }
 

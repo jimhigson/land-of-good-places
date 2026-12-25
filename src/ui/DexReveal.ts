@@ -6,6 +6,7 @@ import {
   SECRET_EMOJI_SIZE,
   SWAY,
   SWAY_RATE,
+  GreyedOut,
   addCubbyLights,
   aimCubbyCamera,
   buildCubbyThing,
@@ -47,8 +48,6 @@ import { iconSvg } from '../core/icons';
 export interface RevealItem {
   readonly thing: ShelfThing;
   readonly name: string;
-  /** True when she already had one: the words say "Another one!" instead of "New!". */
-  readonly again: boolean;
   /**
    * Where it lands — the square the shelf (`DexShelfView.homeRect`) says puts
    * it exactly where, and the size, its cubby draws it — asked every frame,
@@ -61,6 +60,11 @@ export interface RevealItem {
    * use (if any) is offered on a button.
    */
   readonly view?: { readonly use: { readonly label: string; readonly run: () => void } | null };
+  /**
+   * Set when she has not found it yet: it is shown greyed out ({@link GreyedOut})
+   * with this over it — where to look (Jim, 25 Dec 2026). Its `name` is "???".
+   */
+  readonly hint?: string;
 }
 
 /** The thing pops up to full size over this long. */
@@ -107,17 +111,22 @@ export class DexReveal {
   private readonly emoji: HTMLElement;
   private readonly tag: HTMLElement;
   private readonly nameEl: HTMLElement;
+  /** Where to look, for a thing not found yet. */
+  private readonly clue: HTMLElement;
+  /** What a press will do. */
   private readonly hint: HTMLElement;
   private readonly useButton: HTMLButtonElement;
   private renderer: WebGLRenderer | null = null;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(WIDE_FOV, 1, 0.05, 10);
   private readonly holder = new Group();
+  private readonly grey = new GreyedOut();
 
   private phase: Phase = 'off';
   private item: RevealItem | null = null;
   /** Its model: built on the first frame it can be (a glb body may still be loading). */
   private model: CubbyThing | null | 'wait' = 'wait';
+  private warmed = false;
   private landed: (() => void) | null = null;
   private shownAt = 0;
   private flyAt = 0;
@@ -150,10 +159,16 @@ export class DexReveal {
 
     const words = document.createElement('div');
     words.className = 'dex-reveal-words';
+    // Read out as it comes up: nothing here takes the focus.
+    words.setAttribute('role', 'status');
     this.tag = document.createElement('span');
     this.tag.className = 'dex-reveal-tag';
+    this.tag.textContent = 'New!';
     this.nameEl = document.createElement('h2');
     this.nameEl.className = 'dex-reveal-name';
+    this.clue = document.createElement('p');
+    this.clue.className = 'dex-reveal-clue';
+    this.clue.hidden = true;
     this.hint = document.createElement('p');
     this.hint.className = 'dex-reveal-hint';
     this.useButton = document.createElement('button');
@@ -164,7 +179,7 @@ export class DexReveal {
       event.stopPropagation();
       this.usePress();
     });
-    words.append(this.tag, this.nameEl, this.useButton, this.hint);
+    words.append(this.tag, this.nameEl, this.clue, this.useButton, this.hint);
 
     this.root.append(glow, rays, this.canvas, this.emoji, words);
     this.root.addEventListener('click', (event) => {
@@ -187,6 +202,19 @@ export class DexReveal {
     return this.phase === 'big';
   }
 
+  /**
+   * Compiles what a thing not found yet is drawn with, ahead of the first
+   * press on one. `CuteODex` calls it as the book opens.
+   */
+  warm(): void {
+    if (this.warmed) return;
+    this.warmed = true;
+    this.renderer ??= this.createRenderer();
+    this.grey.warm(this.renderer, this.camera, this.scene).catch((error: unknown) => {
+      console.error('Cute-o-dex: the greyed-out look could not be compiled ahead.', error);
+    });
+  }
+
   /** Shows `item` big. `landed` runs when it reaches its space. */
   show(item: RevealItem, landed: () => void): void {
     this.clearModel();
@@ -199,14 +227,15 @@ export class DexReveal {
     this.root.dataset.phase = 'big';
     const view = item.view;
     this.tag.hidden = view !== undefined;
-    this.tag.textContent = item.again ? 'Another one!' : 'New!';
     const use = view?.use ?? null;
     this.useButton.hidden = use === null;
     this.useButton.textContent = use?.label ?? '';
     const touch = isTouchDevice();
     this.hint.textContent = view
       ? touch
-        ? 'Tap anywhere else to put it back!'
+        ? use
+          ? 'Tap anywhere else to put it back!'
+          : 'Tap to put it back!'
         : use
           ? 'Press again to use it, or B to put it back!'
           : 'Press any button to put it back!'
@@ -214,6 +243,10 @@ export class DexReveal {
         ? 'Tap to put it on your shelf!'
         : 'Press any button to put it on your shelf!';
     this.nameEl.textContent = item.name;
+    this.clue.hidden = item.hint === undefined;
+    this.clue.textContent = item.hint ?? '';
+    this.root.dataset.found = item.hint === undefined ? 'true' : 'false';
+    this.grey.settle(0);
     const secret = secretIsEmoji(item.thing) && item.thing.kind === 'secret' ? item.thing.secret.icon : null;
     this.emoji.innerHTML = secret === null ? '' : iconSvg(secret);
     this.emoji.hidden = secret === null;
@@ -255,6 +288,7 @@ export class DexReveal {
 
   dispose(): void {
     this.stop();
+    this.grey.dispose();
     this.renderer?.dispose();
     this.root.remove();
   }
@@ -296,6 +330,7 @@ export class DexReveal {
   private clearModel(): void {
     if (this.model !== null && this.model !== 'wait') {
       this.holder.remove(this.model.pivot);
+      this.grey.takeOff();
       disposeCubbyThing(this.model.handle);
     }
     this.model = 'wait';
@@ -333,6 +368,7 @@ export class DexReveal {
       const from = this.flyFrom ?? this.bigRect(bounds, 1);
       const through = Math.min(1, (time - this.flyAt) / FLY_SECONDS);
       const eased = easeInOutCubic(through);
+      this.grey.settle(eased);
       const home = item.home();
       // No space on screen for it (it should always have one): it shrinks
       // away where it is rather than flying at nothing.
@@ -351,7 +387,7 @@ export class DexReveal {
 
     // The model, once it can be built.
     if (this.model === 'wait') {
-      this.model = buildCubbyThing(item.thing, null);
+      this.model = buildCubbyThing(item.thing, item.hint === undefined ? null : this.grey.wear);
       if (this.model !== null && this.model !== 'wait') this.holder.add(this.model.pivot);
     }
 

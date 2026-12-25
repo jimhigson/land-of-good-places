@@ -18,6 +18,7 @@ import {
   Vector3,
   WebGLRenderer,
   type MeshToonMaterial,
+  type Object3D,
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { uiUnitPx } from '../core/uiScale';
@@ -37,6 +38,7 @@ import {
   HOP_SECONDS,
   REST_YAW,
   SECRET_EMOJI_SIZE,
+  SHADOW_COLOUR,
   STAND_Z,
   SWAY,
   SWAY_RATE,
@@ -45,6 +47,7 @@ import {
   disposeCubbyThing,
   hashPhase,
   shelfThingId,
+  silhouette,
   type CubbyThing,
 } from './dexCubby';
 import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
@@ -107,8 +110,6 @@ export interface ShelfCubbySpec {
   readonly found: boolean;
   /** Worn, held or following her: its frame and plate are pink. */
   readonly inUse: boolean;
-  /** How many she has; a badge shows when it is more than one. */
-  readonly count: number;
 }
 
 /** One section's bookcase. */
@@ -232,7 +233,8 @@ export class DexShelfView {
   /** The wood: frames, bookcases and the cubbies' insides, coloured per vertex. */
   private readonly woodMaterial: MeshToonMaterial;
   /** One flat shadow colour for every silhouette; shared, so `disposeTree` leaves it. */
-  private readonly shadow = markShared(new MeshBasicMaterial({ color: 0x8f7a86 }));
+  private readonly shadow = markShared(new MeshBasicMaterial({ color: SHADOW_COLOUR }));
+  private readonly disguise = (root: Object3D): void => silhouette(root, this.shadow);
   private readonly highlightMaterial: MeshBasicMaterial;
   /** The rim's: the same sweeping strip, flat on the front. */
   private readonly rimMaterial: MeshBasicMaterial;
@@ -504,6 +506,7 @@ export class DexShelfView {
           words: plate.words,
           plateStrength: strength,
           shelf: this.specs[cubby.layout.section]?.title ?? '',
+          extras: section ? section.painted.quads.length - 1 - section.painted.plates.size : 0,
         };
       },
       plateStrengthIf: (id, found) => {
@@ -589,7 +592,7 @@ export class DexShelfView {
       // loading): the empty cubby is drawn, and the thing arrives in it later.
       let placed = this.placed.get(cubby.modelKey);
       if (placed === undefined && builds < BUILDS_PER_FRAME) {
-        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? null : this.shadow);
+        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? null : this.disguise);
         if (built !== 'wait') {
           builds += 1;
           placed = built ? { ...built, hop: 0, phase: hashPhase(cubby.modelKey), shell: undefined } : null;
@@ -828,7 +831,7 @@ export class DexShelfView {
     if (this.instrument) this.applyInstrument();
   }
 
-  /** A section's heading, plates and badges, painted at this screen's scale. */
+  /** A section's heading and plates, painted at this screen's scale. */
   private paint(laid: LayoutSection, spec: ShelfSectionSpec): PaintedSection {
     const picture = spec.picture ? (this.pictures.get(spec.picture) ?? null) : null;
     return paintSection(
@@ -838,7 +841,7 @@ export class DexShelfView {
         picture,
         glyph: spec.glyph,
         tally: spec.tally,
-        cubbies: spec.cubbies.map(({ id, found, inUse, count }) => ({ id, found, inUse, count })),
+        cubbies: spec.cubbies.map(({ id, found, inUse }) => ({ id, found, inUse })),
       },
       { unit: this.unit, dpr: this.dpr, family: this.family },
     );
@@ -891,7 +894,7 @@ export class DexShelfView {
     const faceMesh = new Mesh(face.geometry(), this.woodMaterial);
     const insideMesh = new Mesh(inside.geometry(), this.woodMaterial);
 
-    // The words: the heading, the plates and the badges, painted.
+    // The words: the heading and the plates, painted.
     const painted = this.paint(laid, spec);
     const texture = new CanvasTexture(painted.canvas);
     texture.colorSpace = SRGBColorSpace;
@@ -1112,7 +1115,14 @@ export class DexShelfView {
 export interface ShelfProbe {
   ready(): boolean;
   /** Its plate's strength is read back off the painted pixels: 1 is full, a missing thing's is faded. */
-  cubby(id: string): { found: boolean; words: string; plateStrength: number; shelf: string } | null;
+  cubby(id: string): {
+    found: boolean;
+    words: string;
+    plateStrength: number;
+    shelf: string;
+    /** Anything painted on its section besides the heading and the name plates: nothing should be. */
+    extras: number;
+  } | null;
   /**
    * The same reading off the same section painted again with this thing
    * marked found or not — the control that proves `cubby`'s reading can see a
@@ -1214,13 +1224,13 @@ function quads(painted: PaintedSection): BufferGeometry {
   const uvs: number[] = [];
   const indices: number[] = [];
   for (const quad of painted.quads) {
-    const { at, from, lift } = quad;
+    const { at, from } = quad;
     const base = positions.length / 3;
     const u0 = from.x / painted.width;
     const u1 = (from.x + from.w) / painted.width;
     const v0 = 1 - (from.y + from.h) / painted.height;
     const v1 = 1 - from.y / painted.height;
-    positions.push(at.x, -(at.y + at.h), lift, at.x + at.w, -(at.y + at.h), lift, at.x + at.w, -at.y, lift, at.x, -at.y, lift);
+    positions.push(at.x, -(at.y + at.h), 0, at.x + at.w, -(at.y + at.h), 0, at.x + at.w, -at.y, 0, at.x, -at.y, 0);
     uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -1239,7 +1249,7 @@ function disposeEmoji(emoji: Emoji): void {
   emoji.texture.dispose();
 }
 
-/** Two shelves are the same when every plate, count and picture on them is. */
+/** Two shelves are the same when every plate and picture on them is. */
 function sameShelf(a: readonly ShelfSectionSpec[], b: readonly ShelfSectionSpec[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((section, index) => {
@@ -1265,7 +1275,6 @@ function sameShelf(a: readonly ShelfSectionSpec[], b: readonly ShelfSectionSpec[
         cubby.label === them.label &&
         cubby.found === them.found &&
         cubby.inUse === them.inUse &&
-        cubby.count === them.count &&
         shelfThingId(cubby.thing) === shelfThingId(them.thing)
       );
     });
