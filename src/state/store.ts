@@ -22,6 +22,7 @@ import type {
   PetOutfit,
 } from './types';
 import { defaultGlassesColours } from './types';
+import type { IconName } from '../core/icons';
 
 /**
  * Every flower colour there is to find, in a fixed display order.
@@ -43,13 +44,13 @@ export const FLOWER_HEX: Readonly<Record<FlowerColour, number>> = {
 };
 
 /** One emoji per colour, for the HUD and the Cute-o-dex. */
-export const FLOWER_ICON: Readonly<Record<FlowerColour, string>> = {
-  yellow: '🌼',
-  red: '🌺',
-  blue: '🌷',
-  violet: '🪻',
-  pink: '🌸',
-  white: '💮',
+export const FLOWER_ICON: Readonly<Record<FlowerColour, IconName>> = {
+  yellow: 'flower',
+  red: 'flower',
+  blue: 'flower',
+  violet: 'flower',
+  pink: 'flower',
+  white: 'flower',
 };
 
 function flowerDisplayName(colour: FlowerColour): string {
@@ -66,7 +67,7 @@ export interface PurchaseSpec {
   readonly id: string;
   readonly kind: InventoryKind;
   readonly displayName: string;
-  readonly icon: string;
+  readonly icon: IconName;
   readonly category: CuteCategory;
   readonly shopId: string;
   readonly price: number;

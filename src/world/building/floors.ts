@@ -6,6 +6,7 @@ import {
   INTERIOR_PLAY_RADIUS,
 } from '../../core/constants';
 import type { SpaceId } from '../spaces';
+import type { IconName } from '../../core/icons';
 
 /**
  * **The castle's three floors, each its own place.**
@@ -96,7 +97,7 @@ export interface CastleFloor {
   /** What the lift panel, the HUD pill and the park map call it. */
   readonly name: string;
   /** And how it says it in one glyph, for the lift's buttons. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** The middle of this floor's plate, in world metres. */
   readonly originX: number;
   readonly originZ: number;
@@ -135,7 +136,7 @@ export const CASTLE_FLOORS: readonly CastleFloor[] = [
     space: SPACE_CASTLE_MALL,
     index: 0,
     name: 'The mall',
-    glyph: '🛍️',
+    glyph: 'bag',
     originX: floorSpaceOriginX(0),
     originZ: INTERIOR_ORIGIN_Z,
     halfX: INTERIOR_HALF_X,
@@ -146,7 +147,7 @@ export const CASTLE_FLOORS: readonly CastleFloor[] = [
     space: SPACE_CASTLE_HALL,
     index: 1,
     name: 'The great hall',
-    glyph: '👑',
+    glyph: 'crown',
     originX: floorSpaceOriginX(1),
     originZ: INTERIOR_ORIGIN_Z,
     halfX: INTERIOR_HALF_X,
@@ -157,7 +158,7 @@ export const CASTLE_FLOORS: readonly CastleFloor[] = [
     space: SPACE_CASTLE_ROOF,
     index: 2,
     name: 'The roof garden',
-    glyph: '🌻',
+    glyph: 'flower',
     originX: floorSpaceOriginX(2),
     originZ: INTERIOR_ORIGIN_Z,
     halfX: INTERIOR_HALF_X,

@@ -6,6 +6,7 @@ import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_ARCADE, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
@@ -504,7 +505,8 @@ export class Arcade implements GameSystem {
       standZ: ARCADE_ORIGIN_Z + ARCADE_KEEB_STAND.z,
       verb: 'Play',
       highlight: highlightObject(content.keebCabinet),
-      actions: () => pressAction('Play', () => this.playKeebKerb?.(), '🕹️'),
+      // The cabinet itself, as it stands (`ui/thingIcon.ts`).
+      actions: () => pressAction('Play', () => this.playKeebKerb?.(), 'pad', livePicture('arcade:keebKerb', content.keebCabinet, { yaw: 0.35, pitch: 0.1 })),
     };
   }
 }

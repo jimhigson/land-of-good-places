@@ -12,6 +12,7 @@ import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 import { OptionCarousel } from './OptionCarousel';
 import type { KidLook } from '../entities/kidLook';
+import { iconSvg, type IconName } from '../core/icons';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -90,7 +91,7 @@ interface Choice<T extends string> {
   readonly value: T;
   readonly label: string;
   /** The emoji — drawn only when there is no {@link thing} to picture (`thingIcon.ts`). */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** What the button is, drawn as a picture of its own model. Omitted for a "None". */
   readonly thing?: IconThing;
 }
@@ -106,7 +107,7 @@ interface Choice<T extends string> {
  * compare `ShopItem.id` against.
  */
 interface NoneCardOption {
-  readonly icon: string;
+  readonly icon: IconName;
   readonly label: string;
   readonly selected: boolean;
   readonly onPick: () => void;
@@ -155,17 +156,17 @@ const BACKPACK_SWATCHES: readonly Swatch[] = [
  * the alternative is a style that exists in the game and can never be chosen,
  * which is exactly the kind of bug that survives a review.
  */
-const HAIR_STYLE_OPTIONS: Readonly<Record<HairStyle, { label: string; glyph: string }>> = {
-  bunches: { label: 'Bunches', glyph: '🎀' },
-  bob: { label: 'Bob', glyph: '💇' },
-  short: { label: 'Short', glyph: '✂️' },
-  long: { label: 'Long', glyph: '💁' },
-  ponytail: { label: 'Ponytail', glyph: '🐴' },
-  longPonytail: { label: 'Swishy Pony', glyph: '✨' },
-  bowl: { label: 'Bowl Cut', glyph: '🥣' },
-  spiky: { label: 'Spiky', glyph: '⚡' },
-  messy: { label: 'Messy', glyph: '🌪️' },
-  mohican: { label: 'Rooster', glyph: '🐓' },
+const HAIR_STYLE_OPTIONS: Readonly<Record<HairStyle, { label: string; glyph: IconName }>> = {
+  bunches: { label: 'Bunches', glyph: 'hair' },
+  bob: { label: 'Bob', glyph: 'hair' },
+  short: { label: 'Short', glyph: 'hair' },
+  long: { label: 'Long', glyph: 'hair' },
+  ponytail: { label: 'Ponytail', glyph: 'hair' },
+  longPonytail: { label: 'Swishy Pony', glyph: 'hair' },
+  bowl: { label: 'Bowl Cut', glyph: 'hair' },
+  spiky: { label: 'Spiky', glyph: 'hair' },
+  messy: { label: 'Messy', glyph: 'hair' },
+  mohican: { label: 'Rooster', glyph: 'hair' },
 };
 
 /**
@@ -210,12 +211,12 @@ const HAIR_STYLES: readonly Choice<HairStyle>[] = [
  * ("RiPika", not "RiPika head bag") — a six-year-old picking RiPika is picking
  * RiPika, and the picture on the button says the rest.
  */
-const BACKPACK_OPTIONS: Readonly<Record<BackpackKind, { label: string; glyph: string }>> = {
-  satchel: { label: 'Backpack', glyph: '🎒' },
-  bubble: { label: 'Bubble', glyph: '🫧' },
-  heart: { label: 'Heart', glyph: '💗' },
-  ripikaHead: { label: 'RiPika', glyph: '⚡' },
-  trillaHead: { label: 'Trilla', glyph: '🎵' },
+const BACKPACK_OPTIONS: Readonly<Record<BackpackKind, { label: string; glyph: IconName }>> = {
+  satchel: { label: 'Backpack', glyph: 'bag' },
+  bubble: { label: 'Bubble', glyph: 'sparkle' },
+  heart: { label: 'Heart', glyph: 'heart' },
+  ripikaHead: { label: 'RiPika', glyph: 'bolt' },
+  trillaHead: { label: 'Trilla', glyph: 'note' },
 };
 
 const BACKPACK_ORDER: readonly BackpackKind[] = ['satchel', 'bubble', 'heart', 'ripikaHead', 'trillaHead'];
@@ -246,11 +247,11 @@ const SHOE_SWATCHES: readonly Swatch[] = [
  * both already use — she is the same character wherever she shows up, not a
  * different picture on every screen that happens to feature her.
  */
-const SHOE_OPTIONS: Readonly<Record<ShoeKind, { label: string; glyph: string }>> = {
-  plain: { label: 'Plain', glyph: '👟' },
-  ripika: { label: 'RiPika', glyph: '⚡' },
-  sandal: { label: 'Sandal', glyph: '🩴' },
-  sparkle: { label: 'Sparkly', glyph: '✨' },
+const SHOE_OPTIONS: Readonly<Record<ShoeKind, { label: string; glyph: IconName }>> = {
+  plain: { label: 'Plain', glyph: 'shoe' },
+  ripika: { label: 'RiPika', glyph: 'bolt' },
+  sandal: { label: 'Sandal', glyph: 'shoe' },
+  sparkle: { label: 'Sparkly', glyph: 'sparkle' },
 };
 
 const SHOE_ORDER: readonly ShoeKind[] = ['plain', 'ripika', 'sandal', 'sparkle'];
@@ -278,11 +279,11 @@ type GlassesChoiceValue = GlassesKind | 'none';
  * `art/models/glasses.ts` and forgotten here would exist in the game and be
  * unchoosable, exactly the bug that survives a review.
  */
-const GLASSES_OPTIONS: Readonly<Record<GlassesChoiceValue, { label: string; glyph: string }>> = {
-  none: { label: 'None', glyph: '🙈' },
-  sunglasses: { label: 'Sunglasses', glyph: '🕶️' },
-  star: { label: 'Star', glyph: '⭐' },
-  heart: { label: 'Heart', glyph: '💖' },
+const GLASSES_OPTIONS: Readonly<Record<GlassesChoiceValue, { label: string; glyph: IconName }>> = {
+  none: { label: 'None', glyph: 'none' },
+  sunglasses: { label: 'Sunglasses', glyph: 'glasses' },
+  star: { label: 'Star', glyph: 'star' },
+  heart: { label: 'Heart', glyph: 'heart' },
 };
 
 /** "None" comes first — it is the default, and the state every child starts from. */
@@ -308,8 +309,8 @@ const GLASSES_CHOICES: readonly Choice<GlassesChoiceValue>[] = [
 type GetAroundValue = 'walk' | 'wheelchair';
 
 const GET_AROUND_CHOICES: readonly Choice<GetAroundValue>[] = [
-  { value: 'walk', label: 'Walking', glyph: '🚶' },
-  { value: 'wheelchair', label: 'Wheelchair', glyph: '🦽' },
+  { value: 'walk', label: 'Walking', glyph: 'walk' },
+  { value: 'wheelchair', label: 'Wheelchair', glyph: 'wheelchair' },
 ];
 
 /** Every hat the hat shop sells — one source of truth, no duplicated data. */
@@ -357,27 +358,27 @@ type TabId = 'look' | 'skin' | 'hair' | 'eyes' | 'glasses' | 'outfit' | 'shoes' 
  * by control needed no new camera tuning at all, only `CharacterPreview.
  * setResting` to move the destination on a switch instead of only a pick.
  */
-const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly glyph: string; readonly focus: PreviewFocus }[] = [
+const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly glyph: IconName; readonly focus: PreviewFocus }[] = [
   // The whole of her, with nothing to choose: where the camera is when she
   // has walked into her wardrobe, and where it goes back to for the full look
   // ({@link SCENE_TABS}). On the creator's own canvas the whole of her is
   // already where the picture rests, so it is not offered there.
-  { id: 'look', label: 'Me', glyph: '🪞', focus: 'all' },
-  { id: 'skin', label: 'Skin', glyph: '🖐️', focus: 'all' },
-  { id: 'hair', label: 'Hair', glyph: '💇', focus: 'hair' },
-  { id: 'eyes', label: 'Eyes', glyph: '👀', focus: 'face' },
+  { id: 'look', label: 'Me', glyph: 'head', focus: 'all' },
+  { id: 'skin', label: 'Skin', glyph: 'hand', focus: 'all' },
+  { id: 'hair', label: 'Hair', glyph: 'hair', focus: 'hair' },
+  { id: 'eyes', label: 'Eyes', glyph: 'eye', focus: 'face' },
   // Sits between Eyes and Outfit — glasses sit on the face, right next to what
   // the Eyes tab already frames, and `focus: 'face'` is the same framing that
   // tab already uses, so no new `PreviewFocus` was needed for this tab at all.
-  { id: 'glasses', label: 'Glasses', glyph: '🕶️', focus: 'face' },
-  { id: 'outfit', label: 'Outfit', glyph: '👕', focus: 'body' },
-  { id: 'shoes', label: 'Shoes', glyph: '👟', focus: 'feet' },
+  { id: 'glasses', label: 'Glasses', glyph: 'glasses', focus: 'face' },
+  { id: 'outfit', label: 'Outfit', glyph: 'shirt', focus: 'body' },
+  { id: 'shoes', label: 'Shoes', glyph: 'shoe', focus: 'feet' },
   // Her, not her clothes — so, like skin and hair, not in the wardrobe. The
   // whole of her, because the chair is the whole of her height.
-  { id: 'wheelchair', label: 'Wheelchair', glyph: '🦽', focus: 'all' },
-  { id: 'hat', label: 'Hat', glyph: '🎩', focus: 'head' },
-  { id: 'backpack', label: 'Backpack', glyph: '🎒', focus: 'backpack' },
-  { id: 'pet', label: 'Pet', glyph: '🐾', focus: 'pet' },
+  { id: 'wheelchair', label: 'Wheelchair', glyph: 'wheelchair', focus: 'all' },
+  { id: 'hat', label: 'Hat', glyph: 'hat', focus: 'head' },
+  { id: 'backpack', label: 'Backpack', glyph: 'bag', focus: 'backpack' },
+  { id: 'pet', label: 'Pet', glyph: 'paw', focus: 'pet' },
 ];
 
 /**
@@ -394,7 +395,7 @@ interface LivePicture {
   /** Where the picture goes. */
   readonly slot: HTMLElement;
   /** Shown until the picture is drawn, and where no picture can be. */
-  readonly fallback: string;
+  readonly fallback: IconName;
   /** What it is a picture of, for her as she looks now; `null` for no picture. */
   readonly picture: (look: KidLook) => IconThing | null;
   /** The picture's key (`thingKey`), so a slot is only redrawn when it changes. */
@@ -402,7 +403,7 @@ interface LivePicture {
 }
 
 /** Shown on "No hat" until her bare head is drawn. */
-const NO_HAT_GLYPH = '🙅';
+const NO_HAT_GLYPH = 'none';
 
 /** The tabs that show a picture of what she has on, rather than a symbol (so far). */
 const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'shoes', 'hat', 'glasses', 'backpack']);
@@ -1004,7 +1005,7 @@ export class CharacterCreation {
       button.setAttribute('aria-selected', active ? 'true' : 'false');
       button.dataset.selected = active ? 'true' : 'false';
       button.innerHTML =
-        `<span class="charcreate-style-glyph">${tab.glyph}</span><span>${escapeHtml(tab.label)}</span>`;
+        `<span class="charcreate-style-glyph">${iconSvg(tab.glyph)}</span><span>${escapeHtml(tab.label)}</span>`;
       const handle: TabHandle = { meta: tab, button };
       button.addEventListener('click', () => selectTab(handle));
       tabHandles.push(handle);
@@ -1074,8 +1075,8 @@ export class CharacterCreation {
     goButton.type = 'submit';
     goButton.className = 'shop-buy charcreate-go';
     goButton.innerHTML = this.wardrobe
-      ? '<span class="emoji">👗</span><span>All done!</span>'
-      : '<span class="emoji">🚌</span><span>Let’s go!</span>';
+      ? `<span class="emoji">${iconSvg('shirt')}</span><span>All done!</span>`
+      : `<span class="emoji">${iconSvg('bus')}</span><span>Let’s go!</span>`;
     footer.append(goButton);
 
     form.append(body, footer);
@@ -1289,7 +1290,7 @@ export class CharacterCreation {
       button.dataset.selected = choice.value === initial ? 'true' : 'false';
       button.setAttribute('aria-pressed', choice.value === initial ? 'true' : 'false');
       button.innerHTML =
-        `<span class="charcreate-style-glyph">${choice.thing ? thingIconHtml(choice.thing, choice.glyph) : choice.glyph}</span>` +
+        `<span class="charcreate-style-glyph">${choice.thing ? thingIconHtml(choice.thing, choice.glyph) : iconSvg(choice.glyph)}</span>` +
         `<span>${escapeHtml(choice.label)}</span>`;
       button.addEventListener('click', () => {
         onPick(choice.value);
@@ -1339,7 +1340,7 @@ export class CharacterCreation {
       button.dataset.selected = noneOption.selected ? 'true' : 'false';
       button.setAttribute('aria-pressed', noneOption.selected ? 'true' : 'false');
       button.innerHTML =
-        `<span class="row-icon">${noneOption.icon}</span>` +
+        `<span class="row-icon">${iconSvg(noneOption.icon)}</span>` +
         `<span class="row-name">${escapeHtml(noneOption.label)}</span>`;
       button.addEventListener('click', () => {
         noneOption.onPick();

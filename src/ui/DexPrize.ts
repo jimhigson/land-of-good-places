@@ -1,6 +1,7 @@
 import { gameStore } from '../state';
 import { saveFlags } from '../state/flags';
 import { thingIcon, type IconThing } from './thingIcon';
+import type { IconName } from '../core/icons';
 
 /**
  * The Cute-o-dex completion prize.
@@ -46,17 +47,17 @@ export interface PrizeCopy {
 /** The Cute-o-dex's 100% celebration — the original words, unchanged. */
 export const DEX_PRIZE_COPY: PrizeCopy = {
   label: 'You found every cute thing!',
-  title: '⭐ YOU FOUND EVERY CUTE THING! ⭐',
+  title: 'YOU FOUND EVERY CUTE THING!',
   note: (name) =>
     `Dear Mummy or Daddy: <strong>${name}</strong> completed the whole ` +
-    'Cute-o-dex. Please award real-life sweeties immediately. 🍬<br>' +
+    'Cute-o-dex. Please award real-life sweeties immediately.<br>' +
     '<span class="dexprize-sign">— Land of Good Places management</span>',
 };
 
 /** One cutie's worth of parade — just enough to draw its icon and say its name. */
 export interface PrizeParadeItem {
   /** The emoji — only drawn for a thing with no model of its own. */
-  readonly icon: string;
+  readonly icon: IconName;
   readonly displayName: string;
   /** What it is, so the parade marches its real model past rather than an emoji (`thingIcon.ts`). */
   readonly thing?: IconThing;
@@ -146,7 +147,7 @@ export class DexPrize {
     this.okButton = document.createElement('button');
     this.okButton.type = 'button';
     this.okButton.className = 'dexprize-ok';
-    this.okButton.textContent = 'OK! 🎉';
+    this.okButton.textContent = 'OK!';
     this.okButton.setAttribute('aria-label', 'OK, close this');
     this.okButton.addEventListener('click', () => {
       this.okButton.blur();

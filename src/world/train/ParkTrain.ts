@@ -407,7 +407,7 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       const train = this.trains[t]!;
       if (!train.canAlightAt(index)) continue;
       return this.getOffActions[t] ?? (this.getOffActions[t] = [
-        { id: PRIMARY_ACTION, label: 'Get off', glyph: '👋', run: () => train.requestAlight() },
+        { id: PRIMARY_ACTION, label: 'Get off', glyph: 'hand', run: () => train.requestAlight() },
       ]);
     }
     return NO_ACTIONS;

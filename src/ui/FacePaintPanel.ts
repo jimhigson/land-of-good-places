@@ -2,6 +2,7 @@ import type { FacePaintDesign } from '../art/style/faces';
 import { FACE_PAINT_DESIGNS, FACE_PAINT_INFO } from '../art/style/faces';
 import { CharacterPreview, type PreviewChoice } from './characterCreationPreview';
 import { thingIconHtml } from './thingIcon';
+import { iconSvg } from '../core/icons';
 
 /**
  * The face-painting stall's picker panel.
@@ -165,7 +166,7 @@ export class FacePaintPanel {
     this.washOffButton.className = 'facepaint-corner facepaint-washoff';
     this.washOffButton.setAttribute('aria-label', 'Wash it off');
     this.washOffButton.title = 'Wash it off';
-    this.washOffButton.innerHTML = '<span class="emoji">💧</span>';
+    this.washOffButton.innerHTML = `<span class="emoji">${iconSvg('drop')}</span>`;
     this.washOffButton.addEventListener('click', () => {
       this.washOffButton.blur();
       this.handlers.onWashOff();
@@ -274,8 +275,8 @@ export class FacePaintPanel {
     this.moment.dataset.show = 'true';
     this.moment.dataset.phase = 'wobble';
     this.moment.innerHTML =
-      '<div class="facepaint-brush">🖌️<span class="facepaint-sparkle facepaint-sparkle-a">✨</span>' +
-      '<span class="facepaint-sparkle facepaint-sparkle-b">✨</span></div>' +
+      `<div class="facepaint-brush">${iconSvg('brush')}<span class="facepaint-sparkle facepaint-sparkle-a">${iconSvg('sparkle')}</span>` +
+      `<span class="facepaint-sparkle facepaint-sparkle-b">${iconSvg('sparkle')}</span></div>` +
       '<p class="surprise-line">painting your face…</p>';
 
     this.momentTimers.push(

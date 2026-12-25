@@ -1,147 +1,147 @@
 {
-  "_comment": "CONTRIBUTING (for future agents / the Overseer): this file feeds the 'What's new' welcome panel (src/ui/WhatsNew.ts). When you merge a feature a player would actually notice, append ONE entry to the front of `entries` (highest id, newest first). Bump `id` by 1 from the current highest. Schema per entry: { id: number, emoji: string, title: string, line: string }. WRITE IT SHORT — GAME_DESIGN.md's BREVITY RULE is absolute and `npm run check:brevity` fails the build if you break it: `title` at most 24 characters, `line` ONE sentence of at most 50. Say what the child can now do, never how it works: 'One press collects anything in a shop!' (38), not 'Every thing in a shop now has its own big Collect button, press it once and it is yours!' (88). Eleri is 6, so plain words, one idea, an exclamation mark if you like, an emoji that matches the thing. Ids and order are history for a returning player and must not change; the wording of an old entry may be tightened, never lengthened.",
+  "_comment": "CONTRIBUTING (for future agents / the Overseer): this file feeds the 'What's new' welcome panel (src/ui/WhatsNew.ts). When you merge a feature a player would actually notice, append ONE entry to the front of `entries` (highest id, newest first). Bump `id` by 1 from the current highest. Schema per entry: { id: number, icon: string (a name from src/core/icons.ts, never an emoji — `pnpm run check:thing-icons` fails on one), title: string, line: string }. WRITE IT SHORT — GAME_DESIGN.md's BREVITY RULE is absolute and `npm run check:brevity` fails the build if you break it: `title` at most 24 characters, `line` ONE sentence of at most 50. Say what the child can now do, never how it works: 'One press collects anything in a shop!' (38), not 'Every thing in a shop now has its own big Collect button, press it once and it is yours!' (88). Eleri is 6, so plain words, one idea, an exclamation mark if you like, an icon that matches the thing. Ids and order are history for a returning player and must not change; the wording of an old entry may be tightened, never lengthened.",
   "entries": [
     {
       "id": 24,
-      "emoji": "\u2601\ufe0f",
+      "icon": "cloud",
       "title": "Clouds up high!",
       "line": "Clouds float past the castle roof garden!"
     },
     {
       "id": 23,
-      "emoji": "🔑",
+      "icon": "key",
       "title": "Keychains!",
       "line": "Collect keyrings at the garden stall for your bag!"
     },
     {
       "id": 22,
-      "emoji": "👻",
+      "icon": "ghost",
       "title": "Spooky Jump-Scares!",
       "line": "Tap fast when the face jumps out at you!"
     },
     {
       "id": 21,
-      "emoji": "🚀",
+      "icon": "rocket",
       "title": "Jet Packs!",
       "line": "Get one at the toy shop and fly!"
     },
     {
       "id": 20,
-      "emoji": "\ud83c\udf92",
+      "icon": "bag",
       "title": "Pick Your Backpack",
       "line": "Wear a RiPika or Trilla bag, any colour!"
     },
     {
       "id": 19,
-      "emoji": "⚡",
+      "icon": "bolt",
       "title": "Really Spiky Hair",
       "line": "Spiky hair has proper pointy spikes now!"
     },
     {
       "id": 18,
-      "emoji": "💇",
+      "icon": "hair",
       "title": "Lovely New Hair",
       "line": "Every hairstyle is softer and swishier now!"
     },
     {
       "id": 17,
-      "emoji": "🎨",
+      "icon": "brush",
       "title": "Try On Face Paint",
       "line": "See a design on your face before you pick!"
     },
     {
       "id": 16,
-      "emoji": "🎢",
+      "icon": "cart",
       "title": "The Rail Race!",
       "line": "Hold to zoom, let go to duck — beat them!"
     },
     {
       "id": 15,
-      "emoji": "🚠",
+      "icon": "lift",
       "title": "The Sky Cruiser",
       "line": "Float high over the whole park!"
     },
     {
       "id": 14,
-      "emoji": "👆",
+      "icon": "hand",
       "title": "Tap, Then Choose",
       "line": "Tap a thing, then tap what you want to do!"
     },
     {
       "id": 13,
-      "emoji": "🧹",
+      "icon": "sparkle",
       "title": "A Tidier Screen",
       "line": "The top buttons tidy away into one Menu!"
     },
     {
       "id": 12,
-      "emoji": "🛗",
+      "icon": "lift",
       "title": "The Lift Has Buttons!",
       "line": "Press a floor and the glass lift takes you!"
     },
     {
       "id": 11,
-      "emoji": "🛍️",
+      "icon": "bag",
       "title": "One-Press Collecting!",
       "line": "One press collects anything in a shop!"
     },
     {
       "id": 10,
-      "emoji": "🧒",
+      "icon": "kid",
       "title": "Make Your Character!",
       "line": "Pick your name, hair, hat and first pet!"
     },
     {
       "id": 9,
-      "emoji": "🎠",
+      "icon": "cart",
       "title": "Rail Racer!",
       "line": "Hold to zoom, let go to duck — race!"
     },
     {
       "id": 8,
-      "emoji": "🎒",
+      "icon": "paw",
       "title": "Parade & Cute-o-dex",
       "line": "Cute things you find follow you about!"
     },
     {
       "id": 7,
-      "emoji": "🏀",
+      "icon": "balloon",
       "title": "900 Balls In The Pit!",
       "line": "Land in the ball pit and they scatter!"
     },
     {
       "id": 6,
-      "emoji": "🧒",
+      "icon": "kid",
       "title": "Other Kids To Meet",
       "line": "The park is full of other children now!"
     },
     {
       "id": 5,
-      "emoji": "🌈",
+      "icon": "rainbow",
       "title": "Extra Cute Look",
       "line": "Bigger heads, and a rainbow when you hop!"
     },
     {
       "id": 4,
-      "emoji": "🛍️",
+      "icon": "bag",
       "title": "Seven Shops!",
       "line": "Seven shops, and you can take anything!"
     },
     {
       "id": 3,
-      "emoji": "📱",
+      "icon": "phone",
       "title": "Play On Your Phone",
       "line": "Tap where you want to go!"
     },
     {
       "id": 2,
-      "emoji": "🏰",
+      "icon": "house",
       "title": "The Ginormous Slide",
       "line": "Up the castle, then whoosh to the ball pit!"
     },
     {
       "id": 1,
-      "emoji": "🌳",
+      "icon": "tree",
       "title": "The Garden Park",
       "line": "Toss a coin in the wishing fountain!"
     }

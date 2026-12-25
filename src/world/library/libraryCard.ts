@@ -22,7 +22,7 @@ export const LIBRARY_CARD: PurchaseSpec = {
   id: 'card.library',
   kind: 'card',
   displayName: 'Library card',
-  icon: '🪪',
+  icon: 'book',
   category: 'card',
   shopId: 'library',
   price: 0,
