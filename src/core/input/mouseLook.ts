@@ -98,7 +98,9 @@ export class MouseLook {
 
   /** Is this Escape only the browser giving the pointer back? Then it must not end her ride as well. */
   tookEscape(at: number): boolean {
-    return this.locked || at - this.freedAt < ESCAPE_ECHO;
+    const took = this.locked || at - this.freedAt < ESCAPE_ECHO;
+    this.release();
+    return took;
   }
 
   private readonly onChange = (event: Event): void => {

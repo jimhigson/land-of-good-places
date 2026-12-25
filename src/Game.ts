@@ -3468,7 +3468,7 @@ export class Game {
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
-    this.screenControls.setLookHint(!onRide ? null : mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
+    this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
