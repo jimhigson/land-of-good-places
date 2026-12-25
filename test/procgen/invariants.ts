@@ -186,7 +186,7 @@ import {
   isInGateArchSpan,
   parkGateFeet,
 } from '../../src/world/entrance/gateArch.ts';
-import { altitudeAt, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
+import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
 import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePaving, PAVING_CELL, type PavingRaster } from './pavingReach.ts';
 // The road corridor's measurement, shared with `check:ground-claims` so the two
@@ -16124,6 +16124,43 @@ const theFarRoadLiesOnTheDrawnGround: Invariant = (facts) => {
     .map((u) => `the road round the planet is ${u.by.toFixed(3)} m under the grass at ${u.x.toFixed(1)}, ${u.y.toFixed(1)}, ${u.z.toFixed(1)} (${under.length} point(s) in all)`));
 };
 
+/**
+ * **Every park has its picnic area, and every seat of it can be used** (#1043):
+ * the benches the fireworks are watched from are built, all of it inside the
+ * wall and off the paths, each bench seat is solid where it is drawn, and she
+ * can walk in from the gate to beside every seat and stand there.
+ */
+const everyParkHasItsPicnicArea: Invariant = (facts) => {
+  const area = facts.world.fireworks?.area;
+  if (!area) return ['the park has no picnic area, so nobody can watch the fireworks'];
+  const complaints: string[] = [];
+  const { physics } = facts.world;
+  const pieces: Vector3[] = [];
+  area.group.updateMatrixWorld(true);
+  area.group.traverse((node) => {
+    if (node.name.startsWith('fireworksPicnic:')) pieces.push(node.getWorldPosition(new Vector3()));
+  });
+  if (pieces.length < 8) complaints.push(`only ${pieces.length} pieces of the picnic area are in the scene`);
+  for (const piece of pieces) {
+    if (!facts.boundary.contains(piece.x, piece.z)) complaints.push(`a piece of the picnic area at ${fmt([piece.x, piece.z])} is outside the wall`);
+    const gap = nearestPathClearance(facts, piece.x, piece.z);
+    if (gap < PLAYER_RADIUS) complaints.push(`a piece of the picnic area at ${fmt([piece.x, piece.z])} is ${gap.toFixed(2)} m from a path's paving, under ${PLAYER_RADIUS} m`);
+  }
+  if (area.seats.length < 12) complaints.push(`the picnic area seats only ${area.seats.length}`);
+  area.seats.forEach((seat, index) => {
+    const at = `picnic seat ${index} at ${fmt([seat.x, seat.z])}`;
+    const over = liftFromGround(seat.x, seat.z, 2, new Vector3());
+    const under = physics.groundBelow(over.x, over.y, over.z, 3);
+    const what = under ? (physics.infoOf(under.collider)?.what ?? 'something') : 'nothing';
+    if (!what.startsWith('picnic table bench')) complaints.push(`${at}: straight down onto it is ${what}, not a bench`);
+    const { stand } = seat;
+    // On the grass, not on the bench: a spot half in a bench is still one she can stand at, up on its seat.
+    if (!physics.groundClear(stand.x, stand.z, PLAYER_RADIUS, KID_HEIGHT)) complaints.push(`${at}: she cannot stand beside it at ${fmt([stand.x, stand.z])}`);
+    else if (!facts.reachableFromEntrance(stand.x, stand.z, stand.y)) complaints.push(`${at}: she cannot walk there from the gate`);
+  });
+  return complaints;
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'every scattered feature actually puts something in the park',
@@ -16357,6 +16394,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['nothing is planted in the road the cat bus drives', nothingIsPlantedInTheBusRoad],
   ["a child walks up the Library's steps and in through its door, and nowhere else", aChildWalksUpTheLibraryStepsAndIn],
   ["a child walks into the arcade through its coin-door, and from no other bearing", aChildWalksIntoTheArcadeAndNowhereElse],
+  ['every park has its picnic area, solid, off the paths, and every seat walked to from the gate', everyParkHasItsPicnicArea],
   ["every building's way out is somewhere she can stand, in the park, and walk away from", everyBuildingsWayOutIsUsable],
 ];
 

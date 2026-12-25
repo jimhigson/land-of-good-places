@@ -144,6 +144,29 @@ export interface HighlightShell {
 }
 
 /**
+ * One direction per *point* rather than per face, for a model whose hard edges
+ * keep a normal for each side (`mesh.userData.smoothShell`): pushed along its
+ * own normals such a shell comes apart at every edge, as `addOutline`'s does
+ * (`addSmoothOutline`).
+ */
+function smoothNormals(geometry: BufferGeometry): BufferAttribute {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const sums = new Map<string, Vector3>();
+  const keyOf = (i: number): string => `${Math.round(position.getX(i) * 1e4)},${Math.round(position.getY(i) * 1e4)},${Math.round(position.getZ(i) * 1e4)}`;
+  const one = new Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    const sum = sums.get(keyOf(i));
+    one.fromBufferAttribute(normal, i);
+    if (sum) sum.add(one);
+    else sums.set(keyOf(i), one.clone());
+  }
+  const out = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) one.copy(sums.get(keyOf(i))!).normalize().toArray(out, i * 3);
+  return new BufferAttribute(out, 3);
+}
+
+/**
  * Merges every solid mesh under `object` into one inverted-hull shell.
  *
  * Returns `null` when there is nothing solid to outline (an empty group, or a
@@ -169,7 +192,7 @@ export function buildHighlightShell(object: Object3D, thicknessScale = 1): Highl
   const take = (mesh: Mesh): void => {
     const geometry = mesh.geometry;
     const position = geometry.getAttribute('position');
-    const meshNormal = geometry.getAttribute('normal');
+    const meshNormal = mesh.userData['smoothShell'] === true ? smoothNormals(geometry) : geometry.getAttribute('normal');
     if (!position || !meshNormal) return;
     if (positions.length / 3 + position.count > MAX_SHELL_VERTICES) return;
 
