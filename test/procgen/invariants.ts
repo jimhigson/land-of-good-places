@@ -16154,7 +16154,8 @@ const everyParkHasItsPicnicArea: Invariant = (facts) => {
     const what = under ? (physics.infoOf(under.collider)?.what ?? 'something') : 'nothing';
     if (!what.startsWith('picnic table bench')) complaints.push(`${at}: straight down onto it is ${what}, not a bench`);
     const { stand } = seat;
-    if (!standableOn(facts, stand.x, stand.y, stand.z)) complaints.push(`${at}: she cannot stand beside it at ${fmt([stand.x, stand.z])}`);
+    // On the grass, not on the bench: a spot half in a bench is still one she can stand at, up on its seat.
+    if (!physics.groundClear(stand.x, stand.z, PLAYER_RADIUS, KID_HEIGHT)) complaints.push(`${at}: she cannot stand beside it at ${fmt([stand.x, stand.z])}`);
     else if (!facts.reachableFromEntrance(stand.x, stand.z, stand.y)) complaints.push(`${at}: she cannot walk there from the gate`);
   });
   return complaints;
