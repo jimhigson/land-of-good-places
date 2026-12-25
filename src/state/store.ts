@@ -205,6 +205,11 @@ export function walksInParade(kind: InventoryKind): boolean {
   return PARADE_KINDS.has(kind) && kind !== 'balloon';
 }
 
+/** The companions she has put away, not walking with her and not in her hands, in the order she got them. */
+export function companionsInBackpack(state: GameState): readonly InventoryItem[] {
+  return state.inventory.filter((item) => walksInParade(item.kind) && !item.following && item.uid !== state.carriedUid);
+}
+
 /**
  * Which bit of the player a thing goes on, or `null` for something that is not
  * worn at all.

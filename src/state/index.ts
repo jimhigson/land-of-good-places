@@ -7,6 +7,7 @@ export {
   opensWhenBought,
   stateFromSave,
   walksInParade,
+  companionsInBackpack,
   wearableSlot,
   type Acquisition,
   type CharacterCreationChoice,

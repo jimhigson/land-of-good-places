@@ -80,6 +80,12 @@ class StubElement {
     return node;
   }
 
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parent = null;
+    this.children = [];
+    this.append(...nodes);
+  }
+
   remove() {
     const siblings = this.parent?.children;
     if (!siblings) return;

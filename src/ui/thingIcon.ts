@@ -1,6 +1,6 @@
 import { iconEl, iconSvg, type IconName } from '../core/icons';
 import { Color, Group, WebGLRenderer, type Object3D } from 'three';
-import type { AssetHandle } from '../art/style/asset';
+import { hasWalk, type AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { buildBackpacks } from '../art/models/backpacks';
@@ -78,6 +78,8 @@ export type IconThing =
    * still picture of her uses (`entities/kidLook.ts`).
    */
   | { readonly kind: 'kid'; readonly look: KidLook }
+  /** A companion's head, close up — the pets-in-her-backpack menu. One with no head of its own is drawn whole. */
+  | { readonly kind: 'petHead'; readonly item: ShopItem }
   | ModelThing;
 
 /**
@@ -329,7 +331,7 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
 function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
   if (thing.kind === 'model') return thing.body && thing.body.loaded === null ? [thing.body] : [];
   const items =
-    thing.kind === 'item'
+    thing.kind === 'item' || thing.kind === 'petHead'
       ? [thing.item]
       : thing.kind === 'kid'
         ? [thing.look.hatId, thing.look.keychainId].map((id) => (id ? shopItem(id) : null))
@@ -409,6 +411,8 @@ export function thingKey(thing: IconThing): string {
   switch (thing.kind) {
     case 'item':
       return `item:${thing.item.id}`;
+    case 'petHead':
+      return `petHead:${thing.item.id}`;
     case 'flower':
       return `flower:${thing.colour}`;
     case 'book':
@@ -445,6 +449,8 @@ function viewFor(thing: IconThing): ModelIconView {
   switch (thing.kind) {
     case 'item':
       return ITEM_VIEW;
+    case 'petHead':
+      return KID_HEAD_VIEW;
     case 'flower':
     case 'book':
     case 'card':
@@ -482,6 +488,10 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
   switch (thing.kind) {
     case 'item':
       return whole(itemModel(thing.item));
+    case 'petHead': {
+      const pet = thing.item.model();
+      return { handle: pet, drawn: hasWalk(pet) ? pet.head : pet.root };
+    }
     case 'glasses':
       return whole(createGlasses(thing.glasses, thing.frame, thing.lens));
     case 'shoe':

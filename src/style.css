@@ -2865,6 +2865,117 @@ kbd {
   }
 }
 
+/* -------------------------------------------- the pets in her backpack
+
+   `ui/PetMenu.ts`: a third button in the top row, and the list under it. */
+
+.petmenu {
+  position: relative;
+  display: flex;
+}
+
+.pill--pets {
+  position: relative;
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+  font-family: inherit;
+  color: var(--lgp-ink);
+  background: linear-gradient(180deg, #fff 0%, #ffe9a8 150%);
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+
+.pill--pets:active,
+.pill--pets[data-active='true'] {
+  transform: translateY(0.1875rem);
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
+}
+
+.pill--pets .thing-icon {
+  font-size: 1.8rem;
+}
+
+/* Its key, hung on the bottom edge so the button stays its round 3rem. */
+.pill--pets .use-key {
+  position: absolute;
+  left: 50%;
+  bottom: -0.875rem;
+  transform: translateX(-50%);
+  line-height: 1.2;
+}
+
+/* The whole screen behind the list: a press anywhere else shuts it. Under the
+   row's own buttons, which still work. */
+.petmenu-elsewhere {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: auto;
+}
+
+.petmenu-list {
+  display: none;
+  position: absolute;
+  top: calc(100% + 0.875rem);
+  /* From the row's left edge on a phone, so a long name has the width. */
+  left: 0;
+  z-index: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 88vw;
+  max-height: calc(100dvh - 7rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.75rem;
+  background: var(--lgp-cream);
+  border: 0.1875rem solid #fff;
+  border-radius: 1.5rem;
+  box-shadow: var(--lgp-shadow);
+  pointer-events: auto;
+}
+
+.petmenu[data-open='true'] .petmenu-elsewhere {
+  display: block;
+}
+
+.petmenu[data-open='true'] .petmenu-list {
+  display: flex;
+}
+
+@media (max-width: 40rem) {
+  .petmenu {
+    position: static;
+  }
+}
+
+.petmenu-pet {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0.25rem 1rem 0.25rem 0.5rem;
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+  text-align: left;
+  color: var(--lgp-ink);
+  background: #fff;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.08);
+  border-radius: 999px;
+}
+
+.petmenu-pet .thing-icon {
+  flex: none;
+  font-size: 1.8rem;
+}
+
 /* ------------------------------------------------------------- the park map */
 
 .pill--map {

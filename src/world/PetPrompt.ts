@@ -146,12 +146,16 @@ export class PetPrompt {
   }
 }
 
-/** The picture of every companion she owns, for the chip — made behind a cover, as `chipThings` are, never mid-walk. */
+/**
+ * The pictures of every companion she owns — whole for the chip, its head for
+ * `ui/PetMenu.ts` — made behind a cover, as `chipThings` are, never mid-walk.
+ */
 export function companionThings(): IconThing[] {
   const things: IconThing[] = [];
   for (const item of gameStore.get().inventory) {
     const thing = walksInParade(item.kind) ? catalogueThing(item.id) : null;
     if (thing) things.push(thing);
+    if (thing?.kind === 'item') things.push({ kind: 'petHead', item: thing.item });
   }
   return things;
 }
