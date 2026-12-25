@@ -52,6 +52,9 @@ const PARK_VIEW: ModelIconView = { yaw: CAMERA_FACING_YAW, pitch: MAP_PICTURE_PI
  */
 const BUS_VIEW: ModelIconView = { yaw: -Math.PI / 2, pitch: MAP_PICTURE_PITCH, frame: 'model' };
 
+/** A big ride's car or log, from over its front corner, whichever way it stands on its track. */
+const VEHICLE_VIEW: ModelIconView = { yaw: 0.85, pitch: 0.42, frame: 'model' };
+
 export interface MapModel {
   readonly root: Object3D;
   readonly view: ModelIconView;
@@ -85,6 +88,8 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
   switch (feature.kind) {
     case 'castle':
     case 'anchor':
+      // The rollercoaster and the log flume (#1073), as what she rides in: a whole track is a few hairlines this small.
+      for (const ride of world.thrillRides) if (ride.name === feature.id) return { root: ride.vehicle, view: VEHICLE_VIEW, dispose: keep };
       return live(world.anchorPlots.getGroup(feature.id as AnchorId));
     case 'stall':
       if (feature.id === 'facePaint') return live(world.facePaintStall.group);

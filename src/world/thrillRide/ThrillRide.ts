@@ -160,6 +160,10 @@ export class ThrillRide implements ThrillRideSystem {
     return this.shots.camera;
   }
 
+  get vehicle(): Object3D {
+    return this.options.cars[0]!;
+  }
+
   get isRiding(): boolean {
     return this.riding;
   }

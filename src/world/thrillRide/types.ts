@@ -1,4 +1,4 @@
-import type { Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import type { Object3D, Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { InteractZone } from '../interact';
 import type { RideLift } from '../lift/RideLift';
 import type { GameSystem } from '../../core/types';
@@ -58,6 +58,8 @@ export interface ThrillRideSystem extends GameSystem {
   readonly lift: RideLift;
   onRideChange: ((riding: boolean) => void) | null;
   onCut: ShotCut | null;
+  /** What she rides in, for its picture on the map. */
+  readonly vehicle: Object3D;
   attachPlayer(player: Player): void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
