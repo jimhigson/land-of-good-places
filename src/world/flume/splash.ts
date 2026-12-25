@@ -4,7 +4,9 @@ import {
   Color,
   DoubleSide,
   Group,
+  DynamicDrawUsage,
   IcosahedronGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -18,10 +20,9 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { FLUME_MARKS } from './circuit';
-import { FLUME_WAY } from './course';
-import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
+import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
 import { inPool } from './pool';
+import type { ShotView } from '../thrillRide/types';
 
 /**
  * **The splash at the foot of the drop** (#1073): a wave curling away on each
@@ -40,15 +41,28 @@ export const PLOUGH = 12;
 const FULL_SPEED = 13;
 /** Drops thrown up as it lands, which is what Jim asked for: "like 100", and white. */
 export const BURST = 100;
-/** Of those, the ones that come down past her eyes, and how far to the side of them. */
-const PAST_HER = 14;
-const HER_EYES = { x: -FLUME_SEAT_X, y: 1.35, z: FLUME_ROWS[0] };
+/** Of those, the ones flung back over the nose and past her as it ploughs on, one after another for this many seconds. */
+const PAST_HER = 16;
+const PAST_FOR = 1.3;
 /** …and a few more a second at full speed, off its sides as it ploughs on. */
 const THROWN = 70;
+/**
+ * A drop that is large on the picture is see-through, and the more so the
+ * larger it is, so a face or the park always shows through it however the ride
+ * is stopped (Jim, 25 December). Its width over how far away it is: solid
+ * white under the first, faintest at the second.
+ */
+const SOLID_UNDER = 0.022;
+const FAINTEST_AT = 0.13;
+const LARGE = 0.045;
+const FAINTEST = 0.24;
+/** None hangs in front of her: large for this many seconds, it thins away over this many more. */
+const LARGE_FOR = 0.26;
+const THINS_IN = 0.12;
 const RING_SECONDS = 1.7;
 const UP = /* @__PURE__ */ new Vector3(0, 1, 0);
 /** How long drops stay on the picture, seconds. */
-const WET = 3.4;
+const WET = 1.8;
 
 /** A log in the pool: where it is, how it is turned, how far in, how fast. */
 export interface PloughingLog {
@@ -61,6 +75,9 @@ export interface PloughingLog {
 export class FlumeSplash {
   readonly root = new Group();
   private readonly drops: InstancedMesh;
+  /** The large ones, which are seen through: a second draw, with how faint each is in its colour. */
+  private readonly nearDrops: InstancedMesh;
+  private readonly faint: InstancedBufferAttribute;
   private readonly rings: InstancedMesh;
   private readonly waves: Mesh;
   private readonly lens: Mesh<BufferGeometry, MeshBasicMaterial>;
@@ -68,6 +85,8 @@ export class FlumeSplash {
   private readonly going = new Float32Array(DROPS * 3);
   private readonly life = new Float32Array(DROPS);
   private readonly size = new Float32Array(DROPS);
+  /** Seconds each has been large on the picture. */
+  private readonly large = new Float32Array(DROPS);
   private alive = 0;
   private owed = 0;
   private readonly ringAt = new Float32Array(RINGS * 3);
@@ -78,31 +97,41 @@ export class FlumeSplash {
   private height = 0;
   private surface = 0;
   private struck = false;
-  /** When a log lands, seconds after it set off. */
-  private readonly landed: number;
+  private sinceLanding = 0;
+  private flung = PAST_HER;
   private readonly rng = new Rng(0x5b1a54);
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
   private readonly v = new Vector3();
   private readonly q = new Quaternion();
   private readonly s = new Vector3();
+  private readonly eye = new Vector3();
+  private readonly eyeWas = new Vector3();
+  private readonly eyeGoing = new Vector3();
 
   constructor() {
     this.root.name = 'logFlume:splash';
     this.drops = new InstancedMesh(dropGeometry(), new MeshBasicMaterial({ vertexColors: true }), DROPS);
-    let landed = 0;
-    while (FLUME_WAY.distanceAt(landed) < FLUME_MARKS.splash) landed += 0.01;
-    this.landed = landed;
+    const clear = new IcosahedronGeometry(1, 2);
+    clear.deleteAttribute('uv');
+    clear.deleteAttribute('normal');
+    this.faint = new InstancedBufferAttribute(new Float32Array(DROPS * 4).fill(1), 4);
+    this.faint.setUsage(DynamicDrawUsage);
+    clear.setAttribute('color', this.faint);
+    this.nearDrops = new InstancedMesh(clear, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), DROPS);
+    this.nearDrops.renderOrder = 80;
     this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: PALETTE.waterFoam }), RINGS);
     this.waves = new Mesh(waveGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
     this.lens = new Mesh(lensGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
     this.lens.renderOrder = 90;
     this.lens.matrixAutoUpdate = false;
-    for (const mesh of [this.drops, this.rings, this.waves, this.lens]) {
+    for (const mesh of [this.drops, this.nearDrops, this.rings, this.waves, this.lens]) {
       mesh.frustumCulled = false;
       this.root.add(mesh);
     }
     this.drops.name = 'logFlume:drops';
+    this.nearDrops.name = 'logFlume:near drops';
+    this.nearDrops.count = 0;
     this.rings.name = 'logFlume:rings';
     this.waves.name = 'logFlume:waves';
     this.lens.name = 'logFlume:wet picture';
@@ -122,7 +151,13 @@ export class FlumeSplash {
     if (log) {
       if (!this.struck && log.into > 0) {
         this.struck = true;
-        for (let i = 0; i < BURST; i += 1) this.throwUp(log, i < PAST_HER);
+        this.sinceLanding = 0;
+        this.flung = 0;
+        for (let i = PAST_HER; i < BURST; i += 1) this.throwUp(log, false);
+      }
+      if (this.struck) {
+        this.sinceLanding += dt;
+        for (; this.flung < PAST_HER && this.sinceLanding > (this.flung / PAST_HER) * PAST_FOR; this.flung += 1) this.throwUp(log, true);
       }
       this.waves.position.copy(log.position);
       this.waves.quaternion.copy(log.quaternion);
@@ -155,20 +190,17 @@ export class FlumeSplash {
     const nose = pastHer || rng.chance(0.3);
     this.p.set(nose ? rng.range(-0.8, 0.8) : side * rng.range(0.9, 1.2) * FLUME_LOG_HALF_WIDTH, 0.05, nose ? FLUME_LOG_HALF_LENGTH : rng.range(-1, FLUME_LOG_HALF_LENGTH));
     if (pastHer) {
-      // Thrown to be beside her face when her log has got there.
-      const flight = rng.range(0.75, 1.7);
-      const x = HER_EYES.x + side * rng.range(0.4, 1.3);
-      const y = HER_EYES.y + rng.range(-0.1, 0.7);
-      const z = HER_EYES.z + rng.range(0.7, 2.6) + FLUME_WAY.distanceAt(this.landed + flight) - FLUME_MARKS.splash;
-      this.v.set((x - this.p.x) / flight, (y - this.p.y) / flight + (FALL * flight) / 2, (z - this.p.z) / flight);
-      this.size[i] = rng.range(0.035, 0.075);
+      this.p.set(side * rng.range(0.25, 1.1), 0.35, FLUME_LOG_HALF_LENGTH + 0.4);
+      this.v.set(side * rng.range(0.2, 1.8), rng.range(3.4, 5.6), log.speed - rng.range(8, 11));
+      this.size[i] = rng.range(0.05, 0.11);
     } else {
-      this.v.set(nose ? rng.range(-2.4, 2.4) : side * rng.range(0.5, 3.4), rng.range(4.2, 10), log.speed * rng.range(0.3, 0.8));
+      this.v.set(side * (nose ? rng.range(0.3, 2.4) : rng.range(0.5, 3.4)), rng.range(4.2, 10), log.speed * rng.range(0.3, 0.8));
       this.size[i] = rng.range(0.05, 0.17);
     }
     this.p.applyQuaternion(this.level(log)).add(log.position).toArray(this.at, i * 3);
     this.v.applyQuaternion(this.q).toArray(this.going, i * 3);
     this.life[i] = 0;
+    this.large[i] = 0;
   }
 
   /** The way a log is heading, without its pitch and roll. */
@@ -192,6 +224,7 @@ export class FlumeSplash {
     this.v.applyQuaternion(log.quaternion);
     this.v.toArray(this.going, i * 3);
     this.life[i] = 0;
+    this.large[i] = 0;
     this.size[i] = rng.range(0.05, 0.155) * (0.6 + 0.5 * strength);
   }
 
@@ -213,17 +246,55 @@ export class FlumeSplash {
       at.copyWithin(k, last, last + 3);
       going.copyWithin(k, last, last + 3);
       life[i] = life[this.alive]!;
+      this.large[i] = this.large[this.alive]!;
       size[i] = size[this.alive]!;
     }
-    const moved = this.alive > 0;
-    this.drops.count = this.alive;
-    if (!moved) return;
-    for (let i = 0; i < this.alive; i += 1) {
-      const long = 1 + Math.min(0.9, Math.abs(going[i * 3 + 1]!) * 0.12);
-      this.m.compose(this.p.fromArray(at, i * 3), this.q.identity(), this.s.set(size[i]!, size[i]! * long, size[i]!));
-      this.drops.setMatrixAt(i, this.m);
+  }
+
+  /** Each drop as this picture sees it: long the way it goes past, and see-through if it is large. */
+  private drawDrops(dt: number, camera: PerspectiveCamera | null): void {
+    if (camera) {
+      this.root.worldToLocal(this.eye.setFromMatrixPosition(camera.matrixWorld));
+      this.eyeGoing.subVectors(this.eye, this.eyeWas).divideScalar(Math.max(dt, 1e-3));
+      this.eyeWas.copy(this.eye);
     }
-    this.drops.instanceMatrix.needsUpdate = true;
+    // A cut is not a movement.
+    if (!camera || dt <= 0 || this.eyeGoing.lengthSq() > 900) this.eyeGoing.set(0, 0, 0);
+    let small = 0;
+    let large = 0;
+    for (let i = 0; i < this.alive; i += 1) {
+      const wide = this.size[i]!;
+      this.p.fromArray(this.at, i * 3);
+      this.v.fromArray(this.going, i * 3).sub(this.eyeGoing);
+      const fast = this.v.length();
+      const long = 1 + Math.min(1.1, fast * 0.12);
+      // Its shaded side stays underneath.
+      if (this.v.y < 0) this.v.negate();
+      if (fast > 0.01) this.q.setFromUnitVectors(UP, this.v.divideScalar(fast));
+      else this.q.identity();
+      const thin = wide / Math.sqrt(long);
+      this.m.compose(this.p, this.q, this.s.set(thin, wide * long, thin));
+      const shown = camera ? wide / Math.max(0.05, this.p.distanceTo(this.eye)) : 0;
+      if (shown < SOLID_UNDER) {
+        this.drops.setMatrixAt(small, this.m);
+        small += 1;
+        continue;
+      }
+      const much = Math.min(1, (shown - SOLID_UNDER) / (FAINTEST_AT - SOLID_UNDER));
+      if (shown > LARGE) this.large[i]! += dt;
+      const left = 1 - Math.max(0, this.large[i]! - LARGE_FOR) / THINS_IN;
+      if (left <= 0) continue;
+      this.nearDrops.setMatrixAt(large, this.m);
+      this.faint.setW(large, left * (1 + (FAINTEST - 1) * Math.sqrt(much)));
+      large += 1;
+    }
+    this.drops.count = small;
+    this.nearDrops.count = large;
+    if (small > 0) this.drops.instanceMatrix.needsUpdate = true;
+    if (large > 0) {
+      this.nearDrops.instanceMatrix.needsUpdate = true;
+      this.faint.needsUpdate = true;
+    }
   }
 
   private spreadRings(dt: number): void {
@@ -252,8 +323,10 @@ export class FlumeSplash {
     this.wet = 0;
   }
 
-  /** After the view is set: the drops stay on it and run down, in her own eyes only. */
-  onPicture(dt: number, camera: PerspectiveCamera, hers: boolean): void {
+  /** After the view is set, `null` when she is not on the ride: the spray as it sees it. The drops on the picture stay on it and run down, in her own eyes only. */
+  onPicture(dt: number, camera: PerspectiveCamera, view: ShotView | null): void {
+    this.drawDrops(dt, view ? camera : null);
+    const hers = view === 'eyes';
     // They wait for her eyes: the splash itself is seen from outside.
     if (hers) this.wet = Math.max(0, this.wet - dt);
     this.lens.visible = hers && this.wet > 0;

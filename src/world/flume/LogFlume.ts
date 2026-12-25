@@ -90,7 +90,7 @@ class LogFlume extends ThrillRide {
     works.update(context, this.isRiding);
     this.faceLight.update(context.dt, this.group, this.isRiding && this.shots.view === 'her' && works.along[0]! > FLUME_MARKS.lip);
     if (!this.isRiding) works.splash.dryPicture();
-    works.splash.onPicture(context.dt, this.camera, this.isRiding && !this.showsHer);
+    works.splash.onPicture(context.dt, this.camera, this.isRiding ? this.shots.view : null);
   }
 }
 
