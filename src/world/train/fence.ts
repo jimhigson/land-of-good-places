@@ -430,13 +430,15 @@ export function buildRailFence(
   const posts: Post[] = [];
   const rails: Rail[] = [];
 
-  const sideAt = (distance: number, side: number): Post => {
-    route.pointAt(distance + seam, point);
-    route.tangentAt(distance + seam, tangent);
-    const x = point.x + tangent.z * side * FENCE_OFFSET;
-    const z = point.z - tangent.x * side * FENCE_OFFSET;
+  /** The ground `across` metres to the right of the rails. */
+  const beside = (distance: number, across: number): Post => {
+    route.pointAt(distance, point);
+    route.tangentAt(distance, tangent);
+    const x = point.x + tangent.z * across;
+    const z = point.z - tangent.x * across;
     return { x, z, y: terrainHeight(x, z) };
   };
+  const sideAt = (distance: number, side: number): Post => beside(distance + seam, side * FENCE_OFFSET);
   /**
    * The closure that seals the line where nothing drawn does — down the track
    * and across each box's end — for the router and the planner, never for
@@ -549,6 +551,15 @@ export function buildRailFence(
   // same fence as any closed stretch, with no break — if a bridge happens to
   // stand in a platform's window, the run goes on under its deck as it does
   // anywhere else a deck crosses it.
+  //
+  // **And the track along it is closed to routes** (`linkClosure`), on that
+  // far half. The fence alone kept them out only until her own routes could
+  // hop it (#979): then the station was the cheapest way across again, and a
+  // tap across the park took her over this fence and down between it and the
+  // train standing at the platform, where she stuck (`check:tap-dash`, parks 5
+  // and 13). A closure is a sink to her map (`NavGrid`'s `CLOSED_COST`): she
+  // may still tap the track and go there, and no route passes through. Every
+  // hop over this fence lands on it, and it stops short of the platform.
   const stationRun = (station: StationSpan) => {
     route.pointAt(station.distance, point);
     route.tangentAt(station.distance, tangent);
@@ -557,6 +568,7 @@ export function buildRailFence(
     const parkIsRight = tangent.z * -point.x - tangent.x * -point.z >= 0;
     const farSide = parkIsRight ? -1 : 1;
     let previous: Post | null = null;
+    let previousTrack: Post | null = null;
     const steps = Math.max(2, Math.ceil((STATION_GAP * 2) / STEP));
     for (let i = 0; i <= steps; i += 1) {
       const distance = route.wrap(station.distance - STATION_GAP + (STATION_GAP * 2 * i) / steps);
@@ -568,6 +580,9 @@ export function buildRailFence(
       posts.push(post);
       if (previous) link(previous, post);
       previous = post;
+      const track = beside(distance, farSide * (FENCE_OFFSET / 2));
+      if (previousTrack) linkClosure(previousTrack, track, FENCE_OFFSET / 2 - FENCE_HALF_THICKNESS);
+      previousTrack = track;
     }
   };
   for (const station of stations) stationRun(station);
