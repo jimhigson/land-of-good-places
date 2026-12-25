@@ -132,6 +132,15 @@ const ANNOUNCE_CHANCE = 0.2;
 const DESTINATION_RADIUS = 1.8;
 
 /**
+ * How close she goes to a corner that turns her more than 60 degrees, metres:
+ * tighter than `WAYPOINT_RADIUS`, as a pet goes to every one (`petRoute.ts`).
+ * Turning in from 0.7 m walked children into the end of the wall they were
+ * going round, at the foot of park 1's railway bridge, (-64.7, 45.2), and every
+ * plan from there went the same way: 6 trips of 40 ended there (25 Dec 2026).
+ */
+const SHARP_CORNER_RADIUS = 0.3;
+
+/**
  * How many times a child will re-plan before giving up on a destination.
  *
  * `TapNavigator` allows the player one (`REPLAN_ATTEMPTS`), and this is the
@@ -683,7 +692,13 @@ export class Journey {
     while (this.routeIndex < this.routeLength - 1) {
       const wx = this.route[this.routeIndex * 2] ?? 0;
       const wz = this.route[this.routeIndex * 2 + 1] ?? 0;
-      if (Math.hypot(wx - x, wz - z) > WAYPOINT_RADIUS) break;
+      const nx = this.route[this.routeIndex * 2 + 2] ?? wx;
+      const nz = this.route[this.routeIndex * 2 + 3] ?? wz;
+      const near = Math.hypot(wx - x, wz - z);
+      const ahead = (wx - x) * (nx - wx) + (wz - z) * (nz - wz);
+      // Round the end of something, a turn of over 60 degrees: right up to the corner.
+      const sharp = ahead < near * Math.hypot(nx - wx, nz - wz) * 0.5;
+      if (near > (sharp ? SHARP_CORNER_RADIUS : WAYPOINT_RADIUS)) break;
       this.routeIndex += 1;
     }
 

@@ -189,6 +189,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/claw-machine',
   '/keeb-kerb',
   '/map',
+  '/selfie',
   '/cute-o-dex',
   '/invite',
 ] as const;

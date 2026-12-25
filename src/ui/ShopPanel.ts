@@ -1,3 +1,4 @@
+import { screens } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
 import { petWords, shopWords, type ShopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
@@ -28,13 +29,9 @@ import { iconSvg } from '../core/icons';
  *   HIGHLIGHT RULE for free — the rainbow hover/focus outline, the pointer
  *   cursor and the half-second activation flash all come from the global rules
  *   in `style.css` and `ui/TapBurst.ts`, and nothing here hand-rolls any of it.
- * - **Keyboard is focus, not a private highlight.** ↑/↓ move the *browser's*
- *   focus from one button to the next; Enter and Space are left entirely to
- *   the browser, which activates the focused button natively (and fires the same
- *   `click` the flash and the burst listen for). The old panel could not do this
- *   — it tracked its own selection and had to keep focus off the buttons, or
- *   Enter would fire its handler *and* the button and take two of everything.
- *   With one handler per button and none on Enter, that hazard is gone.
+ * - **Keyboard and controller are focus, not a private highlight.** It is one
+ *   of the `core/input/Screens.ts`: a direction moves the browser's focus from
+ *   one button to the next, and the use button clicks the one it is on.
  * - **"It's yours" is said twice.** The button itself answers back for a moment,
  *   and the row keeps a little "Yours!" tag (with a ×count if she bought several)
  *   for as long as the shop is open. On a phone there is no hover to have seen,
@@ -112,6 +109,7 @@ export class ShopPanel {
   private rows: Row[] = [];
   private open = false;
   private hatchTimers: number[] = [];
+  private readonly leaveScreens: () => void;
 
   constructor(container: HTMLElement, handlers: ShopPanelHandlers) {
     this.handlers = handlers;
@@ -171,6 +169,13 @@ export class ShopPanel {
       if (event.target === this.root) this.handlers.onClose();
     });
     container.append(this.root);
+    this.leaveScreens = screens.add({
+      name: 'shop',
+      root: this.root,
+      isOpen: () => this.open,
+      back: () => this.handlers.onClose(),
+      start: () => this.rows.find((row) => row.item.available)?.buy ?? null,
+    });
   }
 
   get isOpen(): boolean {
@@ -270,56 +275,8 @@ export class ShopPanel {
     return this.surprise.dataset.show === 'true';
   }
 
-  /**
-   * Keyboard handling, called by the owner rather than bound here.
-   *
-   * The game's InputSystem already listens on `window` and was registered first;
-   * a second window listener could not reliably stop it. Routing through the
-   * owner keeps one clear rule: while the panel is open, it gets the keys.
-   *
-   * Returning `true` means "used, and the owner should call `preventDefault`",
-   * which is why **Enter and Space are never claimed**: preventing the default
-   * on those is exactly what would stop the focused button being pressed. The
-   * browser presses it for us, and the rainbow activation flash comes with the
-   * `click` it dispatches.
-   */
-  handleKey(code: string): boolean {
-    if (!this.open) return false;
-
-    if (this.isRevealing) {
-      // Any key dismisses a reveal early.
-      this.surprise.dataset.show = 'false';
-      return true;
-    }
-
-    switch (code) {
-      case 'ArrowDown':
-      case 'KeyS':
-        this.moveFocus(1);
-        return true;
-      case 'ArrowUp':
-      case 'KeyW':
-        this.moveFocus(-1);
-        return true;
-      case 'KeyE':
-      case 'KeyF':
-        // E is the game's "use this" key everywhere else, so it takes whatever
-        // is focused. `click()` rather than calling the handler directly, so it
-        // goes down the one path the burst and the chime already watch.
-        this.focusedRow()?.buy.click();
-        return true;
-      // Enter / Space: see the doc comment. Left to the browser on purpose.
-      //
-      // Escape is deliberately NOT handled here either. It is bound to the
-      // game's `menu` action, and consuming it in the DOM would close the panel
-      // a frame before the game saw the key — which is how you end up with a
-      // shop that closes and a park that pauses behind it.
-      default:
-        return false;
-    }
-  }
-
   dispose(): void {
+    this.leaveScreens();
     this.clearHatch();
     this.clearRows();
     this.root.remove();
@@ -386,6 +343,11 @@ export class ShopPanel {
 
     buy.addEventListener('click', () => {
       if (!item.available) return;
+      // Any press puts an egg's reveal away early, before it buys again.
+      if (this.isRevealing) {
+        this.surprise.dataset.show = 'false';
+        return;
+      }
       this.handlers.onBuy(item.id);
       this.confirm(row);
     });
@@ -411,24 +373,6 @@ export class ShopPanel {
       row.flashTimer = 0;
       setBuyLabel(row, false);
     }, BOUGHT_FLASH_MS);
-  }
-
-  /** The row whose button has focus, if any. */
-  private focusedRow(): Row | null {
-    const active = document.activeElement;
-    return this.rows.find((row) => row.buy === active) ?? null;
-  }
-
-  /** ↑/↓ walk the browser's focus along the available rows, wrapping round. */
-  private moveFocus(delta: number): void {
-    const rows = this.rows.filter((row) => row.item.available);
-    if (rows.length === 0) return;
-    const current = rows.findIndex((row) => row.buy === document.activeElement);
-    const next = current < 0 ? 0 : (current + delta + rows.length) % rows.length;
-    const row = rows[next];
-    if (!row) return;
-    row.buy.focus();
-    row.root.scrollIntoView({ block: 'nearest' });
   }
 
   private clearRows(): void {

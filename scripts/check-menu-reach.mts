@@ -72,7 +72,7 @@ const VIEWPORTS: readonly Viewport[] = [
   { name: 'desktop 1280x800', width: 1280, height: 800, touch: false, scale: 1 },
 ];
 /** Buttons every park's top row carries — the check is vacuous without them. */
-const MUST_SHOW = ['pill--dex', 'pill--map'] as const;
+const MUST_SHOW = ['pill--dex', 'pill--map', 'pill--selfie'] as const;
 /**
  * The smallest a button in the row may be, each way, in CSS px. The shops'
  * rule — *"Everything a finger can hit is at least 56 px tall"* — and below
