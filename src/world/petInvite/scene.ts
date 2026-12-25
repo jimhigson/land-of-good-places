@@ -50,12 +50,18 @@ const CARD_WAIT = 0.6;
 const GAP = 0.2;
 /** Near enough already: she turns where she stands. */
 const NEAR_BY = 0.7;
+/** Half the width of her head and hair, metres. */
+const HER_HEAD = 0.92;
 const HER_TURN = 9;
 const PET_TURN = 9;
 /** How fast a pet trots over to her. */
 const TROT = 3.4;
 /** Nobody else within this of the two of them, or of the camera's view, metres. */
-const STAGE_RADIUS = 0.75;
+const STAGE_RADIUS = 0.9;
+/** And this far behind them, so nobody stands at their shoulders. */
+const BEHIND = 3.6;
+/** Each opens this much towards the camera, as people do in a film, so both faces show. Radians. */
+const OPEN = 0.42;
 /** Grass this near them, or in front of the camera, lies down. */
 const GRASS_ROUND = 1.5;
 const GRASS_LYING = 0.12;
@@ -105,7 +111,8 @@ export class InviteScene {
   private readonly pictured = new Vector3();
   private lookedAgain = false;
   private poseFrom: Pose;
-  private readonly zoomBefore: number;
+  /** Her own zoom, to give back. */
+  private zoomBefore: number;
   private poseNow: Pose;
   private cameraAge = 0;
   private engaged = false;
@@ -123,7 +130,8 @@ export class InviteScene {
     this.mine = !guest.home;
     const { handle } = guest;
     this.nod = nodFor(guest.spec.id);
-    this.reach = Math.min(0.75, Math.max(0.45, handle.height * 0.42));
+    // A snake's head leans well out in front of it.
+    this.reach = guest.spec.id.startsWith('pet.snake') ? 0.8 : Math.min(0.75, Math.max(0.45, handle.height * 0.42));
     this.face = createFaceLife((expression) => handle.setExpression(expression));
     this.baseBody = { x: handle.body.rotation.x, z: handle.body.rotation.z };
     this.baseHead = handle.head ? { x: handle.head.rotation.x, z: handle.head.rotation.z } : null;
@@ -173,7 +181,7 @@ export class InviteScene {
     this.total += dt;
     if (player.riding && this.phaseNow !== 'home') this.finish();
     if (this.finding) this.look();
-    if (this.shot) this.cameraAge += dt;
+    if (this.shot && (this.engaged || !this.stage.cameraTaken())) this.cameraAge += dt;
     this.layGrass(dt);
 
     switch (this.phaseNow) {
@@ -202,7 +210,7 @@ export class InviteScene {
     }
     if (this.phaseNow === 'over') return false;
     if (!this.welcomed) this.act(dt, elapsed);
-    if (!this.walking && !player.riding && this.phaseNow !== 'home') player.turnTo(bearing(player.position, this.petSpot), HER_TURN * dt);
+    if (!this.walking && !player.riding && this.phaseNow !== 'home') player.turnTo(this.looksAt(player.position, this.petSpot), HER_TURN * dt);
     this.speak();
     return true;
   }
@@ -211,6 +219,12 @@ export class InviteScene {
   applyCamera(): Readonly<Vector3> | null {
     if (this.phaseNow === 'over' || !this.shot) return null;
     const { camera, player } = this.stage;
+    if (!this.engaged) {
+      // Another shot is still giving it back: her own zoom is what is there after.
+      if (this.stage.cameraTaken()) return null;
+      this.zoomBefore = camera.targetZoom;
+      this.poseFromHere();
+    }
     if (this.phaseNow === 'home') {
       const lift = cameraFocusLift(this.zoomBefore);
       const rig: Pose = {
@@ -307,11 +321,18 @@ export class InviteScene {
       this.lookedAgain = true;
       this.finding = this.find();
     }
-    const facing = Math.abs(turn(player.facing, bearing(player.position, this.petSpot))) < 0.12;
+    const facing = Math.abs(turn(player.facing, this.looksAt(player.position, this.petSpot))) < 0.12;
     const there = !this.walking && facing && (home ? home.ready() : this.petAge >= this.petTravel);
     const down = this.shot !== null && !this.finding && this.cameraAge >= DOWN;
     if (this.age >= COME_MOST + FIND_MOST) return true;
     return there && down && (this.stage.clear() || this.age >= COME_MOST);
+  }
+
+  /** Facing `to`, opened a little towards the camera. */
+  private looksAt(from: Readonly<Vector3>, to: Readonly<Vector3>): number {
+    const straight = bearing(from, to);
+    if (!this.shot) return straight;
+    return straight + Math.max(-OPEN, Math.min(OPEN, turn(straight, bearing(from, this.shot.eye))));
   }
 
   /** The animal itself, while the scene has it: where it is, which way it looks, and what it does. */
@@ -321,7 +342,7 @@ export class InviteScene {
     const { root } = handle;
     if (this.mine && this.phaseNow !== 'out') this.trot(dt);
     if (this.mine) {
-      const target = bearing(root.position, player.position);
+      const target = this.looksAt(root.position, player.position);
       this.petYaw = turnTowards(this.petYaw, target, PET_TURN * dt);
       faceOnGround(root, this.petYaw);
     }
@@ -434,8 +455,8 @@ export class InviteScene {
     const middle = this.herSpot.clone().add(this.petSpot).multiplyScalar(0.5);
     this.pictured.copy(middle);
     const around: Surroundings = yield* gather(scene, middle, [...ignore, this.guest.handle.root, this.bubble.sprite]);
-    const her: Actor = { at: this.herSpot.clone(), height: player.topHeight, radius: PLAYER_RADIUS, sunk: 0 };
-    const pet: Actor = { at: this.petSpot.clone(), height: this.guest.handle.height, radius: this.reach, sunk: this.guest.sunk ?? 0 };
+    const her: Actor = { at: this.herSpot.clone(), height: player.topHeight, radius: PLAYER_RADIUS, wide: HER_HEAD, sunk: 0 };
+    const pet: Actor = { at: this.petSpot.clone(), height: this.guest.handle.height, radius: this.reach, wide: this.reach, sunk: this.guest.sunk ?? 0 };
     const standing = [...people()].map(({ at, radius, height }) => ({ at: at.clone(), radius, height }));
     // Not inside anything solid that has no drawn side to it.
     const lens = { radius: 0.2, height: 0.4 };
@@ -449,7 +470,12 @@ export class InviteScene {
   private clearStage(eye: Readonly<Vector3> | null): void {
     const { herSpot: her, petSpot: pet } = this;
     const points = [her.x, her.z, pet.x, pet.z];
-    if (eye) points.unshift(pet.x, pet.z, eye.x, eye.z);
+    if (eye) {
+      const x = (her.x + pet.x) / 2;
+      const z = (her.z + pet.z) / 2;
+      const off = BEHIND / Math.max(0.1, Math.hypot(x - eye.x, z - eye.z));
+      points.unshift(x + (x - eye.x) * off, z + (z - eye.z) * off, eye.x, eye.z);
+    }
     const floor: StageFloor = { points, radius: STAGE_RADIUS };
     this.stage.keepOff(floor);
   }

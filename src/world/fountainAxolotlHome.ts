@@ -115,7 +115,7 @@ export class FountainAxolotlHome {
           highlight: { object: swimmer.body },
         },
         () => this.ask(swimmer),
-        'hand',
+        'paw',
         INVITE_LABEL,
       ),
     ];

@@ -67,6 +67,8 @@ export interface InviteStage {
   stopWalk(): void;
   /** Keeps her pets and the other children off `floor`; `null` gives it back. */
   keepOff(floor: StageFloor | null): void;
+  /** Another shot has the camera, and is giving it back. Asked every frame until it has. */
+  cameraTaken(): boolean;
   /** Whether her pets and the children are off it. */
   clear(): boolean;
   /** Everybody who may be in the way and will not move, as somewhere to look round. */

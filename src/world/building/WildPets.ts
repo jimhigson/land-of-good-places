@@ -483,7 +483,7 @@ export class WildPets {
             highlight: { object: one.handle.root },
           },
           () => this.ask(one),
-          'hand',
+          'paw',
           INVITE_LABEL,
         ),
       );

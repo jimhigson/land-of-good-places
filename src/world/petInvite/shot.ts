@@ -23,6 +23,8 @@ export interface Actor {
   readonly height: number;
   /** How far it reaches to each side. */
   readonly radius: number;
+  /** The widest of it, a head included: all of this is kept in the picture. */
+  readonly wide: number;
   /** The part of it that is hidden whatever is done, from its feet up, 0 to 1. */
   readonly sunk: number;
 }
@@ -66,6 +68,10 @@ const EYE_CLEAR = 0.35;
 const MARGIN = 0.07;
 /** Air over their heads for what she says, metres. */
 const HEADROOM = 0.75;
+/** How far to each side of the middle nothing should stand close to the camera, metres. */
+const AIR_BESIDE = 1.7;
+/** How many clear views are looked at for one with nothing close beside them. */
+const SECOND_LOOKS = 30;
 
 const _box = /* @__PURE__ */ new Vector3();
 const _matrix = /* @__PURE__ */ new Matrix4();
@@ -205,6 +211,7 @@ function crowded(around: Surroundings, eye: Readonly<Vector3>, clear: number): b
   return false;
 }
 
+const _near = /* @__PURE__ */ new Vector3();
 const _segment = /* @__PURE__ */ new Line3();
 const _middle = /* @__PURE__ */ new Vector3();
 
@@ -238,7 +245,7 @@ function outline(actor: Actor, up: Readonly<Vector3>, over: number): Vector3[] {
         actor.at
           .clone()
           .addScaledVector(up, actor.height * share + (share === 1 ? over : 0))
-          .add(_box.set(x * actor.radius, 0, z * actor.radius)),
+          .add(_box.set(x * actor.wide, 0, z * actor.wide)),
       );
     }
   }
@@ -282,7 +289,11 @@ export function* solve(camera: IsoCamera, around: Surroundings, people: readonly
   yield;
 
   const targets = [...lookedAt(her, across, up), ...lookedAt(pet, across, up)];
+  // The air at each side of them, which a post close to the camera would fill.
+  const air = [1, -1].flatMap((side) => [0.3, 0.8].map((share) => middle.clone().addScaledVector(across, side * AIR_BESIDE).addScaledVector(up, top * share)));
   let best: { eye: Vector3; seen: number; zoom: number } | null = null;
+  let clearest = Infinity;
+  let since = 0;
   for (const { eye } of tries) {
     yield;
     if (isOutdoors(eye.x, eye.z) && eye.y < terrainHeight(eye.x, eye.z) + EYE_CLEAR) continue; // flat-ok: the ground's own height there
@@ -293,11 +304,20 @@ export function* solve(camera: IsoCamera, around: Surroundings, people: readonly
     for (const target of targets) {
       if (crossed(around, eye, target) || behindSomebody(people, eye, target)) missed += 1;
       // Not going to beat what there is.
-      if (best && 1 - missed / targets.length <= best.seen) break;
+      if (best && 1 - missed / targets.length < best.seen) break;
     }
     const seen = 1 - missed / targets.length;
-    if (!best || seen > best.seen) best = { eye, seen, zoom };
-    if (missed === 0) break;
+    if (best && seen < best.seen) continue;
+    // Only what is well on this side of them: a wall behind them is a fine thing to have there.
+    let filled = 0;
+    for (const place of air) if (crossed(around, eye, _near.lerpVectors(eye, place, 0.7))) filled += 1;
+    if (!best || seen > best.seen || filled < clearest) {
+      best = { eye, seen, zoom };
+      clearest = filled;
+    }
+    if (missed > 0) continue;
+    since += 1;
+    if (filled === 0 || since >= SECOND_LOOKS) break;
   }
   const eye = best?.eye ?? focus.clone().addScaledVector(out, DISTANCES[0]).addScaledVector(up, 2);
   return { eye, focus, ...shotAngles(eye, focus), zoom: best?.zoom ?? containZoom(camera, eye, focus, points, [], MARGIN), seen: best?.seen ?? 0 };

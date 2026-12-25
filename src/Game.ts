@@ -754,6 +754,11 @@ export class Game {
         this.parade.keepOffStage(floor);
         this.world.npcs.keepOffStage(floor);
       },
+      cameraTaken: () => {
+        const { exhibitCamera } = this.world.reptileHouse;
+        exhibitCamera.cancel();
+        return exhibitCamera.active;
+      },
       clear: () => this.parade.stageClear && this.world.npcs.stageClear,
       people: () => this.world.npcs.standingStill(),
       ignore: [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group],
@@ -2882,6 +2887,8 @@ export class Game {
     this.input.update();
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.holds) this.input.silence();
+    // …nor are the buttons on the screen, by a tap or by the keyboard.
+    if (this.uiRoot.inert !== this.invites.holds) this.uiRoot.inert = this.invites.holds;
     this.warmNavigation();
 
     // "The menu button should only show during normal gameplay. It should hide
