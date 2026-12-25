@@ -1,5 +1,5 @@
 import { iconEl, iconSvg, type IconName } from '../core/icons';
-import { Color, Group, WebGLRenderer, type Object3D } from 'three';
+import { Color, Group, Mesh, WebGLRenderer, type Object3D } from 'three';
 import { hasWalk, type AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
@@ -324,6 +324,10 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   return url;
 }
 
+function holdsAMesh(part: Object3D): boolean {
+  return part instanceof Mesh || part.children.some(holdsAMesh);
+}
+
 /**
  * The lazy bodies `thing`'s picture needs that have not arrived yet: an item's
  * own, or the hat and keyring a character wears.
@@ -490,7 +494,8 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
       return whole(itemModel(thing.item));
     case 'petHead': {
       const pet = thing.item.model();
-      return { handle: pet, drawn: hasWalk(pet) ? pet.head : pet.root };
+      // Keeb-Kerb's figure is drawn all of a piece, and its `head` is an empty joint.
+      return { handle: pet, drawn: hasWalk(pet) && holdsAMesh(pet.head) ? pet.head : pet.root };
     }
     case 'glasses':
       return whole(createGlasses(thing.glasses, thing.frame, thing.lens));

@@ -2872,6 +2872,9 @@ kbd {
 .petmenu {
   position: relative;
   display: flex;
+  /* Last in the row whoever is added to it after: it comes and goes, and must
+     move nothing. */
+  order: 1;
 }
 
 .pill--pets {
@@ -2899,7 +2902,7 @@ kbd {
 .pill--pets .use-key {
   position: absolute;
   left: 50%;
-  bottom: -0.875rem;
+  bottom: -1.25rem;
   transform: translateX(-50%);
   line-height: 1.2;
 }
@@ -2917,8 +2920,7 @@ kbd {
 .petmenu-list {
   display: none;
   position: absolute;
-  top: calc(100% + 0.875rem);
-  /* From the row's left edge on a phone, so a long name has the width. */
+  top: calc(100% + 1.375rem);
   left: 0;
   z-index: 1;
   flex-direction: column;
@@ -2926,7 +2928,7 @@ kbd {
   box-sizing: border-box;
   width: max-content;
   max-width: 88vw;
-  max-height: calc(100dvh - 7rem);
+  max-height: calc(100dvh - 7.5rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -2946,9 +2948,16 @@ kbd {
   display: flex;
 }
 
+/* A phone held upright: from the row's left edge, so a long name has the width,
+   and stopping above her in the middle of the screen, so she can be seen, and
+   whoever hops out. The rest of the list scrolls. */
 @media (max-width: 40rem) {
   .petmenu {
     position: static;
+  }
+
+  .petmenu-list {
+    max-height: calc(43dvh - 5rem);
   }
 }
 
