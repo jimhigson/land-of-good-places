@@ -16,6 +16,7 @@ import { FarScenery } from './farScenery';
 import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
+import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
@@ -152,6 +153,8 @@ export class World implements GameSystem {
   readonly scenery: Scenery;
   readonly flowers: Flowers;
   readonly fountain: Fountain;
+  /** The axolotl living in it, until she catches it (#1070). */
+  readonly fountainAxolotl: FountainAxolotlHome;
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
@@ -584,6 +587,7 @@ export class World implements GameSystem {
     );
     this.scenery = new Scenery(this.physics, phase.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
+    this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles);
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
@@ -690,6 +694,7 @@ export class World implements GameSystem {
       ...this.library.screenLabels,
       ...this.building.screenLabels,
       ...this.arcadeWildlife.screenLabels,
+      ...this.fountainAxolotl.screenLabels,
     ]) {
       this.labels.add(label);
     }
@@ -719,6 +724,7 @@ export class World implements GameSystem {
       this.scenery.group,
       this.flowers.group,
       this.fountain.group,
+      this.fountainAxolotl.root,
       this.fairyLights.group,
       this.lampPosts.group,
       this.treeLights.group,
@@ -1026,6 +1032,7 @@ export class World implements GameSystem {
     const crowdLive = this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn) {
       this.fountain.update(context);
+      this.fountainAxolotl.update(context);
       this.fairyLights.update(context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
@@ -1035,6 +1042,7 @@ export class World implements GameSystem {
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
+      this.fountainAxolotl.passUnseen();
     }
     this.building.update(context);
     this.hotel.update(context);
@@ -1297,6 +1305,8 @@ export class World implements GameSystem {
     // The fireworks have no booth either: `/fireworks`, and `/picnic` beside the bench they are watched from.
     ['fireworks', () => this.fireworks?.requestWatch() ?? false],
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
+    // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
+    ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
   ]);
 
   /**
@@ -1345,6 +1355,7 @@ export class World implements GameSystem {
       ...(this.balloon?.interactZones() ?? []),
       // "Watch Fireworks", anywhere in the picnic area.
       ...(this.fireworks?.interactZones() ?? []),
+      ...(this.parkDrawn ? this.fountainAxolotl.interactZones() : []),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1412,6 +1423,7 @@ export class World implements GameSystem {
         groundBeforeFountain ? groundBeforeFountain(x, z, y) : terrainHeight(x, z),
       );
     this.fountain.attachPlayer(player);
+    this.fountainAxolotl.attachPlayer(player);
     // Puts her aboard the cat bus, if one is bringing her in.
     this.entrance.attachPlayer(player);
   }
@@ -1455,6 +1467,7 @@ export class World implements GameSystem {
     this.library.dispose();
     this.arcade.dispose();
     this.arcadeWildlife.dispose();
+    this.fountainAxolotl.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
     this.lampPosts.dispose();

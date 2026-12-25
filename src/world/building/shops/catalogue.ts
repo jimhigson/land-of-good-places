@@ -19,6 +19,7 @@ import {
   createSurpriseEgg,
 } from '../../../art/models/shopItems';
 import { createSpookyCandy } from '../../../minigames/spookyHouse/candyModel';
+import { AXOLOTL_PET } from './axolotlPet';
 import { KEEB_KERB_PET } from './keebKerbPet';
 import {
   createKeychain,
@@ -93,7 +94,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
+  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade' | 'fountain';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -111,8 +112,8 @@ export interface ShopItem {
   /** True for stock that is only on sale sometimes — the rainbow floss. */
   readonly rare: boolean;
   /**
-   * **A body that is a lazy file of its own** — Keeb-Kerb's, the Artist's glb
-   * (`KEEB_KERB_PET_BODY`, `art/models/pets.ts`). `model()` builds only once
+   * **A body that is a lazy file of its own** — Keeb-Kerb's and the axolotl's
+   * (`KEEB_KERB_PET_BODY`, `AXOLOTL_PET_BODY`, `art/models/pets.ts`). `model()` builds only once
    * this has loaded. Omitted for everything whose body is code in the boot,
    * which is everything else. Anything building one she owns asks
    * {@link modelReady} first, and loads this when the answer is no.
@@ -715,6 +716,8 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   // Keeb-Kerb, the arcade game's hero (#799). On no shelf: she catches it
   // wandering inside the arcade (Jim, 2 Dec 2026; `keebKerbPet.ts`).
   KEEB_KERB_PET,
+  // The axolotl who lives in the fountain (#1070). On no shelf either.
+  AXOLOTL_PET,
 
   /**
    * **The wild RiPika, caught in the roof garden's long grass** (issue #406).
@@ -1033,7 +1036,7 @@ export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter(
 );
 
 /**
- * Every lazy {@link ShopItem.body} in the catalogue — Keeb-Kerb's, today — for
+ * Every lazy {@link ShopItem.body} in the catalogue for
  * whatever has to build every companion rather than only hers: the hotel,
  * whose statues stand one of every pet and whose beds are measured off every
  * companion (`Hotel.furnish`, `world/interiors.ts`).

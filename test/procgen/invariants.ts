@@ -11362,6 +11362,36 @@ const aTapOnTheFountainWadesIn: Invariant = (facts) => {
   return clauses.filter((c) => !c.ok).map((c) => c.what);
 };
 
+/**
+ * **The axolotl in the fountain stays in its water** (#1070): however it swims,
+ * rests, peeps over the edge or hurries to be caught, no drawn point of it is
+ * past the open water, under the basin's floor, behind the falling jets or in
+ * any stone, and it is never wholly under the water either. `axolotlSwim.ts`
+ * swims it.
+ *
+ * Proved red on seed 5 by letting it 0.5 m nearer the rim (`SWIM_OUT + 0.5`:
+ * "reaches 4.46 m out, past the open water at 4.10") and, the other way, the
+ * bowl (`SWIM_IN - 0.5`).
+ */
+const theAxolotlStaysInTheWater: Invariant = (facts) => {
+  const swim = facts.axolotlSwim;
+  process.stderr.write(
+    `[axolotl] ${swim.frames} frames, ${swim.slices}/12 of the way round, ${swim.peeps} peeps, ${swim.hurries} catches begun, ` +
+      `${swim.probes} points asked of the solids; from ${swim.nearest.toFixed(2)} to ${swim.furthest.toFixed(2)} m out, ` +
+      `${swim.overFloor.toFixed(2)} m over the floor, its top ${swim.overWater.toFixed(2)} m or more out of the water\n`,
+  );
+  const fouls: string[] = [];
+  if (!swim.control) fouls.push('control: the probe does not find the fountain\'s rim solid, so it could not have seen the axolotl in it');
+  if (swim.slices < 12) fouls.push(`it only visited ${swim.slices} of 12 slices of the pool, so the rest is not measured`);
+  if (swim.peeps < 5) fouls.push(`it peeped ${swim.peeps} times: peeping is not measured`);
+  if (!(swim.furthest <= swim.openWater)) fouls.push(`it reaches ${swim.furthest.toFixed(2)} m out, past the open water at ${swim.openWater.toFixed(2)}`);
+  if (!(swim.nearest >= swim.bowl)) fouls.push(`it comes within ${swim.nearest.toFixed(2)} m of the middle, into the bowl and its falling water at ${swim.bowl}`);
+  if (!(swim.overFloor >= 0)) fouls.push(`it goes ${(-swim.overFloor).toFixed(2)} m into the basin's floor`);
+  if (!(swim.overWater >= 0.2)) fouls.push(`its top is only ${swim.overWater.toFixed(2)} m out of the water: a child cannot see it`);
+  for (const where of swim.inStone) fouls.push(`part of it is inside something solid, ${where}`);
+  return fouls;
+};
+
 const theWalkInFromTheGateIsWalkable: Invariant = (facts) => {
   const walk = measureGatewayWalk((x, z) => facts.isStandable(x, z, PLAYER_RADIUS));
   const fouls: string[] = [];
@@ -16385,6 +16415,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],
+  ['the axolotl in the fountain stays in the water', theAxolotlStaysInTheWater],
   ['the road arrives at the park and goes in through the gate', theRoadArrivesAtTheParkAndGoesIn],
   [
     'the bus stop and the walk in from it are clear of trees and bushes',
