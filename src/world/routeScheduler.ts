@@ -72,6 +72,8 @@ export class RouteRequest {
   endY = 0;
   /** Her own route, which may hop — `findRoute`'s `free`. Set by the asker. */
   free = false;
+  /** Leave room for whoever is near where it starts — `findRoute`'s `passing`. Set by the asker. */
+  passing = false;
   /** Per waypoint of the answer: `lastRouteJumps` and `lastRouteHeights`. */
   readonly jumps = new Uint8Array(MAX_ROUTE_WAYPOINTS);
   readonly heights = new Float32Array(MAX_ROUTE_WAYPOINTS);

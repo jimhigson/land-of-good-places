@@ -49,6 +49,7 @@ import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
+import { beginVisitors, tellVisitor } from '../../world/visitors';
 import { CrowdBody } from './crowdBody';
 // Chatting (see the additive block in wanderDriver.ts): the shared budget
 // that caps how many children may be mid-chat at once, and the speed below
@@ -262,6 +263,9 @@ const FIXED_ASIDE_MOST = ASIDE_MOST * 2.4;
  * and one walking under it.
  */
 const ASIDE_HEIGHT_GAP = 0.5;
+
+/** How much of a visitor's speed is this frame's own. */
+const VISITOR_EASE = 0.2;
 
 const _asideUp = /* @__PURE__ */ new Vector3();
 
@@ -1098,6 +1102,7 @@ export class NpcSystem implements GameSystem {
     this.markWhoIsElsewhere();
     this.updateIndoorVisits(dt);
     this.stepAside();
+    this.tellVisitors(dt);
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.
@@ -1241,6 +1246,33 @@ export class NpcSystem implements GameSystem {
   }
 
   // ---------------------------------------------------------------- internals
+
+  /** Where everybody told of last frame stood, and how fast they were going, by slot; the player last. */
+  private readonly seen: { x: number; z: number; vx: number; vz: number }[] = [];
+
+  /**
+   * **Who is walking about, for whoever is planning a walk** (`visitors.ts`,
+   * #1090). Not a child up a tree, on the train or somewhere the player is
+   * not, nor the player riding: none of them is on a path to be passed.
+   */
+  private tellVisitors(dt: number): void {
+    beginVisitors();
+    const tell = (slot: number, at: Readonly<Vector3>, about: boolean): void => {
+      let was = this.seen[slot];
+      if (!was) {
+        was = { x: at.x, z: at.z, vx: 0, vz: 0 };
+        this.seen[slot] = was;
+      }
+      // Eased over a few frames: a child far off is stepped every other one.
+      was.vx += ((at.x - was.x) / dt - was.vx) * VISITOR_EASE;
+      was.vz += ((at.z - was.z) / dt - was.vz) * VISITOR_EASE;
+      was.x = at.x;
+      was.z = at.z;
+      if (about) tellVisitor(at.x, at.y, at.z, was.vx, was.vz);
+    };
+    this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !this.elsewhere.has(character) && !onTheTrain(character)));
+    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding);
+  }
 
   /**
    * **Everybody steps aside from whoever is in their personal space** —

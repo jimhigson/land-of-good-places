@@ -105,6 +105,18 @@ export const PATH_EDGE_COST_MULTIPLIER = 1.2;
 /** How much of a path's width is its middle: Jim's central 50%. */
 export const PATH_MIDDLE_SHARE = 0.5;
 
+/**
+ * **…and near other visitors** (#1090): *"Outer edges become lower loss when
+ * other park visitors are nearby"*. Along the stretch where somebody is coming
+ * the edge on a walker's own **right** is the cheapest ground there is, the
+ * middle dearer and the left edge dearer still — so two who meet each keep
+ * right, and never pick the same edge. Where somebody is standing, or walking
+ * the same way slower, the ground they are on is dearest, and either side of
+ * them will do. Grass costs {@link OFF_PATH_COST_MULTIPLIER} as ever, more
+ * than any of these; nothing costs less than 1.
+ */
+export const PASSING_COST = { right: 1, middle: 1.3, left: 1.45, occupied: 1.5 } as const;
+
 let edgeCost = PATH_EDGE_COST_MULTIPLIER;
 
 /** What a lattice laid now prices a path's edge at ({@link PATH_EDGE_COST_MULTIPLIER}). */
