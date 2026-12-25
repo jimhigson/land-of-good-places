@@ -116,6 +116,8 @@ interface Thing {
   readonly x: number;
   readonly y: number;
   readonly lit: boolean;
+  /** It uses the arrows itself: a wheel, a slider. */
+  readonly steered: boolean;
 }
 
 const LIT = `(document.querySelector('[data-pad-focus]') ?? document.activeElement)`;
@@ -123,7 +125,7 @@ const look = (page: Page): Promise<Thing[]> =>
   inLayer(page, `
     window.__reached ??= new Set();
     if (${LIT}) window.__reached.add(${LIT});
-    return things.map((e) => { const r = e.getBoundingClientRect(); return { name: name(e), x: r.x + r.width / 2, y: r.y + r.height / 2, lit: e === ${LIT}, reached: window.__reached.has(e) }; });`);
+    return things.map((e) => { const r = e.getBoundingClientRect(); return { name: name(e), x: r.x + r.width / 2, y: r.y + r.height / 2, lit: e === ${LIT}, steered: e.matches('[role="slider"]'), reached: window.__reached.has(e) }; });`);
 
 /** Walks the outline to everything on the screen; answers with what it never got to. */
 async function walkEverywhere(page: Page, device: 'pad' | 'key'): Promise<string[]> {
@@ -145,7 +147,9 @@ async function walkEverywhere(page: Page, device: 'pad' | 'key'): Promise<string
       return score(a) - score(b);
     })[0]!;
     tried.set(`${here}${way.key}`, (tried.get(`${here}${way.key}`) ?? 0) + 1);
-    await press(way);
+    // A wheel or a slider uses the arrows itself; the use button moves on from it.
+    if (at?.steered && tried.get(`${here}${way.key}`)! > 1) await (device === 'pad' ? padButton(page, 3) : key(page, 'KeyE'));
+    else await press(way);
     seen = (await look(page)) as Seen[];
   }
   return seen.filter((thing) => !thing.reached).map((thing) => thing.name);
@@ -164,7 +168,7 @@ const covered = (page: Page): Promise<string[]> =>
     return bad;`);
 
 const isOpen = async (page: Page, it: InputCase): Promise<boolean> =>
-  it.screen ? (await topScreen(page)) === it.screen : ((await page.evaluate(`!!(${it.isOpen})`)) as boolean);
+  it.screen ? (await topScreen(page)) === it.screen : ((await page.evaluate(`{ const game = window.game; !!(${it.isOpen}); }`)) as boolean);
 
 async function until(page: Page, what: string, holds: () => Promise<boolean>): Promise<void> {
   const by = Date.now() + SETTLE_MS;
@@ -177,7 +181,9 @@ async function until(page: Page, what: string, holds: () => Promise<boolean>): P
 async function run(page: Page, device: Device, it: InputCase): Promise<string> {
   if (it.open) await page.evaluate(`{ const game = window.game; void (${it.open}); }`);
   if (it.openBy) {
-    if (it.open) await page.waitForTimeout(1500); // she has only just been put there
+    // She has only just been put there: the thing she will press comes up in a moment.
+    await page.locator(it.openBy.mouse).first().waitFor({ state: 'visible', timeout: SETTLE_MS });
+    await page.waitForTimeout(500);
     const by = it.openBy[device];
     if (device === 'pad') await padButton(page, Number(by));
     else if (device === 'key') await key(page, by);
@@ -186,12 +192,21 @@ async function run(page: Page, device: Device, it: InputCase): Promise<string> {
   await until(page, `never opened (on top: ${await topScreen(page)})`, () => isOpen(page, it));
   await page.waitForTimeout(600); // its way in: a curtain, a sweep, a card sliding up
   let note = '';
-  if (it.screen) {
+  if (it.chosen && (device === 'pad' || device === 'key')) {
+    const chosen = (): Promise<unknown> => page.evaluate(`{ const game = window.game; ${it.chosen}; }`);
+    const before = await chosen();
+    for (const way of ARROWS) if ((await chosen()) === before) await (device === 'pad' ? padButton(page, way.button) : key(page, way.key));
+    if ((await chosen()) === before) throw new Error(`no arrow changes what is chosen (${String(before)})`);
+    note = 'the arrows choose, ';
+  } else if (it.comesAndGoes) note = `not walked round (${it.comesAndGoes}), `;
+  else if (it.screen) {
     const missed = device === 'pad' || device === 'key' ? await walkEverywhere(page, device) : await covered(page);
     if (missed.length > 0) throw new Error(`cannot reach: ${missed.join('; ')}`);
     note = `${(await look(page)).length} things reached, `;
   }
   if (it.use) {
+    // It may load the page again, which is a press that worked.
+    const goes = (press: Promise<void>): Promise<void> => press.catch((error: Error) => { if (!/navigation|Execution context/.test(error.message)) throw error; });
     if (device === 'pad' || device === 'key') {
       await page.evaluate((selector) => (document.querySelector(selector) as HTMLElement | null)?.scrollIntoView(), it.use);
       await until(page, `could not light ${it.use}`, async () => {
@@ -200,15 +215,15 @@ async function run(page: Page, device: Device, it: InputCase): Promise<string> {
         await (device === 'pad' ? padButton(page, ARROWS[way]!.button) : key(page, ARROWS[way]!.key));
         return false;
       });
-      await (device === 'pad' ? padButton(page, 3) : key(page, 'KeyE'));
-    } else await point(page, device, it.use);
+      await goes(device === 'pad' ? padButton(page, 3) : key(page, 'KeyE'));
+    } else await goes(point(page, device, it.use));
     await until(page, `pressing ${it.use} did nothing`, async () => (await page.evaluate('!!window.__used').catch(() => true)) as boolean || !(await isOpen(page, it).catch(() => false)));
     return `${note}used`;
   }
   if (device === 'pad') await padButton(page, 1);
   else if (device === 'key') await key(page, 'Escape');
   else await point(page, device, it.out!);
-  await until(page, 'could not get out', async () => !(await isOpen(page, it)));
+  await until(page, 'could not get out', async () => !(await isOpen(page, it)) && !(await page.evaluate('!!window.game?.miniGames?.active')));
   return `${note}left`;
 }
 

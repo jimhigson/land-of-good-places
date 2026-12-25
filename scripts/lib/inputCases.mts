@@ -22,10 +22,17 @@ export interface InputCase {
   readonly isOpen?: string;
   /** How it is opened by hand, where that is what is being proved; after {@link open}, which only takes her there. */
   readonly openBy?: Readonly<Record<Device, string>>;
+  /**
+   * It is moved about in its own way (`InputScreen.move`), and its way out does what its last button does:
+   * what is chosen, which an arrow must change. The mouse and the finger are still asked for every button.
+   */
+  readonly chosen?: string;
   /** What a mouse and a finger press to leave; a controller presses B, a keyboard Escape. */
   readonly out?: string;
   /** Pressed instead of leaving, where there is only on: then `isOpen` must go false or `window.__used` be set. */
   readonly use?: string;
+  /** Its buttons are not walked to, and why. */
+  readonly comesAndGoes?: string;
   /** Devices it is not asked of, each with why. */
   readonly spared?: Partial<Record<Device, string>>;
 }
@@ -50,20 +57,20 @@ export const CASES: readonly InputCase[] = [
   { name: 'slotPicker', page: '/slots', screen: 'slotPicker', use: '.slot-new' },
   { name: 'shop', page: PARK, screen: 'shop', open: 'game.shopping.openShopById(game.world.shopStands()[0].id)', out: '.shop-panel[data-open="true"] .shop-close' },
   { name: 'facePaint', page: PARK, screen: 'facePaint', open: `game.miniGames.boardRide('facePaintStall')`, out: '.facepaint-close' },
-  { name: 'keyringRack', page: PARK, screen: 'keyringRack', open: `game.miniGames.boardRide('keychainStall')`, out: '.keychain-view-close .shop-close' },
+  { name: 'keyringRack', page: PARK, screen: 'keyringRack', open: `game.miniGames.boardRide('keychainStall')`, chosen: 'game.selection.selected?.id', out: '.keychain-view-close .shop-close' },
   { name: 'updateGate', page: PARK, screen: 'updateGate', open: `import('/src/ui/UpdateGate.ts').then((m) => new m.UpdateGate(document.getElementById('ui-root')).show(async () => { window.__used = true; return false; }))`, use: '.update-gate-go' },
-  { name: 'spookyHouse', page: PARK, screen: 'spookyHouse', open: `game.miniGames.open('spookyHouse')`, out: RIDE_OUT, spared: { touch: NOT_A_FINGER } },
-  { name: 'petMenu', page: PARK, isOpen: 'game.petMenu.isOpen', openBy: { pad: '11', key: 'KeyB', mouse: '.pill--pets', touch: '.pill--pets' }, out: '.petmenu-elsewhere' },
+  { name: 'spookyHouse', page: PARK, screen: 'spookyHouse', open: `game.miniGames.open('spookyHouse')`, comesAndGoes: 'its faces pop up and go again, too quick to walk round', out: RIDE_OUT, spared: { touch: NOT_A_FINGER } },
+  { name: 'petMenu', page: PARK, open: `Promise.all([import('/src/state/store.ts'), import('/src/world/building/shops/catalogue.ts')]).then(([{ gameStore }, { shopItem }]) => gameStore.quietly(() => gameStore.catchWildPetOnce(shopItem('pet.kitten'))))`, isOpen: 'game.petMenu.isOpen', openBy: { pad: '11', key: 'KeyB', mouse: '.pill--pets', touch: '.pill--pets' }, out: '.petmenu-elsewhere' },
   { name: 'parkMap', page: PARK, isOpen: 'game.parkMap.isOpen', openBy: { pad: '8', key: 'KeyM', mouse: '.pill--map', touch: '.pill--map' }, out: '.parkmap-close' },
   { name: 'cuteODex', page: PARK, isOpen: 'game.cuteODex.isOpen', openBy: { pad: '9', key: 'KeyI', mouse: '.pill--dex', touch: '.pill--dex' }, out: '.cutodex-card .shop-close' },
   { name: 'actionChip', page: PARK, open: `(({ x, z }) => game.player.teleport(x, z))(game.world.shopStands()[0])`, isOpen: 'game.shopping.uiOpen', openBy: { pad: '3', key: 'KeyE', mouse: '.action-chip', touch: '.action-chip' }, out: '.shop-panel[data-open="true"] .shop-close' },
   { name: 'lift', page: PARK, screen: 'lift', open: `game.miniGames.boardRide('railRaceLift')`, openBy: { pad: '3', key: 'KeyE', mouse: '.lift-call', touch: '.lift-call' }, use: '.lift-floor:not([data-here="true"])' },
-  { name: 'wardrobe', page: PARK, screen: 'wardrobe', open: `game.miniGames.boardRide('hotelDressing')`, out: '.charcreate--scene .charcreate-go' },
+  { name: 'wardrobe', page: PARK, screen: 'wardrobe', open: `game.miniGames.boardRide('hotelDressing')`, chosen: `[...document.querySelectorAll('.charcreate--scene [aria-selected="true"]')].map((e) => e.textContent).join()`, out: '.charcreate--scene .charcreate-go' },
   { name: 'selfie', page: PARK, screen: 'selfie', open: 'game.takeSelfie()', out: '.selfie-button:last-of-type' },
   { name: 'journeySkip', page: PARK, screen: 'journeySkip', open: `import('/src/ui/JourneySkip.ts').then((m) => { const skip = new m.JourneySkip(); skip.onPress(() => { window.__used = true; skip.dispose(); }); skip.show(); })`, use: '.journey-skip--ready button' },
   { name: 'tiltQuestion', page: PARK, screen: 'tiltQuestion', open: `import('/src/ui/TiltQuestion.ts').then((m) => m.askAboutTilt(document.getElementById('ui-root')))`, out: '.tilt-question button:last-of-type' },
   { name: 'bookReader', page: '/book', isOpen: 'game.bookReader.isOpen', out: '.book-close' },
-  { name: 'clawMachine', page: '/claw-machine', isOpen: 'game.world.arcade.clawPlaying', out: '.claw-close .shop-close' },
+  { name: 'clawMachine', page: '/claw-machine', isOpen: 'game.world.arcade.clawPlaying', openBy: { pad: '3', key: 'KeyE', mouse: '.action-chip', touch: '.action-chip' }, out: '.claw-close .shop-close' },
   { name: 'keebKerb', page: '/keeb-kerb', isOpen: 'game.miniGames.active', out: '.kk-leave' },
   { name: 'bootFailure', page: PARK, screen: 'bootFailure', open: `(document.getElementById('boot-splash') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'boot-splash' })), import('/src/ui/bootFailure.ts').then((m) => m.showBootFailure('check:every-device, on purpose')))`, use: '.boot-again' },
   ride('ferrisWheel', 'spaceFerrisWheel', 'game.world.ferrisWheel.isRiding'),
