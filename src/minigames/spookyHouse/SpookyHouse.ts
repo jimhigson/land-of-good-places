@@ -1,4 +1,5 @@
 import { DirectionalLight, HemisphereLight, OrthographicCamera, Scene, Vector3 } from 'three';
+import { screens } from '../../core/input/Screens';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { gameStore } from '../../state';
@@ -97,6 +98,7 @@ class SpookyHouse implements MiniGame {
   private candyShower: CandyShower | null = null;
   private hud: SpookyHud | null = null;
   private readonly hotspots: Hotspot[] = [];
+  private leaveScreens: (() => void) | null = null;
   private holdPad: HTMLElement | null = null;
 
   private readonly rng = new Rng(0x5900d1);
@@ -192,6 +194,14 @@ class SpookyHouse implements MiniGame {
       createHotspot(context.overlay, this.camera, rightEye.anchor, 17, () => this.tapEye(rightEye)),
       createHotspot(context.overlay, this.camera, this.face.mouthAnchor, 22, () => this.tapMouth()),
     );
+
+    this.leaveScreens = screens.add({
+      name: 'spookyHouse',
+      root: context.overlay,
+      isOpen: () => true,
+      back: () => context.leave(),
+      eager: true,
+    });
 
     // Shares `this.rng` with everything else in this stall — one seeded
     // stream for the whole visit, same as before #293.
@@ -394,6 +404,7 @@ class SpookyHouse implements MiniGame {
   }
 
   dispose(): void {
+    this.leaveScreens?.();
     for (const hotspot of this.hotspots) hotspot.dispose();
     this.hotspots.length = 0;
 

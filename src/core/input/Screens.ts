@@ -24,6 +24,10 @@ export interface InputScreen {
   start?(): HTMLElement | null;
   /** A screen that is moved about in its own way. `dy` is down. */
   move?(dx: number, dy: number): void;
+  /** ...and used in its own way. */
+  press?(): void;
+  /** The first press counts, even with nothing lit yet. */
+  eager?: true;
   /** Over everything, whatever else is open. */
   urgent?: true;
 }
@@ -115,11 +119,15 @@ export class Screens {
   /** The use button, down: `InteractRouter`'s claim in the park, and A or Space here. */
   press(): void {
     if (!this.on) return;
+    if (this.on.press) {
+      this.on.press();
+      return;
+    }
     let at = this.current();
     if (!at) {
       this.light(this.starting());
       // The first press only shows her where she is, unless there is one thing to press.
-      if (this.things().length > 1) return;
+      if (!this.on.eager && this.things().length > 1) return;
       at = this.lit;
       if (!at) return;
     }
@@ -233,12 +241,13 @@ export class Screens {
     for (const each of this.things()) {
       if (each === from) continue;
       const b = each.getBoundingClientRect();
-      // Edge to edge the way she pushed, and how far it misses to the side.
+      // Edge to edge the way she pushed, and how far it misses to the side. A
+      // bin on a card's corner is mostly over the card, so some overlap is fine.
       const ahead = dx !== 0 ? (dx > 0 ? b.left - a.right : a.left - b.right) : dy > 0 ? b.top - a.bottom : a.top - b.bottom;
       // Sideways stays in its row; up and down may go to a row that is not in line.
       if (dx !== 0 && (b.top >= a.bottom || b.bottom <= a.top)) continue;
       const middle = dx !== 0 ? (b.left + b.right - a.left - a.right) * dx : (b.top + b.bottom - a.top - a.bottom) * dy;
-      if (middle <= 1 || ahead < -Math.min(dx !== 0 ? a.width : a.height, dx !== 0 ? b.width : b.height) / 2) continue;
+      if (middle <= 1 || ahead <= -Math.min(dx !== 0 ? a.width : a.height, dx !== 0 ? b.width : b.height)) continue;
       const miss =
         dx !== 0
           ? Math.max(0, b.top - a.bottom, a.top - b.bottom) + Math.abs(b.top + b.bottom - a.top - a.bottom) / 40
