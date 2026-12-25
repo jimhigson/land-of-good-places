@@ -3,7 +3,7 @@
  * on walkable ground inside the park, for her and for every one of her pets.
  *
  * ```
- * LGP_SEED=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-parachute.mts
+ * LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-parachute.mts
  * ```
  *
  * `pnpm run check:parachute` runs it on one park (CI, `check:shard-14`). Jim, 21 Dec 2026: *"being

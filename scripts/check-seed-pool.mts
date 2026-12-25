@@ -3,7 +3,7 @@
  *
  * Issue #426 made which park a child gets a *decision* rather than a constant.
  * This check owns the cheap half of that decision being right: that
- * `PARK_SEED_POOL` is exactly the eight seeds the game has (Jim, 25 December 2026), distinct,
+ * `PARK_SEED_POOL` is exactly the seeds the game has (Jim, 25 December 2026: one, for now), distinct,
  * containing the canonical seed, and that `resolveParkSeed()` picks from it in the documented
  * order — pins first, then the seed this profile already drew, then a draw.
  *
@@ -63,10 +63,10 @@ check(
   PARK_SEED_POOL.length > 0,
   'an empty pool would draw nothing and every park would be the fallback',
 );
-// Jim, 25 December 2026: "Let's reduce down to 8 parks to make the build
-// faster." Written out here on purpose: a save remembers its seed, so which
+// Jim, 25 December 2026: "Ok launch with just one park then. We will restore
+// to multiple later." (0, 1, 6, 10, 11, 13 and 15 come back.) Written out here on purpose: a save remembers its seed, so which
 // numbers are parks changes only by his ruling, never as a side effect.
-const RULED_SEEDS = [0, 1, 5, 6, 10, 11, 13, 15];
+const RULED_SEEDS = [5];
 check(
   `the pool is exactly the ${RULED_SEEDS.length} seeds Jim's ruling left`,
   PARK_SEED_POOL.join() === RULED_SEEDS.join(),
@@ -209,15 +209,15 @@ check(
   'drew a random seed',
 );
 check('and the park is marked changed under that save', parkChangedUnderSave(), 'parkChangedUnderSave() is false');
-// The eight retired on 25 Dec 2026, in slot 1 and in another slot: each moves
-// to the default park and remembers it, in its own slot.
+// The parks not in the game since 25 Dec 2026, for good or for now, in slot 1
+// and in another slot: each moves to the default park and remembers it, in its own slot.
 const { parkSeedKeyFor, saveKeyFor } = await import('../src/state/slots.ts');
 for (const slot of [1, 3] as const) {
-  const kept = [2, 3, 4, 7, 8, 9, 12, 14].filter((seed) => {
+  const kept = Array.from({ length: 16 }, (_, seed) => seed).filter((seed) => !PARK_SEED_POOL.includes(seed)).filter((seed) => {
     const store = fakeStorage({ [saveKeyFor(slot)]: '{"v":2}', [parkSeedKeyFor(slot)]: String(seed) });
     return parkSeedFor(store, slot) !== CANONICAL_PARK_SEED || store.getItem(parkSeedKeyFor(slot)) !== String(CANONICAL_PARK_SEED);
   });
-  check(`a slot ${slot} save on a seed retired with the cut to eight moves to the default park`, kept.length === 0, `not moved: ${kept.join(', ')}`);
+  check(`a slot ${slot} save on a park the game does not have now moves to the default park`, kept.length === 0, `not moved: ${kept.join(', ')}`);
 }
 
 // ------------------------------ the end-to-end clause, in real child processes
@@ -262,7 +262,7 @@ check(
 );
 check(
   `${RUNS} freshly booted check harnesses all build the same park (${distinctReal} distinct)`,
-  distinctReal === 1 && real[0] === String(CANONICAL_PARK_SEED),
+  distinctReal === 1 && real[0] === `${CANONICAL_PARK_SEED} canonical`,
   `got ${real.join(', ')} — on Node ${process.versions.node}. This is issue #496: ` +
     'a seeded park that is not the same twice makes every invariant and every ' +
     'threshold in every check script a coin flip',
