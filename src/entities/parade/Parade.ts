@@ -174,6 +174,10 @@ const RUN_ALONG = 3.5;
 const RUN_ALONG_AIM = 3;
 /** Further than this from the furthest it has come along the line, it has been moved: it starts again from the nearest of it, metres. */
 const KEEP_REACHED = 2;
+/** How far off the ground she walked it may cut a bend, metres, and when something is in its way there; and the most bends it is told of at once. */
+const OFF_HER_LINE = 0.12;
+const HUGGING = 0.02;
+const BENDS_MOST = 24;
 /** The longest a route may stop short of its spot in her line and be walked straight, and how much further along it tries otherwise, metres. */
 const LAST_LEG = 1.5;
 const SKIP_ON = 2.5;
@@ -432,7 +436,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.camera = camera;
     this.group.name = 'parade';
     this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
-    this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, fallenIn: 0, turn: false };
+    this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, journeying: false, fallenIn: 0, turn: false };
 
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.backpackAnchor`
@@ -1087,6 +1091,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
+    if ((context.timeScale ?? 1) > 1) this.around.journeying = true;
     this.readHerWay(dt);
     this.lookAbout(dt);
 
@@ -1250,6 +1255,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private lookAbout(dt: number): void {
     const around = this.around;
     around.stillFor = this.stillFor;
+    if (this.stillFor > 0) around.journeying = false;
     around.walked = this.walked;
     around.keepOff = this.offLimits;
     around.keepClear = this.standSpots;
@@ -1479,11 +1485,29 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const onLine = this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS;
     const behind = this.comeAlong(member);
     member.alongTrail = onLine ? behind : Number.POSITIVE_INFINITY;
-    if (onLine || !member.wander.inLine) member.skips = 0;
+    if (onLine || !member.wander.inLine) {
+      member.skips = 0;
+      member.forgetCut();
+    }
     if (onLine) {
       // Well back along it, having fallen in late: along the ground she
       // covered, bend by bend, never straight across to its place.
-      if (behind - member.offset > RUN_ALONG) this.trail.sample(behind - RUN_ALONG_AIM, member.target);
+      let aim = member.offset;
+      if (behind - member.offset > RUN_ALONG) this.trail.sample((aim = Math.max(member.offset, behind - RUN_ALONG_AIM - member.reach(dt))), member.target);
+      // Round the bends in between, as she went: straight across one goes
+      // into whatever she walked round there, and it stood against it while
+      // she went on (check:tap-dash, 25 Dec 2026, seed 5: 5.1 m).
+      // Held up by something even so, it goes back onto the very ground she
+      // walked and keeps to that: a kitten is as wide as she is, and fits
+      // between a bush and a bend only where she did.
+      const { closestBehind } = this.trail;
+      let count = 0;
+      if (member.hugging && closestBehind > aim && this.trail.sample(closestBehind, _join)) {
+        member.bends[0] = _join.x;
+        member.bends[1] = _join.z;
+        count = 1;
+      }
+      member.round(count + this.trail.bends(closestBehind, aim, count > 0 ? HUGGING : OFF_HER_LINE, member.bends, BENDS_MOST, count));
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
       return true;
@@ -1492,6 +1516,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // and its place a short, clear walk away: straight back in behind her, the
     // step off in reverse (`ParadeMember.stepsBackTo`, which proves it).
     if (member.stepsBackTo(member.target)) {
+      member.forgetCut();
       this.routes.get(member.uid)?.clear();
       this.routing.steppedBack += 1;
       return true;

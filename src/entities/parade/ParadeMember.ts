@@ -99,6 +99,8 @@ const GAVE_WAY_SECONDS = 1;
 const STUCK_SECONDS = 0.5;
 /** The slowest walk asked of it that can count as stuck, metres a second: below it, it is settling at its place. */
 const STUCK_ASK = 0.5;
+/** How long it keeps to exactly where she walked once it has been held up, seconds. */
+const HUG_SECONDS = 0.6;
 /** The share of the walk asked of it that it must make in a frame not to count as stuck. */
 const STUCK_SHARE = 0.1;
 /**
@@ -416,6 +418,20 @@ export class ParadeMember {
   alongTrail = Number.POSITIVE_INFINITY;
   /** How far along the line she has walked it has come ({@link PlayerTrail.walked} metres); under 0 for not on its way along it. */
   reached = -1;
+  /** The bends on its way to {@link target} along her line (`x, z` pairs), and how many: {@link round}. */
+  readonly bends: number[] = [];
+  private bendCount = 0;
+  private readonly bendsTo = new Vector3();
+  /** Held up a moment ago: it keeps to exactly where she walked. */
+  get hugging(): boolean {
+    return this.hugFor > 0;
+  }
+  private hugFor = 0;
+  /** The first `count` of {@link bends} are on the way to where it is aimed now. */
+  round(count: number): void {
+    this.bendCount = count;
+    this.bendsTo.copy(this.target);
+  }
   /** How far further along her line it is trying to join, the nearest of it being out of reach, metres. */
   skips = 0;
   /** Position in the line as it stands, 0 nearest the player. Drives the hop ripple. */
@@ -1597,6 +1613,7 @@ export class ParadeMember {
    * it likes. Called instead of aiming at its place in her line.
    */
   stroll(dt: number, around: Surroundings, taken: Taken): void {
+    this.forgetCut();
     const body = this.body;
     this.topPace = this.wander.pace;
     if (!body || !this.followingFree) {
@@ -1637,6 +1654,16 @@ export class ParadeMember {
   cutAhead(most: number): number {
     return most * (1 - this.cutTry / 2);
   }
+  /**
+   * On the line, or off about something else: the way across it last found is
+   * forgotten. Kept, it was still the answer the next time it was off the
+   * line, and a bunny turned and ran for a spot 140 m back, from the trip
+   * before (check:tap-dash, 25 Dec 2026, seed 1).
+   */
+  forgetCut(): void {
+    this.cutting = false;
+    this.cutAskIn = 0;
+  }
   private cutTry = 0;
   private cutAskIn = 0;
   private cutting = false;
@@ -1645,6 +1672,11 @@ export class ParadeMember {
   /** How fast it may go to its place in her line: `herPace` metres a second is hers. */
   catchUp(herPace: number): void {
     this.topPace = this.wander.inLine ? Math.max(CATCH_UP, herPace * CATCH_UP_SHARE) : COME_BACK;
+  }
+
+  /** The furthest it may go in a frame of `dt`, metres: over a stride's worth, on a frame the world is fast-forwarded through. */
+  reach(dt: number): number {
+    return Number.isFinite(this.topPace) ? this.topPace * dt : 0;
   }
 
   /** No limit on its pace: to a bed, a bowl, a wardrobe. */
@@ -1782,6 +1814,7 @@ export class ParadeMember {
     this.backIn = 0;
     this.leapTimer = -1;
     this.closingFor = 0;
+    this.forgetCut();
     this.wander.formUp();
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
@@ -2065,7 +2098,9 @@ export class ParadeMember {
         vz *= this.topPace / asked;
         asked = this.topPace;
       }
-      body.walk(vx, vz, dt);
+      if (this.bendCount > 0 && asked > 0 && this.bendsTo.equals(target)) this.walkRound(body, asked, dt);
+      else body.walk(vx, vz, dt);
+      this.bendCount = 0;
       this.position.copy(body.feet);
       body.walkedOver(this.velocity, asked);
       this.minds(dt, asked, Math.hypot(this.position.x - previousX, this.position.z - previousZ));
@@ -2145,6 +2180,22 @@ export class ParadeMember {
     }
   }
 
+  /** One frame's walk at `asked` metres a second through each of its {@link bends} in turn and on to {@link target}. */
+  private walkRound(body: CrowdBody, asked: number, dt: number): void {
+    let left = asked * dt;
+    for (let i = 0; i <= this.bendCount && left > 1e-3; i += 1) {
+      const x = i < this.bendCount ? this.bends[i * 2]! : this.target.x;
+      const z = i < this.bendCount ? this.bends[i * 2 + 1]! : this.target.z;
+      const dx = x - body.feet.x;
+      const dz = z - body.feet.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.02) continue;
+      const step = Math.min(far, left);
+      body.walk((dx / far) * asked, (dz / far) * asked, step / asked);
+      left -= step;
+    }
+  }
+
   /**
    * **Stuck, or lost?** `asked` metres a second this frame, and `went` metres.
    *
@@ -2160,6 +2211,7 @@ export class ParadeMember {
    */
   private minds(dt: number, asked: number, went: number): void {
     const stuck = asked > STUCK_ASK && went < asked * dt * STUCK_SHARE;
+    this.hugFor = stuck ? HUG_SECONDS : Math.max(0, this.hugFor - dt);
     if (!this.wander.inLine && !this.wander.coming && !this.bed && !this.table) {
       this.stuckFor = stuck ? this.stuckFor + dt : 0;
       if (this.stuckFor >= STUCK_SECONDS) {
