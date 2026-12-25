@@ -1406,6 +1406,13 @@ export async function catBus(
       // to, and the canvas the words land on must be the one that became the face
       // material's map. Anything painting a destination board onto a mesh of its
       // own fails that, and so does a board that is never painted at all.
+      //
+      // A painted texture is painted when it is first shown
+      // (`src/core/paintedTexture.ts`), and nothing is shown here: so every
+      // texture on the bus is asked for first, as the renderer would.
+      faceBus.root.traverse((node) => {
+        for (const material of [(node as Mesh).material ?? []].flat()) void (material as { map?: { image?: unknown } | null }).map?.image;
+      });
       const painted = paintedWords().slice(paintedBefore);
       const faceCanvas = (faceMesh.material as { map?: { image?: unknown } }).map?.image;
       const onTheFace = painted.filter((word) => word.canvas === faceCanvas);
