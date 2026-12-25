@@ -933,11 +933,16 @@ export class Physics {
   ): { x: number; y: number; z: number } | null {
     const here = this.fitsAt(shape, x, y, z, asking);
     if (here && (!accepts || accepts(here))) return here;
+    // Round it on the ground's own lean: at one flat height, 1.5 m uphill was
+    // near enough a step higher for a pet to be stood on the balloon's basket.
+    const up = upFor(x, y, z, new Vector3());
     for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
       const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
       for (let i = 0; i < samples; i += 1) {
         const angle = (i / samples) * Math.PI * 2;
-        const spot = this.fitsAt(shape, x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring, asking);
+        const dx = Math.cos(angle) * ring;
+        const dz = Math.sin(angle) * ring;
+        const spot = this.fitsAt(shape, x + dx, y - (up.x * dx + up.z * dz) / up.y, z + dz, asking);
         if (spot && (!accepts || accepts(spot))) return spot;
       }
     }
@@ -962,7 +967,9 @@ export class Physics {
   private fitsAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking): { x: number; y: number; z: number } | null {
     const up = upFor(x, y, z, new Vector3());
     const step = BUILDING_STEP_UP;
-    const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
+    // People are never the floor, only in the way: a pet once came off the
+    // balloon perched on the next one's shoulder, 0.7 m up (#1046).
+    const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, { ...asking, people: false });
     if (floor === null) return null;
     upFor(floor.x, floor.y, floor.z, up);
     const asked = { x: floor.x + up.x * FIT_PLAY, y: floor.y + up.y * FIT_PLAY, z: floor.z + up.z * FIT_PLAY };

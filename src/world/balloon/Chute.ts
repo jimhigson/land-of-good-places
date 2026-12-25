@@ -107,18 +107,18 @@ if (vanished > 0.0) {
   if (left <= 0.0 || max(inSquare.x, inSquare.y) > 0.5 * left) discard;
 }`;
 
-/** `material` with the pixels cut out of it, all sharing `vanished`; `push` metres out along its normals. */
-function pixelled<T extends Material>(material: T, vanished: { value: number }, push: number): T {
+/** `material` with the pixels cut out of it, all sharing `vanished`. */
+function pixelled<T extends Material>(material: T, vanished: { value: number }): T {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms['vanished'] = vanished;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', PIXELS_VERTEX)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCloth = cloth;\ntransformed += normal * ${push.toFixed(4)};`);
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = cloth;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', PIXELS_FRAGMENT)
       .replace('#include <clipping_planes_fragment>', PIXELS_CUT);
   };
-  material.customProgramCacheKey = () => `parachute-pixels:${push.toFixed(4)}`;
+  material.customProgramCacheKey = () => 'parachute-pixels';
   return material;
 }
 
@@ -141,6 +141,8 @@ export class Chute {
   private readonly strings: InstancedMesh;
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
+  /** The outline's points: the cloth's, {@link OUTLINE} out along its normals. */
+  private readonly hull: BufferAttribute;
   /** Which grid point each drawn corner is. */
   private readonly corner: Uint16Array;
   private readonly vanished = { value: 0 };
@@ -200,9 +202,15 @@ export class Chute {
     geometry.setAttribute('cloth', new BufferAttribute(Float32Array.from(flat), 2));
     geometry.setIndex(index);
 
-    this.canopy = solid(new Mesh(geometry, pixelled(toonMaterial(0xffffff, { vertexColors: true, side: DoubleSide }), this.vanished, 0)));
+    this.canopy = solid(new Mesh(geometry, pixelled(toonMaterial(0xffffff, { vertexColors: true, side: DoubleSide }), this.vanished)));
     this.canopy.name = 'parachute:canopy';
-    this.outline = new Mesh(geometry, pixelled(new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide }), this.vanished, OUTLINE));
+    // The ink hull's own points, a little out from the cloth's, as every outline's are (`addOutline`).
+    this.hull = new BufferAttribute(new Float32Array(corner.length * 3), 3).setUsage(DynamicDrawUsage);
+    const hull = new BufferGeometry();
+    hull.setAttribute('position', this.hull);
+    hull.setAttribute('cloth', geometry.getAttribute('cloth'));
+    hull.setIndex(geometry.getIndex());
+    this.outline = new Mesh(hull, pixelled(new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide }), this.vanished));
     this.outline.name = 'parachute:canopy-outline';
     this.outline.renderOrder = -1;
     // Its points move about under it: never culled by where they once were.
@@ -337,20 +345,24 @@ export class Chute {
     const { at, facing } = this.cloth;
     const position = this.position.array as Float32Array;
     const normal = this.normal.array as Float32Array;
+    const hull = this.hull.array as Float32Array;
     for (let c = 0; c < this.corner.length; c += 1) {
       const i = this.corner[c]! * 3;
       for (let axis = 0; axis < 3; axis += 1) {
         position[c * 3 + axis] = at[i + axis]!;
         normal[c * 3 + axis] = facing[i + axis]!;
+        hull[c * 3 + axis] = at[i + axis]! + facing[i + axis]! * OUTLINE;
       }
     }
     this.position.needsUpdate = true;
     this.normal.needsUpdate = true;
+    this.hull.needsUpdate = true;
   }
 
   dispose(): void {
     this.root.removeFromParent();
     this.canopy.geometry.dispose();
+    this.outline.geometry.dispose();
     (this.canopy.material as Material).dispose();
     (this.outline.material as Material).dispose();
     this.strings.geometry.dispose();

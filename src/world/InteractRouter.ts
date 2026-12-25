@@ -100,6 +100,7 @@ export class InteractRouter implements GameSystem {
 
     for (const claim of this.claims) {
       if (!claim.active()) continue;
+      this.selection.notePress();
       claim.run();
       return;
     }

@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3 } from 'three';
+import { Group, Quaternion, Vector3, type Object3D } from 'three';
 import { clamp, clamp01, TAU, turnTowards } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
@@ -63,6 +63,9 @@ const HOP_SECONDS = 0.44;
 
 /** Seconds the pop-in / poof-out takes. */
 const POP_SECONDS = 0.34;
+/** Seconds a hop into her backpack takes, and how far over the bag's mouth it is steered, metres. */
+const BAG_HOP_SECONDS = 0.65;
+const BAG_HOP_RISE = 2.2;
 /** How often a companion waiting in her backpack for room asks again, seconds. */
 const ROOM_ASK_SECONDS = 0.25;
 /** How long a companion that stepped aside keeps out of the way after the walker it held up was last held, seconds. */
@@ -174,6 +177,8 @@ const BED_HOP_CLEARANCE = 0.15;
 const BED_HOP_ASK_SECONDS = 0.2;
 
 const _chuteBall = /* @__PURE__ */ new Vector3();
+const _bagMouth = /* @__PURE__ */ new Vector3();
+const _bagOver = /* @__PURE__ */ new Vector3();
 const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
@@ -1246,9 +1251,39 @@ export class ParadeMember {
     faceOnGround(this.root, facing);
   }
 
-  /** Starts the poof-out. The member keeps updating until {@link gone}. */
-  beginExit(): void {
+  /**
+   * Starts the poof-out. The member keeps updating until {@link gone}. Given
+   * the mouth of her backpack (read live: she may walk on), it hops up and
+   * into it instead of shrinking where it stands — {@link hopIntoBag}.
+   */
+  beginExit(bag: (() => Object3D) | null = null): void {
     this.leaving = true;
+    this.bag = bag;
+    this.bagTimer = 0;
+    this.bagFrom.copy(this.root.position);
+    if (bag) this.rejoice();
+  }
+
+  private bag: (() => Object3D) | null = null;
+  private bagTimer = 0;
+  private readonly bagFrom = new Vector3();
+
+  /** One frame of the hop into her backpack: up and over, dropping into it from above as it shrinks. */
+  private hopIntoBag(bag: () => Object3D, dt: number, elapsed: number): void {
+    this.body?.setEnabled(false);
+    this.bagTimer += dt;
+    const t = clamp01(this.bagTimer / BAG_HOP_SECONDS);
+    const mouth = bag().getWorldPosition(_bagMouth);
+    const over = upFor(mouth.x, mouth.y, mouth.z, _bagOver).multiplyScalar(BAG_HOP_RISE).add(mouth);
+    this.root.position
+      .copy(this.bagFrom)
+      .multiplyScalar((1 - t) * (1 - t))
+      .addScaledVector(over, 2 * t * (1 - t))
+      .addScaledVector(mouth, t * t);
+    this.facing = turnTowards(this.facing, Math.atan2(mouth.x - this.bagFrom.x, mouth.z - this.bagFrom.z), TURN_SPEED * dt);
+    faceOnGround(this.root, this.facing);
+    this.handle.update?.(dt, elapsed);
+    if (this.bagTimer >= BAG_HOP_SECONDS - POP_SECONDS) this.updatePop(dt);
   }
 
   /**
@@ -1261,6 +1296,7 @@ export class ParadeMember {
    */
   cancelExit(): void {
     this.leaving = false;
+    this.bag = null;
     this.rejoice();
   }
 
@@ -1361,6 +1397,10 @@ export class ParadeMember {
 
   /** Follows {@link target}, animates, and writes the result onto `root`. */
   update(dt: number, elapsed: number): void {
+    if (this.bag) {
+      this.hopIntoBag(this.bag, dt, elapsed);
+      return;
+    }
     // On the chute the ride owns this body outright, the same way the bedtime
     // climb below does: the seat is written straight on, and letting the spring
     // write `root` in the same frame is the two-owners bug this class is the
