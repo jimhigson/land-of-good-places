@@ -151,17 +151,17 @@ let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
 /** `MUTATE=shift-one` / `shift-pole`: the kind and park whose first solid (leaning at least `minTilt`°) alone is moved, and how far. */
 const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
   'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
-  'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
+  'shift-pole': { kind: 'fairy light pole', seed: 6, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
 };
 /**
- * `MUTATE=lift-pylon`: the first Sky Cruiser pylon on park 3 whose top is
+ * `MUTATE=lift-pylon`: the first Sky Cruiser pylon on park 10 whose top is
  * paired with its drawn top, read 0.2 m higher than its collider stands — the
  * control that a pylon really off its drawing is still seen now that a top is
  * paired with its own drawing only (#946: the pylons were paired with the
  * track resting on them).
  */
 const LIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number }>> = {
-  'lift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.2 },
+  'lift-pylon': { kind: 'sky cruiser pylon', seed: 10, by: 0.2 },
 };
 const LIFT_ONE = LIFT_ONES[MUTATE] ?? null;
 let liftedOne = false;

@@ -2,7 +2,7 @@ name: Procgen invariants
 
 # Proves the generated park is placed sanely — no wall crossing another wall or
 # the railway, no tree growing through a tree, no lamp standing in anything,
-# every path lit and every doormat usable — on every supported seed (0..15),
+# every path lit and every doormat usable — on every supported seed (`SUPPORTED_PARK_SEEDS`),
 # each built at the restart the root acceptance loop accepts for it at this
 # source (scripts/lib/acceptedPark.mts; nothing committed, so nothing to go
 # stale): the second line behind that loop (docs/design/STRUCTURAL-BACKTRACKING.md).
@@ -22,8 +22,7 @@ permissions:
 
 jobs:
   # **Sharded, gated by one aggregator named `Procgen invariants`.** The suite
-  # measures every recorded park (16 since the root acceptance loop,
-  # against 5 before), about 5.5 minutes per five parks on a runner — one job
+  # measures every supported park (eight since 25 Dec 2026, sixteen before), about 5.5 minutes per five parks on a runner — one job
   # could not hold it under its cap. So the files are split over runners by
   # the map in `test/procgenShards.ts`, placed by measured time (vitest's own
   # `--shard` splits by count, and once put a 20-minute file on one runner
@@ -47,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         # Exactly 1..PROCGEN_SHARDS.length — check:seed-coverage parses both.
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@v7

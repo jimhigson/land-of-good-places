@@ -49,7 +49,7 @@ in step by hand"*. That is withdrawn. They are kept in step by a machine:
   commit what it changed in `parks/` with the change that made it necessary. It
   never deletes a tracked park: solves happen in `.cache/lgp-parks/attempts/`.
   If every seed asked for is rejected it stops (`LGP_SOLVE_ALL=1` overrides):
-  that is almost always one broken instrument, not sixteen bad parks.
+  that is almost always one broken instrument, not that many bad parks.
 - **The placement digest** (`scripts/lib/parkLayoutDigest.mts`) is sha256 over a
   canonical serialisation of every ground claim and the boundary radii — not
   meshes, not colliders, so a render edit cannot move it. The old whole-scene
@@ -89,7 +89,7 @@ the merged code (it re-solves only what that code rejects), commit.
   solves to byte-identical decisions.
 - The layout rung's false-refusal proof is a second solve, so validation cannot
   ask it; it is asked when a park is solved, and only arises on a park whose
-  rung fired (none of the sixteen today). `validate:parks` says so every run.
+  rung fired (none of the shipped parks today). `validate:parks` says so every run.
 - The search-subject checks (`check:every-seed-builds`' search path, the
   scatter measures, `check:layout-rung`) measure a fresh solve, which may now
   differ from the shipped park.
@@ -103,7 +103,12 @@ Jim's two rulings of 24 September changed the proposal below in two ways:
 *"there should be no ability to build built into the game as delivered —
 seeds not downloadable is an error"*, and *"we only support seeds 0..15, no
 others."* So there is **no client fallback**: the game carries no solver at
-all, and seeds 0..15 are the only parks. What shipped:
+all, and seeds 0..15 were the only parks. **Since 25 December 2026 there are
+eight**: 0, 1, 5, 6, 10, 11, 13 and 15 (Jim: *"Let's reduce down to 8 parks to
+make the build faster"*; the list is `SUPPORTED_PARK_SEEDS`). The eight kept
+their numbers and their files byte for byte, and a save on a retired seed moves
+to park 5. Measurements below that say sixteen were taken before that. What
+shipped:
 
 - **`procgen/`** holds every search and both backtracking drivers — build-time
   Node code. **`src/` never imports it** (`check:procgen-boundary`), and the
@@ -121,7 +126,7 @@ all, and seeds 0..15 are the only parks. What shipped:
   the bridge footprints the `World` searches for while it builds. Format 1,
   owned by `src/world/prebuilt/parkFile.ts` (reader) and
   `procgen/world/parkFileWriter.ts` (writer).
-- **No file is an error, never a solve.** A seed outside 0..15, a missing file,
+- **No file is an error, never a solve.** A seed the game does not have, a missing file,
   a file from another build or a failed download shows
   `ui/ParkUnavailableScreen.ts` — the seed and the reason. No timeout: a park
   is precached with the bundle that reads it. **Retry means reload**, which
@@ -606,6 +611,6 @@ Each step ships green on its own.
 
 1. ~~Keep the client solver for off-pool `?seed=`?~~ **Decided 24 Sep: no.**
    An off-pool seed is an error.
-2. ~~Grow the pool?~~ **Decided 24 Sep: seeds 0..15, no others.**
+2. ~~Grow the pool?~~ **Decided 24 Sep: seeds 0..15, no others; cut to eight on 25 Dec.**
 3. **Open:** do the placement loops listed under "Still decided on the
    client" count as building, to be moved into the park file?
