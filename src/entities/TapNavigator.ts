@@ -6,6 +6,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import { pickWalkablePoint } from '../world/pickWalkable';
 import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
+import { Passing } from '../world/passing';
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
 import { PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
@@ -293,6 +294,9 @@ export class TapNavigator implements GameSystem {
    * and she walks straight at the target — see the file comment.
    */
   private readonly request = new RouteRequest(ROUTE_PRIORITY.player, this.route);
+  /** Room for whoever is coming the other way ({@link Passing}). */
+  private readonly passing = new Passing(ROUTE_PRIORITY.player);
+  private readonly followed = { points: this.route, jumps: this.routeJumps, heights: this.routeHeights };
 
   private active = false;
   private scripted: ScriptedWalk | null = null;
@@ -389,6 +393,7 @@ export class TapNavigator implements GameSystem {
     // Her routes may hop (`NavGrid.findRoute`'s `free`); her companions' and
     // the crowd's never do.
     this.request.free = true;
+    this.request.passing = true;
     navGrid.reachAnchor = player.position;
     this.visibleCeiling = visibleCeiling;
     this.routes = routes;
@@ -693,6 +698,20 @@ export class TapNavigator implements GameSystem {
       this.hopTries += 1;
     }
 
+    // --- passing ----------------------------------------------------------
+    // The stall clock runs on: a way past somebody is the same walk.
+    if (!this.request.pending && !this.player.isAirborne && !this.hopLeg()) {
+      const { x, y, z } = this.player.position;
+      const length = this.passing.step(dt, this.navGrid, this.routes, x, y, z, PLAYER_MAX_SPEED * this.player.speedMultiplier, this.followed, this.routeLength, this.routeIndex);
+      if (length >= 0) {
+        this.routeLength = length;
+        this.routeIndex = 0;
+        this.routeFromX = x;
+        this.routeFromZ = z;
+        this.bestDistance = this.legDistance();
+      }
+    }
+
     const onFinalLeg = this.routeIndex >= this.routeLength - 1;
 
     // --- stuck check ------------------------------------------------------
@@ -787,6 +806,7 @@ export class TapNavigator implements GameSystem {
    * for a tap, which arrives between frames, usually the very next frame.
    */
   private planRoute(): void {
+    this.passing.drop();
     this.replanAsked = false;
     this.routeIndex = 0;
     this.routeLength = 0;
@@ -801,7 +821,7 @@ export class TapNavigator implements GameSystem {
       }
       return;
     }
-    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, this.route, true);
+    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, this.route, true, true);
     this.takeRoute(count, this.navGrid.lastRouteReachedGoal, this.navGrid.lastRouteEndY, this.navGrid.lastRouteJumps, this.navGrid.lastRouteHeights);
   }
 
@@ -864,6 +884,7 @@ export class TapNavigator implements GameSystem {
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
   private forgetRoute(): void {
+    this.passing.drop();
     this.replanAsked = false;
     if (this.routes) this.routes.cancel(this.request);
     else this.request.status = 'idle';

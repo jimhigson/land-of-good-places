@@ -536,7 +536,7 @@ async function child(seed: number): Promise<void> {
   }
   gameStore.setCarried(null);
   /** Her line, in the pets run: her parade exactly as `Game` builds it, the same `NavGrid`, fed every stride by the game's own stride loop. */
-  type Line = { parade: InstanceType<typeof Parade>; followers: { root: { position: InstanceType<typeof Vector3> } }[] };
+  type Line = { parade: InstanceType<typeof Parade>; followers: { root: { position: InstanceType<typeof Vector3> }; waiting: boolean }[] };
   const context = {
     dt: 1 / 60,
     timeScale: 1,
@@ -866,6 +866,13 @@ async function child(seed: number): Promise<void> {
       if (!steer.isNavigating) {
         arrived = Math.hypot(target.x - player.position.x, target.z - player.position.z) <= ARRIVE_RADIUS + 1e-6;
         for (const pet of line?.followers ?? []) {
+          // In her backpack for want of room where the run began: with her,
+          // and `root` is only where it was last drawn. Said, so a run that
+          // measured nobody can be heard.
+          if (pet.waiting) {
+            process.stderr.write(`check:tap-dash: seed ${seed}: ${metres.toFixed(1)} m at dt 1/${Math.round(1 / dt)}: a pet arrives in her backpack — nothing measured of it\n`);
+            continue;
+          }
           petsAtArrival = Math.max(petsAtArrival, Math.hypot(pet.root.position.x - player.position.x, pet.root.position.z - player.position.z));
         }
       }

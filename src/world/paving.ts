@@ -75,26 +75,60 @@
  * test is the adult, so 1.6 it is. (2.5 fails on the other side too: it starts
  * charging real detours for the bench three metres off the kerb.)
  *
- * Two properties come free with a multiplier of 1.6, and both are asserted by
+ * **3.2 since 25 December 2026** — Jim, shown her routes drawn from above at
+ * 1.6 (#1090): *"Increase the penalty for walking on the grass… Increase to
+ * double current value."* Told that 132 of park 5's 241 walks then grow by over
+ * a tenth, the longest from 40 m to 102 m, he said: *"3.2 is best"*. The table and the two paragraphs above are the
+ * history. It is what **walking** costs; the park solver has its own, still
+ * 1.6 (`SOLVER_PRICES`, `procgen/world/pavedRoutes.ts`), so this may change
+ * without a solved park changing with it.
+ *
+ * Two properties come free with a multiplier, and both are asserted by
  * `check:path-preference` rather than merely believed:
  *
  * - **Eccentricity is bounded by arithmetic.** On-path cost is exactly the
  *   distance walked, so an optimal weighted route can never be longer than this
- *   multiple of the direct one — **60% at the very worst**, and only when it
- *   buys paving the whole way. Measured, it never spends more than 19%.
+ *   multiple of the direct one, and only when it buys paving the whole way.
  * - **Off-path stays possible everywhere.** A multiplier is a preference, never
  *   a wall: grass, the roof garden's meadow and the gaps between attractions
  *   all remain reachable, they simply cost more to cross. Nothing is excluded,
  *   so nothing can be stranded — measured at 200 reachable destinations before
  *   and 200 after.
  */
-export const OFF_PATH_COST_MULTIPLIER = 1.6;
+export const OFF_PATH_COST_MULTIPLIER = 3.2;
 
-// There is deliberately no `ON_PATH_COST_MULTIPLIER` beside it. Paving is not
-// priced, it *is* the unit — one cost unit per cell walked — and that is load
+/**
+ * **What a metre along a path's edge costs, as a multiple of a metre down its
+ * middle.** Jim, 25 December 2026 (#1090): *"weight the central 50% of the
+ * path higher than the edges, but edges still higher than the grass"*. The
+ * middle is the unit, 1. A small step, where grass is a big one: she keeps to
+ * the middle of the path she is on and does not go a longer way round for it.
+ * Measured over the 8 parks' junction-to-junction walks
+ * (`check:path-preference`), 25 Dec 2026: 27-35% of the way in the middle
+ * before, 56-64% at 1.2, for walks 0.1-1.5% longer.
+ */
+export const PATH_EDGE_COST_MULTIPLIER = 1.2;
+
+/** How much of a path's width is its middle: Jim's central 50%. */
+export const PATH_MIDDLE_SHARE = 0.5;
+
+/**
+ * **…and near other visitors** (#1090): *"Outer edges become lower loss when
+ * other park visitors are nearby"*. Along the stretch where somebody is coming
+ * the edge on a walker's own **right** is the cheapest ground there is, the
+ * middle dearer and the left edge dearer still — so two who meet each keep
+ * right, and never pick the same edge. Where somebody is standing, or walking
+ * the same way slower, the ground they are on is dearest, and either side of
+ * them will do. Grass costs {@link OFF_PATH_COST_MULTIPLIER} as ever, more
+ * than any of these; nothing costs less than 1.
+ */
+export const PASSING_COST = { right: 1, middle: 1.3, left: 1.45, occupied: 1.5 } as const;
+
+// There is deliberately no `ON_PATH_COST_MULTIPLIER` beside it. The middle of
+// a path is not priced, it *is* the unit — one cost unit per cell walked — and that is load
 // bearing rather than tidy: `NavGrid`'s octile heuristic measures in cell units
 // at cost 1, so it only stays admissible (and A* only stays optimal) while
-// nothing is cheaper than paving. A constant here would invite someone to set
+// nothing is cheaper than that. A constant here would invite someone to set
 // it to 0.8 and quietly break the search.
 
 /** A round patch of paving, in world metres. */

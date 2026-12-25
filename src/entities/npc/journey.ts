@@ -1,5 +1,6 @@
 import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector } from '../../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../../world/routeScheduler';
+import { Passing } from '../../world/passing';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../TapNavigator';
 import { PARK_BOUNDARY, type ParkBoundary } from '../../world/boundary';
 import { PLAYER_PUT_DOWN } from '../Player';
@@ -237,6 +238,12 @@ export interface RoutePlanner {
    * forget.
    */
   forget?(out: Float32Array): void;
+  /**
+   * What a walk in `space` is planned on, and who answers it, for a child with
+   * somebody to pass ({@link Passing}). Optional: a planner with no lattice has
+   * no path to keep to the edge of.
+   */
+  wayIn?(space: SpaceId): { readonly grid: NavGrid; readonly routes: RouteScheduler | null } | null;
 }
 
 /**
@@ -306,6 +313,15 @@ export class JourneyPlanner implements RoutePlanner {
   get groundSampler(): GroundSampler {
     return this.sample;
   }
+
+  wayIn(space: SpaceId): { readonly grid: NavGrid; readonly routes: RouteScheduler | null } | null {
+    const grid = this.gridFor(space);
+    if (!grid) return null;
+    this.way.grid = grid;
+    this.way.routes = this.routes;
+    return this.way as { grid: NavGrid; routes: RouteScheduler | null };
+  }
+  private readonly way: { grid: NavGrid | null; routes: RouteScheduler | null } = { grid: null, routes: null };
 
   setInsideCount(count: number): void {
     this.insideCount = count;
@@ -417,6 +433,7 @@ export class JourneyPlanner implements RoutePlanner {
       this.budget -= 1;
       if (!request) {
         request = new RouteRequest(ROUTE_PRIORITY.crowd, out);
+        request.passing = true;
         this.requests.set(out, request);
       }
       routes.ask(request, grid, startX, startZ, startY, goalX, goalZ, goalY);
@@ -428,7 +445,7 @@ export class JourneyPlanner implements RoutePlanner {
     const grid = this.gridFor(space);
     if (!grid) return 0;
     this.budget -= 1;
-    return grid.findRoute(startX, startZ, startY, goalX, goalZ, goalY, out);
+    return grid.findRoute(startX, startZ, startY, goalX, goalZ, goalY, out, false, true);
   }
 
   forget(out: Float32Array): void {
@@ -453,6 +470,9 @@ export class Journey {
 
   private readonly route = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
   private routeLength = 0;
+  /** Room for whoever is coming ({@link Passing}). */
+  private readonly passing = new Passing(ROUTE_PRIORITY.crowd);
+  private readonly followed = { points: this.route };
   private routeIndex = 0;
   /** True once a plan has been made for {@link goal}; false while waiting. */
   private planned = false;
@@ -586,6 +606,7 @@ export class Journey {
 
   /** Tells the planner a plan asked into {@link route} and not yet answered is no longer wanted. */
   private forgetPlan(): void {
+    this.passing.drop();
     if (!this.planned) this.plannedWith?.forget?.(this.route);
   }
 
@@ -641,6 +662,7 @@ export class Journey {
       // let the caller choose another.
       if (count < 0) return false;
       this.planned = true;
+      this.passing.drop();
       this.routeLength = count;
       this.routeIndex = 0;
       // Fresh plan, fresh progress baseline: a child who has just been given a
@@ -712,6 +734,15 @@ export class Journey {
       this.replansLeft -= 1;
       this.planned = false;
       return false;
+    }
+
+    const way = planner.wayIn?.(space);
+    if (way) {
+      const length = this.passing.step(dt, way.grid, way.routes, x, y, z, NPC_WALK_SPEED, this.followed, this.routeLength, this.routeIndex);
+      if (length >= 0) {
+        this.routeLength = length;
+        this.routeIndex = 0;
+      }
     }
 
     const targetX = this.route[this.routeIndex * 2] ?? aim.x;
