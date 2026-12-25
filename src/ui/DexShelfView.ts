@@ -47,7 +47,7 @@ import {
   shelfThingId,
   type CubbyThing,
 } from './dexCubby';
-import type { ShelfThing } from './dexShelfModels';
+import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
 import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
 import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
@@ -579,7 +579,7 @@ export class DexShelfView {
       cubby.slot.visible = visible;
       if (!visible) continue;
       const held = cubby.spec.id === this.heldId;
-      if (cubby.spec.thing.kind === 'secret') {
+      if (secretIsEmoji(cubby.spec.thing)) {
         const emoji = this.emojis.get(cubby.modelKey);
         if (emoji) emoji.mesh.visible = !held && !this.instrument;
         continue;
@@ -807,7 +807,7 @@ export class DexShelfView {
         section.group.add(slot);
         const cubby: BuiltCubby = { spec: cubbySpec, layout: cell, slot, modelKey };
         this.cubbies.set(cubbySpec.id, cubby);
-        if (cubbySpec.thing.kind === 'secret') slot.add(this.emojiFor(cubby).mesh);
+        if (secretIsEmoji(cubbySpec.thing)) slot.add(this.emojiFor(cubby).mesh);
       });
     });
 

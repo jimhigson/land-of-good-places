@@ -1,8 +1,9 @@
-import { CylinderGeometry, Group, Mesh, SphereGeometry } from 'three';
+import { Box3, CylinderGeometry, Group, Mesh, SphereGeometry } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { addOutline, solid, toonMaterial } from '../art/style/materials';
+import { AXOLOTL_PINK, createAxolotl } from '../art/models/axolotl';
 import type { AssetHandle } from '../art/style/asset';
 import { FLOWER_HEX, type FlowerColour, type Secret } from '../state';
 import { modelReady, type ShopItem } from '../world/building/shops/catalogue';
@@ -47,8 +48,14 @@ export function shelfModel(thing: ShelfThing): AssetHandle | null | 'wait' {
     case 'card':
       return createLibraryCardModel();
     case 'secret':
-      return null;
+      // Most deeds have no model and stand as their emoji; a few have a picture of one.
+      return thing.secret.model === 'axolotl' ? createShelfAxolotl() : null;
   }
+}
+
+/** True when this secret's cubby holds its emoji, not a model. */
+export function secretIsEmoji(thing: ShelfThing): boolean {
+  return thing.kind === 'secret' && thing.secret.model === undefined;
 }
 
 /** A picked flower stood up in its cubby: a stem, two leaves, six petals round a sunny middle. */
@@ -162,4 +169,16 @@ function createLibraryCardModel(): AssetHandle {
   addOutline(stand, 0.01);
 
   return { root, height: height + 0.06 };
+}
+
+/** The documentary's pink star, hovering in its space, gills fluttering. */
+function createShelfAxolotl(): AssetHandle {
+  const axolotl = createAxolotl(AXOLOTL_PINK);
+  const box = new Box3().setFromObject(axolotl.root);
+  return {
+    root: axolotl.root,
+    height: box.max.y - box.min.y,
+    update: (dt) => axolotl.swim(dt, 0.35),
+    dispose: () => axolotl.dispose(),
+  };
 }

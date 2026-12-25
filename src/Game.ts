@@ -2758,7 +2758,9 @@ export class Game {
       // into its space — never closes the book under it. Keys and clicks reach
       // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s
       // claim; this is every other pad button.
-      if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
+      // Up front for a look: A uses it (the others, B included, put it back).
+      if (this.cuteODex.viewing && this.input.justPressed('jump')) this.cuteODex.pressChosen();
+      else if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
     } else if (this.cuteODex.isOpen) {
       // The book has the screen: Escape, B and I close it; the movement input
       // walks the choice along the shelf, and A or Space uses the chosen thing

@@ -12,7 +12,7 @@ import {
   disposeCubbyThing,
   type CubbyThing,
 } from './dexCubby';
-import type { ShelfThing } from './dexShelfModels';
+import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
 import { iconSvg } from '../core/icons';
 
 /**
@@ -55,6 +55,12 @@ export interface RevealItem {
    * because the shelf can scroll and is rebuilt on any change.
    */
   readonly home: () => Rect | null;
+  /**
+   * Set when she picked a thing she already has, to look at it — not a fresh
+   * collection. The words change, a press puts it back sooner, and its first
+   * use (if any) is offered on a button.
+   */
+  readonly view?: { readonly use: { readonly label: string; readonly run: () => void } | null };
 }
 
 /** The thing pops up to full size over this long. */
@@ -66,6 +72,8 @@ const POP_SECONDS = 0.35;
  * game action).
  */
 const ARM_SECONDS = 0.6;
+/** Looking at a thing she picked: the tap that picked it is over quicker. */
+const VIEW_ARM_SECONDS = 0.35;
 /** How long the flight home takes. */
 const FLY_SECONDS = 0.9;
 /** The big square's side, as a fraction of the page's shorter side. */
@@ -99,6 +107,8 @@ export class DexReveal {
   private readonly emoji: HTMLElement;
   private readonly tag: HTMLElement;
   private readonly nameEl: HTMLElement;
+  private readonly hint: HTMLElement;
+  private readonly useButton: HTMLButtonElement;
   private renderer: WebGLRenderer | null = null;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(WIDE_FOV, 1, 0.05, 10);
@@ -144,10 +154,17 @@ export class DexReveal {
     this.tag.className = 'dex-reveal-tag';
     this.nameEl = document.createElement('h2');
     this.nameEl.className = 'dex-reveal-name';
-    const hint = document.createElement('p');
-    hint.className = 'dex-reveal-hint';
-    hint.textContent = isTouchDevice() ? 'Tap to put it on your shelf!' : 'Press any button to put it on your shelf!';
-    words.append(this.tag, this.nameEl, hint);
+    this.hint = document.createElement('p');
+    this.hint.className = 'dex-reveal-hint';
+    this.useButton = document.createElement('button');
+    this.useButton.type = 'button';
+    this.useButton.className = 'dex-reveal-use';
+    this.useButton.hidden = true;
+    this.useButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.usePress();
+    });
+    words.append(this.tag, this.nameEl, this.useButton, this.hint);
 
     this.root.append(glow, rays, this.canvas, this.emoji, words);
     this.root.addEventListener('click', (event) => {
@@ -180,9 +197,24 @@ export class DexReveal {
     this.shownAt = performance.now() / 1000;
     this.yaw = REST_YAW;
     this.root.dataset.phase = 'big';
+    const view = item.view;
+    this.tag.hidden = view !== undefined;
     this.tag.textContent = item.again ? 'Another one!' : 'New!';
+    const use = view?.use ?? null;
+    this.useButton.hidden = use === null;
+    this.useButton.textContent = use?.label ?? '';
+    const touch = isTouchDevice();
+    this.hint.textContent = view
+      ? touch
+        ? 'Tap anywhere else to put it back!'
+        : use
+          ? 'Press again to use it, or B to put it back!'
+          : 'Press any button to put it back!'
+      : touch
+        ? 'Tap to put it on your shelf!'
+        : 'Press any button to put it on your shelf!';
     this.nameEl.textContent = item.name;
-    const secret = item.thing.kind === 'secret' ? item.thing.secret.icon : null;
+    const secret = secretIsEmoji(item.thing) && item.thing.kind === 'secret' ? item.thing.secret.icon : null;
     this.emoji.innerHTML = secret === null ? '' : iconSvg(secret);
     this.emoji.hidden = secret === null;
     this.renderer ??= this.createRenderer();
@@ -196,12 +228,23 @@ export class DexReveal {
   press(): boolean {
     if (this.phase !== 'big') return false;
     const now = performance.now() / 1000;
-    if (now - this.shownAt < ARM_SECONDS) return false;
+    if (now - this.shownAt < (this.item?.view ? VIEW_ARM_SECONDS : ARM_SECONDS)) return false;
     this.flyFrom = this.bigRect(this.root.getBoundingClientRect(), 1);
     this.flyYaw = this.yaw;
     this.flyAt = now;
     this.phase = 'fly';
     this.root.dataset.phase = 'fly';
+    return true;
+  }
+
+  /**
+   * A thing up for a look, pressed again: its use runs and it goes home. With
+   * no use it is just put back. False, and nothing happens, while arming.
+   */
+  usePress(): boolean {
+    const use = this.item?.view?.use ?? null;
+    if (!this.press()) return false;
+    use?.run();
     return true;
   }
 
