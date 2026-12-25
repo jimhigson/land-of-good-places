@@ -8,7 +8,6 @@ import {
   ShaderMaterial,
   SkinnedMesh,
   Vector3,
-  type InterleavedBufferAttribute,
   type Material,
   type Object3D,
 } from 'three';
@@ -130,20 +129,18 @@ const LONGEST_CORNER = 2;
  * a corner, where three sides or more meet. `least` is how nearly the furthest
  * of them agrees with their middle direction.
  */
-function cornerReach(at: readonly number[], normal: BufferAttribute | InterleavedBufferAttribute, least: number): number {
+function cornerReach(sides: readonly Vector3[], least: number): number {
   if (least > 0.95) return 1;
-  const first = new Vector3().fromBufferAttribute(normal, at[0]!).normalize();
-  const other = new Vector3();
   const axis = new Vector3();
   const one = new Vector3();
-  for (const i of at) {
-    one.fromBufferAttribute(normal, i).normalize().cross(first);
+  for (const side of sides) {
+    one.crossVectors(side, sides[0]!);
     if (one.lengthSq() > axis.lengthSq()) axis.copy(one);
   }
   if (axis.lengthSq() < 1e-3) return 1;
   axis.normalize();
   let third = 0;
-  for (const i of at) third = Math.max(third, Math.abs(other.fromBufferAttribute(normal, i).normalize().dot(axis)));
+  for (const side of sides) third = Math.max(third, Math.abs(side.dot(axis)));
   // Seen square on, one of a box corner's three sides faces the eye: only the other two need clearing.
   const reach = Math.min(LONGEST_CORNER, Math.max(1, 1 / Math.max(least, 1e-3) / Math.sqrt(1.5)));
   return 1 + (reach - 1) * Math.min(1, third);
@@ -157,26 +154,35 @@ function hullGeometry(source: BufferGeometry): BufferGeometry | null {
   const position = source.getAttribute('position');
   const normal = source.getAttribute('normal');
   if (!position || !normal) return null;
-  const points = new Map<string, number[]>();
+  // Every vertex's point, and every side that meets at each point.
+  const ids = new Map<string, number>();
+  const pointOf = new Uint32Array(position.count);
+  const sides: Vector3[][] = [];
   for (let i = 0; i < position.count; i += 1) {
     const key = `${Math.round(position.getX(i) * 1e4)},${Math.round(position.getY(i) * 1e4)},${Math.round(position.getZ(i) * 1e4)}`;
-    const at = points.get(key);
-    if (at) at.push(i);
-    else points.set(key, [i]);
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = sides.length;
+      ids.set(key, id);
+      sides.push([]);
+    }
+    pointOf[i] = id;
+    sides[id]!.push(new Vector3().fromBufferAttribute(normal, i).normalize());
   }
-  const directions = new Float32Array(position.count * 3);
-  const sum = new Vector3();
-  const one = new Vector3();
-  for (const at of points.values()) {
-    sum.set(0, 0, 0);
-    for (const i of at) sum.add(one.fromBufferAttribute(normal, i));
-    if (sum.lengthSq() < 1e-6) sum.fromBufferAttribute(normal, at[0]!);
+  addRims(source, pointOf, sides);
+
+  const reached = sides.map((at) => {
+    const sum = new Vector3();
+    for (const side of at) sum.add(side);
+    if (sum.lengthSq() < 1e-6) sum.copy(at[0]!);
     sum.normalize();
     let least = 1;
-    for (const i of at) least = Math.min(least, one.fromBufferAttribute(normal, i).normalize().dot(sum));
-    sum.multiplyScalar(cornerReach(at, normal, least));
-    for (const i of at) sum.toArray(directions, i * 3);
-  }
+    for (const side of at) least = Math.min(least, side.dot(sum));
+    return sum.multiplyScalar(cornerReach(at, least));
+  });
+  const directions = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) reached[pointOf[i]!]!.toArray(directions, i * 3);
+
   const hull = new BufferGeometry();
   hull.setIndex(source.index);
   hull.setAttribute('position', position);
@@ -189,4 +195,39 @@ function hullGeometry(source: BufferGeometry): BufferGeometry | null {
   hull.morphTargetsRelative = source.morphTargetsRelative;
   hull.setDrawRange(source.drawRange.start, source.drawRange.count);
   return hull;
+}
+
+/**
+ * Where a surface just stops — the bottom of a hat, which has no underside —
+ * its rim faces outwards too, or there would be no line along it.
+ */
+function addRims(source: BufferGeometry, pointOf: Uint32Array, sides: Vector3[][]): void {
+  const position = source.getAttribute('position');
+  const index = source.index;
+  const count = index ? index.count : position.count;
+  const corner = (i: number): number => (index ? index.getX(i) : i);
+  /** Each edge met once so far, by its two points: its corners and the triangle's third. */
+  const lone = new Map<number, readonly [number, number, number] | null>();
+  for (let t = 0; t + 2 < count; t += 3) {
+    const triangle = [corner(t), corner(t + 1), corner(t + 2)] as const;
+    for (let k = 0; k < 3; k += 1) {
+      const [a, b, c] = [triangle[k]!, triangle[(k + 1) % 3]!, triangle[(k + 2) % 3]!];
+      const [p, q] = [pointOf[a]!, pointOf[b]!];
+      if (p === q) continue;
+      const key = Math.min(p, q) * sides.length + Math.max(p, q);
+      lone.set(key, lone.has(key) ? null : [a, b, c]);
+    }
+  }
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  for (const edge of lone.values()) {
+    if (!edge) continue;
+    a.fromBufferAttribute(position, edge[0]);
+    b.fromBufferAttribute(position, edge[1]).sub(a);
+    c.fromBufferAttribute(position, edge[2]).sub(a);
+    // Away from the third corner, square to the edge.
+    const out = c.addScaledVector(b, -c.dot(b) / Math.max(b.lengthSq(), 1e-12)).negate();
+    if (out.lengthSq() < 1e-12) continue;
+    out.normalize();
+    for (const end of [edge[0], edge[1]]) sides[pointOf[end]!]!.push(out.clone());
+  }
 }

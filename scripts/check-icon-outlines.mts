@@ -222,6 +222,10 @@ async function shelf(page: Page, rule: { em: number; ink: number[] }, asIfFound:
           view.draw(0);
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
+        // Always at the same turn, whatever the time.
+        view.elapsed = 0;
+        const placed = view.placed.get(cubby.modelKey);
+        if (placed) placed.hop = 0;
         view.draw(0);
         if (!view.placed.get(cubby.modelKey)) continue;
         for (const section of view.sections) section.face.visible = section.inside.visible = section.words.visible = false;
