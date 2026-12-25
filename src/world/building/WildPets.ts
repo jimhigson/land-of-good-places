@@ -2,6 +2,7 @@ import { Group, Vector3 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { PLAYER_MAX_SPEED } from '../../core/constants';
 import { createPet, PET_RENDER_HEIGHT, type PetKind } from '../../art/models/pets';
+import { dressForSeason } from '../../art/models/petClothes';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../art/models/ripika';
 import type { CreatureHandle } from '../../art/style/asset';
 import { visiblePoints } from '../../art/style/measure';
@@ -614,7 +615,7 @@ export class WildPets {
             highlight: { object: one.handle.root },
           },
           () => this.beginCatch(one),
-          '🫳',
+          'hand',
           'Catch it!',
         ),
       );
@@ -862,6 +863,7 @@ export class WildPets {
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);
     const displayName = kind === 'ripika' ? 'RiPika' : (createPetName(kind) ?? kind);
     const radius = planRadius(kind, handle);
+    dressForSeason(`pet.${kind}`, handle);
     // No hole to come out of: it is simply there, somewhere it may stand and
     // not right at her feet. Nowhere like that (yet) and it tries again soon.
     const start = burrow ?? this.standingStart(radius);

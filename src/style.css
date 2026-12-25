@@ -435,7 +435,9 @@ body {
   white-space: nowrap;
 }
 
-.pill .emoji {
+/* A picture of the thing (`ui/thingIcon.ts`) is the size the emoji was. */
+.pill .emoji,
+.pill .thing-icon {
   font-size: var(--lgp-text-md);
   line-height: 1;
 }
@@ -817,9 +819,25 @@ kbd {
   filter: drop-shadow(0 0.04em 0.05em rgba(74, 58, 82, 0.28));
 }
 
-.thing-icon--emoji {
+.thing-icon--drawn {
   width: auto;
   height: auto;
+}
+
+/* The game's own drawn icons (`core/icons.ts`) — in place of the emoji, sized
+   by the surrounding font-size as the character was. */
+.lgp-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  overflow: visible;
+  flex: none;
+}
+
+.lgp-icon-wrap {
+  display: inline-flex;
+  line-height: 1;
 }
 
 .row-text {
@@ -1188,7 +1206,7 @@ kbd {
 
 /* The design on a painted face (`ui/thingIcon.ts`): paint on a face the size
    of an emoji cannot be seen, so the picture fills the button. */
-.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
+.facepaint-row .row-icon .thing-icon:not(.thing-icon--drawn) {
   width: 2.25rem;
   height: 2.25rem;
 }
@@ -4578,9 +4596,25 @@ body:has(.parkmap[data-open='true']) #app {
   font-size: 3rem;
 }
 
-.slot-portrait .thing-icon--emoji {
+.slot-portrait .thing-icon--drawn {
   width: auto;
   height: auto;
+}
+
+/* The game's own drawn icons (`core/icons.ts`) — in place of the emoji, sized
+   by the surrounding font-size as the character was. */
+.lgp-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  overflow: visible;
+  flex: none;
+}
+
+.lgp-icon-wrap {
+  display: inline-flex;
+  line-height: 1;
 }
 
 .slot-name {

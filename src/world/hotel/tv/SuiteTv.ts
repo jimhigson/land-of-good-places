@@ -36,6 +36,7 @@ import type { Player, RideHolder } from '../../../entities/Player';
 import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
+import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
 import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitles';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
@@ -413,6 +414,15 @@ export function petRowOffsets(radii: readonly number[]): number[] {
   return offsets.map((offset) => offset - middle);
 }
 
+
+/** The Watch TV chip is a picture of the telly itself (`ui/thingIcon.ts`), as `tvSet.ts` builds it. */
+const TV_THING: ModelThing = {
+  kind: 'model',
+  id: 'hotel:tv',
+  build: () => ({ root: createBigTv().root }),
+  view: { yaw: 0.3, pitch: 0.1 },
+};
+
 export class SuiteTv {
   /** Her comfy view of the screen. */
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
@@ -579,7 +589,7 @@ export class SuiteTv {
         actions: () =>
           this.seated || this.player?.riding
             ? []
-            : [{ id: 'primary', label: 'Watch TV', glyph: '📺', run: () => this.sitDown(false) }],
+            : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: () => this.sitDown(false) }],
       },
     ];
   }

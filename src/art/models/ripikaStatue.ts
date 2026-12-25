@@ -1,9 +1,10 @@
-import { CylinderGeometry, Group, Mesh } from 'three';
+import { CylinderGeometry, Group, Mesh, type Material } from 'three';
 import { ART } from '../style/artPalette';
 import { GlassFade } from '../style/glassFade';
 import { addOutline, disposeTree, inkTint, solid, toonMaterial } from '../style/materials';
 import { TAU } from '../style/bridge';
 import type { AssetHandle } from '../style/asset';
+import { dressForSeason } from './petClothes';
 import { createRipika, type RipikaPalette } from './ripika';
 
 /**
@@ -379,6 +380,15 @@ export function createRipikaStatue(): RipikaStatueHandle {
   // and pushing its own `height` — and the name label above it — out of true.
   const figureScale = FIGURE_HEIGHT / ripika.height;
   figure.scale.setScalar(figureScale);
+  // In December she is in a Santa hat like everybody else, put on before she is scaled.
+  dressForSeason('pet.ripika', ripika);
+  ripika.root.getObjectByName('santaHat')?.traverse((node) => {
+    // Paint of its own: the statue is turned to glass, and every other hat in the park shares the hat's.
+    if (!(node instanceof Mesh)) return;
+    const own = (node.material as Material).clone();
+    own.userData = {}; // not the shared one's "never free me"
+    node.material = own;
+  });
   figure.add(ripika.root);
 
   // Outlines on the two courses that define the silhouette, not all three: the

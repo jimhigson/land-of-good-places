@@ -83,9 +83,9 @@ export function awardKeebKerbKeychain(): KeebKerbAward {
  */
 export const KEEB_KERB_PRIZE_COPY: PrizeCopy = {
   label: 'You won the Keeb-Kerb keychain!',
-  title: '🌱 YOU WON A KEYCHAIN! 🌱',
+  title: 'YOU WON A KEYCHAIN!',
   note: (name) =>
     `Dear Mummy or Daddy: <strong>${name}</strong> finished ${KEEB_KERB_TITLE}, all ` +
-    `${KEEB_KERB_LEVEL_COUNT} levels! The Keeb-Kerb keychain is on the backpack now. 🎮<br>` +
+    `${KEEB_KERB_LEVEL_COUNT} levels! The Keeb-Kerb keychain is on the backpack now.<br>` +
     '<span class="dexprize-sign">— The Arcade</span>',
 };

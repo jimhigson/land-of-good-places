@@ -13,6 +13,7 @@ import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
 import type { InteractZone } from '../interact';
 import { pressZone } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
@@ -888,8 +889,10 @@ export class ReptileHouse implements GameSystem {
       () => {
         this.tickle = 2;
       },
-      '🐍',
+      'snake',
       'Tickle tail!',
+      // Sunny's tail, the one she tickles (`ui/thingIcon.ts`).
+      () => livePicture('reptile:tail', this.exterior.tail),
     );
   }
 

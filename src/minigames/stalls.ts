@@ -29,7 +29,11 @@ const DODGEMS = chunkPart<typeof DodgemsModule>('the dodgems', 'src/minigames/do
 const SPOOKY_HOUSE = chunkPart<typeof SpookyHouseModule>('the spooky house', 'src/minigames/spookyHouse/SpookyHouse.ts', () => import('./spookyHouse/SpookyHouse'));
 const WATER_FIGHT = chunkPart<typeof WaterFightModule>('the water fight', 'src/minigames/waterFight/WaterFight.ts', () => import('./waterFight/WaterFight'));
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stallPlacement';
-import type { StallDefinition } from './types';
+import type { LiveModels, StallDefinition } from './types';
+import type { AssetHandle } from '../art/style/asset';
+import { catalogueThing, livePicture } from '../ui/thingIcon';
+import { createCar, PARKED_CAR, DODGEM_POLE } from './dodgems/car';
+import { createWaterGun } from './waterFight/waterGun';
 
 /**
  * The fairground stalls in the garden — the doorways into the mini-games.
@@ -54,12 +58,23 @@ import type { StallDefinition } from './types';
  *   seconds of scraping along the side of a booth.
  */
 
+/** A built model with its own `dispose`, as a picture's {@link AssetHandle}. */
+function handle(model: { readonly root: AssetHandle['root']; dispose(): void }): AssetHandle {
+  return { root: model.root, height: 1, dispose: () => model.dispose() };
+}
+
+/** A water gun seen side on and a little from above, so its tank and barrel both show. */
+const SIDE_ON = { yaw: Math.PI / 2, pitch: 0.25 } as const;
+
 function stallsNow(): readonly StallDefinition[] {
   return [
   {
     id: 'spookyHouse',
     title: 'The Spooky House',
-    glyph: '👻',
+    glyph: 'ghost',
+    // Door-only, so no chip today; were it ever to get one, the sweets the
+    // house showers her with.
+    thing: () => catalogueThing('candy.spookyHouse'),
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerMint,
     // A short walk north-east of the fountain plaza, clear of every anchor
@@ -85,7 +100,9 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'waterFight',
     title: 'Water Fight!',
-    glyph: '💦',
+    glyph: 'drop',
+    // A very big water gun off the rack by its door (`waterFight/waterGun.ts`).
+    thing: () => ({ kind: 'model', id: 'stall:waterFight:gun', build: createWaterGun, view: SIDE_ON }),
     accent: PALETTE.markerMint,
     stripe: PALETTE.markerSky,
     // The one stall that stands *inside* an anchor plot rather than clear of
@@ -111,7 +128,14 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'spaceFerrisWheel',
     title: 'Space Ferris Wheel',
-    glyph: '🎡',
+    glyph: 'ferris',
+    // The wheel itself, as it stands in the park (`ferrisWheel/wheelProp.ts`),
+    // seen square to its face: a car on its own is a glass bubble that reads
+    // as nothing at the size of a chip.
+    thing: (live) => livePicture('stall:spaceFerrisWheel:wheel', live('ferrisWheel')?.getObjectByName('prop.ferrisWheel') ?? null, {
+      yaw: 0.3,
+      pitch: 0.1,
+    }),
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerSky,
     // The one stall that is not a stall: the ferris wheel's own ticket kiosk,
@@ -131,7 +155,20 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'dodgems',
     title: 'Dodgems!',
-    glyph: '🚗',
+    glyph: 'car',
+    // The car parked by the rink, RiPika in it (`dodgems/car.ts`).
+    thing: () => ({
+      kind: 'model',
+      id: 'stall:dodgems:car',
+      build: () => {
+        const car = createCar(PARKED_CAR);
+        // Without its two-metre pole, which would shrink the car to a dot under a stick.
+        const pole = car.root.getObjectByName(DODGEM_POLE);
+        if (pole) pole.visible = false;
+        return handle(car);
+      },
+      view: { yaw: 0.5, pitch: 0.4 },
+    }),
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
     // The ticket kiosk for the ride standing in the `dodgems` anchor plot: just
@@ -201,6 +238,12 @@ export class MiniGameStalls implements GameSystem {
    * long before the mini-game framework that runs them exists.
    */
   onEnter: ((stallId: string) => void) | null = null;
+
+  /**
+   * The park's own groups, for a chip whose picture is of a ride too big to
+   * build twice (the ferris wheel) — `World`, once the anchor plots stand.
+   */
+  live: LiveModels = () => null;
 
   /** Who walks into a booth's door — `World.attachPlayer`. */
   private player: Player | null = null;
@@ -345,7 +388,13 @@ export class MiniGameStalls implements GameSystem {
       // no E and no rainbow — so a tap on it, in the park or on the map, still
       // walks her up to its doormat, as the front door's does.
       if (this.props[index]?.doorBand) return zone;
-      return pressZone(zone, () => this.onEnter?.(stall.definition.id), stall.definition.glyph, stall.definition.title);
+      return pressZone(
+        zone,
+        () => this.onEnter?.(stall.definition.id),
+        stall.definition.glyph,
+        stall.definition.title,
+        () => stall.definition.thing(this.live),
+      );
     });
   }
 

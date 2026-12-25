@@ -2,6 +2,7 @@ import { gameStore } from './store';
 import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
+import type { IconName } from '../core/icons';
 
 /**
  * Things to *do*, as opposed to things to own.
@@ -27,7 +28,7 @@ export interface Secret {
   /** What the card is called once it is found. */
   readonly name: string;
   /** Its emoji — shown crushed to a silhouette while it is still unfound. */
-  readonly icon: string;
+  readonly icon: IconName;
   /** What the card says underneath, once you have done it. */
   readonly done: string;
   /**
@@ -42,19 +43,19 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.dust',
     name: 'Dust cloud',
-    icon: '💨',
+    icon: 'bolt',
     done: 'You ran so fast you kicked up dust!',
   },
   {
     id: 'secret.railRace',
     name: 'Race winner',
-    icon: '🏆',
+    icon: 'trophy',
     done: 'You beat the other cart on the rails!',
   },
   {
     id: 'secret.keychain',
     name: 'Keyring collector',
-    icon: '🔑',
+    icon: 'key',
     done: 'You collected your first keychain!',
   },
   // The Reptile House's two deeds (`world/reptileHouse/`): every one of its
@@ -62,13 +63,13 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.metTheReptiles',
     name: 'Reptile friend',
-    icon: '🦎',
+    icon: 'lizard',
     done: 'You said hi to every animal in the house!',
   },
   {
     id: 'secret.snakeSpotter',
     name: 'Snake spotter',
-    icon: '🐍',
+    icon: 'snake',
     done: 'You found all five hiding baby snakes!',
   },
   // The Library's story time (#718): sat on a story cushion from before the
@@ -76,7 +77,7 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.storyTime',
     name: 'Story listener',
-    icon: '📖',
+    icon: 'book',
     done: 'You sat and listened to a whole story!',
   },
   // The Library's big readers' shelf (track D of #714): every chapter book
@@ -93,7 +94,7 @@ export const SECRETS: readonly Secret[] = [
         {
           id: 'secret.bigReader',
           name: 'Big reader',
-          icon: '📚',
+          icon: 'books' as const,
           done: 'You read every chapter book!',
         },
       ]
@@ -104,7 +105,7 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.babyDragon',
     name: 'Dragon friend',
-    icon: '🐉',
+    icon: 'star',
     done: 'You found the baby dragon in the den!',
   },
   // The hotel telly's nature documentary (`world/hotel/tv/axolotlShow.ts`):
@@ -113,7 +114,7 @@ export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.axolotlFilm',
     name: 'Axolotl fan',
-    icon: '🦎',
+    icon: 'lizard',
     done: 'You watched the whole axolotl film!',
     model: 'axolotl',
   },

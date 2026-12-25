@@ -663,7 +663,9 @@ function readInventoryItem(value: unknown): InventoryItem | null {
     id,
     kind,
     displayName: readString(value['displayName']) ?? id,
-    icon: readString(value['icon']) ?? '✨',
+    // Kept exactly as saved, so a save loads and saves without a byte changing: an old one holds an emoji here,
+    // and `iconNameOr` (`core/icons.ts`) is what turns it into a drawing when it is shown.
+    icon: readString(value['icon']) ?? 'sparkle',
     category,
     shopId: readString(value['shopId']) ?? '',
     acquiredAt: readGameTime(value['acquiredAt']),
