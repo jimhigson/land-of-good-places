@@ -617,7 +617,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'christmas',
     displayName: 'Santa Hat',
     blurb: 'Red and fluffy, for the snowy days.',
-    icon: '',
+    icon: 'hat',
     price: 0,
     kind: 'hat',
     category: 'hat',
