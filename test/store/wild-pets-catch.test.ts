@@ -24,7 +24,7 @@ import {
   roofBurrows,
   roofMeadow,
 } from '../../src/world/building/roofMeadow';
-import { SLIDE_PLAN } from '../../src/world/slide/plan';
+import { ROOF_SLIDE_STEPS, stepsWalk } from '../../src/world/slide/steps';
 import { keepOutsFor } from '../../src/world/building/dressing';
 import { CASTLE_FLOOR_RADIUS, CASTLE_ROOF } from '../../src/world/building/floors';
 
@@ -485,16 +485,17 @@ describe('the roof garden gets the burrows it asks for', () => {
    * The ginormous slide launches from this floor, and its roof entry is the
    * fragile thing up here: the split already caught its start height putting
    * the chute 3.76 m inside solid battlements on every seed. Long grass she
-   * cannot see her feet through, or a hole to trip in, right where she boards
-   * it is the same fault in a cheaper form.
+   * cannot see her feet through, or a hole to trip in, right where she starts
+   * up its steps is the same fault in a cheaper form.
    */
-  it('leaves the ginormous slide its boarding pad', () => {
+  it('leaves the foot of the slide steps clear', () => {
     const meadow = roofMeadow(TOP_DECK);
-    expect(meadow.contains(SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ)).toBe(false);
+    const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
+    expect(meadow.contains(foot.x, foot.z)).toBe(false);
     for (const burrow of burrows) {
       expect(
-        Math.hypot(burrow.x - SLIDE_PLAN.entryX, burrow.z - SLIDE_PLAN.entryZ),
-        'no burrow within reach of where she boards the slide',
+        Math.hypot(burrow.x - foot.x, burrow.z - foot.z),
+        'no burrow within reach of where she starts up to the slide',
       ).toBeGreaterThan(BURROW_RADIUS + PLAYER_RADIUS);
     }
   });
