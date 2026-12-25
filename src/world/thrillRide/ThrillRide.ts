@@ -13,7 +13,7 @@ import { ThrillRiders } from './riders';
 import { setThrillRideService, type ThrillRideName } from './service';
 import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
-import type { CoursePose, RideCourse, RideShot, ShotCut, ThrillRideSystem } from './types';
+import type { CoursePose, RideCourse, RideEnvelope, RideShot, ShotCut, ThrillRideSystem } from './types';
 
 /** One place to sit: which car, and where its rider's feet go in that car's frame. */
 export interface RideSeat {
@@ -33,6 +33,8 @@ export interface ThrillRideOptions {
   /** The cars, first to last, and metres from one to the next. */
   readonly cars: readonly Object3D[];
   readonly pitch: number;
+  /** The space a full car sweeps. */
+  readonly envelope: RideEnvelope;
   /**
    * Where a car is, metres round the course, for cars that go round apart (the
    * flume's logs) and not as a train: `lap` is the first's, null in the
@@ -201,14 +203,27 @@ export class ThrillRide implements ThrillRideSystem {
     return { x: spot.x, z: spot.z };
   }
 
+  get envelope(): RideEnvelope {
+    return this.options.envelope;
+  }
+
   tops(): readonly Vector3[] {
+    return this.sweep(2).map(({ position, turn }) => position.add(this.at.set(0, this.envelope.above, 0).applyQuaternion(turn)));
+  }
+
+  sweep(step: number): readonly CoursePose[] {
     const { course, group } = this;
-    const out: Vector3[] = [];
-    for (let d = 0; d < course.length; d += 2) {
+    const lean = group.getWorldQuaternion(new Quaternion());
+    const out: CoursePose[] = [];
+    for (let d = 0; d < course.length; d += step) {
       course.poseAt(d, this.pose);
-      out.push(group.localToWorld(this.pose.position.clone().add(this.at.set(0, 2.4, 0).applyQuaternion(this.pose.turn))));
+      out.push({ position: group.localToWorld(this.pose.position.clone()), turn: this.pose.turn.clone().premultiply(lean) });
     }
     return out;
+  }
+
+  cameraStands(): readonly Vector3[] {
+    return this.options.shots.flatMap((shot) => (shot.eye ? [this.world(this.at.fromArray(shot.eye), new Vector3())] : []));
   }
 
   private world(local: Vector3, into: Vector3): Vector3 {

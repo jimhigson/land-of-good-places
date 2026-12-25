@@ -3529,8 +3529,10 @@ export class Game {
     if (k < 1) return;
     this.sweepFor = Number.NaN;
     this.cameraOverride = this.sweepTo;
-    // In her eyes at the end of a way in; drawn at the end of anything else.
-    this.player.group.visible = this.sweepEyeLive === null;
+    // In her eyes at the end of a way in; drawn at the end of anything else, and
+    // on a big ride whose view has cut to her while this one was held or moving.
+    const shown = this.world.thrillRides.some((ride) => ride.camera === this.sweepTo && ride.showsHer);
+    this.player.group.visible = shown || this.sweepEyeLive === null;
   }
 
   /**

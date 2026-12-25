@@ -27,8 +27,10 @@ export interface StationPlan {
 export const STAIR_WIDTH = 1.9;
 const TREAD = 0.32;
 const RISE = 0.21;
-/** Between the two staircases' feet, in the middle. */
-const FEET_APART = 1.2;
+/** Between the two staircases' feet, in the middle: she stands between them. */
+const FEET_APART = 1.6;
+/** Between the deck's end and the lift's shaft, so neither is in the other once both follow the planet. */
+const LIFT_GAP = 0.12;
 const RAIL = 0.95;
 const SLAB = 0.3;
 
@@ -39,7 +41,7 @@ const SLAB = 0.3;
  * lift serves the way in and the way out, since both are the one deck.
  */
 export function stationLift(plan: StationPlan): { readonly x: number; readonly z: number } {
-  return { x: -plan.half - RIDE_LIFT_HALF_DEPTH, z: plan.edgeZ + plan.depth / 2 };
+  return { x: -plan.half - RIDE_LIFT_HALF_DEPTH - LIFT_GAP, z: plan.edgeZ + plan.depth / 2 };
 }
 
 /** A place on a station's way up or down, as designed. */
@@ -153,7 +155,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
       new Vector3(headX, deckY, outer),
       new Vector3(end, deckY, outer),
       // The way in's end is open where the lift's top door is.
-      new Vector3(end, deckY, side < 0 ? lift.z + RIDE_LIFT_HALF_WIDTH + 0.12 : edgeZ + 0.1),
+      new Vector3(end, deckY, side < 0 ? lift.z + RIDE_LIFT_HALF_WIDTH + 0.06 + LIFT_GAP : edgeZ + 0.1),
     ];
     for (let i = 0; i + 1 < line.length; i += 1) beam(line[i]!, line[i + 1]!);
     for (const p of line) post(p.x, p.y, p.z);
@@ -193,7 +195,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const spots: StationSpots = {
     enter: new Vector3(-half + 1.1, deckY, edgeZ + depth / 2),
     leave: new Vector3(half - 1.6, deckY, edgeZ + depth / 2),
-    foot: new Vector3(-FEET_APART / 2 + 0.9, footY, footZ),
+    foot: new Vector3(0, footY, footZ),
     deckY,
     onDeck,
     onStairs: (x, z) => Math.abs(x) < stairHead && z > front && z < front + STAIR_WIDTH + 0.5,

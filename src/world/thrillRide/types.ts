@@ -11,6 +11,13 @@ import type { Player } from '../../entities/Player';
  * own plot, a station she boards from, and the views the ride cuts between.
  */
 
+/** The space a full car sweeps, in its own frame: out from the middle of the track, up over a child's head, and under it. */
+export interface RideEnvelope {
+  readonly halfWidth: number;
+  readonly above: number;
+  readonly below: number;
+}
+
 /** Where a car is on its course, in the ride's own frame. */
 export interface CoursePose {
   readonly position: Vector3;
@@ -49,6 +56,8 @@ export type ShotCut = (showsHer: boolean) => void;
 
 /** A big ride, as the park and `Game` see it. */
 export interface ThrillRideSystem extends GameSystem {
+  /** Its solids are built under this owner too (`Physics.ownedBy`). */
+  readonly name: string;
   readonly group: Group;
   /** The one camera the whole ride is seen through; the cuts are the ride's own. */
   readonly camera: PerspectiveCamera;
@@ -71,6 +80,11 @@ export interface ThrillRideSystem extends GameSystem {
   endRide(): void;
   /** Points all round it, in the world, as high as a rider's head: what anything flying over the park keeps off. */
   tops(): readonly Vector3[];
+  readonly envelope: RideEnvelope;
+  /** A car's place every `step` metres round, in the world: with {@link envelope}, the air the ride needs. */
+  sweep(step: number): readonly CoursePose[];
+  /** Where each view from outside stands, in the world. */
+  cameraStands(): readonly Vector3[];
   /** Where the park map draws it. */
   stationAt(): { readonly x: number; readonly z: number };
   dispose(): void;
