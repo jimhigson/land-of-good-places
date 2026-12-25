@@ -5,7 +5,7 @@ import type { FrameContext } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../terrain';
 import { faceOnGround } from '../up';
-import { LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLanding, type LandingAsk } from './landing';
+import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLanding, type LandingAsk } from './landing';
 
 /**
  * **Jumping out of the hot air balloon, and floating down under a parachute.**
@@ -245,7 +245,11 @@ export class ParachuteJump {
       const across = Math.hypot(target.x - this.ground.x, target.z - this.ground.z);
       const time = across / GUIDE_SPEED;
       if (time > 0.05) wanted = Math.max(wanted, -Math.max(0.15, (over - OVER_THINGS) / time));
-      if (over < OVER_THINGS + 0.25) wanted = Math.max(wanted, 0);
+      // Held up only over ground that will not do. Over ground that will, down
+      // she comes: held whenever there was a spot to steer to — and low down
+      // there always is one — she hovered here for good (Jim, 25 Dec 2026:
+      // "it is currently impossible to land").
+      if (over < OVER_THINGS + 0.25 && landingRefusal(this.ask, this.ground.x, this.ground.z) !== null) wanted = Math.max(wanted, 0);
     }
     this.rise += (wanted - this.rise) * (1 - Math.exp(-CHUTE_DRAG * held * dt));
     this.height += this.rise * dt;
@@ -270,6 +274,8 @@ export class ParachuteJump {
         this.height = 0.05;
         this.rise = 0;
         this.lookIn = 0;
+        // On her spot and it will not do after all: pick another.
+        if (this.spot && Math.hypot(this.spot.x - this.ground.x, this.spot.z - this.ground.z) < 0.1) this.spot = null;
       }
     }
     this.draw(context.elapsed, this.stage === 'down' ? 0 : 1);
@@ -304,7 +310,11 @@ export class ParachuteJump {
     const rz = f.x;
     let wx = (rx * input.moveX + f.x * input.moveY) * STEER_SPEED;
     let wz = (rz * input.moveX + f.z * input.moveY) * STEER_SPEED;
-    if (Math.hypot(input.moveX, input.moveY) > 0.05) {
+    if (this.spot) {
+      // Coming in to land: she coasts to her spot ({@link lookAhead}).
+      wx = 0;
+      wz = 0;
+    } else if (Math.hypot(input.moveX, input.moveY) > 0.05) {
       this.steerTarget = null;
     } else if (this.steerTarget) {
       const dx = this.steerTarget.x - this.ground.x;
@@ -368,14 +378,18 @@ export class ParachuteJump {
     if (this.lookIn > 0 && !low) return;
     this.lookIn = LOOK_EVERY;
     if (low && this.spot) return;
-    // Where she comes down if she drifts on as she is going.
+    // Where she comes down if she drifts on as she is going — low, where she
+    // coasts to with nothing more steered.
     const ahead = Math.min(1.5, this.height / FLOAT_SPEED);
-    const px = low ? this.ground.x : this.ground.x + (this.steer.x + this.carry.x) * ahead;
-    const pz = low ? this.ground.z : this.ground.z + (this.steer.z + this.carry.z) * ahead;
+    const px = this.ground.x + (low ? this.steer.x / STEER_RESPONSE + this.carry.x / CARRY_DRAG : (this.steer.x + this.carry.x) * ahead);
+    const pz = this.ground.z + (low ? this.steer.z / STEER_RESPONSE + this.carry.z / CARRY_DRAG : (this.steer.z + this.carry.z) * ahead);
     if (landingRefusal(this.ask, px, pz) === null) {
       this.guideTo = low ? { x: px, z: pz } : null;
     } else {
-      this.guideTo = nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ?? this.guideTo;
+      this.guideTo =
+        nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ??
+        this.guideTo ??
+        nearestLanding(this.ask, px, pz, SEARCH_REACH * 4, LANDING_ROOM, null, this.ground);
     }
     if (low && this.guideTo) this.commit(this.guideTo);
   }
@@ -426,10 +440,16 @@ export class ParachuteJump {
     return { x, z };
   }
 
-  /** How high over the ground at (x, z) the top of anything there stands, metres; 0 over open ground. */
+  /**
+   * How high over the ground at (x, z) the top of anything there stands,
+   * metres; 0 over open ground — and over anything the landing rule lets her
+   * stand among ({@link KNEE_HIGH}: a tuft, a path's edge), which counted as
+   * something to float over would keep her off ground she may land on.
+   */
   private floorUnder(x: number, z: number, room: number): number {
     const top = this.ask.drawn.topUnder(x, z, room);
-    return Number.isFinite(top) ? Math.max(0, top - groundRadiusAt(x, z)) : 0;
+    const over = Number.isFinite(top) ? top - groundRadiusAt(x, z) : 0;
+    return over > KNEE_HIGH ? over : 0;
   }
 
   /** Her drawn where she is, swaying under her chute, and her line under theirs. */
