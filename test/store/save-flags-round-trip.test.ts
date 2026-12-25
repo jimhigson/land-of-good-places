@@ -169,9 +169,9 @@ describe('the library books ride the save (#717)', () => {
       ...fileWithFlags({ createdCharacter: true }),
       game: {
         collection: {
-          'secret.dust': {
-            id: 'secret.dust',
-            name: 'Dust cloud',
+          'secret.railRace': {
+            id: 'secret.railRace',
+            name: 'Race winner',
             category: 'secret',
             count: 1,
             placement: 'shelf',
@@ -182,8 +182,24 @@ describe('the library books ride the save (#717)', () => {
     });
     const read = loadSave();
     expect(read, 'a pre-library save must still load').not.toBeNull();
-    expect(Object.keys(read?.game.collection ?? {})).toEqual(['secret.dust']);
+    expect(Object.keys(read?.game.collection ?? {})).toEqual(['secret.railRace']);
     expect(read?.flags.bookPrizeSeen).toBeUndefined();
+  });
+
+  /** "Dust cloud" was a secret until 25 Dec 2026, and saves still carry it. */
+  it('loads a save holding a secret the game no longer has, which has no space on the shelf', async () => {
+    const { writeSave, loadSave } = await saveModule();
+    const secret = (id: string, name: string) => ({ id, name, category: 'secret' as const, count: 1, placement: 'shelf' as const, discovered: true });
+    writeSave({
+      ...fileWithFlags({ createdCharacter: true }),
+      game: { collection: { 'secret.dust': secret('secret.dust', 'Dust cloud'), 'secret.railRace': secret('secret.railRace', 'Race winner') } },
+    });
+    const read = loadSave();
+    expect(read, 'the save must still load').not.toBeNull();
+    const { gameStore, SECRETS } = await import('../../src/state/index.ts');
+    gameStore.hydrate(read!);
+    expect(gameStore.get().collection['secret.railRace']?.discovered).toBe(true);
+    expect(SECRETS.map((entry) => entry.id)).not.toContain('secret.dust');
   });
 
   /**

@@ -115,7 +115,6 @@ const BIG_LINES: ReadonlySet<string> = new Set(['Welcome to the Land of Good Pla
  * said mysteriously. A place keeping two gets one hint (see `plan`).
  */
 const SECRET_HINTS: Readonly<Record<string, string>> = {
-  'secret.dust': 'Run really, really fast... and see what happens!',
   'secret.railRace': 'Can you beat the other cart on the rails?',
   'secret.keychain': 'Something here wants collecting...',
   'secret.metTheReptiles': 'Can you say hello to every animal in here?',
@@ -130,11 +129,9 @@ const TALL: ReadonlySet<string> = new Set(['building', 'ferrisWheel', 'hotel']);
 
 /**
  * Which place keeps which secret — where a teaser points. Two secrets in one
- * place make one teaser. `null` is the fountain plaza: the dust cloud is
- * found by running, and the plaza is where she runs most.
+ * place make one teaser.
  */
-const SECRET_PLACES: Readonly<Record<string, string | null>> = {
-  'secret.dust': null,
+const SECRET_PLACES: Readonly<Record<string, string>> = {
   'secret.railRace': 'railRaceStation',
   'secret.keychain': 'stall.keychain',
   'secret.metTheReptiles': 'reptileHouse',
@@ -244,7 +241,7 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
     // keeps in the Cute-o-dex's order, which is the more exciting of a
     // place's two (the dragon over story time, the baby snakes over hello).
     const collection = gameStore.get().collection;
-    const kept = new Map<string | null, string>();
+    const kept = new Map<string, string>();
     for (const secret of [...SECRETS].reverse()) {
       if (collection[secret.id]?.discovered === true) continue;
       const place = SECRET_PLACES[secret.id];
@@ -254,10 +251,9 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
     let first = true;
     for (const [place, hint] of kept) {
       const lines = first ? [SECRETS_LINE, hint] : [hint];
-      const entry = place === null ? null : PARK_LAYOUT.entries.get(place);
-      if (place === null) shots.push(dashShot(fountain.x, fountain.z, lines));
-      else if (entry) shots.push(teaserShot(entry, lines));
-      else continue;
+      const entry = PARK_LAYOUT.entries.get(place);
+      if (!entry) continue;
+      shots.push(teaserShot(entry, lines));
       first = false;
     }
     shots.push(closerShot(fountain.x, fountain.z, CLOSER_LINES));
@@ -445,21 +441,6 @@ function teaserShot(entry: PlacedEntry, lines: readonly string[]): Shot {
       const sway = Math.sin(k * Math.PI) * 0.12;
       eye.set(entry.x + Math.sin(facing + sway) * d, 2.6, entry.z + Math.cos(facing + sway) * d);
       at.set(entry.entranceX, 1.2, entry.entranceZ);
-    },
-  };
-}
-
-/** The dust cloud's teaser: a dash across the plaza at ankle height. Faster than walking — the hint. */
-function dashShot(x: number, z: number, lines: readonly string[]): Shot {
-  const bearing = Math.PI * 0.75;
-  return {
-    ...spoken(lines, TEASER_SECONDS * 0.7),
-    fov: 50,
-    mystery: true,
-    pose(k, eye, at) {
-      const d = 30 - k * 22;
-      eye.set(x + Math.sin(bearing) * d, 0.45, z + Math.cos(bearing) * d);
-      at.set(x, 1.2, z);
     },
   };
 }
