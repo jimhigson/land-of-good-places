@@ -134,7 +134,7 @@ jobs:
             echo "::error::not every part of the gate succeeded: $bad (if 'parks' is among them, the 'Park N still accepted' job for the rejected seed says the clause and what to run)"
             exit 1
           fi
-          echo "Checks ok — every shard and the build succeeded, and this commit accepts all sixteen checked-in parks."
+          echo "Checks ok — every shard and the build succeeded, and this commit accepts every checked-in parks."
 
   # **This string is a required status check on `main`.** See the header.
   invariants:
@@ -159,4 +159,4 @@ jobs:
             echo "::error::not every part of the procgen gate succeeded: $bad (if 'parks' is among them, the 'Park N still accepted' job for the rejected seed says the clause and what to run)"
             exit 1
           fi
-          echo "Procgen invariants ok — every shard succeeded, and this commit accepts all sixteen checked-in parks."
+          echo "Procgen invariants ok — every shard succeeded, and this commit accepts every checked-in parks."

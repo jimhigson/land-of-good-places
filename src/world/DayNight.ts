@@ -283,6 +283,28 @@ const MOON_INTENSITY = 0.62;
  */
 const MOON_FILL_BOOST = 1.7;
 
+/** What the fireworks make of the sky while they last ({@link DayNight.setShowLook}). */
+export interface ShowLook {
+  /** The time of day drawn, 0..1 as the park's clock. */
+  time: number;
+  fogNear: number;
+  fogFar: number;
+  /** 0..1: how far the sky has gone from the clock's own to deep night all the way down. */
+  dark: number;
+  /** Light there always is on everything, so faces are never lost. */
+  fill: number;
+  /** The bursts' light on the park, 0..1, its colour, and which way it comes from. */
+  glow: number;
+  readonly glowColour: Color;
+  readonly from: Vector3;
+}
+
+/** The fireworks' night: deep indigo, a little lighter at the horizon, and never black. */
+const SHOW_SKY_TOP = new Color(0x070a20);
+const SHOW_SKY_BOTTOM = new Color(0x0e1433);
+/** How hard a burst shines on the park at its brightest. */
+const SHOW_LIGHT = 1.5;
+
 /**
  * Where {@link DayNight.applyNapNightSky} parks the moon on screen — a fixed
  * azimuth/altitude, not the real midnight moon's own position.
@@ -572,6 +594,20 @@ export class DayNight implements GameSystem {
   }
 
   /**
+   * **The sky for the fireworks** (`world/fireworks/`, issue #1043): while a
+   * look is set the park is drawn at its `time`, its sky `dark` as deep night and its
+   * haze pushed out to `fogNear`/`fogFar`, lit by `glow` of `glowColour`; the park's
+   * own clock stands still meanwhile, and `null` gives the park back exactly
+   * the evening — or morning — it had. The object is read every frame, so the
+   * show writes into one it keeps.
+   */
+  setShowLook(look: Readonly<ShowLook> | null): void {
+    this.showLook = look;
+  }
+
+  private showLook: Readonly<ShowLook> | null = null;
+
+  /**
    * Told once a frame by `World`, from `Hotel.isNapping`.
    *
    * PR #279's follow-up (Jim, 18 Aug 2026): *"while sleeping, the sky
@@ -641,7 +677,7 @@ export class DayNight implements GameSystem {
   }
 
   update(context: FrameContext): void {
-    if (!this.paused) {
+    if (!this.paused && !this.showLook) {
       this.time += context.dt / DAY_LENGTH_SECONDS;
       while (this.time >= 1) {
         this.time -= 1;
@@ -662,7 +698,8 @@ export class DayNight implements GameSystem {
     this.ambientLight.visible = !this.indoors;
 
     if (!this.indoors) {
-      this.applyLook(this.time);
+      this.applyLook(this.showLook?.time ?? this.time);
+      if (this.showLook) this.applyShowLook(this.showLook);
       this.followPlayer(context.playerPosition);
     } else {
       // The sky-only exception to "nothing about the look changes indoors" —
@@ -967,6 +1004,7 @@ export class DayNight implements GameSystem {
 
     this.moonDirection.copy(this.sunDirection).negate();
     this.moonLight.position.copy(this.moonDirection).multiplyScalar(120);
+    this.moonLight.color.setHex(PALETTE.moon);
     this.moonLight.intensity = moonStrength;
 
     // The fill sits opposite whichever of the two is actually lighting the
@@ -1023,6 +1061,31 @@ export class DayNight implements GameSystem {
       // night — see `fitFogTo`.
       this.noteFog(fog, 1 - clockNight);
     }
+  }
+
+  /** The fireworks' own sky, haze and light, over the look just applied — see {@link setShowLook}. */
+  private applyShowLook(look: Readonly<ShowLook>): void {
+    // Deep night right down to the horizon, stars and all.
+    const uniforms = this.sky.uniforms;
+    (uniforms.uTopColour as { value: Color }).value.lerp(SHOW_SKY_TOP, look.dark);
+    (uniforms.uBottomColour as { value: Color }).value.lerp(SHOW_SKY_BOTTOM, look.dark);
+    (uniforms.uHorizonStrength as { value: number }).value *= 1 - look.dark;
+    const stars = uniforms.uStarStrength as { value: number };
+    stars.value = Math.max(stars.value, look.dark);
+    this.sky.setSpace(Math.max(this.spaceFactorValue, look.dark));
+    const fog = this.scene.fog;
+    if (fog instanceof Fog) {
+      fog.color.lerp(SHOW_SKY_BOTTOM, look.dark);
+      fog.near = Math.max(fog.near, look.fogNear);
+      fog.far = Math.max(fog.far, look.fogFar);
+      this.noteFog(fog, 0);
+    }
+    // The moon's light comes from where the bursts are instead, and takes their colour as each one goes.
+    this.moonLight.position.copy(look.from).multiplyScalar(120);
+    this.moonLight.color.setHex(PALETTE.moon).lerp(look.glowColour, look.glow * 0.75);
+    this.moonLight.intensity += look.glow * SHOW_LIGHT;
+    this.ambientLight.color.lerp(look.glowColour, look.glow * 0.35);
+    this.ambientLight.intensity += look.fill + look.glow * 0.22;
   }
 
   /**

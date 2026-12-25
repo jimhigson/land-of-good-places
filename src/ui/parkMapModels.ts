@@ -2,6 +2,7 @@ import { Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES } from '../core/constants';
 import { createCatBus } from '../world/entrance/catBus';
 import { createHotAirBalloon } from '../art/models/hotAirBalloon';
+import { createPicnicPiece } from '../art/models/picnicArea';
 import type { World } from '../world/World';
 import type { AnchorId } from '../world/anchors';
 import { renderModelIcon, type BatchedSources, type ModelIcon, type ModelIconView } from './modelIcon';
@@ -97,6 +98,8 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
         const balloon = createHotAirBalloon();
         return { root: balloon.root, view: PARK_VIEW, dispose: () => balloon.dispose() };
       }
+      // Its sign, with the bursts on it: the tables themselves are a few brown lines this small.
+      if (feature.id === 'fireworks') return { root: createPicnicPiece('sign'), view: { yaw: 0, pitch: MAP_PICTURE_PITCH }, dispose: keep };
       return live(world.coaster.group.getObjectByName('skyCruiser:station'));
     case 'fountain':
       return live(world.fountain.group);

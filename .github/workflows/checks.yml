@@ -203,6 +203,13 @@ jobs:
         # `check:served-keeb-kerb` from 9 (4m16s on 49128913452; 9 itself was
         # 15m14s there, but 23m38s on 49042969893 and 23m26s on 49069084053).
         #
+        # **There is no 21 since 25 Dec 2026** (eight parks, not sixteen): the
+        # taps on open ground are two shares of four parks, `-1` in 10 (where
+        # `-3` was) and `-2` in 8 as before, so 19 lost `-4`; and
+        # `check:served-keeb-kerb`, all that was left in 21, went to the end of
+        # 17, the lightest shard on three green runs (6m24s-9m59s: 50546438701,
+        # 50552776057, 50567621313).
+        #
         # 19 is the back half of what was shard 4, from `check:labels` on
         # (11 Dec 2026). Under the Rapier engine (#891) `check:hotel` went from
         # 2m49s (48019962858) to 21m26s (48815241479), and 4 ran out its 26m25s
@@ -216,7 +223,7 @@ jobs:
         # on 48019962858. Pruned, `check:hotel` still took 991 s on
         # 48842264206 and shard 4 22m52s, so `check:library` (5 min there)
         # went to the end of 7 (6 min on the same run).
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

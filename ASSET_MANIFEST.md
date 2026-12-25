@@ -188,6 +188,7 @@ question asked is whether the bytes still match.
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
+| `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
@@ -1693,6 +1694,36 @@ Totals: 19 812 triangles; 142 KB of GLB, 85 KB gzipped.
 kind, `<kind>-front.png` and `<kind>-three-quarter.png`, in three colour
 combinations on a stand-in of her bald head. `lineup-game-angle.png` shows all
 three kinds in their own colours from about the game camera's angle.
+
+### 59 — The slide's steps (`src/art/models/slideSteps.ts`, `art/sculta/slide_steps.sculta`)
+
+Playground slide steps from the castle's roof up to where the ginormous slide
+starts (#1045): two stringers with treads let into them, handrails both sides,
+and a small railed platform on two poles. A kit, because each park's slide
+starts at its own height (2.9 to 5.7 m over the roof): the stringers and rails
+are drawn 2 m high with no vertex in the middle of their slope, and
+`createSlideSteps` lengthens them there, then repeats the tread, the baluster
+and the pole. The same builder stands them on the castle in the park and in the
+roof garden, at `src/world/slide/steps.ts`'s one height. Sizes:
+`src/world/slide/stepsSize.ts`. The flight is solid as its hull, a smooth slope.
+
+### 60 — The fireworks' picnic area, authored in Sculta (`src/art/models/picnicArea.ts`)
+
+Jim, 25 December 2026: *"in a new outside seated area with picknic benches,
+which is used to trigger the fireworks."* Seven pieces in one file, laid out by
+`src/world/fireworks/picnicPlan.ts`: the picnic **table** with its two benches,
+the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
+**sign** (three bursts on a night-blue board), the **rockets** in their crate
+(also the picture on the "Watch Fireworks" prompt), the striped **rug** and the
+**basket**.
+
+- Source: `art/sculta/picnic_area.sculta`; build with `pnpm run sculpt:picnic-area`,
+  which writes `src/art/assets/picnicArea.glb`, `picnicAreaGlb.ts` and the render
+  `art/renders/picnic-area.png`. Colours by name in `picnicAreaStyles.ts`.
+- Every node is solid with a shape of its own (`PicnicArea.ts`' `SOLIDS`), but the
+  rug: a rug is cloth on the grass, and she stands on it.
+- Normals are split at hard edges, so each mesh asks for a joined rainbow outline
+  (`userData.smoothShell`).
 
 ---
 

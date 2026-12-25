@@ -1,6 +1,6 @@
 name: Every seed builds
 
-# Builds seeds 0–15 through the real `check:park`, one process each, and
+# Builds every supported seed (`SUPPORTED_PARK_SEEDS`) through the real `check:park`, one process each, and
 # ratchets against `scripts/every-seed-builds-baseline.mts`: today's unbuilt
 # seeds by class, keyed on seed number. Red if a further seed stops building,
 # red if a seed starts building without the baseline being re-taken, red on an
@@ -12,7 +12,7 @@ name: Every seed builds
 # ## Why this is its own workflow rather than a step in `checks.yml`
 #
 # The same reason as `swept-bus.yml` and `coplanar.yml`: `checks.yml` last ran
-# 25m56s against its own 30-minute cap, and this builds sixteen parks. A job
+# 25m56s against its own 30-minute cap, and this builds every park (sixteen then, eight since 25 Dec 2026). A job
 # killed by `timeout-minutes` reports as `cancelled` — nothing goes red — which
 # is how a deploy was lost on 29 August.
 #
@@ -28,7 +28,7 @@ name: Every seed builds
 # Before the boundary-distance fix of the same day the same sweep was
 # **1538 s** — past this cap, which is what was actually happening when CI
 # reported `cancelled` at 24m57s with seed 7 unfinished. If this job starts
-# approaching the cap again, profile before adding minutes: last time 80.7% of
+# approaching the cap again (seed 7 was retired on 25 Dec 2026), profile before adding minutes: last time 80.7% of
 # the whole solve was one call site.
 #
 # ## This must be made a required status check on `main`

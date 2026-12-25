@@ -52,6 +52,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // …and jumping out of it under a parachute (Jim, 21 Dec 2026): boarded the
   // same way, then out she jumps on her own once it is up over the park.
   '/parachute': 'hotAirBalloonJump',
+  // The fireworks (issue #1043): straight into the show, and stood in the
+  // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
+  '/fireworks': 'fireworks',
+  '/picnic': 'fireworksPicnic',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen
@@ -63,6 +67,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // without first going and catching animals in the roof garden. Three are
   // granted and four ride — she starts with one from the character creator.
   '/slide-with-pets': 'ginormousSlideWithPets',
+  // The steps up to the slide's start, on the castle's roof garden (#1045):
+  // stood beside their foot, to look at and walk up. `Building.requestSlideSteps`.
+  '/slide-steps': 'slideSteps',
   // The Land Hotel's lobby (#236) — not a ride at all, but exactly the same
   // QA problem the slide had: reaching it means a walk across the park on a
   // layout that is different on every seed. Drops her just inside the front

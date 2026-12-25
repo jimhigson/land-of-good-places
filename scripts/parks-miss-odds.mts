@@ -9,7 +9,7 @@
  * accepted restart inside the job's `timeout-minutes`. Whether it does is a
  * matter of chance — each restart is an independent draw that the acceptance
  * measures pass with probability `p` — so "it went green" says little. This
- * prints the probability, per cold run, that some seed of the sixteen misses:
+ * prints the probability, per cold run, that some supported seed misses:
  *
  * - **one runner per seed** (the layout before #708): restarts in order, four
  *   lanes at a time, until one is accepted or the job's clock runs out —
@@ -22,6 +22,7 @@
  * `p` is taken at the **lower end** of what was measured, so the odds printed
  * are pessimistic. The inputs are below, each with where it was measured.
  */
+import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 
 /**
  * Share of attempts accepted (build failures count as rejections): 30 of
@@ -59,7 +60,7 @@ const ACCEPTED_S = [
 
 /** The job's `timeout-minutes` (60), less ~4 minutes of checkout, install and the proof. */
 const CLOCK_S = 56 * 60;
-const SEEDS = 16;
+const SEEDS = SUPPORTED_PARK_SEEDS.length;
 const LANES = 4;
 const BLOCK_SIZE = 4;
 const STAGE_A_BLOCKS = 2;

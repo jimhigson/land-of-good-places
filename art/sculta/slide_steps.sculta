@@ -1,0 +1,54 @@
+# The steps up to the top of the ginormous slide, in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Jim, 25 Dec 2026: "put classic slide stairs (modelled) to get up to the start,
+# on the top of the castle".
+#
+# Not run on its own: `scripts/build-slide-steps.mts` puts the sizes in front of
+# it, from `src/world/slide/stepsSize.ts`.
+#
+# Kit pieces, because every park's slide starts at its own height:
+# - stringers and rails are drawn for a flight MODEL_RISE high, with no vertex in
+#   the middle of their slope, so the game lengthens them by moving everything
+#   below the middle further down the same slope, their ends keeping their shape;
+# - one tread, one baluster and one metre of pole, which the game repeats.
+#
+# Origin: the middle of the platform's front edge, on its top. `a` is metres
+# behind that edge and `h` metres over it. Sculta is Z-up and the .glb is Y-up
+# ([x, z, -y]), so behind (the game's -Z) is +Y here.
+
+R = MODEL_RISE
+P = PLATFORM_L
+W = HALF_W
+
+# A section in (a, h), run across from x0 to x1.
+def side(section, x0, x1) = extrude2d(section, x0, x1) | rot(90, 0, 0) | rot(0, 0, 90)
+
+# Two boards the treads are let into. The top edge runs from the floor to the
+# platform, so the flight's hull is the smooth slope she walks up.
+# Its top end is a tongue run TONGUE into the platform's slab, sloping down from
+# the slab's top edge, so it shares no plane with the slab's end or top.
+TONGUE = 0.08
+_board = [(P, 0), (P + R, -R), (P + R - STRINGER_D, -R), (P - TONGUE, TONGUE - STRINGER_D), (P - TONGUE, -TONGUE)]
+stringers = side(_board, -W, -W + STRINGER_T) | add(side(_board, W - STRINGER_T, W))
+
+# The platform: a slab with a round front that tucks under the chute's floor.
+# SLAB_IN narrower a side than the boards, so their outsides are not one plane.
+SLAB_IN = 0.02
+platform = box(2 * (W - SLAB_IN), P, PLATFORM_T, at=(0, P / 2, 0), z0=-PLATFORM_T) | add(cyl(1, PLATFORM_T, segs=36, z0=-PLATFORM_T) | scale(W - 2 * SLAB_IN, LIP, 1))
+
+# A loop of tube each side: along the platform, down the slope, round at the
+# foot and back up as the lower rail.
+def loop(x) = tube([(x, 0.16, LOW), (x, 0.08, LOW + 0.08), (x, 0.06, LOW + 0.20), (x, 0.06, RAIL - 0.16), (x, 0.09, RAIL - 0.05), (x, 0.20, RAIL), (x, P - 0.16, RAIL), (x, P + 0.12, RAIL - 0.12), (x, P + R, RAIL - R), (x, P + R + 0.10, RAIL - R - 0.12), (x, P + R + 0.10, RAIL - R - 0.26), (x, P + R, LOW - R)], r=0.042) | add(tube([(x, 0.12, LOW), (x, P - 0.10, LOW), (x, P + 0.10, LOW - 0.10), (x, P + R + 0.02, LOW - R - 0.02)], r=0.036))
+rails = loop(-W + STRINGER_T / 2) | add(loop(W - STRINGER_T / 2))
+
+# A tread: its nose at a = 0, its top at h = 0, let 1 cm into each stringer:
+# short of the uprights, whose ends would otherwise lie on its underside on some parks.
+tread = box(2 * (W - STRINGER_T) + 0.02, 0.28, TREAD_T, at=(0, -0.14, 0), z0=-TREAD_T)
+
+# An upright under the handrail, from just inside the stringer.
+baluster = cyl(0.032, RAIL + 0.06, segs=12, z0=-0.06)
+
+# A metre of pole, along its own up.
+pole = cyl(0.06, 1, segs=14, z0=0)
+# And the foot it stands on.
+pole_foot = cyl(0.13, 0.05, segs=18, z0=0) | bevel(top_rim, 0.02)

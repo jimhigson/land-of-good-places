@@ -3,10 +3,10 @@
  * how hard each one had to try.**
  *
  * ```
- * pnpm run accept:parks -- 0-15                 # the shipped seeds
+ * pnpm run accept:parks -- 0 1 5 6 10 11 13 15   # the shipped seeds
  * pnpm run accept:parks -- 1000-1099 --out r.json
  * LGP_LANES=3 pnpm run accept:parks -- 3,6,15
- * pnpm run accept:parks -- 0-15 --fresh        # ignore the verdict cache
+ * pnpm run accept:parks -- 5 --fresh           # ignore the verdict cache
  * ```
  *
  * For each seed, `acceptPark` (`scripts/lib/acceptedPark.mts`) tries restart
@@ -48,7 +48,7 @@ const outAt = argv.indexOf('--out');
 const out = outAt >= 0 ? argv[outAt + 1] : undefined;
 const seeds = parseSeeds(argv.filter((a, i) => !a.startsWith('--') && !(outAt >= 0 && i === outAt + 1)));
 if (seeds.length === 0) {
-  console.error('accept:parks: name some seeds, e.g. 0-15');
+  console.error('accept:parks: name some seeds, e.g. 5 or 0-15');
   process.exit(2);
 }
 const lanes = Math.max(1, Math.min(Number(process.env['LGP_LANES'] ?? 3), cpus().length));

@@ -12,7 +12,7 @@ import {
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
-import { SLIDE_PLAN } from '../slide/plan';
+import { ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint } from '../slide/steps';
 import { interiorMaterial, softMaterial } from './parts';
 import { markSolidInstances } from './solidMarks';
 import {
@@ -30,6 +30,9 @@ import {
   TOILET_DECK,
   TOILET_ROOM,
   TOP_DECK,
+  TRAMPOLINE_RADIUS,
+  TRAMPOLINE_X,
+  TRAMPOLINE_Z,
   onPlate,
   shopHasForecourt,
   shopLocalToBuilding,
@@ -361,6 +364,7 @@ export function deckBenchSpots(deck: number, blocked: readonly KeepOut[], isRoof
     if (!insideInterior(x + 1.4, z) || !insideInterior(x - 1.4, z)) continue;
     if (!insideInterior(x, z + 1.4) || !insideInterior(x, z - 1.4)) continue;
     if (blocked.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius)) continue;
+    if (isRoof && Math.hypot(x - TRAMPOLINE_X, z - TRAMPOLINE_Z) < TRAMPOLINE_RADIUS + 1.6) continue;
     if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 5)) continue;
     spots.push({ x, z, yaw: rng.pick([0, Math.PI / 2]) });
   }
@@ -573,9 +577,14 @@ export function keepOutsFor(deck: number): KeepOut[] {
     // grown-up who waits to come down it with you.
     blocked.push(
       { x: ROOF_PAVILION_X, z: ROOF_PAVILION_Z, radius: 8 },
-      { x: SLIDE_PLAN.entryX, z: SLIDE_PLAN.entryZ, radius: 5 },
       { x: GROWN_UP_X, z: GROWN_UP_Z, radius: 4 },
     );
+    // The slide's steps, from under the platform to where she starts up them,
+    // with the paving beside them.
+    for (let behind = 0; behind < stepsFootBehind(ROOF_SLIDE_STEPS) + 1; behind += 1.5) {
+      blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, behind), radius: 2.6 });
+    }
+    blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, stepsFootBehind(ROOF_SLIDE_STEPS) + 1), radius: 3 });
     // **The four corner turrets** (#462). Solid stone standing on the plate's
     // own corners, so the grass, the planting troughs and the bench scatter all
     // have to know where they are — three consumers, one list, asked of

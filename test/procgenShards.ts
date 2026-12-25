@@ -14,53 +14,50 @@
  * runner) and ran out of its 22m30s watchdog while shards 2-4 finished in two
  * minutes. So the files are placed by **measured** time.
  *
- * ## The measurements this placement is from (CI run 37291095907 and 37288828956)
+ * ## The measurements this placement is from
  *
- * Wall time on a runner, each file alongside its shard-mates:
+ * CI runs 50546438701, 50552776057 and 50567621313 (19-20 Dec 2026, sixteen
+ * seeds over six shards), each file alongside its shard-mates:
  *
- * - `store/wild-pets-catch` ~11 min (it builds a park at import);
- * - `scatterDecoupling-canonical` — one park build, baseline and bowed at
- *   once: ~5.5-8 min (was two of these back to back);
- * - `scatterDecoupling-seed12` — ~3.5-4.5 min, its control alongside (now
- *   `scatterDecoupling-seed15`, #946: not yet timed on a runner);
- * - each `seed-N` 50-85 s of test time, about three at a time per runner;
- * - `railRaceRoadBounded`, `railRaceRefusals` ~15 s; the rest milliseconds.
+ * - each `seed-N` 2.5-5 min, about three at a time per runner; a shard of
+ *   four seeds and every small file took 4m50s-7m50s;
+ * - `scatterDecoupling-canonical` beside two seeds: 5m20s-6m50s for the shard;
+ * - `scatterDecoupling-seed15` beside two seeds: 4m13s-5m13s for the shard;
+ * - `railRaceRoadBounded`, `railRaceRefusals` 35-70 s each; the rest 11 s or
+ *   less (`store/wild-pets-catch`, once ~11 min, is under 2 s now).
  *
- * So each heavy file gets a shard with only two seeds beside it, and the
- * remaining seeds share three shards. **When a file gets slow, move it here
- * and say what you measured** — the shard job's log prints each file's time.
+ * Eight seeds since 25 Dec 2026, so three shards of those same shapes, all far
+ * inside the job's 25 minutes. **When a file gets slow, move it here and say
+ * what you measured** — the shard job's log prints each file's time.
  */
 export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
-  // 1 — the slowest file, ~11 min
-  [
-    'test/store/wild-pets-catch.test.ts',
-    'test/procgen/seed-7.test.ts',
-    'test/procgen/seed-1.test.ts',
-    'test/attemptError.test.ts',
-    'test/attemptStages.test.ts',
-  ],
-  // 2 — the canonical park, built twice at once
+  // 1 — the canonical park, built twice at once, and two seeds
   [
     'test/procgen/scatterDecoupling-canonical.test.ts',
-    'test/procgen/seed-13.test.ts',
-    'test/procgen/seed-9.test.ts',
-    'test/coplanar/sweepControls.test.ts',
-    'test/coSolve.test.ts',
+    'test/procgen/seed-6.test.ts',
+    'test/procgen/seed-11.test.ts',
+    'test/railRaceRoadBounded.test.ts',
+    'test/railRaceRefusals.test.ts',
   ],
-  // 3 — seed 15 built twice and the control park, at once
+  // 2 — seed 15 built twice and the control park, at once, and two seeds
   [
     'test/procgen/scatterDecoupling-seed15.test.ts',
+    'test/procgen/seed-0.test.ts',
+    'test/procgen/seed-1.test.ts',
+    'test/store/wild-pets-catch.test.ts',
+  ],
+  // 3 — four seeds, and everything that takes seconds or less
+  [
+    'test/procgen/seed-5.test.ts',
     'test/procgen/seed-10.test.ts',
+    'test/procgen/seed-13.test.ts',
     'test/procgen/seed-15.test.ts',
+    'test/attemptError.test.ts',
+    'test/attemptStages.test.ts',
+    'test/coplanar/sweepControls.test.ts',
+    'test/coSolve.test.ts',
     'test/deterministicMath.test.ts',
     'test/geo/claimSurface.test.ts',
-  ],
-  // 4
-  [
-    'test/procgen/seed-14.test.ts',
-    'test/procgen/seed-6.test.ts',
-    'test/procgen/seed-2.test.ts',
-    'test/railRaceRoadBounded.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
     // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
@@ -68,13 +65,6 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
-  ],
-  // 5
-  [
-    'test/procgen/seed-4.test.ts',
-    'test/procgen/seed-11.test.ts',
-    'test/procgen/seed-0.test.ts',
-    'test/railRaceRefusals.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/wheel-zoom.test.ts',
     'test/adaptiveResolution.test.ts',
@@ -88,13 +78,6 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/season.test.ts',
     'test/parkSolveBounded.test.ts',
     'test/parkSolveNudge.test.ts',
-  ],
-  // 6
-  [
-    'test/procgen/seed-12.test.ts',
-    'test/procgen/seed-8.test.ts',
-    'test/procgen/seed-5.test.ts',
-    'test/procgen/seed-3.test.ts',
     'test/geo/boundaryDistance.test.ts',
     'test/procgen/acceptedPark.test.ts',
     'test/procgen/gridAxes.test.ts',

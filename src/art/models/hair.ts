@@ -123,11 +123,11 @@ export const CROWD_HAIR_STYLES: readonly HairStyle[] = HAIR_STYLES.filter(
 
 /**
  * What a child whose hat is not her own choice has under it: her own style,
- * unless it is one no hat fits over (`HairPart.hideUnderHat`: the Mohican),
- * and then short hair. For the December crowd, who are all in Santa hats.
+ * unless it is one that would come out through the hat (the Mohican's crest,
+ * the spiky style's spikes), and then short hair. For the December crowd, who are all in Santa hats.
  */
 export function styleUnderHat(style: HairStyle): HairStyle {
-  return style === 'mohican' ? 'short' : style;
+  return style === 'mohican' || style === 'spiky' ? 'short' : style;
 }
 
 /**
