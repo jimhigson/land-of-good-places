@@ -18,11 +18,14 @@ import {
   type Object3D,
   type PerspectiveCamera,
   type Scene,
+  type ShaderMaterial,
   type WebGLRenderer,
 } from 'three';
+import { ICON_LINE_EM } from '../core/icons';
 import { PALETTE } from '../core/palette';
 import { disposeTree, isOutlineMesh, markShared, toonMaterial } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
+import { wearInkHull } from './inkHull';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 
 /**
@@ -56,6 +59,8 @@ const BALLOON_WIDTH = 0.5;
 const BALLOON_TOP = 0.9;
 /** Where a thing stands, back from the opening. */
 export const STAND_Z = -CUBBY_DEPTH * 0.48;
+/** How much longer a line on the opening is than the same line drawn back where a thing stands, at most. */
+const STAND_SHRINKS = 1 - STAND_Z / CUBBY_CAMERA_DISTANCE;
 /** Its resting turn: three-quarters to the viewer, which reads better than flat-on. */
 export const REST_YAW = -0.42;
 /** The gentle idle sway either side of that, and how fast. */
@@ -71,6 +76,12 @@ export const HOP_HEIGHT = 0.12;
  */
 export const SECRET_EMOJI_SIZE = 0.4;
 
+/**
+ * The ink line round a thing she has found, as a fraction of the opening: a
+ * drawn icon's, at the size the drawings in the spaces beside it are.
+ */
+export const HULL_LINE = ICON_LINE_EM * SECRET_EMOJI_SIZE;
+
 /** The one flat colour of a thing not found yet, standing in its space. */
 export const SHADOW_COLOUR = 0x8f7a86;
 
@@ -79,6 +90,8 @@ export interface CubbyThing {
   readonly handle: AssetHandle;
   /** Turns the thing about its own middle. */
   readonly pivot: Group;
+  /** Frees its ink line, if it has one. */
+  readonly freeInk: (() => void) | null;
 }
 
 /** Puts a camera where a cubby's stands: square on to the opening, which fills its view. */
@@ -104,14 +117,15 @@ export function addCubbyLights(scene: Scene): void {
 
 /**
  * The model for a cubby, sized and centred to stand in it — `null` for a
- * thing with no model (a secret), `'wait'` while its body loads. Given a
- * `disguise`, that is put on its body: {@link silhouette} on the shelf,
- * {@link GreyedOut} when it is brought up front.
+ * thing with no model (a secret), `'wait'` while its body loads. One she has
+ * found wears the icons' ink line: `dress` is that line's material. One she has
+ * not has no line; its `dress` is the disguise put on its body: {@link silhouette}
+ * on the shelf, {@link GreyedOut} when it is brought up front.
  */
-export function buildCubbyThing(thing: ShelfThing, disguise: ((root: Object3D) => void) | null): CubbyThing | null | 'wait' {
+export function buildCubbyThing(thing: ShelfThing, dress: ShaderMaterial | ((root: Object3D) => void)): CubbyThing | null | 'wait' {
   const handle = shelfModel(thing);
   if (handle === null || handle === 'wait') return handle;
-  disguise?.(handle.root);
+  if (typeof dress === 'function') dress(handle.root);
 
   // Measured at rest and unturned, then scaled so the biggest way it goes
   // fits the space: a sticker sheet and a puff stand the same size here, the
@@ -138,16 +152,21 @@ export function buildCubbyThing(thing: ShelfThing, disguise: ((root: Object3D) =
   }
   fit.add(handle.root);
 
+  const freeInk = typeof dress === 'function' ? null : wearInkHull(handle.root, dress);
+
   const pivot = new Group();
   pivot.position.z = STAND_Z;
   const base = new Group();
+  // Up off the shelf by its line, which the shelf would hide under its feet.
+  if (freeInk) base.position.y = HULL_LINE * STAND_SHRINKS;
   base.add(fit);
   pivot.add(base);
-  return { handle, pivot };
+  return { handle, pivot, freeInk };
 }
 
 /** Throws away a model {@link buildCubbyThing} built. */
-export function disposeCubbyThing(handle: AssetHandle): void {
+export function disposeCubbyThing({ handle, freeInk }: CubbyThing): void {
+  freeInk?.();
   if (handle.dispose) handle.dispose();
   else disposeTree(handle.root);
 }
@@ -246,8 +265,8 @@ export class GreyedOut {
     this.ink.color.copy(this.inkGrey).lerp(this.shadow, amount);
   }
 
-  /** Compiles both, for each kind of mesh a model is made of, under `scene`'s lights. */
-  async warm(renderer: WebGLRenderer, camera: PerspectiveCamera, scene: Scene): Promise<void> {
+  /** Compiles both, and the ink line of a thing she has found, for each kind of mesh a model is made of, under `scene`'s lights. */
+  async warm(renderer: WebGLRenderer, camera: PerspectiveCamera, scene: Scene, ink: ShaderMaterial): Promise<void> {
     const box = new BoxGeometry();
     const all = new Group();
     const instanced = [this.body, this.ink].map((material) => new InstancedMesh(box, material, 1));
@@ -267,7 +286,9 @@ export class GreyedOut {
       skinned.bind(skeleton);
       all.add(skinned);
     }
+    const freeInk = wearInkHull(all, ink);
     await renderer.compileAsync(all, camera, scene);
+    freeInk();
     for (const mesh of instanced) mesh.dispose();
     skeleton.dispose();
     figure.dispose();

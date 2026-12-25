@@ -6,4 +6,6 @@ Agent: Opus 5.6 (chosen by the Overseer; Jim asked for Opus). Branch `feat/input
 - `core/input/HoldZoom.ts`: the one speed for held zoom, read through `InputSystem.zoomStep(dt)` (real seconds).
 - `ParkMap.press/control/pressedOn/pickPointed`: focus, and the pointer for sticks and arrows.
 - `core/input/Screens.ts`: everything made of buttons; a panel does `screens.add({...})` once. `screenLoop.ts` reads the controls until `Game.start`. `ui/NameKeyboard.ts` spells a name.
-- Next: part 2 (audit rows, controller start-of-game first), 3 (looking around), 4 (the check). The brief is in the issue's comments.
+- `InputSystem.mouseInUse`: a mouse was the last thing used; on-screen buttons only a mouse needs show then (`ScreenControls.setRideEndVisible`).
+- F is the second chip, R the third (`takeOtherChipPress`).
+- Next: 2c, mouse-only hop, pause and leaving mini-games, and the raw listeners (`rideLook`, dodgems, water fight, Keeb-Kerb); then the rest of the audit, 3 (looking around), 4 (the check). The brief is in the issue's comments.

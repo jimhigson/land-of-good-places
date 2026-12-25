@@ -1,6 +1,8 @@
 import { Group, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
 import { isTouchDevice, pixelRatioCap } from '../core/device';
+import { inkHullMaterial, setHullLine } from './inkHull';
 import {
+  HULL_LINE,
   CUBBY_FOV,
   REST_YAW,
   SECRET_EMOJI_SIZE,
@@ -121,6 +123,8 @@ export class DexReveal {
   private readonly camera = new PerspectiveCamera(WIDE_FOV, 1, 0.05, 10);
   private readonly holder = new Group();
   private readonly grey = new GreyedOut();
+  /** The ink line of a thing she has found. The view is always {@link MARGIN} openings high. */
+  private readonly ink = inkHullMaterial();
 
   private phase: Phase = 'off';
   private item: RevealItem | null = null;
@@ -190,6 +194,7 @@ export class DexReveal {
     aimCubbyCamera(this.camera);
     this.scene.add(this.holder);
     addCubbyLights(this.scene);
+    setHullLine(this.ink, HULL_LINE, MARGIN);
   }
 
   /** True from the moment a thing is shown until it has landed in its space. */
@@ -210,7 +215,7 @@ export class DexReveal {
     if (this.warmed) return;
     this.warmed = true;
     this.renderer ??= this.createRenderer();
-    this.grey.warm(this.renderer, this.camera, this.scene).catch((error: unknown) => {
+    this.grey.warm(this.renderer, this.camera, this.scene, this.ink).catch((error: unknown) => {
       console.error('Cute-o-dex: the greyed-out look could not be compiled ahead.', error);
     });
   }
@@ -289,6 +294,7 @@ export class DexReveal {
   dispose(): void {
     this.stop();
     this.grey.dispose();
+    this.ink.dispose();
     this.renderer?.dispose();
     this.root.remove();
   }
@@ -331,7 +337,7 @@ export class DexReveal {
     if (this.model !== null && this.model !== 'wait') {
       this.holder.remove(this.model.pivot);
       this.grey.takeOff();
-      disposeCubbyThing(this.model.handle);
+      disposeCubbyThing(this.model);
     }
     this.model = 'wait';
   }
@@ -387,7 +393,7 @@ export class DexReveal {
 
     // The model, once it can be built.
     if (this.model === 'wait') {
-      this.model = buildCubbyThing(item.thing, item.hint === undefined ? null : this.grey.wear);
+      this.model = buildCubbyThing(item.thing, item.hint === undefined ? this.ink : this.grey.wear);
       if (this.model !== null && this.model !== 'wait') this.holder.add(this.model.pivot);
     }
 

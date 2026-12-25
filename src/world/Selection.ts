@@ -171,6 +171,7 @@ export class Selection implements GameSystem {
   private readonly ndc = new Vector2();
   private readonly scratchSphere = new Sphere();
   private readonly scratchPoint = new Vector3();
+  private readonly onScreen = new Vector3();
   /** What a ray must hit to pick a zone that names an object — `world/pickBox.ts` owns what that covers. */
   private readonly pickBoxes = new PickBoxes();
 
@@ -242,7 +243,7 @@ export class Selection implements GameSystem {
 
   /** True while the player is standing close enough to use the selection from here. */
   get inReach(): boolean {
-    return this.current !== null && this.withinReach(this.current);
+    return this.current !== null && (this.withinReach(this.current) || this.ridingInReach(this.current));
   }
 
   /**
@@ -300,6 +301,38 @@ export class Selection implements GameSystem {
     // tells a child her tap landed on the thing she aimed at.
     this.deps.flash(zone);
     return true;
+  }
+
+  /**
+   * On to the next thing she could use that way on the screen (`dy` is down), as
+   * a tap on it would: for a view of several things with a controller or the
+   * arrows (the keyring rack). With nothing chosen yet, the middle one.
+   */
+  step(dx: number, dy: number): void {
+    if (this.deps.blocked()) return;
+    const camera = this.camera.camera;
+    const from = this.sticky ? this.onScreen.set(this.sticky.x, this.sticky.y, this.sticky.z).project(camera) : this.onScreen.set(0, 0, 0);
+    const { x, y } = from;
+    let best: InteractZone | null = null;
+    let least = Infinity;
+    for (const zone of this.deps.zones()) {
+      if (zone.id === this.sticky?.id || !this.selectable(zone)) continue;
+      const at = this.onScreen.set(zone.x, zone.y, zone.z).project(camera);
+      if (Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
+      const ahead = this.sticky ? (at.x - x) * dx - (at.y - y) * dy : 0;
+      if (this.sticky && ahead <= 0.01) continue;
+      const off = this.sticky ? Math.abs((at.x - x) * dy) + Math.abs((at.y - y) * dx) : Math.hypot(at.x, at.y);
+      const cost = ahead + off * 2;
+      if (cost < least) {
+        least = cost;
+        best = zone;
+      }
+    }
+    if (!best) return;
+    this.sticky = best;
+    this.tapBaseline = this.proximity?.id ?? null;
+    this.pending = null;
+    this.deps.flash(best);
   }
 
   /**
@@ -465,16 +498,16 @@ export class Selection implements GameSystem {
   }
 
   /**
-   * Pad X: runs the **second** chip, only when two or more are showing — the
-   * same path as a press on that chip, so keyboard and touch are untouched.
+   * F, R or pad X: runs the chip that many after the first, if it is showing —
+   * the same path as a press on that chip.
    */
-  handleInteractSecondPress(): void {
+  handleOtherChipPress(after: 1 | 2): void {
     if (!this.lowShowing) this.notePress();
     if (this.deps.blocked() || !this.current) return;
     const primary =
       this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
-    const second = this.currentActions.find((action) => action !== primary);
-    if (second) this.commit(second);
+    const other = this.currentActions.filter((action) => action !== primary)[after - 1];
+    if (other) this.commit(other);
   }
 
   // -------------------------------------------------------------- internals

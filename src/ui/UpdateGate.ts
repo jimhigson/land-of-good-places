@@ -90,6 +90,8 @@ export class UpdateGate {
     if (event.target === this.button && (event.key === 'Enter' || event.key === ' ')) return;
     event.stopPropagation();
     event.preventDefault();
+    // E presses it too, as it presses everything else.
+    if (event.type === 'keydown' && event.code === 'KeyE' && !event.repeat) this.button.click();
   };
 
   /** Puts focus back if anything at all steals it. */

@@ -25,7 +25,12 @@ import { PALETTE } from './palette';
 
 const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
 
-const INK = hex(PALETTE.ink);
+/** The one line colour: the drawings', and the outline round every picture of a model (`ui/inkOutline.ts`). */
+export const INK = hex(PALETTE.ink);
+/** The line's thickness, in the drawings' 24 units… */
+const LINE = 1.6;
+/** …and as a share of the size a drawing is shown at, its `font-size`. */
+export const ICON_LINE_EM = LINE / 24;
 const SHINE = '#fffdf8';
 const CREAM = hex(PALETTE.buildingWall);
 const PINK = hex(PALETTE.markerPink);
@@ -56,7 +61,7 @@ const IRIS = hex(PALETTE.iris);
 /** A closed shape: filled, outlined. */
 const shape = (d: string, fill: string): string => `<path d="${d}" fill="${fill}"/>`;
 /** A line: no fill, in `stroke` (the ink by default). */
-const line = (d: string, stroke: string = INK, width = 1.6): string =>
+const line = (d: string, stroke: string = INK, width = LINE): string =>
   `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
 const disc = (cx: number, cy: number, r: number, fill: string): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`;
 const box = (x: number, y: number, w: number, h: number, r: number, fill: string): string =>
@@ -65,7 +70,7 @@ const box = (x: number, y: number, w: number, h: number, r: number, fill: string
 const dot = (cx: number, cy: number, r = 1): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${INK}" stroke="none"/>`;
 /** A fat stroke with an outline round it: a tail, a rainbow band, a snake. */
 const tube = (d: string, width: number, fill: string): string =>
-  `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${width + 3.2}"/><path d="${d}" fill="none" stroke="${fill}" stroke-width="${width}"/>`;
+  `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${width + LINE * 2}"/><path d="${d}" fill="none" stroke="${fill}" stroke-width="${width}"/>`;
 const oval = (cx: number, cy: number, rx: number, ry: number, fill: string): string =>
   `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}"/>`;
 
@@ -108,6 +113,14 @@ const DRAWINGS = {
     shape('M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500z', CREAM) +
     line('M9 4v13.500M15 6.500V20', INK, 1.400) +
     disc(17, 10.500, 1.800, RED),
+  // A photo with a white edge: somebody smiling, with the sky and the grass behind.
+  photo:
+    box(3, 2.500, 18, 19, 2, SHINE) +
+    box(5.300, 4.800, 13.400, 11.600, 1, SKY) +
+    disc(12, 10.800, 3.700, YELLOW) +
+    dot(10.600, 10.200, 0.700) +
+    dot(13.400, 10.200, 0.700) +
+    line('M10.200 12.100q1.800 1.700 3.600 0', INK, 1.200),
   pad:
     shape('M6.500 7.500h11a4.500 4.500 0 0 1 4.500 4.500v1.500a3.200 3.200 0 0 1-5.600 2.100L14.800 14H9.200l-1.600 1.600A3.200 3.200 0 0 1 2 13.500V12a4.500 4.500 0 0 1 4.500-4.500z', LILAC) +
     line('M7.500 10v4M5.500 12h4', INK, 1.500) +
@@ -436,7 +449,7 @@ export function iconSvg(name: IconName): string {
   if (svg === undefined) {
     svg =
       `<svg class="lgp-icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" ` +
-      `stroke="${INK}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
+      `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
     svgCache.set(name, svg);
   }
   return svg;
@@ -458,7 +471,7 @@ export function iconEl(name: IconName): HTMLElement {
 export function iconDataUrl(name: IconName, pixels = 96): string {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${pixels}" height="${pixels}" ` +
-    `stroke="${INK}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
+    `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 

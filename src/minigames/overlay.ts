@@ -245,7 +245,11 @@ export class MiniGameOverlay {
     return this.pointerHeld;
   }
 
-  /** One-shot: true once after the ✕ is pressed, then cleared. */
+  requestQuit(): void {
+    this.quitRequested = true;
+  }
+
+  /** One-shot: true once after {@link requestQuit}, then cleared. */
   takeQuitRequest(): boolean {
     const requested = this.quitRequested;
     this.quitRequested = false;

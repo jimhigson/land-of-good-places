@@ -1,22 +1,15 @@
 import { iconSvg } from '../core/icons';
-import { screens, workedBy } from '../core/input/Screens';
+import { screens } from '../core/input/Screens';
+import './nameKeyboard.css';
 
 /**
  * **Spelling a name with no keyboard**: big letters in ABC order, the order a
- * six-year-old knows, for a controller or a mouse.
+ * six-year-old knows, for a controller or a mouse. Its own chunk, fetched the
+ * first time it is asked for (`spellWithButtons.ts`).
  */
 const ROWS = ['ABCDEFG', 'HIJKLMN', 'OPQRSTU', 'VWXYZ-’'];
 
-/** Puts a button beside `input` that opens the letters, and opens them for a controller's A on `input` itself. */
-export function spellWithButtons(input: HTMLInputElement, over: HTMLElement): HTMLButtonElement {
-  const open = (): void => openLetters(input, over);
-  workedBy(input, { press: open });
-  const button = key('name-letters', 'Spell your name with buttons', 'ABC', open);
-  button.classList.remove('name-key');
-  return button;
-}
-
-function openLetters(input: HTMLInputElement, over: HTMLElement): void {
+export function openLetters(input: HTMLInputElement, over: HTMLElement): void {
   const root = document.createElement('div');
   root.className = 'name-keyboard';
   root.setAttribute('role', 'dialog');
