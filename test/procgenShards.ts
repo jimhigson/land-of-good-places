@@ -68,6 +68,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
+    // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
+    'test/parade/herWay.test.ts',
   ],
   // 5
   [

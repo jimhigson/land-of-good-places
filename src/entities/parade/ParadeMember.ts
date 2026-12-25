@@ -9,7 +9,8 @@ import { createParachutePack, type ParachutePackHandle } from '../../art/models/
 import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
-import { BUILDING_STEP_UP } from '../../core/constants';
+import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../core/constants';
+import { HerWay, type WayPoint } from './herWay';
 import type { ShopItem } from '../../world/building/shops/catalogue';
 import type { PetBedSpot } from '../../world/hotel/Hotel';
 import { BED_POSE_X, BED_POSE_Y, posedBox, sleepingBox } from '../../world/hotel/petBedFit';
@@ -125,6 +126,78 @@ const OUT_OF_BED_SECONDS = 10;
  */
 const ASIDE_PASSED = 2;
 
+/**
+ * **Out of her way before she gets there** — Jim, 21 Dec 2026: *"they should
+ * actively move out of the player's way when they are trying to walk past
+ * them, not merely stay as passive, and not always move behind - sometimes
+ * they should move away to get out of the player's way"*. See
+ * {@link ParadeMember.giveWay}. The switch is for an instrument to turn it off
+ * and watch the blocking come back (`measure:pets-give-way`); never off in the
+ * game. `potter` is the same for wandering about while she stands still.
+ */
+export const GIVE_WAY = { enabled: true, potter: true };
+/** How far clear of her way it goes when it steps aside, past the edge of her lane, metres. */
+const YIELD_ASIDE_MARGIN = 0.2;
+/** When it trots away instead: how far on along her way, and how far clear of her lane, metres. */
+const YIELD_AWAY_AHEAD = 1.3;
+const YIELD_AWAY_MARGIN = 0.55;
+/** How often a companion gets out of her way by trotting off ahead and aside rather than stepping straight aside, when there is time for either. */
+const YIELD_AWAY_SHARE = 0.4;
+/** The least time before she reaches it for a trot away to be worth starting, seconds: any less and straight aside is soonest. */
+const YIELD_AWAY_NEEDS = 0.45;
+/** With nowhere to go, it hops into her backpack once she is this close to reaching it, seconds. */
+const YIELD_BACKPACK_WITHIN = 0.45;
+/** The longest it keeps out of her way for one meeting, seconds: then it rejoins her line, and looks again. */
+const YIELD_LONGEST = 2.5;
+/** After she stops, it stays where it stood aside this long before it falls back in: she may be setting straight off again, seconds. */
+const YIELD_LINGER = 0.35;
+/**
+ * Where else it tries, when the spot it wanted will not do: metres further
+ * along her way, and further out from it. The spot first; then on, back, out.
+ */
+const YIELD_NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.5, 0],
+  [-0.4, 0],
+  [0, 0.6],
+  [0.5, 0.6],
+];
+/** Having found nowhere at all, it looks again after this long rather than every frame, seconds. */
+const YIELD_ASK_AGAIN = 0.1;
+/**
+ * **Pottering about while she stands still** — Jim, 21 Dec 2026: *"if the
+ * player is not moving it is fine for them to wonder around a bit"*. See
+ * {@link ParadeMember.potter}. She has stood this long before they start,
+ * seconds.
+ */
+const POTTER_AFTER = 1.2;
+/** The first wander of a stand is up to this long after that, each its own, so they never all set off at once, seconds. */
+const POTTER_FIRST_WAIT = 1.8;
+/** It stays near her: its middle no nearer hers than this, metres… */
+const POTTER_NEAREST = 1.3;
+/** …and no further than this (or than its own place in her line, if that is further), metres. */
+export const POTTER_REACH = 2.6;
+/** One wander is no longer than this, metres: a few steps, not a lap. */
+const POTTER_STRIDE = 1.8;
+/** It gives up on a wander that has not got there in this long, and rests where it is, seconds. */
+const POTTER_WALK_LONGEST = 3;
+/** At a spot it sniffs about for this long, and a while more at random, seconds. */
+const POTTER_SNIFF = 1.6;
+const POTTER_SNIFF_MORE = 2.6;
+/** It ambles: its follow spring this many times as slow as following her. */
+const POTTER_EASE = 3.5;
+/** How far its nose goes down to sniff, radians (see `TABLE_HEAD_DIP`). */
+const SNIFF_DIP = 0.32;
+/**
+ * **Back in behind her**: for this long after it last stood aside for her or
+ * pottered off her line, seconds, it may walk straight back to its place in
+ * the line ({@link ParadeMember.stepsBackTo}) rather than wait for a planned
+ * route — the mirror of the step it took off her line, proven the same way.
+ */
+const BACK_IN_SECONDS = 2;
+/** …when its place is no further than this, metres: a step or two, never across the park. */
+const BACK_IN_MOST = 5;
+
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
 
@@ -178,6 +251,20 @@ const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
 const _runUp = /* @__PURE__ */ new Vector3();
+const _meOnWay: WayPoint = { along: 0, off: 0, side: 1 };
+const _placeOnWay: WayPoint = { along: 0, off: 0, side: 1 };
+const _spotOnWay: WayPoint = { along: 0, off: 0, side: 1 };
+const _yieldAt = { x: 0, z: 0 };
+const _fitAt = /* @__PURE__ */ new Vector3();
+/** The order it tries ways out of hers: the soonest out first, and its own side before crossing her way to the far one. */
+const ASIDE_FIRST: readonly (readonly ['aside' | 'away', 1 | -1])[] = [['aside', 1], ['away', 1], ['aside', -1], ['away', -1]];
+const AWAY_FIRST: readonly (readonly ['aside' | 'away', 1 | -1])[] = [['away', 1], ['aside', 1], ['away', -1], ['aside', -1]];
+
+/** Where a companion may not go, by its feet and width: the railway (`Parade.keepOff`), or a spot she must be able to stand on (`Parade.keepStandSpotsClear`). */
+export type KeepOff = ((x: number, y: number, z: number, radius: number) => boolean) | null;
+export type KeepClear = ((x: number, z: number, radius: number) => boolean) | null;
+/** Another of her line is going to `(x, z)` already. */
+export type Taken = ((self: ParadeMember, x: number, z: number, radius: number) => boolean) | null;
 
 /** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
 const PLACE_FURTHEST = 3;
@@ -395,6 +482,45 @@ export class ParadeMember {
   private stuckFor = 0;
   /** Seconds left of walking back from a bed with no leash on distance ({@link OUT_OF_BED_SECONDS}). */
   private outOfBedFor = 0;
+  /**
+   * **Out of her way** ({@link giveWay}): how it is keeping out of it — `aside`
+   * a step off her way, `away` trotted off ahead and aside, `wait` holding
+   * still off it while its place in her line is in it — or `null`, following.
+   */
+  private yielding: 'aside' | 'away' | 'wait' | null = null;
+  /**
+   * Why the last spot it weighed getting out of her way to, or pottering to,
+   * would not do (`''` when it would): for `measure:pets-give-way`, which
+   * tallies it whenever a pet has nowhere and hops into her backpack.
+   */
+  refused = '';
+  /** Seconds left in which it may step straight back in behind her ({@link BACK_IN_SECONDS}). */
+  private backIn = 0;
+  /** Seconds before it looks again for somewhere out of her way, having found nowhere ({@link YIELD_ASK_AGAIN}). */
+  private yieldAskIn = 0;
+  /** Where it is keeping out of her way. */
+  private readonly yieldSpot = new Vector3();
+  /** Seconds left of this meeting at most ({@link YIELD_LONGEST}), and of lingering once she stops ({@link YIELD_LINGER}). */
+  private yieldFor = 0;
+  private yieldLinger = 0;
+  /**
+   * **Pottering about while she stands still** ({@link potter}): `rest` at a
+   * spot (sniffing, or looking about), `walk` ambling to the next, `off`
+   * following her.
+   */
+  private pottering: 'off' | 'rest' | 'walk' = 'off';
+  private readonly potterSpot = new Vector3();
+  private potterWait = 0;
+  /** Nose down at a spot, sniffing (the head's pose). */
+  private sniffing = false;
+  /** Its spring's time, times this: {@link POTTER_EASE} while it ambles, else 1. */
+  private ease = 1;
+  /**
+   * **Its own stream of choices** — which way it gets out of her way, where it
+   * potters to — seeded by its uid, so a companion's choices are its own and a
+   * run of the game (or of a check) is the same run every time.
+   */
+  private readonly choose: () => number;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -574,6 +700,7 @@ export class ParadeMember {
     // Stagger the first joyful face so eight toys do not all beam at once.
     this.joyCountdown = 2 + Math.random() * 7;
     this.root.scale.setScalar(0.001);
+    this.choose = choiceStream(uid);
   }
 
   /**
@@ -1110,6 +1237,289 @@ export class ParadeMember {
     this.waitingForRoom = true;
     this.roomAskIn = ROOM_ASK_SECONDS;
     this.body?.setEnabled(false);
+    this.stopYielding();
+    this.stopPottering();
+    this.backIn = 0;
+  }
+
+  /** Following again: not keeping out of her way. */
+  private stopYielding(): void {
+    if (this.yielding) this.backIn = BACK_IN_SECONDS;
+    this.yielding = null;
+    this.yieldFor = 0;
+    this.yieldLinger = 0;
+  }
+
+  /** Following again: not pottering about. */
+  private stopPottering(): void {
+    if (this.pottering !== 'off') this.backIn = BACK_IN_SECONDS;
+    this.pottering = 'off';
+    this.sniffing = false;
+    this.ease = 1;
+  }
+
+  /** Whether it can be asked to keep out of her way, or potter about: out in the world, walking, and following her. */
+  private get followingFree(): boolean {
+    return this.body !== null && this.body.enabled && this.placedYet && !this.waitingForRoom && !this.flying && !this.leaving && !this.riding && !this.bed && !this.table;
+  }
+
+  /**
+   * **Gets out of her way before she gets there** — Jim, 21 Dec 2026: *"they
+   * should actively move out of the player's way when they are trying to walk
+   * past them, not merely stay as passive, and not always move behind -
+   * sometimes they should move away to get out of the player's way"*.
+   *
+   * `way` is where she is about to walk ({@link HerWay}: her tap route, or her
+   * stick straight on, about a second of it). When its body is in her lane
+   * ahead — her width, its width and a little either side of that way — it
+   * picks somewhere off it, once for the meeting, and goes there now rather
+   * than waiting to be walked into:
+   *
+   * - **aside**: straight off her way on the side it is already on, the
+   *   soonest out of it;
+   * - **away**: off ahead of her and aside, trotting clear — taken some of the
+   *   time ({@link YIELD_AWAY_SHARE}) when there is time for it, so the line
+   *   does not always do the same thing;
+   * - the far side of her way, either of those, only when its own side has no
+   *   room — crossing in front of her is the long way out;
+   * - nowhere at all, and she is all but on it: into her backpack, out again
+   *   at its place once she has gone by (as {@link stepAside} does once she
+   *   has walked into it).
+   *
+   * A spot is somewhere its body stands, on its own floor, off the railway
+   * (`keepOff`), off every spot she must be able to stand on (`keepClear`:
+   * a doorway, a ride's stand spot, a seat), off where another of her line is
+   * going (`taken`), and a straight walk from where it is.
+   *
+   * And while its **place in her line** is in her lane — she has turned back
+   * along it, so the line behind her is folded under her feet — it holds
+   * where it is, off her way, rather than walking into it to get there.
+   *
+   * It keeps out of her way until she has gone by it and its place is behind
+   * her, then follows again; {@link stepAside} stays as the rule for being
+   * walked into anyway (a child of the crowd, a turn too sudden for this).
+   * Called after its place is aimed and before {@link stepAside}.
+   */
+  giveWay(dt: number, way: HerWay, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): void {
+    const body = this.body;
+    if (!GIVE_WAY.enabled || !body || !this.followingFree) {
+      if (this.yielding) this.stopYielding();
+      return;
+    }
+    if (!way.moving) {
+      // She has stopped: out of her way a moment longer — she may set
+      // straight off again — then back to her line.
+      if (this.yielding) {
+        this.yieldLinger -= dt;
+        if (this.yieldLinger > 0) this.target.copy(this.yieldSpot);
+        else this.stopYielding();
+      }
+      return;
+    }
+    this.yieldLinger = YIELD_LINGER;
+    const radius = body.body.shape.radius;
+    const lane = HerWay.lane(radius);
+    const me = body.feet;
+    const mine = way.project(me.x, me.z, _meOnWay);
+    const place = way.project(this.linePlace.x, this.linePlace.z, _placeOnWay);
+    const reach = way.length;
+    const bodyInWay = mine.along > 0 && mine.along < reach && mine.off < lane;
+    const placeInWay = place.along > 0 && place.along < reach && place.off < lane;
+    if (this.yielding) {
+      this.yieldFor -= dt;
+      // Gone by: she is past it and its place in her line is behind her too.
+      if (mine.along <= 0 && !placeInWay) {
+        this.stopYielding();
+        return;
+      }
+      const spot = way.project(this.yieldSpot.x, this.yieldSpot.z, _spotOnWay);
+      const spotInWay = spot.along > 0 && spot.along < reach && spot.off < lane;
+      if (!spotInWay && this.yieldFor > 0) {
+        this.target.copy(this.yieldSpot);
+        return;
+      }
+      // She has turned onto where it went, or it has waited its longest: it looks again.
+      this.stopYielding();
+    }
+    if (!bodyInWay) {
+      this.yieldAskIn = 0;
+      if (!placeInWay) return;
+      // Its place is in her way, and it is not: it holds where it stands.
+      this.yielding = 'wait';
+      this.yieldFor = YIELD_LONGEST;
+      this.yieldSpot.copy(me);
+      this.target.copy(me);
+      return;
+    }
+    const time = Math.max(0, mine.along - PLAYER_RADIUS - radius) / Math.max(way.speed, 1);
+    // Looked a moment ago and found nowhere: not again every frame.
+    if (this.yieldAskIn > 0) {
+      this.yieldAskIn -= dt;
+    } else {
+      const own = mine.off < 0.05 ? (this.choose() < 0.5 ? 1 : -1) : mine.side;
+      const away = time > YIELD_AWAY_NEEDS && this.choose() < YIELD_AWAY_SHARE;
+      for (const [kind, flip] of away ? AWAY_FIRST : ASIDE_FIRST) {
+        if (!this.yieldTo(body, way, mine.along, kind, own * flip, lane, keepOff, keepClear, taken)) continue;
+        this.yielding = kind;
+        this.yieldFor = YIELD_LONGEST;
+        this.target.copy(this.yieldSpot);
+        return;
+      }
+      this.yieldAskIn = YIELD_ASK_AGAIN;
+    }
+    // Nowhere off her way, and she is all but on it: into her backpack.
+    if (time < YIELD_BACKPACK_WITHIN) {
+      this.waitForRoom();
+      this.roomAskIn = GAVE_WAY_SECONDS;
+    }
+  }
+
+  /** A spot `kind` of her way, on `side` of it, where its body fits: into {@link yieldSpot}. */
+  private yieldTo(body: CrowdBody, way: HerWay, along: number, kind: 'aside' | 'away', side: number, lane: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
+    const ahead = kind === 'away' ? YIELD_AWAY_AHEAD : 0;
+    const across = lane + (kind === 'away' ? YIELD_AWAY_MARGIN : YIELD_ASIDE_MARGIN);
+    // The spot itself first, then a little on, back or further out — a bench
+    // or another of her line where it wanted to stand is a reason to stand
+    // beside it, not to give up (the procgen's rule: on a collision, a
+    // different decision, until one works).
+    for (const [on, out] of YIELD_NUDGES) {
+      way.beside(along + ahead + on, across + out, side, _yieldAt);
+      // Out of the whole of her way, a route's later corners and all.
+      const at = way.project(_yieldAt.x, _yieldAt.z, _spotOnWay);
+      if (at.along > 0 && at.off < lane) {
+        this.refused = 'in her way further on';
+        continue;
+      }
+      if (!this.fitsAt(body, _yieldAt.x, _yieldAt.z, keepOff, keepClear, taken)) continue;
+      this.yieldSpot.copy(_fitAt);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Can its body stand at `(x, z)` — on its own floor (within `ASIDE_STEP`
+   * of its feet), off `keepOff` and `keepClear`, not where another of her line
+   * is going, clear of every solid and everybody — and walk there straight
+   * from where it is, over nothing taller than a step? The spot, into `_fitAt`.
+   */
+  private fitsAt(body: CrowdBody, x: number, z: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
+    const feet = floorBeside(body, x, z);
+    this.refused = 'no floor of its own';
+    if (!feet) return false;
+    const radius = body.body.shape.radius;
+    this.refused = 'off limits';
+    if (keepOff?.(feet.x, feet.y, feet.z, radius)) return false;
+    this.refused = 'a stand spot';
+    if (keepClear?.(feet.x, feet.z, radius)) return false;
+    this.refused = 'taken';
+    if (taken?.(this, feet.x, feet.z, radius)) return false;
+    this.refused = 'not clear';
+    if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
+    this.refused = 'no straight walk';
+    if (!walksStraight(body, feet)) return false;
+    this.refused = '';
+    _fitAt.set(feet.x, feet.y, feet.z);
+    return true;
+  }
+
+  /**
+   * **Walks straight back in behind her**, rather than waiting on a planned
+   * route — true when it may, and then `Parade` points it at `goal`, its place
+   * in her line, as it does a companion already on the line.
+   *
+   * Only for a short while after it stepped off her line itself, to get out of
+   * her way or to potter ({@link BACK_IN_SECONDS}), and only for a short walk
+   * ({@link BACK_IN_MOST}) to a spot on its own floor that its body sweeps to
+   * clear of every solid: the step aside, in reverse, proven the way the step
+   * aside was ({@link fitsAt}). Everywhere else it routes, as ever (#602/#605:
+   * no companion walks a straight line nobody has proven).
+   *
+   * Why it is needed: off her line by more than `ON_LINE_RADIUS`, a companion
+   * plans a route back, and while a plan is being answered it holds still. Her
+   * place in the line slides away as she walks, so the plan is asked again and
+   * again — measured 21 Dec 2026 on seed 9, a 172 m tap-walk: a pet that stood
+   * aside at the start held still for 1.25 s on end, fell 14 m behind and was
+   * popped into her backpack as lost, where on main it kept 4 m behind her.
+   */
+  stepsBackTo(goal: Readonly<Vector3>): boolean {
+    const body = this.body;
+    if (this.backIn <= 0 || !body || !this.followingFree) return false;
+    const me = body.feet;
+    if (Math.hypot(goal.x - me.x, goal.z - me.z) > BACK_IN_MOST) return false;
+    const feet = floorBeside(body, goal.x, goal.z);
+    return feet !== null && walksStraight(body, feet);
+  }
+
+  /**
+   * **Potters about near her while she stands still** — Jim, 21 Dec 2026:
+   * *"if the player is not moving it is fine for them to wonder around a
+   * bit"*. Once she has stood {@link POTTER_AFTER}, it waits a moment of its
+   * own, then ambles a few steps (at most {@link POTTER_STRIDE}) to a spot
+   * near her — no nearer her than a little clear of their two bodies, no
+   * further than {@link POTTER_REACH} or its own place in her line, whichever
+   * is further — and stops there to sniff about or look round, then goes on
+   * to another. Every spot is one {@link fitsAt} allows: its own floor, never
+   * the railway or a spot she must be able to stand on, never another's, and
+   * a straight walk that does not cross her. The moment she moves it follows
+   * again, and {@link giveWay} keeps it out of her way.
+   */
+  potter(dt: number, stillFor: number, her: Readonly<Vector3>, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): void {
+    const body = this.body;
+    if (!GIVE_WAY.potter || stillFor < POTTER_AFTER || !body || !this.followingFree) {
+      if (this.pottering !== 'off') this.stopPottering();
+      return;
+    }
+    const me = body.feet;
+    if (this.pottering === 'off') {
+      this.pottering = 'rest';
+      this.potterSpot.copy(this.position);
+      this.potterWait = this.choose() * POTTER_FIRST_WAIT;
+      this.sniffing = false;
+    }
+    this.potterWait -= dt;
+    if (this.pottering === 'walk') {
+      if (Math.hypot(this.potterSpot.x - me.x, this.potterSpot.z - me.z) < 0.15 || this.potterWait <= 0) {
+        this.pottering = 'rest';
+        this.potterSpot.copy(me);
+        this.potterWait = POTTER_SNIFF + this.choose() * POTTER_SNIFF_MORE;
+        this.sniffing = this.choose() < 0.65;
+        this.ease = 1;
+      }
+    } else if (this.potterWait <= 0) {
+      this.wander(body, her, keepOff, keepClear, taken);
+    }
+    this.target.copy(this.potterSpot);
+  }
+
+  /** Picks the next spot to potter to (see {@link potter}), or rests a little longer. */
+  private wander(body: CrowdBody, her: Readonly<Vector3>, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): void {
+    const me = body.feet;
+    const nearest = Math.max(POTTER_NEAREST, PLAYER_RADIUS + body.body.shape.radius + 0.3);
+    const furthest = Math.max(POTTER_REACH, Math.hypot(this.linePlace.x - her.x, this.linePlace.z - her.z));
+    for (let tries = 0; tries < 8; tries += 1) {
+      const a = this.choose() * TAU;
+      const d = nearest + this.choose() * (furthest - nearest);
+      let x = her.x + Math.sin(a) * d;
+      let z = her.z + Math.cos(a) * d;
+      const far = Math.hypot(x - me.x, z - me.z);
+      if (far > POTTER_STRIDE) {
+        x = me.x + ((x - me.x) * POTTER_STRIDE) / far;
+        z = me.z + ((z - me.z) * POTTER_STRIDE) / far;
+      }
+      const fromHer = Math.hypot(x - her.x, z - her.z);
+      if (fromHer < nearest || fromHer > furthest + 1e-6 || Math.hypot(x - me.x, z - me.z) < 0.4) continue;
+      // Never across her: the walk there passes no nearer her than the spot may be.
+      if (segmentDistance(her.x, her.z, me.x, me.z, x, z) < nearest - 0.1) continue;
+      if (!this.fitsAt(body, x, z, keepOff, keepClear, taken)) continue;
+      this.potterSpot.copy(_fitAt);
+      this.pottering = 'walk';
+      this.potterWait = POTTER_WALK_LONGEST;
+      this.sniffing = false;
+      this.ease = POTTER_EASE;
+      return;
+    }
+    this.potterWait = 0.5 + this.choose();
   }
 
   /**
@@ -1194,9 +1604,8 @@ export class ParadeMember {
     // anywhere her line may not stand (the railway: `Parade.keepOff`), and
     // clear of every solid. A step above and below it along its own up: out
     // on the planet that leans (16 degrees at the walkable boundary).
-    upFor(me.x, me.y, me.z, _asideUp);
-    const feet = body.body.floorBelow(x + _asideUp.x * ASIDE_STEP, me.y + _asideUp.y * ASIDE_STEP, z + _asideUp.z * ASIDE_STEP, 2 * ASIDE_STEP);
-    if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(_asideUp)) > ASIDE_STEP) return false;
+    const feet = floorBeside(body, x, z);
+    if (!feet) return false;
     if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
     if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
     this.aside.set(feet.x, feet.y, feet.z);
@@ -1228,6 +1637,10 @@ export class ParadeMember {
   placeAt(x: number, y: number, z: number, facing: number): void {
     this.placedYet = true;
     this.waitingForRoom = false;
+    // Put somewhere new: whatever it was keeping out of, or pottering to, was somewhere else.
+    this.stopYielding();
+    this.stopPottering();
+    this.backIn = 0;
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
@@ -1361,6 +1774,7 @@ export class ParadeMember {
 
   /** Follows {@link target}, animates, and writes the result onto `root`. */
   update(dt: number, elapsed: number): void {
+    if (this.backIn > 0) this.backIn = Math.max(0, this.backIn - dt);
     // On the chute the ride owns this body outright, the same way the bedtime
     // climb below does: the seat is written straight on, and letting the spring
     // write `root` in the same frame is the two-owners bug this class is the
@@ -1436,8 +1850,8 @@ export class ParadeMember {
         this.position.copy(spot);
       }
       _wanted.copy(this.position);
-      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
-      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
+      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace * this.ease, dt, 'x');
+      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace * this.ease, dt, 'z');
       const vx = (_wanted.x - this.position.x) / dt;
       const vz = (_wanted.z - this.position.z) / dt;
       const asked = Math.hypot(vx, vz);
@@ -1814,7 +2228,10 @@ export class ParadeMember {
           ? this.table?.browse
             ? BROWSE_HEAD_LIFT + Math.sin(elapsed * 2.6) * BROWSE_NOD
             : TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
-          : -0.1 * (1 - this.gait) + Math.sin(elapsed * 2.1) * 0.03;
+          : // Pottering about while she stands: nose to the ground at a spot, sniffing.
+            this.sniffing && this.gait < 0.3
+            ? SNIFF_DIP + Math.sin(elapsed * 7.3) * 0.06
+            : -0.1 * (1 - this.gait) + Math.sin(elapsed * 2.1) * 0.03;
         break;
       }
       case 'hopper': {
@@ -1886,4 +2303,82 @@ function smoothDamp(
   const temp = (velocity[axis] + omega * change) * dt;
   velocity[axis] = (velocity[axis] - omega * temp) * decay;
   position[axis] = target[axis] + (change + temp) * decay;
+}
+
+/** The distance in plan from `(px, pz)` to the segment from `(ax, az)` to `(bx, bz)`. */
+/**
+ * **Its own floor at `(x, z)`, a few strides from its feet**, or null: within
+ * {@link ASIDE_STEP} of its feet along its own up, so never off an edge or up
+ * onto the furniture.
+ *
+ * Asked from the plane through its feet square to its own up, not from its
+ * feet's height: the park is a planet, and off its middle the ground leans
+ * (21.5 degrees at (-67.7, 43.8), 80 m out), so a spot 1.3 m across a slope is 0.44 m above
+ * or below its feet in plain `y` while lying on that plane to within a few
+ * millimetres. Asked at its feet's `y` instead, every spot across a slope had
+ * "no floor" — measured 21 Dec 2026 at (-67.7, 43.8) on seed 5: all four
+ * spots of every pet refused, and each went into her backpack rather than
+ * stepping aside.
+ */
+function floorBeside(body: CrowdBody, x: number, z: number): { x: number; y: number; z: number } | null {
+  const me = body.feet;
+  const up = upFor(me.x, me.y, me.z, _asideUp);
+  // On the plane through its feet: (spot − feet) · up = 0.
+  const y = me.y - (up.x * (x - me.x) + up.z * (z - me.z)) / up.y;
+  // The floor is the world's, not whoever stands there: a spot in her line is
+  // spaced so its neighbours' bodies touch it, and a cast started inside one
+  // finds "nothing" (whether anybody is in the way is asked separately).
+  const feet = body.physics.floorBelow(body.shape, x + up.x * ASIDE_STEP, y + up.y * ASIDE_STEP, z + up.z * ASIDE_STEP, 2 * ASIDE_STEP, {
+    exclude: body.body.collider,
+    people: false,
+  });
+  if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(up)) > ASIDE_STEP) return null;
+  return feet;
+}
+
+/**
+ * **Can its body walk straight from its feet to `feet`**, over nothing taller
+ * than a step: its own width swept a step up, clear of every solid. People do
+ * not count (they move; the follow spring and the solid bodies settle that).
+ */
+function walksStraight(body: CrowdBody, feet: { x: number; y: number; z: number }): boolean {
+  const me = body.feet;
+  const up = upFor(me.x, me.y, me.z, _asideUp);
+  const radius = body.body.shape.radius;
+  const lift = radius + ASIDE_STEP;
+  return body.physics.sweepClear(
+    radius,
+    me.x + up.x * lift,
+    me.y + up.y * lift,
+    me.z + up.z * lift,
+    feet.x + up.x * lift,
+    feet.y + up.y * lift,
+    feet.z + up.z * lift,
+    { exclude: body.body.collider, people: false },
+  );
+}
+
+function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const length2 = dx * dx + dz * dz;
+  const t = length2 < 1e-12 ? 0 : clamp01(((px - ax) * dx + (pz - az) * dz) / length2);
+  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+}
+
+/**
+ * **A companion's own stream of choices** (`ParadeMember.choose`): numbers in
+ * [0, 1), seeded by its uid, so which way one gets out of her way or where it
+ * potters to is its own, and the same every time the same game is played.
+ */
+function choiceStream(uid: string): () => number {
+  let state = 0x811c9dc5;
+  for (let i = 0; i < uid.length; i += 1) state = Math.imul(state ^ uid.charCodeAt(i), 0x01000193) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

@@ -193,6 +193,13 @@ const TOUCHING = 0.02;
 const HELD_UP_SHARE = 1 / 3;
 /** Met against her walk: what she met faces back along it at least this much (cosine) — a glancing touch she slides past is not "in her way", one that turns her into a corner is (a library child met a pet at 61°, check:library). */
 const HELD_UP_FACING = 0.2;
+/**
+ * In the air, a person this far under her feet or nearer is one she is
+ * coming down on, metres ({@link CharacterBody.personUnder}): more than her
+ * hop's whole rise (`JUMP_RISE` 1.28 m), so one standing on its landing hears
+ * of it from her take-off.
+ */
+const UNDER_REACH = 1.5;
 /** Sunk into her skin by more than this share of it, she is put back up to it ({@link CharacterBody.restOnSkin}). */
 const SKIN_KEPT = 0.5;
 /** Put further than this from where it was, metres, a body is put down rather than moved: queries must see it (`Physics.seePlaced`). */
@@ -719,6 +726,41 @@ export class CharacterBody {
         this.physics.noteHeldUp(inTheWay, { x: this.feet.x, y: this.feet.y, z: this.feet.z, dirX: _dir.x, dirY: _dir.y, dirZ: _dir.z, radius: this.shape.radius });
       }
     }
+    // **Nobody is stood on.** A person under her, one she stands on or is
+    // coming down on, is told so the same way, and steps aside or makes room
+    // like one she walked into. check:nav-frame on #998 (20 Dec 2026): her hop
+    // back up a 1.2 m ledge at the castle's porch came down on her kitten,
+    // waiting at the top where her line had gone over; on its back, between
+    // the porch and a storey wall, she could neither walk nor hop off, and
+    // nothing ever asked it to move.
+    const under = this.personUnder();
+    if (under) {
+      // Across her walk if she is walking; standing, any way across up.
+      _dir.copy(this.tangent);
+      if (_dir.lengthSq() < 1e-12) _dir.set(1 - up.x * up.x, -up.x * up.y, -up.x * up.z);
+      _dir.normalize();
+      this.physics.noteHeldUp(under, { x: this.feet.x, y: this.feet.y, z: this.feet.z, dirX: _dir.x, dirY: _dir.y, dirZ: _dir.z, radius: this.shape.radius });
+    }
+  }
+
+  /**
+   * The person under her, if any: the one she stands on; in the air, one
+   * holding her up from below (on its back or its shoulder, wedged against a
+   * wall: the porch, the second time, at CI's pace); or the first thing
+   * straight down within {@link UNDER_REACH}, when that is a person. People
+   * are everyone that walks (`PEOPLE_GROUPS`): her pets, the crowd.
+   */
+  private personUnder(): RAPIER_NS.Collider | null {
+    if (this.grounded) return this.ground && this.ground.collisionGroups() === PEOPLE_GROUPS ? this.ground : null;
+    const up = this.up;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const c = this.controller.computedCollision(i);
+      const other = c?.collider;
+      if (!c || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      if (c.normal1.x * up.x + c.normal1.y * up.y + c.normal1.z * up.z > HELD_UP) return other;
+    }
+    const hit = this.physics.groundBelow(this.feet.x, this.feet.y, this.feet.z, UNDER_REACH, { people: true, exclude: this.collider });
+    return hit && hit.collider.collisionGroups() === PEOPLE_GROUPS ? hit.collider : null;
   }
 
   /**
