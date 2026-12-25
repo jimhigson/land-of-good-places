@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { petPlace, flashLift } from '../../src/selfie/Selfie';
+import { Vector3 } from 'three';
+import { petPlace, flashLift, inTheWay } from '../../src/selfie/Selfie';
 import { saveWay, selfieFileName } from '../../src/selfie/savePhoto';
 
 /** The parts of a selfie (#1072) that need no picture; `check:selfie` takes a real one. */
@@ -37,5 +38,17 @@ describe('the photo', () => {
       expect(flashLift(skin * 0.55, skin)).toBe(1);
       expect(flashLift(skin * 0.25, skin)).toBeCloseTo(2);
     }
+  });
+
+  it('minds a child in front of her or close behind, and none off to the side or far away', () => {
+    const way = new Vector3(0, 0, 1);
+    const side = new Vector3(1, 0, 0);
+    const minds = (x: number, z: number): number => inTheWay(new Vector3(x, 0, z), way, side, 2.1);
+    expect(minds(0.2, 1)).toBeGreaterThan(minds(1, -0.8));
+    expect(minds(1, -0.8)).toBeGreaterThan(minds(1, -2.5));
+    expect(minds(1, -2.5)).toBeGreaterThan(0);
+    expect(minds(4, -0.8)).toBe(0);
+    expect(minds(1, -5)).toBe(0);
+    expect(minds(0, 3)).toBe(0);
   });
 });

@@ -1,0 +1,48 @@
+# The baby snake: the five who hide in the Reptile House, seen close.
+#
+# Jim, 25 December 2026: "on finding baby snakes, make the camera zoom right
+# into show them up close". Up close, the string of four balls they had been
+# was not a snake. This is one: a little coil with a tapering tail, and a neck
+# that rears up out of it.
+#
+# Built, measured and packed by `scripts/build-baby-snake.mts`. Colours here
+# are for the studio preview; the game paints each baby in its own colourway
+# (`src/art/models/babySnake.ts`), and its head is the one every snake wears.
+#
+# Metres, Z-up; the .glb is Y-up. It faces -Y, which is the game's +Z. The coil
+# sits on the ground round the origin. The neck is its own node, **origin at
+# its foot**, so the game can fold it down into the coil and rear it up again.
+
+R = 0.036           # the body, as thick as it gets
+STEPS = 54
+TURNS = 1.5
+TAIL = 0.2          # the tip, as a share of the thickest
+SIDES = 12
+
+# From the top of the coil, out and down, to the tip of the tail.
+def turn(t) = 0.5 * pi + 2 * pi * TURNS * t
+def out(t) = 0.046 + 0.086 * (1 - (1 - t) * (1 - t))
+def high(t) = 0.036 + 0.044 * (1 - t) * (1 - t) * (1 - t)
+def fat(t) = R * (1 - (1 - TAIL) * t)
+def along(t) = (out(t) * cos(turn(t)), out(t) * sin(turn(t)), high(t))
+_ring = [(cos(2 * pi * k / SIDES), sin(2 * pi * k / SIDES)) for k in range(SIDES)]
+_body = sweep([(R * x, R * y) for (x, y) in _ring], [along(i / STEPS) for i in range(STEPS + 1)], scale_end=TAIL)
+coil = _body | add(sphere(R * 1.04, segs=16, rings=10, at=along(0))) | add(sphere(R * TAIL * 1.05, segs=10, rings=6, at=along(1))) | smooth(70) | mat("coil", color=(0.98, 0.53, 0.45))
+
+# The stripes: short sleeves a hair fatter than the body under them.
+BANDS = 7
+def sleeve(t, dt) = sweep([(fat(t) * 1.05 * x, fat(t) * 1.05 * y) for (x, y) in _ring], [along(t), along(t + dt / 2), along(t + dt)], scale_end=0.97)
+coil_bands = union([sleeve(0.07 + 0.125 * k, 0.045) for k in range(BANDS)]) | smooth(70) | mat("bands", color=(1.0, 0.95, 0.85))
+
+# The neck: a soft S from the coil's top to under the chin. Its node's origin
+# is its foot, where it is folded from.
+FOOT = (0, 0.046, 0.08)
+def up_y(t) = 3 * (1 - t) * (1 - t) * t * 0.035 - 3 * (1 - t) * t * t * 0.08 - t * t * t * 0.056
+def up_z(t) = 3 * (1 - t) * (1 - t) * t * 0.08 + 3 * (1 - t) * t * t * 0.1 + t * t * t * 0.19
+def rise(t) = (0, up_y(t), up_z(t))
+_profile = [(R * x, R * y) for (x, y) in _ring]
+_neck = sweep(_profile, [rise(i / 16) for i in range(17)], scale_end=0.86) | add(sphere(R * 0.9, segs=16, rings=10, at=rise(1))) | smooth(70) | mat("neck", color=(0.98, 0.53, 0.45))
+def collar(t) = sweep([(R * (1.05 - 0.14 * t) * x, R * (1.05 - 0.14 * t) * y) for (x, y) in _ring], [rise(t), rise(t + 0.06), rise(t + 0.12)], scale_end=0.985)
+_collars = union([collar(0.34), collar(0.66)]) | smooth(70) | mat("bands", color=(1.0, 0.95, 0.85))
+inst(_neck, at=[FOOT], name="neck")
+inst(_collars, at=[FOOT], name="neck_bands")

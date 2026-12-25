@@ -6309,3 +6309,7 @@ html[data-input='gamepad'] kbd.use-key {
     flex-direction: column;
   }
 }
+
+.pill--selfie[hidden] {
+  display: none;
+}

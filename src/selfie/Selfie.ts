@@ -54,8 +54,6 @@ const FACE_UP = 0.36;
 const PETS_AT = 0.72;
 /** Everything this far in front of her is drawn, metres, however far off the lens is. */
 const NEAR_HER = 2.4;
-/** Out of her own body, from the middle of her. */
-const HER_ROOM = 0.7;
 /** Clear air the lens and the pets need. */
 const CLEAR = 0.3;
 
@@ -82,6 +80,24 @@ const MANY: readonly Place[] = [
   [-0.5, -0.8, 0.4],
 ];
 
+/** Behind her by this much, metres, another child is part of the park again. */
+const FAR_ENOUGH = 3.5;
+
+/**
+ * How much another child spoils the picture taken from `reach` along `way`:
+ * between her and the lens, a great deal; right behind her, where that big face
+ * would fill the space beside hers, less the further off; out of it, nothing.
+ * `from` is from her face to that child.
+ */
+export function inTheWay(from: Readonly<Vector3>, way: Readonly<Vector3>, side: Readonly<Vector3>, reach: number): number {
+  const behind = -from.dot(way);
+  const depth = reach + behind;
+  if (depth < 0.2 || behind > FAR_ENOUGH) return 0;
+  // Half the picture there, and half a child.
+  if (Math.abs(from.dot(side)) > (HALF_FRAME * PHOTO_ASPECT * depth) / reach + 0.6) return 0;
+  return behind < 0 ? 5 : 3 * (1 - behind / FAR_ENOUGH);
+}
+
 /** Pet `index` of `count`'s place. */
 export function petPlace(index: number, count: number): Place {
   return (count <= FEW.length ? FEW : MANY)[index]!;
@@ -91,6 +107,8 @@ export interface SelfieHost {
   readonly player: Player;
   /** The companions out with her, whether or not there is room for all of them round her now. */
   companions(): readonly ParadeMember[];
+  /** Where the other children stand, their feet. */
+  others(): readonly Readonly<Vector3>[];
   readonly physics: Physics;
   readonly input: InputSystem;
   readonly ui: HTMLElement;
@@ -253,10 +271,11 @@ export class Selfie {
     const ahead = new Vector3(0, 0, 1).applyQuaternion(player.group.quaternion);
     const way = new Vector3();
     const side = new Vector3();
-    const clear = (from: Vector3, to: Vector3, radius = CLEAR, people = false): boolean => physics.sweepClear(radius, from.x, from.y, from.z, to.x, to.y, to.z, { people });
+    const clear = (from: Vector3, to: Vector3, radius = CLEAR): boolean => physics.sweepClear(radius, from.x, from.y, from.z, to.x, to.y, to.z, { people: false });
     const from = new Vector3();
     const to = new Vector3();
     let best = -Infinity;
+    const others = this.host.others();
     for (const reach of REACHES) {
       for (let step = 0; step < 18; step += 1) {
         const turn = (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * 20;
@@ -266,9 +285,7 @@ export class Selfie {
         if (!clear(from.copy(this.face).addScaledVector(way, 0.5), to.copy(this.face).addScaledVector(way, reach))) continue;
         // Room at each side for the pets, and a view behind her.
         let score = -Math.abs(turn) / 60;
-        // Somebody standing in between: another way round, if there is one.
-        const near = HER_ROOM + CLEAR;
-        if (reach > near && !clear(from.copy(this.face).addScaledVector(way, near), to.copy(this.face).addScaledVector(way, reach), CLEAR, true)) score -= 5;
+        for (const at of others) score -= inTheWay(to.copy(at).sub(this.face), way, side, reach);
         for (const x of [-1, 1]) {
           for (const down of [0, 0.75]) {
             if (clear(from.copy(this.face).addScaledVector(way, reach), to.copy(this.face).addScaledVector(way, reach * (1 - PETS_AT)).addScaledVector(side, x * 0.8).addScaledVector(this.up, -down))) score += 1;

@@ -40,6 +40,9 @@ import {
 import { ReptileLighting } from './lighting';
 import { SignAtlas } from './signs';
 import type { ReptileProps } from './props';
+import { BABY_CLOSEUP_SECONDS, BabyCloseup, wordsOver } from './babyCloseup';
+import type { WarmVariant } from '../../boot/shaderWarmup';
+import type { HiddenBaby } from './exhibits';
 import { ExhibitCamera, REPTILE_HALL as REPTILE_HALL_ROOM } from './exhibitCamera';
 import type { ReptileHallContent } from './hall';
 import type { HallContext } from './context';
@@ -221,6 +224,9 @@ export class ReptileHouse implements GameSystem {
   private readonly hallContext: Omit<HallContext, 'props'>;
   /** The over-the-shoulder shot an exhibit's chip brings the camera down to. */
   readonly exhibitCamera: ExhibitCamera;
+  /** A found baby, right up close. */
+  readonly babyCloseup: BabyCloseup;
+  private companions: Object3D | null = null;
   private readonly exterior: ReptileHouseExterior;
   private readonly frame: FacadeFrame;
   /** Every line the hall says — an answer to a press, so `actionFeedback`. Its item is set per line. */
@@ -290,7 +296,7 @@ export class ReptileHouse implements GameSystem {
       say: (item: string, text: string, at: LocalPoint, y: number) => this.say(item, text, at, y),
       hearts: (at: LocalPoint, y: number) => this.hearts.puff(at.x, y, at.z, this.rng),
       greet: (id: string) => this.onGreet(id),
-      findBaby: () => this.onBabyFound(),
+      findBaby: (baby, words) => this.onBabyFound(baby, words),
       openShop: (shopId: string) => this.controls.openShop(shopId),
       // Hat and all — `topHeight` is what the name label clears, so the
       // Noodle-o-meter answers differently in a tall hat (the spec's "she
@@ -300,6 +306,7 @@ export class ReptileHouse implements GameSystem {
     // The snake pools are animals, every one of them — a body is never an
     // obstacle to seeing an animal.
     this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
+    this.babyCloseup = new BabyCloseup(this.exhibitCamera);
     // The floor, now, if its chunk is already here — in the order it was
     // always built, before the outside; otherwise on the way in.
     this.furnishIfLoaded();
@@ -471,6 +478,18 @@ export class ReptileHouse implements GameSystem {
   attachPlayer(player: Player): void {
     this.player = player;
     this.hall?.ride.attachPlayer(player);
+    this.babyCloseup.attach(player, this.companions);
+  }
+
+  /** Her pets' line (`Parade.group`): a baby's close-up fades them with her. */
+  attachCompanions(group: Object3D): void {
+    this.companions = group;
+    this.babyCloseup.attach(this.player, group);
+  }
+
+  /** Her dissolve, for the cover's warm-up into the hall (`Game.warmPasses`); only in here, under its lights. */
+  herFadeVariant(): WarmVariant | null {
+    return this.inside ? this.babyCloseup.herFadeVariant() : null;
   }
 
   /** On the tortoise's shell, mid-lap — for the checks and `Game`'s tap handler. */
@@ -597,7 +616,16 @@ export class ReptileHouse implements GameSystem {
       const local: LocalPoint | null = player ? { x: player.position.x - REPTILE_HOUSE_ORIGIN_X, z: player.position.z - REPTILE_HOUSE_ORIGIN_Z } : null;
       const hall = this.hall;
       if (hall) hall.exhibits.update(dt, elapsed, local);
-      if (player) this.exhibitCamera.update(dt, context.input, player, true, this.bubbleFor);
+      const closeup = this.babyCloseup;
+      if (player) this.exhibitCamera.update(dt, context.input, player, true, closeup.active ? 0 : this.bubbleFor);
+      const wasClose = closeup.baby;
+      closeup.update(dt);
+      // Hearts over it from the park's own distance: as big as the baby is, they would hide it close up.
+      if (wasClose && !closeup.active) {
+        const over = wordsOver(wasClose, this.hallRoot);
+        this.hearts.puff(over.x, over.y + 0.3, over.z, this.rng);
+      }
+      if (hall) hall.exhibits.posing = closeup.active;
       if (hall) {
         hall.stall.update(dt, elapsed);
         hall.ride.update(dt, elapsed, context.input);
@@ -743,6 +771,7 @@ export class ReptileHouse implements GameSystem {
     this.inside = false;
     this.onForecourt = false;
     this.exhibitCamera.cancel();
+    this.babyCloseup.end();
     this.hallRoot.visible = false;
     this.forecourtRoot.visible = false;
     this.bubble.setText(null);
@@ -755,6 +784,7 @@ export class ReptileHouse implements GameSystem {
     if (!player) return;
     this.inside = false;
     this.exhibitCamera.cancel();
+    this.babyCloseup.end();
     this.hallRoot.visible = false;
     this.bubble.setText(null);
     const out = this.wayOut();
@@ -812,15 +842,19 @@ export class ReptileHouse implements GameSystem {
 
   /** Every exhibit's shot, solved in the background from its stand spot (`ExhibitCamera.warm`). */
   private warmExhibitCamera(): void {
-    this.exhibitCamera.warm(
-      EXHIBIT_PLACEMENTS.map((placement) => ({
+    this.babyCloseup.warm();
+    const hiding = this.hall?.exhibits.stillHiding() ?? [];
+    this.exhibitCamera.warm([
+      // The foyer's, a few steps from the door, before any.
+      ...this.babyCloseup.warmEntries([...hiding].reverse()),
+      ...EXHIBIT_PLACEMENTS.map((placement) => ({
         id: placement.id,
         subjects: () => this.exhibitSubjects(placement.id),
         cast: () => this.exhibitCast(placement.id),
         at: new Vector3(REPTILE_HOUSE_ORIGIN_X + placement.stand.x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + placement.stand.z),
         facing: (placement.stand.facing * Math.PI) / 180,
       })),
-    );
+    ]);
   }
 
   /**
@@ -911,7 +945,10 @@ export class ReptileHouse implements GameSystem {
     if (this.exhibitsGreeted >= 15) discoverSecret('secret.metTheReptiles');
   }
 
-  private onBabyFound(): void {
+  private onBabyFound(baby: HiddenBaby, words: string): void {
+    const at = wordsOver(baby, this.hallRoot);
+    this.say(baby.item, words, at, at.y);
+    if (this.inside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
     if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter');
   }
 

@@ -138,6 +138,14 @@ export class Hud {
       press();
     });
     this.menu.append(button);
+    this.selfiePill = button;
+  }
+
+  private selfiePill: HTMLElement | null = null;
+
+  /** The selfie button is there only while a press of it would take one. */
+  setSelfieAvailable(available: boolean): void {
+    if (this.selfiePill && this.selfiePill.hidden === available) this.selfiePill.hidden = !available;
   }
 
   /** The pets-in-her-backpack button (`ui/PetMenu.ts`), last in the row: it comes and goes, and must move nothing. */

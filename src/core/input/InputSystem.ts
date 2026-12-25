@@ -158,6 +158,9 @@ export class InputSystem {
   /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
   private readonly virtualHolds = new Set<GameAction>();
   private manualMoveActiveValue = false;
+  /** See {@link anyPress}. */
+  private anyPressValue = false;
+  private wasPushing = false;
   private navigationSprintValue = false;
   /** See {@link holdMovement}. */
   private movementHeld = false;
@@ -437,6 +440,28 @@ export class InputSystem {
   }
 
   /**
+   * **Anything at all was pressed this frame**: a key going down, bound or
+   * not, a button on the pad or the screen, or the stick or d-pad pushed from
+   * rest. For "any press skips it". A tap on the park is a pointer's, and
+   * arrives through `PointerControls`.
+   */
+  get anyPress(): boolean {
+    return this.anyPressValue;
+  }
+
+  /**
+   * **This frame's presses and pushes mean nothing further**: nobody
+   * downstream sees them, `InteractRouter` included. For a moment that has her and reads
+   * {@link anyPress} itself; called straight after {@link update}.
+   */
+  swallow(): void {
+    this.silence();
+    this.pressed.clear();
+    this.keysWentDown.clear();
+    this.manualMoveActiveValue = false;
+  }
+
+  /**
    * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
    * and excluded from {@link justPressed} for the same reason: which chip it
    * means is only known to `world/Selection.ts`.
@@ -601,6 +626,10 @@ export class InputSystem {
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
 
+    const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
+    const pushed = pushing && !this.wasPushing;
+    this.wasPushing = pushing;
+
     // A walk the game is making for her: her hands move nothing (`holdMovement`).
     if (this.movementHeld) {
       moveX = 0;
@@ -638,6 +667,7 @@ export class InputSystem {
       if (isDown && !wasDown) this.pressed.add(action);
       else if (!isDown && wasDown) this.released.add(action);
     }
+    this.anyPressValue = pushed || this.pressed.size > 0 || this.keysWentDown.size > 0;
   }
 
   // ------------------------------------------------------------- internal
