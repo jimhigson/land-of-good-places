@@ -130,13 +130,14 @@ function clearOfTheWay(q: Vector3, gap: number, except: number): boolean {
 export function planTrestles(ground: (x: number, z: number) => number): readonly FlumeTrestle[] {
   const pose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   const q = new Vector3();
-  const at = (along: number): FlumeTrestle | null => {
+  /** `rake`: how far to one side both feet stand, where a trestle straight down would be in the way of the channel below. */
+  const at = (along: number, rake: number): FlumeTrestle | null => {
     FLUME_WAY.poseAt(along, pose);
     const side = new Vector3(1, 0, 0).applyQuaternion(pose.turn);
     const under = new Vector3(0, 1, 0).applyQuaternion(pose.turn).multiplyScalar(FLUME_FLOOR - FLUME_FLOOR_THICK - FLUME_RIB / 2);
     const posts = [-1, 1].map((way) => {
       const head = pose.position.clone().add(under).addScaledVector(side, way * HEAD);
-      const foot = head.clone().addScaledVector(side, way * SPREAD * Math.max(0, head.y - 1));
+      const foot = head.clone().addScaledVector(side, way * SPREAD * Math.max(0, head.y - 1) + rake);
       foot.y = ground(foot.x, foot.z);
       return [foot, head] as const;
     });
@@ -149,12 +150,11 @@ export function planTrestles(ground: (x: number, z: number) => number): readonly
   const out: FlumeTrestle[] = [];
   for (let i = 0; i < count; i += 1) {
     const s = FLUME_CHANNEL_FROM + ((i + 0.5) * (FLUME_CHANNEL_TO - FLUME_CHANNEL_FROM)) / count;
-    for (const shift of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
-      const found = at(s + shift);
-      if (!found) continue;
-      out.push(found);
-      break;
+    let found: FlumeTrestle | null = null;
+    for (const rake of [0, 1.6, -1.6, 2.8, -2.8]) {
+      for (const shift of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) found ??= at(s + shift, rake);
     }
+    if (found) out.push(found);
   }
   return out;
 }

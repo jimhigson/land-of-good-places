@@ -29,14 +29,16 @@ import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
  *
  * It lives in the ride's own frame, where up is the pool's up near enough.
  */
-const DROPS = 260;
+const DROPS = 340;
 const RINGS = 6;
 const FALL = 9;
 /** Metres of pool the plough lasts, and the speed it was at its biggest. */
 export const PLOUGH = 12;
 const FULL_SPEED = 13;
 /** Drops thrown a second at full speed. */
-const THROWN = 210;
+const THROWN = 260;
+/** …and all at once as it hits. */
+const BURST = 110;
 const RING_SECONDS = 1.7;
 /** How long drops stay on the picture, seconds. */
 const WET = 3.4;
@@ -68,6 +70,7 @@ export class FlumeSplash {
   private wet = 0;
   private height = 0;
   private surface = 0;
+  private struck = false;
   private readonly rng = new Rng(0x5b1a54);
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
@@ -107,7 +110,12 @@ export class FlumeSplash {
     const strength = log ? Math.min(1, log.speed / FULL_SPEED) * Math.min(1, Math.max(0, log.into + 0.6) / 0.8) * Math.min(1, Math.max(0, PLOUGH - log.into) / 5) : 0;
     this.height += (strength - this.height) * Math.min(1, dt * (strength > this.height ? 14 : 5));
     this.waves.visible = this.height > 0.02 && log !== null;
+    if (!log) this.struck = false;
     if (log) {
+      if (!this.struck && log.into > 0) {
+        this.struck = true;
+        for (let i = 0; i < BURST; i += 1) this.throwDrop(log, 1);
+      }
       this.waves.position.copy(log.position);
       this.waves.quaternion.copy(log.quaternion);
       this.waves.scale.set(0.75 + 0.45 * this.height, 1.05 * this.height, 0.75 + 0.35 * this.height);
@@ -140,11 +148,11 @@ export class FlumeSplash {
     this.p.applyQuaternion(log.quaternion).add(log.position);
     this.p.toArray(this.at, i * 3);
     const on = log.speed * rng.range(0.35, 0.8);
-    this.v.set(nose ? rng.range(-2.2, 2.2) : side * rng.range(1.6, 5.2) * strength, rng.range(2.6, 7) * (0.35 + 0.65 * strength), nose ? on + 1.5 : on);
+    this.v.set(nose ? rng.range(-2.2, 2.2) : side * rng.range(1.6, 5.2) * strength, rng.range(2.8, 8.2) * (0.35 + 0.65 * strength), nose ? on + 1.5 : on);
     this.v.applyQuaternion(log.quaternion);
     this.v.toArray(this.going, i * 3);
     this.life[i] = 0;
-    this.size[i] = rng.range(0.05, 0.15) * (0.6 + 0.5 * strength);
+    this.size[i] = rng.range(0.06, 0.19) * (0.6 + 0.5 * strength);
   }
 
   private moveDrops(dt: number, up: Vector3): void {
@@ -215,8 +223,8 @@ export class FlumeSplash {
 
 /** The two waves: each a sheet from the log's nose to behind it, rising, curling out and falling away astern. */
 function waveGeometry(): BufferGeometry {
-  const long = 9;
-  const tall = 6;
+  const long = 26;
+  const tall = 7;
   const at: number[] = [];
   const paint: number[] = [];
   const index: number[] = [];
@@ -228,16 +236,17 @@ function waveGeometry(): BufferGeometry {
     const first = at.length / 3;
     for (let i = 0; i <= long; i += 1) {
       const t = i / long;
-      const z = FLUME_LOG_HALF_LENGTH + 0.35 - t * 3.9;
-      const height = 1.75 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.95)) ** 0.7 * (1 - 0.35 * t);
-      const out = FLUME_LOG_HALF_WIDTH * Math.min(1, 0.45 + t * 1.8) + t * 1.15;
+      const z = FLUME_LOG_HALF_LENGTH + 0.45 - t * 4.6;
+      // Up fast at the nose, highest beside her, and down to nothing astern, its crest in rounded tongues.
+      const swell = Math.sin(Math.PI * t ** 0.62) ** 0.8;
+      const tongue = Math.abs(Math.sin(t * Math.PI * 5));
+      const out = FLUME_LOG_HALF_WIDTH * Math.min(1, 0.35 + t * 2.6) + t * 1.5;
       for (let j = 0; j <= tall; j += 1) {
         const u = j / tall;
-        // Up, and over at the top; its lip ragged.
-        const curl = u * u * (0.75 + 0.75 * t);
-        const rag = j === tall ? 0.16 * (i % 2 === 0 ? 1 : -0.6) : 0;
-        at.push(side * (out + curl), height * (Math.sin(u * 2.05) / Math.sin(1.57) + rag) - 0.12, z - u * 0.45);
-        colour.copy(deep).lerp(mid, Math.min(1, u * 2)).lerp(foam, Math.max(0, u * 1.8 - 0.8));
+        const curl = u * u * swell * (0.9 + 0.7 * t);
+        const height = 1.9 * swell * (0.78 + 0.22 * tongue * u);
+        at.push(side * (out + curl), height * Math.sin(u * 1.95) - 0.12, z - u * 0.5);
+        colour.copy(deep).lerp(mid, Math.min(1, u * 2)).lerp(foam, Math.min(1, Math.max(0, u * 2 - 1 + 0.35 * tongue * u)));
         paint.push(colour.r, colour.g, colour.b);
       }
     }
