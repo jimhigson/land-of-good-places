@@ -1,4 +1,5 @@
 import { Color, Group, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import {
@@ -23,6 +24,7 @@ import { buildHair, type HairPart, type HairStyle } from './hair';
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
+import { createSantaHat } from './santaHat';
 import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
 
 /**
@@ -369,6 +371,22 @@ export const KID_FACE = {
  */
 export const KID_HAT_ANCHOR_Y = 0.42 * HEAD;
 
+/** How wide her bare skull is, in metres: what a hat made for anybody is sized by. */
+const KID_SKULL_WIDTH = 2 * SKULL_RADIUS;
+
+/** Where the Santa hat's band sits against {@link KidHandle.hatAnchor}, in metres: down over the hair, clear of the eyes. */
+const SANTA_BAND_Y = -0.12 * HEAD;
+
+/** A Santa hat as a kid wears it: add it to {@link KidHandle.hatAnchor} and it fits. */
+export function createKidSantaHat(): Group {
+  const hat = createSantaHat(KID_SKULL_WIDTH);
+  hat.position.y = SANTA_BAND_Y;
+  const onAnchor = new Group();
+  onAnchor.name = 'santaHat.worn';
+  onAnchor.add(hat);
+  return onAnchor;
+}
+
 /**
  * **Where the top of an eye is**, at azimuth `azimuth` radians round the face
  * (0 is dead ahead, +x is the wearer's left as the camera sees it), measured in
@@ -561,6 +579,13 @@ function sideTag(side: -1 | 1): 'l' | 'r' {
 }
 
 export interface KidOptions {
+  /**
+   * `false` for the player herself, wherever she is drawn: her hat is the one
+   * she chose. Left out, a kid is somebody else, and in December everybody else
+   * wears a Santa hat (Jim, 25 Dec 2026: *"the NPCs should all be wearing santa
+   * hats"*), so any crowd built from this has them without asking.
+   */
+  seasonalHat?: false;
   skin?: number;
   hair?: number;
   outfit?: number;
@@ -679,6 +704,8 @@ export interface KidWheelchair {
 }
 
 export interface KidHandle extends CreatureHandle {
+  /** The Santa hat's meshes, in season ({@link KidOptions.seasonalHat}); empty otherwise. For the crowd, which hides them on a hairstyle no hat fits over. */
+  readonly seasonalHatParts: readonly Mesh[];
   /** The kid always has all four limbs, so callers need no null check. */
   readonly limbs: CreatureLimbs;
   /** Where a hat sits. Parent hat meshes here. */
@@ -1221,6 +1248,17 @@ export function createKid(options: KidOptions = {}): KidHandle {
     );
   }
 
+  // In December, on everybody but the player.
+  const santa = options.seasonalHat !== false && isChristmas() ? createKidSantaHat() : null;
+  const seasonalHatParts: Mesh[] = [];
+  if (santa) {
+    hatAnchor.add(santa);
+    santa.traverse((node) => {
+      if (node instanceof Mesh && node.name.startsWith('santaHat.')) seasonalHatParts.push(node);
+    });
+    santa.visible = !hairRig.hidesHat;
+  }
+
   let measuredHeight = visibleTop(root);
 
   return {
@@ -1238,6 +1276,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     backpackParts: backpackRig?.parts ?? [],
     keychainAnchor,
     hairParts: hairRig.parts,
+    seasonalHatParts,
     get hairHidesHat() {
       return hairRig.hidesHat;
     },
@@ -1256,6 +1295,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     setExpression: (name: Expression) => (bakedFace ?? patchFace)?.setExpression(name),
     setHairStyle: (style: HairStyle) => {
       hairRig.setStyle(style);
+      if (santa) santa.visible = !hairRig.hidesHat;
       measuredHeight = visibleTop(root);
     },
     // No re-measure: every backpack shape sits on the small of her back, a

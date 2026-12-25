@@ -1,4 +1,5 @@
 import { PALETTE } from '../../../core/palette';
+import { isChristmas } from '../../../core/season';
 import { Rng } from '../../../core/mathUtils';
 import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
@@ -91,7 +92,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
+  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -253,6 +254,9 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     rare: true,
   },
 ];
+
+/** The Santa hat's catalogue id. */
+const SANTA_HAT_ID = 'hat.santa';
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
   // ------------------------------------------------------------------- toys
@@ -604,6 +608,24 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     rare: false,
   },
 
+  // The Santa hat: never on a shop's shelf (`shopId` names no real shop), but in
+  // her wardrobe and the character creator all December ({@link hatsToWear}).
+  // Here all year, so a game saved with it on still finds it.
+  {
+    id: SANTA_HAT_ID,
+    shopId: 'christmas',
+    displayName: 'Santa Hat',
+    blurb: 'Red and fluffy, for the snowy days.',
+    icon: '',
+    price: 0,
+    kind: 'hat',
+    category: 'hat',
+    carryable: true,
+    model: () => createHat('santa'),
+    heldScale: 0.7,
+    rare: false,
+  },
+
   // ------------------------------------------------------- stickers and pets
   {
     id: 'sticker.stars',
@@ -816,6 +838,13 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   ...REPTILE_ITEMS,
 ];
 
+/** Every hat her wardrobe and the character creator offer: the hat shop's, and in December the Santa hat, first. */
+export function hatsToWear(): ShopItem[] {
+  return SHOP_ITEMS.filter((item) => item.shopId === 'hat' || (item.id === SANTA_HAT_ID && isChristmas())).sort(
+    (a, b) => Number(b.id === SANTA_HAT_ID) - Number(a.id === SANTA_HAT_ID),
+  );
+}
+
 export function itemsForShop(shopId: ShopItem['shopId']): ShopItem[] {
   return SHOP_ITEMS.filter((item) => item.shopId === shopId);
 }
@@ -997,7 +1026,10 @@ export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_P
  * inside the egg."* The eggs stay in the catalogue — the shops sell them and
  * the hatch draws them — and their prizes in {@link EGG_PRIZES} are in here.
  */
-export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter((item) => !opensWhenBought(item.kind));
+export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter(
+  // Nor the Santa hat: a space that could only be filled in December would hold back her 100% all year.
+  (item) => !opensWhenBought(item.kind) && item.id !== SANTA_HAT_ID,
+);
 
 /**
  * Every lazy {@link ShopItem.body} in the catalogue — Keeb-Kerb's, today — for

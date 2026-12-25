@@ -1,0 +1,29 @@
+# The Santa hat: red felt with a fur band and a fur bobble on its flopped tip.
+#
+# Jim, 25 December 2026: "a santa hat should be available, and also the NPCs
+# should all be wearing santa hats, and also the pets".
+#
+# Built, measured and packed by `scripts/build-santa-hat.mts`; its colours come
+# from `santa_hat_constants.sculta`, which that script writes from the game's
+# palette. They are for the studio preview: the game paints the two parts itself
+# (`src/art/models/santaHat.ts`).
+#
+# **For a head one unit wide**, its origin the middle of the band, where it
+# grips. One hat fits everybody: it is scaled by the head it goes on, as the
+# pets' other hats are. Z-up; the .glb is Y-up, and the tip falls to +X.
+
+BAND_R = 0.435      # the band's middle line, round the head
+FUR_R = 0.1         # how fat the fur is
+SEG = 16            # sides round the felt
+POM_R = 0.135
+
+# The felt, drawn up straight as radius against height and then warped along a
+# path that rises, leans over and hangs: wide where it leaves the band, soon
+# narrow enough to fold.
+_profile = [(0, 0), (0.43, 0.0), (0.42, 0.1), (0.34, 0.26), (0.24, 0.4), (0.165, 0.55), (0.12, 0.7), (0.085, 0.86), (0.062, 0.99), (0, 1.02)]
+_path = bezier([(0, 0, 0), (0, 0, 0.62), (0.12, 0, 0.86), (0.66, 0, 0.42)], segs=24)
+felt = revolve(_profile, segs=SEG) | deform("curve", path=_path, axis=z) | decimate(faces=620) | smooth(80) | mat("felt", color=FELT)
+
+_band = torus(BAND_R, FUR_R, segs=22, rings=8)
+_pom = icosphere(POM_R, subdiv=1) | move(0.61, 0, 0.45)
+fur = _band | add(_pom) | smooth(80) | mat("fur", color=FUR)

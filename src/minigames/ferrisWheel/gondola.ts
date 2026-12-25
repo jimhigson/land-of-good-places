@@ -28,8 +28,7 @@ import { shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import { FERRIS_CAR_COLOURS } from './wheelProp';
 import { ART } from '../../art/style/artPalette';
 import { createKid } from '../../art/models/kid';
-import { measurePetFit, wearOutfit } from '../../art/models/petClothes';
-import { petClothesLive } from '../../state/petClothesPreview';
+import { dressForSeason, measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { PET_KINDS, createPet } from '../../art/models/pets';
 
@@ -915,7 +914,9 @@ export function createGondola(companionUid: string | null = null): Gondola {
     rider.root.position.set(-NEIGHBOUR_SEAT_X, floorY + NEIGHBOUR_SEAT_Y + 0.05, 0.16);
     car.add(rider.root);
 
-    const pet = createPet(PET_KINDS[index % PET_KINDS.length] ?? 'bunny');
+    const petKind = PET_KINDS[index % PET_KINDS.length] ?? 'bunny';
+    const pet = createPet(petKind);
+    dressForSeason(`pet.${petKind}`, pet);
     pet.root.scale.setScalar(NEIGHBOUR_PET_SCALE);
     pet.root.position.set(NEIGHBOUR_SEAT_X, floorY + NEIGHBOUR_SEAT_Y + 0.05, 0.16);
     car.add(pet.root);
@@ -1144,8 +1145,9 @@ function asCreature(handle: AssetHandle): CreatureHandle | null {
  * behind her — dressed on the model as built, before it is seated. The
  * gondola's own sweep (`disposeTree` on its root) takes the clothes with it.
  */
-function dressed<T extends Parameters<typeof measurePetFit>[1]>(id: string, outfit: PetOutfit | undefined, handle: T): T {
-  if (!outfit || !petClothesLive()) return handle;
+function dressed<T extends Parameters<typeof measurePetFit>[1]>(id: string, chosen: PetOutfit | undefined, handle: T): T {
+  const outfit = outfitToDraw(chosen);
+  if (!outfit) return handle;
   const fit = measurePetFit(id, handle);
   if (fit) wearOutfit(fit, outfit);
   return handle;

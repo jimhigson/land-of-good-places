@@ -2,7 +2,7 @@ import { hexToCss, PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
-import { itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
+import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { defaultGlassesColours, gameStore } from '../state';
 import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
@@ -313,7 +313,7 @@ const GET_AROUND_CHOICES: readonly Choice<GetAroundValue>[] = [
 ];
 
 /** Every hat the hat shop sells — one source of truth, no duplicated data. */
-const HAT_OPTIONS: readonly ShopItem[] = itemsForShop('hat');
+const HAT_OPTIONS: readonly ShopItem[] = hatsToWear();
 
 /**
  * RiPika first (the family's suggested starter — GAME_DESIGN.md item 21),

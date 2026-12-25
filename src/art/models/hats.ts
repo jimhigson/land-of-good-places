@@ -24,7 +24,7 @@ import { starGeometry } from '../style/shapes';
 import { css, FACE_FILL_INSET, paintFaceOnFill, type FacePaintOptions } from '../style/faces';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
 import { blob, type AssetHandle } from '../style/asset';
-import { KID_HEAD_SCALE, kidEyeTopAt } from './kid';
+import { createKidSantaHat, KID_HEAD_SCALE, kidEyeTopAt } from './kid';
 import { createSnake } from './snake';
 import {
   CHEERY_HOOD,
@@ -82,7 +82,7 @@ import {
  * band, which is what "the hats are all much too small" looks like from a
  * sofa. One `FIT` group per hat fixes the lot and keeps them fixed.
  */
-export type HatKind = 'party' | 'crown' | 'bobble' | 'sun' | 'cap' | 'flower' | 'ripikaHat' | 'puff' | 'snake';
+export type HatKind = 'party' | 'crown' | 'bobble' | 'sun' | 'cap' | 'flower' | 'ripikaHat' | 'puff' | 'snake' | 'santa';
 
 export const HAT_KINDS: readonly HatKind[] = [
   'party',
@@ -94,6 +94,7 @@ export const HAT_KINDS: readonly HatKind[] = [
   'ripikaHat',
   'puff',
   'snake',
+  'santa',
 ];
 
 /**
@@ -1058,6 +1059,18 @@ function createSnakeHat(): AssetHandle {
   return { ...handle, update: snake.update };
 }
 
+/**
+ * **The Santa hat** — the very one every child in the park wears in December
+ * (`kid.ts` puts it on them), so hers and theirs are one hat. It is made at the
+ * size it is worn, so it does not go through {@link finish}.
+ */
+function createSantaHatForHer(): AssetHandle {
+  const root = new Group();
+  root.name = 'hat.santa';
+  root.add(createKidSantaHat());
+  return { root, height: visibleTop(root) };
+}
+
 const BUILDERS: Readonly<Record<HatKind, () => AssetHandle>> = {
   party: createPartyHat,
   crown: createCrown,
@@ -1068,6 +1081,7 @@ const BUILDERS: Readonly<Record<HatKind, () => AssetHandle>> = {
   ripikaHat: createRipikaHat,
   puff: createPuffHat,
   snake: createSnakeHat,
+  santa: createSantaHatForHer,
 };
 
 /** A fresh hat. Parent it to `hatAnchor` (head) or to a shop stand. */

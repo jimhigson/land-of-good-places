@@ -231,6 +231,10 @@ export class KidCrowd {
   /** Bare height per style — spikes reach 0.2 m higher than a bob. */
   private readonly heights: ReadonlyMap<HairStyle, number>;
   private readonly fixedColours: readonly number[];
+  /** The Santa hat's parts, in season, hidden on a child whose hair no hat fits over. Empty otherwise. */
+  private readonly hatParts: readonly number[];
+  /** The styles no hat is worn with (`KidHandle.hairHidesHat`). */
+  private readonly hatlessStyles: ReadonlySet<HairStyle>;
   /**
    * The wheelchair, on a crowd built {@link KidCrowdOptions.wheelchairs}: its
    * part indices (shown only on a child who uses one), the way from the
@@ -288,10 +292,13 @@ export class KidCrowd {
     // tabulating nine numbers here that would go stale the first time anybody
     // retuned the hair.
     const heights = new Map<HairStyle, number>();
+    const hatlessStyles = new Set<HairStyle>();
     for (const style of CROWD_HAIR_STYLES) {
       handle.setHairStyle(style);
       heights.set(style, visibleTop(handle.root));
+      if (handle.hairHidesHat) hatlessStyles.add(style);
     }
+    this.hatlessStyles = hatlessStyles;
     handle.setHairStyle(PROTOTYPE_STYLE);
     this.heights = heights;
 
@@ -389,11 +396,13 @@ export class KidCrowd {
     // The chair is out of the contest for the same reason: it is drawn on a
     // child or two, and its frame would push the body out for everybody.
     const chairMeshes = new Set<Mesh>(handle.wheelchair?.chair.meshes ?? []);
+    // And the Santa hat's, so that December changes nobody's shadow.
+    const hatMeshes = new Set<Mesh>(handle.seasonalHatParts);
     const casters = new Set(
       largestParts(
         this.prototype,
         SHADOW_CASTER_PARTS,
-        (mesh) => !hairMeshes.has(mesh) && !chairMeshes.has(mesh),
+        (mesh) => !hairMeshes.has(mesh) && !chairMeshes.has(mesh) && !hatMeshes.has(mesh),
       ),
     );
 
@@ -408,6 +417,7 @@ export class KidCrowd {
     this.facePartIndex = faceMesh ? sources.indexOf(faceMesh) : -1;
     this.roles = sources.map((source) => classify(source, source === faceMesh));
     this.fixedColours = sources.map((source) => materialColour(source));
+    this.hatParts = handle.seasonalHatParts.map((mesh) => sources.indexOf(mesh)).filter((index) => index >= 0);
 
     // Invert the model's "this mesh belongs to these styles" into the crowd's
     // "wearing this style, hide these part indices".
@@ -488,6 +498,7 @@ export class KidCrowd {
     for (const part of this.hiddenParts.get(hairStyle) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenBags.get(backpack) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenShoes.get(shoe) ?? []) member.shown[part] = 0;
+    if (this.hatlessStyles.has(hairStyle)) for (const part of this.hatParts) member.shown[part] = 0;
 
     const rig = resolveRig(member.root);
     const facePart = this.facePartIndex;
