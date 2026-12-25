@@ -19,7 +19,7 @@ const TAP_SECONDS = 0.25;
 
 /** The speed one zoom button asks for: `pull` is a trigger's travel, 0..1; `key` anything held that has none. */
 export function zoomRate(pull: number, key: boolean): number {
-  return Math.max(key ? KEY_ZOOM_RATE : 0, TRIGGER_ZOOM_RATE * pull ** TRIGGER_CURVE);
+  return Math.max(key ? KEY_ZOOM_RATE : 0, TRIGGER_ZOOM_RATE * Math.pow(pull, TRIGGER_CURVE));
 }
 
 export class HoldZoom {
