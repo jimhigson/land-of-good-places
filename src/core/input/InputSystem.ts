@@ -271,11 +271,6 @@ export class InputSystem {
     return this.pointerPressed ? this.pointerAt : null;
   }
 
-  /** Did she press anything at all this frame: a key, a button, a finger, the mouse? */
-  get anyPress(): boolean {
-    return this.pointerPressed || this.keysWentDown.size > 0 || this.pressed.size > 0;
-  }
-
   /** Movement intent, x = strafe right, y = forward. Camera-relative mapping
    *  happens in the consumer (see PlayerController). */
   get moveX(): number {
@@ -486,8 +481,7 @@ export class InputSystem {
   /**
    * **Anything at all was pressed this frame**: a key going down, bound or
    * not, a button on the pad or the screen, or the stick or d-pad pushed from
-   * rest. For "any press skips it". A tap on the park is a pointer's, and
-   * arrives through `PointerControls`.
+   * rest. For "any press skips it". A finger or the mouse is {@link pointerPress}.
    */
   get anyPress(): boolean {
     return this.anyPressValue;
