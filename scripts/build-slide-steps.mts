@@ -32,6 +32,7 @@ const constants = {
   LOW: size.STEPS_LOW_RAIL_HEIGHT,
   STRINGER_D: size.STEPS_STRINGER_DEPTH,
   STRINGER_T: size.STEPS_STRINGER_THICK,
+  TREAD_T: size.STEPS_TREAD_THICK,
   MODEL_RISE: size.STEPS_MODEL_RISE,
 };
 const header = Object.entries(constants).map(([name, value]) => `${name} = ${value}`).join('\n');

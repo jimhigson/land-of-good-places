@@ -25,19 +25,25 @@ def side(section, x0, x1) = extrude2d(section, x0, x1) | rot(90, 0, 0) | rot(0, 
 
 # Two boards the treads are let into. The top edge runs from the floor to the
 # platform, so the flight's hull is the smooth slope she walks up.
-_board = [(P - 0.002, 0), (P + R, -R), (P + R - STRINGER_D, -R), (P - 0.002, -STRINGER_D - 0.002)]
+# Its top end is a tongue run TONGUE into the platform's slab, sloping down from
+# the slab's top edge, so it shares no plane with the slab's end or top.
+TONGUE = 0.08
+_board = [(P, 0), (P + R, -R), (P + R - STRINGER_D, -R), (P - TONGUE, TONGUE - STRINGER_D), (P - TONGUE, -TONGUE)]
 stringers = side(_board, -W, -W + STRINGER_T) | add(side(_board, W - STRINGER_T, W))
 
 # The platform: a slab with a round front that tucks under the chute's floor.
-platform = box(2 * W, P, PLATFORM_T, at=(0, P / 2, 0), z0=-PLATFORM_T) | add(cyl(1, PLATFORM_T, segs=36, z0=-PLATFORM_T) | scale(W - 0.02, LIP, 1))
+# SLAB_IN narrower a side than the boards, so their outsides are not one plane.
+SLAB_IN = 0.02
+platform = box(2 * (W - SLAB_IN), P, PLATFORM_T, at=(0, P / 2, 0), z0=-PLATFORM_T) | add(cyl(1, PLATFORM_T, segs=36, z0=-PLATFORM_T) | scale(W - 2 * SLAB_IN, LIP, 1))
 
 # A loop of tube each side: along the platform, down the slope, round at the
 # foot and back up as the lower rail.
 def loop(x) = tube([(x, 0.16, LOW), (x, 0.08, LOW + 0.08), (x, 0.06, LOW + 0.20), (x, 0.06, RAIL - 0.16), (x, 0.09, RAIL - 0.05), (x, 0.20, RAIL), (x, P - 0.16, RAIL), (x, P + 0.12, RAIL - 0.12), (x, P + R, RAIL - R), (x, P + R + 0.10, RAIL - R - 0.12), (x, P + R + 0.10, RAIL - R - 0.26), (x, P + R, LOW - R)], r=0.042) | add(tube([(x, 0.12, LOW), (x, P - 0.10, LOW), (x, P + 0.10, LOW - 0.10), (x, P + R + 0.02, LOW - R - 0.02)], r=0.036))
 rails = loop(-W + STRINGER_T / 2) | add(loop(W - STRINGER_T / 2))
 
-# A tread: its nose at a = 0, its top at h = 0, let 2 cm into each stringer.
-tread = box(2 * (W - STRINGER_T) + 0.04, 0.28, 0.06, at=(0, -0.14, 0), z0=-0.06)
+# A tread: its nose at a = 0, its top at h = 0, let 1 cm into each stringer:
+# short of the uprights, whose ends would otherwise lie on its underside on some parks.
+tread = box(2 * (W - STRINGER_T) + 0.02, 0.28, TREAD_T, at=(0, -0.14, 0), z0=-TREAD_T)
 
 # An upright under the handrail, from just inside the stringer.
 baluster = cyl(0.032, RAIL + 0.06, segs=12, z0=-0.06)

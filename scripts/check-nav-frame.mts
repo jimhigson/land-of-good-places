@@ -6,8 +6,9 @@
  * ```
  * pnpm run check:nav-frame
  * NAV_FRAME_MUTATE=sync pnpm run check:nav-frame       # her navigator, companions and crowd plan whole, as before: must go red
- * NAV_FRAME_MUTATE=deadline pnpm run check:nav-frame   # the scheduler ignores its deadline: must go red
+ * NAV_FRAME_MUTATE=deadline pnpm run check:nav-frame   # the scheduler ignores its deadline: shows in the printed CPU figures, which nothing asserts
  * NAV_FRAME_MUTATE=window pnpm run check:nav-frame     # every put-down floods a window lattice, as before #891: must go red
+ * NAV_FRAME_MUTATE=door pnpm run check:nav-frame       # the castle's doorway is blocked: must go red
  * ```
  *
  * **Where CI runs it:** behind `check:nav-spaces` (`check:shard-6`), as
@@ -162,6 +163,18 @@
  * a `NAV_FRAME_MUTATE` option: a faster runner could land that route in two
  * frames and leave it green.
  *
+ * ## Proved red: the castle's door (seed 5, `parks/5.json`, 25 Dec 2026, this Mac)
+ *
+ * `NAV_FRAME_MUTATE=door`, a wall 4 m tall across the doorway:
+ *
+ * ```
+ * ✗ she walked into the castle mall (castle.roof): stopped at (1220.00, -4.84, 612.06), 1401.34 m from the door at (-25.56, -30.07), navigating false, round her: castle floor
+ * ✗ the doorway tap walked her out of the castle (the castle interior's exit door): still in castle.roof at (1220.00, -4.84, 612.06), navigating false, round her: castle floor
+ * ✗ she set off within 2 frames of every tap (12 taps); late: just out, 40 m -1 (round her then: not asked), just out, onto the castle wall -1 (round her then: not asked)
+ * ```
+ *
+ * (With the door blocked her route goes up the ginormous slide and in at its top.)
+ *
  * ## Proved red — seed 5, restart 1, on commit 85eeb4e7 (13 Nov 2026, this Mac)
  *
  * The session above, unchanged; geometry is the checked-in park's
@@ -218,9 +231,9 @@ import { TimeWarp } from '../src/entities/timeWarp.ts';
 import { substepsFor } from '../src/physics/Physics.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
-import { castleEntranceBand } from '../src/world/building/Building.ts';
+import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
-import { BUILDING_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { BUILDING_HALF_X, BUILDING_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { upFor } from '../src/world/up.ts';
 import { ARRIVAL_KID_COUNT } from '../src/world/entrance/ArrivalSequence.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
@@ -234,11 +247,11 @@ import { PARK_SEED_ASKED, PARK_RESTART } from '../src/world/parkManifest.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
-import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
+import { bandContains, distanceToBand, type PortalBand } from '../src/world/tapSpacing.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
-if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window') {
-  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync', 'deadline' and 'window'`);
+if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window' && MUTATE !== 'door') {
+  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync', 'deadline', 'window' and 'door'`);
 }
 
 /** The mark the printout counts frames of play over: three route budgets (see the header). Not a gate. */
@@ -594,14 +607,18 @@ const taps: TapTrace[] = [];
  * stops or `seconds` pass — recording when she set off and when her route
  * landed.
  */
-const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: number, y: number, z: number) => void = (tx, ty, tz) => navigator.navigateTo(tx, ty, tz)): TapTrace => {
+const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: number, y: number, z: number) => void = (tx, ty, tz) => navigator.navigateTo(tx, ty, tz), keepOut = false): TapTrace => {
   const fromX = player.position.x;
   const fromZ = player.position.z;
   const trace: TapTrace = { what, metres: Math.hypot(x - fromX, z - fromZ), setOff: -1, routed: -1 };
   taps.push(trace);
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
   lastRoute.end = null;
-  for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
+  lastRoute.stand = null;
+  lastRoute.from = { x: fromX, z: fromZ };
+  // On past `seconds` while her route is still being found: the castle wall's takes 200 frames on an idle Mac and
+  // over 300 beside other work, and the next tap is aimed from where it ends.
+  for (let i = 1; i <= Math.ceil(seconds / DT) || (navigator.routePending && i <= ROUTE_PATIENCE); i += 1) {
     noteRouteEnd();
     // **She has set off the first frame she is moving at all** — her speed over {@link SET_OFF_SPEED}, not a
     // millimetre of ground: from rest her walk accelerates at about 2 m/s², so the first frames cover 0.4, 0.8 and
@@ -614,6 +631,11 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
     if (trace.setOff < 0 && moving) trace.setOff = i;
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (!navigator.isNavigating && i > 1) break;
+    if (keepOut && doorBands.some((band) => distanceToBand(band, player.position.x, player.position.z) < PLAYER_PUT_DOWN.radius)) {
+      // Back to where she tapped: the route on its way is from there.
+      player.teleport(fromX, fromZ);
+      keptOut.add(what);
+    }
     frame();
   }
   return trace;
@@ -640,24 +662,49 @@ const roundHer = (): string => {
   return [...names].join(', ') || 'nothing';
 };
 
-const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
-  tapAndWalk(what, player.position.x + dx, player.position.z + dz, seconds);
+/** A tap `(dx, dz)` from where she stands. */
+const relativeTap = (what: string, dx: number, dz: number, keepOut = false): TapTrace =>
+  tapAndWalk(what, player.position.x + dx, player.position.z + dz, undefined, undefined, keepOut);
 
 /**
  * **Where the last tap's route ends**, as the search planned it — the last
  * waypoint, read every frame the navigator holds a route (an arrival clears
  * it). `null` until a route has landed.
+ *
+ * `stand` is where she is put down for the next tap: that end, unless the
+ * route goes **in through a building's door** on its way there. A player who
+ * walks it is taken indoors at the door, so nobody ever stands on the far side
+ * of one: `stand` is then the route's last point {@link SHORT_OF_DOOR} short of
+ * the door's band. Since #979 (20 Dec 2026) a tap inside the castle's wall is
+ * routed through its front door into the hollow shell behind it, and until
+ * 25 Dec she was put down in there, 0.4 m behind the door — a place the door
+ * never lets her reach, from which the tap on the door ended 0.75 m short.
  */
-const lastRoute: { end: { x: number; z: number } | null } = { end: null };
+const lastRoute: { from: { x: number; z: number }; end: { x: number; z: number } | null; stand: { x: number; z: number } | null } = { from: { x: 0, z: 0 }, end: null, stand: null };
+/** How far short of a door's band she is put down, metres along the route: her body clear of it. */
+const SHORT_OF_DOOR = 2 * PLAYER_PUT_DOWN.radius;
+const ROUTE_STEP = 0.1;
+/** The most frames a tap waits for its route. */
+const ROUTE_PATIENCE = 3000;
 function noteRouteEnd(): void {
   const own = navigator as unknown as { route: Float32Array; routeLength: number };
   if (own.routeLength <= 0) return;
   lastRoute.end = { x: own.route[(own.routeLength - 1) * 2] ?? NaN, z: own.route[(own.routeLength - 1) * 2 + 1] ?? NaN };
+  // The route walked in small steps from where she tapped, as far as the first door on it.
+  const walked = [lastRoute.from];
+  for (let i = 0; i < own.routeLength; i += 1) {
+    const a = walked[walked.length - 1]!;
+    const b = { x: own.route[i * 2] ?? NaN, z: own.route[i * 2 + 1] ?? NaN };
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / ROUTE_STEP));
+    for (let k = 1; k <= steps; k += 1) walked.push({ x: a.x + ((b.x - a.x) * k) / steps, z: a.z + ((b.z - a.z) * k) / steps });
+  }
+  const atDoor = walked.findIndex((p) => doorBands.some((band) => bandContains(band, p.x, p.z)));
+  lastRoute.stand = atDoor < 0 ? lastRoute.end : walked[Math.max(0, atDoor - Math.ceil(SHORT_OF_DOOR / ROUTE_STEP))]!;
 }
 
-/** Puts her down where the last tap's route ends, if it has one and she is not there. */
+/** Puts her down where the last tap's route ends (or short of the door it goes in by), if it has one and she is not there. */
 function standAtLastRouteEnd(): { x: number; z: number } {
-  const end = lastRoute.end ?? { x: player.position.x, z: player.position.z };
+  const end = lastRoute.stand ?? { x: player.position.x, z: player.position.z };
   if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3) player.teleport(end.x, end.z);
   return end;
 }
@@ -700,7 +747,17 @@ const gardenDoorBands: readonly PortalBand[] = [
   ...world.library.doorBands(),
   ...world.arcade.doorBands(),
 ].filter((band) => spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN);
+/** Those, and the castle's own way out: the mall's taps are walked past it. */
+const doorBands: readonly PortalBand[] = [...gardenDoorBands, castleExitBand()];
 const reaimed: string[] = [];
+/**
+ * **The park taps that walked her up to a door, and were put back.** Until a
+ * route lands she walks straight at the tap, and how long that lasts is the
+ * wall clock's to say: the castle wall's takes ~200 frames, and on some runs
+ * those carried her in at the arcade's door on seed 5 (25 Dec 2026, two runs of
+ * eight). A park tap asks about the park, so she never goes in on one.
+ */
+const keptOut = new Set<string>();
 const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }): TapTrace => {
   const from = standAtLastRouteEnd();
   const aimed = aim(from);
@@ -710,7 +767,7 @@ const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: n
     const dx = aimed.x - from.x;
     const dz = aimed.z - from.z;
     const to = { x: from.x + dx * Math.cos(angle) - dz * Math.sin(angle), z: from.z + dx * Math.sin(angle) + dz * Math.cos(angle) };
-    trace = tapAndWalk(what, to.x, to.z);
+    trace = tapAndWalk(what, to.x, to.z, undefined, undefined, true);
     const end = lastRoute.end;
     const door = end ? gardenDoorBands.find((band) => bandContains(band, end.x, end.z)) : undefined;
     if (!door || turn >= 7 || spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN) break;
@@ -777,7 +834,16 @@ for (let i = 0; i < 600; i += 1) frame();
 // 4. In through the castle's front door, a child's first plan on the mall, taps inside.
 phase = 'castle';
 // From where the last park tap's route ends, for the reason `parkTap` gives.
-standAtLastRouteEnd();
+const outside = standAtLastRouteEnd();
+say(
+  Math.abs(outside.x - BUILDING_CENTRE_X) > BUILDING_HALF_X || Math.abs(outside.z - BUILDING_CENTRE_Z) > BUILDING_HALF_Z,
+  `she taps the castle door from outside the castle, (${outside.x.toFixed(2)}, ${outside.z.toFixed(2)})`,
+);
+// `door`: something solid stands in front of the whole doorway — she must not get in.
+if (MUTATE === 'door') {
+  const [x, z] = [door.centreX, door.centreZ + door.halfAlong + 1];
+  world.physics.addStatic(world.physics.R.ColliderDesc.cuboid(door.halfAcross + 1, 4, 0.4).setTranslation(x, door.y, z), 'check:nav-frame blocked door');
+}
 tapAndWalk('to the castle door', door.centreX, door.centreZ, 25);
 for (let i = 0; i < 1200 && spaceAt(player.position.x, player.position.z) === SPACE_GARDEN; i += 1) frame();
 const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;
@@ -806,15 +872,24 @@ for (let i = 0; i < 3000 && childPlanned < 0; i += 1) {
 say(childPlanned > 0, `a crowd child's first plan on the mall was answered (${childPlanned} waypoints, ${childFrames} frame(s))`);
 if (inCastle) {
   relativeTap('mall, 4 m', 4, 0);
-  relativeTap('mall, 12 m', -10, 6);
-  relativeTap('mall, 15 m', 12, -9);
-  relativeTap('mall, 19 m', -15, -12);
+  // Each from where the last one's route ends, for the reason `parkTap` gives:
+  // where the walk left her had her two pets wedging her against the porch
+  // wall on one run in eight (25 Dec 2026, seed 5: "mall, 19 m" set off late).
+  // Kept in the mall, too: the 15 m walk passes the porch, and on one run in
+  // twelve it carried her out at the exit.
+  for (const [what, dx, dz] of [['mall, 12 m', -10, 6], ['mall, 15 m', 12, -9], ['mall, 19 m', -15, -12]] as const) {
+    standAtLastRouteEnd();
+    relativeTap(what, dx, dz, true);
+  }
+  standAtLastRouteEnd();
 }
 
 // 5. A tap on the mall's way out, through the real tap path.
 phase = 'doorway';
 const exit = world.doorwayExits.find((candidate) => candidate.band.what.includes('castle'));
 let walkedOut = false;
+// Counted from before she walks out: her lattice may come down on the first frame she is back, before the next tap.
+const unshelvedBefore = NAV_GRID_BUILDS.unshelved;
 if (inCastle && exit) {
   const o = exit.placed.frame.opening;
   const x = exit.placed.originX + (o.minX + o.maxX) / 2;
@@ -822,6 +897,7 @@ if (inCastle && exit) {
   const y = exit.placed.originY + o.floorY;
   // Walk to within a few metres first, so the opening is on screen.
   tapAndWalk('towards the way out', x, z - Math.sign(o.z || 1) * 4, 6);
+  standAtLastRouteEnd();
   camera.snapTo(player.position);
   camera.update(context, player.position, player.velocity);
   camera.camera.updateMatrixWorld();
@@ -835,6 +911,7 @@ if (inCastle && exit) {
   for (let i = 0; i < 1500 && spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN; i += 1) frame();
   walkedOut = spaceAt(player.position.x, player.position.z) === SPACE_GARDEN;
 }
+process.stderr.write(`check:nav-frame: taps kept out of a door they walked up to, park and mall: ${keptOut.size === 0 ? 'none' : [...keptOut].join('; ')}\n`);
 say(
   walkedOut,
   `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})` +
@@ -847,7 +924,6 @@ say(
 // 6. Taps in the park the moment she is back: her park lattice comes off the
 // shelf it was put on at the door, patched, rather than laid again.
 phase = 'back in the park';
-const unshelvedBefore = NAV_GRID_BUILDS.unshelved;
 relativeTap('just out, 6 m', 0, 6);
 const cameDown = NAV_GRID_BUILDS.unshelved - unshelvedBefore;
 say(!walkedOut || cameDown === 1, `back in the park, her park lattice came off the shelf (${cameDown} time(s)) rather than being laid again`);
@@ -858,6 +934,8 @@ tapAndWalk('just out, onto the castle wall', wallX, wallZ);
 phase = 'drain';
 let drained = 0;
 for (; drained < 2400 && routes.pendingCount > 0; drained += 1) frame();
+// Read here: a child may ask for a new route on the last of the frames below.
+const leftWaiting = routes.pendingCount;
 for (let i = 0; i < 120; i += 1) frame();
 
 // ------------------------------------------------------------------- verdicts
@@ -903,7 +981,7 @@ note(
     (restarts === 0 ? ' — none, so the comparison above compared no restarted search, and nothing else drives that path' : ''),
 );
 
-say(routes.pendingCount === 0, `nothing was left waiting (${routes.pendingCount} pending after ${drained} drain frames)`);
+say(leftWaiting === 0, `nothing was left waiting (${leftWaiting} pending after ${drained} drain frames)`);
 
 const sliceBuilt = NAV_GRID_BUILDS.sliced - buildsBefore.sliced;
 note(
