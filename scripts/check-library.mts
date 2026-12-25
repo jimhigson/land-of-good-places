@@ -3003,7 +3003,7 @@ console.log('\nWITH A REAL CHILD — a real Player, from the arrival, walks up t
  *
  * Proved red by `LIBRARY_CHECK_REMOVE='the owl'` (her middle is reachable and
  * a body marches into her disc), `LIBRARY_CHECK_MUTATE=card-twice` (the check
- * hands her a second card through the non-idempotent `catchWildPet`), and by
+ * hands her a second card through the non-idempotent `invitePet`), and by
  * hand: `Player.isRunning` without its speed (the walking CONTROL shushes) and
  * `LibraryOwl.glow` without its `isBookRead` reset (RECOMMEND: a read book
  * still glows).
@@ -3319,8 +3319,9 @@ console.log('\nCARD — her library card, on the first press at the desk:');
   offer[0]?.run();
   const atOnce = hasLibraryCard(gameStore.get());
   if (mutating('card-twice')) {
-    gameStore.catchWildPet(LIBRARY_CARD);
-    note('GAVE her a second card through the non-idempotent catchWildPet on purpose — this run must go red');
+    gameStore.invitePet(LIBRARY_CARD);
+    gameStore.petArrived();
+    note('GAVE her a second card through the non-idempotent invitePet on purpose — this run must go red');
   }
   say(atOnce && cardsHeld() === 1, `pressing it gives her the card at once (${atOnce}): ${cardsHeld()} '${LIBRARY_CARD.id}' in her inventory (exactly one wanted)`);
   say(owl.midScript && owl.lastSaid === LIBRARY_LINES.owl.card[0], `and starts her script: "${owl.lastSaid ?? ''}" (wanted "${LIBRARY_LINES.owl.card[0]}")`);

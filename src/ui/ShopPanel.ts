@@ -1,5 +1,6 @@
+import { screens } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
-import { shopWords } from '../state/wording';
+import { petWords, shopWords, type ShopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
 import type { IconName } from '../core/icons';
 import { iconSvg } from '../core/icons';
@@ -28,13 +29,9 @@ import { iconSvg } from '../core/icons';
  *   HIGHLIGHT RULE for free — the rainbow hover/focus outline, the pointer
  *   cursor and the half-second activation flash all come from the global rules
  *   in `style.css` and `ui/TapBurst.ts`, and nothing here hand-rolls any of it.
- * - **Keyboard is focus, not a private highlight.** ↑/↓ move the *browser's*
- *   focus from one button to the next; Enter and Space are left entirely to
- *   the browser, which activates the focused button natively (and fires the same
- *   `click` the flash and the burst listen for). The old panel could not do this
- *   — it tracked its own selection and had to keep focus off the buttons, or
- *   Enter would fire its handler *and* the button and take two of everything.
- *   With one handler per button and none on Enter, that hazard is gone.
+ * - **Keyboard and controller are focus, not a private highlight.** It is one
+ *   of the `core/input/Screens.ts`: a direction moves the browser's focus from
+ *   one button to the next, and the use button clicks the one it is on.
  * - **"It's yours" is said twice.** The button itself answers back for a moment,
  *   and the row keeps a little "Yours!" tag (with a ×count if she bought several)
  *   for as long as the shop is open. On a phone there is no hover to have seen,
@@ -49,6 +46,8 @@ export interface ShopPanelItem {
   readonly price: number;
   /** False for the rainbow floss when it is not being spun today. */
   readonly available: boolean;
+  /** A pet, which is asked to join her rather than collected. */
+  readonly pet: boolean;
 }
 
 /** An egg, or what hatched out of one — {@link ShopPanel.showSurprise}. */
@@ -110,6 +109,7 @@ export class ShopPanel {
   private rows: Row[] = [];
   private open = false;
   private hatchTimers: number[] = [];
+  private readonly leaveScreens: () => void;
 
   constructor(container: HTMLElement, handlers: ShopPanelHandlers) {
     this.handlers = handlers;
@@ -169,6 +169,13 @@ export class ShopPanel {
       if (event.target === this.root) this.handlers.onClose();
     });
     container.append(this.root);
+    this.leaveScreens = screens.add({
+      name: 'shop',
+      root: this.root,
+      isOpen: () => this.open,
+      back: () => this.handlers.onClose(),
+      start: () => this.rows.find((row) => row.item.available)?.buy ?? null,
+    });
   }
 
   get isOpen(): boolean {
@@ -196,7 +203,7 @@ export class ShopPanel {
     // mode, and a grown-up can change the mode between two visits to a shop.
     const words = shopWords();
     this.hint.innerHTML =
-      `Press <b>${words.verb}</b> and it is yours — as many as you like! · ` +
+      (content.items.every((item) => item.pet) ? 'Ask one to come with you! · ' : `Press <b>${words.verb}</b> and it is yours — as many as you like! · `) +
       '<kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Esc</kbd> close';
 
     this.open = true;
@@ -268,56 +275,8 @@ export class ShopPanel {
     return this.surprise.dataset.show === 'true';
   }
 
-  /**
-   * Keyboard handling, called by the owner rather than bound here.
-   *
-   * The game's InputSystem already listens on `window` and was registered first;
-   * a second window listener could not reliably stop it. Routing through the
-   * owner keeps one clear rule: while the panel is open, it gets the keys.
-   *
-   * Returning `true` means "used, and the owner should call `preventDefault`",
-   * which is why **Enter and Space are never claimed**: preventing the default
-   * on those is exactly what would stop the focused button being pressed. The
-   * browser presses it for us, and the rainbow activation flash comes with the
-   * `click` it dispatches.
-   */
-  handleKey(code: string): boolean {
-    if (!this.open) return false;
-
-    if (this.isRevealing) {
-      // Any key dismisses a reveal early.
-      this.surprise.dataset.show = 'false';
-      return true;
-    }
-
-    switch (code) {
-      case 'ArrowDown':
-      case 'KeyS':
-        this.moveFocus(1);
-        return true;
-      case 'ArrowUp':
-      case 'KeyW':
-        this.moveFocus(-1);
-        return true;
-      case 'KeyE':
-      case 'KeyF':
-        // E is the game's "use this" key everywhere else, so it takes whatever
-        // is focused. `click()` rather than calling the handler directly, so it
-        // goes down the one path the burst and the chime already watch.
-        this.focusedRow()?.buy.click();
-        return true;
-      // Enter / Space: see the doc comment. Left to the browser on purpose.
-      //
-      // Escape is deliberately NOT handled here either. It is bound to the
-      // game's `menu` action, and consuming it in the DOM would close the panel
-      // a frame before the game saw the key — which is how you end up with a
-      // shop that closes and a park that pauses behind it.
-      default:
-        return false;
-    }
-  }
-
   dispose(): void {
+    this.leaveScreens();
     this.clearHatch();
     this.clearRows();
     this.root.remove();
@@ -326,7 +285,7 @@ export class ShopPanel {
   // -------------------------------------------------------------- internals
 
   private buildRow(item: ShopPanelItem): Row {
-    const words = shopWords();
+    const words = wordsFor(item);
 
     const root = document.createElement('div');
     root.className = 'shop-item';
@@ -368,7 +327,9 @@ export class ShopPanel {
     buy.setAttribute(
       'aria-label',
       item.available
-        ? `${words.verb} ${item.displayName}`
+        ? item.pet
+          ? `Invite ${item.displayName} to join`
+          : `${words.verb} ${item.displayName}`
         : `${item.displayName} is ${words.unavailable}`,
     );
     const label = document.createElement('span');
@@ -382,6 +343,11 @@ export class ShopPanel {
 
     buy.addEventListener('click', () => {
       if (!item.available) return;
+      // Any press puts an egg's reveal away early, before it buys again.
+      if (this.isRevealing) {
+        this.surprise.dataset.show = 'false';
+        return;
+      }
       this.handlers.onBuy(item.id);
       this.confirm(row);
     });
@@ -409,24 +375,6 @@ export class ShopPanel {
     }, BOUGHT_FLASH_MS);
   }
 
-  /** The row whose button has focus, if any. */
-  private focusedRow(): Row | null {
-    const active = document.activeElement;
-    return this.rows.find((row) => row.buy === active) ?? null;
-  }
-
-  /** ↑/↓ walk the browser's focus along the available rows, wrapping round. */
-  private moveFocus(delta: number): void {
-    const rows = this.rows.filter((row) => row.item.available);
-    if (rows.length === 0) return;
-    const current = rows.findIndex((row) => row.buy === document.activeElement);
-    const next = current < 0 ? 0 : (current + delta + rows.length) % rows.length;
-    const row = rows[next];
-    if (!row) return;
-    row.buy.focus();
-    row.root.scrollIntoView({ block: 'nearest' });
-  }
-
   private clearRows(): void {
     for (const row of this.rows) window.clearTimeout(row.flashTimer);
     this.rows = [];
@@ -439,6 +387,11 @@ export class ShopPanel {
   }
 }
 
+/** The words on one row's button. */
+function wordsFor(item: ShopPanelItem): ShopWords {
+  return item.pet ? petWords() : shopWords();
+}
+
 function setBuyLabel(row: Row, justBought: boolean): void {
   if (!row.item.available) {
     row.label.textContent = 'Not today…';
@@ -447,7 +400,7 @@ function setBuyLabel(row: Row, justBought: boolean): void {
   if (justBought) {
     row.label.textContent = '✓ Yours!';
   } else {
-    const words = shopWords();
+    const words = wordsFor(row.item);
     row.label.innerHTML = `${iconSvg(words.glyph)} ${words.buttonLabel}`;
   }
   row.buy.dataset.bought = justBought ? 'true' : 'false';

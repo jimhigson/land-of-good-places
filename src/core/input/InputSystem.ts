@@ -51,6 +51,12 @@ export interface InputSnapshot {
  */
 const VIRTUAL_PRESS_FRAMES = 2;
 
+/**
+ * Sent on `window` when a controller button goes down, which the browser never
+ * says itself: for what waits on a first touch (the sound, an update).
+ */
+export const PAD_PRESS = 'lgp-pad-press';
+
 /** Tags that own their keystrokes outright — see {@link isTextEntryTarget}. */
 const TEXT_ENTRY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
@@ -85,6 +91,11 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   if (!element) return false;
   if (element.isContentEditable === true) return true;
   return typeof element.tagName === 'string' && TEXT_ENTRY_TAGS.has(element.tagName);
+}
+
+function leavesTextBox(event: KeyboardEvent): boolean {
+  if ((event.target as { tagName?: unknown }).tagName !== 'INPUT') return false;
+  return event.code === 'ArrowUp' || event.code === 'ArrowDown' || event.code === 'Escape';
 }
 
 /**
@@ -158,6 +169,9 @@ export class InputSystem {
   /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
   private readonly virtualHolds = new Set<GameAction>();
   private manualMoveActiveValue = false;
+  /** See {@link anyPress}. */
+  private anyPressValue = false;
+  private wasPushing = false;
   private navigationSprintValue = false;
   /** See {@link holdMovement}. */
   private movementHeld = false;
@@ -179,7 +193,11 @@ export class InputSystem {
   private moveXValue = 0;
   private moveYValue = 0;
   private moveAmountValue = 0;
+  private padWasHeld = false;
+  private target: Window | null = null;
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
+
+  private mouseInUseValue = false;
 
   private attached = false;
   /**
@@ -193,6 +211,7 @@ export class InputSystem {
   attach(target: Window = window): void {
     if (this.attached) return;
     this.attached = true;
+    this.target = target;
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
@@ -204,6 +223,7 @@ export class InputSystem {
     // Capture, so a handler that stops propagation cannot hide a pointer from
     // the compat-mouse guard; passive, because this only reads `pointerType`.
     target.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true });
+    target.addEventListener('pointermove', this.onPointerMove, { capture: true, passive: true });
   }
 
   detach(target: Window = window): void {
@@ -218,6 +238,7 @@ export class InputSystem {
     target.removeEventListener('mouseup', this.onMouseUp);
     target.removeEventListener('contextmenu', this.onContextMenu);
     target.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
+    target.removeEventListener('pointermove', this.onPointerMove, { capture: true });
   }
 
   /**
@@ -263,6 +284,15 @@ export class InputSystem {
 
   get lastDevice(): 'keyboard' | 'gamepad' {
     return this.lastDeviceUsed;
+  }
+
+  /**
+   * True while a mouse is the last thing she used: the on-screen buttons a
+   * mouse has no other way to press show then, and go again at the first key,
+   * controller press or touch (`ui/ScreenControls.ts`).
+   */
+  get mouseInUse(): boolean {
+    return this.mouseInUseValue;
   }
 
   /**
@@ -378,7 +408,7 @@ export class InputSystem {
     this.moveYValue = 0;
     this.moveAmountValue = 0;
     for (const action of this.pressed) {
-      if (action !== 'interact' && action !== 'interactSecond') this.pressed.delete(action);
+      if (action !== 'interact' && action !== 'interactSecond' && action !== 'interactThird') this.pressed.delete(action);
     }
   }
 
@@ -437,14 +467,37 @@ export class InputSystem {
   }
 
   /**
-   * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
-   * and excluded from {@link justPressed} for the same reason: which chip it
-   * means is only known to `world/Selection.ts`.
+   * **Anything at all was pressed this frame**: a key going down, bound or
+   * not, a button on the pad or the screen, or the stick or d-pad pushed from
+   * rest. For "any press skips it". A tap on the park is a pointer's, and
+   * arrives through `PointerControls`.
    */
-  takeInteractSecondPress(): boolean {
-    if (!this.pressed.has('interactSecond')) return false;
-    this.pressed.delete('interactSecond');
-    return true;
+  get anyPress(): boolean {
+    return this.anyPressValue;
+  }
+
+  /**
+   * **This frame's presses and pushes mean nothing further**: nobody
+   * downstream sees them, `InteractRouter` included. For a moment that has her and reads
+   * {@link anyPress} itself; called straight after {@link update}.
+   */
+  swallow(): void {
+    this.silence();
+    this.pressed.clear();
+    this.keysWentDown.clear();
+    this.manualMoveActiveValue = false;
+  }
+
+  /**
+   * Which of the other chips was pressed for: 1 the second (F, pad X), 2 the
+   * third (R), 0 neither. Taken once — {@link takeInteractPress}'s twin, and
+   * excluded from {@link justPressed} for the same reason: which chip it means
+   * is only known to `world/Selection.ts`.
+   */
+  takeOtherChipPress(): 0 | 1 | 2 {
+    const second = this.pressed.delete('interactSecond');
+    const third = this.pressed.delete('interactThird');
+    return second ? 1 : third ? 2 : 0;
   }
 
   /**
@@ -601,6 +654,10 @@ export class InputSystem {
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
 
+    const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
+    const pushed = pushing && !this.wasPushing;
+    this.wasPushing = pushing;
+
     // A walk the game is making for her: her hands move nothing (`holdMovement`).
     if (this.movementHeld) {
       moveX = 0;
@@ -616,6 +673,7 @@ export class InputSystem {
       this.moveXValue = padX;
       this.moveYValue = padY;
       this.lastDeviceUsed = 'gamepad';
+      this.mouseInUseValue = false;
     } else {
       this.moveXValue = moveX;
       this.moveYValue = moveY;
@@ -623,7 +681,12 @@ export class InputSystem {
     }
     // A pad button held is a pad in use too, not only its stick: the on-screen
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
-    if (this.padHeld.size > 0) this.lastDeviceUsed = 'gamepad';
+    if (this.padHeld.size > 0) {
+      this.lastDeviceUsed = 'gamepad';
+      this.mouseInUseValue = false;
+      if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
+    }
+    this.padWasHeld = this.padHeld.size > 0;
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".
@@ -638,6 +701,7 @@ export class InputSystem {
       if (isDown && !wasDown) this.pressed.add(action);
       else if (!isDown && wasDown) this.released.add(action);
     }
+    this.anyPressValue = pushed || this.pressed.size > 0 || this.keysWentDown.size > 0;
   }
 
   // ------------------------------------------------------------- internal
@@ -665,7 +729,8 @@ export class InputSystem {
     // She is typing, not playing — see {@link isTextEntryTarget}. Bail before
     // both the `preventDefault` (which would eat the character) and the
     // `heldKeys.add` (which would walk her off while she types).
-    if (isTextEntryTarget(event.target)) return;
+    // Up, down and Escape spell nothing in a one-line box: they leave it.
+    if (isTextEntryTarget(event.target) && !leavesTextBox(event)) return;
     // The browser's own shortcuts are the browser's: Cmd+M is not the map.
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (KEYBOARD_MOVE_BINDINGS[event.code] || KEYBOARD_ACTION_BINDINGS[event.code]) {
@@ -675,6 +740,7 @@ export class InputSystem {
     this.heldKeys.add(event.code);
     this.tappedKeys.add(event.code);
     this.lastDeviceUsed = 'keyboard';
+    this.mouseInUseValue = false;
   };
 
   /**
@@ -728,6 +794,14 @@ export class InputSystem {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.lastPointerType = event.pointerType;
+    this.mouseInUseValue = event.pointerType === 'mouse';
+  };
+
+  /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse' && Math.abs(event.movementX) + Math.abs(event.movementY) > 1) {
+      this.mouseInUseValue = true;
+    }
   };
 
   private readonly onMouseDown = (event: MouseEvent): void => {

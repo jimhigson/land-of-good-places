@@ -56,7 +56,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
-  // The fountain, with the axolotl swimming in it to be caught (#1070): stood
+  // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
@@ -65,9 +65,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // without walking up to invite them first.
   '/slide': 'ginormousSlide',
   '/slide-with-grownup': 'ginormousSlideWithGrownUp',
-  // The same ride with a line of companions already caught, so the "everybody
+  // The same ride with a line of companions already hers, so the "everybody
   // down the slide behind her" half (#468, and #507's spacing fix) can be seen
-  // without first going and catching animals in the roof garden. Three are
+  // without first going and asking animals in the roof garden. Three are
   // granted and four ride — she starts with one from the character creator.
   '/slide-with-pets': 'ginormousSlideWithPets',
   // The steps up to the slide's start, on the castle's roof garden (#1045):
@@ -189,7 +189,9 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/claw-machine',
   '/keeb-kerb',
   '/map',
+  '/selfie',
   '/cute-o-dex',
+  '/invite',
 ] as const;
 export type OtherDeepLinkPath = (typeof OTHER_DEEP_LINK_PATHS)[number];
 

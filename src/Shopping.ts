@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
+import type { CreatureHandle } from './art/style/asset';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
 import { EatenTreat } from './entities/EatenTreat';
 import type { Player } from './entities/Player';
 import type { World } from './world';
+import type { PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
 import {
   eggPrize,
@@ -40,10 +43,9 @@ import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } 
  * `gameStore.buy`'s job, not this panel's; nothing about the one-click change
  * touched it.
  *
- * While a panel is open the game is paused and this object owns the keyboard:
- * arrows move between the Buy buttons, Enter/Space/E presses the focused one,
- * Esc closes. The game's own `menu` binding is suppressed by {@link uiOpen} so
- * that Escape does not close the shop *and* pause the park behind it.
+ * While a panel is open the game is paused and the panel has the controls
+ * (`core/input/Screens.ts`): a direction moves between the Buy buttons, the use
+ * button presses the one she is on, Esc or B closes.
  *
  * Pausing is re-derived from {@link uiOpen} every frame ({@link syncPaused}),
  * rather than toggled at each individual open/close call site. A close
@@ -61,18 +63,15 @@ export class Shopping implements GameSystem {
   private readonly carried: CarriedItem;
   private readonly eating: EatenTreat;
 
+  /** The middle of the counter the open panel is for. */
+  private counter: { readonly x: number; readonly z: number } | null = null;
   private wasPausedByUs = false;
-  /**
-   * True while something is open over the panel — the Cute-o-dex, showing off
-   * what was just bought. The panel stays open under it and leaves the keys
-   * alone, so she is back at the counter when the book closes.
-   */
-  private readonly covered: () => boolean;
+  private readonly invite: (guest: PetGuest) => boolean;
 
-  constructor(uiRoot: HTMLElement, player: Player, world: World, covered: () => boolean = () => false) {
+  constructor(uiRoot: HTMLElement, player: Player, world: World, invite: (guest: PetGuest) => boolean) {
+    this.invite = invite;
     this.player = player;
     this.world = world;
-    this.covered = covered;
 
     this.panel = new ShopPanel(uiRoot, {
       onBuy: (itemId) => this.buy(itemId),
@@ -87,8 +86,6 @@ export class Shopping implements GameSystem {
     // The same hand: a treat is eaten out of it, and whatever she was already
     // holding steps aside for a couple of seconds — see `CarriedItem.setVisible`.
     this.eating = new EatenTreat(() => player.model.holdAnchor);
-
-    window.addEventListener('keydown', this.onKeyDown);
   }
 
   /** True while a shop panel owns the screen. */
@@ -119,7 +116,7 @@ export class Shopping implements GameSystem {
   }
 
   update(context: FrameContext): void {
-    const { dt, elapsed, input } = context;
+    const { dt, elapsed } = context;
 
     this.carried.update(dt, elapsed);
     this.eating.update(dt, elapsed);
@@ -129,13 +126,6 @@ export class Shopping implements GameSystem {
     // that can leave her holding an invisible teddy.
     this.carried.setVisible(!this.eating.active);
     this.syncPaused();
-
-    if (this.uiOpen) {
-      // Esc / B on a pad closes whatever is open; nothing else gets through.
-      // Unless something is over the panel: then the key was for that.
-      if (!this.covered() && (input.justPressed('menu') || input.justPressed('cancel'))) this.closeUi();
-      return;
-    }
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's
     // SELECTION RULE puts a "Shop!" chip over the counter, and since issue #122
@@ -162,27 +152,12 @@ export class Shopping implements GameSystem {
   }
 
   dispose(): void {
-    window.removeEventListener('keydown', this.onKeyDown);
     this.panel.dispose();
     this.carried.dispose();
     this.eating.dispose();
   }
 
   // -------------------------------------------------------------- internals
-
-  /**
-   * Keys for the open panel.
-   *
-   * A DOM listener rather than the InputSystem, because the panel needs the
-   * *keys* (which row, which direction) and not the game's action vocabulary.
-   * It only ever acts while a panel is open, so ordinary play is untouched.
-   */
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
-    if (!this.uiOpen || this.covered()) return;
-    const used = this.panel.handleKey(event.code);
-    if (used) event.preventDefault();
-  };
 
   private openShop(stand: ShopStand): void {
     const world = gameStore.get().world;
@@ -192,10 +167,13 @@ export class Shopping implements GameSystem {
       blurb: item.blurb,
       icon: item.icon,
       price: item.price,
+      pet: item.kind === 'pet',
       // The rainbow candy floss is the only thing that comes and goes.
       available: !item.rare || rainbowFlossAvailable(world.dayCount, world.timeOfDay),
     }));
 
+    const zone = this.world.interactZones().find((one) => Math.hypot(one.standX - stand.x, one.standZ - stand.z) < 0.05);
+    this.counter = zone ? { x: zone.x, z: zone.z } : null;
     this.panel.openWith({
       title: stand.title,
       glyph: stand.glyph,
@@ -236,6 +214,11 @@ export class Shopping implements GameSystem {
     const item = shopItem(itemId);
     if (!item) return;
 
+    if (item.kind === 'pet') {
+      this.inviteOne(item);
+      return;
+    }
+
     const bought = gameStore.buy(specFor(item));
     if (bought.outcome === 'refused') return;
     if (bought.outcome === 'eaten') {
@@ -258,6 +241,21 @@ export class Shopping implements GameSystem {
     const prize = eggPrize(gameStore.get().inventory.length, item.shopId);
     gameStore.buy(specFor(prize));
     this.panel.showSurprise(item, prize, () => playSurpriseChime());
+  }
+
+  /**
+   * **A pet at a counter is asked, as every pet is** (`world/petInvite/`): the
+   * panel comes down, and the one she chose hops out over the counter to her.
+   */
+  private inviteOne(item: ShopItem): void {
+    const handle = item.model() as CreatureHandle;
+    const { x, y, z } = this.player.position;
+    const from = this.counter ?? { x: x + Math.sin(this.player.facing) * 1.4, z: z + Math.cos(this.player.facing) * 1.4 };
+    if (this.invite({ spec: specFor(item), price: item.price, handle, from: new Vector3(from.x, y + 0.6, from.z) })) {
+      this.closeUi();
+      return;
+    }
+    handle.dispose?.();
   }
 
   /**

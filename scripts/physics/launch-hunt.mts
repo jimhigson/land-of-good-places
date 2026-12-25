@@ -125,7 +125,8 @@ const PET_IDS = ['pet.kitten', 'pet.bunny', 'pet.mouse'];
 for (const id of PET_IDS.slice(0, PETS)) {
   const spec = shopItem(id);
   if (!spec) throw new Error(`launch-hunt: no catalogue entry for ${id}`);
-  gameStore.catchWildPet(spec);
+  gameStore.invitePet(spec);
+  gameStore.petArrived();
 }
 const parade = PETS > 0 ? new Parade(player, world as never, camera) : null;
 if (parade) {

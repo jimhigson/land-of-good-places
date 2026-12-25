@@ -130,7 +130,7 @@ const markTouched = (): void => {
  * `once` so this costs one dispatch and then nothing at all.
  */
 export function watchForFirstTouch(): void {
-  for (const type of ['pointerdown', 'touchstart', 'keydown'] as const) {
+  for (const type of ['pointerdown', 'touchstart', 'keydown', 'lgp-pad-press'] as const) {
     window.addEventListener(type, markTouched, { capture: true, passive: true, once: true });
   }
 }

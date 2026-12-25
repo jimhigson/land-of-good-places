@@ -27,7 +27,7 @@ import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
 import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
 import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
-import { swimTheAxolotl, type AxolotlSwimFacts } from './axolotlSwim.ts';
+import { askTheAxolotl, swimTheAxolotl, type AxolotlAskFacts, type AxolotlSwimFacts } from './axolotlSwim.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import { thingsOnThePlanet as measureThingsOnThePlanet, type ThingOnThePlanet } from './thingsOnThePlanet.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
@@ -767,6 +767,8 @@ export interface ParkFacts {
   readonly fountainHop: readonly FountainHopClause[];
   /** The axolotl living in the fountain, swum and measured: `axolotlSwim.ts` (#1070). */
   readonly axolotlSwim: AxolotlSwimFacts;
+  /** Asking it to join her, from every side of the rim (#1085). */
+  readonly axolotlAsk: AxolotlAskFacts;
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
   readonly roadCorridor: RoadCorridorFacts;
   /** The castle's four corner turrets — see {@link CastleTurretFact}. */
@@ -1989,6 +1991,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { measureFountainHop } = await import('../../src/world/fountainHop.ts');
   const fountainHop = measureFountainHop(world.fountain, world.physics);
   const axolotlSwim = await swimTheAxolotl(world);
+  const axolotlAsk = await askTheAxolotl(world, scene);
 
   // Same rule, same reason: the road's owner reaches PARK_BOUNDARY, so it is
   // imported here — after the world for this seed is built — and never at the
@@ -4442,6 +4445,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     headless,
     fountainHop,
     axolotlSwim,
+    axolotlAsk,
     world,
     walls,
     trees,

@@ -1,4 +1,6 @@
 import { iconSvg } from '../core/icons';
+import { screens } from '../core/input/Screens';
+
 /**
  * "A new park is ready" — the full-screen, unskippable update notice.
  *
@@ -22,7 +24,8 @@ import { iconSvg } from '../core/icons';
  * 2. **Clicking outside does nothing.** The backdrop is part of the panel and
  *    swallows pointer events; the canvas underneath never sees them, so
  *    `PointerControls` cannot walk her anywhere either.
- * 3. **Escape does nothing, and neither does any other key.** Every keydown
+ * 3. **Escape does nothing, and neither does any other key** or controller
+ *    button: it is the one `urgent` screen (`core/input/Screens.ts`). Every keydown
  *    and keyup is swallowed in the capture phase before `InputSystem` or any
  *    panel can read it — the one exception being Enter/Space on the button
  *    itself, which is how a keyboard presses it.
@@ -72,6 +75,7 @@ export class UpdateGate {
   private open = false;
   private onRefresh: TakeIt | null = null;
   private reloadFallback = 0;
+  private readonly leaveScreens: () => void;
 
   /**
    * Swallows the whole keyboard while the gate is up.
@@ -86,6 +90,8 @@ export class UpdateGate {
     if (event.target === this.button && (event.key === 'Enter' || event.key === ' ')) return;
     event.stopPropagation();
     event.preventDefault();
+    // E presses it too, as it presses everything else.
+    if (event.type === 'keydown' && event.code === 'KeyE' && !event.repeat) this.button.click();
   };
 
   /** Puts focus back if anything at all steals it. */
@@ -124,6 +130,7 @@ export class UpdateGate {
     card.append(this.line, this.button);
     this.root.append(card);
     container.append(this.root);
+    this.leaveScreens = screens.add({ name: 'updateGate', root: this.root, isOpen: () => this.open, urgent: true });
   }
 
   /** Whether the gate is on screen — asking, getting the new build, or saying it is still on its way. */
@@ -205,6 +212,7 @@ export class UpdateGate {
 
   dispose(): void {
     window.clearTimeout(this.reloadFallback);
+    this.leaveScreens();
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('keyup', this.onKey, true);
     document.removeEventListener('focusin', this.onFocusIn, true);

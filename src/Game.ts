@@ -1,4 +1,5 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { OverlayPause } from './core/overlayPause';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -9,6 +10,8 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import { screens } from './core/input/Screens';
+import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -35,6 +38,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
@@ -74,7 +78,11 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { shopItem } from './world/building/shops/catalogue';
-import type { CatchRun } from './world/building/WildPets';
+import { KID_HEIGHT } from './art/models/kidHeight';
+import { PET_KINDS } from './art/models/pets';
+import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileHouse/layout';
+import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
+import { PetInvites, type PetGuest } from './world/petInvite/invites';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
@@ -262,6 +270,9 @@ const DEFAULT_SPAWN = new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z);
  * still points inward if the gate ever moves. A Three.js `rotation.y` of `t`
  * sends local +Z to world `(sin t, cos t)`; inward is the negative radial.
  */
+/** How far from the pet `/invite` stands her, metres. */
+const INVITE_LINK_AWAY = 3.2;
+
 const DEFAULT_SPAWN_FACING = Math.atan2(
   -Math.cos(ENTRANCE_ANGLE),
   -Math.sin(ENTRANCE_ANGLE),
@@ -284,6 +295,9 @@ export interface GameOptions {
    */
   readonly arriveByBus?: boolean;
 }
+
+/** Her selfie camera (#1072), fetched the first time she takes one. */
+const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
 
 /**
  * **The item culler, a lazy chunk of its own** (`world/itemCull.ts`): fetched
@@ -374,6 +388,8 @@ export class Game {
   private readonly petMenu: PetMenu;
   /** Who has her controls this frame — see {@link controlOwners}. */
   private readonly controls: Controls;
+  /** Where a selfie's flash and photo go. */
+  private readonly selfieHost: HTMLElement;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
   readonly wornFlower: WornFlower;
@@ -382,6 +398,8 @@ export class Game {
   readonly wornKeychain: WornKeychain;
   readonly heldBalloons: HeldBalloons;
   readonly cuteODex: CuteODex;
+  /** Asking a pet to join her: the scene has her controls while it plays. */
+  readonly invites: PetInvites;
   /** The library's picture-book reader (#717) — a mode over the paused park. */
   readonly bookReader: LazyBookReader;
   readonly whatsNew: WhatsNew;
@@ -443,13 +461,6 @@ export class Game {
    * opened back onto the arcade ({@link tick}).
    */
   private keebKerbPrizeWaiting: PrizeParadeItem | null = null;
-  /**
-   * The Cute-o-dex had the screen when this frame's input arrived — read by
-   * `Shopping`, which a collect's reveal can open the book over, so that the
-   * Escape that closes the book is not also read, later in the same frame, as
-   * closing the shop under it.
-   */
-  private dexHadTheScreen = false;
   /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
   private openAtCabinet: (() => boolean) | null = null;
 
@@ -730,15 +741,36 @@ export class Game {
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
       walking: () => this.tapNavigator.isNavigating,
     };
-    // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
-    // moves quickly towards it and catches it"*): her ordinary tap-walk at
-    // full speed (7.4 m/s, a catch range in about a second), hands off until
-    // she is there, no marker — the pet is the mark. Not a sprint.
-    const catchRun: CatchRun = {
-      start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
-      stop: () => this.tapNavigator.cancel(),
-    };
-    for (const wild of [...this.world.wildPets, this.world.fountainAxolotl]) wild.catchRun = catchRun;
+    // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
+    this.invites = new PetInvites({
+      scene: this.engine.scene,
+      camera: this.camera,
+      player: this.player,
+      physics: this.world.physics,
+      labels: this.world.labels,
+      walk: (x, y, z, done) => {
+        this.tapNavigator.cancel();
+        return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
+      },
+      stopWalk: () => this.tapNavigator.cancel(),
+      keepOff: (floor) => {
+        this.parade.keepOffStage(floor);
+        this.world.npcs.keepOffStage(floor);
+      },
+      cameraTaken: () => {
+        const { exhibitCamera } = this.world.reptileHouse;
+        exhibitCamera.cancel();
+        return exhibitCamera.active;
+      },
+      clear: () => this.parade.stageClear && this.world.npcs.stageClear,
+      people: () => this.world.npcs.standingStill(),
+      ignore: [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group],
+      card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
+      welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
+      save: () => this.saveSystem.flush(),
+    });
+    const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
+    for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {
@@ -753,6 +785,11 @@ export class Game {
         // costs nothing the rest of the time.
         if (this.world.hotel.isNapping) {
           this.world.hotel.wakeNap();
+          return;
+        }
+        // A baby snake's close-up: a tap anywhere skips it.
+        if (this.world.reptileHouse.babyCloseup.active) {
+          this.world.reptileHouse.babyCloseup.skip();
           return;
         }
         // Up a tree, a tap anywhere means "come down" — it is not a place to
@@ -790,10 +827,6 @@ export class Game {
           if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
           return;
         }
-        // A tap where a wild pet's "Catch it!" was a moment ago is a press on
-        // it: the chip rides a running creature and can slip out from under a
-        // finger (`ActionChips.claimTap`).
-        if (this.actionChips.claimTap(point.ndcX, point.ndcY)) return;
         if (this.parade.handleTap(point)) return;
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
         // *selects* it and goes no further. Selection is free — it costs no
@@ -888,7 +921,7 @@ export class Game {
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
-      ignores: (target) => this.parkMap.holds(target),
+      ignores: (target) => this.parkMap.holds(target) || this.invites.holds,
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -964,7 +997,7 @@ export class Game {
       // and would have been written out longhand a second time in `tick` for
       // #404, which is how "the map refuses but its pill is still there" gets
       // to be a thing.
-      blocked: () => this.attractionHasHer() || this.bookReader.isOpen,
+      blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active,
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
       // on arrival, instead of the old flat refusal a solid collider used to
@@ -984,8 +1017,23 @@ export class Game {
       bringOut: (uid) => this.parade.bringOut(uid),
       mayOpen: () => this.petMenuMayOpen(),
     });
+    this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
+    // The keyring rack is things in the world, not buttons: a direction chooses
+    // the next one that way, as a tap on it does, and the use button its chip.
+    screens.add({
+      name: 'keyringRack',
+      root: uiRoot,
+      isOpen: () => this.world.keychainShop.viewOpen,
+      back: () => this.world.keychainShop.closeView(),
+      move: (dx, dy) => this.selection.step(dx, dy),
+      press: () => {
+        if (this.selection.selected) this.selection.handleInteractPress();
+        else this.selection.step(0, 0);
+      },
+    });
+    this.selfieHost = uiRoot;
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -1041,7 +1089,7 @@ export class Game {
     // where the player's position for this frame has just been settled.
     // A collect's reveal opens the Cute-o-dex over an open shop; while it is
     // up the shop leaves the keys alone, and is there again when it closes.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, () => this.dexHadTheScreen || this.cuteODex.isOpen);
+    this.shopping = new Shopping(uiRoot, this.player, this.world, invite);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -1212,11 +1260,18 @@ export class Game {
     this.addSystem(
       new InteractRouter(
         [
+          { name: 'urgentScreen', active: () => screens.urgentOpen, run: () => screens.press() },
           {
             // The welcome panel is over everything, including itself.
             name: 'whatsNew',
             active: () => this.whatsNew.isOpen,
             run: () => this.whatsNew.close(),
+          },
+          {
+            // A pet is being asked to join her: the press is for nothing.
+            name: 'petInvite',
+            active: () => this.invites.holds,
+            run: () => {},
           },
           {
             // The Cute-o-dex has the screen: E or Enter uses the chosen
@@ -1239,6 +1294,7 @@ export class Game {
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -1272,11 +1328,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
-          ...this.rideLiftPanels.map((panel, i) => ({
-            name: `rideLiftPanel:${i}`,
-            active: () => panel.awaitingPress,
-            run: () => panel.pressFocused(),
-          })),
+          // On a ride's platform its chip can be up as well, and then E is the chip's.
+          ...this.rideLiftPanels.map((panel, i) => {
+            const lift = this.world.rideLifts.all[i]!;
+            return liftPressClaim(`rideLiftPanel:${i}`, panel, (id) => lift.ownsZone(id), this.selection, () => this.player.riding);
+          }),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
@@ -1679,7 +1735,7 @@ export class Game {
       if (stallId === 'ginormousSlideWithGrownUp') {
         return this.world.building.requestBoardSlide(true);
       }
-      // The same ride with **a line of companions already caught**, for #507.
+      // The same ride with **a line of companions already hers**, for #507.
       // The pets coming down the chute behind her are the whole of that fix,
       // and one animal is not a line — a single starting pet would show the
       // lead gap and nothing about the spacing *between* companions, which is
@@ -1692,17 +1748,17 @@ export class Game {
       // frame (`grantFree`'s other caller). That is the better test rather than
       // an accident: an extra body means the chain is solved one link deeper
       // than `check:pet-slide`'s own three. If a starting pet ever *is* one of
-      // these three, `catchWildPetOnce` reuses it and three ride — which is the
+      // these three, `givePetOnce` reuses it and three ride — which is the
       // wanted behaviour, not a special case.
       if (stallId === 'ginormousSlideWithPets') {
-        // `catchWildPetOnce`, because somebody will paste this link twice and
+        // `givePetOnce`, because somebody will paste this link twice and
         // six animals would trail her. The store owns "already got one" — an
         // ownership test written here would be a second description of it.
         // Quietly: a deep link's stand-ins, not finds, so no Cute-o-dex reveal.
         gameStore.quietly(() => {
           for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
             const spec = shopItem(id);
-            if (spec) gameStore.catchWildPetOnce(spec);
+            if (spec) gameStore.givePetOnce(spec);
           }
         });
         return this.world.building.requestBoardSlide(false);
@@ -2139,8 +2195,104 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
+      this.invites.holds ||
       this.player.riding
     );
+  }
+
+  /**
+   * **Takes a selfie** (#1072): the button at the top left, P, or LB. True if
+   * one is being taken; anything that has her or the screen refuses it, and
+   * nothing happens. The camera itself is `selfie/Selfie.ts`, fetched the first
+   * time.
+   */
+  takeSelfie(): boolean {
+    if (!this.selfieMayStart()) return false;
+    SELFIE.load().then(
+      ({ Selfie }) => {
+        // She may have walked on to a ride while it was fetched.
+        if (!this.selfieMayStart()) return;
+        this.parkMap.close();
+        this.petMenu.close();
+        this.tapNavigator.cancel();
+        this.camera.cancelLook();
+        const selfie = new Selfie({
+          player: this.player,
+          companions: () => this.parade.companions,
+          others: () => this.world.npcs.all.map((child) => child.position),
+          physics: this.world.physics,
+          input: this.input,
+          ui: this.selfieHost,
+          home: () => this.camera.camera,
+          aspect: () => this.engine.aspect,
+          picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
+          skin: () => gameStore.get().player.skinColour,
+          finished: () => {
+            this.selfie = null;
+            this.selfiePause.sync(false);
+            this.cameraOverride = null;
+          },
+        });
+        this.selfie = selfie;
+        this.cameraOverride = selfie.camera;
+      },
+      (error: unknown) => console.error('Land of Good Places: the selfie camera did not load', error),
+    );
+    return true;
+  }
+
+  private selfie: import('./selfie/Selfie').Selfie | null = null;
+  private readonly selfiePause = new OverlayPause();
+
+  private selfieMayStart(): boolean {
+    const { arrival } = this.world.entrance;
+    return !(
+      this.selfie ||
+      this.screenIsBusy() ||
+      this.dressUp ||
+      this.cameraOverride ||
+      this.miniGames.active ||
+      this.transitions.wiping ||
+      this.revealHold.holding ||
+      this.bookGlance.active ||
+      this.shopping.busy ||
+      this.cuteODex.prizeShowing() ||
+      this.treeClimbing.playerClimbing ||
+      this.world.hotel.isNapping ||
+      this.world.reptileHouse.babyCloseup.active ||
+      this.invites.active ||
+      this.world.keychainShop.viewOpen ||
+      this.world.arcade.clawPlaying ||
+      this.world.rideLifts.onTrip ||
+      (arrival && !arrival.finished)
+    );
+  }
+
+  /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright. */
+  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement {
+    const { renderer } = this.engine;
+    const screen = renderer.getSize(new Vector2());
+    const ratio = renderer.getPixelRatio();
+    const before = this.cameraOverride;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    this.cameraOverride = camera;
+    // The canvas's own pixels only, not its size on the page. The screen is
+    // drawn again before the browser shows anything.
+    renderer.setDrawingBufferSize(width, height, 1);
+    const usual = renderer.toneMappingExposure;
+    renderer.toneMappingExposure = usual * exposure;
+    try {
+      this.sky.setView(skyViewFor(camera, this.camera.forward));
+      this.draw(this.noteView());
+      canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
+    } finally {
+      renderer.toneMappingExposure = usual;
+      renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
+      this.cameraOverride = before;
+    }
+    return canvas;
   }
 
   /** The pets menu opens whenever its button is there to press and nothing is over the park. */
@@ -2156,6 +2308,7 @@ export class Game {
   private controlOwners(): readonly ControlOwner[] {
     const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
     return [
+      screens.owner(true),
       {
         // Only ever open in the first moment of a session; first, so that it
         // is a guarantee rather than an accident.
@@ -2208,19 +2361,15 @@ export class Game {
           return true;
         },
       },
+      {
+        // The selfie being taken. The press that takes one is the park's: `parkControls`.
+        name: 'selfie',
+        control: () => this.selfie?.control() ?? false,
+      },
       this.parkMap,
       this.petMenu,
-      {
-        // Escape, RB and B are "All done!": the clothes go on and the view
-        // sweeps back out. The park plays on round her, so nothing pauses it.
-        name: 'wardrobe',
-        control: (input, dt) => {
-          if (!this.dressUp) return false;
-          if (leaves(input)) this.dressUp.finish();
-          else this.dressUp.steer(input.gamepadFrame, dt);
-          return true;
-        },
-      },
+      // Every panel made of buttons, her wardrobe among them.
+      screens.owner(false),
     ];
   }
 
@@ -2253,27 +2402,24 @@ export class Game {
     const padStartOwnedByMiniGame =
       this.miniGames.ownsPadStartAndBack && ((pad?.has('menu') ?? false) || (pad?.has('inventory') ?? false));
     if (padStartOwnedByMiniGame) return;
+    // Not in a curtain game: LB is a button of Keeb-Kerb's own.
+    if (!this.miniGames.active && input.justPressed('photo') && this.takeSelfie()) return;
     if (input.justPressed('inventory')) {
       // Refuses over a shop.
       this.cuteODex.openBook();
       return;
     }
-    // Escape belongs to whichever of these is up, which reads it later this
-    // frame to close itself; the park must not pause behind it as well.
-    if (
-      input.justPressed('menu') &&
-      !this.shopping.uiOpen &&
-      !this.world.facePaintStall.uiOpen &&
-      !this.world.keychainShop.viewOpen &&
-      !this.world.arcade.clawPlaying
-    ) {
+    // Escape is a mini-game's way out, and the claw machine's, which read it
+    // later this frame; the park must not pause behind them as well.
+    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying) {
       gameStore.setPaused(!gameStore.get().paused);
     }
   }
 
   /**
    * The ride she is on that Escape, Start, B, Backspace or the touch End ride
-   * button ends, or `null`: the Sky Cruiser (back to its station) and the park
+   * button ends, or `null`: the Sky Cruiser (back to its station), the balloon,
+   * the fireworks, the Ferris Wheel and the park
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
@@ -2282,6 +2428,7 @@ export class Game {
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
     if (this.world.train.isRiding) return this.world.train;
+    if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
     return null;
   }
 
@@ -2295,10 +2442,13 @@ export class Game {
    */
   private revealMayShow(): boolean {
     return !(
+      // Not before the pet has said yes.
+      !this.invites.cardMayShow ||
       this.whatsNew.isOpen ||
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.miniGames.active ||
       this.transitions.wiping ||
       this.player.riding ||
@@ -2364,6 +2514,7 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.screenIsBusy()
     );
   }
@@ -2381,6 +2532,8 @@ export class Game {
       // The owl is showing her the book she recommends (`bookGlance.ts`): mid-script, so her chip would
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
+      this.invites.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
       this.cuteODex.isOpen ||
@@ -2389,6 +2542,7 @@ export class Game {
       this.miniGames.frozen ||
       // Her controls are the menu's while it is open, so a chip would lie.
       this.petMenu.isOpen ||
+      this.selfie !== null ||
       gameStore.get().paused
     );
   }
@@ -2801,6 +2955,49 @@ export class Game {
   }
 
   /**
+   * `/invite?ask=` (#1085): in front of a pet, ready to be asked to join her.
+   * False if there is no such pet, or she could not be taken to it.
+   */
+  enterInviteSpawn(ask: string): boolean {
+    const { world, player } = this;
+    if (ask === 'axolotl') return world.fountainAxolotl.requestStand();
+    const counter = ({ stall: 'stickerPet', toys: 'toy', nursery: 'reptileNursery' } as const)[ask as 'stall' | 'toys' | 'nursery'];
+    if (counter) {
+      const stand = world.shopStands().find((one) => one.id === counter);
+      if (!stand) return false;
+      if (counter === 'reptileNursery') return this.enterReptileSpawn({ x: stand.x - REPTILE_HOUSE_ORIGIN_X, z: stand.z - REPTILE_HOUSE_ORIGIN_Z });
+      const floor = CASTLE_FLOORS[stand.deck];
+      return floor !== undefined && this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ });
+    }
+    const kind = PET_KINDS.find((one) => one === ask);
+    if (!kind) return false;
+    const inArcade = kind === 'keebKerb';
+    if (!(inArcade ? this.enterArcadeSpawn() : this.enterCastleSpawn(CASTLE_ROOF.index))) return false;
+    const pets = inArcade ? world.arcadeWildlife : world.building.wildPets;
+    // Once the door's iris has put her there: it comes out near her, and she is stood facing it.
+    this.whenThere = () => {
+      if (!(inArcade ? world.arcade : world.building).playerIsInside) return false;
+      const at = pets.bringOut(kind, player.position.x, player.position.z);
+      if (!at) return false;
+      const { y } = player.position;
+      for (let i = 0; i < 16; i += 1) {
+        // From the camera's side of it first, so she is not standing in front of it.
+        const way = (CAMERA_YAW_DEGREES * Math.PI) / 180 + 0.9 + (i * Math.PI) / 8;
+        const spot = world.physics.standingSpot({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, at.x + Math.sin(way) * INVITE_LINK_AWAY, y, at.z + Math.cos(way) * INVITE_LINK_AWAY, 0);
+        if (!spot) continue;
+        player.teleportTo(spot.x, spot.y, spot.z, Math.atan2(at.x - spot.x, at.z - spot.z));
+        this.camera.snapToPlayer(player.position);
+        break;
+      }
+      return true;
+    };
+    return true;
+  }
+
+  /** What `/invite` does once she is through the door; tried each frame until it says it is done. */
+  private whenThere: (() => boolean) | null = null;
+
+  /**
    * `/arcade` and `/arcade?at=x,z&facing=deg` (#791): into the arcade's room,
    * at that room-local spot or just in from the door — from anywhere, the room
    * included (`Arcade.requestEnter`).
@@ -2851,6 +3048,7 @@ export class Game {
   start(): void {
     if (this.started) return;
     this.started = true;
+    stopScreenLoop();
     this.input.attach();
     this.pointer.attach();
     this.tapBurst.attach();
@@ -2941,7 +3139,19 @@ export class Game {
    */
   private tick(tick: LoopTick, draw = true): void {
     this.input.update();
+    // A pet is being asked to join her: nothing she presses is for anything.
+    if (this.invites.holds) this.input.swallow();
+    // …nor are the buttons on the screen, by a tap or by the keyboard.
+    if (this.uiRoot.inert !== this.invites.holds) this.uiRoot.inert = this.invites.holds;
     this.warmNavigation();
+    // A found baby snake is having its close-up: it has her, and any press
+    // sends the camera home (`reptileHouse/babyCloseup.ts`).
+    const babyCloseup = this.world.reptileHouse.babyCloseup.active;
+    if (babyCloseup && !gameStore.get().paused) {
+      this.tapNavigator.cancel();
+      if (this.input.anyPress) this.world.reptileHouse.babyCloseup.skip();
+      this.input.swallow();
+    }
 
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
@@ -2950,7 +3160,10 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !this.selfie && !babyCloseup && !this.invites.active);
+    this.hud.setSelfieAvailable(this.selfieMayStart());
+    // Everybody back where the park has them, before it looks (`Selfie.pose`).
+    this.selfie?.unpose();
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
@@ -2959,7 +3172,6 @@ export class Game {
     // has the controls: `ParkMap.press`, which refuses what the pill refuses.
     if (this.input.justPressed('map')) this.parkMap.press();
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
-    this.dexHadTheScreen = this.cuteODex.isOpen;
     if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
 
     // Mini-games run on the loop's real delta, not the frame context's: the
@@ -2989,6 +3201,7 @@ export class Game {
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
+    this.selfiePause.sync(this.selfie !== null);
     const paused = gameStore.get().paused || this.miniGames.frozen;
     this.world.dayNight.setPaused(paused);
 
@@ -3200,6 +3413,10 @@ export class Game {
     const clawClaim = this.world.arcade.applyClawCamera(this.camera, this.frameContext.dt);
     if (clawClaim) focusClaim = clawClaim;
 
+    // A pet being asked to join her (#1085): the two of them from the side.
+    const inviteClaim = this.invites.applyCamera();
+    if (inviteClaim) focusClaim = inviteClaim;
+
     // The keychain rack's zoomed picker (#331): the camera orbits the centre of
     // everything that must be in shot (`KeychainShop.viewFocus`) instead of the
     // player while `viewOpen`, at whatever zoom actually holds it
@@ -3298,6 +3515,15 @@ export class Game {
     // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
     const physicsDt = this.frameContext.dt;
     this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
+
+    if (this.whenThere?.()) this.whenThere = null;
+    // Last of all that moves: the pet nods on top of however it stood.
+    this.invites.update(this.frameContext.dt, this.elapsed);
+    if (this.selfie) {
+      this.world.labels.quiet = true;
+      this.selfie.update(tick.dt);
+      this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
+    }
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -3430,7 +3656,7 @@ export class Game {
     // …except up in the hot air balloon, where the hop button is how she
     // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
-    this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
+    this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
     // The subtitles only once the view has arrived at the telly, not on the way
@@ -4039,7 +4265,7 @@ export class Game {
     // Her dissolve for the claw machine's close-up (#825): a dithered clone of
     // every material of hers and her pets', other programs, which would
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant();
+    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
     if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     // And her dissolve for the suite's telly, under the hotel's lights.
     if (this.world.hotel.playerIsInside) {

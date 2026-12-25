@@ -37,6 +37,12 @@ const LEASH_LEAST = 5;
 const BACK_TO = 0.6;
 /** She is off somewhere, not pottering, once she has walked this far, metres: a pet as far off as it goes runs after her. */
 const LEFT_BEHIND_AFTER = 4;
+/** How well clear of a scene's floor it stops and walks, metres: a brush from another pet does not put it on. */
+export const OFF_STAGE_BY = 0.3;
+/** How fast it gets off a scene's floor, metres a second. */
+const OFF_STAGE_PACE = 3.5;
+/** …and how far from her it may go to be off it, metres, however little it roams. */
+const OFF_STAGE_MOST = 8;
 /** Having found nowhere to go this many times running, it stays put a while, seconds. */
 const TRIES = 8;
 const NOWHERE_REST = 1;
@@ -69,6 +75,10 @@ export interface Surroundings {
   /** Ground it may not go on, and spots it may not stop on: see `Parade`. */
   keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null;
   keepClear: ((x: number, z: number, radius: number) => boolean) | null;
+  /** On a long tapped journey, the world running fast (`tapDash.ts`), until she next stands: nobody strays from her line. */
+  journeying: boolean;
+  /** On a scene's own floor ({@link Parade.keepOffStage}), or `null` with none on. */
+  onStage: ((x: number, z: number, radius: number) => boolean) | null;
   /** How many times anybody has fallen in: counts up. */
   fallenIn: number;
   /** This one's turn to look for somewhere to go: one pet a frame, so eight never all think at once. */
@@ -125,11 +135,16 @@ export class PetWander {
     const p = this.personality;
     const away = Math.hypot(feet.x - around.her.x, feet.z - around.her.z);
     const leash = Math.max(LEASH_LEAST, p.roams * LEASH);
+    if (around.onStage) {
+      if (this.inLine) this.leaveLine(feet, 0);
+      this.coming = false;
+      return false;
+    }
     if (around.walked < 0.5) this.joinAt = p.joinAfter * (0.85 + 0.3 * this.choose());
     if (this.inLine) {
       this.coming = false;
       if (around.stillFor > p.lingers) this.leaveLine(feet, 0.2 + this.choose() * 1.2);
-      else if (around.stillFor === 0 && away < p.roams) {
+      else if (around.stillFor === 0 && !around.journeying && away < p.roams) {
         this.strayIn -= dt;
         if (this.strayIn <= 0) {
           this.strayIn = STRAY_ASK * (0.6 + 0.8 * this.choose());
@@ -203,6 +218,18 @@ export class PetWander {
   stroll(dt: number, body: CrowdBody, around: Surroundings, taken: (x: number, z: number, radius: number) => boolean): void {
     const feet = body.feet;
     this.wait -= dt;
+    const radius = body.body.shape.radius;
+    // On a scene's floor: off it, now, and no dawdling about where.
+    const intrudes = around.onStage?.(feet.x, feet.z, radius) ?? false;
+    if (intrudes) {
+      if (this.state === 'rest' || around.onStage!(this.spot.x, this.spot.z, radius)) {
+        this.state = 'rest';
+        this.wait = 0;
+        this.tries = 0;
+      }
+      this.going = null;
+      this.looking = null;
+    }
     if (this.state === 'walk') {
       if (Math.hypot(this.spot.x - feet.x, this.spot.z - feet.z) > 0.18 && this.wait > 0) return;
       this.arrive(feet);
@@ -217,7 +244,7 @@ export class PetWander {
       this.tries = 0;
       this.state = 'walk';
       this.looking = null;
-      this.pace = this.personality.pace * (0.85 + 0.3 * this.choose());
+      this.pace = intrudes ? OFF_STAGE_PACE : this.personality.pace * (0.85 + 0.3 * this.choose());
       // As long as the walk should take and half as long again: held up, it stops where it is.
       this.wait = 1 + (1.5 * Math.hypot(this.spot.x - feet.x, this.spot.z - feet.z)) / this.pace;
       return;
@@ -274,6 +301,13 @@ export class PetWander {
     return picked;
   }
 
+  /** Would a straight walk to `(x, z)` go over a scene's floor? */
+  private crosses(onStage: (x: number, z: number, radius: number) => boolean, feet: Readonly<Vector3>, x: number, z: number, radius: number): boolean {
+    const steps = Math.ceil(Math.hypot(x - feet.x, z - feet.z) / radius);
+    for (let i = 1; i < steps; i += 1) if (onStage(feet.x + ((x - feet.x) * i) / steps, feet.z + ((z - feet.z) * i) / steps, radius)) return true;
+    return false;
+  }
+
   /** The next spot to stroll to, into {@link spot}: one try, one answer from the physics. */
   private pickSpot(body: CrowdBody, around: Surroundings, taken: (x: number, z: number, radius: number) => boolean): boolean {
     const p = this.personality;
@@ -281,8 +315,10 @@ export class PetWander {
     const { her, way } = around;
     const radius = body.body.shape.radius;
     const nearest = PLAYER_RADIUS + radius + CLEAR_OF_HER;
-    const furthest = Math.max(nearest + 0.8, p.roams * (this.choose() < FURTHER_SHARE ? FURTHER : 1));
-    if (!this.going && this.choose() < p.curious) this.going = this.pickThing(feet, around.nearby, furthest + 3);
+    const furthest = Math.max(nearest + 0.8, around.onStage ? OFF_STAGE_MOST : 0, p.roams * (this.choose() < FURTHER_SHARE ? FURTHER : 1));
+    if (around.onStage?.(feet.x, feet.z, radius)) {
+      // Off a scene's floor: anywhere round it that is not on it.
+    } else if (!this.going && this.choose() < p.curious) this.going = this.pickThing(feet, around.nearby, furthest + 3);
     let x: number;
     let z: number;
     if (this.going) {
@@ -315,6 +351,10 @@ export class PetWander {
     if (way.blocks(x, z, radius, _spotOnWay)) return false;
     if (segmentDistance(her.x, her.z, feet.x, feet.z, x, z) < Math.min(now, nearest) - 0.05) return false;
     if (around.keepClear?.(x, z, radius) || taken(x, z, radius)) return false;
+    if (around.onStage && !around.onStage(feet.x, feet.z, radius)) {
+      const by = around.onStage(feet.x, feet.z, radius + OFF_STAGE_BY) ? radius : radius + OFF_STAGE_BY;
+      if (this.crosses(around.onStage, feet, x, z, by)) return false;
+    }
     if (!strollsTo(body, x, z, around.keepOff, _feet)) return false;
     if (!body.physics.standsClear(body.shape, _feet.x, _feet.y, _feet.z, { exclude: body.body.collider })) return false;
     this.spot.copy(_feet);

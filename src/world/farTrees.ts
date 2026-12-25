@@ -188,6 +188,13 @@ export class FarTrees {
   private readonly patchCount: Int32Array;
   /** Each patch's bounding sphere, world: x, y, z, r. */
   private readonly patchSphere: Float32Array;
+  /**
+   * Each patch's reach from that same middle, measured as three and the checks
+   * measure an instance: by the sphere round its part, scaled by its longest
+   * axis. A trunk's is wider than the trunk, so a patch's own sphere, cut to
+   * the trees as drawn, does not hold it. What the packed meshes are bound by.
+   */
+  private readonly patchDrawnReach: Float32Array;
   /** Each patch's middle as a unit direction from the planet's centre, and its angular reach. */
   private readonly patchDirection: Float32Array;
   private readonly patchAngle: Float32Array;
@@ -320,6 +327,24 @@ export class FarTrees {
     // --- the meshes ----------------------------------------------------------
     const near = treelineTreeParts();
     const far = farParts();
+    this.patchDrawnReach = new Float32Array(patches);
+    for (const [geometry, matrices] of [
+      [near.trunk, this.trunkMatrices],
+      [far.trunk, this.trunkMatrices],
+      [near.canopy, this.canopyMatrices],
+      [far.canopy, this.canopyMatrices],
+    ] as const) {
+      if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+      for (let p = 0; p < patches; p += 1) {
+        middle.fromArray(patchSphere, p * 4);
+        const start = patchStart[p] as number;
+        for (let k = start; k < start + (patchCount[p] as number); k += 1) {
+          _sphere.copy(geometry.boundingSphere as Sphere).applyMatrix4(_matrix.fromArray(matrices, k * 16));
+          const reach = Math.max(_sphere.center.distanceTo(middle) + _sphere.radius, patchSphere[p * 4 + 3] as number);
+          this.patchDrawnReach[p] = Math.max(this.patchDrawnReach[p] as number, reach);
+        }
+      }
+    }
     const material = toonMaterial(0xffffff);
     const make = (name: string, geometry: BufferGeometry): InstancedMesh => {
       const mesh = new InstancedMesh(geometry, material, Math.max(1, count));
@@ -465,7 +490,7 @@ export class FarTrees {
       counts[level] = at + n;
       patchesAt[level] = (patchesAt[level] as number) + 1;
       _sphere.center.set(this.patchSphere[p * 4] as number, this.patchSphere[p * 4 + 1] as number, this.patchSphere[p * 4 + 2] as number);
-      _sphere.radius = this.patchSphere[p * 4 + 3] as number;
+      _sphere.radius = this.patchDrawnReach[p] as number;
       const bound = bounds[level] as Sphere;
       if (bound.isEmpty()) bound.copy(_sphere);
       else bound.union(_sphere);

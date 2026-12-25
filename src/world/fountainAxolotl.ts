@@ -3,26 +3,23 @@ import { createAxolotlPet } from '../art/models/pets';
 import type { AxolotlFigure } from '../art/models/axolotlPet';
 import { dressForSeason } from '../art/models/petClothes';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
-import { playPlip, playPloosh } from '../art/effects/waterSplash';
+import { playPloosh } from '../art/effects/waterSplash';
 import { PLAYER_RADIUS } from '../core/constants';
 import { Rng } from '../core/mathUtils';
-import { gameStore } from '../state';
 import { BOWL_RADIUS, FOUNTAIN_RIM_RADIUS, OPEN_WATER_RADIUS, WATER_HEIGHT, type Fountain } from './Fountain';
-import { CATCH_KEEP_RADIUS, CHASE_SECONDS, type CatchRun } from './building/WildPets';
-import { AXOLOTL_PET, ownsAxolotl } from './building/shops/axolotlPet';
+import { AXOLOTL_PET } from './building/shops/axolotlPet';
+import type { PetGuest } from './petInvite/invites';
 
 /**
- * **The axolotl swimming in the fountain** (#1070), until she catches it.
+ * **The axolotl swimming in the fountain** (#1070), until it is her pet.
  *
  * Jim, 25 Dec 2026: *"Let's put an axolotl that lives in the fountain in the
  * middle of the lake and be captured as your pet!"*
  *
- * It is caught as every wild pet is (`WildPets`): "Catch it!" is up whenever she
- * is near, and pressing it always catches. What is its own is where it lives. A
- * ring of water a few metres across is no place for a chase, so instead of
- * running away it is curious: it swims round, stops, and comes to the side she
- * is on to look at her over the rim. Pressed, it swims to her side, she runs to
- * the rim, and it leaps out into her arms.
+ * It is asked as every pet is (`petInvite/`): "Invite to join" is up whenever she
+ * is near. It is curious: it swims round, stops, and comes to the side she is on
+ * to look at her over the rim. Asked, it swims to her side and peeps up at her,
+ * nods, and hops out over the rim to join her.
  *
  * **It keeps to the water by construction**: it is a bearing and a distance from
  * the middle, and the distance never leaves {@link SWIM_IN}–{@link SWIM_OUT},
@@ -57,15 +54,17 @@ const CURIOUS_WITHIN = 13;
 const CURIOUS = 0.65;
 /** How often it peeps over the edge with nobody about. */
 const PEEPS = 0.35;
+/** How much of it is under the water as it peeps, from its feet up: a share of its height. */
+const SUNK = 0.45;
 /** It stops short of a child who is in the water with it, metres. */
 const SHY = 1.5;
 
-const LEAP_SECONDS = 0.6;
-const LEAP_HEIGHT = 1.7;
-/** Where she stands to catch it, from the middle: against the rim, not in it. */
-const CATCH_STAND = FOUNTAIN_RIM_RADIUS + 0.75 + PLAYER_RADIUS;
+/** Where she stands to ask it, from the middle: against the rim, not in it. */
+const ASK_STAND = FOUNTAIN_RIM_RADIUS + 0.3 + PLAYER_RADIUS;
+/** The longest it takes to come to her, seconds: then it is asked where it has got to. */
+const COME_MOST = 2;
 
-type Doing = 'swim' | 'rest' | 'peep' | 'come' | 'leap';
+type Doing = 'swim' | 'rest' | 'peep' | 'come' | 'asked';
 
 /** The turn from `from` to `to` the short way round. */
 function turnBetween(from: number, to: number): number {
@@ -75,7 +74,6 @@ function turnBetween(from: number, to: number): number {
 export class FountainAxolotl {
   /** Hung in the fountain's own frame by its home. */
   readonly root = new Group();
-  catchRun: CatchRun | null = null;
 
   private readonly fountain: Fountain;
   private readonly pet: AxolotlFigure;
@@ -98,10 +96,7 @@ export class FountainAxolotl {
   private peep = 0;
   private wave = 0;
   private rippleIn = 0;
-  private running = false;
-  private readonly leapFrom = new Vector3();
   private readonly her = new Vector3();
-  private readonly at = new Vector3();
   private readonly intoFrame = new Quaternion();
 
   /** `near`: where she is, so it is first seen on her side. */
@@ -128,9 +123,9 @@ export class FountainAxolotl {
   get state(): Doing {
     return this.doing;
   }
-  /** Whether "Catch it!" may be offered: not once she has pressed it. */
-  get catchable(): boolean {
-    return this.doing !== 'come' && this.doing !== 'leap';
+  /** Whether it may be asked: not once it has been. */
+  get free(): boolean {
+    return this.doing !== 'come' && this.doing !== 'asked';
   }
 
   /** Where it is, in the world. */
@@ -138,8 +133,8 @@ export class FountainAxolotl {
     return out.copy(this.pet.root.position).applyQuaternion(this.fountain.group.quaternion).add(this.fountain.centre);
   }
 
-  /** One drawn frame. `playerPosition` is hers, in the world. True once it is hers and there is nothing left here. */
-  update(dt: number, elapsed: number, playerPosition: Readonly<Vector3>): boolean {
+  /** One drawn frame. `playerPosition` is hers, in the world. */
+  update(dt: number, elapsed: number, playerPosition: Readonly<Vector3>): void {
     this.meet(playerPosition);
     this.age += dt;
     switch (this.doing) {
@@ -154,52 +149,61 @@ export class FountainAxolotl {
       case 'come':
         this.come(dt);
         break;
-      case 'leap':
-        if (this.leap()) return true;
+      case 'asked':
+        this.look(dt);
         break;
     }
-    const swimming = this.doing === 'swim' ? 0.55 : this.doing === 'come' ? 1 : this.doing === 'leap' ? 0.8 : 0.15;
+    const swimming = this.doing === 'swim' ? 0.55 : this.doing === 'come' ? 1 : 0.15;
     const ease = 1 - Math.exp(-dt * 4);
     this.effort += (swimming - this.effort) * ease;
-    this.peep += ((this.doing === 'peep' ? 1 : 0) - this.peep) * ease;
-    this.wave += ((this.doing === 'peep' || this.doing === 'come' ? 1 : this.doing === 'rest' ? 0.5 : 0.1) - this.wave) * ease;
+    this.peep += ((this.doing === 'peep' || this.doing === 'asked' ? 1 : 0) - this.peep) * ease;
+    this.wave += ((this.doing === 'peep' || this.doing === 'asked' || this.doing === 'come' ? 1 : this.doing === 'rest' ? 0.5 : 0.1) - this.wave) * ease;
     this.pet.setSwimming(this.effort, this.wave);
     this.pet.update?.(dt, elapsed);
-    this.face.update(dt, this.doing === 'swim' || this.doing === 'rest' ? 'neutral' : 'happy');
-    if (this.doing !== 'leap') this.place(elapsed);
-    return false;
+    if (this.doing !== 'asked') this.face.update(dt, this.doing === 'swim' || this.doing === 'rest' ? 'neutral' : 'happy');
+    this.place(elapsed);
   }
 
-  /** **She pressed "Catch it!"**: it is hers, whatever happens to the run. */
-  beginCatch(): void {
-    if (!this.catchable) return;
+  /**
+   * **She has asked it to join her**: it swims to her side and peeps up at her,
+   * and stays so until the scene (`petInvite/scene.ts`) has it hop out.
+   */
+  ask(): PetGuest {
     this.start('come');
-    const herOut = Math.hypot(this.her.x, this.her.z);
+    const herOut = Math.max(0.01, Math.hypot(this.her.x, this.her.z));
     this.toBearing = this.herBearing;
-    this.toOut = Math.min(SWIM_OUT, Math.max(SWIM_IN, herOut));
-    if (herOut < CATCH_STAND + 0.3 || !this.catchRun) return;
-    // Straight in to the rim on the side she is on, so nothing of the fountain is in her way.
-    const stand = new Vector3(this.her.x, 0, this.her.z)
-      .multiplyScalar(CATCH_STAND / herOut)
-      .applyQuaternion(this.fountain.group.quaternion)
-      .add(this.fountain.centre);
-    this.running = true;
-    if (!this.catchRun.start(stand.x, stand.z, () => (this.running = false))) this.running = false;
+    // In the water with it already, she stays where she is and it comes to her.
+    const wading = herOut < OPEN_WATER_RADIUS;
+    this.toOut = wading ? Math.min(SWIM_OUT, Math.max(SWIM_IN, herOut < (SWIM_IN + SWIM_OUT) / 2 ? herOut + SHY : herOut - SHY)) : SWIM_OUT;
+    const out = (radius: number, height: number): Vector3 =>
+      new Vector3(Math.sin(this.toBearing) * radius, height, Math.cos(this.toBearing) * radius).applyQuaternion(this.fountain.group.quaternion).add(this.fountain.centre);
+    return {
+      spec: AXOLOTL_PET,
+      handle: this.pet,
+      sunk: SUNK,
+      home: {
+        stand: wading ? this.her.clone().applyQuaternion(this.fountain.group.quaternion).add(this.fountain.centre) : out(ASK_STAND, 0),
+        at: out(this.toOut, WATER_HEIGHT - FLOAT_DEPTH + PEEP_LIFT),
+        ready: () => this.doing === 'asked' && this.peep > 0.6,
+        leave: () => this.leave(),
+      },
+    };
   }
 
-  /** She has gone (a door, a ride) before it reached her: back to swimming, and it can be caught again. */
-  letGo(): void {
-    if (this.catchable) return;
-    this.stopHer();
-    this.pet.root.scale.setScalar(1);
-    this.settle('rest');
-    this.place();
+  /** Up out of the water: the scene has it from here. */
+  private leave(): void {
+    const { x, z } = this.pet.root.position;
+    this.fountain.splashAt(x, z, true);
+    playPloosh();
+    this.gone = true;
   }
+
+  /** It has hopped out and gone with her. */
+  gone = false;
 
   dispose(): void {
-    this.stopHer();
     this.root.removeFromParent();
-    this.pet.dispose?.();
+    if (this.free) this.pet.dispose?.();
   }
 
   // ------------------------------------------------------------- internals
@@ -283,46 +287,7 @@ export class FountainAxolotl {
   }
 
   private come(dt: number): void {
-    // To wherever she has got to: she is running too.
-    this.toBearing = this.herBearing;
-    const there = this.swim(dt, HURRY);
-    if (there) this.look(dt);
-    // The longest a press may take, as for every wild pet.
-    const late = this.age >= CHASE_SECONDS;
-    if (!late && (!there || this.running)) return;
-    if (Math.hypot(this.her.x, this.her.z) > OPEN_WATER_RADIUS + CATCH_KEEP_RADIUS) {
-      this.letGo();
-      return;
-    }
-    this.stopHer();
-    this.leapFrom.copy(this.pet.root.position);
-    this.fountain.splashAt(this.leapFrom.x, this.leapFrom.z, true);
-    playPloosh();
-    this.start('leap');
-  }
-
-  /** Up out of the water, over the rim and into her arms. True, and hers, when it lands. */
-  private leap(): boolean {
-    const t = Math.min(1, this.age / LEAP_SECONDS);
-    const { root } = this.pet;
-    this.at.copy(this.her);
-    this.at.y += 0.7; // flat-ok: the fountain's own frame, whose up is the ground's own there
-    root.position.lerpVectors(this.leapFrom, this.at, t);
-    root.position.y += 4 * LEAP_HEIGHT * t * (1 - t); // flat-ok: the fountain's own frame
-    root.rotation.set(-0.9 * (1 - 2 * t), Math.atan2(this.her.x - this.leapFrom.x, this.her.z - this.leapFrom.z), 0, 'YXZ');
-    // Its place in her line is made for it as it lands.
-    root.scale.setScalar(t < 0.8 ? 1 : 1 - (t - 0.8) * 3.5);
-    if (t < 1) return false;
-    playPlip(0.8);
-    // Never a second one from one catch, however it came to be hers meanwhile (#871).
-    if (!ownsAxolotl(gameStore.get())) gameStore.catchWildPet(AXOLOTL_PET);
-    return true;
-  }
-
-  private stopHer(): void {
-    if (!this.running) return;
-    this.running = false;
-    this.catchRun?.stop();
+    if (this.swim(dt, HURRY) || this.age >= COME_MOST) this.start('asked');
   }
 
   /** Puts the model where it is: afloat, bobbing, and up over the edge when it peeps. */

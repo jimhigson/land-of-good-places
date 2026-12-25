@@ -363,7 +363,7 @@ let sessionUnsavable = false;
  * today — hands the store state a real player never earned. The boot order
  * makes that dangerous rather than merely untidy: `continueGame` hydrates the
  * **real profile** and only then reaches `launchGame`, so the grant lands on
- * the loaded save; `catchWildPetOnce` bumps `gameStore.revision`; and the
+ * the loaded save; `givePetOnce` bumps `gameStore.revision`; and the
  * autosave is revision-gated. So `…/hotel-suite?pets=12` typed against
  * production on the machine holding Eleri's save would give her twelve
  * companions **for ever, with no inverse**, and stamp the Cute-o-dex's

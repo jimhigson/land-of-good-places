@@ -25,6 +25,7 @@ import { livePicture, type IconThing } from '../../ui/thingIcon';
 import { itemsForShop } from '../building/shops/catalogue';
 import { saveFlags } from '../../state/flags';
 import { HIDDEN_BABY_COUNT } from '../../state/secrets';
+import { createBabySnake, type BabySnake } from '../../art/models/babySnake';
 import { createSnake, type SnakeHandle } from '../../art/models/snake';
 import {
   createChameleon,
@@ -58,6 +59,7 @@ import {
   REPTILE_CASE_SEGMENT,
   REPTILE_ENCLOSURE_WALL_HEIGHT,
   REPTILE_GLASS_TOP,
+  REPTILE_HOUSE_FLOOR_Y,
   REPTILE_HOUSE_ORIGIN_X,
   REPTILE_HOUSE_ORIGIN_Z,
   REPTILE_ISLAND_COLLIDER_RADIUS,
@@ -135,7 +137,7 @@ export const EXHIBITS: readonly ExhibitCopy[] = [
 /** The chip over a hidden baby, until it is found. */
 export const FOUND_YOU_CHIP = 'Found you!';
 /** The nursery's second chip — the adoption stand. */
-export const ADOPT_CHIP = 'Adopt a snake!';
+export const ADOPT_CHIP = 'Invite a snake!';
 
 /** The grotto pool's basin, in the grotto rock's own frame — where the `cases` kit cut it. */
 const GROTTO_BASIN: LocalPoint = { x: 0.3, z: 1.3 };
@@ -201,11 +203,22 @@ function bodyMarkers(parent: Object3D, points: readonly Vector3[], name: string)
   }));
 }
 
-interface HiddenBaby {
+/** A stand spot's feet, in the world. */
+const standAt = (spot: StandSpot): Vector3 => new Vector3(REPTILE_HOUSE_ORIGIN_X + spot.x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + spot.z);
+
+/** A baby in its hiding place, and where it comes out to when it is found. */
+export interface HiddenBaby {
   readonly index: number;
-  readonly snake: SnakeHandle;
+  readonly snake: BabySnake;
+  /** What hides it moves about (Tock's shell): the hall's floor plan is the enclosure's, not the baby's. */
   readonly at: LocalPoint;
-  readonly restY: number;
+  /** Her feet where she finds it, world. */
+  readonly stand: Vector3;
+  /** Where its root is, in its parent's frame: tucked away, and out where it can be seen whole. */
+  readonly hide: Vector3;
+  readonly show: Vector3;
+  /** How far out it is now, 0 to 1. */
+  out: number;
   /** The zone whose press finds her — the item the "found!" bubble is over. */
   readonly item: string;
 }
@@ -240,6 +253,12 @@ export class Exhibits {
   private tailTickle = 0;
   private readonly logWorms: Mesh[] = [];
   private logGlow = 0;
+  /**
+   * A baby is having its close-up (`babyCloseup.ts`): the tortoise stands and
+   * the frogs sit still, so nothing carries it out of the picture or lands in
+   * front of it.
+   */
+  posing = false;
 
   constructor(ctx: HallContext) {
     this.ctx = ctx;
@@ -282,6 +301,11 @@ export class Exhibits {
     return this.exhibits.flatMap((exhibit) => exhibit.animals().map((at) => ({ id: exhibit.id, x: at.x, z: at.z })));
   }
 
+  /** The babies still to find that stay where they are: the one on the tortoise goes about. */
+  stillHiding(): HiddenBaby[] {
+    return this.babies.filter((baby) => !isFound(baby) && baby.item !== 'reptile:tortoiseGarden');
+  }
+
   get babiesFound(): number {
     return this.babies.filter(isFound).length;
   }
@@ -296,8 +320,12 @@ export class Exhibits {
     for (const baby of this.babies) {
       const near = player !== null && Math.hypot(player.x - baby.at.x, player.z - baby.at.z) <= PEEK_RANGE;
       baby.snake.update(dt, elapsed);
-      const peek = isFound(baby) ? 0.22 : near ? Math.abs(Math.sin(elapsed * 2.2)) * 0.06 : 0;
-      baby.snake.root.position.y = baby.restY + peek;
+      // Out for good once found; until then it bobs up for a look when she is near.
+      const found = isFound(baby);
+      if (found) baby.out += (1 - baby.out) * (1 - Math.pow(2, -dt / 0.12));
+      else baby.out = near ? Math.abs(Math.sin(elapsed * 2.2)) * 0.25 : 0;
+      baby.snake.rise(found ? 1 : 0);
+      baby.snake.root.position.lerpVectors(baby.hide, baby.show, baby.out);
     }
     const nearLog = player !== null && Math.abs(player.x - REPTILE_LOG_CENTRE_X) < REPTILE_LOG_LENGTH / 2 + 4 && Math.abs(player.z) < 5;
     this.logGlow += ((nearLog ? 1 : 0) - this.logGlow) * Math.min(1, dt * 2);
@@ -651,6 +679,7 @@ export class Exhibits {
         geckos.forEach((gecko, index) => {
           gecko.update(dt, elapsed);
           if (index === 4) return;
+          if (this.posing) return;
           timers[index] = (timers[index] ?? 3) - dt;
           if ((timers[index] ?? 0) <= 0) {
             timers[index] = this.ctx.rng.range(3, 6);
@@ -880,11 +909,13 @@ export class Exhibits {
       sleepers.push(small);
     }
     // Hidden baby #4 rides on Tock's shell.
-    const rider = createSnake({ length: 0.3, radius: 0.05, colourway: 'coral', seed: 1020, pool: this.ctx.babies });
-    rider.root.position.set(0, 0.85, 0);
+    const rider = createBabySnake('coral');
     tock.shell.add(rider.root);
+    // On the very top of it, measured off the drawing.
+    tock.shell.geometry.computeBoundingBox();
+    const shellTop = tock.shell.geometry.boundingBox!.max.y; // flat-ok: the shell's own frame
     const centre = this.shapeCentre(placement.shape);
-    const baby: HiddenBaby = { index: 3, snake: rider, at: centre, restY: 0.85, item: `reptile:${placement.id}` };
+    const baby: HiddenBaby = { index: 3, snake: rider, at: centre, stand: standAt(placement.stand), hide: new Vector3(0, shellTop - 0.1, 0), show: new Vector3(0, shellTop - 0.02, 0), out: 0, item: `reptile:${placement.id}` };
     this.babies.push(baby);
     // Tock's loop, inside the wall.
     const loop = new CatmullRomCurve3(
@@ -913,7 +944,7 @@ export class Exhibits {
         baby,
       ),
       update: (dt, elapsed) => {
-        along = (along + speed * dt) % length;
+        if (!this.posing) along = (along + speed * dt) % length;
         loop.getPointAt(along / length, at);
         loop.getPointAt(((along + 0.3) % length) / length, ahead);
         tock.root.position.copy(at);
@@ -1170,14 +1201,22 @@ export class Exhibits {
       timers.push(this.ctx.rng.range(3, 7));
     }
     // Hidden baby #5, wearing a lily pad as a hat.
-    const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'mint', seed: 1450, pool: this.ctx.babies });
+    const baby = createBabySnake('mint');
     const hatSpot = padSpots[5]!;
-    baby.root.position.set(hatSpot.x, floor + 0.08, hatSpot.z);
     baby.root.rotation.y = 0.8;
     group.add(baby.root);
-    const hat = instancedPlant('rp-lily-pad', [{ x: 0, y: 0.13, z: 0.18, yaw: 0, scale: 0.35 }]);
+    const hat = instancedPlant('rp-lily-pad', [{ x: 0, y: 0.058, z: -0.01, yaw: 0, scale: 0.2 }]);
     baby.head.add(...hat);
-    const hidden: HiddenBaby = { index: 4, snake: baby, at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z }, restY: floor + 0.08, item: `reptile:${placement.id}` };
+    const hidden: HiddenBaby = {
+      index: 4,
+      snake: baby,
+      at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z },
+      stand: standAt(placement.stand),
+      hide: new Vector3(hatSpot.x, floor + 0.0, hatSpot.z),
+      show: new Vector3(hatSpot.x, floor + 0.07, hatSpot.z),
+      out: 0,
+      item: `reptile:${placement.id}`,
+    };
     this.babies.push(hidden);
     this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the base, the glass and the rim, shrink-wrapped —
@@ -1340,11 +1379,11 @@ export class Exhibits {
       this.logWorms.push(worm);
     }
     const knothole = reptilePlantAnchor('rp-log-knothole');
-    const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'coral', seed: 1500, pool: this.ctx.babies });
-    baby.root.position.set(knothole.x, knothole.y - 0.1, knothole.z - 0.12);
+    const baby = createBabySnake('coral');
     log.add(baby.root);
+    // Tucked back in the hole; found, it comes out to sit on the hole's lip.
     const at: LocalPoint = { x: REPTILE_LOG_CENTRE_X + knothole.x, z: knothole.z };
-    this.hiddenBaby(0, baby, at, knothole.y - 0.1, HIDDEN_BABY_SPOTS[0]!, 'the Hollow Log');
+    this.hiddenBaby(0, baby, at, new Vector3(knothole.x, knothole.y - 0.17, knothole.z + 0.01), new Vector3(knothole.x, knothole.y - 0.2, knothole.z + 0.15), HIDDEN_BABY_SPOTS[0]!, 'the Hollow Log');
   }
 
   /** The grotto: the kit's rock face yawed to face the walk, a pool, a waterfall and hidden baby #2. */
@@ -1369,10 +1408,10 @@ export class Exhibits {
     sheet.position.set(basinX, 1.25, 0.47);
     group.add(sheet);
     group.add(...instancedPlant('rp-lily-pad', [0, 1, 2, 3, 4, 5].map((i) => ({ x: basinX + Math.cos(i * 1.1) * 0.7, y: 0.32, z: basinZ + Math.sin(i * 1.1) * 0.7, yaw: i, scale: 0.7 }))));
-    const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'mint', seed: 1600, pool: this.ctx.babies });
-    baby.root.position.set(basinX + 0.3, 0.2, basinZ + 0.2);
+    // In the open water in the middle, clear of the ring of lily pads: only its eyes over the water until it is found.
+    const baby = createBabySnake('mint');
     group.add(baby.root);
-    this.hiddenBaby(1, baby, grottoLocal(basinX + 0.3, basinZ + 0.2), 0.2, HIDDEN_BABY_SPOTS[1]!, 'the grotto pool');
+    this.hiddenBaby(1, baby, grottoLocal(basinX, basinZ), new Vector3(basinX, 0.17, basinZ), new Vector3(basinX, 0.29, basinZ), HIDDEN_BABY_SPOTS[1]!, 'the grotto pool');
   }
 
   /** The foyer's tall-banana pot, with hidden baby #3 peeking over its rim. */
@@ -1390,15 +1429,15 @@ export class Exhibits {
     this.ctx.props.disc('the foyer pot', FOYER_POT.x, FOYER_POT.z, FOYER_POT_RADIUS);
     // Solid as drawn (#891): the pot, not the leaves over it.
     this.ctx.props.drawn('the foyer pot', pot, 'hull');
-    const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'rainbow', seed: 1700, pool: this.ctx.babies });
-    baby.root.position.set(0.1, 0.75, 0.25);
+    // In the soil in front of the leaves: the top of its head shows, then all of it.
+    const baby = createBabySnake('rainbow');
     baby.root.rotation.y = 0.3;
     group.add(baby.root);
-    this.hiddenBaby(2, baby, { x: FOYER_POT.x + 0.1, z: FOYER_POT.z + 0.25 }, 0.75, HIDDEN_BABY_SPOTS[2]!, 'the banana pot');
+    this.hiddenBaby(2, baby, { x: FOYER_POT.x + 0.1, z: FOYER_POT.z + 0.29 }, new Vector3(0.1, 0.76, 0.29), new Vector3(0.1, 0.9, 0.29), HIDDEN_BABY_SPOTS[2]!, 'the banana pot');
   }
 
-  private hiddenBaby(index: number, snake: SnakeHandle, at: LocalPoint, restY: number, stand: StandSpot, label: string): void {
-    const baby: HiddenBaby = { index, snake, at, restY, item: `reptile:baby:${index}` };
+  private hiddenBaby(index: number, snake: BabySnake, at: LocalPoint, hide: Vector3, show: Vector3, stand: StandSpot, label: string): void {
+    const baby: HiddenBaby = { index, snake, at, stand: standAt(stand), hide, show, out: 0, item: `reptile:baby:${index}` };
     this.babies.push(baby);
     this.babyZones.push({
       id: `reptile:baby:${index}`,
@@ -1418,9 +1457,7 @@ export class Exhibits {
   private found(baby: HiddenBaby): void {
     if (isFound(baby)) return;
     saveFlags.markReptileBabyFound(baby.index);
-    baby.snake.poke();
-    this.ctx.hearts(baby.at, baby.restY + 0.8);
-    this.ctx.say(baby.item, `${this.babiesFound} of 5 babies found!`, baby.at, baby.restY + 1.1);
-    this.ctx.findBaby(baby.index);
+    // The close-up does the rest: the camera, its hello, and the words over it.
+    this.ctx.findBaby(baby, `${this.babiesFound} of ${HIDDEN_BABY_COUNT} babies found!`);
   }
 }

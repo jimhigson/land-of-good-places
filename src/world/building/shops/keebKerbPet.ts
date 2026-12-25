@@ -11,9 +11,9 @@ import type { ShopItem } from './catalogue';
  *
  * So she does not own one at the start, no shop sells one, the character
  * creator does not offer one and none comes up out of the roof garden's long
- * grass. **One wild Keeb-Kerb wanders the arcade's room** (`world/arcade/
- * wildKeebKerb.ts`), and she catches it exactly the way she catches a bunny on
- * the roof (`WildPets`): tap it, walk up, *"Catch it!"*. Caught, it falls in
+ * grass. **One Keeb-Kerb wanders the arcade's room** (`world/arcade/
+ * wildKeebKerb.ts`), and she asks it to join her exactly the way she asks a bunny on
+ * the roof (`WildPets`, `world/petInvite/`). Then it falls in
  * behind her like any pet, and the arcade never grows another
  * ({@link ownsKeebKerb}).
  *

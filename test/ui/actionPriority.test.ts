@@ -7,6 +7,7 @@ import type { FrameContext } from '../../src/core/types';
 import { ActionChips } from '../../src/ui/ActionChips';
 import { ACTION_PRIORITY, pickInteractZone, type InteractZone, type ZoneAction } from '../../src/world/interact';
 import { InteractRouter } from '../../src/world/InteractRouter';
+import { liftPressClaim } from '../../src/world/lift/liftPress';
 import { PetPrompt, type HandyPet } from '../../src/world/PetPrompt';
 import { LOW_PRIORITY_GUARD, LOW_PRIORITY_WAIT, Selection } from '../../src/world/Selection';
 
@@ -37,6 +38,8 @@ class Rig {
   private readonly keys = new EventTarget();
   private readonly host = document.createElement('div');
   blocked = false;
+  /** She is at a ride lift's doors, and its panel is up. */
+  liftPanelUp = false;
   /** What is around her besides her pets. */
   things: InteractZone[] = [];
   pets: FakePet[] = [];
@@ -74,7 +77,17 @@ class Rig {
       walking: () => false,
       flash: () => undefined,
     });
-    this.router = new InteractRouter([], this.selection);
+    const panel = {
+      rig: this,
+      get awaitingPress(): boolean {
+        return this.rig.liftPanelUp;
+      },
+      pressFocused: () => void this.ran.push('Lift panel'),
+    };
+    this.router = new InteractRouter(
+      [liftPressClaim('lift', panel, (id) => id.startsWith('lift:'), this.selection, () => this.player.riding)],
+      this.selection,
+    );
     this.chips = new ActionChips(this.host, this.selection, () => camera.camera, () => this.player.riding, this.player);
     this.input.attach(this.keys as unknown as Window);
   }
@@ -146,6 +159,41 @@ beforeEach(() => {
   rig = new Rig();
 });
 
+describe("E at a ride lift's top door, on the ride's own platform", () => {
+  const ride = (): InteractZone => rig.thing('skyCruiser-car', 1, [rig.act('Ride Skyride')], { selectRank: 1 });
+  const lift = (): InteractZone => rig.thing('lift:top', 0, [rig.act('Call the lift')]);
+
+  it('does what the chip says while the ride is in, not what the lift would', () => {
+    rig.liftPanelUp = true;
+    rig.things = [lift(), ride()];
+    rig.step(SETTLE);
+    expect(rig.shown).toEqual(['Ride Skyride']);
+    rig.press();
+    expect(rig.ran).toEqual(['Ride Skyride']);
+  });
+
+  it("presses the lift's panel when the chip is the lift's own, or there is none", () => {
+    rig.liftPanelUp = true;
+    rig.things = [lift()];
+    rig.step(SETTLE);
+    expect(rig.shown).toEqual(['Call the lift']);
+    rig.press();
+    rig.things = [];
+    rig.step(SETTLE);
+    rig.press();
+    expect(rig.ran).toEqual(['Lift panel', 'Lift panel']);
+  });
+
+  it('presses the panel once the lift has her', () => {
+    rig.things = [lift(), ride()];
+    rig.step(SETTLE);
+    rig.liftPanelUp = true;
+    rig.player.riding = true;
+    rig.press();
+    expect(rig.ran).toEqual(['Lift panel']);
+  });
+});
+
 describe('a low priority action', () => {
   const low = (): InteractZone => rig.thing('low', 0, [rig.act('Low', ACTION_PRIORITY.low)], { selectRank: 5 });
   const ordinary = (): InteractZone => rig.thing('stall', 2.5, [rig.act('Play'), rig.act('Look')], { selectRank: -1 });
@@ -176,7 +224,7 @@ describe('a low priority action', () => {
       rig.step(SETTLE);
       expect(rig.shown).toEqual(['Play', 'Look']);
       rig.press();
-      rig.selection.handleInteractSecondPress();
+      rig.selection.handleOtherChipPress(1);
     }
     expect(new Set(rig.ran)).toEqual(new Set(['Play', 'Look']));
   });
@@ -195,7 +243,7 @@ describe('a low priority action', () => {
     rig.things = [rig.thing('both', 0, [rig.act('Low', ACTION_PRIORITY.low), rig.act('Play')])];
     rig.step(SETTLE);
     expect(rig.shown).toEqual(['Play']);
-    rig.selection.handleInteractSecondPress();
+    rig.selection.handleOtherChipPress(1);
     expect(rig.ran).toEqual([]);
   });
 

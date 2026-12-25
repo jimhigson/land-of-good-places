@@ -146,6 +146,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   only while somebody is in the backpack, and always last in the row. B on a
   keyboard, the right stick pressed in (R3) on a controller. The list stays open
   so several can be called out, and closes when the backpack is empty.
+- **A model shown as an icon is outlined like the drawn icons** (Jim, 25 Dec
+  2026: *"When showing renders as icons, make them outlined in black only to
+  match the icons, with the outline at the same line thickness"*). One line in
+  the icons' ink round the outside, no other edge, as thick as a drawn icon's at
+  that size: tabs, menus, chips, shops, the map's places and children, and the
+  Cute-o-dex. Things not found yet have none. `ui/inkOutline.ts` draws it, and
+  `ui/inkHull.ts` round the Cute-o-dex's live models.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that
@@ -1131,15 +1138,31 @@ Every cute thing you buy or find:
 
 Jim: *"Let's put an axolotl that lives in the fountain in the middle of the lake
 and be captured as your pet!"* It swims round the plaza fountain, comes to the
-side she is on and peeps over the edge at her. "Catch it!" is offered and always
-works, as for the wild pets on the castle roof. There is only one, so once it is
-hers the fountain is empty.
+side she is on and peeps over the edge at her. "Invite to join" is offered, as
+for the pets on the castle roof. There is only one, so once it is hers the
+fountain is empty.
+
+### Pets are invited, not caught (25 December 2026, #1085)
+
+Jim: *"Now let's make all pets collected non-forcefully - the player asks them
+'do you want to be my pet?' Then they nod. In this the camera should move down to
+show them both from the side, and be non-interactive while this is playing.
+Change 'collect' to 'invite to join'."*
+
+Every pet is asked the same way, wherever it is: the castle roof, the arcade, the
+fountain, the castle's stalls and the Reptile House Nursery. She walks up, they
+face each other, she asks, and it always nods yes. What she asks is Jim's second
+wording, the same day: *"Do you want to join my adventure?"* Nothing runs away and nothing
+is grabbed or trapped. It takes about four seconds, and nothing she presses does
+anything until it is over. Toys, keychains and eggs are still collected.
 
 ### Other cute features
 
 - **RiPika roams the park** — spot it running around; wave and it bursts into
   confetti sparks
-- **Photo mode** — a camera button that snaps you and your toys in a cute frame
+- **Save a selfie** (25 December 2026 — built, #1072) — a photo button at the
+  top left: her face, smiling, with her pets jumping into the picture; save it
+  to the device or skip
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of

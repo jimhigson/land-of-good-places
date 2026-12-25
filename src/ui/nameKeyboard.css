@@ -1,0 +1,61 @@
+/* Spelling her name with big letters (`ui/NameKeyboard.ts`), loaded with it. */
+.name-keyboard {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(74, 58, 82, 0.45);
+}
+
+.name-keyboard-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 1.5rem;
+  background: #fffaf2;
+}
+
+.name-keyboard-name {
+  min-height: 3rem;
+  text-align: center;
+  font-size: 2rem;
+  font-weight: 800;
+  white-space: pre;
+}
+
+.name-keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.name-key {
+  appearance: none;
+  width: min(3.5rem, 11.5vw);
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
+  color: var(--lgp-ink);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.name-key:focus-visible {
+  outline: none;
+}
+
+.name-key--wide {
+  flex: 1;
+  width: auto;
+  font-size: 1.125rem;
+}
+
+.name-key--done {
+  background: #ffd84d;
+}

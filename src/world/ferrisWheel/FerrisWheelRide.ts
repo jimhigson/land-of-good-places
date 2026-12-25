@@ -606,15 +606,6 @@ export class FerrisWheelRide implements GameSystem {
 
     if (this.clock >= RIDE_END && this.cardTime < 0) this.showCard();
 
-    // "Let me out" — the same key that backs out of anything else. The
-    // mini-game framework used to supply a ✕ for this; a world ride has to
-    // bring its own, and GAME_DESIGN's EXIT rule is not optional. Ignored
-    // while the end card is up, where a press means "yes, take me back".
-    if (this.cardTime < 0 && context.input.justPressed('cancel')) {
-      this.leave();
-      return;
-    }
-
     if (this.cardTime >= 0) {
       this.cardTime += dt;
       // `interact` is not read here — `world/InteractRouter.ts` holds the only
@@ -737,8 +728,12 @@ export class FerrisWheelRide implements GameSystem {
     return this.riding;
   }
 
-  /** The ✕, Backspace, the pause menu — anything that says "let me out". */
-  quit(): void {
+  get isRiding(): boolean {
+    return this.riding;
+  }
+
+  /** Escape, B, Backspace, the End ride button (`Game.endableRide`). */
+  endRide(): void {
     this.leave();
   }
 

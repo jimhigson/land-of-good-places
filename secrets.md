@@ -99,7 +99,8 @@ The card comes with the fifteenth greeting.
 
 **Find the five baby snakes hiding in the Reptile House.** When she gets close
 to a hidden baby, it bobs up and down a little. Then a **Found you!** button
-appears.
+appears. The camera
+zooms right in on each one as she finds it; any press skips that.
 
 The Reptile House: https://landofgoodplaces.blockstack.ing/reptile-house
 
@@ -215,8 +216,8 @@ from the start:
 On the card, the picture is the **pink axolotl from the film**: a silhouette
 until she has watched it, then in full colour.
 
-This is not the axolotl in the plaza fountain. That one is a **pet** to catch,
-with its own space among the Cute-o-dex's pets, and it earns no secret.
+This is not the axolotl in the plaza fountain. That one is a **pet** she
+can invite to join her, with its own space among the Cute-o-dex's pets, and it earns no secret.
 
 To see the ending without sitting through the whole film:
 https://landofgoodplaces.blockstack.ing/hotel-tv?filmEnd=8
