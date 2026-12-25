@@ -407,16 +407,13 @@ export class InputSystem {
 
   /**
    * **This frame's presses and pushes mean nothing further**: nobody
-   * downstream sees them. For a moment that has her and reads
+   * downstream sees them, `InteractRouter` included. For a moment that has her and reads
    * {@link anyPress} itself; called straight after {@link update}.
    */
   swallow(): void {
+    this.silence();
     this.pressed.clear();
-    this.released.clear();
     this.keysWentDown.clear();
-    this.moveXValue = 0;
-    this.moveYValue = 0;
-    this.moveAmountValue = 0;
     this.manualMoveActiveValue = false;
   }
 
