@@ -436,9 +436,8 @@ const scratchSphere = new Sphere();
  * triangles went.
  */
 function mergeInto(
-  sources: readonly { readonly geometry: BufferGeometry }[],
-  /** Writes a source's transform into the batch's frame. */
-  transformOf: (sourceAt: number, target: Matrix4) => Matrix4,
+  sources: readonly Mesh[],
+  frameInverse: Matrix4,
   attributeNames: readonly string[],
   /** Per source, the colour its material drew with — given only when the bucket is folded. */
   colours: readonly (readonly [number, number, number])[] | null = null,
@@ -451,7 +450,7 @@ function mergeInto(
     vertexCount += count;
     indexCount += geometry.index ? geometry.index.count : count;
   }
-  const first = sources[0] as { readonly geometry: BufferGeometry };
+  const first = sources[0] as Mesh;
   const arrays = attributeNames.map((name) => {
     const attribute = first.geometry.getAttribute(name) as BufferAttribute;
     const Ctor = attribute.array.constructor as new (length: number) => BufferAttribute['array'];
@@ -477,7 +476,7 @@ function mergeInto(
         colourArray[(vertexBase + i) * 3 + 2] = b;
       }
     }
-    transformOf(sourceAt, scratchMatrix);
+    scratchMatrix.multiplyMatrices(frameInverse, source.matrixWorld);
     scratchNormal.getNormalMatrix(scratchMatrix);
     const mirrored = scratchMatrix.determinant() < 0;
 
@@ -737,7 +736,7 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     const firstMaterial = first.material as Coloured;
     const folding = (bucket[0] as Candidate).fold && sources.some((source) => !(source.material as Coloured).color.equals(firstMaterial.color));
     const colours = folding ? sources.map((source) => { const c = (source.material as Coloured).color; return [c.r, c.g, c.b] as const; }) : null;
-    const { geometry, triangles } = mergeInto(sources, (i, target) => target.multiplyMatrices(frameInverse, (sources[i] as Mesh).matrixWorld), attributeNames, colours);
+    const { geometry, triangles } = mergeInto(sources, frameInverse, attributeNames, colours);
     let batchMaterial: Material = firstMaterial;
     if (folding) {
       const white = firstMaterial.clone() as Coloured;
@@ -791,8 +790,6 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
       folded: folding ? { material: batchMaterial, values: materialValues(batchMaterial) ?? '' } : null,
       drawn: true,
     };
-    const intoBatch = new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z);
-    spareOnceUploaded(geometry, () => mergeInto(records, (i, target) => target.multiplyMatrices(intoBatch, (records[i] as SourceRecord).relative), attributeNames, colours).geometry);
     group.add(batch);
     for (const record of records) {
       stand(record, true);
@@ -809,44 +806,6 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     group.updateMatrixWorld(true);
   }
   return count;
-}
-
-/**
- * **What a batch draws with is held once, on the graphics card.** Its vertices
- * are a copy of its sources', which stay in memory (an icon or an outline is
- * built from them), so everything but the positions is let go once uploaded:
- * normals, texture coordinates and colours, which only drawing reads. The
- * positions stay, because `itemCull.ts` files the whole park by them again each
- * time she comes back out of a building.
- *
- * If anything ever does read one, a second renderer included, the batch is
- * merged again from its sources and keeps its arrays from then on: slower,
- * never wrong.
- */
-function spareOnceUploaded(geometry: BufferGeometry, merge: () => BufferGeometry): void {
-  const attributes = Object.entries(geometry.attributes).filter(([name]) => name !== 'position') as [string, BufferAttribute][];
-  let read = false;
-  const keep = (): void => {
-    read = true;
-    const again = merge();
-    for (const [name, attribute] of attributes) {
-      const array = (again.getAttribute(name) as BufferAttribute).array;
-      Object.defineProperty(attribute, 'array', { value: array, writable: true, configurable: true, enumerable: true });
-    }
-  };
-  for (const [, attribute] of attributes) {
-    attribute.onUpload(() => {
-      if (read) return;
-      Object.defineProperty(attribute, 'array', {
-        get: () => {
-          keep();
-          return attribute.array;
-        },
-        configurable: true,
-        enumerable: true,
-      });
-    });
-  }
 }
 
 /** Every batch mesh under `scene`. */

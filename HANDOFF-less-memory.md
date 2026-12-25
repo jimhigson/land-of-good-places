@@ -17,3 +17,10 @@ Left, biggest first: about 170 MB of the JavaScript heap is holes left by what
 boot throws away (`findPicnicSite`, `KerbCover`, `refusalsOf`); models are held
 as text inside the scripts; the shadow map is 2048 square on phones (a smaller
 one would be seen, so it is Jim's to decide).
+
+Tried and dropped, for no saving `footprint` could see (four runs each):
+
+- Letting static batches drop their normals, UVs and colours once uploaded
+  (13 MB of arrays; the commit and its revert are on this branch). Positions
+  must stay: `itemCull.ts` reads them again each time she comes back outdoors.
+- Reserving Rapier's memory at the start: no saving, and a worse boot peak.
