@@ -941,7 +941,7 @@ class WaterFight implements MiniGame {
     const touch = this.context?.touch ?? false;
     this.hud?.setCount(null);
     this.hud?.showResult(
-      record.isNewBest ? 'NEW BEST! 🌈' : 'What a splash!',
+      record.isNewBest ? 'NEW BEST!' : 'What a splash!',
       `${this.points} splash points`,
       touch ? 'Tap to go back to the park' : 'Press Space to go back to the park',
     );

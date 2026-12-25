@@ -90,6 +90,8 @@ export function createChild(options: ChildOptions): ChildModel {
     // No backpack: it would be under water within ten seconds, and it fights
     // with the gun's tank for the same bit of the silhouette.
     backpack: false,
+    // The one with a name on is her.
+    ...(options.label ? { seasonalHat: false as const } : {}),
   });
   root.add(kid.root);
 

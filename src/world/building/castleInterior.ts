@@ -40,6 +40,9 @@ import { registerMarkedSolids } from './solidMarks';
  * (`SpaceManager.changeToFurnished`), so she never stands in a storey before
  * its solids are there.
  */
+/** The banquet's dishes, for the chips that offer them (`building/interactZones.ts`, `ui/thingIcon.ts`). */
+export { createCastleFeastProp };
+
 export interface CastleInteriorContent {
   /** Every torch, brazier and hearth — a per-frame life, so `Building` holds it. */
   readonly fire: CastleFire;

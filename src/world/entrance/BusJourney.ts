@@ -1150,6 +1150,7 @@ export class BusJourney {
         outfit: look.outfit,
         hairStyle: look.hairStyle,
         backpack: false,
+        ...(isPlayer ? { seasonalHat: false as const } : {}),
       });
       kid.setExpression('happy');
       // **Turned in towards the gangway**, which is where the excitement is.

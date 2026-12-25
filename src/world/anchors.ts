@@ -68,7 +68,6 @@ export interface AnchorDefinition {
   readonly signYaw: number;
   readonly signTitle: string;
   readonly signSubtitle: string;
-  readonly glyph: string;
   readonly accent: number;
   /** A note to whoever builds this — read it before you start. */
   readonly notes: string;
@@ -83,7 +82,6 @@ interface AnchorCopy {
   readonly signYawNudge?: number;
   readonly signTitle: string;
   readonly signSubtitle: string;
-  readonly glyph: string;
   readonly accent: number;
   readonly notes: string;
 }
@@ -99,7 +97,6 @@ function placed(id: AnchorId, copy: AnchorCopy): AnchorDefinition {
     signYaw: p.signYaw + (copy.signYawNudge ?? 0),
     signTitle: copy.signTitle,
     signSubtitle: copy.signSubtitle,
-    glyph: copy.glyph,
     accent: copy.accent,
     notes: copy.notes,
   };
@@ -110,7 +107,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('building', {
     signTitle: 'The Castle',
     signSubtitle: 'come in and look around!',
-    glyph: '\u{1F3F0}',
     accent: PALETTE.markerSky,
     notes:
       'Multi-floor castle: glass lift, escalators, stairs, trampoline ' +
@@ -120,7 +116,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('hotel', {
     signTitle: 'The Land Hotel',
     signSubtitle: 'fifty floors of crystal!',
-    glyph: '\u{1F3E8}',
     accent: PALETTE.markerLilac,
     notes:
       'Eleri (issue #236): crystal hotel near the castle. Reception gives you ' +
@@ -131,7 +126,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('reptileHouse', {
     signTitle: 'The Reptile House',
     signSubtitle: 'walk in through her mouth!',
-    glyph: '\u{1F40D}',
     accent: PALETTE.markerMint,
     notes:
       'Jim, 2 Oct 2026: Sunny the snake is the building and her open mouth is ' +
@@ -141,7 +135,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('library', {
     signTitle: 'The Library',
     signSubtitle: 'shh, stories inside!',
-    glyph: '\u{1F4DA}',
     accent: PALETTE.markerSky,
     notes:
       'Jim, 13 Oct 2026 (#714): a pillared library whose door leads to a dim ' +
@@ -151,7 +144,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('arcade', {
     signTitle: 'The Arcade',
     signSubtitle: 'come and play!',
-    glyph: '\u{1F579}',
     accent: PALETTE.markerLemon,
     notes:
       'Jim, 2 Dec 2026 (#791): a giant walk-in arcade cabinet whose door leads ' +
@@ -161,7 +153,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('ballPit', {
     signTitle: 'Ball Pit',
     signSubtitle: 'the ginormous slide lands here!',
-    glyph: '\u{1F389}',
     accent: PALETTE.markerLemon,
     notes:
       'Landing pit of squishy balls at the bottom of the ginormous slide. The ' +
@@ -170,7 +161,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('ferrisWheel', {
     signTitle: 'Space Ferris Wheel',
     signSubtitle: 'all the way up to space!',
-    glyph: '\u{1F3A1}',
     accent: PALETTE.markerLilac,
     notes:
       'The wheel climbs into space: park shrinks, Earth appears, stars, moon, ' +
@@ -179,7 +169,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('dodgems', {
     signTitle: 'Dodgems',
     signSubtitle: 'bonk the wobbly tree!',
-    glyph: '\u{1F697}',
     accent: PALETTE.markerPink,
     notes:
       'Arena floor plus the fake wooden tree in the middle. Bonking the tree ' +
@@ -188,7 +177,6 @@ function anchorsNow(): readonly AnchorDefinition[] {
     placed('waterFight', {
     signTitle: 'Water Fight',
     signSubtitle: 'very big water guns!',
-    glyph: '\u{1F4A6}',
     accent: PALETTE.markerMint,
     notes:
       'Splash points, giggling kids who splash back, drippy soaked hair and a ' +

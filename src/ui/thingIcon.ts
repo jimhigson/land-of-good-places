@@ -1,3 +1,4 @@
+import { iconEl, iconSvg, type IconName } from '../core/icons';
 import { Color, Group, WebGLRenderer, type Object3D } from 'three';
 import type { AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
@@ -37,9 +38,10 @@ import type { LazyPart } from '../world/LazyPart';
  * offscreen one is made and dropped again when the game's arrives, so the page
  * never holds an extra WebGL context for longer than it must.
  *
- * Anything with no model — a secret is a deed, not a thing — or anywhere WebGL
- * is not available keeps its emoji: every caller hands over the glyph it used
- * to show as the fallback.
+ * Anything with no model, or anywhere WebGL is not available, shows one of the
+ * game's own drawings (`core/icons.ts`) instead: every caller hands over the
+ * drawing to show as the fallback. **Never an emoji** (Jim, 25 December 2026):
+ * `pnpm run check:thing-icons` fails on any emoji in any string the game ships.
  */
 
 /** Something an icon can be a picture of. */
@@ -103,17 +105,35 @@ export interface ModelThing {
   readonly view?: ModelIconView;
   /**
    * The lazy chunk `build` needs (a room's, `world/LazyPart.ts`): until it is
-   * here the chip shows its emoji, and the picture is made once it lands.
+   * here the chip shows its drawing, and the picture is made once it lands.
    */
   readonly body?: LazyPart<unknown>;
 }
+
+/**
+ * **A picture of something already standing in the park** — the owl at her
+ * desk, the wheel on its plot — drawn where it stands and left there. Most
+ * chips are about the very object they rainbow-outline, so this is usually
+ * that object. Remembered per root, so asking every frame makes nothing new.
+ */
+export function livePicture(id: string, root: Object3D | null | undefined, view?: ModelIconView): ModelThing | null {
+  if (!root) return null;
+  let thing = livePictures.get(root);
+  if (!thing || thing.id !== id) {
+    thing = { kind: 'model', id, build: () => ({ root, dispose: leaveBe }), ...(view ? { view } : {}) };
+    livePictures.set(root, thing);
+  }
+  return thing;
+}
+
+const livePictures = new WeakMap<Object3D, ModelThing>();
+const leaveBe = (): void => undefined;
 
 /** What a {@link ModelThing} hands over to be pictured: an `AssetHandle` is one. */
 export interface PictureModel {
   readonly root: Object3D;
   dispose?(): void;
 }
-
 
 /** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
 export type IconSize = 'small' | 'big';
@@ -148,7 +168,7 @@ const pictures = new Map<string, string | null>();
 
 let gameRenderer: WebGLRenderer | null = null;
 let ownRenderer: WebGLRenderer | null = null;
-/** True once making a renderer of our own has failed — no WebGL here, so emoji from now on. */
+/** True once making a renderer of our own has failed — no WebGL here, so the stylised drawing from now on. */
 let noWebGl = false;
 
 /**
@@ -168,7 +188,7 @@ export function useRendererForIcons(renderer: WebGLRenderer): void {
 function iconRenderer(): WebGLRenderer | null {
   if (gameRenderer) return gameRenderer;
   if (ownRenderer) return ownRenderer;
-  // No WebGL 2 at all (the headless checks' DOM): emoji, and not a word
+  // No WebGL 2 at all (the headless checks' DOM): the drawing, and not a word
   // about it — three.js logs an error for every context it fails to make.
   if (noWebGl || typeof document === 'undefined' || typeof WebGL2RenderingContext === 'undefined') return null;
   try {
@@ -188,14 +208,14 @@ export function catalogueThing(id: string): IconThing | null {
 
 /**
  * **The icon element for `thing`**: a picture of its model, or `fallback` (the
- * emoji it used to be) when it has no model or none can be drawn here.
+ * drawing it used to be) when it has no model or none can be drawn here.
  *
- * Sized by the surrounding `font-size`, exactly as the emoji it replaces was,
+ * Sized by the surrounding `font-size`, exactly as the character it replaces was,
  * so it drops into every existing row, chip and pill without a layout change.
  * A model still loading (Keeb-Kerb's glb, `ShopItem.body`) shows nothing for a
  * moment and fills in when it lands.
  */
-export function thingIcon(thing: IconThing | null, fallback: string, size: IconSize = 'small'): HTMLElement {
+export function thingIcon(thing: IconThing | null, fallback: IconName, size: IconSize = 'small'): HTMLElement {
   const element = document.createElement('span');
   element.className = 'thing-icon';
   element.setAttribute('aria-hidden', 'true');
@@ -205,32 +225,32 @@ export function thingIcon(thing: IconThing | null, fallback: string, size: IconS
 
 /**
  * As {@link thingIcon}, as an HTML string, for a caller that builds its markup
- * as text. `cachedOnly`: a picture not already made is the emoji this time,
+ * as text. `cachedOnly`: a picture not already made is the drawn stand-in this time,
  * rather than made now — for a chip in a frame she is walking in (see
  * {@link warmIcons}).
  */
 export function thingIconHtml(
   thing: IconThing | null,
-  fallback: string,
+  fallback: IconName,
   size: IconSize = 'small',
   cachedOnly = false,
 ): string {
   const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
   if (url === 'wait') {
-    // Text cannot fill itself in later: the emoji this time, and the body is
+    // Text cannot fill itself in later: the drawn stand-in this time, and the body is
     // fetched so the next time this is drawn it is the picture.
     if (thing) loadBodies(thing)?.catch(() => undefined);
   } else if (url !== null) {
     return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
   }
-  return `<span class="thing-icon thing-icon--emoji" aria-hidden="true">${escapeHtml(fallback)}</span>`;
+  return `<span class="thing-icon thing-icon--drawn" aria-hidden="true">${iconSvg(fallback)}</span>`;
 }
 
 /**
  * The picture itself, as a `data:` URL, for a caller that paints it rather
  * than putting it in the page — the Cute-o-dex shelf's headings, which are
  * painted into the 3D shelf. `null` when there is nothing to draw (the caller
- * keeps its emoji); `'wait'` while the model's body loads, which is fetched
+ * keeps its drawing); `'wait'` while the model's body loads, which is fetched
  * meanwhile so a later ask has it.
  */
 export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): string | null | 'wait' {
@@ -239,7 +259,7 @@ export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): st
   return url;
 }
 
-function fill(element: HTMLElement, thing: IconThing | null, fallback: string, size: IconSize): void {
+function fill(element: HTMLElement, thing: IconThing | null, fallback: IconName, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
   const loading = url === 'wait' && thing ? loadBodies(thing) : null;
   if (loading) {
@@ -257,15 +277,15 @@ function fill(element: HTMLElement, thing: IconThing | null, fallback: string, s
   }
   element.replaceChildren();
   if (url !== null && url !== 'wait') {
-    element.classList.remove('thing-icon--emoji');
+    element.classList.remove('thing-icon--drawn');
     const image = document.createElement('img');
     image.alt = '';
     image.src = url;
     element.append(image);
     return;
   }
-  element.classList.add('thing-icon--emoji');
-  element.textContent = fallback;
+  element.classList.add('thing-icon--drawn');
+  element.replaceChildren(iconEl(fallback));
 }
 
 /**
@@ -369,7 +389,7 @@ export function iconWarmPending(): number {
 /**
  * Makes queued pictures, whole ones, until `budgetMs` is spent; true while any
  * are left. A model whose body is still loading is dropped from the queue — its
- * chip keeps its emoji — rather than waited on.
+ * chip keeps its drawing — rather than waited on.
  */
 export function warmIcons(budgetMs: number): boolean {
   const started = performance.now();
@@ -493,7 +513,7 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
     case 'hair': {
       // The style on a kid's head, and nothing below it: the very hair she
       // will wear, grown by the very builder that grows it on her.
-      const kid = createKid({ hairStyle: thing.style });
+      const kid = createKid({ hairStyle: thing.style, seasonalHat: false });
       kid.resetHair();
       return { handle: kid, drawn: headAndHair(kid) };
     }
@@ -559,7 +579,7 @@ function itemModel(item: ShopItem): AssetHandle {
 function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void {
   // Her resting face, eyes open: the happy one shuts them, and the star-eye
   // design is painted round an eye.
-  const kid = createKid({});
+  const kid = createKid({ seasonalHat: false });
   try {
     for (const design of FACE_PAINT_DESIGNS) {
       const key = cacheKey({ kind: 'facePaint', design }, size);
@@ -581,12 +601,4 @@ function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void 
 function dispose(handle: PictureModel): void {
   if (handle.dispose) handle.dispose();
   else disposeTree(handle.root);
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character,
-  );
 }

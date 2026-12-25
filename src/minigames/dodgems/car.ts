@@ -12,6 +12,7 @@ import { PALETTE } from '../../core/palette';
 import { clamp01, damp, lerp } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { createKid } from '../../art/models/kid';
+import { dressForSeason } from '../../art/models/petClothes';
 import { createRipika } from '../../art/models/ripika';
 import type { Expression } from '../../art/style/faces';
 import type { CreatureHandle } from '../../art/style/asset';
@@ -79,6 +80,16 @@ export interface CarModel {
   setExpression(expression: Expression): void;
   dispose(): void;
 }
+
+/**
+ * **The car parked by the rink, RiPika already in it** — the one in the park
+ * (`plot.ts`), and so the one the Dodgems stall's chip is a picture of
+ * (`minigames/stalls.ts`, `ui/thingIcon.ts`).
+ */
+export const PARKED_CAR: CarOptions = { body: PALETTE.markerLemon, driver: { kind: 'ripika' } };
+
+/** The name of the car's pole group: a chip's picture leaves it out, or the car is a dot under a two-metre stick. */
+export const DODGEM_POLE = 'dodgem-pole';
 
 export function createCar(options: CarOptions): CarModel {
   const root = new Group();
@@ -164,6 +175,7 @@ export function createCar(options: CarOptions): CarModel {
 
   // --- pole and star --------------------------------------------------------
   const pole = new Group();
+  pole.name = DODGEM_POLE;
   pole.position.set(0, 1.2, -0.7);
   chassis.add(pole);
 
@@ -195,6 +207,7 @@ export function createCar(options: CarOptions): CarModel {
           hairStyle: options.driver.hairStyle,
           backpack: false,
         });
+  if (options.driver.kind === 'ripika') dressForSeason('pet.ripika', driver);
   driverWrapper.scale.setScalar(
     options.driver.kind === 'ripika' ? RIPIKA_DRIVER_SCALE : KID_DRIVER_SCALE,
   );
