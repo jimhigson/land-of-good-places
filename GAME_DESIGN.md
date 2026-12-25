@@ -137,7 +137,8 @@ Unless the grown-ups turn on **Mayhem mode**…
   which don't override higher priority ones"*. Every action has a priority
   (`ACTION_PRIORITY`), ordinary unless it says otherwise, and only the highest on
   offer shows. The first low one: facing one of her companions from up to 4 m,
-  with nothing else on offer, the button puts it in her backpack.
+  with nothing else on offer, the button puts it in her backpack. It says
+  "RiPika return!" (his words), with that companion's own name.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that

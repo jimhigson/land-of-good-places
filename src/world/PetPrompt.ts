@@ -4,7 +4,7 @@ import { catalogueThing, type IconThing } from '../ui/thingIcon';
 import { gameStore, walksInParade } from '../state';
 
 /**
- * **"Put her pet in the backpack", on the action button** (Jim, 25 Dec 2026:
+ * **"RiPika return!", on the action button** (Jim, 25 Dec 2026:
  * *"when looking at a pet from a few metres away, there should be the option
  * to put them in the backpack … it should be a low priority one"*).
  *
@@ -120,7 +120,7 @@ export class PetPrompt {
         list: [
           {
             id: 'pet-in-backpack',
-            label: `Put ${pet.displayName} in bag`,
+            label: `${pet.displayName} return!`,
             glyph: 'paw',
             thing: catalogueThing(pet.itemId),
             priority: ACTION_PRIORITY.low,

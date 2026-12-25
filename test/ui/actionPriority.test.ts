@@ -139,7 +139,7 @@ class Rig {
 }
 
 const SETTLE = LOW_PRIORITY_WAIT + LOW_PRIORITY_GUARD + 0.5;
-const PUT = (name: string): string => `Put ${name} in bag`;
+const PUT = (name: string): string => `${name} return!`;
 
 let rig: Rig;
 beforeEach(() => {
