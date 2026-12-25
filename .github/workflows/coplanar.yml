@@ -3,7 +3,7 @@ name: Coplanar faces
 # Proves no new pair of same-facing faces has come to share a plane — the
 # depth-buffer flicker Jim reported three times in one week (#467, #472), and
 # the rule `ART_DIRECTION.md` §7 has carried all along without a command beside
-# it. Sixteen parks and every interior space, ratcheted against
+# it. Every supported park and every interior space, ratcheted against
 # `scripts/coplanar-baseline.mts` so only a new or worse seam fails.
 #
 # ## Why this is its own workflow rather than a step in `checks.yml`
@@ -47,8 +47,9 @@ jobs:
   coplanar:
     name: Coplanar faces
     runs-on: ubuntu-latest
-    # The sweep builds all sixteen supported parks (`SUPPORTED_PARK_SEEDS`),
-    # each at its recorded restart, one child process per park. That was
+    # The sweep builds every supported park (`SUPPORTED_PARK_SEEDS`),
+    # each at its recorded restart, one child process per park (eight since
+    # 25 Dec 2026; the times below are for sixteen). That was
     # measured at 3-4 minutes when the parks were cheaper; on 24 Sep 2026 the
     # same sixteen took ~13 minutes on a runner (feat/prebuilt-parks) and 58 s
     # per park locally, so 15 was a cancel waiting to happen — and a timeout

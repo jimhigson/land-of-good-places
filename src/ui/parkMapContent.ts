@@ -91,6 +91,8 @@ export interface ParkMapFacts {
    * appear on the map"*).
    */
   readonly balloonDeck: { readonly x: number; readonly z: number } | null;
+  /** The middle of the picnic tables the fireworks are watched from (`World.fireworks`), or null on a park with none. */
+  readonly picnicArea: { readonly x: number; readonly z: number } | null;
 }
 
 /**
@@ -98,7 +100,7 @@ export interface ParkMapFacts {
  * each under. One list, so the map, its pictures and `check:park-map` cannot
  * disagree about which rides there are.
  */
-export const BOOTHLESS_RIDES = ['skyCruiser', 'railRace', 'hotAirBalloon'] as const;
+export const BOOTHLESS_RIDES = ['skyCruiser', 'railRace', 'hotAirBalloon', 'fireworks'] as const;
 export type BoothlessRide = (typeof BOOTHLESS_RIDES)[number];
 
 /**
@@ -229,6 +231,7 @@ export function parkMapFeatures(facts: ParkMapFacts): readonly MapFeature[] {
     skyCruiser: facts.cruiserStation,
     railRace: facts.railRaceStation,
     hotAirBalloon: facts.balloonDeck,
+    fireworks: facts.picnicArea,
   };
   for (const id of BOOTHLESS_RIDES) {
     const at = boarding[id];

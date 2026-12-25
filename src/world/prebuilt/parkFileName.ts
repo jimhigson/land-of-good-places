@@ -28,12 +28,18 @@
 export const PARK_FILE_FORMAT = 5;
 
 /**
- * **The seeds this game has: 0 to 15.** Jim, 24 September 2026: *"we only
- * support seeds 0..15, no others."* The one owner of that range —
+ * **The seeds this game has: these eight, no others.** Jim, 25 December 2026:
+ * *"Let's reduce down to 8 parks to make the build faster"* (they were 0..15
+ * from 24 September 2026). The one owner of the list —
  * `parkSeedPool.ts`'s `PARK_SEED_POOL` is this list, and `vite.config.ts`'s
  * dev park server reads it from here because this module imports nothing.
+ *
+ * **Not consecutive, and never renumbered**: a save remembers its seed, so a
+ * number must go on meaning the park it always meant. Retired that day: 2, 3,
+ * 4, 7, 8, 9, 12 and 14. A save on one of those moves to the default park
+ * (`parkSeedFor`).
  */
-export const SUPPORTED_PARK_SEEDS: readonly number[] = Array.from({ length: 16 }, (_, seed) => seed);
+export const SUPPORTED_PARK_SEEDS: readonly number[] = [0, 1, 5, 6, 10, 11, 13, 15];
 
 /** The directory park files are served from, relative to the site root. */
 export const PARK_FILE_DIR = 'parks';

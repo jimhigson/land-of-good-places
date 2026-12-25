@@ -22,6 +22,8 @@ export const STEPS_STRINGER_DEPTH = 0.3;
 export const STEPS_STRINGER_THICK = 0.1;
 /** About how far apart the treads are, up and along. */
 export const STEPS_TREAD_RISE = 0.27;
+/** How thick a tread is. */
+export const STEPS_TREAD_THICK = 0.06;
 /** How far from the middle the poles stand. */
 export const STEPS_POLE_ACROSS = 0.88;
 /** The rise the model is drawn at; the game lengthens it from there (`art/models/slideSteps.ts`). */

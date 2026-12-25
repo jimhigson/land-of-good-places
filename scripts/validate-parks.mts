@@ -3,8 +3,8 @@
  * are checked in?** It never solves anything.
  *
  * ```
- * pnpm run validate:parks                 # all sixteen
- * LGP_SEEDS=7 pnpm run validate:parks     # one seed (CI runs one per runner)
+ * pnpm run validate:parks                 # every supported park
+ * LGP_SEEDS=6 pnpm run validate:parks     # one seed (CI runs one per runner)
  * LGP_LANES=8 …                           # seeds at a time (default: min(4, cores))
  * pnpm run validate:parks -- --fresh      # measure again even if this exact source already accepted them
  * ```
