@@ -19,6 +19,7 @@ import { Fountain } from './Fountain';
 import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
+import { Footprints } from './Footprints';
 import { Snowfall } from './Snowfall';
 import { isChristmas } from '../core/season';
 import { Fireflies } from './Fireflies';
@@ -146,6 +147,8 @@ export class World implements GameSystem {
   readonly fireflies: Fireflies;
   /** The Christmas snow, or `null` for the rest of the year. */
   readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
+  /** Her footprints in it, and her pets'. */
+  readonly footprints: Footprints | null = isChristmas() ? new Footprints() : null;
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -699,6 +702,7 @@ export class World implements GameSystem {
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
       ...(this.snowfall ? [this.snowfall.group] : []),
+      ...(this.footprints ? [this.footprints.mesh] : []),
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -991,6 +995,7 @@ export class World implements GameSystem {
       this.treeLights.update(context);
       this.fireflies.update(context);
       this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
+      this.footprints?.update(context.playerPosition);
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
@@ -1383,6 +1388,7 @@ export class World implements GameSystem {
    * - the arcade's claw machine, whose close-up fades them out with her (#825).
    */
   attachParade(parade: Parade): void {
+    if (this.footprints) this.footprints.parade = parade;
     this.hotel.petParade = parade;
     this.building.petParade = parade;
     this.train.attachParade(parade);
@@ -1406,6 +1412,7 @@ export class World implements GameSystem {
     this.treeLights.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();
+    this.footprints?.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();
