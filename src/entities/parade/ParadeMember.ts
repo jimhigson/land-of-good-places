@@ -1834,6 +1834,13 @@ export class ParadeMember {
     faceOnGround(this.root, facing);
   }
 
+  /** Stood here at its full size, with no growing in: it was already here, being asked to join her (`world/petInvite/`). */
+  welcomeAt(x: number, y: number, z: number, facing: number): void {
+    this.placeAt(x, y, z, facing);
+    if (!this.waitingForRoom) this.pop = 1;
+    this.updatePop(0);
+  }
+
   /**
    * Starts the poof-out. The member keeps updating until {@link gone}. Given
    * the mouth of her backpack (read live: she may walk on), it hops up and

@@ -137,7 +137,7 @@ export const EXHIBITS: readonly ExhibitCopy[] = [
 /** The chip over a hidden baby, until it is found. */
 export const FOUND_YOU_CHIP = 'Found you!';
 /** The nursery's second chip — the adoption stand. */
-export const ADOPT_CHIP = 'Adopt a snake!';
+export const ADOPT_CHIP = 'Invite a snake!';
 
 /** The grotto pool's basin, in the grotto rock's own frame — where the `cases` kit cut it. */
 const GROTTO_BASIN: LocalPoint = { x: 0.3, z: 1.3 };

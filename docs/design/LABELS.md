@@ -34,7 +34,7 @@ cannot float over anything.
 | The hotel receptionist's script | `world/hotel/Hotel.ts` → `SpeechBubble` | `actionFeedback` | `hotel-reception` |
 | The Reptile House's answers — blurbs, "peep!", "ribbit!", "Hisss-ello!", "3 of 5 babies found!", the Noodle-o-meter reading | `world/reptileHouse/ReptileHouse.ts` (`say`) → `SpeechBubble` | `actionFeedback` | the pressed zone's id (`reptile:<exhibit>`, `reptile:baby:<n>`, `reptile:meter`) |
 | The owl librarian's lines — "Shhh!", the card ceremony, the recommendation, story time | `world/library/LibraryOwl.ts` → `SpeechBubble` | `actionFeedback` | `library-owl` |
-| "a wild bunny appears!" on the castle roof | `world/building/WildPets.ts` → `SpeechBubble` | `speech` | `wildPet:<uid>` (its catch chip's item) |
+| "Hello from Little Bunny!" on the castle roof | `world/building/WildPets.ts` → `SpeechBubble` | `speech` | `wildPet:<uid>` (its "Invite to join" chip's item) |
 | The Library's creatures' answers — the baby dragon's hello and "I keep books, not gold!", the cat's purr | `world/library/Library.ts` (`sayCreature`) → `SpeechBubble` | `actionFeedback` | the pressed zone's id (`library-dragon`, `library-cat`) |
 | Dodgems: "TWEET!?" | `minigames/dodgems/tree.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:tree` |
 | Dodgems: giggles ("hee hee!", "bonk!") | `minigames/dodgems/giggles.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:giggle:<n>` |
@@ -90,7 +90,7 @@ One table, `LABEL_PRECEDENCE`. Higher wins.
 |---|---|---|
 | `actionFeedback` | 50 | The answer to a press she just made. She is waiting for it; it is short-lived by construction (every producer runs it on a timer of a few seconds); and it is the thing Jim saw being covered. |
 | `callToAction` | 40 | The chip over what she has selected. Beats everything that is not the answer to her own press. |
-| `speech` | 30 | Somebody else talking — a park child, a wild animal arriving. |
+| `speech` | 30 | Somebody else talking — a park child, an animal arriving. |
 | `playerName` | 20 | Her own name. Above the crowd's, so she can find herself in a busy plaza. |
 | `name` | 10 | Everyone else's name. The most numerous and least needed. |
 
@@ -105,8 +105,8 @@ answer winning is the point; across items, a neighbour's answer can cover her
 chip only for the few seconds it is up, and only if they are on top of each
 other on screen.
 
-`speech` is below `callToAction` on purpose: a wild bunny's "appears!" and its
-"Catch!" chip are one item, and the chip is what she needs to catch it.
+`speech` is below `callToAction` on purpose: a bunny's "Hello" and its
+"Invite to join" chip are one item, and the chip is what she needs to ask it.
 
 ### Drawn over the scenery
 

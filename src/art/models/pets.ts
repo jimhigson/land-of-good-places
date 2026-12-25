@@ -644,7 +644,7 @@ const FIGURE_KIT = chunkPart<typeof FigureKit>('keeb-kerb, the figure kit (pet)'
  *   (`ShopItem.body`). The boot loads it with the game when the save owns one
  *   (`main.ts`), and the parade, the backpack and her arms each wait for it
  *   (`modelReady`) rather than build without it.
- * - **The wild one** in the arcade appears once it has loaded
+ * - **The one** in the arcade appears once it has loaded
  *   (`world/arcade/wildKeebKerb.ts`).
  * - **The hotel**, whose statues and beds are measured off every companion,
  *   loads it with its interior (`Hotel.furnish`, `world/interiors.ts`).
@@ -659,7 +659,7 @@ export const KEEB_KERB_PET_BODY = new LazyPart<KeebKerbPetFigures>("Keeb-Kerb's 
 /**
  * **The axolotl's body is a file** (#1070): its shape and the code that swims
  * it, one lazy chunk, waited for exactly as {@link KEEB_KERB_PET_BODY} is. The
- * fountain asks for it when she is near and has not caught it yet
+ * fountain asks for it when she is near and does not have it yet
  * (`world/fountainAxolotlHome.ts`).
  */
 export const AXOLOTL_PET_BODY = chunkPart<typeof AxolotlPetKit>("the axolotl's body", 'src/art/models/axolotlPet.ts', () => import('./axolotlPet'));

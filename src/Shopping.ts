@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
+import type { CreatureHandle } from './art/style/asset';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
 import { EatenTreat } from './entities/EatenTreat';
 import type { Player } from './entities/Player';
 import type { World } from './world';
+import type { PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
 import {
   eggPrize,
@@ -60,8 +63,13 @@ export class Shopping implements GameSystem {
   private readonly carried: CarriedItem;
   private readonly eating: EatenTreat;
 
+  /** The middle of the counter the open panel is for. */
+  private counter: { readonly x: number; readonly z: number } | null = null;
   private wasPausedByUs = false;
-  constructor(uiRoot: HTMLElement, player: Player, world: World) {
+  private readonly invite: (guest: PetGuest) => boolean;
+
+  constructor(uiRoot: HTMLElement, player: Player, world: World, invite: (guest: PetGuest) => boolean) {
+    this.invite = invite;
     this.player = player;
     this.world = world;
 
@@ -159,10 +167,13 @@ export class Shopping implements GameSystem {
       blurb: item.blurb,
       icon: item.icon,
       price: item.price,
+      pet: item.kind === 'pet',
       // The rainbow candy floss is the only thing that comes and goes.
       available: !item.rare || rainbowFlossAvailable(world.dayCount, world.timeOfDay),
     }));
 
+    const zone = this.world.interactZones().find((one) => Math.hypot(one.standX - stand.x, one.standZ - stand.z) < 0.05);
+    this.counter = zone ? { x: zone.x, z: zone.z } : null;
     this.panel.openWith({
       title: stand.title,
       glyph: stand.glyph,
@@ -203,6 +214,11 @@ export class Shopping implements GameSystem {
     const item = shopItem(itemId);
     if (!item) return;
 
+    if (item.kind === 'pet') {
+      this.inviteOne(item);
+      return;
+    }
+
     const bought = gameStore.buy(specFor(item));
     if (bought.outcome === 'refused') return;
     if (bought.outcome === 'eaten') {
@@ -225,6 +241,21 @@ export class Shopping implements GameSystem {
     const prize = eggPrize(gameStore.get().inventory.length, item.shopId);
     gameStore.buy(specFor(prize));
     this.panel.showSurprise(item, prize, () => playSurpriseChime());
+  }
+
+  /**
+   * **A pet at a counter is asked, as every pet is** (`world/petInvite/`): the
+   * panel comes down, and the one she chose hops out over the counter to her.
+   */
+  private inviteOne(item: ShopItem): void {
+    const handle = item.model() as CreatureHandle;
+    const { x, y, z } = this.player.position;
+    const from = this.counter ?? { x: x + Math.sin(this.player.facing) * 1.4, z: z + Math.cos(this.player.facing) * 1.4 };
+    if (this.invite({ spec: specFor(item), price: item.price, handle, from: new Vector3(from.x, y + 0.6, from.z) })) {
+      this.closeUi();
+      return;
+    }
+    handle.dispose?.();
   }
 
   /**

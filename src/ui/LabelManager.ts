@@ -52,7 +52,7 @@ import { Vector3, type Camera, type Object3D, type Sprite } from 'three';
  * - `callToAction` — the action chip over what she has selected. Beats
  *   everything that is not the answer to her own press, so the thing she is
  *   standing at is never lost to somebody's chatter or a name.
- * - `speech` — somebody else talking: a park child's chat, a wild animal's
+ * - `speech` — somebody else talking: a park child's chat, an animal's hello
  *   arrival.
  * - `playerName` — her own name pill. Above the crowd's names, so in a busy
  *   plaza she can still find herself.
@@ -167,6 +167,8 @@ export class LabelManager {
   private readonly itemBest = new Map<string, Entry>();
   /** No label is drawn at all while this is set: a scene is on (the fireworks). */
   quiet = false;
+  /** The only label drawn while this is set: what she asks a pet (`world/petInvite/`). */
+  solo: ManagedLabel | null = null;
   private clock = 0;
   private nextSeq = 0;
 
@@ -220,7 +222,7 @@ export class LabelManager {
 
     // 1 — who wants to be drawn, and where.
     for (const entry of this.entries) {
-      entry.wanted = !this.quiet && entry.label.measure(view, entry.rect) && onScreen(entry.rect, view);
+      entry.wanted = !this.quiet && (this.solo === null || this.solo === entry.label) && entry.label.measure(view, entry.rect) && onScreen(entry.rect, view);
       entry.verdict = 'unwanted';
     }
 

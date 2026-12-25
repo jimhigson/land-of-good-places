@@ -93,3 +93,12 @@ const BUY: ShopWords = {
 export function shopWords(): ShopWords {
   return gameStore.get().moneyIsFinite ? BUY : COLLECT;
 }
+
+/**
+ * A pet is not a thing to collect (Jim, 25 Dec 2026: *"Change 'collect' to
+ * 'invite to join'"*): she asks it, wherever it is, and it comes with her.
+ * A price is still shown when money is real.
+ */
+export function petWords(): ShopWords {
+  return { ...shopWords(), verb: 'Invite', verbLower: 'invite', pastLower: 'invited', glyph: 'paw', buttonLabel: 'Invite to join' };
+}

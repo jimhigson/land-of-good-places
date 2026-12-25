@@ -518,7 +518,7 @@ export class Building implements GameSystem {
   /** The fitted-out shops: stock, shopkeepers, and where you stand to buy. */
   readonly shops: Shops;
   readonly ballPit = new BallPit();
-  /** The wild pets roaming the roof garden (#406). `World.wildPets` lists it, so `Game` can run her to one. */
+  /** The pets pottering about the roof garden (#406). `World.wildPets` lists it, so `Game` can have one asked to join her. */
   readonly wildPets: WildPets;
   /** The clouds drifting past the roof garden's parapet (#455). */
   private readonly roofClouds: RoofClouds;
@@ -989,7 +989,7 @@ export class Building implements GameSystem {
     physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
-    /** Sizes the wild pets' "a wild X appears!" bubble on screen — the same
+    /** Sizes the roof pets' "Hello from X!" bubble on screen — the same
      *  reason `Hotel` takes one for its receptionist. */
     camera: IsoCamera,
   ) {
@@ -1071,7 +1071,7 @@ export class Building implements GameSystem {
     // is drawn from the castle kit and comes with the interior's lazy chunk
     // (`furnishIfLoaded`, below).
     this.shell.floorGroups.forEach((floor, deck) => dressDeck(deck, floor));
-    // The wild animals in the roof garden's long grass (#406). The burrows
+    // The animals in the roof garden's long grass (#406). The burrows
     // they live in are `roofMeadow.ts`'s pure answer, the same one
     // `dressCastle` builds the mounds from when the interior is furnished, and
     // they are parented to
