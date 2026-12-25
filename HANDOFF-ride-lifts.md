@@ -55,4 +55,4 @@ take the lift; anyone may.
 
 ## Status (25 Dec 2026)
 - Done and watched running on park 5; main is merged in, with the eight parks and the picnic area (nearest to a lift: 9.6 m, park 1).
-- Left: `validate:parks` on the eight parks, which waits for the parachute canopy's coplanar fix on main; then push. The PR stays a draft.
+- `validate:parks` accepts all eight parks at `90476413c`, with #1062, #1064 and #1065 merged in. The PR stays a draft until it is released.
