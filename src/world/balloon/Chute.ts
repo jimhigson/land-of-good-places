@@ -16,6 +16,7 @@ import {
   type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { PATH_SURFACE_LIFT } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { inkTint, solid, toonMaterial } from '../../art/style/materials';
 import { clamp01 } from '../../core/mathUtils';
@@ -257,11 +258,11 @@ export class Chute {
     this.canopy.castShadow = this.vanished.value < 0.4;
     this.balls.length = 0;
     under?.lieOn(this);
-    // The ground under each point, on the planet as it is there.
+    // The ground under each point, on the planet as it is there — or a path laid on it.
     const { at, ground, count } = this.cloth;
     for (let p = 0; p < count; p += 1) {
       this.root.localToWorld(_a.set(at[p * 3]!, at[p * 3 + 1]!, at[p * 3 + 2]!));
-      ground[p] = at[p * 3 + 1]! - altitudeAt(_a.x, _a.y, _a.z);
+      ground[p] = at[p * 3 + 1]! - altitudeAt(_a.x, _a.y, _a.z) + PATH_SURFACE_LIFT;
     }
     this.cloth.step(dt, null, this.balls);
     // The strings are let go too, and drop out of sight under it.
