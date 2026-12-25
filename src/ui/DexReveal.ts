@@ -12,7 +12,7 @@ import {
   disposeCubbyThing,
   type CubbyThing,
 } from './dexCubby';
-import type { ShelfThing } from './dexShelfModels';
+import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
 
 /**
  * **The moment she collects something** (Jim, 16 Dec 2026: *"every time you
@@ -213,7 +213,7 @@ export class DexReveal {
         ? 'Tap to put it on your shelf!'
         : 'Press any button to put it on your shelf!';
     this.nameEl.textContent = item.name;
-    const secret = item.thing.kind === 'secret' ? item.thing.secret.icon : null;
+    const secret = secretIsEmoji(item.thing) && item.thing.kind === 'secret' ? item.thing.secret.icon : null;
     this.emoji.textContent = secret ?? '';
     this.emoji.hidden = secret === null;
     this.renderer ??= this.createRenderer();

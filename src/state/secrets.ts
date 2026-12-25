@@ -30,6 +30,12 @@ export interface Secret {
   readonly icon: string;
   /** What the card says underneath, once you have done it. */
   readonly done: string;
+  /**
+   * Its card shows a picture of this model rather than the emoji — in colour
+   * once found, a silhouette until then (`ui/dexShelfModels.ts` builds it).
+   * Data only here: the state layer imports no art.
+   */
+  readonly model?: 'axolotl';
 }
 
 export const SECRETS: readonly Secret[] = [
@@ -100,6 +106,16 @@ export const SECRETS: readonly Secret[] = [
     name: 'Dragon friend',
     icon: '🐉',
     done: 'You found the baby dragon in the den!',
+  },
+  // The hotel telly's nature documentary (`world/hotel/tv/axolotlShow.ts`):
+  // one whole showing watched from its first shot to its last, in one go.
+  // Awarded by `SuiteTv` when the film reports it ran out.
+  {
+    id: 'secret.axolotlFilm',
+    name: 'Axolotl fan',
+    icon: '🦎',
+    done: 'You watched the whole axolotl film!',
+    model: 'axolotl',
   },
 ];
 

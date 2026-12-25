@@ -41,6 +41,7 @@ import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitl
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
+import { discoverSecret } from '../../../state';
 import { createAxolotlShow } from './axolotlShow';
 import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
@@ -612,6 +613,7 @@ export class SuiteTv {
     this.arrived = false;
     this.toCorner = 0;
     this.show(this.channel).rewind();
+    this.seekForTesting();
     this.setOn(true);
     player.model.leftArm.add(this.remoteHandle().root);
     this.onWatch?.({
@@ -665,12 +667,25 @@ export class SuiteTv {
     this.onWatch?.(null);
   }
 
+  /**
+   * **A test link** (`/hotel-tv?filmEnd=8`): the film starts that many seconds
+   * from its end, so the ending can be seen without sitting through it all.
+   * Nothing a child can reach; the watch still has to be played out.
+   */
+  private seekForTesting(): void {
+    const left = new URLSearchParams(window.location.search).get('filmEnd');
+    if (left === null) return;
+    const seconds = Number(left === '' ? 8 : left);
+    if (Number.isFinite(seconds)) this.show(this.channel).seekToEnd?.(seconds);
+  }
+
   /** Changes over to `id`, from the start of its loop. */
   pick(id: TvShowId): void {
     if (!CHANNELS.some((channel) => channel.id === id)) return;
     if (id === this.channel) return;
     this.channel = id;
     this.show(id).rewind();
+    this.seekForTesting();
     this.glow = 0;
     this.sincePicture = Infinity;
   }
@@ -731,6 +746,8 @@ export class SuiteTv {
     }
     const show = this.show(this.channel);
     show.advance(dt);
+    // One whole showing, start to end, is a deed (`secret.axolotlFilm`).
+    if (show.takeFinished?.() === true && this.channel === 'axolotls') discoverSecret('secret.axolotlFilm');
     this.sincePicture += dt;
     if (this.warmShows.has(this.channel)) this.glow = Math.min(1, this.glow + dt / WARM_UP_SECONDS);
     this.screenMaterial.uniforms.glow!.value = this.glow;
