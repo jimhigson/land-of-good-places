@@ -15,6 +15,7 @@
 import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
 import { PLAYER_RADIUS } from '../../core/constants';
+import { upFor } from '../../world/up';
 import type { CrowdBody } from '../npc/crowdBody';
 import { HerWay, type WayPoint } from './herWay';
 import type { Interest } from './interests';
@@ -50,6 +51,8 @@ const LOST_INTEREST = 5;
 
 const _spotOnWay: WayPoint = { along: 0, off: 0, side: 1 };
 const _feet = /* @__PURE__ */ new Vector3();
+const _up = /* @__PURE__ */ new Vector3();
+const _to = /* @__PURE__ */ new Vector3();
 
 /** What is round it this frame, from the parade. One object, refilled. */
 export interface Surroundings {
@@ -247,9 +250,11 @@ export class PetWander {
   private pickThing(feet: Readonly<Vector3>, nearby: readonly Interest[], reach: number): Interest | null {
     let total = 0;
     let picked: Interest | null = null;
+    // Not on another floor, nor up a bank: measured up its own up.
+    const up = upFor(feet.x, feet.y, feet.z, _up);
     for (const thing of nearby) {
       const far = Math.hypot(thing.at.x - feet.x, thing.at.z - feet.z) - thing.radius;
-      if (far > reach || Math.abs(thing.at.y - feet.y) > 1 + 0.6 * far || thing.id.endsWith(this.uid) || this.lately.includes(thing.id)) continue;
+      if (far > reach || Math.abs(_to.subVectors(thing.at, feet).dot(up)) > 1 + 0.6 * far || thing.id.endsWith(this.uid) || this.lately.includes(thing.id)) continue;
       const weight = this.personality.likes[thing.kind] / (2 + Math.max(0, far));
       total += weight;
       if (this.choose() * total < weight) picked = thing;

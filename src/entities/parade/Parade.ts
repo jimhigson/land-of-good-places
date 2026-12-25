@@ -160,7 +160,7 @@ const LINE_CLEARANCE = 0.1;
 const COAST_SPEED = 0.5;
 
 /** She has stopped, not paused, after this long: the next walk is counted from there, seconds. */
-const STOPPED_SECONDS = 0.9;
+const STOPPED_SECONDS = 0.5;
 /** Going round and round, this share of the ground she covers counts as distance walked. */
 const ROUND_AND_ROUND = 1 / 3;
 /** How often the park is asked what there is to look at near her, seconds, and how far out, metres. */

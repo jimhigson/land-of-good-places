@@ -181,6 +181,7 @@ function openness(x: number, z: number, floor: (x: number, z: number) => number,
   const fits = (fx: number, fz: number): { y: number } | null => {
     const ground = floor(fx, fz);
     const spot = physics.restsAt(HER, fx, ground + 0.5, fz, 1, DEFAULT_RULES.maxClimbDeg, { people: false });
+    // flat-ok: how far she settled in one column, against a loose limit
     if (!spot || Math.abs(spot.y - ground) > 0.35) return null;
     if (world.train.onTheLine(spot.x, spot.y, spot.z, PLAYER_RADIUS + 1)) return null;
     if (!navGrid.canStandAt(spot.x, spot.z, spot.y)) return null;

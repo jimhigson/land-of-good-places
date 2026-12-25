@@ -145,6 +145,7 @@ function findArena(): { x: number; y: number; z: number; r: number } {
   const fits = (x: number, z: number): { x: number; y: number; z: number } | null => {
     const ground = terrainHeight(x, z);
     const spot = physics.restsAt(HER, x, ground + 1, z, 2, DEFAULT_RULES.maxClimbDeg, { people: false });
+    // flat-ok: how far she settled in one column, against a loose limit
     if (!spot || Math.abs(spot.y - ground) > 0.35) return null;
     if (!physics.standsClear(HER, spot.x, spot.y, spot.z, { people: false })) return null;
     if (world.train.onTheLine(spot.x, spot.y, spot.z, PLAYER_RADIUS + 1)) return null;
