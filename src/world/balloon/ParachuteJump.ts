@@ -75,6 +75,12 @@ const SEARCH_REACH = 45;
 const OVER_THINGS = 0.3;
 /** Below this over the ground she picks her spot and her line picks theirs, metres. */
 const COMMIT_HEIGHT = 3.2;
+/** Guided off the top of something, she has the steering back this far below its top, metres: too low to be steered back on. */
+const CLEAR_BELOW = 1;
+/** How fast she is lifted over something in the way to her spot, metres a second. */
+const LIFT_OVER = 2.5;
+/** After this long in the air she is brought down on the nearest good spot whatever she steers, seconds: every jump lands. */
+export const LONGEST_FREE = 45;
 /** Seconds the chutes take to fold away once she is down. */
 const FOLD_SECONDS = 0.5;
 /** Her sway under the chute: how far, radians, and how fast, radians a second. */
@@ -156,6 +162,14 @@ export class ParachuteJump {
   /** The spot the drift is being steered to, when where she is heading will not do. */
   private guideTo: { x: number; z: number } | null = null;
   private lookIn = 0;
+  /** How far the spot in {@link guideTo} was from where she was heading when it was picked, metres. */
+  private guideFrom = 0;
+  /** Something higher than her feet is in the way to her spot: she is lifted over it. */
+  private blocked = false;
+  /** The top of what she is being guided off, metres over the ground under her; null when she is not. */
+  private leaving: number | null = null;
+  /** How high what is under her stands ({@link floorUnder}), as of this frame. */
+  private floorNow = 0;
   /** Her spot, once she is low enough to pick it. */
   private spot: { x: number; z: number } | null = null;
   private facing: number;
@@ -180,6 +194,7 @@ export class ParachuteJump {
     this.ground.z = start.feet.z - _up.z * this.height;
     this.carry.x = start.carried.x + Math.sin(start.facing) * LEAP_OUT;
     this.carry.z = start.carried.z + Math.cos(start.facing) * LEAP_OUT;
+    this.floorNow = this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM);
     this.chute = createParachute(KID_CHUTE);
     this.group.name = 'parachute';
     this.group.add(this.chute.root);
@@ -236,7 +251,7 @@ export class ParachuteJump {
     // Down: the fall, eased by the chute to a float, slowed for a soft landing,
     // and held while the drift still has to get somewhere that will do.
     this.rise -= FALL * (1 - held) * dt;
-    const floor = this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM);
+    const floor = this.floorNow;
     const over = this.height - floor;
     let wanted = -(over < FLARE_HEIGHT ? TOUCHDOWN_SPEED + (FLOAT_SPEED - TOUCHDOWN_SPEED) * clamp01(over / FLARE_HEIGHT) : FLOAT_SPEED);
     const target = this.guideTo;
@@ -252,6 +267,7 @@ export class ParachuteJump {
       if (over < OVER_THINGS + 0.25 && landingRefusal(this.ask, this.ground.x, this.ground.z) !== null) wanted = Math.max(wanted, 0);
     }
     this.rise += (wanted - this.rise) * (1 - Math.exp(-CHUTE_DRAG * held * dt));
+    if (this.blocked) this.rise = Math.max(this.rise, LIFT_OVER);
     this.height += this.rise * dt;
     // Never down into what is under her: over a tree or a roof she floats over it.
     if (this.height < floor + (floor > 0 ? OVER_THINGS : 0)) {
@@ -310,8 +326,8 @@ export class ParachuteJump {
     const rz = f.x;
     let wx = (rx * input.moveX + f.x * input.moveY) * STEER_SPEED;
     let wz = (rz * input.moveX + f.z * input.moveY) * STEER_SPEED;
-    if (this.spot) {
-      // Coming in to land: she coasts to her spot ({@link lookAhead}).
+    if (this.spot || this.leaving !== null) {
+      // Coming in to land, or guided off a roof: she coasts to her spot ({@link lookAhead}).
       wx = 0;
       wz = 0;
     } else if (Math.hypot(input.moveX, input.moveY) > 0.05) {
@@ -352,7 +368,7 @@ export class ParachuteJump {
           vx -= along * ux;
           vz -= along * uz;
         }
-        const over = Math.max(0.3, this.height - this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM));
+        const over = Math.max(0.3, this.height - this.floorNow);
         const time = Math.max(0.35, over / FLOAT_SPEED - 0.3);
         const pace = Math.min(GUIDE_SPEED, d / time, d / Math.max(dt, 1e-3));
         const pull = Math.max(0, pace - Math.max(0, along));
@@ -360,8 +376,19 @@ export class ParachuteJump {
         vz += uz * pull;
       }
     }
-    this.ground.x += vx * dt;
-    this.ground.z += vz * dt;
+    // Never into the side of anything standing higher than her feet: steered at
+    // it, she stays out and comes down beside it; on the way to her spot, she
+    // is lifted over it first.
+    const nextX = this.ground.x + vx * dt;
+    const nextZ = this.ground.z + vz * dt;
+    const nextFloor = this.floorUnder(nextX, nextZ, LANDING_ROOM);
+    const wall = nextFloor > this.floorNow && this.height < nextFloor + OVER_THINGS - 0.05;
+    this.blocked = wall && target !== null;
+    if (!wall) {
+      this.ground.x = nextX;
+      this.ground.z = nextZ;
+      this.floorNow = nextFloor;
+    }
     // She turns to face the way she is drifting, unhurried.
     if (Math.hypot(vx, vz) > 0.5) this.facing += angleDelta(this.facing, Math.atan2(vx, vz)) * Math.min(1, 2 * dt);
   }
@@ -371,27 +398,50 @@ export class ParachuteJump {
    * second, and every frame once she is low. Where she would come down will do:
    * nothing to steer. Where it will not: the nearest spot that will, and the
    * drift steered there ({@link steerHer}).
+   *
+   * **It always ends on the ground.** Close to the ground she picks her spot
+   * and keeps it. Close over a roof or a tree she is guided off it to the
+   * nearest good spot, and has the steering back only once she is too low to
+   * be steered onto it again — given it back at the edge, a stick held towards
+   * the roof kept her on it for good. After {@link LONGEST_FREE} she picks a
+   * spot from wherever she is.
    */
   private lookAhead(dt: number): void {
-    const low = this.height - this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM) < COMMIT_HEIGHT;
+    if (this.stage !== 'float' || this.spot) return;
+    const floor = this.floorNow;
+    const low = this.height < COMMIT_HEIGHT || this.t > LONGEST_FREE;
+    if (this.leaving !== null) {
+      this.leaving = Math.max(this.leaving, floor);
+      if (!low && this.height > this.leaving - CLEAR_BELOW) return;
+      this.leaving = null;
+    }
+    const onTop = floor > 0 && this.height - floor < COMMIT_HEIGHT;
     this.lookIn -= dt;
-    if (this.lookIn > 0 && !low) return;
+    if (this.lookIn > 0 && !low && !onTop) return;
     this.lookIn = LOOK_EVERY;
-    if (low && this.spot) return;
     // Where she comes down if she drifts on as she is going — low, where she
     // coasts to with nothing more steered.
+    const coasting = low || onTop;
     const ahead = Math.min(1.5, this.height / FLOAT_SPEED);
-    const px = this.ground.x + (low ? this.steer.x / STEER_RESPONSE + this.carry.x / CARRY_DRAG : (this.steer.x + this.carry.x) * ahead);
-    const pz = this.ground.z + (low ? this.steer.z / STEER_RESPONSE + this.carry.z / CARRY_DRAG : (this.steer.z + this.carry.z) * ahead);
+    const px = this.ground.x + (coasting ? this.steer.x / STEER_RESPONSE + this.carry.x / CARRY_DRAG : (this.steer.x + this.carry.x) * ahead);
+    const pz = this.ground.z + (coasting ? this.steer.z / STEER_RESPONSE + this.carry.z / CARRY_DRAG : (this.steer.z + this.carry.z) * ahead);
     if (landingRefusal(this.ask, px, pz) === null) {
-      this.guideTo = low ? { x: px, z: pz } : null;
+      this.guideTo = coasting ? { x: px, z: pz } : null;
     } else {
-      this.guideTo =
-        nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ??
-        this.guideTo ??
-        nearestLanding(this.ask, px, pz, SEARCH_REACH * 4, LANDING_ROOM, null, this.ground);
+      // The spot she is already making for is kept while it is about as near as it was.
+      const kept = this.guideTo;
+      if (coasting || !kept || Math.hypot(kept.x - px, kept.z - pz) > this.guideFrom + 3) {
+        const found =
+          nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ??
+          kept ??
+          nearestLanding(this.ask, px, pz, SEARCH_REACH * 4, LANDING_ROOM, null, this.ground);
+        this.guideTo = found;
+        if (found) this.guideFrom = Math.hypot(found.x - px, found.z - pz);
+      }
     }
-    if (low && this.guideTo) this.commit(this.guideTo);
+    if (!this.guideTo) return;
+    if (low) this.commit(this.guideTo);
+    else if (onTop) this.leaving = floor;
   }
 
   /** Low enough to pick: her spot, and a spot near it for each of her line, none on another. */
@@ -403,7 +453,7 @@ export class ParachuteJump {
       const drop = this.drops[slot]!;
       const want = this.slotGround(slot, this.spot.x, this.spot.z);
       const found =
-        nearestLanding(this.ask, want.x, want.z, 8, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, this.spot) ??
+        nearestLanding(this.ask, want.x, want.z, 4, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, this.spot) ??
         nearestLanding(this.ask, this.spot.x, this.spot.z, 12, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
       drop.spot = found;
       if (found) taken.push(found);

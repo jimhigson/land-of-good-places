@@ -6,7 +6,7 @@
  * LGP_SEED=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-parachute.mts
  * ```
  *
- * `pnpm run check:parachute` runs it on three parks. Jim, 21 Dec 2026: *"being
+ * `pnpm run check:parachute` runs it on one park (CI, `check:shard-14`). Jim, 21 Dec 2026: *"being
  * able to jump out with a parachute sounds fun, let's allow hitting 'jump' to
  * jump out. Pets get them too (smaller ones)"* — and a soft landing on walkable
  * ground inside the park: never on a roof, in water, on a ride's track or
@@ -477,25 +477,32 @@ const WALKED_AWAY = 2.5;
  * **She has control back**: the stick pushed for a second and a half, each way
  * in turn until one of them takes her {@link WALKED_AWAY} from where she landed
  * (a tree or a wall may stand in the others). Null when she walks; what is
- * wrong when she does not.
+ * wrong when she does not. She is stood back where she landed after: a push may
+ * take her in at a door, and the park outside stands still while she is indoors.
  */
 function walksAway(): string | null {
   if (player.riding) return 'she cannot walk away: she is still on the ride';
   let best = 0;
-  for (const [x, y] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
-    const fromX = player.position.x;
-    const fromZ = player.position.z;
-    input.moveX = x;
-    input.moveY = y;
-    input.moveAmount = 1;
-    input.manualMoveActive = true;
-    tick(1.5);
-    input.moveX = 0;
-    input.moveY = 0;
-    input.moveAmount = 0;
-    input.manualMoveActive = false;
-    best = Math.max(best, Math.hypot(player.position.x - fromX, player.position.z - fromZ));
-    if (best >= WALKED_AWAY) return null;
+  const home = { x: player.position.x, z: player.position.z, facing: player.facing };
+  try {
+    for (const [x, y] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      const fromX = player.position.x;
+      const fromZ = player.position.z;
+      input.moveX = x;
+      input.moveY = y;
+      input.moveAmount = 1;
+      input.manualMoveActive = true;
+      tick(1.5);
+      input.moveX = 0;
+      input.moveY = 0;
+      input.moveAmount = 0;
+      input.manualMoveActive = false;
+      best = Math.max(best, Math.hypot(player.position.x - fromX, player.position.z - fromZ));
+      if (best >= WALKED_AWAY) return null;
+    }
+  } finally {
+    player.teleport(home.x, home.z, home.facing);
+    tick(0.1);
   }
   return `she cannot walk away: ${best.toFixed(2)} m is the furthest a push of the stick took her`;
 }
