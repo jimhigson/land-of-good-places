@@ -69,6 +69,8 @@ export interface ThrillRideSystem extends GameSystem {
   onCut: ShotCut | null;
   /** What she rides in, for its picture on the map. */
   readonly vehicle: Object3D;
+  /** All that goes round the track. */
+  readonly cars: readonly Object3D[];
   attachPlayer(player: Player): void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
