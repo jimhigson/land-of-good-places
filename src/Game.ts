@@ -9,6 +9,8 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import { screens } from './core/input/Screens';
+import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -1213,6 +1215,7 @@ export class Game {
     this.addSystem(
       new InteractRouter(
         [
+          { name: 'urgentScreen', active: () => screens.urgentOpen, run: () => screens.press() },
           {
             // The welcome panel is over everything, including itself.
             name: 'whatsNew',
@@ -1240,6 +1243,7 @@ export class Game {
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -2157,6 +2161,7 @@ export class Game {
   private controlOwners(): readonly ControlOwner[] {
     const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
     return [
+      screens.owner(true),
       {
         // Only ever open in the first moment of a session; first, so that it
         // is a guarantee rather than an accident.
@@ -2211,17 +2216,8 @@ export class Game {
       },
       this.parkMap,
       this.petMenu,
-      {
-        // Escape, RB and B are "All done!": the clothes go on and the view
-        // sweeps back out. The park plays on round her, so nothing pauses it.
-        name: 'wardrobe',
-        control: (input, dt) => {
-          if (!this.dressUp) return false;
-          if (leaves(input)) this.dressUp.finish();
-          else this.dressUp.steer(input.gamepadFrame, dt);
-          return true;
-        },
-      },
+      // Every panel made of buttons, her wardrobe among them.
+      screens.owner(false),
     ];
   }
 
@@ -2852,6 +2848,7 @@ export class Game {
   start(): void {
     if (this.started) return;
     this.started = true;
+    stopScreenLoop();
     this.input.attach();
     this.pointer.attach();
     this.tapBurst.attach();

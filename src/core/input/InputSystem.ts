@@ -51,6 +51,12 @@ export interface InputSnapshot {
  */
 const VIRTUAL_PRESS_FRAMES = 2;
 
+/**
+ * Sent on `window` when a controller button goes down, which the browser never
+ * says itself: for what waits on a first touch (the sound, an update).
+ */
+export const PAD_PRESS = 'lgp-pad-press';
+
 /** Tags that own their keystrokes outright — see {@link isTextEntryTarget}. */
 const TEXT_ENTRY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
@@ -85,6 +91,11 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   if (!element) return false;
   if (element.isContentEditable === true) return true;
   return typeof element.tagName === 'string' && TEXT_ENTRY_TAGS.has(element.tagName);
+}
+
+function leavesTextBox(event: KeyboardEvent): boolean {
+  if ((event.target as { tagName?: unknown }).tagName !== 'INPUT') return false;
+  return event.code === 'ArrowUp' || event.code === 'ArrowDown' || event.code === 'Escape';
 }
 
 /**
@@ -179,6 +190,8 @@ export class InputSystem {
   private moveXValue = 0;
   private moveYValue = 0;
   private moveAmountValue = 0;
+  private padWasHeld = false;
+  private target: Window | null = null;
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
 
   private attached = false;
@@ -193,6 +206,7 @@ export class InputSystem {
   attach(target: Window = window): void {
     if (this.attached) return;
     this.attached = true;
+    this.target = target;
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
@@ -623,7 +637,11 @@ export class InputSystem {
     }
     // A pad button held is a pad in use too, not only its stick: the on-screen
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
-    if (this.padHeld.size > 0) this.lastDeviceUsed = 'gamepad';
+    if (this.padHeld.size > 0) {
+      this.lastDeviceUsed = 'gamepad';
+      if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
+    }
+    this.padWasHeld = this.padHeld.size > 0;
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".
@@ -665,7 +683,8 @@ export class InputSystem {
     // She is typing, not playing — see {@link isTextEntryTarget}. Bail before
     // both the `preventDefault` (which would eat the character) and the
     // `heldKeys.add` (which would walk her off while she types).
-    if (isTextEntryTarget(event.target)) return;
+    // Up, down and Escape spell nothing in a one-line box: they leave it.
+    if (isTextEntryTarget(event.target) && !leavesTextBox(event)) return;
     // The browser's own shortcuts are the browser's: Cmd+M is not the map.
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (KEYBOARD_MOVE_BINDINGS[event.code] || KEYBOARD_ACTION_BINDINGS[event.code]) {

@@ -3666,6 +3666,99 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   border-color: var(--shop-accent);
 }
 
+/* No room for the rainbow ring of the HIGHLIGHT RULE on these: a plain one. */
+:is(input, [role='slider'])[data-pad-focus='true'],
+[role='slider']:focus-visible {
+  outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
+  outline-offset: 0.125rem;
+}
+
+.charcreate-name-row {
+  display: flex;
+  gap: 0.625rem;
+}
+
+/* Spelling her name with a controller or a mouse (`ui/NameKeyboard.ts`). */
+.name-letters {
+  flex: none;
+  min-width: 4.5rem;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.14);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lgp-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* A finger gets the phone's own keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  .name-letters {
+    display: none;
+  }
+}
+
+.name-keyboard {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(74, 58, 82, 0.45);
+}
+
+.name-keyboard-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 1.5rem;
+  background: #fffaf2;
+}
+
+.name-keyboard-name {
+  min-height: 3rem;
+  text-align: center;
+  font-size: 2rem;
+  font-weight: 800;
+  white-space: pre;
+}
+
+.name-keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.name-key {
+  appearance: none;
+  width: min(3.5rem, 11.5vw);
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
+  color: var(--lgp-ink);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.name-key:focus-visible {
+  outline: none;
+}
+
+.name-key--wide {
+  flex: 1;
+  width: auto;
+  font-size: 1.125rem;
+}
+
+.name-key--done {
+  background: #ffd84d;
+}
+
 .charcreate-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -3805,10 +3898,6 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
     );
   border: 0.1875rem solid #fff;
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
-}
-
-.colourwheel-wheel:focus-visible {
-  outline: none; /* the shared rainbow focus ring (see near the top of this file) covers it */
 }
 
 .colourwheel-cursor {
