@@ -193,7 +193,8 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const landing = (stairHead + half) / 2;
   const onDeck = (x: number, z: number): boolean => Math.abs(x) <= half && z >= edgeZ && z <= front + STAIR_WIDTH && !(Math.abs(x) < stairHead && z > front);
   const spots: StationSpots = {
-    enter: new Vector3(-half + 1.1, deckY, edgeZ + depth / 2),
+    // Past the lift's own reach at its top door, so its panel is not up as well.
+    enter: new Vector3(-half + 2.4, deckY, edgeZ + depth / 2),
     leave: new Vector3(half - 1.6, deckY, edgeZ + depth / 2),
     foot: new Vector3(0, footY, footZ),
     deckY,

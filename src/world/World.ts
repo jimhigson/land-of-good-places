@@ -1136,7 +1136,8 @@ export class World implements GameSystem {
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
     this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
-    this.labels.quiet = fireworksOn;
+    // Nor over a big ride's own shots: a name on the child behind her covers her pet.
+    this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
     this.lampPosts.setHiddenBehindView(hideBehindKeychainView);
     // Last: the arrival moves the player, and everything above has already had

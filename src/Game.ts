@@ -1242,7 +1242,9 @@ export class Game {
           },
           ...this.rideLiftPanels.map((panel, i) => ({
             name: `rideLiftPanel:${i}`,
-            active: () => panel.awaitingPress,
+            // On a platform the lift's top door is where she waits for the ride:
+            // while its chip is up, E is the chip's. Aboard, it is the lift's.
+            active: () => panel.awaitingPress && (this.player.riding || this.selection.selected === null),
             run: () => panel.pressFocused(),
           })),
           {
