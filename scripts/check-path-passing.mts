@@ -37,7 +37,7 @@ import type { NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import type { Attraction } from '../src/entities/npc/attractions.ts';
 import type { JourneyPlanner, Journey } from '../src/entities/npc/journey.ts';
 import { MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
-import { OFF_PATH_COST_MULTIPLIER, PASSING_COST, pathEdgeCost } from '../src/world/paving.ts';
+import { OFF_PATH_COST_MULTIPLIER, PASSING_COST, PATH_EDGE_COST_MULTIPLIER } from '../src/world/paving.ts';
 import { SPACE_GARDEN } from '../src/world/spaces.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 
@@ -205,7 +205,7 @@ const each = stopped / Math.max(1, stretches.length);
 if (each > STOP_MOST) failures.push(`meeting on a path stops them ${each.toFixed(2)} s a meeting, both counted (at most ${STOP_MOST} s)`);
 if (onTheLeft > stretches.length * LEFT_MOST) failures.push(`${onTheLeft} of ${stretches.length} meetings were passed on the left (at most ${LEFT_MOST * 100}%): they are not each keeping right`);
 
-const paving = [1, pathEdgeCost(), ...Object.values(PASSING_COST)];
+const paving = [1, PATH_EDGE_COST_MULTIPLIER, ...Object.values(PASSING_COST)];
 if (Math.max(...paving) >= OFF_PATH_COST_MULTIPLIER) failures.push(`paving costs up to ${Math.max(...paving)}, grass ${OFF_PATH_COST_MULTIPLIER}: grass must always cost more`);
 if (Math.min(...paving) < 1) failures.push(`paving costs as little as ${Math.min(...paving)}: under 1 the search is no longer sure of the best way`);
 

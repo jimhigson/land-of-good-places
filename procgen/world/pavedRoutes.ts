@@ -17,8 +17,7 @@
  * asks before the `World` is finished (the world phase has not run).
  */
 import type { Physics } from '../../src/physics/Physics';
-import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector } from '../../src/world/NavGrid';
-import { OFF_PATH_COST_MULTIPLIER } from '../../src/world/paving';
+import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector, type RoutePrices } from '../../src/world/NavGrid';
 import { PATH_GRAPH, isOnPath } from '../../src/world/pathGraph';
 import type { PathNode } from '../../src/world/paths';
 import { GARDEN_PLAY_RADIUS } from '../../src/core/constants';
@@ -32,9 +31,23 @@ export interface WalkView extends FloorView {
   readonly routeConnectors: () => readonly RouteConnector[];
 }
 
-/** The lattice a finger is routed on, built exactly as `Game.ts` builds it: her body, the physics world, the garden. */
-export function playerGrid(view: WalkView): NavGrid {
-  return new NavGrid(view.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, view.routeConnectors);
+/**
+ * **What walking cost when the checked-in parks were solved, kept apart from
+ * what it costs now** (`WALKER_PRICES`). The solver lays extra paving where
+ * walks at these prices cut across the grass, and a park is accepted or refused
+ * by those same walks: were they the walkers' own, every change to how people
+ * walk would refuse a park that is already solved. Jim doubled the grass for
+ * walkers on 25 December 2026 (#1090) with park 5 about to ship.
+ *
+ * A park solved at the walkers' prices would have the short paths that make
+ * their longer ways round go away: change these only with a solve of every
+ * park (#1100).
+ */
+export const SOLVER_PRICES: RoutePrices = { grass: 1.6, edge: 1, cornerSlack: 0.08 };
+
+/** The lattice a finger is routed on — her body, the physics world, the garden — at the solver's prices, or `prices`. */
+export function playerGrid(view: WalkView, prices: RoutePrices = SOLVER_PRICES): NavGrid {
+  return new NavGrid(view.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, view.routeConnectors, { prices });
 }
 
 // --------------------------------------------------------------- the probes
@@ -156,7 +169,7 @@ export function junctionProbes(view: WalkView, grid: NavGrid): JunctionProbes {
 // Some junction pairs have no paved route the router could take *without*
 // taking a detour this feature is designed to refuse. The worst-route floor
 // must not gate on those, because satisfying it and satisfying
-// `OFF_PATH_COST_MULTIPLIER` are mutually exclusive there.
+// the grass's price are mutually exclusive there.
 //
 // So: the shortest route that stays on paving the whole way, measured on a
 // lattice whose cells are paved according to `isOnPath` — the same function
@@ -406,8 +419,8 @@ export interface ServedPair {
 
 /**
  * **The pairs the paving is able to serve at all.** A pair is servable when an
- * all-paved walk exists that costs no more than `OFF_PATH_COST_MULTIPLIER`
- * times the unweighted route — i.e. when the router could have taken the
+ * all-paved walk exists that costs no more than the grass's price
+ * ({@link SOLVER_PRICES}) times the unweighted route — i.e. when the router could have taken the
  * paving without breaking the very bound the `no comic detour` assertion
  * enforces. The comparison is against the unweighted route rather than the
  * straight line because that is the walk the router actually had the option
@@ -416,7 +429,7 @@ export interface ServedPair {
 export function servedBy(lattice: PavedOnlyLattice, probes: readonly Probe[], unweighted: readonly Traced[]): ServedPair[] {
   return probes.map((probe, i) => {
     const paved = lattice.distance(probe.ax, probe.az, probe.bx, probe.bz);
-    const budget = OFF_PATH_COST_MULTIPLIER * unweighted[i]!.length;
+    const budget = SOLVER_PRICES.grass * unweighted[i]!.length;
     return { paved, budget, ok: paved <= budget };
   });
 }
@@ -431,7 +444,7 @@ export function servedBy(lattice: PavedOnlyLattice, probes: readonly Probe[], un
  *   better than a real one* (31 Aug 2026: six 1-waypoint stubs counted as
  *   100% paved).
  * - **Servable**, because on the other pairs a paving floor and
- *   `OFF_PATH_COST_MULTIPLIER` cannot both be satisfied (see {@link servedBy}).
+ *   the grass's price cannot both be satisfied (see {@link servedBy}).
  */
 export function pavedRoutePopulation(
   weighted: readonly Traced[],

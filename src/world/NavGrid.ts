@@ -5,7 +5,7 @@ import { GRAVITY, JUMP_SPEED, MAIN_LOOP_WIDTH } from '../core/constants';
 import type { BodyShape, Physics } from '../physics/Physics';
 import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
 import { heightAlongUp, upFor } from './up';
-import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER, PASSING_COST, PATH_MIDDLE_SHARE, pathEdgeCost } from './paving';
+import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER, PASSING_COST, PATH_EDGE_COST_MULTIPLIER, PATH_MIDDLE_SHARE } from './paving';
 import { forEachVisitorNear } from './visitors';
 import type { RouteRequest } from './routeScheduler';
 
@@ -371,8 +371,13 @@ const MAX_STEP = DEFAULT_RULES.stepHeight;
 const JUMP_RISE = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 const JUMP_DROP = 10;
 const JUMP_CELLS = 5;
-/** What a hop adds to its length, in cell units (a cell of paving is 1): about 20 m of path walked round rather than hop. */
-const JUMP_COST = 40;
+/**
+ * What a hop adds to its length, in cells of **grass**: 12.5 m of it walked
+ * round rather than hop. Mostly what she would hop is a bush on the grass, so
+ * it goes by the grass's price: held at a fixed 40 while grass went from 1.6
+ * to 3.2 (#1090), she hopped bushes she used to walk round.
+ */
+const JUMP_COST = 25;
 /** And each metre it drops her, in cell units: a stair down beats jumping off the deck it serves. */
 const JUMP_DROP_COST = 8;
 /** `cameVia` of a hop ({@link NavGrid.findRoute}'s jumps): not a connector's number, which count from 1 either way. */
@@ -706,7 +711,22 @@ export interface NavGridOptions {
    * map. Every other map — the crowd's, the park generator's — keeps them shut.
    */
   readonly roam?: boolean;
+  /** What walking costs on this map; everybody who walks the park goes by {@link WALKER_PRICES}. */
+  readonly prices?: RoutePrices;
 }
+
+/** What a route is chosen by. A metre down the middle of a path is 1, always: the search's estimate is worked out on it. */
+export interface RoutePrices {
+  /** A metre on the grass. */
+  readonly grass: number;
+  /** A metre along a path's edge. */
+  readonly edge: number;
+  /** How much dearer a straight line may be than the corners it cuts ({@link SMOOTH_CORNER_TOLERANCE}). */
+  readonly cornerSlack: number;
+}
+
+/** What walking costs her, the children, the pets and everybody else in the park. */
+export const WALKER_PRICES: RoutePrices = { grass: OFF_PATH_COST_MULTIPLIER, edge: PATH_EDGE_COST_MULTIPLIER, cornerSlack: SMOOTH_CORNER_TOLERANCE };
 
 export class NavGrid {
   private cells = 0;
@@ -724,8 +744,10 @@ export class NavGrid {
   /** The visitors the search in hand leaves room for ({@link markVisitors}); `null` for one that leaves none. */
   private busy: Uint8Array | null = null;
   /** What a metre of each costs, by that number. */
-  private readonly prices = [OFF_PATH_COST_MULTIPLIER, pathEdgeCost(), 1];
-  private flatCost: number = OFF_PATH_COST_MULTIPLIER;
+  private readonly prices: readonly number[];
+  private readonly cornerSlack: number;
+  private readonly jumpCost: number;
+  private flatCost: number;
   private levelStart = new Int32Array(0);
   private nodeHeight = new Float32Array(0);
   /** Each node's height along up ({@link heightAlongUp}) at its cell's centre: what a step is measured in. */
@@ -816,6 +838,11 @@ export class NavGrid {
     this.physics = physics;
     this.body = body;
     this.roam = options.roam === true;
+    const { grass, edge, cornerSlack } = options.prices ?? WALKER_PRICES;
+    this.prices = [grass, edge, 1];
+    this.cornerSlack = cornerSlack;
+    this.jumpCost = JUMP_COST * grass;
+    this.flatCost = grass;
     if (typeof space === 'function') {
       this.spaceOf = space;
       this.pinned = false;
@@ -1557,7 +1584,7 @@ export class NavGrid {
         }
         if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
       } else if (pending.phase === 2) {
-        this.flatCost = this.stampPaving() ? 1 : OFF_PATH_COST_MULTIPLIER;
+        this.flatCost = this.stampPaving() ? 1 : (this.prices[0] ?? 1);
         pending.phase = 3;
       } else if (pending.phase === 3) {
         const lay = pending.lay;
@@ -2673,7 +2700,6 @@ export class NavGrid {
       if (deep >= (wanted[cell] ?? 0)) this.paved[cell] = MIDDLE;
       this.pavedDepth[cell] = Math.min(255, Math.round(deep * 10));
     }
-    this.prices[EDGE] = pathEdgeCost();
     return true;
   }
 
@@ -3015,7 +3041,7 @@ export class NavGrid {
             if (rise > JUMP_RISE || rise < -JUMP_DROP) continue;
             const length = d * (i >= 4 ? Math.SQRT2 : 1);
             const ground = this.costOf(there) * ((this.nodeSample[to] ?? 0) >= CLOSED_NODE ? CLOSED_COST : 1);
-            visit(to, length * ground + JUMP_COST + Math.max(0, -rise) * JUMP_DROP_COST);
+            visit(to, length * ground + this.jumpCost + Math.max(0, -rise) * JUMP_DROP_COST);
           }
         }
         if (level) break;
@@ -3387,7 +3413,7 @@ export class NavGrid {
   private costOf(cell: number, wayX = 0, wayZ = 0): number {
     const busy = this.busy;
     if (busy && busy[cell] !== 0 && this.paved[cell] !== 0) return this.passingCost(cell, wayX, wayZ, busy[cell] ?? 0);
-    return this.prices[this.paved[cell] ?? 0] ?? OFF_PATH_COST_MULTIPLIER;
+    return this.prices[this.paved[cell] ?? 0] ?? 1;
   }
 
   /**
@@ -3635,7 +3661,7 @@ export class NavGrid {
             this.pointZ[furthest + 1] ?? 0,
           );
           if (chordCost < 0) break;
-          if (chordCost > (polyCost + legCost) * (1 + SMOOTH_CORNER_TOLERANCE)) break;
+          if (chordCost > (polyCost + legCost) * (1 + this.cornerSlack)) break;
           polyCost += legCost;
           furthest += 1;
         }
