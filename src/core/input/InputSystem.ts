@@ -195,6 +195,10 @@ export class InputSystem {
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
 
   private mouseInUseValue = false;
+  /** A `pointerdown` since the last {@link update}, and whether this frame has it. */
+  private pointerWentDown = false;
+  private pointerPressed = false;
+  private readonly pointerAt = { x: 0, y: 0 };
 
   private attached = false;
   /**
@@ -255,6 +259,19 @@ export class InputSystem {
   }
 
   // ----------------------------------------------------------- public API
+
+  /**
+   * Where a finger or the mouse went down since the last frame, in client
+   * pixels; null if nowhere. For what is pressed by pointing at it on a ride.
+   */
+  get pointerPress(): { readonly x: number; readonly y: number } | null {
+    return this.pointerPressed ? this.pointerAt : null;
+  }
+
+  /** Did she press anything at all this frame: a key, a button, a finger, the mouse? */
+  get anyPress(): boolean {
+    return this.pointerPressed || this.keysWentDown.size > 0 || this.pressed.size > 0;
+  }
 
   /** Movement intent, x = strafe right, y = forward. Camera-relative mapping
    *  happens in the consumer (see PlayerController). */
@@ -551,6 +568,8 @@ export class InputSystem {
       this.keysWentDown.add(code);
     }
     this.tappedKeys.clear();
+    this.pointerPressed = this.pointerWentDown;
+    this.pointerWentDown = false;
     for (const code of this.keysThisFrame) {
       const axis = KEYBOARD_MOVE_BINDINGS[code];
       if (axis) {
@@ -765,6 +784,9 @@ export class InputSystem {
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.lastPointerType = event.pointerType;
     this.mouseInUseValue = event.pointerType === 'mouse';
+    this.pointerWentDown = true;
+    this.pointerAt.x = event.clientX;
+    this.pointerAt.y = event.clientY;
   };
 
   /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */
