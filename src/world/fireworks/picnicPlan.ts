@@ -59,8 +59,9 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
       { x: 2.05, z: -4.05 },
     ],
     lanterns: [
-      { x: -5.35, z: -2.6 },
-      { x: 5.35, z: -2.6 },
+      // Clear of the end seats: a globe hangs at the height of a standing child's head.
+      { x: -5.75, z: -2.8 },
+      { x: 5.75, z: -2.8 },
       { x: -4.6, z: 4.4 },
       { x: 4.6, z: 4.4 },
     ],
