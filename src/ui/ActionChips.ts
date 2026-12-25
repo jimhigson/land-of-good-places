@@ -59,6 +59,13 @@ import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon
  * is nearest — above, below, left or right — keeping to the side it is already
  * on unless another is much nearer. Every chip goes through here, so it holds
  * for every chip.
+ *
+ * ### Nor near the buttons at the top left (25 December 2026)
+ *
+ * Jim: *"no in-game clickable prompt should be under those buttons or within one
+ * standard button spacing of them"*. The same place moves a row out of the
+ * corner those buttons are in, {@link ActionChips.measureMenu}, before and while
+ * it looks for a side of her: {@link keepOutOfCorner}.
  */
 
 /** How high above the item the chips float, as a floor and a ceiling in metres. */
@@ -97,6 +104,34 @@ export interface ChipAvoids {
   readonly topHeight: number;
 }
 
+/** What the menu's buttons keep to themselves: from the screen's top left to here, CSS px. */
+export interface Corner {
+  right: number;
+  bottom: number;
+}
+const NO_CORNER: Readonly<Corner> = { right: 0, bottom: 0 };
+/** Scratch for {@link keepClearOfHer}, which runs in the frame. */
+const at = { x: 0, y: 0 };
+
+/**
+ * Moves a row hung from `spot` by its bottom middle out of the top-left
+ * `corner`, the shorter way of along or down; down where along would leave the
+ * screen.
+ */
+export function keepOutOfCorner(
+  spot: { x: number; y: number },
+  corner: Readonly<Corner>,
+  halfRow: number,
+  rowHeight: number,
+  width: number,
+): void {
+  const along = corner.right - (spot.x - halfRow);
+  const down = corner.bottom - (spot.y - rowHeight);
+  if (along <= 0 || down <= 0) return;
+  if (along < down && corner.right + halfRow * 2 <= width - EDGE_MARGIN) spot.x += along;
+  else spot.y += down;
+}
+
 export class ActionChips implements GameSystem, ManagedLabel {
   readonly name = 'actionChips';
   readonly identity: LabelIdentity = { id: 'action-chips', item: '', kind: 'callToAction' };
@@ -123,9 +158,12 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private rowHeight = 0;
   /** Her on-screen rectangle this frame, CSS px — what the chips keep clear of. */
   private readonly her: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
+  private readonly corner: Corner = { right: 0, bottom: 0 };
+  private readonly menuWatch: ResizeObserver | null = null;
   /** The side of her the row was moved to last frame, or null when it was not moved. */
   private side: Side | null = null;
-  private readonly corner = new Vector3();
+  private readonly boxCorner = new Vector3();
   private readonly spot = { x: 0, y: 0 };
   private readonly selection: Selection;
   private readonly activeCamera: () => Camera;
@@ -141,6 +179,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
     riding: () => boolean,
     /** Her, whom no chip may cover — see {@link keepClearOfHer}. */
     player: ChipAvoids,
+    /** The buttons at the top left, which no chip may come near. */
+    menu?: HTMLElement,
   ) {
     this.selection = selection;
     this.activeCamera = activeCamera;
@@ -155,6 +195,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
     this.root.append(this.row);
     container.append(this.root);
+    // Measured when it changes size (a button comes or goes, a ride hides it,
+    // the screen turns), never in a frame: these are layout reads.
+    if (menu && typeof ResizeObserver !== 'undefined') {
+      this.menuWatch = new ResizeObserver(() => this.measureMenu(menu, container));
+      this.menuWatch.observe(menu);
+      this.menuWatch.observe(container);
+    }
   }
 
   update(_context: FrameContext): void {
@@ -193,6 +240,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
   }
 
   dispose(): void {
+    this.menuWatch?.disconnect();
     this.root.remove();
   }
 
@@ -332,13 +380,16 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // row above, nothing below.
     x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
     y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
+    this.spot.x = x;
+    this.spot.y = y;
+    keepOutOfCorner(this.spot, this.corner, halfRow, rowHeight, width);
+    x = this.spot.x;
+    y = this.spot.y;
 
     // And never over her — the PLAYER RULE, last, so it holds wherever the
     // lines above put the row: over the item, at home, or pushed off an edge.
     if (this.measureHer(width, height)) {
-      this.spot.x = x;
-      this.spot.y = y;
-      this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side);
+      this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side, this.corner);
       x = this.spot.x;
       y = this.spot.y;
     } else {
@@ -353,6 +404,21 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.laidOut.top = y - rowHeight;
     this.laidOut.bottom = y;
     return true;
+  }
+
+  /** The menu's corner of the screen, its buttons and one of their own gaps beyond them. Nothing while it is hidden. */
+  private measureMenu(menu: HTMLElement, container: HTMLElement): void {
+    this.corner.right = 0;
+    this.corner.bottom = 0;
+    const from = container.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
+    // Each button rather than the row, which is as wide as the screen.
+    for (const button of menu.children) {
+      const box = button.getBoundingClientRect();
+      if (box.width === 0) continue;
+      this.corner.right = Math.max(this.corner.right, box.right - from.left + gap);
+      this.corner.bottom = Math.max(this.corner.bottom, box.bottom - from.top + gap);
+    }
   }
 
   /**
@@ -376,13 +442,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
     her.right = -Infinity;
     her.bottom = -Infinity;
     for (let i = 0; i < 8; i += 1) {
-      this.corner
+      this.boxCorner
         .set(i & 1 ? radius : -radius, i & 2 ? top : 0, i & 4 ? radius : -radius)
         .applyMatrix4(group.matrixWorld)
         .project(camera);
-      if (!(this.corner.z >= -1 && this.corner.z <= 1)) return false;
-      const px = (this.corner.x * 0.5 + 0.5) * width;
-      const py = (1 - (this.corner.y * 0.5 + 0.5)) * height;
+      if (!(this.boxCorner.z >= -1 && this.boxCorner.z <= 1)) return false;
+      const px = (this.boxCorner.x * 0.5 + 0.5) * width;
+      const py = (1 - (this.boxCorner.y * 0.5 + 0.5)) * height;
       her.left = Math.min(her.left, px);
       her.right = Math.max(her.right, px);
       her.top = Math.min(her.top, py);
@@ -411,6 +477,7 @@ export function keepClearOfHer(
   width: number,
   height: number,
   previous: Side | null,
+  corner: Readonly<Corner> = NO_CORNER,
 ): Side | null {
   const margin = PLAYER_CLEARANCE_PX;
   if (overlapArea(spot.x, spot.y, her, halfRow, rowHeight, margin) === 0) return null;
@@ -429,6 +496,11 @@ export function keepClearOfHer(
     else x = her.right + margin + 1 + halfRow;
     x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
     y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
+    at.x = x;
+    at.y = y;
+    keepOutOfCorner(at, corner, halfRow, rowHeight, width);
+    x = at.x;
+    y = at.y;
     // Clear of her beats any distance; among the clear, the shortest move,
     // with the side it is already on given its head start.
     const covered = overlapArea(x, y, her, halfRow, rowHeight, margin);
