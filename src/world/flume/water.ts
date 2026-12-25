@@ -39,6 +39,7 @@ export function buildWater(place: RidePlace): FlumeWater {
   const channel = new Mesh(ribbon(), material);
   channel.name = 'logFlume:water';
   const surface = new ShapeGeometry(new Shape(POOL_EDGE.map(([x, z]) => new Vector2(x, -z))));
+  // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
   surface.rotateX(-Math.PI / 2).translate(0, FLUME_WATER, 0);
   const uv = surface.getAttribute('uv');
   const position = surface.getAttribute('position');

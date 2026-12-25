@@ -93,6 +93,7 @@ function openEnds(bay: BufferGeometry): BufferGeometry {
   return open;
 }
 
+// flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
 const UP = new Vector3(0, 1, 0);
 function bar(a: Vector3, b: Vector3, radius: number, colour: number): BufferGeometry {
   const span = new Vector3().subVectors(b, a);
@@ -134,7 +135,7 @@ export function planTrestles(ground: (x: number, z: number) => number): readonly
   const at = (along: number, rake: number): FlumeTrestle | null => {
     FLUME_WAY.poseAt(along, pose);
     const side = new Vector3(1, 0, 0).applyQuaternion(pose.turn);
-    const under = new Vector3(0, 1, 0).applyQuaternion(pose.turn).multiplyScalar(FLUME_FLOOR - FLUME_FLOOR_THICK - FLUME_RIB / 2);
+    const under = UP.clone().applyQuaternion(pose.turn).multiplyScalar(FLUME_FLOOR - FLUME_FLOOR_THICK - FLUME_RIB / 2);
     const posts = [-1, 1].map((way) => {
       const head = pose.position.clone().add(under).addScaledVector(side, way * HEAD);
       const foot = head.clone().addScaledVector(side, way * SPREAD * Math.max(0, head.y - 1) + rake);
@@ -163,12 +164,14 @@ function trestles(plan: readonly FlumeTrestle[]): BufferGeometry[] {
   const out: BufferGeometry[] = [];
   const across = (posts: FlumeTrestle['posts'], y: number, which: 0 | 1): Vector3 => {
     const [foot, head] = posts[which]!;
+    // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
     return new Vector3().lerpVectors(foot, head, (y - foot.y) / (head.y - foot.y));
   };
   for (const { posts } of plan) {
     for (const [foot, head] of posts) out.push(bar(foot.clone().setY(foot.y - 0.4), head, FLUME_POST, PALETTE.wood));
     const top = Math.min(posts[0]![1].y, posts[1]![1].y);
     const base = Math.max(posts[0]![0].y, posts[1]![0].y);
+    // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
     if (top - base < TALL) continue;
     const from = base + 2.7;
     const bays = Math.max(1, Math.round((top - 0.2 - from) / 3));
@@ -191,6 +194,7 @@ function pool(ground: (x: number, z: number) => number): BufferGeometry[] {
   const floor = FLUME_WATER + FLUME_FLOOR;
   const lowest = Math.min(...POOL_EDGE.map(([x, z]) => ground(x, z))) - 0.4;
   const bed = new ShapeGeometry(new Shape(POOL_EDGE.map(([x, z]) => new Vector2(x, -z))));
+  // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
   bed.rotateX(-Math.PI / 2).translate(0, floor, 0);
   out.push(painted(bed, PALETTE.waterDeep));
   const wall = (ax: number, az: number, bx: number, bz: number): void => {

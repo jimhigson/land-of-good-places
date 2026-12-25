@@ -108,6 +108,7 @@ class FlumeWorks {
   private readonly beaver: Group;
   private readonly was: number[];
   private readonly at = new Vector3();
+  // flat-ok: only its first value: the constructor sets it to the pool's own up
   private readonly up = new Vector3(0, 1, 0);
   private readonly hit = { position: new Vector3(), quaternion: new Quaternion(), into: 0, speed: 0 };
 

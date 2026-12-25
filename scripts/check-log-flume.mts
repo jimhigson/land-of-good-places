@@ -81,6 +81,7 @@ for (const node of ['log_bark', 'log_sawn', 'log_ring', 'log_leaf'] as const) {
   const position = flumeNode(node).getAttribute('position');
   for (let i = 0; i < position.count; i += 1) outline.push(new Vector3().fromBufferAttribute(position, i));
 }
+// flat-ok: the log model's own frame
 const hull = outline.filter((v) => v.y < 0.42);
 let wall = Infinity;
 let floor = Infinity;

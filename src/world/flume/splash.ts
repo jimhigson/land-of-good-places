@@ -60,6 +60,7 @@ const FAINTEST = 0.24;
 const LARGE_FOR = 0.26;
 const THINS_IN = 0.12;
 const RING_SECONDS = 1.7;
+// flat-ok: a drop's own long axis, in its own frame
 const UP = /* @__PURE__ */ new Vector3(0, 1, 0);
 /** How long drops stay on the picture, seconds. */
 const WET = 1.8;
@@ -120,6 +121,7 @@ export class FlumeSplash {
     clear.setAttribute('color', this.faint);
     this.nearDrops = new InstancedMesh(clear, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), DROPS);
     this.nearDrops.renderOrder = 80;
+    // flat-ok: a ring under 5 m across, on the pool, in the ride's frame
     this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: PALETTE.waterFoam }), RINGS);
     this.waves = new Mesh(waveGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
     this.lens = new Mesh(lensGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));

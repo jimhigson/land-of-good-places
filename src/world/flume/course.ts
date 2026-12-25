@@ -57,6 +57,7 @@ export function flumeCourse(clock: FlumeClock): RideCourse {
   const lean = new Quaternion();
   const frame = new Matrix4();
   const X = new Vector3(1, 0, 0);
+  // flat-ok: the log's own up, in its own frame, turned by the way it is on
   const Y = new Vector3(0, 1, 0);
   const Z = new Vector3(0, 0, 1);
   return {
