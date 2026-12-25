@@ -49,6 +49,8 @@ export class HerWay {
 
   /** She is standing, and this is only the space she faces ({@link setFacing}). */
   facingOnly = false;
+  /** …and she has only just turned to it. */
+  justTurned = false;
 
   /** True while she is about to walk somewhere: there is a way to keep out of. */
   get moving(): boolean {
@@ -79,6 +81,7 @@ export class HerWay {
     this.lengths.length = 0;
     this.speed = 0;
     this.facingOnly = false;
+    this.justTurned = false;
   }
 
   /** The space in front of her as she stands at `(x, z)` facing `facing`: where she goes if she sets off. */

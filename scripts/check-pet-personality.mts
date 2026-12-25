@@ -448,9 +448,13 @@ for (const { place, count, tally: r } of results) {
   must(mean(r.lineAfterPotter) <= LINE_POTTERING, `${where}: ${(100 * mean(r.lineAfterPotter)).toFixed(0)}% in her line after only pottering, ${(100 * LINE_POTTERING).toFixed(0)}% at most`);
   must(mean(r.lineAfterWalk) >= LINE_WALKED, `${where}: ${(100 * mean(r.lineAfterWalk)).toFixed(0)}% in her line after a long walk, ${(100 * LINE_WALKED).toFixed(0)}% at least`);
   must(r.seenBagged === 0, `${where}: a pet shrank into her backpack in view ${String(r.seenBagged)} times`);
-  // With eight in a knot the button may pick the one next to it; with a few, it is the one she turned to.
-  const could = count < 8 ? r.callable : r.callable + r.otherCallable;
-  if (r.faced > 0) must(could >= (count < 8 ? 1 : CALLABLE) * r.faced, `${where}: of ${String(r.faced)} pets she turned to face, only ${String(could)} left her one to call back`);
+  // The button keeps hold of the pet it is already offering while she turns to
+  // one close beside it (`PetPrompt`'s KEEP_ANGLE), so now and then it is the
+  // neighbour: never nobody with a few out, and mostly the one she turned to.
+  if (r.faced > 0) {
+    must(r.callable + r.otherCallable >= (count < 8 ? 1 : CALLABLE) * r.faced, `${where}: of ${String(r.faced)} pets she turned to face, only ${String(r.callable + r.otherCallable)} left her one to call back`);
+    if (count < 8) must(r.callable >= CALLABLE * r.faced, `${where}: of ${String(r.faced)} pets she turned to face, only ${String(r.callable)} could be called back`);
+  }
   must(r.looks > 0, `${where}: nobody stopped to look at anything`);
   for (const [id, k] of r.idle) must(k.walked > 1, `${where}: ${id} walked only ${k.walked.toFixed(1)} m in ${k.seconds.toFixed(0)} s of her standing about`);
 }

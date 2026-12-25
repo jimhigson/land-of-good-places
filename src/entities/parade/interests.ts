@@ -41,6 +41,7 @@ interface Zone {
 const ZONE_KINDS: readonly (readonly [RegExp, InterestKind | null])[] = [
   // Counted from the meadow and the trees themselves, picked or climbable or not.
   [/^(flower:|tree)/, null],
+  [/fountain|paddling|pond/i, 'water'],
   [/^(reptile:(stall|meter)|stall:|shop-|railRace|hotAirBalloon|train-station|trampoline|giantSlide|dodgems|.*-entrance$|frontDoor)/, 'amusement'],
   [/^reptile/, 'animal'],
 ];

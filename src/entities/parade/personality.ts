@@ -34,6 +34,8 @@ export interface Personality {
   readonly curious: number;
   /** What it likes to look at: how much more than nothing, by kind. */
   readonly likes: Readonly<Record<InterestKind, number>>;
+  /** A kind of thing it cannot tear itself away from: it stops there this many times as long. */
+  readonly loves?: { readonly kind: InterestKind; readonly longer: number };
 }
 
 /** Off into the park, there and back again, and in no hurry to fall in. */
@@ -71,6 +73,12 @@ const BASKER: Personality = {
   name: 'basker', roams: 4, joinAfter: 9, joins: 0.75, strays: 0.1, lingers: 3, pace: 1.1, stays: 5, staysMore: 6, hops: 0, curious: 0.65,
   likes: { flower: 1, tree: 2.5, amusement: 0.3, water: 2, animal: 2, child: 0.3, pet: 0.5, her: 1, thing: 1 },
 };
+/** Off to any water there is, and gazes into it for ages. */
+const PADDLER: Personality = {
+  name: 'paddler', roams: 8, joinAfter: 7, joins: 0.7, strays: 0.4, lingers: 1.2, pace: 1.6, stays: 1.8, staysMore: 2, hops: 0.4, curious: 0.9,
+  likes: { flower: 0.5, tree: 0.3, amusement: 0.4, water: 12, animal: 1, child: 0.6, pet: 0.8, her: 1, thing: 0.4 },
+  loves: { kind: 'water', longer: 3 },
+};
 
 /** Which kind of pet is which, by a word in its catalogue id: first match wins. */
 const BY_KIND: readonly (readonly [RegExp, Personality])[] = [
@@ -83,8 +91,9 @@ const BY_KIND: readonly (readonly [RegExp, Personality])[] = [
   [/keebKerb/i, EXPLORER],
   [/snake|noodle/i, BASKER],
   [/star/i, DREAMER],
+  [/axolotl/i, PADDLER],
 ];
-const EVERYBODY: readonly Personality[] = [EXPLORER, ALOOF, SHADOW, BOUNCER, DREAMER, FRIENDLY, BASKER];
+const EVERYBODY: readonly Personality[] = [EXPLORER, ALOOF, SHADOW, BOUNCER, DREAMER, FRIENDLY, BASKER, PADDLER];
 
 /** What the pet with this catalogue id is like: the same answer every time. */
 export function personalityOf(itemId: string): Personality {

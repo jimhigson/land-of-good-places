@@ -158,6 +158,8 @@ const YIELD_LEAP_WITHIN = 0.3;
 const FACED_NEAREST = 1.4;
 const FACED_FURTHEST = 2.8;
 const HER_TURN_SECONDS = 3;
+const NOTICED_WITHIN = 3.8;
+const NOTICED_ASIDE = 0.7;
 /** Getting out of her way and getting nowhere for this long, it leaps over her instead, seconds. */
 const YIELD_STUCK = 0.25;
 /** The longest it keeps out of her way for one meeting, seconds: then it rejoins her line, and looks again. */
@@ -412,6 +414,10 @@ export class ParadeMember {
   lineKey = -1;
   /** How far back along her trail its body is, metres; infinite when it is not on it. Written by the parade as it is aimed. */
   alongTrail = Number.POSITIVE_INFINITY;
+  /** How far along the line she has walked it has come ({@link PlayerTrail.walked} metres); under 0 for not on its way along it. */
+  reached = -1;
+  /** How far further along her line it is trying to join, the nearest of it being out of reach, metres. */
+  skips = 0;
   /** Position in the line as it stands, 0 nearest the player. Drives the hop ripple. */
   slot = 0;
   /**
@@ -1257,6 +1263,8 @@ export class ParadeMember {
     if (!this.body || this.flying || this.leaving || this.waitingForRoom) return;
     this.placeWalkedOut = false;
     this.waitForRoom();
+    // Only ever asked off her screen, or of one just set down with her somewhere new: never seen to shrink.
+    this.pop = 0;
   }
 
   /** Is its body, put down at `feet`, standing where it may never be put ({@link keepOff})? */
@@ -1357,7 +1365,11 @@ export class ParadeMember {
     let bodyInWay = mine.along > 0 && mine.along < reach && mine.off < lane;
     const placeInWay = place.along > 0 && place.along < reach && place.off < lane;
     // Only crossing the space in front of her as she stands, to somewhere out of it: let it by.
-    if (way.facingOnly && bodyInWay && !placeInWay && !this.yielding && !this.wander.inLine && this.wander.state === 'walk') bodyInWay = false;
+    if (way.facingOnly && !way.justTurned && bodyInWay && !placeInWay && !this.yielding && !this.wander.inLine && this.wander.state === 'walk') bodyInWay = false;
+    // She has just turned to it as it strolls by: it stops, near her, and looks back (`PetPrompt`'s reach and angle).
+    if (way.justTurned && !bodyInWay && !this.yielding && !this.wander.inLine && this.wander.state === 'walk' && mine.along > 0 && Math.hypot(mine.along, mine.off) < NOTICED_WITHIN && mine.off < mine.along * NOTICED_ASIDE) {
+      this.wander.attend(me, HER_TURN_SECONDS);
+    }
     this.topPace = way.facingOnly ? STEP_OUT : Math.max(this.topPace, way.speed * CATCH_UP_SHARE);
     if (this.yielding) {
       this.yieldFor -= dt;
@@ -2031,9 +2043,13 @@ export class ParadeMember {
       // wind its spring up behind it.
       if (!body.enabled) {
         body.setEnabled(true);
-        const spot = body.putDownIfRoom(this.position.x, this.position.y, this.position.z);
+        const { x, y, z } = this.position;
+        const seen = !this.unseen();
+        const spot = body.putDownIfRoom(x, y, z) ?? (seen ? body.putDownIfRoom(x, y, z, PLACE_FURTHEST) : null);
         if (!spot) {
-          this.waitForRoom();
+          // Come down where somebody has since stood: in her sight it waits there for them to move, never shrinking away.
+          if (seen) body.setEnabled(false);
+          else this.waitForRoom();
           return;
         }
         this.position.copy(spot);
@@ -2172,7 +2188,6 @@ export class ParadeMember {
     if (this.unseen()) {
       this.closingFor = 0;
       this.waitForItsPlace();
-      this.pop = 0;
     } else this.replan = true;
   }
 

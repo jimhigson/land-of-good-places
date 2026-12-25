@@ -159,6 +159,9 @@ const LINE_CLEARANCE = 0.1;
 /** Moving faster than this with nothing asked of her (coasting to a stop, a scripted step), her velocity is still a way ahead, m/s. */
 const COAST_SPEED = 0.5;
 
+/** She has turned, once she faces this far off the way she did, radians; and has only just, for this long, seconds. */
+const TURNED_BY = 0.35;
+const JUST_TURNED = 0.3;
 /** She has stopped, not paused, after this long: the next walk is counted from there, seconds. */
 const STOPPED_SECONDS = 0.5;
 /** Going round and round, this share of the ground she covers counts as distance walked. */
@@ -169,6 +172,11 @@ const NOTICE_REACH = 16;
 /** Further back along her line than this from its place, a pet runs along the line, not straight at it, metres; and how far on along it. */
 const RUN_ALONG = 3.5;
 const RUN_ALONG_AIM = 3;
+/** Further than this from the furthest it has come along the line, it has been moved: it starts again from the nearest of it, metres. */
+const KEEP_REACHED = 2;
+/** The longest a route may stop short of its spot in her line and be walked straight, and how much further along it tries otherwise, metres. */
+const LAST_LEG = 1.5;
+const SKIP_ON = 2.5;
 
 /** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
 const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
@@ -389,6 +397,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private readonly setOffFrom = new Vector3();
   private readonly herLast = new Vector3();
   private covered = 0;
+  /** The way she faced when she last turned, radians, and how long ago that was, seconds. */
+  private facedLast = 0;
+  private turnedFor = 0;
   private walked = 0;
   /** What there is to look at near her ({@link lookOutFor}), the others and her last: refilled every {@link NOTICE_SECONDS}. */
   private notice: ((x: number, z: number, reach: number, out: Interest[]) => void) | null = null;
@@ -1210,6 +1221,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     else if (askedSpeed > 0.05) way.setStraight(her.x, her.z, asked.x, asked.z, askedSpeed);
     else if (pace > COAST_SPEED) way.setStraight(her.x, her.z, player.velocity.x, player.velocity.z, pace);
     else way.setFacing(her.x, her.z, player.facing, PLAYER_MAX_SPEED);
+    const turn = player.facing - this.facedLast;
+    this.turnedFor += dt;
+    if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > TURNED_BY) {
+      this.facedLast = player.facing;
+      this.turnedFor = 0;
+    }
+    way.justTurned = way.facingOnly && this.turnedFor < JUST_TURNED;
     this.stillFor = player.isStandingStill && routed < 2 ? this.stillFor + dt : 0;
     // How far she has walked since she last stood: as the crow flies, so
     // stepping this way and that on the spot is not a walk — or a share of the
@@ -1459,11 +1477,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
     // On the line: the trail is this animal's route, and it is already on it.
     const onLine = this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS;
-    member.alongTrail = onLine ? this.trail.nearestBehind : Number.POSITIVE_INFINITY;
+    const behind = this.comeAlong(member);
+    member.alongTrail = onLine ? behind : Number.POSITIVE_INFINITY;
+    if (onLine || !member.wander.inLine) member.skips = 0;
     if (onLine) {
       // Well back along it, having fallen in late: along the ground she
       // covered, bend by bend, never straight across to its place.
-      if (this.trail.nearestBehind - member.offset > RUN_ALONG) this.trail.sample(this.trail.nearestBehind - RUN_ALONG_AIM, member.target);
+      if (behind - member.offset > RUN_ALONG) this.trail.sample(behind - RUN_ALONG_AIM, member.target);
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
       return true;
@@ -1479,7 +1499,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // Off it, with clear ground to the line she walked: straight across to
     // that, a little further on, and along it from there. Her line passes
     // near wherever it was wandering, so this is how it nearly always falls in.
-    const nearest = Math.max(member.offset, this.trail.nearestBehind);
+    const nearest = Math.max(member.offset, behind - member.skips);
     if (this.trail.sample(Math.max(member.offset, nearest - member.cutAhead(RUN_ALONG_AIM)), _join) && member.cutsAcross(_join, dt)) {
       this.routes.get(member.uid)?.clear();
       this.routing.steppedBack += 1;
@@ -1489,8 +1509,35 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // the ground she walked when it has fallen in, not to a place in her line
     // that slides away as fast as the route to it is found.
     if (member.wander.inLine) this.trail.sample(nearest, member.target);
-    this.routeTo(member, member.target, dt);
+    this.routeTo(member, member.target, dt, member.wander.inLine);
     return true;
+  }
+
+  /**
+   * How far back along the line she walked this one is — asked right after
+   * {@link PlayerTrail.distanceTo} for it — and **never further back than it
+   * has already come**: where her pottering wound the line past one spot
+   * several times, a step either way read as another pass, and a bunny went to
+   * and fro there while she walked 20 m off (25 Dec 2026). Forgotten once it
+   * falls out of line, or is {@link KEEP_REACHED} from there.
+   */
+  private comeAlong(member: ParadeMember): number {
+    const { walked, nearestBehind } = this.trail;
+    if (!member.wander.inLine) {
+      member.reached = -1;
+      return nearestBehind;
+    }
+    const at = walked - nearestBehind;
+    const body = member.root.position;
+    if (
+      member.reached <= at ||
+      member.reached > walked ||
+      !this.trail.sample(walked - member.reached, _join) ||
+      Math.hypot(_join.x - body.x, _join.z - body.z) > KEEP_REACHED
+    ) {
+      member.reached = at;
+    }
+    return walked - member.reached;
   }
 
   /**
@@ -1638,8 +1685,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * `ParadeMember.root` — never {@link ParadeMember.target}, which is a
    * waypoint from the frame it is written and would count every leg walked
    * before the animal had moved at all.
+   *
+   * `alongIt`: the goal is somewhere on the ground she walked, any of which
+   * will do. One no route gets near — where she hopped over a bed — is not
+   * gone straight at: it tries further along.
    */
-  private routeTo(member: ParadeMember, goal: Vector3, dt: number): void {
+  private routeTo(member: ParadeMember, goal: Vector3, dt: number, alongIt = false): void {
     const navGrid = this.navGrid;
     if (!navGrid) {
       this.routing.noRoute += 1;
@@ -1675,6 +1726,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // line to a goal is precisely the thing #602 and #605 delete. Recorded so
     // a check can assert on it rather than take the distinction on trust.
     const leg = Math.hypot(goal.x - body.x, goal.z - body.z);
+    if (alongIt && leg > LAST_LEG && member.skips < this.trail.length) {
+      member.skips += SKIP_ON;
+      goal.copy(body);
+      route.clear();
+      return;
+    }
     if (leg > this.routing.worstLastLeg) this.routing.worstLastLeg = leg;
   }
 

@@ -89,6 +89,11 @@ export class PlayerTrail {
     return this.size === 0 ? 0 : this.travelled - (this.ats[this.head] ?? 0);
   }
 
+  /** Metres walked since the trail last broke: a place on it is `walked - behind`, and stays so as she walks on. */
+  get walked(): number {
+    return this.travelled;
+  }
+
   /** Throws the history away — used when the character is moved, not walked. */
   reset(x: number, y: number, z: number): void {
     this.head = 0;

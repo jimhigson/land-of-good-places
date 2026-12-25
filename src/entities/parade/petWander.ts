@@ -247,6 +247,7 @@ export class PetWander {
     this.wait = p.stays + this.choose() * p.staysMore;
     if (thing) {
       this.looks += 1;
+      if (p.loves?.kind === thing.kind) this.wait *= p.loves.longer;
       this.remember(thing.id);
       this.hopDue = this.choose() < p.hops;
     } else this.wait *= 0.6;
