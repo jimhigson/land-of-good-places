@@ -46,7 +46,8 @@ export const FLUME_SHOTS: readonly RideShot[] = [
   { from: FLUME_MARKS.lip - 19, view: 'eyes' },
   { from: FLUME_MARKS.lip + 5.5, view: 'her' },
   { from: FLUME_MARKS.splash - 4.5, view: 'outside', eye: [-7.5, 2.5, 4.4], across: 11 },
-  { from: FLUME_MARKS.splash + 17, view: 'eyes' },
+  // Two thirds of a second on, with the spray still coming down all round her.
+  { from: FLUME_MARKS.splash + 7, view: 'eyes' },
 ];
 
 /** Where the camera that looks back at her is bolted, in her log's frame. */

@@ -18,28 +18,35 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
+import { FLUME_MARKS } from './circuit';
+import { FLUME_WAY } from './course';
+import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
+import { inPool } from './pool';
 
 /**
  * **The splash at the foot of the drop** (#1073): a wave curling away on each
- * side of the log as it ploughs in, drops thrown over its nose, rings spreading
+ * side of the log as it ploughs in, a hundred white drops thrown up, rings spreading
  * across the pool, and a few drops left on the picture when it was her own
  * eyes. All of it solid paint but the drops on the picture, in four draws, and
  * nothing made after it is built.
  *
  * It lives in the ride's own frame, where up is the pool's up near enough.
  */
-const DROPS = 340;
+const DROPS = 200;
 const RINGS = 6;
 const FALL = 9;
 /** Metres of pool the plough lasts, and the speed it was at its biggest. */
 export const PLOUGH = 12;
 const FULL_SPEED = 13;
-/** Drops thrown a second at full speed. */
-const THROWN = 260;
-/** …and all at once as it hits. */
-const BURST = 110;
+/** Drops thrown up as it lands, which is what Jim asked for: "like 100", and white. */
+export const BURST = 100;
+/** Of those, the ones that come down past her eyes, and how far to the side of them. */
+const PAST_HER = 14;
+const HER_EYES = { x: -FLUME_SEAT_X, y: 1.35, z: FLUME_ROWS[0] };
+/** …and a few more a second at full speed, off its sides as it ploughs on. */
+const THROWN = 70;
 const RING_SECONDS = 1.7;
+const UP = /* @__PURE__ */ new Vector3(0, 1, 0);
 /** How long drops stay on the picture, seconds. */
 const WET = 3.4;
 
@@ -71,6 +78,8 @@ export class FlumeSplash {
   private height = 0;
   private surface = 0;
   private struck = false;
+  /** When a log lands, seconds after it set off. */
+  private readonly landed: number;
   private readonly rng = new Rng(0x5b1a54);
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
@@ -80,11 +89,10 @@ export class FlumeSplash {
 
   constructor() {
     this.root.name = 'logFlume:splash';
-    this.drops = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshBasicMaterial(), DROPS);
-    const colour = new Color();
-    for (let i = 0; i < DROPS; i += 1) {
-      this.drops.setColorAt(i, colour.setHex(i % 3 === 0 ? PALETTE.waterTop : i % 7 === 0 ? PALETTE.waterDeep : PALETTE.waterFoam));
-    }
+    this.drops = new InstancedMesh(dropGeometry(), new MeshBasicMaterial({ vertexColors: true }), DROPS);
+    let landed = 0;
+    while (FLUME_WAY.distanceAt(landed) < FLUME_MARKS.splash) landed += 0.01;
+    this.landed = landed;
     this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: PALETTE.waterFoam }), RINGS);
     this.waves = new Mesh(waveGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
     this.lens = new Mesh(lensGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
@@ -114,7 +122,7 @@ export class FlumeSplash {
     if (log) {
       if (!this.struck && log.into > 0) {
         this.struck = true;
-        for (let i = 0; i < BURST; i += 1) this.throwDrop(log, 1);
+        for (let i = 0; i < BURST; i += 1) this.throwUp(log, i < PAST_HER);
       }
       this.waves.position.copy(log.position);
       this.waves.quaternion.copy(log.quaternion);
@@ -135,6 +143,38 @@ export class FlumeSplash {
     }
     this.moveDrops(dt, up);
     this.spreadRings(dt);
+  }
+
+  /** One of the hundred: up and out from either side of it or over its nose, some of them coming down past her. */
+  private throwUp(log: PloughingLog, pastHer: boolean): void {
+    if (this.alive >= DROPS) return;
+    const { rng } = this;
+    const i = this.alive;
+    this.alive += 1;
+    const side = rng.chance(0.5) ? 1 : -1;
+    const nose = pastHer || rng.chance(0.3);
+    this.p.set(nose ? rng.range(-0.8, 0.8) : side * rng.range(0.9, 1.2) * FLUME_LOG_HALF_WIDTH, 0.05, nose ? FLUME_LOG_HALF_LENGTH : rng.range(-1, FLUME_LOG_HALF_LENGTH));
+    if (pastHer) {
+      // Thrown to be beside her face when her log has got there.
+      const flight = rng.range(0.75, 1.7);
+      const x = HER_EYES.x + side * rng.range(0.4, 1.3);
+      const y = HER_EYES.y + rng.range(-0.1, 0.7);
+      const z = HER_EYES.z + rng.range(0.7, 2.6) + FLUME_WAY.distanceAt(this.landed + flight) - FLUME_MARKS.splash;
+      this.v.set((x - this.p.x) / flight, (y - this.p.y) / flight + (FALL * flight) / 2, (z - this.p.z) / flight);
+      this.size[i] = rng.range(0.035, 0.075);
+    } else {
+      this.v.set(nose ? rng.range(-2.4, 2.4) : side * rng.range(0.5, 3.4), rng.range(4.2, 10), log.speed * rng.range(0.3, 0.8));
+      this.size[i] = rng.range(0.05, 0.17);
+    }
+    this.p.applyQuaternion(this.level(log)).add(log.position).toArray(this.at, i * 3);
+    this.v.applyQuaternion(this.q).toArray(this.going, i * 3);
+    this.life[i] = 0;
+  }
+
+  /** The way a log is heading, without its pitch and roll. */
+  private level(log: PloughingLog): Quaternion {
+    this.s.set(0, 0, 1).applyQuaternion(log.quaternion);
+    return this.q.setFromAxisAngle(UP, Math.atan2(this.s.x, this.s.z));
   }
 
   private throwDrop(log: PloughingLog, strength: number): void {
@@ -164,7 +204,9 @@ export class FlumeSplash {
         going[k + c]! -= FALL * dt * up.getComponent(c);
         at[k + c]! += going[k + c]! * dt;
       }
-      if (at[k + 1]! > this.surface - 0.1 || life[i]! < 0.2) continue;
+      // Down to the pool, or past its wall to the grass.
+      const under = this.surface - (inPool(at[k]!, at[k + 2]!) ? 0.1 : 0.9);
+      if (at[k + 1]! > under || life[i]! < 0.2) continue;
       // Back in the water: the last one alive takes its place.
       this.alive -= 1;
       const last = this.alive * 3;
@@ -225,6 +267,21 @@ export class FlumeSplash {
     this.lens.matrix.copy(this.root.matrixWorld).invert().multiply(camera.matrixWorld).multiply(this.m);
     this.lens.matrixWorldNeedsUpdate = true;
   }
+}
+
+/** A drop: white, and a very little shaded underneath so it is round against a white sky. */
+function dropGeometry(): BufferGeometry {
+  const g = new IcosahedronGeometry(1, 1);
+  g.deleteAttribute('uv');
+  g.deleteAttribute('normal');
+  const position = g.getAttribute('position');
+  const white = new Color(0xffffff);
+  const under = new Color(PALETTE.waterTop).lerp(white, 0.45);
+  const colour = new Color();
+  const paint = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) colour.copy(white).lerp(under, Math.min(1, Math.max(0, -position.getY(i) * 1.1 - 0.15))).toArray(paint, i * 3);
+  g.setAttribute('color', new BufferAttribute(paint, 3));
+  return g;
 }
 
 /** The two waves: each a sheet from the log's nose to behind it, rising, curling out and falling away astern. */
