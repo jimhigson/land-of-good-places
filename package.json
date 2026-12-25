@@ -77,6 +77,7 @@
     "check:cruiser-turn-radius": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cruiser-turn-radius.mts",
     "check:slide-rider": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-slide-rider.mts",
     "check:pet-slide": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-pet-slide.mts",
+    "check:slide-steps": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-slide-steps.mts",
     "check:slide-launch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-slide-launch.mts",
     "check:ball-pit": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-ball-pit.mts",
     "check:cart-shape": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cart-shape.mts",

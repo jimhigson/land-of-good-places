@@ -2,7 +2,7 @@ import { doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrame
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
-import { Group, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three';
+import { Group, Object3D, Quaternion, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three';
 import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
@@ -504,6 +504,11 @@ export function slideTopBand(slide: SlideRide): PortalBand {
     y: end.y - CHUTE_ENVELOPE.below,
   };
 }
+
+/** What on the roof garden is the slide, to a tap: `Shell.ts`'s chute mouth and `art/models/slideSteps.ts`. */
+const SLIDE_TOP_PARTS: ReadonlySet<string> = new Set(['slide-roof-mouth', 'slide-steps']);
+const _tap = /* @__PURE__ */ new Raycaster();
+const _tapAt = /* @__PURE__ */ new Vector2();
 
 export class Building implements GameSystem {
   readonly name = 'building';
@@ -1831,6 +1836,21 @@ export class Building implements GameSystem {
   private arriveFromTheSlide(): void {
     const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
     this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI);
+  }
+
+  /**
+   * **A tap on the slide in the roof garden** — its chute, its platform or its
+   * steps, as drawn: the platform, world metres, where standing is boarding it.
+   * Null for a tap anywhere else, or from any other floor.
+   */
+  slideTopTapped(ndcX: number, ndcY: number, camera: PerspectiveCamera): Vector3 | null {
+    if (!this.inside || this.ride || this.currentFloor()?.index !== CASTLE_ROOF.index) return null;
+    const roof = this.shell.floorGroups[CASTLE_ROOF.index];
+    _tap.setFromCamera(_tapAt.set(ndcX, ndcY), camera);
+    const hit = roof?.children.some((child) => SLIDE_TOP_PARTS.has(child.name) && _tap.intersectObject(child, true).length > 0);
+    if (!hit) return null;
+    const top = stepsWalk(ROOF_SLIDE_STEPS).at(-1)!;
+    return new Vector3(floorX(CASTLE_ROOF, top.x), BUILDING_BASE_Y + top.y, floorZ(CASTLE_ROOF, top.z));
   }
 
   /** `/slide-steps`: on the roof garden beside the foot of the slide's steps, for looking at them and walking up them. */
