@@ -318,7 +318,7 @@ try {
   await pressPad(page, 4); // LB
   expect(!(await taking(page)), 'Keeb-Kerb: LB took a selfie');
   await context.close();
-  console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
+  if (failures.length === 0) console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
 } finally {
   await browser.close().catch(() => {});
 }
