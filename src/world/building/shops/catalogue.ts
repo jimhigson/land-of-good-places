@@ -759,30 +759,26 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     heldScale: 0.45,
     rare: false,
   },
-  // Keeb-Kerb, the arcade game's hero (#799). On no shelf: she catches it
-  // wandering inside the arcade (Jim, 2 Dec 2026; `keebKerbPet.ts`).
+  // Keeb-Kerb, the arcade game's hero (#799). On no shelf: she asks it
+  // while it wanders inside the arcade (Jim, 2 Dec 2026; `keebKerbPet.ts`).
   KEEB_KERB_PET,
   // The axolotl who lives in the fountain (#1070). On no shelf either.
   AXOLOTL_PET,
 
   /**
-   * **The wild RiPika, caught in the roof garden's long grass** (issue #406).
+   * **The green RiPika, met in the roof garden's long grass** (issue #406).
    *
    * Not for sale anywhere — `shopId: 'roofGarden'` is not a real shop unit, the
    * same trick `candy.spookyHouse` uses for the one sweet you can only find.
-   * She exists in the catalogue because **the pet she catches must be the pet
+   * She exists in the catalogue because **the pet she asks must be the pet
    * she owns**: the parade, the Cute-o-dex, the hotel bed and the ferris wheel
-   * all take a catalogue id, so a caught animal with no entry would be a
+   * all take a catalogue id, so an animal with no entry would be a
    * creature the rest of the game could not talk about.
    *
    * A separate entry from `pet.ripika` rather than a flag on it, because they
    * are genuinely two different-looking animals a child can own at once — and
    * `model` proves they are not two different *bodies*: it is the same
    * `createRipika()`, handed {@link WILD_RIPIKA_PALETTE}.
-   *
-   * `displayName` is plain "RiPika" and not "Wild RiPika" on purpose: the
-   * announcement reads *"a wild {displayName} appears!"*, and the other way
-   * round it says "a wild Wild RiPika appears!".
    */
   {
     id: 'pet.ripikaWild',

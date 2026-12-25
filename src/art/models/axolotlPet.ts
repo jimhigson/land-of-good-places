@@ -10,8 +10,8 @@ import { sharedBakedFace } from '../style/sharedFace';
 import { mirrorX } from './petAsset';
 
 /**
- * **The axolotl who lives in the fountain, and follows her once she has caught
- * it** (#1070) — modelled in Sculta (`art/sculta/axolotl_pet.sculta`, packed by
+ * **The axolotl who lives in the fountain, and follows her once it is her
+ * pet** (#1070) — modelled in Sculta (`art/sculta/axolotl_pet.sculta`, packed by
  * `pnpm run sculpt:axolotl-pet`).
  *
  * A lazy chunk of its own: `createPet('axolotl')` (`pets.ts`) builds one once

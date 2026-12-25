@@ -200,7 +200,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   //
   // **Re-measured on main c62e93208 (20 Dec 2026)**, the same 33 moments this
   // check reads, per mesh, Metal and SwiftShader alike. Two changes since:
-  // Catch it! (#994) puts the rainbow outline on the wild Keeb-Kerb for
+  // Its chip (#994) puts the rainbow outline on the Keeb-Kerb for
   // t = 1-2.75 s, a 3,214-triangle hull (and its 2-triangle speech bubble
   // went), which took the room to 110,048 over the old ceiling; then RiPika,
   // modelled (#1000), who walks in her parade, came in 10,600 triangles

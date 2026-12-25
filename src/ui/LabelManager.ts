@@ -52,7 +52,7 @@ import { Vector3, type Camera, type Object3D, type Sprite } from 'three';
  * - `callToAction` — the action chip over what she has selected. Beats
  *   everything that is not the answer to her own press, so the thing she is
  *   standing at is never lost to somebody's chatter or a name.
- * - `speech` — somebody else talking: a park child's chat, a wild animal's
+ * - `speech` — somebody else talking: a park child's chat, an animal's hello
  *   arrival.
  * - `playerName` — her own name pill. Above the crowd's names, so in a busy
  *   plaza she can still find herself.

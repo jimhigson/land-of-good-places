@@ -8,7 +8,7 @@ import type { ShopItem } from './catalogue';
  * as your pet!"*
  *
  * Sold nowhere: `shopId: 'fountain'` is on no shelf, as Keeb-Kerb's `'arcade'`
- * is not. She catches it in the fountain (`world/fountainAxolotl.ts`) and the
+ * is not. She asks it in the fountain (`world/fountainAxolotl.ts`) and the
  * parade, the beds, the Cute-o-dex and the save know it by this.
  */
 export const AXOLOTL_PET: ShopItem = {

@@ -3,12 +3,12 @@ import type { WildHabitat } from './WildPets';
 import { MEADOW_GRASS_HEIGHT, roofBurrows, roofMeadow } from './roofMeadow';
 import { CASTLE_FLOORS } from './floors';
 
-/** How many wild ones are out on the roof at once. */
+/** How many are out on the roof at once. */
 export const ROOF_POPULATION = 4;
 
 /**
  * **The roof garden's long grass as a habitat** (#406) — the meadow's cells,
- * its burrows, and every kind there is except Keeb-Kerb, which she catches in
+ * its burrows, and every kind there is except Keeb-Kerb, which she meets in
  * the arcade and nowhere else (Jim, 2 Dec 2026; `keebKerbPet.ts`), and the
  * axolotl, who lives in the fountain (`fountainAxolotl.ts`).
  *

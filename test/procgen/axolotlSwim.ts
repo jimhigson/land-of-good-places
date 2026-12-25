@@ -7,8 +7,8 @@ import type { World } from '../../src/world/World.ts';
  * `invariants.ts`'s `theAxolotlStaysInTheWater` holds the figures below.
  *
  * She is taken through everything that changes what it does: nowhere near,
- * stood at the rim on each side, in the water with it, and pressing "Catch it!"
- * from far enough round that it must hurry (let go before it leaps).
+ * stood at the rim on each side, in the water with it, and asking it to
+ * join her from far enough round that it must hurry.
  */
 export interface AxolotlSwimFacts {
   readonly frames: number;
@@ -119,9 +119,7 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
         was = swimmer.state;
         if (was === 'peep') peeps += 1;
       }
-      // Once it leaps it is on its way to her, over the rim on purpose.
-      if (was === 'leap') swimmer.letGo();
-      else if (frames % LOOK_EVERY === 0) measure();
+      if (frames % LOOK_EVERY === 0) measure();
       swimmer.worldOf(at).sub(fountain.centre);
       been.add(Math.floor(((Math.atan2(at.x, at.z) + Math.PI) / (2 * Math.PI)) * 12) % 12);
     }
@@ -133,7 +131,7 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
   for (const bearing of [0, 1.6, 3.1, 4.7]) {
     stand(bearing, FOUNTAIN_RIM_RADIUS + 1.6);
     live(0.1, () => her);
-    swimmer.beginCatch();
+    swimmer.ask();
     hurries += 1;
     live(2.4, () => stand(bearing, FOUNTAIN_RIM_RADIUS + 1.6));
     live(3, () => stand(bearing + Math.PI, FOUNTAIN_RIM_RADIUS + 1.6));

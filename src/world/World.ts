@@ -1066,7 +1066,7 @@ export class World implements GameSystem {
     this.reptileHouse.update(context);
     this.library.update(context);
     this.arcade.update(context);
-    // The wild Keeb-Kerb's body is a lazy file: asked for once the arcade's
+    // The Keeb-Kerb's body is a lazy file: asked for once the arcade's
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
     if (ARCADE_ROOM.loaded) askForWildKeebKerb();
