@@ -1286,7 +1286,7 @@ export class ParadeMember {
   }
 
   /** Following again: not keeping out of her way. */
-  private stopYielding(): void {
+  stopYielding(): void {
     if (this.yielding) this.backIn = BACK_IN_SECONDS;
     this.yielding = null;
     this.yieldFor = 0;

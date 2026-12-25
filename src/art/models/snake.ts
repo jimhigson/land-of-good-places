@@ -582,3 +582,9 @@ export function createNoodlePlush(): AssetHandle {
 export function snakeColour(colourway: SnakeColourway): number {
   return COLOURWAYS[colourway].head ?? COLOURWAYS[colourway].bands[0]!;
 }
+
+/** A colourway as a body with stripes round it, for a modelled snake (`babySnake.ts`): the head's colour, and the first band that is not it. */
+export function snakeStripes(colourway: SnakeColourway): { readonly body: number; readonly stripe: number } {
+  const body = snakeColour(colourway);
+  return { body, stripe: COLOURWAYS[colourway].bands.find((band) => band !== body) ?? ART.snakeBelly };
+}
