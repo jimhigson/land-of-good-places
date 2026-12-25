@@ -227,7 +227,7 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
       },
       works,
     );
-    logs.forEach((log, i) => physics.movingSolid(log, 'hull', `flume log ${i + 1}`));
+    logs.forEach((log, i) => physics.movingSolid(log, 'mesh', `flume log ${i + 1}`));
     return ride;
   });
 }

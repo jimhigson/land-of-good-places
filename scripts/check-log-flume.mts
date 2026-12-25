@@ -256,7 +256,7 @@ const DT = 1 / 60;
 const inTheWater = (at: Vector3): boolean => {
   const d = place.design(at, q);
   if (inPool(d.x, d.z)) return d.y < FLUME_WATER + 0.2;
-  return FLUME_CIRCUIT.some((c) => Math.abs(d.y - c.p[1]) < 0.6 && Math.hypot(d.x - c.p[0], d.z - c.p[2]) < FLUME_CHANNEL_HALF);
+  return FLUME_CIRCUIT.some((c) => Math.abs(d.y - c.p[1]) < 0.95 && Math.hypot(d.x - c.p[0], d.z - c.p[2]) < FLUME_CHANNEL_HALF);
 };
 const stand = (x: number, y: number, z: number): boolean => {
   const at = place.world({ x, y, z }, new Vector3());
@@ -281,6 +281,8 @@ let tried = 0;
 let out = 0;
 const dry = new Set<string>();
 const stuck: string[] = [];
+course.poseAt(FLUME_WAY.distanceAt((seconds - FLUME_LAGS[2]) % seconds), pose);
+const empty = pose.position.clone();
 const spots: [string, number, number, number][] = [
   ['the pool', -8, FLUME_WATER + 0.5, -2],
   ['the far end of the pool', -15, FLUME_WATER + 0.5, 2],
@@ -290,6 +292,8 @@ const spots: [string, number, number, number][] = [
   ['the foot of the lift', 7.4, FLUME_WATER + 0.8, -12],
   ['half way up the lift', -2, 8, -12],
   ['along the top', 0, FLUME_TOP + 0.5, -7.9],
+  // The third log is empty, and hollow: where it waits as the ride is built.
+  ['an empty log', empty.x, empty.y + 1.5, empty.z],
 ];
 for (const [name, x, y, z] of spots) {
   let ways = 0;
