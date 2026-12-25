@@ -114,6 +114,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/save-flags-round-trip.test.ts',
     'test/store/save-migration-ripika.test.ts',
     'test/store/save-place-carries-forward.test.ts',
+    // A repeat is told to nobody, so no card: milliseconds.
+    'test/store/collect-repeat.test.ts',
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
     // The 3D Cute-o-dex shelf's layout and its scrolling, pure arithmetic: milliseconds.

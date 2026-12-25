@@ -110,6 +110,11 @@
  *    yet". CONTROL: the same space given `data-found='false'` by hand reads
  *    as faded, so the instrument can see the fault it is looking for.
  *
+ * 12. **Something she already has shows nothing** (Jim, 25 Dec 2026). The same
+ *    ice cream collected once brings up its card; collected three more times it
+ *    brings up none, and nothing but the heading and the name plates is
+ *    painted on its shelf (no "x2").
+ *
  * It does **not** judge whether the pictures look right — a model can cover
  * the picture and still be the wrong model, badly framed. That is visual QA,
  * on the screenshots this writes (`CHECK_BOOK_READER_SHOTS`, default
@@ -1600,11 +1605,12 @@ try {
   await nextFrames(page);
   await page.screenshot({ path: `${SHOTS}/cute-o-dex-books.png` });
   if (bookmarkAt) {
-    // Two presses, the SELECTION rule: the first chooses the book's space on
-    // the shelf — a real click, picked by the shelf's own ray — the second is
-    // the tray's "Read it again!".
+    // Two presses: the first brings the book up front (#1051) — a real click,
+    // picked by the shelf's own ray — the second is its "Read it again!" there.
     await page.mouse.click(bookmarkAt.x + bookmarkAt.w / 2, bookmarkAt.y + bookmarkAt.h / 2);
-    await page.click('.dex-tray .dex-use').catch(() => {});
+    // `DexReveal`'s VIEW_ARM_SECONDS: a press sooner than this is ignored.
+    await page.waitForTimeout(500);
+    await page.click('.dex-reveal-use', { timeout: 10_000 }).catch(() => {});
     const again = await page
       .waitForFunction(
         (id) => (window as unknown as { game: any }).game.bookReader.bookId === id,
@@ -1857,6 +1863,28 @@ try {
       "CONTROL: the same space painted as 'not found yet' reads as faded to the same instrument",
       `strength ${cardSpace?.faded?.toFixed(3) ?? '?'} painted with found=false`,
     );
+
+    // 12. Something she already has shows nothing.
+    said.push('\ncollecting the same thing again:');
+    await sendRevealsHome(shelfPage);
+    const eatIceCreams = (times: number): Promise<void> =>
+      shelfPage.evaluate(async (count) => {
+        const { gameStore } = await import('/src/state/index.ts');
+        const { shopItem } = await import('/src/world/building/shops/catalogue.ts');
+        for (let i = 0; i < count; i += 1) gameStore.buy({ ...shopItem('ice.minty'), price: 0 });
+      }, times);
+    await eatIceCreams(1);
+    const firstTime = await sendRevealsHome(shelfPage);
+    await eatIceCreams(3);
+    const nextTimes = await sendRevealsHome(shelfPage);
+    const iceCream = await shelfPage.evaluate(async () => {
+      const { gameStore } = await import('/src/state/index.ts');
+      const cubby = (window as unknown as { game: any }).game.cuteODex.shelfProbe()?.cubby('ice.minty');
+      return { eaten: gameStore.get().collection['ice.minty']?.count ?? 0, extras: (cubby?.extras as number | undefined) ?? null };
+    });
+    assert(firstTime.length === 1 && firstTime[0] === 'Minty Moon', 'CONTROL: the first Minty Moon brings up its card', `shown: ${JSON.stringify(firstTime)}`);
+    assert(iceCream.eaten === 4 && nextTimes.length === 0, 'three more bring up no card', `eaten ${iceCream.eaten}; shown: ${JSON.stringify(nextTimes)}`);
+    assert(iceCream.extras === 0, 'and no badge is painted on the shelf', `${iceCream.extras} thing(s) painted besides the heading and the plates`);
   } finally {
     await shelfContext.close();
   }
