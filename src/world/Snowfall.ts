@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { GROUND_SPHERE_RADIUS } from '../core/constants';
 import { Rng } from '../core/mathUtils';
+import { CULLS_ITSELF } from './cullSquares';
 
 /**
  * **It snows in the park at Christmas** (Jim, 25 Dec 2026: *"it should be
@@ -35,8 +36,12 @@ const FLAKES = 6000;
 const ACROSS = 50;
 /** And how tall. */
 const TALL = 28;
-/** How far in front of the camera the snow is centred, metres. */
-const AHEAD = 22;
+/**
+ * How far in front of the camera the snow is centred, metres, over the tangent
+ * of half its angle of view: the follow camera stands 90 m back with a long
+ * lens, so its snow falls round her, and a ride's wide one has it close by.
+ */
+const AHEAD = 7.2;
 /** Nearer the eye than this there are no flakes, so none fills the screen or drifts through a cabin she is sat in. */
 const NEAR = 5;
 
@@ -52,14 +57,18 @@ const VERTEX = /* glsl */ `
     float own = aFlake.w;
     float t = uTime;
 
-    // Its column: the repeat of its place nearest the middle of the view, with a slow drift.
+    // The middle of the view, as a height over the planet and the place on the ground under it.
+    vec3 fromCentre = uMiddle + vec3(0.0, PLANET, 0.0);
+    float middleUp = length(fromCentre) - PLANET;
+    vec2 middle = uMiddle.xz * PLANET / (PLANET + middleUp);
+
+    // Its column: the repeat of its place nearest that, with a slow drift.
     vec2 across = aFlake.xy * ACROSS;
     across += vec2(sin(t * (0.5 + own * 0.5) + own * 40.0), cos(t * (0.4 + own * 0.6) + own * 70.0)) * 0.55;
     across += vec2(0.35, 0.2) * t;
-    vec2 column = uMiddle.xz + mod(across - uMiddle.xz + 0.5 * ACROSS, ACROSS) - 0.5 * ACROSS;
+    vec2 column = middle + mod(across - middle + 0.5 * ACROSS, ACROSS) - 0.5 * ACROSS;
 
     // Its height over the planet, falling, round the middle's own.
-    float middleUp = length(vec3(uMiddle.x, uMiddle.y + PLANET, uMiddle.z)) - PLANET;
     float fall = aFlake.z * TALL - t * (1.3 + own * 0.9);
     float up = middleUp + mod(fall - middleUp + 0.5 * TALL, TALL) - 0.5 * TALL;
 
@@ -70,7 +79,7 @@ const VERTEX = /* glsl */ `
     vec4 seen = viewMatrix * vec4(world, 1.0);
     float away = -seen.z;
     // Soft at every edge of the pattern, so no flake is seen to jump to its next repeat.
-    vec3 edge = abs(vec3(column - uMiddle.xz, up - middleUp)) / vec3(0.5 * ACROSS, 0.5 * ACROSS, 0.5 * TALL);
+    vec3 edge = abs(vec3(column - middle, up - middleUp)) / vec3(0.5 * ACROSS, 0.5 * ACROSS, 0.5 * TALL);
     float rim = max(edge.x, max(edge.y, edge.z));
     vAlpha = (1.0 - smoothstep(0.75, 1.0, rim)) * smoothstep(NEAR, NEAR + 2.5, away);
 
@@ -114,6 +123,8 @@ export class Snowfall {
 
   constructor() {
     this.group.name = 'snowfall';
+    // Or `itemCull` files it at the park's centre, and it stops snowing whenever that is off the screen.
+    this.group.userData[CULLS_ITSELF] = 'snow: placed round the camera by its own shader';
     const quad = new PlaneGeometry(1, 1);
     this.geometry.setIndex(quad.getIndex());
     this.geometry.setAttribute('position', quad.getAttribute('position'));
@@ -140,7 +151,7 @@ export class Snowfall {
     // The view's own middle, from whichever camera is drawing: the follow
     // camera, a ride's, or `/view`'s.
     mesh.onBeforeRender = (_renderer, _scene, camera) => {
-      camera.getWorldDirection(this.middle).multiplyScalar(AHEAD);
+      camera.getWorldDirection(this.middle).multiplyScalar(Math.min(100, AHEAD * camera.projectionMatrix.elements[5]!));
       this.middle.x += camera.matrixWorld.elements[12]!;
       this.middle.y += camera.matrixWorld.elements[13]!;
       this.middle.z += camera.matrixWorld.elements[14]!;
