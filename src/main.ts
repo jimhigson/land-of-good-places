@@ -464,8 +464,11 @@ type DeepLink =
    * seen without hunting for one. Named twice, the second shows nothing
    * (Jim, 25 Dec 2026). Ids are the book's: a catalogue id,
    * `flower.<colour>`, a secret's id or `book.<id>`.
+   *
+   * `?show=pet.kitten` opens the shelf with that thing, left unfound, already
+   * chosen: greyed out up front with its hint over it.
    */
-  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[] }
+  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[]; readonly show: string | null }
   /**
    * **A path this build does not answer** — a link from a newer build than
    * this one, or a typo. The boot has already waited for any newer build and
@@ -501,7 +504,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
-    return { kind: 'cuteODex', all: params.has('all'), collect };
+    return { kind: 'cuteODex', all: params.has('all'), collect, show: params.get('show') };
   },
 };
 
@@ -1240,7 +1243,7 @@ function grantDexShowcase(all: boolean, except: readonly string[]): void {
   gameStore.quietly(() => stockDexShowcase(all, except));
 }
 
-/** `except`: what `?collect=` is about to collect, left off the shelf so it is new, and is shown off. */
+/** `except`: what `?collect=` is about to collect, so it is new and is shown off, and what `?show=` shows unfound. */
 function stockDexShowcase(all: boolean, except: readonly string[]): void {
   const items = DEX_ITEMS.filter((item) => (all || DEX_SHOWCASE.includes(item.id)) && !except.includes(item.id));
   for (const item of items) {
@@ -1360,7 +1363,9 @@ function launchGame(
   // `/cute-o-dex` stocks the shelf here, before the park is built, for the
   // reason `?pets=` does: the hotel reads the inventory once, in its own
   // constructor.
-  if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all, deepLink.collect);
+  if (deepLink?.kind === 'cuteODex') {
+    grantDexShowcase(deepLink.all, deepLink.show === null ? deepLink.collect : [...deepLink.collect, deepLink.show]);
+  }
 
   const engine = new Engine(canvas);
   // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
@@ -1950,7 +1955,10 @@ async function finishLaunch(
       }
       case 'cuteODex':
         if (deepLink.collect.length > 0) collectForDeepLink(deepLink.collect);
-        else game.cuteODex.openBook();
+        else if (deepLink.show === null) game.cuteODex.openBook();
+        else if (!game.cuteODex.showThing(deepLink.show)) {
+          console.error(`Land of Good Places: /cute-o-dex?show=${deepLink.show} — nothing in the Cute-o-dex has that id.`);
+        }
         break;
       case 'book':
         // Loud, like `/castle`: a reader that will not open is the thing this
