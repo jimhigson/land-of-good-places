@@ -709,6 +709,8 @@ const NOT_RIDES: ReadonlySet<string> = new Set([
   'a story cushion',
   'a tree',
   'a window view',
+  // A show, watched from a bench: her pets sit on the grass in front of it.
+  'the fireworks',
   'the keychain rack',
 ]);
 /** How long into a ride her line is asked: past the poof into her backpack, and the companion's first frame in its seat. */
