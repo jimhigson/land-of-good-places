@@ -1,7 +1,7 @@
 name: Swept bus
 
 # Sweeps the cat bus's **drawn** body along its arrival run and asks which
-# **drawn** rail-race trestle posts it reaches, on all sixteen seeds in
+# **drawn** rail-race trestle posts it reaches, on every seed in
 # `parkSeedPool.ts`. Ratcheted against `scripts/swept-bus-baseline.mts`, so it
 # can gate a park that is red today (364 posts across the pool) while stage 3
 # drives that number to zero.

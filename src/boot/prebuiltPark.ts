@@ -18,7 +18,7 @@ import { offerParkFile, reportParkFileMissing } from '../world/prebuilt/parkFile
  * naming the seed and the reason this module posts:
  *
  * - a seed outside {@link PARK_SEED_POOL} (Jim: *"we only support seeds
- *   0..15"*) — refused before anything is fetched;
+ *   0..15, no others"*, since cut to eight of them) — refused before anything is fetched;
  * - no file on the server — the host answers 404, or the app's own page for an
  *   unknown path (the service worker's `navigateFallback` does that), so
  *   anything not served as JSON counts as "no file";

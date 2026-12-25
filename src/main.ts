@@ -3,6 +3,7 @@ import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
+import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -1010,7 +1011,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after.
+  // first frame rather than arriving a moment after. And the fireworks picnic
+  // area's furniture (`art/models/picnicArea.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1023,6 +1025,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     ARCADE_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
+    PICNIC_AREA_GLB.load(),
   ]);
   return module.Game;
 }

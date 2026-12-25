@@ -2,8 +2,8 @@
  * **`check:tap-open-ground` — a tap on open ground walks her** (#797).
  *
  * ```
- * pnpm run check:served-tap-open-ground-1     # parks 0, 4, 8, 12, with its own dev server
- * pnpm run check:served-tap-open-ground-2     # parks 1, 5, 9, 13   (-3: 2, 6, …; -4: 3, 7, …)
+ * pnpm run check:served-tap-open-ground-1     # parks 0, 5, 10, 13, with its own dev server
+ * pnpm run check:served-tap-open-ground-2     # parks 1, 6, 11, 15
  * CHECK_TAP_OPEN_GROUND_URL=http://127.0.0.1:5851 pnpm run check:tap-open-ground   # every park
  * CHECK_TAP_OPEN_GROUND_SEEDS=5,9 …     # only these parks
  * CHECK_TAP_OPEN_GROUND_SHARE=1/4 …     # every fourth park of the manifest, from the first
@@ -127,7 +127,7 @@ const GRID_M = 5;
  * box round parts of any shape, so a ray can catch a corner of it that no part
  * fills — and that is honest: it is how a tall shop front is tappable all the
  * way up its awning. "A few metres", in the issue's words. The loosest honest
- * corner on all sixteen checked-in parks is the Reptile House's curling tail on
+ * corner on the sixteen parks then checked in was the Reptile House's curling tail on
  * park 4, a tap 3.4 m from the nearest of the tail's mesh spheres (green run,
  * header); the stray stall it exists to catch was selected from up to 92 m
  * from its anchor.
@@ -148,9 +148,9 @@ const note = (line: string): void => void writeSync(2, `${line}\n`);
  * The parks this run taps: every checked-in one, or this run's share of them.
  *
  * `CHECK_TAP_OPEN_GROUND_SHARE=k/n` takes every n-th park of the manifest,
- * starting at the k-th — how CI splits the sixteen four ways
- * (`check:served-tap-open-ground-1` to `-4`, in `checks.yml`'s lightest
- * shards). On the hosted runner's software renderer a park costs 61–99 s to
+ * starting at the k-th — how CI splits the eight two ways
+ * (`check:served-tap-open-ground-1` and `-2`; the sixteen there were until 25
+ * December 2026 went four ways). On the hosted runner's software renderer a park costs 61–99 s to
  * boot and run its 90 s, and 4–9 s to tap: 70–107 s a park, and 9.3 to 13.2
  * minutes for eight (CI runs 46865979238 and 46872873872, when it was split
  * in two). Shared out of the manifest rather than listed,

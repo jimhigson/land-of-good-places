@@ -3,9 +3,9 @@
  * solving only what has to be solved.**
  *
  * ```
- * pnpm run build:parks                      # validate all sixteen; re-solve only the rejected
- * LGP_SEEDS=7 pnpm run build:parks          # just seed 7
- * LGP_SEEDS=7 pnpm run build:parks -- --force   # solve seed 7 again even though it is accepted
+ * pnpm run build:parks                      # validate every park; re-solve only the rejected
+ * LGP_SEEDS=6 pnpm run build:parks          # just seed 6
+ * LGP_SEEDS=6 pnpm run build:parks -- --force   # solve seed 6 again even though it is accepted
  * LGP_LANES=8 …                             # seeds at a time (default: min(4, cores))
  * LGP_RESTART_LANES=4 …                     # restarts of one seed at a time, speculatively (default 1;
  *                                           #   the answer is the same — acceptPark consumes them in order)
@@ -71,7 +71,7 @@ const requested = (process.env['LGP_SEEDS'] ?? '')
 if (requested.some((n) => !Number.isInteger(n) || n < 0)) throw new Error(`build:parks: bad LGP_SEEDS ${process.env['LGP_SEEDS']}`);
 const seeds = requested.length > 0 ? requested : [...SUPPORTED_PARK_SEEDS];
 const unsupported = seeds.filter((seed) => !SUPPORTED_PARK_SEEDS.includes(seed));
-if (unsupported.length > 0) throw new Error(`build:parks: seeds ${unsupported.join(', ')} are not supported (0..15 only)`);
+if (unsupported.length > 0) throw new Error(`build:parks: seeds ${unsupported.join(', ')} are not supported (only ${SUPPORTED_PARK_SEEDS.join(', ')})`);
 const lanes = Math.max(1, Math.min(Number(process.env['LGP_LANES'] ?? 4), cpus().length));
 const force = process.argv.includes('--force');
 const fresh = process.argv.includes('--fresh');
@@ -99,8 +99,8 @@ if (switches.length > 0) {
 }
 if (force && requested.length === 0 && !solveAll) {
   console.error(
-    'build:parks: --force with no LGP_SEEDS would solve all sixteen parks from scratch (30-45 minutes on sixteen CI runners, hours on one Mac). ' +
-      'Name the seeds (`LGP_SEEDS=7 pnpm run build:parks -- --force`), or set LGP_SOLVE_ALL=1 if you mean all of them.',
+    'build:parks: --force with no LGP_SEEDS would solve every park from scratch (hours on one Mac). ' +
+      'Name the seeds (`LGP_SEEDS=6 pnpm run build:parks -- --force`), or set LGP_SOLVE_ALL=1 if you mean all of them.',
   );
   process.exit(1);
 }

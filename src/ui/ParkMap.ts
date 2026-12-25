@@ -1475,6 +1475,7 @@ export class ParkMap {
       cruiserStation: this.deps.world.coaster.stationAt(),
       railRaceStation: this.deps.world.railRace.stationAt(),
       balloonDeck: this.deps.world.balloon ? { x: this.deps.world.balloon.site.x, z: this.deps.world.balloon.site.z } : null,
+      picnicArea: this.deps.world.fireworks?.area.middle ?? null,
     });
   }
 
@@ -1527,6 +1528,7 @@ export class ParkMap {
     if (feature.kind === 'ride') {
       if (feature.id === 'railRace') return { label: 'Rail Race', accent: MAP_PALETTE.mustard };
       if (feature.id === 'hotAirBalloon') return { label: 'Hot Air Balloon', accent: MAP_PALETTE.mustard };
+      if (feature.id === 'fireworks') return { label: 'Fireworks', accent: MAP_PALETTE.mustard };
       return { label: 'Skyride', accent: hexToCss(PALETTE.markerSky) };
     }
     if (feature.kind === 'station') {

@@ -9,8 +9,8 @@
  * LGP_RATCHET=off pnpm run check:collider-fit         # report, do not fail
  * MUTATE=shift pnpm run check:collider-fit            # the control: every collider 0.10 m east
  * MUTATE=shift-one pnpm run check:collider-fit        # one crate on seed 5, 0.15 m east: one solid is seen
- * MUTATE=shift-pole pnpm run check:collider-fit       # one pole leaning with the planet on seed 7, 0.3 m east
- * MUTATE=lift-pylon pnpm run check:collider-fit       # one Sky Cruiser pylon's top on seed 3, 0.2 m high
+ * MUTATE=shift-pole pnpm run check:collider-fit       # one pole leaning with the planet on seed 6, 0.3 m east
+ * MUTATE=lift-pylon pnpm run check:collider-fit       # one Sky Cruiser pylon's top on seed 10, 0.2 m high
  * MUTATE=lean pnpm run check:collider-fit             # every collider's sides read 10° off how they stand
  * ```
  *
@@ -18,8 +18,8 @@
  * rotation included, to a good approximation."* `measure-collider-fit.mts` is
  * the measurement — every solid and walk surface held against the drawn scene
  * by rays — and `lib/colliderFit.mts` the reading of it; this is only the
- * gate. Five measures, each per kind (or per walk surface), worst over all
- * sixteen parks, each against the engine's own tolerance rather than one
+ * gate. Five measures, each per kind (or per walk surface), worst over
+ * every shipped park, each against the engine's own tolerance rather than one
  * chosen here:
  *
  * - `surface`: a walk surface's height off the drawn top under her —

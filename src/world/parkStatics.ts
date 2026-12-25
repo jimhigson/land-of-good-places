@@ -154,6 +154,7 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.keychainShop.group, 'keychain-cart', ONE_TILE),
     area(world.facePaintStall.group, 'face-paint', ONE_TILE),
     area(world.entrance.group, 'entrance', BATCH_TILE_M),
+    ...(world.fireworks ? [area(world.fireworks.area.group, 'fireworks-picnic', ONE_TILE)] : []),
     // The track is left whole: it is already drawn a ~24 m section at a time
     // (`train/track.ts`), and merged into this area's 48 m tiles its bed and
     // rails were drawn a tile at a time again — measured on the slide at

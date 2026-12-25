@@ -1,4 +1,4 @@
-import { Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
+import { Box3, Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -89,11 +89,22 @@ import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
-import { placeBalloon } from './balloon/placement';
+import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
+import { FireworksShow } from './fireworks/FireworksShow';
+import { findPicnicSite } from './fireworks/site';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
   readonly entrance?: EntranceOptions;
+}
+
+/** The round of the ferris wheel, for whatever has to see past it: its middle, and half its height. */
+function ferrisSphere(wheel: Object3D): Sphere {
+  const box = new Box3().setFromObject(wheel);
+  const sphere = box.getBoundingSphere(new Sphere());
+  // flat-ok: the wheel's own size, however it leans
+  sphere.radius = (box.max.y - box.min.y) / 2;
+  return sphere;
 }
 
 /**
@@ -218,6 +229,8 @@ export class World implements GameSystem {
   readonly ferrisWheel: FerrisWheelRide;
   /** The hot air balloon and its launch deck (`balloon/`), or null on a park with no open lawn for the deck. */
   readonly balloon: BalloonRide | null;
+  /** The picnic area and the fireworks watched from it (`fireworks/`), or null on a park with no lawn for the tables. */
+  readonly fireworks: FireworksShow | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
   /**
@@ -599,10 +612,30 @@ export class World implements GameSystem {
     // stands — everything solid and everything drawn is here but the crowd,
     // who are built after it and walk round the deck like anything else.
     // Chosen, not solved: see `balloon/placement.ts`.
-    this.balloon = placeBalloon(this, tapZones);
+    const drawnPark = readDrawnPark(this);
+    this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
       const { x, z } = this.balloon.site;
       this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+    }
+
+    // The fireworks' picnic area, on the best lawn left once the balloon has
+    // its deck. Chosen the same way: see `fireworks/site.ts`.
+    const picnic = findPicnicSite({
+      physics: this.physics,
+      claims: this.groundClaims,
+      drawn: drawnPark.drawn,
+      rails: drawnPark.skyride,
+      buildings: (['building', 'hotel'] as const).map((id) => new Box3().setFromObject(this.anchorPlots.getGroup(id))),
+      screens: [ferrisSphere(this.anchorPlots.getGroup('ferrisWheel'))],
+      targets: [
+        ...lateTapTargets(this, tapZones),
+        ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
+      ],
+    });
+    this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;
+    if (picnic.site) {
+      this.flowers.keepClearOfTapZones([{ x: picnic.site.x, z: picnic.site.z, pickRadius: picnic.site.layout.radius }]);
     }
 
     // The other children in the park. Built last, because the waypoint graph
@@ -719,6 +752,7 @@ export class World implements GameSystem {
       this.rideLifts.group,
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
+      ...(this.fireworks ? [this.fireworks.group] : []),
       ...(this.snowfall ? [this.snowfall.group] : []),
       ...(this.footprints ? [this.footprints.mesh] : []),
       // Everything past the park, out to the horizon — the far ground, the
@@ -1041,6 +1075,7 @@ export class World implements GameSystem {
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
       this.balloon?.update(context);
+      this.fireworks?.update(context);
     } else {
       this.balloon?.passUnseen();
     }
@@ -1082,7 +1117,10 @@ export class World implements GameSystem {
     // is the wrong fix — two named systems, each found by actually looking
     // at the rendered shot, not guessed in advance.
     const hideBehindKeychainView = this.keychainShop.viewOpen;
-    this.npcs.group.visible = !hideBehindKeychainView;
+    // While the fireworks are on, the children watching them are the crowd.
+    const fireworksOn = this.fireworks?.showing ?? false;
+    this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
+    this.labels.quiet = fireworksOn;
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
     this.lampPosts.setHiddenBehindView(hideBehindKeychainView);
     // Last: the arrival moves the player, and everything above has already had
@@ -1279,6 +1317,9 @@ export class World implements GameSystem {
     // The same balloon, jumping out under a parachute on its own once it is up
     // over the park (`/parachute`; Jim, 21 Dec 2026).
     ['hotAirBalloonJump', () => this.balloon?.requestBoard({ jumpWhenHigh: true }) ?? false],
+    // The fireworks have no booth either: `/fireworks`, and `/picnic` beside the bench they are watched from.
+    ['fireworks', () => this.fireworks?.requestWatch() ?? false],
+    ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
   ]);
 
   /**
@@ -1327,6 +1368,8 @@ export class World implements GameSystem {
       ...this.rideLifts.interactZones(),
       // "Ride Balloon", on the basket standing on its deck.
       ...(this.balloon?.interactZones() ?? []),
+      // "Watch Fireworks", anywhere in the picnic area.
+      ...(this.fireworks?.interactZones() ?? []),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1380,6 +1423,7 @@ export class World implements GameSystem {
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
     this.balloon?.attachPlayer(player);
+    this.fireworks?.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
@@ -1426,6 +1470,7 @@ export class World implements GameSystem {
     this.coaster.attachParade(parade);
     this.library.attachParade(parade);
     this.balloon?.attachParade(parade);
+    this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
@@ -1452,6 +1497,7 @@ export class World implements GameSystem {
     this.railRace.dispose();
     this.ferrisWheel.dispose();
     this.balloon?.dispose();
+    this.fireworks?.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();
   }

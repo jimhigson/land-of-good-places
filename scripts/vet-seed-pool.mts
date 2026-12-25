@@ -8,7 +8,7 @@
  * *used* to work.
  *
  * ```
- * pnpm run vet:seeds -- --pool          # vet THE POOL — the sixteen real parks
+ * pnpm run vet:seeds -- --pool          # vet THE POOL — the real parks
  * pnpm run vet:seeds -- 1 60            # vet the candidate range [1, 60]
  * pnpm run vet:seeds -- --list 5,11,24  # vet exactly these
  * pnpm run vet:seeds -- --pool --jobs 4 # …with four at a time
