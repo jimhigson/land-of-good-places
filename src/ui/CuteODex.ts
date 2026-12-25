@@ -22,6 +22,7 @@ import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type Prize
 import { DexReveal } from './DexReveal';
 import { thingIconPicture } from './thingIcon';
 import { iconLabel } from './Hud';
+import { CANVAS_ICON_PX, iconSvg, warmIcons, type IconName } from '../core/icons';
 
 /**
  * The Cute-o-dex — the collection book, and the shelf her things live on.
@@ -83,15 +84,15 @@ import { iconLabel } from './Hud';
  */
 const BOOK_PRIZE_COPY: PrizeCopy = {
   label: 'You read every picture book!',
-  title: '📚 YOU READ EVERY PICTURE BOOK! 📚',
+  title: 'YOU READ EVERY PICTURE BOOK!',
   note: (name) =>
     `Dear Mummy or Daddy: <strong>${name}</strong> read every picture book in the ` +
-    'library. Please award one extra bedtime story. 📖<br>' +
+    'library. Please award one extra bedtime story.<br>' +
     '<span class="dexprize-sign">— The Library</span>',
 };
 
 /** The parade of books the library prize marches across the screen. */
-const BOOK_PARADE_ICONS = ['📕', '📗', '📘', '📙'] as const;
+const BOOK_PARADE_ICONS = ['book', 'book', 'book', 'book'] as const;
 
 /** What the Cute-o-dex needs from the book reader — `Game` hands it over. */
 export interface DexBookReader {
@@ -101,31 +102,31 @@ export interface DexBookReader {
 }
 
 /** Section order, and what each one is called in the book. */
-const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string }[] = [
-  { category: 'toy', title: 'Toys', glyph: '🧸' },
-  { category: 'pet', title: 'Little pets', glyph: '🐾' },
-  { category: 'balloon', title: 'Balloons', glyph: '🎈' },
-  { category: 'candyfloss', title: 'Candy floss', glyph: '🍬' },
-  { category: 'icecream', title: 'Ice creams', glyph: '🍦' },
-  { category: 'hat', title: 'Hats', glyph: '👒' },
-  { category: 'sticker', title: 'Stickers', glyph: '✨' },
+const SECTIONS: readonly { category: CuteCategory; title: string; glyph: IconName }[] = [
+  { category: 'toy', title: 'Toys', glyph: 'teddy' },
+  { category: 'pet', title: 'Little pets', glyph: 'paw' },
+  { category: 'balloon', title: 'Balloons', glyph: 'balloon' },
+  { category: 'candyfloss', title: 'Candy floss', glyph: 'candy' },
+  { category: 'icecream', title: 'Ice creams', glyph: 'iceCream' },
+  { category: 'hat', title: 'Hats', glyph: 'hat' },
+  { category: 'sticker', title: 'Stickers', glyph: 'sparkle' },
   // What came out of the eggs — `EGG_PRIZES` — and never the eggs themselves
   // (Jim, 20 Dec 2026: "Just the thing inside the egg"; see `DEX_ITEMS`).
-  { category: 'egg', title: 'Surprise eggs', glyph: '🥚' },
+  { category: 'egg', title: 'Surprise eggs', glyph: 'egg' },
   // Collected at the garden keychain stall, never bought — see
   // `world/building/shops/catalogue.ts`'s `keychainStall` entries. Rendered
   // from `DEX_ITEMS` exactly like every shop section above; only the flowers,
   // books and secrets below need their own reader (`sectionEntries`).
-  { category: 'keychain', title: 'Keychains', glyph: '🔑' },
+  { category: 'keychain', title: 'Keychains', glyph: 'key' },
   // Free finds from the meadow, not sold in any shop — read from
   // `FLOWER_COLOURS` rather than the shop catalogue, see `sectionEntries`.
-  { category: 'flower', title: 'Flowers', glyph: '🌷' },
+  { category: 'flower', title: 'Flowers', glyph: 'flower' },
   // Every library book read to the end (#717), stood on the shelf in its own
   // cover colour — read from `world/library/books.ts`'s `BOOKS`.
-  { category: 'book', title: 'Books', glyph: '📚' },
+  { category: 'book', title: 'Books', glyph: 'books' },
   // Things you *do* rather than things you own, so they come from `SECRETS`
   // rather than the shop catalogue, and their cubbies hold their emoji.
-  { category: 'secret', title: 'Secrets', glyph: '🌟' },
+  { category: 'secret', title: 'Secrets', glyph: 'star' },
 ];
 
 /** One thing the Cute-o-dex counts towards its 100%. */
@@ -166,7 +167,7 @@ const SHELF_WALLS: readonly number[] = [ART.stagePlinthA, ART.stagePlinthB, ART.
  * shown once she has something to put on it, so nothing she owns is anywhere
  * but here.
  */
-const KEEPSAKES = { title: 'Keepsakes', glyph: '🎁' } as const;
+const KEEPSAKES = { title: 'Keepsakes', glyph: 'gift' } as const;
 
 /** A beat between one thing landing in its space and the next one appearing, so the hop is seen. */
 const NEXT_REVEAL_MS = 450;
@@ -260,12 +261,14 @@ export class CuteODex {
   private readonly stopListening: () => void;
 
   constructor(container: HTMLElement) {
+    // The headings' and secrets' drawings, decoded now, behind the loading cover, so the shelf has them the moment it paints.
+    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...SECRETS.map((secret) => secret.icon)], CANVAS_ICON_PX);
     // --- the menu pill ----------------------------------------------------
     this.pill = document.createElement('button');
     this.pill.type = 'button';
     this.pill.className = 'pill pill--icon pill--dex';
     iconLabel(this.pill, 'Open my Cute-o-dex');
-    this.pill.innerHTML = '<span class="emoji" aria-hidden="true">📖</span>';
+    this.pill.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span>`;
     // Spoken already by the pill's label, so hidden from a screen reader.
     this.pillCount = document.createElement('span');
     this.pillCount.className = 'pill-count';
@@ -289,7 +292,7 @@ export class CuteODex {
 
     const glyph = document.createElement('span');
     glyph.className = 'shop-glyph';
-    glyph.textContent = '📖';
+    glyph.innerHTML = iconSvg('book');
 
     const titles = document.createElement('div');
     titles.className = 'shop-titles';
@@ -308,7 +311,7 @@ export class CuteODex {
     this.starButton.className = 'dex-star';
     this.starButton.hidden = true;
     this.starButton.setAttribute('aria-label', 'Show the completion celebration again');
-    this.starButton.textContent = '⭐';
+    this.starButton.innerHTML = iconSvg('star');
     this.starButton.addEventListener('click', () => {
       this.starButton.blur();
       this.prize.show(this.paradeItems(gameStore.get()), gameStore.get().player.name);
@@ -760,7 +763,7 @@ export class CuteODex {
   private shelfSection(
     key: string,
     title: string,
-    glyph: string,
+    glyph: IconName,
     entries: readonly ShelfEntry[],
     wall: number,
     tally: boolean,
@@ -979,7 +982,7 @@ function flowerName(colour: FlowerColour): string {
 /** Every picture book as a parade item, in shelf order — the books the library's prize is for. */
 function bookParade(): PrizeParadeItem[] {
   return PICTURE_BOOKS.map((book, index) => ({
-    icon: BOOK_PARADE_ICONS[index % BOOK_PARADE_ICONS.length] ?? '📖',
+    icon: BOOK_PARADE_ICONS[index % BOOK_PARADE_ICONS.length] ?? 'book',
     displayName: book.title,
     thing: { kind: 'book', book },
   }));

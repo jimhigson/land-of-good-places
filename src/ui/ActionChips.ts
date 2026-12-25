@@ -5,6 +5,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
 import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './LabelManager';
+import { iconSvg } from '../core/icons';
 import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 
 /**
@@ -327,7 +328,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // enough for the key to actually do something (see `keyFor`). So is whether
     // a thing's picture is made yet, so the emoji gives way to it when it is.
     const signature = actions
-      .map((action, index) => `${action.id} ${action.thing ? `${thingKey(action.thing)}${hasPicture(action.thing) ? '+' : ''}` : ''}${action.glyph ?? ''}${action.label} ${this.keyFor(action, index)}`)
+      .map((action, index) => `${action.id} ${action.thing ? `${thingKey(action.thing)}${hasPicture(action.thing) ? '+' : ''}` : ''}${action.glyph ?? 'sparkle'}${action.label} ${this.keyFor(action, index)}`)
       .join('');
     if (signature === this.signature) return;
     this.signature = signature;
@@ -359,9 +360,9 @@ export class ActionChips implements GameSystem, ManagedLabel {
         // boot's cover (`chipThings`), or the emoji. Riding — the keyring
         // stall's locked view — she is not walking, so it may be made then.
         (action.thing
-          ? thingIconHtml(action.thing, action.glyph ?? '', 'small', !this.riding())
+          ? thingIconHtml(action.thing, action.glyph ?? 'sparkle', 'small', !this.riding())
           : action.glyph
-            ? `<span class="emoji">${escapeHtml(action.glyph)}</span>`
+            ? `<span class="emoji">${iconSvg(action.glyph)}</span>`
             : '') +
         `<span>${escapeHtml(action.label)}</span>` +
         (key === ACTION_KEYS[0]

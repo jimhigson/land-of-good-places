@@ -19,6 +19,7 @@ import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
 import { rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import type { IconName } from '../../../core/icons';
 
 /**
  * The seven fitted-out shops.
@@ -74,7 +75,7 @@ export interface ShopStand {
   readonly id: ShopItem['shopId'];
   readonly title: string;
   /** The shop's emoji, from `SHOP_UNITS` — the same one on its name board. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly greeting: string;
   readonly accent: number;
   readonly deck: number;

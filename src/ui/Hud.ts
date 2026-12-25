@@ -1,4 +1,5 @@
 import { gameStore, type GameState } from '../state';
+import { iconSvg } from '../core/icons';
 
 /** How long "Controller connected" stays up after a gamepad is plugged in, before it fades (260 ms, `style.css`). */
 export const PAD_PILL_SHOWN_MS = 1800;
@@ -89,7 +90,7 @@ export class Hud {
     this.padPill = pill('pill pill--pad');
     this.padPill.dataset.connected = 'false';
     this.padPill.innerHTML =
-      '<span class="emoji">🎮</span><span>Controller connected — left stick to walk!</span>';
+      `<span class="emoji">${iconSvg('pad')}</span><span>Controller connected — left stick to walk!</span>`;
 
     // "Press E to shop!" — shown only when standing at something you can use.
     this.promptPill = pill('pill pill--prompt');
@@ -166,7 +167,7 @@ export class Hud {
     if (text === this.promptText) return;
     this.promptText = text;
     this.promptPill.dataset.show = text ? 'true' : 'false';
-    if (text) this.promptPill.innerHTML = `<span class="emoji">✨</span><span>${escapeHtml(text)}</span>`;
+    if (text) this.promptPill.innerHTML = `<span class="emoji">${iconSvg('sparkle')}</span><span>${escapeHtml(text)}</span>`;
   }
 
   /**
@@ -212,7 +213,7 @@ export class Hud {
     // rather than saying "Lots!".
     this.moneyPill.style.display = state.moneyIsFinite ? '' : 'none';
     if (state.moneyIsFinite) {
-      this.moneyPill.innerHTML = `<span class="emoji">💰</span><span>${state.money}</span>`;
+      this.moneyPill.innerHTML = `<span class="emoji">${iconSvg('coin')}</span><span>${state.money}</span>`;
     }
   }
 }

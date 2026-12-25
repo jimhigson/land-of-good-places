@@ -51,6 +51,7 @@ import type { ShelfThing } from './dexShelfModels';
 import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
 import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
+import type { IconName } from '../core/icons';
 
 /**
  * **The Cute-o-dex's shelf, all of it in 3D** (Jim, 16 Dec 2026: *"a 3d display
@@ -115,7 +116,7 @@ export interface ShelfSectionSpec {
   readonly key: string;
   readonly title: string;
   /** Shown before the title when there is no picture yet. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** A `data:` URL of the heading's picture — the first thing found in it — or `null`. */
   readonly picture: string | null;
   /** "3/10", or `null` for a shelf that does not count (the keepsakes). */
@@ -165,7 +166,6 @@ const RING_INNER = 0.84;
 const FLASH_SCALE = 0.3;
 /** The device pixel ratio the shelf draws at — its words are page text, so up to a phone's own 3. */
 const MAX_SHELF_DPR = 3;
-const SECRET_FAMILY = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
 
 /** A model built for one cubby. */
 interface Placed extends CubbyThing {
@@ -839,7 +839,7 @@ export class DexShelfView {
         tally: spec.tally,
         cubbies: spec.cubbies.map(({ id, found, inUse, count }) => ({ id, found, inUse, count })),
       },
-      { unit: this.unit, dpr: this.dpr, family: `${this.family}, ${SECRET_FAMILY}` },
+      { unit: this.unit, dpr: this.dpr, family: this.family },
     );
   }
 
@@ -911,9 +911,9 @@ export class DexShelfView {
     const existing = this.emojis.get(cubby.modelKey);
     if (existing) return existing;
     const thing = cubby.spec.thing;
-    const icon = thing.kind === 'secret' ? thing.secret.icon : '';
+    const icon: IconName = thing.kind === 'secret' ? thing.secret.icon : 'sparkle';
     const size = cubby.layout.opening.w * SECRET_EMOJI_SIZE;
-    const canvas = paintEmoji(icon, size, this.dpr, !cubby.spec.found, SECRET_FAMILY);
+    const canvas = paintEmoji(icon, size, this.dpr, !cubby.spec.found);
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     // The painted square is 1.3 times the glyph, centred in the space.

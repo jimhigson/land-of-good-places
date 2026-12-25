@@ -43,8 +43,10 @@ import {
   panParts,
   panReachBehind,
   TOILET_APPROACH,
+  TOILET_THING,
   ToiletRoutine,
 } from '../building/Toilets';
+import { livePicture, type ModelThing } from '../../ui/thingIcon';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
 import {
@@ -208,6 +210,7 @@ import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
 import type { ParkView } from './tv/shows';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
+import type { IconName } from '../../core/icons';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -783,11 +786,19 @@ const DINER_HAIR_STYLES = ['bunches', 'bob', 'short', 'bowl'] as const;
 const DINER_BOB = 0.055;
 const DINER_BOB_RATE = 1.6;
 
+/** Seen from the front, a little to one side: a person, a door. */
+const FACE_ON_VIEW = { yaw: 0.3, pitch: 0.08 } as const;
+
+/** A chip's picture of a breakfast: the very bowl she is served (`ui/thingIcon.ts`). */
+function breakfastThing(kind: BreakfastKind): ModelThing {
+  return { kind: 'model', id: `hotel:breakfast:${kind}`, build: () => createBreakfastBowl(kind), view: { yaw: 0.4, pitch: 0.55 } };
+}
+
 /** The three breakfasts, exactly as Eleri listed them. */
-const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: string }[] = [
-  { kind: 'cheerios', label: 'Heart cheerios', glyph: '🥣' },
-  { kind: 'shreddies', label: 'Shreddies', glyph: '🟫' },
-  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: '🍯' },
+const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: IconName; thing: ModelThing }[] = [
+  { kind: 'cheerios', label: 'Heart cheerios', glyph: 'bowl', thing: breakfastThing('cheerios') },
+  { kind: 'shreddies', label: 'Shreddies', glyph: 'bowl', thing: breakfastThing('shreddies') },
+  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: 'bowl', thing: breakfastThing('yoghurt') },
 ];
 
 /**
@@ -1274,6 +1285,8 @@ export class HotelInterior {
     readonly normalX: number;
     readonly normalZ: number;
     readonly room: HotelRoom;
+    /** The picture on the wall — what its chip is a picture of. */
+    readonly painting: Object3D;
   }[] = [];
   /** Breakfast's own little scene: her bowl, the pet, and the pet's bowl. */
   private feast: {
@@ -1317,6 +1330,8 @@ export class HotelInterior {
   private readonly cheerLights: MeshToonMaterial[] = [];
   /** The star over the "yours" door — it lights up once the suite is yours. */
   private yoursStar: Mesh | null = null;
+  /** The door that says "yours" — what the corridor's door chip is a picture of. */
+  private yoursDoor: Object3D | null = null;
   /**
    * Whether a nap is in progress. **Not a countdown any more** — issue #279's
    * follow-up, Jim 24 Aug 2026: *"make them stay in the bed until the player
@@ -1842,8 +1857,9 @@ export class HotelInterior {
         verb: 'Check in',
         actions: () =>
           saveFlags.hasHotelKey()
-            ? pressAction('Say hello!', () => this.wave(), '👋')
-            : pressAction('Check in here!', () => this.checkIn(), '🔑'),
+            ? pressAction('Say hello!', () => this.wave(), 'hand')
+            // The receptionist who hands the key over (`ui/thingIcon.ts`) — the game draws no key.
+            : pressAction('Check in here!', () => this.checkIn(), 'key', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
       });
     }
 
@@ -1872,8 +1888,9 @@ export class HotelInterior {
         verb: hasKey ? 'Go in' : 'Locked',
         actions: () =>
           hasKey
-            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), '⭐')
-            : pressAction('Where is my key?', () => this.blinkYoursStar(), '🔑'),
+            // Her door, star and plaque, as it stands (`ui/thingIcon.ts`).
+            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), 'star', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
+            : pressAction('Where is my key?', () => this.blinkYoursStar(), 'key', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW)),
       });
     }
 
@@ -1891,7 +1908,7 @@ export class HotelInterior {
         standZ: art.z + art.normalZ * 1.9,
         standRadius: 2.4,
         verb: 'Look',
-        actions: () => pressAction('See the painting', () => this.lookAtArt(art), '🖼️'),
+        actions: () => pressAction('See the painting', () => this.lookAtArt(art), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
     }
 
@@ -1982,7 +1999,7 @@ export class HotelInterior {
         standZ: spot ? spot.z : side === 'north' ? z + stand : z,
         standRadius: 2.6,
         verb: 'Look out',
-        actions: () => pressAction('See the view', () => this.lookOutside(room), '🪟'),
+        actions: () => pressAction('See the view', () => this.lookOutside(room), 'window'),
       });
     }
 
@@ -2013,6 +2030,7 @@ export class HotelInterior {
                   id: `eat-${food.kind}`,
                   label: food.label,
                   glyph: food.glyph,
+                  thing: food.thing,
                   run: () => this.eat(food.kind),
                 })),
                 // "Leave breakfast", not "Hop down" (Jim, 7 August 2026): the
@@ -2021,7 +2039,7 @@ export class HotelInterior {
                 // table rather than as the way out of it.
                 { id: 'hop-down', label: 'Leave breakfast', run: () => this.standUp() },
               ]
-            : pressAction('Have breakfast', () => this.sitAt(chair), '🪑'),
+            : pressAction('Have breakfast', () => this.sitAt(chair), 'seat', BREAKFASTS[0]?.thing),
       });
     }
 
@@ -2051,7 +2069,7 @@ export class HotelInterior {
         actions: () =>
           bathroom.routine.busy
             ? []
-            : pressAction('Use the toilet!', () => bathroom.routine.use(), '🚽'),
+            : pressAction('Use the toilet!', () => bathroom.routine.use(), 'toilet', TOILET_THING),
       });
     }
 
@@ -2071,7 +2089,7 @@ export class HotelInterior {
         standRadius: 2.4,
         verb: 'Sleep',
         actions: () =>
-          this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), '💤'),
+          this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), 'zzz'),
       });
     }
 
@@ -4566,6 +4584,7 @@ export class HotelInterior {
     shell.add(door.root);
     if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.physics.solid(door.root, 'box', 'suite door (locked)');
     this.yoursStar = door.star;
+    this.yoursDoor = door.root;
     // A returning child's star is already lit — the door has been hers since
     // the moment reception handed the key over.
     this.lightYoursStar(saveFlags.hasHotelKey());
@@ -6146,6 +6165,7 @@ export class HotelInterior {
         normalX,
         normalZ,
         room,
+        painting,
       });
     });
   }
