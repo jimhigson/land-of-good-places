@@ -94,7 +94,7 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID, ROOF_GUARD_TOP, ROOF_SLIDE_GAPS } = await import(
+const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID, ROOF_GUARD_TOP } = await import(
   '../src/world/building/Shell.ts'
 );
 const {
@@ -130,7 +130,6 @@ const {
 } = await import('../src/world/building/layout.ts');
 const { CASTLE_TURRET_FOOTPRINT_RADIUS } = await import('../src/world/building/castleMasonry.ts');
 const { PET_RENDER_HEIGHT } = await import('../src/art/models/pets.ts');
-const { SLIDE_PLAN } = await import('../src/world/slide/plan.ts');
 const {
   GRAVITY,
   INTERIOR_HALF_X,
@@ -275,30 +274,19 @@ function aloneWith<T>(floor: CastleFloor, keep: (what: string) => boolean, body:
  * calls it, never by where it should be.
  */
 const roofGuards: Collider[] = [];
-/** …and its piece across the slide's gap, on the plate's edge line (it is the old roof edge there). */
-const roofGuardEdge: Collider[] = [];
 physics.world.forEachCollider((c) => {
   const what = physics.infoOf(c)?.what;
   if (what === ROOF_GUARD_SOLID) roofGuards.push(c);
-  if (what === ROOF_GUARD_EDGE_SOLID) roofGuardEdge.push(c);
 });
 if (roofGuards.length === 0) {
   fail(`the physics world holds no '${ROOF_GUARD_SOLID}' — the roof garden's rampart has nothing over it, and the jump and bounce clauses below have nothing to prove`);
 }
-if (roofGuardEdge.length === 0) {
-  fail(`the physics world holds no '${ROOF_GUARD_EDGE_SOLID}' — the slide's gap is open to the void, and the gap clause below has nothing to prove`);
-}
-/** Is this the roof garden's guard, either piece? */
-const isRoofGuard = (what: string): boolean => what === ROOF_GUARD_SOLID || what === ROOF_GUARD_EDGE_SOLID;
+/** Is this the roof garden's guard? */
+const isRoofGuard = (what: string): boolean => what === ROOF_GUARD_SOLID;
 
 /** `body` with the guard taken out of the world — the control the roof clauses are worthless without. */
 function withoutGuard<T>(body: () => T): T {
-  return without([...roofGuards, ...roofGuardEdge], body);
-}
-
-/** `body` with the guard's piece across the slide's gap taken out, and nothing else. */
-function withoutGuardEdge<T>(body: () => T): T {
-  return without(roofGuardEdge, body);
+  return without(roofGuards, body);
 }
 
 function without<T>(colliders: readonly Collider[], body: () => T): T {
@@ -1143,9 +1131,7 @@ for (const floor of CASTLE_FLOORS) {
       // And along each run, not down one line, with the rampart alone on the
       // roof (as the old engine's walk had only the perimeter in its way —
       // its one line out on +X now meets the trampoline, solid since #891,
-      // 15 m short of the rampart). Nine lanes along each run, less any that
-      // would walk out through the slide's doorway in the +Z run (the doorway
-      // working, not the stone failing), and every one walked.
+      // 15 m short of the rampart). Nine lanes along each run, and every one walked.
       // Each run's length off the same drawn box, less a turret's worth at
       // each end (the corners are the turret clause's).
       const faces = [
@@ -1184,16 +1170,8 @@ for (const floor of CASTLE_FLOORS) {
         for (const face of faces) {
           const inner = face.outer - ROOF_PARAPET_THICKNESS;
           let walked = 0;
-          let doorway = 0;
           for (let lane = 0; lane < LANES; lane += 1) {
             const across = face.mid + ((lane + 0.5) / LANES - 0.5) * 2 * (face.half - 3);
-            if (
-              face.axis === 'z' &&
-              ROOF_SLIDE_GAPS.some(([start, end]) => across + PLAYER_RADIUS > start && across - PLAYER_RADIUS < end)
-            ) {
-              doorway += 1;
-              continue;
-            }
             const at = (out: number): [number, number] =>
               face.axis === 'x'
                 ? [floorX(floor, out), floorZ(floor, across)]
@@ -1245,12 +1223,11 @@ for (const floor of CASTLE_FLOORS) {
               );
             }
           }
-          if (walked < LANES - doorway) {
-            fail(`only ${walked} of ${LANES - doorway} lanes out to the roof garden's +${face.axis} rampart had room all the way to walk`);
+          if (walked < LANES) {
+            fail(`only ${walked} of ${LANES} lanes out to the roof garden's +${face.axis} rampart had room all the way to walk`);
           }
           process.stderr.write(
-            `check:benches — roof garden +${face.axis} rampart: ${walked} of ${LANES} lanes walked to it` +
-              `${doorway > 0 ? ` (${doorway} through the slide's doorway left out)` : ''}.\n`,
+            `check:benches — roof garden +${face.axis} rampart: ${walked} of ${LANES} lanes walked to it.\n`,
           );
         }
         // **The control: the jump instrument can say yes.** The same lanes, the
@@ -1299,10 +1276,7 @@ for (const floor of CASTLE_FLOORS) {
       //
       // **One way off the roof is a door, not stone**, and is counted rather than
       // failed: the lift's gap in the −X run, which its closed door shuts on foot
-      // too. The slide's gap in the +Z run **is closed now** — by the guard's own
-      // piece across it, on the plate's edge, as the old engine's play bounds
-      // closed it — so a flight through it fails like any other (the clause after
-      // this one walks it).
+      // too.
       {
         const outerX = faces[0]!.outer;
         const outerZ = faces[1]!.outer;
@@ -1389,73 +1363,6 @@ for (const floor of CASTLE_FLOORS) {
               `The guard stands ${ROOF_GUARD_TOP.toFixed(2)} m over the floor; the trampoline throws her ` +
               `${(TRAMPOLINE_MAX_LAUNCH * TRAMPOLINE_MAX_LAUNCH / (2 * GRAVITY)).toFixed(2)} m up`,
           );
-        }
-      }
-
-      // **The slide's gap is closed at the plate's edge, as the old roof edge closed
-      // it** (Jim, 9 Dec 2026: an invisible wall for falling off the castle).
-      //
-      // The gap is a door — the slide boards her by arriving within 1.9 m of its
-      // pad (20, 14.56), which `Building` owns and this bare world does not run —
-      // but a strip at its west end lies outside that circle, and past the plate's
-      // edge is no floor: walked out of, she fell for ever (689 m at 10 s). The old
-      // engine held her a body's radius inside the floor's edge, z 15.18 here.
-      // Asked: walked at the gap from inside along every lane the plate gives
-      // (a lane a metre either side of the edge strip, every 0.2 m), she must be
-      // **stopped on the plate** — not fallen, and not held short of the edge by
-      // more than a skin and a hair — and the pad she boards from must still have
-      // room to stand. Control: with the guard's gap piece taken out and nothing
-      // else, the same walks must fall.
-      {
-        // The plate's edge as the old engine held her to it: `ROOF_EDGE_Z`, the number
-        // `castleFloorBounds` was made from (the parapet's own box is wider — its merlons overhang).
-        const edgeZ = ROOF_EDGE_Z;
-        const lastX = ROOF_EDGE_X - ROOF_PARAPET_THICKNESS - PLAYER_RADIUS;
-        const lanes: number[] = [];
-        for (const [start] of ROOF_SLIDE_GAPS) {
-          for (let x = start + 0.1; x <= lastX + 1e-9; x += 0.2) lanes.push(x);
-        }
-        const walkOut = (): { fell: number; stopped: number[]; notStarted: number } => {
-          const out = { fell: 0, stopped: [] as number[], notStarted: 0 };
-          for (const x of lanes) {
-            if (!startAt(floorX(floor, x), floorZ(floor, 10.5))) {
-              out.notStarted += 1;
-              continue;
-            }
-            for (let i = 0; i < 240; i += 1) walker.step(0, 0.12, 1 / 60);
-            const f = walker.feet;
-            if (f.y < BUILDING_BASE_Y - 0.5) out.fell += 1;
-            else out.stopped.push(f.z - floorZ(floor, 0));
-          }
-          return out;
-        };
-        const { held, bare } = aloneWith(
-          floor,
-          (what) => what === 'castle roof battlement' || isRoofGuard(what),
-          () => ({ held: walkOut(), bare: withoutGuardEdge(walkOut) }),
-        );
-        const wantZ = edgeZ - PLAYER_RADIUS;
-        const worst = held.stopped.reduce((w, z) => Math.max(w, Math.abs(z - wantZ)), 0);
-        process.stderr.write(
-          `check:benches — roof garden slide gap: ${lanes.length} lanes (x ${lanes[0]!.toFixed(1)} to ${lanes[lanes.length - 1]!.toFixed(1)}) walked out at the plate's edge: ` +
-            `${held.stopped.length} stopped on the plate (middle at z ${held.stopped.length ? Math.min(...held.stopped).toFixed(3) : 'n/a'} to ` +
-            `${held.stopped.length ? Math.max(...held.stopped).toFixed(3) : 'n/a'}, the old edge's ${wantZ.toFixed(2)}), ${held.fell} fell. ` +
-            `Control, the gap piece taken out: ${bare.fell} of ${lanes.length - bare.notStarted} fell (must be above 0).\n`,
-        );
-        if (held.stopped.length + held.fell < lanes.length / 2) {
-          fail(`only ${held.stopped.length + held.fell} of ${lanes.length} lanes into the slide's gap had room to start on the plate`);
-        }
-        if (held.fell > 0) {
-          fail(`${held.fell} of ${lanes.length} walks out through the roof garden's slide gap fell off the plate's edge, guard and all — the gap is open to the void`);
-        }
-        if (worst > 0.05) {  // her body rests a few skins off a face (0.03 m here), never a hand's breadth
-          fail(`walking out through the slide's gap a body was stopped ${worst.toFixed(3)} m from where the old roof edge held her (middle at z ${wantZ.toFixed(2)}) — the piece across it has drifted off the plate's edge line`);
-        }
-        if (bare.fell === 0) {
-          fail(`the slide-gap control is blind: with the guard's gap piece taken out, none of ${lanes.length - bare.notStarted} lanes walked out of the gap falls, so "none falls" with it in says nothing`);
-        }
-        if (!roomFor(physics, floorX(floor, SLIDE_PLAN.entryX), floorZ(floor, SLIDE_PLAN.entryZ), BUILDING_BASE_Y)) {
-          fail(`the slide's pad at (${SLIDE_PLAN.entryX}, ${SLIDE_PLAN.entryZ.toFixed(2)}) has no room for a body to stand on it — the guard across the gap has walled in what she boards from`);
         }
       }
     }

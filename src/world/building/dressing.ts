@@ -30,6 +30,9 @@ import {
   TOILET_DECK,
   TOILET_ROOM,
   TOP_DECK,
+  TRAMPOLINE_RADIUS,
+  TRAMPOLINE_X,
+  TRAMPOLINE_Z,
   onPlate,
   shopHasForecourt,
   shopLocalToBuilding,
@@ -361,6 +364,7 @@ export function deckBenchSpots(deck: number, blocked: readonly KeepOut[], isRoof
     if (!insideInterior(x + 1.4, z) || !insideInterior(x - 1.4, z)) continue;
     if (!insideInterior(x, z + 1.4) || !insideInterior(x, z - 1.4)) continue;
     if (blocked.some((k) => Math.hypot(x - k.x, z - k.z) < k.radius)) continue;
+    if (isRoof && Math.hypot(x - TRAMPOLINE_X, z - TRAMPOLINE_Z) < TRAMPOLINE_RADIUS + 1.6) continue;
     if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 5)) continue;
     spots.push({ x, z, yaw: rng.pick([0, Math.PI / 2]) });
   }
