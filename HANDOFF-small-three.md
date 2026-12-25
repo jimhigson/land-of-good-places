@@ -7,3 +7,6 @@
    secrets.md updated (9 secrets).
 3. Ride look with a pad: measuring. Harness in scratchpad small-three/rides2.mjs (finds RideCamera
    instances via window.game.world, reads heading). Plan: add left stick to src/core/rideLook.ts.
+
+3 DONE: left stick added to src/core/rideLook.ts (right already worked everywhere). Tables in PR body.
+Not run locally: full `check`, test:procgen (CI).
