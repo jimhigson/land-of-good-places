@@ -1,3 +1,4 @@
+import { screens } from '../core/input/Screens';
 import { hexToCss, PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
@@ -10,6 +11,7 @@ import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewSt
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
+import { spellWithButtons } from './NameKeyboard';
 import { OptionCarousel } from './OptionCarousel';
 import type { KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
@@ -536,6 +538,7 @@ export class CharacterCreation {
 
   private readonly handlers: CharacterCreationHandlers;
   private readonly resizeObserver: ResizeObserver | null;
+  private readonly leaveScreens: () => void;
 
   /**
    * Every field below (bar {@link petId} — see its own comment) is seeded in
@@ -766,7 +769,10 @@ export class CharacterCreation {
     // already had a name, which is exactly what reset it.
     nameInput.value = current?.player.name ?? PLAYER_DEFAULT_NAME;
     nameInput.setAttribute('aria-label', 'Your name');
-    nameSection.append(nameLabel, nameInput);
+    const nameRow = document.createElement('div');
+    nameRow.className = 'charcreate-name-row';
+    nameRow.append(nameInput, spellWithButtons(nameInput, this.root));
+    nameSection.append(nameLabel, nameRow);
     this.nameInput = this.wardrobe ? null : nameInput;
 
     // Skin tone ---------------------------------------------------------------
@@ -1105,7 +1111,14 @@ export class CharacterCreation {
     }
 
     this.refreshPreview();
-    window.addEventListener('keydown', this.onKeyDown);
+    this.leaveScreens = screens.add({
+      name: this.wardrobe ? 'wardrobe' : 'characterCreation',
+      root: this.root,
+      isOpen: () => !this.closed,
+      // Her wardrobe's rows are loops with their own way along them.
+      ...(this.inScene ? { move: (dx: number, dy: number) => this.nav(dx, dy), back: () => this.finish() } : {}),
+      start: () => this.nameInput ?? goButton,
+    });
 
     // Pop in on the next frame — same one-shot `shop-pop` card animation
     // every other panel in the game gets, see style.css.
@@ -1120,7 +1133,7 @@ export class CharacterCreation {
 
   dispose(): void {
     if (this.closeTimer !== null) window.clearTimeout(this.closeTimer);
-    window.removeEventListener('keydown', this.onKeyDown);
+    this.leaveScreens();
     for (const rows of this.carousels.values()) for (const row of rows) row.dispose();
     this.resizeObserver?.disconnect();
     this.preview?.dispose();
@@ -1638,23 +1651,6 @@ export class CharacterCreation {
         : rows[this.navLine - 1]?.centred;
     focus?.focus({ preventScroll: true });
   }
-
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (this.carousels.size === 0 || this.closed) return;
-    const target = event.target;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-    if (target instanceof Element && target.closest('.colourwheel-panel')) return;
-    const step: Record<string, readonly [number, number]> = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
-    };
-    const move = step[event.code];
-    if (!move) return;
-    event.preventDefault();
-    this.nav(move[0], move[1]);
-  };
 
   /**
    * How tall this screen stands up from the bottom of the window, in CSS

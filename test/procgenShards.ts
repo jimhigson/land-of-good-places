@@ -23,8 +23,9 @@
  *   four seeds and every small file took 4m50s-7m50s;
  * - `scatterDecoupling-canonical` beside two seeds: 5m20s-6m50s for the shard;
  * - `scatterDecoupling-seed15` beside two seeds: 4m13s-5m13s for the shard;
- * - `railRaceRoadBounded`, `railRaceRefusals` 35-70 s each; the rest 11 s or
- *   less (`store/wild-pets-catch`, once ~11 min, is under 2 s now).
+ * - `railRaceRoadBounded`, `railRaceRefusals` 35-70 s each, and under 10 s
+ *   together since they read a shipped park (25 Dec); the rest 11 s or less
+ *   (`store/wild-pets-catch`, once ~11 min, is under 2 s now).
  *
  * Eight seeds since 25 Dec 2026, so three shards of those same shapes, all far
  * inside the job's 25 minutes. **When a file gets slow, move it here and say
@@ -58,6 +59,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/coSolve.test.ts',
     'test/deterministicMath.test.ts',
     'test/geo/claimSurface.test.ts',
+    'test/input/held-zoom.test.ts',
+    'test/parade/personality.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
     // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
