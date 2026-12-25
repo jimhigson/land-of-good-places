@@ -389,7 +389,7 @@ not that anything is correct.
 ### Parks are checked in; you never solve one to run anything
 
 Jim, 13 November 2026: *"how about if we checked in the result of the solve so
-we don't have to do it every time?"* The sixteen solved parks live in `parks/`
+we don't have to do it every time?"* The solved parks live in `parks/`
 and the game, the dev server, `build`, every check and `test:procgen` read them.
 **You never need to solve a park to run the game or a check.** What keeps them
 honest is `pnpm run validate:parks` (CI: "Park N still accepted", one seed a
@@ -552,8 +552,8 @@ either fails to run or only runs on a Node nobody should still be on:
 
 `test/procgen/invariants.ts` proves the generated park is placed sanely — no
 wall crossing another wall or the railway, no tree through a tree, no lamp in
-anything, every path lit, every doormat usable — across every one of seeds
-0..15, each with its own `test/procgen/seed-N.test.ts`. **If you add to or change procgen, add or extend an invariant
+anything, every path lit, every doormat usable — across every
+supported seed, each with its own `test/procgen/seed-N.test.ts`. **If you add to or change procgen, add or extend an invariant
 in that file in the same PR.** It is one small function plus one line in the
 list, and it then runs on every seed for free.
 
@@ -561,11 +561,14 @@ Two rules when you do: measure the park that was built, never the rules that
 built it; and take thresholds from the game (`PLAYER_RADIUS`,
 `TRACK_CLEARANCE`) rather than from the generator's own target.
 
-**The game has exactly seeds 0 to 15, and every one must pass** (Jim,
-24 Sep 2026: *"we only support seeds 0..15, no others"*; this replaces the
-2 Sep ruling that let a failing seed be swapped out of a pool). The seeds are
+**The game has exactly eight parks, seeds 0, 1, 5, 6, 10, 11, 13 and 15, and
+every one must pass** (Jim, 25 Dec 2026: *"Let's reduce down to 8 parks to make
+the build faster"*; before that, 24 Sep 2026: *"we only support seeds 0..15, no
+others"*, which replaced the 2 Sep ruling that let a failing seed be swapped
+out of a pool). The numbers are never reused or renumbered: saves remember
+them, and a save on a retired seed moves to park 5. The seeds are
 fixed — `SUPPORTED_PARK_SEEDS` in `src/world/prebuilt/parkFileName.ts` owns
-them, `check:seed-pool` holds them to 0..15 — so when one stops passing,
+them, `check:seed-pool` holds them to exactly those — so when one stops passing,
 **fix the generator; never swap, skip or baseline the seed.** The default seed
 every single-seed check measures is 5 (`CANONICAL_PARK_SEED`). **The
 invariants themselves are never weakened**, for any seed.
@@ -576,7 +579,7 @@ invariants themselves are never weakened**, for any seed.
 **A green build is not a green repo.** `test:procgen` is in **neither**
 `pnpm run build` (which is just `vite build`) nor `pnpm run check` (the 47-step
 chain) — it is its own suite, run by its own workflow. Both of those can exit 0
-while all five seeds fail. CI runs both because they do not cover each other.
+while every seed fails. CI runs both because they do not cover each other.
 Locally, run the parts your change touches.
 
 On 29 August a branch named an interior mesh `castle-wall-plate-0`, which
@@ -601,7 +604,8 @@ that still doesn't clear. (One former example of "simpler alternative" is
 dead: a level crossing instead of a bridge. Since 2 Sep 2026 every rail
 crossing is a bridge and the ability to plan a level crossing does not
 exist; a generator that cannot bridge backtracks further. Since 24 Sep 2026 a
-seed can no longer "leave the pool": seeds 0..15 are the game.)
+seed can no longer "leave the pool" for failing: the supported seeds are the
+game.)
 
 **Because every feature generates step by step at the same time, not one
 system finishing before the next starts, "backtrack" means checking the real
@@ -642,7 +646,7 @@ an error."* Design and measurements: `docs/design/PREBUILT-PARKS.md`.
 - **The dev server serves the checked-in park files** (`scripts/lib/dev-parks.mjs`),
   stamped like `vite build`'s, at once. It never solves; a missing file is a
   500 naming the fix.
-- **A `?seed=` outside 0..15 is an error screen**, by design. There is no
+- **A `?seed=` that is not one of the eight is an error screen**, by design. There is no
   URL that makes the game solve.
 
 ## A check can pass without checking anything
@@ -1168,7 +1172,7 @@ iso camera could ever see. It sweeps **every space** — the castle's floors and
 the hotel's rooms are hundreds of metres out at their own origins and are not
 in the park's own groups — by asking `world/spaces.ts`'s `spaceAt` where each
 finding stands, so a room added tomorrow is swept the day it exists, and it
-sweeps the garden across all sixteen seeds in `parkSeedPool.ts`. And it
+sweeps the garden across every seed in `parkSeedPool.ts`. And it
 **ratchets** against `scripts/coplanar-baseline.mts`: hundreds of these
 already exist, so only a new or worse one fails.
 
@@ -1191,8 +1195,8 @@ held apart by a stand-off under 1 cm).
 ## The bus must not drive through the ride
 
 **`pnpm run check:swept-bus`** sweeps the cat bus's **drawn** body along its
-arrival run and asks which **drawn** rail-race trestle posts it reaches, on all
-sixteen seeds. Like `check:coplanar` it is **not** in `pnpm run check` — it has
+arrival run and asks which **drawn** rail-race trestle posts it reaches, on every
+supported seed. Like `check:coplanar` it is **not** in `pnpm run check` — it has
 its own workflow, `swept-bus.yml`, because it takes 3m26s on a runner and that
 chain is at ~25 minutes against a 30-minute cap. Run it yourself.
 

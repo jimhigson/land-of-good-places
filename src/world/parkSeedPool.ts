@@ -68,8 +68,10 @@ export { SUPPORTED_PARK_SEEDS };
 export const CANONICAL_PARK_SEED = 5;
 
 /**
- * **The parks this game has: seeds 0 to 15, exactly.** Jim, 24 September 2026:
- * *"we only support seeds 0..15, no others."* Every one of them ships as a
+ * **The parks this game has: the eight in `SUPPORTED_PARK_SEEDS`, exactly.**
+ * Jim, 25 December 2026: *"Let's reduce down to 8 parks to make the build
+ * faster"*; before that, 24 September 2026: *"we only support seeds 0..15, no
+ * others."* Every one of them ships as a
  * prebuilt park file (`pnpm run build:parks`, `docs/design/PREBUILT-PARKS.md`),
  * and any other seed — a `?seed=` off this list included — is an error in the
  * game, never a park solved on the device. Each is built at the restart the
@@ -79,9 +81,9 @@ export const CANONICAL_PARK_SEED = 5;
  * it before the park loads. What follows is the pool's history before that
  * ruling; the bar it describes — every invariant, every `check:park` key — is
  * now what the acceptance loop asks of each restart, and a seed is never
- * swapped out.
+ * swapped out for failing it.
  *
- * **The vetted pool. Sixteen for now; change the array and nothing else.**
+ * **The vetted pool, as it was: sixteen.**
  *
  * Jim expects this number to move ("that's enough for now but we might change
  * the number later"), so there is no `16` anywhere in the code — the size of
@@ -223,8 +225,8 @@ export const PARK_SEED_POOL: readonly number[] = SUPPORTED_PARK_SEEDS;
  * construction cannot see a stale warp vector on ten of the sixteen seeds a
  * child can actually draw.** See `parkWarp.ts`'s `WARPS_BY_SEED` header.
  *
- * **Since 24 September 2026 this is the whole pool** — every one of seeds
- * 0..15 has its own invariant file (`test/procgen/seed-N.test.ts`), because
+ * **Since 24 September 2026 this is the whole pool** — every supported seed
+ * has its own invariant file (`test/procgen/seed-N.test.ts`), because
  * every one ships as a park a child can be given, and the bar Jim set is that
  * each builds and passes every invariant. The history above is kept because it
  * explains why the list and the files are held equal by `check:seed-pool`.
@@ -462,8 +464,8 @@ export function parkSeedFor(store: Storage | null, slot: SaveSlot = readActiveSl
 
   // **A profile whose park has been retired** — a remembered seed that has
   // left the pool, or a save from before the pool existed (whose park was
-  // 20260728, retired on 24 September 2026 when Jim ruled "we only support
-  // seeds 0..15"). Neither park can be built any more. Both move to the
+  // 20260728, retired on 24 September 2026; half of 0..15 went on 25 December
+  // 2026, see `SUPPORTED_PARK_SEEDS`). Neither park can be built any more. Both move to the
   // default park — the same one on every device she plays on, rather than a
   // fresh random draw each — and keep everything in the save except the spot
   // she was standing on, which was measured in a park that no longer exists
