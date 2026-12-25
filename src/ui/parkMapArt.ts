@@ -36,6 +36,7 @@
  * - **Generous empty lawn.** Nothing crowded; every label readable.
  */
 
+import { PALETTE, hexToCss } from '../core/palette';
 import { recordSilhouette, type Silhouette } from './canvasSilhouette';
 
 /**
@@ -249,6 +250,35 @@ function drawBooth(
 export const ICONS: Readonly<Record<string, IconDrawer>> = {
   tree: drawTree,
 };
+
+/** The lettering every name on the map is written in, at `size` CSS pixels. */
+export function mapLabelFont(size: number): string {
+  return `700 ${size}px 'Baloo 2', 'Nunito', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif`;
+}
+
+/** Writes a name on the map: ink on a white edge, each line centred on `px`, from `py` down. */
+export function paintMapName(
+  ctx: CanvasRenderingContext2D,
+  lines: readonly string[],
+  px: number,
+  py: number,
+  size: number,
+  lineHeight: number,
+): void {
+  ctx.save();
+  ctx.font = mapLabelFont(size);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillStyle = hexToCss(PALETTE.ink);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] as string;
+    ctx.strokeText(line, px, py + i * lineHeight);
+    ctx.fillText(line, px, py + i * lineHeight);
+  }
+  ctx.restore();
+}
 
 /**
  * Draws `id`'s picture at a canvas point, with its shadow, and answers what the

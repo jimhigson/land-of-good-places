@@ -56,7 +56,7 @@ import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
-import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
+import { catalogueThing, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
@@ -1092,6 +1092,8 @@ export class Game {
     // would link programs the park's warm-up never did. Made here instead,
     // behind the same covers, after the park's own warm-up.
     queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
+    // And every child's face on the map, for the same reason.
+    queuePictureWarm(this.parkMap.faceJobs());
     let iconsMade = 0;
     this.revealHold.setWork({
       get pending() {
