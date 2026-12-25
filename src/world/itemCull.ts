@@ -11,6 +11,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
+import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
 import type { World } from './World';
@@ -121,7 +122,13 @@ export interface CullRoots {
   /** Roams anywhere: asked the horizon by a sphere of `radius` round its root, once a frame. */
   readonly roamers: readonly { readonly name: string; readonly root: Object3D; readonly radius: number }[];
   /** Left to three on purpose, with the reason. */
-  readonly leftToThree: readonly { readonly name: string; readonly root: Object3D }[];
+  /**
+   * Left to three on purpose, with the reason. With `eachWithin`, its instanced
+   * meshes are still skipped by the eye when no instance, grown by that many
+   * metres, is on the screen ({@link Unfiled}) — only for meshes drawn exactly
+   * where their instances' matrices put them, never ones a shader moves.
+   */
+  readonly leftToThree: readonly { readonly name: string; readonly root: Object3D; readonly eachWithin?: number }[];
 }
 
 const NO_ROOTS: CullRoots = { sweeps: [], roamers: [], leftToThree: [] };
@@ -837,6 +844,69 @@ class Left implements Drawn {
   }
 }
 
+/**
+ * **An instanced mesh whose instances change too often to file**, drawn as
+ * three draws it, but not at all when none of its instances is in the view.
+ * Three's own test is one sphere round all of them, which for a pool spread
+ * over a room is the whole room: the reptile house's snakes were 98,000
+ * triangles drawn with every snake off the screen. Stops at the first instance
+ * seen, so it costs most when it saves the draw.
+ */
+class Unfiled implements Drawn {
+  readonly cls: CullClass;
+  private readonly mesh: InstancedMesh;
+  /** Metres added to each instance's sphere. */
+  private readonly within: number;
+  /** Its shadow pass draws other instances than the eye's (the crowd): asked for the eye alone. */
+  private readonly eyeOnly: boolean;
+  constructor(cls: CullClass, mesh: InstancedMesh, within: number, eyeOnly: boolean) {
+    this.cls = cls;
+    this.mesh = mesh;
+    this.within = within;
+    this.eyeOnly = eyeOnly;
+  }
+
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    if (!this.eyeOnly || camera === cull.mainCamera) {
+      const view = cull.viewFor(camera);
+      if (view !== null) {
+        const t0 = performance.now();
+        const seen = this.seenIn(view);
+        cull.planMs += performance.now() - t0;
+        if (!seen) return;
+      }
+    }
+    cull.drawWhole(camera, scene, geometry, material, object, group);
+  }
+
+  /** Whether any instance's sphere touches the view's frustum. */
+  seenIn(view: View): boolean {
+    const mesh = this.mesh;
+    const geometry = mesh.geometry;
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    const { center, radius } = geometry.boundingSphere!;
+    const me = mesh.matrixWorld.elements;
+    const meshScale = maxScaleOf(me);
+    const a = mesh.instanceMatrix.array;
+    const planes = view.planes;
+    for (let i = 0; i < mesh.count; i += 1) {
+      const o = i * 16;
+      if (drawsNothing(a, o)) continue;
+      const lx = a[o]! * center.x + a[o + 4]! * center.y + a[o + 8]! * center.z + a[o + 12]!;
+      const ly = a[o + 1]! * center.x + a[o + 5]! * center.y + a[o + 9]! * center.z + a[o + 13]!;
+      const lz = a[o + 2]! * center.x + a[o + 6]! * center.y + a[o + 10]! * center.z + a[o + 14]!;
+      const x = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
+      const y = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
+      const z = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
+      const r = radius * maxScaleOf(a, o) * meshScale + this.within;
+      let inside = true;
+      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      if (inside) return true;
+    }
+    return false;
+  }
+}
+
 /** The lowest node above a mesh (or the mesh) whose world matrix three recomposes each frame; null if constant. */
 function hingeOf(mesh: Object3D): Object3D | null {
   for (let node: Object3D | null = mesh; node; node = node.parent) {
@@ -912,7 +982,7 @@ export class ItemCull {
   private readonly instancedRecords = new Set<FiledInstances>();
   private readonly sweeps = new Map<Object3D, Sweep>();
   private readonly roamers = new Map<Object3D, Roamer>();
-  private readonly lefts = new Map<Object3D, string>();
+  private readonly lefts = new Map<Object3D, CullRoots['leftToThree'][number]>();
   private built = false;
   /** Something arrived since the declarations were last read. */
   private rootsStale = false;
@@ -1144,7 +1214,7 @@ export class ItemCull {
       this.sweeps.set(sweep.root, new Sweep(sweep.name, box));
     }
     for (const roamer of roots.roamers) if (!this.roamers.has(roamer.root)) this.roamers.set(roamer.root, new Roamer(roamer.name, roamer.root, roamer.radius));
-    for (const left of roots.leftToThree) this.lefts.set(left.root, left.name);
+    for (const left of roots.leftToThree) this.lefts.set(left.root, left);
   }
 
   /** Listens on `root` and everything under it, and queues its meshes. */
@@ -1219,7 +1289,10 @@ export class ItemCull {
       const roamer = this.roamers.get(at);
       if (roamer) return new RoamerMember(roamer);
       const left = this.lefts.get(at);
-      if (left !== undefined) return new Left(`three:${left}`);
+      if (left !== undefined) {
+        const cls = `three:${left.name}` as const;
+        return left.eachWithin !== undefined && (node as InstancedMesh).isInstancedMesh ? new Unfiled(cls, node as InstancedMesh, left.eachWithin, true) : new Left(cls);
+      }
       // Marked where it is made: see `CULLS_ITSELF`.
       const marked: unknown = at.userData[CULLS_ITSELF];
       if (typeof marked === 'string') return new Left(`three:${marked}`);
@@ -1282,7 +1355,7 @@ export class ItemCull {
 
   private demote(record: Filed, why: string): void {
     record.dead = true;
-    (record.mesh as Recorded)[RECORD] = new Left(`moving:${why}`);
+    (record.mesh as Recorded)[RECORD] = record instanceof FiledInstances ? new Unfiled(`moving:${why}`, record.mesh as InstancedMesh, 0, false) : new Left(`moving:${why}`);
     this.forget(record);
     this.content += 1;
   }
@@ -1359,6 +1432,7 @@ export class ItemCull {
     if (!this.armed || record === undefined) return { kind: 'whole' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? { kind: 'whole' } : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : { kind: 'whole' };
+    if (record instanceof Unfiled) return record.seenIn(this.mainView) ? { kind: 'whole' } : { kind: 'none' };
     if (!(record instanceof Filed) || record.dead) return { kind: 'whole' };
     const material = (object as Mesh).material as Material;
     if (record instanceof FiledTriangles && record.sorted && material.transparent) return { kind: 'whole' };
@@ -1387,7 +1461,7 @@ export interface CullRootsOfGame {
 export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   const sweeps: { name: string; root: Object3D; within?: Object3D; reach?: number }[] = [];
   const roamers: { name: string; root: Object3D; radius: number }[] = [];
-  const leftToThree: { name: string; root: Object3D }[] = [];
+  const leftToThree: { name: string; root: Object3D; eachWithin?: number }[] = [];
   /** Every node under `root` with this name (a builder's name is not always unique: two trains, two smokes). */
   const named = (root: Object3D, name: string | RegExp): Object3D[] => {
     const found: Object3D[] = [];
@@ -1409,6 +1483,9 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   // Each booth's flags flutter, and the spooky house's ghosts float, inside the booth.
   for (const booth of world.stalls.group.children) if (booth.name.startsWith('stall:')) sweeps.push({ name: 'booth', root: booth, reach: 2 });
 
+  // Each ride's lift: its doors slide and its car rises, inside its own shaft.
+  for (const lift of world.rideLifts.group.children) sweeps.push({ name: 'ride lift', root: lift, reach: 0.5 });
+
   // Roamers: each car on its loop, the balloon, her, each animal of her parade.
   for (const car of named(world.train.group, /^train-(locomotive|carriage-\d+)$/)) roamers.push({ name: 'train', root: car, radius: 8 });
   for (const cart of named(world.railRace.group, 'railRace:cart')) roamers.push({ name: 'rail race cart', root: cart, radius: 4 });
@@ -1422,7 +1499,7 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   // puffs and confetti are spawned, flown and dropped every frame, and so are
   // the rainbow outlines round whatever she is near. The ferris ride flies a
   // whole sky show of its own round her, built when she boards.
-  leftToThree.push({ name: 'crowd', root: world.npcs.group });
+  leftToThree.push({ name: 'crowd', root: world.npcs.group, eachWithin: CROWD_BOUNDS_MARGIN });
   leftToThree.push({ name: 'flowers grow and move', root: world.flowers.group });
   for (const smoke of named(world.train.group, 'train-smoke')) leftToThree.push({ name: 'particles', root: smoke });
   for (const confetti of named(world.railRace.group, 'railracer:confetti')) leftToThree.push({ name: 'particles', root: confetti });
