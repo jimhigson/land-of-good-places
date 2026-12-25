@@ -246,9 +246,8 @@ function frameHalfHeight(): number {
   return Math.tan((camera.camera.fov * Math.PI) / 360) * d;
 }
 
-// While a baby snake is hiding in an exhibit (Tock's garden, the Frog Jar), its
-// one chip is "Found you!" (#1037, #1038), which is not the hello measured here:
-// found already.
+// The babies hiding in two of the exhibits are found by a chip's first press,
+// which is a shot of its own (`check:baby-closeup`): found already, here.
 for (let i = 0; i < HIDDEN_BABY_COUNT; i += 1) saveFlags.markReptileBabyFound(i);
 
 function standAt(id: string): void {
