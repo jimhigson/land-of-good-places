@@ -262,3 +262,9 @@ export function playHandwash(): void {
   note(1244.5, 1.18, 0.09, 0.025); // D#6
   note(1661.2, 1.24, 0.12, 0.02); // G#6
 }
+
+/** A camera's shutter: two quick, soft clicks. */
+export function playShutter(): void {
+  note(2093, 0, 0.05, 0.035); // C7
+  note(1396.9, 0.09, 0.07, 0.035); // F6
+}

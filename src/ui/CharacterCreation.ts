@@ -11,7 +11,7 @@ import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewSt
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
-import { spellWithButtons } from './NameKeyboard';
+import { spellWithButtons } from './spellWithButtons';
 import { OptionCarousel } from './OptionCarousel';
 import type { KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
@@ -771,7 +771,10 @@ export class CharacterCreation {
     nameInput.setAttribute('aria-label', 'Your name');
     const nameRow = document.createElement('div');
     nameRow.className = 'charcreate-name-row';
-    nameRow.append(nameInput, spellWithButtons(nameInput, this.root));
+    const nameBox = document.createElement('div');
+    nameBox.className = 'charcreate-name-box';
+    nameBox.append(nameInput);
+    nameRow.append(nameBox, spellWithButtons(nameInput, this.root));
     nameSection.append(nameLabel, nameRow);
     this.nameInput = this.wardrobe ? null : nameInput;
 
