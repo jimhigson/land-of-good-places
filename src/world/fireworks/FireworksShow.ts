@@ -169,7 +169,7 @@ export class FireworksShow implements GameSystem {
         reachZ: site.z,
         verb: 'Watch',
         highlight: highlightObject(this.area.tables),
-        actions: () => pressAction('Watch Fireworks', () => void this.requestWatch(), undefined, WATCH_THING),
+        actions: () => pressAction('Watch Fireworks', () => void this.requestWatch(), 'firework', WATCH_THING),
       },
     ];
   }

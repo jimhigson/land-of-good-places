@@ -56,7 +56,7 @@ function reaction(take: number, u: number, eye: Vector3, aim: Vector3): number {
     case 0:
       // All of them, from the front.
       eye.set(lerp(1.4, 0.4, u), 2.7, lerp(9.4, 8.4, u));
-      aim.set(0, 1.0, 0);
+      aim.set(0, 1.0, 0); // flat-ok: the area's own frame
       return 46;
     case 1:
       // Her, and her pets in front of her.

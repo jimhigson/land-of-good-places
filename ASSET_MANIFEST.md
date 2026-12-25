@@ -1693,3 +1693,21 @@ Totals: 19 812 triangles; 142 KB of GLB, 85 KB gzipped.
 kind, `<kind>-front.png` and `<kind>-three-quarter.png`, in three colour
 combinations on a stand-in of her bald head. `lineup-game-angle.png` shows all
 three kinds in their own colours from about the game camera's angle.
+
+### 59 — The fireworks' picnic area, authored in Sculta (`src/art/models/picnicArea.ts`)
+
+Jim, 25 December 2026: *"in a new outside seated area with picknic benches,
+which is used to trigger the fireworks."* Seven pieces in one file, laid out by
+`src/world/fireworks/picnicPlan.ts`: the picnic **table** with its two benches,
+the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
+**sign** (three bursts on a night-blue board), the **rockets** in their crate
+(also the picture on the "Watch Fireworks" prompt), the striped **rug** and the
+**basket**.
+
+- Source: `art/sculta/picnic_area.sculta`; build with `pnpm run sculpt:picnic-area`,
+  which writes `src/art/assets/picnicArea.glb`, `picnicAreaGlb.ts` and the render
+  `art/renders/picnic-area.png`. Colours by name in `picnicAreaStyles.ts`.
+- Every node is solid with a shape of its own (`PicnicArea.ts`' `SOLIDS`), but the
+  rug: a rug is cloth on the grass, and she stands on it.
+- Normals are split at hard edges, so each mesh asks for a joined rainbow outline
+  (`userData.smoothShell`).

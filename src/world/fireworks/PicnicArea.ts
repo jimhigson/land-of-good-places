@@ -72,6 +72,8 @@ export class PicnicArea {
   readonly tables = new Group();
   readonly site: PicnicSite;
   readonly seats: readonly PicnicSeat[];
+  /** The middle of the tables: where the park map draws it. */
+  readonly middle: { readonly x: number; readonly z: number };
   /** Where children stand to watch; the first three have the room round them a wheelchair wants. */
   readonly standing: readonly PicnicPlace[];
   /** Where her pets sit, in front of her bench. */
@@ -87,6 +89,7 @@ export class PicnicArea {
     const put = (piece: PicnicPiece, spot: Spot, turn = 0): Object3D => {
       const root = createPicnicPiece(piece);
       const { x, z } = this.at(spot);
+      root.name = `fireworksPicnic:${piece}`;
       root.position.set(x, terrainHeight(x, z), z);
       faceOnGround(root, site.facing + turn);
       (piece === 'table' ? this.tables : this.group).add(root);
@@ -126,6 +129,8 @@ export class PicnicArea {
       const standing = foot(out);
       return { ...foot(across), stand: this.onGround(standing.x, standing.z) };
     });
+    const middle = tables.reduce((sum, table) => sum.add(table.position), new Vector3()).divideScalar(tables.length);
+    this.middle = { x: middle.x, z: middle.z };
     this.standing = layout.standing.map((spot) => this.place(spot));
     const front = layout.tables.reduce((best, table, index) => {
       const other = layout.tables[best]!;

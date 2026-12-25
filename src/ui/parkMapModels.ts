@@ -97,6 +97,7 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
         const balloon = createHotAirBalloon();
         return { root: balloon.root, view: PARK_VIEW, dispose: () => balloon.dispose() };
       }
+      if (feature.id === 'fireworks') return live(world.fireworks?.area.group);
       return live(world.coaster.group.getObjectByName('skyCruiser:station'));
     case 'fountain':
       return live(world.fountain.group);
