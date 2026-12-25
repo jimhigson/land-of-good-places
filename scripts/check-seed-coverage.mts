@@ -362,7 +362,7 @@ process.stdout.write(
     `      invariant suite do not imply each other (#437).\n` +
     `    - the other ${'~'}40 seed-dependent steps of the ${'`check`'} chain build the canonical\n` +
     `      park and nothing else. This check does NOT assert otherwise, and running them\n` +
-    `      on sixteen seeds is not proposed: checks.yml is at ~27 of its 30-minute cap.\n` +
+    `      on every seed is not proposed: checks.yml is at ~27 of its 30-minute cap.\n` +
     `\n  RUNS ON EVERY PR AND BLOCKS NOTHING — a green tick a merge sails past:\n` +
     (looksLikeAGate.length === 0
       ? `    (none — every PR-triggered workflow is a required check)\n`

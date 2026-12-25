@@ -562,6 +562,7 @@ const features = (() => {
     cruiserStation: park.world.coaster.stationAt(),
     railRaceStation: park.world.railRace.stationAt(),
     balloonDeck: park.world.balloon ? { x: park.world.balloon.site.x, z: park.world.balloon.site.z } : null,
+    picnicArea: park.world.fireworks?.area.middle ?? null,
   });
   if (mutation !== 'position') return list;
   // Nudge exactly one attraction 3 m east — a plausible-looking map with one
@@ -658,6 +659,13 @@ function truePosition(feature: MapFeature): readonly [number, number] | null {
     // (`coaster/stationBuild.ts` names it), not the pose the map was handed.
     if (feature.id === 'railRace') return scenePosition('railRace:station');
     if (feature.id === 'hotAirBalloon') return scenePosition('hotAirBalloon:deck');
+    if (feature.id === 'fireworks') {
+      // The middle of the tables standing in the finished scene.
+      const tables: Object3D[] = [];
+      park.scene.traverse((node) => void (node.name === 'fireworksPicnic:table' && tables.push(node)));
+      if (tables.length === 0) return null;
+      return [tables.reduce((sum, table) => sum + table.position.x, 0) / tables.length, tables.reduce((sum, table) => sum + table.position.z, 0) / tables.length];
+    }
     return scenePosition('skyCruiser:station');
   }
   if (feature.kind === 'fountain') return [fountain.centre.x, fountain.centre.z];
@@ -766,6 +774,7 @@ const RIDE_SCENE_NAMES: Record<(typeof BOOTHLESS_RIDES)[number], string> = {
   skyCruiser: 'skyCruiser:station',
   railRace: 'railRace:station',
   hotAirBalloon: 'hotAirBalloon:deck',
+  fireworks: 'fireworksPicnic:table',
 };
 for (const id of BOOTHLESS_RIDES) {
   const built = park.scene.getObjectByName(RIDE_SCENE_NAMES[id]) !== undefined;

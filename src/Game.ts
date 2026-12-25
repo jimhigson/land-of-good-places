@@ -1286,6 +1286,7 @@ export class Game {
       this.world.railRace.rideView?.resize(width, height);
       this.world.ferrisWheel.rideView?.resize(width, height);
       this.world.balloon?.resize(width, height);
+      this.world.fireworks?.resize(width, height);
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
       // Where the subtitles and the remote go changes as the phone turns: the telly and its audience follow them.
@@ -1301,6 +1302,7 @@ export class Game {
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
+    this.world.fireworks?.resize(window.innerWidth, window.innerHeight);
     // The slide's two cameras, fitted once at boot as well as on every resize.
     // Its **trackside** camera is built in `Building`'s constructor rather than
     // on boarding, so on a window that never resizes it would otherwise render
@@ -1403,6 +1405,21 @@ export class Game {
           this.cameraOverride = null;
           this.player.group.visible = true;
           this.camera.snapToPlayer(this.player.position);
+        });
+      };
+    }
+    // The fireworks: everything that changes — the evening, the children, her
+    // place on the bench, the camera — changes behind the shut iris, both ways.
+    // The cuts between shots are the show's own, all through its one camera.
+    const fireworks = this.world.fireworks;
+    if (fireworks) {
+      fireworks.onShowChange = (on, cut) => {
+        this.tapNavigator.cancel();
+        this.transitions.irisWipe(() => {
+          cut();
+          this.cameraOverride = on && fireworks.isRiding ? fireworks.camera : null;
+          this.foliageFade.resting = this.cameraOverride !== null;
+          if (!on) this.camera.snapToPlayer(this.player.position);
         });
       };
     }
@@ -2075,6 +2092,7 @@ export class Game {
   private endableRide(): { endRide(): void } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
+    if (this.world.fireworks?.isRiding) return this.world.fireworks;
     if (this.world.train.isRiding) return this.world.train;
     return null;
   }

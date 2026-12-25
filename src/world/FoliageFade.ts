@@ -218,6 +218,9 @@ export class FoliageFade implements GameSystem {
     }
   }
 
+  /** Nothing fades while this is set: the shot is not about her (the fireworks' drones fly over the castle). */
+  resting = false;
+
   update(context: FrameContext): void {
     const { dt, playerPosition } = context;
     const occluders = this.scenery.foliageOccluders;
@@ -238,7 +241,7 @@ export class FoliageFade implements GameSystem {
       // them. Skips the sightline maths entirely.
       if (slotIndex === -1 && !nearPlayer) continue;
 
-      const wantsFade = nearPlayer && this.onSightline(cameraPosition, playerPosition, occluder);
+      const wantsFade = nearPlayer && !this.resting && this.onSightline(cameraPosition, playerPosition, occluder);
 
       if (slotIndex === -1) {
         if (wantsFade) this.beginFade(i, occluder);
@@ -283,6 +286,7 @@ export class FoliageFade implements GameSystem {
       const carried = nearPlayer && (occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false);
       const wantsFade =
         nearPlayer &&
+        !this.resting &&
         !carried &&
         (occluder.hides
           ? occluder.hides(cameraPosition, playerPosition)

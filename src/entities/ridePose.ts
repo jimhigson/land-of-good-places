@@ -66,8 +66,23 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * up in her left hand** (Jim, 20 Dec 2026: a 3D remote *"held in the actual
  * player's hand"*): the listening pose, her left arm raised out in front of
  * her; see {@link applyWatchingPose}.
+ *
+ * The five {@link FireworksPosture}s are **watching the fireworks** (issue
+ * #1043), on a picnic bench or on her feet: see {@link applyFireworksPose}.
  */
-export type RidePosture = 'seated' | 'reclined' | 'walking' | 'sleeping' | 'dining' | 'listening' | 'watching' | 'hanging';
+export type RidePosture =
+  | 'seated'
+  | 'reclined'
+  | 'walking'
+  | 'sleeping'
+  | 'dining'
+  | 'listening'
+  | 'watching'
+  | 'hanging'
+  | FireworksPosture;
+
+/** What a child watching fireworks does: look up, point one out, clap, gasp, or throw both arms up. */
+export type FireworksPosture = 'gazing' | 'pointing' | 'clapping' | 'gasping' | 'cheering';
 
 /**
  * How far back a reclining rider lies, in radians about her own left-right axis.
@@ -306,6 +321,10 @@ export function applyRidePose(
   }
   if (posture === 'watching') {
     applyWatchingPose(model, elapsed);
+    return;
+  }
+  if (posture === 'gazing' || posture === 'pointing' || posture === 'clapping' || posture === 'gasping' || posture === 'cheering') {
+    applyFireworksPose(model, elapsed, posture);
     return;
   }
   // Upright again, in case the last ride laid her down. The recline turns
@@ -740,4 +759,57 @@ export function applyWatchingPose(model: RidePoseTarget, elapsed: number): void 
   applyListeningPose(model, elapsed);
   model.leftArm.rotation.x = WATCH_REMOTE_ARM_X;
   model.leftArm.rotation.z = WATCH_REMOTE_ARM_Z;
+}
+
+/** Her chin, up at the sky, radians. */
+const GAZE_CHIN = -0.3;
+
+/**
+ * **Watching the fireworks** (issue #1043) — the listening pose, whose legs
+ * are straight down whether she is on a bench or on her feet, with her chin up
+ * at the sky and her arms telling what she thinks of it. The bench children,
+ * the standing ones and the player all wear it.
+ */
+export function applyFireworksPose(model: RidePoseTarget, elapsed: number, posture: FireworksPosture): void {
+  applyListeningPose(model, elapsed);
+  model.head.rotation.x = GAZE_CHIN + Math.sin(elapsed * 0.9) * 0.05;
+  model.head.rotation.z = Math.sin(elapsed * 0.6) * 0.07;
+  switch (posture) {
+    case 'gazing':
+      return;
+    case 'pointing':
+      // One arm up at the sky, jabbing at it a little; the other in her lap.
+      // Out to the side, here and in the cheer: straight up, a short arm is lost inside her head.
+      model.rightArm.rotation.x = -2.3 + Math.sin(elapsed * 5) * 0.08;
+      model.rightArm.rotation.z = 0.95 + Math.sin(elapsed * 5) * 0.12;
+      return;
+    case 'clapping': {
+      // Hands out in front, together and apart.
+      const apart = 0.5 + 0.5 * Math.sin(elapsed * 13);
+      model.leftArm.rotation.x = -1.5;
+      model.rightArm.rotation.x = -1.5;
+      model.leftArm.rotation.z = 0.62 - apart * 0.5;
+      model.rightArm.rotation.z = -0.62 + apart * 0.5;
+      return;
+    }
+    case 'gasping':
+      // Both hands up by her cheeks, head back.
+      model.leftArm.rotation.x = -2.05;
+      model.rightArm.rotation.x = -2.05;
+      model.leftArm.rotation.z = -0.35;
+      model.rightArm.rotation.z = 0.35;
+      model.head.rotation.x = GAZE_CHIN - 0.12;
+      model.head.rotation.z = 0;
+      return;
+    case 'cheering': {
+      // Both arms thrown up and waving, rocking side to side.
+      const wave = Math.sin(elapsed * 9) * 0.28;
+      model.leftArm.rotation.x = -2.75;
+      model.rightArm.rotation.x = -2.75;
+      model.leftArm.rotation.z = -0.95 + wave;
+      model.rightArm.rotation.z = 0.95 + wave;
+      model.body.rotation.z = Math.sin(elapsed * 4.5) * 0.06;
+      return;
+    }
+  }
 }

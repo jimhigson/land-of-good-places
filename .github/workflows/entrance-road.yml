@@ -2,8 +2,8 @@ name: Entrance road
 
 # Proves the cat bus can drive the entrance road without going through the Rail
 # Race's trestle legs (#488), and that the road the game actually *draws* is the
-# road the sweep measured (#487). Sixteen parks, the whole of `PARK_SEED_POOL`,
-# because every one of the sixteen had legs inside the bus's swept body before
+# road the sweep measured (#487). Every park in `PARK_SEED_POOL`,
+# because every one of the sixteen there were then had legs inside the bus's swept body before
 # this work — 2 to 8 per seed — so it is structural, not luck on one park.
 #
 # The check runs its own **control** first, on every run: it sweeps the road as
@@ -22,7 +22,7 @@ name: Entrance road
 #
 # `checks.yml` is already at ~25 minutes against that 30-minute cap and trending
 # up, which `coplanar.yml` had already written down as a live hazard nobody
-# should knowingly walk into. This check builds the same sixteen parks the
+# should knowingly walk into. This check builds the same parks the
 # coplanar sweep does, and coplanar measures 3-4 minutes for that — so adding it
 # to the chain was always going to be the step that tipped it over.
 #
@@ -56,7 +56,7 @@ jobs:
   entrance-road:
     name: Entrance road
     runs-on: ubuntu-latest
-    # Generous against the 3-4 minutes the same sixteen-park build measures in
+    # Generous against the 3-4 minutes the same build measured over sixteen parks in
     # `coplanar.yml`: a runner having a slow day should say so by being slow,
     # not by being cancelled.
     timeout-minutes: 15

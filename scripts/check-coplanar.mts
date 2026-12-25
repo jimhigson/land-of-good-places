@@ -81,7 +81,7 @@ const isChild = process.env['LGP_COPLANAR_CHILD'] === '1';
 
 /**
  * **Every park this game ships** — `world/parkSeedPool.ts`'s
- * `SUPPORTED_PARK_SEEDS` (0..15), the one owner of the shipped set, each built
+ * `SUPPORTED_PARK_SEEDS`, the one owner of the shipped set, each built
  * at the restart `acceptedRestarts.ts` recorded for it (`LGP_SEED=s` alone
  * does that, so a child process builds exactly the park the browser does).
  *
