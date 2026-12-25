@@ -22,15 +22,16 @@ import { TREELINE_TREE_TOP } from './treeModel';
  *   still shows over it,
  *
  * and never come nearer than the park's own. Below about 35 m — every ride
- * that keeps near the ground, the balloon's whole cruise — that leaves the
- * park's own fog exactly as it was; above, the haze moves out with the view.
+ * that keeps near the ground — that leaves the park's own fog exactly as it
+ * was; above, the haze moves out with the view: the balloon's cruise
+ * (`balloon/flight.ts`'s `CRUISE_HEIGHT`) is just over that line.
  *
  * **The follow camera is not fitted** (`DayNight.fitFogTo`): it is the view
  * from the ground, and the park's own fog is set for it. It also stands
  * anywhere from 27 m to 88 m over the planet depending on where she is — it
  * is 90 m back from her at a fixed 38°, and at the park's edge that leans it
  * well off the planet's up — so its height would move the haze about under
- * her as she walked.
+ * her as she walked. Under her parachute it is, by her height (`Game.aloft`).
  *
  * Daytime only: night fog is close on purpose — the distance falls away into
  * the dark — and `DayNight` weights this by how much daylight there is.

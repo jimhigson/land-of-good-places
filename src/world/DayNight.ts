@@ -743,23 +743,24 @@ export class DayNight implements GameSystem {
    * **Fits the haze to `camera`, immediately before the park is drawn through
    * it** (`Game.noteView`, the hotel telly). A camera that has climbed sees
    * much further than the follow camera the park's fog is set for, and gets
-   * the haze pushed out with its view (`heightFog.ts`); the follow camera —
-   * `onFoot` — and every camera near the ground get the fog exactly as the
-   * clock set it. Never nearer than that, and by night not pushed at all.
+   * the haze pushed out with its view (`heightFog.ts`), as far as `aloft`
+   * says, 0 to 1; the follow camera of a girl on foot — 0 — and every camera
+   * near the ground get the fog exactly as the clock set it. Never nearer than that, and by night not pushed at all.
    *
    * Only ever writes the fog this set itself: a scene given a fog of its own
    * (the bus journey's) is left alone.
    */
-  fitFogTo(camera: Camera, onFoot: boolean): void {
+  fitFogTo(camera: Camera, aloft: number): void {
     const fog = this.scene.fog;
     if (!(fog instanceof Fog) || fog !== this.fogSet) return;
     let near = this.fogBaseNear;
     let far = this.fogBaseFar;
-    if (!onFoot && this.fogClimbWeight > 0) {
+    const weight = this.fogClimbWeight * aloft;
+    if (weight > 0) {
       const e = camera.matrixWorld.elements;
       const haze = hazeForEye(Math.hypot(e[12] as number, (e[13] as number) - PLANET_CENTRE_WORLD_Y, e[14] as number));
-      near += Math.max(0, haze.near - near) * this.fogClimbWeight;
-      far += Math.max(0, haze.far - far) * this.fogClimbWeight;
+      near += Math.max(0, haze.near - near) * weight;
+      far += Math.max(0, haze.far - far) * weight;
     }
     fog.near = near;
     fog.far = far;
