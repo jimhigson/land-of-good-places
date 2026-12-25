@@ -18,7 +18,7 @@ import {
   LIFT_STAND_X,
   insideInterior,
 } from '../src/world/building/layout.ts';
-import { SLIDE_PLAN } from '../src/world/slide/plan.ts';
+import { ROOF_SLIDE_STEPS, stepsWalk } from '../src/world/slide/steps.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { bandContains } from '../src/world/tapSpacing.ts';
@@ -314,30 +314,33 @@ for (const floor of CASTLE_FLOORS) {
 // ---------------------------------------------------------------------------
 
 {
-  const x = floorX(CASTLE_ROOF, SLIDE_PLAN.entryX);
-  const z = floorZ(CASTLE_ROOF, SLIDE_PLAN.entryZ);
+  // Where she sits down on it: the platform at the top of its steps (`check:slide-steps` walks her there).
+  const top = stepsWalk(ROOF_SLIDE_STEPS).at(-1)!;
+  const x = floorX(CASTLE_ROOF, top.x);
+  const z = floorZ(CASTLE_ROOF, top.z);
   const where = castleFloorAt(x, z);
   if (where?.index !== CASTLE_ROOF.index) {
     fail(
-      `slide: the ginormous slide's boarding pad resolves to '${where?.name ?? 'nowhere'}', not ` +
+      `slide: the ginormous slide's boarding platform resolves to '${where?.name ?? 'nowhere'}', not ` +
         `to the roof garden. #380 makes the roof its launch point and calls that ` +
         `non-negotiable.`,
     );
   }
-  if (!insideInterior(SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ)) {
+  if (!insideInterior(top.x, top.z)) {
     fail(
-      `slide: the boarding pad at floor-local (${SLIDE_PLAN.entryX.toFixed(2)}, ` +
-        `${SLIDE_PLAN.entryZ.toFixed(2)}) is off the roof's plate — a child would have to stand ` +
+      `slide: the boarding platform at floor-local (${top.x.toFixed(2)}, ` +
+        `${top.z.toFixed(2)}) is off the roof's plate — a child would have to stand ` +
         `on thin air to board.`,
     );
   }
-  const ground = groundUnder(x, z, BUILDING_BASE_Y);
+  const platform = BUILDING_BASE_Y + top.y;
+  const ground = groundUnder(x, z, platform);
   if (ground === null) {
-    fail(`slide: nothing solid is under the boarding pad at (${x.toFixed(2)}, ${z.toFixed(2)}) for ${LOOK_DOWN} m.`);
-  } else if (Math.abs(ground - BUILDING_BASE_Y) > BUILDING_STEP_UP) {
+    fail(`slide: nothing solid is under the boarding platform at (${x.toFixed(2)}, ${z.toFixed(2)}) for ${LOOK_DOWN} m.`);
+  } else if (Math.abs(ground - platform) > 0.1) {
     fail(
-      `slide: the boarding pad's ground is ${ground.toFixed(3)} m, ` +
-        `${Math.abs(ground - BUILDING_BASE_Y).toFixed(3)} m off the roof's own floor.`,
+      `slide: the boarding platform's ground is ${ground.toFixed(3)} m, ` +
+        `${Math.abs(ground - platform).toFixed(3)} m off the top of the slide's steps.`,
     );
   }
 }
