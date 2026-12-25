@@ -89,6 +89,7 @@ import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
 import { FAST_COASTER_PART } from './fastCoaster/part';
+import { LOG_FLUME_PART } from './flume/part';
 import type { ThrillRideSystem } from './thrillRide/types';
 import { FireworksShow } from './fireworks/FireworksShow';
 import { findPicnicSite } from './fireworks/site';
@@ -1299,15 +1300,27 @@ export class World implements GameSystem {
   }
 
   private buildThrillRides(): readonly ThrillRideSystem[] {
-    const part = FAST_COASTER_PART.loaded;
-    if (!part) {
+    const coaster = FAST_COASTER_PART.loaded;
+    const flume = LOG_FLUME_PART.loaded;
+    if (!coaster || !flume) {
+      const missing = [FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => !part.loaded).map((part) => part.name);
       throw new Error(
-        `World: ${FAST_COASTER_PART.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
-          'and a headless build provides it (scripts/lib/eagerInteriors.mts)',
+        `World: ${missing.join(' and ')} not loaded — main.ts's loadGame() fetches them with the game, ` +
+          'and a headless build provides them (scripts/lib/eagerInteriors.mts)',
       );
     }
-    this.anchorPlots.setPlaceholderVisible('fastCoaster', false);
-    return [part.createFastCoaster(this.physics)];
+    const built = {
+      fastCoaster: coaster.createFastCoaster(this.physics),
+      logFlume: flume.createLogFlume(this.physics),
+    } as const;
+    const rides: ThrillRideSystem[] = [];
+    for (const id of ['fastCoaster', 'logFlume'] as const) {
+      const ride = built[id];
+      if (!ride) continue;
+      this.anchorPlots.setPlaceholderVisible(id, false);
+      rides.push(ride);
+    }
+    return rides;
   }
 
   private thrillRide(name: string): ThrillRideSystem | undefined {
@@ -1326,7 +1339,8 @@ export class World implements GameSystem {
     ['hotAirBalloonJump', () => this.balloon?.requestBoard({ jumpWhenHigh: true }) ?? false],
     // The fireworks have no booth either: `/fireworks`, and `/picnic` beside the bench they are watched from.
     ['fireworks', () => this.fireworks?.requestWatch() ?? false],
-    // The rollercoaster's deep link, `/rollercoaster`.
+    // The rollercoaster's and the log flume's deep links, `/rollercoaster` and `/log-flume`.
+    ['logFlume', () => this.thrillRide('logFlume')?.requestBoard() ?? false],
     ['fastCoaster', () => this.thrillRide('fastCoaster')?.requestBoard() ?? false],
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
   ]);

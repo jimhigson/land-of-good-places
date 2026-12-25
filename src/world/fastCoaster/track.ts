@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
-  Group,
   Matrix4,
   Mesh,
   Quaternion,
@@ -13,7 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
-import { groundUnder } from '../thrillRide/frame';
+import type { RidePlace } from '../thrillRide/frame';
 import type { CoursePose } from '../thrillRide/types';
 import { FAST_CIRCUIT, FAST_LENGTH, FAST_STATION_LANE } from './circuit';
 import { FAST_COURSE } from './course';
@@ -217,15 +216,15 @@ function bar(a: Vector3, b: Vector3, top: number, foot: number): BufferGeometry 
   return geometry;
 }
 
-/** The track and its supports, drawn into the ride's frame and solid as drawn. */
-export function buildTrack(physics: Physics, frame: Group): { readonly supports: readonly FastSupport[] } {
+/** The track and its supports, drawn flat for {@link RidePlace.curve} to curve, and solid as then drawn. */
+export function buildTrack(physics: Physics, place: RidePlace): { readonly supports: readonly FastSupport[] } {
   const running = merged([
     tube(FAST_GAUGE / 2, -FAST_RAIL_RADIUS, FAST_RAIL_RADIUS),
     tube(-FAST_GAUGE / 2, -FAST_RAIL_RADIUS, FAST_RAIL_RADIUS),
   ]);
   const rails = new Mesh(running, toonMaterial(PALETTE.keebBoingMetal));
   const spine = new Mesh(merged([tube(0, -FAST_SPINE_DROP - 0.06, FAST_SPINE_RADIUS), ties()]), toonMaterial(PALETTE.markerPink));
-  const supports = planSupports((x, z) => groundUnder(frame, x, z));
+  const supports = planSupports((x, z) => place.ground(x, z));
   const posts = supports.map(({ foot, head, spine: to }) => {
     const sunk = foot.clone().setY(foot.y - 0.4);
     const parts = [bar(sunk, head, POST, FOOT)];
@@ -239,7 +238,7 @@ export function buildTrack(physics: Physics, frame: Group): { readonly supports:
   for (const mesh of [rails, spine, legs]) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    frame.add(mesh);
+    place.flat.add(mesh);
     physics.solid(mesh, 'mesh', mesh.name);
   }
   return { supports };

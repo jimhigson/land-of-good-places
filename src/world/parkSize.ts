@@ -12,7 +12,7 @@ import { CLAIMED_GROUND } from './plotRadii';
 /** The ground the attractions claimed in the park of 25 Dec 2026, m²: the fullness every later park keeps. */
 const CLAIMED_AT_REFERENCE = 7263.929878928814;
 /** That park's growth over the garden's first size (√1.085, to fit the Reptile House). */
-const GROWTH_AT_REFERENCE = 1.0416;
+export const GROWTH_AT_REFERENCE = 1.0416;
 
 /**
  * **How much the park has grown** on its first size, as a length: the area

@@ -1,5 +1,5 @@
 import type { Physics } from '../../physics/Physics';
-import { groundUnder, rideFrame } from '../thrillRide/frame';
+import { RidePlace } from '../thrillRide/frame';
 import { buildStation } from '../thrillRide/station';
 import { ThrillRide } from '../thrillRide/ThrillRide';
 import type { RideShot, ThrillRideSystem } from '../thrillRide/types';
@@ -43,32 +43,31 @@ export const FAST_SHOTS: readonly RideShot[] = [
 /** The fast coaster, standing on its plot. */
 export function createFastCoaster(physics: Physics): ThrillRideSystem {
   return physics.ownedBy('fast coaster', () => {
-    const frame = rideFrame(FAST_COASTER_PLOT_ID, FAST_PLOT_CENTRE);
-    buildTrack(physics, frame);
+    const place = new RidePlace(FAST_COASTER_PLOT_ID, FAST_PLOT_CENTRE);
+    buildTrack(physics, place);
     const station = buildStation(
       physics,
-      frame,
+      place,
       {
         deckY: FAST_STATION_HEIGHT + FAST_DECK_RISE,
         edgeZ: FAST_STATION_LANE + FAST_CAR_HALF_WIDTH + FAST_DECK_GAP,
         depth: FAST_DECK_DEPTH,
         half: FAST_DECK_HALF,
       },
-      (x, z) => groundUnder(frame, x, z),
       'fastCoaster',
     );
     const cars = Array.from({ length: FAST_CARS }, (_, i) => {
       const car = createFastCar(i === 0);
       car.name = `fastCoaster:car-${i}`;
-      frame.add(car);
       return car;
     });
+    place.curve();
     // Hers on the platform's side, her pet's beside her.
     const seats = cars.flatMap((_, car) => [-1, 1].map((side) => ({ car, x: side * FAST_SEAT_X, y: FAST_FEET, z: FAST_SEAT_Z })));
     return new ThrillRide({
       name: 'fastCoaster',
       title: 'Rollercoaster',
-      frame,
+      place,
       course: FAST_COURSE,
       cars,
       pitch: FAST_CAR_PITCH,

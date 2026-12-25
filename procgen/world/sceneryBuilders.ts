@@ -1,3 +1,4 @@
+import { GROWTH_AT_REFERENCE, PARK_GROWTH } from '../../src/world/parkSize';
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { Vector3 } from 'three';
 import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
@@ -191,7 +192,13 @@ const BUSH_MOVE_SALT = 0xb0511e ^ PARK_SEED;
  * trees above the floor of 24 that `theParkIsFurnished` holds.
  */
 const TREE_CANDIDATES_PER_M2 = 0.1;
-const BUSH_BUDGET = 4200;
+/**
+ * 4200 throws on the ground the park had when that was measured, and as many
+ * to the square metre however far its attractions have grown it (#1073): a
+ * fixed count thins the bushes out over a bigger lawn (375 clumps on 3317 m²
+ * of legal ground, 0.113 to the metre against the 0.15 the park is held to).
+ */
+const BUSH_BUDGET = Math.round(4200 * (PARK_GROWTH / GROWTH_AT_REFERENCE) ** 2);
 
 /**
  * **What the tree scatter did — for measurement only.** Nothing in the game

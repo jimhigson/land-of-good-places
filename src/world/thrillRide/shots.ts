@@ -1,6 +1,8 @@
 import { PerspectiveCamera, Quaternion, Vector3, type Object3D } from 'three';
 import { fitCameraToViewport, RideCamera, type EyeOffset } from '../../core/RideCamera';
 import { damp } from '../../core/mathUtils';
+import { upAt } from '../terrain';
+import type { RidePlace } from './frame';
 import type { RideShot, ShotView } from './types';
 
 /**
@@ -42,8 +44,8 @@ export interface ShotSubject {
   /** In the car's own frame: where the `her` camera is bolted, and what it looks at. */
   readonly herEye: readonly [number, number, number];
   readonly herAim: readonly [number, number, number];
-  /** The ride's own frame, which outside eyes are given in. */
-  readonly frame: Object3D;
+  /** Where the ride stands: outside eyes are given as designed. */
+  readonly place: RidePlace;
 }
 
 export class RideShots {
@@ -116,11 +118,10 @@ export class RideShots {
       camera.lookAt(this.aim);
       fov = HER_FOV;
     } else {
-      subject.frame.updateWorldMatrix(true, false);
       subject.car.updateWorldMatrix(true, false);
-      subject.frame.localToWorld(camera.position.fromArray(now.eye ?? [0, 5, 0]));
+      subject.place.world(this.at.fromArray(now.eye ?? [0, 5, 0]), camera.position);
       subject.car.localToWorld(this.aim.set(0, 0.8, -1.5));
-      this.up.set(0, 1, 0).applyQuaternion(subject.frame.getWorldQuaternion(this.turn));
+      upAt(camera.position.x, camera.position.y, camera.position.z, this.up);
       camera.up.copy(this.up);
       camera.lookAt(this.aim);
       const away = this.at.subVectors(this.aim, camera.position).length();

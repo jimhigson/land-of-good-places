@@ -5,6 +5,8 @@ import { KID_EYE_HEIGHT, KID_HIP_HEIGHT } from '../../art/models/kid';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
 import { RideShots } from './shots';
+import { keepRigidOnSphere } from '../geo/warp';
+import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
 import type { CoursePose, RideCourse, RideShot, ShotCut, ThrillRideSystem } from './types';
 
@@ -20,10 +22,10 @@ export interface ThrillRideOptions {
   readonly name: string;
   /** "Rollercoaster": the chip reads "Ride Rollercoaster". */
   readonly title: string;
-  /** The ride's own frame (`frame.ts`); everything of it is drawn in here. */
-  readonly frame: Group;
+  readonly place: RidePlace;
+  /** As designed; the ride curves it with the ground. */
   readonly course: RideCourse;
-  /** The cars, first to last, already in {@link frame}, and metres from one to the next. */
+  /** The cars, first to last, and metres from one to the next. */
   readonly cars: readonly Group[];
   readonly pitch: number;
   /** Hers first, then her pet's beside her, then everyone else's. */
@@ -57,6 +59,7 @@ export class ThrillRide implements ThrillRideSystem {
   onCut: ShotCut | null = null;
 
   private readonly options: ThrillRideOptions;
+  private readonly course: RideCourse;
   private player: Player | null = null;
   private riding = false;
   /** Seconds into the lap, or null standing in the station. */
@@ -70,9 +73,10 @@ export class ThrillRide implements ThrillRideSystem {
   constructor(options: ThrillRideOptions) {
     this.options = options;
     this.name = options.name;
-    // The plot's own piece: the frame hangs in it.
-    this.group = (options.frame.parent ?? options.frame) as Group;
-    this.group.name = options.name;
+    this.group = options.place.root;
+    this.course = options.place.curvedCourse(options.course);
+    // Whole on the track, wherever they are on it: never curved with what stands still.
+    for (const car of options.cars) this.group.add(keepRigidOnSphere(car));
     const seat = options.seats[0]!;
     const car = options.cars[seat.car]!;
     // A camera looks down its own −Z and a car goes along its +Z.
@@ -86,7 +90,7 @@ export class ThrillRide implements ThrillRideSystem {
       car,
       herEye: options.herEye,
       herAim: [seat.x * 0.45, seat.y + KID_EYE_HEIGHT * 0.82, seat.z],
-      frame: options.frame,
+      place: options.place,
     });
     this.place(0);
   }
@@ -105,7 +109,7 @@ export class ThrillRide implements ThrillRideSystem {
 
   /** How far round the course the middle of the train is, metres. */
   get along(): number {
-    return this.lap === null ? 0 : this.options.course.distanceAt(this.lap);
+    return this.lap === null ? 0 : this.course.distanceAt(this.lap);
   }
 
   /** Puts the train at a moment of its lap — for a check or a picture. */
@@ -127,17 +131,17 @@ export class ThrillRide implements ThrillRideSystem {
   }
 
   tops(): readonly Vector3[] {
-    const { course, frame } = this.options;
+    const { course, group } = this;
     const out: Vector3[] = [];
     for (let d = 0; d < course.length; d += 2) {
       course.poseAt(d, this.pose);
-      out.push(frame.localToWorld(this.pose.position.clone().add(this.at.set(0, 2.4, 0).applyQuaternion(this.pose.turn))));
+      out.push(group.localToWorld(this.pose.position.clone().add(this.at.set(0, 2.4, 0).applyQuaternion(this.pose.turn))));
     }
     return out;
   }
 
   private world(local: Vector3, into: Vector3): Vector3 {
-    return this.options.frame.localToWorld(into.copy(local));
+    return this.options.place.world(local, into);
   }
 
   private readonly holder: RideHolder = {
@@ -170,8 +174,8 @@ export class ThrillRide implements ThrillRideSystem {
   private onPlatform(): boolean {
     const player = this.player;
     if (!player || player.riding) return false;
-    const { station, frame } = this.options;
-    const local = frame.worldToLocal(this.at.copy(player.position));
+    const { station, place } = this.options;
+    const local = place.design(player.position, this.at);
     return local.y > station.deckY - 0.5 && station.onDeck(local.x, local.z);
   }
 
@@ -209,7 +213,7 @@ export class ThrillRide implements ThrillRideSystem {
     if (!player || player.riding) return false;
     if (!this.onPlatform()) {
       const spot = this.world(this.options.station.enter, this.at);
-      player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.options.frame.getWorldQuaternion(this.turn)) + Math.PI);
+      player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);
     }
     // Asked for by name: the train is brought in for her.
     this.lap = null;
@@ -241,14 +245,15 @@ export class ThrillRide implements ThrillRideSystem {
     this.riding = false;
     this.options.sound?.stop();
     const spot = this.world(this.options.station.leave, this.at);
-    const facing = this.yawOf(this.options.frame.getWorldQuaternion(this.turn));
+    const facing = this.yawOf(this.group.getWorldQuaternion(this.turn));
     this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });
     this.onRideChange?.(false);
   }
 
   /** The cars, with the train's middle `distance` round the course. */
   private place(distance: number): void {
-    const { cars, pitch, course } = this.options;
+    const { cars, pitch } = this.options;
+    const { course } = this;
     const lead = ((cars.length - 1) * pitch) / 2;
     cars.forEach((car, i) => {
       course.poseAt(distance + lead - i * pitch, this.pose);
@@ -270,7 +275,7 @@ export class ThrillRide implements ThrillRideSystem {
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
-    const { course } = this.options;
+    const { course } = this;
     if (this.lap === null) {
       this.stood += dt;
       if (this.stood >= (this.riding ? HER_WAIT : EMPTY_WAIT) && (this.riding || !this.onPlatform())) this.lap = 0;
