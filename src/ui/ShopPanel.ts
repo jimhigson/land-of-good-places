@@ -1,5 +1,5 @@
 import { hexToCss } from '../core/palette';
-import { shopWords } from '../state/wording';
+import { petWords, shopWords, type ShopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
 import type { IconName } from '../core/icons';
 import { iconSvg } from '../core/icons';
@@ -49,6 +49,8 @@ export interface ShopPanelItem {
   readonly price: number;
   /** False for the rainbow floss when it is not being spun today. */
   readonly available: boolean;
+  /** A pet, which is asked to join her rather than collected. */
+  readonly pet: boolean;
 }
 
 /** An egg, or what hatched out of one — {@link ShopPanel.showSurprise}. */
@@ -196,7 +198,7 @@ export class ShopPanel {
     // mode, and a grown-up can change the mode between two visits to a shop.
     const words = shopWords();
     this.hint.innerHTML =
-      `Press <b>${words.verb}</b> and it is yours — as many as you like! · ` +
+      (content.items.every((item) => item.pet) ? 'Ask one to come with you! · ' : `Press <b>${words.verb}</b> and it is yours — as many as you like! · `) +
       '<kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Esc</kbd> close';
 
     this.open = true;
@@ -326,7 +328,7 @@ export class ShopPanel {
   // -------------------------------------------------------------- internals
 
   private buildRow(item: ShopPanelItem): Row {
-    const words = shopWords();
+    const words = wordsFor(item);
 
     const root = document.createElement('div');
     root.className = 'shop-item';
@@ -368,7 +370,9 @@ export class ShopPanel {
     buy.setAttribute(
       'aria-label',
       item.available
-        ? `${words.verb} ${item.displayName}`
+        ? item.pet
+          ? `Invite ${item.displayName} to join`
+          : `${words.verb} ${item.displayName}`
         : `${item.displayName} is ${words.unavailable}`,
     );
     const label = document.createElement('span');
@@ -439,6 +443,11 @@ export class ShopPanel {
   }
 }
 
+/** The words on one row's button. */
+function wordsFor(item: ShopPanelItem): ShopWords {
+  return item.pet ? petWords() : shopWords();
+}
+
 function setBuyLabel(row: Row, justBought: boolean): void {
   if (!row.item.available) {
     row.label.textContent = 'Not today…';
@@ -447,7 +456,7 @@ function setBuyLabel(row: Row, justBought: boolean): void {
   if (justBought) {
     row.label.textContent = '✓ Yours!';
   } else {
-    const words = shopWords();
+    const words = wordsFor(row.item);
     row.label.innerHTML = `${iconSvg(words.glyph)} ${words.buttonLabel}`;
   }
   row.buy.dataset.bought = justBought ? 'true' : 'false';

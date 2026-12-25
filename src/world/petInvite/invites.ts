@@ -85,10 +85,14 @@ export const PET_INVITE = chunkPart<typeof InviteSceneModule>('asking a pet to j
 /** The word on the button, wherever the pet is. */
 export const INVITE_LABEL = 'Invite to join';
 
+/** Seconds of play before the scene is fetched. */
+const FETCH_AFTER = 5;
+
 export class PetInvites {
   private readonly stage: InviteStage;
   private scene: InviteSceneModule.InviteScene | null = null;
   private asked = false;
+  private fetched = false;
 
   constructor(stage: InviteStage) {
     this.stage = stage;
@@ -142,6 +146,11 @@ export class PetInvites {
 
   /** One frame, after everything else has moved. */
   update(dt: number, elapsed: number): void {
+    // Here before she can have walked to a pet, and not part of the boot.
+    if (!this.fetched && elapsed > FETCH_AFTER) {
+      this.fetched = true;
+      this.prefetch();
+    }
     if (!this.scene || this.scene.update(dt, elapsed)) return;
     this.scene = null;
     this.asked = false;

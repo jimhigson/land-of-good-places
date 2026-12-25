@@ -9,24 +9,25 @@ import { gameStore } from '../state';
 import type { ManagedLabel } from '../ui/LabelManager';
 import { SpeechBubble } from '../ui/SpeechBubble';
 import { FOUNTAIN_RIM_RADIUS, type Fountain } from './Fountain';
-import { ANNOUNCE_SECONDS, CATCH_KEEP_RADIUS, CATCH_OFFER_RADIUS, LATE_TAP_SECONDS, type CatchRun } from './building/WildPets';
+import { ANNOUNCE_SECONDS, INVITE_KEEP_RADIUS, INVITE_OFFER_RADIUS, helloFrom } from './building/WildPets';
 import { ownsAxolotl } from './building/shops/axolotlPet';
 import type { FountainAxolotl } from './fountainAxolotl';
 import { pressZone, type InteractZone } from './interact';
 import { FOUNTAIN_AXOLOTL } from './interiors';
+import { INVITE_LABEL, type PetGuest } from './petInvite/invites';
 
 /**
- * **Whether there is an axolotl in the fountain, and "Catch it!"** (#1070) — the
+ * **Whether there is an axolotl in the fountain, and "Invite to join"** (#1070) — the
  * small part the boot carries. The swimming is `fountainAxolotl.ts` and the body
  * `art/models/axolotlPet.ts`, both fetched when she comes near and has not
- * caught it.
+ * got it.
  *
- * There is one, as there is one Keeb-Kerb: caught, the fountain is empty.
+ * There is one, as there is one Keeb-Kerb: once it is hers, the fountain is empty.
  */
 
 /** Fetched when she is this near the fountain, metres: a good few seconds' walk before it can be made out. */
 const FETCH_WITHIN = 60;
-/** "a wild Axolotl appears!" comes up this near, and again only once she has been this far. */
+/** Its hello comes up this near, and again only once she has been this far. */
 const ANNOUNCE_WITHIN = 13;
 const ANNOUNCE_AGAIN = 30;
 const ZONE_ID = 'wildPet:axolotl';
@@ -34,8 +35,8 @@ const ZONE_ID = 'wildPet:axolotl';
 export class FountainAxolotlHome {
   /** Stands on the fountain's centre and leans as it leans. */
   readonly root = new Group();
-  /** `Game`'s: how a press runs her to the rim, as for every wild pet. */
-  catchRun: CatchRun | null = null;
+  /** `Game`'s: how a press asks it to join her (`PetInvites.ask`). */
+  invite: ((guest: PetGuest) => boolean) | null = null;
 
   private readonly fountain: Fountain;
   private readonly camera: IsoCamera;
@@ -79,30 +80,25 @@ export class FountainAxolotlHome {
     if (!this.swimmer) {
       if (away < FETCH_WITHIN) this.moveIn();
       if (!this.swimmer) return;
-    } else if (this.swimmer.catchable && ownsAxolotl(gameStore.get())) {
+    } else if (this.swimmer.free && ownsAxolotl(gameStore.get())) {
       // Hers by some other way.
       this.moveOut();
       return;
     }
-    this.swimmer.catchRun = this.catchRun;
-    if (this.swimmer.update(dt, elapsed, this.player)) {
+    if (this.swimmer.gone) {
       this.moveOut();
       return;
     }
+    this.swimmer.update(dt, elapsed, this.player);
     this.announce(dt, away);
   }
 
-  /** The park is not drawn: she has gone indoors or up on a ride. */
-  passUnseen(): void {
-    this.swimmer?.letGo();
-  }
-
-  /** The same offer every wild pet makes (`WildPets.interactZones`), over the one that is here. */
+  /** The same offer every pet makes (`WildPets.interactZones`), over the one that is here. */
   interactZones(): InteractZone[] {
     const swimmer = this.swimmer;
-    if (!swimmer?.catchable) return [];
+    if (!swimmer?.free) return [];
     const { x, y, z } = swimmer.worldOf(this.where);
-    this.offered = Math.hypot(x - this.player.x, z - this.player.z) <= (this.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS);
+    this.offered = Math.hypot(x - this.player.x, z - this.player.z) <= (this.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
     return [
       pressZone(
         {
@@ -114,16 +110,28 @@ export class FountainAxolotlHome {
           pickRadius: 1.5,
           standX: x,
           standZ: z,
-          standRadius: this.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS,
+          standRadius: this.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
           selectRank: 1,
-          lateTapSeconds: LATE_TAP_SECONDS,
           highlight: { object: swimmer.body },
         },
-        () => swimmer.beginCatch(),
+        () => this.ask(swimmer),
         'hand',
-        'Catch it!',
+        INVITE_LABEL,
       ),
     ];
+  }
+
+  private ask(swimmer: FountainAxolotl): void {
+    // Never a second one from two presses (#871).
+    if (!swimmer.free || ownsAxolotl(gameStore.get())) return;
+    const guest = swimmer.ask();
+    if (this.invite) this.invite(guest);
+    else {
+      gameStore.invitePet(guest.spec);
+      gameStore.petArrived();
+      guest.home?.leave();
+      guest.handle.dispose?.();
+    }
   }
 
   /** `/axolotl`: stood by the fountain, on the camera's side of it, looking in. */
@@ -170,7 +178,7 @@ export class FountainAxolotlHome {
     this.bubble.setText(null);
   }
 
-  /** *"a wild Axolotl appears!"*, over it, the first time she comes near. */
+  /** Its hello, over it, the first time she comes near. */
   private announce(dt: number, away: number): void {
     const swimmer = this.swimmer;
     if (!swimmer) return;
@@ -178,11 +186,11 @@ export class FountainAxolotlHome {
     if (!this.announced && away < ANNOUNCE_WITHIN) {
       this.announced = true;
       this.announceLeft = ANNOUNCE_SECONDS;
-      this.bubble.setText(`a wild ${AXOLOTL_DISPLAY_NAME} appears!`);
+      this.bubble.setText(helloFrom(AXOLOTL_DISPLAY_NAME));
     }
     if (this.announceLeft <= 0) return;
     this.announceLeft -= dt;
-    if (this.announceLeft <= 0 || !swimmer.catchable) {
+    if (this.announceLeft <= 0 || !swimmer.free) {
       this.announceLeft = 0;
       this.bubble.setText(null);
       return;

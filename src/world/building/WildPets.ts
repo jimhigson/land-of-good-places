@@ -1,6 +1,5 @@
 import { Group, Vector3 } from 'three';
-import { Rng } from '../../core/mathUtils';
-import { PLAYER_MAX_SPEED } from '../../core/constants';
+import { Rng, turnTowards } from '../../core/mathUtils';
 import { createPet, PET_RENDER_HEIGHT, type PetKind } from '../../art/models/pets';
 import { dressForSeason } from '../../art/models/petClothes';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../art/models/ripika';
@@ -12,6 +11,7 @@ import { PALETTE } from '../../core/palette';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
+import { INVITE_LABEL, type PetGuest } from '../petInvite/invites';
 import { shopItem } from './shops/catalogue';
 import { AXOLOTL_PET } from './shops/axolotlPet';
 import { KEEB_KERB_PET } from './shops/keebKerbPet';
@@ -19,189 +19,73 @@ import { gameStore } from '../../state';
 import type { Burrow } from './roofMeadow';
 
 /**
- * **Wild pets in the roof garden's long grass** (issue #406).
+ * **Pets living about the place** (#406): the roof garden's long grass, and the
+ * arcade's Keeb-Kerb.
  *
- * Jim, 30 August 2026: *"there should be wild animals of the same kinds as you
- * can have for pets roaming in the long grass. It should be possible to catch
- * them, which makes them your pet."*
- *
- * The roof has been reported sparse three times, and answered twice with more
- * scenery — after which QA's verdict was *"more objects is closer than a
- * garden"*, and #403's engineer, having halved the floor plate, still called it
- * *"a flat lilac plain with benches"*. Scenery is not the answer. **Something
- * alive that runs away from you** is a reason to cross the roof, and catching
- * one is a reason to come back.
+ * Jim, 30 August 2026, asked for animals *"of the same kinds as you can have
+ * for pets roaming in the long grass"* that become hers. They were a chase until
+ * 25 December 2026: *"Now let's make all pets collected non-forcefully- the
+ * player asks them 'do you want to be my pet?' Then they nod."* (#1085). So they
+ * potter about, stop to look at her, and never run from her; "Invite to join" is
+ * up whenever she is near one, and pressing it hands the animal to the scene
+ * every pet is asked in (`world/petInvite/`).
  *
  * ## One definition, all the way through
  *
- * A wild bunny is `createPet('bunny')` — the identical factory the shop pen,
- * the parade and the hotel bed use. Catching one grants that species' own
- * catalogue entry, so **the pet she catches is the pet she owns**, not a
- * lookalike built from a second description. That rule is why `petBlob.ts`
- * exists to be deleted, and it is the most-cited bug class in this repo.
- *
- * The one creature with a wild *variant* is RiPika, and even she is not an
- * exception: she is the same `createRipika()` with a different
- * {@link WILD_RIPIKA_PALETTE} passed to it — one option on one function, not a
- * second body. Without that a caught wild RiPika would be a second identical
- * yellow mouse trailing the one every player already starts with, which reads
- * as a bug however legal it is.
+ * A bunny here is `createPet('bunny')`, the factory the shop pen, the parade and
+ * the hotel bed use, and it grants that species' own catalogue entry: **the pet
+ * she asks is the pet she owns**. The one with a colour of its own is RiPika:
+ * the same `createRipika()` with {@link WILD_RIPIKA_PALETTE}, so she is not a
+ * second identical yellow mouse behind the one every player starts with.
  *
  * ## Burrows, and why the population never empties or fills
  *
- * A creature pops out of a burrow, roams for a while, then crosses to a
- * **different** burrow and is gone. New ones emerge behind it. The roof is
- * never empty on a second visit and never silts up with animals nobody caught
- * — the same self-cleaning shape `world/Flowers.ts` uses for the meadow, which
- * is the system this one is modelled on throughout.
- *
- * ## The chase, and why she cannot lose
- *
- * Jim: *"no failure except you have to catch it and they scamper away quite
- * quickly with speeds not being constant and also run away from the player at
- * something like 80% chance when choosing their next destination."*
- *
- * So the difficulty is the chase and there is no fail state. Three things make
- * that literally true rather than nominally:
- *
- * 1. **Its average speed is under half hers.** {@link BURST_SPEED} is 6.5 m/s
- *    against her {@link PLAYER_MAX_SPEED} of 7.4 — genuinely quick, and quicker
- *    than she is for a second at a time — but it bursts, cruises and *stops*,
- *    averaging around 3.4. She closes on it every time she gives chase, without
- *    ever having to sprint.
- * 2. **The 80% is spent at destination-choice time, not per frame.** It is a
- *    property of where it decides to go, not a force shoving it away from her,
- *    so it sometimes doubles back across her path — which is where a
- *    six-year-old gets her opening. A per-frame flee force would be an
- *    unwinnable wall.
- * 3. **It never begins a dive while she is within {@link SAFE_DIVE_RANGE}.**
- *    While she is chasing, it cannot leave. Closing distance is *always*
- *    progress, so the one way the chase could genuinely be lost — the thing
- *    vanishing down a hole just as she arrives — cannot happen.
- *
- * ## Catching it: near is enough (Jim, 20 December 2026)
- *
- * *"It is too difficult to catch the wild pets. The option to catch them only
- * appears occasionally, and when tapping it on a phone, it is usually too
- * late. It should be much easier so that any time you are near one you have
- * the option to catch it, and so long as you are quite close, your player
- * moves quickly towards it and catches it."*
- *
- * It was a 2.2 m reach on a creature that bolts at 6.5 m/s: the chip came up
- * for a fraction of a second at a time, and a press that arrived after the
- * creature had moved on walked her to where it *had* been and did nothing. So:
- *
- * 1. **"Catch it!" is up whenever she is near one** — within
- *    {@link CATCH_OFFER_RADIUS} on the ground, and held until it is beyond
- *    {@link CATCH_KEEP_RADIUS}, so it does not flicker at the edge. It
- *    outranks the things round it (`selectRank`), so being near a creature is
- *    enough on its own; the nearest one is offered (`Selection.pickNearby`'s
- *    own hysteresis between two).
- * 2. **Pressing it always catches.** The creature stops and turns to look at
- *    her, and she runs to it at her full walk ({@link CatchRun}, `Game`'s, on her
- *    ordinary walk with her hands off the controls); she has it the moment she
- *    is within {@link GRAB_RADIUS}, or when the run ends however it ends, or
- *    after {@link CHASE_SECONDS} at the most. No outcome of a press near one is
- *    "nothing happened".
- * 3. **A press a moment late still counts** — `lateTapSeconds` on the zone,
- *    which `ui/ActionChips.ts` honours: a chip that has just faded is still
- *    the creature it was showing for half a second.
- *
- * It is still a chase — they surface, bolt and wander off — but the chase is
- * getting near, not the last centimetre or a tap timed to the frame.
+ * A creature pops out of a burrow, potters for a while, then crosses to a
+ * **different** burrow and is gone; new ones come up behind it. The roof is
+ * never empty on a second visit and never fills with animals nobody asked. None
+ * goes down while she is within {@link SAFE_DIVE_RANGE}, so walking up to one is
+ * always progress.
  */
 
 /**
- * **How `WildPets` runs her to a creature she pressed "Catch it!" on** —
- * `Game`'s, installed on {@link WildPets.catchRun}, because the walk is
- * `TapNavigator`'s and this class is given only a camera.
- *
- * Absent (the unit tests, which have no player), a press catches at once: the
- * run is how a catch *looks*, never whether it happens.
- */
-export interface CatchRun {
-  /**
-   * Run her to (x, z), world metres, on the floor she is standing on, at her
-   * full tap-walk speed and with her hands off the controls until it ends. `done` is told
-   * once, however it ends. False if no run could start (she is riding, or the
-   * game is already walking her somewhere), and then `done` is never told.
-   */
-  start(x: number, z: number, done: () => void): boolean;
-  /** Ends the run where she stands — she is there. Only ever called while one of ours is going. */
-  stop(): void;
-}
-
-/**
- * How near she must come for "Catch it!" to come up, metres on the ground,
+ * How near she must come for "Invite to join" to come up, metres on the ground,
  * from her to the creature. Jim: *"any time you are near one"* — about a
  * dozen of her strides, a comfortable "that one!" distance on a phone.
  */
-export const CATCH_OFFER_RADIUS = 7;
+export const INVITE_OFFER_RADIUS = 7;
 
 /**
  * How far she may then be before it goes again: further than
- * {@link CATCH_OFFER_RADIUS}, so a creature trotting about at the edge of her
+ * {@link INVITE_OFFER_RADIUS}, so a creature trotting about at the edge of her
  * reach does not blink the chip on and off. Inside {@link SAFE_DIVE_RANGE},
  * so a creature whose chip is up never goes down a hole.
  */
-export const CATCH_KEEP_RADIUS = 8.5;
+export const INVITE_KEEP_RADIUS = 8.5;
 
-/**
- * Centre to centre, how near the run has to bring her for it to be hers —
- * her body (`PLAYER_RADIUS`, 0.62 m) touching a pet's, give or take. She
- * catches it as she reaches it rather than having to stop on top of it.
- */
-const GRAB_RADIUS = 1.3;
+/** How fast it potters, metres a second: well under her walk, so she catches it up in a few steps. */
+const POTTER_SPEED = 1.9;
 
-/**
- * The longest a run may take before she has it anyway. A run of
- * {@link CATCH_KEEP_RADIUS} at her 7.4 m/s walk is about a second; this is the
- * backstop for a run that something knee-high has slowed, so a press near
- * one never ends in nothing.
- */
-export const CHASE_SECONDS = 2;
+/** Seconds it potters for, and how long it then stops to look about: at her, if she is near. */
+const POTTER_SECONDS = [1, 2.4] as const;
+const PAUSE_SECONDS = [0.9, 2.2] as const;
 
-/**
- * Seconds a "Catch it!" that has just gone still catches the creature it was
- * showing for — the tap that was already on its way down when it faded.
- */
-export const LATE_TAP_SECONDS = 0.5;
+/** How fast it turns to look at her, radians a second, and how hard its legs go as it potters. */
+const LOOK_TURN = 5;
+const POTTER_STRIDE = 0.45;
 
-/**
- * Top speed of a bolt, in m/s, against the player's {@link PLAYER_MAX_SPEED}
- * of 7.4.
- *
- * Deliberately *just* under her walk. Faster than her and the chase is
- * unwinnable without sprinting; much slower and it is not a chase. At 6.5 it
- * outruns her for the length of a burst and then has to stop, which is what
- * "scamper away quite quickly" feels like from behind.
- */
-const BURST_SPEED = 6.5;
-
-/** Speed between bursts. A trot, not a stroll. */
-const CRUISE_SPEED = 3;
-
-/** Seconds a burst lasts, and how long it rests afterwards. The rest is what
- *  makes the average (~3.4 m/s) less than half her walk, and it is also the
- *  moment a child actually catches up. */
-const BURST_SECONDS = [0.5, 1.1] as const;
-const PAUSE_SECONDS = [0.45, 1.3] as const;
-
-/** Chance that a newly chosen destination is one that takes it *away* from
- *  her. Jim's number, and spent here — once, when it decides — rather than
- *  every frame. */
-const FLEE_CHANCE = 0.8;
+/** What it says as it appears. */
+export const helloFrom = (name: string): string => `Hello from ${name}!`;
 
 /** It will not go down a hole while she is this close. See the class doc — this
  *  is what makes "she cannot fail" true rather than nearly true. Never less
- *  than {@link CATCH_KEEP_RADIUS}: a creature with its chip up stays out. */
+ *  than {@link INVITE_KEEP_RADIUS}: a creature with its chip up stays out. */
 const SAFE_DIVE_RANGE = 9;
 
 /** Seconds it must be above ground before it may even think about leaving, so
  *  a creature can never surface and vanish before she has crossed the roof. */
 const TIME_ABOVE_GROUND = [35, 60] as const;
 
-/** Seconds between one leaving (or being caught) and the next surfacing. */
+/** Seconds between one leaving (or going with her) and the next surfacing. */
 const RESPAWN_DELAY = [3, 6] as const;
 
 /** Seconds before the first one surfaces on a roof nobody has lived yet. */
@@ -211,7 +95,7 @@ const FIRST_EMERGENCE = 1.5;
 const EMERGE_SECONDS = 0.55;
 const DIVE_SECONDS = 0.45;
 
-/** How long the "a wild X appears!" line stays up. */
+/** How long its hello stays up. */
 export const ANNOUNCE_SECONDS = 4;
 
 /** How far it may be from its destination and count as arrived. */
@@ -238,31 +122,27 @@ function catchUpSeconds(population: number): number {
 const CATCH_UP_STEP = 0.1;
 
 /**
- * The kinds that roam, and which catalogue entry catching one grants.
+ * The kinds that roam, and which catalogue entry each one is.
  *
  * All of them — Jim ruled that Trilla and RiPika are in. The map is the only
- * place a wild creature is tied to an ownable thing, so there is exactly one
- * answer to "what do I get for catching this?".
+ * place a creature here is tied to a thing she can have.
  */
 const CATALOGUE_FOR_KIND: Readonly<Record<PetKind, string>> = {
   bunny: 'pet.bunny',
   kitten: 'pet.kitten',
   mouse: 'pet.mouse',
   puff: 'pet.puff',
-  // The wild one is a *different colourway of the same factory*, so it gets its
-  // own catalogue entry — otherwise catching her would hand back the ordinary
-  // yellow RiPika and the wild colour would be a lie the moment she joined the
-  // parade.
+  // This one is a *different colourway of the same factory*, so it gets its
+  // own catalogue entry: the one that joins her is the colour she asked.
   ripika: 'pet.ripikaWild',
   keebKerb: KEEB_KERB_PET.id,
   axolotl: AXOLOTL_PET.id,
 };
 
 /**
- * **Where wild ones live, and who.** The roof garden's long grass is one
+ * **Where they live, and who.** The roof garden's long grass is one
  * habitat (`roofWildlife.ts`); the arcade's room is the other
- * (`world/arcade/wildKeebKerb.ts`). Everything about the chase — the bursts,
- * the 80% flee, the catch radius, "Catch it!" — is this class's, and is the
+ * (`world/arcade/wildKeebKerb.ts`). How they behave is this class's, and is the
  * same in both: a habitat only says where they may be and who comes.
  *
  * Coordinates are **habitat-local**: the cells, the burrows and a creature's
@@ -325,16 +205,14 @@ interface WildOne {
   destZ: number;
   /** The hole it is heading for, once it has decided to leave. */
   target: Burrow | null;
-  /** Current speed, and how long the current burst/pause has left. */
+  /** Pottering, or stopped, and for how much longer. */
   speed: number;
   spurt: number;
   walkPhase: number;
-  /** How far any of it reaches from its axis, standing or bolting ({@link planRadius}): what a run must leave room for. */
+  /** How far any of it reaches from its axis, standing or running ({@link planRadius}): what a run must leave room for. */
   readonly radius: number;
-  /** "Catch it!" is up over it: in {@link CATCH_OFFER_RADIUS}, and not yet out of {@link CATCH_KEEP_RADIUS}. */
+  /** "Invite to join" is up over it: in {@link INVITE_OFFER_RADIUS}, and not yet out of {@link INVITE_KEEP_RADIUS}. */
   offered: boolean;
-  /** She pressed "Catch it!" and is running to it: it stands still and watches her come. */
-  held: boolean;
 }
 
 export class WildPets {
@@ -353,10 +231,10 @@ export class WildPets {
   private readonly cells: readonly { readonly x: number; readonly z: number }[];
   private readonly live: WildOne[] = [];
   /**
-   * "a wild bunny appears!" — over the creature, and the same item as its
-   * catch chip (`wildPet:<uid>`), so the two are never both drawn over it. It
+   * "Hello from Bunny!" — over the creature, and the same item as its chip (`wildPet:<uid>`),
+   * so the two are never both drawn over it. It
    * is `speech`, below the chip: nobody pressed anything, and the chip is what
-   * she needs to catch it.
+   * she needs to ask it.
    */
   private readonly bubble = new SpeechBubble({ id: 'wild-pet-announce', item: '', kind: 'speech' }, PALETTE.markerLemon);
 
@@ -374,11 +252,8 @@ export class WildPets {
   private announcing: WildOne | null = null;
   private announceLeft = 0;
   private minted = 0;
-  /**
-   * How a press runs her to the creature — `Game` installs it; see
-   * {@link CatchRun}. Null: a press catches at once.
-   */
-  catchRun: CatchRun | null = null;
+  /** How a press asks one to join her: `Game`'s (`PetInvites.ask`). Null, in the unit tests: it joins her at once. */
+  invite: ((guest: PetGuest) => boolean) | null = null;
   /**
    * **The height of the floor they run on, world metres** — where {@link root}
    * is drawn, read off the scene graph in {@link update}.
@@ -387,15 +262,13 @@ export class WildPets {
    * `BUILDING_BASE_Y`, which follows the castle's footing and so the seed:
    * -6.82 m on the park this was measured on, with her standing at -6.81.
    * `Selection` drops any zone more than `ZONE_HEIGHT_TOLERANCE` (2.2 m) off
-   * her height, so on such a seed "Catch it!" could never come up by being
+   * her height, so on such a seed its chip could never come up by being
    * near one at all, and a press from a tap walked her over and then found her
    * "out of reach" and did nothing. Only seeds whose castle stands near zero
-   * height worked — "the option to catch them only appears occasionally".
-   * The arcade's room is at 0, which is why Keeb-Kerb was always catchable.
+   * height worked — "the option … only appears occasionally" (Jim).
+   * The arcade's room is at 0, which is why Keeb-Kerb always could be.
    */
   private floorY = 0;
-  /** The creature she is running to, and for how long. One at a time. */
-  private chase: { readonly one: WildOne; age: number; running: boolean } | null = null;
   /**
    * The player, **in this floor's own coordinates** — never in world ones.
    *
@@ -418,9 +291,8 @@ export class WildPets {
    * - `SAFE_DIVE_RANGE` was never once satisfied, so the dive gate — the rule
    *   that makes "she cannot fail" literally true rather than nominally —
    *   never engaged at all,
-   * - nothing ever fled, because it was fleeing a point a kilometre away,
-   * - and the catch zone stood 1341.6 m from her, so the chip could not appear
-   *   and **no creature could ever be caught**, which is the entire feature.
+   * - and the zone stood 1341.6 m from her, so the chip could not appear
+   *   and **no creature could ever be hers**, which is the entire feature.
    *
    * Nothing was red. `tsc` cannot see it (both are numbers), the check chain
    * has no opinion on it, and the unit tests fed the class local coordinates
@@ -461,7 +333,7 @@ export class WildPets {
     return (this.habitat.burrows === null || this.burrows.length > 0) && this.cells.length > 0;
   }
 
-  /** How many are out right now, for the checks: the arcade's Keeb-Kerb is one, and none once caught. */
+  /** How many are out right now, for the checks: the arcade's Keeb-Kerb is one, and none once it is hers. */
   get out(): readonly {
     readonly kind: PetKind;
     readonly uid: string;
@@ -504,7 +376,6 @@ export class WildPets {
     );
     if (this.unseen > 0) this.catchUp(context.elapsed);
     this.liveFor(context.dt, context.elapsed);
-    this.followChase(context.dt);
     this.sizeAnnouncement();
   }
 
@@ -519,9 +390,6 @@ export class WildPets {
    */
   passUnseen(dt: number): void {
     if (this.inhabited) this.unseen += dt;
-    // She has left mid-run (a door, a ride): the one she was running to goes
-    // back to its business rather than standing frozen until she returns.
-    if (this.chase) this.endChase(false);
   }
 
   /**
@@ -531,10 +399,10 @@ export class WildPets {
    *
    * At most {@link catchUpSeconds} — long enough for an empty roof to fill
    * to its population — in steps of {@link CATCH_UP_STEP}, which no
-   * creature can overshoot a destination in (`BURST_SPEED × CATCH_UP_STEP` is
+   * creature can overshoot a destination in (`POTTER_SPEED × CATCH_UP_STEP` is
    * under `ARRIVE_RADIUS`). It runs on the first frame the roof is drawn,
    * which is behind the lift's iris, with her already standing at the lift:
-   * so the animals have been fleeing *her*, and none is diving beside her.
+   * so none is diving beside her.
    */
   private catchUp(elapsed: number): void {
     const owed = Math.min(this.unseen, catchUpSeconds(this.habitat.population()));
@@ -577,16 +445,16 @@ export class WildPets {
    * something to offer a chip over.
    *
    * **Its reach is her distance from the creature, with hysteresis**: the chip
-   * comes up within {@link CATCH_OFFER_RADIUS} and stays until she is beyond
-   * {@link CATCH_KEEP_RADIUS} — the zone's `standRadius` is whichever of the
+   * comes up within {@link INVITE_OFFER_RADIUS} and stays until she is beyond
+   * {@link INVITE_KEEP_RADIUS} — the zone's `standRadius` is whichever of the
    * two applies to it now, so `Selection` holds it exactly as long as this
    * says. Measured on the ground, from where she is to where it is.
    */
   interactZones(): InteractZone[] {
     const zones: InteractZone[] = [];
     for (const one of this.live) {
-      if (!this.catchable(one)) continue;
-      one.offered = this.playerDistance(one) <= (one.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS);
+      if (!this.about(one)) continue;
+      one.offered = this.playerDistance(one) <= (one.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
       zones.push(
         pressZone(
           {
@@ -606,19 +474,17 @@ export class WildPets {
             pickRadius: 1.5,
             standX: this.originX + one.x,
             standZ: this.originZ + one.z,
-            // Near is enough: a press anywhere in here runs her to it and
-            // catches it (`beginCatch`), so the chip may show anywhere in here.
-            standRadius: one.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS,
+            // Near is enough: the scene walks her the rest of the way.
+            standRadius: one.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
             // Being near one is enough to be offered it, whatever else is
             // about: a bench's or a cabinet's chip does not hide the creature's.
             // Tapping the other thing still selects it.
             selectRank: 1,
-            lateTapSeconds: LATE_TAP_SECONDS,
             highlight: { object: one.handle.root },
           },
-          () => this.beginCatch(one),
+          () => this.ask(one),
           'hand',
-          'Catch it!',
+          INVITE_LABEL,
         ),
       );
     }
@@ -643,7 +509,6 @@ export class WildPets {
   }
 
   dispose(): void {
-    if (this.chase) this.endChase(false);
     for (const one of this.live) {
       one.handle.dispose?.();
       one.handle.root.removeFromParent();
@@ -677,15 +542,11 @@ export class WildPets {
     }
 
     one.age += dt;
-    if (one.held) {
-      this.watchHer(one);
-      return;
-    }
     this.step(one, dt);
 
     if (one.phase === 'roaming') {
       // Only *then* may it think about going home — and only from far enough
-      // away that she is not mid-chase. See SAFE_DIVE_RANGE.
+      // away that she is not walking up to it. See SAFE_DIVE_RANGE.
       if (one.age > one.patience && this.playerDistance(one) > SAFE_DIVE_RANGE) {
         const home = this.burrowAwayFrom(one);
         if (home) {
@@ -706,9 +567,8 @@ export class WildPets {
       return;
     }
     if (this.playerDistance(one) <= SAFE_DIVE_RANGE) {
-      // She caught up while it was on its way home. It loses its nerve and
-      // bolts back into the grass — which is the abort that makes the promise
-      // in the class doc real, not just the dive itself being gated.
+      // She has come up while it was on its way home, so it stays: that is what
+      // makes the promise in the class doc real, not just the dive being gated.
       this.beginRoaming(one);
       return;
     }
@@ -718,17 +578,22 @@ export class WildPets {
     }
   }
 
-  /** Moves it toward its destination, in bursts, and turns it to face the way
-   *  it is going. */
+  /** Potters towards where it is going, and stops now and then: to look at her, if she is near. */
   private step(one: WildOne, dt: number): void {
     one.spurt -= dt;
     if (one.spurt <= 0) {
-      // Alternates: a burst, then a rest. The rest is not a stop-and-think —
-      // it still trots — but it is what puts the average under half her walk.
-      const bursting = one.speed < BURST_SPEED;
-      one.speed = bursting ? BURST_SPEED : CRUISE_SPEED;
-      const range = bursting ? BURST_SECONDS : PAUSE_SECONDS;
+      const stopped = one.speed === 0;
+      one.speed = stopped ? POTTER_SPEED : 0;
+      const range = stopped ? POTTER_SECONDS : PAUSE_SECONDS;
       one.spurt = this.rng.range(range[0], range[1]);
+    }
+    if (one.speed === 0) {
+      if (this.playerDistance(one) <= INVITE_KEEP_RADIUS) {
+        one.yaw = turnTowards(one.yaw, Math.atan2(this.playerXZ.x - one.x, this.playerXZ.z - one.z), LOOK_TURN * dt);
+        one.handle.root.rotation.y = one.yaw;
+      }
+      one.handle.setWalkPhase(one.walkPhase, 0);
+      return;
     }
 
     const dx = one.destX - one.x;
@@ -745,52 +610,29 @@ export class WildPets {
     one.yaw = Math.atan2(dx, dz);
 
     one.walkPhase = (one.walkPhase + (one.speed / 2) * dt) % 1;
-    one.handle.setWalkPhase(one.walkPhase, Math.min(1, one.speed / BURST_SPEED));
+    one.handle.setWalkPhase(one.walkPhase, POTTER_STRIDE);
     one.handle.root.position.set(one.x, one.handle.root.position.y, one.z);
     one.handle.root.rotation.y = one.yaw;
   }
 
   /**
-   * Picks somewhere to go — and this is where the 80% is spent.
+   * Picks somewhere to go, anywhere it can walk straight to.
    *
    * Candidates are real meadow cells, so a creature can never decide to stand
    * on the paving, on the trampoline, or through a bench: the meadow is the one
    * definition of where the grass is and this asks it rather than re-deriving
    * it (`roofMeadow.ts`).
    *
-   * Sampling a handful and picking the best by the rule, rather than filtering
-   * the whole meadow, keeps this O(1) per decision on a list of a few hundred.
+   * Sampling a handful keeps this O(1) per decision on a list of a few hundred.
    */
   private chooseDestination(one: WildOne): void {
-    const away = this.rng.range(0, 1) < FLEE_CHANCE;
-    const here = this.playerDistance(one);
-
-    let best: { x: number; z: number } | null = null;
-    let bestScore = -Infinity;
     for (let i = 0; i < 6; i += 1) {
       const cell = this.rng.pick(this.cells);
-      if (!cell) continue;
-      if (!this.canRun(one, cell)) continue;
-      const toPlayer = Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z);
-      // Away: prefer the candidate that puts the most distance between them.
-      // Otherwise take the first thing sampled, so its wandering is genuinely
-      // aimless one time in five and it sometimes crosses her path.
-      const score = away ? toPlayer : 0;
-      if (score > bestScore) {
-        bestScore = score;
-        best = cell;
-      }
-      if (!away) break;
+      if (!cell || !this.canRun(one, cell)) continue;
+      one.destX = cell.x;
+      one.destZ = cell.z;
+      return;
     }
-    if (!best) return;
-    // Nowhere better than where it already is — don't freeze, just re-roll next
-    // frame by aiming somewhere at random.
-    if (away && bestScore < here) {
-      const other = this.rng.pick(this.cells);
-      if (other && this.canRun(one, other)) best = other;
-    }
-    one.destX = best.x;
-    one.destZ = best.z;
   }
 
   /** Whether it may run straight from where it stands to `to` — the habitat's answer, or yes. */
@@ -855,8 +697,8 @@ export class WildPets {
     return best;
   }
 
-  private emerge(): void {
-    const kind = this.rng.pick(this.habitat.kinds);
+  private emerge(wanted?: PetKind): void {
+    const kind = wanted ?? this.rng.pick(this.habitat.kinds);
     if (!kind) return;
     const burrowless = this.habitat.burrows === null;
     const burrow = burrowless ? null : this.rng.pick(this.burrows);
@@ -891,12 +733,11 @@ export class WildPets {
       destX: start.x,
       destZ: start.z,
       target: null,
-      speed: CRUISE_SPEED,
+      speed: 0,
       spurt: 0,
       walkPhase: 0,
       radius,
       offered: false,
-      held: false,
     };
     handle.root.position.set(one.x, burrowless ? 0 : -this.petTop, one.z);
     handle.root.rotation.y = one.yaw;
@@ -925,7 +766,7 @@ export class WildPets {
   }
 
   /**
-   * *"a wild x appears!"* — Jim's wording, casing and exclamation mark.
+   * Its hello, as it appears.
    *
    * **One line, replacing the last.** Several can surface within a few seconds
    * of each other, and three bubbles a child has to read is three she reads
@@ -939,14 +780,14 @@ export class WildPets {
     this.announcing = one;
     this.announceLeft = ANNOUNCE_SECONDS;
     this.bubble.identity.item = `wildPet:${one.uid}`;
-    this.bubble.setText(`a wild ${one.displayName} appears!`);
+    this.bubble.setText(helloFrom(one.displayName));
   }
 
   private updateAnnouncement(dt: number): void {
     if (this.announceLeft <= 0) return;
     this.announceLeft -= dt;
     const one = this.announcing;
-    // It can be caught or dive while its own announcement is still up.
+    // It can join her or dive while its hello is still up.
     if (this.announceLeft <= 0 || !one || !this.live.includes(one)) {
       this.announceLeft = 0;
       this.announcing = null;
@@ -955,112 +796,57 @@ export class WildPets {
   }
 
   /**
-   * She caught it. It becomes hers, and the roof starts growing another.
+   * **She pressed "Invite to join".** The animal is let go of here, body and
+   * all: the scene has it from now on, and it is hers. Another comes up in a few
+   * seconds, always.
    *
-   * `grantFree` rather than `buy`: this cost nothing and came out of the grass,
-   * which is exactly what `collectFlower` already does for a picked flower.
-   * It arrives **following her**, so it falls straight in behind her and she can see
-   * what she just did — the whole reward is the animal now following her.
-   *
-   * **Only one that is still out.** A "Catch it!" pressed in the frame after a
-   * catch reaches this again for the same creature: when the catch runs as she
-   * arrives (`Selection.advancePending`), the selection still holds the
-   * creature's zone, and its chip is still drawn, until the next frame looks
-   * again. On a slow frame a second press lands there, and it saved two
-   * Keeb-Kerbs from one catch (#871). So the guard sits on the one function that
-   * does the catching, as `Flowers.tryInteract`'s does on the picking, rather
-   * than only on the ways in.
+   * **Only one that is still out**: a second press can reach this for the same
+   * creature before the next frame looks again, and on a slow frame it once made
+   * two Keeb-Kerbs of one (#871).
    */
-  /**
-   * **She pressed "Catch it!"** — so it is hers, by one way or another, and
-   * none of them is "nothing happened".
-   *
-   * Already beside it, or with nobody to run her ({@link catchRun} absent):
-   * caught now. Otherwise it stops where it is and turns to watch her
-   * ({@link watchHer}) while she runs to it — so the run aims at where it
-   * *is*, which is where it stays — and {@link followChase} catches it as she
-   * reaches it. A second press while she is running is the same press again.
-   */
-  private beginCatch(one: WildOne): void {
-    if (!this.catchable(one) || this.chase) return;
-    const run = this.catchRun;
-    if (!run || this.playerDistance(one) <= GRAB_RADIUS) {
-      this.catchOne(one);
-      return;
-    }
-    const chase = { one, age: 0, running: true };
-    this.chase = chase;
-    one.held = true;
-    const started = run.start(this.originX + one.x, this.originZ + one.z, () => {
-      if (this.chase !== chase) return;
-      chase.running = false;
-      // The run is over however it ended — there, stuck on something
-      // knee-high, or cut short by the game. She pressed it near one, so it
-      // is hers; only if she has plainly gone (a door, a ride) is it not.
-      this.endChase(this.playerDistance(one) <= CATCH_KEEP_RADIUS + GRAB_RADIUS);
-    });
-    if (!started) {
-      // Nothing could run her there (she is riding, or already being walked):
-      // the press still catches it.
-      chase.running = false;
-      this.endChase(true);
-    }
-  }
-
-  /** Each drawn frame of a run: she has it once she reaches it, or after {@link CHASE_SECONDS} at the most. */
-  private followChase(dt: number): void {
-    const chase = this.chase;
-    if (!chase) return;
-    chase.age += dt;
-    if (!this.live.includes(chase.one)) {
-      this.endChase(false);
-      return;
-    }
-    if (this.playerDistance(chase.one) <= GRAB_RADIUS || chase.age >= CHASE_SECONDS) this.endChase(true);
-  }
-
-  /** The run is over: caught, or let go to run about again. Stops her if she is still running. */
-  private endChase(caught: boolean): void {
-    const chase = this.chase;
-    if (!chase) return;
-    // Cleared first: stopping her tells the run's `done`, which must find
-    // nothing left to end.
-    this.chase = null;
-    chase.one.held = false;
-    if (chase.running) this.catchRun?.stop();
-    if (caught) this.catchOne(chase.one);
-    else if (this.live.includes(chase.one)) this.beginRoaming(chase.one);
-  }
-
-  /** Stands still and turns to her as she comes — the "pauses" half of "it cannot get away". */
-  private watchHer(one: WildOne): void {
-    one.yaw = Math.atan2(this.playerXZ.x - one.x, this.playerXZ.z - one.z);
-    one.handle.root.rotation.y = one.yaw;
-    one.handle.setWalkPhase(one.walkPhase, 0);
-  }
-
-  private catchOne(one: WildOne): void {
-    if (!this.catchable(one)) return;
+  private ask(one: WildOne): void {
+    if (!this.about(one)) return;
     const spec = shopItem(CATALOGUE_FOR_KIND[one.kind]);
-    if (spec) gameStore.catchWildPet(spec);
-
-    const index = this.live.indexOf(one);
-    if (index >= 0) this.remove(index);
-    // Another one is a few seconds away, always. A roof that empties because
-    // she was good at catching would punish her for it.
-    this.nextEmergence = Math.min(
-      this.nextEmergence,
-      this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]),
-    );
+    if (!spec) return;
+    if (!this.invite) {
+      gameStore.invitePet(spec);
+      gameStore.petArrived();
+      one.handle.root.removeFromParent();
+      one.handle.dispose?.();
+    } else if (!this.invite({ spec, handle: one.handle })) return;
+    this.live.splice(this.live.indexOf(one), 1);
+    this.nextEmergence = Math.min(this.nextEmergence, this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]));
   }
 
-  /**
-   * Out, and not half in the ground: the one answer to what a "Catch it!" is
-   * offered on ({@link interactZones}) and what a press on it may catch
-   * ({@link catchOne}).
-   */
-  private catchable(one: WildOne): boolean {
+  /** Out, and not half in the ground: one she can walk up to and ask. */
+  private about(one: WildOne): boolean {
     return one.phase !== 'emerging' && one.phase !== 'diving' && this.live.includes(one);
+  }
+
+  /** `kind` out beside (x, z), world metres, now: the `/invite` link, and the checks. Null if none can be. */
+  bringOut(kind: PetKind, x: number, z: number): { readonly x: number; readonly z: number } | null {
+    if (!this.inhabited) return null;
+    let one = this.live.find((each) => each.kind === kind);
+    if (!one) {
+      this.emerge(kind);
+      one = this.live.find((each) => each.kind === kind);
+    }
+    if (!one) return null;
+    const nearest = this.cells
+      .filter((cell) => this.canRun(one, cell) || !this.habitat.clearRun)
+      .map((cell) => ({ cell, away: Math.hypot(cell.x + this.originX - x, cell.z + this.originZ - z) }))
+      .sort((a, b) => a.away - b.away)[0];
+    if (nearest) {
+      one.x = nearest.cell.x;
+      one.z = nearest.cell.z;
+    }
+    one.phase = 'roaming';
+    one.phaseAge = 0;
+    one.age = 0;
+    one.speed = 0;
+    one.spurt = 60;
+    one.handle.root.position.set(one.x, 0, one.z);
+    return { x: this.originX + one.x, z: this.originZ + one.z };
   }
 
   private remove(index: number): void {
@@ -1085,12 +871,12 @@ const planRadii = new Map<PetKind, number>();
  * **How far from its own axis any of a creature reaches, standing or running
  * flat out**: the largest `hypot(x, z)` over its drawn points (`visiblePoints`:
  * skin applied, ink outlines included), at rest and at {@link REACH_PHASES}
- * phases of a stride at full bolt (`setWalkPhase(phase, 1)`, the speed
- * `step` poses a bolt at). A run kept this far off a cabinet keeps every arm
+ * phases of a stride at a full run (`setWalkPhase(phase, 1)`, the speed
+ * a pet could run at). A run kept this far off a cabinet keeps every arm
  * and ear off it whichever way it faces and however it runs.
  *
  * It was half the wider side of its rest box: 0.617 m for Keeb-Kerb, whose arm
- * reaches 0.666 m from its axis at rest and 0.693 m mid-bolt, so a run could
+ * reaches 0.666 m from its axis at rest and 0.693 m mid-run, so a run could
  * put an arm about 5.6 cm into a cabinet face (review of #801).
  */
 function planRadius(kind: PetKind, handle: CreatureHandle): number {

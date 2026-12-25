@@ -376,6 +376,11 @@ export class CuteODex {
     return this.reveals.length > 0 && !this.reveal.active && performance.now() >= this.nextRevealAt;
   }
 
+  /** {@link revealWaiting}, or will be in a moment: there is something still to show. */
+  get revealsLeft(): boolean {
+    return this.reveals.length > 0;
+  }
+
   /** A new thing is on screen — big, or flying home. Every press is for it. */
   get revealing(): boolean {
     return this.reveal.active;

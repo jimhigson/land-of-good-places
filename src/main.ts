@@ -470,6 +470,14 @@ type DeepLink =
    */
   | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[]; readonly show: string | null }
   /**
+   * `/invite` — in front of a pet, ready to be asked to join her (#1085).
+   * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
+   * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
+   * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
+   * counters that have pets.
+   */
+  | { readonly kind: 'invite'; readonly ask: string }
+  /**
    * **A path this build does not answer** — a link from a newer build than
    * this one, or a typo. The boot has already waited for any newer build and
    * taken it (`bootstrap.ts`, `updateGateSetup.ts`), so this is the build the
@@ -501,6 +509,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
@@ -1096,7 +1105,7 @@ function grantDebugPets(search: string): void {
   // line. Past the catalogue's length that stops adding, which is the honest
   // answer: there are only so many different companions to own. Quietly, as
   // the showcase stocks: a link that hands her pets is setting a scene, not
-  // her catching them, so no Cute-o-dex reveal is queued for each.
+  // her asking them, so no Cute-o-dex reveal is queued for each.
   gameStore.quietly(() => {
     for (let i = 0; i < wanted; i += 1) {
       const spec = companions[i % companions.length];
@@ -1185,7 +1194,7 @@ function grantDebugPet(search: string): void {
   const found = specs.flatMap(({ spec }) => (spec === null ? [] : [spec]));
   if (found.length === 0) return;
   makeSessionUnsavable();
-  // Quietly, like `?pets=`: setting a scene, not a catch to reveal.
+  // Quietly, like `?pets=`: setting a scene, not a find to reveal.
   gameStore.quietly(() => {
     for (const spec of found) gameStore.givePetOnce(spec);
   });
@@ -1953,6 +1962,11 @@ async function finishLaunch(
         if (!queued) console.error('Land of Good Places: /keeb-kerb did not enter the arcade — see Arcade.requestEnter (she may be riding, or a change of space is already running).');
         break;
       }
+      case 'invite':
+        if (!game.enterInviteSpawn(deepLink.ask)) {
+          console.error(`Land of Good Places: /invite?ask=${deepLink.ask} put her nowhere: there is no such pet to ask, or she could not be taken there. See Game.enterInviteSpawn.`);
+        }
+        break;
       case 'cuteODex':
         if (deepLink.collect.length > 0) collectForDeepLink(deepLink.collect);
         else if (deepLink.show === null) game.cuteODex.openBook();

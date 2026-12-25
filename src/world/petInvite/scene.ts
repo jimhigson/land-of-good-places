@@ -1,7 +1,8 @@
 import { DynamicDrawUsage, InstancedMesh, Matrix4, Vector3, type Object3D } from 'three';
 import { disposeTree } from '../../art/style/materials';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
-import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, KID_HEIGHT, PLAYER_RADIUS } from '../../core/constants';
+import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, PLAYER_RADIUS } from '../../core/constants';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { cameraFocusLift } from '../../core/IsoCamera';
 import { smoothstep, turnTowards } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
