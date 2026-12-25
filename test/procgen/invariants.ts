@@ -11447,7 +11447,9 @@ const theAxolotlStaysInTheWater: Invariant = (facts) => {
  * **She and the axolotl are both in plain view when she asks it** (#1085),
  * wherever round the rim she does, on a computer and on an upright phone.
  *
- * Proved red on seed 5, 25 Dec 2026: PROOF_HERE
+ * Proved red on seed 5, 25 Dec 2026, with `shot.ts` allowed only to look along
+ * the two of them from past the statue (`SWINGS = [90]`, `PITCHES = [9]`,
+ * `DISTANCES = [7.5]`): 0 of 24 places show both.
  */
 const theAxolotlIsAskedInPlainView: Invariant = (facts) => {
   const ask = facts.axolotlAsk;

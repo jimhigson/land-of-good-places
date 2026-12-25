@@ -22,7 +22,13 @@
  * `theAxolotlIsAskedInPlainView`, `test/procgen/invariants.ts`), and an egg's
  * pet, which hatches into her hands and is not asked.
  *
- * Proved red on 25 Dec 2026: PROOF_HERE
+ * Proved red on seed 5, 25 Dec 2026, a mutation at a time:
+ * - `input.silence()` out of `Game.tick`: she walks 15.05 m, and the park pauses;
+ * - `uiRoot.inert` out of it: the C key opens the Cute-o-dex over the scene;
+ * - `PITCHES = [62]` in `shot.ts`: the camera looks 62 degrees down;
+ * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;
+ * - `this.nod(…)` out of `scene.ts`: the puff dips 0.009 m;
+ * - the arriving pet left out of `savedGame()`: closed halfway, it is not hers.
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
