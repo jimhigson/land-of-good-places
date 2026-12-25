@@ -72,7 +72,7 @@ const VIEWPORTS: readonly Viewport[] = [
   { name: 'desktop 1280x800', width: 1280, height: 800, touch: false, scale: 1 },
 ];
 /** Buttons every park's top row carries — the check is vacuous without them. */
-const MUST_SHOW = ['pill--dex', 'pill--next-day', 'pill--map'] as const;
+const MUST_SHOW = ['pill--dex', 'pill--map'] as const;
 /**
  * The smallest a button in the row may be, each way, in CSS px. The shops'
  * rule — *"Everything a finger can hit is at least 56 px tall"* — and below
@@ -127,7 +127,6 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
     await leave.waitFor({ state: 'visible', timeout: BOOT_TIMEOUT_MS });
     if (viewport.touch) await leave.tap();
     else await leave.click();
-    await page.waitForSelector('#hud-menu .pill--next-day', { state: 'visible', timeout: 30_000 });
     await page.locator('.action-chip').first().waitFor({ state: 'visible', timeout: 10_000 });
     await page.waitForSelector('#hud-menu .pill--map', { state: 'visible', timeout: BOOT_TIMEOUT_MS });
     await page.waitForSelector('#hud-menu .pill--dex', { state: 'visible', timeout: BOOT_TIMEOUT_MS });

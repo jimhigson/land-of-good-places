@@ -1028,39 +1028,6 @@ export interface ScreenedHandle extends AssetHandle {
 }
 
 /**
- * **The suite's television**: a big chunky wooden set on splayed legs, with two
- * brass knobs, a speaker grille and a pair of rabbit ears. 1.62 m wide, 2.06 m
- * to the top of the taller aerial. Origin on the floor, facing +Z.
- *
- * A flat panel was the obvious reading of *"a large TV"* and the wrong one: a
- * dark rectangle on a stick has no silhouette and no roundness, and there is no
- * black in this game to draw it with anyway (§1). A set made of the same
- * painted wood as the breakfast table reads instantly from the iso camera, and
- * the aerials are the asymmetric feature that keeps it out of placeholder
- * territory (§4 — nothing is plumb; the two ears differ in both length and
- * angle, and each ball is placed at its own ear's computed tip).
- *
- * `tv-screen` is an inset panel of the cabinet's **own** front with its own UV
- * map — not a decal floated in front of it. Hand `screen.material.map` a
- * canvas.
- */
-export function createHotelTv(): ScreenedHandle {
-  const { root, meshes } = assemble('hotel.tv', [
-    'tv-stand',
-    'tv-body',
-    'tv-screen',
-    'tv-knobs',
-    'tv-aerial',
-  ]);
-  return {
-    root,
-    height: measuredHeight(root),
-    screen: required(meshes, 'tv-screen'),
-    dispose: () => disposeTree(root),
-  };
-}
-
-/**
  * The Game Boy on the lounge table: 0.22 × 0.34 m, **lying flat, face up**,
  * origin at the surface it rests on.
  *

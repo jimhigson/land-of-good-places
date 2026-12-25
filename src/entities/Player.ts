@@ -444,6 +444,12 @@ export interface RideHolder {
  * - **`'not a ride'`** — a chair, a nap, a view, a climb: nothing carries her
  *   anywhere, and each of those places already looks after her companions
  *   (their beds, their table). Her line stays out exactly as before.
+ * - **`'every one carried by the ride'`** — her whole line comes out of her
+ *   backpack and the ride carries every one of them, each in a seat of its
+ *   own every frame: jumping out of the hot air balloon, where every pet gets
+ *   a parachute too (Jim, 21 Dec 2026: *"Pets get them too (smaller ones)"*;
+ *   `Parade.carryUnderChutes`). Handed straight on from the ride before, with
+ *   nobody put down in between, and put down round her when she lands.
  *
  * Nothing aboard ever blocks the ride: a companion in a seat, or in her
  * backpack, is not standing anywhere ({@link Parade.standing}).
@@ -453,7 +459,8 @@ export type CompanionRide =
   | 'carried by the ride'
   | 'drawn by the ride'
   | 'in her backpack'
-  | 'not a ride';
+  | 'not a ride'
+  | 'every one carried by the ride';
 
 /**
  * Where her companion sits beside her **this frame** — written in place by
@@ -907,7 +914,9 @@ export class Player implements GameSystem {
       },
     );
     if (playerState.glassesKind) {
-      model.glassesAnchor.add(createGlasses(playerState.glassesKind).root);
+      model.glassesAnchor.add(
+        createGlasses(playerState.glassesKind, playerState.glassesFrameColour, playerState.glassesLensColour).root,
+      );
     }
     return model;
   }

@@ -142,6 +142,13 @@ export const PALETTE = {
   shoe: 0x7fc4ff,
   eyeWhite: 0xfffdf8,
   eyeDark: 0x3b2d3f,
+  /**
+   * The hotel telly's remote (`art/models/tvRemote.ts`): black, because a
+   * remote is — Jim, 21 Dec 2026, on a sky-blue one: *"children won't
+   * recognise that as a tv remote - make it black"*. A soft charcoal, not
+   * pure black, by this file's rule.
+   */
+  remoteBlack: 0x2b2830,
   /** Default iris colour — see `ART.kidEye`. A warm violet, not a "realistic" one. */
   iris: 0x6f4b9a,
   /**

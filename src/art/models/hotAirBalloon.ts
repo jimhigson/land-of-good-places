@@ -2,10 +2,13 @@ import {
   BufferGeometry,
   ConeGeometry,
   CylinderGeometry,
+  ExtrudeGeometry,
   Group,
   LatheGeometry,
   Mesh,
+  Path,
   Quaternion,
+  Shape,
   Vector2,
   Vector3,
   type Material,
@@ -20,10 +23,16 @@ import type { AssetHandle } from '../style/asset';
  * **The hot air balloon** — Jim, 19 Dec 2026: *"the balloon should have a
  * loosely woven basket that can be seen through"*.
  *
- * Chunky primitives (ART_DIRECTION §7): a square wicker basket whose staves
- * and weavers leave real gaps between them, so from inside it a child looks
- * down through the weave at the park going by; four ropes up to a striped
- * envelope; a burner with a flame that whooshes.
+ * Chunky primitives (ART_DIRECTION §7): a square basket that is all open
+ * sides — Jim, 21 Dec 2026: *"make the sides more open, and only the woven
+ * latice on the floor"* — so a light frame of four corner posts and a padded
+ * top rail to lean on, with the park in the open air between them, and a
+ * woven lattice floor she looks down through at the park going by; four ropes
+ * up to a striped envelope; a burner with a flame that whooshes.
+ *
+ * Open, but never a way out: the basket's collider is the hull of all of it
+ * (`BalloonRide`), the same box the posts and rail stand at, so nobody walks
+ * in through a side from the deck; and she rides it carried, not walking.
  *
  * Every number the ride and the colliders need is exported from here, the one
  * owner: the ride stands her on {@link BALLOON_FLOOR_TOP}, the launch deck is
@@ -53,16 +62,31 @@ export const BALLOON_HER_SPOT = { x: -0.42, z: 0.1 } as const;
 /** Where her companion stands beside her, in the basket's own frame. */
 export const BALLOON_COMPANION_SPOT = { x: 0.52, z: 0.05 } as const;
 
-/** How thick the wicker's parts are, metres: chunky, a toy's, never thin. */
-const STAVE_RADIUS = 0.04;
-const WEAVER_HEIGHT = 0.08;
-const WEAVER_DEPTH = 0.06;
-/** Staves along each side, between the corner posts. Leaves ~0.2 m windows. */
-const STAVES_PER_SIDE = 9;
-/** The weavers' heights, metres above the basket's bottom. The gaps between are what she sees through. */
-const WEAVER_YS = [0.3, 0.55, 0.8, 1.05] as const;
-/** In and out of the weave, metres: alternate staves stand this far inside or outside the weavers. */
-const WEAVE_OFFSET = 0.05;
+/**
+ * The woven floor: slats one way over slats the other, metres. Chunky, a
+ * toy's, never thin; the gaps between are what she sees the park through —
+ * Jim, 21 Dec 2026: *"still opaque floor"*. Six each way leaves a hand-wide
+ * hole between slats, and about half of what she sees looking straight down
+ * through the lattice is the park (`test/balloonEye.test.ts`). The floor's
+ * collider is the basket's hull, solid whatever the gaps: she and her pets
+ * stand on it.
+ */
+const SLAT_WIDTH = 0.08;
+const SLAT_THICKNESS = 0.05;
+const SLATS_EACH_WAY = 6;
+/** How far each slat's ends run into the floor's frame, metres — buried, so no end face shows or meets another. */
+const SLAT_BURY = 0.05;
+/** The frame round the floor: its width in from the outside, and how far it stands proud of the slats. */
+const FLOOR_FRAME_WIDTH = 0.18;
+const FLOOR_FRAME_PROUD = 0.012;
+/**
+ * Half the width of the woven lattice inside the floor's frame, metres — the
+ * part of the floor she sees the park through (`test/balloonEye.test.ts`
+ * measures how much of it she does).
+ */
+export const BALLOON_WEAVE_HALF_WIDTH = BALLOON_BASKET_HALF_WIDTH - FLOOR_FRAME_WIDTH;
+/** The floor's frame stands this far inside the posts' outer faces, so no face of the one lies in a face of the other. */
+const FLOOR_FRAME_INSET = 0.012;
 const POST_HALF = 0.09;
 const RIM_THICKNESS = 0.16;
 const GORES = 12;
@@ -123,13 +147,6 @@ function merged(parts: readonly BufferGeometry[], groups = false): BufferGeometr
   return geometry;
 }
 
-/** The four sides' parts, built along +X at z = +half and turned round. */
-function eachSide(build: (turn: number) => BufferGeometry[]): BufferGeometry[] {
-  const out: BufferGeometry[] = [];
-  for (let side = 0; side < 4; side += 1) out.push(...build((side * Math.PI) / 2));
-  return out;
-}
-
 function turned(geometry: BufferGeometry, angle: number): BufferGeometry {
   geometry.rotateY(angle);
   return geometry;
@@ -143,7 +160,6 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   root.add(basket);
 
   const half = BALLOON_BASKET_HALF_WIDTH;
-  const inner = half - POST_HALF;
   const rimBottom = BALLOON_RIM_TOP - RIM_THICKNESS;
 
   const wickerLight = toonMaterial(PALETTE.woodLight);
@@ -151,33 +167,48 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   const frame = toonMaterial(PALETTE.woodDark);
   const materials: Material[] = [wickerLight, wicker, frame];
 
-  // The weave: upright staves, alternately in and out, and horizontal weavers
-  // with clear air between them — the gaps are the point.
-  const staves = eachSide((angle) => {
-    const parts: BufferGeometry[] = [];
-    for (let i = 0; i < STAVES_PER_SIDE; i += 1) {
-      const x = -inner + ((i + 1) * (2 * inner)) / (STAVES_PER_SIDE + 1);
-      const z = half - WEAVE_OFFSET + (i % 2 === 0 ? WEAVE_OFFSET : -WEAVE_OFFSET) * 0.6;
-      parts.push(turned(rod(new Vector3(x, BALLOON_FLOOR_TOP, z), new Vector3(x, rimBottom, z), STAVE_RADIUS), angle));
-    }
-    return parts;
-  });
-  const weavers = eachSide((angle) =>
-    WEAVER_YS.map((y) => {
-      const band = new RoundedBoxGeometry(2 * inner, WEAVER_HEIGHT, WEAVER_DEPTH, 2, 0.025);
-      band.translate(0, y, half - WEAVE_OFFSET);
-      return turned(band, angle);
-    }),
+  // The floor: a frame round the edge, one closed piece, and inside it the
+  // woven lattice — slats along X laid over slats along Z, their tops flush
+  // with where she stands, the two layers through each other where they
+  // cross so no face of one lies in a face of the other.
+  const frameOuter = half - FLOOR_FRAME_INSET;
+  const frameInner = BALLOON_WEAVE_HALF_WIDTH;
+  const ring = new Shape()
+    .moveTo(-frameOuter, -frameOuter)
+    .lineTo(frameOuter, -frameOuter)
+    .lineTo(frameOuter, frameOuter)
+    .lineTo(-frameOuter, frameOuter)
+    .lineTo(-frameOuter, -frameOuter);
+  ring.holes.push(
+    new Path()
+      .moveTo(-frameInner, -frameInner)
+      .lineTo(-frameInner, frameInner)
+      .lineTo(frameInner, frameInner)
+      .lineTo(frameInner, -frameInner)
+      .lineTo(-frameInner, -frameInner),
   );
-  const weave = new Mesh(merged([merged(staves), merged(weavers)], true), [wickerLight, wicker]);
+  const floorFrame = new ExtrudeGeometry(ring, { depth: BALLOON_FLOOR_TOP + FLOOR_FRAME_PROUD, bevelEnabled: false });
+  // flat-ok: model-local, the extrusion's own axis stood upright
+  floorFrame.rotateX(-Math.PI / 2);
+  const over: BufferGeometry[] = [];
+  const under: BufferGeometry[] = [];
+  const reach = 2 * (frameInner + SLAT_BURY);
+  for (let i = 0; i < SLATS_EACH_WAY; i += 1) {
+    const across = -frameInner + ((i + 0.5) * (2 * frameInner)) / SLATS_EACH_WAY;
+    const top = new RoundedBoxGeometry(reach, SLAT_THICKNESS, SLAT_WIDTH, 2, 0.015);
+    top.translate(0, BALLOON_FLOOR_TOP - SLAT_THICKNESS / 2, across);
+    over.push(top);
+    const below = new RoundedBoxGeometry(SLAT_WIDTH, SLAT_THICKNESS, reach, 2, 0.015);
+    below.translate(across, BALLOON_FLOOR_TOP - SLAT_THICKNESS * 1.35, 0);
+    under.push(below);
+  }
+  const weave = new Mesh(merged([merged(over), merged(under)], true), [wickerLight, wicker]);
   weave.name = 'hotAirBalloon:weave';
   basket.add(solid(weave));
 
-  // The frame: floor, corner posts and the padded rim round the top.
-  const frameParts: BufferGeometry[] = [];
-  const floor = new RoundedBoxGeometry(2 * half, BALLOON_FLOOR_TOP, 2 * half, 2, 0.04);
-  floor.translate(0, BALLOON_FLOOR_TOP / 2, 0);
-  frameParts.push(floor);
+  // The frame: the floor's frame, the corner posts and the padded rail round
+  // the top — and nothing else at the sides but open air.
+  const frameParts: BufferGeometry[] = [floorFrame];
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
     const post = new RoundedBoxGeometry(2 * POST_HALF, rimBottom - BALLOON_FLOOR_TOP + 0.02, 2 * POST_HALF, 2, 0.03);
     post.translate(sx * (half - POST_HALF), (BALLOON_FLOOR_TOP + rimBottom) / 2, sz * (half - POST_HALF));

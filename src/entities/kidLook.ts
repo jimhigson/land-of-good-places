@@ -1,6 +1,6 @@
 import { createKid, type KidHandle } from '../art/models/kid';
 import type { FacePaintDesign } from '../art/style/faces';
-import type { BackpackKind, GameState, GlassesKind, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GameState, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
 import { dressKid, isFacePaintDesign } from './kidDressing';
 
 /**
@@ -25,6 +25,10 @@ export interface KidLook {
   readonly shoeKind: ShoeKind;
   readonly shoe: number;
   readonly glasses: GlassesKind | null;
+  /** Her glasses' frame colour — kept, like the save keeps it, while she wears none. */
+  readonly glassesFrame: GlassesFrameColour;
+  /** Her lenses' tint. */
+  readonly glassesLens: GlassesLensColour;
   readonly facePaint: FacePaintDesign | null;
   /** The worn hat's catalogue id, or `''`. */
   readonly hatId: string;
@@ -46,6 +50,8 @@ export function kidLookKey(look: KidLook): string {
     look.shoeKind,
     look.shoe,
     look.glasses ?? '-',
+    look.glassesFrame,
+    look.glassesLens,
     look.facePaint ?? '-',
     look.hatId || '-',
     look.keychainId || '-',
@@ -70,6 +76,8 @@ export function kidLookOf(state: Readonly<GameState>): KidLook {
     shoeKind: player.shoeKind,
     shoe: player.shoeColour,
     glasses: player.glassesKind,
+    glassesFrame: player.glassesFrameColour,
+    glassesLens: player.glassesLensColour,
     facePaint: isFacePaintDesign(player.facePaint) ? player.facePaint : null,
     hatId: worn(state.wornHatUid),
     keychainId: worn(state.wornKeychainUid),
@@ -90,6 +98,13 @@ export function createKidWithLook(look: KidLook): KidHandle {
     shoeKind: look.shoeKind,
     shoe: look.shoe,
   });
-  dressKid(kid, { facePaint: look.facePaint, hatId: look.hatId, glasses: look.glasses, keychainId: look.keychainId });
+  dressKid(kid, {
+    facePaint: look.facePaint,
+    hatId: look.hatId,
+    glasses: look.glasses,
+    glassesFrame: look.glassesFrame,
+    glassesLens: look.glassesLens,
+    keychainId: look.keychainId,
+  });
   return kid;
 }

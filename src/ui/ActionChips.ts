@@ -68,6 +68,8 @@ const MAX_LIFT = 2.6;
 const EDGE_MARGIN = 14;
 
 /** Keys the chips name, in order. The first is the ordinary interact key. */
+import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml } from './useKey';
+
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
 
 /**
@@ -362,7 +364,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
             ? `<span class="emoji">${escapeHtml(action.glyph)}</span>`
             : '') +
         `<span>${escapeHtml(action.label)}</span>` +
-        (key ? `<kbd>${key}</kbd>` : '');
+        (key === ACTION_KEYS[0]
+          ? useKeyHtml()
+          : key
+            ? chipKeyHtml(key, key === ACTION_KEYS[1] ? SECOND_PAD_BUTTON_LABEL : null)
+            : '');
     });
 
     // Measured here rather than in `place`, which runs every frame: these are

@@ -49,6 +49,7 @@ export class ScreenControls {
   private rideEndVisible = false;
 
   private jetpackAvailable = false;
+  private parachuteAvailable = false;
 
   private readonly input: InputSystem;
 
@@ -95,14 +96,33 @@ export class ScreenControls {
   setJetpackAvailable(available: boolean): void {
     if (available === this.jetpackAvailable) return;
     this.jetpackAvailable = available;
-    this.hop?.classList.toggle('screen-btn--jetpack', available);
-    this.hop?.setAttribute('aria-label', available ? 'Hop, or hold to fly' : 'Hop');
-    // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`); the arrow for a plain hop.
+    this.reskin();
+  }
+
+  /**
+   * Whether she is up in the hot air balloon and may jump out of it — the
+   * exact fact `BalloonRide.canJumpOut` answers. Re-skins the hop button into
+   * a parachute (Jim, 21 Dec 2026); still bound to `jump`, as it always was.
+   */
+  setParachuteAvailable(available: boolean): void {
+    if (available === this.parachuteAvailable) return;
+    this.parachuteAvailable = available;
+    this.reskin();
+  }
+
+  /** The hop button's face: a parachute up in the balloon, a rocket with a jet pack on, else a hop. */
+  private reskin(): void {
+    const parachute = this.parachuteAvailable;
+    const jetpack = !parachute && this.jetpackAvailable;
+    this.hop?.classList.toggle('screen-btn--jetpack', jetpack);
+    this.hop?.classList.toggle('screen-btn--parachute', parachute);
+    this.hop?.setAttribute('aria-label', parachute ? 'Jump out' : jetpack ? 'Hop, or hold to fly' : 'Hop');
     if (this.hopGlyph) {
-      if (available) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), '🚀'));
-      else this.hopGlyph.textContent = '⤴';
+      // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`).
+      if (jetpack) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), '🚀'));
+      else this.hopGlyph.textContent = parachute ? '\u{1FA82}' : '⤴';
     }
-    if (this.hopLabel) this.hopLabel.textContent = available ? 'hold to fly' : 'hop';
+    if (this.hopLabel) this.hopLabel.textContent = parachute ? 'jump out!' : jetpack ? 'hold to fly' : 'hop';
   }
 
   /** Fades the whole cluster in or out — used to hide it while a ride is on. */

@@ -1,4 +1,5 @@
 import { gameStore } from './store';
+import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
 
@@ -103,6 +104,27 @@ export const SECRETS: readonly Secret[] = [
 ];
 
 const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));
+
+/**
+ * How many baby snakes hide in the Reptile House — the "Snake spotter" total.
+ * `world/reptileHouse/exhibits.ts` hides exactly this many, and refuses to
+ * build if it does not.
+ */
+export const HIDDEN_BABY_COUNT = 5;
+
+/**
+ * **What an unfound secret's card says instead of `???`, once she is part way
+ * there** — `"2/5"` for the baby snakes (Jim, 24 Dec 2026: *"In the
+ * cute-o-dex for this one, show 1/5, 2/5 etc in place of the "???" if at
+ * least one is found"*). `null` means show `???`: nothing started yet, a
+ * secret with no count, or one already found (which shows its name).
+ */
+export function secretProgressLabel(id: string): string | null {
+  if (id !== 'secret.snakeSpotter') return null;
+  if (gameStore.get().collection[id]?.discovered === true) return null;
+  const found = saveFlags.reptileBabiesFound.size;
+  return found > 0 ? `${Math.min(found, HIDDEN_BABY_COUNT)}/${HIDDEN_BABY_COUNT}` : null;
+}
 
 /**
  * Records a thing-to-do as done, the first time it happens.

@@ -1609,3 +1609,87 @@ each body it suits; `clothes-snakes.png`, the four hats on the snakes; `clothes-
 wardrobe (left) and then with RiPika in sun hats, cardigans and wellies
 (right), from the game; `clothes-wardrobe-rail.png`, the rail. The line-ups
 are `pet-samples.html?pets=…&wear=…` (dev server only).
+
+### 58 — Her glasses, modelled (`src/art/models/glasses.ts`, `art/blend/glasses_*.py`)
+
+Jim, 21 December 2026: *"we also need better sunglasses - the star glasses
+aren't even transparent or even novelty glasses-shaped - model them in
+modelling software pls. The sunglasses should be like normal sunglasses with
+their frame colour choosable. In fact, all should have frame and lens colour
+choosable, and have transparent lenses."* The three kinds she can wear, in
+place of the primitive pairs.
+
+- **Sunglasses** — wayfarer-ish: a flat brow bar thicker than the rest of the
+  rim, the outer top corner lifted, tapering to a rounder bottom.
+- **Star glasses** — a party pair: a fat five-pointed star round each lens,
+  tips rounded like a toy's.
+- **Heart glasses** — a heart round each lens, its dip and point rounded.
+
+Each is a frame (two rims, a bridge arched clear of the nose, two end pieces
+and two arms) and a lens surface (both lenses), worn on `kid.glassesAnchor`
+with no offset or scale. Each lens faces mostly out of the eye it covers, so the
+front wraps round her face. The arms run back along her head, about 3 cm off the
+skull, over the top of each ear, and hook down behind it.
+
+**Fitted to her measured head.** `pnpm run export:glasses-fit`
+(`scripts/lib/glassesFit.mts`) builds `createKid()` and writes
+`art/blend/glasses_fit.json`. That file holds her skull, ears and painted-eye
+outlines in the anchor's frame, the game camera's direction relative to her
+face, and the colour swatches. The build reads every head number from it.
+`check:glasses-fit` fails if the file and the kid disagree.
+
+**Colours are the game's, by name.** `PlayerState.glassesFrameColour` and
+`glassesLensColour` name entries of `GLASSES_FRAME_COLOURS` (8) and
+`GLASSES_LENS_COLOURS` (8) in `state/types.ts`; the hex and each lens's opacity
+are `glasses.ts`' `GLASSES_FRAME_SWATCHES` / `GLASSES_LENS_SWATCHES`, all
+from `PALETTE`/`ART`. Each kind has its own default pair
+(`GLASSES_DEFAULT_COLOURS`): sunglasses cherry/smoke, star sunshine/lemon,
+heart pink/rose. A save from before the colours takes its kind's defaults.
+The file holds shape and lens UVs only; the game paints both nodes.
+
+**See-through lenses.** Each lens is one double-sided surface with
+`depthWrite: false`. Its edge is buried in the middle of the rim, so there is
+no gap round it and no lens edge to z-fight with the frame. The opaque frame
+and her face, drawn first, occlude it correctly from every side. A painted
+glint, two white streaks, sits in the lenses' own UV space as an emissive
+map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`).
+
+**Proved twice.** `glasses_build.py` asserts, as it builds:
+
+- every vertex stays at least 6 mm off the skin;
+- each painted eye sits inside its lens opening with the ink line's width plus
+  6 mm to spare, both straight on and from the game camera;
+- each arm stays over its ear and ends behind it;
+- the whole file stays within a 24 000-triangle budget.
+
+`check:glasses-fit` then measures the shipped bytes:
+
+- **Her eyes.** Every one of 96 points round her two eyes is seen through
+  glass, not through frame or ink, both straight on and from the game camera.
+- **The arms.** Behind each hinge (`glasses_arms.json`, written by the build),
+  no arm vertex sits outside a hair or hat surface that carries on round it.
+  This covers every hair style × (no hat + each hat she may wear with it) ×
+  kind: 273 combinations.
+- **Controls.** Each run also checks that the arms pushed 12 cm out under long
+  hair are caught, and that her eyes moved off the lenses are not counted as
+  seen.
+
+**Not in the boot set.** The pairs ship as a lazy chunk of their own
+(`GLASSES_GLB`, `check:boot-chunk`'s `LAZY_MODULES`), fetched with the game
+(`main.ts`' `loadGame`). A pair built before the chunk lands fills in when it
+arrives. `thingIcon` waits for it before drawing a picture of one.
+
+**The pipeline** is `pnpm run blend:glasses`:
+
+1. `export:glasses-fit` writes the measured head.
+2. `glasses_build.py` builds `glasses.blend` and `glasses_arms.json`.
+3. `glasses_export.py` writes `src/art/assets/glasses.glb`, quantized, with no
+   normals (they are derived at load) and with the lens UVs.
+4. `pack:glasses` writes `glassesGlb.ts`.
+
+Totals: 19 812 triangles; 142 KB of GLB, 85 KB gzipped.
+
+**Renders** (`pnpm run render:glasses` → `art/renders/glasses/`): for each
+kind, `<kind>-front.png` and `<kind>-three-quarter.png`, in three colour
+combinations on a stand-in of her bald head. `lineup-game-angle.png` shows all
+three kinds in their own colours from about the game camera's angle.

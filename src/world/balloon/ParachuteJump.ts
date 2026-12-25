@@ -1,0 +1,497 @@
+import { Group, Object3D, Quaternion, Vector3 } from 'three';
+import { createParachute, KID_CHUTE, CHUTE_POP, type ParachuteHandle } from '../../art/models/parachute';
+import { angleDelta, clamp01, smoothstep } from '../../core/mathUtils';
+import type { FrameContext } from '../../core/types';
+import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
+import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../terrain';
+import { faceOnGround } from '../up';
+import { LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLanding, type LandingAsk } from './landing';
+
+/**
+ * **Jumping out of the hot air balloon, and floating down under a parachute.**
+ *
+ * Jim, 21 Dec 2026: *"actually, being able to jump out with a parachute sounds
+ * fun, let's allow hitting 'jump' to jump out. Pets get them too (smaller
+ * ones)"*. The balloon (`BalloonRide`) starts one of these when she presses
+ * jump high enough up, and carries on round empty; this has her from the leap
+ * to her feet on the ground.
+ *
+ * - **The leap**: up and out over the basket's front, carried on at the
+ *   balloon's own pace so it never overtakes her, and falling.
+ * - **The chute opens** a beat later, with a pop, and the fall eases to a
+ *   gentle float with a little sway.
+ * - **She steers** with the ordinary controls: the stick or the keys,
+ *   camera-relative as everything is (GAME_DESIGN.md's CONTROL RULE: never
+ *   tank controls), or on a phone a tap on the park ({@link steerTo}).
+ * - **She lands softly, only where she may** ({@link landingRefusal}, the one
+ *   owner). Where she is heading will not do — a roof, the fountain, a track,
+ *   outside the wall — the drift is steered to the nearest spot that will, and
+ *   she comes down no faster than she can get there; over somewhere that will
+ *   not do she does not come down at all. Never a bad spot accepted.
+ * - **Her whole line comes too**: the one beside her in the basket and every
+ *   one in her backpack pop out and float down round her, each under its own
+ *   smaller chute in its own colours (`ParadeMember`'s), and land on spots of
+ *   their own near hers.
+ * - **Landed**: the chutes fold away and the ride hands her back through
+ *   `Player.endRide`, her line forming up behind her.
+ *
+ * Her body is out of the world while she floats, as on every ride, so the air
+ * is checked here instead: she never comes down into anything drawn or solid
+ * under her ({@link ObstacleTops.topUnder}) — over a tree or a roof she floats
+ * over it.
+ *
+ * Every height is along the planet's up (`world/terrain.ts`): she is kept as a
+ * ground point and a height over it, and drawn at `liftFromGround`.
+ */
+
+/** Seconds of the leap before the chute starts to open: the beat. */
+export const CHUTE_OPENS_AFTER = 0.55;
+/** Seconds the chute takes to fill. */
+const CHUTE_FILL_SECONDS = 0.65;
+/** Her leap: up off the basket's floor, metres a second, and out over the front. */
+const LEAP_UP = 3.2;
+const LEAP_OUT = 2.6;
+/** The pull of the fall before the chute fills, metres a second squared. */
+const FALL = 9.8;
+/** Her float down under a full chute, metres a second: gentle. */
+export const FLOAT_SPEED = 1.35;
+/** …slowing to this as her feet come within {@link FLARE_HEIGHT} of the ground, for a soft landing. */
+const TOUCHDOWN_SPEED = 0.55;
+const FLARE_HEIGHT = 1.4;
+/** How fast a full chute takes the fall's speed off, per second. */
+const CHUTE_DRAG = 3.5;
+/** How fast the balloon's own pace, carried out with her, falls away under the chute, per second. */
+const CARRY_DRAG = 1.1;
+/** Her steering pace across the ground, metres a second, and how quickly she gets to it. */
+export const STEER_SPEED = 2.3;
+const STEER_RESPONSE = 2.5;
+/** The fastest the drift is steered towards a landing spot, metres a second. */
+export const GUIDE_SPEED = 3.2;
+/** How often the spot she is heading for is asked about, seconds. */
+const LOOK_EVERY = 0.2;
+/** How far a landing spot is looked for, metres. */
+const SEARCH_REACH = 45;
+/** Her feet stay this far over anything under her while she floats, metres. */
+const OVER_THINGS = 0.3;
+/** Below this over the ground she picks her spot and her line picks theirs, metres. */
+const COMMIT_HEIGHT = 3.2;
+/** Seconds the chutes take to fold away once she is down. */
+const FOLD_SECONDS = 0.5;
+/** Her sway under the chute: how far, radians, and how fast, radians a second. */
+const SWAY = 0.1;
+const SWAY_RATE = 1.5;
+/** Where the lines meet over her feet, metres: her hands, up over her head (`applyHangingPose`). */
+const HER_HANDS = 2.05;
+/** Her line floats this far under her, metres, so the chutes do not tangle. */
+const PETS_BELOW = 0.7;
+/** Two landing spots are kept this far apart, metres: her and each of her line. */
+const LANDED_APART = 1.25;
+
+/** Where each of her line floats while it comes down, round her and behind: rings, nearest first. */
+const SLOT_RINGS = [
+  { distance: 3.1, count: 5, spread: 0.8 },
+  { distance: 5.6, count: 9, spread: 0.55 },
+] as const;
+
+/** Her line under their chutes — what `Parade` does for this ride. */
+export interface PetChuteLink {
+  /**
+   * Every frame of the descent: each of her line in the seat `seatFor` gives
+   * its place in the line, under its own chute `open` (`parachute.ts`'s
+   * `setOpen`). Returns how many are aboard.
+   */
+  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void, open: number): number;
+}
+
+export interface ParachuteStart {
+  /** Her feet, world metres, as she leaves the basket's floor. */
+  readonly feet: Vector3;
+  /** Which way she leaps, radians as `Player.facing`: the basket's front. */
+  readonly facing: number;
+  /** The balloon's pace across the ground as she leaves it, metres a second. */
+  readonly carried: { readonly x: number; readonly z: number };
+}
+
+type Stage = 'leap' | 'float' | 'down' | 'done';
+
+interface PetDrop {
+  /** Its ground point and height over it. */
+  readonly ground: { x: number; z: number };
+  height: number;
+  /** Where it is coming down, once she has picked her spot. */
+  spot: { x: number; z: number } | null;
+}
+
+const _at = new Vector3();
+const _up = new Vector3();
+const _hands = new Vector3();
+const _hang = new Vector3();
+const _sway = new Quaternion();
+const _swayAxis = new Vector3();
+const _turn = new Quaternion();
+const _frame = /* @__PURE__ */ new Object3D();
+
+export class ParachuteJump {
+  /** Whoever is floating down is held by this — and let go by being landed at once. */
+  readonly holder: RideHolder;
+  /** The ride's group: her chute is drawn in it. */
+  readonly group = new Group();
+  private readonly ask: LandingAsk;
+  private readonly player: Player;
+  private readonly pets: PetChuteLink | null;
+  private readonly chute: ParachuteHandle;
+  private stage: Stage = 'leap';
+  private t = 0;
+  /** Her ground point, and her height over it along the up there. */
+  private readonly ground = { x: 0, z: 0 };
+  private height: number;
+  /** Speed along the up, metres a second (negative falling). */
+  private rise = LEAP_UP;
+  /** The leap's push and the balloon's pace, fading under the chute. */
+  private readonly carry = { x: 0, z: 0 };
+  /** Her own steering, across the ground. */
+  private readonly steer = { x: 0, z: 0 };
+  /** Where a tap on the park asked her to steer for, or null. */
+  private steerTarget: { x: number; z: number } | null = null;
+  /** The spot the drift is being steered to, when where she is heading will not do. */
+  private guideTo: { x: number; z: number } | null = null;
+  private lookIn = 0;
+  /** Her spot, once she is low enough to pick it. */
+  private spot: { x: number; z: number } | null = null;
+  private facing: number;
+  private open = 0;
+  private foldFor = 0;
+  private readonly drops: PetDrop[] = [];
+  /** How many of her line came down with her, the most at once. */
+  petsCarried = 0;
+  /** Told once she is on her feet again, after `Player.endRide`. */
+  onLanded: (() => void) | null = null;
+  private readonly seatFor = (slot: number, seat: CompanionSeat): void => this.seatPet(slot, seat);
+
+  constructor(ask: LandingAsk, player: Player, pets: PetChuteLink | null, start: ParachuteStart) {
+    this.ask = ask;
+    this.player = player;
+    this.pets = pets;
+    this.facing = start.facing;
+    // Her ground point: down the up from her feet, by her height.
+    this.height = Math.max(0, altitudeAt(start.feet.x, start.feet.y, start.feet.z));
+    upAt(start.feet.x, start.feet.y, start.feet.z, _up);
+    this.ground.x = start.feet.x - _up.x * this.height;
+    this.ground.z = start.feet.z - _up.z * this.height;
+    this.carry.x = start.carried.x + Math.sin(start.facing) * LEAP_OUT;
+    this.carry.z = start.carried.z + Math.cos(start.facing) * LEAP_OUT;
+    this.chute = createParachute(KID_CHUTE);
+    this.group.name = 'parachute';
+    this.group.add(this.chute.root);
+    this.holder = {
+      holding: 'a parachute',
+      letGo: () => this.landNow(),
+      // Every one of her line comes out of her backpack and floats down with
+      // her, carried by this ride (`Parade.carryUnderChutes`).
+      companion: 'every one carried by the ride',
+    };
+  }
+
+  /** True until she is back on her feet. */
+  get active(): boolean {
+    return this.stage !== 'done';
+  }
+
+  /** Where she is coming down now, if she has picked it — for an instrument. */
+  get landingSpot(): Readonly<{ x: number; z: number }> | null {
+    return this.spot;
+  }
+
+  /** Her height over the ground under her, metres. */
+  get heightNow(): number {
+    return this.height;
+  }
+
+  /** A tap on the park, on a phone: steer for that spot (cancelled by the stick or the keys). */
+  steerTo(x: number, z: number): void {
+    if (this.stage === 'leap' || this.stage === 'float') this.steerTarget = { x, z };
+  }
+
+  update(context: FrameContext): void {
+    const dt = context.dt;
+    if (this.stage === 'done' || dt <= 0) return;
+    this.t += dt;
+    if (this.stage === 'down') {
+      this.foldFor += dt;
+      this.open = 1 - clamp01(this.foldFor / FOLD_SECONDS);
+      this.draw(context.elapsed, 0);
+      if (this.foldFor >= FOLD_SECONDS) this.finish();
+      return;
+    }
+
+    // The chute: a beat into the leap it starts to fill, with a pop.
+    const filling = clamp01((this.t - CHUTE_OPENS_AFTER) / CHUTE_FILL_SECONDS);
+    this.open = filling <= 0 ? 0 : Math.min(CHUTE_POP, smoothstep(0, 1, filling) + Math.sin(Math.PI * filling) * (CHUTE_POP - 1) * 2);
+    const held = clamp01(filling);
+    if (this.stage === 'leap' && filling >= 1) this.stage = 'float';
+
+    this.steerHer(context, dt);
+    this.lookAhead(dt);
+
+    // Down: the fall, eased by the chute to a float, slowed for a soft landing,
+    // and held while the drift still has to get somewhere that will do.
+    this.rise -= FALL * (1 - held) * dt;
+    const floor = this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM);
+    const over = this.height - floor;
+    let wanted = -(over < FLARE_HEIGHT ? TOUCHDOWN_SPEED + (FLOAT_SPEED - TOUCHDOWN_SPEED) * clamp01(over / FLARE_HEIGHT) : FLOAT_SPEED);
+    const target = this.guideTo;
+    if (target) {
+      // No faster down than she can get across to it.
+      const across = Math.hypot(target.x - this.ground.x, target.z - this.ground.z);
+      const time = across / GUIDE_SPEED;
+      if (time > 0.05) wanted = Math.max(wanted, -Math.max(0.15, (over - OVER_THINGS) / time));
+      if (over < OVER_THINGS + 0.25) wanted = Math.max(wanted, 0);
+    }
+    this.rise += (wanted - this.rise) * (1 - Math.exp(-CHUTE_DRAG * held * dt));
+    this.height += this.rise * dt;
+    // Never down into what is under her: over a tree or a roof she floats over it.
+    if (this.height < floor + (floor > 0 ? OVER_THINGS : 0)) {
+      this.height = floor + (floor > 0 ? OVER_THINGS : 0);
+      this.rise = Math.max(0, this.rise);
+    }
+
+    // Her line, round her and coming down with her.
+    this.moveDrops(dt);
+
+    if (this.height <= 0.001 && floor <= 0 && this.stage === 'float') {
+      if (landingRefusal(this.ask, this.ground.x, this.ground.z) === null) {
+        this.height = 0;
+        this.stage = 'down';
+        this.foldFor = 0;
+        this.spot = { x: this.ground.x, z: this.ground.z };
+        for (const drop of this.drops) drop.height = 0;
+      } else {
+        // Never here: hold just off the ground and drift on to the spot.
+        this.height = 0.05;
+        this.rise = 0;
+        this.lookIn = 0;
+      }
+    }
+    this.draw(context.elapsed, this.stage === 'down' ? 0 : 1);
+  }
+
+  /** Let go (`Player.letGo`: "Next day", a check): down at once on the nearest spot that will do, her line with her. */
+  landNow(): void {
+    if (this.stage === 'done') return;
+    const spot = nearestLanding(this.ask, this.ground.x, this.ground.z, SEARCH_REACH * 2) ?? this.ground;
+    this.ground.x = spot.x;
+    this.ground.z = spot.z;
+    this.height = 0;
+    this.spot = { x: spot.x, z: spot.z };
+    this.open = 0;
+    this.chute.setOpen(0);
+    this.finish();
+  }
+
+  dispose(): void {
+    this.chute.root.removeFromParent();
+    this.chute.dispose?.();
+    this.group.removeFromParent();
+  }
+
+  /** Her steering: the stick or the keys, camera-relative; else a tapped spot; else none. */
+  private steerHer(context: FrameContext, dt: number): void {
+    const input = context.input;
+    const f = context.cameraForward;
+    // Right on the screen, along the ground: the camera's forward turned a
+    // quarter to the right (`screenBasis`: right = (−up.z, up.x)).
+    const rx = -f.z;
+    const rz = f.x;
+    let wx = (rx * input.moveX + f.x * input.moveY) * STEER_SPEED;
+    let wz = (rz * input.moveX + f.z * input.moveY) * STEER_SPEED;
+    if (Math.hypot(input.moveX, input.moveY) > 0.05) {
+      this.steerTarget = null;
+    } else if (this.steerTarget) {
+      const dx = this.steerTarget.x - this.ground.x;
+      const dz = this.steerTarget.z - this.ground.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.4) this.steerTarget = null;
+      else {
+        const pace = Math.min(STEER_SPEED, d * 1.5);
+        wx = (dx / d) * pace;
+        wz = (dz / d) * pace;
+      }
+    }
+    const k = 1 - Math.exp(-STEER_RESPONSE * dt);
+    this.steer.x += (wx - this.steer.x) * k;
+    this.steer.z += (wz - this.steer.z) * k;
+    // The leap's push and the balloon's pace fade once the chute holds her.
+    const drag = Math.exp(-CARRY_DRAG * clamp01(this.open) * dt);
+    this.carry.x *= drag;
+    this.carry.z *= drag;
+
+    let vx = this.steer.x + this.carry.x;
+    let vz = this.steer.z + this.carry.z;
+    const target = this.guideTo;
+    if (target && this.stage === 'float') {
+      // Steered to the spot: nothing she does takes her further from it, and
+      // the drift gets her there before her feet are down.
+      const dx = target.x - this.ground.x;
+      const dz = target.z - this.ground.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.02) {
+        const ux = dx / d;
+        const uz = dz / d;
+        const along = vx * ux + vz * uz;
+        if (along < 0) {
+          vx -= along * ux;
+          vz -= along * uz;
+        }
+        const over = Math.max(0.3, this.height - this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM));
+        const time = Math.max(0.35, over / FLOAT_SPEED - 0.3);
+        const pace = Math.min(GUIDE_SPEED, d / time, d / Math.max(dt, 1e-3));
+        const pull = Math.max(0, pace - Math.max(0, along));
+        vx += ux * pull;
+        vz += uz * pull;
+      }
+    }
+    this.ground.x += vx * dt;
+    this.ground.z += vz * dt;
+    // She turns to face the way she is drifting, unhurried.
+    if (Math.hypot(vx, vz) > 0.5) this.facing += angleDelta(this.facing, Math.atan2(vx, vz)) * Math.min(1, 2 * dt);
+  }
+
+  /**
+   * **Where she is heading, and whether it will do** — asked a few times a
+   * second, and every frame once she is low. Where she would come down will do:
+   * nothing to steer. Where it will not: the nearest spot that will, and the
+   * drift steered there ({@link steerHer}).
+   */
+  private lookAhead(dt: number): void {
+    const low = this.height - this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM) < COMMIT_HEIGHT;
+    this.lookIn -= dt;
+    if (this.lookIn > 0 && !low) return;
+    this.lookIn = LOOK_EVERY;
+    if (low && this.spot) return;
+    // Where she comes down if she drifts on as she is going.
+    const ahead = Math.min(1.5, this.height / FLOAT_SPEED);
+    const px = low ? this.ground.x : this.ground.x + (this.steer.x + this.carry.x) * ahead;
+    const pz = low ? this.ground.z : this.ground.z + (this.steer.z + this.carry.z) * ahead;
+    if (landingRefusal(this.ask, px, pz) === null) {
+      this.guideTo = low ? { x: px, z: pz } : null;
+    } else {
+      this.guideTo = nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ?? this.guideTo;
+    }
+    if (low && this.guideTo) this.commit(this.guideTo);
+  }
+
+  /** Low enough to pick: her spot, and a spot near it for each of her line, none on another. */
+  private commit(spot: { x: number; z: number }): void {
+    this.spot = { x: spot.x, z: spot.z };
+    this.guideTo = this.spot;
+    const taken: { x: number; z: number }[] = [this.spot];
+    for (let slot = 0; slot < this.drops.length; slot += 1) {
+      const drop = this.drops[slot]!;
+      const want = this.slotGround(slot, this.spot.x, this.spot.z);
+      const found =
+        nearestLanding(this.ask, want.x, want.z, 8, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, this.spot) ??
+        nearestLanding(this.ask, this.spot.x, this.spot.z, 12, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
+      drop.spot = found;
+      if (found) taken.push(found);
+    }
+  }
+
+  /** Each of her line: towards its place round her, or its own spot once she has picked hers, and down. */
+  private moveDrops(dt: number): void {
+    const k = 1 - Math.exp(-3 * dt);
+    for (let slot = 0; slot < this.drops.length; slot += 1) {
+      const drop = this.drops[slot]!;
+      const goal = drop.spot ?? this.slotGround(slot, this.ground.x, this.ground.z);
+      drop.ground.x += (goal.x - drop.ground.x) * k;
+      drop.ground.z += (goal.z - drop.ground.z) * k;
+      const floor = this.floorUnder(drop.ground.x, drop.ground.z, PET_LANDING_ROOM);
+      const settled = drop.spot !== null && Math.hypot(drop.spot.x - drop.ground.x, drop.spot.z - drop.ground.z) < 0.15;
+      const wanted = drop.spot && settled ? Math.min(this.height, Math.max(0, this.height - PETS_BELOW)) : Math.max(0.6, this.height - PETS_BELOW);
+      drop.height = Math.max(floor > 0 ? floor + OVER_THINGS : 0, drop.height + (wanted - drop.height) * k);
+      if (!this.spot) drop.height = Math.max(drop.height, 0.6);
+    }
+  }
+
+  /** Where the `slot`-th of her line floats, as a ground point, round her at (x, z). */
+  private slotGround(slot: number, x: number, z: number): { x: number; z: number } {
+    let index = slot;
+    for (const ring of SLOT_RINGS) {
+      if (index < ring.count) {
+        const side = index === 0 ? 0 : Math.ceil(index / 2) * (index % 2 === 1 ? 1 : -1);
+        const bearing = this.facing + Math.PI + side * ring.spread;
+        return { x: x + Math.sin(bearing) * ring.distance, z: z + Math.cos(bearing) * ring.distance };
+      }
+      index -= ring.count;
+    }
+    return { x, z };
+  }
+
+  /** How high over the ground at (x, z) the top of anything there stands, metres; 0 over open ground. */
+  private floorUnder(x: number, z: number, room: number): number {
+    const top = this.ask.drawn.topUnder(x, z, room);
+    return Number.isFinite(top) ? Math.max(0, top - groundRadiusAt(x, z)) : 0;
+  }
+
+  /** Her drawn where she is, swaying under her chute, and her line under theirs. */
+  private draw(elapsed: number, swaying: number): void {
+    const sway = SWAY * swaying * clamp01(this.open);
+    // Turned to face her drift on the ground's own lean, then swung about her
+    // hands, where the lines meet — so her feet swing and the chute stays put.
+    faceOnGround(_frame, this.facing);
+    _turn.copy(_frame.quaternion);
+    _swayAxis.set(1, 0, 0).applyQuaternion(_turn);
+    _sway.setFromAxisAngle(_swayAxis, Math.sin(elapsed * SWAY_RATE) * sway);
+    _turn.premultiply(_sway);
+    _swayAxis.set(0, 0, 1).applyQuaternion(_frame.quaternion);
+    _sway.setFromAxisAngle(_swayAxis, Math.sin(elapsed * SWAY_RATE * 0.7 + 1) * sway * 0.5);
+    _turn.premultiply(_sway);
+    liftFromGround(this.ground.x, this.ground.z, this.height + HER_HANDS, _hands);
+    // flat-ok: her own up, turned with her by the sway — the hang from her hands to her feet
+    _hang.set(0, HER_HANDS, 0).applyQuaternion(_turn);
+    _at.copy(_hands).sub(_hang);
+    const player = this.player;
+    player.ridePosture = this.stage === 'leap' && this.open < 0.3 ? 'seated' : this.stage === 'down' && this.open < 0.5 ? 'walking' : 'hanging';
+    player.setScriptedWalk(0);
+    player.setRideFrame(_at, _turn, this.facing);
+    this.chute.root.position.copy(_hands);
+    this.chute.root.quaternion.copy(_turn);
+    this.chute.setOpen(this.open);
+    if (this.pets) {
+      const carried = this.pets.carryUnderChutes(this.seatFor, this.open);
+      this.petsCarried = Math.max(this.petsCarried, carried);
+    }
+  }
+
+  /** The `slot`-th of her line's seat this frame: under its chute, at its own place round her. */
+  private seatPet(slot: number, seat: CompanionSeat): void {
+    while (this.drops.length <= slot) {
+      // Out of her backpack: from her, out to its place.
+      this.drops.push({ ground: { x: this.ground.x, z: this.ground.z }, height: Math.max(0, this.height), spot: null });
+      if (this.spot) this.commit(this.spot);
+    }
+    const drop = this.drops[slot]!;
+    const sway = SWAY * clamp01(this.open) * (this.stage === 'down' ? 0 : 1);
+    liftFromGround(drop.ground.x, drop.ground.z, drop.height, _at);
+    seat.x = _at.x;
+    seat.y = _at.y;
+    seat.z = _at.z;
+    seat.facing = this.facing;
+    faceOnGround(_frame, this.facing);
+    _swayAxis.set(1, 0, 0).applyQuaternion(_frame.quaternion);
+    _sway.setFromAxisAngle(_swayAxis, Math.sin(this.t * SWAY_RATE * 1.2 + slot) * sway);
+    seat.turn.copy(_frame.quaternion).premultiply(_sway);
+  }
+
+  /** On her feet: the ride over, handed back on her spot. */
+  private finish(): void {
+    if (this.stage === 'done') return;
+    this.stage = 'done';
+    this.chute.setOpen(0);
+    const player = this.player;
+    if (player.riding) {
+      liftFromGround(this.ground.x, this.ground.z, 0, _at);
+      player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });
+    }
+    this.onLanded?.();
+  }
+}

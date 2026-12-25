@@ -254,10 +254,10 @@ export class FairyLights implements GameSystem {
   nightFactor = 0;
 
   /**
-   * Every bulb in the park, split into ground tiles so that three culls the
-   * strings she cannot see (`core/tiledInstances.ts`; it was one mesh with an
-   * 81 m sphere, drawn whole whenever one bulb was on screen). Bulb `i` here is
-   * still bulb `i` of `bulbColours` / `bulbBase`.
+   * Every bulb in the park, one mesh (`core/tiledInstances.ts`). Each bulb is
+   * its own item to `world/itemCull.ts`, so only the bulbs on her screen and
+   * above the horizon are drawn. Bulb `i` here is still bulb `i` of
+   * `bulbColours` / `bulbBase`.
    */
   private readonly bulbs: TiledInstances;
   private readonly bulbGeometry: SphereGeometry;
@@ -501,8 +501,8 @@ export class FairyLights implements GameSystem {
         target.copy(this.scratchColour);
         this.bulbs.setColorAt(i, target);
       }
-      // Marks only the tiles written; three uploads a tile's colours only on a
-      // frame it actually draws that tile.
+      // Marks the colours written; item culling copies the drawn bulbs' colours
+      // into the buffer it draws from.
       this.bulbs.commit();
     }
 

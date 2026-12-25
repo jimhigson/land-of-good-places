@@ -4,6 +4,8 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { coloursOf, createParachute, KID_CHUTE, type ParachuteHandle } from '../../art/models/parachute';
+import { PALETTE } from '../../art/style/bridge';
 import { PET_CLOTHES, loadPetClothes, measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import { petClothesLive } from '../../state/petClothesPreview';
 import type { PetOutfit } from '../../state/types';
@@ -209,6 +211,12 @@ export interface PetTablePlace {
   /** Which way it turns once it is there, so it faces its own bowl. */
   readonly facing: number;
   /**
+   * `false` for a place with no bowl: it sits there, head up, rather than
+   * eating — the row in front of the hotel telly (`SuiteTv`), where her pets
+   * watch with her. Omitted, there is a bowl.
+   */
+  readonly bowl?: boolean;
+  /**
    * Walked to on a `NavGrid` route rather than in a straight line — for a
    * place in another room from where she is (the pets' wardrobe). The
    * banquet's table is in the room she sits in, and leaves this off.
@@ -266,6 +274,10 @@ const X_AXIS = /* @__PURE__ */ new Vector3(1, 0, 0);
  * the toy's back. Better slightly too big and obviously a jet pack.
  */
 const MIN_JETPACK_SCALE = 0.28;
+/** A pet's parachute against hers, by its height against hers: never smaller than this, so a mouse's still reads… */
+const PET_CHUTE_SMALLEST = 0.38;
+/** …and never as big as hers, however big the pet: Jim's "smaller ones". */
+const PET_CHUTE_LARGEST = 0.72;
 
 export class ParadeMember {
   /** The purchase this member *is* — the key everything else identifies it by. */
@@ -339,6 +351,7 @@ export class ParadeMember {
 
   private hopTimer = -1;
   private hopDelay = 0;
+  private hopHeight = HOP_HEIGHT;
 
   private expression: Expression = 'neutral';
   private joyRemaining = 0;
@@ -394,6 +407,8 @@ export class ParadeMember {
    * this is a `new` per take-off otherwise.
    */
   private jetpack: JetpackHandle | null = null;
+  /** Its own parachute, built the first time it jumps out of the balloon with her ({@link setParachute}). */
+  private chute: ParachuteHandle | null = null;
   private flying = false;
 
   /**
@@ -1249,13 +1264,44 @@ export class ParadeMember {
    *
    * `delay` staggers the line so the hop travels down it like a Mexican wave —
    * far cuter than eight toys leaving the ground on the same frame, and it costs
-   * one number.
+   * one number. `height` is the top of it, metres: her copycat hop's own by
+   * default, lower where a hop has to stay out of something's way (the telly's
+   * picture, `SuiteTv`).
    */
-  hop(delay: number): void {
+  hop(delay: number, height = HOP_HEIGHT): void {
     if (this.hopTimer >= 0) return;
     this.hopDelay = delay;
+    this.hopHeight = height;
     this.hopTimer = 0;
     this.rejoice();
+  }
+
+  /**
+   * **Its own parachute, open this much** — 0 packed away, 1 full (a little
+   * past for the pop as it fills). Jim, 21 Dec 2026, jumping out of the hot air
+   * balloon: *"Pets get them too (smaller ones)"*. The jet pack's rule, and
+   * built the jet pack's way ({@link buildJetpack}): sized from this one's own
+   * measured height and smaller than hers however big it is, in its own two
+   * colours read off it as drawn (`coloursOf`) with a cream gore between, and
+   * hung over its head, so a mouse and a teddy each get one that fits without a
+   * table of either. `Parade.carryUnderChutes` is the one caller.
+   */
+  setParachute(open: number): void {
+    if (open <= 0 && !this.chute) return;
+    if (!this.chute) {
+      const height = this.handle.height;
+      const scale = clamp(height / KID_HEIGHT, PET_CHUTE_SMALLEST, PET_CHUTE_LARGEST);
+      const [main, second] = coloursOf(this.handle.root);
+      this.chute = createParachute({
+        radius: KID_CHUTE.radius * scale,
+        lineLength: KID_CHUTE.lineLength * scale,
+        colours: [main, second, PALETTE.blossomWhite],
+        gores: 6,
+      });
+      this.chute.root.position.set(0, height, 0);
+      this.root.add(this.chute.root);
+    }
+    this.chute.setOpen(open);
   }
 
   /**
@@ -1417,7 +1463,7 @@ export class ParadeMember {
     const arrived =
       place !== null &&
       Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
-    this.eating = arrived;
+    this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {
       this.facing = turnTowards(this.facing, place.facing, TURN_SPEED * dt);
@@ -1472,6 +1518,11 @@ export class ParadeMember {
     // Explicitly, rather than trusting the sweep below: a handle with its own
     // `dispose` frees what *it* built, and the jet pack was added afterwards by
     // this class.
+    if (this.chute) {
+      this.chute.root.removeFromParent();
+      this.chute.dispose();
+      this.chute = null;
+    }
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
       disposeTree(this.jetpack.root);
@@ -1710,7 +1761,7 @@ export class ParadeMember {
       this.hopTimer = -1;
       return 0;
     }
-    return Math.sin(t * Math.PI) * HOP_HEIGHT;
+    return Math.sin(t * Math.PI) * this.hopHeight;
   }
 
   /** Poses the model for this frame and returns any extra height it wants. */

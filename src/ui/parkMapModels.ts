@@ -1,6 +1,7 @@
 import { Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES } from '../core/constants';
 import { createCatBus } from '../world/entrance/catBus';
+import { createHotAirBalloon } from '../art/models/hotAirBalloon';
 import type { World } from '../world/World';
 import type { AnchorId } from '../world/anchors';
 import { renderModelIcon, type BatchedSources, type ModelIcon, type ModelIconView } from './modelIcon';
@@ -89,6 +90,13 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
       if (feature.id === 'keychain') return live(world.keychainShop.group);
       return live(world.stalls.group.getObjectByName(`stall:${feature.id}`));
     case 'ride':
+      if (feature.id === 'railRace') return live(world.railRace.station);
+      if (feature.id === 'hotAirBalloon') {
+        // Pictured as built, like the cat bus: the park's own balloon spends
+        // half its time up in the sky, away from the deck the map marks.
+        const balloon = createHotAirBalloon();
+        return { root: balloon.root, view: PARK_VIEW, dispose: () => balloon.dispose() };
+      }
       return live(world.coaster.group.getObjectByName('skyCruiser:station'));
     case 'fountain':
       return live(world.fountain.group);

@@ -43,7 +43,9 @@ import {
   CUTE_PLACEMENTS,
   FLOWER_COLOURS,
   GAME_MODES,
+  GLASSES_FRAME_COLOURS,
   GLASSES_KINDS,
+  GLASSES_LENS_COLOURS,
   HAIR_STYLES,
   INVENTORY_KINDS,
   PET_GARMENT_SLOTS,
@@ -54,7 +56,9 @@ import {
   type FacePaintId,
   type GameMode,
   type GameTime,
+  type GlassesFrameColour,
   type GlassesKind,
+  type GlassesLensColour,
   type HairStyle,
   type InventoryItem,
   type PetOutfit,
@@ -166,6 +170,12 @@ export interface SavedFlags {
    * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
    */
   readonly keebKerbReached?: number;
+  /**
+   * The Reptile House's hidden babies she has found, by index (0–4) —
+   * `saveFlags.reptileBabiesFound`. Absent means none. Saved because a find
+   * that a reload forgets is a find that "didn't count" (Jim, 24 Dec 2026).
+   */
+  readonly reptileBabiesFound?: readonly number[];
 }
 
 /**
@@ -219,6 +229,13 @@ export interface SavedPlayer {
   readonly shoeColour?: number;
   /** `null` ("no glasses") is a real answer here too — read like `facePaint`. */
   readonly glassesKind?: GlassesKind | null;
+  /**
+   * Absent on every save written before the glasses could be recoloured (21 Dec
+   * 2026), and on any naming a colour since retired — read as her kind's own
+   * (`defaultGlassesColours`), so an old pair comes back looking as it did.
+   */
+  readonly glassesFrameColour?: GlassesFrameColour;
+  readonly glassesLensColour?: GlassesLensColour;
   /** Absent on every save written before wheelchairs — read as `false`. */
   readonly wheelchair?: boolean;
   readonly health?: number;
@@ -563,6 +580,8 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shoeKind', readMember(value['shoeKind'], SHOE_KINDS));
   put(player, 'shoeColour', readColour(value['shoeColour']));
   put(player, 'glassesKind', readNullableMember(value['glassesKind'], GLASSES_KINDS));
+  put(player, 'glassesFrameColour', readMember(value['glassesFrameColour'], GLASSES_FRAME_COLOURS));
+  put(player, 'glassesLensColour', readMember(value['glassesLensColour'], GLASSES_LENS_COLOURS));
   put(player, 'wheelchair', readBoolean(value['wheelchair']));
   put(player, 'health', readNumber(value['health']));
   put(player, 'maxHealth', readNumber(value['maxHealth']));
@@ -746,6 +765,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
+  put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
   return flags;
 }
 
@@ -791,6 +811,12 @@ function readColour(value: unknown): number | undefined {
   const n = readNumber(value);
   if (n === undefined || !Number.isInteger(n) || n < 0 || n > 0xffffff) return undefined;
   return n;
+}
+
+/** A list of small whole numbers (indices), or nothing: anything else in it is dropped. */
+function readIndexList(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0);
 }
 
 function readBoolean(value: unknown): boolean | undefined {

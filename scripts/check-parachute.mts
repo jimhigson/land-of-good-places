@@ -1,0 +1,483 @@
+/**
+ * **Jumping out of the hot air balloon, on one park, measured** — every landing
+ * on walkable ground inside the park, for her and for every one of her pets.
+ *
+ * ```
+ * LGP_SEED=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-parachute.mts
+ * ```
+ *
+ * `pnpm run check:parachute` runs it on three parks. Jim, 21 Dec 2026: *"being
+ * able to jump out with a parachute sounds fun, let's allow hitting 'jump' to
+ * jump out. Pets get them too (smaller ones)"* — and a soft landing on walkable
+ * ground inside the park: never on a roof, in water, on a ride's track or
+ * outside the boundary.
+ *
+ * The landing rule has one owner (`world/balloon/landing.ts`). **This does not
+ * ask it.** A landing spot is judged here by three measures of its own, none of
+ * which the rule reads:
+ *
+ * - **what is drawn there** — a ray down through the scene's meshes as drawn,
+ *   from high over the spot and round the room a body needs: the first thing it
+ *   meets must be the ground, not a roof, a tree, a rail, a lamp or water;
+ * - **what is solid there** — the physics world's own ground under the spot
+ *   (`Physics.groundBelow`, people aside): the planet's ground, not a deck, a
+ *   bench or a basin's rim;
+ * - **the railway** — the train's own answer (`ParkTrain.onTheLine`);
+ *
+ * and inside the park's boundary. **Controls first**: the same measures at the
+ * fountain, a roof, the railway and outside the wall must each say no — and a
+ * jump made with the landing rule switched off, over a roof, must be caught —
+ * or a clean run below means nothing.
+ *
+ * Then the jumps: pressed with jump, as she would, at several heights, out over
+ * the park and out past its wall, steered every way (and by a tap, at a bad
+ * spot), with 0, 1 and 3 pets; and `/parachute`'s own jump. Each must land her
+ * where the measures above allow, the put-down rule must leave her there, every
+ * pet must land on a spot of its own near her and be at her heels after, nobody
+ * may pass through anything solid on the way down, and the balloon must come
+ * back to its deck on its own.
+ */
+import './headless-canvas.mjs';
+import { Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { Player } from '../src/entities/Player.ts';
+import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { Parade } from '../src/entities/parade/Parade.ts';
+import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
+import { PARK_BOUNDARY } from '../src/world/boundary.ts';
+import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../src/world/terrain.ts';
+import { PARK_SEED } from '../src/world/parkManifest.ts';
+import { gameStore } from '../src/state/index.ts';
+import { shopItem } from '../src/world/building/shops/catalogue.ts';
+import { ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
+import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts';
+import type { Collider } from '../src/physics/Physics.ts';
+
+const problems: string[] = [];
+const fail = (why: string): void => {
+  problems.push(why);
+};
+const say = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+/** How far over the ground the first thing a ray meets may be and still be the ground: a path's lip, a tuft. */
+const GROUND_TOLERANCE = 0.35;
+/** How near her a pet must land, and be three seconds after, metres: round her, at her heels. */
+const PET_NEAR = 9;
+/** How far the put-down rule may move her off her landing spot and that still be the spot: it should not move her at all. */
+const PUT_DOWN_SLACK = 0.1;
+/** The longest a descent may take, seconds, before it is a fault: from cruise height at a float, with a long steer. */
+const LONGEST_DESCENT = 60;
+
+// ------------------------------------------------------------------ the park, her, and three pets
+
+gameStore.earn(1000);
+const PETS: string[] = [];
+for (const id of ['pet.bunny', 'pet.kitten', 'pet.keebKerb']) {
+  const spec = shopItem(id);
+  const bought = spec ? gameStore.buy(spec) : null;
+  if (!bought || bought.outcome !== 'kept') fail(`${id} could not be bought — the pets' landings cannot be checked`);
+  else PETS.push(bought.item.uid);
+}
+gameStore.setCarried(null);
+
+const started = performance.now();
+const { world, scene } = quietly(() => buildHeadlessPark());
+say(`check:parachute — seed ${PARK_SEED}, park built in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+const balloon = world.balloon;
+if (!balloon) {
+  say('  no balloon deck on this park — nothing to jump from');
+  process.stderr.write(`check:parachute — seed ${PARK_SEED}: NO BALLOON on this park, so this seed asserts nothing\n`);
+  process.exit(0);
+}
+const { physics } = world;
+const camera = new IsoCamera();
+const player = quietly(() => new Player(physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
+scene.add(player.group);
+world.attachPlayer(player as never);
+const parade = new Parade(player as never, world, camera);
+scene.add(parade.group);
+world.attachParade(parade);
+
+const input = {
+  moveX: 0,
+  moveY: 0,
+  moveAmount: 0,
+  manualMoveActive: false,
+  jump: false,
+  isDown: () => false,
+  justPressed(action: string): boolean {
+    return action === 'jump' && input.jump;
+  },
+  setMouseCaptureActive: (): void => {},
+  setNavigationMove: (): void => {},
+  setNavigationSprint: (): void => {},
+};
+let elapsed = 1000;
+function tick(seconds: number, each?: () => boolean | void): void {
+  const dt = 1 / 30;
+  for (let t = 0; t < seconds - 1e-9; t += dt) {
+    elapsed += dt;
+    const context = { dt, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: player.position, cameraForward: camera.forward };
+    player.update(context as never);
+    world.update(context as never);
+    parade.update(context as never);
+    physics.step(dt);
+    input.jump = false;
+    if (each?.() === true) return;
+  }
+}
+function settle(): void {
+  if (player.riding) player.letGo();
+  tick(0.2);
+}
+settle();
+
+// ------------------------------------------------------------------ the measures
+
+/** Everything drawn that a landing could be under or on: the park as built, without her, her pets, the balloon or the people walking about. */
+const drawnRoots: Object3D[] = scene.children.filter(
+  (child) => child !== player.group && child !== parade.group && child !== world.npcs.group && child.name !== 'sky',
+);
+const raycaster = new Raycaster();
+const _from = new Vector3();
+const _up = new Vector3();
+const _ground = new Vector3();
+/** Who an object belongs to, by its nearest named ancestors: `railRace/railRace:sleepers`. */
+function lineage(object: Object3D): string {
+  const names: string[] = [];
+  for (let node: Object3D | null = object; node && names.length < 3; node = node.parent) if (node.name) names.unshift(node.name);
+  return names.join('/') || '(unnamed)';
+}
+/** Inside the balloon, a part of the moving balloon, or a part of a parachute: never what a landing is on. */
+function moving(object: Object3D): boolean {
+  for (let node: Object3D | null = object; node; node = node.parent) {
+    if (node === balloon!.group) return true;
+    if (node.name === 'prop.parachute' || node.name === 'parachute') return true;
+  }
+  return false;
+}
+/** The first thing drawn straight down onto (x, z), from high over it: how far over the ground, and what. */
+function drawnOn(x: number, z: number): { over: number; what: string } {
+  liftFromGround(x, z, 60, _from);
+  upAt(_from.x, _from.y, _from.z, _up);
+  raycaster.set(_from, _up.clone().negate());
+  raycaster.far = 80;
+  for (const hit of raycaster.intersectObjects(drawnRoots, true)) {
+    if (!(hit.object instanceof Mesh) || !hit.object.visible || moving(hit.object)) continue;
+    let shown = true;
+    for (let node: Object3D | null = hit.object; node; node = node.parent) if (!node.visible) shown = false;
+    if (!shown) continue;
+    liftFromGround(x, z, 0, _ground);
+    return { over: altitudeAt(hit.point.x, hit.point.y, hit.point.z), what: lineage(hit.object) };
+  }
+  return { over: -Infinity, what: 'nothing' };
+}
+const WATER = /water|pond|pool/i;
+const TRACK = /railRace|parkTrain|train|coaster|skyCruiser|skyride|rail|track|sleeper/i;
+/**
+ * **Why nobody should have come down at (x, z)**, by this check's own measures
+ * (none of them the landing rule's), or null if it is a good spot: the middle
+ * and a ring round it the size of the body's room.
+ */
+function landingFault(x: number, z: number, room: number): string | null {
+  if (!PARK_BOUNDARY.contains(x, z)) return 'outside the park';
+  if (world.train.onTheLine(x, groundRadiusAt(x, z), z, room)) return 'on the railway';
+  const probes = [{ x, z }];
+  for (let k = 0; k < 8; k += 1) probes.push({ x: x + Math.sin((k * Math.PI) / 4) * room, z: z + Math.cos((k * Math.PI) / 4) * room });
+  for (const probe of probes) {
+    const drawn = drawnOn(probe.x, probe.z);
+    if (WATER.test(drawn.what)) return `in water (${drawn.what})`;
+    if (drawn.over > GROUND_TOLERANCE) return `under or on something drawn ${drawn.over.toFixed(2)} m up (${drawn.what})`;
+    if (drawn.over > 0.02 && TRACK.test(drawn.what)) return `on a track (${drawn.what})`;
+  }
+  liftFromGround(x, z, 60, _from);
+  const below = physics.groundBelow(_from.x, _from.y, _from.z, 80);
+  if (!below) return 'no ground under it at all';
+  const info = physics.infoOf(below.collider);
+  const over = altitudeAt(below.x, below.y, below.z);
+  if (info?.what !== 'ground' || over > GROUND_TOLERANCE) return `on something solid: ${info?.owner ?? '?'}/${info?.what ?? '?'}, ${over.toFixed(2)} m up`;
+  return null;
+}
+
+// What solid a body at `at` is inside, people, the ground, triggers and the balloon aside.
+const R = physics.R;
+const bodyBall = new R.Ball(0.3);
+const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
+function insideSolid(at: Vector3, lift: number): string | null {
+  upAt(at.x, at.y, at.z, _up);
+  const centre = { x: at.x + _up.x * lift, y: at.y + _up.y * lift, z: at.z + _up.z * lift };
+  let found: string | null = null;
+  const skip = (collider: Collider): boolean => {
+    const info = physics.infoOf(collider);
+    return info?.what !== 'ground' && !(info?.what ?? '').startsWith('balloon') && physics.moverOf(collider) === undefined && !collider.isSensor();
+  };
+  physics.world.intersectionsWithShape(
+    centre,
+    IDENTITY,
+    bodyBall,
+    (collider: Collider) => {
+      const info = physics.infoOf(collider);
+      found = `${info?.owner ?? '?'}/${info?.what ?? '?'}`;
+      return false;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    skip,
+  );
+  return found;
+}
+
+// ------------------------------------------------------------------ 1. controls: the measures can say no
+
+const controls: string[] = [];
+function control(label: string, x: number, z: number, room: number): void {
+  const fault = landingFault(x, z, room);
+  controls.push(`${label} (${x.toFixed(1)}, ${z.toFixed(1)}): ${fault ?? 'ACCEPTED'}`);
+  if (fault === null) fail(`control: ${label} at (${x.toFixed(1)}, ${z.toFixed(1)}) was accepted as a landing spot — the measures below mean nothing`);
+}
+const fountain = world.fountain.centre;
+control('the fountain', fountain.x + 0.6, fountain.z, PET_LANDING_ROOM);
+// A roof, or the top of anything tall: chosen by the physics world (a solid
+// more than 3 m up, straight down from the sky), judged by the drawn ray too.
+let roof: { x: number; z: number; what: string } | null = null;
+for (let x = -120; x <= 120 && !roof; x += 6) {
+  for (let z = -120; z <= 120 && !roof; z += 6) {
+    if (!PARK_BOUNDARY.contains(x, z)) continue;
+    liftFromGround(x, z, 60, _from);
+    const below = physics.groundBelow(_from.x, _from.y, _from.z, 80);
+    const info = below ? physics.infoOf(below.collider) : undefined;
+    if (below && info && info.what !== 'tree' && altitudeAt(below.x, below.y, below.z) > 3) roof = { x, z, what: `${info.owner}/${info.what}` };
+  }
+}
+if (!roof) fail('control: no roof anywhere in the park to test the measures against');
+else control(`a roof (${roof.what})`, roof.x, roof.z, LANDING_ROOM);
+const railway = world.train.route.pointAt(world.train.route.length * 0.37, new Vector3());
+control('the railway', railway.x, railway.z, PET_LANDING_ROOM);
+const flight = balloon.plannedFlight();
+let furthestOut = { x: 0, z: 0, d: 0 };
+flight.forEachSample((x, z) => {
+  const d = -PARK_BOUNDARY.distanceToEdge(x, z);
+  if (d > furthestOut.d) furthestOut = { x, z, d };
+});
+control('outside the wall', furthestOut.x, furthestOut.z, LANDING_ROOM);
+// And one it must accept, or "every spot is bad" would pass every control.
+const lawn = (() => {
+  for (let r = 0; r < 40; r += 1.5) {
+    for (let k = 0; k < 12; k += 1) {
+      const x = ENTRANCE_PLAYER_X + Math.sin(k) * r;
+      const z = ENTRANCE_PLAYER_Z + Math.cos(k) * r;
+      if (landingFault(x, z, LANDING_ROOM) === null) return { x, z };
+    }
+  }
+  return null;
+})();
+controls.push(`open ground near the gate: ${lawn ? `(${lawn.x.toFixed(1)}, ${lawn.z.toFixed(1)}) accepted` : 'NONE FOUND'}`);
+if (!lawn) fail('control: not one spot near the gate passes the measures — they refuse everything, so a refusal below means nothing');
+for (const line of controls) say(`  control: ${line}`);
+
+// ------------------------------------------------------------------ 2. a control jump: the rule switched off, over that roof
+
+if (roof) {
+  settle();
+  player.teleport(roof.x, roof.z, 0);
+  tick(0.1);
+  const blind = new ParachuteJump(
+    {
+      physics: { groundClear: () => true } as never,
+      drawn: { topUnder: () => -Infinity, topNear: () => -Infinity } as never,
+    },
+    player as never,
+    null,
+    { feet: liftFromGround(roof.x, roof.z, 25, new Vector3()), facing: 0, carried: { x: 0, z: 0 } },
+  );
+  scene.add(blind.group);
+  player.beginRide(blind.holder);
+  let spot: { x: number; z: number } | null = null;
+  for (let t = 0; t < LONGEST_DESCENT && blind.active; t += 1 / 30) {
+    elapsed += 1 / 30;
+    blind.update({ dt: 1 / 30, elapsed, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward } as never);
+    spot = blind.landingSpot ? { ...blind.landingSpot } : spot;
+  }
+  blind.dispose();
+  const fault = spot ? landingFault(spot.x, spot.z, LANDING_ROOM) : 'never landed';
+  say(`  control: a jump with the landing rule off, over ${roof.what}, came down at ${spot ? `(${spot.x.toFixed(1)}, ${spot.z.toFixed(1)})` : '?'}: ${fault ?? 'ACCEPTED'}`);
+  if (fault === null) fail('control: a jump with the landing rule switched off, over a roof, was not caught — the jumps below mean nothing');
+  settle();
+}
+
+// ------------------------------------------------------------------ 3. the jumps
+
+interface Steer {
+  readonly name: string;
+  /** Held on the stick all the way down… */
+  readonly move?: { x: number; y: number };
+  /** …or tapped once on the park, as a phone would: where. */
+  readonly tap?: () => { x: number; z: number };
+}
+const STEERS: readonly Steer[] = [
+  { name: 'no steering' },
+  { name: 'stick up the screen', move: { x: 0, y: 1 } },
+  { name: 'stick right', move: { x: 1, y: 0 } },
+  { name: 'stick down the screen', move: { x: 0, y: -1 } },
+  { name: 'stick left', move: { x: -1, y: 0 } },
+  { name: 'tapped on the fountain', tap: () => ({ x: fountain.x, z: fountain.z }) },
+  ...(roof ? [{ name: `tapped on ${roof.what}`, tap: () => ({ x: roof!.x, z: roof!.z }) }] : []),
+  { name: 'stick up-right', move: { x: 0.7, y: 0.7 } },
+];
+const PET_COUNTS = [0, 1, 3] as const;
+/** When she jumps, as a share of the way round the flight after it is high enough: just high enough, at cruise, and round the loop (out past the wall too). */
+const WHEN = [0, 0.06, 0.2, 0.35, 0.5, 0.65, 0.8] as const;
+
+function followPets(count: number): void {
+  PETS.forEach((uid, index) => gameStore.setFollowing(uid, index < count));
+  tick(0.5);
+}
+
+interface Landing {
+  readonly label: string;
+  readonly ok: boolean;
+}
+const landings: Landing[] = [];
+let jumps = 0;
+let petLandings = 0;
+let throughSolids = 0;
+
+function jump(label: string, pets: number, steer: Steer, when: number | 'auto'): void {
+  settle();
+  followPets(pets);
+  const boarded = when === 'auto' ? world.boardStallRide('hotAirBalloonJump') : world.boardStallRide('hotAirBalloon');
+  if (!boarded) {
+    fail(`${label}: the balloon would not board`);
+    return;
+  }
+  const plan = balloon!.plannedFlight();
+  // Up until she may jump, then on to the moment asked for.
+  let waited = 0;
+  tick(plan.seconds, () => {
+    waited += 1 / 30;
+    return balloon!.canJumpOut;
+  });
+  const highEnoughAt = waited;
+  if (when !== 'auto') {
+    tick(when * (plan.seconds - highEnoughAt) * 0.95);
+    if (!balloon!.canJumpOut) {
+      fail(`${label}: she could not jump out ${waited.toFixed(1)} s into the ride`);
+      return;
+    }
+    input.jump = true;
+  }
+  let jumpedAt: { x: number; z: number; height: number; outside: number } | null = null;
+  let spot: { x: number; z: number } | null = null;
+  let carried = 0;
+  let seconds = 0;
+  let solid: string | null = null;
+  let tapped = false;
+  tick(plan.seconds + 5, () => {
+    const now = balloon!.parachute;
+    if (now && !jumpedAt) {
+      const at = player.position;
+      jumpedAt = { x: at.x, z: at.z, height: altitudeAt(at.x, at.y, at.z), outside: -PARK_BOUNDARY.distanceToEdge(at.x, at.z) };
+    }
+    if (!now) return jumpedAt !== null;
+    seconds += 1 / 30;
+    if (steer.move) {
+      input.moveX = steer.move.x;
+      input.moveY = steer.move.y;
+    }
+    if (steer.tap && !tapped && seconds > 1) {
+      const to = steer.tap();
+      balloon!.steerParachuteTo(to.x, to.z);
+      tapped = true;
+    }
+    if (now.landingSpot) spot = { ...now.landingSpot };
+    carried = Math.max(carried, now.petsCarried);
+    if (!solid && now.heightNow > 0.4 && seconds > 1.2) {
+      solid = insideSolid(player.position, 0.9);
+      if (solid) solid = `her, ${now.heightNow.toFixed(1)} m up: ${solid}`;
+      for (const pet of parade.group.children) {
+        if (solid || !pet.visible) continue;
+        const inside = insideSolid(pet.position, 0.3);
+        if (inside) solid = `a pet: ${inside}`;
+      }
+    }
+    return false;
+  });
+  input.moveX = 0;
+  input.moveY = 0;
+  jumps += 1;
+  const from = jumpedAt as { x: number; z: number; height: number; outside: number } | null;
+  if (!from) {
+    fail(`${label}: she never jumped out`);
+    return;
+  }
+  const landed = spot as { x: number; z: number } | null;
+  const faults: string[] = [];
+  if (player.riding) faults.push(`still riding ${seconds.toFixed(0)} s after jumping`);
+  if (seconds > LONGEST_DESCENT) faults.push(`took ${seconds.toFixed(0)} s to come down`);
+  if (!landed) faults.push('no landing spot');
+  else {
+    const fault = landingFault(landed.x, landed.z, LANDING_ROOM);
+    if (fault) faults.push(`landed ${fault}`);
+    const moved = Math.hypot(player.position.x - landed.x, player.position.z - landed.z);
+    if (moved > PUT_DOWN_SLACK) faults.push(`the put-down rule moved her ${moved.toFixed(2)} m off her spot`);
+  }
+  if (solid) faults.push(`went through something solid on the way down (${solid})`);
+  if (carried !== pets) faults.push(`${carried} of her ${pets} pet(s) came down with her`);
+  // Her pets: down round her, each on a good spot, and at her heels after.
+  const petSpots = [...parade.standing()].map((at) => ({ x: at.x, z: at.z }));
+  if (petSpots.length !== pets) faults.push(`${petSpots.length} of ${pets} pet(s) out with her after landing`);
+  for (const pet of petSpots) {
+    petLandings += 1;
+    const fault = landingFault(pet.x, pet.z, PET_LANDING_ROOM);
+    if (fault) faults.push(`a pet landed ${fault}`);
+    const apart = Math.hypot(pet.x - player.position.x, pet.z - player.position.z);
+    if (apart > PET_NEAR) faults.push(`a pet landed ${apart.toFixed(1)} m from her`);
+  }
+  tick(3);
+  for (const at of parade.standing()) {
+    const apart = Math.hypot(at.x - player.position.x, at.z - player.position.z);
+    if (apart > PET_NEAR) faults.push(`a pet is ${apart.toFixed(1)} m from her three seconds after landing — not with her`);
+  }
+  // The balloon: on round empty, and back on its deck on its own.
+  let parkedIn = 0;
+  tick(plan.seconds + 10, () => {
+    parkedIn += 1 / 30;
+    return !balloon!.isRiding && balloon!.interactZones().length === 1;
+  });
+  if (balloon!.interactZones().length !== 1) faults.push('the balloon never came back to its deck');
+  if (!throughSolids && solid) throughSolids += 1;
+  const line =
+    `${label}: jumped ${from.height.toFixed(1)} m up, ${from.outside > 0 ? `${from.outside.toFixed(1)} m outside the wall` : `${(-from.outside).toFixed(1)} m inside it`}; ` +
+    `${seconds.toFixed(1)} s down to ${landed ? `(${landed.x.toFixed(1)}, ${landed.z.toFixed(1)}), ${PARK_BOUNDARY.distanceToEdge(landed.x, landed.z).toFixed(1)} m inside the wall` : '?'}; ` +
+    `${petSpots.length} pet(s) down round her; balloon parked ${parkedIn.toFixed(0)} s later` +
+    (faults.length > 0 ? ` — ${faults.join('; ')}` : '');
+  landings.push({ label: line, ok: faults.length === 0 });
+  for (const fault of faults) fail(`${label}: ${fault}`);
+}
+
+let n = 0;
+for (const pets of PET_COUNTS) {
+  for (let k = 0; k < 3; k += 1) {
+    const steer = STEERS[n % STEERS.length]!;
+    const when = WHEN[n % WHEN.length]!;
+    jump(`jump ${n + 1} (${pets} pet${pets === 1 ? '' : 's'}, ${steer.name}, at ${(when * 100).toFixed(0)}% round)`, pets, steer, when);
+    n += 1;
+  }
+}
+jump('/parachute (3 pets, no steering, jumps on its own)', 3, STEERS[0]!, 'auto');
+
+for (const landing of landings) say(`  ${landing.ok ? 'ok  ' : 'FAIL'} ${landing.label}`);
+process.stderr.write(
+  `check:parachute — seed ${PARK_SEED}: ${jumps} jump(s), ${jumps} landing(s) of hers and ${petLandings} of her pets', judged by the drawn ray, the physics ground and the railway; controls ${controls.length + (roof ? 1 : 0)}\n`,
+);
+if (problems.length > 0) {
+  say(`check:parachute — seed ${PARK_SEED}: ${problems.length} failure(s)`);
+  for (const problem of problems) say(`  FAIL ${problem}`);
+  process.exit(1);
+}
+say(`check:parachute — seed ${PARK_SEED}: ok`);
+process.exit(0);

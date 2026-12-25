@@ -133,6 +133,8 @@ export class InputSystem {
   private readonly clickedMouseButtons = new Set<number>();
   /** Scratch for {@link update}: held plus tapped. Reused, not reallocated per frame. */
   private readonly keysThisFrame = new Set<string>();
+  /** Keys that went down since the frame before, by `KeyboardEvent.code` — {@link keyJustPressed}. */
+  private readonly keysWentDown = new Set<string>();
   private readonly buttonsThisFrame = new Set<number>();
   /**
    * While true, a right-click's context menu is swallowed rather than shown.
@@ -371,6 +373,17 @@ export class InputSystem {
   }
 
   /**
+   * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
+   * and excluded from {@link justPressed} for the same reason: which chip it
+   * means is only known to `world/Selection.ts`.
+   */
+  takeInteractSecondPress(): boolean {
+    if (!this.pressed.has('interactSecond')) return false;
+    this.pressed.delete('interactSecond');
+    return true;
+  }
+
+  /**
    * The interact edge, taken once.
    *
    * Every other action may be read by anyone, any number of times, because
@@ -393,6 +406,17 @@ export class InputSystem {
     if (!this.pressed.has('interact')) return false;
     this.pressed.delete('interact');
     return true;
+  }
+
+  /**
+   * **A key by its own name, on the frame it went down** — for the few places
+   * a key means something only there and is no game action anywhere else: the
+   * hotel telly's channel keys, 1, 2 and 3 (`SuiteTv`). `code` is a
+   * `KeyboardEvent.code` (`'Digit1'`). Unbound keys still arrive here, since
+   * every key down is recorded; they simply do nothing in the park.
+   */
+  keyJustPressed(code: string): boolean {
+    return this.keysWentDown.has(code);
   }
 
   /** True only on the frame the action came back up. */
@@ -425,8 +449,12 @@ export class InputSystem {
     // Held keys, plus any tapped since the last frame and already released —
     // see {@link tappedKeys}. A tap counts as down for exactly this one frame.
     this.keysThisFrame.clear();
+    this.keysWentDown.clear();
     for (const code of this.heldKeys) this.keysThisFrame.add(code);
-    for (const code of this.tappedKeys) this.keysThisFrame.add(code);
+    for (const code of this.tappedKeys) {
+      this.keysThisFrame.add(code);
+      this.keysWentDown.add(code);
+    }
     this.tappedKeys.clear();
     for (const code of this.keysThisFrame) {
       const axis = KEYBOARD_MOVE_BINDINGS[code];
@@ -524,6 +552,9 @@ export class InputSystem {
       this.moveYValue = moveY;
       if (keyboardActive) this.lastDeviceUsed = 'keyboard';
     }
+    // A pad button held is a pad in use too, not only its stick: the on-screen
+    // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
+    if (this.padHeld.size > 0) this.lastDeviceUsed = 'gamepad';
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".

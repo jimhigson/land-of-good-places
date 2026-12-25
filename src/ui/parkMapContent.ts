@@ -78,7 +78,28 @@ export interface ParkMapFacts {
    * to ride it.
    */
   readonly cruiserStation: { readonly x: number; readonly z: number } | null;
+  /**
+   * The middle of the Rail Race station's tower as built: the ride has had no
+   * booth since #946, so — like the Skyride — its picture goes on the station
+   * she climbs to ride it. Without this the Rail Race was on no map at all.
+   */
+  readonly railRaceStation: { readonly x: number; readonly z: number } | null;
+  /**
+   * The hot air balloon's deck, or null on a park with no open lawn for one
+   * (`World.balloon`). It never had a booth, so it was never on the map (Jim,
+   * 24 Dec 2026: *"why sometimes the Rail race and the hot air baloon don't
+   * appear on the map"*).
+   */
+  readonly balloonDeck: { readonly x: number; readonly z: number } | null;
 }
+
+/**
+ * The boothless rides, drawn where she boards them, by the id the map draws
+ * each under. One list, so the map, its pictures and `check:park-map` cannot
+ * disagree about which rides there are.
+ */
+export const BOOTHLESS_RIDES = ['skyCruiser', 'railRace', 'hotAirBalloon'] as const;
+export type BoothlessRide = (typeof BOOTHLESS_RIDES)[number];
 
 /**
  * Booths that are a ride's ticket office rather than an attraction of their
@@ -204,7 +225,15 @@ export function parkMapFeatures(facts: ParkMapFacts): readonly MapFeature[] {
     features.push({ id, kind: 'stall', x, z });
   }
 
-  if (facts.cruiserStation) features.push({ id: 'skyCruiser', kind: 'ride', ...facts.cruiserStation });
+  const boarding: Record<BoothlessRide, { readonly x: number; readonly z: number } | null> = {
+    skyCruiser: facts.cruiserStation,
+    railRace: facts.railRaceStation,
+    hotAirBalloon: facts.balloonDeck,
+  };
+  for (const id of BOOTHLESS_RIDES) {
+    const at = boarding[id];
+    if (at) features.push({ id, kind: 'ride', x: at.x, z: at.z });
+  }
 
   features.push({ id: 'fountain', kind: 'fountain', x: facts.fountain.x, z: facts.fountain.z });
 

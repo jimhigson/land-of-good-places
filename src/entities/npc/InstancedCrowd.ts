@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   Object3D,
   Sphere,
+  Vector3,
   type Material,
 } from 'three';
 import {
@@ -21,6 +22,7 @@ import {
   nextLodLevel,
   projectedShare,
 } from '../../core/instancedLod';
+import { HorizonEye } from '../../world/horizon';
 
 /**
  * Many copies of one authored model, for a handful of draw calls.
@@ -189,6 +191,9 @@ export interface CrowdLodView {
 }
 /** The one view {@link cullCrowdsFor} fills in per draw; shares {@link cullMatrix}. */
 const lodView: CrowdLodView = { viewProjection: cullMatrix, lensScale: 0 };
+/** The camera's side of the horizon test (`world/horizon.ts`), set once a draw. */
+const cullEye = new HorizonEye();
+const cullEyePosition = new Vector3();
 /** Every crowd not yet disposed — what {@link cullCrowdsFor} walks. */
 const LIVE_CROWDS = new Set<InstancedCrowd>();
 /**
@@ -488,7 +493,7 @@ export class InstancedCrowd {
    * (see the class doc). A child off screen is the far level. Without `view`
    * the levels stay as they were.
    */
-  cullTo(frustum: Frustum, view?: CrowdLodView): void {
+  cullTo(frustum: Frustum, view?: CrowdLodView, horizon?: HorizonEye): void {
     const memberTotal = this.members.length;
     const toWorld = this.group.matrixWorld;
     const scale = toWorld.getMaxScaleOnAxis();
@@ -500,7 +505,10 @@ export class InstancedCrowd {
       this.sphereOfBox(m * 6, this.memberBox, cullSphere);
       cullSphere.center.applyMatrix4(toWorld);
       cullSphere.radius *= scale;
-      const inside = sphereSide(frustum, cullSphere);
+      // A child wholly below the planet's curve is as gone as one off the screen.
+      const inside = horizon?.hidesSphere(cullSphere.center.x, cullSphere.center.y, cullSphere.center.z, cullSphere.radius)
+        ? -1
+        : sphereSide(frustum, cullSphere);
       if (view) {
         const c = cullSphere.center;
         // Off screen she is drawn only into shadows: no pixels at all.
@@ -687,12 +695,13 @@ export function cullCrowdsFor(scene: Object3D, camera: Camera): void {
   cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   cullFrustum.setFromProjectionMatrix(cullMatrix, camera.coordinateSystem, camera.reversedDepth);
   lodView.lensScale = camera.projectionMatrix.elements[5]!;
+  cullEye.set(cullEyePosition.setFromMatrixPosition(camera.matrixWorld));
   for (const crowd of LIVE_CROWDS) {
     // Not in this scene, or switched off (an interior she is not in): not drawn
     // by this render at all, so there is nothing to trim.
     if (!drawnIn(crowd.group, scene)) continue;
     crowd.group.updateWorldMatrix(true, false);
-    crowd.cullTo(cullFrustum, lodView);
+    crowd.cullTo(cullFrustum, lodView, cullEye);
   }
 }
 
