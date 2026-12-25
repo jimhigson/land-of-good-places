@@ -18,11 +18,12 @@ import type { ControlOwner } from '../core/input/Controls';
 import type { InputSystem } from '../core/input/InputSystem';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
-import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder, mapLabelFont, paintMapName } from './parkMapArt';
+import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder, mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
 import { MapChildren, childFacePicture, type FacePicture, type MapBox, type MapChild } from './parkMapChildren';
 import { focusRing } from './focusRing';
 import { iconLabel } from './Hud';
 import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
+import { OutlinedPicture } from './inkOutline';
 import { BatchedSources, ModelIconCache, type ModelIcon } from './modelIcon';
 import { mapPictureOf } from './parkMapModels';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
@@ -495,6 +496,8 @@ export class ParkMap implements ControlOwner {
    * first time the map draws it — see {@link modelPicture}.
    */
   private readonly modelPictures = new ModelIconCache();
+  /** The same, with the icons' ink line round each. */
+  private readonly outlinedPictures = new Map<ModelIcon, OutlinedPicture>();
   /** Where the static batches are, per graph a model hangs in, walked once each. */
   private readonly batchedByTop = new Map<Object3D, BatchedSources>();
   /** Milliseconds spent rendering pictures in the render under way, for QA (`dataset.pictureMs`). */
@@ -1654,9 +1657,15 @@ export class ParkMap implements ControlOwner {
     // downscale, so a thin railing does not shimmer into dots.
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(at.picture.canvas, left, top, right - left, bottom - top);
+    this.outlinedOf(at.picture).draw(ctx, left, top, right - left, bottom - top, mapIconLinePx());
     ctx.restore();
     return pictureSilhouette(at.picture, left, top, right - left, bottom - top);
+  }
+
+  private outlinedOf(picture: ModelIcon): OutlinedPicture {
+    let outlined = this.outlinedPictures.get(picture);
+    if (!outlined) this.outlinedPictures.set(picture, (outlined = new OutlinedPicture(picture.canvas)));
+    return outlined;
   }
 
   /** The map's features for the park as it stands — see `parkMapContent.ts`. */
