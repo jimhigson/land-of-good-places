@@ -229,6 +229,8 @@ export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
  * anti-aliased rim a child sees as a picture's edge is about a pixel wide.
  */
 const BUILDING_TAP_SLOP_PX = 2;
+/** The same for a picture, whose ink line is part of what she sees: a tap on that is on it. */
+const pictureTapSlop = (): number => Math.max(BUILDING_TAP_SLOP_PX, mapIconLinePx());
 
 /**
  * Pixels along the longer side of each picture rendered from a real model
@@ -1054,7 +1056,7 @@ export class ParkMap implements ControlOwner {
     if (ground) return { building: ground, onGround: true };
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
       const picture = this.pictures[i];
-      if (!picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) continue;
+      if (!picture?.silhouette.contains(px, py, pictureTapSlop())) continue;
       return picture.building ? { building: picture.building, onGround: false } : null;
     }
     return null;
@@ -1064,7 +1066,7 @@ export class ParkMap implements ControlOwner {
   private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
       const picture = this.pictures[i];
-      if (picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) return this.deps.world.rideDeck(picture.id);
+      if (picture?.silhouette.contains(px, py, pictureTapSlop())) return this.deps.world.rideDeck(picture.id);
     }
     return null;
   }
