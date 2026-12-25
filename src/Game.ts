@@ -2269,7 +2269,8 @@ export class Game {
 
   /**
    * The ride she is on that Escape, Start, B, Backspace or the touch End ride
-   * button ends, or `null`: the Sky Cruiser (back to its station) and the park
+   * button ends, or `null`: the Sky Cruiser (back to its station), the balloon,
+   * the fireworks, the Ferris Wheel and the park
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
@@ -2278,6 +2279,7 @@ export class Game {
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
     if (this.world.train.isRiding) return this.world.train;
+    if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
     return null;
   }
 

@@ -72,7 +72,7 @@ beforeEach(async () => {
   router = new InteractRouter([{ name: 'petMenu', active: () => menu.isOpen, run: () => menu.pressChosen() }], {
     notePress: () => undefined,
     handleInteractPress: () => undefined,
-    handleInteractSecondPress: () => undefined,
+    handleOtherChipPress: () => undefined,
   } as unknown as Selection);
 });
 afterEach(() => menu.dispose());

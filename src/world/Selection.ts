@@ -243,7 +243,7 @@ export class Selection implements GameSystem {
 
   /** True while the player is standing close enough to use the selection from here. */
   get inReach(): boolean {
-    return this.current !== null && this.withinReach(this.current);
+    return this.current !== null && (this.withinReach(this.current) || this.ridingInReach(this.current));
   }
 
   /**
@@ -498,16 +498,16 @@ export class Selection implements GameSystem {
   }
 
   /**
-   * Pad X: runs the **second** chip, only when two or more are showing — the
-   * same path as a press on that chip, so keyboard and touch are untouched.
+   * F, R or pad X: runs the chip that many after the first, if it is showing —
+   * the same path as a press on that chip.
    */
-  handleInteractSecondPress(): void {
+  handleOtherChipPress(after: 1 | 2): void {
     if (!this.lowShowing) this.notePress();
     if (this.deps.blocked() || !this.current) return;
     const primary =
       this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
-    const second = this.currentActions.find((action) => action !== primary);
-    if (second) this.commit(second);
+    const other = this.currentActions.filter((action) => action !== primary)[after - 1];
+    if (other) this.commit(other);
   }
 
   // -------------------------------------------------------------- internals

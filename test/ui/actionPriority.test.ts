@@ -176,7 +176,7 @@ describe('a low priority action', () => {
       rig.step(SETTLE);
       expect(rig.shown).toEqual(['Play', 'Look']);
       rig.press();
-      rig.selection.handleInteractSecondPress();
+      rig.selection.handleOtherChipPress(1);
     }
     expect(new Set(rig.ran)).toEqual(new Set(['Play', 'Look']));
   });
@@ -195,7 +195,7 @@ describe('a low priority action', () => {
     rig.things = [rig.thing('both', 0, [rig.act('Low', ACTION_PRIORITY.low), rig.act('Play')])];
     rig.step(SETTLE);
     expect(rig.shown).toEqual(['Play']);
-    rig.selection.handleInteractSecondPress();
+    rig.selection.handleOtherChipPress(1);
     expect(rig.ran).toEqual([]);
   });
 

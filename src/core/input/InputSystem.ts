@@ -392,7 +392,7 @@ export class InputSystem {
     this.moveYValue = 0;
     this.moveAmountValue = 0;
     for (const action of this.pressed) {
-      if (action !== 'interact' && action !== 'interactSecond') this.pressed.delete(action);
+      if (action !== 'interact' && action !== 'interactSecond' && action !== 'interactThird') this.pressed.delete(action);
     }
   }
 
@@ -451,14 +451,15 @@ export class InputSystem {
   }
 
   /**
-   * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
-   * and excluded from {@link justPressed} for the same reason: which chip it
-   * means is only known to `world/Selection.ts`.
+   * Which of the other chips was pressed for: 1 the second (F, pad X), 2 the
+   * third (R), 0 neither. Taken once — {@link takeInteractPress}'s twin, and
+   * excluded from {@link justPressed} for the same reason: which chip it means
+   * is only known to `world/Selection.ts`.
    */
-  takeInteractSecondPress(): boolean {
-    if (!this.pressed.has('interactSecond')) return false;
-    this.pressed.delete('interactSecond');
-    return true;
+  takeOtherChipPress(): 0 | 1 | 2 {
+    const second = this.pressed.delete('interactSecond');
+    const third = this.pressed.delete('interactThird');
+    return second ? 1 : third ? 2 : 0;
   }
 
   /**

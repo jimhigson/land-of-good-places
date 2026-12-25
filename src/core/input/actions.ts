@@ -9,6 +9,7 @@ export type GameAction =
   | 'interact' // talk to things, ride rides, toss a coin in the fountain
   // The second chip over the same thing. Pad only (X): E and F stay `interact`.
   | 'interactSecond'
+  | 'interactThird'
   // Hop on a tap. With a jet pack worn and room to fly, held past a beat it
   // becomes the jet pack too — hold to climb, let go for gravity to take
   // over. One button, so there is nothing extra to learn: see `Player.ts`'s
@@ -53,11 +54,12 @@ export type GameAction =
  * its own proximity radius whether the press was theirs; a flower 1.2 m away
  * stole the press from the station chip a child was actually looking at.
  */
-export type InteractFreeAction = Exclude<GameAction, 'interact' | 'interactSecond'>;
+export type InteractFreeAction = Exclude<GameAction, 'interact' | 'interactSecond' | 'interactThird'>;
 
 export const GAME_ACTIONS: readonly GameAction[] = [
   'interact',
   'interactSecond',
+  'interactThird',
   'jump',
   'cancel',
   'menu',
@@ -85,7 +87,8 @@ export const KEYBOARD_ACTION_BINDINGS: Readonly<Record<string, GameAction>> = {
   Space: 'jump',
   Enter: 'interact',
   KeyE: 'interact',
-  KeyF: 'interact',
+  KeyF: 'interactSecond', // the letters the chips show (`ui/ActionChips.ts`)
+  KeyR: 'interactThird',
   Escape: 'menu',
   Backspace: 'cancel',
   KeyI: 'inventory',
