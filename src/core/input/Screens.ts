@@ -80,7 +80,7 @@ export class Screens {
   }
 
   /** The screen on top, or null for none. Once a frame, first. */
-  private top(): InputScreen | null {
+  top(): InputScreen | null {
     for (const screen of this.all) {
       const at = this.opened.indexOf(screen);
       const open = screen.isOpen();
