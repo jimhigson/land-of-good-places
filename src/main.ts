@@ -1085,13 +1085,13 @@ function grantDebugPets(search: string): void {
   // the first grant, not after, so an exception midway cannot leave granted
   // pets in a still-savable session. See `makeSessionUnsavable` for why this
   // link needs it when `/spawn` does not: `continueGame` hydrates the **real
-  // profile** before `launchGame` runs, `catchWildPetOnce` bumps the revision
+  // profile** before `launchGame` runs, `givePetOnce` bumps the revision
   // the autosave is gated on, and the inventory is part of `SaveFile` — so
   // without this, `…/hotel-suite?pets=12` typed against production on the
   // machine holding Eleri's save would give her twelve companions for ever,
   // with no inverse.
   makeSessionUnsavable();
-  // `catchWildPetOnce` is what `/slide-with-pets` grants through — the store's
+  // `givePetOnce` is what `/slide-with-pets` grants through — the store's
   // own "already got one" test, so pasting the link twice does not double the
   // line. Past the catalogue's length that stops adding, which is the honest
   // answer: there are only so many different companions to own. Quietly, as
@@ -1100,7 +1100,7 @@ function grantDebugPets(search: string): void {
   gameStore.quietly(() => {
     for (let i = 0; i < wanted; i += 1) {
       const spec = companions[i % companions.length];
-      if (spec !== undefined) gameStore.catchWildPetOnce(spec);
+      if (spec !== undefined) gameStore.givePetOnce(spec);
     }
   });
   gameStore.setCarried(null);
@@ -1159,7 +1159,7 @@ const MAX_DEBUG_PETS = 40;
  * the front of her line is the one that rides, and a puff frames nothing like
  * a mouse. `/slide?seed=1&pet=puff` puts the biggest companion there is on
  * park 1's slide, straight away. Granted the same way as `?pets=` (the store's
- * own `catchWildPetOnce`, newest at the front of the line), and the session is
+ * own `givePetOnce`, newest at the front of the line), and the session is
  * made unsavable for the same reason: a link typed on the machine holding
  * Eleri's save must not hand her a pet for ever.
  *
@@ -1187,7 +1187,7 @@ function grantDebugPet(search: string): void {
   makeSessionUnsavable();
   // Quietly, like `?pets=`: setting a scene, not a catch to reveal.
   gameStore.quietly(() => {
-    for (const spec of found) gameStore.catchWildPetOnce(spec);
+    for (const spec of found) gameStore.givePetOnce(spec);
   });
   gameStore.setCarried(null);
 }

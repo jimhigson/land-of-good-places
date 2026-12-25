@@ -1680,17 +1680,17 @@ export class Game {
       // frame (`grantFree`'s other caller). That is the better test rather than
       // an accident: an extra body means the chain is solved one link deeper
       // than `check:pet-slide`'s own three. If a starting pet ever *is* one of
-      // these three, `catchWildPetOnce` reuses it and three ride — which is the
+      // these three, `givePetOnce` reuses it and three ride — which is the
       // wanted behaviour, not a special case.
       if (stallId === 'ginormousSlideWithPets') {
-        // `catchWildPetOnce`, because somebody will paste this link twice and
+        // `givePetOnce`, because somebody will paste this link twice and
         // six animals would trail her. The store owns "already got one" — an
         // ownership test written here would be a second description of it.
         // Quietly: a deep link's stand-ins, not finds, so no Cute-o-dex reveal.
         gameStore.quietly(() => {
           for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
             const spec = shopItem(id);
-            if (spec) gameStore.catchWildPetOnce(spec);
+            if (spec) gameStore.givePetOnce(spec);
           }
         });
         return this.world.building.requestBoardSlide(false);

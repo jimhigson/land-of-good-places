@@ -56,7 +56,7 @@ const inBag = (): string[] => companionsInBackpack(gameStore.get()).map((item) =
 beforeEach(async () => {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [pad] } });
   gameStore.quietly(() => {
-    for (const id of ['pet.bunny', 'pet.kitten', 'toy.biscuit']) gameStore.catchWildPetOnce(ALL_CATALOGUE_ITEMS.find((item) => item.id === id)!);
+    for (const id of ['pet.bunny', 'pet.kitten', 'toy.biscuit']) gameStore.givePetOnce(ALL_CATALOGUE_ITEMS.find((item) => item.id === id)!);
   });
   gameStore.setCarried(null);
   for (const item of gameStore.get().inventory) gameStore.setFollowing(item.uid, false);
