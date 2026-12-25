@@ -1,3 +1,5 @@
+import type { IconName } from '../../core/icons';
+
 /**
  * **What she wins from the claw machine (#825)** — the one place that says.
  *
@@ -26,5 +28,4 @@ export function clawPrize(_capsule: number): ClawPrize {
     // Placeholder: nothing is saved until Jim says what the prize is.
     grant: () => undefined,
   };
-}import type { IconName } from '../../core/icons';
-
+}

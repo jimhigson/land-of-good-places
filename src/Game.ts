@@ -117,6 +117,7 @@ import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
 import type { AnchorId } from './world/anchors';
+import { iconNameOr } from './core/icons';
 
 /**
  * Milliseconds a held frame — a cover up over the park — may give the park's
@@ -2604,7 +2605,7 @@ export class Game {
             const award = awardKeebKerbKeychain();
             if (award.first) {
               const thing = catalogueThing(award.item.id);
-              this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName, ...(thing ? { thing } : {}) };
+              this.keebKerbPrizeWaiting = { icon: iconNameOr(award.item.icon), displayName: award.item.displayName, ...(thing ? { thing } : {}) };
             }
           },
         }),

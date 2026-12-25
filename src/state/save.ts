@@ -64,7 +64,6 @@ import {
   type PetOutfit,
   type ShoeKind,
 } from './types';
-import { iconNameOr } from '../core/icons';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
 /**
@@ -664,8 +663,9 @@ function readInventoryItem(value: unknown): InventoryItem | null {
     id,
     kind,
     displayName: readString(value['displayName']) ?? id,
-    // A save from before the drawn icons holds an emoji here: a sparkle for it, the picture is the item's own.
-    icon: iconNameOr(readString(value['icon'])),
+    // Kept exactly as saved, so a save loads and saves without a byte changing: an old one holds an emoji here,
+    // and `iconNameOr` (`core/icons.ts`) is what turns it into a drawing when it is shown.
+    icon: readString(value['icon']) ?? 'sparkle',
     category,
     shopId: readString(value['shopId']) ?? '',
     acquiredAt: readGameTime(value['acquiredAt']),

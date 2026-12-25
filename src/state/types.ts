@@ -291,8 +291,13 @@ export interface InventoryItem {
   readonly id: string;
   readonly kind: InventoryKind;
   readonly displayName: string;
-  /** One emoji, for the HUD list. The 3D model comes from the shop catalogue. */
-  readonly icon: IconName;
+  /**
+   * The drawing for the HUD list, as saved — a `core/icons.ts` name, or, in a
+   * save from before the drawn icons, an emoji, which a save must keep byte for
+   * byte; `iconNameOr` is what makes it a drawing when it is shown. The 3D model
+   * comes from the shop catalogue.
+   */
+  readonly icon: string;
   readonly category: CuteCategory;
   /** Which shop unit sold it. */
   readonly shopId: string;
@@ -484,5 +489,4 @@ export interface GameState {
   paused: boolean;
   /** Developer overlay visibility. */
   debugOverlay: boolean;
-}import type { IconName } from '../core/icons';
-
+}

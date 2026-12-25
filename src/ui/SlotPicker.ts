@@ -6,7 +6,7 @@ import type { SaveSlot } from '../state/slots';
 import { dexEntries } from './CuteODex';
 import { iconLabel } from './Hud';
 import { catalogueThing, thingIcon } from './thingIcon';
-import { iconSvg, type IconName } from '../core/icons';
+import { iconNameOr, iconSvg, type IconName } from '../core/icons';
 
 /**
  * **"Who's playing?"** — the five saved games, as five big picture cards.
@@ -174,7 +174,7 @@ export class SlotPicker {
       const face = document.createElement('span');
       face.className = 'slot-pet';
       petRow.append(face);
-      pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), pet.icon)));
+      pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), iconNameOr(pet.icon))));
     }
     if (facts.morePets > 0) {
       const more = document.createElement('span');
