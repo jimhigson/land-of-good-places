@@ -96,7 +96,7 @@ export function dexWhere(id: string, state: GameState): string {
     case 'parade':
       return state.inventory.some((item) => item.id === id && item.kind === 'balloon') ? 'Holding it!' : 'With me!';
     case 'eaten':
-      return entry.count > 1 ? `Eaten ${entry.count}! Yum!` : 'Eaten! Yum!';
+      return 'Eaten! Yum!';
     default:
       return 'On my shelf';
   }

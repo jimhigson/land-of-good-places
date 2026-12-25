@@ -142,7 +142,9 @@ const REPLAN_SECONDS = 0.4;
  * that nearest place can be over the fence, and her first leg walks into it.
  * check:tap-dash, 11 Dec 2026: seed 9 from 0.74 m inside the fence and seed
  * 13 from about 1.5 m, both pressed into it until they gave up. Only on the
- * first leg and only off the map, so a walk the map planned never hops.
+ * first leg and only off the map — or on ground no route passes through
+ * (`NavGrid.isOpenAt`): the line has been on her map since #979, and seed 13's
+ * journey pressed into the fence until it gave up again.
  *
  * **Or the moment she runs into it** (`Player.blocked`), whichever is first:
  * pressed into the fence, there is nothing a quarter of a second of pressing
@@ -863,7 +865,7 @@ export class TapNavigator implements GameSystem {
 
   /**
    * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
-   * somewhere her map does not let her stand, she presses jump — her own
+   * somewhere her map does not let her stand or no route passes through, she presses jump — her own
    * jump, through the same door an on-screen button uses — and the seek
    * carries her over whatever she was pressed into.
    */
@@ -871,7 +873,7 @@ export class TapNavigator implements GameSystem {
     this.hoppedThisStall = true;
     if (this.routeLength === 0 || this.routeIndex !== 0) return;
     const { x, y, z } = this.player.position;
-    if (this.navGrid.canStandAt(x, z, y)) return;
+    if (this.navGrid.isOpenAt(x, z, y)) return;
     this.input.pressVirtual('jump');
   }
 
