@@ -1111,6 +1111,13 @@ interface WallPlan {
  * (`ripikaStatue.ts`'s own lesson).
  */
 /**
+ * The pets with a statue in the top corridor. Six is all the wall holds
+ * between its doorways (see `dressCorridor`), so the axolotl, the seventh, has
+ * none.
+ */
+export const STATUE_KINDS: readonly PetKind[] = PET_KINDS.filter((kind) => kind !== 'axolotl');
+
+/**
  * **A room's floor plate, west to east, local metres** — the one owner of how far it runs: 0.6 m past every wall,
  * and stopped short of a lift alcove (see {@link HotelInterior.buildRoomShell}). The room's ceiling covers it.
  */
@@ -4518,13 +4525,13 @@ export class HotelInterior {
      * the **doorway clearance zones** at the corridor's ends, which reach much
      * further in than the masonry does — outermost statues at ±9.45 m once
      * made `check:hotel` refuse with *"2 prop(s) block a doorway's clearance
-     * zone"*. That check is the guard: a pet more in `PET_KINDS` lengthens the
-     * row, and it says so if the ends reach a doorway.
+     * zone"*. That check is the guard: a pet more in {@link STATUE_KINDS}
+     * lengthens the row, and it says so if the ends reach a doorway.
      */
     const step = 2 * STATUE_PLINTH_RADIUS + STATUE_GAP;
-    PET_KINDS.forEach((kind, index) => {
+    STATUE_KINDS.forEach((kind, index) => {
       const statue = petStatue(kind);
-      const x = (index - (PET_KINDS.length - 1) / 2) * step;
+      const x = (index - (STATUE_KINDS.length - 1) / 2) * step;
       const z = -CORRIDOR.halfZ + 1.4;
       // The footprint is what guests and doorways keep clear of; the parts are
       // what she bumps.

@@ -452,6 +452,13 @@ export class Flowers implements GameSystem {
     return zones;
   }
 
+  /** Every flower standing, small ones too, by its feet: what her pets sniff at (`parade/interests.ts`). */
+  forEachBloom(visit: (index: number, x: number, y: number, z: number) => void): void {
+    for (let i = 0; i < this.count; i += 1) {
+      if (this.stage[i] !== STAGE_PICKED) visit(i, this.posX[i] ?? 0, this.groundY[i] ?? 0, this.posZ[i] ?? 0);
+    }
+  }
+
   /**
    * Lets the meadow ask the character to bend, pick and smell.
    *

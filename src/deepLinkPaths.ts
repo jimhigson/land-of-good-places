@@ -56,6 +56,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
+  // The fountain, with the axolotl swimming in it to be caught (#1070): stood
+  // beside it — `FountainAxolotlHome.requestStand`.
+  '/axolotl': 'fountainAxolotl',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen

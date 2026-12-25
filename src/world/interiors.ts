@@ -11,6 +11,7 @@ import type * as LibraryRoomModule from './library/room';
 import type * as ArcadeRoomModule from './arcade/room';
 import type * as HotelInteriorModule from './hotel/interior';
 import type * as CastleInteriorModule from './building/castleInterior';
+import type * as FountainAxolotlModule from './fountainAxolotl';
 
 /**
  * **Every room that is fetched when she goes into it** — the one list.
@@ -50,6 +51,9 @@ export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Ho
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
 export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'));
+
+/** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not caught it (`fountainAxolotlHome.ts`). */
+export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
 export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];

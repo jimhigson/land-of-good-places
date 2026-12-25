@@ -19,6 +19,7 @@ import {
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_STEP,
   IRIS_CLOSE_SECONDS,
+  PLAYER_RADIUS,
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
@@ -56,6 +57,8 @@ import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
+import { parkInterests, type Interest } from './entities/parade/interests';
+import { terrainHeight } from './world/terrain';
 import { catalogueThing, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { ActionChips, chipThings } from './ui/ActionChips';
@@ -703,6 +706,23 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // Her line keeps out of where she is about to walk (Jim, 21 Dec 2026:
+    // *"they should actively move out of the player's way"*): her tap route,
+    // when she is walking one, is the way it looks along. And it never gets
+    // out of her way onto, or potters to, a spot she must be able to stand
+    // on: an interact zone's own stand spot (a door, a ride, a seat), or an
+    // interior's doorway.
+    this.parade.watchWayAhead((out, reach) => this.tapNavigator.wayAhead(out, reach));
+    this.parade.keepStandSpotsClear((x, z, radius) => {
+      const y = this.player.position.y;
+      if (doorwayTapTarget(this.world.doorwayExits, x, y, z)) return true;
+      // A flower she could pick is stood at anywhere round it: a pet sniffing it is in nobody's place. Nor is one she is facing.
+      return this.currentZones().some((zone) => !zone.id.startsWith('flower:') && !zone.id.startsWith('pet:') && Math.hypot(zone.standX - x, zone.standZ - z) < radius + PLAYER_RADIUS);
+    });
+    // And what there is for them to go and look at (Jim, 25 Dec 2026): what
+    // the park already knows is there.
+    const known = new Map<string, Interest>();
+    this.parade.lookOutFor((x, z, reach, out) => parkInterests(this.world, this.currentZones(), terrainHeight, known, x, z, reach, out));
     // Up to a ride's deck, or down from one, by its lift where that is her way
     // rather than the stairs (`world/lift/RideLifts.ts`).
     this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
@@ -718,7 +738,7 @@ export class Game {
       start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),
     };
-    for (const wild of this.world.wildPets) wild.catchRun = catchRun;
+    for (const wild of [...this.world.wildPets, this.world.fountainAxolotl]) wild.catchRun = catchRun;
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {

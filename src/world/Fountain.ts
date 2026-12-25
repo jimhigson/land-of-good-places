@@ -75,7 +75,7 @@ const GLOW_DISTANCE = 27;
  * {@link Fountain.waterSurfaceY} works out where that surface has got to now
  * the frame leans. They used to be three separate `0.82`s.
  */
-const WATER_HEIGHT = 0.82;
+export const WATER_HEIGHT = 0.82;
 
 /** The rim's stone crest: a torus of this tube radius… */
 const RIM_TUBE = 0.22;
@@ -84,7 +84,7 @@ const RIM_CREST_CENTRE = 1.05;
 /** The basin wall rises to the crest's centre line, inside the torus. */
 const BASIN_WALL_TOP = RIM_CREST_CENTRE;
 /** The basin floor, under the water. */
-const BASIN_FLOOR_TOP = 0.16;
+export const BASIN_FLOOR_TOP = 0.16;
 
 /** The central column's foot, the widest it gets. */
 const COLUMN_FOOT_RADIUS = 0.62;
@@ -100,6 +100,12 @@ const BOWL_TOP = 2.16;
 
 /** The basin's rim radius — the ground the fountain claims, plus its rim collider's half. */
 export const FOUNTAIN_RIM_RADIUS = 4.2;
+
+/**
+ * How far out from the centre the open water runs before the stone does: the
+ * inner side of the rim's crest, which leans in over the basin's own wall.
+ */
+export const OPEN_WATER_RADIUS = FOUNTAIN_RIM_RADIUS + 0.06 - RIM_TUBE;
 
 export class Fountain implements GameSystem {
   readonly name = 'fountain';
@@ -375,6 +381,12 @@ export class Fountain implements GameSystem {
    */
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  /** A splash on the water at a spot in the fountain's own frame: a proper one, or a ripple. */
+  splashAt(x: number, z: number, big: boolean): void {
+    if (big) this.splashEffects.splash(x, WATER_HEIGHT, z);
+    else this.splashEffects.footSplash(x, WATER_HEIGHT, z);
   }
 
   /**
