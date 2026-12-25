@@ -12,6 +12,7 @@ import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, 
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
+import { outlinedForEm } from './inkOutline';
 import { renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
 import { createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
 import type { LazyPart } from '../world/LazyPart';
@@ -314,7 +315,7 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   let model: Model | null = null;
   try {
     model = modelFor(thing);
-    if (model) url = renderModelIcon(renderer, model.drawn, { size: PIXELS[size], view: viewFor(thing) })?.dataUrl() ?? null;
+    if (model) url = pictureUrl(renderer, model.drawn, size, viewFor(thing));
   } catch (error) {
     console.warn('thingIcon: could not draw', key, error);
   } finally {
@@ -322,6 +323,12 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   }
   pictures.set(key, url);
   return url;
+}
+
+/** One picture of `model`, outlined to match the drawn icons it is shown among. */
+function pictureUrl(renderer: WebGLRenderer, model: Object3D, size: IconSize, view: ModelIconView): string | null {
+  const icon = renderModelIcon(renderer, model, { size: PIXELS[size], view });
+  return icon && outlinedForEm(icon.canvas).toDataURL('image/png');
 }
 
 function holdsAMesh(part: Object3D): boolean {
@@ -608,7 +615,7 @@ function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void 
       kid.setFacePaint(design);
       let url: string | null = null;
       try {
-        url = renderModelIcon(renderer, kid.head, { size: PIXELS[size], view: FACE_VIEW })?.dataUrl() ?? null;
+        url = pictureUrl(renderer, kid.head, size, FACE_VIEW);
       } catch (error) {
         console.warn('thingIcon: could not draw', key, error);
       }

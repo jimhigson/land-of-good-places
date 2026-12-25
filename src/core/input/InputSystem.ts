@@ -197,6 +197,8 @@ export class InputSystem {
   private target: Window | null = null;
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
 
+  private mouseInUseValue = false;
+
   private attached = false;
   /**
    * The `pointerType` of the last `pointerdown` — see {@link isTouchCompatMouse}.
@@ -221,6 +223,7 @@ export class InputSystem {
     // Capture, so a handler that stops propagation cannot hide a pointer from
     // the compat-mouse guard; passive, because this only reads `pointerType`.
     target.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true });
+    target.addEventListener('pointermove', this.onPointerMove, { capture: true, passive: true });
   }
 
   detach(target: Window = window): void {
@@ -235,6 +238,7 @@ export class InputSystem {
     target.removeEventListener('mouseup', this.onMouseUp);
     target.removeEventListener('contextmenu', this.onContextMenu);
     target.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
+    target.removeEventListener('pointermove', this.onPointerMove, { capture: true });
   }
 
   /**
@@ -280,6 +284,15 @@ export class InputSystem {
 
   get lastDevice(): 'keyboard' | 'gamepad' {
     return this.lastDeviceUsed;
+  }
+
+  /**
+   * True while a mouse is the last thing she used: the on-screen buttons a
+   * mouse has no other way to press show then, and go again at the first key,
+   * controller press or touch (`ui/ScreenControls.ts`).
+   */
+  get mouseInUse(): boolean {
+    return this.mouseInUseValue;
   }
 
   /**
@@ -395,7 +408,7 @@ export class InputSystem {
     this.moveYValue = 0;
     this.moveAmountValue = 0;
     for (const action of this.pressed) {
-      if (action !== 'interact' && action !== 'interactSecond') this.pressed.delete(action);
+      if (action !== 'interact' && action !== 'interactSecond' && action !== 'interactThird') this.pressed.delete(action);
     }
   }
 
@@ -476,14 +489,15 @@ export class InputSystem {
   }
 
   /**
-   * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
-   * and excluded from {@link justPressed} for the same reason: which chip it
-   * means is only known to `world/Selection.ts`.
+   * Which of the other chips was pressed for: 1 the second (F, pad X), 2 the
+   * third (R), 0 neither. Taken once — {@link takeInteractPress}'s twin, and
+   * excluded from {@link justPressed} for the same reason: which chip it means
+   * is only known to `world/Selection.ts`.
    */
-  takeInteractSecondPress(): boolean {
-    if (!this.pressed.has('interactSecond')) return false;
-    this.pressed.delete('interactSecond');
-    return true;
+  takeOtherChipPress(): 0 | 1 | 2 {
+    const second = this.pressed.delete('interactSecond');
+    const third = this.pressed.delete('interactThird');
+    return second ? 1 : third ? 2 : 0;
   }
 
   /**
@@ -659,6 +673,7 @@ export class InputSystem {
       this.moveXValue = padX;
       this.moveYValue = padY;
       this.lastDeviceUsed = 'gamepad';
+      this.mouseInUseValue = false;
     } else {
       this.moveXValue = moveX;
       this.moveYValue = moveY;
@@ -668,6 +683,7 @@ export class InputSystem {
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
     if (this.padHeld.size > 0) {
       this.lastDeviceUsed = 'gamepad';
+      this.mouseInUseValue = false;
       if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
     }
     this.padWasHeld = this.padHeld.size > 0;
@@ -724,6 +740,7 @@ export class InputSystem {
     this.heldKeys.add(event.code);
     this.tappedKeys.add(event.code);
     this.lastDeviceUsed = 'keyboard';
+    this.mouseInUseValue = false;
   };
 
   /**
@@ -777,6 +794,14 @@ export class InputSystem {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.lastPointerType = event.pointerType;
+    this.mouseInUseValue = event.pointerType === 'mouse';
+  };
+
+  /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse' && Math.abs(event.movementX) + Math.abs(event.movementY) > 1) {
+      this.mouseInUseValue = true;
+    }
   };
 
   private readonly onMouseDown = (event: MouseEvent): void => {

@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three';
+import { segmentDistance } from './petFooting';
 
 /**
  * The breadcrumb trail: where the player has just been.
@@ -40,6 +41,8 @@ const MAX_LENGTH = 30;
  */
 export const TELEPORT_GAP = 3;
 
+/** Of a pass within {@link SAME_SPOT}, the latest of it this much further off than its nearest is as near, metres ({@link PlayerTrail.closestBehind}). */
+const AS_NEAR = 0.1;
 /** Two passes of the trail this near a body are the same spot to it, metres ({@link PlayerTrail.nearestBehind}). */
 const SAME_SPOT = 0.6;
 
@@ -206,6 +209,43 @@ export class PlayerTrail {
 
   /** How far back along the trail the point nearest the body last asked about is ({@link distanceTo}), metres: her latest pass, where she has been by more than once. */
   nearestBehind = 0;
+  /** …and of that latest pass, the point beside the body: where on it it stands. */
+  closestBehind = 0;
+
+  /**
+   * **The bends between `from` and `to` metres back**, as places to walk
+   * through on the way (`x, z` pairs into `out` after its first `skip`, `most` at most): straight from
+   * one to the next is never further than `off` metres from where she walked.
+   * None where the line is that straight already, which is nearly always.
+   */
+  bends(from: number, to: number, off: number, out: number[], most: number, skip = 0): number {
+    const { xs, zs, ats } = this;
+    let last = this.size - 1;
+    while (last > 0 && this.travelled - (ats[this.slot(last)] ?? 0) < to) last -= 1;
+    let first = last;
+    while (first > 0 && this.travelled - (ats[this.slot(first - 1)] ?? 0) < from) first -= 1;
+    let count = 0;
+    let anchor = first;
+    for (let k = first + 2; k <= last && count < most; k += 1) {
+      const a = this.slot(anchor);
+      const b = this.slot(k);
+      const ax = xs[a] ?? 0;
+      const az = zs[a] ?? 0;
+      const bx = xs[b] ?? 0;
+      const bz = zs[b] ?? 0;
+      for (let i = anchor + 1; i < k; i += 1) {
+        const c = this.slot(i);
+        if (segmentDistance(xs[c] ?? 0, zs[c] ?? 0, ax, az, bx, bz) <= off) continue;
+        anchor = k - 1;
+        const via = this.slot(anchor);
+        out[(skip + count) * 2] = xs[via] ?? 0;
+        out[(skip + count) * 2 + 1] = zs[via] ?? 0;
+        count += 1;
+        break;
+      }
+    }
+    return count;
+  }
 
   /**
    * **How far this body is from the line at all**, in metres on the plan — the
@@ -237,6 +277,8 @@ export class PlayerTrail {
    */
   distanceTo(x: number, z: number): number {
     this.nearestBehind = 0;
+    this.closestBehind = 0;
+    let passBest = Number.POSITIVE_INFINITY;
     if (this.size === 0) return Number.POSITIVE_INFINITY;
     const { xs, zs, ats } = this;
     if (this.size === 1) {
@@ -261,6 +303,8 @@ export class PlayerTrail {
       const dx = x - (ax + abx * t);
       const dz = z - (az + abz * t);
       const distance = Math.hypot(dx, dz);
+      // A pass ends where the line leaves the spot; the next is a new one.
+      if (distance >= SAME_SPOT) passBest = Number.POSITIVE_INFINITY;
       // The latest pass by here, of those within a stride: pottering winds the
       // trail round and round one spot, and a pet following every loop of it
       // got nowhere while she walked away (25 Dec 2026).
@@ -268,6 +312,8 @@ export class PlayerTrail {
         best = Math.min(best, distance);
         const at = ats[a] ?? 0;
         this.nearestBehind = this.travelled - (at + ((ats[b] ?? 0) - at) * t);
+        if (distance <= passBest + AS_NEAR) this.closestBehind = this.nearestBehind;
+        passBest = Math.min(passBest, distance);
       }
     }
     return best;

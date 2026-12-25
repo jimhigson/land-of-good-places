@@ -75,6 +75,8 @@ export interface Surroundings {
   /** Ground it may not go on, and spots it may not stop on: see `Parade`. */
   keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null;
   keepClear: ((x: number, z: number, radius: number) => boolean) | null;
+  /** On a long tapped journey, the world running fast (`tapDash.ts`), until she next stands: nobody strays from her line. */
+  journeying: boolean;
   /** On a scene's own floor ({@link Parade.keepOffStage}), or `null` with none on. */
   onStage: ((x: number, z: number, radius: number) => boolean) | null;
   /** How many times anybody has fallen in: counts up. */
@@ -142,7 +144,7 @@ export class PetWander {
     if (this.inLine) {
       this.coming = false;
       if (around.stillFor > p.lingers) this.leaveLine(feet, 0.2 + this.choose() * 1.2);
-      else if (around.stillFor === 0 && away < p.roams) {
+      else if (around.stillFor === 0 && !around.journeying && away < p.roams) {
         this.strayIn -= dt;
         if (this.strayIn <= 0) {
           this.strayIn = STRAY_ASK * (0.6 + 0.8 * this.choose());

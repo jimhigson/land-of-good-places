@@ -1,3 +1,4 @@
+import { workedBy } from '../../core/input/Screens';
 import type { Camera, Object3D } from 'three';
 import { Vector3 } from 'three';
 
@@ -86,6 +87,13 @@ export function createHotspot(
     onTap();
   };
   el.addEventListener('pointerdown', onPointerDown);
+  // A controller or the keyboard, by way of `SpookyHouse`'s screen.
+  workedBy(el, {
+    press: () => {
+      flash();
+      onTap();
+    },
+  });
 
   const projected = new Vector3();
 
@@ -97,7 +105,8 @@ export function createHotspot(
       el.style.top = `${(1 - (projected.y * 0.5 + 0.5)) * 100}%`;
       // Hides it if it ever ends up behind the camera — shouldn't happen in
       // this static scene, but cheap insurance against a stray tap target.
-      el.style.display = projected.z > 1 ? 'none' : '';
+      // Nor below the screen, where the face waits: nothing to land on there.
+      el.style.display = projected.z > 1 || Math.abs(projected.y) > 1.1 ? 'none' : '';
     },
     setActive(active: boolean): void {
       if (active) el.setAttribute('data-jumpscare-active', 'true');

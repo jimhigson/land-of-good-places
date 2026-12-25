@@ -24,6 +24,10 @@ export interface InputScreen {
   start?(): HTMLElement | null;
   /** A screen that is moved about in its own way. `dy` is down. */
   move?(dx: number, dy: number): void;
+  /** ...and used in its own way. */
+  press?(): void;
+  /** The first press counts, even with nothing lit yet. */
+  eager?: true;
   /** Over everything, whatever else is open. */
   urgent?: true;
 }
@@ -115,11 +119,15 @@ export class Screens {
   /** The use button, down: `InteractRouter`'s claim in the park, and A or Space here. */
   press(): void {
     if (!this.on) return;
+    if (this.on.press) {
+      this.on.press();
+      return;
+    }
     let at = this.current();
     if (!at) {
       this.light(this.starting());
       // The first press only shows her where she is, unless there is one thing to press.
-      if (this.things().length > 1) return;
+      if (!this.on.eager && this.things().length > 1) return;
       at = this.lit;
       if (!at) return;
     }

@@ -1,3 +1,4 @@
+import { screens } from '../core/input/Screens';
 import type { FacePaintDesign } from '../art/style/faces';
 import { FACE_PAINT_DESIGNS, FACE_PAINT_INFO } from '../art/style/faces';
 import { CharacterPreview, type PreviewChoice } from './characterCreationPreview';
@@ -97,6 +98,7 @@ export class FacePaintPanel {
   private selected = 0;
   private open = false;
   private momentTimers: number[] = [];
+  private readonly leaveScreens: () => void;
 
   /**
    * Built on first open, not in the constructor.
@@ -148,7 +150,7 @@ export class FacePaintPanel {
     // on the top corners instead"), where there is only her hair, her hat or
     // sky — so the row they used to take goes to the preview instead.
     // The keyboard line ("↑↓←→ choose · E pick…") went with the big buttons;
-    // the keys themselves still work (`handleKey`).
+    // the keys themselves still work (`core/input/Screens.ts`).
     const body = document.createElement('div');
     body.className = 'charcreate-body facepaint-body';
 
@@ -175,6 +177,8 @@ export class FacePaintPanel {
     // design shows that design: what you would get, before you commit to it.
     this.washOffButton.addEventListener('mouseenter', () => this.showDesign(null));
     this.washOffButton.addEventListener('mouseleave', () => this.showSelected());
+    this.washOffButton.addEventListener('focus', () => this.showDesign(null));
+    this.washOffButton.addEventListener('blur', () => this.showSelected());
 
     // The one control the creator has no equivalent of: that screen cannot be
     // closed (finishing it is the only way out), this one must be.
@@ -208,6 +212,13 @@ export class FacePaintPanel {
       if (event.target === this.root) this.handlers.onClose();
     });
     container.append(this.root);
+    this.leaveScreens = screens.add({
+      name: 'facePaint',
+      root: this.root,
+      isOpen: () => this.open,
+      back: () => this.handlers.onClose(),
+      start: () => this.rows[this.selected] ?? null,
+    });
   }
 
   get isOpen(): boolean {
@@ -296,51 +307,8 @@ export class FacePaintPanel {
     );
   }
 
-  /**
-   * Keyboard handling, called by the owner rather than bound here — see
-   * `ShopPanel.handleKey` for why (the game's own `InputSystem` listener was
-   * registered first, so a second `window` listener cannot reliably beat it).
-   *
-   * Unchanged by the move to the shared preview: arrows or WASD move the
-   * selection — which is now also what the model is wearing — and E, Enter,
-   * F or Space is the one that commits.
-   */
-  handleKey(code: string): boolean {
-    if (!this.open) return false;
-    if (this.isRevealing) return true; // swallow keys, but nothing to do yet
-
-    // As many as the tray is showing: two down the side, six along the bottom.
-    const columns = Math.max(1, getComputedStyle(this.grid).gridTemplateColumns.split(' ').length);
-    switch (code) {
-      case 'ArrowRight':
-      case 'KeyD':
-        this.move(1);
-        return true;
-      case 'ArrowLeft':
-      case 'KeyA':
-        this.move(-1);
-        return true;
-      case 'ArrowDown':
-      case 'KeyS':
-        this.move(columns);
-        return true;
-      case 'ArrowUp':
-      case 'KeyW':
-        this.move(-columns);
-        return true;
-      case 'Enter':
-      case 'KeyE':
-      case 'KeyF':
-      case 'Space':
-        this.pickSelected();
-        return true;
-      // Escape is deliberately not handled here — see `ShopPanel.handleKey`.
-      default:
-        return false;
-    }
-  }
-
   dispose(): void {
+    this.leaveScreens();
     this.clearMoment();
     this.resizeObserver?.disconnect();
     this.preview?.dispose();
@@ -396,6 +364,11 @@ export class FacePaintPanel {
     // before this panel grew a preview.
     row.addEventListener('mouseenter', () => this.showDesign(design));
     row.addEventListener('mouseleave', () => this.showSelected());
+    // Moved on to with a controller or the arrows: the same.
+    row.addEventListener('focus', () => {
+      this.selected = index;
+      this.applySelection();
+    });
     row.addEventListener('click', () => {
       row.blur();
       this.selected = index;
@@ -403,12 +376,6 @@ export class FacePaintPanel {
       this.pickSelected();
     });
     return row;
-  }
-
-  private move(delta: number): void {
-    if (this.rows.length === 0) return;
-    this.selected = (this.selected + delta + this.rows.length) % this.rows.length;
-    this.applySelection();
   }
 
   private applySelection(): void {
@@ -424,7 +391,7 @@ export class FacePaintPanel {
 
   private pickSelected(): void {
     const design = FACE_PAINT_DESIGNS[this.selected];
-    if (!design) return;
+    if (!design || this.isRevealing) return;
     this.handlers.onPick(design);
   }
 

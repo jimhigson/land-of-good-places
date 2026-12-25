@@ -448,6 +448,8 @@ type DeepLink =
    * her in the park.
    */
   | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
+  /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
+  | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
   /**
    * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
@@ -503,6 +505,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
@@ -1862,6 +1865,15 @@ async function finishLaunch(
               'park is paused or something has her (ParkMapDeps.blocked).',
           );
         }
+        break;
+      case 'selfie':
+        if (deepLink.spawn) {
+          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing);
+        }
+        // Once the park is on screen: the camera's move to her is the start of it.
+        void firstFramesWarm.then(() => {
+          if (!game.takeSelfie()) console.error('Land of Good Places: /selfie took no selfie — Game.takeSelfie refuses while something has her or the screen.');
+        });
         break;
       case 'bridge':
         // Fails *loud*, like `/rail-race` above and for the same reason (PR

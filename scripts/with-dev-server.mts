@@ -208,6 +208,8 @@ for (const [index, command] of commands.entries()) {
       CHECK_MAP_INDOORS_URL: BASE,
       CHECK_CAMERA_FRAMING_URL: BASE,
       CHECK_CLAW_MACHINE_URL: BASE,
+      CHECK_SELFIE_URL: BASE,
+      CHECK_ICON_OUTLINES_URL: BASE,
     },
   });
   if (result.status !== 0) {

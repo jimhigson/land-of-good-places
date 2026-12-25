@@ -1,3 +1,4 @@
+import { screens } from '../core/input/Screens';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { FloorInfo, LiftPanelMode, LiftPanelSource } from '../world/building/liftRide';
 import { playLiftDing, playOpenChime } from './chime';
@@ -46,6 +47,7 @@ export class LiftPanel implements GameSystem {
   private indicatorText = '';
   /** Last frame's `LiftPanelState.arrived`, so the ding fires once per arrival. */
   private wasArriving = false;
+  private readonly leaveScreens: () => void;
 
   private readonly lift: LiftPanelSource;
   private readonly isBlocked: () => boolean;
@@ -101,10 +103,20 @@ export class LiftPanel implements GameSystem {
     plate.append(head, this.callButton, this.floorList);
     this.root.append(plate);
     container.append(this.root);
+    this.leaveScreens = screens.add({
+      name: 'lift',
+      root: this.floorList,
+      isOpen: () => this.mode === 'floors' && !this.isBlocked(),
+      // Never mind: out again, on the floor she is on.
+      back: () => this.floorButtons.get(this.lift.floors().find((floor) => floor.here)?.index ?? -1)?.click(),
+      // The topmost floor she is not already on: that is what a lift is for.
+      start: () => this.floorButtons.get(this.lift.floors().find((floor) => !floor.here)?.index ?? -1) ?? null,
+    });
   }
 
   /**
-   * True while the panel is under her hand and waiting to be pressed.
+   * True while the call button is under her hand, waiting to be pressed. The
+   * floors, once she is in the car, are a screen of their own (`core/input/Screens.ts`).
    *
    * `world/InteractRouter.ts` reads this as a claim. It is exclusive rather than
    * a proximity test: the panel is either showing a pressable face or it is
@@ -112,8 +124,7 @@ export class LiftPanel implements GameSystem {
    */
   get awaitingPress(): boolean {
     if (this.isBlocked()) return false;
-    const mode = this.lift.panelState()?.mode;
-    return mode === 'call' || mode === 'floors';
+    return this.lift.panelState()?.mode === 'call';
   }
 
   /**
@@ -126,7 +137,6 @@ export class LiftPanel implements GameSystem {
     const state = this.isBlocked() ? null : this.lift.panelState();
     if (!state) return;
     if (state.mode === 'call') this.callButton.click();
-    else if (state.mode === 'floors') this.focusedFloor()?.click();
   }
 
   update(_context: FrameContext): void {
@@ -185,6 +195,7 @@ export class LiftPanel implements GameSystem {
   }
 
   dispose(): void {
+    this.leaveScreens();
     this.root.remove();
   }
 
@@ -205,15 +216,6 @@ export class LiftPanel implements GameSystem {
       this.lift.go(floor.index);
     });
     return button;
-  }
-
-  /** The floor button the keyboard is on, if it is one of ours. */
-  private focusedFloor(): HTMLButtonElement | null {
-    const active = document.activeElement;
-    for (const button of this.floorButtons.values()) {
-      if (button === active) return button;
-    }
-    return null;
   }
 
   /** Re-reads the seam and lights whichever floor the rider is on. */

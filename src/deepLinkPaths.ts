@@ -193,6 +193,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/claw-machine',
   '/keeb-kerb',
   '/map',
+  '/selfie',
   '/cute-o-dex',
 ] as const;
 export type OtherDeepLinkPath = (typeof OTHER_DEEP_LINK_PATHS)[number];
