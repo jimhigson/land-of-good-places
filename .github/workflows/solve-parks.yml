@@ -1,0 +1,199 @@
+name: Solve parks
+
+# **Solve the checked-in parks again, one runner per park**, for a branch that
+# changes what a park is (a new ride, a bigger boundary). Started by hand:
+#
+#   gh workflow run solve-parks.yml -f branch=feat/my-branch
+#   gh workflow run solve-parks.yml -f branch=feat/my-branch -f seeds=5,13
+#
+# then, from that branch's own checkout, once the run is done:
+#
+#   gh run download <run id> -n parks -D parks
+#
+# and commit `parks/`. **This workflow commits and pushes nothing.**
+#
+# Each runner does what a Mac does (`pnpm run build:parks` for one seed,
+# LGP_RESTART_LANES restarts at a time), so the answer is the same one: the
+# lowest restart that passes, whichever finishes first. Then it validates the
+# park it wrote (`validate:parks`). A park that solves but does not validate is
+# still handed over, and the table says so: the reason is often a fault in the
+# branch that no solve can mend.
+#
+# Always the file on `main` that runs: the branch is an input and is checked
+# out by each job, so it does not need this file.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch (or commit) whose parks to solve
+        required: true
+        type: string
+      seeds:
+        description: Seeds, comma separated (empty = every supported park)
+        default: ''
+        type: string
+      force:
+        description: Solve a park again even if the branch still accepts it
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solve-parks-${{ inputs.branch }}-${{ inputs.seeds }}
+  cancel-in-progress: true
+
+jobs:
+  seeds:
+    name: Which parks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      seeds: ${{ steps.pick.outputs.seeds }}
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - id: pick
+        env:
+          ASKED: ${{ inputs.seeds }}
+        run: |
+          cat > "$RUNNER_TEMP/pick.mjs" <<'JS'
+          const { SUPPORTED_PARK_SEEDS } = await import(`${process.cwd()}/src/world/prebuilt/parkFileName.ts`);
+          const words = (process.env.ASKED ?? '').split(/[\s,]+/).filter(Boolean);
+          const bad = words.filter((word) => !/^\d+$/.test(word) || !SUPPORTED_PARK_SEEDS.includes(Number(word)));
+          if (bad.length > 0) throw new Error(`not supported parks: ${bad.join(', ')} (only ${SUPPORTED_PARK_SEEDS.join(', ')})`);
+          console.log(`seeds=${JSON.stringify(words.length > 0 ? [...new Set(words.map(Number))] : SUPPORTED_PARK_SEEDS)}`);
+          JS
+          node "$RUNNER_TEMP/pick.mjs" >> "$GITHUB_OUTPUT"
+          # One commit for every job, however the branch moves meanwhile.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  solve:
+    name: Solve park ${{ matrix.seed }}
+    needs: seeds
+    runs-on: ubuntu-latest
+    # A seed that needs many restarts is slow, not hung: the worst so far, 20
+    # restarts, is minutes. GitHub's own limit is six hours.
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(needs.seeds.outputs.seeds) }}
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.seeds.outputs.sha }}
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 4
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install dependencies
+        uses: ./.github/actions/pnpm-install
+      - name: Solve
+        shell: bash
+        env:
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          mkdir -p "solved/$SEED"
+          echo solving > "solved/$SEED/result"
+          SECONDS=0
+          code=0
+          LGP_SEEDS=$SEED LGP_LANES=1 LGP_RESTART_LANES=$(nproc) pnpm run build:parks -- $FORCE 2>&1 | tee "solved/$SEED/solve.log" || code=$?
+          echo "$SECONDS" > "solved/$SEED/seconds"
+          if [ "$code" != 0 ]; then echo 'NOT SOLVED' > "solved/$SEED/result"; exit "$code"; fi
+          if git diff --quiet -- "parks/$SEED.json"; then echo unchanged; else echo solved; fi > "solved/$SEED/result"
+          cp "parks/$SEED.json" "solved/$SEED/park.json"
+          node -p "JSON.stringify(JSON.parse(require('fs').readFileSync('parks/manifest.json', 'utf8')).seeds[process.env.SEED])" > "solved/$SEED/line.json"
+      - name: Validate
+        shell: bash
+        run: |
+          code=0
+          LGP_SEEDS=$SEED LGP_LANES=1 pnpm run validate:parks 2>&1 | tee "solved/$SEED/validate.log" || code=$?
+          if [ "$code" != 0 ]; then echo "$(cat "solved/$SEED/result"), NOT VALID" > "solved/$SEED/result"; fi
+          exit "$code"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: park-${{ matrix.seed }}
+          path: solved/
+          retention-days: 14
+
+  collect:
+    name: Collect the parks
+    needs: [seeds, solve]
+    if: ${{ !cancelled() && needs.seeds.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.seeds.outputs.sha }}
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 4
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install dependencies
+        uses: ./.github/actions/pnpm-install
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: park-*
+          path: solved
+          merge-multiple: true
+      - name: Put them together
+        env:
+          SEEDS: ${{ needs.seeds.outputs.seeds }}
+          BRANCH: ${{ inputs.branch }}
+          SHA: ${{ needs.seeds.outputs.sha }}
+        run: |
+          cat > "$RUNNER_TEMP/collect.mjs" <<'JS'
+          import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+          const root = process.cwd();
+          const { parkFileSha, readParksManifest, writeParksManifest } = await import(`${root}/scripts/lib/checked-in-parks.mjs`);
+          const { PARK_FILE_FORMAT } = await import(`${root}/src/world/prebuilt/parkFileName.ts`);
+          const before = readParksManifest(root);
+          const manifest = { format: PARK_FILE_FORMAT, seeds: before?.format === PARK_FILE_FORMAT ? { ...before.seeds } : {} };
+          const read = (seed, name) => (existsSync(`solved/${seed}/${name}`) ? readFileSync(`solved/${seed}/${name}`, 'utf8').trim() : null);
+          mkdirSync('out');
+          const rows = [];
+          for (const seed of JSON.parse(process.env.SEEDS)) {
+            const line = JSON.parse(read(seed, 'line.json') ?? 'null');
+            const seconds = Number(read(seed, 'seconds') ?? NaN);
+            if (line) {
+              if (parkFileSha(readFileSync(`solved/${seed}/park.json`)) !== line.file) throw new Error(`park ${seed}: its file is not the one its manifest line names`);
+              copyFileSync(`solved/${seed}/park.json`, `out/${seed}.json`);
+              manifest.seeds[String(seed)] = line;
+            }
+            const took = Number.isFinite(seconds) ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : '-';
+            rows.push(`| ${seed} | ${read(seed, 'result') ?? 'NO RESULT'} | ${took} | ${line?.restart ?? '-'} |`);
+          }
+          writeParksManifest(root, manifest);
+          copyFileSync('parks/manifest.json', 'out/manifest.json');
+          const table = [`Parks of \`${process.env.BRANCH}\` at ${process.env.SHA}`, '', '| park | result | time to solve | restart |', '|---:|---|---:|---:|', ...rows,
+            '', `\`gh run download ${process.env.GITHUB_RUN_ID} -n parks -D parks\`, then commit \`parks/\`.`, ''].join('\n');
+          console.log(table);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, table);
+          JS
+          node --no-warnings "$RUNNER_TEMP/collect.mjs"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: parks
+          path: out/
+          retention-days: 14
