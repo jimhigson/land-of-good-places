@@ -25,9 +25,10 @@ const dips = (t: number, times: number): number => (1 - Math.cos(t * times * Mat
 const skip = (t: number): number => (t > 0.72 ? Math.sin(((t - 0.72) / 0.28) * Math.PI) : 0);
 
 const head: Nod = (t, listening, out) => {
-  out.nod = dips(Math.min(1, t / 0.72), 2) * 0.42;
+  out.nod = dips(Math.min(1, t / 0.72), 2) * 0.55;
   out.tilt = listening * 0.2;
-  out.bow = 0;
+  // The whole of it leans in with the nod, so it reads from across a small screen.
+  out.bow = out.nod * 0.35;
   out.squash = 0;
   out.hop = skip(t) * 0.22;
 };

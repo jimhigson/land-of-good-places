@@ -185,7 +185,7 @@ export async function askTheAxolotl(world: World, scene: Scene): Promise<Axolotl
           camera,
           around,
           [],
-          { at: home!.stand.clone(), height: KID_HEIGHT, radius: PLAYER_RADIUS, wide: 0.92, sunk: 0 },
+          { at: home!.stand.clone(), height: KID_HEIGHT, radius: PLAYER_RADIUS, wide: 1.12, sunk: 0 },
           { at: home!.at.clone(), height: handle.height, radius: 0.6, wide: 0.6, sunk: sunk ?? 0 },
           CAMERA_YAW_DEGREES,
           (eye) => physics.standsClear({ radius: 0.2, height: 0.4 }, eye.x, eye.y - 0.2, eye.z), // flat-ok: a lens-sized ball round a point

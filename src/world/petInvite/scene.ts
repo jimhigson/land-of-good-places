@@ -50,8 +50,8 @@ const CARD_WAIT = 0.6;
 const GAP = 0.2;
 /** Near enough already: she turns where she stands. */
 const NEAR_BY = 0.7;
-/** Half the width of her head and hair, metres. */
-const HER_HEAD = 0.92;
+/** Half the width of her, with her hair, her backpack or her wheelchair, metres. */
+const HER_HEAD = 1.12;
 const HER_TURN = 9;
 const PET_TURN = 9;
 /** How fast a pet trots over to her. */
@@ -60,6 +60,8 @@ const TROT = 3.4;
 const STAGE_RADIUS = 0.9;
 /** And this far behind them, so nobody stands at their shoulders. */
 const BEHIND = 3.6;
+/** …nor this far past either, metres. */
+const AT_THEIR_BACKS = 1.5;
 /** Each opens this much towards the camera, as people do in a film, so both faces show. Radians. */
 const OPEN = 0.42;
 /** Grass this near them, or in front of the camera, lies down. */
@@ -456,7 +458,7 @@ export class InviteScene {
     this.pictured.copy(middle);
     const around: Surroundings = yield* gather(scene, middle, [...ignore, this.guest.handle.root, this.bubble.sprite]);
     const her: Actor = { at: this.herSpot.clone(), height: player.topHeight, radius: PLAYER_RADIUS, wide: HER_HEAD, sunk: 0 };
-    const pet: Actor = { at: this.petSpot.clone(), height: this.guest.handle.height, radius: this.reach, wide: this.reach, sunk: this.guest.sunk ?? 0 };
+    const pet: Actor = { at: this.petSpot.clone(), height: this.guest.handle.height, radius: this.reach, wide: this.reach * (this.guest.spec.id.startsWith('pet.snake') ? 1.9 : 1.45), sunk: this.guest.sunk ?? 0 };
     const standing = [...people()].map(({ at, radius, height }) => ({ at: at.clone(), radius, height }));
     // Not inside anything solid that has no drawn side to it.
     const lens = { radius: 0.2, height: 0.4 };
@@ -469,7 +471,11 @@ export class InviteScene {
   /** Everybody else off the floor they stand on, and off the way the camera looks. */
   private clearStage(eye: Readonly<Vector3> | null): void {
     const { herSpot: her, petSpot: pet } = this;
-    const points = [her.x, her.z, pet.x, pet.z];
+    // On past each of them, so nobody is at their backs either.
+    const apart = Math.max(0.1, Math.hypot(her.x - pet.x, her.z - pet.z));
+    const x = ((her.x - pet.x) / apart) * AT_THEIR_BACKS;
+    const z = ((her.z - pet.z) / apart) * AT_THEIR_BACKS;
+    const points = [her.x + x, her.z + z, pet.x - x, pet.z - z];
     if (eye) {
       const x = (her.x + pet.x) / 2;
       const z = (her.z + pet.z) / 2;

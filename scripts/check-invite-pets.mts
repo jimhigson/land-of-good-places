@@ -72,7 +72,7 @@ interface Record {
   readonly pitch: number;
   /** How square on it is: 0 straight along the two of them, 1 from the side. */
   readonly side: number;
-  /** How far the pet's top went down as it nodded, metres. */
+  /** The most any part of the pet went down as it nodded, metres. */
   readonly nod: number;
   /** How far she moved once she had stopped to ask. */
   readonly strayed: number;
@@ -91,8 +91,8 @@ async function watch(page: Page): Promise<void> {
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
     let still: any = null;
-    let level = 0;
-    /** Every drawn mesh of a body, and the box round it. */
+    let level: number[] = [];
+    /** Every drawn mesh of a body, and points all over it as drawn. */
     const meshesOf = (root: any): any[] => {
       const found: any[] = [];
       root.traverseVisible((node: any) => node.isMesh && node.material?.visible !== false && node.material?.colorWrite !== false && found.push(node));
@@ -101,9 +101,9 @@ async function watch(page: Page): Promise<void> {
     const corners = (meshes: any[]): any[] => {
       const points: any[] = [];
       for (const mesh of meshes) {
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        const { min, max } = mesh.geometry.boundingBox;
-        for (let i = 0; i < 8; i += 1) points.push(new V(i & 1 ? min.x : max.x, i & 2 ? min.y : max.y, i & 4 ? min.z : max.z).applyMatrix4(mesh.matrixWorld));
+        const { count } = mesh.geometry.getAttribute('position');
+        const step = Math.max(1, Math.floor(count / 60));
+        for (let i = 0; i < count; i += step) points.push(mesh.getVertexPosition(i, new V()).applyMatrix4(mesh.matrixWorld));
       }
       return points;
     };
@@ -154,7 +154,8 @@ async function watch(page: Page): Promise<void> {
       if (g.miniGames.active) note.opened.push('a mini-game');
       if (g.world.arcade.clawMachine?.isPlaying) note.opened.push('the claw machine');
       if (g.player.riding) note.opened.push('a ride');
-      if (dt === 0) note.opened.push('the pause menu');
+      // A counter's own panel has it stopped for the frame she chooses in.
+      if (dt === 0 && note.seconds > 0) note.opened.push('the pause menu');
       if (phase !== 'ask' && phase !== 'nod') return;
       still ??= g.player.position.clone();
       note.strayed = Math.max(note.strayed, g.player.position.distanceTo(still));
@@ -166,9 +167,10 @@ async function watch(page: Page): Promise<void> {
         point.project(g.camera.camera);
         note.past = Math.max(note.past, Math.abs(point.x) - 1, Math.abs(point.y) - 1);
       }
-      const top = Math.max(...corners(pet).map((p) => p.y));
-      if (phase === 'ask') level = top;
-      else note.nod = Math.max(note.nod, level - top);
+      // How far any part of it dips: a head on a neck, or the whole of one that is all head.
+      const parts = pet.map((mesh) => (mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox)).getCenter(new V()).applyMatrix4(mesh.matrixWorld).y);
+      if (phase === 'ask') level = parts;
+      else parts.forEach((y, i) => (note.nod = Math.max(note.nod, level[i]! - y)));
       if (looked === phase) return;
       looked = phase;
       const all = drawnThings();
@@ -266,7 +268,8 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
     await press(page, source.device, label);
     if (source.counter) {
       const row = page.locator('button[aria-label^="Invite "][aria-label$=" to join"]').first();
-      await row.waitFor({ state: 'visible', timeout: 20_000 });
+      // Not open yet: a press while the door's iris was still shut. Pressed again.
+      if (!(await row.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) continue;
       await row.click();
     }
     await page.waitForTimeout(400);
@@ -274,12 +277,14 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
   return (await state(page)).asking;
 }
 
-const browser = await launchServedBrowser(chromium, { headless: true });
+// On a Mac with a GPU, `CHECK_INVITE_PETS_ANGLE=metal` is many times quicker than drawing in software.
+const ANGLE = process.env.CHECK_INVITE_PETS_ANGLE;
+const browser = await launchServedBrowser(chromium, ANGLE ? { headless: true, channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : { headless: true });
 try {
   for (const source of SOURCES) {
     if (ONLY && !ONLY.includes(source.ask)) continue;
     const { device } = source;
-    const [width, height] = device === 'touch' ? [390, 844] : [1280, 800];
+    const [width, height] = device === 'touch' ? [390, 844] : [960, 600];
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: device === 'touch', isMobile: device === 'touch' });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -305,7 +310,6 @@ try {
         await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}.png` });
       }
     }
-    const note = await page.evaluate(() => (globalThis as any).inviteNote as Record);
     // Its card, if it has one, put away the way she would; then nothing left to happen.
     for (let i = 0; i < 40 && (await state(page)).asking; i += 1) {
       await page.waitForTimeout(700);
@@ -320,6 +324,7 @@ try {
     await page.waitForTimeout(1000);
     const moved = await page.evaluate((was) => Math.hypot((globalThis as any).game.player.position.x - was.x, (globalThis as any).game.player.position.z - was.z), rest);
 
+    const note = await page.evaluate(() => (globalThis as any).inviteNote as Record);
     const bad: string[] = [];
     const order = note.beats.join(' ');
     if (!/^come ask nod( out)? card home$/.test(order)) bad.push(`its beats were "${order}"`);
@@ -339,7 +344,8 @@ try {
     const starter = source.ask === 'toys' ? 1 : 0;
     const joined = after.line.filter((id) => source.id.test(id)).length - (source.ask === 'stall' ? after.line.filter((id) => id === 'pet.ripika').length : starter);
     if (joined !== 1) bad.push(`her line has ${joined} of it (${after.line.join(', ')})`);
-    if (after.owned.length !== after.line.length) bad.push(`the save has ${after.owned.join(', ')} walking with her, and her line is ${after.line.join(', ')}`);
+    // A `?wheelchair=` link is never saved (`seatDebugWheelchair`).
+    if (!source.chair && after.owned.length !== after.line.length) bad.push(`the save has ${after.owned.join(', ')} walking with her, and her line is ${after.line.join(', ')}`);
     if (zoom !== null && Math.abs(after.zoom - zoom) > 0.01) bad.push(`her zoom was ${zoom.toFixed(2)} and is ${after.zoom.toFixed(2)}`);
     if (errors.length > 0) bad.push(`page errors: ${errors.join(' | ')}`);
     for (const line of bad) fail(`${what}: ${line}`);
@@ -354,7 +360,7 @@ try {
 
   // The page closed halfway: hers, and in her line, when it opens again.
   if (!ONLY || ONLY.includes('reload')) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ viewport: { width: 960, height: 600 } });
     const page = await context.newPage();
     const asked = await ask(page, SOURCES[0]!);
     await page.waitForFunction(() => (globalThis as any).game.invites.playing?.phase === 'ask', undefined, { timeout: 30_000 });

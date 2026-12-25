@@ -132,6 +132,8 @@ export class PetInvites {
     if (!item) return false;
     this.stage.save();
     this.asked = true;
+    // Wherever a tap was still taking her, she is here now.
+    this.stage.stopWalk();
     const begin = (): void => {
       const kit = PET_INVITE.loaded;
       const { player } = this.stage;
