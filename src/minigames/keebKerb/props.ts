@@ -16,6 +16,7 @@ import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import type { LevelTheme } from './levels';
 import { ABILITY, type Ability } from './abilities';
 import { createTrinket, type Trinket, type TrinketKit } from './trinkets';
+import type { ModelThing } from '../../ui/thingIcon';
 
 /**
  * Everything in a level that moves or changes: the gentle enemies, the berries,
@@ -197,6 +198,20 @@ export function enemyMaterials(kit: PropKit, theme: LevelTheme): EnemyMaterials 
 }
 
 // ------------------------------------------------------------------ things
+
+/**
+ * **The berry pill's picture is a berry** (`ui/thingIcon.ts`): the very
+ * {@link createBerry} the levels hang up, in its daytime pink.
+ */
+export const BERRY_THING: ModelThing = {
+  kind: 'model',
+  id: 'keebKerb:berry',
+  build: () => {
+    const kit = new PropKit();
+    return { root: createBerry(kit, kit.toon(0xff6fae), kit.toon(0x6cc35a)), dispose: () => kit.dispose() };
+  },
+  view: { yaw: 0.3, pitch: 0.2 },
+};
 
 /** A berry: a round fruit with a leaf. Glows a little at night. */
 export function createBerry(kit: PropKit, fruit: Material, leaf: Material): Group {

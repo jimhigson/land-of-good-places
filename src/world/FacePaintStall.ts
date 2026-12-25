@@ -12,6 +12,7 @@ import {
 import { lazyView } from '../boot/lazyView';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../core/palette';
+import { isChristmas } from '../core/season';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
   FACE_PAINT_AWNING_TILT,
@@ -31,11 +32,13 @@ import { blob, stub } from '../art/style/asset';
 import { createFacePatch } from '../art/style/faces';
 import {
   createFacePaintOverlay,
+  FACE_PAINT_DESIGNS,
   type FacePaintDesign,
   type FacePaintControl,
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
 import { attachFacePaint, KID_FACE } from '../art/models/kid';
+import { createSantaHat } from '../art/models/santaHat';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -46,6 +49,7 @@ import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
 import { playOpenChime, playSurpriseChime } from '../ui/chime';
 import { setDataFlag } from '../ui/dataFlag';
+import { thingIcon, type IconThing } from '../ui/thingIcon';
 import { FacePaintPanel, type FacePaintLook } from '../ui/FacePaintPanel';
 import { paintedNpcFaces, registerFacePaintStall } from '../entities/npc/wanderDriver';
 
@@ -292,8 +296,9 @@ export class FacePaintStall implements GameSystem {
           highlight: highlightObject(this.group),
         },
         () => this.requestPaint(),
-        '🎨',
+        'brush',
         'Face Painting!',
+        stallFacePaint,
       ),
     ];
   }
@@ -737,6 +742,13 @@ export class FacePaintStall implements GameSystem {
     const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 6), beretMat));
     beretBobble.position.set(0.06, 0.74, -0.05);
     upper.add(beretBobble);
+    if (isChristmas()) {
+      beret.visible = false;
+      beretBobble.visible = false;
+      const santa = createSantaHat(0.38);
+      santa.position.y = 0.52 + 0.12;
+      upper.add(santa);
+    }
 
     for (const side of [-1, 1] as const) {
       const arm = stub(0.07, 0.22, skinMat);
@@ -821,11 +833,29 @@ function addNpcDecalPoolInto(root: Group, out: FacePaintOverlayHandle[]): void {
   }
 }
 
+/**
+ * **What the stall's chip and hint are pictures of** (`ui/thingIcon.ts`; Jim,
+ * 21 Dec 2026: *"all the stalls also do this"*): face paint, on a face — the
+ * design she is wearing, or with a bare face the first on the stall's board.
+ * Every design's picture is made in one go, so changing hers never makes one
+ * mid-walk.
+ */
+function stallFacePaint(): IconThing & { readonly kind: 'facePaint' } {
+  const worn = gameStore.get().player.facePaint;
+  const design: FacePaintDesign = isFacePaintDesign(worn) ? worn : (FACE_PAINT_DESIGNS[0] ?? 'tiger');
+  return { kind: 'facePaint', design };
+}
+
 function buildHint(uiRoot: HTMLElement): HTMLElement {
   const hint = document.createElement('div');
   hint.className = 'pill facepaint-hint';
   hint.dataset.show = 'false';
-  hint.innerHTML = '<span class="emoji">🎨</span><span>Tap for face painting!</span>';
+  const words = document.createElement('span');
+  words.textContent = 'Tap for face painting!';
+  const paint = stallFacePaint();
+  const icon = thingIcon(paint, 'brush');
+  icon.dataset.thing = paint.design;
+  hint.append(icon, words);
   uiRoot.append(hint);
   return hint;
 }
@@ -833,7 +863,16 @@ function buildHint(uiRoot: HTMLElement): HTMLElement {
 function setHintVisible(hint: HTMLElement | null, visible: boolean): void {
   if (!hint) return;
   // Called every frame: written only when it changes (`ui/dataFlag.ts`).
-  setDataFlag(hint, 'show', visible ? 'true' : 'false');
+  if (setDataFlag(hint, 'show', visible ? 'true' : 'false') && visible) {
+    // Shown afresh: her paint may have changed since, so the picture is hers.
+    const design = stallFacePaint();
+    const icon = hint.firstElementChild;
+    if (icon instanceof HTMLElement && icon.dataset.thing !== design.design) {
+      const fresh = thingIcon(design, 'brush');
+      fresh.dataset.thing = design.design;
+      icon.replaceWith(fresh);
+    }
+  }
 }
 
 function disposeGroup(root: Group): void {

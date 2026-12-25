@@ -28,6 +28,7 @@
 
 import { PALETTE } from '../../core/palette';
 import type { KeebKerbPalette } from './figure';
+import type { IconName } from '../../core/icons';
 
 export const ABILITIES = ['bubble', 'spark', 'leaf', 'boing'] as const;
 export type Ability = (typeof ABILITIES)[number];
@@ -36,7 +37,7 @@ export interface AbilityInfo {
   /** Shown in the badge and the toast. */
   readonly name: string;
   /** The badge's icon. */
-  readonly icon: string;
+  readonly icon: IconName;
   /** The creature that carries it. */
   readonly creature: string;
   /** The level-map character for that creature. */
@@ -57,7 +58,7 @@ export interface AbilityInfo {
 export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
   bubble: {
     name: 'Bubble',
-    icon: '🫧',
+    icon: 'sparkle',
     creature: 'Bubbo',
     char: 'u',
     colour: PALETTE.keebBubble,
@@ -76,7 +77,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
   },
   spark: {
     name: 'Spark',
-    icon: '⚡',
+    icon: 'bolt',
     creature: 'Zippit',
     char: 'z',
     colour: PALETTE.keebSpark,
@@ -95,7 +96,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
   },
   leaf: {
     name: 'Leaf',
-    icon: '🍃',
+    icon: 'leaf',
     creature: 'Leafling',
     char: 'l',
     colour: PALETTE.keebLeaf,
@@ -114,7 +115,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
   },
   boing: {
     name: 'Boing',
-    icon: '🦘',
+    icon: 'hop',
     creature: 'Boinker',
     char: 'k',
     colour: PALETTE.keebBoing,

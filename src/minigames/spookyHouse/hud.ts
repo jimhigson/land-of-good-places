@@ -1,4 +1,5 @@
 import { catalogueThing, thingIcon } from '../../ui/thingIcon';
+import { iconSvg } from '../../core/icons';
 
 /** The sweet the shower drops — the catalogue's own collectible, as `SpookyHouse.collectCandy` files it. */
 const SPOOKY_CANDY_ID = 'candy.spookyHouse';
@@ -42,12 +43,12 @@ export function createSpookyHud(container: HTMLElement): SpookyHud {
   // only the count is rewritten as it climbs, so the picture is made once.
   const candyCount = document.createElement('b');
   candyCount.textContent = '0';
-  candyPill.append(thingIcon(catalogueThing(SPOOKY_CANDY_ID), '🍬'), ' ', candyCount);
+  candyPill.append(thingIcon(catalogueThing(SPOOKY_CANDY_ID), 'candy'), ' ', candyCount);
 
   const reflexPill = document.createElement('div');
   reflexPill.className = 'mg-pill';
   reflexPill.style.display = 'none'; // hidden until the first jump-scare fires — see setReflexScore's doc.
-  reflexPill.innerHTML = '<span>⚡</span> <b>0/0</b>';
+  reflexPill.innerHTML = `${iconSvg('bolt')} <b>0/0</b>`;
 
   topRow.append(candyPill, reflexPill);
 
@@ -67,7 +68,7 @@ export function createSpookyHud(container: HTMLElement): SpookyHud {
 
     setReflexScore(hit: number, total: number): void {
       reflexPill.style.display = '';
-      reflexPill.innerHTML = `<span>⚡</span> <b>${hit}/${total}</b>`;
+      reflexPill.innerHTML = `${iconSvg('bolt')} <b>${hit}/${total}</b>`;
     },
 
     shout(text: string, seconds = 2.2): void {

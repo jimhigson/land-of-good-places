@@ -1,4 +1,5 @@
 import { PALETTE } from '../../../core/palette';
+import { isChristmas } from '../../../core/season';
 import { Rng } from '../../../core/mathUtils';
 import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
@@ -28,6 +29,7 @@ import {
 import type { CuteCategory, GameState, InventoryKind } from '../../../state';
 import { opensWhenBought } from '../../../state/store';
 import type { LazyPart } from '../../LazyPart';
+import type { IconName } from '../../../core/icons';
 
 /**
  * What the seven shops sell.
@@ -49,26 +51,26 @@ import type { LazyPart } from '../../LazyPart';
  * `check:brevity` holds these to a title of 24 characters and a blurb of one
  * sentence of 50 — do not add `KNOWN_LONG` entries to buy room, write shorter.
  */
-const KEYCHAIN_COPY: Record<KeychainKind, { displayName: string; blurb: string; icon: string }> = {
-  ripika: { displayName: 'RiPika Keychain', blurb: 'A tiny RiPika for your bag.', icon: '🐹' },
+const KEYCHAIN_COPY: Record<KeychainKind, { displayName: string; blurb: string; icon: IconName }> = {
+  ripika: { displayName: 'RiPika Keychain', blurb: 'A tiny RiPika for your bag.', icon: 'paw' },
   star: {
     displayName: 'Star Keychain',
     blurb: 'A little star that swings when you walk.',
-    icon: '🌟',
+    icon: 'star',
   },
   strawberry: {
     displayName: 'Strawberry Keychain',
     blurb: 'A tiny strawberry, never squashy.',
-    icon: '🍓',
+    icon: 'berry',
   },
   rainbow: {
     displayName: 'Rainbow Keychain',
     blurb: 'A whole rainbow, small enough to carry.',
-    icon: '🌈',
+    icon: 'rainbow',
   },
-  heart: { displayName: 'Heart Keychain', blurb: 'A little heart bouncing on your bag.', icon: '💗' },
-  rumi: { displayName: 'Rumi Keychain', blurb: 'A tiny Rumi doll, ponytail and all.', icon: '🖤' },
-  keebKerb: { displayName: 'Keeb-Kerb Keychain', blurb: "Won by finishing Keeb-Kerb's adventure!", icon: '🌱' },
+  heart: { displayName: 'Heart Keychain', blurb: 'A little heart bouncing on your bag.', icon: 'heart' },
+  rumi: { displayName: 'Rumi Keychain', blurb: 'A tiny Rumi doll, ponytail and all.', icon: 'heart' },
+  keebKerb: { displayName: 'Keeb-Kerb Keychain', blurb: "Won by finishing Keeb-Kerb's adventure!", icon: 'leaf' },
 };
 
 export type ShopId =
@@ -91,12 +93,12 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
+  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
   /** Emoji for the panel and the inventory drawer. */
-  readonly icon: string;
+  readonly icon: IconName;
   readonly price: number;
   readonly kind: InventoryKind;
   readonly category: CuteCategory;
@@ -140,7 +142,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Noodle Plush',
     blurb: 'Soft, stripy and very huggable.',
-    icon: '🧸',
+    icon: 'teddy',
     price: 30,
     kind: 'toy',
     category: 'toy',
@@ -154,7 +156,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Snake Hat',
     blurb: 'A snake that sits on your head and smiles.',
-    icon: '🐍',
+    icon: 'snake',
     price: 35,
     kind: 'hat',
     category: 'hat',
@@ -168,7 +170,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Snake Balloon',
     blurb: 'A long wobbly snake on a string.',
-    icon: '🎈',
+    icon: 'balloon',
     price: 10,
     kind: 'balloon',
     category: 'balloon',
@@ -182,7 +184,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Jelly Snakes',
     blurb: 'A bag of three, best eaten slowly.',
-    icon: '🍬',
+    icon: 'candy',
     price: 10,
     kind: 'treat',
     category: 'candyfloss',
@@ -201,7 +203,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Snake Egg',
     blurb: 'Something small and wiggly is inside.',
-    icon: '🥚',
+    icon: 'egg',
     price: 20,
     kind: 'egg',
     category: 'egg',
@@ -215,7 +217,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileNursery',
     displayName: 'Minty Snake',
     blurb: 'A wiggly friend who follows you everywhere.',
-    icon: '🐍',
+    icon: 'snake',
     price: 30,
     kind: 'pet',
     category: 'pet',
@@ -229,7 +231,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileNursery',
     displayName: 'Coral Snake',
     blurb: 'A wiggly friend who follows you everywhere.',
-    icon: '🐍',
+    icon: 'snake',
     price: 30,
     kind: 'pet',
     category: 'pet',
@@ -243,7 +245,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileNursery',
     displayName: 'Rainbow Snake',
     blurb: 'Very rare, and every colour at once.',
-    icon: '🌈',
+    icon: 'rainbow',
     price: 30,
     kind: 'pet',
     category: 'pet',
@@ -253,6 +255,9 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     rare: true,
   },
 ];
+
+/** The Santa hat's catalogue id. */
+const SANTA_HAT_ID = 'hat.santa';
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
   // ------------------------------------------------------------------- toys
@@ -281,7 +286,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'toy',
     displayName: 'RiPika',
     blurb: 'The electric yellow mouse!',
-    icon: '⚡',
+    icon: 'bolt',
     price: 40,
     kind: 'pet',
     category: 'pet',
@@ -295,7 +300,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'toy',
     displayName: 'Biscuit',
     blurb: 'A teddy in a red jumper with two hearts.',
-    icon: '🧸',
+    icon: 'teddy',
     price: 45,
     kind: 'toy',
     category: 'toy',
@@ -309,7 +314,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'toy',
     displayName: 'Twinkle Star',
     blurb: 'A squishy star with a very small smile.',
-    icon: '⭐',
+    icon: 'star',
     price: 20,
     kind: 'toy',
     category: 'toy',
@@ -329,7 +334,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'toy',
     displayName: 'Jet Pack',
     blurb: 'Press fly and off you go!',
-    icon: '🚀',
+    icon: 'rocket',
     price: 60,
     kind: 'jetpack',
     // Filed under Toys in the Cute-o-dex, which is where it is sold and what it
@@ -350,7 +355,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'balloon',
     displayName: 'Fire Pup',
     blurb: 'A fire-fighting dalmatian pup balloon.',
-    icon: '🐶',
+    icon: 'paw',
     price: 25,
     kind: 'balloon',
     category: 'balloon',
@@ -364,7 +369,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'balloon',
     displayName: 'Flying Corgi',
     blurb: 'Pink flying glasses. Hold on tight and float!',
-    icon: '🐕',
+    icon: 'paw',
     price: 30,
     kind: 'balloon',
     category: 'balloon',
@@ -378,7 +383,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'balloon',
     displayName: 'Chicken-looter',
     blurb: 'A white and red chicken. Watch your snacks!',
-    icon: '🐔',
+    icon: 'paw',
     price: 28,
     kind: 'balloon',
     category: 'balloon',
@@ -394,7 +399,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'candyFloss',
     displayName: 'Pink Candy Floss',
     blurb: 'A cloud of pink fluff on a stick.',
-    icon: '🍬',
+    icon: 'candy',
     price: 8,
     kind: 'treat',
     category: 'candyfloss',
@@ -408,7 +413,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'candyFloss',
     displayName: 'Blue Candy Floss',
     blurb: 'Tastes like the sky, apparently.',
-    icon: '🩵',
+    icon: 'heart',
     price: 8,
     kind: 'treat',
     category: 'candyfloss',
@@ -422,7 +427,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'candyFloss',
     displayName: 'Rainbow Candy Floss',
     blurb: 'Very rare — only when the machine feels like it!',
-    icon: '🌈',
+    icon: 'rainbow',
     price: 15,
     kind: 'treat',
     category: 'candyfloss',
@@ -438,7 +443,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'iceCream',
     displayName: 'Bubblegum Wobble',
     blurb: 'One scoop. It wobbles when you walk.',
-    icon: '🍦',
+    icon: 'iceCream',
     price: 10,
     kind: 'treat',
     category: 'icecream',
@@ -452,7 +457,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'iceCream',
     displayName: 'Custard & Sprinkles',
     blurb: 'Silly, and a little bit lovely.',
-    icon: '🍨',
+    icon: 'iceCream',
     price: 10,
     kind: 'treat',
     category: 'icecream',
@@ -466,7 +471,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'iceCream',
     displayName: 'Minty Moon',
     blurb: 'Green as a moon that ate too much mint.',
-    icon: '🌙',
+    icon: 'moon',
     price: 10,
     kind: 'treat',
     category: 'icecream',
@@ -480,7 +485,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'iceCream',
     displayName: 'Triple-Decker Rainbow',
     blurb: 'Three whole scoops. The famous one.',
-    icon: '🌈',
+    icon: 'rainbow',
     price: 18,
     kind: 'treat',
     category: 'icecream',
@@ -496,7 +501,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Party Hat',
     blurb: 'Pointy, with a bobble on top.',
-    icon: '🎉',
+    icon: 'sparkle',
     price: 12,
     kind: 'hat',
     category: 'hat',
@@ -510,7 +515,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Sparkly Crown',
     blurb: 'For being in charge of the whole park.',
-    icon: '👑',
+    icon: 'crown',
     price: 22,
     kind: 'hat',
     category: 'hat',
@@ -524,7 +529,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Bobble Hat',
     blurb: 'Woolly, warm, enormous bobble.',
-    icon: '🧶',
+    icon: 'hat',
     price: 14,
     kind: 'hat',
     category: 'hat',
@@ -538,7 +543,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Sun Hat',
     blurb: 'A brim as wide as a small table.',
-    icon: '👒',
+    icon: 'hat',
     price: 16,
     kind: 'hat',
     category: 'hat',
@@ -552,7 +557,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Cheery Cap',
     blurb: 'Minty, with a little green peak.',
-    icon: '🧢',
+    icon: 'hat',
     price: 12,
     kind: 'hat',
     category: 'hat',
@@ -566,7 +571,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'Flower Crown',
     blurb: 'Six blossoms on a leafy band.',
-    icon: '🌼',
+    icon: 'flower',
     price: 18,
     kind: 'hat',
     category: 'hat',
@@ -580,7 +585,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: 'RiPika Cap',
     blurb: 'A plush cap with RiPika ears and cheeks.',
-    icon: '⚡',
+    icon: 'bolt',
     price: 30,
     kind: 'hat',
     category: 'hat',
@@ -594,12 +599,30 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'hat',
     displayName: `${PUFF_DISPLAY_NAME} Hat`,
     blurb: 'A humming pink hood with floppy earflaps.',
-    icon: '🎀',
+    icon: 'bow',
     price: 26,
     kind: 'hat',
     category: 'hat',
     carryable: true,
     model: () => createHat('puff'),
+    heldScale: 0.7,
+    rare: false,
+  },
+
+  // The Santa hat: never on a shop's shelf (`shopId` names no real shop), but in
+  // her wardrobe and the character creator all December ({@link hatsToWear}).
+  // Here all year, so a game saved with it on still finds it.
+  {
+    id: SANTA_HAT_ID,
+    shopId: 'christmas',
+    displayName: 'Santa Hat',
+    blurb: 'Red and fluffy, for the snowy days.',
+    icon: 'santaHat',
+    price: 0,
+    kind: 'hat',
+    category: 'hat',
+    carryable: true,
+    model: () => createHat('santa'),
     heldScale: 0.7,
     rare: false,
   },
@@ -610,7 +633,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: 'Star Stickers',
     blurb: 'A whole sheet of twinkly stars.',
-    icon: '✨',
+    icon: 'sparkle',
     price: 6,
     kind: 'sticker',
     category: 'sticker',
@@ -624,7 +647,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: 'Heart Stickers',
     blurb: 'Shiny hearts for absolutely everything.',
-    icon: '💖',
+    icon: 'heart',
     price: 6,
     kind: 'sticker',
     category: 'sticker',
@@ -638,7 +661,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: 'Little Bunny',
     blurb: 'Hops. Will follow you about.',
-    icon: '🐰',
+    icon: 'paw',
     price: 35,
     kind: 'pet',
     category: 'pet',
@@ -652,7 +675,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: 'Little Kitten',
     blurb: 'Very small, very pleased with itself.',
-    icon: '🐱',
+    icon: 'paw',
     price: 35,
     kind: 'pet',
     category: 'pet',
@@ -666,7 +689,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: 'Little Mouse',
     blurb: 'Lilac, whiskery, likes pockets.',
-    icon: '🐭',
+    icon: 'paw',
     price: 35,
     kind: 'pet',
     category: 'pet',
@@ -680,7 +703,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'stickerPet',
     displayName: PUFF_DISPLAY_NAME,
     blurb: 'A jiggly pink puff who bursts into little songs.',
-    icon: '🎵',
+    icon: 'note',
     price: 38,
     kind: 'pet',
     category: 'pet',
@@ -717,7 +740,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'roofGarden',
     displayName: 'RiPika',
     blurb: 'A mossy green one, from the long grass!',
-    icon: '🌿',
+    icon: 'leaf',
     price: 0,
     kind: 'pet',
     category: 'pet',
@@ -733,7 +756,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'surpriseEgg',
     displayName: 'Surprise Egg',
     blurb: 'Nobody knows what is inside. Not even the shop.',
-    icon: '🥚',
+    icon: 'egg',
     price: 20,
     kind: 'egg',
     category: 'egg',
@@ -758,7 +781,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     shopId: 'spookyHouse',
     displayName: 'Spooky Sweet',
     blurb: 'A sweet from the giggling mouth.',
-    icon: '🍬',
+    icon: 'candy',
     price: 0,
     kind: 'treat',
     category: 'candyfloss',
@@ -815,6 +838,13 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   // The Reptile House's stall and nursery — see `REPTILE_ITEMS` above.
   ...REPTILE_ITEMS,
 ];
+
+/** Every hat her wardrobe and the character creator offer: the hat shop's, and in December the Santa hat, first. */
+export function hatsToWear(): ShopItem[] {
+  return SHOP_ITEMS.filter((item) => item.shopId === 'hat' || (item.id === SANTA_HAT_ID && isChristmas())).sort(
+    (a, b) => Number(b.id === SANTA_HAT_ID) - Number(a.id === SANTA_HAT_ID),
+  );
+}
 
 export function itemsForShop(shopId: ShopItem['shopId']): ShopItem[] {
   return SHOP_ITEMS.filter((item) => item.shopId === shopId);
@@ -873,7 +903,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'surpriseEgg',
     displayName: 'Tiny RiPika',
     blurb: 'It was RiPika all along!',
-    icon: '⚡',
+    icon: 'bolt',
     price: 0,
     kind: 'toy',
     category: 'egg',
@@ -887,7 +917,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'surpriseEgg',
     displayName: 'Tiny Biscuit',
     blurb: 'A teeny teddy in a red jumper.',
-    icon: '🧸',
+    icon: 'teddy',
     price: 0,
     kind: 'toy',
     category: 'egg',
@@ -901,7 +931,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'surpriseEgg',
     displayName: 'Tiny Star',
     blurb: 'A squishy star, folded up small.',
-    icon: '⭐',
+    icon: 'star',
     price: 0,
     kind: 'toy',
     category: 'egg',
@@ -915,7 +945,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'surpriseEgg',
     displayName: 'Tiny Mouse',
     blurb: 'A whiskery lilac mouse, fast asleep.',
-    icon: '🐭',
+    icon: 'paw',
     price: 0,
     kind: 'pet',
     category: 'egg',
@@ -934,7 +964,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Corn Snake Baby',
     blurb: 'Orange and stripy, and all yours.',
-    icon: '🐍',
+    icon: 'snake',
     price: 0,
     kind: 'pet',
     category: 'egg',
@@ -948,7 +978,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Emerald Snake Baby',
     blurb: 'Bright green, and already looking for a tree.',
-    icon: '🐍',
+    icon: 'snake',
     price: 0,
     kind: 'pet',
     category: 'egg',
@@ -962,7 +992,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Milk Snake Baby',
     blurb: 'Red, black and cream bands, very smart.',
-    icon: '🐍',
+    icon: 'snake',
     price: 0,
     kind: 'pet',
     category: 'egg',
@@ -997,7 +1027,10 @@ export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_P
  * inside the egg."* The eggs stay in the catalogue — the shops sell them and
  * the hatch draws them — and their prizes in {@link EGG_PRIZES} are in here.
  */
-export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter((item) => !opensWhenBought(item.kind));
+export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter(
+  // Nor the Santa hat: a space that could only be filled in December would hold back her 100% all year.
+  (item) => !opensWhenBought(item.kind) && item.id !== SANTA_HAT_ID,
+);
 
 /**
  * Every lazy {@link ShopItem.body} in the catalogue — Keeb-Kerb's, today — for

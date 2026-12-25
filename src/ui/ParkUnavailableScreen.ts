@@ -1,4 +1,5 @@
 import type { ParkUnavailable } from '../world/prebuilt/parkUnavailable';
+import { iconSvg } from '../core/icons';
 
 /**
  * **"This park can't be opened"** — what a child sees when the park she asked
@@ -27,7 +28,7 @@ export function showParkUnavailable(error: ParkUnavailable, splash: HTMLElement 
 
   const glyph = document.createElement('div');
   glyph.className = 'park-unavailable-glyph';
-  glyph.textContent = '🗺️';
+  glyph.innerHTML = iconSvg('map');
 
   const title = document.createElement('h1');
   title.textContent = "We can't find this park";
@@ -43,7 +44,7 @@ export function showParkUnavailable(error: ParkUnavailable, splash: HTMLElement 
   const again = document.createElement('button');
   again.type = 'button';
   again.className = 'shop-buy park-unavailable-go';
-  again.innerHTML = '<span class="emoji">🔄</span><span>Try again</span>';
+  again.innerHTML = `<span class="emoji">${iconSvg('retry')}</span><span>Try again</span>`;
   again.addEventListener('click', () => location.reload());
 
   card.append(glyph, title, line, why, again);
@@ -55,7 +56,7 @@ export function showParkUnavailable(error: ParkUnavailable, splash: HTMLElement 
     const home = document.createElement('button');
     home.type = 'button';
     home.className = 'shop-buy park-unavailable-go';
-    home.innerHTML = '<span class="emoji">🎡</span><span>Go to my park</span>';
+    home.innerHTML = `<span class="emoji">${iconSvg('ferris')}</span><span>Go to my park</span>`;
     home.addEventListener('click', () => {
       location.href = `${location.pathname}${query ? `?${query}` : ''}${location.hash}`;
     });

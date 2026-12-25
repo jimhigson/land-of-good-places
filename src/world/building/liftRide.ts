@@ -18,6 +18,7 @@ import {
   LIFT_STAND_X,
   LIFT_VIA_X,
 } from './layout';
+import type { IconName } from '../../core/icons';
 
 /**
  * Riding the lift.
@@ -65,8 +66,10 @@ export interface FloorInfo {
   readonly index: number;
   /** "Ground floor", "Floor 2", "The roof". */
   readonly name: string;
-  /** What the round button says. Lift panels use letters and numbers. */
+  /** What the round button says: lift panels use letters and numbers. */
   readonly glyph: string;
+  /** Or a drawing, where a child cannot yet read the number (the castle's floors). */
+  readonly icon?: IconName;
   /** True for the floor the rider is standing at right now. */
   readonly here: boolean;
   /** False while the lift is busy — a button that is about to be ignored. */
@@ -200,7 +203,8 @@ export class LiftRide implements LiftPanelSource {
       list.push({
         index,
         name: floor.name,
-        glyph: floor.glyph,
+        glyph: '',
+        icon: floor.glyph,
         here: index === here,
         reachable: this.phase === 'aboard',
       });

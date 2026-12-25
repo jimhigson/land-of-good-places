@@ -25,6 +25,7 @@ import { createFacePatch } from '../../art/style/faces';
 import { CAR_RADIUS } from './layout';
 import { minTextPx } from '../../core/uiScale';
 import { SpriteLabel, type ManagedLabel } from '../../ui/LabelManager';
+import type { ModelThing } from '../../ui/thingIcon';
 
 /**
  * The refresh rate the apples' rolling friction and the leaves' drag were tuned
@@ -109,6 +110,20 @@ export interface WobblyTree {
   ): void;
   dispose(): void;
 }
+
+/**
+ * **The tree-bonks pill's picture is the arena's tree** (`ui/thingIcon.ts`),
+ * from the very {@link createWobblyTree} she bonks.
+ */
+export const WOBBLY_TREE_THING: ModelThing = {
+  kind: 'model',
+  id: 'dodgems:tree',
+  build: () => {
+    const tree = createWobblyTree();
+    return { root: tree.root, dispose: () => tree.dispose() };
+  },
+  view: { yaw: 0.4, pitch: 0.15 },
+};
 
 export function createWobblyTree(): WobblyTree {
   const root = new Group();

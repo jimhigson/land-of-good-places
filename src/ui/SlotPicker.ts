@@ -6,6 +6,7 @@ import type { SaveSlot } from '../state/slots';
 import { dexEntries } from './CuteODex';
 import { iconLabel } from './Hud';
 import { catalogueThing, thingIcon } from './thingIcon';
+import { iconNameOr, iconSvg, type IconName } from '../core/icons';
 
 /**
  * **"Who's playing?"** — the five saved games, as five big picture cards.
@@ -115,7 +116,7 @@ export class SlotPicker {
 
     const title = document.createElement('h2');
     title.className = 'slot-title';
-    title.innerHTML = '<span class="emoji" aria-hidden="true">🌈</span><span>Who’s playing?</span>';
+    title.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('rainbow')}</span><span>Who’s playing?</span>`;
 
     const grid = document.createElement('div');
     grid.className = 'slot-grid';
@@ -161,7 +162,7 @@ export class SlotPicker {
 
     const portrait = document.createElement('span');
     portrait.className = 'slot-portrait';
-    pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, '🧒', 'big')));
+    pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, 'kid', 'big')));
 
     const name = document.createElement('span');
     name.className = 'slot-name';
@@ -173,7 +174,7 @@ export class SlotPicker {
       const face = document.createElement('span');
       face.className = 'slot-pet';
       petRow.append(face);
-      pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), pet.icon)));
+      pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), iconNameOr(pet.icon))));
     }
     if (facts.morePets > 0) {
       const more = document.createElement('span');
@@ -184,7 +185,7 @@ export class SlotPicker {
     // The Cute-o-dex count, on the corner of her picture like the menu pill's.
     const dex = document.createElement('span');
     dex.className = 'slot-dex';
-    dex.innerHTML = `<span class="emoji" aria-hidden="true">📖</span><span>${facts.found}</span>`;
+    dex.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span><span>${facts.found}</span>`;
     portrait.append(dex);
 
     play.append(portrait, name);
@@ -192,14 +193,14 @@ export class SlotPicker {
     if (facts.when) {
       const when = document.createElement('span');
       when.className = 'slot-when';
-      when.innerHTML = `<span class="emoji" aria-hidden="true">${facts.when.glyph}</span><span>${facts.when.words}</span>`;
+      when.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg(facts.when.glyph)}</span><span>${facts.when.words}</span>`;
       play.append(when);
     }
     if (isLast) {
       const badge = document.createElement('span');
       badge.className = 'slot-badge';
       badge.setAttribute('aria-hidden', 'true');
-      badge.textContent = '▶';
+      badge.innerHTML = iconSvg('right');
       play.append(badge);
     }
     play.addEventListener('click', () => this.answer(() => this.handlers.onResume(entry.slot)));
@@ -208,7 +209,7 @@ export class SlotPicker {
     remove.type = 'button';
     remove.className = 'slot-delete';
     iconLabel(remove, `Delete ${facts.name}’s game`);
-    remove.innerHTML = '<span class="emoji" aria-hidden="true">🗑️</span>';
+    remove.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('bin')}</span>`;
     remove.addEventListener('click', () => this.showConfirm(entry, facts));
 
     card.append(play, remove);
@@ -242,7 +243,7 @@ export class SlotPicker {
 
     const portrait = document.createElement('div');
     portrait.className = 'slot-portrait slot-confirm-portrait';
-    portrait.append(thingIcon({ kind: 'kid', look: kidLookOf(facts.state) }, '🧒', 'big'));
+    portrait.append(thingIcon({ kind: 'kid', look: kidLookOf(facts.state) }, 'kid', 'big'));
 
     const words = document.createElement('div');
     words.className = 'slot-confirm-words';
@@ -256,7 +257,7 @@ export class SlotPicker {
     const keep = document.createElement('button');
     keep.type = 'button';
     keep.className = 'shop-buy slot-keep';
-    keep.innerHTML = '<span class="emoji" aria-hidden="true">💖</span><span>Keep it!</span>';
+    keep.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('heart')}</span><span>Keep it!</span>`;
     keep.addEventListener('click', () => this.showBoard());
 
     const remove = document.createElement('button');
@@ -264,7 +265,7 @@ export class SlotPicker {
     remove.className = 'slot-hold';
     remove.innerHTML =
       '<span class="slot-hold-fill" aria-hidden="true"></span>' +
-      '<span class="emoji" aria-hidden="true">🗑️</span><span>Hold to delete</span>';
+      `<span class="emoji" aria-hidden="true">${iconSvg('bin')}</span><span>Hold to delete</span>`;
     iconLabel(remove, `Hold to delete ${facts.name}’s game`);
     this.hold = new HoldButton(remove, () => this.deleted(entry.slot));
 
@@ -434,7 +435,7 @@ function cardFacts(save: SaveFile): CardFacts {
 
 /** When a game was last played, as a picture and a couple of words. */
 export interface LastPlayed {
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly words: string;
 }
 
@@ -448,7 +449,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function lastPlayed(at: number, now: number): LastPlayed | null {
   if (!(at > 0)) return null;
-  if (now - at < 5 * 60 * 1000) return { glyph: '⭐', words: 'Just now' };
+  if (now - at < 5 * 60 * 1000) return { glyph: 'star', words: 'Just now' };
   const startOfDay = (time: number): number => {
     const date = new Date(time);
     date.setHours(0, 0, 0, 0);
@@ -456,10 +457,10 @@ export function lastPlayed(at: number, now: number): LastPlayed | null {
   };
   // Rounded, so a day with a clock change in it still counts as one.
   const nights = Math.max(0, Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS));
-  if (nights === 0) return { glyph: '☀️', words: 'Today' };
-  if (nights === 1) return { glyph: '🌙', words: 'Yesterday' };
-  if (nights < 7) return { glyph: '🌙', words: `${nights} days ago` };
-  if (nights < 14) return { glyph: '📅', words: 'Last week' };
-  if (nights < 60) return { glyph: '📅', words: `${Math.floor(nights / 7)} weeks ago` };
-  return { glyph: '🕰️', words: 'Ages ago' };
+  if (nights === 0) return { glyph: 'sun', words: 'Today' };
+  if (nights === 1) return { glyph: 'moon', words: 'Yesterday' };
+  if (nights < 7) return { glyph: 'moon', words: `${nights} days ago` };
+  if (nights < 14) return { glyph: 'calendar', words: 'Last week' };
+  if (nights < 60) return { glyph: 'calendar', words: `${Math.floor(nights / 7)} weeks ago` };
+  return { glyph: 'clock', words: 'Ages ago' };
 }
