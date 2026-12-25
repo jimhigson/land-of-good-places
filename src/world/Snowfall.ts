@@ -30,15 +30,15 @@ import { Rng } from '../core/mathUtils';
  * nothing as the ferris wheel's sky goes to space.
  */
 
-const FLAKES = 2600;
+const FLAKES = 6000;
 /** How far across the snow round the middle of the view is, metres. */
-const ACROSS = 56;
+const ACROSS = 50;
 /** And how tall. */
-const TALL = 34;
+const TALL = 28;
 /** How far in front of the camera the snow is centred, metres. */
 const AHEAD = 22;
 /** Nearer the eye than this there are no flakes, so none fills the screen or drifts through a cabin she is sat in. */
-const NEAR = 3.5;
+const NEAR = 5;
 
 const VERTEX = /* glsl */ `
   uniform float uTime;
@@ -74,7 +74,7 @@ const VERTEX = /* glsl */ `
     float rim = max(edge.x, max(edge.y, edge.z));
     vAlpha = (1.0 - smoothstep(0.75, 1.0, rim)) * smoothstep(NEAR, NEAR + 2.5, away);
 
-    seen.xy += position.xy * (0.1 + 0.09 * own);
+    seen.xy += position.xy * (0.1 + 0.08 * own);
     gl_Position = projectionMatrix * seen;
     // One not to be seen is not drawn at all.
     if (vAlpha <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

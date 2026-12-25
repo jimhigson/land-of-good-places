@@ -9,7 +9,7 @@ import {
 } from 'three';
 import { createKid } from '../../art/models/kid';
 import { wheelchairRoller } from '../../art/models/wheelchair';
-import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
+import { CROWD_HAIR_STYLES, styleUnderHat, type HairStyle } from '../../art/models/hair';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { visibleTop } from '../../art/style/measure';
@@ -231,10 +231,8 @@ export class KidCrowd {
   /** Bare height per style — spikes reach 0.2 m higher than a bob. */
   private readonly heights: ReadonlyMap<HairStyle, number>;
   private readonly fixedColours: readonly number[];
-  /** The Santa hat's parts, in season, hidden on a child whose hair no hat fits over. Empty otherwise. */
-  private readonly hatParts: readonly number[];
-  /** The styles no hat is worn with (`KidHandle.hairHidesHat`). */
-  private readonly hatlessStyles: ReadonlySet<HairStyle>;
+  /** Everybody is in a Santa hat (`KidOptions.seasonalHat`), so nobody's hair may be one no hat fits over. */
+  private readonly inHats: boolean;
   /**
    * The wheelchair, on a crowd built {@link KidCrowdOptions.wheelchairs}: its
    * part indices (shown only on a child who uses one), the way from the
@@ -292,13 +290,10 @@ export class KidCrowd {
     // tabulating nine numbers here that would go stale the first time anybody
     // retuned the hair.
     const heights = new Map<HairStyle, number>();
-    const hatlessStyles = new Set<HairStyle>();
     for (const style of CROWD_HAIR_STYLES) {
       handle.setHairStyle(style);
       heights.set(style, visibleTop(handle.root));
-      if (handle.hairHidesHat) hatlessStyles.add(style);
     }
-    this.hatlessStyles = hatlessStyles;
     handle.setHairStyle(PROTOTYPE_STYLE);
     this.heights = heights;
 
@@ -417,7 +412,7 @@ export class KidCrowd {
     this.facePartIndex = faceMesh ? sources.indexOf(faceMesh) : -1;
     this.roles = sources.map((source) => classify(source, source === faceMesh));
     this.fixedColours = sources.map((source) => materialColour(source));
-    this.hatParts = handle.seasonalHatParts.map((mesh) => sources.indexOf(mesh)).filter((index) => index >= 0);
+    this.inHats = handle.seasonalHatParts.length > 0;
 
     // Invert the model's "this mesh belongs to these styles" into the crowd's
     // "wearing this style, hide these part indices".
@@ -481,13 +476,14 @@ export class KidCrowd {
    */
   spawn(
     colours: KidColours,
-    hairStyle: HairStyle,
+    wantedStyle: HairStyle,
     scale: number,
     eyeVariant = 0,
     backpack: BackpackKind = PROTOTYPE_BACKPACK,
     shoe: ShoeKind = PROTOTYPE_SHOE,
     wheelchair = false,
   ): KidAvatar {
+    const hairStyle = this.inHats ? styleUnderHat(wantedStyle) : wantedStyle;
     const member = this.crowd.spawn();
     member.root.scale.setScalar(scale);
 
@@ -498,7 +494,6 @@ export class KidCrowd {
     for (const part of this.hiddenParts.get(hairStyle) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenBags.get(backpack) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenShoes.get(shoe) ?? []) member.shown[part] = 0;
-    if (this.hatlessStyles.has(hairStyle)) for (const part of this.hatParts) member.shown[part] = 0;
 
     const rig = resolveRig(member.root);
     const facePart = this.facePartIndex;

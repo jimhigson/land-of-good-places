@@ -20,7 +20,7 @@ import {
   type CreatureLimbs,
 } from '../style/asset';
 import { visibleTop } from '../style/measure';
-import { buildHair, type HairPart, type HairStyle } from './hair';
+import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair';
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
@@ -704,7 +704,7 @@ export interface KidWheelchair {
 }
 
 export interface KidHandle extends CreatureHandle {
-  /** The Santa hat's meshes, in season ({@link KidOptions.seasonalHat}); empty otherwise. For the crowd, which hides them on a hairstyle no hat fits over. */
+  /** The Santa hat's meshes, in season ({@link KidOptions.seasonalHat}); empty otherwise. For the crowd, which leaves them out of its shadows. */
   readonly seasonalHatParts: readonly Mesh[];
   /** The kid always has all four limbs, so callers need no null check. */
   readonly limbs: CreatureLimbs;
@@ -885,12 +885,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
     outfitArms = outfit,
     shoe = ART.kidShoe,
     shoeKind = 'plain',
-    hairStyle = 'bunches',
+    hairStyle: wantedStyle = 'bunches',
     backpack = true,
     backpackColour = ART.kidBackpack,
     backpackKind = 'satchel',
     eyeColour = ART.kidEye,
   } = options;
+
+  // In December, on everybody but the player.
+  const inSantaHat = options.seasonalHat !== false && isChristmas();
+  const hairStyle = inSantaHat ? styleUnderHat(wantedStyle) : wantedStyle;
 
   const authored = options.geometry !== 'procedural';
 
@@ -1248,15 +1252,13 @@ export function createKid(options: KidOptions = {}): KidHandle {
     );
   }
 
-  // In December, on everybody but the player.
-  const santa = options.seasonalHat !== false && isChristmas() ? createKidSantaHat() : null;
+  const santa = inSantaHat ? createKidSantaHat() : null;
   const seasonalHatParts: Mesh[] = [];
   if (santa) {
     hatAnchor.add(santa);
     santa.traverse((node) => {
       if (node instanceof Mesh && node.name.startsWith('santaHat.')) seasonalHatParts.push(node);
     });
-    santa.visible = !hairRig.hidesHat;
   }
 
   let measuredHeight = visibleTop(root);
@@ -1295,7 +1297,6 @@ export function createKid(options: KidOptions = {}): KidHandle {
     setExpression: (name: Expression) => (bakedFace ?? patchFace)?.setExpression(name),
     setHairStyle: (style: HairStyle) => {
       hairRig.setStyle(style);
-      if (santa) santa.visible = !hairRig.hidesHat;
       measuredHeight = visibleTop(root);
     },
     // No re-measure: every backpack shape sits on the small of her back, a
