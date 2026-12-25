@@ -63,6 +63,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/railRaceRoadBounded.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
+    // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
+    'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
@@ -127,14 +129,30 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',
     'test/store/save-migration-ripika.test.ts',
+    'test/store/save-place-carries-forward.test.ts',
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
+    // The 3D Cute-o-dex shelf's layout and its scrolling, pure arithmetic: milliseconds.
+    'test/ui/dexShelfLayout.test.ts',
+    'test/ui/dexShelfScroll.test.ts',
+    // Where the telly, its remote and its subtitles go on the screen, pure arithmetic: milliseconds.
+    'test/ui/tvLayout.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
+    // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
+    'test/store/save-slots.test.ts',
+    // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
+    'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',
     'test/library/faces-on-heads.test.ts',
+    // Every path a build answers, the list the boot asks before it waits for a newer build: milliseconds.
+    'test/deepLinkPaths.test.ts',
+    // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
+    'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
+    'test/balloonEye.test.ts',
   ],
 ];
 

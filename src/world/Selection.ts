@@ -120,6 +120,13 @@ export interface SelectionDeps {
   walking(): boolean;
   /** "You touched it" — the HIGHLIGHT RULE's activation flash. */
   flash(zone: InteractZone): void;
+  /**
+   * Something that is not a zone is under the mouse and can be pressed — a
+   * button on the hotel telly's remote, in her hand — so the cursor is a
+   * pointer for it too. This class writes the cursor every frame, so anything
+   * else that wants it says so here rather than writing it as well.
+   */
+  pointsAtOther?(): boolean;
 }
 
 /** A tapped chip whose thing is too far away to use from here: walk, then run. */
@@ -303,6 +310,19 @@ export class Selection implements GameSystem {
     this.deps.walkTo(zone.standX, standYOf(zone), zone.standZ);
   }
 
+  /**
+   * **A press on a chip that has just gone** — `ui/ActionChips.ts`, inside its
+   * zone's {@link InteractZone.lateTapSeconds}. Runs now, wherever she stands:
+   * a zone opts in only when its action copes with the distance itself. Not
+   * while something else has the screen.
+   */
+  commitLate(zone: InteractZone, action: ZoneAction): void {
+    if (this.deps.blocked()) return;
+    this.pending = null;
+    action.run();
+    this.deps.flash(zone);
+  }
+
   update(context: FrameContext): void {
     if (this.deps.blocked()) {
       // **A walked press outlives whatever has the screen.** Not dropped here:
@@ -332,7 +352,7 @@ export class Selection implements GameSystem {
     this.currentActions = chosen ? (chosen.actions?.() ?? []) : [];
     this.lastSelected = chosen;
 
-    this.setPointerCursor(hovered !== null);
+    this.setPointerCursor(hovered !== null || this.deps.pointsAtOther?.() === true);
   }
 
   dispose(): void {
@@ -382,6 +402,18 @@ export class Selection implements GameSystem {
     const primary =
       this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
     if (primary) this.commit(primary);
+  }
+
+  /**
+   * Pad X: runs the **second** chip, only when two or more are showing — the
+   * same path as a press on that chip, so keyboard and touch are untouched.
+   */
+  handleInteractSecondPress(): void {
+    if (this.deps.blocked() || !this.current) return;
+    const primary =
+      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
+    const second = this.currentActions.find((action) => action !== primary);
+    if (second) this.commit(second);
   }
 
   // -------------------------------------------------------------- internals
@@ -620,12 +652,21 @@ export class Selection implements GameSystem {
     return best;
   }
 
-  /** Distance along the ray to this zone, or null for a miss. */
+  /**
+   * Distance along the ray to this zone, or null for a miss: to the nearest of
+   * its {@link InteractZone.pickParts}' boxes where it names them, else to its
+   * highlight's box, else into its own sphere.
+   */
   private intersect(ray: Ray, zone: InteractZone): number | null {
-    const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
-    if (box) {
-      const hit = ray.intersectBox(box, this.scratchPoint);
-      return hit ? ray.origin.distanceTo(hit) : null;
+    if (zone.pickParts) {
+      const hit = this.pickBoxes.nearestHit(ray, zone.pickParts);
+      if (hit !== undefined) return hit;
+    } else {
+      const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
+      if (box) {
+        const hit = ray.intersectBox(box, this.scratchPoint);
+        return hit ? ray.origin.distanceTo(hit) : null;
+      }
     }
     this.scratchSphere.center.set(zone.x, zone.y + zone.pickRadius * 0.5, zone.z);
     this.scratchSphere.radius = zone.pickRadius;

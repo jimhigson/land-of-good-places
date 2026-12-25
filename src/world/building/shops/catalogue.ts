@@ -26,6 +26,7 @@ import {
   type KeychainKind,
 } from '../../../art/models/keychains';
 import type { CuteCategory, GameState, InventoryKind } from '../../../state';
+import { opensWhenBought } from '../../../state/store';
 import type { LazyPart } from '../../LazyPart';
 
 /**
@@ -747,7 +748,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   // (`minigames/spookyHouse/candyShower.ts`). `shopId: 'spookyHouse'` never
   // matches a real `ShopId`, so `itemsForShop` never puts it on a shelf; living
   // in `SHOP_ITEMS` is only so the Cute-o-dex (`ui/CuteODex.ts`, built from
-  // `[...SHOP_ITEMS, ...EGG_PRIZES]`) picks it up without a second list to keep
+  // `DEX_ITEMS`) picks it up without a second list to keep
   // in step. One entry, not one per shower colour — the colours are a visual
   // flourish (see the comment on `CANDY_COLOURS` in `candyShower.ts`), not
   // different things to collect. Filed under the existing "Candy floss"
@@ -862,7 +863,9 @@ export function keychainItems(): readonly ShopItem[] {
  * Four prizes, all of them small models the game already has, so a hatch never
  * has to load anything. They are catalogue entries in their own right — the
  * Cute-o-dex has to be able to say "you found the egg RiPika" — but they are not
- * on any shelf, which is what `SHOP_ITEMS` means.
+ * on any shelf, which is what `SHOP_ITEMS` means. They are what the Cute-o-dex's
+ * "Surprise eggs" shelf holds; the eggs themselves have no space there
+ * ({@link DEX_ITEMS}).
  */
 export const EGG_PRIZES: readonly ShopItem[] = [
   {
@@ -982,6 +985,19 @@ export const EGG_PRIZES: readonly ShopItem[] = [
  * third table appears.
  */
 export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES];
+
+/**
+ * Every catalogue entry the Cute-o-dex has a space for — the one list its
+ * count, its shelves and its completion parade are all read from
+ * (`ui/CuteODex.ts`), and what the `/cute-o-dex` deep link stocks from.
+ *
+ * Everything she can end up owning, less what is opened where it is bought
+ * (`opensWhenBought` — the eggs). Jim, 20 Dec 2026: *"the egg doesn't need to
+ * be counted in the cute o dex or have a space on the shelf. Just the thing
+ * inside the egg."* The eggs stay in the catalogue — the shops sell them and
+ * the hatch draws them — and their prizes in {@link EGG_PRIZES} are in here.
+ */
+export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter((item) => !opensWhenBought(item.kind));
 
 /**
  * Every lazy {@link ShopItem.body} in the catalogue — Keeb-Kerb's, today — for

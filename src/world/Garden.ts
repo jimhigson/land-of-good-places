@@ -23,10 +23,12 @@ import {
   TERRAIN_RADIUS,
   TERRAIN_HEIGHT_SCALE,
   TERRAIN_SEGMENTS,
+  TERRAIN_SEGMENTS_AROUND,
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { grassTexture, pinkStoneTexture } from '../core/textures';
-import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
+import { placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
+import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
@@ -69,15 +71,30 @@ export { BOUNDARY_WALL_COLLISION_HALF };
 
 export class Garden {
   readonly group = new Group();
+  /**
+   * **The rest of the planet, past the terrain disc, out to the horizon**
+   * (`farGround.ts`). Scenery: no collider, and deliberately not under
+   * {@link group} — `World` makes it a `garden` root of its own, so it comes
+   * and goes with the park without being read as part of it.
+   */
+  readonly farGround: FarGround;
   private pathMeshes: Mesh[] = [];
 
   constructor(physics: Physics) {
     this.group.name = 'garden';
 
-    const terrain = buildTerrain();
+    const { mesh: terrain, rimNormals } = buildTerrain();
     this.group.add(terrain);
     // The ground she walks on is the ground she sees: the drawn terrain.
     physics.solid(terrain, 'mesh', 'ground');
+    // The ground past it, joined on at its rim, in its own material.
+    this.farGround = new FarGround({
+      radius: terrainEdgeRadius(),
+      normals: rimNormals,
+      material: terrain.material as MeshStandardMaterial,
+      uvMetres: GRASS_TILE_METRES,
+      colour: grassColour,
+    });
     this.drawPaths();
     this.group.add(buildBoundaryWall(physics));
   }
@@ -115,18 +132,16 @@ export class Garden {
  *
  * The visible cut edge is masked by the treeline in `Scenery`.
  */
-function buildTerrain(): Mesh {
+function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Array } {
   const rings = TERRAIN_SEGMENTS;
-  const segments = 128;
+  const segments = TERRAIN_SEGMENTS_AROUND;
 
   const positions: number[] = [];
   const uvs: number[] = [];
   const colours: number[] = [];
 
   const tint = new Color();
-  const grass = new Color(PALETTE.grass);
-  const grassLight = new Color(PALETTE.grassLight);
-  const grassDark = new Color(PALETTE.grassDark);
+  const column = { x: 0, z: 0 };
 
   const ground: GroundMesh = {
     positions,
@@ -138,14 +153,8 @@ function buildTerrain(): Mesh {
       // instead of smearing out towards the rim.
       uvs.push(x / GRASS_TILE_METRES, z / GRASS_TILE_METRES);
 
-      // High ground catches more light, hollows read cooler and darker.
-      const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
-      if (t >= 0) tint.copy(grass).lerp(grassLight, Math.min(1, t));
-      else tint.copy(grass).lerp(grassDark, Math.min(1, -t));
-
-      // A slow wobble breaks up the regularity of the sine hills.
-      const wobble = 0.94 + 0.12 * Math.sin(x * 0.31 + z * 0.27);
-      colours.push(tint.r * wobble, tint.g * wobble, tint.b * wobble);
+      grassColour(x, height, z, 1, tint);
+      colours.push(tint.r, tint.g, tint.b);
       return positions.length / 3 - 1;
     },
   };
@@ -154,9 +163,7 @@ function buildTerrain(): Mesh {
     // Squared distribution puts more detail where the player actually walks.
     const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
     for (let segment = 0; segment <= segments; segment += 1) {
-      const angle = (segment / segments) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
+      const { x, z } = terrainDiscColumn(segment, radius, column);
       ground.addVertex(x, terrainHeight(x, z), z);
     }
   }
@@ -188,6 +195,17 @@ function buildTerrain(): Mesh {
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
 
+  // The rim's normals, for the far ground's first ring (see `FarGroundSeam`).
+  // The rim is the last ring; the hole cut for the ball pit only appends.
+  const normal = geometry.getAttribute('normal') as BufferAttribute;
+  const rimNormals = new Float32Array(segments * 3);
+  for (let segment = 0; segment < segments; segment += 1) {
+    const vertex = rings * stride + segment;
+    rimNormals[segment * 3] = normal.getX(vertex);
+    rimNormals[segment * 3 + 1] = normal.getY(vertex);
+    rimNormals[segment * 3 + 2] = normal.getZ(vertex);
+  }
+
   const material = new MeshStandardMaterial({
     map: grassTexture(1),
     vertexColors: true,
@@ -198,7 +216,29 @@ function buildTerrain(): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
-  return mesh;
+  return { mesh, rimNormals };
+}
+
+const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
+const GRASS_LIGHT = /* @__PURE__ */ new Color(PALETTE.grassLight);
+const GRASS_DARK = /* @__PURE__ */ new Color(PALETTE.grassDark);
+
+/**
+ * **The lawn's vertex colour at a point** — the one owner of it, for the
+ * terrain disc and for the far ground past it, which must match it colour for
+ * colour where they meet. `wobble` is 1 for the lawn's own colour; the far
+ * ground fades it out where its vertices are too far apart to draw it (see
+ * `farGround.ts`), leaving the wobble's mean.
+ */
+function grassColour(x: number, height: number, z: number, wobble: number, out: Color): void {
+  // High ground catches more light, hollows read cooler and darker.
+  const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
+  if (t >= 0) out.copy(GRASS).lerp(GRASS_LIGHT, Math.min(1, t));
+  else out.copy(GRASS).lerp(GRASS_DARK, Math.min(1, -t));
+
+  // A slow wobble breaks up the regularity of the sine hills.
+  const brightness = 0.94 + wobble * 0.12 * Math.sin(x * 0.31 + z * 0.27);
+  out.multiplyScalar(brightness);
 }
 
 /** The park's edge leash lives in `parkEdgeLeash.ts`; its name is asked for here by older readers. */

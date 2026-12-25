@@ -144,6 +144,12 @@ Unless the grown-ups turn on **Mayhem mode**…
   zooms right in on the face; a hat frames the head; a pet frames the pet.
   The camera-follows-what-changed behaviour already exists in character
   creation — it is the thing to reuse, not to reimplement.
+  **Face painting is her face, nearly full screen (19 December 2026).** Jim:
+  *"their face should be >50% of the screen, showing their body doesn't
+  matter and the buttons don't need to be very large."* So that screen's
+  picture is everything but one small tray of glyph buttons, the tray never
+  sits on her face, and her face covers more than half the screen on a phone
+  either way up and on a laptop.
   *Why it is a rule: a child learns one screen and then knows them all, and
   we stop maintaining four pickers that drift apart. This codebase has
   already been bitten repeatedly by copy-adapted twins.*

@@ -1456,6 +1456,8 @@ export class ParkMap {
       })),
       fountain: { x: fountain.centre.x, z: fountain.centre.z },
       cruiserStation: this.deps.world.coaster.stationAt(),
+      railRaceStation: this.deps.world.railRace.stationAt(),
+      balloonDeck: this.deps.world.balloon ? { x: this.deps.world.balloon.site.x, z: this.deps.world.balloon.site.z } : null,
     });
   }
 
@@ -1505,7 +1507,11 @@ export class ParkMap {
     // The Skyride, drawn on its station: it has no booth to borrow a title from
     // (Jim, 17 Dec 2026), and its station's sign says SKYRIDE — the one name a
     // child reads for it everywhere (Jim, 18 Dec 2026: "always call it Skyride").
-    if (feature.kind === 'ride') return { label: 'Skyride', accent: hexToCss(PALETTE.markerSky) };
+    if (feature.kind === 'ride') {
+      if (feature.id === 'railRace') return { label: 'Rail Race', accent: MAP_PALETTE.mustard };
+      if (feature.id === 'hotAirBalloon') return { label: 'Hot Air Balloon', accent: MAP_PALETTE.mustard };
+      return { label: 'Skyride', accent: hexToCss(PALETTE.markerSky) };
+    }
     if (feature.kind === 'station') {
       // `parkMapContent` carries the id it was handed; the name is after the
       // one colon it was built with.

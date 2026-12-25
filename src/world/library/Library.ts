@@ -24,7 +24,7 @@ import { NameLabel } from '../../ui/NameLabel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { lineSeconds } from '../../ui/speechTiming';
 import { ANCHORS_BY_ID } from '../anchors';
-import { createLibraryExterior, createLibrarySkirt, dressedReach, libraryCushionSize, type LibraryExterior } from '../../art/models/libraryAssets';
+import { createLibraryExterior, createLibraryRamp, createLibrarySkirt, dressedReach, libraryCushionSize, type LibraryExterior } from '../../art/models/libraryAssets';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { kitBounds } from '../../art/models/libraryKit';
 import type { LibraryLighting } from './lighting';
@@ -69,6 +69,8 @@ import {
   LIBRARY_LIBRARIAN_SPOT,
   LIBRARY_ORIGIN_X,
   LIBRARY_ORIGIN_Z,
+  LIBRARY_RAMP_FOOT_Z,
+  LIBRARY_RAMP_HALF_WIDTH,
   LIBRARY_SECRET_STAND,
   libraryStandSpots,
   type LibraryExteriorPlan,
@@ -322,6 +324,12 @@ export class Library implements GameSystem {
   readonly skirtSolid: Solid;
   /** How deep the plinth's skirt runs under its base, to meet the lowest ground round it. */
   readonly skirtDepth: number;
+  /**
+   * **The ramp up the middle of the steps to the door** (Jim, 20 Dec 2026),
+   * solid as drawn: she rolls (or walks) up it from the path onto the plinth.
+   * Its own solid, `'library ramp'`, laid on the door's paving.
+   */
+  readonly rampSolid: Solid;
   /** "The Library", over the door. */
   readonly nameLabel: NameLabel;
   /**
@@ -463,6 +471,20 @@ export class Library implements GameSystem {
     this.skirtDepth = librarySkirtDepth(this.frame, this.plan);
     const skirt = createLibrarySkirt(this.skirtDepth);
     this.parkRoot.add(skirt);
+    // The ramp up the middle of the steps (`layout.ts`'s LIBRARY_RAMP_*): from
+    // the path a child's radius short of the doormat, one slope up to the
+    // plinth's height 5 cm past the second riser — so its top end lies hidden
+    // under the top tread rather than sharing a face with the riser — and its
+    // sides run down to the ground as the skirt's do.
+    const rampTopZ = this.plan.stepBackZ - 0.05;
+    const ramp = createLibraryRamp({
+      halfWidth: LIBRARY_RAMP_HALF_WIDTH,
+      footZ: LIBRARY_RAMP_FOOT_Z,
+      topZ: rampTopZ,
+      top: this.plan.plinthTop,
+      depth: Math.max(this.skirtDepth, libraryGroundDepthUnder(this.frame, LIBRARY_RAMP_HALF_WIDTH, rampTopZ, LIBRARY_RAMP_FOOT_Z)),
+    });
+    this.parkRoot.add(ramp);
     // The plot's own origin is the ground under the building, leant to the
     // local up; `standInPlot` carries the world transform back through it, so
     // the plinth stands on the sphere (the hotel's 13 Sep "floating" fix).
@@ -480,6 +502,7 @@ export class Library implements GameSystem {
     // drawn walls and columns, and stands on the drawn roof.
     this.exteriorSolid = physics.solid(this.exterior.root, 'mesh', 'library');
     this.skirtSolid = physics.solid(skirt, 'mesh', 'library skirt');
+    this.rampSolid = physics.solid(ramp, 'mesh', 'library ramp');
 
     // "The Library", over the middle of the entablature, just proud of it.
     const entablature = kitBounds(['shell-entablature']);
@@ -1675,6 +1698,24 @@ export function librarySkirtDepth(frame: LibraryFrame, plan: LibraryExteriorPlan
 
 /** How far past the lowest ground round the plinth its skirt runs. */
 const SKIRT_MARGIN = 0.3;
+
+/**
+ * How deep a piece standing out in front of the steps must run under the base
+ * to meet the ground everywhere under it — the lowest ground over the
+ * rectangle `|x| <= halfWidth`, `fromZ..toZ`, building-local, and
+ * {@link SKIRT_MARGIN} past it. The ramp's sides, as the skirt's.
+ */
+function libraryGroundDepthUnder(frame: LibraryFrame, halfWidth: number, fromZ: number, toZ: number): number {
+  const local = new Vector3();
+  let lowest = 0;
+  for (let x = -halfWidth; x <= halfWidth + 1e-6; x += halfWidth / 2) {
+    for (let z = fromZ; z <= toZ + 1e-6; z += (toZ - fromZ) / 4) {
+      const at = frame.foot(x, z);
+      lowest = Math.min(lowest, frame.toLocal(at.x, terrainHeight(at.x, at.z), at.z, local).y);
+    }
+  }
+  return -lowest + SKIRT_MARGIN;
+}
 
 /**
  * **How far to move the building along its own up so a child can walk onto its

@@ -569,6 +569,12 @@ kbd {
   background: linear-gradient(180deg, #fff 0%, var(--lgp-sky) 150%);
 }
 
+/* Sunny yellow up in the hot air balloon, where the same button jumps her out
+   under a parachute — see `ui/ScreenControls.setParachuteAvailable`. */
+.screen-btn--hop.screen-btn--parachute {
+  background: linear-gradient(180deg, #fff 0%, #ffe066 150%);
+}
+
 /* Top right, touch only, while she rides the Sky Cruiser: the way off for a
    thumb, the same press as Escape and B. The HUD's top row is top left and hidden
    on a ride anyway, so nothing else is in this corner. See
@@ -631,23 +637,6 @@ kbd {
 /* The purchase panel's language: a cream card with a fat white border, chunky
    rows, and a squash on press. Everything a finger can hit is at least 56 px
    tall. */
-
-/* "Next day" — tomorrow morning, waking up in her own bed: a way out of
-   anywhere. Same pill language, a sunrise peach of its own. */
-.pill--next-day {
-  pointer-events: auto;
-  cursor: pointer;
-  appearance: none;
-  font-family: inherit;
-  color: var(--lgp-ink);
-  background: linear-gradient(180deg, #fff 0%, #ffd9b8 150%);
-  transition: transform 90ms ease, box-shadow 90ms ease;
-}
-
-.pill--next-day:active {
-  transform: translateY(0.1875rem);
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
-}
 
 .pill--prompt {
   background: linear-gradient(180deg, #fff 0%, #ffe9a8 150%);
@@ -1071,115 +1060,165 @@ kbd {
 
 /* ---- the face-painting stall (additive) ----
    `.facepaint-panel` also carries `.shop-panel` (see FacePaintPanel.ts), so the
-   full-screen backdrop, open/close transition and `.shop-card` frame all come
-   free from the rules above. Only what's genuinely different about this panel
-   — a design grid instead of a priced list, a lighter second button, and the
-   painting-moment brush/sparkles — needs its own rules here.
+   open/close transition comes free from the rules above, and its body is built
+   from the creator's `.charcreate-body` / `.charcreate-preview` /
+   `.charcreate-controls` (GAME_DESIGN.md's PREVIEW RULE). What is different —
+   a full-bleed card that is nearly all face, a tray of small glyph buttons,
+   and wash-off and close over the picture's top corners — is below. */
 
-   GAME_DESIGN.md's PREVIEW RULE (28 July 2026) made this the character-creation
-   screen with one choice on it, so its body is now built from
-   `.charcreate-body` / `.charcreate-preview` / `.charcreate-controls` further
-   down this file, and everything those solved — the sticky preview column on a
-   wide screen, and the phone-portrait split into a fixed preview band above a
-   scrolling controls pane — is inherited rather than re-solved here. The two
-   rules below are the whole difference. A third, `.facepaint-controls`
-   (opting back out of `.charcreate-controls`'s `max-width` cap on a wide
-   screen), was removed 31 July 2026 when that cap was — see
-   `.charcreate-controls` further down: this screen never needed anything
-   beyond what it now gets by default. */
+/* **Her face is the screen** (Jim, 19 Dec 2026: "their face should be >50%
+   of the screen, showing their body doesn't matter and the buttons don't need
+   to be very large"). The card is full-bleed, the preview fills all of it but
+   one small tray, and the tray is a strip along the bottom held upright and a
+   column down the right on its side. The tray holds only the designs: wash-off
+   and close sit over the preview's top corners (Jim, 20 Dec, on #982: "the
+   clean off and exit buttons can be overlaid on the top corners instead"),
+   where there is only her hair, her hat or sky, never her face.
+   `FacePaintPanel`'s `FACE_MARGIN` frames the face to more than half the
+   screen inside what is left.
+
+   Every rule here is scoped under `.facepaint-card` (two classes), so it wins
+   over the creator's `.charcreate-*` rules — including the phone ones in their
+   `max-width: 700px` and `max-height: 640px` blocks — without depending on
+   where in this file they sit. */
+/* Over the HUD's own buttons (z-index 6), as the Cute-o-dex is: full-bleed,
+   they would otherwise sit on her hair and the top of her face. */
+.facepaint-panel {
+  z-index: 20;
+  padding: 0;
+}
 
 .facepaint-card {
   --shop-accent: var(--lgp-mint);
-  /* Wider than a `.shop-card`'s 27.5rem, which was sized for a single list:
-     this card now carries the preview column *and* the designs beside it, and
-     at the old width the two would each get about half of 440px. Still well
-     under the creator's 74rem, because there is one picker here rather than
-     eight. Both caps are multiples of the root scale, so the card grows with
-     the UI scale (GAME_DESIGN.md's TEXT/UI-SCALE rule) instead of pinning
-     itself to a pixel size. */
-  width: min(46rem, 96vw);
-  max-height: min(40rem, 92vh);
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-/* Not a scroller any more. `.charcreate-controls` above is the scroll region
-   now, and nesting a second one inside it is the bug the phone-portrait fix
-   was written to kill — content scrolling inside content, with the preview
-   band the only thing pinned. */
-.facepaint-grid {
-  padding: 0.625rem;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
+.facepaint-card .charcreate-body {
+  flex: 1;
+  min-height: 0;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
-/* The creator has no close button (finishing it is the only way out), so there
-   is nothing to inherit and no `.shop-head` left to hold one. It floats over
-   the top-right corner of the card instead — clear of the preview, which is
-   centred in its band, and sized like every other round tap target in the
-   game. */
-.facepaint-close {
+.facepaint-card .charcreate-preview {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  padding: 0;
+  background: none;
+}
+
+/* Absolutely placed so the canvas's own pixel size never feeds back into the
+   layout: the box decides the canvas, `CharacterPreview.resize` follows it. */
+.facepaint-card .charcreate-preview-canvas {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 2;
-  appearance: none;
-  cursor: pointer;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.facepaint-card .facepaint-tray {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) calc(0.5rem + env(safe-area-inset-right))
+    calc(0.5rem + env(safe-area-inset-bottom)) 0.5rem;
+  border-top: 0;
+  border-left: 0.1875rem solid rgba(74, 58, 82, 0.08);
+  background: var(--lgp-cream);
+  overflow-y: auto;
+}
+
+.facepaint-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 2.75rem);
+  gap: 0.375rem;
+}
+
+/* Over the preview's top corners, clear of a notch or rounded corner on
+   whichever edge they meet (`env(safe-area-inset-*)`), and above the canvas,
+   which `FacePaintPanel` appends after them. */
+.facepaint-corner {
+  position: absolute;
+  z-index: 1;
+  top: calc(0.5rem + env(safe-area-inset-top));
+}
+
+.facepaint-washoff {
+  left: calc(0.5rem + env(safe-area-inset-left));
+}
+
+.facepaint-close {
+  right: calc(0.5rem + env(safe-area-inset-right));
+}
+
+/* Small glyph buttons — 2.75rem, never under 44px at the root scale's 20px
+   floor, and growing with the screen like everything else (TEXT/UI-SCALE). */
+.facepaint-row {
   width: 2.75rem;
   height: 2.75rem;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: 0.875rem;
+}
+
+.facepaint-row .row-icon {
+  font-size: 1.5rem;
+  width: auto;
+}
+
+/* The design on a painted face (`ui/thingIcon.ts`): paint on a face the size
+   of an emoji cannot be seen, so the picture fills the button. */
+.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.facepaint-close,
+.facepaint-washoff {
+  appearance: none;
+  cursor: pointer;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
   border-radius: 999px;
-  border: 0.1875rem solid #fff;
-  background: rgba(255, 255, 255, 0.82);
+  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
+  background: #fff;
   color: var(--lgp-ink);
   font-family: inherit;
   font-size: var(--lgp-text-md);
   font-weight: 800;
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
-}
-
-.facepaint-row {
-  min-height: 5.25rem;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-  gap: 0.25rem;
-}
-
-.facepaint-row .row-icon {
-  font-size: 2.125rem;
-  width: auto;
-}
-
-/* A painted face is the whole point of the row, and paint on a face the size
-   of an emoji cannot be seen — so the picture is drawn twice the emoji's size. */
-.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
-  width: 2.5em;
-  height: 2.5em;
-}
-
-.facepaint-row .row-name {
-  font-size: var(--lgp-text-min);
-}
-
-.facepaint-washoff {
-  appearance: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-  min-height: 3.25rem;
-  font-family: inherit;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  background: #fff;
-  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
-  border-radius: 999px;
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
   transition: transform 90ms ease, box-shadow 90ms ease;
 }
 
+.facepaint-washoff .emoji {
+  font-size: 1.375rem;
+}
+
+.facepaint-close:active,
 .facepaint-washoff:active {
   transform: translateY(0.1875rem);
   box-shadow: 0 0 0 rgba(74, 58, 82, 0.14);
@@ -1189,6 +1228,34 @@ kbd {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Held upright: the tray is a strip along the bottom — the designs in as few
+   rows as fit, nearest the thumbs. On its side, a column of three down the
+   right. */
+@media (orientation: portrait) {
+  .facepaint-card .charcreate-body {
+    flex-direction: column;
+  }
+
+  .facepaint-card .facepaint-tray {
+    width: 100%;
+    padding: 0.5rem calc(0.5rem + env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom))
+      calc(0.5rem + env(safe-area-inset-left));
+    border-left: 0;
+    border-top: 0.1875rem solid rgba(74, 58, 82, 0.08);
+    overflow: visible;
+  }
+
+  .facepaint-grid {
+    grid-template-columns: repeat(auto-fill, minmax(2.5rem, 3.25rem));
+    justify-content: center;
+  }
+
+  .facepaint-row {
+    width: auto;
+  }
+}
+
 
 .facepaint-brush {
   position: relative;
@@ -2084,157 +2151,20 @@ kbd {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
-/* The 3D shelf (`ui/DexShelfView.ts`) is drawn on this canvas, behind the
-   scrolling cubbies: each cubby's window is see-through, and the canvas draws
-   the cubby's inside and the thing standing in it exactly there. Nothing that
-   is an ancestor of a window may paint a background, or it would cover the
-   canvas — which is why the shelf's wood is all borders and plaques. */
+/* The whole shelf — every bookcase, cubby, name plate and thing — is one 3D
+   scene on this canvas (`ui/DexShelfView.ts`), which scrolls and picks itself:
+   nothing here scrolls, so nothing on the shelf can be drawn out of step with
+   anything else. Sized by the view in whole CSS pixels and nudged onto the
+   device pixel grid, so the painted plates stay crisp; `touch-action` is set
+   there too, so a drag is the shelf's and not the page's. */
 .dex-shelf-canvas {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.dex-pages {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  /* Room for the chosen cubby's rainbow ring, which sits just outside it. */
-  padding: 0.625rem 0.75rem 0.5rem;
-  -webkit-overflow-scrolling: touch;
-}
-
-.dex-section {
-  margin-bottom: 0.875rem;
-}
-
-.dex-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0.375rem;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-}
-
-.dex-heading .emoji,
-.dex-heading .thing-icon {
-  font-size: var(--lgp-text-lg);
-}
-
-.dex-tally {
-  margin-left: auto;
-  font-size: var(--lgp-text-min);
-  font-weight: 700;
-  opacity: 0.6;
-}
-
-/* One section's bookcase: a grid of square spaces with no gap, so the cubbies'
-   own wooden frames meet and read as one piece of furniture. */
-.dex-shelf {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  border: 0.25rem solid #b37f4f;
-  border-radius: 0.5rem;
-  overflow: hidden;
-  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.16);
-}
-
-.dex-cubby {
-  appearance: none;
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  /* The front edge of the shelf round this space. Transparent inside: see
-     `.dex-shelf-canvas`. */
-  border: 0.25rem solid #d2a06a;
-  border-radius: 0;
-  background: transparent;
-  color: var(--lgp-ink);
-  font-family: inherit;
-  text-align: center;
-  transition: border-color 120ms ease;
-}
-
-/* Overflow is clipped on `.dex-shelf` to round its corners, so the chosen
-   cubby's ring is drawn inside it instead of just outside. */
-.dex-cubby::after {
-  inset: 0 !important;
-}
-
-.dex-cubby[data-in-use='true'] {
-  border-color: var(--lgp-pink-deep);
-}
-
-.dex-cubby-window {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
-}
-
-/* A secret's space holds its emoji rather than a model. */
-.dex-cubby-emoji {
-  font-size: 2.6rem;
-  line-height: 1;
-}
-
-/* The name plate along the shelf's lip. Fills whatever height its row has, so
-   a long name beside it leaves no gap under a short one. */
-.dex-cubby-label {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  min-height: 2.5rem;
-  padding: 0.125rem 0.25rem 0.1875rem;
-  background: #e6bd8c;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-
-.dex-cubby[data-found='false'] .dex-cubby-label {
-  letter-spacing: 0.125rem;
-  opacity: 0.55;
-}
-
-.dex-cubby[data-in-use='true'] .dex-cubby-label {
-  background: #ffd3e7;
-}
-
-/* Its thing is out, being shown off by the reveal: a secret's emoji too. */
-.dex-cubby[data-held='true'] .dex-cubby-emoji {
-  visibility: hidden;
-}
-
-/* The silhouette: the real emoji with every colour crushed out of it, so the
-   shape is still a clue about what is missing. */
-.dex-icon--hidden {
-  filter: brightness(0) saturate(0);
-  opacity: 0.26;
-}
-
-.dex-badge {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
-  min-width: 1.7rem;
-  padding: 0.0625rem 0.3125rem;
-  border: 0.125rem solid #fff;
-  border-radius: 999px;
-  background: var(--lgp-pink-deep);
-  color: #fff;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
+  top: 0;
+  left: 0;
+  display: block;
 }
 
 /* What the chosen thing is, where it is, and what she can do with it. */
@@ -3169,6 +3099,14 @@ body:has(.parkmap[data-open='true']) #app {
   pointer-events: none;
 }
 
+/* Except for a moment after a wild pet's "Catch it!" fades: the tap that was
+   already on its way down still lands on it and still catches that pet
+   (`InteractZone.lateTapSeconds`, `ActionChips.late`). Half a second, and only
+   for a zone that asked; the iris rule below still hides it outright. */
+.action-chips[data-show='false'][data-late='true'] .action-chip {
+  pointer-events: auto;
+}
+
 /* Nor while the iris is shut. A chip is the call to action for the thing she
    is standing beside, and behind a closing iris that thing is about to be
    gone: a map pick from the hotel desk showed "Check in here!" over the iris
@@ -3753,23 +3691,300 @@ body:has(.parkmap[data-open='true']) #app {
   font-size: var(--lgp-text-min);
 }
 
-.charcreate-suggested {
+.charcreate-go {
+  --shop-accent: var(--lgp-mint);
+}
+
+/* **Her wardrobe, in the room** (Jim, 21 Dec 2026: "less dialog-based … the
+   buttons for choosing clothes etc shown overlaid at the bottom"). The
+   creator with a `stage` (CharacterCreation.ts, `ui/DressUpScene.ts`): no
+   backdrop and no card, only its buttons, in a tray along the bottom of the
+   screen over the park, which is the picture. The camera frames her in the
+   part of the screen above the tray (`DressUpScene` reads its height), so the
+   tray is kept low: every row is one line that scrolls sideways rather than
+   wrapping, a section's label is left to the tab that names it, and the tabs
+   are their pictures alone where there is no room for their words.
+
+   `display: contents` on the body and the controls makes the tab strip, the
+   open tab's panel and the footer the tray's own grid items, so "All done!"
+   can sit at the end of the tabs on a screen wider than it is tall and under
+   the choices on one taller than wide. */
+.charcreate--scene {
   position: absolute;
-  top: -0.5rem;
-  right: -0.375rem;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  background: #ffe9a8;
-  border: 0.125rem solid #fff;
-  border-radius: 999px;
-  padding: 0.125rem 0.5rem;
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 calc(0.75rem + env(safe-area-inset-right)) calc(0.625rem + env(safe-area-inset-bottom))
+    calc(0.75rem + env(safe-area-inset-left));
+  pointer-events: none;
+  transition:
+    opacity 220ms ease,
+    transform 320ms cubic-bezier(0.22, 1.3, 0.4, 1);
+}
+
+/* A soft fade up from the bottom edge, so white buttons on a pale floor still
+   read — not a box: it has no edge, and it is drawn under the buttons only. */
+.charcreate--scene::before {
+  content: '';
+  position: absolute;
+  inset: -2.5rem 0 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgba(255, 246, 234, 0.78), rgba(255, 246, 234, 0));
+  pointer-events: none;
+}
+
+.charcreate--scene[data-open='false'] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(1.5rem);
+}
+
+.charcreate--scene .charcreate-tray {
+  --shop-accent: var(--lgp-sky);
+  pointer-events: auto;
+  /* The creator's card is a fixed height (`.charcreate-card`); the tray is
+     only as tall as its rows. */
+  height: auto;
+  max-height: none;
+  align-content: end;
+  width: min(60rem, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'tabs'
+    'panel'
+    'done';
+  gap: 0.5rem;
+}
+
+.charcreate--scene .charcreate-body,
+.charcreate--scene .charcreate-controls {
+  display: contents;
+}
+
+.charcreate--scene .charcreate-controls > .charcreate-section {
+  grid-area: tabs;
+  margin: 0;
+}
+
+.charcreate--scene .charcreate-tabpanel {
+  grid-area: panel;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* "Me" has nothing to choose: no row, and no gap for one. */
+.charcreate--scene .charcreate-tabpanel:empty {
+  display: none;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-section {
+  margin: 0;
+}
+
+.charcreate--scene .charcreate-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.charcreate-go {
-  --shop-accent: var(--lgp-mint);
+.charcreate--scene .shop-foot {
+  grid-area: done;
+  padding: 0;
+  border-top: 0;
+}
+
+/* The tabs: one row, every tab the same width. */
+.charcreate--scene [role='tablist'] {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.charcreate--scene [role='tablist'] .charcreate-style-btn {
+  flex: 1 1 0;
+  min-height: 3.5rem;
+}
+
+/* Every choice row: one line, scrolled sideways, with room round each
+   button for its selection ring and the rainbow outline. */
+.charcreate--scene .charcreate-tabpanel .charcreate-swatches,
+.charcreate--scene .charcreate-tabpanel .charcreate-styles,
+.charcreate--scene .charcreate-tabpanel .charcreate-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0.375rem;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-swatches::-webkit-scrollbar,
+.charcreate--scene .charcreate-tabpanel .charcreate-styles::-webkit-scrollbar,
+.charcreate--scene .charcreate-tabpanel .charcreate-grid::-webkit-scrollbar {
+  display: none;
+}
+
+/* **A row of choices that goes round** (`ui/OptionCarousel.ts`; Jim, 21 Dec
+   2026: "should be an infinite carousel with currently chosen in the
+   middle"). The row is a window and the track slides behind it; the copies
+   either side are what make it endless. Vertical drags are left to the page,
+   sideways ones are the carousel's. It fades out at both ends, so a row that
+   goes on round reads as going on. */
+.option-carousel {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+}
+
+.option-carousel--dragging {
+  cursor: grabbing;
+}
+
+/* Every choice fits: a plain row, each once, centred — nothing goes on past
+   the ends, so nothing fades there. */
+.option-carousel--fits {
+  cursor: default;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.option-carousel-track {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  will-change: transform;
+}
+
+.option-carousel-track > * {
+  flex: none;
+}
+
+/* A picture in a button is part of the button: never dragged on its own. */
+.option-carousel img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* In the room's tray, room above and below for a selected button's ring and lift. */
+.charcreate--scene .charcreate-tabpanel .option-carousel {
+  display: block;
+  overflow: hidden;
+  padding: 0.5rem 0;
+  touch-action: pan-y;
+}
+
+.charcreate--scene .charcreate-swatch {
+  flex: none;
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-style-btn {
+  flex: none;
+  min-width: 4.75rem;
+  min-height: 3.5rem;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-row {
+  flex: none;
+  width: 6.5rem;
+  min-height: 3.75rem;
+}
+
+/* Narrow, or a phone on its side: the tabs are their pictures, bigger, and
+   say their names to a screen reader only. */
+@media (max-width: 640px), (max-height: 500px) {
+  .charcreate--scene [role='tablist'] .charcreate-style-btn > span:not(.charcreate-style-glyph) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .charcreate--scene [role='tablist'] .charcreate-style-glyph {
+    font-size: 1.9rem;
+  }
+}
+
+/* A phone on its side: an item card (a hat, a backpack) is its picture beside
+   its name on one line, the height of a tab, instead of a picture over a name
+   that wraps — two of those rows were half the screen, and her face got the
+   other half. */
+@media (max-height: 500px) {
+  .charcreate--scene .charcreate-tabpanel .charcreate-row {
+    flex-direction: row;
+    width: auto;
+    min-height: 3.5rem;
+    padding: 0.375rem 0.875rem 0.375rem 0.625rem;
+    white-space: nowrap;
+    gap: 0.375rem;
+  }
+}
+
+/* Wider than tall: "All done!" at the end of the tabs, so the tray is two
+   rows and she has the height of the screen. */
+@media (orientation: landscape) {
+  .charcreate--scene .charcreate-tray {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'tabs done'
+      'panel panel';
+  }
+
+  .charcreate--scene .shop-foot {
+    display: flex;
+    align-self: stretch;
+    align-items: stretch;
+  }
+
+  .charcreate--scene .charcreate-go {
+    width: auto;
+    min-height: 3.5rem;
+    padding: 0 1.25rem;
+  }
+
+  /* A tab with two rows (a style and its colour) has them side by side, each
+     scrolling sideways, so the tray stays two rows high and she keeps the
+     height of the screen above it. */
+  .charcreate--scene .charcreate-tabpanel {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .charcreate--scene .charcreate-tabpanel > .charcreate-section {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .charcreate--scene {
+    transition: opacity 220ms ease;
+  }
+
+  .charcreate--scene[data-open='false'] {
+    transform: none;
+  }
 }
 
 /* ---- the phone layout: two regions, not one scroller ---------------------
@@ -3837,12 +4052,12 @@ body:has(.parkmap[data-open='true']) #app {
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
     -webkit-overflow-scrolling: touch;
-    /* Inline padding because this is now the scroll box, and `.charcreate-row`
-       hangs its "Suggested!" badge 0.375rem outside its own right edge — with
-       nothing to hang into, `overflow-y: auto` (which forces `overflow-x` to
-       `auto` too) would find 0.375rem of horizontal scroll to offer. The top
-       padding is the seam under the preview band, so it reads as a band and it
-       is obvious the pane below is the thing that moves. */
+    /* Inline padding because this is now the scroll box, and a selected
+       card's ring and lift reach a little outside its own box — with nothing
+       to reach into, `overflow-y: auto` (which forces `overflow-x` to `auto`
+       too) would find a sliver of horizontal scroll to offer. The top padding
+       is the seam under the preview band, so it reads as a band and it is
+       obvious the pane below is the thing that moves. */
     padding: 0.5rem 0.5rem 0;
     border-top: 0.125rem solid rgba(74, 58, 82, 0.08);
   }
@@ -4210,159 +4425,402 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
-/* ------------------------------------------------- welcome back / start again */
+/* ------------------------------------------------- welcome back: who's playing? */
 
-/* The boot choice (`ui/ContinueOrRestart.ts`), in the same overlay language as
-   `.shop-panel` — it reuses that class outright, plus `.shop-card`,
-   `.shop-head` and `.shop-buy`, so the very first screen of a returning
-   session already looks like the game it is about to open.
+/* The save-slot picker (`ui/SlotPicker.ts`): five games as five big picture
+   cards, in the `.shop-panel` overlay language so the first screen of a
+   returning session already looks like the game it is about to open.
 
-   Everything below exists to make the two answers *unequal*. Losing a save is
-   the only irreversible thing a child can do in this game, so the safe answer
-   is a full-width `.shop-buy` in the footer where every other panel's "yes"
-   lives, and starting again is a quiet line of text under it that only opens a
-   confirmation. See the doc comment on `ContinueOrRestart` for the rest. */
-.welcome-card {
-  --shop-accent: var(--lgp-mint);
+   Phone first. A portrait phone gets two columns of three rows (the fifth card
+   centred under the rest); anything landscape gets all five in a row. Every
+   size is in `rem`, so the whole board grows with the root scale like every
+   other panel, and the cards are sized from the screen — never a fixed pixel
+   box. The whole card is the tap target. */
+.slot-picker[data-open='true'] {
+  background:
+    radial-gradient(circle at 50% 120%, rgba(255, 180, 214, 0.75), transparent 60%),
+    linear-gradient(180deg, #8fd3ff 0%, #b8e6ff 55%, #ffe3f0 100%);
 }
 
-.welcome-facts {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  display: grid;
-  /* Three, not two: dropping the name tile (it just repeated the header —
-     see `ContinueOrRestart.factsHtml`'s own doc comment) left at most three
-     of these — hat, cute things, day — which now fit in a single row
-     instead of wrapping to a cramped, partly-scrolled second one. */
-  grid-template-columns: repeat(3, 1fr);
+.slot-board {
+  pointer-events: auto;
+  width: min(64rem, 100%);
+  height: 100%;
+  /* Five in a row: as tall as five cards a little taller than wide need,
+     from the board's own width, so a big monitor does not stretch them into
+     ribbons. */
+  max-height: calc(min(64rem, 100vw) * 0.32 + 3rem);
+  display: flex;
+  flex-direction: column;
   gap: 0.5rem;
-  padding: 0.75rem;
-  -webkit-overflow-scrolling: touch;
+  min-height: 0;
 }
 
-/* Picture first, word second: a six-year-old who is still learning to read
-   recognises her own hat long before she reads its name. */
-.welcome-fact {
+.slot-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: var(--lgp-text-xl);
+  line-height: 1.1;
+  color: #fff;
+  text-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.35);
+}
+
+.slot-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+@media (orientation: portrait) {
+  .slot-board {
+    max-height: 46rem;
+  }
+
+  .slot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The odd one out sits centred under the other four, at their width. */
+  .slot-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 0.3125rem);
+  }
+}
+
+.slot-card {
+  --slot-accent: var(--lgp-pink);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.slot-play,
+.slot-new {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.25rem;
-  min-height: 5.5rem;
-  padding: 0.5rem;
-  text-align: center;
-  background: #fff;
-  border: 0.1875rem solid rgba(74, 58, 82, 0.08);
-  border-radius: 1.125rem;
-  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.1);
+  padding: 0.5rem 0.375rem 0.625rem;
+  font-family: inherit;
+  color: var(--lgp-ink);
+  border-radius: 1.375rem;
+  transition: transform 90ms ease, box-shadow 90ms ease;
 }
 
-.welcome-fact-glyph {
-  font-size: 2.125rem;
+.slot-play {
+  background: linear-gradient(180deg, #fff 0%, var(--lgp-cream) 100%);
+  border: 0.3125rem solid #fff;
+  box-shadow: 0 0.5rem 0 rgba(74, 58, 82, 0.16);
+}
+
+.slot-play:active,
+.slot-new:active {
+  transform: translateY(0.25rem) scale(0.98);
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.16);
+}
+
+/* Her picture, on a plate in her own shirt's colour, so five girls in five
+   outfits read as five different cards at a glance. */
+.slot-portrait {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1rem;
+  background: radial-gradient(
+    circle at 50% 40%,
+    #fff 0%,
+    color-mix(in srgb, var(--slot-accent) 38%, #fff) 70%
+  );
+  overflow: hidden;
+}
+
+.slot-portrait .thing-icon {
+  width: 100%;
+  height: 100%;
+  padding: 0.25rem;
+  font-size: 3rem;
+}
+
+.slot-portrait .thing-icon--emoji {
+  width: auto;
+  height: auto;
+}
+
+.slot-name {
+  max-width: 100%;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-pets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Her pets' faces, overlapping a little like friends squeezed into a photo. */
+.slot-pet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  margin-left: -0.375rem;
+  font-size: 1.5rem;
+  background: #fff;
+  border: 0.1875rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
+}
+
+.slot-pet:first-child {
+  margin-left: 0;
+}
+
+.slot-pet--more {
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+}
+
+.slot-dex,
+.slot-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
   line-height: 1;
 }
 
-.welcome-fact-text {
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.welcome-foot {
-  display: flex;
+/* Standing up rather than lying down, tucked into the plate's corner, so it
+   sits beside her rather than across her. */
+.slot-dex {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.25rem;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 0.125rem;
+  min-width: 2.25rem;
+  padding: 0.3125rem 0.25rem 0.375rem;
+  background: #fff;
+  border-radius: 0.875rem;
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
 }
 
-/* Landscape: side by side rather than stacked. `.shop-card`'s own height is
-   capped at `88vh` (see its own rule), which on a typical landscape phone is
-   short enough that two full-height buttons stacked on top of each other
-   eat a real fraction of the card — side by side costs one row instead of
-   two. `.welcome-keep` gets the larger share: it is still the safe answer
-   under the thumb, same as the portrait column, just wide rather than tall. */
-@media (orientation: landscape) {
-  .welcome-foot {
-    flex-direction: row;
-    align-items: stretch;
-  }
-
-  .welcome-keep {
-    flex: 1.6;
-  }
-
-  .welcome-restart {
-    flex: 1;
-    width: auto;
-  }
+.slot-dex .emoji {
+  font-size: 1.3rem;
 }
 
-/* Deliberately not a `.shop-buy`: no fill, no shadow, no lift on press, and
-   the smallest type the TEXT RULE allows. It should read as a way out rather
-   than as the other half of a pair of buttons — a pair invites a coin-flip. */
-.welcome-restart {
+.slot-when {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+/* The game she was last playing: a play badge, and the card a size up. */
+.slot-card[data-last='true'] .slot-play {
+  border-color: #fff;
+  box-shadow:
+    0 0 0 0.25rem var(--lgp-pink-deep),
+    0 0.5rem 0 rgba(74, 58, 82, 0.16);
+}
+
+.slot-badge {
+  position: absolute;
+  top: -0.5rem;
+  left: -0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: var(--lgp-text-lg);
+  color: #fff;
+  background: var(--lgp-pink-deep);
+  border: 0.1875rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
+  pointer-events: none;
+}
+
+/* Deleting only *asks* — see `SlotPicker`. Small and in the corner, off the
+   picture a child aims for, but still a finger's width. */
+.slot-delete {
   appearance: none;
-  cursor: pointer;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.5rem;
-  font-family: inherit;
-  font-size: var(--lgp-text-min);
-  font-weight: 700;
-  color: var(--lgp-ink);
-  opacity: 0.62;
-  background: none;
-  border: none;
-  border-radius: 999px;
-  text-decoration: underline;
-  text-underline-offset: 0.1875rem;
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  display: grid;
+  place-items: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  padding: 0;
+  font-size: 1.25rem;
+  background: #fff;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.1);
+  border-radius: 50%;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.16);
 }
 
-.welcome-restart:active {
-  opacity: 0.85;
+/* An empty slot: one big "+", a dotted space waiting for somebody. */
+.slot-new {
+  justify-content: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.45);
+  border: 0.25rem dashed #fff;
+  box-shadow: none;
 }
 
-/* On the confirmation the quiet button is the one that actually destroys the
-   save, so it says so in the park's warning colour — still quiet, still small,
-   still not the thing under the thumb. */
-.welcome-restart--confirm {
-  color: #b5476f;
-  opacity: 0.78;
+.slot-plus {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  background: var(--lgp-pink-deep);
+  border: 0.25rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.2);
 }
 
-.welcome-head--warn {
-  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 260%);
+.slot-new-words {
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
 }
 
-.welcome-warning {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  padding: 0.875rem 1rem;
-  -webkit-overflow-scrolling: touch;
+/* Landscape phones are short: the card loses its "last played" line before
+   anything else, and the "+" shrinks. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .slot-board {
+    gap: 0.375rem;
+  }
+
+  .slot-title {
+    font-size: var(--lgp-text-lg);
+  }
+
+  .slot-pet {
+    width: 2rem;
+    height: 2rem;
+    font-size: 1.4rem;
+  }
+
+  .slot-plus {
+    width: 3.5rem;
+    height: 3.5rem;
+    font-size: 2.75rem;
+  }
 }
 
-.welcome-warning p {
-  margin: 0;
+/* ---- are you sure? ---- */
+
+.slot-confirm {
+  --shop-accent: var(--lgp-mint);
+  width: min(26rem, 94vw);
+}
+
+.slot-confirm-portrait {
+  flex: 1 1 auto;
+  height: 11rem;
+  min-height: 6rem;
+  width: auto;
+  margin: 0.75rem 0.75rem 0;
+}
+
+.slot-confirm-words {
+  padding: 0.625rem 1rem 0.75rem;
+  text-align: center;
+}
+
+.slot-confirm-words p {
+  margin: 0.375rem 0 0;
   font-size: var(--lgp-text-md);
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
-/* One column on a phone: two 5.5rem tiles side by side start truncating names
-   like "Sparkly party hat" at the 20px root scale. */
-@media (max-width: 30rem) {
-  .welcome-facts {
-    grid-template-columns: 1fr;
+.slot-confirm-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* The one button in the game you have to hold: it fills as you hold it, and
+   drains if you let go. Deliberately not a `.shop-buy` — it is the other
+   answer, in the park's warning colour. */
+.slot-hold {
+  --hold: 0;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.25rem 1rem;
+  isolation: isolate;
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  color: #b5476f;
+  background: #fff;
+  border: 0.1875rem solid #f3b4c9;
+  border-radius: 999px;
+  touch-action: none;
+}
+
+.slot-hold-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  /* Clipped rather than scaled, so its rounded ends stay round; and not
+     `overflow: hidden` on the button, which would clip the HIGHLIGHT ring. */
+  clip-path: inset(0 calc((1 - var(--hold)) * 100%) 0 0 round 999px);
+  background: linear-gradient(90deg, #ffc2d6, #ff7fb6);
+}
+
+.slot-hold[data-holding='false'] .slot-hold-fill {
+  transition: clip-path 220ms ease-out;
+}
+
+@media (orientation: landscape) and (max-height: 30rem) {
+  .slot-confirm {
+    width: min(36rem, 94vw);
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    grid-template-rows: 1fr auto;
   }
 
-  .welcome-fact {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 0.625rem;
-    min-height: 3.625rem;
-    text-align: left;
+  .slot-confirm-portrait {
+    grid-row: 1 / span 2;
+    height: auto;
+    margin: 0.75rem 0 0.75rem 0.75rem;
+  }
+
+  .slot-confirm-words {
+    align-self: center;
   }
 }
 
@@ -5354,4 +5812,83 @@ body:has(.parkmap[data-open='true']) #app {
     animation: none;
     opacity: 0.85;
   }
+}
+
+/* ============================================================ THE TELLY'S SUBTITLES
+   `ui/TvSubtitles.ts`: never on the picture — along the bottom of the window,
+   centred, beside the remote in the corner (Jim, 21 Dec 2026: "just show them
+   in the huge amount of free space we have"). The box is placed by
+   `tvLayout`; the words sit on its bottom edge and a long line grows upwards.
+   Bold and plain, a size down from the biggest, on a dark pill that hugs
+   them. (The remote itself is in the world: `art/models/tvRemote.ts`.) */
+.tv-subtitles {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.tv-subtitles[data-shown='true'] {
+  opacity: 1;
+}
+
+.tv-subtitles-text {
+  max-width: 100%;
+  padding: 0.15rem 0.8rem 0.25rem;
+  border-radius: 0.7rem;
+  background: rgba(46, 32, 56, 0.78);
+  color: var(--lgp-cream);
+  font-family: var(--lgp-font);
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
+
+/* The "use it" keycap: E on a keyboard, a circled yellow Y on a controller
+   (`ui/useKey.ts`; `Game` keeps `<html data-input>` current). */
+.use-key__pad {
+  display: none;
+}
+html[data-input='gamepad'] .use-key__kb {
+  display: none;
+}
+html[data-input='gamepad'] .use-key__pad {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: #f7c82e;
+  color: #4a3a52;
+  border: 0.125rem solid #c99a10;
+  font-weight: 900;
+  line-height: 1;
+}
+/* Standard pad colours: Y yellow (above), X blue. */
+html[data-input='gamepad'] .use-key__pad--x {
+  background: #4f8fe8;
+  color: #fff;
+  border-color: #2f64b4;
+}
+/* Start is a word, not a letter: a pill rather than a circle. */
+html[data-input='gamepad'] .use-key__pad--start {
+  width: auto;
+  padding: 0 0.6em;
+  border-radius: 999px;
+  background: #8a7a9a;
+  color: #fff;
+  border-color: #5e4f70;
+}
+html[data-input='gamepad'] kbd.use-key {
+  background: transparent;
+  border: 0;
+  padding: 0;
 }

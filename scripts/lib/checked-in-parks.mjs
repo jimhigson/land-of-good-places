@@ -148,9 +148,10 @@ export function checkedInParkText(park) {
 /**
  * **Which park a served file is, for a saved position** (`parkStamp`,
  * `src/world/prebuilt/parkFileStore.ts`): the placement digest together with
- * the park source hash. A saved spot is only restored into the same stamp, so
- * it is never restored into a park whose code changed since — a collider can
- * move without the placement digest moving.
+ * the park source hash. Recorded on a saved spot, informational only since
+ * 20 Dec 2026: gating the restore on it put her back at the gate after almost
+ * every deploy (`src/main.ts`'s `placeIsInThisPark`), and a collider that moved
+ * onto her spot is the put-down rule's to move her off.
  * @param {string} layout
  * @param {string} sourceHash
  */

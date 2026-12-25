@@ -10,12 +10,18 @@ import type {
   GameMode,
   GameState,
   GameTime,
+  GlassesColours,
+  GlassesFrameColour,
   GlassesKind,
+  GlassesLensColour,
   HairStyle,
   InventoryItem,
   InventoryKind,
+  PlayerState,
   ShoeKind,
+  PetOutfit,
 } from './types';
+import { defaultGlassesColours } from './types';
 
 /**
  * Every flower colour there is to find, in a fixed display order.
@@ -98,6 +104,14 @@ export interface CharacterCreationChoice {
    * store to file away beyond the bare kind — see `PlayerState.glassesKind`.
    */
   readonly glassesKind: GlassesKind | null;
+  /**
+   * Her glasses' frame and lens colours — see `PlayerState.glassesFrameColour`.
+   * Optional: a screen with no colour pickers leaves them out, and she keeps
+   * the colours she has, or wears a newly chosen kind in its own
+   * ({@link resolveGlassesColours}).
+   */
+  readonly glassesFrameColour?: GlassesFrameColour;
+  readonly glassesLensColour?: GlassesLensColour;
   /** Whether she uses a wheelchair. See `PlayerState.wheelchair`. */
   readonly wheelchair: boolean;
   /**
@@ -122,8 +136,31 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
+
+/**
+ * The glasses colours a creator or wardrobe choice means, worked out against
+ * what she wears `now`: the ones it names; or, for a choice that names none (a
+ * screen with no colour pickers), the colours she already has if the kind is
+ * unchanged — so passing through such a screen never repaints a pair she chose
+ * — and a newly chosen kind's own ({@link defaultGlassesColours}) otherwise, so
+ * star glasses picked there come out gold and heart glasses pink rather than
+ * in the last pair's paint.
+ */
+function resolveGlassesColours(
+  choice: Pick<CharacterCreationChoice, 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour'>,
+  now: Pick<PlayerState, 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour'>,
+): { glassesFrameColour: GlassesFrameColour; glassesLensColour: GlassesLensColour } {
+  const fallback: GlassesColours =
+    choice.glassesKind === now.glassesKind
+      ? { frame: now.glassesFrameColour, lens: now.glassesLensColour }
+      : defaultGlassesColours(choice.glassesKind);
+  return {
+    glassesFrameColour: choice.glassesFrameColour ?? fallback.frame,
+    glassesLensColour: choice.glassesLensColour ?? fallback.lens,
+  };
+}
 
 type Listener = (state: GameState) => void;
 
@@ -219,6 +256,25 @@ export function isEdible(kind: InventoryKind): boolean {
 }
 
 /**
+ * Whether a thing is opened where it is bought rather than kept — an egg.
+ *
+ * Jim, 20 Dec 2026: *"When getting a surprise egg, the egg doesn't need to be
+ * counted in the cute o dex or have a space on the shelf. Just the thing
+ * inside the egg."* So an egg is a wrapper, not a possession: it is paid for,
+ * it hatches, and what she keeps is what came out of it. No inventory entry,
+ * no `collection` line and no shelf space — the Cute-o-dex's own list leaves
+ * every such kind out (`DEX_ITEMS` in `world/building/shops/catalogue.ts`).
+ *
+ * {@link isEdible}'s twin and here for the same reason: one question, asked
+ * of the {@link InventoryKind}, answered once — by {@link GameStore.buy}, by
+ * the load of an older save that still has eggs on the shelf, and by the
+ * book's list.
+ */
+export function opensWhenBought(kind: InventoryKind): boolean {
+  return kind === 'egg';
+}
+
+/**
  * What became of a thing taken from a shop.
  *
  * {@link GameStore.buy} used to answer with `InventoryItem | null`, which had
@@ -234,7 +290,13 @@ export type Acquisition =
   /** Kept. It is in the inventory now, in the hands / parade / on her shelf. */
   | { readonly outcome: 'kept'; readonly item: InventoryItem }
   /** Eaten on the spot: recorded in the book, never owned. `id` is the catalogue id. */
-  | { readonly outcome: 'eaten'; readonly id: string };
+  | { readonly outcome: 'eaten'; readonly id: string }
+  /**
+   * Paid for and opened on the spot — an egg ({@link opensWhenBought}). Neither
+   * owned nor in the book: the caller hatches it, and what comes out is the
+   * thing she keeps. `id` is the catalogue id.
+   */
+  | { readonly outcome: 'opened'; readonly id: string };
 
 /**
  * A tiny observable store — the single source of truth for money, the
@@ -366,6 +428,7 @@ class GameStore {
     this.state.player.backpackColour = choice.backpackColour;
     this.state.player.shoeKind = choice.shoeKind;
     this.state.player.shoeColour = choice.shoeColour;
+    Object.assign(this.state.player, resolveGlassesColours(choice, this.state.player));
     this.state.player.glassesKind = choice.glassesKind;
     this.state.player.wheelchair = choice.wheelchair;
 
@@ -403,6 +466,7 @@ class GameStore {
     player.outfitArmsColour = choice.outfitArmsColour;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
+    Object.assign(player, resolveGlassesColours(choice, player));
     player.glassesKind = choice.glassesKind;
     player.backpackKind = choice.backpackKind;
     player.backpackColour = choice.backpackColour;
@@ -508,6 +572,13 @@ class GameStore {
       this.collect(spec.id, spec.displayName, spec.category, 'eaten');
       this.notify();
       return { outcome: 'eaten', id: spec.id };
+    }
+
+    if (opensWhenBought(spec.kind)) {
+      // An egg is only the wrapping: nothing owns it and the book has no line
+      // for it. The caller hatches it and buys what was inside.
+      this.notify();
+      return { outcome: 'opened', id: spec.id };
     }
 
     this.purchaseCount += 1;
@@ -848,6 +919,22 @@ class GameStore {
   }
 
   /**
+   * **A pet has chosen what to wear** at the pets' wardrobe in the suite, or
+   * `null` to take it all off. Per purchase: the uid is this one pet, and a
+   * second bunny keeps its own. Only a `pet` dresses; anything else is a no-op,
+   * so a stale uid cannot put a jacket on a lollipop.
+   */
+  setPetOutfit(uid: string, outfit: PetOutfit | null): void {
+    const item = this.state.inventory.find((entry) => entry.uid === uid);
+    if (!item || item.kind !== 'pet') return;
+    const next = outfit && Object.keys(outfit).length > 0 ? { ...outfit } : null;
+    if (JSON.stringify(item.outfit ?? null) === JSON.stringify(next)) return;
+    if (next) item.outfit = next;
+    else delete item.outfit;
+    this.notify();
+  }
+
+  /**
    * {@link setFollowing} for *every* copy of a catalogue id.
    *
    * The Cute-o-dex is a book of kinds, not of individual purchases: a child who
@@ -1034,6 +1121,13 @@ class GameStore {
       if (p.shoeKind !== undefined) next.player.shoeKind = p.shoeKind;
       if (p.shoeColour !== undefined) next.player.shoeColour = p.shoeColour;
       if (p.glassesKind !== undefined) next.player.glassesKind = p.glassesKind;
+      // A save from before the glasses could be recoloured has no opinion on
+      // either colour: her kind's own (the colours it shipped in) keeps an old
+      // pair looking exactly as it did, rather than repainting it in whatever
+      // a brand-new character starts with.
+      const glassesDefaults = defaultGlassesColours(next.player.glassesKind);
+      next.player.glassesFrameColour = p.glassesFrameColour ?? glassesDefaults.frame;
+      next.player.glassesLensColour = p.glassesLensColour ?? glassesDefaults.lens;
       if (p.wheelchair !== undefined) next.player.wheelchair = p.wheelchair;
       if (p.maxHealth !== undefined) next.player.maxHealth = Math.max(1, p.maxHealth);
       if (p.health !== undefined) next.player.health = p.health;
@@ -1076,6 +1170,19 @@ class GameStore {
         if (entry) entry.placement = 'eaten';
       }
       next.inventory = next.inventory.filter((item) => !isEdible(item.kind));
+    }
+
+    // Eggs used to be kept too (until 20 Dec 2026), each on her shelf beside
+    // what hatched out of it. The hatchling is already its own entry, so the
+    // shell is simply let go of — from the bag and from the book alike, or the
+    // "everything she owns is filed" pass below would put it straight back.
+    // Same place in the order as the food, for the same reason.
+    const eggIds = new Set(next.inventory.filter((item) => opensWhenBought(item.kind)).map((item) => item.id));
+    if (eggIds.size > 0) {
+      next.inventory = next.inventory.filter((item) => !opensWhenBought(item.kind));
+      // A copy, so the save file this was read from is left as it was.
+      next.collection = { ...next.collection };
+      for (const id of eggIds) delete next.collection[id];
     }
 
     // A uid that names nothing owned is worse than nothing: `WornHat` and
@@ -1183,6 +1290,8 @@ function createInitialState(): GameState {
       shoeKind: 'plain',
       shoeColour: PALETTE.shoe,
       glassesKind: null,
+      glassesFrameColour: defaultGlassesColours(null).frame,
+      glassesLensColour: defaultGlassesColours(null).lens,
       wheelchair: false,
       health: 5,
       maxHealth: 5,
@@ -1207,3 +1316,18 @@ function createInitialState(): GameState {
 
 /** The one and only store instance. Import this, don't construct your own. */
 export const gameStore = new GameStore();
+
+/**
+ * **What a save would hydrate into, without hydrating anything** — for the
+ * save-slot picker, which shows five games before any of them is played and
+ * must leave `gameStore` untouched, since the one it opens may be a brand-new
+ * character. Read through {@link GameStore.hydrate} itself, on a store of its
+ * own, so a slot's card shows exactly the game that tapping it loads — one
+ * reading of a save, not a second one beside it. The file is copied first,
+ * because hydrating adopts (and tidies) the save's own objects.
+ */
+export function stateFromSave(file: SaveFile): Readonly<GameState> {
+  const peek = new GameStore();
+  peek.hydrate(structuredClone(file));
+  return peek.get();
+}

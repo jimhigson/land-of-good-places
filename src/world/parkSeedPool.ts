@@ -1,4 +1,11 @@
-import { SAVE_KEY } from '../state/save';
+import {
+  PARK_SEED_KEY,
+  activeSlot,
+  parkSeedKeyFor,
+  readActiveSlot,
+  saveKeyFor,
+  type SaveSlot,
+} from '../state/slots';
 import { SUPPORTED_PARK_SEEDS } from './prebuilt/parkFileName';
 // Re-exported: its owner is the dependency-free `parkFileName.ts`.
 export { SUPPORTED_PARK_SEEDS };
@@ -224,8 +231,13 @@ export const PARK_SEED_POOL: readonly number[] = SUPPORTED_PARK_SEEDS;
  */
 export const CI_SWEEP_SEEDS: readonly number[] = [...PARK_SEED_POOL];
 
-/** Where the drawn seed is remembered, so a reload is the same park. */
-export const PARK_SEED_KEY = 'lgp:parkSeed';
+/**
+ * Where slot 1's drawn seed is remembered, so a reload is the same park. **Each
+ * save slot has a park of its own** (`parkSeedKeyFor`), so five games are five
+ * parks; the keys are `state/slots.ts`'s, and this is slot 1's, kept under the
+ * name it always had.
+ */
+export { PARK_SEED_KEY };
 
 /**
  * How this load got its seed. `startFresh` reads it: only a **remembered**
@@ -359,10 +371,10 @@ function inNode(): boolean {
   return typeof nodeProcess?.versions?.node === 'string';
 }
 
-/** Is there a save in `store` — i.e. is somebody already playing a park? */
-function hasSave(store: Storage | null): boolean {
+/** Is there a save in `slot` of `store` — i.e. is somebody already playing a park? */
+function hasSave(store: Storage | null, slot: SaveSlot): boolean {
   try {
-    return store?.getItem(SAVE_KEY) != null;
+    return store?.getItem(saveKeyFor(slot)) != null;
   } catch {
     return false;
   }
@@ -400,7 +412,7 @@ export function resolveParkSeed(): number {
     return CANONICAL_PARK_SEED;
   }
 
-  return parkSeedFor(storage());
+  return parkSeedFor(storage(), activeSlot());
 }
 
 let asked: number | null = null;
@@ -435,8 +447,9 @@ export function parkSeedAsked(): number {
  * **what to do with one** is this function's, and a test can answer the second
  * honestly without being able to lie about the first.
  */
-export function parkSeedFor(store: Storage | null): number {
-  const remembered = readSeed(store?.getItem(PARK_SEED_KEY));
+export function parkSeedFor(store: Storage | null, slot: SaveSlot = readActiveSlot(store)): number {
+  seedSlot = slot;
+  const remembered = readSeed(store?.getItem(parkSeedKeyFor(slot)));
   if (remembered !== null && PARK_SEED_POOL.includes(remembered)) {
     source = 'remembered';
     return remembered;
@@ -456,12 +469,12 @@ export function parkSeedFor(store: Storage | null): number {
   // she was standing on, which was measured in a park that no longer exists
   // ({@link parkChangedUnderSave}: she starts on the plaza).
   // Reaching here with a save means her park is one of those two.
-  const retired = hasSave(store);
+  const retired = hasSave(store, slot);
   const seed = retired ? CANONICAL_PARK_SEED : drawFromPool();
   source = retired ? 'remembered' : 'drawn';
   if (retired) parkChanged = true;
   try {
-    store.setItem(PARK_SEED_KEY, String(seed));
+    store.setItem(parkSeedKeyFor(slot), String(seed));
   } catch {
     // Quota or private mode: she gets a park, it is simply a different one
     // next time. Not worth interrupting a six-year-old about.
@@ -471,12 +484,27 @@ export function parkSeedFor(store: Storage | null): number {
 
 let parkChanged = false;
 
+/** The save slot {@link parkSeedFor} last resolved a park for — on a page, the page's slot. */
+let seedSlot: SaveSlot = 1;
+
+/**
+ * **Which slot's park this page built** — the one {@link parkSeedFor} chose
+ * the seed for. `main.ts` asks when a new game is started in a slot: a park
+ * drawn for one slot is not the park of another, so a new game anywhere else
+ * reloads to draw its own. Meaningful only after {@link resolveParkSeed}, and
+ * only when the seed came from a slot (`remembered` or `drawn`).
+ */
+export function parkSeedSlot(): SaveSlot {
+  return seedSlot;
+}
+
 /**
  * **Did this load move a returning player to a different park?** True when her
  * remembered park was retired (see {@link parkSeedFor}). Her saved position
  * then belongs to a park that no longer exists, so a continued game must not
- * restore it — `main.ts` starts her on the plaza instead, with everything else
- * in her save intact.
+ * restore it — `main.ts` starts her at the gate instead, with everything else
+ * in her save intact. Only a garden position: a room indoors is the same room
+ * in every park, and she comes back to it (`placeIsInThisPark`).
  */
 export function parkChangedUnderSave(): boolean {
   return parkChanged;
@@ -488,16 +516,18 @@ function drawFromPool(): number {
 }
 
 /**
- * Forget the remembered seed, so the next load draws a new park.
+ * Forget a slot's remembered seed — this page's, unless another is named — so
+ * the next game in it draws a new park.
  *
- * Called by "start again" and nowhere else — deliberately **not** folded into
- * `clearSave()`, which also runs on the boot path of a brand-new profile whose
- * seed was drawn a moment earlier: forgetting it there would leave the child
- * playing one park and every later reload building another.
+ * Called by a new game and by deleting a slot, and nowhere else —
+ * deliberately **not** folded into `clearSave()`, which also runs on the boot
+ * path of a brand-new profile whose seed was drawn a moment earlier:
+ * forgetting it there would leave the child playing one park and every later
+ * reload building another.
  */
-export function forgetParkSeed(): void {
+export function forgetParkSeed(slot: SaveSlot = activeSlot()): void {
   try {
-    storage()?.removeItem(PARK_SEED_KEY);
+    storage()?.removeItem(parkSeedKeyFor(slot));
   } catch {
     // Nothing to do, and nothing that needs saying.
   }

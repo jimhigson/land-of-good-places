@@ -648,6 +648,8 @@ const still = {
   manualMoveActive: false,
   isDown: () => false,
   justPressed: () => false,
+  // The hotel telly's channel keys, read while she sits at it (`SuiteTv`).
+  keyJustPressed: () => false,
   setMouseCaptureActive: (): void => {},
   setNavigationMove: (): void => {},
   setNavigationSprint: (): void => {},
@@ -810,6 +812,9 @@ function companionsAboard(holder: RideHolder, before: number): void {
   } else if (ride === 'carried by the ride') {
     ok = before === 0 ? line.out === 0 : line.out === 1 && line.unseen === 0;
     wanted = 'one out, drawn, carried down the chute behind her, the rest in her backpack';
+  } else if (ride === 'every one carried by the ride') {
+    ok = line.out === before && line.seated === before && line.unseen === 0;
+    wanted = `all ${before} of her line out, each in a seat of its own under its own chute (jumping out of the hot air balloon)`;
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -2359,8 +2364,10 @@ function waitForTheSeat(stallId: string, what: string): void {
 
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
 // the Rail Race's on its station's platform, the ferris wheel's on its booth,
-// and the Sky Cruiser's next car from its station's deck), and left.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+// the Sky Cruiser's next car from its station's deck, and the hot air
+// balloon's basket from its launch deck — stood there first from wherever she
+// is, its `teleportTo`), and left.
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2687,6 +2694,8 @@ for (const [label, go] of [
   ['the /hotel-bathroom-ocean link', () => world.hotel.requestEnterBathroom(OCEAN_FLOOR)],
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /hotel-wardrobe link', () => world.hotel.requestEnterWardrobe()],
+  ['the /wardrobe link', () => world.hotel.requestEnterDressing()],
+  ['the /hotel-pet-wardrobe link', () => world.hotel.requestEnterPetWardrobe()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
@@ -2735,22 +2744,46 @@ for (const [label, go] of [
   }
 }
 
-// Her wardrobe's "All done!": stood outside it, facing the room
-// (`Hotel.stepOutOfWardrobe`), from where the /hotel-wardrobe link puts her —
-// a step in front of it — and from there she walks out of the suite.
+// The /hotel-tv link: stood in front of the suite's telly sofa
+// (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
+// getting up, the way the red button or a step sideways does, puts her down
+// where she walks out.
+{
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  const startedAt = player.putDowns;
+  if (!world.hotel.requestEnterTv()) fail('the /hotel-tv link: refused from the park');
+  else {
+    tick(0.3);
+    if (!player.riding || player.rideHolder?.holding !== 'the telly sofa') {
+      fail(`the /hotel-tv link: not sat on the telly sofa (riding=${player.riding}, holder ${player.rideHolder?.holding ?? 'none'})`);
+    } else {
+      const left = leave('hotel-tv-sofa', PRIMARY_ACTION);
+      judge('the /hotel-tv link — the telly sofa', startedAt, 'the telly sofa', left, 0);
+      arrivals.push(`the /hotel-tv link: sat on the telly sofa, left by ${left}`);
+    }
+  }
+}
+
+// Her wardrobe's "All done!": she is given back where she was dressed, inside
+// it facing out (`ui/DressUpScene.ts`'s `release`, through `endRide`'s
+// put-down onto `Hotel.dressingSpot`) — the spot the /wardrobe link stands her
+// on through the same rule — and from there she walks out of the suite.
 {
   const label = 'her wardrobe\'s "All done!"';
   settle();
   SPACES[0]!.enter();
   tick(0.2);
-  if (!world.hotel.requestEnterWardrobe()) fail(`${label}: the /hotel-wardrobe link was refused from the park`);
+  const startedAt = player.putDowns;
+  if (!world.hotel.requestEnterDressing()) fail(`${label}: the /wardrobe link was refused from the park`);
   else {
     tick(0.3);
-    const startedAt = player.putDowns;
-    world.hotel.stepOutOfWardrobe();
-    tick(0.3);
-    if (player.putDowns === startedAt) fail(`${label}: stood her outside it without a put-down`);
-    else {
+    const spot = world.hotel.dressingSpot();
+    if (player.putDowns === startedAt) fail(`${label}: stood her where she is dressed without a put-down`);
+    else if (!spot || Math.hypot(player.position.x - spot.x, player.position.z - spot.z) > 0.05) {
+      fail(`${label}: the put-down moved her off where she is dressed (${spot ? `${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}` : 'no spot'}) to ${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)}`);
+    } else {
       const out = walksOut();
       arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
       if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
@@ -2764,7 +2797,7 @@ for (const [label, go] of [
 // The world rides, boarded as their chips board them, and ridden to their own
 // finish with her pets out. The Rail Race's own end sets her back on its
 // station's platform, which is what is judged here.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
@@ -2906,6 +2939,8 @@ nextDayFrom('the Rail Race', () => {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  'src/ui/DressUpScene.ts: player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });':
+    "her wardrobe's \"All done!\" (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down onto Hotel.dressingSpot that the /wardrobe link drives, and her wardrobe's \"All done!\" case walks out from",
   'src/world/TreeClimbing.ts: else if (this.player.riding) this.player.endRide(this.startSpot());':
     'the tree holder let go with no tree in hand — defensive: a climb always has its tree; the same endRide as the driven letGo beside it',
   'src/world/TreeClimbing.ts: if (this.player.riding) this.player.endRide(this.startSpot());':
@@ -2920,8 +2955,14 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "a window view let go before its iris reached the middle — headless, the iris's middle runs at once, so the shot is always up by then",
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(mat.x, REPTILE_HOUSE_FLOOR_Y, mat.z, facing);':
     "the Reptile House's doormat on its own forecourt — only when the park has no plot for the building; this park has one (the plot's doormat is driven)",
-  'src/Game.ts: this.player.teleportTo(spawn.x, spawn.y, spawn.z, options.startPlace.facing);':
-    'restoring a save into a space: Game is not constructible headless — the same Player.teleportTo, and (4) drives the hotel restore it pairs with',
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing);':
+    'restoring a save into its space (Game.restorePlace): Game is not constructible headless — the same Player.teleportTo, and (4) drives the hotel restore it pairs with; check:update-keeps-place drives it in a browser',
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing, RESTORE_SEARCH_REACH);':
+    "restoring a save whose spot the new build buried (Game.restorePlace, step 2): Game is not constructible headless — the same Player.teleportTo with a wider search",
+  'src/Game.ts: player.teleport(point.x, point.z, facing);':
+    "restoring a save onto its space's own stand points (Game.restorePlace, step 3): Game is not constructible headless — the same Player.teleport, onto World.openAreaAt's points",
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing); #2':
+    "restoring a save where nothing in its space fits (Game.restorePlace, step 4): Game is not constructible headless — the same Player.teleportTo, the rule's own best guess",
   'src/Game.ts: this.player.teleportTo(spawn.x, this.player.position.y, spawn.z, DEFAULT_SPAWN_FACING);':
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
@@ -2930,6 +2971,10 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "/face-paint: FacePaintStall.requestOpen, reached only from Game's deep-link dispatch (Game is not constructible headless) — the same Player.teleport, onto the stall's own stand spot, the one its chip walks her to",
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
+  'src/world/balloon/BalloonRide.ts: player.beginRide(jump.holder);':
+    "jumping out of the hot air balloon (Jim, 21 Dec 2026): driven by check:parachute on three parks, which jumps her out by the jump button and `/parachute` and judges every landing by its own measures — kept out of here, which already runs to the edge of its shard's clock",
+  'src/world/balloon/ParachuteJump.ts: player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });':
+    "the parachute's landing, through the put-down rule like every other: driven by check:parachute on three parks, which asserts the rule leaves her on her landing spot and every spot is walkable ground inside the park",
   'src/Game.ts: this.endableRide()?.endRide();':
     "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };

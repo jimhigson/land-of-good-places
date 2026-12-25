@@ -1,0 +1,201 @@
+# Secrets
+
+Every secret in the game, and exactly how to find each one. This page is for
+grown-ups. In the game nobody tells her about these.
+
+A secret is something she *does*, not something she buys. Each one is a card on
+the Cute-o-dex's **Secrets** page. The card shows a silhouette and `???` until
+she does the thing, then it shows what she did. Secrets count towards the
+Cute-o-dex total and its completion prize, and they are saved with her game.
+
+**The list lives in `src/state/secrets.ts`.** If this page and that file ever
+disagree, the file is right, and this page needs fixing (see CLAUDE.md,
+"Secrets").
+
+There are **8** secrets.
+
+| | Secret | Card says, once found | Where |
+|---|---|---|---|
+| 💨 | Dust cloud | You ran so fast you kicked up dust! | Anywhere |
+| 🏆 | Race winner | You beat the other cart on the rails! | The Rail Race |
+| 🔑 | Keyring collector | You collected your first keychain! | The keychain stall |
+| 🦎 | Reptile friend | You said hi to every animal in the house! | The Reptile House |
+| 🐍 | Snake spotter | You found all five hiding baby snakes! | The Reptile House |
+| 📖 | Story listener | You sat and listened to a whole story! | The Library |
+| 📚 | Big reader | You read every chapter book! | The Library |
+| 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
+
+Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
+
+---
+
+## 💨 Dust cloud
+
+**Run** until little puffs of dust kick up behind her feet. The first puff
+earns the card.
+
+How to run:
+- **Keyboard:** hold **Shift** while you walk.
+- **Controller:** press the **left stick in** while you walk.
+- **Touch screen:** **double-tap** a spot on the ground, and she runs there
+  instead of walking.
+
+Walking fast does not count, and nor does holding run while she wades through
+water. She has to be on the ground, not on a ride, and moving at running speed.
+Anywhere will do.
+
+## 🏆 Race winner
+
+**Win a Rail Race**: cross the line before the other cart.
+
+- Board the Rail Race at its station:
+  https://landofgoodplaces.blockstack.ing/rail-race
+- Press **jump** over and over to go faster: **Space** on a keyboard, **A** on a
+  controller, or the **on-screen button** on a touch screen. Her presses count
+  for about twice as much as the other cart's.
+- **Duck** under the low bars when they come.
+
+If she loses, the card says "so close!" and offers another go.
+
+## 🔑 Keyring collector
+
+**Get her first keychain.**
+
+- Go to the keychain stall:
+  https://landofgoodplaces.blockstack.ing/keychain-stall
+- Pick any keyring off the rack ("I want that one"). Keyrings are free.
+
+Only the very first one earns the card. She wears it straight away.
+
+## 🦎 Reptile friend
+
+**Greet all 15 animals in the Reptile House.** Walk up to each enclosure and
+press its button. The camera swings round to show the animal each time.
+
+The Reptile House: https://landofgoodplaces.blockstack.ing/reptile-house
+
+| Enclosure | Button |
+|---|---|
+| Noodle (the big python) | Say hi! |
+| Ribbon the Rainbow Boa | Shimmer! |
+| The Hatchery | Shh! |
+| The Stripeys (three corn snakes) | Wiggle! |
+| Cammy the Chameleon | Peekaboo! |
+| Gecko Wall | Hello geckos! |
+| Emmy the Tree Snake | Say hi! |
+| Minty the Milk Snake (hiding in her log) | Peekaboo! |
+| Smudge the Skink | Say hi! |
+| Snake Grove (six green snakes in the banyan) | Hiss hello! |
+| Tortoise Garden (Grandpa Tock) | Say hi! |
+| Snappy's Lagoon (the crocodile) | Wave! |
+| Iguana Rocks | Say hi! |
+| The Nursery (twelve babies on mum's tail) | Tickle tail! |
+| Frog Jar (five leaf frogs) | Ribbit! |
+
+The card comes with the fifteenth greeting.
+
+## 🐍 Snake spotter
+
+**Find the five baby snakes hiding in the Reptile House.** When she gets close
+to a hidden baby, it bobs up and down a little. Then a **Found you!** button
+appears.
+
+The Reptile House: https://landofgoodplaces.blockstack.ing/reptile-house
+
+1. **The foyer.** A baby is peeking over the rim of the tall banana plant's pot,
+   in the foyer's south-west corner.
+2. **The Hollow Log.** A baby is in the knothole on the north side of the log
+   you can walk through.
+3. **The Grotto.** A baby is in the pool under the waterfall, in the far
+   south-west corner of the house.
+4. **Tock the tortoise.** A baby is riding on Grandpa Tock's shell, in the
+   Tortoise Garden. You can also see it from the Tortoise Ride.
+5. **The Frog Jar.** A baby is in with the five leaf frogs, wearing a lily pad
+   as a hat.
+
+These babies are not the twelve in the Nursery, which are in plain sight and do
+not count.
+
+Once she has found one, the Snake spotter card in the Cute-o-dex shows how many
+she has so far (**1/5**, **2/5** …) instead of `???`. Finds are saved, so they
+still count after leaving the house or reloading. At the Frog Jar and on Tock,
+**Found you!** is the only button (E, or Y on a controller) until that baby
+is found; after that it is gone for good and the exhibit's own hello is the
+button instead. The "N of 5 babies found!" bubble draws over any foliage or
+glass in the way.
+
+## 📖 Story listener
+
+**Sit through a whole story time in the Library.**
+
+- About **40 seconds** after she walks into the Library, and every **2½
+  minutes** after that, the owl librarian calls *"Come and sit on the rug for
+  story time!"*. Then she flies to the big armchair, and the library children
+  sit on their cushions.
+- She must sit on a **story cushion** on the rug **before the owl's first word
+  and stay there until her last**. Getting up partway, or sitting down late,
+  doesn't count.
+- Leaving the Library stops the story, and the clock starts again on her next
+  visit.
+
+To start a story at once, already sitting on a cushion:
+https://landofgoodplaces.blockstack.ing/library?sit=1&story=now
+
+## 📚 Big reader
+
+**Read every chapter book to its last page.** It doesn't matter in which order.
+
+The chapter books are together on one tall bookcase, the **big readers'
+shelf**. It's on the Library's **west wall**, the south-middle case, at the
+end of the entrance hall's aisle under a wall light. There are six:
+
+- Biscuit and the Storm
+- Catch That Chicken!
+- Detective Biscuit
+- The Giant Footprints
+- The Loudest Shush
+- Duck, Sir Hopsalot!
+
+Each one counts once she turns to its last page. The card comes with the last
+of the six.
+
+The Library: https://landofgoodplaces.blockstack.ing/library
+
+The picture books elsewhere in the Library have their own separate prize. They
+don't count for this.
+
+## 🐉 Dragon friend
+
+**Find the secret den behind the bookshelf, and meet the baby dragon.**
+
+1. In the Library, go to the **west wall**. One case there has a **gold book**
+   on it. It is four metres north of the big readers' shelf, with one case in
+   between.
+2. Stand in front of it and press **Pull the book!**. The whole shelf swings
+   slowly open like a door.
+3. Walk through into the **den**: book niches, stars, a moon and two glowing
+   lanterns.
+4. The **mint baby dragon** sits on a nest of books in the far corner. Walk up
+   to the nest, or press **Say hi!**, to earn the card.
+
+The shelf stays open until she leaves the Library.
+
+To stand right in front of the gold book:
+https://landofgoodplaces.blockstack.ing/library?at=-15.8,-4&facing=270
+
+https://landofgoodplaces.blockstack.ing/library-den goes straight into the den
+with the shelf open. It's a developer link, so it skips the finding and **does
+not** award the card.
+
+---
+
+## For testing
+
+These developer links mark secrets as found without doing them:
+
+- `/cute-o-dex?collect=secret.dust`: any secret's id, from
+  `src/state/secrets.ts`. Comma-separate several.
+- `/cute-o-dex?all`: everything in the Cute-o-dex, every secret included.
+
+They change the save on whatever browser opens them. Don't open them on
+Eleri's.

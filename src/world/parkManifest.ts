@@ -7,7 +7,7 @@ import {
   REPTILE_FOOTPRINT_RADIUS,
   REPTILE_LIPS_REACH,
 } from './reptileHouse/layout';
-import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
+import { LIBRARY_BOUNDING_RADIUS, LIBRARY_DOORMAT_Z, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import {
   SPOOKY_HOUSE_BOUNDING_RADIUS,
@@ -87,10 +87,11 @@ assertDeterministicMath('parkManifest');
  * **In Node with nothing pinned this is still `CANONICAL_PARK_SEED`**,
  * so every check script measures the park it always did.
  *
- * A saved position carries the park it was measured in (`SavedPlace.park`, the
- * park file's digest), so a position from any other park — another seed, a
- * re-found restart, a generator change — degrades to the plaza spawn rather
- * than to a spot inside a relocated ride ({@link parkStamp}).
+ * A saved garden position carries the seed it was measured in
+ * (`SavedPlace.seed`), so a position from another seed's park starts her at
+ * the gate; within the same seed a re-found restart or a generator change
+ * keeps her place, and the put-down rule moves her off anything that now
+ * stands on it (`main.ts`'s `placeIsInThisPark`, `Game.restorePlace`).
  */
 export const PARK_SEED_ASKED = parkSeedAsked();
 
@@ -415,7 +416,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     boundingRadius: LIBRARY_BOUNDING_RADIUS,
     band: { min: 24, max: 90 },
     door: {
-      reach: LIBRARY_STEPS_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN,
+      reach: LIBRARY_DOORMAT_Z,
       pavedTo: LIBRARY_STEPS_FRONT_Z,
       apronWalked: true,
     },

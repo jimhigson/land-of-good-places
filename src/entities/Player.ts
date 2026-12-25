@@ -444,6 +444,12 @@ export interface RideHolder {
  * - **`'not a ride'`** — a chair, a nap, a view, a climb: nothing carries her
  *   anywhere, and each of those places already looks after her companions
  *   (their beds, their table). Her line stays out exactly as before.
+ * - **`'every one carried by the ride'`** — her whole line comes out of her
+ *   backpack and the ride carries every one of them, each in a seat of its
+ *   own every frame: jumping out of the hot air balloon, where every pet gets
+ *   a parachute too (Jim, 21 Dec 2026: *"Pets get them too (smaller ones)"*;
+ *   `Parade.carryUnderChutes`). Handed straight on from the ride before, with
+ *   nobody put down in between, and put down round her when she lands.
  *
  * Nothing aboard ever blocks the ride: a companion in a seat, or in her
  * backpack, is not standing anywhere ({@link Parade.standing}).
@@ -453,7 +459,8 @@ export type CompanionRide =
   | 'carried by the ride'
   | 'drawn by the ride'
   | 'in her backpack'
-  | 'not a ride';
+  | 'not a ride'
+  | 'every one carried by the ride';
 
 /**
  * Where her companion sits beside her **this frame** — written in place by
@@ -907,7 +914,9 @@ export class Player implements GameSystem {
       },
     );
     if (playerState.glassesKind) {
-      model.glassesAnchor.add(createGlasses(playerState.glassesKind).root);
+      model.glassesAnchor.add(
+        createGlasses(playerState.glassesKind, playerState.glassesFrameColour, playerState.glassesLensColour).root,
+      );
     }
     return model;
   }
@@ -964,15 +973,19 @@ export class Player implements GameSystem {
    * building's own space, where "the ground" is not a function of the terrain
    * and asking for it at the destination before you are there gives the wrong
    * answer.
+   *
+   * `searchReach`, given, widens how far the put-down may look for a spot she
+   * fits ({@link putDown}'s own default otherwise) — only a restored save asks
+   * (`Game.restorePlace`), when the new build has put something on her spot.
    */
-  teleportTo(x: number, y: number, z: number, facing?: number): void {
+  teleportTo(x: number, y: number, z: number, facing?: number, searchReach?: number): void {
     // **Through the put-down rule whenever it leaves her on her own feet** —
     // every change of space, deep link, restored save and backstop is one of
     // these (`world/dismount.ts`). A ride placing her (the keychain rack's
     // stand, a slide's top) owns her pose and is not a put-down: the rule runs
     // when that ride gives her back, in `endRide`.
     if (!this.ridingFlag) {
-      const spot = this.putDown(facing === undefined ? { x, y, z } : { x, y, z, facing });
+      const spot = this.putDown(facing === undefined ? { x, y, z } : { x, y, z, facing }, searchReach);
       x = spot.x;
       y = spot.y;
       z = spot.z;
@@ -1925,8 +1938,8 @@ export class Player implements GameSystem {
    * **The one put-down** — `world/dismount.ts`'s rule, asked of her own body.
    * `endRide` and `teleportTo` are its only callers.
    */
-  private putDown(spot: RideExit): PutDown {
-    const result = putDown(this.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider });
+  private putDown(spot: RideExit, searchReach?: number): PutDown {
+    const result = putDown(this.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider }, searchReach);
     this.lastPutDown = result;
     this.putDowns += 1;
     return result;

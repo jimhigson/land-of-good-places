@@ -77,7 +77,8 @@ import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
 import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
 import { createBalloon } from '../src/art/models/balloons.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
-import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
+import { createGlasses, GLASSES_GLB, GLASSES_KINDS } from '../src/art/models/glasses.ts';
+import * as glassesGlb from '../src/art/assets/glassesGlb.ts';
 import { createLollipopTree, createPinkWall, createWoodWall } from '../src/art/models/props.ts';
 import { HAIR_STYLES } from '../src/art/models/hair.ts';
 import { BACKPACK_KINDS } from '../src/art/models/backpacks.ts';
@@ -94,6 +95,8 @@ import {
   createTortoise,
 } from '../src/art/models/reptiles.ts';
 import { createReptileHouseExterior } from '../src/art/models/reptileHouseAssets.ts';
+import * as reptileHouseGlb from '../src/art/assets/reptileHouseGlb.ts';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from '../src/world/reptileHouse/exteriorModel.ts';
 import { createNoodleRock, createNoodleTailMound } from '../src/art/models/reptileNoodleAssets.ts';
 import { createNoodleMeter, createReptileStallDressing } from '../src/art/models/reptileStallAssets.ts';
 import {
@@ -298,7 +301,9 @@ function collect(): Subject[] {
   for (const kind of PET_KINDS) add(`pet.${kind}`, createPet(kind));
   for (const kind of HAT_KINDS) add(`hat.${kind}`, createHat(kind), 'anchor');
   // Same family as hats: origin is the point that mounts on the wearer
-  // (`kid.glassesAnchor`), not the ground.
+  // (`kid.glassesAnchor`), not the ground. Their bytes are fetched with the
+  // game in the browser (`art/models/glasses.ts`' `GLASSES_GLB`).
+  GLASSES_GLB.provide(glassesGlb);
   for (const kind of GLASSES_KINDS) add(`glasses.${kind}`, createGlasses(kind), 'anchor');
   for (const kind of ['dalmatian', 'corgi', 'chicken'] as const) {
     add(`balloon.${kind}`, createBalloon(kind));
@@ -356,6 +361,8 @@ function collect(): Subject[] {
   // The exterior's origin is the ground under the plinth; the arch's legs run
   // 0.1 m down into the plinth by design (their outline to 0.12), so only the
   // height half of the contract applies.
+  // Its bytes are fetched with the game in the browser (`world/reptileHouse/exteriorModel.ts`).
+  REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
   add('reptile.house', createReptileHouseExterior(), 'anchor');
   add('reptile.noodleRock', createNoodleRock(), 'anchor');
   add('reptile.noodleTailMound', createNoodleTailMound(), 'anchor');

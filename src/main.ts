@@ -2,7 +2,11 @@
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { GLASSES_GLB } from './art/models/glasses';
+import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
+import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -34,24 +38,34 @@ import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
-import { CharacterCreation, ContinueOrRestart, DevBadge, defaultCharacterChoice } from './ui';
+import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
-import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { ALL_CATALOGUE_ITEMS, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
 import { saveFlags } from './state/flags';
-import { clearSave, loadSave, makeSessionUnsavable, type SaveFile } from './state/save';
+import {
+  clearSave,
+  loadSave,
+  loadSlots,
+  makeSessionUnsavable,
+  playableSave,
+  type SaveFile,
+  type SavedPlace,
+} from './state/save';
+import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
-import { forgetParkSeed, parkChangedUnderSave, parkSeedSource } from './world/parkSeedPool';
-import { parkStamp } from './world/prebuilt/parkFileStore';
+import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
+import { SPACE_GARDEN } from './world/spaces';
 import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
+import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type OtherDeepLinkPath } from './deepLinkPaths';
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
@@ -81,21 +95,28 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } f
  * — see `Game.applyClothes`, which rebuilds `Player`'s own model in place
  * instead of coming back through boot.
  *
- * The three ways a load can go:
+ * **There are five saved games** (`state/slots.ts`), and the ways a load can
+ * go:
  *
- * - **A readable save**: the welcome-back screen (`ui/ContinueOrRestart.ts`)
- *   offers *keep playing* or *start a new game*.
- * - **No save**: straight into the character creator, exactly as before.
+ * - **Any slot has a game in it**: the welcome-back screen
+ *   (`ui/SlotPicker.ts`) shows all five as picture cards — tap one to carry
+ *   on, tap an empty one to start a new game there.
+ * - **No slot has a game**: straight into the character creator, exactly as
+ *   before slots.
  * - **An unreadable save** — corrupt, or a schema this build cannot migrate:
- *   `loadSave()` returns `null`, which is the same path as "no save". A
- *   fresh start is always offered rather than a crash or a half-loaded park;
- *   see `state/save.ts`.
+ *   `loadSave()` returns `null`, which is the same as an empty slot. A fresh
+ *   start is always offered rather than a crash or a half-loaded park; see
+ *   `state/save.ts`.
+ * - **The picker reloaded itself** to play a slot whose park is not the one
+ *   this page built: the note it left (`takeSlotIntent`) is carried out at
+ *   once, without asking again.
  *
- * {@link DeepLink} below is a fourth, developer-only path — `RIDE_DEEP_LINKS`,
- * `/view` and `/spawn`: a URL typed by hand, not a button a child presses, so
- * it also skips the welcome-back prompt straight into {@link continueGame} —
- * there being nobody to *ask* "keep playing?" is the entire point of pasting
- * the link in the first place.
+ * {@link DeepLink} below is a developer-only path — `RIDE_DEEP_LINKS`,
+ * `/view`, `/spawn` and the rest: a URL typed by hand, not a button a child
+ * presses, so it skips the welcome-back screen and plays the **last-played
+ * slot** ({@link continueGame}) — there being nobody to *ask* "which game?" is
+ * the entire point of pasting the link in the first place. `/slots` is the
+ * one that does the opposite: it opens the picker, whatever is saved.
  */
 function boot(): void {
   const canvas = document.getElementById('game-canvas');
@@ -120,149 +141,111 @@ function boot(): void {
   // URL; the run-time `import()` that does it lives here, outside the park's
   // source closure (`world/lazyChunks.ts`).
   installChunkImporter((url) => import(/* @vite-ignore */ url));
-  const save = loadSave();
+  const intent = takeSlotIntent();
+  const save = playableSave(loadSave());
   const deepLink = parseDeepLink(location.pathname, location.search) ?? undefined;
 
-  // A save from before the character creator existed, or one where "start
-  // again" was pressed and the tab was closed mid-creation, has everything
-  // except a character. There is nothing to offer to continue, so don't ask.
-  if (save && save.flags.createdCharacter) {
-    // Both branches supply their own full-screen backdrop immediately, so the
-    // generic "building the garden…" splash card would only be a flash behind
-    // them — hide it now rather than waiting for a first game frame that is
-    // still a button press away.
-    splash?.classList.add('hidden');
-    // Any developer deep link — a ride, `/view` or `/spawn` — goes straight
-    // past the welcome-back prompt into the saved park. One branch for all
-    // three, because the reason is the same for all three.
-    if (deepLink) {
-      continueGame(canvas, uiRoot, splash, save, deepLink);
-      return;
-    }
-    new ContinueOrRestart(uiRoot, save, {
-      onContinue: () => continueGame(canvas, uiRoot, splash, save),
-      // Provably `undefined` here — a deep link returned above — but passed
-      // rather than dropped so this stays one forwarding path, not two.
-      onStartAgain: () => startFresh(canvas, uiRoot, splash, deepLink),
-    });
+  // Every branch below supplies its own full-screen backdrop immediately (the
+  // picker, the creator, or the park's own load cover), so the generic
+  // "building the garden…" splash card would only be a flash behind them.
+  splash?.classList.add('hidden');
+
+  // The picker reloaded into this slot to play it, or to start a new game in
+  // it: do what was asked rather than asking again. A deep link still rides
+  // along — the reload keeps the URL.
+  if (intent?.action === 'new') {
+    startFresh(canvas, uiRoot, splash, deepLink);
+    return;
+  }
+  if (intent?.action === 'resume' && save) {
+    continueGame(canvas, uiRoot, splash, save, deepLink);
     return;
   }
 
-  // No save to skip past, but a deep link still boards the ride (or stands her
-  // on the spot) the instant the brand-new character exists.
-  splash?.classList.add('hidden');
-  startFresh(canvas, uiRoot, splash, deepLink);
+  // Any path but the park's own — a ride, `/view`, `/spawn`, one this build
+  // does not know — goes straight past the welcome-back screen into the
+  // last-played slot's game. One branch for all of them, because the reason
+  // is the same for all of them: nobody asked "which game?" by pasting a link
+  // (Jim, 21 Dec 2026: *"seems like a mistake for a url with a path"*).
+  if (deepLink) {
+    if (save) {
+      continueGame(canvas, uiRoot, splash, save, deepLink);
+      return;
+    }
+    // The last-played slot is empty — a new game started there and never
+    // finished — but another holds a game: that one, rather than a stranger.
+    // A different slot is a different park, so as the picker does, by a
+    // reload that keeps the link (`openSlotPicker`).
+    const other = loadSlots().find((entry) => entry.save !== null);
+    if (other?.save) {
+      if (parkSeedSource() === 'pinned') {
+        setActiveSlot(other.slot);
+        continueGame(canvas, uiRoot, splash, other.save, deepLink);
+      } else {
+        reloadIntoSlot({ slot: other.slot, action: 'resume' });
+      }
+      return;
+    }
+    startFresh(canvas, uiRoot, splash, deepLink);
+    return;
+  }
+
+  const slots = loadSlots();
+  if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
+    openSlotPicker(canvas, uiRoot, splash, slots);
+    return;
+  }
+
+  // Nothing saved anywhere: straight into the character creator.
+  startFresh(canvas, uiRoot, splash);
 }
 
 /**
- * `/rail-race` and friends: a URL a developer types to reach a ride under
- * test without walking there.
+ * The welcome-back screen (`ui/SlotPicker.ts`): carry on a slot, start a new
+ * game in an empty one, or delete one.
  *
- * Every entry maps straight to a **stall id**, and that is deliberately the
- * only thing it knows about the ride. Two quite different things can sit
- * behind one: a world ride that `MiniGameHost.boardRide` boards in the park
- * (the Rail Race, the Sky Cruiser — see `Game.ts`'s own wiring of it), or a
- * stall with a curtain mini-game behind it (the Space Ferris Wheel, until it
- * becomes a world ride too). {@link launchGame} tries the ride first and falls
- * back to opening the stall, so adding one here is one line either way — and a
- * ride that later changes from one kind to the other needs no change at all.
+ * **Carrying on in a different slot reloads.** Every generator read the park
+ * seed at module load, for the slot that was last played, so a game whose
+ * park is another seed cannot be built on this page — the same reason "start
+ * again" has always reloaded. The reload carries a note (`reloadIntoSlot`) so
+ * it goes straight into that game rather than asking again. A `?seed=` pin
+ * builds the pinned park whichever slot is chosen, so it never reloads.
  */
-const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
-  '/rail-race': 'railRacer',
-  '/sky-cruiser': 'skyCruiser',
-  // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
-  // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
-  '/skyride': 'skyCruiser',
-  '/ferris': 'spaceFerrisWheel',
-  // The ginormous slide, whose entrance is on the castle roof — the one ride
-  // you otherwise have to climb a building to reach. The second link brings the
-  // grown-up along, so the "in front, lying down" half of it can be seen
-  // without walking up to invite them first.
-  '/slide': 'ginormousSlide',
-  '/slide-with-grownup': 'ginormousSlideWithGrownUp',
-  // The same ride with a line of companions already caught, so the "everybody
-  // down the slide behind her" half (#468, and #507's spacing fix) can be seen
-  // without first going and catching animals in the roof garden. Three are
-  // granted and four ride — she starts with one from the character creator.
-  '/slide-with-pets': 'ginormousSlideWithPets',
-  // The Land Hotel's lobby (#236) — not a ride at all, but exactly the same
-  // QA problem the slide had: reaching it means a walk across the park on a
-  // layout that is different on every seed. Drops her just inside the front
-  // door, key not yet given, so the whole check-in flow is testable.
-  '/hotel': 'hotelLobby',
-  // The keychain stall (#119/#225) — a garden cart on a layout that
-  // reshuffles per seed, the same QA problem the hotel and the slide have.
-  // Teleports her to the stand point; the rack itself is the picker, so
-  // standing there is all "opening" it ever takes — see
-  // `KeychainShop.requestOpen`.
-  '/keychain-stall': 'keychainStall',
-  // The face-painting stall's picker, open, with her at the counter — the
-  // same per-seed hunt as the keychain stall. Shows the designs as pictures of
-  // a painted face (`ui/thingIcon.ts`).
-  '/face-paint': 'facePaintStall',
-  // A guest-floor bathroom (#281, every floor gets one) — same QA problem
-  // again, and worse: reaching one on foot means the lobby, the stairs *and*
-  // the corridor first. Drops her at the floor's own "Use" stand spot,
-  // facing the pan, so the fixtures and the privacy roof are on screen
-  // immediately. `/hotel-bathroom` alone keeps its original Floor 1 target;
-  // the own-room rewrite (each bathroom is now a real room, not a nook that
-  // always looked the same) adds one link per remaining floor so each can
-  // be reached — and QA'd — on its own.
-  '/hotel-bathroom': 'hotelBathroom',
-  '/hotel-bathroom-lobby': 'hotelBathroomLobby',
-  '/hotel-bathroom-garden': 'hotelBathroomGarden',
-  '/hotel-bathroom-ocean': 'hotelBathroomOcean',
-  // The hotel's breakfast room (#276) — the clipped `.action-chip-row` this
-  // was added for lives here and nowhere else. Drops her already seated at a
-  // free chair, so the chip row is on screen the instant the park exists
-  // rather than after a walk across the hotel and a tap to sit down.
-  '/hotel-breakfast': 'hotelBreakfast',
-  // The lobby café, sat at the chair "Leave breakfast" used to strand her
-  // behind, between the tables and the west wall (Jim, 17 Oct 2026) — the
-  // breakfast room above is a different room, and could never show it.
-  '/hotel-cafe': 'hotelCafe',
-  // The guest suite, fifty storeys up (#273/#278's doorway-clearance fix and
-  // #279's bigger bedrooms and pet beds) — same problem again, and worse: the
-  // normal way in is a walk across the park *and* the lift *and* reception
-  // handing over the key first. Drops her just inside the suite's own
-  // corridor door, key check skipped, facing down the hall so the bedroom
-  // doors and the lounge doorway are both in view — see `Hotel.enterSuite`.
-  '/hotel-suite': 'hotelSuite',
-  // Her walk-in wardrobe (Jim, 16 Dec 2026), in her own bedroom in the suite:
-  // stood a step in front of it, facing it, the room's bounds hers — one step
-  // forward and her clothes open. See `Hotel.requestEnterWardrobe`.
-  '/hotel-wardrobe': 'hotelWardrobe',
-  // The Spooky House's jump-scare cycle (#293) — same QA problem as every
-  // other deep link, and the stall QA had no way to reach without walking a
-  // seed-different park first. `spookyHouse` is a curtain mini-game, not a
-  // world ride, so this falls to `MiniGameHost.open` the same way `/ferris`
-  // does.
-  '/spooky-house': 'spookyHouse',
-  // The other two curtain games (#749): each is a lazy chunk fetched behind
-  // its curtain, and a link straight to it is how that is seen working.
-  '/dodgems': 'dodgems',
-  '/water-fight': 'waterFight',
-  // The Reptile House's front door from outside (issue: Jim, 2 Oct 2026): she
-  // stands on its park plot's doormat, the tongue, facing the mouth —
-  // `ReptileHouse.requestEnterDoor` / `ReptileHouse.doormat`.
-  // The hall itself is `/reptile-house`, its own `DeepLink` kind below.
-  '/reptile-house-door': 'reptileHouseDoor',
-  // The Reptile House's Tortoise Ride, boarded: into the hall at its stand
-  // spot and straight onto the shell — `ReptileHouse.requestTortoiseRide`.
-  '/tortoise-ride': 'reptileTortoiseRide',
-  // The Library's building from outside (#716): on the plot's doormat at the
-  // foot of the steps, facing the door — `Library.requestEnterDoor`. The
-  // reading room itself is `/library`, its own `DeepLink` kind below.
-  '/library-door': 'libraryDoor',
-  // The Library's secret den (#719): just inside its doorway, the bookcase
-  // swung open, the baby dragon ahead — `Library.requestEnterDen`. It skips
-  // the find (pulling the gold book), so the session is never saved.
-  '/library-den': 'libraryDen',
-  // The arcade's building from outside (#791): on the plot's doormat, facing
-  // the coin-door — `Arcade.requestEnterDoor`. The room itself is `/arcade`,
-  // its own `DeepLink` kind below.
-  '/arcade-door': 'arcadeDoor',
-};
+function openSlotPicker(
+  canvas: HTMLCanvasElement,
+  uiRoot: HTMLElement,
+  splash: HTMLElement | null,
+  slots: ReturnType<typeof loadSlots>,
+): void {
+  const here = activeSlot();
+  new SlotPicker(uiRoot, slots, slots.some((entry) => entry.slot === here && entry.save) ? here : null, {
+    onResume: (slot) => {
+      const save = playableSave(loadSave(slot));
+      if (!save) return;
+      if (slot !== here && parkSeedSource() !== 'pinned') {
+        reloadIntoSlot({ slot, action: 'resume' });
+        return;
+      }
+      setActiveSlot(slot);
+      continueGame(canvas, uiRoot, splash, save);
+    },
+    onNew: (slot) => {
+      setActiveSlot(slot);
+      startFresh(canvas, uiRoot, splash);
+    },
+    onDelete: (slot) => deleteSlot(slot),
+  });
+}
+
+/**
+ * Throws a slot's game away for good: its save, and the park it was played in,
+ * so a new game there is a new park — exactly what "start again" did to the
+ * single save before there were slots.
+ */
+function deleteSlot(slot: SaveSlot): void {
+  clearSave(slot);
+  forgetParkSeed(slot);
+}
 
 /**
  * The one developer-typed URL this load matched, if it matched any.
@@ -466,8 +449,8 @@ type DeepLink =
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
    * spaces that replaced the backpack). Granted before the park is built, the
    * `?pets=` funnel: pets, toys, a balloon, hats (the crown worn), a sticker
-   * sheet, an egg, a keychain, two eaten treats, two flowers, a book read, a
-   * secret and the library card. `/cute-o-dex?all` grants **everything** in
+   * sheet, what hatched from an egg, a keychain, two eaten treats, two
+   * flowers, a book read, a secret and the library card. `/cute-o-dex?all` grants **everything** in
    * the book instead, to look at every model on the shelf.
    *
    * **It leaves no durable mark** (`makeSessionUnsavable`): a debug link typed
@@ -479,38 +462,62 @@ type DeepLink =
    * seen without hunting for one. Ids are the book's: a catalogue id,
    * `flower.<colour>`, a secret's id or `book.<id>`.
    */
-  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[] };
+  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[] }
+  /**
+   * **A path this build does not answer** — a link from a newer build than
+   * this one, or a typo. The boot has already waited for any newer build and
+   * taken it (`bootstrap.ts`, `updateGateSetup.ts`), so this is the build the
+   * server has: she goes straight into her game, where she was, as any other
+   * link would take her — never to "which game?" or the character creator.
+   */
+  | { readonly kind: 'unanswered'; readonly path: string };
 
 /**
- * Matches this load's URL against every developer deep link, in the order they
- * were added. One place, so {@link boot}'s two branches cannot disagree about
- * what the URL meant.
+ * The deep links that are not a stall's, each parsed by its own entry. Keyed
+ * by `deepLinkPaths.ts`'s list, and TypeScript holds this table to exactly
+ * that list — the list the boot asks "does this build answer the link?" of
+ * (`bootstrap.ts`), so the two cannot disagree.
  */
-function parseDeepLink(pathname: string, search: string): DeepLink | null {
-  const stallId = RIDE_DEEP_LINKS[pathname];
-  if (stallId) return { kind: 'ride', stallId };
-  const view = parseDebugView(pathname, search);
-  if (view) return { kind: 'view', view };
-  if (pathname === '/spawn') return { kind: 'spawn', spawn: parseDebugSpawn(search) };
-  if (pathname === '/bridge') return { kind: 'bridge' };
-  if (pathname === '/arrive') return parseArriveLink(search);
-  if (pathname === '/castle') return parseCastleLink(search);
-  if (pathname === '/reptile-house') return parseReptileLink(search);
-  if (pathname === '/library') return parseLibraryLink(search);
-  if (pathname === '/book') return parseBookLink(search);
-  if (pathname === '/arcade') return parseArcadeLink(search);
-  if (pathname === '/claw-machine') return { kind: 'arcade', at: ARCADE_CLAW_STAND };
-  if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
-  if (pathname === '/map') {
-    // No `pos` is the ordinary `/map`, not a mistake to warn about.
-    return { kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null };
-  }
-  if (pathname === '/cute-o-dex') {
+const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) => DeepLink | null } = {
+  '/view': (search) => {
+    const view = parseDebugView('/view', search);
+    return view ? { kind: 'view', view } : null;
+  },
+  '/spawn': (search) => ({ kind: 'spawn', spawn: parseDebugSpawn(search) }),
+  '/bridge': () => ({ kind: 'bridge' }),
+  '/arrive': parseArriveLink,
+  '/castle': parseCastleLink,
+  '/reptile-house': parseReptileLink,
+  '/library': parseLibraryLink,
+  '/book': parseBookLink,
+  '/arcade': parseArcadeLink,
+  '/claw-machine': () => ({ kind: 'arcade', at: ARCADE_CLAW_STAND }),
+  '/keeb-kerb': parseKeebKerbLink,
+  // No `pos` is the ordinary `/map`, not a mistake to warn about.
+  '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
     return { kind: 'cuteODex', all: params.has('all'), collect };
-  }
-  return null;
+  },
+};
+
+/**
+ * Matches this load's URL against every developer deep link. One place, so
+ * {@link boot}'s branches cannot disagree about what the URL meant.
+ *
+ * Null only for the park itself (`/`) and the slot picker (`/slots`): **any
+ * other path is a link**, and a link this build does not know is
+ * `unanswered`, never null — so it skips "which game?" exactly as every other
+ * link does (Jim, 21 Dec 2026: a link opened on an older build put the
+ * character creator in front of him).
+ */
+function parseDeepLink(pathname: string, search: string): DeepLink | null {
+  if (isParkRoot(pathname) || pathname === SLOTS_PATH) return null;
+  const stallId = RIDE_DEEP_LINKS[pathname];
+  if (stallId) return { kind: 'ride', stallId };
+  if (isOtherDeepLinkPath(pathname)) return OTHER_DEEP_LINKS[pathname](search);
+  return { kind: 'unanswered', path: pathname };
 }
 
 /** `/arcade?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
@@ -852,17 +859,23 @@ function parseClockFraction(text: string | null): number | undefined {
 /**
  * Loads the park back exactly as it was left.
  *
- * A {@link DeepLink} — a ride, `/view` or `/spawn` — is applied the moment the
- * park exists, ahead of wherever `save.place` would otherwise have put her.
+ * **Any {@link DeepLink} drops `save.place`.** The link names where she is to
+ * be, so where she last stood is moot, and keeping it breaks the link:
  *
- * **`/spawn` drops `save.place` entirely**, which the other two do not need to.
- * A save written inside the hotel restores by *position plus adoption*
- * (`Hotel.adoptRestoredPlayer`): the room is entered and the play bounds are
- * bound to it. Teleporting out to a park coordinate afterwards moves the
- * character and leaves the binding, so she would stand in the park inside a
- * hotel room's walls. Starting the park at its ordinary spawn instead means
- * there is no room to be adopted into, and everything else the save carries —
- * her look, her name, her pets, her flags, her shopping — is untouched.
+ * - A save written inside the hotel restores by *position plus adoption*
+ *   (`Hotel.adoptRestoredPlayer`): the room is entered and the play bounds are
+ *   bound to it. Teleporting out to a park coordinate afterwards moves the
+ *   character and leaves the binding, so she would stand in the park inside a
+ *   hotel room's walls (`/spawn`, `/map`, `/arrive`).
+ * - Every hotel link goes through `Hotel.canEnter`, which refuses while she is
+ *   already inside. So a save left in the suite made `/wardrobe`, `/hotel-tv`
+ *   and the rest silently do nothing, and she opened wherever she had stopped.
+ *   Jim, 21 Dec 2026, on his own Chrome: *"it just loads wherever the player
+ *   was when they exited"*.
+ *
+ * Starting the park at its ordinary spawn instead means there is no room to be
+ * adopted into, and everything else the save carries — her look, her name, her
+ * pets, her flags, her shopping — is untouched.
  */
 function continueGame(
   canvas: HTMLCanvasElement,
@@ -875,25 +888,39 @@ function continueGame(
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
-  // A save keeps everything but the spot she stood on when that spot was
-  // measured in another park: a retired seed (`parkSeedFor`), or the same seed
-  // whose park has since changed — its restart re-found, its generator changed
-  // (`parkStamp`: the park file's digest, stamped on the saved place).
-  const samePark = save.place !== undefined && save.place.park !== undefined && save.place.park === parkStamp();
   const options: GameOptions =
-    save.place &&
-    samePark &&
-    !parkChangedUnderSave() &&
-    deepLink?.kind !== 'spawn' &&
-    deepLink?.kind !== 'map' &&
-    deepLink?.kind !== 'arrive'
-      ? { startPlace: save.place }
-      : {};
+    save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
 }
 
 /**
- * Throws away whatever was saved and makes a brand-new character.
+ * **Is the place she saved at somewhere in the park this page builds?**
+ *
+ * Indoors, always: a hotel room, a castle deck, the library, the arcade and
+ * the Reptile House are the same rooms in every park, at the same far-off
+ * origins (`spaceOrigins.ts`), so a save written in one comes back to it
+ * whatever else changed. Out in the garden, only in the same seed's park — a
+ * retired seed's profile has moved to the default park (`parkChangedUnderSave`),
+ * and a `?seed=` pin can build a different one; a position from another park is
+ * somewhere else entirely, so she starts at the gate there, everything else in
+ * her save intact. A place with no `seed` predates it and was measured in this
+ * profile's own park (`SavedPlace.seed`).
+ *
+ * **Not "the same park file".** This used to ask the park stamp, which hashes
+ * the whole park source closure and so changed on almost every deploy — an
+ * update put her back at the gate nearly every time (Jim, 20 Dec 2026). A spot
+ * that the new build's geometry now covers is the put-down rule's to move her
+ * off (`Game.restorePlace`), never a reason to forget where she was.
+ */
+function placeIsInThisPark(place: SavedPlace): boolean {
+  if (place.space !== SPACE_GARDEN) return true;
+  if (parkChangedUnderSave()) return false;
+  return place.seed === undefined || place.seed === PARK_SEED_ASKED;
+}
+
+/**
+ * Starts a new game in this page's slot (`activeSlot`) — throws away whatever
+ * was saved there and makes a brand-new character.
  *
  * The save is cleared *first*, before the creator opens, so that closing the
  * tab halfway through making a new character cannot leave the old park behind
@@ -927,10 +954,17 @@ function startFresh(
   // Only a *remembered* seed is thrown away, and that is what stops this
   // looping: after the reload the seed is `drawn` (or, under `?seed=`,
   // `pinned`), and neither is redrawn. The reload keeps the URL, so a deep
-  // link survives it.
-  if (parkSeedSource() === 'remembered') {
+  // link survives it, and it carries a note so the page after it goes
+  // straight into the creator rather than back to the slot picker.
+  //
+  // A park *drawn* on this page is the new game's own — unless it was drawn
+  // for a different slot (the picker opened on an empty last-played slot, and
+  // the new game is in another one): then this slot draws its own, so two
+  // slots never share a park by accident.
+  const source = parkSeedSource();
+  if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
-    location.reload();
+    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
     return;
   }
   if (deepLink) {
@@ -973,7 +1007,10 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
   // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
   // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
-  // arcade's outside (`world/arcade/exteriorModel.ts`).
+  // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
+  // `world/reptileHouse/exteriorModel.ts`). And her glasses
+  // (`art/models/glasses.ts`), so a pair she wears is on her face from the
+  // first frame rather than arriving a moment after.
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -984,6 +1021,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
+    REPTILE_HOUSE_EXTERIOR_GLB.load(),
+    GLASSES_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1162,7 +1201,8 @@ const DEX_SHOWCASE: readonly string[] = [
   'hat.crown',
   'hat.party',
   'sticker.hearts',
-  'egg.surprise',
+  // What hatched, not the egg: an egg has no space on the shelf (`DEX_ITEMS`).
+  'egg.prize.ripika',
   'keychain.star',
   'ice.rainbowTriple',
   'floss.pink',
@@ -1181,7 +1221,7 @@ function grantDexShowcase(all: boolean): void {
 }
 
 function stockDexShowcase(all: boolean): void {
-  const items = all ? ALL_CATALOGUE_ITEMS : ALL_CATALOGUE_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
+  const items = all ? DEX_ITEMS : DEX_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
   for (const item of items) {
     gameStore.buy({
       id: item.id,
@@ -1212,7 +1252,7 @@ function stockDexShowcase(all: boolean): void {
  */
 function collectForDeepLink(ids: readonly string[]): void {
   for (const id of ids) {
-    const item = ALL_CATALOGUE_ITEMS.find((candidate) => candidate.id === id);
+    const item = DEX_ITEMS.find((candidate) => candidate.id === id);
     const colour = FLOWER_COLOURS.find((candidate) => `flower.${candidate}` === id);
     const book = BOOKS.find((candidate) => bookCollectionId(candidate.id) === id);
     if (item) {
@@ -1277,6 +1317,11 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
+  // funnel, because the hotel decides whether to build the pets' wardrobe as
+  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
+  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
+  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1659,6 +1704,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
+    // The pets' clothes, while they are on: the hotel hangs them on its rail
+    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(petClothesLive() ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
@@ -1902,6 +1950,19 @@ async function finishLaunch(
           );
         }
         break;
+      case 'unanswered':
+        // Loud too: she is in her game, where she was, but not at what the
+        // link named — and the boot already waited for any newer build that
+        // might have known it (`deepLinkPaths.ts`).
+        console.warn(
+          `Land of Good Places: ${deepLink.path} is not a link this build knows, and the server has no newer ` +
+            'build that might — opening her game where she was. See deepLinkPaths.ts.',
+        );
+        break;
+      default: {
+        const unhandled: never = deepLink;
+        void unhandled;
+      }
     }
   }
 

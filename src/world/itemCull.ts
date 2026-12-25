@@ -1,0 +1,1432 @@
+import {
+  Box3,
+  Object3D,
+  Vector3,
+  type BufferAttribute,
+  type BufferGeometry,
+  type Camera,
+  type InstancedMesh,
+  type Material,
+  type Mesh,
+  type Scene,
+  type WebGLRenderer,
+} from 'three';
+import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
+import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
+import type { World } from './World';
+
+/**
+ * **The world filed into squares once; each frame, squares are tested, not items.**
+ *
+ * Jim, December 2026: *"I'm not even sure we need to walk the whole scene.
+ * Don't we have a spatial index in this game?"* and *"record the highest item
+ * in each square, and skip the square entirely … if all of it is hidden."*
+ *
+ * ## What is filed, and how
+ *
+ * When the park is built, every static drawn mesh is filed into the
+ * {@link CULL_SQUARE_M}-metre squares of `world/cullSquares.ts`:
+ *
+ * - **an instanced mesh by instance** — each instance's bounding sphere goes in
+ *   the square under its centre. Instances are laid out by square where they
+ *   are made (`core/tiledInstances.ts`), so a square's instances are one range
+ *   of the instance buffer.
+ * - **any other mesh by triangle** — each triangle goes in the square under its
+ *   centre. An opaque mesh gets a second index, its triangles sorted by square
+ *   (stable within one), built and uploaded **once**; a see-through one keeps
+ *   its own order, since blending would show a new one, and its squares are
+ *   simply the runs of that order that share one.
+ *
+ * Each mesh's triangles or instances in one square are a **cell**, with its own
+ * box. Each square is the union of its cells: its footprint, its lowest ground
+ * and the top of its highest item — the box the frustum is asked about — and
+ * the cap of all of it over the planet's curve, which the horizon is asked
+ * about (`world/horizon.ts`, the one owner of that maths). The box is built
+ * from the real, bent geometry, so it holds what is drawn wherever the ground
+ * curves away.
+ *
+ * ## What a frame costs
+ *
+ * Nothing static is copied or uploaded per frame. When three draws a filed
+ * mesh, the culler (which wraps `renderBufferDirect`) draws the ranges of it
+ * that lie in visible squares instead of the whole of it:
+ *
+ * 1. A square wholly outside the view, or wholly below the horizon, is skipped
+ *    with everything in it — one test.
+ * 2. A square wholly inside it is drawn whole — one test.
+ * 3. Only in a square the edge of the view passes through is each cell asked
+ *    on its own box.
+ *
+ * Visible cells that are neighbours in the buffer are one draw; a gap of under
+ * {@link GAP_TRIANGLES} hidden triangles between two is drawn rather than
+ * split (a draw costs more than that many triangles). A mesh's runs are drawn
+ * with `WEBGL_multi_draw` where the browser has it (iPhone Safari 15+, Chrome),
+ * as one call per run where it does not; an instanced mesh's runs, one
+ * instanced call each, starting from their own instance by moving the attribute
+ * pointers along the buffer already on the card (WebGL 2 has no base instance).
+ * A square's verdict and a mesh's runs are kept until the camera moves.
+ *
+ * ## Shadows still fall from what is off the screen
+ *
+ * The sun's shadow pass draws through the same wrap, with the shadow camera's
+ * own view: a bush just off the left of the picture still throws its shadow
+ * onto it. The horizon plays no part there — the sun is not the eye.
+ *
+ * ## What is not filed
+ *
+ * - **Things that move inside a fixed area** (a ride, a fountain, a ball pit)
+ *   are filed once by the whole volume they sweep, and drawn or skipped as one.
+ * - **Things that roam** (her, her pets, the parade) are asked the horizon
+ *   once a frame each; three asks them the frustum.
+ * - **Anything that draws itself** (the crowd culls and packs its own
+ *   children), anything rigged, morphing or drawn with several materials is
+ *   left to three, on purpose. So is anything marked where it is made with
+ *   `userData[CULLS_ITSELF]` (`world/cullSquares.ts`): the opt-out for a mesh
+ *   built to be drawn whole. {@link ItemCull.census} says which is which for
+ *   every drawn mesh, and `check:cull-audit` fails on a mesh nobody decided.
+ *
+ * ## The world is not walked per frame
+ *
+ * The scene is walked once, when the culler arrives. After that it hears of
+ * every child added or removed anywhere in the scene (`childadded` /
+ * `childremoved`) and files or unfiles just that subtree. Movement is caught
+ * cheaply rather than polled per mesh: a filed mesh's world matrix can only
+ * change through the lowest node above it that three still recomposes each
+ * frame (its **hinge**: `staticFreeze.ts` freezes the rest), and there are
+ * far fewer hinges than meshes, so a frame compares the hinges' matrices and
+ * nothing else. A mesh found to have moved is handed back to three for good,
+ * and `check:cull-audit` names it, so it can be declared as what it is.
+ *
+ * `?itemCull=0` turns it off, for a before-and-after.
+ */
+
+/** A gap of fewer hidden triangles than this between two visible runs is drawn rather than split. */
+export const GAP_TRIANGLES = 500;
+
+/** Milliseconds of filing a frame may spend once the first build is done (lazy chunks, stalls appearing). */
+const FILE_BUDGET_MS = 1;
+
+/** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
+const REFILES_BEFORE_DEMOTION = 3;
+
+/** Whether the URL asks for item culling (on unless `?itemCull=0`). */
+export function itemCullRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('itemCull') !== '0';
+}
+
+/** Things declared to the culler by the game: see {@link itemCullRoots}. */
+export interface CullRoots {
+  /** Moves only inside the volume it sweeps: filed once by that volume (its box now, or `within`'s, grown by `reach` metres). */
+  readonly sweeps: readonly { readonly name: string; readonly root: Object3D; readonly within?: Object3D; readonly reach?: number }[];
+  /** Roams anywhere: asked the horizon by a sphere of `radius` round its root, once a frame. */
+  readonly roamers: readonly { readonly name: string; readonly root: Object3D; readonly radius: number }[];
+  /** Left to three on purpose, with the reason. */
+  readonly leftToThree: readonly { readonly name: string; readonly root: Object3D }[];
+}
+
+const NO_ROOTS: CullRoots = { sweeps: [], roamers: [], leftToThree: [] };
+
+/** What a drawn mesh is to the culler: {@link ItemCull.census}. */
+export type CullClass =
+  | 'grid'
+  | `sweep:${string}`
+  | `roamer:${string}`
+  | `three:${string}`
+  /** Filed as static, then found moving (or its instances changing): handed back to three for good. */
+  | `moving:${string}`
+  /** Not decided by anyone: a check failure. */
+  | `undecided:${string}`;
+
+const GL_TRIANGLES = 4;
+const GL_FLOAT = 5126;
+const GL_ARRAY_BUFFER = 34962;
+const GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING = 34975;
+
+const OUT = 0;
+const IN = 1;
+const PARTIAL = 2;
+
+/** A record's verdict on a draw: whole, as three would; nothing; or {@link Runs}. */
+type Runs = { stamp: number; content: number; n: number; start: Int32Array; count: Int32Array };
+
+interface MultiDraw {
+  multiDrawElementsWEBGL(mode: number, counts: Int32Array, countsOffset: number, type: number, offsets: Int32Array, offsetsOffset: number, drawCount: number): void;
+  multiDrawArraysWEBGL(mode: number, firsts: Int32Array, firstsOffset: number, counts: Int32Array, countsOffset: number, drawCount: number): void;
+}
+
+type RenderBufferDirect = WebGLRenderer['renderBufferDirect'];
+
+/** One way of looking at the world this frame: the eye, or a shadow camera. */
+class View {
+  readonly id: number;
+  /** Bumped whenever what this view sees may have changed: its camera moved, or something was filed. */
+  stamp = 0;
+  content = -1;
+  readonly key = new Float64Array(32).fill(NaN);
+  readonly planes = new Float64Array(24);
+  readonly eye = new HorizonEye();
+  horizon: boolean;
+  squareStamp = new Uint32Array(0);
+  squareState = new Uint8Array(0);
+
+  constructor(id: number, horizon: boolean) {
+    this.id = id;
+    this.horizon = horizon;
+  }
+}
+
+/** Whether a box (6 floats from `at`: min xyz, max xyz) is OUT, IN or PARTIAL of a plane set. */
+function boxAgainst(planes: Float64Array, box: ArrayLike<number>, at: number): number {
+  const x0 = box[at]!, y0 = box[at + 1]!, z0 = box[at + 2]!;
+  const x1 = box[at + 3]!, y1 = box[at + 4]!, z1 = box[at + 5]!;
+  let inside = true;
+  for (let p = 0; p < 24; p += 4) {
+    const nx = planes[p]!, ny = planes[p + 1]!, nz = planes[p + 2]!, d = planes[p + 3]!;
+    // The corner furthest along the normal, and the one furthest against it.
+    const far = nx * (nx > 0 ? x1 : x0) + ny * (ny > 0 ? y1 : y0) + nz * (nz > 0 ? z1 : z0) + d;
+    if (far < 0) return OUT;
+    const near = nx * (nx > 0 ? x0 : x1) + ny * (ny > 0 ? y0 : y1) + nz * (nz > 0 ? z0 : z1) + d;
+    if (near < 0) inside = false;
+  }
+  return inside ? IN : PARTIAL;
+}
+
+/** The six planes of `projection × view`, normalised, inward. */
+function planesFrom(pv: Float64Array, out: Float64Array): void {
+  const m = pv;
+  const rows: [number, number, number, number][] = [
+    [m[3]! - m[0]!, m[7]! - m[4]!, m[11]! - m[8]!, m[15]! - m[12]!],
+    [m[3]! + m[0]!, m[7]! + m[4]!, m[11]! + m[8]!, m[15]! + m[12]!],
+    [m[3]! + m[1]!, m[7]! + m[5]!, m[11]! + m[9]!, m[15]! + m[13]!],
+    [m[3]! - m[1]!, m[7]! - m[5]!, m[11]! - m[9]!, m[15]! - m[13]!],
+    [m[3]! - m[2]!, m[7]! - m[6]!, m[11]! - m[10]!, m[15]! - m[14]!],
+    [m[3]! + m[2]!, m[7]! + m[6]!, m[11]! + m[10]!, m[15]! + m[14]!],
+  ];
+  for (let i = 0; i < 6; i += 1) {
+    const [a, b, c, d] = rows[i]!;
+    const len = Math.hypot(a, b, c) || 1;
+    out[i * 4] = a / len;
+    out[i * 4 + 1] = b / len;
+    out[i * 4 + 2] = c / len;
+    out[i * 4 + 3] = d / len;
+  }
+}
+
+const pvScratch = new Float64Array(16);
+
+/** `projection × matrixWorldInverse`, column-major like three's. */
+function multiply(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array): void {
+  for (let c = 0; c < 4; c += 1) {
+    for (let r = 0; r < 4; r += 1) {
+      out[c * 4 + r] = a[r]! * b[c * 4]! + a[4 + r]! * b[c * 4 + 1]! + a[8 + r]! * b[c * 4 + 2]! + a[12 + r]! * b[c * 4 + 3]!;
+    }
+  }
+}
+
+function maxScaleOf(e: ArrayLike<number>, o = 0): number {
+  return Math.sqrt(
+    Math.max(
+      e[o]! * e[o]! + e[o + 1]! * e[o + 1]! + e[o + 2]! * e[o + 2]!,
+      e[o + 4]! * e[o + 4]! + e[o + 5]! * e[o + 5]! + e[o + 6]! * e[o + 6]!,
+      e[o + 8]! * e[o + 8]! + e[o + 9]! * e[o + 9]! + e[o + 10]! * e[o + 10]!,
+    ),
+  );
+}
+
+/** A matrix that draws nothing: every basis vector zero (a hidden instance). */
+function drawsNothing(a: ArrayLike<number>, o: number): boolean {
+  return a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0 && a[o + 4] === 0 && a[o + 5] === 0 && a[o + 6] === 0 && a[o + 8] === 0 && a[o + 9] === 0 && a[o + 10] === 0;
+}
+
+function grow<T extends Int32Array | Float32Array | Float64Array | Uint8Array | Uint32Array>(a: T, need: number, make: (n: number) => T): T {
+  if (a.length >= need) return a;
+  const b = make(Math.max(need, a.length * 2, 16));
+  b.set(a);
+  return b;
+}
+
+/** Cells: a mesh's triangles or instances in one square, in buffer order. */
+class Cells {
+  n = 0;
+  start = new Int32Array(16);
+  count = new Int32Array(16);
+  slot = new Int32Array(16);
+  box = new Float32Array(96);
+
+  push(start: number, count: number, slot: number, box: ArrayLike<number>): void {
+    const i = this.n;
+    this.start = grow(this.start, i + 1, (k) => new Int32Array(k));
+    this.count = grow(this.count, i + 1, (k) => new Int32Array(k));
+    this.slot = grow(this.slot, i + 1, (k) => new Int32Array(k));
+    this.box = grow(this.box, (i + 1) * 6, (k) => new Float32Array(k));
+    this.start[i] = start;
+    this.count[i] = count;
+    this.slot[i] = slot;
+    for (let k = 0; k < 6; k += 1) this.box[i * 6 + k] = box[k]!;
+    this.n = i + 1;
+  }
+}
+
+const RECORD = Symbol.for('lgp.itemCull');
+type Recorded = Object3D & { [RECORD]?: Drawn };
+
+/** Something the wrap decides for when three draws it. */
+interface Drawn {
+  readonly cls: CullClass;
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void;
+}
+
+/** The squares, and every square's box and cap. */
+class Squares {
+  readonly slotOf = new Map<number, number>();
+  n = 0;
+  id = new Int32Array(64);
+  box = new Float64Array(64 * 6);
+  cap = new Float64Array(64 * HORIZON_ITEM_STRIDE);
+  dirty: number[] = [];
+  private readonly caps = new HorizonCap();
+
+  slot(square: number): number {
+    let s = this.slotOf.get(square);
+    if (s !== undefined) return s;
+    s = this.n;
+    this.n += 1;
+    this.id = grow(this.id, this.n, (k) => new Int32Array(k));
+    this.box = grow(this.box, this.n * 6, (k) => new Float64Array(k));
+    this.cap = grow(this.cap, this.n * HORIZON_ITEM_STRIDE, (k) => new Float64Array(k));
+    this.id[s] = square;
+    this.box.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], s * 6);
+    this.slotOf.set(square, s);
+    return s;
+  }
+
+  /** Grows a square's box to hold `b`, and marks its cap for rebuilding. */
+  hold(slot: number, b: ArrayLike<number>): void {
+    const box = this.box;
+    const o = slot * 6;
+    let changed = false;
+    for (let k = 0; k < 3; k += 1) {
+      if (b[k]! < box[o + k]!) {
+        box[o + k] = b[k]!;
+        changed = true;
+      }
+      if (b[k + 3]! > box[o + k + 3]!) {
+        box[o + k + 3] = b[k + 3]!;
+        changed = true;
+      }
+    }
+    if (changed) this.dirty.push(slot);
+  }
+
+  /** Rebuilds the caps of squares whose boxes grew: every corner of the box, which holds everything in the square. */
+  settle(): void {
+    for (const slot of this.dirty) {
+      const o = slot * 6;
+      const box = this.box;
+      const square = this.id[slot]!;
+      const cap = this.caps.reset(squareMinX(square) + CULL_SQUARE_M / 2, box[o + 1]!, squareMinZ(square) + CULL_SQUARE_M / 2);
+      for (let c = 0; c < 8; c += 1) cap.addSphere(box[o + (c & 1 ? 3 : 0)]!, box[o + 1 + (c & 2 ? 3 : 0)]!, box[o + 2 + (c & 4 ? 3 : 0)]!, 0);
+      cap.write(this.cap, slot * HORIZON_ITEM_STRIDE);
+    }
+    this.dirty.length = 0;
+  }
+}
+
+const triBox = new Float64Array(6);
+
+/** A static mesh filed by triangle (or, instanced, by instance). */
+abstract class Filed implements Drawn {
+  readonly cls: CullClass = 'grid';
+  readonly mesh: Mesh;
+  readonly geometry: BufferGeometry;
+  readonly cells = new Cells();
+  /** Per view id. */
+  protected readonly runs: Runs[] = [];
+  refiles = 0;
+  dead = false;
+  /** Bumped each time this record's cells are rebuilt. */
+  content = 0;
+
+  constructor(mesh: Mesh) {
+    this.mesh = mesh;
+    this.geometry = mesh.geometry;
+  }
+
+  abstract file(squares: Squares): void;
+  /** Gap allowed inside a run, in this record's units. */
+  abstract gap(): number;
+  /** Whether what three is about to draw is still what was filed. */
+  abstract fits(geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): boolean;
+  abstract drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void;
+
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    if (this.dead || !this.fits(geometry, material, object, group)) {
+      cull.drawWhole(camera, scene, geometry, material, object, group);
+      if (!this.dead) cull.refile(this);
+      return;
+    }
+    const view = cull.viewFor(camera);
+    if (view === null) {
+      cull.drawWhole(camera, scene, geometry, material, object, group);
+      return;
+    }
+    const runs = this.runsFor(cull, view);
+    if (runs.n === 0) return;
+    this.drawRuns(cull, runs, camera, scene, geometry, material, object);
+  }
+
+  runsFor(cull: ItemCull, view: View): Runs {
+    let runs = this.runs[view.id];
+    if (runs === undefined) {
+      runs = { stamp: -1, content: -1, n: 0, start: new Int32Array(8), count: new Int32Array(8) };
+      this.runs[view.id] = runs;
+    }
+    if (runs.stamp === view.stamp && runs.content === this.content) return runs;
+    const t0 = performance.now();
+    const cells = this.cells;
+    const gap = this.gap();
+    const planes = view.planes;
+    let n = 0;
+    let end = 0;
+    let start = runs.start;
+    let count = runs.count;
+    for (let c = 0; c < cells.n; c += 1) {
+      const state = cull.squareState(view, cells.slot[c]!);
+      if (state === OUT) continue;
+      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6) === OUT) continue;
+      const s = cells.start[c]!;
+      const e = s + cells.count[c]!;
+      if (n > 0 && s - end <= gap) {
+        if (e > end) end = e;
+        count[n - 1] = end - start[n - 1]!;
+        continue;
+      }
+      if (n >= start.length) {
+        start = grow(start, n + 1, (k) => new Int32Array(k));
+        count = grow(count, n + 1, (k) => new Int32Array(k));
+      }
+      start[n] = s;
+      count[n] = e - s;
+      end = e;
+      n += 1;
+    }
+    runs.start = start;
+    runs.count = count;
+    runs.n = n;
+    runs.stamp = view.stamp;
+    runs.content = this.content;
+    cull.planMs += performance.now() - t0;
+    return runs;
+  }
+}
+
+/** A plain mesh, filed by triangle. */
+class FiledTriangles extends Filed {
+  /** The geometry's own index (null when it has none), as filed. */
+  readonly original: BufferAttribute | null;
+  /** The triangles sorted by square, for an opaque indexed mesh; else null and the cells index the original order. */
+  sorted: BufferAttribute | null = null;
+  private indexVersion = -1;
+  private positionVersion = -1;
+  private readonly transparent: boolean;
+  private multiStart = new Int32Array(8);
+  private multiCount = new Int32Array(8);
+
+  constructor(mesh: Mesh) {
+    super(mesh);
+    this.original = mesh.geometry.index;
+    this.transparent = (mesh.material as Material).transparent;
+  }
+
+  gap(): number {
+    return GAP_TRIANGLES * 3;
+  }
+
+  file(squares: Squares): void {
+    const geometry = this.geometry;
+    const position = geometry.attributes['position'] as BufferAttribute;
+    const index = this.original;
+    const corners = index ? index.count : position.count;
+    const triangles = Math.floor(corners / 3);
+    this.indexVersion = index ? index.version : -1;
+    this.positionVersion = position.version;
+    const e = this.mesh.matrixWorld.elements;
+    // Every vertex in the world, once.
+    const vertices = position.count;
+    const world = new Float32Array(vertices * 3);
+    for (let v = 0; v < vertices; v += 1) {
+      const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+      world[v * 3] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+      world[v * 3 + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+      world[v * 3 + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+    }
+    const square = new Int32Array(triangles);
+    const boxes = new Float32Array(triangles * 6);
+    const ix = index ? index.array : null;
+    for (let t = 0; t < triangles; t += 1) {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      let sx = 0, sz = 0;
+      for (let k = 0; k < 3; k += 1) {
+        const v = ix ? (ix[t * 3 + k] as number) : t * 3 + k;
+        const x = world[v * 3]!, y = world[v * 3 + 1]!, z = world[v * 3 + 2]!;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+        sx += x;
+        sz += z;
+      }
+      square[t] = squareOf(sx / 3, sz / 3);
+      boxes.set([x0, y0, z0, x1, y1, z1], t * 6);
+    }
+    // Opaque and indexed: a second index, sorted by square (stable), so a
+    // square's triangles are one range. Otherwise the cells follow the order
+    // the triangles are already in.
+    let order: Int32Array | null = null;
+    if (index && !this.transparent) {
+      const keys = new Float64Array(triangles);
+      for (let t = 0; t < triangles; t += 1) keys[t] = squareRank(square[t]!) * 2_097_152 + t;
+      keys.sort();
+      order = new Int32Array(triangles);
+      for (let t = 0; t < triangles; t += 1) order[t] = keys[t]! % 2_097_152;
+      if (triangles >= 2_097_152) order = null;
+    }
+    if (order && index) {
+      const Ctor = (index.array as Uint16Array | Uint32Array).constructor as Uint16ArrayConstructor | Uint32ArrayConstructor;
+      const sortedArray = new Ctor(triangles * 3);
+      for (let t = 0; t < triangles; t += 1) {
+        const from = order[t]! * 3;
+        sortedArray[t * 3] = index.array[from] as number;
+        sortedArray[t * 3 + 1] = index.array[from + 1] as number;
+        sortedArray[t * 3 + 2] = index.array[from + 2] as number;
+      }
+      const IndexCtor = index.constructor as new (array: Uint16Array | Uint32Array, itemSize: number) => BufferAttribute;
+      this.sorted = new IndexCtor(sortedArray, 1);
+      this.sorted.name = 'itemCull:sorted';
+    } else {
+      this.sorted = null;
+    }
+    const cells = this.cells;
+    cells.n = 0;
+    let runStart = 0;
+    let runSquare = -1;
+    const box = triBox;
+    for (let k = 0; k <= triangles; k += 1) {
+      const t = k < triangles ? (order ? order[k]! : k) : -1;
+      const sq = t >= 0 ? square[t]! : -2;
+      if (sq !== runSquare) {
+        if (runSquare >= 0) {
+          const slot = squares.slot(runSquare);
+          cells.push(runStart * 3, (k - runStart) * 3, slot, box);
+          squares.hold(slot, box);
+        }
+        runSquare = sq;
+        runStart = k;
+        box.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      }
+      if (t < 0) break;
+      const o = t * 6;
+      for (let i = 0; i < 3; i += 1) {
+        if (boxes[o + i]! < box[i]!) box[i] = boxes[o + i]!;
+        if (boxes[o + 3 + i]! > box[3 + i]!) box[3 + i] = boxes[o + 3 + i]!;
+      }
+    }
+    this.content += 1;
+  }
+
+  fits(geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): boolean {
+    if (geometry !== this.geometry || object.geometry !== geometry || group !== null) return false;
+    if (geometry.index !== this.original) return false;
+    if (this.original && this.original.version !== this.indexVersion) return false;
+    if ((geometry.attributes['position'] as BufferAttribute).version !== this.positionVersion) return false;
+    if ((material as Material & { wireframe?: boolean }).wireframe) return false;
+    const range = geometry.drawRange;
+    return range.start === 0 && range.count === Infinity;
+  }
+
+  override draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    // Sorted for an opaque pass: a colour pass with a see-through material
+    // (a building fading to glass) is drawn whole, in the triangles' own
+    // order, which blending would otherwise show. Depth passes do not care.
+    if (this.sorted && material.transparent && !isDepthMaterial(material)) {
+      cull.drawWhole(camera, scene, geometry, material, object, group);
+      return;
+    }
+    super.draw(cull, camera, scene, geometry, material, object, group);
+  }
+
+  drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
+    const range = geometry.drawRange;
+    const sorted = this.sorted;
+    if (sorted) geometry.index = sorted;
+    try {
+      // three draws the first run, setting everything up; the rest follow
+      // on the same program, buffers and state.
+      range.start = runs.start[0]!;
+      range.count = runs.count[0]!;
+      cull.drawWhole(camera, scene, geometry, material, object, null);
+      range.start = 0;
+      range.count = Infinity;
+      if (runs.n > 1) this.drawRest(cull, runs);
+    } finally {
+      range.start = 0;
+      range.count = Infinity;
+      if (sorted) geometry.index = this.original;
+    }
+  }
+
+  private drawRest(cull: ItemCull, runs: Runs): void {
+    const gl = cull.gl!;
+    const index = this.sorted ?? this.original;
+    const rest = runs.n - 1;
+    const multi = cull.multiDraw;
+    if (index) {
+      const bytes = (index.array as Uint16Array).BYTES_PER_ELEMENT;
+      const type = bytes === 4 ? gl.UNSIGNED_INT : bytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE;
+      if (multi) {
+        this.multiStart = grow(this.multiStart, rest, (k) => new Int32Array(k));
+        this.multiCount = grow(this.multiCount, rest, (k) => new Int32Array(k));
+        let total = 0;
+        for (let i = 0; i < rest; i += 1) {
+          this.multiStart[i] = runs.start[i + 1]! * bytes;
+          this.multiCount[i] = runs.count[i + 1]!;
+          total += runs.count[i + 1]!;
+        }
+        multi.multiDrawElementsWEBGL(GL_TRIANGLES, this.multiCount, 0, type, this.multiStart, 0, rest);
+        cull.info!.update(total, GL_TRIANGLES, 1);
+      } else {
+        for (let i = 1; i < runs.n; i += 1) {
+          gl.drawElements(GL_TRIANGLES, runs.count[i]!, type, runs.start[i]! * bytes);
+          cull.info!.update(runs.count[i]!, GL_TRIANGLES, 1);
+        }
+      }
+    } else if (multi) {
+      let total = 0;
+      for (let i = 0; i < rest; i += 1) total += runs.count[i + 1]!;
+      multi.multiDrawArraysWEBGL(GL_TRIANGLES, runs.start, 1, runs.count, 1, rest);
+      cull.info!.update(total, GL_TRIANGLES, 1);
+    } else {
+      for (let i = 1; i < runs.n; i += 1) {
+        gl.drawArrays(GL_TRIANGLES, runs.start[i]!, runs.count[i]!);
+        cull.info!.update(runs.count[i]!, GL_TRIANGLES, 1);
+      }
+    }
+  }
+}
+
+function isDepthMaterial(material: Material): boolean {
+  const m = material as Material & { isMeshDepthMaterial?: boolean; isMeshDistanceMaterial?: boolean };
+  return Boolean(m.isMeshDepthMaterial || m.isMeshDistanceMaterial);
+}
+
+const instanceScratch = new Float64Array(6);
+
+/** An instanced mesh, filed by instance. */
+class FiledInstances extends Filed {
+  private readonly instances: InstancedMesh;
+  private matrixVersion = -1;
+  private filedCount = -1;
+  private trianglesEach = 1;
+
+  constructor(mesh: InstancedMesh) {
+    super(mesh);
+    this.instances = mesh;
+  }
+
+  gap(): number {
+    return Math.floor(GAP_TRIANGLES / this.trianglesEach);
+  }
+
+  /** Whether the instances changed since they were filed (and should be filed again). */
+  changed(): boolean {
+    const mesh = this.instances;
+    if (mesh.count !== this.filedCount) return true;
+    return mesh.instanceMatrix.version !== this.matrixVersion;
+  }
+
+  file(squares: Squares): void {
+    const mesh = this.instances;
+    const geometry = this.geometry;
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    const sphere = geometry.boundingSphere!;
+    const index = geometry.index;
+    const position = geometry.attributes['position'] as BufferAttribute;
+    this.trianglesEach = Math.max(1, Math.floor((index ? index.count : position.count) / 3));
+    this.matrixVersion = mesh.instanceMatrix.version;
+    this.filedCount = mesh.count;
+    const me = mesh.matrixWorld.elements;
+    const meshScale = maxScaleOf(me);
+    const a = mesh.instanceMatrix.array;
+    const cx = sphere.center.x, cy = sphere.center.y, cz = sphere.center.z;
+    const cells = this.cells;
+    cells.n = 0;
+    const box = instanceScratch;
+    let runStart = 0;
+    let runSquare = -1;
+    for (let i = 0; i <= mesh.count; i += 1) {
+      let sq = -2;
+      let wx = 0, wy = 0, wz = 0, r = 0;
+      const o = i * 16;
+      const hidden = i < mesh.count && drawsNothing(a, o);
+      if (i < mesh.count && !hidden) {
+        const lx = a[o]! * cx + a[o + 4]! * cy + a[o + 8]! * cz + a[o + 12]!;
+        const ly = a[o + 1]! * cx + a[o + 5]! * cy + a[o + 9]! * cz + a[o + 13]!;
+        const lz = a[o + 2]! * cx + a[o + 6]! * cy + a[o + 10]! * cz + a[o + 14]!;
+        wx = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
+        wy = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
+        wz = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
+        r = sphere.radius * maxScaleOf(a, o) * meshScale;
+        sq = squareOf(wx, wz);
+      }
+      // A hidden instance draws nothing: it joins whichever cell it is in the middle of.
+      if (hidden) continue;
+      if (sq !== runSquare) {
+        if (runSquare >= 0) {
+          const slot = squares.slot(runSquare);
+          cells.push(runStart, i - runStart, slot, box);
+          squares.hold(slot, box);
+        }
+        runSquare = sq;
+        runStart = cells.n === 0 ? 0 : i;
+        box.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      }
+      if (i >= mesh.count) break;
+      if (wx - r < box[0]!) box[0] = wx - r;
+      if (wy - r < box[1]!) box[1] = wy - r;
+      if (wz - r < box[2]!) box[2] = wz - r;
+      if (wx + r > box[3]!) box[3] = wx + r;
+      if (wy + r > box[4]!) box[4] = wy + r;
+      if (wz + r > box[5]!) box[5] = wz + r;
+    }
+    // Hidden instances at the very end belong to the last cell.
+    if (cells.n > 0) {
+      const last = cells.n - 1;
+      cells.count[last] = mesh.count - cells.start[last]!;
+    }
+    this.content += 1;
+  }
+
+  fits(geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): boolean {
+    if (geometry !== this.geometry || object.geometry !== geometry || group !== null) return false;
+    if ((material as Material & { wireframe?: boolean }).wireframe) return false;
+    if (this.instances.count !== this.filedCount) return false;
+    const range = geometry.drawRange;
+    return range.start === 0 && range.count === Infinity;
+  }
+
+  drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
+    const mesh = this.instances;
+    const total = mesh.count;
+    // From the first instance: three draws it as it is, with a smaller count.
+    if (runs.n === 1 && runs.start[0] === 0) {
+      mesh.count = runs.count[0]!;
+      try {
+        cull.drawWhole(camera, scene, geometry, material, object, null);
+      } finally {
+        mesh.count = total;
+      }
+      return;
+    }
+    // Otherwise three sets up and draws nothing (a count of 0), and each run
+    // is drawn from its own first instance by moving the instanced
+    // attributes' pointers along their buffers — then put back.
+    mesh.count = 0;
+    try {
+      cull.drawWhole(camera, scene, geometry, material, object, null);
+    } finally {
+      mesh.count = total;
+    }
+    cull.drawInstanceRuns(mesh, geometry, material, runs);
+  }
+}
+
+/** A member of a {@link Sweep}: drawn when its sweep is, as three draws it. */
+class SweepMember implements Drawn {
+  readonly cls: CullClass;
+  readonly sweep: Sweep;
+  constructor(sweep: Sweep) {
+    this.sweep = sweep;
+    this.cls = `sweep:${sweep.name}`;
+  }
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    const view = cull.viewFor(camera);
+    if (view !== null && !this.sweep.visibleIn(view)) return;
+    cull.drawWhole(camera, scene, geometry, material, object, group);
+  }
+}
+
+/** Something that moves only inside a fixed volume: one box and one cap, filed once. */
+class Sweep {
+  readonly name: string;
+  readonly box = new Float64Array(6);
+  readonly cap = new Float64Array(HORIZON_ITEM_STRIDE);
+  private readonly stamps: number[] = [];
+  private readonly verdicts: boolean[] = [];
+
+  constructor(name: string, box: Box3) {
+    this.name = name;
+    // flat-ok: a world-axis box for a frustum test made in world axes; it bounds the swept volume however the ground leans
+    this.box.set([box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z]);
+    const c = new Vector3();
+    box.getCenter(c);
+    // flat-ok: only an aim for the cap's direction from the planet's centre; the cap widens to take in all eight corners below
+    const cap = new HorizonCap().reset(c.x, box.min.y, c.z);
+    // flat-ok: the box's eight corners, which bound the volume at any lean
+    for (let k = 0; k < 8; k += 1) cap.addSphere(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z, 0);
+    cap.write(this.cap, 0);
+  }
+
+  visibleIn(view: View): boolean {
+    if (this.stamps[view.id] === view.stamp) return this.verdicts[view.id]!;
+    let visible = boxAgainst(view.planes, this.box, 0) !== OUT;
+    if (visible && view.horizon && view.eye.hides(this.cap, 0)) visible = false;
+    this.stamps[view.id] = view.stamp;
+    this.verdicts[view.id] = visible;
+    return visible;
+  }
+}
+
+const roamerScratch = new Vector3();
+
+/** A member of something that roams: asked the horizon in the eye's view, once a frame per roamer. */
+class RoamerMember implements Drawn {
+  readonly cls: CullClass;
+  readonly roamer: Roamer;
+  constructor(roamer: Roamer) {
+    this.roamer = roamer;
+    this.cls = `roamer:${roamer.name}`;
+  }
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    if (camera === cull.mainCamera && this.roamer.hidden(cull)) return;
+    cull.drawWhole(camera, scene, geometry, material, object, group);
+  }
+}
+
+class Roamer {
+  readonly name: string;
+  readonly root: Object3D;
+  readonly radius: number;
+  private frame = -1;
+  private verdict = false;
+  constructor(name: string, root: Object3D, radius: number) {
+    this.name = name;
+    this.root = root;
+    this.radius = radius;
+  }
+  hidden(cull: ItemCull): boolean {
+    if (this.frame === cull.frame) return this.verdict;
+    const t0 = performance.now();
+    roamerScratch.setFromMatrixPosition(this.root.matrixWorld);
+    this.verdict = cull.mainView.eye.hidesSphere(roamerScratch.x, roamerScratch.y, roamerScratch.z, this.radius);
+    this.frame = cull.frame;
+    cull.planMs += performance.now() - t0;
+    return this.verdict;
+  }
+}
+
+/** Left to three, with the reason (the census reads it; the wrap never sees one). */
+class Left implements Drawn {
+  readonly cls: CullClass;
+  constructor(cls: CullClass) {
+    this.cls = cls;
+  }
+  draw(cull: ItemCull, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    cull.drawWhole(camera, scene, geometry, material, object, group);
+  }
+}
+
+/** The lowest node above a mesh (or the mesh) whose world matrix three recomposes each frame; null if constant. */
+function hingeOf(mesh: Object3D): Object3D | null {
+  for (let node: Object3D | null = mesh; node; node = node.parent) {
+    if (node.matrixWorldAutoUpdate === false) return null;
+    if (node.matrixAutoUpdate) return node;
+  }
+  return null;
+}
+
+/** A hinge and what hangs from it. */
+interface Hinge {
+  readonly node: Object3D;
+  readonly world: Float64Array;
+  readonly records: Set<Filed>;
+}
+
+/** Why a mesh is left to three, by rule; null if it can be filed. */
+function leftByRule(object: Object3D): string | null {
+  const mesh = object as Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean; morphTexture?: unknown };
+  if (!mesh.isMesh) return 'not a mesh';
+  if (mesh.isBatchedMesh) return 'batched mesh';
+  if (mesh.isSkinnedMesh) return 'rigged';
+  if (mesh.onBeforeShadow !== protoBeforeShadow || mesh.onAfterShadow !== protoAfterShadow) return 'draws itself';
+  // Groups matter only to an array of materials: with one, three draws the
+  // whole geometry in one go whatever groups it carries.
+  if (Array.isArray(mesh.material)) return 'several materials';
+  const geometry = mesh.geometry;
+  if (!geometry || !geometry.attributes['position']) return 'no positions';
+  if ((mesh.material as Material & { wireframe?: boolean }).wireframe) return 'wireframe';
+  if (Object.keys(geometry.morphAttributes).length > 0 || mesh.morphTexture) return 'morphs';
+  if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return 'draw range in use';
+  if (mesh.isInstancedMesh) {
+    for (const name in geometry.attributes) {
+      const attribute = geometry.attributes[name] as BufferAttribute & { isInstancedBufferAttribute?: boolean; meshPerAttribute?: number; isInterleavedBufferAttribute?: boolean };
+      if (attribute.isInstancedBufferAttribute && (!(attribute.array instanceof Float32Array) || attribute.meshPerAttribute !== 1)) return 'instance attributes';
+      if (attribute.isInterleavedBufferAttribute) return 'interleaved';
+    }
+    const color = (mesh as InstancedMesh).instanceColor;
+    if (color && !(color.array instanceof Float32Array)) return 'instance attributes';
+  }
+  return null;
+}
+
+/** three's own (empty) shadow hooks: a mesh with others of its own decides per draw what it draws. */
+const protoBeforeShadow = Object3D.prototype.onBeforeShadow;
+const protoAfterShadow = Object3D.prototype.onAfterShadow;
+
+/** The culler: {@link apply} before the main pass, {@link restore} after it. */
+export class ItemCull {
+  readonly enabled: boolean;
+  private readonly roots: () => CullRoots;
+  private renderer: WebGLRenderer | null = null;
+  gl: WebGL2RenderingContext | null = null;
+  info: { update(count: number, mode: number, instances: number): void } | null = null;
+  multiDraw: MultiDraw | null = null;
+  private properties: { get(material: Material): { currentProgram?: { getAttributes(): Record<string, { location: number; locationSize: number }> } } } | null = null;
+  private original: RenderBufferDirect | null = null;
+  private armed = false;
+  mainCamera: Camera | null = null;
+  readonly mainView = new View(0, true);
+  private readonly otherViews = new Map<Camera, View>();
+  private readonly squares = new Squares();
+  private scene: Scene | null = null;
+  private sceneAutoUpdate = true;
+  /** Bumped when anything is filed or unfiled: every view's verdicts are then stale. */
+  private content = 0;
+  frame = 0;
+  planMs = 0;
+  private readonly queue: Object3D[] = [];
+  private readonly refileQueue = new Set<Filed>();
+  private readonly hinges = new Map<Object3D, Hinge>();
+  private readonly hingeOfRecord = new Map<Filed, Hinge>();
+  private readonly instancedRecords = new Set<FiledInstances>();
+  private readonly sweeps = new Map<Object3D, Sweep>();
+  private readonly roamers = new Map<Object3D, Roamer>();
+  private readonly lefts = new Map<Object3D, string>();
+  private built = false;
+  /** Something arrived since the declarations were last read. */
+  private rootsStale = false;
+  private readonly listener = (event: { type: string; child?: Object3D | null; target?: unknown }): void => this.heard(event);
+  private stampCounter = 1;
+
+  /** What the last frame did, for a probe or a check. */
+  readonly last = {
+    /** Milliseconds of culler work this frame: the hinge watch, the views, every square and cell test. */
+    ms: 0,
+    /** Of {@link ms}, the hinge watch alone. */
+    watchMs: 0,
+    /** Milliseconds spent filing this frame (the first build, or a subtree that arrived). */
+    fileMs: 0,
+    /** Meshes waiting to be filed. */
+    queued: 0,
+    hinges: 0,
+    filed: 0,
+    squares: 0,
+    cells: 0,
+    /** Filed meshes found moving, ever: handed back to three. */
+    moved: 0,
+    /** Plain meshes drawn from a sorted index. */
+    sorted: 0,
+    /** Children added or removed anywhere in the scene since the culler arrived. */
+    heard: 0,
+  };
+
+  /**
+   * **Under `?clock=` (`core/checkClock.ts`), filing has no budget**: whatever
+   * is queued is filed whole at the next draw. A budget in wall-clock
+   * milliseconds makes *the world moment* a mesh is filed at depend on how
+   * fast the machine is — and with it whether a mover was seen moving before
+   * the clock stopped — so the frame a check audits would differ between a
+   * laptop and CI. It did, 21 Dec: the hotel's turning statue was found moving
+   * on the M4 and filed into the grid on CI, 2,640 off-screen triangles apart,
+   * and the reptile house's snakes the same.
+   */
+  private readonly fileAllAtOnce: boolean;
+
+  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
+    this.enabled = enabled;
+    this.roots = roots;
+    this.fileAllAtOnce = fileAllAtOnce;
+  }
+
+  // --- the frame -----------------------------------------------------------
+
+  /**
+   * Before the main pass. Expects the scene's world matrices to be this
+   * frame's already (`Game.draw` updates them first, and render is told not to
+   * do it twice).
+   */
+  apply(scene: Scene, camera: Camera, renderer: WebGLRenderer): void {
+    if (!this.enabled) return;
+    const t0 = performance.now();
+    this.frame += 1;
+    this.planMs = 0;
+    if (this.renderer !== renderer) this.wrap(renderer);
+    if (this.scene !== scene) this.adopt(scene);
+    this.sceneAutoUpdate = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+
+    // Filing: the first build, then whatever arrived — within a budget.
+    const f0 = performance.now();
+    this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
+    this.last.fileMs = performance.now() - f0;
+
+    const w0 = performance.now();
+    this.watch();
+    this.last.watchMs = performance.now() - w0;
+
+    camera.updateWorldMatrix(true, false);
+    this.mainCamera = camera;
+    this.setView(this.mainView, camera, true);
+    this.armed = true;
+    this.last.ms = performance.now() - t0 - this.last.fileMs;
+  }
+
+  /** After the main pass: the frame's costs are added up, and the wrap stands down. */
+  restore(): void {
+    if (!this.enabled) return;
+    this.armed = false;
+    if (this.scene) this.scene.matrixWorldAutoUpdate = this.sceneAutoUpdate;
+    this.last.ms += this.planMs;
+    this.last.queued = this.queue.length + this.refileQueue.size;
+    this.last.hinges = this.hinges.size;
+    this.last.squares = this.squares.n;
+  }
+
+  // --- views ---------------------------------------------------------------
+
+  private setView(view: View, camera: Camera, horizon: boolean): void {
+    const p = camera.projectionMatrix.elements;
+    const v = camera.matrixWorldInverse.elements;
+    const key = view.key;
+    let same = view.content === this.content;
+    for (let i = 0; i < 16 && same; i += 1) if (key[i] !== p[i] || key[16 + i] !== v[i]) same = false;
+    if (same) return;
+    for (let i = 0; i < 16; i += 1) {
+      key[i] = p[i]!;
+      key[16 + i] = v[i]!;
+    }
+    multiply(p, v, pvScratch);
+    planesFrom(pvScratch, view.planes);
+    view.horizon = horizon;
+    if (horizon) view.eye.set(roamerScratch.setFromMatrixPosition(camera.matrixWorld));
+    view.stamp = this.stampCounter++;
+    view.content = this.content;
+    if (view.squareStamp.length < this.squares.n) {
+      view.squareStamp = grow(view.squareStamp, this.squares.n, (k) => new Uint32Array(k));
+      view.squareState = grow(view.squareState, this.squares.n, (k) => new Uint8Array(k));
+    }
+  }
+
+  /** The view a draw through `camera` belongs to: the eye's, or a shadow camera's. */
+  viewFor(camera: Camera): View | null {
+    if (camera === this.mainCamera) return this.mainView;
+    const t0 = performance.now();
+    let view = this.otherViews.get(camera);
+    if (view === undefined) {
+      if (this.otherViews.size >= 16) return null;
+      view = new View(this.otherViews.size + 1, false);
+      this.otherViews.set(camera, view);
+    }
+    this.setView(view, camera, false);
+    this.planMs += performance.now() - t0;
+    return view;
+  }
+
+  /** A square's verdict in a view: OUT, IN, or PARTIAL (its cells are then asked one by one). */
+  squareState(view: View, slot: number): number {
+    if (view.squareStamp[slot] === view.stamp) return view.squareState[slot]!;
+    const squares = this.squares;
+    let state = boxAgainst(view.planes, squares.box, slot * 6);
+    if (state !== OUT && view.horizon && view.eye.hides(squares.cap, slot * HORIZON_ITEM_STRIDE)) state = OUT;
+    view.squareStamp[slot] = view.stamp;
+    view.squareState[slot] = state;
+    return state;
+  }
+
+  // --- the wrap ------------------------------------------------------------
+
+  private wrap(renderer: WebGLRenderer): void {
+    this.renderer = renderer;
+    this.gl = renderer.getContext() as WebGL2RenderingContext;
+    const internals = renderer as unknown as { info: ItemCull['info']; properties: ItemCull['properties']; extensions: { has(name: string): boolean; get(name: string): unknown } };
+    this.info = internals.info;
+    this.properties = internals.properties;
+    this.multiDraw = internals.extensions.has('WEBGL_multi_draw') ? (internals.extensions.get('WEBGL_multi_draw') as MultiDraw) : null;
+    const original = renderer.renderBufferDirect;
+    this.original = original;
+    renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      const record = this.armed ? (object as Recorded)[RECORD] : undefined;
+      if (record === undefined) {
+        original.call(renderer, camera, scene, geometry, material, object, group);
+        return;
+      }
+      record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
+    };
+  }
+
+  /** Draws as three would have, untouched. */
+  drawWhole(camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): void {
+    (this.original as RenderBufferDirect).call(this.renderer, camera, scene, geometry, material, object, group as never);
+  }
+
+  /** Draws an instanced mesh's runs after three has set it up with a count of 0. */
+  drawInstanceRuns(mesh: InstancedMesh, geometry: BufferGeometry, material: Material, runs: Runs): void {
+    const gl = this.gl!;
+    const program = this.properties!.get(material).currentProgram;
+    if (!program) return;
+    const attributes = program.getAttributes();
+    // The instanced attributes this program reads, and where.
+    const bound: { location: number; slots: number; size: number; buffer: WebGLBuffer | null; normalized: boolean }[] = [];
+    for (const name in attributes) {
+      const a = attributes[name]!;
+      if (a.location < 0) continue;
+      let attribute = geometry.attributes[name] as (BufferAttribute & { isInstancedBufferAttribute?: boolean }) | undefined;
+      if (attribute === undefined && name === 'instanceMatrix') attribute = mesh.instanceMatrix;
+      if (attribute === undefined && name === 'instanceColor' && mesh.instanceColor) attribute = mesh.instanceColor;
+      if (attribute === undefined || !attribute.isInstancedBufferAttribute) continue;
+      bound.push({
+        location: a.location,
+        slots: a.locationSize,
+        size: attribute.itemSize,
+        buffer: gl.getVertexAttrib(a.location, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) as WebGLBuffer | null,
+        normalized: attribute.normalized,
+      });
+    }
+    const index = geometry.index;
+    const position = geometry.attributes['position'] as BufferAttribute;
+    const indexBytes = index ? (index.array as Uint16Array).BYTES_PER_ELEMENT : 0;
+    const type = indexBytes === 4 ? gl.UNSIGNED_INT : indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE;
+    const corners = index ? index.count : position.count;
+    const point = (first: number): void => {
+      for (const b of bound) {
+        gl.bindBuffer(GL_ARRAY_BUFFER, b.buffer);
+        const per = b.size / b.slots;
+        for (let i = 0; i < b.slots; i += 1) gl.vertexAttribPointer(b.location + i, per, GL_FLOAT, b.normalized, b.size * 4, (first * b.size + per * i) * 4);
+      }
+    };
+    for (let r = 0; r < runs.n; r += 1) {
+      point(runs.start[r]!);
+      if (index) gl.drawElementsInstanced(GL_TRIANGLES, corners, type, 0, runs.count[r]!);
+      else gl.drawArraysInstanced(GL_TRIANGLES, 0, corners, runs.count[r]!);
+      this.info!.update(corners, GL_TRIANGLES, runs.count[r]!);
+    }
+    // three believes they point at the start: put them back.
+    point(0);
+  }
+
+  // --- the registry --------------------------------------------------------
+
+  /** First sight of a scene: listen everywhere, and queue every mesh to be filed. */
+  private adopt(scene: Scene): void {
+    this.scene = scene;
+    this.readRoots();
+    this.listenUnder(scene);
+  }
+
+  private readRoots(): void {
+    const roots = this.roots();
+    for (const sweep of roots.sweeps) {
+      if (this.sweeps.has(sweep.root)) continue;
+      const box = new Box3().setFromObject(sweep.within ?? sweep.root);
+      if (box.isEmpty()) continue;
+      box.expandByScalar(sweep.reach ?? 0);
+      this.sweeps.set(sweep.root, new Sweep(sweep.name, box));
+    }
+    for (const roamer of roots.roamers) if (!this.roamers.has(roamer.root)) this.roamers.set(roamer.root, new Roamer(roamer.name, roamer.root, roamer.radius));
+    for (const left of roots.leftToThree) this.lefts.set(left.root, left.name);
+  }
+
+  /** Listens on `root` and everything under it, and queues its meshes. */
+  private listenUnder(root: Object3D): void {
+    root.traverse((node) => {
+      if (!node.hasEventListener('childadded', this.listener as never)) {
+        node.addEventListener('childadded', this.listener as never);
+        node.addEventListener('childremoved', this.listener as never);
+      }
+      if ((node as Mesh).isMesh && (node as Recorded)[RECORD] === undefined) this.queue.push(node);
+    });
+  }
+
+  private heard(event: { type: string; child?: Object3D | null }): void {
+    const child = event.child;
+    if (!child) return;
+    this.last.heard += 1;
+    if (event.type === 'childadded') {
+      // Only what is now under this culler's scene.
+      let top: Object3D = child;
+      while (top.parent) top = top.parent;
+      if (top !== this.scene) return;
+      // The declarations are read again before the next filing, once, not
+      // per child: a ride boarding adds a thousand at a time.
+      this.rootsStale = true;
+      this.listenUnder(child);
+    } else if (event.type === 'childremoved') {
+      child.traverse((node) => this.unfile(node));
+    }
+  }
+
+  /** Decides what each queued mesh is, and files the static ones, until the budget is spent. */
+  private fileQueued(budgetMs: number): void {
+    const t0 = performance.now();
+    let filed = false;
+    if (this.rootsStale && this.queue.length > 0) {
+      this.rootsStale = false;
+      this.readRoots();
+    }
+    while (this.queue.length > 0 || this.refileQueue.size > 0) {
+      if (performance.now() - t0 > budgetMs) break;
+      const refile = this.refileQueue.values().next();
+      if (!refile.done) {
+        this.refileQueue.delete(refile.value);
+        this.fileRecord(refile.value);
+        filed = true;
+        continue;
+      }
+      const node = this.queue.pop()!;
+      if ((node as Recorded)[RECORD] !== undefined || !this.inScene(node)) continue;
+      this.classify(node as Mesh);
+      filed = true;
+    }
+    if (this.queue.length === 0 && this.refileQueue.size === 0) this.built = true;
+    if (filed) {
+      this.squares.settle();
+      this.content += 1;
+    }
+  }
+
+  private inScene(node: Object3D): boolean {
+    let top: Object3D = node;
+    while (top.parent) top = top.parent;
+    return top === this.scene;
+  }
+
+  /** The nearest declared root above a node, and what it was declared as. */
+  private declaredFor(node: Object3D): Drawn | null {
+    for (let at: Object3D | null = node; at; at = at.parent) {
+      const sweep = this.sweeps.get(at);
+      if (sweep) return new SweepMember(sweep);
+      const roamer = this.roamers.get(at);
+      if (roamer) return new RoamerMember(roamer);
+      const left = this.lefts.get(at);
+      if (left !== undefined) return new Left(`three:${left}`);
+      // Marked where it is made: see `CULLS_ITSELF`.
+      const marked: unknown = at.userData[CULLS_ITSELF];
+      if (typeof marked === 'string') return new Left(`three:${marked}`);
+    }
+    return null;
+  }
+
+  private classify(mesh: Mesh): void {
+    const declared = this.declaredFor(mesh);
+    if (declared) {
+      (mesh as Recorded)[RECORD] = declared;
+      return;
+    }
+    const rule = leftByRule(mesh);
+    if (rule !== null) {
+      (mesh as Recorded)[RECORD] = new Left(`three:${rule}`);
+      return;
+    }
+    const record = (mesh as InstancedMesh).isInstancedMesh ? new FiledInstances(mesh as InstancedMesh) : new FiledTriangles(mesh);
+    this.fileRecord(record);
+  }
+
+  private fileRecord(record: Filed): void {
+    if (record.dead) return;
+    const before = record.cells.n;
+    record.file(this.squares);
+    this.last.cells += record.cells.n - before;
+    (record.mesh as Recorded)[RECORD] = record;
+    this.last.filed += record.content === 1 ? 1 : 0;
+    if (record instanceof FiledTriangles && record.sorted && record.content === 1) this.last.sorted += 1;
+    if (record instanceof FiledInstances) this.instancedRecords.add(record);
+    const node = hingeOf(record.mesh);
+    const previous = this.hingeOfRecord.get(record);
+    if (previous && previous.node !== node) {
+      previous.records.delete(record);
+      if (previous.records.size === 0) this.hinges.delete(previous.node);
+      this.hingeOfRecord.delete(record);
+    }
+    if (node !== null) {
+      let hinge = this.hinges.get(node);
+      if (hinge === undefined) {
+        hinge = { node, world: new Float64Array(node.matrixWorld.elements), records: new Set() };
+        this.hinges.set(node, hinge);
+      }
+      hinge.records.add(record);
+      this.hingeOfRecord.set(record, hinge);
+    }
+  }
+
+  /** A record whose mesh changed under it is filed again next frame — or, once it has changed often, left to three. */
+  refile(record: Filed): void {
+    if (this.refileQueue.has(record)) return;
+    record.refiles += 1;
+    if (record.refiles > REFILES_BEFORE_DEMOTION) {
+      this.demote(record, 'changes');
+      return;
+    }
+    this.refileQueue.add(record);
+  }
+
+  private demote(record: Filed, why: string): void {
+    record.dead = true;
+    (record.mesh as Recorded)[RECORD] = new Left(`moving:${why}`);
+    this.forget(record);
+    this.content += 1;
+  }
+
+  private forget(record: Filed): void {
+    this.last.cells -= record.cells.n;
+    this.refileQueue.delete(record);
+    this.instancedRecords.delete(record as FiledInstances);
+    const hinge = this.hingeOfRecord.get(record);
+    if (hinge) {
+      hinge.records.delete(record);
+      if (hinge.records.size === 0) this.hinges.delete(hinge.node);
+      this.hingeOfRecord.delete(record);
+    }
+  }
+
+  private unfile(node: Object3D): void {
+    const record = (node as Recorded)[RECORD];
+    if (record === undefined) return;
+    delete (node as Recorded)[RECORD];
+    if (record instanceof Filed) {
+      record.dead = true;
+      this.forget(record);
+    }
+    this.content += 1;
+  }
+
+  /**
+   * **Movement, caught at its hinges** — not polled per mesh. Every filed
+   * mesh hangs from one hinge (see the note on the class); a hinge whose
+   * world matrix changed has moved everything under it, which is handed back
+   * to three. Instanced meshes are also asked whether their instances
+   * changed (a felled bush), and filed again if so.
+   */
+  private watch(): void {
+    for (const hinge of this.hinges.values()) {
+      const e = hinge.node.matrixWorld.elements;
+      const w = hinge.world;
+      if (e[12] === w[12] && e[13] === w[13] && e[14] === w[14] && e[0] === w[0] && e[5] === w[5] && e[10] === w[10] && e[1] === w[1] && e[2] === w[2] && e[4] === w[4] && e[6] === w[6] && e[8] === w[8] && e[9] === w[9]) continue;
+      for (const record of [...hinge.records]) {
+        this.demote(record, 'moved');
+        this.last.moved += 1;
+      }
+    }
+    for (const record of this.instancedRecords) if (record.changed()) this.refile(record);
+  }
+
+  // --- for checks ----------------------------------------------------------
+
+  /** What every drawn mesh under `root` is to the culler — the registry, read back. */
+  census(root: Object3D): Map<Object3D, CullClass> {
+    const out = new Map<Object3D, CullClass>();
+    root.traverse((node) => {
+      if (!(node as Mesh).isMesh && !(node as { isPoints?: boolean }).isPoints && !(node as { isLine?: boolean }).isLine && !(node as { isSprite?: boolean }).isSprite) return;
+      const record = (node as Recorded)[RECORD];
+      if (record !== undefined) out.set(node, record.cls);
+      else if (!(node as Mesh).isMesh) out.set(node, 'three:not a mesh');
+      else out.set(node, this.queue.includes(node) ? 'undecided:queued' : 'undecided:never heard of');
+    });
+    return out;
+  }
+
+  /**
+   * What the main pass will draw of `object`, for a check that audits the
+   * frame as drawn (`check:cull-audit`): `whole`, `none`, or ranges — of
+   * instances, or of corners of `index` (the sorted one if it has one), or of
+   * vertices. Only between {@link apply} and {@link restore}.
+   */
+  plannedDraw(object: Object3D):
+    | { readonly kind: 'whole' }
+    | { readonly kind: 'none' }
+    | { readonly kind: 'instances' | 'corners'; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
+    const record = (object as Recorded)[RECORD];
+    if (!this.armed || record === undefined) return { kind: 'whole' };
+    if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? { kind: 'whole' } : { kind: 'none' };
+    if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : { kind: 'whole' };
+    if (!(record instanceof Filed) || record.dead) return { kind: 'whole' };
+    const material = (object as Mesh).material as Material;
+    if (record instanceof FiledTriangles && record.sorted && material.transparent) return { kind: 'whole' };
+    const runs = record.runsFor(this, this.mainView);
+    if (runs.n === 0) return { kind: 'none' };
+    if (record instanceof FiledInstances) return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n };
+    return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
+  }
+}
+
+/** Her, her parade and the rainbow outlines: Game's, not the world's. */
+export interface CullRootsOfGame {
+  readonly player: Object3D;
+  readonly parade: Object3D;
+  readonly highlights: Object3D;
+}
+
+/**
+ * **What moves, and how** — the one list of the park's movers the culler is
+ * told about. Everything else static is filed into squares. A filed mesh
+ * found moving is handed back to three and named by `check:cull-audit`,
+ * which is how this list learns of a new one. Found the way
+ * `parkStatics.ts` finds them: through the world's own objects, and the names
+ * their builders give them.
+ */
+export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
+  const sweeps: { name: string; root: Object3D; within?: Object3D; reach?: number }[] = [];
+  const roamers: { name: string; root: Object3D; radius: number }[] = [];
+  const leftToThree: { name: string; root: Object3D }[] = [];
+  /** Every node under `root` with this name (a builder's name is not always unique: two trains, two smokes). */
+  const named = (root: Object3D, name: string | RegExp): Object3D[] => {
+    const found: Object3D[] = [];
+    root.traverse((node) => {
+      if (typeof name === 'string' ? node.name === name : name.test(node.name)) found.push(node);
+    });
+    return found;
+  };
+
+  // Fixed areas: everything that moves inside them stays inside them.
+  for (const ferris of named(world.anchorPlots.getGroup('ferrisWheel'), 'prop.ferrisWheel')) sweeps.push({ name: 'ferris wheel', root: ferris, reach: 2 });
+  const dodgemsPlot = world.anchorPlots.getGroup('dodgems');
+  for (const dodgems of named(dodgemsPlot, 'dodgems:ride')) sweeps.push({ name: 'dodgems', root: dodgems, within: dodgemsPlot, reach: 1 });
+  for (const ballPit of named(world.anchorPlots.getGroup('ballPit'), 'ball-pit')) sweeps.push({ name: 'ball pit', root: ballPit, reach: 1 });
+  for (const head of named(world.anchorPlots.getGroup('reptileHouse'), 'the-reptile-house-outside')) sweeps.push({ name: 'reptile house', root: head, reach: 2 });
+  sweeps.push({ name: 'fountain', root: world.fountain.group, reach: 1 });
+  sweeps.push({ name: 'face paint', root: world.facePaintStall.group, reach: 1 });
+  for (const sign of named(world.entrance.group, 'welcome-sign')) sweeps.push({ name: 'welcome sign', root: sign, reach: 1 });
+  // Each booth's flags flutter, and the spooky house's ghosts float, inside the booth.
+  for (const booth of world.stalls.group.children) if (booth.name.startsWith('stall:')) sweeps.push({ name: 'booth', root: booth, reach: 2 });
+
+  // Roamers: each car on its loop, the balloon, her, each animal of her parade.
+  for (const car of named(world.train.group, /^train-(locomotive|carriage-\d+)$/)) roamers.push({ name: 'train', root: car, radius: 8 });
+  for (const cart of named(world.railRace.group, 'railRace:cart')) roamers.push({ name: 'rail race cart', root: cart, radius: 4 });
+  for (const car of named(world.coaster.group, /^skyCruiser-cart/)) roamers.push({ name: 'sky cruiser car', root: car, radius: 4 });
+  if (world.balloon) roamers.push({ name: 'balloon', root: world.balloon.group, radius: 12 });
+  roamers.push({ name: 'her', root: game.player, radius: 3 });
+  for (const animal of game.parade.children) roamers.push({ name: 'parade', root: animal, radius: 2 });
+
+  // The crowd culls and packs its own children; the living flowers grow,
+  // and come back somewhere else when picked, keeping their own live bound;
+  // puffs and confetti are spawned, flown and dropped every frame, and so are
+  // the rainbow outlines round whatever she is near. The ferris ride flies a
+  // whole sky show of its own round her, built when she boards.
+  leftToThree.push({ name: 'crowd', root: world.npcs.group });
+  leftToThree.push({ name: 'flowers grow and move', root: world.flowers.group });
+  for (const smoke of named(world.train.group, 'train-smoke')) leftToThree.push({ name: 'particles', root: smoke });
+  for (const confetti of named(world.railRace.group, 'railracer:confetti')) leftToThree.push({ name: 'particles', root: confetti });
+  leftToThree.push({ name: 'highlights', root: game.highlights });
+  leftToThree.push({ name: 'ferris ride', root: world.ferrisWheel.group });
+  return { sweeps, roamers, leftToThree };
+}

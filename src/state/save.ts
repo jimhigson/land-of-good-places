@@ -43,9 +43,12 @@ import {
   CUTE_PLACEMENTS,
   FLOWER_COLOURS,
   GAME_MODES,
+  GLASSES_FRAME_COLOURS,
   GLASSES_KINDS,
+  GLASSES_LENS_COLOURS,
   HAIR_STYLES,
   INVENTORY_KINDS,
+  PET_GARMENT_SLOTS,
   SHOE_KINDS,
   type BackpackKind,
   type CharacterKind,
@@ -53,14 +56,23 @@ import {
   type FacePaintId,
   type GameMode,
   type GameTime,
+  type GlassesFrameColour,
   type GlassesKind,
+  type GlassesLensColour,
   type HairStyle,
   type InventoryItem,
+  type PetOutfit,
   type ShoeKind,
 } from './types';
+import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
-/** The one and only key the game writes. */
-export const SAVE_KEY = 'lgp:save';
+/**
+ * Slot 1's key — the one key the single save always had. Every slot's key
+ * comes from `saveKeyFor` in `./slots`, which owns them all; this is kept for
+ * the checks and tests that write a save straight into a fresh profile, whose
+ * slot is slot 1.
+ */
+export { SAVE_KEY } from './slots';
 
 /**
  * The schema version.
@@ -113,9 +125,28 @@ export interface SavedPlace {
   /** Yaw, in radians — which way she was looking. */
   readonly facing: number;
   /**
-   * The park this position was measured in — the park file's digest
-   * (`parkStamp`). A position is only restored into the same park; one with no
-   * stamp predates the stamp and is not restored.
+   * **The park this position was measured in** — its seed, `PARK_SEED_ASKED`.
+   * A garden position is restored only into the same seed's park; an indoor
+   * one (a hotel room, a castle deck) is the same room in every park, and is
+   * restored whatever the seed.
+   *
+   * Absent on every save written before 20 Dec 2026, which is read as "this
+   * profile's own park" — the seed is remembered beside the save
+   * (`parkSeedPool.ts`), and a profile whose park was retired is caught there
+   * (`parkChangedUnderSave`). That reading *is* the migration: the place is
+   * kept, not thrown away.
+   */
+  readonly seed?: number;
+  /**
+   * The park file's digest (`parkStamp`) when the position was written —
+   * **informational only since 20 Dec 2026.** It used to gate the restore
+   * ("only into the same park"), and because the stamp hashes the whole park
+   * source closure — 700-odd files, render code and the lockfile included —
+   * it changed on 27 of 30 deploys, so an update put her back at the gate
+   * almost every time (Jim: *"it abruptly takes the player to a random
+   * starting spot again"*). What the gate guarded against — an old spot now
+   * inside a new collider — is the put-down rule's job, and every restore goes
+   * through it (`Game.restorePlace`, `world/dismount.ts`).
    */
   readonly park?: string;
 }
@@ -139,6 +170,12 @@ export interface SavedFlags {
    * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
    */
   readonly keebKerbReached?: number;
+  /**
+   * The Reptile House's hidden babies she has found, by index (0–4) —
+   * `saveFlags.reptileBabiesFound`. Absent means none. Saved because a find
+   * that a reload forgets is a find that "didn't count" (Jim, 24 Dec 2026).
+   */
+  readonly reptileBabiesFound?: readonly number[];
 }
 
 /**
@@ -192,6 +229,13 @@ export interface SavedPlayer {
   readonly shoeColour?: number;
   /** `null` ("no glasses") is a real answer here too — read like `facePaint`. */
   readonly glassesKind?: GlassesKind | null;
+  /**
+   * Absent on every save written before the glasses could be recoloured (21 Dec
+   * 2026), and on any naming a colour since retired — read as her kind's own
+   * (`defaultGlassesColours`), so an old pair comes back looking as it did.
+   */
+  readonly glassesFrameColour?: GlassesFrameColour;
+  readonly glassesLensColour?: GlassesLensColour;
   /** Absent on every save written before wheelchairs — read as `false`. */
   readonly wheelchair?: boolean;
   readonly health?: number;
@@ -351,8 +395,9 @@ export function isSessionUnsavable(): boolean {
 }
 
 /**
- * Writes the save. Returns false if storage refused it (full, disabled, or
- * private mode), which nothing needs to act on — the next tick tries again.
+ * Writes the save — **into this page's slot and no other** (`activeSlot`, see
+ * `./slots`) — and marks that slot as the last played. Returns false if storage refused it (full, disabled, or private
+ * mode), which nothing needs to act on — the next tick tries again.
  *
  * Also returns false, permanently, once {@link makeSessionUnsavable} has been
  * called — a debug URL has put something in this session that must never
@@ -361,7 +406,13 @@ export function isSessionUnsavable(): boolean {
 export function writeSave(file: SaveFile): boolean {
   if (sessionUnsavable) return false;
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(file));
+    const slot = activeSlot();
+    window.localStorage.setItem(saveKeyFor(slot), JSON.stringify(file));
+    // The slot written last is the slot played last: the one the picker marks
+    // and a deep link plays. Recorded here, at the one place the game writes,
+    // so "last played" can never name a different game from the newest save —
+    // not even when two tabs are each playing one.
+    window.localStorage.setItem(ACTIVE_SLOT_KEY, String(slot));
     return true;
   } catch {
     // A full quota or a disabled store is not something the park can fix, and
@@ -370,10 +421,13 @@ export function writeSave(file: SaveFile): boolean {
   }
 }
 
-/** Throws the save away — what "start again" does before character creation. */
-export function clearSave(): void {
+/**
+ * Throws a slot's save away — this page's, unless another is named: what a new
+ * game does before character creation, and what deleting a slot does.
+ */
+export function clearSave(slot: SaveSlot = activeSlot()): void {
   try {
-    window.localStorage.removeItem(SAVE_KEY);
+    window.localStorage.removeItem(saveKeyFor(slot));
   } catch {
     // Same as above. A save we cannot delete is a save the fresh game will
     // overwrite within five seconds anyway.
@@ -383,15 +437,16 @@ export function clearSave(): void {
 // --------------------------------------------------------------- reading
 
 /**
- * Reads the save, or `null` for "there isn't a usable one".
+ * Reads a slot's save — this page's, unless another is named — or `null` for
+ * "there isn't a usable one".
  *
  * Never throws. See the file comment for what `null` covers and why it is the
  * ordinary answer rather than an error.
  */
-export function loadSave(): SaveFile | null {
+export function loadSave(slot: SaveSlot = activeSlot()): SaveFile | null {
   let raw: string | null;
   try {
-    raw = window.localStorage.getItem(SAVE_KEY);
+    raw = window.localStorage.getItem(saveKeyFor(slot));
   } catch {
     return null;
   }
@@ -407,6 +462,21 @@ export function loadSave(): SaveFile | null {
   const migrated = migrate(parsed);
   if (migrated === null) return null;
   return readSaveFile(migrated);
+}
+
+/**
+ * A save there is a game in: one whose character was made. A save from before
+ * the character creator existed, or one where a new game was begun and the tab
+ * closed mid-creation, has everything except a character — there is nothing to
+ * offer to carry on, so it counts as an empty slot.
+ */
+export function playableSave(save: SaveFile | null): SaveFile | null {
+  return save?.flags.createdCharacter ? save : null;
+}
+
+/** Every slot, in order, with its game or `null` for an empty one. */
+export function loadSlots(): readonly { readonly slot: SaveSlot; readonly save: SaveFile | null }[] {
+  return SAVE_SLOTS.map((slot) => ({ slot, save: playableSave(loadSave(slot)) }));
 }
 
 /**
@@ -510,6 +580,8 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shoeKind', readMember(value['shoeKind'], SHOE_KINDS));
   put(player, 'shoeColour', readColour(value['shoeColour']));
   put(player, 'glassesKind', readNullableMember(value['glassesKind'], GLASSES_KINDS));
+  put(player, 'glassesFrameColour', readMember(value['glassesFrameColour'], GLASSES_FRAME_COLOURS));
+  put(player, 'glassesLensColour', readMember(value['glassesLensColour'], GLASSES_LENS_COLOURS));
   put(player, 'wheelchair', readBoolean(value['wheelchair']));
   put(player, 'health', readNumber(value['health']));
   put(player, 'maxHealth', readNumber(value['maxHealth']));
@@ -603,7 +675,29 @@ function readInventoryItem(value: unknown): InventoryItem | null {
   // only a picked flower has one at all.
   const flowerColour = readMember(value['flowerColour'], FLOWER_COLOURS);
   if (flowerColour !== undefined) item.flowerColour = flowerColour;
+  const outfit = readOutfit(value['outfit']);
+  if (outfit) item.outfit = outfit;
   return item;
+}
+
+/**
+ * A pet's chosen clothes, or `undefined` for none — which is what every save
+ * written before the pets' wardrobe reads as, with no version bump: a field
+ * that is not there is a pet that has not chosen yet. Only the four slots, and
+ * only string ids; whether an id is still a garment the game draws is the art
+ * layer's question, asked when it is drawn.
+ */
+function readOutfit(value: unknown): PetOutfit | undefined {
+  if (!isRecord(value)) return undefined;
+  const outfit: PetOutfit = {};
+  let any = false;
+  for (const slot of PET_GARMENT_SLOTS) {
+    const id = readString(value[slot]);
+    if (id === undefined) continue;
+    outfit[slot] = id;
+    any = true;
+  }
+  return any ? outfit : undefined;
 }
 
 /**
@@ -649,7 +743,16 @@ function readPlace(value: unknown): SavedPlace | undefined {
     return undefined;
   }
   const park = readString(value['park']);
-  return { space, x, y, z, facing: facing ?? 0, ...(park === undefined ? {} : { park }) };
+  const seed = readNumber(value['seed']);
+  return {
+    space,
+    x,
+    y,
+    z,
+    facing: facing ?? 0,
+    ...(seed === undefined || !Number.isInteger(seed) ? {} : { seed }),
+    ...(park === undefined ? {} : { park }),
+  };
 }
 
 function readFlags(value: unknown): SavedFlags {
@@ -662,6 +765,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
+  put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
   return flags;
 }
 
@@ -707,6 +811,12 @@ function readColour(value: unknown): number | undefined {
   const n = readNumber(value);
   if (n === undefined || !Number.isInteger(n) || n < 0 || n > 0xffffff) return undefined;
   return n;
+}
+
+/** A list of small whole numbers (indices), or nothing: anything else in it is dropped. */
+function readIndexList(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0);
 }
 
 function readBoolean(value: unknown): boolean | undefined {

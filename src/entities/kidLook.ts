@@ -1,0 +1,110 @@
+import { createKid, type KidHandle } from '../art/models/kid';
+import type { FacePaintDesign } from '../art/style/faces';
+import type { BackpackKind, GameState, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
+import { dressKid, isFacePaintDesign } from './kidDressing';
+
+/**
+ * **How she looks** — the player in the store, reduced to what the kid model
+ * needs, down to what she is wearing today: face paint, hat, glasses and the
+ * keyring on her bag (`entities/kidDressing.ts`).
+ *
+ * One owner for every still picture of her: the library's picture books draw
+ * the girl reading with it (`world/library/reader/pagePictures.ts`, where it
+ * was born as `ReaderLook`), and the save-slot picker draws each slot's
+ * character with it (`ui/thingIcon.ts`'s `kid` picture).
+ */
+export interface KidLook {
+  readonly skin: number;
+  readonly hair: number;
+  readonly hairStyle: HairStyle;
+  readonly outfit: number;
+  readonly outfitArms: number;
+  readonly eye: number;
+  readonly backpackKind: BackpackKind;
+  readonly backpackColour: number;
+  readonly shoeKind: ShoeKind;
+  readonly shoe: number;
+  readonly glasses: GlassesKind | null;
+  /** Her glasses' frame colour — kept, like the save keeps it, while she wears none. */
+  readonly glassesFrame: GlassesFrameColour;
+  /** Her lenses' tint. */
+  readonly glassesLens: GlassesLensColour;
+  readonly facePaint: FacePaintDesign | null;
+  /** The worn hat's catalogue id, or `''`. */
+  readonly hatId: string;
+  /** The worn keyring's catalogue id, or `''`. */
+  readonly keychainId: string;
+}
+
+/** A stable string for a look, so a cached picture of her is redrawn when she changes. */
+export function kidLookKey(look: KidLook): string {
+  return [
+    look.skin,
+    look.hair,
+    look.hairStyle,
+    look.outfit,
+    look.outfitArms,
+    look.eye,
+    look.backpackKind,
+    look.backpackColour,
+    look.shoeKind,
+    look.shoe,
+    look.glasses ?? '-',
+    look.glassesFrame,
+    look.glassesLens,
+    look.facePaint ?? '-',
+    look.hatId || '-',
+    look.keychainId || '-',
+  ].join(':');
+}
+
+/** Her look in `state` — the store's player, or a save read through `stateFromSave`. */
+export function kidLookOf(state: Readonly<GameState>): KidLook {
+  const player = state.player;
+  /** A worn item's catalogue id, or `''` — the same lookup `WornHat` and `WornKeychain` make. */
+  const worn = (uid: string | null): string =>
+    (uid === null ? undefined : state.inventory.find((item) => item.uid === uid)?.id) ?? '';
+  return {
+    skin: player.skinColour,
+    hair: player.hairColour,
+    hairStyle: player.hairStyle,
+    outfit: player.outfitColour,
+    outfitArms: player.outfitArmsColour,
+    eye: player.eyeColour,
+    backpackKind: player.backpackKind,
+    backpackColour: player.backpackColour,
+    shoeKind: player.shoeKind,
+    shoe: player.shoeColour,
+    glasses: player.glassesKind,
+    glassesFrame: player.glassesFrameColour,
+    glassesLens: player.glassesLensColour,
+    facePaint: isFacePaintDesign(player.facePaint) ? player.facePaint : null,
+    hatId: worn(state.wornHatUid),
+    keychainId: worn(state.wornKeychainUid),
+  };
+}
+
+/** A fresh kid built and dressed as `look`, standing still. */
+export function createKidWithLook(look: KidLook): KidHandle {
+  const kid = createKid({
+    skin: look.skin,
+    hair: look.hair,
+    hairStyle: look.hairStyle,
+    outfit: look.outfit,
+    outfitArms: look.outfitArms,
+    eyeColour: look.eye,
+    backpackKind: look.backpackKind,
+    backpackColour: look.backpackColour,
+    shoeKind: look.shoeKind,
+    shoe: look.shoe,
+  });
+  dressKid(kid, {
+    facePaint: look.facePaint,
+    hatId: look.hatId,
+    glasses: look.glasses,
+    glassesFrame: look.glassesFrame,
+    glassesLens: look.glassesLens,
+    keychainId: look.keychainId,
+  });
+  return kid;
+}

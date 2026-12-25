@@ -1,23 +1,12 @@
-import {
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Mesh,
-  MeshToonMaterial,
-  Quaternion,
-  SphereGeometry,
-  Vector3,
-  type Object3D,
-  type Skeleton,
-  type SkinnedMesh,
-} from 'three';
+import { Group, type Object3D, type Skeleton, type SkinnedMesh } from 'three';
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
-import { addOutline, decal, disposeTree, markShared, showMap, solid, toonMaterial } from '../style/materials';
-import { sharedFacePatch } from '../style/sharedFace';
-import { paintFace, type Expression, type FacePaintOptions } from '../style/faces';
-import { applyWalk, blob, type CreatureHandle } from '../style/asset';
+import { addOutline, addOutlineOf, disposeTree, inkTint, markShared, showMap, toonMaterial } from '../style/materials';
+import { sharedBakedFace } from '../style/sharedFace';
+import { addPetAttachPoints, petEmpty, petMesh, petOutlineGeometry, petPart } from './petAsset';
+import { paintFaceOnFill, type Expression, type FacePaintOptions } from '../style/faces';
+import { applyWalk, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
 import { createRipika } from './ripika';
 import type { KeebKerbExpression } from '../../minigames/keebKerb/figure';
@@ -31,10 +20,14 @@ import type * as FigureKit from '../../minigames/keebKerb/figureKit';
  * The little pets in the sticker & pet shop's pen — and, once the parade exists
  * (build step 5), the ones that trot along behind you.
  *
- * They are deliberately blob-creatures rather than full rigs: two squashed
- * spheres, a pair of ears and a tail. At 0.5 m tall on a shop counter that is
- * all the detail the camera can resolve, and it keeps a pen of three pets down
- * to the draw calls of a single hero character.
+ * The bunny, the kitten and the mouse are **authored meshes** (Jim, 20 Dec
+ * 2026: *"Model it all as real model meshes"*): one fused plush body with
+ * arms, feet and a cream belly cut into its surface, one head with the face
+ * in its own texture, and each kind's own ears and tail —
+ * `art/blend/pets_build.py`, read by `petAsset.ts`. They share the body and
+ * the head, so one set of clothes fits all three. They are still not rigs: a
+ * pet trots by bobbing its whole body (`applyWalk`), which at this size is all
+ * the camera can resolve.
  *
  * They implement {@link CreatureHandle} in full, so the parade can drive them
  * with the same code it drives RiPika with. There is no follow or AI logic in
@@ -70,15 +63,25 @@ export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb'];
  */
 type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb'>;
 
+/**
+ * A critter's colours, and its name. Its **shape** is the Artist's
+ * (`art/blend/pets_constants.py`): the shared `critter-body` and
+ * `critter-head`, and its own `<kind>-ears`, `<kind>-ears-inner` and
+ * `<kind>-tail` nodes in `pets.glb`.
+ */
 interface PetRecipe {
   readonly fur: number;
   readonly belly: number;
+  /** The pink inside each ear. */
   readonly ear: number;
-  /** Ear size and lean: a bunny's tower up, a kitten's are little triangles. */
-  readonly earScale: readonly [number, number, number];
-  readonly earLift: number;
-  readonly earTilt: number;
-  readonly tail: 'puff' | 'long';
+  readonly tail: number;
+  /**
+   * Whether the ears are faceted (the kitten's flat-faced triangles, #988)
+   * rather than cupped leaves with a pink panel cut into them: the kitten's
+   * hull is of the fur alone, as approved; a leaf ear's is of fur and pink
+   * together (`petOutlineGeometry`).
+   */
+  readonly facetedEars: boolean;
   readonly displayName: string;
 }
 
@@ -87,33 +90,50 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     fur: PALETTE.blossomWhite,
     belly: ART.cream,
     ear: PALETTE.blossomPink,
-    earScale: [0.42, 1.45, 0.5],
-    earLift: 0.22,
-    earTilt: 0.16,
-    tail: 'puff',
+    tail: ART.cream,
+    facetedEars: false,
     displayName: 'Bunny',
   },
   kitten: {
     fur: ART.corgiTan,
     belly: ART.cream,
     ear: PALETTE.cheek,
-    earScale: [0.6, 0.75, 0.4],
-    earLift: 0.13,
-    earTilt: 0.3,
-    tail: 'long',
+    tail: ART.corgiTan,
+    facetedEars: true,
     displayName: 'Kitten',
   },
   mouse: {
     fur: PALETTE.markerLilac,
     belly: ART.cream,
     ear: PALETTE.blossomPink,
-    earScale: [0.85, 0.85, 0.28],
-    earLift: 0.14,
-    earTilt: 0.42,
-    tail: 'long',
+    tail: PALETTE.blossomPink,
+    facetedEars: false,
     displayName: 'Mouse',
   },
 };
+
+/**
+ * The critters' face, painted into the head's own texture on each kind's fur.
+ * The old shared patch's paint, so the eyes, mouth and blush are where they
+ * always were; where on the head that window sits is the Artist's
+ * (`CRITTER_FACE_SPREAD`/`CRITTER_FACE_TILT`), unwrapped into the head's UVs.
+ */
+export const CRITTER_FACE: FacePaintOptions = {
+  size: 256,
+  eyeY: 0.47,
+  eyeGap: 0.42,
+  eyeW: 0.125,
+  eyeH: 0.16,
+  mouth: 'cat',
+  mouthW: 0.06,
+  mouthDrop: 0.19,
+  blush: ART.blush,
+  blushStyle: 'soft',
+  blushR: 0.085,
+};
+
+/** Ink outline widths, in the pet's own metres (ART_DIRECTION §2: 0.010–0.014 on small creatures). */
+const CRITTER_OUTLINE = { body: 0.011, head: 0.012, ears: 0.011, tail: 0.009 } as const;
 
 export interface PetHandle extends CreatureHandle {
   readonly kind: PetKind;
@@ -240,7 +260,18 @@ export function createPet(kind: PetKind): PetHandle {
     return { ...createKeebKerbPet(), kind: 'keebKerb', displayName: KEEB_KERB_DISPLAY_NAME };
   }
 
-  const recipe = RECIPES[kind];
+  return createCritter(kind, RECIPES[kind]);
+}
+
+/**
+ * A bunny, a kitten or a mouse, from the Artist's meshes (`petAsset.ts`).
+ *
+ * Built in the pet's own metres and stood up to {@link PET_RENDER_HEIGHT} by
+ * the sizer, ears and all, exactly as the primitive pets were — the meshes
+ * kept their proportions, so nothing measured off a pet (its bed, its slide
+ * seat, Keeb-Kerb's width cap) learns anything new.
+ */
+function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   const root = new Group();
   root.name = `pet.${kind}`;
   const body = new Group();
@@ -248,73 +279,43 @@ export function createPet(kind: PetKind): PetHandle {
 
   const furMat = toonMaterial(recipe.fur);
 
-  const torso = blob(0.16, furMat, [1, 0.86, 1.02], 20);
-  torso.position.y = 0.15;
+  const torso = petMesh('critter-body', furMat);
   body.add(torso);
-  addOutline(torso, 0.011);
+  // The belly is cut into the same surface as the fur, edge to edge, so the
+  // ink goes round the whole of it: a hull of the fur alone would show its cut
+  // edge as a ragged line under her tummy.
+  addOutlineOf(torso, petOutlineGeometry('critter-body', 'critter-belly'), CRITTER_OUTLINE.body);
+  body.add(petMesh('critter-belly', toonMaterial(recipe.belly)));
 
-  const tummy = decal(blob(0.1, toonMaterial(recipe.belly), [1, 0.86, 0.5], 12));
-  tummy.position.set(0, 0.14, 0.115);
-  body.add(tummy);
+  const tail = petMesh(`${kind}-tail`, toonMaterial(recipe.tail));
+  body.add(tail);
+  addOutline(tail, CRITTER_OUTLINE.tail);
 
   const head = new Group();
-  head.position.y = 0.3;
+  head.name = `pet.${kind}.head`;
+  head.position.copy(petPart('critter-head').position);
   body.add(head);
 
-  const skullR = 0.155;
-  const skull = blob(skullR, furMat, [1, 0.94, 0.96], 22);
+  const skull = petMesh('critter-head', furMat);
+  const face = sharedBakedFace(`pet.${kind}`, recipe.fur, CRITTER_FACE);
+  face.applyTo(skull);
   head.add(skull);
-  addOutline(skull, 0.012);
+  // The face material is white under its texture, so the ink is the fur's.
+  addOutline(skull, CRITTER_OUTLINE.head, inkTint(recipe.fur));
 
-  // Both ears in one instanced mesh: identical geometry, mirrored placement.
-  const ears = new InstancedMesh(new SphereGeometry(0.09, 12, 9), toonMaterial(recipe.ear), 2);
+  // Ears catch shadow but cast none, as the primitive ears did: a thin cupped
+  // ear shadowing itself streaks with acne under the soft shadow map.
+  const ears = petMesh(`${kind}-ears`, furMat);
+  const inner = petMesh(`${kind}-ears-inner`, toonMaterial(recipe.ear));
   ears.castShadow = false;
-  ears.receiveShadow = true;
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const axis = new Vector3(0, 0, 1);
-  const scale = new Vector3(recipe.earScale[0], recipe.earScale[1], recipe.earScale[2]);
-  const position = new Vector3();
-  [-1, 1].forEach((side, index) => {
-    rotation.setFromAxisAngle(axis, -side * recipe.earTilt);
-    position.set(side * 0.09, 0.1 + recipe.earLift, -0.01);
-    matrix.compose(position, rotation, scale);
-    ears.setMatrixAt(index, matrix);
-  });
-  ears.instanceMatrix.needsUpdate = true;
-  head.add(ears);
-
-  const tail =
-    recipe.tail === 'puff'
-      ? blob(0.062, toonMaterial(recipe.belly), [1, 0.9, 0.9], 12)
-      : blob(0.038, furMat, [0.7, 0.7, 2.4], 12);
-  tail.position.set(0, recipe.tail === 'puff' ? 0.14 : 0.17, -0.18);
-  body.add(tail);
-
-  // One shared 256² face across every pet of every kind — see `sharedFace.ts`.
-  const face = sharedFacePatch('pet', {
-    radius: skullR,
-    size: 256,
-    spreadX: 1.8,
-    spreadY: 1.8,
-    tilt: 0.06,
-    eyeY: 0.47,
-    eyeGap: 0.42,
-    eyeW: 0.125,
-    eyeH: 0.16,
-    mouth: 'cat',
-    mouthW: 0.06,
-    mouthDrop: 0.19,
-    blush: ART.blush,
-    blushStyle: 'soft',
-    blushR: 0.085,
-  });
-  head.add(face.mesh);
-
-  const feet = solid(new Mesh(new SphereGeometry(0.055, 10, 8), furMat));
-  feet.position.set(0, 0.045, 0.09);
-  feet.scale.set(2.1, 0.7, 1.2);
-  body.add(feet);
+  inner.castShadow = false;
+  head.add(ears, inner);
+  // One hull round the fur and its pink, welded (petOutlineGeometry). The
+  // kitten's flat-faced ears keep the hull of the fur alone, exactly as
+  // approved (#988).
+  const earHull = recipe.facetedEars ? petOutlineGeometry(`${kind}-ears`) : petOutlineGeometry(`${kind}-ears`, `${kind}-ears-inner`);
+  addOutlineOf(ears, earHull, CRITTER_OUTLINE.ears, inkTint(recipe.fur));
+  addPetAttachPoints('critter', body, head);
 
   // Ears and all, now that they are on.
   sizeToStandard(sizer, body);
@@ -377,19 +378,26 @@ const PUFF_FUR = PALETTE.blossomPink;
 const PUFF_BELLY = PALETTE.stonePinkLight;
 const PUFF_CURL = ART.heartPink;
 
-/** The ball this whole creature is. Private: `hats.ts` used to import it and
- *  guess the ball's extent as `PUFF_BALL_RADIUS * 0.92` to work out where to
- *  sink the puff onto a head, which is how the hat ended up 30 mm off the
- *  crown. It measures the built body instead now, and needs neither of these. */
-const PUFF_BALL_RADIUS = 0.2;
-/** Where the ball's centre sits above the ground. */
-const PUFF_CENTRE_Y = 0.225;
+/**
+ * The puff's tummy, painted into her ball's face texture **under** the face
+ * (`FaceFillLayers.under`), in the face window's own fractions: a pale oval
+ * under her smile. It was a protruding decal, which sat over the lower half of
+ * her face in most moods (books QA, Oct 2026) and read as a bib; painted, it
+ * is part of the ball and her mouth is always on top of it.
+ */
+const PUFF_TUMMY = { x: 0.5, y: 0.845, rx: 0.27, ry: 0.13 } as const;
 
-/** Only `sharedFacePatch` (which builds the curved shell) wants these — plain
- *  `paintFace` calls (the extra singing texture) don't take a shape at all. */
-const PUFF_FACE_SHAPE = { spreadX: 1.9, spreadY: 1.9, tilt: 0.05 } as const;
+function paintPuffTummy(ctx: CanvasRenderingContext2D, size: number): void {
+  ctx.fillStyle = `#${PUFF_BELLY.toString(16).padStart(6, '0')}`;
+  ctx.beginPath();
+  ctx.ellipse(PUFF_TUMMY.x * size, PUFF_TUMMY.y * size, PUFF_TUMMY.rx * size, PUFF_TUMMY.ry * size, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
 
-const PUFF_FACE_PAINT: FacePaintOptions = {
+/** The ball's ink, thinner by the ball's scale: the hull is grown on the critter's head and scaled with it. */
+const PUFF_OUTLINE = { ball: 0.0094, curl: 0.0085, feet: 0.009 } as const;
+
+export const PUFF_FACE_PAINT: FacePaintOptions = {
   size: 256,
   eyeY: 0.46,
   eyeGap: 0.4,
@@ -405,25 +413,27 @@ const PUFF_FACE_PAINT: FacePaintOptions = {
 };
 
 /** Painted once and shared by every puff, pet or hat — see `paintFace` budget
- *  note in ART_DIRECTION.md §7 (under 40 canvas textures game-wide). */
-let puffSingingTexture: ReturnType<typeof paintFace> | null = null;
+ *  note in ART_DIRECTION.md §7 (under 40 canvas textures game-wide). On her
+ *  fur, with her tummy, like every other face she makes. */
+let puffSingingTexture: ReturnType<typeof paintFaceOnFill> | null = null;
 
 function puffSingingFace() {
   if (!puffSingingTexture) {
     puffSingingTexture = markShared(
-      paintFace({
-        ...PUFF_FACE_PAINT,
-        eyeStyle: 'archHappy',
-        mouth: 'oh',
-        mouthW: PUFF_FACE_PAINT.mouthW! * 1.25,
-      }),
+      paintFaceOnFill(
+        PUFF_FUR,
+        {
+          ...PUFF_FACE_PAINT,
+          eyeStyle: 'archHappy',
+          mouth: 'oh',
+          mouthW: PUFF_FACE_PAINT.mouthW! * 1.25,
+        },
+        paintPuffTummy,
+      ),
     );
   }
   return puffSingingTexture;
 }
-
-/** The puff's ball is a sphere squashed by this; its face patch is squashed the same way, so it rides the surface. */
-const PUFF_BALL_SQUASH = [1, 0.92, 1.04] as const;
 
 let puffInstanceCount = 0;
 
@@ -450,54 +460,32 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 
   const furMat = toonMaterial(PUFF_FUR);
 
-  const ball = blob(PUFF_BALL_RADIUS, furMat, [...PUFF_BALL_SQUASH], 24);
+  // The ball is the critter's head mesh, scaled to hers by the Artist's
+  // `puff-ball` empty (its centre and its scale): a squashed ball with soft
+  // cheeks, her face baked into its own texture with her tummy under it.
+  const ballPlace = petEmpty('puff-ball');
+  head.position.copy(ballPlace.position);
+  const ball = petMesh('critter-head', furMat);
+  ball.name = 'pet.puff-ball';
+  ball.scale.copy(ballPlace.scale);
+  const face = sharedBakedFace('pet.puff', PUFF_FUR, PUFF_FACE_PAINT, paintPuffTummy);
+  face.applyTo(ball);
   head.add(ball);
-  addOutline(ball, 0.012);
+  addOutline(ball, PUFF_OUTLINE.ball, inkTint(PUFF_FUR));
+  const faceMaterial = face.material;
 
-  // The tummy patch: lighter pastel pink, protruding past the ball's own
-  // surface (ART_DIRECTION.md §5 — a marking that sits flush reads as a
-  // starburst intersection, not a patch).
-  //
-  // Low on the ball, under the mouth (books QA, Oct 2026): at y −0.15R it
-  // covered the lower half of the face, so Trilla showed no eyes in most
-  // moods — measured on the chapter books' pictures and in the park alike.
-  const tummy = decal(
-    blob(PUFF_BALL_RADIUS * 0.62 * 0.85, toonMaterial(PUFF_BELLY), [1, 0.85, 0.45], 14),
-  );
-  tummy.position.set(0, -PUFF_BALL_RADIUS * 0.46, PUFF_BALL_RADIUS * 0.76);
-  head.add(tummy);
-
-  // The one asymmetric feature every head needs (ART_DIRECTION.md §4): a
-  // little curl of hair, off-centre and leaning, so the silhouette isn't a
-  // perfect circle.
-  const curl = blob(PUFF_BALL_RADIUS * 0.24, toonMaterial(PUFF_CURL), [0.65, 1.35, 0.65], 12);
-  curl.position.set(PUFF_BALL_RADIUS * 0.22, PUFF_BALL_RADIUS * 0.98, -PUFF_BALL_RADIUS * 0.12);
-  curl.rotation.z = -0.5;
-  curl.rotation.x = 0.25;
+  // The curl of hair on top, hinged at the ball's centre like the head parts.
+  const curl = petMesh('puff-curl', toonMaterial(PUFF_CURL));
+  curl.castShadow = false;
   head.add(curl);
-  addOutline(curl, 0.011);
-
-  const face = sharedFacePatch('pet.puff', {
-    radius: PUFF_BALL_RADIUS,
-    ...PUFF_FACE_SHAPE,
-    ...PUFF_FACE_PAINT,
-  });
-  // The patch is a sphere of the ball's radius; the ball is squashed by
-  // PUFF_BALL_SQUASH, so its front is at 1.04R and an unsquashed patch sat
-  // 5.6 mm inside it — the face was buried in the fur. Squashed the same way,
-  // the patch rides the ball's own surface (one owner of the squash).
-  face.mesh.scale.set(...PUFF_BALL_SQUASH);
-  head.add(face.mesh);
-  const faceMaterial = face.mesh.material as MeshToonMaterial;
+  addOutline(curl, PUFF_OUTLINE.curl);
 
   if (variant === 'pet') {
-    const feet = solid(new Mesh(new SphereGeometry(0.06, 10, 8), furMat));
-    feet.position.set(0, PUFF_CENTRE_Y - PUFF_BALL_RADIUS * 0.98, PUFF_BALL_RADIUS * 0.4);
-    feet.scale.set(2.2, 0.65, 1.15);
+    const feet = petMesh('puff-feet', furMat);
     body.add(feet);
+    addOutline(feet, PUFF_OUTLINE.feet);
   }
-
-  head.position.y = PUFF_CENTRE_Y;
+  addPetAttachPoints('puff', body, head);
 
   // Measured before the song notes join the head: a burst of floating notes is
   // not part of how tall the creature is.
@@ -516,8 +504,11 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 
   const notes = createPuffNotes(seed + 1);
   head.add(notes.root);
-  const mouthLocalY = -PUFF_BALL_RADIUS * 0.1;
-  const mouthLocalZ = PUFF_BALL_RADIUS * 0.95;
+  // Where the notes come out: her mouth, just under the middle of her face.
+  if (!ball.geometry.boundingBox) ball.geometry.computeBoundingBox();
+  const ballFront = ball.geometry.boundingBox!.max;
+  const mouthLocalY = -0.1 * ballFront.y * ballPlace.scale.y;
+  const mouthLocalZ = 0.95 * ballFront.z * ballPlace.scale.z;
 
   const scheduler = createSongScheduler(rng, {
     min: 12,

@@ -70,6 +70,11 @@ export class RouteRequest {
   count = 0;
   reachedGoal = false;
   endY = 0;
+  /** Her own route, which may hop — `findRoute`'s `free`. Set by the asker. */
+  free = false;
+  /** Per waypoint of the answer: `lastRouteJumps` and `lastRouteHeights`. */
+  readonly jumps = new Uint8Array(MAX_ROUTE_WAYPOINTS);
+  readonly heights = new Float32Array(MAX_ROUTE_WAYPOINTS);
 
   /** Bumped every time it is asked, so the grid can tell a new question from the one it was half way through. */
   serial = 0;

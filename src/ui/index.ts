@@ -4,7 +4,7 @@ export {
   defaultCharacterChoice,
   type CharacterCreationHandlers,
 } from './CharacterCreation';
-export { ContinueOrRestart, type ContinueOrRestartHandlers } from './ContinueOrRestart';
+export { SlotPicker, type SlotEntry, type SlotPickerHandlers } from './SlotPicker';
 export { DevBadge } from './DevBadge';
 export { ShopPanel, type ShopPanelContent, type ShopPanelItem } from './ShopPanel';
 export { CuteODex } from './CuteODex';

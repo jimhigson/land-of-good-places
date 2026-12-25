@@ -25,6 +25,7 @@ class SaveFlags {
   private hotelKeyFlag = false;
   private bookPrizeSeenFlag = false;
   private keebKerbReachedValue = 0;
+  private readonly reptileBabiesFoundValue = new Set<number>();
   private changes = 0;
 
   /**
@@ -45,6 +46,8 @@ class SaveFlags {
     if (flags.bookPrizeSeen !== undefined) this.bookPrizeSeenFlag = flags.bookPrizeSeen;
     if (flags.whatsNewSeenId !== undefined) this.whatsNewSeenIdValue = flags.whatsNewSeenId;
     if (flags.keebKerbReached !== undefined) this.keebKerbReachedValue = Math.max(0, Math.floor(flags.keebKerbReached));
+    this.reptileBabiesFoundValue.clear();
+    for (const index of flags.reptileBabiesFound ?? []) this.reptileBabiesFoundValue.add(index);
     this.changes += 1;
   }
 
@@ -64,6 +67,7 @@ class SaveFlags {
       bookPrizeSeen: boolean;
       whatsNewSeenId?: number;
       keebKerbReached?: number;
+      reptileBabiesFound?: number[];
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -77,10 +81,27 @@ class SaveFlags {
     // Omitted at 0 for the same reason: "never got past the first level" is
     // what an absent field means.
     if (this.keebKerbReachedValue > 0) flags.keebKerbReached = this.keebKerbReachedValue;
+    // Omitted when none are found, for the same reason.
+    if (this.reptileBabiesFoundValue.size > 0) flags.reptileBabiesFound = [...this.reptileBabiesFoundValue].sort((a, b) => a - b);
     return flags;
   }
 
   // ------------------------------------------------------------ the flags
+
+  /**
+   * The Reptile House's hidden babies she has found, by index — the one owner
+   * of that count. The hall reads it for its chips and its peeking, the
+   * "Snake spotter" secret for its total, and the Cute-o-dex for its "2/5".
+   */
+  get reptileBabiesFound(): ReadonlySet<number> {
+    return this.reptileBabiesFoundValue;
+  }
+
+  markReptileBabyFound(index: number): void {
+    if (this.reptileBabiesFoundValue.has(index)) return;
+    this.reptileBabiesFoundValue.add(index);
+    this.changes += 1;
+  }
 
   /** True once this browser has been through the character creator. */
   get createdCharacter(): boolean {

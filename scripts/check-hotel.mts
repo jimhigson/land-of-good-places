@@ -115,6 +115,7 @@ import {
   SUITE_WARDROBE,
   SUITE_WARDROBE_FRONT_Z,
   SUITE_WARDROBE_STAND,
+  SUITE_WARDROBE_DRESSING_SPOT,
   wardrobeFootprint,
   wardrobeKeepClear,
 } from '../src/world/hotel/layout.ts';
@@ -282,6 +283,24 @@ const problems: string[] = [];
  * these fail the run; in CI everything does.
  */
 const decisions: string[] = [];
+// **A full house** (`CHECK_HOTEL_PETS=n`): the main park built with `n`
+// companions owned, so each bedroom is dressed with as many pet beds as it
+// holds and probes 31 and 33 measure the floor between them. The save this
+// check otherwise starts from owns one companion, and one pet bed a bedroom
+// cannot shut a lane: the wedge behind the beds Jim found on 19 Dec 2026 took
+// two or more.
+const fullHouse = Math.floor(Number(process.env['CHECK_HOTEL_PETS'] ?? 0));
+if (fullHouse > 0) {
+  const companions = ALL_CATALOGUE_ITEMS.filter((item) => walksInParade(item.kind));
+  gameStore.earn(100000);
+  let bought = 0;
+  for (let i = 0; i < fullHouse; i += 1) {
+    const spec = companions[i % companions.length];
+    if (spec !== undefined && gameStore.buy(spec).outcome === 'kept') bought += 1;
+  }
+  gameStore.setCarried(null);
+  process.stderr.write(`[CHECK_HOTEL_PETS] the main park is built with ${bought} companion(s) bought (${fullHouse} asked)\n`);
+}
 const { world, scene } = quietly(() => buildHeadlessPark());
 const { npcs, hotel } = world;
 
@@ -6619,10 +6638,15 @@ const peopleAway = (() => {
  *   rail's two ends and its west wall — and on every frame no point of it as
  *   drawn (every piece it is solid as; not the mirror or the rainbow, which
  *   are paint) is inside her body by more than 2 cm;
- * - **walks in, and out**: from where "All done!" leaves her
- *   (`SUITE_WARDROBE_STAND`) she walks north into it, and
+ * - **walks in, and out**: from in front of it, where `/hotel-wardrobe`
+ *   stands her (`SUITE_WARDROBE_STAND`), she walks north into it, and
  *   `walkedIntoWardrobe` — the game's own question — says so exactly once;
  *   then she walks south, out past its doors, and it does not say so again;
+ * - **dressed, and out**: where she is dressed, and where "All done!" leaves
+ *   her (`SUITE_WARDROBE_DRESSING_SPOT`, Jim's 21 Dec camera scene), stands
+ *   clear of it as drawn; from there she walks south out past its doors and
+ *   `walkedIntoWardrobe` never says she walked in; and its floor walks out to
+ *   the suite's way out;
  * - **its floor is her room's**: the floor between its walls walks out to
  *   the suite's way out (`walkableFloor`, probe 33's instrument). **Control**:
  *   a board across its mouth must make that same floor not walk out, or the
@@ -6785,6 +6809,107 @@ const peopleAway = (() => {
       problems.push(`probe 35: walking south out of her wardrobe for 1.5 s she ends at local z ${outZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`);
     }
 
+    // ---- dressed, and out: where "All done!" leaves her, inside it facing out.
+    const dressing = world2(SUITE_WARDROBE_DRESSING_SPOT.x, SUITE_WARDROBE_DRESSING_SPOT.z);
+    const dressingFeet = new Vector3(dressing.x, floorY, dressing.z);
+    let dressedInto = -Infinity;
+    for (const point of points) dressedInto = Math.max(dressedInto, into(point, dressingFeet));
+    if (dressedInto > GIVE) {
+      problems.push(
+        `probe 35: where she is dressed and "All done!" leaves her (${local(dressing.x, dressing.z)}), her wardrobe as drawn comes ` +
+          `${(dressedInto * 100).toFixed(1)} cm into her body`,
+      );
+    }
+    standBody(dressing.x, floorY, dressing.z);
+    let firedLeaving = 0;
+    driveBody(2.5, 0, 1, false, () => {
+      if (walkedIntoWardrobe(trapBody)) firedLeaving += 1;
+      return false;
+    }, 1);
+    const leftZ = trapBody.position.z - SUITE.originZ;
+    if (firedLeaving !== 0) {
+      problems.push(`probe 35: walking out of her wardrobe from where she is dressed, walkedIntoWardrobe said she walked in ${firedLeaving} time(s)`);
+    }
+    if (leftZ <= foot.maxZ) {
+      problems.push(
+        `probe 35: walking south for 2.5 s from where she is dressed (${local(dressing.x, dressing.z)}) she ends at local z ` +
+          `${leftZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`,
+      );
+    }
+
+    // ---- walking into its doorway opens it, from any way in, at any stride.
+    // Jim, 20 Dec 2026: *"more sensitive to walking into it so that it is
+    // easier to trigger"*. A body is marched at the doorway (the line between
+    // its doors' tips) from bearings either side of straight in, aimed across
+    // its width, walking and running, at 1/60 s, 1/30 s and the longest frame.
+    // Every walk must open it by the time her middle is DOORWAY_DEPTH past the
+    // tips. Before the band reached out past the tips, none did: it started
+    // 0.3 m inside the front, 2.3 m in between the doors.
+    {
+      const DOORWAY_DEPTH = 0.4;
+      const tipsZ = world2(W.x, foot.maxZ).z;
+      const between = W.width / 2 - W.panel - W.door - PLAYER_RADIUS;
+      const strides = [
+        { name: 'walking, 1/60 s frames', dt: 1 / 60, sprint: false },
+        { name: 'running, 1/60 s frames', dt: 1 / 60, sprint: true },
+        { name: 'running, 1/30 s frames', dt: 1 / 30, sprint: true },
+        { name: `running, ${MAX_FRAME_DELTA.toFixed(3)} s frames`, dt: MAX_FRAME_DELTA, sprint: true },
+      ];
+      let walks = 0;
+      let blocked = 0;
+      let deepest = -Infinity;
+      const late: string[] = [];
+      for (const stride of strides) {
+        for (const degrees of [-60, -45, -30, -15, 0, 15, 30, 45, 60]) {
+          for (const across of [-0.8, -0.4, 0, 0.4, 0.8]) {
+            const angle = (degrees * Math.PI) / 180;
+            const dx = Math.sin(angle);
+            const dz = -Math.cos(angle);
+            const aim = world2(W.x + across * between, foot.maxZ);
+            const startX = aim.x - dx * 2;
+            const startZ = aim.z - dz * 2;
+            if (!bodyClear(startX, floorY, startZ)) {
+              blocked += 1;
+              continue;
+            }
+            standBody(startX, floorY, startZ);
+            const input = {
+              moveX: dx * trapCamera.right.x + dz * trapCamera.right.z,
+              moveY: dx * trapCamera.forward.x + dz * trapCamera.forward.z,
+              isDown: (key: string) => stride.sprint && key === 'sprint',
+              justPressed: () => false,
+            };
+            let depth = Number.NaN;
+            for (let t = 0; t < 2.5 && Number.isNaN(depth); t += stride.dt) {
+              trapClock += stride.dt;
+              trapBody.update({ dt: stride.dt, elapsed: trapClock, input } as never);
+              physics.step(stride.dt);
+              if (walkedIntoWardrobe(trapBody)) depth = tipsZ - trapBody.position.z;
+            }
+            walks += 1;
+            if (Number.isNaN(depth) || depth > DOORWAY_DEPTH) {
+              late.push(
+                `${stride.name}, ${degrees}° off straight in, aimed ${(across * between).toFixed(2)} m across: ` +
+                  (Number.isNaN(depth) ? `never opened, ended at ${local(trapBody.position.x, trapBody.position.z)}` : `opened ${depth.toFixed(2)} m past the doors' tips`),
+              );
+            } else {
+              deepest = Math.max(deepest, depth);
+            }
+          }
+        }
+      }
+      process.stderr.write(
+        `[probe 35 doorway] ${walks} walks at her wardrobe's doorway (${blocked} starts not clear floor); ` +
+          `${walks - late.length} opened it with her middle at most ${DOORWAY_DEPTH} m past the doors' tips, the deepest ${deepest.toFixed(2)} m\n`,
+      );
+      if (walks < 60) problems.push(`probe 35: only ${walks} walks at her wardrobe's doorway had clear floor to start from — it asserts too little`);
+      if (late.length > 0) {
+        problems.push(
+          `probe 35: ${late.length} of ${walks} walks into her wardrobe's doorway did not open it by ${DOORWAY_DEPTH} m past its doors' tips:\n      ${late.slice(0, 6).join('\n      ')}`,
+        );
+      }
+    }
+
     // ---- reachability: its floor is her room's, and it takes none but its own
     const enabledBefore = colliders.map((collider) => collider.isEnabled());
     const wardrobeSolid = (on: boolean): void => {
@@ -6854,8 +6979,10 @@ const peopleAway = (() => {
       const lost = lostFrom(without, withIt);
       const innerOut = withIt.walksOut(inner.x, floorY, inner.z);
       const standOut = withIt.walksOut(stand.x, floorY, stand.z);
+      const dressedOut = withIt.walksOut(dressing.x, floorY, dressing.z);
       if (!innerOut) problems.push(`probe 35: the floor inside her wardrobe at ${local(inner.x, inner.z)} does not walk out to the suite's way out — she cannot get in, or cannot get out`);
-      if (!standOut) problems.push(`probe 35: the floor in front of her wardrobe at ${local(stand.x, stand.z)}, where "All done!" leaves her, does not walk out to the suite's way out`);
+      if (!standOut) problems.push(`probe 35: the floor in front of her wardrobe at ${local(stand.x, stand.z)}, where /hotel-wardrobe stands her, does not walk out to the suite's way out`);
+      if (!dressedOut) problems.push(`probe 35: the floor where she is dressed, ${local(dressing.x, dressing.z)}, where "All done!" leaves her, does not walk out to the suite's way out`);
       if (lost.length > 0) {
         problems.push(
           `probe 35: her wardrobe cuts ${lost.length} cell(s) of her room's floor off from its way out, away from the wardrobe itself — e.g. ` +
@@ -6865,6 +6992,7 @@ const peopleAway = (() => {
       process.stderr.write(
         `probe 35 wardrobe — ${marched} marches at it (${skipped} skipped: start not clear), worst ${(worst * 100).toFixed(1)} cm into her: ${worstLine}; ` +
           `walked in: said ${firedIn}×, out: ${firedOut}×, ended at local z ${outZ.toFixed(2)}; ` +
+          `dressed at ${local(dressing.x, dressing.z)}: ${(Math.max(0, dressedInto) * 100).toFixed(1)} cm into her, walked out to local z ${leftZ.toFixed(2)} (said in ${firedLeaving}×), walks out: ${dressedOut ? 'yes' : 'NO'}; ` +
           `inside walks out: ${innerOut ? 'yes' : 'NO'} (control, mouth boarded: ${sealedWalksOut ? 'yes' : 'no'}); ` +
           `${without.out.length} → ${withIt.out.length} cells walk out without → with it, ${lost.length} lost away from it ` +
           `(control, bedroom doorway boarded: ${doorControlLost} lost)\n`,

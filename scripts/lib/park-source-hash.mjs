@@ -40,8 +40,9 @@
  * still for:
  * - **the runtime save stamp** — `parkStampOf` (`checked-in-parks.mjs`) mixes
  *   it with the placement digest, so `vite build` and the dev server stamp each
- *   served park and a saved position is restored only into the same park built
- *   by the same code;
+ *   served park. Informational on a save since 20 Dec 2026: it no longer gates
+ *   the restore, because it changed on almost every deploy and put her back at
+ *   the gate (`src/main.ts`'s `placeIsInThisPark`);
  * - **`validate:parks`' local skip** — outside CI, a checked-in file already
  *   accepted at byte-identical source is not measured again
  *   (`.cache/lgp-parks-validated/<this hash>/`); and the explicit

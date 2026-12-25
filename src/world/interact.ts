@@ -107,6 +107,16 @@ export interface InteractZone {
   readonly selectableWhileRiding?: boolean;
 
   /**
+   * **A tap this many seconds after its chip went away still counts**, and runs
+   * the action the chip was showing, at once (`Selection.commitLate`). For a
+   * thing that moves in and out of reach on its own — a wild pet — where the
+   * tap that was already on its way down as the chip faded is still meant for
+   * it. Omitted: a gone chip is gone, as it always was. The action must cope
+   * with being run from where she is (`WildPets.beginCatch` runs her there).
+   */
+  readonly lateTapSeconds?: number;
+
+  /**
    * The short word the action chip shows when a zone does not spell out its own
    * actions — "Shop", "Ride", "Climb", "Play". Optional and additive, because
    * {@link defaultVerb} derives a sensible one from `id` for every zone that
@@ -124,6 +134,20 @@ export interface InteractZone {
    * an object upgrades that ring to an outline of the real silhouette.
    */
   readonly highlight?: HighlightTarget;
+
+  /**
+   * **What a tap must hit to pick this zone, part by part**, when one box round
+   * the whole {@link highlight} would be mostly air: each part is picked by its
+   * own box (`world/pickBox.ts` measures each), the nearest hit wins, and the
+   * rainbow still hugs the whole highlight. Omitted, the highlight's one box
+   * picks it, as for every other zone.
+   *
+   * The hot air balloon is why: a basket 2.3 m across under an envelope 9.2 m
+   * across, so one box round both is the envelope's width all the way down to
+   * the deck, and a tap on the grass beside the basket — 4.5 m from anything
+   * drawn — boarded her (`check:tap-open-ground`, park 3).
+   */
+  readonly pickParts?: readonly HighlightTarget[];
 }
 
 /**

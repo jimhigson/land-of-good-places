@@ -21,6 +21,8 @@ import { decal, markShared, solid, toonMaterial } from '../../art/style/material
 import { glassMaterial } from '../building/parts';
 import { highlightObject } from '../highlight';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
+import { saveFlags } from '../../state/flags';
+import { HIDDEN_BABY_COUNT } from '../../state/secrets';
 import { createSnake, type SnakeHandle } from '../../art/models/snake';
 import {
   createChameleon,
@@ -203,7 +205,16 @@ interface HiddenBaby {
   readonly restY: number;
   /** The zone whose press finds her — the item the "found!" bubble is over. */
   readonly item: string;
-  found: boolean;
+}
+
+/**
+ * Has she found this baby? **The save is the one owner** (`saveFlags`), never a
+ * flag on the baby: a find kept only in memory was lost on every reload, so the
+ * same baby could be found again and the five never added up (Jim, 24 Dec 2026:
+ * *"some of the baby snakes when found don't count"*).
+ */
+function isFound(baby: HiddenBaby): boolean {
+  return saveFlags.reptileBabiesFound.has(baby.index);
 }
 
 export class Exhibits {
@@ -227,6 +238,10 @@ export class Exhibits {
     this.buildHollowLog();
     this.buildGrotto();
     this.buildFoyerPot();
+    const indices = new Set(this.babies.map((baby) => baby.index));
+    if (this.babies.length !== HIDDEN_BABY_COUNT || indices.size !== HIDDEN_BABY_COUNT || [...indices].some((index) => index < 0 || index >= HIDDEN_BABY_COUNT)) {
+      throw new Error(`Reptile House: hides ${this.babies.length} babies (indices ${[...indices].join(', ')}), but "Snake spotter" counts to ${HIDDEN_BABY_COUNT}`);
+    }
   }
 
   zones(): InteractZone[] {
@@ -258,7 +273,7 @@ export class Exhibits {
   }
 
   get babiesFound(): number {
-    return this.babies.filter((baby) => baby.found).length;
+    return this.babies.filter(isFound).length;
   }
 
   get exhibitsGreeted(): number {
@@ -271,7 +286,7 @@ export class Exhibits {
     for (const baby of this.babies) {
       const near = player !== null && Math.hypot(player.x - baby.at.x, player.z - baby.at.z) <= PEEK_RANGE;
       baby.snake.update(dt, elapsed);
-      const peek = baby.found ? 0.22 : near ? Math.abs(Math.sin(elapsed * 2.2)) * 0.06 : 0;
+      const peek = isFound(baby) ? 0.22 : near ? Math.abs(Math.sin(elapsed * 2.2)) * 0.06 : 0;
       baby.snake.root.position.y = baby.restY + peek;
     }
     const nearLog = player !== null && Math.abs(player.x - REPTILE_LOG_CENTRE_X) < REPTILE_LOG_LENGTH / 2 + 4 && Math.abs(player.z) < 5;
@@ -342,6 +357,7 @@ export class Exhibits {
     highlight: Object3D,
     run: () => void,
     extra?: () => ZoneAction[],
+    hidden?: HiddenBaby,
   ): InteractZone {
     const copy = this.copy(id);
     const greetAndRun = (): void => {
@@ -364,7 +380,16 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: copy.verb,
       highlight: highlightObject(highlight),
-      actions: () => [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, run: greetAndRun }, ...(extra ? extra() : [])],
+      // A baby hiding in this exhibit (on Tock's shell, in the Frog Jar) is
+      // found by **the press itself** — E, or Y on a pad — until it is found:
+      // "Found you!" is the ONLY chip (Jim, 24 Dec 2026: one key at a time),
+      // and once found the exhibit's own hello takes over. With the hello first, pressing E said "Ribbit!" and the baby was
+      // never found (Jim, 24 Dec 2026: *"when we go up to the snake hiding with
+      // the 5 leaf frogs and press F, it seems not to count"*).
+      actions: () =>
+        hidden && !isFound(hidden)
+          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(hidden) }]
+          : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, run: greetAndRun }, ...(extra ? extra() : [])],
     };
   }
 
@@ -852,7 +877,7 @@ export class Exhibits {
     rider.root.position.set(0, 0.85, 0);
     tock.shell.add(rider.root);
     const centre = this.shapeCentre(placement.shape);
-    const baby: HiddenBaby = { index: 3, snake: rider, at: centre, restY: 0.85, item: `reptile:${placement.id}`, found: false };
+    const baby: HiddenBaby = { index: 3, snake: rider, at: centre, restY: 0.85, item: `reptile:${placement.id}` };
     this.babies.push(baby);
     // Tock's loop, inside the wall.
     const loop = new CatmullRomCurve3(
@@ -876,7 +901,8 @@ export class Exhibits {
         placement.stand,
         tock.root,
         () => tock.poke(),
-        () => (baby.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(baby) }]),
+        undefined,
+        baby,
       ),
       update: (dt, elapsed) => {
         along = (along + speed * dt) % length;
@@ -1142,7 +1168,7 @@ export class Exhibits {
     group.add(baby.root);
     const hat = instancedPlant('rp-lily-pad', [{ x: 0, y: 0.13, z: 0.18, yaw: 0, scale: 0.35 }]);
     baby.head.add(...hat);
-    const hidden: HiddenBaby = { index: 4, snake: baby, at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z }, restY: floor + 0.08, item: `reptile:${placement.id}`, found: false };
+    const hidden: HiddenBaby = { index: 4, snake: baby, at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z }, restY: floor + 0.08, item: `reptile:${placement.id}` };
     this.babies.push(hidden);
     this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the base, the glass and the rim, shrink-wrapped —
@@ -1161,7 +1187,8 @@ export class Exhibits {
           chorus = 1;
           this.ctx.say(`reptile:${placement.id}`, 'ribbit!', centre, 3.2);
         },
-        () => (hidden.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(hidden) }]),
+        undefined,
+        hidden,
       ),
       update: (dt, elapsed) => {
         if (chorus > 0) chorus = Math.max(0, chorus - dt);
@@ -1361,7 +1388,7 @@ export class Exhibits {
   }
 
   private hiddenBaby(index: number, snake: SnakeHandle, at: LocalPoint, restY: number, stand: StandSpot, label: string): void {
-    const baby: HiddenBaby = { index, snake, at, restY, item: `reptile:baby:${index}`, found: false };
+    const baby: HiddenBaby = { index, snake, at, restY, item: `reptile:baby:${index}` };
     this.babies.push(baby);
     this.babyZones.push({
       id: `reptile:baby:${index}`,
@@ -1374,13 +1401,13 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: 'Found you',
       highlight: highlightObject(snake.head),
-      actions: () => (baby.found ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(baby) }]),
+      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(baby) }]),
     });
   }
 
   private found(baby: HiddenBaby): void {
-    if (baby.found) return;
-    baby.found = true;
+    if (isFound(baby)) return;
+    saveFlags.markReptileBabyFound(baby.index);
     baby.snake.poke();
     this.ctx.hearts(baby.at, baby.restY + 0.8);
     this.ctx.say(baby.item, `${this.babiesFound} of 5 babies found!`, baby.at, baby.restY + 1.1);

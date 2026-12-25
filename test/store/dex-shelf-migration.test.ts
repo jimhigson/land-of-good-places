@@ -141,3 +141,85 @@ describe('a save from the backpack days', () => {
     expect('stowed' in bunny).toBe(false);
   });
 });
+
+/**
+ * **The egg is not a thing to find; what hatched out of it is** (Jim, 20 Dec
+ * 2026: *"the egg doesn't need to be counted in the cute o dex or have a space
+ * on the shelf. Just the thing inside the egg."*). Every save written before
+ * then has each egg she bought on her shelf and in her book beside its
+ * hatchling, sometimes still in her hands — these load one through the real
+ * `loadSave` and `hydrate` and check the shell is let go of and nothing else.
+ */
+function eggSave(): string {
+  return JSON.stringify({
+    v: 2,
+    at: 1_765_000_000_000,
+    purchases: 4,
+    game: {
+      collection: {
+        'egg.surprise': { id: 'egg.surprise', name: 'Surprise Egg', category: 'egg', count: 2, placement: 'carried', discovered: true },
+        'egg.prize.ripika': { id: 'egg.prize.ripika', name: 'Tiny RiPika', category: 'egg', count: 1, placement: 'shelf', discovered: true },
+        'egg.snake': { id: 'egg.snake', name: 'Snake Egg', category: 'egg', count: 1, placement: 'shelf', discovered: true },
+        'egg.prize.snakeCorn': { id: 'egg.prize.snakeCorn', name: 'Corn Snake Baby', category: 'egg', count: 1, placement: 'parade', discovered: true },
+      },
+      inventory: [
+        { ...oldItem('egg.surprise#1', 'egg.surprise', 'egg', false, true), category: 'egg' },
+        { ...oldItem('egg.prize.ripika#2', 'egg.prize.ripika', 'toy', true, true), category: 'egg' },
+        { ...oldItem('egg.snake#3', 'egg.snake', 'egg', false, true), category: 'egg' },
+        { ...oldItem('egg.prize.snakeCorn#4', 'egg.prize.snakeCorn', 'pet', true, false), category: 'egg' },
+        { ...oldItem('egg.surprise#5', 'egg.surprise', 'egg', false, true), category: 'egg' },
+      ],
+      // The last egg she bought, still in her hands.
+      carriedUid: 'egg.surprise#5',
+    },
+    flags: { createdCharacter: true },
+  });
+}
+
+async function loadEggs(): Promise<void> {
+  const { SAVE_KEY, loadSave } = await import('../../src/state/save.ts');
+  (globalThis as unknown as { window: { localStorage: MemoryStorage } }).window.localStorage.setItem(SAVE_KEY, eggSave());
+  const save = loadSave();
+  expect(save, 'a save with eggs on the shelf must still load').not.toBeNull();
+  gameStore.hydrate(save!);
+}
+
+describe('a save with eggs on the shelf', () => {
+  it('lets go of the eggs and keeps what hatched out of them', async () => {
+    await loadEggs();
+    const ids = gameStore.get().inventory.map((item) => item.id).sort();
+    expect(ids).toEqual(['egg.prize.ripika', 'egg.prize.snakeCorn']);
+  });
+
+  it('takes the eggs out of the book too, and leaves the hatchlings found', async () => {
+    await loadEggs();
+    const collection = gameStore.get().collection;
+    expect(Object.keys(collection).sort()).toEqual(['egg.prize.ripika', 'egg.prize.snakeCorn']);
+    expect(collection['egg.prize.ripika']?.discovered).toBe(true);
+    expect(collection['egg.prize.snakeCorn']?.placement).toBe('parade');
+  });
+
+  it('empties her hands rather than leaving them holding an egg that is gone', async () => {
+    await loadEggs();
+    expect(gameStore.get().carriedUid).toBeNull();
+  });
+});
+
+describe('buying an egg', () => {
+  it('opens it on the spot: paid for, never kept, never in the book', () => {
+    const before = gameStore.get().inventory.length;
+    const bought = gameStore.buy({
+      id: 'egg.surprise',
+      kind: 'egg',
+      displayName: 'Surprise Egg',
+      icon: '🥚',
+      category: 'egg',
+      shopId: 'surpriseEgg',
+      price: 20,
+      carryable: true,
+    });
+    expect(bought).toEqual({ outcome: 'opened', id: 'egg.surprise' });
+    expect(gameStore.get().inventory.length).toBe(before);
+    expect(gameStore.get().collection['egg.surprise']).toBeUndefined();
+  });
+});

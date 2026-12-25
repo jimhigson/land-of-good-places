@@ -39,7 +39,7 @@
  *   +Z is the camera's diagonal (`cameraFacing`), exactly as the hotel's door
  *   is.
  */
-import { LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS } from '../../core/constants';
+import { BUILT_SOLID_MARGIN, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS, SPUR_PAVED_REACH } from '../../core/constants';
 import { LIBRARY_EXTERIOR_PLAN, LIBRARY_SHELF_FOOTPRINT } from '../../art/models/libraryKit';
 import type { BookKind } from './bookKinds';
 
@@ -161,6 +161,31 @@ export const LIBRARY_BOUNDING_RADIUS = LIBRARY_EXTERIOR_PLAN.reach + LIBRARY_OUT
  * in to here and `DOOR_PAVING_OVERLAP` under the step (`parkManifest.ts`).
  */
 export const LIBRARY_STEPS_FRONT_Z = LIBRARY_EXTERIOR_PLAN.stepFrontZ;
+
+/**
+ * **The doormat's distance out from the building's centre**, building-local z:
+ * a spur's paved half-width (plus the router's margin) out past the foot of
+ * the steps. The one owner — the park manifest's door `reach` and the ramp's
+ * foot ({@link LIBRARY_RAMP_FOOT_Z}) both read it.
+ */
+export const LIBRARY_DOORMAT_Z = LIBRARY_STEPS_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN;
+
+/**
+ * **The ramp up to the front door** (Jim, 20 Dec 2026: *"The library outside
+ * mesh has stairs. They will need a ramp now."*) — for a child in a
+ * wheelchair, and for anyone else. It runs straight up the middle of the
+ * steps from the path, in the central bay, so the path leads up it to the
+ * door. Its half-width leaves the middle columns' round feet (2.25 m out,
+ * 0.78 m round, so 1.47 m) clear, and the steps either side of it stay.
+ *
+ * Its foot stops a child's radius short of the doormat, so standing on the
+ * doormat (the path's arrival, the way out, `/library-door`) is never
+ * standing on the ramp; its top meets the plinth's height just behind the
+ * second riser (`Library.ts`). Nothing about the plot moves: the ramp lies
+ * on the door's own paving, well inside the plot's circle.
+ */
+export const LIBRARY_RAMP_HALF_WIDTH = 1.2;
+export const LIBRARY_RAMP_FOOT_Z = LIBRARY_DOORMAT_Z - PLAYER_RADIUS;
 
 /**
  * The front door's walk-through band, as offsets from the measured doorway:

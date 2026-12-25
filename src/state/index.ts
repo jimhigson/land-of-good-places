@@ -4,6 +4,8 @@ export {
   FLOWER_HEX,
   FLOWER_ICON,
   isEdible,
+  opensWhenBought,
+  stateFromSave,
   walksInParade,
   wearableSlot,
   type Acquisition,
@@ -12,7 +14,14 @@ export {
   type PurchaseSpec,
 } from './store';
 export { shopWords, type ShopWords } from './wording';
-export { SECRETS, discoverSecret, type Secret } from './secrets';
+export {
+  GLASSES_DEFAULT_COLOURS,
+  GLASSES_FRAME_COLOURS,
+  GLASSES_KINDS,
+  GLASSES_LENS_COLOURS,
+  defaultGlassesColours,
+} from './types';
+export { SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
 export type {
   BackpackKind,
   CharacterKind,
@@ -24,7 +33,10 @@ export type {
   GameMode,
   GameState,
   GameTime,
+  GlassesColours,
+  GlassesFrameColour,
   GlassesKind,
+  GlassesLensColour,
   HairStyle,
   InventoryItem,
   InventoryKind,

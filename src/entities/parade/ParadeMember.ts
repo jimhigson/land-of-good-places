@@ -4,6 +4,11 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { coloursOf, createParachute, KID_CHUTE, type ParachuteHandle } from '../../art/models/parachute';
+import { PALETTE } from '../../art/style/bridge';
+import { PET_CLOTHES, loadPetClothes, measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
+import { petClothesLive } from '../../state/petClothesPreview';
+import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { BUILDING_STEP_UP } from '../../core/constants';
 import type { ShopItem } from '../../world/building/shops/catalogue';
@@ -102,6 +107,19 @@ const STUCK_SHARE = 0.1;
  */
 const LOST_METRES = 8;
 /**
+ * **Out of bed, it walks back however far that is** (#605): for this long
+ * after {@link ParadeMember.getOutOfBed}, or until it is within
+ * {@link LOST_METRES} of its place, distance alone does not send it into her
+ * backpack — only a walk that is getting nowhere does ({@link STUCK_SECONDS}).
+ * Jim: *"the pets should ALWAYS use normal path finding by default to get to
+ * where they need to go."* Since the hotel suite grew 1.5× (19 Dec 2026) a
+ * companion that slept in the pet room wakes 9 m or more from her line in a
+ * side bedroom, and the leash popped it through the partition instead of
+ * letting it walk round. Bounded, so a walk back that is going somewhere else
+ * (the seed-5 bridge, above) is still brought along in the end. Seconds.
+ */
+const OUT_OF_BED_SECONDS = 10;
+/**
  * **Gone by**: its own place in the line this far from where it stands aside,
  * metres, and the walker it gave way to has passed — it follows again, however
  * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
@@ -159,6 +177,7 @@ const BED_HOP_ASK_SECONDS = 0.2;
 const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
+const _runUp = /* @__PURE__ */ new Vector3();
 
 /** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
 const PLACE_FURTHEST = 3;
@@ -191,6 +210,23 @@ export interface PetTablePlace {
   readonly z: number;
   /** Which way it turns once it is there, so it faces its own bowl. */
   readonly facing: number;
+  /**
+   * `false` for a place with no bowl: it sits there, head up, rather than
+   * eating — the row in front of the hotel telly (`SuiteTv`), where her pets
+   * watch with her. Omitted, there is a bowl.
+   */
+  readonly bowl?: boolean;
+  /**
+   * Walked to on a `NavGrid` route rather than in a straight line — for a
+   * place in another room from where she is (the pets' wardrobe). The
+   * banquet's table is in the room she sits in, and leaves this off.
+   */
+  readonly routed?: boolean;
+  /**
+   * Once there, it looks up and along at what is in front of it, browsing,
+   * rather than putting its nose down in a bowl.
+   */
+  readonly browse?: boolean;
 }
 
 /**
@@ -203,6 +239,14 @@ export interface PetTablePlace {
  * settles 4 cm out never turns to its bowl at all; too loose and it turns
  * while still visibly walking. Half a stride is right.
  */
+/**
+ * Browsing at the pets' wardrobe: the head tipped up at the rail, and a slow
+ * nod along it — the same `head.rotation.x` the bowl's dip writes, the other
+ * way. Radians.
+ */
+const BROWSE_HEAD_LIFT = -0.22;
+const BROWSE_NOD = 0.08;
+
 const TABLE_ARRIVE_RADIUS = 0.55;
 
 /**
@@ -230,6 +274,10 @@ const X_AXIS = /* @__PURE__ */ new Vector3(1, 0, 0);
  * the toy's back. Better slightly too big and obviously a jet pack.
  */
 const MIN_JETPACK_SCALE = 0.28;
+/** A pet's parachute against hers, by its height against hers: never smaller than this, so a mouse's still reads… */
+const PET_CHUTE_SMALLEST = 0.38;
+/** …and never as big as hers, however big the pet: Jim's "smaller ones". */
+const PET_CHUTE_LARGEST = 0.72;
 
 export class ParadeMember {
   /** The purchase this member *is* — the key everything else identifies it by. */
@@ -303,6 +351,7 @@ export class ParadeMember {
 
   private hopTimer = -1;
   private hopDelay = 0;
+  private hopHeight = HOP_HEIGHT;
 
   private expression: Expression = 'neutral';
   private joyRemaining = 0;
@@ -344,6 +393,8 @@ export class ParadeMember {
   private noRoomFor = 0;
   /** How long its walk has been getting nowhere, seconds ({@link STUCK_SECONDS}). */
   private stuckFor = 0;
+  /** Seconds left of walking back from a bed with no leash on distance ({@link OUT_OF_BED_SECONDS}). */
+  private outOfBedFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -356,6 +407,8 @@ export class ParadeMember {
    * this is a `new` per take-off otherwise.
    */
   private jetpack: JetpackHandle | null = null;
+  /** Its own parachute, built the first time it jumps out of the balloon with her ({@link setParachute}). */
+  private chute: ParachuteHandle | null = null;
   private flying = false;
 
   /**
@@ -467,6 +520,17 @@ export class ParadeMember {
    */
   private readonly ownHalfSize = new Vector3();
 
+  /** Where its clothes go — {@link wear}. Measured once, as built. */
+  private readonly fit: PetFit | null;
+  /** What it has on, to take off again. */
+  private worn: WornOutfit | null = null;
+  /** The outfit {@link worn} was made from, so an unchanged one is not rebuilt. */
+  private wornKey = '';
+  /** Set by {@link dispose}: a member gone from the parade dresses no more. */
+  private disposed = false;
+  /** The newest outfit `wear` was handed — put on when the clothes chunk arrives. */
+  private waitingFor: PetOutfit | undefined = undefined;
+
   /** Scratch for turning {@link slideOffset} into the world frame each frame. */
   private readonly slideLift = new Vector3();
   /** Scratch: the recline as a turn, composed onto the seat's. */
@@ -499,9 +563,53 @@ export class ParadeMember {
     this.measureSlideOffset();
     posedBox(this.root, 0, 0).getSize(this.ownHalfSize).multiplyScalar(0.5);
 
+    // Where its clothes would go: measured on the same pristine model, for the
+    // same reason. `null` for anything that is not a pet with a body to dress.
+    this.fit = measurePetFit(item.id, this.handle);
+
     // Stagger the first joyful face so eight toys do not all beam at once.
     this.joyCountdown = 2 + Math.random() * 7;
     this.root.scale.setScalar(0.001);
+  }
+
+  /**
+   * **Puts on what this pet chose at its wardrobe**, or takes it all off —
+   * `Parade` hands every member its saved outfit on each store change, so a
+   * pet that has just chosen comes away from the wardrobe wearing it, and one
+   * loaded from a save walks out dressed. A no-op when nothing has changed,
+   * and nothing at all is drawn while the clothes are not live
+   * (`petClothesLive`): the outfit is saved, not shown.
+   */
+  wear(outfit: PetOutfit | undefined): void {
+    const key = petClothesLive() && outfit && this.fit ? JSON.stringify(outfit) : '';
+    if (key === this.wornKey) return;
+    // The real clothes are a chunk of their own (`PET_CLOTHES`): until they
+    // are here she wears nothing rather than a stand-in, and puts on the
+    // newest outfit she was handed the moment they arrive.
+    this.waitingFor = outfit;
+    if (key && !PET_CLOTHES.loaded) {
+      loadPetClothes().then(
+        () => {
+          // Gone from the parade while they were on their way: nothing to dress.
+          if (this.disposed) return;
+          // Forget what was last applied, so the outfit she waited in goes on.
+          this.wornKey = '\u0000';
+          this.wear(this.waitingFor);
+        },
+        // The fetch failed even after its retries (`LazyPart`): she goes
+        // undressed, and the next outfit she is handed asks for them again.
+        (error: unknown) => console.warn("Land of Good Places: the pets' clothes did not load.", error),
+      );
+      return;
+    }
+    this.wornKey = key;
+    this.worn?.remove();
+    this.worn = key && outfit && this.fit ? wearOutfit(this.fit, outfit) : null;
+  }
+
+  /** The outfit it has on right now, as `wear` last applied it — `''` for none. */
+  get wearing(): string {
+    return this.wornKey;
   }
 
   /** Height of the model in metres — the parade uses it to space the line out. */
@@ -833,13 +941,21 @@ export class ParadeMember {
   }
 
   /**
-   * **Wakes in a bed it hopped into: hops back out**, the same way, onto the
-   * nearest floor straight out from its bed's open side that it fits on. Or
-   * `false` with nowhere to hop to, and it climbs out on foot as ever.
+   * **Wakes in a bed: hops back out**, the way it got in, onto its run-up —
+   * or, in a bed it hopped into, onto the nearest floor straight out from the
+   * bed's open side that it fits on. Or `false` with nowhere to hop to, and it
+   * climbs out on foot as it used to.
+   *
+   * On foot, its walk back to her is planned from the nearest open cell of the
+   * route lattice to where it lies, and that can be round a corner of the bed
+   * rather than out of its open side: the rim held it there, walking 0, and
+   * the stuck rule sent it through her backpack and out beside her in the next
+   * room (check:hotel #605, 19 Dec 2026, once the suite grew 1.5×: a 9 m jump
+   * through a partition in one drawn frame). Out of the open side first, it
+   * walks back from floor its route can start on.
    */
   private hopOutOfBed(bed: PetBedSpot, body: CrowdBody): boolean {
-    if (!this.runUpWalledOff(bed, body)) return false;
-    const spot = this.hopSpot;
+    const spot = this.runUpWalledOff(bed, body) ? this.hopSpot : _runUp.set(bed.runUpX, bed.runUpY, bed.runUpZ);
     if (!spot) return false;
     // The same air it hopped in through, flown the other way.
     const over = this.hopOver(body, spot.x, spot.y, spot.z, this.position.x, this.position.z);
@@ -900,12 +1016,13 @@ export class ParadeMember {
     this.phase_ = 'walking';
     this.climbTimer = 0;
     this.root.rotation.set(0, this.facing, 0);
-    // Behind another bed it could only hop into: it hops back out.
+    // Out the way it went in, onto floor its walk back can start from.
     if (this.body && this.placedYet) this.hopOutOfBed(bed, this.body);
     // No teleport out: {@link position} tracked the body the whole way into
     // the bed (see {@link updateInBed}), so the ordinary follow spring simply
     // carries it back to its place in the line from where it was lying.
     this.velocity.set(0, 0, 0);
+    this.outOfBedFor = OUT_OF_BED_SECONDS;
     this.rejoice();
   }
 
@@ -1147,13 +1264,44 @@ export class ParadeMember {
    *
    * `delay` staggers the line so the hop travels down it like a Mexican wave —
    * far cuter than eight toys leaving the ground on the same frame, and it costs
-   * one number.
+   * one number. `height` is the top of it, metres: her copycat hop's own by
+   * default, lower where a hop has to stay out of something's way (the telly's
+   * picture, `SuiteTv`).
    */
-  hop(delay: number): void {
+  hop(delay: number, height = HOP_HEIGHT): void {
     if (this.hopTimer >= 0) return;
     this.hopDelay = delay;
+    this.hopHeight = height;
     this.hopTimer = 0;
     this.rejoice();
+  }
+
+  /**
+   * **Its own parachute, open this much** — 0 packed away, 1 full (a little
+   * past for the pop as it fills). Jim, 21 Dec 2026, jumping out of the hot air
+   * balloon: *"Pets get them too (smaller ones)"*. The jet pack's rule, and
+   * built the jet pack's way ({@link buildJetpack}): sized from this one's own
+   * measured height and smaller than hers however big it is, in its own two
+   * colours read off it as drawn (`coloursOf`) with a cream gore between, and
+   * hung over its head, so a mouse and a teddy each get one that fits without a
+   * table of either. `Parade.carryUnderChutes` is the one caller.
+   */
+  setParachute(open: number): void {
+    if (open <= 0 && !this.chute) return;
+    if (!this.chute) {
+      const height = this.handle.height;
+      const scale = clamp(height / KID_HEIGHT, PET_CHUTE_SMALLEST, PET_CHUTE_LARGEST);
+      const [main, second] = coloursOf(this.handle.root);
+      this.chute = createParachute({
+        radius: KID_CHUTE.radius * scale,
+        lineLength: KID_CHUTE.lineLength * scale,
+        colours: [main, second, PALETTE.blossomWhite],
+        gores: 6,
+      });
+      this.chute.root.position.set(0, height, 0);
+      this.root.add(this.chute.root);
+    }
+    this.chute.setOpen(open);
   }
 
   /**
@@ -1279,7 +1427,9 @@ export class ParadeMember {
       // Kitten (1.46 m tall) wedged between the ground and a railway bridge's
       // underside, asked 200 m/s and walking 0, left 52 m behind her.
       const went = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
-      const lost = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      const far = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      this.outOfBedFor = far ? Math.max(0, this.outOfBedFor - dt) : 0;
+      const lost = far && this.outOfBedFor === 0;
       this.stuckFor = lost || (asked > STUCK_ASK && went < asked * dt * STUCK_SHARE) ? this.stuckFor + dt : 0;
       if (this.stuckFor >= STUCK_SECONDS) {
         this.stuckFor = 0;
@@ -1313,7 +1463,7 @@ export class ParadeMember {
     const arrived =
       place !== null &&
       Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
-    this.eating = arrived;
+    this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {
       this.facing = turnTowards(this.facing, place.facing, TURN_SPEED * dt);
@@ -1359,12 +1509,20 @@ export class ParadeMember {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.worn?.remove();
+    this.worn = null;
     this.body?.dispose();
     this.body = null;
     this.root.removeFromParent();
     // Explicitly, rather than trusting the sweep below: a handle with its own
     // `dispose` frees what *it* built, and the jet pack was added afterwards by
     // this class.
+    if (this.chute) {
+      this.chute.root.removeFromParent();
+      this.chute.dispose();
+      this.chute = null;
+    }
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
       disposeTree(this.jetpack.root);
@@ -1603,7 +1761,7 @@ export class ParadeMember {
       this.hopTimer = -1;
       return 0;
     }
-    return Math.sin(t * Math.PI) * HOP_HEIGHT;
+    return Math.sin(t * Math.PI) * this.hopHeight;
   }
 
   /** Poses the model for this frame and returns any extra height it wants. */
@@ -1629,7 +1787,9 @@ export class ParadeMember {
         // has actually arrived, so a pet still trotting across the hall looks
         // where it is going and dips its head on the last stride.
         creature.head.rotation.x = this.eating
-          ? TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
+          ? this.table?.browse
+            ? BROWSE_HEAD_LIFT + Math.sin(elapsed * 2.6) * BROWSE_NOD
+            : TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
           : -0.1 * (1 - this.gait) + Math.sin(elapsed * 2.1) * 0.03;
         break;
       }

@@ -123,9 +123,17 @@ jobs:
 
       - name: Comment preview link on PR
         uses: actions/github-script@v8
+        # Wrangler's output reaches the script through the environment, never
+        # pasted into its source: once a push changes enough assets, wrangler
+        # truncates its log with "set `WRANGLER_LOG=debug`", and that backtick
+        # closed a template literal around the pasted text, so the script
+        # failed to parse and the check went red with the preview already up
+        # (PR #991, run 50681814883, 20 Dec 2026).
+        env:
+          COMMAND_OUTPUT: ${{ steps.preview.outputs.command-output }}
         with:
           script: |
-            const output = `${{ steps.preview.outputs.command-output }}`;
+            const output = process.env.COMMAND_OUTPUT ?? '';
             // `wrangler versions upload --preview-alias` prints TWO URLs: the
             // random version-id hash one first, then a line explicitly
             // labelled "Version Preview Alias URL:" — the stable one we

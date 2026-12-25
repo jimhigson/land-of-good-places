@@ -86,3 +86,23 @@ export {
   worldYAtAltitude,
   worldYAtRadius,
 } from './ground';
+// Where a thing is in the park: the one stored and planned outdoor coordinate,
+// and the one conversion to three.js world (`worldOf`). See parkPoint.ts.
+export {
+  alongRun,
+  arcAtLeast,
+  arcAtMost,
+  arcBetween,
+  arcFromCentre,
+  arcToRun,
+  bearingFromCentre,
+  directionOf,
+  geoOf,
+  groundRadiusAt,
+  parkPoint,
+  parkPointOfDirection,
+  parkPointOfWorld,
+  parkPolar,
+  worldOf,
+  type ParkPoint,
+} from './parkPoint';

@@ -77,6 +77,18 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import {
+  DrawnSurface,
+  drawnFarTrees,
+  drawnTreelineParts,
+  farRoadMesh,
+  groundUnder,
+  kerbMesh,
+  radiusOf,
+  roadLoopShape,
+  toSegment,
+  upAt as planetUpAt,
+} from './farSceneryFacts.ts';
 import { STATION_PLATFORM_WIDTH, STATION_RISER as RAIL_RACE_STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
 import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
@@ -1832,7 +1844,8 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
  * **A body a path may not run under** — a solid of {@link BUILT_SOLIDS}'
  * owners that is not one of the things a path runs under or over by design:
  * the slide's chute (a ride, overhead for most of its run), a floor she walks
- * on rather than a thing in her way (the ball pit's floor, the castle's plaza),
+ * on rather than a thing in her way (the ball pit's floor, the castle's plaza,
+ * the Library's ramp — laid on its door's own paving and rolled up from it),
  * the ball pit's wall and rim (a kerb she steps onto, its top under her step:
  * a path runs up to the pit and the rim stands on its last half metre, as the
  * fountain's rim stands on the plaza),
@@ -1845,7 +1858,7 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
 function isABodyOver(facts: ParkFacts, info: SolidInfo): boolean {
   if (!BUILT_SOLIDS.has(info.owner)) return false;
   if (info.what === facts.parkEdgeSolid || info.what === 'the ginormous slide') return false;
-  return !/ floor$|^castle plaza$|^stall (awning|parasol)$|^ball pit wall$/.test(info.what);
+  return !/ floor$|^castle plaza$|^library ramp$|^stall (awning|parasol)$|^ball pit wall$/.test(info.what);
 }
 
 /**
@@ -13711,7 +13724,10 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
   // this branch sizes that work. Until it lands, this bound is honest about
   // being the formulation's and not the sphere's.
   // Asked of what is DRAWN, not of the outline: the outline is the smallest
-  // thing out there. `reach` stays the radial sweep's extent above.
+  // thing out there. `reach` stays the radial sweep's extent above. The one
+  // drawn thing left out is the countryside past the park (`farScenery.ts`),
+  // which is the rest of the planet and does not use the column past the
+  // equator — see `DrawnReachFact.countrysideRoot`; the note below says so.
   const drawn = facts.drawnReach;
   if (drawn.vertices === 0) {
     fouls.push(
@@ -13849,7 +13865,10 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
       `before the equator, ${(Math.PI * GROUND_SPHERE_RADIUS - drawnWalk).toFixed(0)} m of walking ` +
       `before the antipode. Covers ${drawn.vertices} vertices of ${drawn.objects} objects in the ` +
       `built scene; does NOT cover ${drawn.excludedRoots.join(', ')} (interiors, excluded by root), ` +
-      "the bus journey's own lane scene, or anything only added once a frame runs.\n",
+      `the ${drawn.countrysideVertices} vertices under '${drawn.countrysideRoot}' (the countryside past ` +
+      "the park, drawn to the antipode on purpose and laid on the bare sphere past the equator rather " +
+      "than on terrainHeight's column — `farGround.ts`; the road round the planet is held to its " +
+      "grass by its own clause in this file), the bus journey's own lane scene, or anything only added once a frame runs.\n",
   );
   return fouls;
 };
@@ -15857,11 +15876,265 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
   return complaints;
 };
 
+// --- the countryside past the park (#1019) ----------------------------------
+//
+// Jim, 21 December 2026: *"Yes the road should continue, as should the trees."*
+// The road carries on round the planet from the kerb's two tails and the
+// treeline's own tree is planted over the ball (`farScenery.ts`). These read
+// all of it back off the built world (`farSceneryFacts.ts`).
+
+/** At most this many worst cases a complaint lists. */
+const COUNTRYSIDE_WORST = 3;
+
+/**
+ * **No far tree stands over a road** — neither the road round the planet nor
+ * the bus's own kerb. Each canopy's spread across the ground, round the ground
+ * it stands over, and each trunk's foot, against both roads' drawn triangles,
+ * flattened square to the planet's up there: a road under a tree is a bus
+ * driving through it.
+ */
+const noFarTreeStandsOverARoad: Invariant = (facts) => {
+  const { trees, complaint } = drawnFarTrees(facts.world);
+  if (complaint) return [complaint];
+  if (trees.length === 0) return ['no far tree was planted — this asserted nothing'];
+  const roads = new DrawnSurface([farRoadMesh(facts.world), kerbMesh(facts.world)]);
+  const over: { where: Vector3; by: number; part: string }[] = [];
+  let nearest = Infinity;
+  const under = new Vector3();
+  for (const tree of trees) {
+    groundUnder(tree.canopy, under);
+    const canopyGap = roads.acrossTheGround(under, tree.canopySpread + 1) - tree.canopySpread;
+    const trunkGap = roads.acrossTheGround(groundUnder(tree.bottom, new Vector3()), tree.trunkRadius + 1) - tree.trunkRadius;
+    nearest = Math.min(nearest, canopyGap, trunkGap);
+    if (canopyGap < 0) over.push({ where: under.clone(), by: -canopyGap, part: 'canopy' });
+    if (trunkGap < 0) over.push({ where: tree.bottom.clone(), by: -trunkGap, part: 'trunk' });
+  }
+  process.stderr.write(
+    `noFarTreeStandsOverARoad: ${trees.length} far tree(s) against ${roads.triangles} road triangle(s) on seed ${facts.seed}; ` +
+      `nearest any comes to a road ${Number.isFinite(nearest) ? `${nearest.toFixed(2)} m` : 'beyond its own spread and a metre'}\n`,
+  );
+  return over
+    .sort((a, b) => b.by - a.by)
+    .slice(0, COUNTRYSIDE_WORST)
+    .map((o) => `a far tree's ${o.part} at ${o.where.x.toFixed(1)}, ${o.where.y.toFixed(1)}, ${o.where.z.toFixed(1)} spreads ${o.by.toFixed(2)} m over a road (${over.length} in all)`);
+};
+
+/**
+ * **No treeline tree stands over the road round the planet.** The treeline
+ * gives way to it as it does to the bus's own (`Scenery.ts`'s
+ * `partOnTheFarRoad`); this measures each drawn trunk and canopy's spread
+ * across the ground against the road's drawn triangles.
+ */
+const noTreelineTreeStandsOverTheFarRoad: Invariant = (facts) => {
+  const parts = drawnTreelineParts(facts.world);
+  if (parts.length === 0) return ['no treeline tree was found — this asserted nothing'];
+  const road = new DrawnSurface([farRoadMesh(facts.world)]);
+  const over: { what: string; by: number }[] = [];
+  let nearest = Infinity;
+  const under = new Vector3();
+  for (const part of parts) {
+    const gap = road.acrossTheGround(groundUnder(part.middle, under), part.spread + 1) - part.spread;
+    nearest = Math.min(nearest, gap);
+    if (gap < 0) over.push({ what: part.what, by: -gap });
+  }
+  process.stderr.write(
+    `noTreelineTreeStandsOverTheFarRoad: ${parts.length} treeline part(s) against ${road.triangles} far-road triangle(s) on seed ${facts.seed}; ` +
+      `nearest ${Number.isFinite(nearest) ? `${nearest.toFixed(2)} m` : 'beyond its own spread and a metre'}\n`,
+  );
+  return over
+    .sort((a, b) => b.by - a.by)
+    .slice(0, COUNTRYSIDE_WORST)
+    .map((o) => `the ${o.what} spreads ${o.by.toFixed(2)} m over the road round the planet (${over.length} in all)`);
+};
+
+/**
+ * **No far tree grows through another, or through the treeline.** Canopy
+ * against canopy, canopy against trunk, and both against each treeline tree's
+ * trunk and canopy — every one as the sphere round what is drawn of it, and a
+ * trunk as its drawn run and thickness.
+ */
+const noFarTreeGrowsThroughAnother: Invariant = (facts) => {
+  const { trees, complaint } = drawnFarTrees(facts.world);
+  if (complaint) return [complaint];
+  if (trees.length === 0) return ['no far tree was planted — this asserted nothing'];
+  const parts = drawnTreelineParts(facts.world);
+  const CELL = 12;
+  const key = (p: Readonly<Vector3>, dx = 0, dy = 0, dz = 0): string =>
+    `${Math.floor(p.x / CELL) + dx},${Math.floor(p.y / CELL) + dy},${Math.floor(p.z / CELL) + dz}`;
+  const grid = new Map<string, number[]>();
+  trees.forEach((tree, i) => {
+    const k = key(tree.canopy);
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+  });
+  const near = (p: Readonly<Vector3>): number[] => {
+    const found: number[] = [];
+    for (let dx = -1; dx <= 1; dx += 1) for (let dy = -1; dy <= 1; dy += 1) for (let dz = -1; dz <= 1; dz += 1) found.push(...(grid.get(key(p, dx, dy, dz)) ?? []));
+    return found;
+  };
+  const through: { where: Vector3; by: number; what: string }[] = [];
+  let pairs = 0;
+  trees.forEach((tree, i) => {
+    for (const j of near(tree.canopy)) {
+      if (j === i) continue;
+      const other = trees[j]!;
+      if (j > i) {
+        pairs += 1;
+        const by = tree.canopyRadius + other.canopyRadius - tree.canopy.distanceTo(other.canopy);
+        if (by > 0) through.push({ where: tree.canopy, by, what: 'two far canopies' });
+      }
+      const byTrunk = tree.canopyRadius + other.trunkRadius - toSegment(tree.canopy, other.bottom, other.top);
+      if (byTrunk > 0) through.push({ where: tree.canopy, by: byTrunk, what: "a far canopy and another far tree's trunk" });
+    }
+  });
+  let treelineTested = 0;
+  for (const part of parts) {
+    for (const i of near(part.middle)) {
+      const tree = trees[i]!;
+      treelineTested += 1;
+      const byCanopy = tree.canopyRadius + part.radius - tree.canopy.distanceTo(part.middle);
+      if (byCanopy > 0) through.push({ where: tree.canopy, by: byCanopy, what: `a far canopy and the ${part.what}` });
+      const byTrunk = part.radius + tree.trunkRadius - toSegment(part.middle, tree.bottom, tree.top);
+      if (byTrunk > 0) through.push({ where: tree.bottom, by: byTrunk, what: `a far trunk and the ${part.what}` });
+    }
+  }
+  process.stderr.write(
+    `noFarTreeGrowsThroughAnother: ${trees.length} far tree(s), ${pairs} near pair(s), ${parts.length} treeline part(s) with ${treelineTested} far tree(s) near them, on seed ${facts.seed}\n`,
+  );
+  return through
+    .sort((a, b) => b.by - a.by)
+    .slice(0, COUNTRYSIDE_WORST)
+    .map((t) => `${t.what} overlap by ${t.by.toFixed(2)} m at ${t.where.x.toFixed(1)}, ${t.where.y.toFixed(1)}, ${t.where.z.toFixed(1)} (${through.length} in all)`);
+};
+
+/**
+ * **The road round the planet stays out of the park.** It leaves from the
+ * kerb's two tails and comes back to them; only the kerb reaches the gate. So
+ * no corner of it on the park's side of the ball may stand inside the park's
+ * outline, or under its wall: every one beyond the wall's outer face.
+ */
+const theFarRoadStaysOutOfThePark: Invariant = (facts) => {
+  const position = farRoadMesh(facts.world).geometry.getAttribute('position');
+  const corner = new Vector3();
+  let parkSide = 0;
+  let nearest = Infinity;
+  const inside: { x: number; z: number; by: number }[] = [];
+  for (let k = 0; k < position.count; k += 1) {
+    corner.fromBufferAttribute(position, k);
+    // On the far half of the ball a plan position is not a place in the park.
+    if (planetUpAt(corner).y <= 0) continue;
+    parkSide += 1;
+    const beyondTheWall = -facts.boundary.distanceToEdge(corner.x, corner.z) - facts.masonryHalfWidth;
+    nearest = Math.min(nearest, beyondTheWall);
+    if (beyondTheWall <= 0) inside.push({ x: corner.x, z: corner.z, by: -beyondTheWall });
+  }
+  process.stderr.write(
+    `theFarRoadStaysOutOfThePark: ${parkSide} of ${position.count} far-road corner(s) on the park's side of the ball on seed ${facts.seed}; ` +
+      `the nearest is ${nearest.toFixed(1)} m beyond the wall's outer face\n`,
+  );
+  if (parkSide === 0) return ["no far-road corner is on the park's side of the ball — this asserted nothing"];
+  return inside
+    .sort((a, b) => b.by - a.by)
+    .slice(0, COUNTRYSIDE_WORST)
+    .map((c) => `the road round the planet is ${c.by.toFixed(2)} m inside the park's wall at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${inside.length} corner(s) in all)`);
+};
+
+/**
+ * **The cat bus's road is one closed loop: no end to it anywhere, so none in
+ * sight of any eye.** The kerb and the road round the planet together, as
+ * drawn, joined where their corners are the same corner: one piece, bounded
+ * by exactly two edges — its two sides — with no corner where a side
+ * branches. A road with an end is bounded by one edge running round it; a
+ * gap at a join, or a missing stretch, makes it two pieces or one edge.
+ */
+const theCatBusRoadIsOneClosedLoop: Invariant = (facts) => {
+  const far = farRoadMesh(facts.world);
+  const index = far.geometry.getIndex();
+  if (index && far.geometry.drawRange.start + far.geometry.drawRange.count < index.count) {
+    return [`the road round the planet draws ${far.geometry.drawRange.count} of ${index.count} indices in a park no camera has drawn — it should draw the whole loop`];
+  }
+  const shape = roadLoopShape([kerbMesh(facts.world), far]);
+  process.stderr.write(
+    `theCatBusRoadIsOneClosedLoop: ${shape.triangles} road triangle(s) on seed ${facts.seed}: ${shape.pieces} piece(s), ${shape.edges} bounding edge(s), ${shape.branching} branching corner(s)\n`,
+  );
+  const complaints: string[] = [];
+  if (shape.pieces !== 1) complaints.push(`the bus's road is in ${shape.pieces} pieces, not one: it has a gap`);
+  if (shape.edges !== 2) complaints.push(`the bus's road is bounded by ${shape.edges} edge(s), not its two sides: ${shape.edges === 1 ? 'it has ends' : 'it has holes or loose pieces'}`);
+  if (shape.branching !== 0) complaints.push(`${shape.branching} corner(s) where the bus's road's edge branches`);
+  return complaints;
+};
+
+/**
+ * **The road round the planet lies on the grass, never under it.** Each road
+ * triangle's corners, middle and the middles of its sides, against the grass
+ * drawn along the same radial: past the terrain disc's rim the far ground's
+ * own triangles (`FarGround.groundRadiusAlong`, a ray against the lattice as
+ * drawn), inside it the park's terrain mesh's.
+ */
+const theFarRoadLiesOnTheDrawnGround: Invariant = (facts) => {
+  const ground = facts.world.farScenery.ground;
+  const surface = new DrawnSurface([farRoadMesh(facts.world)]);
+  const terrainMesh = facts.world.garden.group.getObjectByName('terrain');
+  if (!(terrainMesh instanceof Mesh)) return ["the garden has no 'terrain' mesh to measure the road's inner stretches against"];
+  const terrain = new DrawnSurface([terrainMesh]);
+  const c = surface.corners;
+  const sample = new Vector3();
+  const direction = new Vector3();
+  let measured = 0;
+  let insideTheRim = 0;
+  let missed = 0;
+  let lowest = Infinity;
+  let highest = -Infinity;
+  const under: { x: number; y: number; z: number; by: number }[] = [];
+  const weights = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]] as const;
+  for (let t = 0; t < surface.triangles; t += 1) {
+    const o = t * 9;
+    for (const [wa, wb, wc] of weights) {
+      sample.set(
+        c[o]! * wa + c[o + 3]! * wb + c[o + 6]! * wc,
+        c[o + 1]! * wa + c[o + 4]! * wb + c[o + 7]! * wc,
+        c[o + 2]! * wa + c[o + 5]! * wb + c[o + 8]! * wc,
+      );
+      planetUpAt(sample, direction);
+      let grass = ground.groundRadiusAlong(direction);
+      if (!Number.isFinite(grass)) {
+        insideTheRim += 1;
+        grass = terrain.radiusAlong(sample);
+        if (!Number.isFinite(grass)) {
+          missed += 1;
+          continue;
+        }
+      }
+      measured += 1;
+      const above = radiusOf(sample) - grass;
+      lowest = Math.min(lowest, above);
+      highest = Math.max(highest, above);
+      if (above <= 0) under.push({ x: sample.x, y: sample.y, z: sample.z, by: -above });
+    }
+  }
+  process.stderr.write(
+    `theFarRoadLiesOnTheDrawnGround: ${measured} point(s) of ${surface.triangles} triangle(s) on seed ${facts.seed} (${insideTheRim} inside the rim, on the terrain mesh), ` +
+      `${lowest.toFixed(3)}–${highest.toFixed(3)} m above the grass\n`,
+  );
+  if (measured === 0) return ['no far-road point was measured — this asserted nothing'];
+  const complaints: string[] = [];
+  if (missed > 0) complaints.push(`${missed} far-road point(s) have no drawn grass under them at all`);
+  return complaints.concat(under
+    .sort((a, b) => b.by - a.by)
+    .slice(0, COUNTRYSIDE_WORST)
+    .map((u) => `the road round the planet is ${u.by.toFixed(3)} m under the grass at ${u.x.toFixed(1)}, ${u.y.toFixed(1)}, ${u.z.toFixed(1)} (${under.length} point(s) in all)`));
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'every scattered feature actually puts something in the park',
     everyScatteredFeaturePlacesSomething,
   ],
+  ['no far tree stands over a road', noFarTreeStandsOverARoad],
+  ['no treeline tree stands over the road round the planet', noTreelineTreeStandsOverTheFarRoad],
+  ['no far tree grows through another, or through the treeline', noFarTreeGrowsThroughAnother],
+  ['the road round the planet stays out of the park', theFarRoadStaysOutOfThePark],
+  ["the cat bus's road is one closed loop, with no end in sight of any eye", theCatBusRoadIsOneClosedLoop],
+  ['the road round the planet lies on the grass, never under it', theFarRoadLiesOnTheDrawnGround],
   // Renamed 14 Sep 2026: it no longer asserts gentleness, so it must not keep
   // saying it does. The gradient ceiling is retired and reported instead; what
   // this refuses now is a terrain that stopped being a sphere, and a park that

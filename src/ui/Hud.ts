@@ -26,7 +26,7 @@ export const PAD_PILL_SHOWN_MS = 1800;
  *
  * So the menu button is gone and its drawer with it. The top-left is one row,
  * always shown: the purse (a count, so it keeps its number), then the
- * Cute-o-dex, Next day and the map as **icon-only** buttons — the emoji, a
+ * Cute-o-dex and the map as **icon-only** buttons — the emoji, a
  * spoken name in `aria-label`, the same name as a `title` for a mouse, and a
  * tap target a six-year-old's thumb can find (`.pill--icon` in `style.css`).
  *
@@ -44,12 +44,10 @@ export class Hud {
   private padConnected = false;
   private padPillTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly debugPill: HTMLElement;
-  private readonly nextDayButton: HTMLButtonElement;
   private readonly promptPill: HTMLElement;
 
   private readonly unsubscribe: () => void;
   private fps = 60;
-  private nextDayHandler: (() => void) | null = null;
   /** See {@link setMenuAvailable}. Starts true: she spawns on her own feet. */
   private menuAvailable = true;
   private promptText: string | null = null;
@@ -76,25 +74,10 @@ export class Hud {
     // walk-in-wardrobe in the player's room"* — her clothes are changed by
     // walking into the wardrobe in her hotel bedroom (`Game.openWardrobe`).
 
-    // "Next day" — a way out of anywhere (Jim, 17 Oct 2026: *"a 'manual
-    // rescue' feature like in the menu an option that says 'next day' and then
-    // you wake up in the hotel bed"*). Wherever she is and whatever she is
-    // stuck in, it is tomorrow morning and she wakes up in her own bed. The
-    // handler is injected: the HUD knows nothing about beds.
-    this.nextDayButton = document.createElement('button');
-    this.nextDayButton.type = 'button';
-    this.nextDayButton.className = 'pill pill--icon pill--next-day';
-    iconLabel(this.nextDayButton, 'Next day: wake up in your bed');
-    this.nextDayButton.innerHTML = '<span class="emoji" aria-hidden="true">🌅</span>';
-    this.nextDayButton.addEventListener('click', () => {
-      this.nextDayButton.blur();
-      this.nextDayHandler?.();
-    });
+    // There is no "Next day" pill any more either. Jim, 21 Dec 2026: *"let's
+    // also remove the 'next day' icon from the main menu"*.
 
-    this.menu.append(
-      this.moneyPill,
-      this.nextDayButton,
-    );
+    this.menu.append(this.moneyPill);
     top.append(this.menu);
 
     const bottom = document.createElement('div');
@@ -135,11 +118,6 @@ export class Hud {
    */
   mountDexPill(pill: HTMLElement): void {
     this.moneyPill.after(pill);
-  }
-
-  /** Who to tell when the "Next day" pill is pressed. */
-  setNextDayHandler(handler: () => void): void {
-    this.nextDayHandler = handler;
   }
 
   /**

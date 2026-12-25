@@ -13,6 +13,7 @@ const SLIDE_BODY_BOX = new Box3();
 import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
+import type { PetOutfit } from '../../state/types';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
 import { PlayerTrail } from './trail';
@@ -95,6 +96,10 @@ const MEMBER_RADIUS = PARADE_MEMBER_RADIUS;
 
 /** Seconds of stagger per place in the line when the hop ripples down it. */
 const HOP_RIPPLE = 0.075;
+/** Seconds between one pet's hop and the next's when the telly makes them jump (`cheerPetsAtPlaces`). */
+const CHEER_STAGGER = 0.14;
+/** And up to this much more, at random, so the row never bounces like clockwork. */
+const CHEER_JITTER = 0.08;
 
 /**
  * How far a companion's body may be from the player's own trail and still
@@ -358,12 +363,25 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private rideChanged(holder: RideHolder | null): void {
     const was = this.aboard;
     if (was && was.holder === holder) return;
-    if (was) this.disembark();
+    // Handed straight on to a ride that carries every one of them (out of the
+    // hot air balloon under parachutes): nobody is put down in between — her
+    // companion goes from its seat in the basket to its own chute, and the
+    // rest come out of her backpack to theirs.
+    if (was && holder?.companion === 'every one carried by the ride') this.aboard = null;
+    else if (was) this.disembark();
     if (holder) this.embark(holder);
   }
 
   private embark(holder: RideHolder): void {
     const ride = holder.companion;
+    if (ride === 'every one carried by the ride') {
+      // Her whole line out, each in the seat the ride gives it every frame
+      // ({@link carryUnderChutes}).
+      this.aboard = { holder, ride, companion: null, stays: true };
+      this.signature = null;
+      this.sync(gameStore.get());
+      return;
+    }
     if (ride === 'not a ride') {
       // Nothing carries her anywhere, and the place looks after her line.
       this.aboard = { holder, ride, companion: null, stays: true };
@@ -387,6 +405,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private disembark(): void {
     const was = this.aboard;
     this.aboard = null;
+    if (was?.ride === 'every one carried by the ride') {
+      this.landEveryone();
+      return;
+    }
     if (!was || was.stays) return;
     const rode = this.members.find((member) => member.onSeat) ?? null;
     rode?.leaveSeat();
@@ -400,6 +422,49 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       rode.hop(0);
     }
   }
+
+  /**
+   * **Every one of her line under its own parachute, this frame** — jumping out
+   * of the hot air balloon (`world/balloon/ParachuteJump.ts`, Jim 21 Dec 2026:
+   * *"Pets get them too (smaller ones)"*). Called every frame of the descent
+   * with the seat each one floats in by its place in her line, and how far the
+   * chutes are open; each member draws its own chute, in its own colours
+   * ({@link ParadeMember.setParachute}). The slide's way exactly
+   * ({@link ridePetsDownSlide}): the ride offers seats, the parade puts the
+   * animals in them, and nothing crosses back but the count.
+   */
+  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void, open: number): number {
+    for (let slot = 0; slot < this.members.length; slot += 1) {
+      const member = this.members[slot]!;
+      seatFor(slot, this.chuteSeat);
+      member.rideSeat(this.chuteSeat);
+      member.setParachute(open);
+    }
+    return this.members.length;
+  }
+
+  /**
+   * **Down, round her** — the parachutes' landing: each of her line where it
+   * came down, its chute folded away, its body put on the ground it fits on
+   * there (`ParadeMember.placeAt`), and her line formed up behind her where
+   * there is room ({@link formUpBehind}), so they walk on with her.
+   */
+  private landEveryone(): void {
+    for (const member of this.members) {
+      member.setParachute(0);
+      if (!member.onSeat) continue;
+      member.leaveSeat();
+      const at = member.root.position;
+      member.placeAt(at.x, at.y, at.z, this.player.group.rotation.y);
+    }
+    this.formUpBehind();
+    this.signature = null;
+    this.sync(gameStore.get());
+    this.rippleHop();
+  }
+
+  /** The seat {@link carryUnderChutes} fills for each of her line in turn. */
+  private readonly chuteSeat: CompanionSeat = { x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion() };
 
   /**
    * **Her companion steps down off its seat while she is still aboard** — the
@@ -607,12 +672,84 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
+   * **The pets walking behind her right now**, in line order — who the pets'
+   * wardrobe may send for. Only a pet (`kind: 'pet'`), and only one actually
+   * in the line: not in her backpack for want of room, on a ride, on its way
+   * to bed or already off on an errand.
+   */
+  petsInLine(): readonly { readonly uid: string; readonly itemId: string }[] {
+    const pets: { uid: string; itemId: string }[] = [];
+    for (const member of this.members) {
+      if (member.kind !== 'pet' || !member.placed || member.waiting) continue;
+      if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
+      pets.push({ uid: member.uid, itemId: member.itemId });
+    }
+    return pets;
+  }
+
+  /**
+   * **Sends one pet off to a place of its own** — the pets' wardrobe, by way
+   * of the hotel. The banquet's own errand ({@link sendPetsToTable}) for one
+   * animal: the same spring, the same arrival, a `routed` place walked on the
+   * lattice. `false`, and nothing started, for a uid not in the line.
+   */
+  sendPetToPlace(uid: string, place: PetTablePlace): boolean {
+    const member = this.members.find((candidate) => candidate.uid === uid);
+    if (!member) return false;
+    member.goToTable(place);
+    return member.tablePlace === place;
+  }
+
+  /** Has the pet with this uid got to the place it was sent to, and stopped there? */
+  petAtPlace(uid: string): boolean {
+    return this.members.find((candidate) => candidate.uid === uid)?.eatingAtTable ?? false;
+  }
+
+  /** Back into the line, from wherever it had got to; a no-op for one never sent. */
+  callPetBack(uid: string): void {
+    this.members.find((candidate) => candidate.uid === uid)?.leaveTable();
+  }
+
+  /** What the pet with this uid has on right now (`ParadeMember.wearing`), `''` for nothing. */
+  petWearing(uid: string): string {
+    return this.members.find((candidate) => candidate.uid === uid)?.wearing ?? '';
+  }
+
+  /**
+   * How far each of her line reaches out from its middle, in line order — the
+   * radius of its solid body. Places laid out from these (the telly's row)
+   * leave every pet room to sit without standing on its neighbour.
+   */
+  petBodyRadii(): number[] {
+    return this.members.map(solidRadius);
+  }
+
+  /**
    * She has got up from the table: everybody back into the line, from wherever
    * they had got to. A no-op for a member that never went, so the hall may
    * call it whenever she stands up without tracking who it sent.
    */
   callPetsBackFromTable(): void {
     for (const member of this.members) member.leaveTable();
+  }
+
+  /**
+   * **Her pets at their places react to the telly** (Jim, 20 Dec 2026: *"jump
+   * excitedly on punchlines etc"*) — `'big'` a hop, `'small'` a happy face.
+   * Only the ones sent to a place (`sendPetsToTable`) react; the hops are
+   * staggered down the row, with a little jitter, so it is never one
+   * synchronised bounce, and no higher than `hopHeight`. Returns how many
+   * reacted.
+   */
+  cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number {
+    let cheered = 0;
+    for (const member of this.members) {
+      if (!member.tablePlace) continue;
+      if (kind === 'big') member.hop(cheered * CHEER_STAGGER + Math.random() * CHEER_JITTER, hopHeight);
+      else member.rejoice();
+      cheered += 1;
+    }
+    return cheered;
   }
 
   /**
@@ -880,7 +1017,22 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       if (member.onSlide || member.onSeat) {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
-      else if (place) member.target.set(place.x, place.y, place.z);
+      else if (place) {
+        if (place.routed) this.routeTo(member, member.target.set(place.x, place.y, place.z), dt);
+        else member.target.set(place.x, place.y, place.z);
+        // **In her backpack, sent to a place: out at its place.** A teleport
+        // forms her line up behind her, and a pet with no room there waits in
+        // her backpack to pop out where its place in the line is walked out —
+        // which never happens while she sits. Seen on the hotel telly's deep
+        // link (20 Dec 2026): her pet never came out to its row. So its place
+        // is where it pops out, the moment there is room there.
+        if (member.waiting) {
+          member.placeWalkedOut = true;
+          member.popBehind.x = her.x;
+          member.popBehind.z = her.z;
+          member.popBehind.distance = 0;
+        }
+      }
       // In her backpack for want of room: where its place is, to pop out
       // onto — no walk to plan for a body that is not in the world.
       else if (member.waiting) {
@@ -1329,7 +1481,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (aboard && !aboard.stays) visible = visible.filter((item) => item.uid === aboard.companion);
     const signature = visible.map((item) => item.uid).join(',');
     if (signature === this.signature) {
-      this.peek.setCandidates(restingIds(state, visible));
+      this.dress(visible);
+      this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
       return;
     }
     this.signature = signature;
@@ -1392,7 +1545,20 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.length = 0;
     this.members.push(...ordered);
     this.spaceOut();
-    this.peek.setCandidates(restingIds(state, visible));
+    this.dress(visible);
+    this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
+  }
+
+  /**
+   * Every member in what it chose to wear — on every store change, because an
+   * outfit changes without the line changing (a pet at its wardrobe), and that
+   * is not a reason to rebuild anybody. `ParadeMember.wear` is a no-op when
+   * nothing changed.
+   */
+  private dress(visible: readonly InventoryItem[]): void {
+    for (const item of visible) {
+      this.members.find((member) => member.uid === item.uid)?.wear(item.outfit);
+    }
   }
 
   /**
@@ -1507,6 +1673,20 @@ function window_(ordered: readonly InventoryItem[], rotation: number): Inventory
  * Catalogue ids of everything at rest — not out in the park, not in her hands,
  * not worn — which is what may peek out of her bag now and then.
  */
+/**
+ * What the pets in her backpack have on, by catalogue id — the peek shows a
+ * kind, so the first copy of it that chose anything speaks for it.
+ */
+function restingOutfits(state: GameState, visible: readonly InventoryItem[]): Map<string, PetOutfit> {
+  const outside = new Set(visible.map((item) => item.uid));
+  const outfits = new Map<string, PetOutfit>();
+  for (const item of state.inventory) {
+    if (outside.has(item.uid) || !item.outfit || outfits.has(item.id)) continue;
+    outfits.set(item.id, item.outfit);
+  }
+  return outfits;
+}
+
 function restingIds(state: GameState, visible: readonly InventoryItem[]): string[] {
   const outside = new Set(visible.map((item) => item.uid));
   const ids = new Set<string>();

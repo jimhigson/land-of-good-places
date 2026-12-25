@@ -3,6 +3,7 @@ import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
+import { castleFloorFor } from './building/floors';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as LibraryRoomModule from './library/room';
@@ -70,7 +71,8 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   if (pathname === '/arcade' || pathname === '/keeb-kerb' || pathname === '/claw-machine') parts.add(ARCADE_ROOM);
   if (HOTEL_ROOM_Z.some(([room]) => room === space)) parts.add(HOTEL_INTERIOR);
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
-  // A save never restores inside the castle (`Game.ts`'s `resolveSpawn`), so only its link.
+  // A save on any castle deck restores onto it (`Building.adoptRestoredPlayer`).
+  if (space !== undefined && castleFloorFor(space)) parts.add(CASTLE_INTERIOR);
   if (pathname === '/castle') parts.add(CASTLE_INTERIOR);
   // A room that builds a companion brings that companion's body when the body
   // is a lazy file (Keeb-Kerb's, #799): the hotel builds every companion (its

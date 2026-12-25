@@ -1,4 +1,4 @@
-import type { Object3D, Scene } from 'three';
+import { Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -12,6 +12,8 @@ import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
+import { FarScenery } from './farScenery';
+import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FairyLights } from './FairyLights';
@@ -48,7 +50,7 @@ import type { Sky } from './Sky';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
-import type { LeavableBuilding } from './wayOut';
+import type { LeavableBuilding, WayOut } from './wayOut';
 import type { AnchorId } from './anchors';
 import type { RouteConnector } from './NavGrid';
 import { groundNear } from './building/ground';
@@ -82,6 +84,8 @@ import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
+import { BalloonRide } from './balloon/BalloonRide';
+import { placeBalloon } from './balloon/placement';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
@@ -158,6 +162,15 @@ export class World implements GameSystem {
   readonly arcadeWildlife: WildPets;
 
   /**
+   * **Every place wild pets roam** — the roof garden's and the arcade's — for
+   * `Game` to install the run a "Catch it!" makes (`WildPets.catchRun`) on all
+   * of them at once, rather than on whichever it remembered.
+   */
+  get wildPets(): readonly WildPets[] {
+    return [this.building.wildPets, this.arcadeWildlife];
+  }
+
+  /**
    * **Every interior's way out to the park**: its doorway frame and its
    * trigger band, each asked of its own room — what a tap in a doorway is
    * steered through (`entities/doorwayTap.ts`) and `check:doorframes` walks.
@@ -193,6 +206,8 @@ export class World implements GameSystem {
   readonly dodgems: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
   readonly ferrisWheel: FerrisWheelRide;
+  /** The hot air balloon and its launch deck (`balloon/`), or null on a park with no open lawn for the deck. */
+  readonly balloon: BalloonRide | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
   /**
@@ -208,6 +223,8 @@ export class World implements GameSystem {
   readonly keychainShop: KeychainShop;
   /** The park's front gate, its bus-stop shelter, and the cat bus arrival. */
   readonly entrance: Entrance;
+  /** The far ground, the road round the planet and the countryside's trees: see `farScenery.ts`. */
+  readonly farScenery: FarScenery;
   /** Every group that makes up the park itself. See {@link setParkVisible}. */
   private readonly parkGroups: readonly Object3D[];
   /**
@@ -566,6 +583,16 @@ export class World implements GameSystem {
     this.flowers.keepClearOfTapZones(tapZones);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
 
+    // The hot air balloon's launch deck, on open lawn in the park as it now
+    // stands — everything solid and everything drawn is here but the crowd,
+    // who are built after it and walk round the deck like anything else.
+    // Chosen, not solved: see `balloon/placement.ts`.
+    this.balloon = placeBalloon(this, tapZones);
+    if (this.balloon) {
+      const { x, z } = this.balloon.site;
+      this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+    }
+
     // The other children in the park. Built last, because the waypoint graph
     // they wander is validated against the finished collision world — every
     // route is walked at build time and dropped if a wall or a tree is in the
@@ -646,6 +673,12 @@ export class World implements GameSystem {
     // `Flowers.settleAgainstTheFinishedPark`.
     this.flowers.settleAgainstTheFinishedPark();
 
+    // **The countryside past the park** (`farScenery.ts`): built last, from the
+    // park as it stands — its trees give way to the treeline as planted, and
+    // its road starts on the kerb ribbon's own corners, in the kerb's own
+    // material, so it is the same road.
+    this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
+
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
     // can take the whole park off screen in one go — see its own note. The
@@ -673,6 +706,13 @@ export class World implements GameSystem {
       this.railRace.group,
       this.rideLifts.group,
       this.entrance.group,
+      ...(this.balloon ? [this.balloon.group] : []),
+      // Everything past the park, out to the horizon — the far ground, the
+      // road carrying on round the planet, the countryside's trees
+      // (`farScenery.ts`): last, so every older root keeps its place in the
+      // scene, and a root of its own rather than under the garden's group —
+      // see `Garden.farGround`.
+      this.farScenery.root,
     ];
     // **Each of these is a space of its own, and is in the graph only while it
     // is drawn** (120 fps plan, step 2). Registered rather than `scene.add`ed:
@@ -898,7 +938,12 @@ export class World implements GameSystem {
     // point is in. First, so every gate below reads this frame's answer. A
     // door changes her space behind a closed iris, so the frame this lags one
     // by (a door crossed later in this same update) is never seen.
-    this.drawnSpaces.showSpace(SPACE_GARDEN, spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN);
+    // Or while the suite's telly is showing it (`SuiteTv.showsPark`): the park
+    // tour is the real park, drawn live, and it has to be in the graph for that.
+    this.drawnSpaces.showSpace(
+      SPACE_GARDEN,
+      spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN || this.hotel.showsParkOnTv,
+    );
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
     // behind a closed iris (see `world/SpaceManager.ts`).
@@ -979,6 +1024,7 @@ export class World implements GameSystem {
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
+      this.balloon?.update(context);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1135,6 +1181,34 @@ export class World implements GameSystem {
   }
 
   /**
+   * **The door outside a space that no longer exists** — where a save names a
+   * room this build has never heard of (the single `castle` id from before
+   * the floors split, a hotel floor taken away), the nearest thing to where
+   * she was is the front door of the building it was in, which still stands.
+   * The building is the one its id's stem names (`castle.…`, `hotel.…`,
+   * `reptileHouse…`, `library`, `arcade` — `spaces.ts`'s own naming), and the
+   * door is that building's own way out ({@link LeavableBuilding.wayOut}), so
+   * it cannot drift from the door she would have walked out of. `null` for an
+   * id from no building at all.
+   */
+  doorOfLostSpace(space: SpaceId): WayOut | null {
+    const stem = space.split('.')[0];
+    const building =
+      stem === 'castle'
+        ? this.building
+        : stem === 'hotel'
+          ? this.hotel
+          : stem === 'reptileHouse'
+            ? this.reptileHouse
+            : stem === 'library'
+              ? this.library
+              : stem === 'arcade'
+                ? this.arcade
+                : null;
+    return building?.wayOut() ?? null;
+  }
+
+  /**
    * **Every building with a door, by the plot it stands on** — the anchor the
    * park map draws it from (its worn-grass footprint and its picture), paired
    * with the building itself, whose door a tap on that ground leads to. The
@@ -1176,6 +1250,11 @@ export class World implements GameSystem {
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // The hot air balloon has no booth; this id is its deep link's (`/balloon`).
+    ['hotAirBalloon', () => this.balloon?.requestBoard() ?? false],
+    // The same balloon, jumping out under a parachute on its own once it is up
+    // over the park (`/parachute`; Jim, 21 Dec 2026).
+    ['hotAirBalloonJump', () => this.balloon?.requestBoard({ jumpWhenHigh: true }) ?? false],
   ]);
 
   /**
@@ -1222,6 +1301,8 @@ export class World implements GameSystem {
       ...this.coaster.interactZones(),
       // Each ride's lift, at both its doors: a tap walks her there and calls it.
       ...this.rideLifts.interactZones(),
+      // "Ride Balloon", on the basket standing on its deck.
+      ...(this.balloon?.interactZones() ?? []),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1274,6 +1355,7 @@ export class World implements GameSystem {
     this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
+    this.balloon?.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
@@ -1318,11 +1400,13 @@ export class World implements GameSystem {
     this.ferrisWheel.attachParade(parade);
     this.coaster.attachParade(parade);
     this.library.attachParade(parade);
+    this.balloon?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 
   dispose(): void {
+    this.farScenery.dispose();
     this.reptileHouse.dispose();
     this.library.dispose();
     this.arcade.dispose();
@@ -1340,7 +1424,32 @@ export class World implements GameSystem {
     this.building.dispose();
     this.railRace.dispose();
     this.ferrisWheel.dispose();
+    this.balloon?.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();
   }
+}
+
+/** The kerb ribbon's own material, so the road round the planet is drawn in it. */
+function entranceRoadMaterial(entrance: Object3D): Material {
+  const kerb = entrance.getObjectByName('entrance-road-kerb');
+  if (!(kerb instanceof Mesh) || Array.isArray(kerb.material)) throw new Error('World: the entrance has no kerb ribbon to carry the road on from');
+  return kerb.material;
+}
+
+/**
+ * Every treeline tree as built, each as the sphere round its drawn trunk and
+ * canopy in the world: what the far trees must not grow through.
+ */
+function treelineObstacles(scenery: Object3D): TreeObstacle[] {
+  scenery.updateMatrixWorld(true);
+  const obstacles: TreeObstacle[] = [];
+  const sphere = new Sphere();
+  scenery.traverse((object) => {
+    if (!(object instanceof Mesh) || object.name !== 'treeline-tree') return;
+    if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere();
+    sphere.copy(object.geometry.boundingSphere as Sphere).applyMatrix4(object.matrixWorld);
+    obstacles.push({ x: sphere.center.x, y: sphere.center.y, z: sphere.center.z, radius: sphere.radius });
+  });
+  return obstacles;
 }

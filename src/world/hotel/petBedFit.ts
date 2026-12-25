@@ -127,6 +127,14 @@ export interface PetBedFit {
   /** The scaled bolster rim's own plan span, x and z — what {@link pitch} clears. */
   readonly bolsterSpanX: number;
   readonly bolsterSpanZ: number;
+  /**
+   * **The whole built bed in plan, about its own middle** — bolster, blanket
+   * and toy as well as the base. It reaches past {@link footprintRadius}: the
+   * bolster 0.07 m all round and the toy 0.28 m on +X, measured 19 Dec 2026
+   * when a bed laid with its toy side 0.02 m off the suite's east wall put the
+   * toy 0.23 m through it. What `layout.ts` keeps off walls and furniture.
+   */
+  readonly planBox: { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number };
 }
 
 /**
@@ -224,6 +232,12 @@ export function petBedFit(): PetBedFit {
     largestSleeper,
     bolsterSpanX,
     bolsterSpanZ,
+    planBox: {
+      minX: bed.whole.min.x * scale,
+      maxX: bed.whole.max.x * scale,
+      minZ: bed.whole.min.z * scale,
+      maxZ: bed.whole.max.z * scale,
+    },
   };
   return fit;
 }
@@ -261,17 +275,21 @@ function measureBed(): {
   readonly bolsterSpanZ: number;
   readonly baseSpanX: number;
   readonly baseSpanZ: number;
+  /** The whole bed's own box, at scale 1, about its origin. */
+  readonly whole: Box3;
 } {
   const bed = createPetBed();
   bed.root.updateMatrixWorld(true);
   const bolster = spanOf(bed.root, 'petbed-bolster');
   const base = spanOf(bed.root, 'petbed-base');
+  const whole = new Box3().setFromObject(bed.root);
   bed.dispose?.();
   return {
     bolsterSpanX: bolster.x,
     bolsterSpanZ: bolster.z,
     baseSpanX: base.x,
     baseSpanZ: base.z,
+    whole,
   };
 }
 

@@ -3,22 +3,24 @@ import {
   FLOWER_ICON,
   SECRETS,
   gameStore,
+  secretProgressLabel,
   type CuteCategory,
   type FlowerColour,
   type GameState,
 } from '../state';
-import { EGG_PRIZES, SHOP_ITEMS, type ShopItem } from '../world/building/shops/catalogue';
+import { DEX_ITEMS } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
+import { dexKeyHtml, useKeyHtml } from './useKey';
 import { ART } from '../art/style/artPalette';
 import { saveFlags } from '../state/flags';
 import { BOOKS, PICTURE_BOOKS, bookCollectionId } from '../world/library/books';
-import { everyPictureBookRead, isBookRead } from '../world/library/readBooks';
-import { DexShelfView, type ShelfSlot } from './DexShelfView';
+import { everyPictureBookRead } from '../world/library/readBooks';
+import type { DexShelfView, ShelfCubbySpec, ShelfProbe, ShelfSectionSpec } from './DexShelfView';
 import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 import { DexReveal } from './DexReveal';
-import { thingIconHtml } from './thingIcon';
+import { thingIconPicture } from './thingIcon';
 import { iconLabel } from './Hud';
 
 /**
@@ -32,9 +34,11 @@ import { iconLabel } from './Hud';
  *
  * **It is a shelf** (Jim, 16 Dec 2026: *"a 3d display of every item you've
  * collected on a shelf with square spaces"*): one square cubby per thing, each
- * holding its real 3D model, drawn by `DexShelfView` — the teddy in the cubby
- * is the teddy that walks behind her. A silhouette is the same model in one
- * flat shadow colour, so the shape is still a clue.
+ * holding its real 3D model — the teddy in the cubby is the teddy that walks
+ * behind her. A silhouette is the same model in one flat shadow colour, so the
+ * shape is still a clue. **The whole shelf is one 3D scene** (`DexShelfView`,
+ * 21 Dec 2026), wood, plates and all, scrolled and picked in 3D: this class
+ * says what is on it and what choosing a space does, and the view draws it.
  *
  * **And it is where her things are used**, replacing the backpack in the menu:
  * *"this should allow use such as wearing the item, ie there is no separate
@@ -105,10 +109,12 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string 
   { category: 'icecream', title: 'Ice creams', glyph: '🍦' },
   { category: 'hat', title: 'Hats', glyph: '👒' },
   { category: 'sticker', title: 'Stickers', glyph: '✨' },
+  // What came out of the eggs — `EGG_PRIZES` — and never the eggs themselves
+  // (Jim, 20 Dec 2026: "Just the thing inside the egg"; see `DEX_ITEMS`).
   { category: 'egg', title: 'Surprise eggs', glyph: '🥚' },
   // Collected at the garden keychain stall, never bought — see
   // `world/building/shops/catalogue.ts`'s `keychainStall` entries. Rendered
-  // from `CATALOGUE` exactly like every shop section above; only the flowers,
+  // from `DEX_ITEMS` exactly like every shop section above; only the flowers,
   // books and secrets below need their own reader (`sectionEntries`).
   { category: 'keychain', title: 'Keychains', glyph: '🔑' },
   // Free finds from the meadow, not sold in any shop — read from
@@ -122,15 +128,6 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string 
   { category: 'secret', title: 'Secrets', glyph: '🌟' },
 ];
 
-/**
- * Everything there is to find.
- *
- * Sourced from the shop catalogue rather than from a second list, so a new toy
- * appears in the book the moment it goes on a shelf and a page can never quietly
- * fall out of step with the shops.
- */
-const CATALOGUE: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES];
-
 /** One thing the Cute-o-dex counts towards its 100%. */
 export interface DexEntry {
   /** Its key in `GameState.collection`. */
@@ -140,23 +137,21 @@ export interface DexEntry {
 }
 
 /**
- * Every entry the 100% counts: the catalogue, the flowers, the library's books
- * and the secrets. The one owner of "what is there to find" — the pill's tally
- * and the celebration both count this list, and `check:book-reader` drives it
- * (every entry but one book found) to prove the celebration waits for an open
- * book to be closed.
+ * Every entry the 100% counts: one per space on the shelves, in shelf order —
+ * the catalogue's `DEX_ITEMS`, the flowers, the library's books and the
+ * secrets. The pill's tally and the celebration both count this list, and
+ * `check:book-reader` drives it (every entry but one book found) to prove the
+ * celebration waits for an open book to be closed.
+ *
+ * Read off the shelves ({@link SECTIONS} through {@link sectionThings}) rather
+ * than built beside them, so the count and the spaces are one list: a thing
+ * cannot be counted without a space to put it in, nor have a space that does
+ * not count. They used to be two lists, kept in step by hand.
  */
 export function dexEntries(): readonly DexEntry[] {
-  return [
-    ...CATALOGUE.map((item) => ({ id: item.id, name: item.displayName, category: item.category })),
-    ...FLOWER_COLOURS.map((colour) => ({
-      id: `flower.${colour}`,
-      name: `${colour.charAt(0).toUpperCase()}${colour.slice(1)} flower`,
-      category: 'flower' as const,
-    })),
-    ...BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, category: 'book' as const })),
-    ...SECRETS.map((secret) => ({ id: secret.id, name: secret.name, category: 'secret' as const })),
-  ];
+  return SECTIONS.flatMap(({ category }) =>
+    sectionThings(category).map(({ id, name }) => ({ id, name, category })),
+  );
 }
 
 /**
@@ -196,11 +191,9 @@ interface ShelfEntry {
   readonly found: boolean;
 }
 
-/** One cubby as drawn: its entry, its button, and what the 3D shelf draws in its window. */
+/** One cubby on the shelf, in shelf order. */
 interface Cubby {
   readonly entry: ShelfEntry;
-  readonly button: HTMLButtonElement;
-  readonly slot: ShelfSlot;
 }
 
 export class CuteODex {
@@ -210,11 +203,21 @@ export class CuteODex {
   private readonly pillCount: HTMLElement;
   private readonly root: HTMLElement;
   private readonly starButton: HTMLButtonElement;
-  private readonly pages: HTMLElement;
+  /** Where the 3D shelf goes. */
+  private readonly viewport: HTMLElement;
   private readonly countEl: HTMLElement;
   private readonly barFill: HTMLElement;
   private readonly tray: HTMLElement;
-  private readonly shelf: DexShelfView;
+  /** The 3D shelf, loaded the first time the book opens — see {@link ensureShelf}. */
+  private shelf: DexShelfView | null = null;
+  private shelfLoading = false;
+  /** What is on the shelf, as last worked out — handed over again when the shelf arrives. */
+  private shelfSpecs: readonly ShelfSectionSpec[] = [];
+  /** A space asked to be brought into view before the shelf had arrived. */
+  private wantInView: { id: string; block: 'nearest' | 'center' } | null = null;
+  /** The space whose thing is out of it, flying home in the reveal. */
+  private heldId: string | null = null;
+  private disposed = false;
   private readonly prize: DexPrize;
   /** The every-book-read celebration (#717) — the same prize, its own words. */
   private readonly bookPrize: DexPrize;
@@ -334,20 +337,15 @@ export class CuteODex {
     bar.append(this.barFill);
     progress.append(this.countEl, bar);
 
-    // The shelf: the 3D canvas behind, the scrolling cubbies in front — see
-    // `DexShelfView` for why the two are layered this way round.
-    const viewport = document.createElement('div');
-    viewport.className = 'dex-shelf-viewport';
-    this.shelf = new DexShelfView();
-    this.pages = document.createElement('div');
-    this.pages.className = 'dex-pages';
-    viewport.append(this.shelf.canvas, this.pages);
+    // The shelf: one 3D canvas, the whole of it — see `DexShelfView`.
+    this.viewport = document.createElement('div');
+    this.viewport.className = 'dex-shelf-viewport';
 
     // What the chosen thing is, where it is, and what she can do with it.
     this.tray = document.createElement('div');
     this.tray.className = 'dex-tray';
 
-    card.append(head, progress, viewport, this.tray);
+    card.append(head, progress, this.viewport, this.tray);
     // Over the card: a press anywhere on it is a press for the reveal.
     this.reveal = new DexReveal(() => this.revealPress());
     this.root.append(card, this.reveal.root);
@@ -395,11 +393,11 @@ export class CuteODex {
       // there is nowhere for it to fly.
       if (!cubby) continue;
       this.current = next;
-      this.shelf.hold(cubby.slot);
-      cubby.button.dataset.held = 'true';
+      this.heldId = id;
+      this.shelf?.hold(id);
       // Its space is put on screen now, behind the reveal, so the flight has
       // somewhere to go the moment she presses.
-      cubby.button.scrollIntoView({ block: 'center' });
+      this.bringIntoView(id, 'center', false);
       // Whatever had the keyboard — a shop's Buy button — must not be pressed
       // by the Enter that sends this home.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -408,7 +406,7 @@ export class CuteODex {
           thing: cubby.entry.thing,
           name: cubby.entry.name,
           again: next.again,
-          home: () => this.cubbies.find((candidate) => candidate.entry.id === id)?.slot.window ?? null,
+          home: () => this.shelf?.homeRect(id) ?? null,
         },
         () => this.landed(id),
       );
@@ -485,7 +483,8 @@ export class CuteODex {
       gameStore.setPaused(true);
     }
     this.render(gameStore.get());
-    this.shelf.setRunning(true);
+    this.ensureShelf();
+    this.shelf?.setRunning(true);
   }
 
   close(): void {
@@ -514,12 +513,13 @@ export class CuteODex {
       if (this.reveal.waiting && this.current) this.reveals.unshift(this.current);
       this.reveal.cancel();
       this.current = null;
-      this.shelf.hold(null);
+      this.heldId = null;
+      this.shelf?.hold(null);
     }
     this.open = false;
     this.root.dataset.open = 'false';
     this.pill.dataset.active = 'false';
-    this.shelf.setRunning(false);
+    this.shelf?.setRunning(false);
     if (this.pausedByUs) {
       this.pausedByUs = false;
       gameStore.setPaused(false);
@@ -565,11 +565,12 @@ export class CuteODex {
   }
 
   dispose(): void {
+    this.disposed = true;
     window.removeEventListener('keydown', this.onKeyDown);
     this.unsubscribe();
     this.stopListening();
     this.reveal.dispose();
-    this.shelf.dispose();
+    this.shelf?.dispose();
     this.prize.dispose();
     this.bookPrize.dispose();
     for (const moment of this.moments.values()) moment.dispose();
@@ -579,10 +580,59 @@ export class CuteODex {
 
   // -------------------------------------------------------------- internals
 
+  /**
+   * **For the checks, never the game**: the 3D shelf's own account of what it
+   * drew and where — `null` until it has loaded. See `DexShelfView.probe`.
+   */
+  shelfProbe(): ShelfProbe | null {
+    return this.shelf?.probe() ?? null;
+  }
+
+  /**
+   * Fetches the 3D shelf the first time the book opens. It is a chunk of its
+   * own, out of the park's boot (`check:boot-chunk`); once it is here it is
+   * kept, and told everything it missed.
+   */
+  private ensureShelf(): void {
+    if (this.shelf || this.shelfLoading) return;
+    this.shelfLoading = true;
+    import('./DexShelfView')
+      .then(({ DexShelfView }) => {
+        this.shelfLoading = false;
+        if (this.disposed) return;
+        const shelf = new DexShelfView(this.viewport, {
+          pick: (id) => this.choose(id, true),
+          // The books' heading ⭐ (#717) replays the library's celebration,
+          // the way the book's own ⭐ replays the dex's.
+          star: (key) => {
+            if (key === 'book') this.bookPrize.show(bookParade(), gameStore.get().player.name);
+          },
+        });
+        this.shelf = shelf;
+        shelf.setShelf(this.shelfSpecs);
+        shelf.setChosen(this.selectedId);
+        shelf.hold(this.heldId);
+        if (this.wantInView) shelf.reveal(this.wantInView.id, this.wantInView.block, false);
+        this.wantInView = null;
+        shelf.setRunning(this.open);
+      })
+      .catch((error: unknown) => {
+        this.shelfLoading = false;
+        console.error('Cute-o-dex: the shelf could not be loaded.', error);
+      });
+  }
+
+  /** Brings a space into view — now, or as soon as the shelf has arrived. */
+  private bringIntoView(id: string, block: 'nearest' | 'center', smooth: boolean): void {
+    if (this.shelf) this.shelf.reveal(id, block, smooth);
+    else this.wantInView = { id, block };
+  }
+
   /** The thing has flown into its space: the shelf has it back, and it is the one chosen. */
   private landed(id: string): void {
     this.current = null;
-    this.shelf.hold(null);
+    this.heldId = null;
+    this.shelf?.hold(null);
     this.nextRevealAt = performance.now() + NEXT_REVEAL_MS;
     // Redrawn, which also lets a celebration that waited for the reveals
     // (the book is full!) go off now — see `render`.
@@ -612,6 +662,12 @@ export class CuteODex {
     if (this.reveal.active) {
       event.preventDefault();
       this.revealPress();
+      return;
+    }
+    // The page keys scroll the shelf a screenful, as they would a page.
+    if (this.open && !this.prizeShowing() && (event.code === 'PageDown' || event.code === 'PageUp')) {
+      event.preventDefault();
+      this.shelf?.page(event.code === 'PageDown' ? 1 : -1);
       return;
     }
     if (event.code !== 'KeyC') return;
@@ -671,27 +727,22 @@ export class CuteODex {
         : `${found} of ${total} found!`;
     this.barFill.style.width = `${Math.round((found / total) * 100)}%`;
 
-    // Rebuilt whole on every change (the park is paused, so a change is a
-    // press), keeping her place on the shelf: emptying the scroller would
-    // otherwise clamp it back to the top under her finger.
-    const scrolled = this.pages.scrollTop;
-    this.pages.innerHTML = '';
+    // What is on the shelf, section by section. The shelf compares it with
+    // what it last drew and rebuilds only on a real change.
+    const specs: ShelfSectionSpec[] = [];
     this.cubbies = [];
     SECTIONS.forEach((section, index) => {
       const entries = sectionEntries(section.category, state);
       if (entries.length === 0) return;
       const wall = SHELF_WALLS[index % SHELF_WALLS.length] ?? ART.stagePlinthA;
-      this.pages.append(this.renderShelf(section.title, section.glyph, entries, wall, true, state));
+      specs.push(this.shelfSection(section.category, section.title, section.glyph, entries, wall, true, state));
     });
     const keepsakes = keepsakeEntries(state);
     if (keepsakes.length > 0) {
-      this.pages.append(this.renderShelf(KEEPSAKES.title, KEEPSAKES.glyph, keepsakes, ART.stagePlinthD, false, state));
+      specs.push(this.shelfSection('keepsakes', KEEPSAKES.title, KEEPSAKES.glyph, keepsakes, ART.stagePlinthD, false, state));
     }
-    this.pages.scrollTop = scrolled;
-    this.shelf.setSlots(
-      this.cubbies.map((cubby) => cubby.slot),
-      [...this.pages.querySelectorAll<HTMLElement>('.dex-shelf')],
-    );
+    this.shelfSpecs = specs;
+    this.shelf?.setShelf(specs);
 
     if (this.selectedId !== null && !this.cubbies.some((cubby) => cubby.entry.id === this.selectedId)) {
       this.selectedId = null;
@@ -699,123 +750,69 @@ export class CuteODex {
     this.applyChoice(state);
   }
 
-  /** One section's shelf: a heading with its tally, and a cubby for every thing in it. */
-  private renderShelf(
+  /**
+   * One section's bookcase: its heading — whose picture is the first thing
+   * she has found in it, drawn from its own model (`thingIcon.ts`), never one
+   * she has not, which would give the silhouettes away; until then, and for
+   * secrets (deeds, with no model), its emoji — its tally, and a space for
+   * every thing in it.
+   */
+  private shelfSection(
+    key: string,
     title: string,
     glyph: string,
     entries: readonly ShelfEntry[],
     wall: number,
     tally: boolean,
     state: GameState,
-  ): HTMLElement {
-    const section = document.createElement('section');
-    section.className = 'dex-section';
-
-    const heading = document.createElement('h3');
-    heading.className = 'dex-heading';
+  ): ShelfSectionSpec {
     const owned = entries.filter((entry) => entry.found).length;
-    // The section's sign is the first thing she has found in it, drawn from
-    // its own model (`thingIcon.ts`) — never one she has not, which would give
-    // the silhouettes away. Until she has one, and for secrets (deeds, with no
-    // model), the emoji.
     const shown = entries.find((entry) => entry.found && entry.thing.kind !== 'secret')?.thing;
-    heading.innerHTML =
-      (shown && shown.kind !== 'secret' ? thingIconHtml(shown, glyph) : `<span class="emoji">${glyph}</span>`) +
-      `<span>${escapeHtml(title)}</span>` +
-      (tally ? `<span class="dex-tally">${owned}/${entries.length}</span>` : '');
-    // Every picture book read: the books' heading grows a ⭐ that replays the
-    // library's celebration, the way the book's own ⭐ replays the dex's.
-    if (entries[0]?.thing.kind === 'book' && everyPictureBookRead(state)) {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'dex-star';
-      again.setAttribute('aria-label', 'Show the every-picture-book celebration again');
-      again.textContent = '⭐';
-      again.addEventListener('click', () => {
-        again.blur();
-        this.bookPrize.show(bookParade(), gameStore.get().player.name);
-      });
-      heading.append(again);
-    }
-
-    const shelf = document.createElement('div');
-    shelf.className = 'dex-shelf';
-    for (const entry of entries) shelf.append(this.renderCubby(entry, wall, state));
-
-    section.append(heading, shelf);
-    return section;
+    const picture = shown && shown.kind !== 'secret' ? thingIconPicture(shown) : null;
+    const cubbies = entries.map((entry): ShelfCubbySpec => {
+      this.cubbies.push({ entry });
+      return {
+        id: entry.id,
+        label: entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???'),
+        thing: entry.thing,
+        found: entry.found,
+        inUse: entry.found && dexInUse(entry.id, state),
+        count: state.collection[entry.id]?.count ?? 1,
+      };
+    });
+    return {
+      key,
+      title,
+      glyph,
+      picture: typeof picture === 'string' ? picture : null,
+      tally: tally ? `${owned}/${entries.length}` : null,
+      // Every picture book read: the books' heading grows a ⭐.
+      star: key === 'book' && everyPictureBookRead(state),
+      wall,
+      cubbies,
+    };
   }
 
   /**
-   * One square space on the shelf. A real `<button>` whatever is in it — a
-   * silhouette can be chosen and looked at too — so the HIGHLIGHT RULE's
-   * rainbow and tap flash come from the global rule with nothing drawn here.
-   * The window is left see-through: the thing in it is drawn by `DexShelfView`
-   * on the canvas behind.
+   * Chooses a cubby: it is ringed, its thing hops round, and the tray says
+   * what it can do. `tapped`: a finger or a click chose it, so it also gets the
+   * HIGHLIGHT RULE's "you touched it" flash.
    */
-  private renderCubby(entry: ShelfEntry, wall: number, state: GameState): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'dex-cubby';
-    button.dataset.id = entry.id;
-    button.dataset.found = entry.found ? 'true' : 'false';
-    button.dataset.inUse = entry.found && dexInUse(entry.id, state) ? 'true' : 'false';
-    // Its thing is out, being shown off: the space is empty until it lands.
-    if (entry.id === this.current?.id) button.dataset.held = 'true';
-    if (entry.thing.kind === 'book') button.dataset.book = entry.thing.book.id;
-    button.setAttribute('aria-label', entry.found ? entry.name : 'Not found yet');
-
-    const view = document.createElement('span');
-    view.className = 'dex-cubby-window';
-    // A deed has no model; its emoji stands in the space instead, crushed to a
-    // silhouette until it is done, exactly as the old book drew every card.
-    if (entry.thing.kind === 'secret') {
-      view.innerHTML =
-        `<span class="dex-cubby-emoji${entry.found ? '' : ' dex-icon--hidden'}">${escapeHtml(entry.thing.secret.icon)}</span>`;
-    }
-
-    const label = document.createElement('span');
-    label.className = 'dex-cubby-label';
-    label.textContent = entry.found ? entry.name : '???';
-
-    button.append(view, label);
-    const count = state.collection[entry.id]?.count ?? 1;
-    if (entry.found && count > 1) {
-      const badge = document.createElement('span');
-      badge.className = 'dex-badge';
-      badge.textContent = `×${count}`;
-      button.append(badge);
-    }
-
-    button.addEventListener('click', () => {
-      button.blur();
-      this.choose(entry.id);
-    });
-
-    const slot: ShelfSlot = { window: view, thing: entry.thing, hidden: !entry.found, wall };
-    this.cubbies.push({ entry, button, slot });
-    return button;
-  }
-
-  /** Chooses a cubby: it is ringed, its thing hops round, and the tray says what it can do. */
-  private choose(id: string): void {
+  private choose(id: string, tapped = false): void {
     this.selectedId = id;
     this.applyChoice(gameStore.get());
-    const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
-    if (!cubby) return;
-    this.shelf.celebrate(cubby.slot);
-    cubby.button.scrollIntoView({ block: 'nearest' });
+    if (!this.cubbies.some((candidate) => candidate.entry.id === id)) return;
+    this.shelf?.celebrate(id, tapped);
+    this.bringIntoView(id, 'nearest', true);
   }
 
   /**
    * Rings the chosen cubby and fills the tray. The ring is the HIGHLIGHT
-   * RULE's `data-pad-focus`, the same promise the book reader makes a
-   * controller: this is the one `E` will use.
+   * RULE's rainbow, drawn round it in 3D — the same promise the book reader
+   * makes a controller: this is the one `E` will use.
    */
   private applyChoice(state: GameState): void {
-    for (const cubby of this.cubbies) {
-      cubby.button.dataset.padFocus = cubby.entry.id === this.selectedId ? 'true' : 'false';
-    }
+    this.shelf?.setChosen(this.selectedId);
     const cubby = this.cubbies.find((candidate) => candidate.entry.id === this.selectedId);
     this.tray.innerHTML = '';
     if (!cubby) {
@@ -823,7 +820,7 @@ export class CuteODex {
       hint.className = 'shop-hint dex-tray-hint';
       hint.innerHTML = isTouchDevice()
         ? '<span>Tap a cute thing to use it!</span>'
-        : '<kbd>C</kbd> open &amp; close · arrows choose · <kbd>E</kbd> use it';
+        : dexKeyHtml() + ' open &amp; close · arrows choose · ' + useKeyHtml() + ' use it';
       this.tray.append(hint);
       return;
     }
@@ -833,7 +830,7 @@ export class CuteODex {
     words.className = 'dex-tray-words';
     const name = document.createElement('span');
     name.className = 'dex-tray-name';
-    name.textContent = entry.found ? entry.name : '???';
+    name.textContent = entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???');
     const where = document.createElement('span');
     where.className = 'dex-tray-where';
     words.append(name, where);
@@ -876,8 +873,9 @@ export class CuteODex {
 
   /**
    * Moves the choice one cubby along (`dx`) or one shelf up or down (`dy`),
-   * by where the cubbies actually are on screen — the shelf reflows with the
-   * window, so "the one above" is a question for the layout, not for a count.
+   * by where the cubbies actually stand — the shelf reflows with the window,
+   * so "the one above" is a question for its layout (`DexShelfView.neighbour`),
+   * not for a count.
    */
   private moveChoice(dx: number, dy: number): void {
     const index = this.cubbies.findIndex((cubby) => cubby.entry.id === this.selectedId);
@@ -892,22 +890,8 @@ export class CuteODex {
       if (next) this.choose(next.entry.id);
       return;
     }
-    const from = current.button.getBoundingClientRect();
-    const fromX = from.left + from.width / 2;
-    const fromY = from.top + from.height / 2;
-    let best: Cubby | null = null;
-    let bestScore = Infinity;
-    for (const cubby of this.cubbies) {
-      const rect = cubby.button.getBoundingClientRect();
-      const along = (rect.top + rect.height / 2 - fromY) * dy;
-      if (along < from.height / 2) continue;
-      const score = along * 4 + Math.abs(rect.left + rect.width / 2 - fromX);
-      if (score < bestScore) {
-        bestScore = score;
-        best = cubby;
-      }
-    }
-    if (best) this.choose(best.entry.id);
+    const above = this.shelf?.neighbour(current.entry.id, dy) ?? null;
+    if (above !== null) this.choose(above);
   }
 
   /**
@@ -916,7 +900,7 @@ export class CuteODex {
    * then any found flowers, so the parade reads in the same order as the pages.
    */
   private paradeItems(state: GameState): PrizeParadeItem[] {
-    const catalogueFound = CATALOGUE.filter((item) => state.collection[item.id]?.discovered).map(
+    const catalogueFound = DEX_ITEMS.filter((item) => state.collection[item.id]?.discovered).map(
       (item): PrizeParadeItem => ({ icon: item.icon, displayName: item.displayName, thing: { kind: 'item', item } }),
     );
     const flowersFound = FLOWER_COLOURS.filter(
@@ -931,43 +915,44 @@ export class CuteODex {
 }
 
 /**
- * Everything on one section's shelf, in order — found or not, because the gaps
- * are the point of a collection book: the silhouettes say what is still out
- * there. Flowers, books and secrets are not sold, so they are read off their
- * own lists rather than `CATALOGUE`.
+ * Every space on one section's shelf, in order — the one owner of what the
+ * Cute-o-dex has a space for, which {@link dexEntries} counts and
+ * {@link sectionEntries} draws. Flowers, books and secrets are not sold, so
+ * they are read off their own lists rather than `DEX_ITEMS`.
  */
-function sectionEntries(category: CuteCategory, state: GameState): ShelfEntry[] {
-  const found = (id: string): boolean => state.collection[id]?.discovered === true;
+function sectionThings(category: CuteCategory): Omit<ShelfEntry, 'found'>[] {
   switch (category) {
     case 'flower':
       return FLOWER_COLOURS.map((colour) => ({
         id: `flower.${colour}`,
         name: flowerName(colour),
         thing: { kind: 'flower', colour },
-        found: found(`flower.${colour}`),
       }));
     case 'book':
-      return BOOKS.map((book) => ({
-        id: bookCollectionId(book.id),
-        name: book.title,
-        thing: { kind: 'book', book },
-        found: isBookRead(state, book.id),
-      }));
+      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book } }));
     case 'secret':
-      return SECRETS.map((secret) => ({
-        id: secret.id,
-        name: secret.name,
-        thing: { kind: 'secret', secret },
-        found: found(secret.id),
-      }));
+      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret } }));
     default:
-      return CATALOGUE.filter((item) => item.category === category).map((item) => ({
+      return DEX_ITEMS.filter((item) => item.category === category).map((item) => ({
         id: item.id,
         name: item.displayName,
         thing: { kind: 'item', item },
-        found: found(item.id),
       }));
   }
+}
+
+/**
+ * Everything on one section's shelf, found or not, because the gaps are the
+ * point of a collection book: the silhouettes say what is still out there.
+ * Found is the pill's own test (`render`) — a discovered book entry is a read
+ * book (`readBooks.ts`'s `isBookRead` asks the same) — so a lit cubby and the
+ * tally can never disagree.
+ */
+function sectionEntries(category: CuteCategory, state: GameState): ShelfEntry[] {
+  return sectionThings(category).map((entry) => ({
+    ...entry,
+    found: state.collection[entry.id]?.discovered === true,
+  }));
 }
 
 /**
@@ -998,12 +983,4 @@ function bookParade(): PrizeParadeItem[] {
     displayName: book.title,
     thing: { kind: 'book', book },
   }));
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character,
-  );
 }

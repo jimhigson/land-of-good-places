@@ -1,0 +1,125 @@
+import type { Object3D } from 'three';
+import type { GroundClaims } from '../../boot/groundClaims';
+import type { Physics } from '../../physics/Physics';
+import { PARK_BOUNDARY } from '../boundary';
+import { BalloonRide } from './BalloonRide';
+import { OUT_PAST_THE_WALL, SWEEP_RADIUS } from './flight';
+import { DrawnTops } from './obstacles';
+import { findBalloonSite, type SiteSearch } from './site';
+
+/**
+ * **The balloon's deck, placed in the park as built** — the one call `World`
+ * makes, once the world phase has planted the park and the garlands are
+ * strung, before the crowd.
+ *
+ * It reads what stands how tall (`obstacles.ts`), finds open lawn for the deck
+ * (`site.ts`), and builds the ride there. Nothing is solved and nothing is
+ * read from or written to the checked-in park files: the same park always
+ * gives the same spot, because the search is a fixed, ordered list asked of a
+ * park that is itself fixed. Null — no balloon on this park — if no spot on
+ * the list is open, which an instrument reports (`scratch-balloon-site`).
+ */
+
+/** How far past the wall the drawn reading reaches, metres: the flight's widest swing and its sweep. */
+const READ_MARGIN = OUT_PAST_THE_WALL + SWEEP_RADIUS + 10;
+/** Over a rail, how tall its car and rider stand, metres. */
+const SKYRIDE_CAR_TOP = 3.2;
+const RAIL_RACE_CART_TOP = 2.8;
+/** How far apart the rails are read, metres. */
+const RAIL_STEP = 2;
+
+interface RailRoute {
+  readonly length: number;
+  pointAt(distance: number): { readonly x: number; readonly y: number; readonly z: number };
+}
+interface LaneRoute {
+  readonly length: number;
+  readonly laneOffsets: readonly number[];
+  pointAt(lane: number, distance: number): { readonly x: number; readonly y: number; readonly z: number };
+}
+type Group = { readonly group: Object3D };
+
+/** What of the park under construction the deck is placed against. */
+export interface BalloonPlacementWorld {
+  readonly physics: Physics;
+  readonly groundClaims: GroundClaims;
+  readonly garden: Group;
+  readonly scenery: Group;
+  readonly fountain: Group;
+  readonly fairyLights: Group;
+  readonly lampPosts: Group;
+  readonly treeLights: Group;
+  readonly anchorPlots: Group;
+  readonly stalls: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
+  readonly facePaintStall: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
+  readonly keychainShop: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
+  readonly coaster: Group & { readonly route: RailRoute };
+  readonly railRace: Group & { readonly walkPastRoute: LaneRoute; readonly raceRoute: LaneRoute; interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
+  readonly entrance: Group;
+}
+
+/** The last search, for an instrument to report — where the deck went, how many spots were tried, why the others were not. */
+export let lastBalloonSearch: SiteSearch | null = null;
+
+export function placeBalloon(
+  world: BalloonPlacementWorld,
+  tapZones: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[],
+): BalloonRide | null {
+  const drawn = new DrawnTops(PARK_BOUNDARY.extent, READ_MARGIN);
+  drawn.read(
+    [
+      world.garden.group,
+      world.scenery.group,
+      world.fountain.group,
+      world.fairyLights.group,
+      world.lampPosts.group,
+      world.treeLights.group,
+      world.anchorPlots.group,
+      world.stalls.group,
+      world.facePaintStall.group,
+      world.keychainShop.group,
+      // Not the railway's group: its train moves, so where it stands at build
+      // is no obstacle anywhere; its fence, bridges and station are solid, so
+      // the rays read them (`askSolids`), and its corridor is claimed ground.
+      world.coaster.group,
+      world.railRace.group,
+      world.entrance.group,
+    ],
+    [],
+  );
+  // The rails round and over the park have no collider and boxes as wide as
+  // the park: read point by point, each with what rides on it.
+  const skyride: { x: number; z: number }[] = [];
+  const route = world.coaster.route;
+  for (let d = 0; d < route.length; d += RAIL_STEP) {
+    const p = route.pointAt(d);
+    drawn.addPoint(p.x, p.z, p.y + SKYRIDE_CAR_TOP);
+    skyride.push({ x: p.x, z: p.z });
+  }
+  for (const ring of [world.railRace.walkPastRoute, world.railRace.raceRoute]) {
+    for (let lane = 0; lane < ring.laneOffsets.length; lane += 1) {
+      for (let d = 0; d < ring.length; d += RAIL_STEP) {
+        const p = ring.pointAt(lane, d);
+        drawn.addPoint(p.x, p.z, p.y + RAIL_RACE_CART_TOP);
+      }
+    }
+  }
+  const search = findBalloonSite({
+    physics: world.physics,
+    claims: world.groundClaims,
+    drawn,
+    targets: [
+      ...tapZones,
+      ...world.stalls.interactZones(),
+      ...world.facePaintStall.interactZones(),
+      ...world.keychainShop.interactZones(),
+      ...world.railRace.interactZones(),
+    ],
+    rails: skyride,
+  });
+  lastBalloonSearch = search;
+  if (!search.site) return null;
+  // From here on the flight asks what is solid too, not only what is drawn.
+  drawn.askSolids(world.physics);
+  return new BalloonRide(world.physics, search.site, drawn);
+}

@@ -8,6 +8,7 @@ import {
   NeutralToneMapping,
   Object3D,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SRGBColorSpace,
   Vector3,
@@ -19,9 +20,9 @@ import { disposeTree, toonMaterial } from '../art/style/materials';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
-import type { Expression, FacePaintDesign } from '../art/style/faces';
+import { FACE_FILL_INSET, isBakedFaceMesh, type Expression, type FacePaintDesign } from '../art/style/faces';
 import { createFaceLife } from '../art/style/faceLife';
-import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
 import { pixelRatioCap } from '../core/device';
 import { shopItem } from '../world/building/shops/catalogue';
 import { dressKid } from '../entities/kidDressing';
@@ -88,6 +89,13 @@ export interface PreviewChoice {
   readonly keychainId: string;
   /** Which glasses she wears, or `null` for none. See `PlayerState.glassesKind`. */
   readonly glasses: GlassesKind | null;
+  /**
+   * Their frame and lens colours — see `PlayerState.glassesFrameColour`.
+   * Optional: a screen with no colour pickers leaves them out, and the pair
+   * wears its own kind's colours.
+   */
+  readonly glassesFrame?: GlassesFrameColour;
+  readonly glassesLens?: GlassesLensColour;
   /**
    * The face-paint design worn, `null` for a clean face — or **omitted** by a
    * screen that does not paint faces (the character creator), which is why it
@@ -162,6 +170,10 @@ export type PreviewFocus = 'all' | 'head' | 'hair' | 'face' | 'body' | 'backpack
  * have re-tuned all three to fix one.
  */
 const VIEW_DIRECTION = new Vector3(0, 0.16, 1).normalize();
+/** The way the camera looks — {@link VIEW_DIRECTION} turned round. */
+const LOOK_DIRECTION = VIEW_DIRECTION.clone().negate();
+/** How far in front of the face {@link CharacterPreview.measureFace} looks back from: well clear of any hat brim. */
+const FACE_SIGHT = 3;
 
 /**
  * Breathing room around each framing, as a multiplier on the fitted distance.
@@ -189,6 +201,23 @@ const FOCUS_MARGIN: Readonly<Record<PreviewFocus, number>> = {
   feet: 1.16,
   pet: 1.32,
 };
+
+/**
+ * A screen's own breathing room for its resting framing — see
+ * `CharacterPreview.restingMargin`. One number is the same both ways;
+ * otherwise `across` is how much of the frame's width the subject leaves
+ * spare and `upDown` the height's, on the scale {@link FOCUS_MARGIN} uses.
+ */
+export type PreviewMargin = number | { readonly across: number; readonly upDown: number };
+
+/**
+ * How far above the middle of her face the camera aims, as a fraction of the
+ * face's height — so the face sits a little low in the frame, and when it is
+ * framed tight it is her chin that goes off the edge first, never her eyes.
+ * Her eyes are tucked right under her fringe, at the very top of the face
+ * `measureFace` measures, and centred they touched the top of the picture.
+ */
+const FACE_AIM_LIFT = 0.06;
 
 /** Seconds a framing is held after the last change before easing back to `all`. */
 const FOCUS_HOLD_SECONDS = 2.4;
@@ -277,11 +306,25 @@ const TAIL_FOCUSES: ReadonlySet<PreviewFocus> = new Set<PreviewFocus>(['all', 'h
  */
 const BACK_TURN = 2.2;
 
-// Scratch vectors — `updateCamera` runs every frame and must not allocate.
+// Scratch vectors — `aimCamera` runs every frame and must not allocate.
 const SCRATCH_CENTRE = new Vector3();
 const SCRATCH_SIZE = new Vector3();
 const SCRATCH_TARGET = new Vector3();
 const SCRATCH_DESIRED = new Vector3();
+
+/**
+ * Straight up the picture, in the stage's frame: square to {@link LOOK_DIRECTION},
+ * in its plane with the vertical. What the camera looks *below* by to put the
+ * subject in the top of the screen ({@link PreviewWindow.share}).
+ */
+// flat-ok: the preview stage's own frame — a scene of its own with no planet under it, where up is +Y
+const VIEW_UP = new Vector3(0, 1, 0).addScaledVector(LOOK_DIRECTION, -LOOK_DIRECTION.y).normalize();
+
+/**
+ * The widest a camera kept close ({@link PreviewWindow.maxReach}) may open its
+ * lens, in degrees. Past this a picture bends at its edges more than it frames.
+ */
+const WIDEST_LENS = 70;
 
 /** Seconds a "just picked something" happy face is held before idling resumes. */
 const REACT_SECONDS = 1.2;
@@ -289,14 +332,47 @@ const REACT_SECONDS = 1.2;
 /** Seconds a spontaneous idle mood (happy/surprised) is held. */
 const MOOD_HOLD_SECONDS = 1.3;
 
-export class CharacterPreview {
-  readonly canvas: HTMLCanvasElement;
+/**
+ * **Where on the screen the picture has to fit**, for a stage whose camera
+ * is the whole screen and whose buttons sit over the bottom of it — her
+ * wardrobe, where the room is the picture (`ui/DressUpScene.ts`). The
+ * creator's own canvas never passes one: every pixel of it is picture.
+ */
+export interface PreviewWindow {
+  /**
+   * The share of the screen's height, from the top, the subject is framed in;
+   * the rest is under the buttons. 1 is all of it.
+   */
+  readonly share: number;
+  /** The lens, in degrees, the camera keeps whenever it can. */
+  readonly fov: number;
+  /**
+   * The furthest the camera may stand from what it frames: a room has walls.
+   * Where the fit wants further, it opens its lens instead (up to
+   * {@link WIDEST_LENS}) rather than backing through one.
+   */
+  readonly maxReach: number;
+}
 
-  private readonly renderer: WebGLRenderer;
-  private readonly scene = new Scene();
-  private readonly camera: PerspectiveCamera;
+/**
+ * **Her, on a turntable, and the camera that frames her** — everything of the
+ * creator's preview but the canvas it is drawn on.
+ *
+ * Its own class so the one picture can be drawn two ways and still be the same
+ * code (GAME_DESIGN.md's PREVIEW RULE): on a little canvas of its own, by
+ * {@link CharacterPreview} (the creator, the face-paint stall), or stood in the
+ * park's own scene and framed by the park's own camera (`ui/DressUpScene.ts`,
+ * her wardrobe — Jim, 21 Dec 2026: *"the camera should sweep into the player
+ * standing in their wardrobe looking out to the camera"*). The framing, the
+ * rock, the turn to show a bag or a ponytail and the blinking are this class
+ * either way.
+ *
+ * {@link group} goes in a scene at its parent's origin, the parent turned the
+ * way she should face; "in front of her" is the parent's +Z.
+ */
+export class PreviewStage {
   /** Everything that turns gently on the turntable — plinth, kid, pet. */
-  private readonly stage = new Group();
+  readonly group = new Group();
 
   private character: Group | null = null;
   private kid: KidHandle | null = null;
@@ -314,9 +390,7 @@ export class CharacterPreview {
    * picker does not show a different dangle than the one she walks away with.
    */
   private readonly keychainPivot = new Group();
-  private rafHandle: number | null = null;
   private elapsed = 0;
-  private lastTime = 0;
   private disposed = false;
   /** The choice the preview was last asked to show: a chair that lands late rebuilds only this. */
   private latest: PreviewChoice | null = null;
@@ -367,6 +441,16 @@ export class CharacterPreview {
   private readonly aim = new Vector3();
   /** False until the first framing, which snaps rather than swooping in. */
   private framed = false;
+  /** {@link measureFace} says once that it found no face, not every frame. */
+  private warnedNoFace = false;
+  /**
+   * What could move or cover her face in the character last built: the hair
+   * style, the hat, and whether she is sat in her chair. Skin, eyes, paint and
+   * clothes cannot, so a rebuild for any of those keeps {@link faceBox}.
+   */
+  private lookKey = '';
+  /** The last {@link measureFace}, for the look it was measured on. */
+  private faceBox: { readonly key: string; readonly box: Box3 | null } | null = null;
 
   // --- the turntable: how far round it has swung to show hair that hangs
   // down the back, and where it is in its rock. ------------------------------
@@ -387,57 +471,46 @@ export class CharacterPreview {
   private rockPhase = 0;
 
   /**
+   * {@link FOCUS_MARGIN} for the resting framing, when the screen wants its own.
+   *
+   * The face-painting stall's, and only for its resting `face`: there the face
+   * *is* the screen (Jim, 19 Dec 2026: "their face should be >50% of the
+   * screen"), so it is framed tighter than the creator's Eyes tab frames the
+   * same face in a small square. `null` is the table's own value.
+   */
+  private readonly restingMargin: PreviewMargin | null;
+  /**
+   * {@link ROCK_AMPLITUDE}, unless the screen asks for less. The face-painting
+   * stall does: framed this close, the resting rock's 31° turn swings one
+   * cheek — and the design painted on it — round to the edge of her face and
+   * the other off the side of the picture.
+   */
+  private readonly rockAmplitude: number;
+
+  /**
    * @param options.framing what the screen using this preview is for. Defaults
    * to `full` — the whole character — so the character creator, and any future
    * caller that has not thought about it, gets the original behaviour.
+   * @param options.margin overrides {@link FOCUS_MARGIN} for that framing — see
+   * {@link restingMargin}. One number for both ways, or one across and one
+   * up and down.
+   * @param options.rock overrides {@link ROCK_AMPLITUDE} — see {@link rockAmplitude}.
+   * @param options.plinth whether she stands on the creator's plinth. Yes on a
+   * canvas of her own; no in a room, where she stands on its floor.
    */
-  constructor(options: { framing?: PreviewFraming } = {}) {
+  constructor(options: { framing?: PreviewFraming; margin?: PreviewMargin; rock?: number; plinth?: boolean } = {}) {
     this.resting = RESTING_FOCUS[options.framing ?? 'full'];
     this.focus = this.resting;
+    this.restingMargin = options.margin ?? null;
+    this.rockAmplitude = options.rock ?? ROCK_AMPLITUDE;
 
-    this.canvas = document.createElement('canvas');
-    this.canvas.className = 'charcreate-preview-canvas';
-
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(pixelRatioCap());
-    this.renderer.outputColorSpace = SRGBColorSpace;
-    // Same choice as the main `Engine`: neutral tone mapping keeps the toy
-    // colours saturated instead of rolling them off towards white.
-    this.renderer.toneMapping = NeutralToneMapping;
-
-    this.camera = new PerspectiveCamera(30, 1, 0.1, 30);
-    this.camera.position.set(0, 1.32, 4.3);
-    this.camera.lookAt(0, 1.02, 0);
-
-    this.scene.add(this.stage);
-
-    // Gallery staging colours (`ART.stageFloor` etc.) exist for exactly this:
-    // presenting one character on a plinth, never used in the game world.
-    const plinth = new Mesh(new CylinderGeometry(1.05, 1.15, 0.22, 28), toonMaterial(ART.stageFloor));
-    plinth.position.y = -0.11;
-    this.stage.add(plinth);
-
-    // Same three-light rig as the park (`world/DayNight.ts`): a hemisphere
-    // fill, a warm key, and a cool opposite fill — the toon ramp needs a real
-    // directional light to band against, an ambient-only rig looks flat.
-    this.scene.add(new HemisphereLight(PALETTE.ambientDay, PALETTE.grass, 1.15));
-    const key = new DirectionalLight(PALETTE.sunDay, 2.0);
-    key.position.set(2.4, 3.6, 2.8);
-    this.scene.add(key);
-    const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.5);
-    fill.position.set(-2.6, 1.8, -1.6);
-    this.scene.add(fill);
-
-    this.resize(320, 320);
-    this.rafHandle = requestAnimationFrame(this.frame);
-  }
-
-  /** Call whenever the canvas's CSS box changes size. */
-  resize(width: number, height: number): void {
-    if (width <= 0 || height <= 0) return;
-    this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    if (options.plinth ?? true) {
+      // Gallery staging colours (`ART.stageFloor` etc.) exist for exactly this:
+      // presenting one character on a plinth, never used in the game world.
+      const plinth = new Mesh(new CylinderGeometry(1.05, 1.15, 0.22, 28), toonMaterial(ART.stageFloor));
+      plinth.position.y = -0.11;
+      this.group.add(plinth);
+    }
   }
 
   /**
@@ -465,14 +538,17 @@ export class CharacterPreview {
       );
     }
     if (this.character) {
-      this.stage.remove(this.character);
+      this.group.remove(this.character);
       disposeTree(this.character);
       this.character = null;
       this.kid = null;
       this.pet = null;
     }
-    // Everything measured belonged to the character just thrown away.
+    // Everything measured belonged to the character just thrown away — bar the
+    // face, which {@link faceBox} keeps while {@link lookKey} says it can.
     this.boxes.clear();
+    // Sat in her chair, her head is lower: a different face to frame.
+    this.lookKey = `${choice.hairStyle}|${choice.hatId}|${wantsChair && chairHere}`;
     this.focus = focus;
     this.focusUntil = this.elapsed + FOCUS_HOLD_SECONDS;
     this.trailingHair = TRAILING_HAIR_STYLES.includes(choice.hairStyle);
@@ -515,6 +591,8 @@ export class CharacterPreview {
         facePaint: choice.facePaint ?? null,
         hatId: choice.hatId,
         glasses: choice.glasses,
+        ...(choice.glassesFrame ? { glassesFrame: choice.glassesFrame } : {}),
+        ...(choice.glassesLens ? { glassesLens: choice.glassesLens } : {}),
         keychainId: choice.keychainId,
       },
       this.keychainPivot,
@@ -532,7 +610,7 @@ export class CharacterPreview {
       this.pet = petAsset.root;
     }
 
-    this.stage.add(group);
+    this.group.add(group);
     this.character = group;
 
     // The kid was built at the origin, unturned; the plinth it has just been
@@ -555,7 +633,7 @@ export class CharacterPreview {
    * for the usual `update()`-driven "hold {@link FOCUS_HOLD_SECONDS}, then
    * ease back" beat to hold *away from* — a tab switch is the new resting
    * place, immediately, not a temporary detour that will ease back to
-   * wherever the old tab left it. `updateCamera`'s own damping still carries
+   * wherever the old tab left it. `aimCamera`'s own damping still carries
    * the actual camera move there smoothly; only the destination jumps.
    */
   setResting(focus: PreviewFocus): void {
@@ -564,49 +642,12 @@ export class CharacterPreview {
   }
 
   /**
-   * Starts or stops the render loop.
-   *
-   * The character creator never needs this: it is disposed for good the moment
-   * the game starts. A preview that lives inside the park does — the
-   * face-painting stall's picker is built once and opened many times, and a
-   * second WebGL context quietly rendering a kid on a plinth behind the park
-   * for the whole session is a real cost for something nobody is looking at.
-   *
-   * Pausing rather than disposing and rebuilding, because a child opening and
-   * closing the stall a dozen times would otherwise create a dozen WebGL
-   * contexts, and browsers cap how many may be alive at once.
+   * One frame of her: the turntable, the hair it swings, the keyring's dangle
+   * and her face — everything but the camera ({@link aimCamera}) and the
+   * drawing, which belong to whoever is showing her.
    */
-  setRunning(running: boolean): void {
+  tick(dt: number): void {
     if (this.disposed) return;
-    if (running) {
-      if (this.rafHandle !== null) return;
-      // Drop the stale timestamp: `frame` would otherwise measure `dt` from
-      // whenever the loop was last paused, and hand a clamped-but-still-large
-      // step to the ponytail simulation on the first frame back.
-      this.lastTime = 0;
-      this.rafHandle = requestAnimationFrame(this.frame);
-      return;
-    }
-    if (this.rafHandle === null) return;
-    cancelAnimationFrame(this.rafHandle);
-    this.rafHandle = null;
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    if (this.rafHandle !== null) cancelAnimationFrame(this.rafHandle);
-    this.rafHandle = null;
-    if (this.character) disposeTree(this.character);
-    disposeTree(this.stage);
-    this.renderer.dispose();
-  }
-
-  // -------------------------------------------------------------- internals
-
-  private readonly frame = (time: number): void => {
-    if (this.disposed) return;
-    const dt = this.lastTime ? Math.min(0.1, (time - this.lastTime) / 1000) : 0;
-    this.lastTime = time;
     this.elapsed += dt;
     this.updateTurntable(dt);
     // After the turntable, so the simulated ponytail sees this frame's angle:
@@ -619,10 +660,16 @@ export class CharacterPreview {
     this.keychainPivot.rotation.z = Math.sin(this.elapsed * KEYCHAIN_SWAY_Z_RATE) * KEYCHAIN_SWAY_Z;
     this.keychainPivot.rotation.x = Math.sin(this.elapsed * KEYCHAIN_SWAY_X_RATE) * KEYCHAIN_SWAY_X;
     this.updateFace(dt);
-    this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.rafHandle = requestAnimationFrame(this.frame);
-  };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.character) disposeTree(this.character);
+    disposeTree(this.group);
+    this.group.removeFromParent();
+  }
+
+  // -------------------------------------------------------------- internals
 
   /**
    * The plinth's angle for this frame: a gentle rock, about a centre that
@@ -650,11 +697,11 @@ export class CharacterPreview {
     this.tailShow += (wanted - this.tailShow) * blend;
     this.backShow += (wantedBack - this.backShow) * blend;
 
-    const amplitude = ROCK_AMPLITUDE + (TAIL_ROCK_AMPLITUDE - ROCK_AMPLITUDE) * this.tailShow;
+    const amplitude = this.rockAmplitude + (TAIL_ROCK_AMPLITUDE - this.rockAmplitude) * this.tailShow;
     const rate = ROCK_RATE + (TAIL_ROCK_RATE - ROCK_RATE) * this.tailShow;
     this.rockPhase += dt * rate;
 
-    this.stage.rotation.y =
+    this.group.rotation.y =
       TAIL_TURN * this.tailShow +
       BACK_TURN * this.backShow +
       (this.spinsAllowed ? Math.sin(this.rockPhase) * amplitude : 0);
@@ -666,19 +713,145 @@ export class CharacterPreview {
    * The stage rocks back and forth continuously, so a box measured while it is
    * rotated would be both wider than the subject and different every frame.
    * Zeroing the rotation for the measurement gives a stable box, and
-   * {@link updateCamera} rotates the resulting centre back onto the live
+   * {@link aimCamera} rotates the resulting centre back onto the live
    * turntable angle instead.
    */
   private measure(...parts: readonly Object3D[]): Box3 | null {
     if (parts.length === 0) return null;
-    const spin = this.stage.rotation.y;
-    this.stage.rotation.y = 0;
-    this.stage.updateMatrixWorld(true);
+    return this.atRest((box) => {
+      for (const part of parts) box.expandByObject(part);
+    });
+  }
+
+  /** Fills a fresh box with the turntable held at zero — see {@link measure}. */
+  private atRest(fill: (box: Box3) => void): Box3 | null {
+    // Measured in the stage's own frame, not the world's: lifted out of
+    // whatever it stands in for the moment, so a box measured in a room she
+    // stands turned in is the same box as on the creator's canvas, and
+    // {@link aimCamera} puts its answer back into the room itself.
+    const parent = this.group.parent;
+    parent?.remove(this.group);
+    const spin = this.group.rotation.y;
+    this.group.rotation.y = 0;
+    this.group.updateMatrixWorld(true);
     const box = new Box3();
-    for (const part of parts) box.expandByObject(part);
-    this.stage.rotation.y = spin;
-    this.stage.updateMatrixWorld(true);
+    fill(box);
+    this.group.rotation.y = spin;
+    parent?.add(this.group);
+    this.group.updateMatrixWorld(true);
     return box.isEmpty() ? null : box;
+  }
+
+  /**
+   * The face: the part of the skull its texture paints the face into, as much
+   * of it as can be seen from the front.
+   *
+   * This used to look for a mesh named `facePatch`, and has found nothing
+   * since the player kid's face was baked into the skull's own texture (31 July
+   * 2026) — only the NPC crowd still wears a patch, and this preview never
+   * builds one. A `null` here quietly falls back to the whole character, so
+   * the face-painting stall framed her from head to toe and her face was a
+   * small part of its screen (Jim, 19 Dec 2026), and the creator's Eyes tab
+   * did not zoom at all.
+   *
+   * The face window is read off the skull's own UVs rather than from the
+   * `spreadX`/`spreadY`/`tilt` that made them: the vertices whose UV lands
+   * inside the painted window ({@link FACE_FILL_INSET} in from each edge, the
+   * same test `check:baked-face` makes) are exactly the skin the face is on —
+   * authored skull or procedural, squash and head tilt included. Every face
+   * paint design is drawn inside that window, cheek to cheek.
+   *
+   * **Then only what shows.** The window runs up under her fringe — a third of
+   * its height on the default hair — and framing skin the hair covers would
+   * centre the picture on her fringe. So each vertex is looked at from the
+   * front, and kept only if no hair on show and nothing worn on the head is
+   * in the way. If nothing shows (a hat that covers it all), the whole window
+   * is framed rather than nothing.
+   */
+  private measureFace(kid: KidHandle): Box3 | null {
+    const skull = kid.head.getObjectByName('skull');
+    if (!(skull instanceof Mesh) || !isBakedFaceMesh(skull)) {
+      if (!this.warnedNoFace) {
+        this.warnedNoFace = true;
+        console.error('CharacterPreview: no baked-face skull to frame — the face framing falls back to the whole character');
+      }
+      return null;
+    }
+    const { geometry } = skull;
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    if (!position || !uv) return null;
+
+    // What can hide the face: hair on show, and anything worn on the head.
+    // Not the skull — the face is on its front, so it cannot hide itself
+    // from a camera in front — and not glasses, which are part of the face.
+    const inTheWay: Object3D[] = kid.hairParts.filter((part) => part.mesh.visible).map((part) => part.mesh);
+    kid.hatAnchor.traverseVisible((object) => {
+      if (object instanceof Mesh) inTheWay.push(object);
+    });
+    const raycaster = new Raycaster();
+    raycaster.far = FACE_SIGHT;
+    const eye = new Vector3();
+    const seen = (point: Vector3): boolean => {
+      if (inTheWay.length === 0) return true;
+      raycaster.set(eye.copy(VIEW_DIRECTION).multiplyScalar(FACE_SIGHT).add(point), LOOK_DIRECTION);
+      const first = raycaster.intersectObjects(inTheWay, false)[0];
+      return !first || first.distance >= FACE_SIGHT - 0.005;
+    };
+
+    const low = FACE_FILL_INSET;
+    const high = 1 - FACE_FILL_INSET;
+    const whole = new Box3();
+    const shown = this.atRest((box) => {
+      // Every vertex in the window, where it is and whether it shows.
+      const points = new Map<number, { readonly at: Vector3; readonly shows: boolean }>();
+      for (let i = 0; i < position.count; i += 1) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        if (u < low || u > high || v < low || v > high) continue;
+        const at = new Vector3().fromBufferAttribute(position, i).applyMatrix4(skull.matrixWorld);
+        const shows = seen(at);
+        points.set(i, { at, shows });
+        whole.expandByPoint(at);
+        if (shows) box.expandByPoint(at);
+      }
+      // The vertices are a few centimetres apart, so the edge of her fringe
+      // lies somewhere along every triangle edge with one end showing and the
+      // other hidden. Halving each such edge three times puts it within an
+      // eighth of a step — without it, the top of the box sat a whole step
+      // below the fringe and framing it cropped the tops of her eyes.
+      const index = geometry.getIndex();
+      if (!index) return;
+      const done = new Set<number>();
+      const lo = new Vector3();
+      const hi = new Vector3();
+      const mid = new Vector3();
+      const edge = (a: number, b: number): void => {
+        const key = Math.min(a, b) * position.count + Math.max(a, b);
+        if (done.has(key)) return;
+        done.add(key);
+        const pa = points.get(a);
+        const pb = points.get(b);
+        if (!pa || !pb || pa.shows === pb.shows) return;
+        lo.copy(pa.shows ? pa.at : pb.at);
+        hi.copy(pa.shows ? pb.at : pa.at);
+        for (let step = 0; step < 3; step += 1) {
+          mid.lerpVectors(lo, hi, 0.5);
+          if (seen(mid)) lo.copy(mid);
+          else hi.copy(mid);
+        }
+        box.expandByPoint(lo);
+      };
+      for (let t = 0; t + 2 < index.count; t += 3) {
+        const a = index.getX(t);
+        const b = index.getX(t + 1);
+        const c = index.getX(t + 2);
+        edge(a, b);
+        edge(b, c);
+        edge(c, a);
+      }
+    });
+    return shown ?? (whole.isEmpty() ? null : whole);
   }
 
   /** The bounds of one focus, measured once per character rebuild. */
@@ -726,8 +899,16 @@ export class CharacterPreview {
           ...(this.keychainPivot.children.length > 0 ? [this.keychainPivot] : []),
         );
       } else if (focus === 'face') {
-        const patch = kid.root.getObjectByName('facePatch');
-        box = patch ? this.measure(patch) : null;
+        // Kept across rebuilds while nothing that could cover her face has
+        // changed: the face-paint screen rebuilds her on every design hovered,
+        // and the look-from-the-front in `measureFace` is a few hundred rays.
+        const cached = this.faceBox;
+        if (cached && cached.key === this.lookKey) {
+          box = cached.box;
+        } else {
+          box = this.measureFace(kid);
+          this.faceBox = { key: this.lookKey, box };
+        }
       } else if (focus === 'feet') {
         // Both legs unconditionally, not `kid.shoeParts` alone: they carry the
         // foot blob itself, which *is* the whole shoe for `'plain'` — a kind
@@ -769,8 +950,12 @@ export class CharacterPreview {
    * fit: how far back the tallest/widest half-extent has to be to fall inside
    * the frustum, plus the box's own half-depth, since the near face of the box
    * is what actually has to clear the frame edge.
+   *
+   * `camera` is whoever is drawing her: the creator's own, or the park's
+   * (`ui/DressUpScene.ts`). `window`, when the picture is not the whole screen
+   * — see {@link PreviewWindow}; without one the fit is exactly the creator's.
    */
-  private updateCamera(dt: number): void {
+  aimCamera(camera: PerspectiveCamera, dt: number, window?: PreviewWindow): void {
     if (this.focus !== this.resting && this.elapsed >= this.focusUntil) this.focus = this.resting;
 
     const box = this.boxFor(this.focus) ?? this.boxFor('all');
@@ -778,33 +963,72 @@ export class CharacterPreview {
 
     const centre = box.getCenter(SCRATCH_CENTRE);
     const size = box.getSize(SCRATCH_SIZE);
-    const halfVertical = (this.camera.fov * Math.PI) / 360;
-    const halfHorizontal = Math.atan(Math.tan(halfVertical) * this.camera.aspect);
-    const distance =
-      (Math.max(size.y / 2 / Math.tan(halfVertical), size.x / 2 / Math.tan(halfHorizontal)) +
-        size.z / 2) *
-      FOCUS_MARGIN[this.focus];
+    const margin =
+      this.focus === this.resting && this.restingMargin !== null ? this.restingMargin : FOCUS_MARGIN[this.focus];
+    const across = typeof margin === 'number' ? margin : margin.across;
+    const upDown = typeof margin === 'number' ? margin : margin.upDown;
+    // Only the top `share` of the picture is hers to fill; the fit is the
+    // same fit, through the part of the lens that band is.
+    const share = window?.share ?? 1;
+    const fitAt = (tanVertical: number): number =>
+      Math.max(
+        (size.y / 2 / (tanVertical * share) + size.z / 2) * upDown,
+        (size.x / 2 / (tanVertical * camera.aspect) + size.z / 2) * across,
+      );
+    let fov = window?.fov ?? camera.fov;
+    let tanVertical = Math.tan((fov * Math.PI) / 360);
+    let distance = fitAt(tanVertical);
+    if (window && distance > window.maxReach) {
+      // Kept close by the room: the lens that fits her from there, each way.
+      const lensFor = (half: number, scale: number, spare: number): number => {
+        const room = window.maxReach / spare - size.z / 2;
+        return room > 0 ? half / (scale * room) : Number.POSITIVE_INFINITY;
+      };
+      tanVertical = Math.min(
+        Math.tan((WIDEST_LENS * Math.PI) / 360),
+        Math.max(tanVertical, lensFor(size.y / 2, share, upDown), lensFor(size.x / 2, camera.aspect, across)),
+      );
+      fov = (Math.atan(tanVertical) * 360) / Math.PI;
+      distance = fitAt(tanVertical);
+    }
 
     // Put the (turntable-independent) centre back onto the live turntable, so
     // the camera tracks a pet that is currently swinging round to one side.
-    const spin = this.stage.rotation.y;
+    const spin = this.group.rotation.y;
     const cos = Math.cos(spin);
     const sin = Math.sin(spin);
     const target = SCRATCH_TARGET.set(
       centre.x * cos + centre.z * sin,
-      centre.y,
+      centre.y + size.y * (this.focus === 'face' ? FACE_AIM_LIFT : 0),
       -centre.x * sin + centre.z * cos,
     );
     const desired = SCRATCH_DESIRED.copy(VIEW_DIRECTION).multiplyScalar(distance).add(target);
+    // Her in the middle of the free band at the top, not of the screen: look
+    // below her by as far as that band's middle is above the screen's.
+    if (share < 1) target.addScaledVector(VIEW_UP, -distance * (1 - share) * tanVertical);
+    // Into the scene she stands in: the creator's own is the identity.
+    const parent = this.group.parent;
+    if (parent) {
+      parent.updateWorldMatrix(true, false);
+      target.applyMatrix4(parent.matrixWorld);
+      desired.applyMatrix4(parent.matrixWorld);
+    }
 
     // Frame-rate independent exponential damping. The first framing snaps, so
     // the screen opens on the character rather than flying in at it; so does
     // every framing when the player has asked for reduced motion.
     const blend = this.framed && this.spinsAllowed ? 1 - Math.exp(-dt * CAMERA_RATE) : 1;
     this.framed = true;
-    this.camera.position.lerp(desired, blend);
+    camera.position.lerp(desired, blend);
     this.aim.lerp(target, blend);
-    this.camera.lookAt(this.aim);
+    if (window) {
+      const lens = camera.fov + (fov - camera.fov) * blend;
+      if (lens !== camera.fov) {
+        camera.fov = lens;
+        camera.updateProjectionMatrix();
+      }
+    }
+    camera.lookAt(this.aim);
   }
 
   /**
@@ -839,4 +1063,120 @@ export class CharacterPreview {
     const resting: Expression = reacting ? 'happy' : this.moodRemaining > 0 ? this.mood : 'neutral';
     this.face.update(dt, resting);
   }
+}
+
+/**
+ * **The creator's preview on a canvas of its own** — a {@link PreviewStage} on
+ * its plinth, with its own little scene, lights, camera and renderer.
+ */
+export class CharacterPreview {
+  readonly canvas: HTMLCanvasElement;
+
+  private readonly renderer: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera: PerspectiveCamera;
+  private readonly stage: PreviewStage;
+  private rafHandle: number | null = null;
+  private lastTime = 0;
+  private disposed = false;
+
+  /** See {@link PreviewStage}'s constructor for the options. */
+  constructor(options: { framing?: PreviewFraming; margin?: PreviewMargin; rock?: number } = {}) {
+    this.stage = new PreviewStage(options);
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'charcreate-preview-canvas';
+
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+    this.renderer.setPixelRatio(pixelRatioCap());
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    // Same choice as the main `Engine`: neutral tone mapping keeps the toy
+    // colours saturated instead of rolling them off towards white.
+    this.renderer.toneMapping = NeutralToneMapping;
+
+    this.camera = new PerspectiveCamera(30, 1, 0.1, 30);
+    this.camera.position.set(0, 1.32, 4.3);
+    this.camera.lookAt(0, 1.02, 0);
+
+    this.scene.add(this.stage.group);
+
+    // Same three-light rig as the park (`world/DayNight.ts`): a hemisphere
+    // fill, a warm key, and a cool opposite fill — the toon ramp needs a real
+    // directional light to band against, an ambient-only rig looks flat.
+    this.scene.add(new HemisphereLight(PALETTE.ambientDay, PALETTE.grass, 1.15));
+    const key = new DirectionalLight(PALETTE.sunDay, 2.0);
+    key.position.set(2.4, 3.6, 2.8);
+    this.scene.add(key);
+    const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.5);
+    fill.position.set(-2.6, 1.8, -1.6);
+    this.scene.add(fill);
+
+    this.resize(320, 320);
+    this.rafHandle = requestAnimationFrame(this.frame);
+  }
+
+  /** Call whenever the canvas's CSS box changes size. */
+  resize(width: number, height: number): void {
+    if (width <= 0 || height <= 0) return;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** See {@link PreviewStage.update}. */
+  update(choice: PreviewChoice, focus?: PreviewFocus): void {
+    this.stage.update(choice, focus);
+  }
+
+  /** See {@link PreviewStage.setResting}. */
+  setResting(focus: PreviewFocus): void {
+    this.stage.setResting(focus);
+  }
+
+  /**
+   * Starts or stops the render loop.
+   *
+   * The character creator never needs this: it is disposed for good the moment
+   * the game starts. A preview that lives inside the park does — the
+   * face-painting stall's picker is built once and opened many times, and a
+   * second WebGL context quietly rendering a kid on a plinth behind the park
+   * for the whole session is a real cost for something nobody is looking at.
+   *
+   * Pausing rather than disposing and rebuilding, because a child opening and
+   * closing the stall a dozen times would otherwise create a dozen WebGL
+   * contexts, and browsers cap how many may be alive at once.
+   */
+  setRunning(running: boolean): void {
+    if (this.disposed) return;
+    if (running) {
+      if (this.rafHandle !== null) return;
+      // Drop the stale timestamp: `frame` would otherwise measure `dt` from
+      // whenever the loop was last paused, and hand a clamped-but-still-large
+      // step to the ponytail simulation on the first frame back.
+      this.lastTime = 0;
+      this.rafHandle = requestAnimationFrame(this.frame);
+      return;
+    }
+    if (this.rafHandle === null) return;
+    cancelAnimationFrame(this.rafHandle);
+    this.rafHandle = null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.rafHandle !== null) cancelAnimationFrame(this.rafHandle);
+    this.rafHandle = null;
+    this.stage.dispose();
+    this.renderer.dispose();
+  }
+
+  private readonly frame = (time: number): void => {
+    if (this.disposed) return;
+    const dt = this.lastTime ? Math.min(0.1, (time - this.lastTime) / 1000) : 0;
+    this.lastTime = time;
+    this.stage.tick(dt);
+    this.stage.aimCamera(this.camera, dt);
+    this.renderer.render(this.scene, this.camera);
+    this.rafHandle = requestAnimationFrame(this.frame);
+  };
 }
