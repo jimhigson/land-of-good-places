@@ -8,14 +8,13 @@ import type { RideLifts } from '../lift/RideLifts';
 import { FAST_COURSE } from './course';
 import {
   FAST_CAR_PITCH,
-  FAST_CARS,
   FAST_FEET,
   FAST_SEAT_X,
   FAST_SEAT_Z,
 } from './dimensions';
 import { FAST_COASTER_PLOT_ID, FAST_PLOT_CENTRE } from './plot';
 import { buildTrack, FAST_STATION } from './track';
-import { createFastCar } from './train';
+import { createFastTrain } from '../../art/models/fastCar';
 
 /**
  * **What she sees, by where the train is** — metres round the circuit. Her
@@ -47,8 +46,7 @@ export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRid
       'fastCoaster',
       'Rollercoaster',
     );
-    const cars = Array.from({ length: FAST_CARS }, (_, i) => {
-      const car = createFastCar(i === 0);
+    const cars = createFastTrain().map((car, i) => {
       car.name = `fastCoaster:car-${i}`;
       return car;
     });

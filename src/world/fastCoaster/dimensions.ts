@@ -33,3 +33,7 @@ export const FAST_DECK_RISE = 0.24;
 export const FAST_DECK_GAP = 0.12;
 export const FAST_DECK_DEPTH = 3.2;
 export const FAST_DECK_HALF = 7;
+
+/** The train's modelled parts (`art/sculta/fast_car.sculta`): every car's, then the first's nose and the last's tail. */
+export const FAST_CAR_PARTS = ['shell', 'flash', 'seats', 'bar', 'under', 'nose', 'nose_trim', 'screen', 'tail', 'fins'] as const;
+export type FastCarPart = (typeof FAST_CAR_PARTS)[number];

@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3, type PerspectiveCamera } from 'three';
+import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { FrameContext } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { KID_EYE_HEIGHT, KID_HIP_HEIGHT } from '../../art/models/kid';
@@ -8,7 +8,7 @@ import { RideShots } from './shots';
 import { keepRigidOnSphere } from '../geo/warp';
 import type { RideLift } from '../lift/RideLift';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
-import { RideMoods } from './mood';
+import { RideMoods, type RideMood, type RideThrill } from './mood';
 import { ThrillRiders } from './riders';
 import { setThrillRideService, type ThrillRideName } from './service';
 import type { RidePlace } from './frame';
@@ -31,8 +31,18 @@ export interface ThrillRideOptions {
   /** As designed; the ride curves it with the ground. */
   readonly course: RideCourse;
   /** The cars, first to last, and metres from one to the next. */
-  readonly cars: readonly Group[];
+  readonly cars: readonly Object3D[];
   readonly pitch: number;
+  /**
+   * Where a car is, metres round the course, for cars that go round apart (the
+   * flume's logs) and not as a train: `lap` is the first's, null in the
+   * station. Asked every frame, and once at 0 for where children get in.
+   */
+  readonly carAlong?: (car: number, lap: number | null) => number;
+  /** Where riders gasp and cheer. Left out, the train's own tilt says. */
+  readonly thrills?: readonly RideThrill[];
+  /** While true, and with her not riding, everything stands still: she is in its way. */
+  readonly hold?: () => boolean;
   /** Hers first, then her pet's beside her, then everyone else's. */
   readonly seats: readonly RideSeat[];
   readonly station: StationSpots;
@@ -76,7 +86,8 @@ export class ThrillRide implements ThrillRideSystem {
   private lap: number | null = null;
   private stood = 0;
   private readonly riders: ThrillRiders;
-  private readonly moods = new RideMoods();
+  /** One for a train, one a car for cars that go round apart. */
+  private readonly moods: readonly RideMoods[];
   private elapsed = 0;
   private readonly pose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   private readonly at = new Vector3();
@@ -105,12 +116,12 @@ export class ThrillRide implements ThrillRideSystem {
       herAim: [seat.x * 0.45, seat.y + KID_EYE_HEIGHT * 0.82, seat.z],
       place: options.place,
     });
-    this.place(0);
+    this.moods = (options.carAlong ? options.cars : [0]).map(() => new RideMoods(options.thrills));
+    this.place();
     // Everybody else's seats: hers and her pet's are the first two.
     const crowd = options.seats.slice(2);
-    const lead = ((options.cars.length - 1) * options.pitch) / 2;
     const along = crowd.map((each) => {
-      options.course.poseAt(lead - each.car * options.pitch, this.pose);
+      options.course.poseAt(this.alongOf(each.car), this.pose);
       const seatAt = new Vector3(each.x, each.y, each.z).applyQuaternion(this.pose.turn).add(this.pose.position);
       return { x: seatAt.x, near: seatAt.z > this.pose.position.z };
     });
@@ -129,7 +140,7 @@ export class ThrillRide implements ThrillRideSystem {
       },
       seatAlong: (index) => along[index]!,
       open: () => this.lap === null && this.stood < (this.riding ? HER_WAIT : LONGEST_WAIT),
-      mood: () => this.moods.now,
+      mood: (index) => this.moodOf(crowd[index]!.car),
       herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
     });
     setThrillRideService(options.name, this.riders);
@@ -212,7 +223,7 @@ export class ThrillRide implements ThrillRideSystem {
     const car = this.options.cars[place.car]!;
     car.updateWorldMatrix(true, false);
     // A pet stands on the cushion she would sit on.
-    const { posture, face } = this.moods.now;
+    const { posture, face } = this.moodOf(place.car);
     const bounce = posture === 'thrilled' ? Math.abs(Math.sin(this.elapsed * 11)) * PET_BOUNCE : 0;
     car.localToWorld(this.at.set(place.x, place.y + KID_HIP_HEIGHT + bounce, place.z));
     seat.mood = face;
@@ -287,7 +298,7 @@ export class ThrillRide implements ThrillRideSystem {
     player.beginRide(this.holder);
     this.riders.fillTrain();
     this.shots.begin();
-    this.place(0);
+    this.place();
     this.seatHer();
     this.shots.update(0, 0, 0);
     this.options.sound?.start();
@@ -310,16 +321,24 @@ export class ThrillRide implements ThrillRideSystem {
     this.onRideChange?.(false);
   }
 
-  /** The cars, with the train's middle `distance` round the course. */
-  private place(distance: number): void {
-    const { cars, pitch } = this.options;
-    const { course } = this;
-    const lead = ((cars.length - 1) * pitch) / 2;
-    cars.forEach((car, i) => {
-      course.poseAt(distance + lead - i * pitch, this.pose);
-      car.position.copy(this.pose.position);
-      car.quaternion.copy(this.pose.turn);
-    });
+  /** Where a car is just now, metres round the course: about the train's middle, unless the ride says. */
+  private alongOf(car: number): number {
+    const { cars, pitch, carAlong } = this.options;
+    return carAlong ? carAlong(car, this.lap) : this.along + ((cars.length - 1) / 2 - car) * pitch;
+  }
+
+  private moodOf(car: number): RideMood {
+    return (this.moods[car] ?? this.moods[0]!).now;
+  }
+
+  /** The cars, where they are on the course just now. */
+  private place(): void {
+    const { cars } = this.options;
+    for (let i = 0; i < cars.length; i += 1) {
+      this.course.poseAt(this.alongOf(i), this.pose);
+      cars[i]!.position.copy(this.pose.position);
+      cars[i]!.quaternion.copy(this.pose.turn);
+    }
   }
 
   private seatHer(): void {
@@ -331,14 +350,16 @@ export class ThrillRide implements ThrillRideSystem {
     car.localToWorld(this.at.set(seat.x, seat.y, seat.z));
     car.getWorldQuaternion(this.turn);
     player.setRideFrame(this.at, this.turn, this.yawOf(this.turn));
-    player.ridePosture = this.moods.now.posture;
-    player.rideFace = this.moods.now.face;
+    const mood = this.moodOf(seat.car);
+    player.ridePosture = mood.posture;
+    player.rideFace = mood.face;
   }
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
     const { course } = this;
     this.elapsed = elapsed;
+    if (!this.riding && this.options.hold?.()) return;
     if (this.lap === null) {
       this.stood += dt;
       const due = this.riding ? this.stood >= HER_WAIT : this.stood >= LONGEST_WAIT || (this.stood >= EMPTY_WAIT && !this.onPlatform());
@@ -356,8 +377,8 @@ export class ThrillRide implements ThrillRideSystem {
       }
     }
     const along = this.along;
-    this.place(along);
-    this.moods.update(this.options.cars[0]!.quaternion, this.lap !== null, dt);
+    this.place();
+    for (let i = 0; i < this.moods.length; i += 1) this.moods[i]!.update(this.options.cars[i]!.quaternion, this.alongOf(i), this.lap !== null, dt);
     if (!this.riding) return;
     this.seatHer();
     const cut = this.shots.choose(along);
