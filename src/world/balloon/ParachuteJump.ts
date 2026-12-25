@@ -1,10 +1,10 @@
 import { Group, Object3D, Quaternion, Vector3 } from 'three';
-import { createParachute, KID_CHUTE, CHUTE_POP, type ParachuteHandle } from '../../art/models/parachute';
 import { angleDelta, clamp01, smoothstep } from '../../core/mathUtils';
 import type { FrameContext } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../terrain';
 import { faceOnGround } from '../up';
+import { Chute, petChute, type ChuteWearer } from './Chute';
 import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLanding, type LandingAsk } from './landing';
 
 /**
@@ -32,8 +32,9 @@ import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLandi
  *   one in her backpack pop out and float down round her, each under its own
  *   smaller chute in its own colours (`ParadeMember`'s), and land on spots of
  *   their own near hers.
- * - **Landed**: the chutes fold away and the ride hands her back through
- *   `Player.endRide`, her line forming up behind her.
+ * - **Landed**: the ride hands her back at once through `Player.endRide`, her
+ *   line forming up behind her, and the canopies — cloth (`Chute.ts`) — come
+ *   down over whoever hung from them, lie there and break up into squares.
  *
  * Her body is out of the world while she floats, as on every ride, so the air
  * is checked here instead: she never comes down into anything drawn or solid
@@ -46,6 +47,8 @@ import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLandi
 
 /** Seconds of the leap before the chute starts to open: the beat. */
 export const CHUTE_OPENS_AFTER = 0.55;
+/** How far past full a canopy goes as it fills, for the pop. */
+const CHUTE_POP = 1.15;
 /** Seconds the chute takes to fill. */
 const CHUTE_FILL_SECONDS = 0.65;
 /** Her leap: up off the basket's floor, metres a second, and out over the front. */
@@ -83,13 +86,11 @@ const CLEAR_BELOW = 1;
 const LIFT_OVER = 2.5;
 /** After this long in the air she is brought down on the nearest good spot whatever she steers, seconds: every jump lands. */
 export const LONGEST_FREE = 45;
-/** Seconds the chutes take to fold away once she is down. */
-const FOLD_SECONDS = 0.5;
 /** Her sway under the chute: how far, radians, and how fast, radians a second. */
 const SWAY = 0.1;
 const SWAY_RATE = 1.5;
-/** Where the lines meet over her feet, metres: her hands, up over her head (`applyHangingPose`). */
-const HER_HANDS = 2.05;
+/** The point she swings about, over her feet, metres, and where her canopy stands: over the top of her head. */
+const SWINGS_ABOUT = 2.05;
 /** Her line floats this far under her, metres, so the chutes do not tangle. */
 const PETS_BELOW = 0.7;
 /** Two landing spots are kept this far apart, metres: her and each of her line. */
@@ -105,10 +106,27 @@ const SLOT_RINGS = [
 export interface PetChuteLink {
   /**
    * Every frame of the descent: each of her line in the seat `seatFor` gives
-   * its place in the line, under its own chute `open` (`parachute.ts`'s
-   * `setOpen`). Returns how many are aboard.
+   * its place in the line. Returns how many are aboard.
    */
-  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void, open: number): number;
+  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void): number;
+  /** The `slot`-th of her line, to hang under a chute of its own. */
+  chuteWearer(slot: number): PetChuteWearer | null;
+}
+
+/** One of her line under its own chute (`ParadeMember`). */
+export interface PetChuteWearer extends ChuteWearer {
+  /** Its chute's size against hers: always smaller. */
+  readonly chuteScale: number;
+  /** Its own two colours. */
+  readonly chuteColours: readonly [number, number];
+  /** Its height, metres. */
+  readonly height: number;
+}
+
+/** A chute let go on the ground, and who it is falling on: it is `BalloonRide`'s once she is down. */
+export interface FallenChute {
+  readonly chute: Chute;
+  readonly wearer: ChuteWearer;
 }
 
 export interface ParachuteStart {
@@ -128,10 +146,14 @@ interface PetDrop {
   height: number;
   /** Where it is coming down, once she has picked her spot. */
   spot: { x: number; z: number } | null;
+  readonly wearer: PetChuteWearer | null;
+  readonly chute: Chute | null;
 }
 
 const _at = new Vector3();
 const _up = new Vector3();
+const _left = new Vector3();
+const _right = new Vector3();
 const _hands = new Vector3();
 const _hang = new Vector3();
 const _sway = new Quaternion();
@@ -147,7 +169,8 @@ export class ParachuteJump {
   private readonly ask: LandingAsk;
   private readonly player: Player;
   private readonly pets: PetChuteLink | null;
-  private readonly chute: ParachuteHandle;
+  private readonly chute: Chute;
+  private readonly wearer: ChuteWearer;
   private stage: Stage = 'leap';
   private t = 0;
   /** Her ground point, and her height over it along the up there. */
@@ -176,7 +199,7 @@ export class ParachuteJump {
   private spot: { x: number; z: number } | null = null;
   private facing: number;
   private open = 0;
-  private foldFor = 0;
+  private dt = 0;
   private readonly drops: PetDrop[] = [];
   /** How many of her line came down with her, the most at once. */
   petsCarried = 0;
@@ -184,7 +207,8 @@ export class ParachuteJump {
   onLanded: (() => void) | null = null;
   private readonly seatFor = (slot: number, seat: CompanionSeat): void => this.seatPet(slot, seat);
 
-  constructor(ask: LandingAsk, player: Player, pets: PetChuteLink | null, start: ParachuteStart) {
+  /** `chute` is hers, already packed, and `wearer` is her: her pack, its straps, her body. */
+  constructor(ask: LandingAsk, player: Player, chute: Chute, wearer: ChuteWearer, pets: PetChuteLink | null, start: ParachuteStart) {
     this.ask = ask;
     this.player = player;
     this.pets = pets;
@@ -197,9 +221,11 @@ export class ParachuteJump {
     this.carry.x = start.carried.x + Math.sin(start.facing) * LEAP_OUT;
     this.carry.z = start.carried.z + Math.cos(start.facing) * LEAP_OUT;
     this.floorNow = this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM);
-    this.chute = createParachute(KID_CHUTE);
+    this.chute = chute;
+    this.wearer = wearer;
     this.group.name = 'parachute';
-    this.group.add(this.chute.root);
+    this.group.add(chute.root);
+    wearer.wearPack('flying');
     this.holder = {
       holding: 'a parachute',
       letGo: () => this.landNow(),
@@ -233,11 +259,10 @@ export class ParachuteJump {
     const dt = context.dt;
     if (this.stage === 'done' || dt <= 0) return;
     this.t += dt;
+    this.dt = dt;
+    // Down since the last frame: hers again at once, the chutes falling on behind her.
     if (this.stage === 'down') {
-      this.foldFor += dt;
-      this.open = 1 - clamp01(this.foldFor / FOLD_SECONDS);
-      this.draw(context.elapsed, 0);
-      if (this.foldFor >= FOLD_SECONDS) this.finish();
+      this.finish();
       return;
     }
 
@@ -288,7 +313,6 @@ export class ParachuteJump {
       if (landingRefusal(this.ask, this.ground.x, this.ground.z) === null) {
         this.height = 0;
         this.stage = 'down';
-        this.foldFor = 0;
         this.spot = { x: this.ground.x, z: this.ground.z };
         for (const drop of this.drops) drop.height = 0;
       } else {
@@ -309,15 +333,14 @@ export class ParachuteJump {
     this.ground.z = spot.z;
     this.height = 0;
     this.spot = { x: spot.x, z: spot.z };
-    this.open = 0;
-    this.chute.setOpen(0);
     this.finish();
   }
 
-  dispose(): void {
-    this.chute.root.removeFromParent();
-    this.chute.dispose?.();
-    this.group.removeFromParent();
+  /** Every chute of the jump, let go as they came down, for whoever draws them falling (`BalloonRide`). */
+  fallen(): FallenChute[] {
+    const fallen: FallenChute[] = [{ chute: this.chute, wearer: this.wearer }];
+    for (const drop of this.drops) if (drop.chute && drop.wearer) fallen.push({ chute: drop.chute, wearer: drop.wearer });
+    return fallen;
   }
 
   /** Her steering: the stick or the keys, camera-relative; else a tapped spot; else none. */
@@ -510,8 +533,8 @@ export class ParachuteJump {
   /** Her drawn where she is, swaying under her chute, and her line under theirs. */
   private draw(elapsed: number, swaying: number): void {
     const sway = SWAY * swaying * clamp01(this.open);
-    // Turned to face her drift on the ground's own lean, then swung about her
-    // hands, where the lines meet — so her feet swing and the chute stays put.
+    // Turned to face her drift on the ground's own lean, then swung about a point
+    // over her head — so her feet swing and the chute stays put.
     faceOnGround(_frame, this.facing);
     _turn.copy(_frame.quaternion);
     _swayAxis.set(1, 0, 0).applyQuaternion(_turn);
@@ -520,20 +543,28 @@ export class ParachuteJump {
     _swayAxis.set(0, 0, 1).applyQuaternion(_frame.quaternion);
     _sway.setFromAxisAngle(_swayAxis, Math.sin(elapsed * SWAY_RATE * 0.7 + 1) * sway * 0.5);
     _turn.premultiply(_sway);
-    liftFromGround(this.ground.x, this.ground.z, this.height + HER_HANDS, _hands);
-    // flat-ok: her own up, turned with her by the sway — the hang from her hands to her feet
-    _hang.set(0, HER_HANDS, 0).applyQuaternion(_turn);
+    liftFromGround(this.ground.x, this.ground.z, this.height + SWINGS_ABOUT, _hands);
+    // flat-ok: her own up, turned with her by the sway — the hang from over her head to her feet
+    _hang.set(0, SWINGS_ABOUT, 0).applyQuaternion(_turn);
     _at.copy(_hands).sub(_hang);
     const player = this.player;
-    player.ridePosture = this.stage === 'leap' && this.open < 0.3 ? 'seated' : this.stage === 'down' && this.open < 0.5 ? 'walking' : 'hanging';
+    player.ridePosture = this.stage === 'leap' && this.open < 0.3 ? 'seated' : this.stage === 'down' ? 'walking' : 'hanging';
     player.setScriptedWalk(0);
     player.setRideFrame(_at, _turn, this.facing);
-    this.chute.root.position.copy(_hands);
-    this.chute.root.quaternion.copy(_turn);
-    this.chute.setOpen(this.open);
+    // The canopy stands over her on the ground's own lean, not swinging with
+    // her: she swings under it.
+    this.wearer.straps(_left, _right);
+    this.chute.hang(this.dt, _hands, _frame.quaternion, this.open, _left, _right);
     if (this.pets) {
-      const carried = this.pets.carryUnderChutes(this.seatFor, this.open);
+      const carried = this.pets.carryUnderChutes(this.seatFor);
       this.petsCarried = Math.max(this.petsCarried, carried);
+      for (const drop of this.drops) {
+        if (!drop.chute || !drop.wearer) continue;
+        liftFromGround(drop.ground.x, drop.ground.z, drop.height + drop.wearer.height, _hands);
+        drop.wearer.straps(_left, _right);
+        faceOnGround(_frame, this.facing);
+        drop.chute.hang(this.dt, _hands, _frame.quaternion, this.open, _left, _right);
+      }
     }
   }
 
@@ -541,7 +572,11 @@ export class ParachuteJump {
   private seatPet(slot: number, seat: CompanionSeat): void {
     while (this.drops.length <= slot) {
       // Out of her backpack: from her, out to its place.
-      this.drops.push({ ground: { x: this.ground.x, z: this.ground.z }, height: Math.max(0, this.height), spot: null });
+      const wearer = this.pets?.chuteWearer(this.drops.length) ?? null;
+      const chute = wearer ? new Chute(petChute(wearer.chuteScale, wearer.chuteColours)) : null;
+      if (chute) this.group.add(chute.root);
+      wearer?.wearPack('flying');
+      this.drops.push({ ground: { x: this.ground.x, z: this.ground.z }, height: Math.max(0, this.height), spot: null, wearer, chute });
       if (this.spot) this.commit(this.spot);
     }
     const drop = this.drops[slot]!;
@@ -561,7 +596,10 @@ export class ParachuteJump {
   private finish(): void {
     if (this.stage === 'done') return;
     this.stage = 'done';
-    this.chute.setOpen(0);
+    for (const { chute, wearer } of this.fallen()) {
+      chute.letGo();
+      wearer.wearPack('landed');
+    }
     const player = this.player;
     if (player.riding) {
       liftFromGround(this.ground.x, this.ground.z, 0, _at);

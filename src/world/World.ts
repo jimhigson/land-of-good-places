@@ -1011,6 +1011,8 @@ export class World implements GameSystem {
       this.railRace.update(context);
       this.ferrisWheel.update(context);
       this.balloon?.update(context);
+    } else {
+      this.balloon?.passUnseen();
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
