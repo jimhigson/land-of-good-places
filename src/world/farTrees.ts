@@ -158,6 +158,7 @@ const _eye = new Vector3();
 const _frustum = new Frustum();
 const _viewProjection = new Matrix4();
 const _sphere = new Sphere();
+// flat-ok: the local axis a tree's quaternion is applied to; the tree is oriented along its own local up.
 const Y = new Vector3(0, 1, 0);
 
 interface Planted {
@@ -691,10 +692,13 @@ function clearOfRoads(canopy: Vector3, foot: Vector3, reach: number, busRoadReac
 /** The nearest distance from `point` to the trunk's run from `foot` to `top`. */
 function toTrunk(point: Vector3, foot: Vector3, top: Vector3): number {
   const dx = top.x - foot.x;
+  // flat-ok: a segment between two points in the same frame; its length is the trunk's own, not a height over ground.
   const dy = top.y - foot.y;
   const dz = top.z - foot.z;
   const ll = dx * dx + dy * dy + dz * dz;
+  // flat-ok: as above: a segment's own components, not a height over ground.
   const t = ll > 0 ? Math.min(1, Math.max(0, ((point.x - foot.x) * dx + (point.y - foot.y) * dy + (point.z - foot.z) * dz) / ll)) : 0;
+  // flat-ok: as above: a segment's own components, not a height over ground.
   return Math.hypot(point.x - foot.x - dx * t, point.y - foot.y - dy * t, point.z - foot.z - dz * t);
 }
 

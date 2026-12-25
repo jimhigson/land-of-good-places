@@ -218,6 +218,7 @@ function inSight(eye: Vector3, p: Vector3): boolean {
   // The segment eye→p passes through the ball iff its closest point to the
   // centre is inside it and that closest point lies between them.
   const dx = p.x - eye.x;
+  // flat-ok: a line-of-sight test in the ball's own centred frame (a ray against a sphere), not a height above ground.
   const dy = p.y - eye.y;
   const dz = p.z - eye.z;
   const length2 = dx * dx + dy * dy + dz * dz;

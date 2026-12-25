@@ -35,11 +35,13 @@ export function buildWaterGun(gun: Group, materials: WaterGunMaterials): Mesh[] 
   addOutline(housing, 0.016);
 
   const barrel = solid(new Mesh(new CylinderGeometry(0.09, 0.1, 0.45, 10), materials.trim));
+  // flat-ok: the barrel cylinder laid along the gun's own +Z, in the gun group's local frame.
   barrel.rotation.x = Math.PI / 2;
   barrel.position.z = 0.62;
   gun.add(barrel);
 
   const tank = decal(new Mesh(new CylinderGeometry(0.16, 0.16, 0.55, 12), materials.tank));
+  // flat-ok: the tank cylinder laid along the gun's own +Z, in the gun group's local frame.
   tank.rotation.x = Math.PI / 2;
   tank.position.y = 0.26;
   gun.add(tank);
