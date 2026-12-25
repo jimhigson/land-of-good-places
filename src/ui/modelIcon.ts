@@ -21,6 +21,7 @@ import {
   type SpriteMaterial,
   type WebGLRenderer,
 } from 'three';
+import { isOutlineMesh } from '../art/style/materials';
 import { PALETTE } from '../core/palette';
 import { batchRecordOf, isStaticBatch } from '../world/staticBatch';
 
@@ -167,7 +168,9 @@ type Drawable = Object3D & { geometry?: BufferGeometry; material?: Material | Ma
  * Every drawable thing in `model` as it was built, visible from `model` down
  * (the model's own `visible` is not asked: a park group can be out of the
  * picture only because she is indoors). Batch meshes are skipped and the meshes
- * they merged are taken instead, so nothing is drawn twice.
+ * they merged are taken instead, so nothing is drawn twice. **Its own outline is
+ * left off** (`addOutline`): a picture shown as an icon has the icons' one
+ * instead (`inkOutline.ts`), and two would be a line round a line.
  */
 function drawablesOf(model: Object3D, batched: BatchedSources): Drawable[] {
   const found: Drawable[] = [];
@@ -175,8 +178,8 @@ function drawablesOf(model: Object3D, batched: BatchedSources): Drawable[] {
     if (!isRoot && !node.visible) return;
     if (isStaticBatch(node)) return;
     const drawn = node.layers.isEnabled(0) || batched.isMerged(node);
-    if (drawn && isDrawable(node)) found.push(node);
-    for (const source of batched.detachedFrom(node)) if (source.mesh.visible) found.push(source.mesh);
+    if (drawn && isDrawable(node) && !isOutlineMesh(node as unknown as Mesh)) found.push(node);
+    for (const source of batched.detachedFrom(node)) if (source.mesh.visible && !isOutlineMesh(source.mesh as Mesh)) found.push(source.mesh);
     for (const child of node.children) visit(child, false);
   };
   visit(model, true);
