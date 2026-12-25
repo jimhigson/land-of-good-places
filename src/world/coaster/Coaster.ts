@@ -963,6 +963,11 @@ export class Coaster implements GameSystem {
     return { at: into, facing: Math.atan2(track.x - spot.x, track.z - spot.z) };
   }
 
+  /** Where she waits on the entry platform, on its deck, or null with no station: where the park map sends her for the ride. */
+  boardingSpot(): Vector3 | null {
+    return this.entrySpot(new Vector3())?.at ?? null;
+  }
+
   /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */
   stationAt(): { readonly x: number; readonly z: number } | null {
     return this.stationPose ? { x: this.stationPose.x, z: this.stationPose.z } : null;

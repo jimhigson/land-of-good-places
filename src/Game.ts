@@ -1680,6 +1680,10 @@ export class Game {
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
+      // Not rides either: the bottom door of the lift up to each ride's deck
+      // (`/skyride-lift`, `/rail-race-lift`).
+      if (stallId === 'skyrideLift') return this.world.rideLifts.requestAtLift(this.world.coaster.lifts.entry);
+      if (stallId === 'railRaceLift') return this.world.rideLifts.requestAtLift(this.world.railRaceLift);
       return false;
     };
 

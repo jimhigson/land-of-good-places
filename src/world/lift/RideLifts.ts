@@ -116,6 +116,19 @@ export class RideLifts {
     return null;
   }
 
+  /**
+   * `/skyride-lift` and `/rail-race-lift`: stood at a lift's bottom door,
+   * facing it, where its call button is offered. `?wheelchair=1` sits her in
+   * her wheelchair.
+   */
+  requestAtLift(lift: RideLift | undefined): boolean {
+    const player = this.player;
+    if (!player || !lift || player.riding) return false;
+    const at = lift.standAt(0, new Vector3());
+    player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);
+    return true;
+  }
+
   interactZones(): InteractZone[] {
     return this.lifts.flatMap((lift) => lift.interactZones());
   }

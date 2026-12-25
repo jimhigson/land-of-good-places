@@ -32,6 +32,7 @@ import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
 import { RideLifts } from './lift/RideLifts';
+import type { RideLift } from './lift/RideLift';
 import { railRaceLiftSite } from './railRace/station';
 import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
@@ -203,6 +204,8 @@ export class World implements GameSystem {
    * targets and `Game`'s panels.
    */
   readonly rideLifts: RideLifts;
+  /** The Rail Race's, among them (the Skyride's two are `coaster.lifts`). */
+  readonly railRaceLift: RideLift;
   readonly dodgems: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
   readonly ferrisWheel: FerrisWheelRide;
@@ -576,7 +579,7 @@ export class World implements GameSystem {
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
     // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
-    this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
+    this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
     this.flowers = new Flowers(this.physics);
@@ -1238,6 +1241,12 @@ export class World implements GameSystem {
   boardStallRide(stallId: string): boolean | null {
     const board = this.stallRides.get(stallId);
     return board ? board() : null;
+  }
+
+  /** Where she stands to board a ride that is boarded from a deck up its stairs or its lift, by its id on the park map; null for any other. */
+  rideDeck(id: string): { readonly x: number; readonly y: number; readonly z: number } | null {
+    if (id === 'railRace') return this.railRace.platform;
+    return id === 'skyCruiser' ? this.coaster.boardingSpot() : null;
   }
 
   /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */
