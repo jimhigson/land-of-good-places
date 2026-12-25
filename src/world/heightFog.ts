@@ -31,7 +31,7 @@ import { TREELINE_TREE_TOP } from './treeModel';
  * anywhere from 27 m to 88 m over the planet depending on where she is — it
  * is 90 m back from her at a fixed 38°, and at the park's edge that leans it
  * well off the planet's up — so its height would move the haze about under
- * her as she walked.
+ * her as she walked. Under her parachute it is, by her height (`Game.aloft`).
  *
  * Daytime only: night fog is close on purpose — the distance falls away into
  * the dark — and `DayNight` weights this by how much daylight there is.
