@@ -69,6 +69,8 @@ export interface ParkPlanSeams {
   barSlotWithNoSupportRoom?: typeof barSlotWithNoSupportRoom;
   /** Tighter driver bounds, so a test reaches the end of a budget in seconds. */
   budget?: Partial<SolveBudget>;
+  /** The builders to drive, given the real ones: a test replays the decisions it is not about. */
+  builders?: (real: readonly FeatureBuilder[]) => readonly FeatureBuilder[];
 }
 /* eslint-disable-next-line no-var */
 export var parkPlanSeams: ParkPlanSeams | undefined;
@@ -1065,7 +1067,7 @@ var last: ParkSolve | null = null;
 
 /** A fresh plan search for this process's seed — what `procgen/install.ts` plugs into the park. */
 export function createPlanSolver(): PlanSolverRun {
-  const solve = new ParkSolve(PARK_SEED, builders(), new GroundClaims(), parkPlanSeams?.budget ?? {});
+  const solve = new ParkSolve(PARK_SEED, parkPlanSeams?.builders?.(builders()) ?? builders(), new GroundClaims(), parkPlanSeams?.budget ?? {});
   last = solve;
   return {
     claims: solve.claims,
