@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { DEG, angleDelta, damp } from './mathUtils';
+import { DEG, angleDelta, damp } from '../mathUtils';
 
 /**
  * **Looking around a ride by tilting the phone.** The park through a window you
@@ -179,8 +179,45 @@ export async function requestOrientationPermission(): Promise<boolean> {
   return permissionInFlight;
 }
 
+const ANSWER_KEY = 'lgp-tilt-look';
+
+/** What she said when asked, `null` if she has not been, or it could not be kept. */
+function answer(): string | null {
+  try {
+    return window.localStorage.getItem(ANSWER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** She is on a ride the phone could turn her head on: {@link tiltQuestionDue} from now. */
+let rideWantsTilt = false;
+
+/** A ride with a tilt view has set off. */
+export function noteTiltRide(): void {
+  rideWantsTilt = true;
+}
+
+/** Is it time to ask (`ui/TiltQuestion.ts`)? Once ever, on her first such ride, and only on a phone that must be asked. */
+export function tiltQuestionDue(): boolean {
+  if (!rideWantsTilt) return false;
+  rideWantsTilt = false;
+  return needsOrientationPermission() && permission === 'unasked' && answer() === null;
+}
+
+/** Her answer. **From inside her tap**, or iOS will not give the sensors. */
+export function answerTiltQuestion(yes: boolean): void {
+  if (yes) void requestOrientationPermission();
+  try {
+    window.localStorage.setItem(ANSWER_KEY, yes ? 'yes' : 'no');
+  } catch {
+    // Not kept: she is asked again another day.
+  }
+}
+
 /**
- * Asks for the sensor **once, on the first thing the child touches.**
+ * Gets the sensor back for somebody who has said yes ({@link answerTiltQuestion}),
+ * **on the first thing she touches**: an iPhone forgets between visits.
  *
  * Call it at boot. It waits for the first real gesture of the session — any
  * tap, any key — asks then, and unhooks itself.
@@ -199,6 +236,7 @@ export async function requestOrientationPermission(): Promise<boolean> {
  */
 export function askForOrientationOnFirstGesture(): void {
   if (!isOrientationLookSupported()) return;
+  if (needsOrientationPermission() && answer() !== 'yes') return;
 
   const ask = (): void => {
     window.removeEventListener('pointerdown', ask, true);

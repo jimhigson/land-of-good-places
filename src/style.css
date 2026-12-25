@@ -598,6 +598,48 @@ kbd {
   z-index: 45;
 }
 
+.look-hint,
+.tilt-question {
+  position: absolute;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: var(--lgp-cream);
+  border: 0.1875rem solid #fff;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+}
+
+.look-hint {
+  padding: 0.4375rem 1rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.look-hint[hidden] {
+  display: none;
+}
+
+.tilt-question {
+  z-index: 45;
+  display: grid;
+  gap: 0.75rem;
+  width: min(20rem, 88vw);
+  padding: 1rem;
+  border-radius: 1.5rem;
+  pointer-events: auto;
+  text-align: center;
+  --shop-accent: var(--lgp-sky);
+}
+
+.tilt-question p {
+  margin: 0;
+  font-size: var(--lgp-text-lg);
+}
+
 .park-pause {
   position: absolute;
   top: calc(0.875rem + env(safe-area-inset-top));

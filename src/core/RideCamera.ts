@@ -1,11 +1,13 @@
 import { PerspectiveCamera, type Object3D } from 'three';
+import { mouseLook } from './input/mouseLook';
 import { clamp, damp } from './mathUtils';
-import { createLookControl, type LookControl, type LookReading } from './rideLook';
+import { createLookControl, type LookControl, type LookReading } from './input/rideLook';
 import {
   createOrientationLook,
   isOrientationLookSupported,
+  noteTiltRide,
   type OrientationLook,
-} from './deviceOrientationLook';
+} from './input/deviceOrientationLook';
 
 /**
  * **First-person look-around on a moving mount.** One implementation, three
@@ -28,7 +30,7 @@ import {
  * What it owns, and what the ride owns
  * ---------------------------------------------------------------------------
  * **This owns:** the `PerspectiveCamera` itself, the look control
- * (`core/rideLook.ts`), the yaw/pitch offsets it drives, the damping that turns
+ * (`core/input/rideLook.ts`), the yaw/pitch offsets it drives, the damping that turns
  * a flicked thumb into a spin-up rather than a snap, the clamps, the idle sway,
  * and the portrait-phone field-of-view widening.
  *
@@ -79,7 +81,7 @@ import {
  * ---------------------------------------------------------------------------
  * On a phone or a tablet the drag is replaced by the **device's own
  * orientation** — tilt and turn the phone and the view goes with it, like a
- * window into the park (`core/deviceOrientationLook.ts`). Every first-person
+ * window into the park (`core/input/deviceOrientationLook.ts`). Every first-person
  * ride gets it by sitting behind this class; none of them has to know.
  *
  * The two are **separate code paths on purpose**, and which one runs is decided
@@ -125,6 +127,8 @@ const YAW_RATE = 1.7;
 /** Radians per second of pitch. Slower than yaw: up and down is the axis a
  *  small thumb overshoots on. */
 const PITCH_RATE = 1.1;
+/** Radians a pixel of mouse turns her head, while it looks as a first-person game's does. */
+const MOUSE_TURN = 0.0024;
 /** How far down the view can tip. Gentle — a six-year-old should never be able
  *  to end up staring at the floor. */
 const PITCH_MIN = -0.33;
@@ -245,6 +249,7 @@ export class RideCamera {
   private readonly sensorReading = {
     x: 0,
     y: 0,
+    wants: false,
     dragging: false,
     touch: null as LookReading['touch'],
   };
@@ -304,11 +309,11 @@ export class RideCamera {
   board(): void {
     if (!this.orientation) return;
     this.orientation.recentre();
+    noteTiltRide();
     // **No permission request here.** Boarding runs in the frame loop, not in
     // the gesture that asked for it, so asking here threw "not a user gesture"
-    // and cached a `denied` that killed the sensor for the whole session — for
-    // every later ride as well as this one. It is asked for once, on the first
-    // gesture of the session: `askForOrientationOnFirstGesture`, from `main.ts`.
+    // and cached a `denied` that killed the sensor for the whole session. An
+    // iPhone's owner is asked once, on her first ride (`ui/TiltQuestion.ts`).
   }
 
   /**
@@ -368,6 +373,13 @@ export class RideCamera {
     const sensor = this.orientation?.read(dt) ?? null;
     if (sensor !== null) return this.applySensor(sensor.yaw, sensor.pitch, look, pitchBias);
 
+    // A mouse says how far, not how fast: straight on, with nothing to settle.
+    const mouse = mouseLook.turn();
+    if (mouse) {
+      this.yaw -= mouse.dx * MOUSE_TURN;
+      this.pitch -= mouse.dy * MOUSE_TURN; // clamped with the rest, below
+    }
+
     const targetYawVelocity = -look.x * this.yawRate;
     const targetPitchVelocity = look.y * this.pitchRate;
     this.yawVelocity = damp(this.yawVelocity, targetYawVelocity, this.turnDamping, dt);
@@ -377,7 +389,7 @@ export class RideCamera {
     if (this.yawLimit !== null) this.yaw = clamp(this.yaw, -this.yawLimit, this.yawLimit);
     this.pitch = clamp(this.pitch + this.pitchVelocity * dt, this.pitchMin, this.pitchMax);
 
-    const idle = !look.dragging && look.x === 0 && look.y === 0;
+    const idle = !mouse && !look.dragging && look.x === 0 && look.y === 0;
     const idleYaw = idle ? Math.sin(clock * this.idleSwayRate) * this.idleSway : 0;
 
     const pitch = clamp(this.pitch + pitchBias, this.pitchMin, this.pitchMax);

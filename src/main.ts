@@ -63,7 +63,7 @@ import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlo
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
 import { SPACE_GARDEN } from './world/spaces';
-import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
+import { askForOrientationOnFirstGesture } from './core/input/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';

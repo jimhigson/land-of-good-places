@@ -1,3 +1,4 @@
+import { mouseLook } from './mouseLook';
 import { GAMEPAD_BUTTON_THRESHOLD, GAMEPAD_DEADZONE, GAMEPAD_TRIGGER_DEADZONE } from '../constants';
 import { clamp } from '../mathUtils';
 import {
@@ -6,6 +7,7 @@ import {
   GAME_ACTIONS,
   KEYBOARD_ACTION_BINDINGS,
   KEYBOARD_MOVE_BINDINGS,
+  KEYBOARD_PEEK_BINDINGS,
   MOUSE_ACTION_BINDINGS,
   type GameAction,
   type InteractFreeAction,
@@ -187,6 +189,8 @@ export class InputSystem {
   private readonly padHeld = new Set<GameAction>();
   private padFrameValue: GamepadFrame | null = null;
 
+  private peekXValue = 0;
+  private peekYValue = 0;
   private moveXValue = 0;
   private moveYValue = 0;
   private moveAmountValue = 0;
@@ -198,6 +202,7 @@ export class InputSystem {
   /** A `pointerdown` since the last {@link update}, and whether this frame has it. */
   private pointerWentDown = false;
   private pointerPressed = false;
+  private pressedWhileLooking = false;
   private readonly pointerAt = { x: 0, y: 0 };
 
   private attached = false;
@@ -225,6 +230,7 @@ export class InputSystem {
     // the compat-mouse guard; passive, because this only reads `pointerType`.
     target.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true });
     target.addEventListener('pointermove', this.onPointerMove, { capture: true, passive: true });
+    mouseLook.attach();
   }
 
   detach(target: Window = window): void {
@@ -240,6 +246,7 @@ export class InputSystem {
     target.removeEventListener('contextmenu', this.onContextMenu);
     target.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
     target.removeEventListener('pointermove', this.onPointerMove, { capture: true });
+    mouseLook.detach();
   }
 
   /**
@@ -268,9 +275,23 @@ export class InputSystem {
     return this.pointerPressed ? this.pointerAt : null;
   }
 
+  /** {@link pointerPress} pressed something. While the mouse is looking, one that did not gives the pointer back. */
+  takePointerPress(): void {
+    this.pointerPressed = false;
+  }
+
   /** Did she press anything at all this frame: a key, a button, a finger, the mouse? */
   get anyPress(): boolean {
     return this.pointerPressed || this.keysWentDown.size > 0 || this.pressed.size > 0;
+  }
+
+  /** Which way to look about without walking: the right stick, or J, L, U and K. Right and up are positive. */
+  get peekX(): number {
+    return this.silenced ? 0 : this.peekXValue;
+  }
+
+  get peekY(): number {
+    return this.silenced ? 0 : this.peekYValue;
   }
 
   /** Movement intent, x = strafe right, y = forward. Camera-relative mapping
@@ -556,6 +577,8 @@ export class InputSystem {
 
     let moveX = 0;
     let moveY = 0;
+    this.peekXValue = 0;
+    this.peekYValue = 0;
 
     // --- keyboard -------------------------------------------------------
     // Held keys, plus any tapped since the last frame and already released —
@@ -568,6 +591,10 @@ export class InputSystem {
       this.keysWentDown.add(code);
     }
     this.tappedKeys.clear();
+    mouseLook.beginFrame();
+    // She clicked while looking round, and it was nobody's: she wants the
+    // pointer.
+    if (this.pointerPressed && this.pressedWhileLooking) mouseLook.release();
     this.pointerPressed = this.pointerWentDown;
     this.pointerWentDown = false;
     for (const code of this.keysThisFrame) {
@@ -575,6 +602,11 @@ export class InputSystem {
       if (axis) {
         moveX += axis[0];
         moveY += axis[1];
+      }
+      const peek = KEYBOARD_PEEK_BINDINGS[code];
+      if (peek) {
+        this.peekXValue += peek[0];
+        this.peekYValue += peek[1];
       }
       const action = KEYBOARD_ACTION_BINDINGS[code];
       if (action) this.down.add(action);
@@ -598,6 +630,14 @@ export class InputSystem {
       // Browsers report "stick up" as -1 on the Y axis; flip it to "forward".
       const rawY = -(pad.axes[1] ?? 0);
       [padX, padY] = applyRadialDeadzone(rawX, rawY, GAMEPAD_DEADZONE);
+
+      const [rightX, rightY] = applyRadialDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), GAMEPAD_DEADZONE);
+      this.peekXValue += rightX;
+      this.peekYValue += rightY;
+      if (rightX !== 0 || rightY !== 0) {
+        this.lastDeviceUsed = 'gamepad';
+        this.mouseInUseValue = false;
+      }
 
       for (const { index, action } of PAD_BUTTONS) {
         const pull = buttonPull(pad, index);
@@ -715,6 +755,7 @@ export class InputSystem {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (event.code === 'Escape' && mouseLook.tookEscape(event.timeStamp)) return;
     // She is typing, not playing — see {@link isTextEntryTarget}. Bail before
     // both the `preventDefault` (which would eat the character) and the
     // `heldKeys.add` (which would walk her off while she types).
@@ -785,8 +826,11 @@ export class InputSystem {
     this.lastPointerType = event.pointerType;
     this.mouseInUseValue = event.pointerType === 'mouse';
     this.pointerWentDown = true;
-    this.pointerAt.x = event.clientX;
-    this.pointerAt.y = event.clientY;
+    // With the pointer away, a click is on the middle of what she sees.
+    this.pressedWhileLooking = mouseLook.looking;
+    this.pointerAt.x = mouseLook.looking ? window.innerWidth / 2 : event.clientX;
+    this.pointerAt.y = mouseLook.looking ? window.innerHeight / 2 : event.clientY;
+    if (event.pointerType === 'mouse' && event.button === 0) mouseLook.begin(event.target);
   };
 
   /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */

@@ -5,7 +5,7 @@
  * npm run check:orientation
  * ```
  *
- * `core/deviceOrientationLook.ts` lets a six-year-old look around a first-person
+ * `core/input/deviceOrientationLook.ts` lets a six-year-old look around a first-person
  * ride by turning the phone. All of the risk in that feature is in one pure
  * function, {@link orientationToYawPitch}: four numbers off a sensor in, a yaw
  * and a pitch out. Everything around it — the listener, the permission dance,
@@ -44,7 +44,7 @@
  * and pitch must not move at all.**
  */
 
-import { orientationToYawPitch } from '../src/core/deviceOrientationLook.ts';
+import { orientationToYawPitch } from '../src/core/input/deviceOrientationLook.ts';
 
 const DEG = Math.PI / 180;
 const TO_DEG = 180 / Math.PI;

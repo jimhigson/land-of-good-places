@@ -57,6 +57,9 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { askAboutTilt } from './ui/TiltQuestion';
+import { mouseLook } from './core/input/mouseLook';
+import { tiltQuestionDue } from './core/input/deviceOrientationLook';
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
@@ -147,6 +150,8 @@ const GLIDE_HOME_SECONDS = 1.2;
  * her own camera when she is done, seconds ({@link Game.openWardrobe}). A touch
  * longer than {@link GLIDE_HOME_SECONDS}: it is the moment, not a way home.
  */
+/** How fast a stick held right over slides the park past, in screen heights a second. */
+const PEEK_SCREENS_PER_SECOND = 0.9;
 const WARDROBE_SWEEP_SECONDS = 1.5;
 
 /**
@@ -2238,6 +2243,11 @@ export class Game {
     if (!this.cameraOverride && !this.miniGames.active && !gameStore.get().paused) {
       this.camera.zoomBy(input.zoomStep(dt));
     }
+    // Looking about the park: what dragging the view does, for a hand on a stick or the keys.
+    if ((input.peekX !== 0 || input.peekY !== 0) && !this.lookAroundBlocked()) {
+      const pixels = this.engine.height * PEEK_SCREENS_PER_SECOND * dt;
+      this.camera.lookByPixels(-input.peekX * pixels, input.peekY * pixels);
+    }
 
     const leave = input.justPressed('menu') || input.justPressed('cancel');
     if (this.parkMap.isOpen && leave) {
@@ -3436,6 +3446,10 @@ export class Game {
     this.screenControls.setParachuteAvailable(jumpOut);
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    // The pointer comes back for anything with buttons in it.
+    mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
+    this.screenControls.setLookHint(!onRide ? null : mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
+    if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&

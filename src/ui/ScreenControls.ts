@@ -51,6 +51,8 @@ export class ScreenControls {
   private rideEndVisible = false;
   /** Top right, for a mouse in the park: pause, and carry on. It presses `menu`, as Escape does. */
   private readonly pause: HTMLButtonElement;
+  private readonly look = label('');
+  private lookShows: 'start' | 'free' | null = null;
   private pauseShows: 'none' | 'pause' | 'play' = 'none';
 
   private jetpackAvailable = false;
@@ -75,7 +77,8 @@ export class ScreenControls {
     this.rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'cancel');
     this.rideEnd.append(label('End ride'));
     this.pause = this.button('screen-btn park-pause', 'pause', 'Pause', 'menu');
-    for (const button of [this.rideEnd, this.pause]) {
+    this.look.className = 'look-hint';
+    for (const button of [this.rideEnd, this.pause, this.look]) {
       button.hidden = true;
       container.append(button);
     }
@@ -107,6 +110,15 @@ export class ScreenControls {
     this.pause.setAttribute('aria-label', shows === 'play' ? 'Carry on' : 'Pause');
     const glyph = this.pause.querySelector<HTMLElement>('.screen-glyph');
     if (glyph) glyph.innerHTML = iconSvg(shows === 'play' ? 'right' : 'pause');
+  }
+
+  /** On a ride with a view, for a mouse: click to look round it, or click to have the pointer back. */
+  setLookHint(hint: 'start' | 'free' | null): void {
+    const shows = this.input.mouseInUse ? hint : null;
+    if (shows === this.lookShows) return;
+    this.lookShows = shows;
+    this.look.hidden = shows === null;
+    if (shows) this.look.textContent = shows === 'start' ? 'Click, then move the mouse to look around!' : 'Click to get your pointer back';
   }
 
   /** Is she using something that needs buttons on the screen? */
@@ -164,6 +176,7 @@ export class ScreenControls {
     this.input.clearVirtualHolds();
     this.rideEnd.remove();
     this.pause.remove();
+    this.look.remove();
     for (const button of this.buttons) button.replaceWith(button.cloneNode(true));
     this.root.remove();
   }

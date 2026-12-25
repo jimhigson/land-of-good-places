@@ -605,7 +605,7 @@ export class FerrisWheelRide implements GameSystem {
 
     if (this.clock >= RIDE_END && this.cardTime < 0) this.showCard();
 
-    if (context.input.pointerPress) this.pointAt(context.input.pointerPress);
+    if (context.input.pointerPress && this.pointAt(context.input.pointerPress)) context.input.takePointerPress();
     if (!this.riding) return;
     if (this.cardTime < 0 && context.input.justPressed('jump')) this.waveAhead();
 
@@ -862,18 +862,19 @@ export class FerrisWheelRide implements GameSystem {
     }
   }
 
-  private pointAt(press: { readonly x: number; readonly y: number }): void {
+  /** Did it press anybody, or the card? */
+  private pointAt(press: { readonly x: number; readonly y: number }): boolean {
     // The card says "Tap to go back to the park", so a tap has to do it — on a
     // phone there is no other press that can.
     if (this.cardTime >= 0) {
       if (this.cardTime > CARD_LOCKOUT) this.leave();
-      return;
+      return true;
     }
-    if (!this.rideView) return;
+    if (!this.rideView) return false;
     const canvas = document.getElementById('game-canvas');
-    if (!(canvas instanceof HTMLCanvasElement)) return;
+    if (!(canvas instanceof HTMLCanvasElement)) return false;
     const bounds = canvas.getBoundingClientRect();
-    if (bounds.width <= 0 || bounds.height <= 0) return;
+    if (bounds.width <= 0 || bounds.height <= 0) return false;
 
     this.pointer.set(
       ((press.x - bounds.left) / bounds.width) * 2 - 1,
@@ -885,8 +886,9 @@ export class FerrisWheelRide implements GameSystem {
       if (!friend.greetable) continue;
       if (this.raycaster.intersectObject(friend.hitTarget, false).length === 0) continue;
       this.greet(friend);
-      return;
+      return true;
     }
+    return false;
   }
 
   /** Space, or A: a wave to whichever friend is nearest the middle of what she sees. */
