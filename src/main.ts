@@ -1127,6 +1127,19 @@ function grantDebugPets(search: string): void {
 }
 
 /**
+ * `?bagpets=N` on any deep link: own `N` companions and have every one of them
+ * in her backpack — what the pets button at the top left opens. Granted by
+ * {@link grantDebugPets}, then all put away by its `?pets=0`, so it is as
+ * unsavable and as forgiving as they are.
+ */
+function grantDebugBagPets(search: string): void {
+  const asked = new URLSearchParams(search).get('bagpets');
+  if (asked === null) return;
+  grantDebugPets(`pets=${asked}`);
+  grantDebugPets('pets=0');
+}
+
+/**
  * The most companions `?pets=` will grant. Not a rule about the game — the
  * store puts no ceiling on ownership — purely a guard on a hand-typed URL.
  */
@@ -1327,6 +1340,7 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  grantDebugBagPets(location.search);
   // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
   // funnel, because the hotel decides whether to build the pets' wardrobe as
   // it is built, in `new GameClass(...)`. Nowhere else turns them on until the

@@ -1265,15 +1265,27 @@ export class ParadeMember {
     if (bag) this.rejoice();
   }
 
+  /**
+   * The same hop the other way: out of the mouth of her backpack, up and over,
+   * to where it has just been put in her line.
+   */
+  hopOutOfBag(bag: () => Object3D): void {
+    this.bag = bag;
+    this.bagTimer = 0;
+    this.bagFrom.copy(this.position);
+    this.rejoice();
+  }
+
   private bag: (() => Object3D) | null = null;
   private bagTimer = 0;
   private readonly bagFrom = new Vector3();
 
-  /** One frame of the hop into her backpack: up and over, dropping into it from above as it shrinks. */
+  /** One frame of the hop into her backpack: up and over, dropping into it from above as it shrinks — or out of it, the same way back. */
   private hopIntoBag(bag: () => Object3D, dt: number, elapsed: number): void {
     this.body?.setEnabled(false);
     this.bagTimer += dt;
-    const t = clamp01(this.bagTimer / BAG_HOP_SECONDS);
+    const done = clamp01(this.bagTimer / BAG_HOP_SECONDS);
+    const t = this.leaving ? done : 1 - done;
     const mouth = bag().getWorldPosition(_bagMouth);
     const over = upFor(mouth.x, mouth.y, mouth.z, _bagOver).multiplyScalar(BAG_HOP_RISE).add(mouth);
     this.root.position
@@ -1281,10 +1293,11 @@ export class ParadeMember {
       .multiplyScalar((1 - t) * (1 - t))
       .addScaledVector(over, 2 * t * (1 - t))
       .addScaledVector(mouth, t * t);
-    this.facing = turnTowards(this.facing, Math.atan2(mouth.x - this.bagFrom.x, mouth.z - this.bagFrom.z), TURN_SPEED * dt);
+    if (this.leaving) this.facing = turnTowards(this.facing, Math.atan2(mouth.x - this.bagFrom.x, mouth.z - this.bagFrom.z), TURN_SPEED * dt);
     faceOnGround(this.root, this.facing);
     this.handle.update?.(dt, elapsed);
-    if (this.bagTimer >= BAG_HOP_SECONDS - POP_SECONDS) this.updatePop(dt);
+    if (!this.leaving || this.bagTimer >= BAG_HOP_SECONDS - POP_SECONDS) this.updatePop(dt);
+    if (!this.leaving && done >= 1) this.bag = null;
   }
 
   /**
