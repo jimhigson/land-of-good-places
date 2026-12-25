@@ -255,14 +255,29 @@ const fountain = world.fountain.centre;
 control('the fountain', fountain.x + 0.6, fountain.z, PET_LANDING_ROOM);
 // A roof, or the top of anything tall: chosen by the physics world (a solid
 // more than 3 m up, straight down from the sky), judged by the drawn ray too.
+// Wide enough that a jump let go over its middle, which comes down a few metres
+// along, is still over it: the balloon's own envelope over its open deck is not.
+/** How far round its middle the roof must reach, metres, every way. */
+const ROOF_REACH = 4.5;
+function overARoof(x: number, z: number): { owner: string; what: string } | null {
+  liftFromGround(x, z, 60, _from);
+  const below = physics.groundBelow(_from.x, _from.y, _from.z, 80);
+  const info = below ? physics.infoOf(below.collider) : undefined;
+  if (!below || !info || info.what === 'tree' || altitudeAt(below.x, below.y, below.z) <= 3) return null;
+  return { owner: info.owner, what: info.what };
+}
 let roof: { x: number; z: number; what: string } | null = null;
 for (let x = -120; x <= 120 && !roof; x += 6) {
   for (let z = -120; z <= 120 && !roof; z += 6) {
     if (!PARK_BOUNDARY.contains(x, z)) continue;
-    liftFromGround(x, z, 60, _from);
-    const below = physics.groundBelow(_from.x, _from.y, _from.z, 80);
-    const info = below ? physics.infoOf(below.collider) : undefined;
-    if (below && info && info.what !== 'tree' && altitudeAt(below.x, below.y, below.z) > 3) roof = { x, z, what: `${info.owner}/${info.what}` };
+    const info = overARoof(x, z);
+    if (!info) continue;
+    let wide = true;
+    for (let k = 0; k < 8 && wide; k += 1) {
+      const turn = (k / 8) * Math.PI * 2;
+      wide = overARoof(x + Math.sin(turn) * ROOF_REACH, z + Math.cos(turn) * ROOF_REACH) !== null;
+    }
+    if (wide) roof = { x, z, what: `${info.owner}/${info.what}` };
   }
 }
 if (!roof) fail('control: no roof anywhere in the park to test the measures against');
