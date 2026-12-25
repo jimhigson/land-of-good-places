@@ -15,7 +15,7 @@ import { groundRadiusAt, liftFromGround } from '../terrain';
  * so its turns happen out past the wall, slow and wide, rather than as kinks
  * over the park.
  *
- * In height, it keeps {@link CRUISE_HEIGHT} over the ground wherever that is
+ * In height, it climbs to {@link CRUISE_HEIGHT} over the ground wherever that is
  * clear, and goes up over anything taller — measured off the park as built
  * ({@link ObstacleTops}), never from a list of what the park is supposed to
  * contain — keeping {@link CLEARANCE} between the bottom of the basket and the
@@ -26,8 +26,16 @@ import { groundRadiusAt, liftFromGround } from '../terrain';
  * Up is the planet's up (`world/terrain.ts`): every height here is along it.
  */
 
-/** Height of the basket's bottom over the ground on open stretches, metres: low, over the trees. */
-export const CRUISE_HEIGHT = 14;
+/**
+ * Height of the basket's bottom over the ground on open stretches, metres: high
+ * over the park — Jim, 25 Dec 2026: *"Make the hot air baloon go higher so that
+ * the falling lasts longer"*. It was 14.
+ */
+export const CRUISE_HEIGHT = 36;
+/** How high it goes straight up off the deck, metres, before it sets off, still climbing: over the trees. */
+export const SETS_OFF_AT = 14;
+/** How steadily it climbs from there to its cruise, and comes down from it at the end, metres up per metre along. */
+const CLIMB = 0.32;
 /** The least air between the basket's bottom and anything under or beside it, metres. */
 export const CLEARANCE = 4;
 /** How wide a band either side of the line is kept clear, metres: the envelope's radius and a margin. */
@@ -130,16 +138,18 @@ export class BalloonFlight {
       curve.getTangentAt(Math.min(u, 1 - 1e-6), ahead);
       samples.push({ x: point.x, z: point.z, height: 0, heading: Math.atan2(ahead.x, ahead.z) });
     }
-    // How high it must be at each sample: over the cruise height, and over
+    const step = length / count;
+    // How high it must be at each sample: over the cruise height (climbing to it
+    // as it goes, so there is the park to see on the way up), and over
     // everything near enough to touch it with the clearance kept.
-    const need = samples.map((sample) => {
+    const need = samples.map((sample, i) => {
       const top = obstacles.topNear(sample.x, sample.z, SWEEP_RADIUS);
       const over = Number.isFinite(top) ? top - groundRadiusAt(sample.x, sample.z) + CLEARANCE : 0;
-      return Math.max(CRUISE_HEIGHT, over);
+      const fromTheDeck = Math.min(i, count - i) * step;
+      return Math.max(Math.min(CRUISE_HEIGHT, SETS_OFF_AT + fromTheDeck * CLIMB), over);
     });
     // Held to the grade both ways: the least profile over every need that
     // never climbs or falls faster than GRADE.
-    const step = length / count;
     const height = need.slice();
     for (let i = 1; i < height.length; i += 1) height[i] = Math.max(height[i]!, height[i - 1]! - GRADE * step);
     for (let i = height.length - 2; i >= 0; i -= 1) height[i] = Math.max(height[i]!, height[i + 1]! - GRADE * step);

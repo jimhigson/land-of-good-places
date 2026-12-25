@@ -48,6 +48,7 @@ export class WornJetpack implements GameSystem {
   /** The last value {@link onWornChange} was told. See {@link update}. */
   private notifiedWorn = false;
   private thrust = 0;
+  private stowed = false;
 
   /**
    * `anchor` is the character's `jetpackAnchor`.
@@ -89,6 +90,15 @@ export class WornJetpack implements GameSystem {
   setThrust(amount: number): void {
     this.thrust = clamp01(amount);
     this.handle?.setThrust(this.thrust);
+  }
+
+  /**
+   * Out of sight while something else is strapped to her back — the parachute
+   * pack, for a jump out of the balloon. Still worn: {@link isWorn} is unchanged.
+   */
+  setStowed(stowed: boolean): void {
+    this.stowed = stowed;
+    if (this.handle) this.handle.root.visible = !stowed;
   }
 
   update({ dt, elapsed }: FrameContext): void {
@@ -134,6 +144,7 @@ export class WornJetpack implements GameSystem {
     // A pack that was firing when it was swapped must not light up the new one
     // on its first frame; `Player` writes the real value again this frame.
     handle.setThrust(0);
+    handle.root.visible = !this.stowed;
     this.anchor().add(handle.root);
     this.handle = handle;
   }

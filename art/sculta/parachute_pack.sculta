@@ -1,0 +1,38 @@
+# The parachute pack she wears to jump out of the hot air balloon, and her pets
+# wear smaller. Authored in Sculta.
+#
+# Jim, 25 December 2026: "they should be wearing a parachute normally and the
+# strings come from a pack on their back."
+#
+# Build: scripts/build-parachute-pack.mts, which writes the constants above this
+# (R0X..R3Z, ANCHOR_Y, ANCHOR_Z), measures the .glb and packs it.
+#
+# Sculta is Z-up: this file's -Y is the game's +Z (her front) and its Z is up.
+# Everything is drawn in her body's frame and moved to the pack's mount point.
+# Colours here are for the studio preview; the game paints each node.
+
+def at_mount(m) = m | move(0, ANCHOR_Z, -ANCHOR_Y)
+
+# The container: a plump cushion against the small of her back.
+_bag = box(0.46, 0.2, 0.44, at=(0, 0.42, 0), z0=0.38) | bevel(all, 0.07, segs=4)
+pack = at_mount(_bag) | mat("pack", color=PINK)
+
+# The flap the canopy comes out of, folded over the top and down the back.
+_flap = box(0.36, 0.17, 0.2, at=(0, 0.46, 0), z0=0.65) | bevel(all, 0.05, segs=3)
+_tab = box(0.1, 0.05, 0.12, at=(0, 0.535, 0), z0=0.55) | bevel(all, 0.02, segs=2)
+flap = at_mount(_flap | add(_tab)) | mat("flap", color=LEMON)
+
+# Straps: up from the pack, over each shoulder and down her front, and one
+# across her chest.
+def strap(s) = tube(bezier([(s * 0.2, 0.3, 0.42), (s * 0.2, 0.36, 0.9), (s * 0.21, 0.16, 1.02), (s * 0.21, -0.1, 1.04), (s * 0.21, -0.32, 0.92), (s * 0.2, -0.31, 0.42)], segs=20), r=0.038)
+_chest = tube(bezier([(-0.2, -0.27, 0.6), (-0.1, -0.345, 0.6), (0.1, -0.345, 0.6), (0.2, -0.27, 0.6)], segs=10), r=0.032)
+straps = at_mount(union([strap(-1), strap(1), _chest])) | mat("straps", color=INK)
+
+# The buckle, and one ripcord handle: her right strap only.
+_clip = box(0.12, 0.06, 0.1, at=(0, -0.345, 0), z0=0.55) | bevel(all, 0.018, segs=2)
+_ring = torus(0.045, 0.014, segs=18, rings=8, rot=(90, 0, 0), at=(-0.21, -0.345, 0.76))
+buckle = at_mount(union([_clip, _ring])) | mat("buckle", color=LEMON)
+
+# The risers: from the pack's shoulders up round her head to the strings.
+def riser(s) = tube(bezier([(s * R0X, -R0Z, R0Y), (s * R1X, -R1Z, R1Y), (s * R2X, -R2Z, R2Y), (s * R3X, -R3Z, R3Y)], segs=14), r=0.032)
+risers = at_mount(union([riser(-1), riser(1)])) | mat("risers", color=INK)
