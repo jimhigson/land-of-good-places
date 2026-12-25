@@ -21,6 +21,9 @@
  * 3. **Both arrive.**
  * 4. **Grass costs more than any paving**, somebody near or nobody, and
  *    nothing costs less than a metre (the search's estimate counts on it).
+ * 5. **A child gets round the end of a wall** (#1103): the corner of park 1's
+ *    railway bridge ({@link CORNER}), stood on each stretch. Red with
+ *    `SHARP_CORNER_RADIUS` in `journey.ts` at 0.7, as before: park 5, 3 walls of 4.
  *
  * `--mutate` takes away `NpcSystem.tellVisitors`, so nobody is ever about:
  * clauses 1 and 2 go red. The coverage clause fails a park with fewer than
@@ -90,7 +93,7 @@ function still(child: NpcCharacter): void {
 }
 
 /** Walks `child` to `to` on her own `Journey`; the returned function says whether she is there. */
-function send(child: NpcCharacter, to: Spot): () => boolean {
+function send(child: NpcCharacter, to: Spot, planner: JourneyPlanner = npcs.planner): () => boolean {
   const { journey } = child.driver as unknown as { journey: Journey };
   journey.abandon();
   const goal: Partial<Attraction> = { id: 'passing', name: 'passing', space: SPACE_GARDEN, x: to.x, y: terrainHeight(to.x, to.z), z: to.z };
@@ -105,7 +108,7 @@ function send(child: NpcCharacter, to: Spot): () => boolean {
     intent.moveZ = 0;
     if (there) return;
     const at = context.position;
-    there = journey.steer(SPACE_GARDEN, at.x, at.z, at.y, DT, npcs.planner, move);
+    there = journey.steer(SPACE_GARDEN, at.x, at.z, at.y, DT, planner, move);
     if (there) return;
     intent.moveX = move.x;
     intent.moveZ = move.z;
@@ -205,6 +208,79 @@ const each = stopped / Math.max(1, stretches.length);
 if (each > STOP_MOST) failures.push(`meeting on a path stops them ${each.toFixed(2)} s a meeting, both counted (at most ${STOP_MOST} s)`);
 if (onTheLeft > stretches.length * LEFT_MOST) failures.push(`${onTheLeft} of ${stretches.length} meetings were passed on the left (at most ${LEFT_MOST * 100}%): they are not each keeping right`);
 
+// ------------------------------------------------- round the end of a wall
+/**
+ * Park 1's own corner, as traced on 25 December 2026, (-65.4, 46.0): metres
+ * `along` the wall's face, 0 at its end, and `out` from the face. She comes at
+ * the face on a slant, and the next corner is behind the wall.
+ *
+ * The route is handed to her, not planned: the lattice draws another round a
+ * wall stood here, and it is how she follows a route that is asked about.
+ */
+const CORNER = {
+  from: { along: -4.9, out: 2.7 },
+  route: [
+    { along: 0.5, out: 0.2 },
+    { along: -0.45, out: -1.7 },
+    { along: -4.5, out: -3 },
+  ],
+} as const;
+const WALL_LONG = 9;
+const WALL_THICK = 0.4;
+const CORNERS_LEAST = 3;
+let corners = 0;
+let stuck = 0;
+still(other);
+for (const stretch of stretches) {
+  const end = stretch[STRETCH / 2]!;
+  const next = stretch[STRETCH / 2 + 1]!;
+  const ux = next.x - end.x;
+  const uz = next.z - end.z;
+  const at = (p: { along: number; out: number }): Spot => ({ x: end.x + ux * p.along - uz * p.out, z: end.z + uz * p.along + ux * p.out });
+  const from = at(CORNER.from);
+  const route = CORNER.route.map(at);
+  const goal = route[route.length - 1]!;
+  // A lamp, a stall or a bush in the way: not a place to ask this.
+  const clear = [from, ...route].every((p, i, all) => {
+    const q = all[i + 1] ?? p;
+    for (let t = 0; t <= 1; t += 0.1) {
+      const x = p.x + (q.x - p.x) * t;
+      const z = p.z + (q.z - p.z) * t;
+      if (!grid.canStandAt(x, z, terrainHeight(x, z))) return false;
+    }
+    return true;
+  });
+  if (!clear) continue;
+  corners += 1;
+  const middle = at({ along: -WALL_LONG / 2, out: -WALL_THICK / 2 });
+  const turn = Math.atan2(-uz, ux) / 2;
+  const wall = world.physics.addStatic(
+    world.physics.R.ColliderDesc.cuboid(WALL_LONG / 2, 8, WALL_THICK / 2)
+      .setTranslation(middle.x, terrainHeight(middle.x, middle.z), middle.z)
+      .setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) }),
+    'check:path-passing wall',
+  );
+  other.setDown(stretch[0]!.x, terrainHeight(stretch[0]!.x, stretch[0]!.z), stretch[0]!.z);
+  one.setDown(from.x, terrainHeight(from.x, from.z), from.z);
+  tick();
+  const planner = {
+    plan: (...asked: Parameters<JourneyPlanner['plan']>): number => {
+      route.forEach((p, i) => asked[7].set([p.x, p.z], i * 2));
+      return route.length;
+    },
+  } as unknown as JourneyPlanner;
+  const done = send(one, goal, planner);
+  for (let f = 0; f < 10 / DT && !done(); f += 1) tick();
+  const left = Math.hypot(one.position.x - goal.x, one.position.z - goal.z);
+  if (left > 2) {
+    stuck += 1;
+    failures.push(`round the end of a wall at (${end.x.toFixed(1)}, ${end.z.toFixed(1)}): she is still ${left.toFixed(1)} m away after 10 s`);
+  }
+  still(one);
+  world.physics.remove(wall);
+}
+if (corners < CORNERS_LEAST) failures.push(`only ${corners} places to stand a wall, of ${CORNERS_LEAST} at least: the corner is not proved`);
+
 const paving = [1, PATH_EDGE_COST_MULTIPLIER, ...Object.values(PASSING_COST)];
 if (Math.max(...paving) >= OFF_PATH_COST_MULTIPLIER) failures.push(`paving costs up to ${Math.max(...paving)}, grass ${OFF_PATH_COST_MULTIPLIER}: grass must always cost more`);
 if (Math.min(...paving) < 1) failures.push(`paving costs as little as ${Math.min(...paving)}: under 1 the search is no longer sure of the best way`);
@@ -213,5 +289,5 @@ if (failures.length > 0) {
   console.error(`check:path-passing FAILED${mutate ? ' (--mutate: nobody is told who is about)' : ''}\n${failures.map((f) => `  - ${f}`).join('\n')}`);
   process.exit(1);
 }
-console.log(`check:path-passing — ${stretches.length} meetings, ${each.toFixed(2)} s stopped a meeting, ${onTheLeft} passed on the left.`);
+console.log(`check:path-passing — ${stretches.length} meetings, ${each.toFixed(2)} s stopped a meeting, ${onTheLeft} passed on the left; ${corners - stuck} of ${corners} got round the end of a wall.`);
 process.exit(0);
