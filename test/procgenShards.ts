@@ -67,6 +67,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
+    // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
+    'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',

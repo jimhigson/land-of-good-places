@@ -47,7 +47,7 @@ import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
-import { dressWaterFightPlot } from '../minigames/waterFight/plot';
+import { dressWaterFightPlot, paddlingPools } from '../minigames/waterFight/plot';
 import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
 import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
@@ -158,6 +158,8 @@ export class World implements GameSystem {
   readonly fountain: Fountain;
   /** The axolotl living in it, until she catches it (#1070). */
   readonly fountainAxolotl: FountainAxolotlHome;
+  /** The paddling pools on the water fight's lawn. */
+  readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
@@ -1471,7 +1473,8 @@ export class World implements GameSystem {
    *   out, keeps that seat for a child of the crowd to ride with her;
    * - the library's owl, who waits for any of them in her way as she does for
    *   her: never flown into, never landed on (#718);
-   * - the arcade's claw machine, whose close-up fades them out with her (#825).
+   * - the arcade's claw machine, whose close-up fades them out with her (#825);
+   * - the Reptile House's, of a baby snake just found (#1071).
    */
   attachParade(parade: Parade): void {
     if (this.footprints) this.footprints.parade = parade;
@@ -1484,6 +1487,7 @@ export class World implements GameSystem {
     this.balloon?.attachParade(parade);
     this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
+    this.reptileHouse.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 
