@@ -213,7 +213,7 @@ async function measure(): Promise<Park> {
   const outside = flight('castle', outsideSteps, building.ginormousSlide.group, named('castle-roof-deck'), null);
   const paving = roofFloor.children.filter((c) => c !== insideSteps && c.name !== 'slide-roof-mouth');
   const deck = paving.find((c) => /floor|deck/i.test(c.name)) ?? roofFloor.children[0]!;
-  const inside = flight('roof garden', insideSteps, roofFloor.getObjectByName('slide-roof-mouth')!, deck, new Vector3(0, 1, 0));
+  const inside = flight('roof garden', insideSteps, roofFloor.getObjectByName('slide-roof-mouth')!, deck, new Vector3(0, 1, 0)); // flat-ok: the roof garden is indoors, where up is y
   if (Math.abs(outside.rise - inside.rise) > SAME) {
     failures.push(`the steps climb ${outside.rise.toFixed(2)} m on the castle and ${inside.rise.toFixed(2)} m in the roof garden`);
   }
@@ -338,7 +338,7 @@ async function measure(): Promise<Park> {
   navigator.navigateTo(goal.x, goal.y, goal.z);
   for (let t = 0; t < 40 && !boarded; t += DT) frame(null, true);
   navigator.cancel();
-  const where = (): string => `(${(player.position.x - roofX).toFixed(2)}, ${(player.position.y - inside.foot.y).toFixed(2)} up, ${(player.position.z - roofZ).toFixed(2)})`;
+  const where = (): string => `(${(player.position.x - roofX).toFixed(2)}, ${(player.position.y - inside.foot.y).toFixed(2)} up, ${(player.position.z - roofZ).toFixed(2)})`; // flat-ok: both on the roof garden, indoors, where up is y
   if (!boarded) failures.push(`a tap on the slide from the lift did not get her down it: she ended at ${where()} on the roof garden`);
   const jumped = input.jumps;
 

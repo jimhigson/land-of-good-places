@@ -60,7 +60,7 @@ function lengthened(name: string, rise: number): BufferGeometry {
 /** A pole from `a` to `b`. */
 function poleBetween(a: Vector3, b: Vector3): BufferGeometry {
   const along = b.clone().sub(a);
-  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), along.clone().normalize());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), along.clone().normalize()); // flat-ok: the pole's own long axis, in the model's space
   return piece('pole', new Matrix4().compose(a, turn, new Vector3(1, along.length(), 1)));
 }
 
