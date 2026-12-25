@@ -98,6 +98,8 @@ import {
 } from '../src/world/reptileHouse/exhibitCamera.ts';
 import { EXHIBIT_PLACEMENTS, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import type { FrameContext } from '../src/core/types.ts';
+import { saveFlags } from '../src/state/flags.ts';
+import { HIDDEN_BABY_COUNT } from '../src/state/secrets.ts';
 
 /** And its middle within this much of the screen's middle, in NDC (±1 is the edge). */
 const MAX_CENTRE_OFF = 0.45;
@@ -243,6 +245,11 @@ function frameHalfHeight(): number {
   const d = camera.camera.position.distanceTo(focus);
   return Math.tan((camera.camera.fov * Math.PI) / 360) * d;
 }
+
+// While a baby snake is hiding in an exhibit (Tock's garden, the Frog Jar), its
+// one chip is "Found you!" (#1037, #1038), which is not the hello measured here:
+// found already.
+for (let i = 0; i < HIDDEN_BABY_COUNT; i += 1) saveFlags.markReptileBabyFound(i);
 
 function standAt(id: string): void {
   const placement = EXHIBIT_PLACEMENTS.find((row) => row.id === id);
