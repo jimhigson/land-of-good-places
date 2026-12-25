@@ -54,6 +54,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
+
 /**
  * Jim's park, and the canonical one.
  *
@@ -312,7 +314,7 @@ async function parent(): Promise<void> {
     }
   }
   process.stderr.write(
-    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), frame rates under 120 fps (the press throws the control too gently there to tell), jittered frames, rides after the first on a park, the other ${16 - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
+    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), frame rates under 120 fps (the press throws the control too gently there to tell), jittered frames, rides after the first on a park, the other ${SUPPORTED_PARK_SEEDS.length - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
   );
   if (failures.length > 0) {
     process.stderr.write(`check:slide-launch FAILED:\n${failures.map((f) => `  - ${f}`).join('\n')}\n`);

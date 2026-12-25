@@ -200,6 +200,13 @@ if (exempted.length > 0) failures.push('a plot within the arrival exemption refu
 // on 18.7 M. Seeds 3, 4 and 15 never reached decision zero (rung 2 absorbed
 // the forty, or the hotel dead-ended on draws), and seeds 5 and 7 ran out of
 // budget. So this swaps the seed rather than the budget or the forty.
+//
+// **Seed 14 stays although park 14 was retired on 25 Dec 2026** (eight parks,
+// not sixteen). It is a number the generator is run on here, solved in Node
+// with refusals forced; no park file is read, so nothing needs it to be a park
+// a child can be given. No kept seed can take its place, measured that day:
+// 0, 1, 6, 10 and 13 take all forty refusals without reaching decision zero,
+// and 11 reaches it but its solve does not end (5 and 15: above).
 const MACHINERY_SEED = 14;
 const child = spawnSync(
   process.execPath,
