@@ -25,7 +25,9 @@ import { altitudeAt, liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
 import { BalloonFlight, CRUISE_HEIGHT, type ObstacleTops } from './flight';
-import { ParachuteJump, type PetChuteLink } from './ParachuteJump';
+import { Chute, HER_CHUTE } from './Chute';
+import { HerPack } from './herPack';
+import { ParachuteJump, type FallenChute, type PetChuteLink } from './ParachuteJump';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 
 /**
@@ -49,7 +51,7 @@ import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
  * once, behind the iris, and the balloon is back on it.
  *
  * **Jump** (Space, A, the on-screen button, which turns into a parachute up
- * here) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
+ * here — or E, Y or a tap on the "Use parachute" chip) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
  * and floats down under a parachute, her pets under theirs
  * (`ParachuteJump.ts`; Jim, 21 Dec 2026). The balloon carries on round empty
  * and comes back down onto its deck as it always does.
@@ -151,6 +153,12 @@ export class BalloonRide implements GameSystem {
   private pets: PetChuteLink | null = null;
   /** Her jump, from the leap until she is on her feet. */
   private jump: ParachuteJump | null = null;
+  /** Her parachute, packed until she jumps: made with the ride, so its shaders are ready before she does. */
+  private readonly chute = new Chute(HER_CHUTE);
+  /** Her pack, made when there is a her. */
+  private pack: HerPack | null = null;
+  /** The chutes of a landed jump, coming down over whoever hung from them ({@link Chute.fall}). */
+  private falling: FallenChute[] = [];
   /** True once she has jumped out: the balloon flies on round empty. */
   private empty = false;
   /** Boarded by `/parachute`: jump out on her own, high over the park. */
@@ -177,6 +185,7 @@ export class BalloonRide implements GameSystem {
     physics.solid(deck, 'hull', 'balloon deck');
     this.deckTop = liftFromGround(site.x, site.z, DECK_HEIGHT);
 
+    this.group.add(this.chute.root);
     this.balloon = createHotAirBalloon();
     this.group.add(this.balloon.root);
     this.pickParts = [highlightObject(this.balloon.basket), highlightObject(this.balloon.envelope)];
@@ -278,6 +287,7 @@ export class BalloonRide implements GameSystem {
    * the envelope's overhang ({@link InteractZone.pickParts}).
    */
   interactZones(): InteractZone[] {
+    if (this.canJumpOut) return [this.jumpZone()];
     if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
     const stand = this.besideTheBasket(_tmp);
     return [
@@ -298,6 +308,32 @@ export class BalloonRide implements GameSystem {
         actions: () => pressAction('Ride Balloon', () => this.requestBoard(), 'balloon', BALLOON_THING),
       },
     ];
+  }
+
+  /**
+   * **"Use parachute"**, up in the basket, exactly while she can jump — Jim,
+   * 25 Dec 2026: *"show a hint like 'e' to use parachute (or buttons etc) when
+   * in the hot-air balloon"*. A chip like every other: it names E on a
+   * keyboard and Y on a controller (`ui/useKey.ts`), and on a phone it is
+   * itself the button. Jump goes on doing it too.
+   */
+  private jumpZone(): InteractZone {
+    const { x, y, z } = this.player!.position;
+    return {
+      id: 'hotAirBalloon-jump',
+      label: 'Parachute',
+      x,
+      y,
+      z,
+      pickRadius: 0.1,
+      standX: x,
+      standY: y,
+      standZ: z,
+      selectRank: 1,
+      selectableWhileRiding: true,
+      highlight: highlightObject(this.balloon.basket),
+      actions: () => (this.canJumpOut ? pressAction('Use parachute', () => this.jumpOut(), 'parachute') : []),
+    };
   }
 
   /**
@@ -345,10 +381,14 @@ export class BalloonRide implements GameSystem {
     if (this.jump) {
       this.jump.update(context);
       if (!this.jump.active) {
-        this.jump.dispose();
+        // She is off already; the canopies come down behind her.
+        this.falling = this.jump.fallen();
+        for (const { chute } of this.falling) this.group.add(chute.root);
+        this.jump.group.removeFromParent();
         this.jump = null;
       }
     }
+    if (this.falling.length > 0) this.dropChutes(dt);
     if (this.backOnTheDeckIn > 0) {
       this.backOnTheDeckIn -= dt;
       if (this.backOnTheDeckIn <= 0) {
@@ -374,6 +414,28 @@ export class BalloonRide implements GameSystem {
         this.stepOut(dt);
         return;
     }
+  }
+
+  /** The landed canopies, a frame on: each gone once it has broken up, and its wearer's pack with it. */
+  private dropChutes(dt: number): void {
+    let left = 0;
+    for (const fallen of this.falling) {
+      if (fallen.chute.fall(dt, fallen.wearer)) this.falling[left++] = fallen;
+      else this.clearChute(fallen);
+    }
+    this.falling.length = left;
+  }
+
+  private clearChute({ chute, wearer }: FallenChute): void {
+    wearer.wearPack('off');
+    if (chute === this.chute) chute.pack();
+    else chute.dispose();
+  }
+
+  /** She has gone indoors, where the park is not drawn: the canopies are gone and her own bag is back. */
+  passUnseen(): void {
+    for (const fallen of this.falling) this.clearChute(fallen);
+    this.falling.length = 0;
   }
 
   /** A frame of her getting in: the walk to the basket's side, the hop over the rim, then the view into her eyes. */
@@ -456,7 +518,9 @@ export class BalloonRide implements GameSystem {
     const now = flight.poseAt(this.clock).at;
     const soon = flight.poseAt(Math.min(flight.seconds, this.clock + 0.1)).at;
     const feet = this.herFeet(new Vector3());
-    const jump = new ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.pets, {
+    this.passUnseen();
+    this.pack ??= new HerPack(player);
+    const jump = new ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
       feet,
       facing: this.yaw,
       carried: { x: (soon.x - now.x) / 0.1, z: (soon.z - now.z) / 0.1 },
@@ -585,8 +649,11 @@ export class BalloonRide implements GameSystem {
   }
 
   dispose(): void {
-    this.jump?.dispose();
+    for (const fallen of this.jump?.fallen() ?? []) this.clearChute(fallen);
     this.jump = null;
+    this.passUnseen();
+    this.chute.dispose();
+    this.pack?.dispose();
     this.rideView?.dispose();
     this.rideView = null;
     for (const mover of this.movers) this.physics.removeMover(mover);

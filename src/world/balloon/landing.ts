@@ -44,7 +44,7 @@ export const LANDING_ROOM = 0.9;
 /** The same for a pet: a smaller body, a smaller patch. */
 export const PET_LANDING_ROOM = 0.6;
 /** Nothing drawn within the room may stand taller than this over the ground, metres: a tuft, a kerb, a flower. */
-const KNEE_HIGH = 0.5;
+export const KNEE_HIGH = 0.5;
 /** How tall a column on the ground must be clear of solids, metres: her height and some. */
 const COLUMN = 3;
 /** The rings {@link nearestLanding} searches are this far apart, metres. */

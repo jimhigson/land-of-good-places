@@ -4,8 +4,8 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
-import { coloursOf, createParachute, KID_CHUTE, type ParachuteHandle } from '../../art/models/parachute';
-import { PALETTE } from '../../art/style/bridge';
+import { coloursOf } from '../../art/models/parachute';
+import { createParachutePack, type ParachutePackHandle } from '../../art/models/parachutePack';
 import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
@@ -173,6 +173,7 @@ const BED_HOP_CLEARANCE = 0.15;
 /** How often a pet on its way to a bed it cannot walk up to asks whether it can hop in from here, seconds. */
 const BED_HOP_ASK_SECONDS = 0.2;
 
+const _chuteBall = /* @__PURE__ */ new Vector3();
 const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
@@ -406,8 +407,9 @@ export class ParadeMember {
    * this is a `new` per take-off otherwise.
    */
   private jetpack: JetpackHandle | null = null;
-  /** Its own parachute, built the first time it jumps out of the balloon with her ({@link setParachute}). */
-  private chute: ParachuteHandle | null = null;
+  /** Its own parachute pack, made the first time it jumps out of the balloon with her ({@link wearPack}). */
+  private chutePack: ParachutePackHandle | null = null;
+  private colours: readonly [number, number] | null = null;
   private flying = false;
 
   /**
@@ -1279,32 +1281,52 @@ export class ParadeMember {
     this.rejoice();
   }
 
+  /** Its parachute's size against hers — Jim, 21 Dec 2026: *"Pets get them too (smaller ones)"*. */
+  get chuteScale(): number {
+    return clamp(this.handle.height / KID_HEIGHT, PET_CHUTE_SMALLEST, PET_CHUTE_LARGEST);
+  }
+
+  /** Its parachute's colours: its own two, read off it as drawn. */
+  get chuteColours(): readonly [number, number] {
+    return (this.colours ??= coloursOf(this.handle.root));
+  }
+
   /**
-   * **Its own parachute, open this much** — 0 packed away, 1 full (a little
-   * past for the pop as it fills). Jim, 21 Dec 2026, jumping out of the hot air
-   * balloon: *"Pets get them too (smaller ones)"*. The jet pack's rule, and
-   * built the jet pack's way ({@link buildJetpack}): sized from this one's own
-   * measured height and smaller than hers however big it is, in its own two
-   * colours read off it as drawn (`coloursOf`) with a cream gore between, and
-   * hung over its head, so a mouse and a teddy each get one that fits without a
-   * table of either. `Parade.carryUnderChutes` is the one caller.
+   * **Its own parachute pack** — sized and hung as its jet pack is
+   * ({@link buildJetpack}), and a place its chute's strings are tied to. The
+   * straps go up while it hangs, and down once it has landed.
    */
-  setParachute(open: number): void {
-    if (open <= 0 && !this.chute) return;
-    if (!this.chute) {
-      const height = this.handle.height;
-      const scale = clamp(height / KID_HEIGHT, PET_CHUTE_SMALLEST, PET_CHUTE_LARGEST);
-      const [main, second] = coloursOf(this.handle.root);
-      this.chute = createParachute({
-        radius: KID_CHUTE.radius * scale,
-        lineLength: KID_CHUTE.lineLength * scale,
-        colours: [main, second, PALETTE.blossomWhite],
-        gores: 6,
-      });
-      this.chute.root.position.set(0, height, 0);
-      this.root.add(this.chute.root);
+  wearPack(state: 'flying' | 'landed' | 'off'): void {
+    if (state === 'off') {
+      if (this.chutePack) this.chutePack.root.visible = false;
+      return;
     }
-    this.chute.setOpen(open);
+    if (!this.chutePack) {
+      const { height } = this.handle;
+      this.chutePack = createParachutePack(clamp(height / KID_HEIGHT, MIN_JETPACK_SCALE, 1), this.chuteColours[0]);
+      this.chutePack.root.position.set(0, height * 0.26, -height * 0.15);
+      (this.creature?.body ?? this.root).add(this.chutePack.root);
+    }
+    this.chutePack.root.visible = true;
+    this.chutePack.setRisers(state === 'flying');
+  }
+
+  /** Where its chute's strings are tied, world metres. */
+  straps(left: Vector3, right: Vector3): void {
+    const pack = this.chutePack;
+    if (!pack) return;
+    pack.left.getWorldPosition(left);
+    pack.right.getWorldPosition(right);
+  }
+
+  /** Its body, for its canopy to come down on: a ball for its bottom half and one for its top. */
+  lieOn(chute: { ball(x: number, y: number, z: number, r: number): void }): void {
+    const { height } = this.handle;
+    const r = Math.min(height * 0.32, Math.max(height * 0.22, this.bodyRadius));
+    for (const up of [r, Math.max(r, height - r)]) {
+      this.root.localToWorld(_chuteBall.set(0, up, 0));
+      chute.ball(_chuteBall.x, _chuteBall.y, _chuteBall.z, r);
+    }
   }
 
   /**
@@ -1521,10 +1543,9 @@ export class ParadeMember {
     // Explicitly, rather than trusting the sweep below: a handle with its own
     // `dispose` frees what *it* built, and the jet pack was added afterwards by
     // this class.
-    if (this.chute) {
-      this.chute.root.removeFromParent();
-      this.chute.dispose();
-      this.chute = null;
+    if (this.chutePack) {
+      this.chutePack.dispose();
+      this.chutePack = null;
     }
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
