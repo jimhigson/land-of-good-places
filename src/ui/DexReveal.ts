@@ -1,4 +1,17 @@
-import { Group, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
+import {
+  BufferGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  NeutralToneMapping,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Scene,
+  SRGBColorSpace,
+  WebGLRenderer,
+} from 'three';
 import { isTouchDevice, pixelRatioCap } from '../core/device';
 import { inkHullMaterial, setHullLine } from './inkHull';
 import {
@@ -96,6 +109,47 @@ const ARC = 0.06;
 const MARGIN = 1.8;
 const WIDE_FOV = (2 * Math.atan(MARGIN * Math.tan(((CUBBY_FOV / 2) * Math.PI) / 180)) * 180) / Math.PI;
 
+/**
+ * The sunbeams turning slowly behind the thing: 16 thin wedges, white at the
+ * middle and clear at the tip, the fade in their vertex colours (Jim, 25 Dec
+ * 2026). They were a spinning, masked CSS layer 150vmax a side, which cost a
+ * phone about 300 MB for as long as it was up.
+ */
+const RAYS = 16;
+/** How far they reach, as a fraction of the page's longer side. */
+const RAY_REACH = 0.36;
+const RAY_ALPHA = 0.55;
+/** Seconds for one turn, and to fade as the thing sets off home (the words' own fade, in the CSS). */
+const RAY_TURN = 18;
+const RAY_FADE = 0.32;
+
+function sunbeams(): Mesh<BufferGeometry, MeshBasicMaterial> {
+  const position: number[] = [];
+  const colour: number[] = [];
+  const step = (Math.PI * 2) / RAYS;
+  for (let ray = 0; ray < RAYS; ray += 1) {
+    // Two slices each, two fifths of the way to the next.
+    for (let slice = 0; slice < 2; slice += 1) {
+      const from = (ray + slice * 0.2) * step;
+      const to = from + 0.2 * step;
+      position.push(0, 0, 0, Math.cos(from), Math.sin(from), 0, Math.cos(to), Math.sin(to), 0);
+      colour.push(1, 1, 1, RAY_ALPHA, 1, 1, 1, 0, 1, 1, 1, 0);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new Float32BufferAttribute(colour, 4));
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    side: DoubleSide,
+  });
+  return new Mesh(geometry, material);
+}
+
 /** A rectangle on the page, in CSS pixels from the page's top left. */
 export interface Rect {
   readonly x: number;
@@ -121,6 +175,10 @@ export class DexReveal {
   private renderer: WebGLRenderer | null = null;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(WIDE_FOV, 1, 0.05, 10);
+  private readonly still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly rays = sunbeams();
+  /** The page in CSS pixels, from its top left, for {@link rays}. */
+  private readonly page = new OrthographicCamera(0, 1, 0, 1, -1, 1);
   private readonly holder = new Group();
   private readonly grey = new GreyedOut();
   /** The ink line of a thing she has found. The view is always {@link MARGIN} openings high. */
@@ -151,8 +209,6 @@ export class DexReveal {
 
     const glow = document.createElement('div');
     glow.className = 'dex-reveal-glow';
-    const rays = document.createElement('div');
-    rays.className = 'dex-reveal-rays';
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'dex-reveal-canvas';
@@ -185,7 +241,7 @@ export class DexReveal {
     });
     words.append(this.tag, this.nameEl, this.clue, this.useButton, this.hint);
 
-    this.root.append(glow, rays, this.canvas, this.emoji, words);
+    this.root.append(glow, this.canvas, this.emoji, words);
     this.root.addEventListener('click', (event) => {
       event.preventDefault();
       pressed();
@@ -295,6 +351,8 @@ export class DexReveal {
     this.stop();
     this.grey.dispose();
     this.ink.dispose();
+    this.rays.geometry.dispose();
+    this.rays.material.dispose();
     this.renderer?.dispose();
     this.root.remove();
   }
@@ -325,12 +383,10 @@ export class DexReveal {
     this.item = null;
     this.landed = null;
     this.clearModel();
-    // Wiped now, so the next reveal never opens on this one's last frame.
-    if (this.renderer) {
-      this.renderer.setScissorTest(false);
-      this.renderer.setClearColor(0x000000, 0);
-      this.renderer.clear();
-    }
+    // Down to one pixel: its page-sized buffers go back to the phone, and the
+    // next reveal never opens on this one's last frame. The programs are kept.
+    this.renderer?.setSize(1, 1, false);
+    this.width = 0;
   }
 
   private clearModel(): void {
@@ -400,6 +456,7 @@ export class DexReveal {
     renderer.setScissorTest(false);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
+    if (item.hint === undefined) this.drawRays(renderer, time, width, height);
     if (this.model !== null && this.model !== 'wait' && rect.w > 0 && rect.h > 0) {
       this.model.handle.update?.(dt, time);
       this.model.pivot.rotation.y = this.yaw;
@@ -426,6 +483,20 @@ export class DexReveal {
       style.height = `${rect.h}px`;
       style.fontSize = `${rect.h * SECRET_EMOJI_SIZE}px`;
     }
+  }
+
+  private drawRays(renderer: WebGLRenderer, time: number, width: number, height: number): void {
+    const { rays, page } = this;
+    rays.material.opacity = this.phase === 'fly' ? Math.max(0, 1 - (time - this.flyAt) / RAY_FADE) : 1;
+    if (rays.material.opacity === 0) return;
+    rays.position.set(width / 2, height * BIG_CENTRE_Y, 0);
+    rays.scale.setScalar(Math.max(width, height) * RAY_REACH);
+    if (!this.still.matches) rays.rotation.z = ((time - this.shownAt) / RAY_TURN) * Math.PI * 2;
+    page.right = width;
+    page.bottom = height;
+    page.updateProjectionMatrix();
+    renderer.setViewport(0, 0, width, height);
+    renderer.render(rays, page);
   }
 
   /** The big square in the middle of the page, scaled about its own middle by `scale`. */

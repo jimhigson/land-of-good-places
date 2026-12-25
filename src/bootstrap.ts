@@ -7,7 +7,9 @@ import { startScreenLoop } from './core/input/screenLoop';
 import { setupUpdateGate } from './updateGateSetup';
 import { pathThisBuildAnswers } from './deepLinkPaths';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
+import { takeCrash } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
+import { showProblem } from './ui/ProblemScreen';
 import { parkFileMissingReason } from './world/prebuilt/parkFileStore';
 import { ParkUnavailable } from './world/prebuilt/parkUnavailable';
 import { parkSeedAsked } from './world/parkSeedPool';
@@ -46,7 +48,12 @@ await Promise.all([loadPrebuiltPark(), updates?.readyToBoot]);
 // the character creator up first, and a character made for a park that cannot
 // open is a character thrown away (QA on #705, `/?seed=99`).
 const missing = parkFileMissingReason();
-if (missing !== null) {
+// The page before this one died under her: say so before anything as heavy as
+// the park loads again (`core/blackBox.ts`).
+const crash = takeCrash();
+if (crash) {
+  showProblem('the browser closed the page without an error, most often because it ran out of memory', { crash });
+} else if (missing !== null) {
   showBootFailure(new ParkUnavailable(parkSeedAsked(), missing));
 } else {
   try {

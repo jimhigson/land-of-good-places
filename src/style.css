@@ -1505,6 +1505,23 @@ kbd {
   z-index: 10;
 }
 
+/* `ui/ProblemScreen.ts`: over the park and everything on it, under an update. */
+#boot-splash.problem {
+  z-index: 190;
+}
+
+.problem-copy {
+  font-size: var(--lgp-text-min);
+}
+
+.problem-report {
+  width: min(28rem, 100%);
+  height: 8rem;
+  font-size: var(--lgp-text-min);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 #boot-splash.hidden {
   opacity: 0;
   pointer-events: none;
@@ -2333,13 +2350,11 @@ kbd {
 }
 
 .dex-reveal-glow,
-.dex-reveal-rays,
 .dex-reveal-words {
   transition: opacity 320ms ease;
 }
 
 .dex-reveal[data-phase='fly'] .dex-reveal-glow,
-.dex-reveal[data-phase='fly'] .dex-reveal-rays,
 .dex-reveal[data-phase='fly'] .dex-reveal-words {
   opacity: 0;
 }
@@ -2353,31 +2368,6 @@ kbd {
     rgba(255, 214, 234, 0.93) 38%,
     rgba(74, 58, 82, 0.72) 100%
   );
-}
-
-/* Sunbeams turning slowly behind the thing — the house's "look what you got". */
-.dex-reveal-rays {
-  position: absolute;
-  left: 50%;
-  top: 42%;
-  width: 150vmax;
-  height: 150vmax;
-  margin: -75vmax 0 0 -75vmax;
-  background: repeating-conic-gradient(rgba(255, 255, 255, 0.55) 0deg 9deg, transparent 9deg 22.5deg);
-  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 34%);
-  mask-image: radial-gradient(circle, #000 0%, transparent 34%);
-}
-
-/* Turning only while it is up: an animation on a hidden layer still runs, and
-   `check:dom-churn` counts it. */
-.dex-reveal:is([data-phase='big'], [data-phase='fly']) .dex-reveal-rays {
-  animation: dex-reveal-spin 18s linear infinite;
-}
-
-@keyframes dex-reveal-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .dex-reveal-canvas {
@@ -2468,11 +2458,6 @@ kbd {
   opacity: 0.26;
 }
 
-/* No sunbeams: nothing has been won. */
-.dex-reveal[data-found='false'] .dex-reveal-rays {
-  display: none;
-}
-
 .dex-reveal-use {
   pointer-events: auto;
   padding: 0.375rem 1.25rem 0.5rem;
@@ -2520,7 +2505,6 @@ kbd {
     transition: none;
   }
 
-  .dex-reveal:is([data-phase='big'], [data-phase='fly']) .dex-reveal-rays,
   .dex-reveal[data-phase='big'] .dex-reveal-hint {
     animation: none;
   }

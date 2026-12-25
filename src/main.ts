@@ -36,7 +36,9 @@ import {
   ParkGeneration,
 } from './boot/parkGeneration';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
+import { startRecording } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
+import { showProblem } from './ui/ProblemScreen';
 import { OVERRUN_WARMUP_BUDGET_MS, ShaderWarmup, WARMUP_BUDGET_MS } from './boot/shaderWarmup';
 import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
@@ -1342,6 +1344,9 @@ function launchGame(
   // `arrivalIsDue()`, and on a profile that has already arrived that is
   // `false`, so the one URL whose entire purpose is to show the arrival would
   // silently show a park instead.
+  startRecording();
+  // The phone took the graphics away: nothing will be drawn again on this page.
+  canvas.addEventListener('webglcontextlost', () => showProblem('the graphics context was lost'), { once: true });
   const wantsTheBus = deepLink?.kind === 'arrive';
   const gameOptions: GameOptions =
     deepLink !== undefined ? { ...options, arriveByBus: wantsTheBus } : options;
