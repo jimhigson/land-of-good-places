@@ -1,5 +1,6 @@
 import {
   BackSide,
+  Bone,
   Box3,
   BoxGeometry,
   Color,
@@ -9,6 +10,8 @@ import {
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
+  Skeleton,
+  SkinnedMesh,
   Vector3,
   type Material,
   type MeshToonMaterial,
@@ -205,6 +208,8 @@ const GREY_INK = 0x7a6f78;
 export class GreyedOut {
   private readonly body: MeshToonMaterial = markShared(toonMaterial(GREY_BODY));
   private readonly ink = markShared(new MeshBasicMaterial({ color: GREY_INK, side: BackSide }));
+  /** Every surface wearing the grey, and what it wore before. */
+  private readonly worn: [Mesh, Material][] = [];
   private readonly bodyGrey = new Color(GREY_BODY);
   private readonly inkGrey = new Color(GREY_INK);
   private readonly shadow = new Color(SHADOW_COLOUR);
@@ -215,6 +220,7 @@ export class GreyedOut {
       const mesh = object as Mesh & Partial<InstancedMesh>;
       if (!mesh.material) return;
       const own = mesh.material as Material & { map?: unknown };
+      this.worn.push([mesh, own]);
       // A painted-on face is a see-through patch: greyed it would be a square.
       if (own.transparent && own.map) mesh.visible = false;
       mesh.material = isOutlineMesh(mesh) ? this.ink : this.body;
@@ -223,6 +229,16 @@ export class GreyedOut {
     });
   };
 
+  /**
+   * Gives a model its own surfaces back, before it is thrown away: a model that
+   * disposes of whatever it is wearing would take these two with it, and the
+   * next press would compile them again.
+   */
+  takeOff(): void {
+    for (const [mesh, own] of this.worn) mesh.material = own;
+    this.worn.length = 0;
+  }
+
   /** 0: greyed out, up front. 1: the flat shadow in its space. */
   settle(amount: number): void {
     this.body.color.copy(this.bodyGrey).multiplyScalar(1 - amount);
@@ -230,14 +246,31 @@ export class GreyedOut {
     this.ink.color.copy(this.inkGrey).lerp(this.shadow, amount);
   }
 
-  /** Compiles both, for a plain mesh and an instanced one, under `scene`'s lights. */
+  /** Compiles both, for each kind of mesh a model is made of, under `scene`'s lights. */
   async warm(renderer: WebGLRenderer, camera: PerspectiveCamera, scene: Scene): Promise<void> {
     const box = new BoxGeometry();
     const all = new Group();
     const instanced = [this.body, this.ink].map((material) => new InstancedMesh(box, material, 1));
     all.add(new Mesh(box, this.body), new Mesh(box, this.ink), ...instanced);
+    // Keeb-Kerb's figure is the one skinned body on the shelf, and has two
+    // morph targets, which its shader is compiled for by number.
+    // `check:book-reader` holds every unfound thing to linking nothing new.
+    const skeleton = new Skeleton([new Bone()]);
+    const figure = new BoxGeometry();
+    const { position, normal } = figure.attributes;
+    if (position && normal) {
+      figure.morphAttributes.position = [position, position];
+      figure.morphAttributes.normal = [normal, normal];
+    }
+    for (const material of [this.body, this.ink]) {
+      const skinned = new SkinnedMesh(figure, material);
+      skinned.bind(skeleton);
+      all.add(skinned);
+    }
     await renderer.compileAsync(all, camera, scene);
     for (const mesh of instanced) mesh.dispose();
+    skeleton.dispose();
+    figure.dispose();
     box.dispose();
   }
 

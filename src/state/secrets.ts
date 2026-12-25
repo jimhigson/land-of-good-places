@@ -104,7 +104,7 @@ export const SECRETS: readonly Secret[] = [
           id: 'secret.bigReader',
           name: 'Big reader',
           icon: 'books' as const,
-          hint: 'The big readers have their own Library shelf.',
+          hint: 'One Library shelf is for very good readers.',
           done: 'You read every chapter book!',
         },
       ]

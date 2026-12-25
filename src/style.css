@@ -2393,6 +2393,16 @@ kbd {
   display: none;
 }
 
+/* A phone on its side: beside the thing, not across it. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .dex-reveal[data-found='false'] .dex-reveal-words {
+    left: calc(50% + 34vh);
+    top: 0;
+    bottom: 0;
+    justify-content: center;
+  }
+}
+
 /* A secret's drawing not found yet: crushed to the shelf's own shadow (`paintEmoji`). */
 .dex-reveal[data-found='false'] .dex-reveal-emoji {
   filter: brightness(0);

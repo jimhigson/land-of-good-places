@@ -330,6 +330,7 @@ export class DexReveal {
   private clearModel(): void {
     if (this.model !== null && this.model !== 'wait') {
       this.holder.remove(this.model.pivot);
+      this.grey.takeOff();
       disposeCubbyThing(this.model.handle);
     }
     this.model = 'wait';

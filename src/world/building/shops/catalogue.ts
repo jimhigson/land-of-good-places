@@ -151,7 +151,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     shopId: 'reptileStall',
     displayName: 'Noodle Plush',
     blurb: 'Soft, stripy and very huggable.',
-    hint: 'The Reptile House shop has a very long cuddly.',
+    hint: 'The Reptile House shop has a long, long cuddly toy.',
     icon: 'teddy',
     price: 30,
     kind: 'toy',
