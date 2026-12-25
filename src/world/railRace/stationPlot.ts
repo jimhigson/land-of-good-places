@@ -19,7 +19,7 @@ import { STATION_EDGE_REACH } from './stationDimensions';
 export const RAIL_RACE_STATION_PLOT_ID = 'railRaceStation';
 
 /** The furthest from the park's middle the plot may stand — its layout band's rim. */
-export const STATION_BAND_MAX = 110;
+export const STATION_BAND_MAX = GROUND_SPHERE_RADIUS / 2;
 
 /**
  * **How much less plan than planet the bridge covers, at most**: at

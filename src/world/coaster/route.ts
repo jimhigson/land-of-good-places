@@ -191,6 +191,12 @@ export function tallObstacles(): TallObstacle[] {
     // star's tip. Its bounding radius holds every drawn vertex (the Artist's
     // build asserts it).
     arcadeTallObstacle(),
+    // The fast coaster's lift stands 24 m and the flume's is as tall as a
+    // house: the loop goes round both.
+    ...(['fastCoaster', 'logFlume'] as const).map((id) => {
+      const ride = placedEntry(id);
+      return { x: ride.x, z: ride.z, radius: ride.boundingRadius };
+    }),
   ];
 }
 

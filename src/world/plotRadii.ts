@@ -3,6 +3,8 @@ import { RAIL_RACE_STATION_TOWER_REACH } from '../art/models/railRaceStation';
 import { ARCADE_BOUNDING_RADIUS } from './arcade/dimensions';
 import { BALL_PIT_REACH } from './building/ballPitSize';
 import { STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS } from './coaster/stationPlot';
+import { FAST_BOUNDING_RADIUS } from './fastCoaster/plot';
+import { FLUME_BOUNDING_RADIUS } from './flume/plot';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
 import { REPTILE_BOUNDING_RADIUS } from './reptileHouse/layout';
 import { SPOOKY_HOUSE_BOUNDING_RADIUS } from './spookyHouse/layout';
@@ -37,6 +39,8 @@ export const PLOT_RADII = {
   cruiserStation: CRUISER_STATION_BOUNDING_RADIUS,
   'stall.facePaint': 3.6,
   'stall.keychain': 3.4,
+  fastCoaster: FAST_BOUNDING_RADIUS,
+  logFlume: FLUME_BOUNDING_RADIUS,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** Every plot in the park. A manifest entry must be one of these. */

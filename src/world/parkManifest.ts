@@ -35,6 +35,9 @@ import {
   BALL_PIT_WALL_FOOT_RADIUS,
 } from './building/ballPitSize';
 import { PLOT_RADII, type PlotId } from './plotRadii';
+import { FAST_FOOTPRINT_RADIUS, FAST_STAIRS_REACH } from './fastCoaster/plot';
+import { FLUME_FOOTPRINT_RADIUS, FLUME_STAIRS_REACH } from './flume/plot';
+import { PARK_GROWTH } from './parkSize';
 import { generationSeed, restartFor } from './parkRestart';
 import { BUILT_SOLID_MARGIN, SPUR_PAVED_REACH } from '../core/constants';
 import { PARK_SURFACE_SCALE } from './parkSize';
@@ -258,6 +261,10 @@ export const BOUNDARY_CLEARANCE = 2.5;
  * middle legible (the plaza stays a plaza); a generous `max` is what lets
  * the solver use the park that now exists.
  */
+const ANYWHERE = 130 * PARK_GROWTH;
+/** How far past a ride's plot its doormat stands, metres. */
+const DOORMAT_STAND_OFF = 1.4;
+
 const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   // The fountain plaza: the park's social middle. Held near the centre so
   // the park stays legible to a six-year-old.
@@ -440,6 +447,27 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     door: { reach: ARCADE_FRAME_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: ARCADE_DOOR_LEAVES_Z },
     // ALL assets face the camera (Jim, 7 Aug): the coin-door, the canopy and
     // the doormat all derive from this one flag, as the hotel's door does.
+    cameraFacing: true,
+  },
+  // The fast rollercoaster and the log flume (Jim, 25 Dec 2026, #1073). Each
+  // is one fixed circuit filling its plot, its station to the camera; the park
+  // grew to hold them (`parkSize.ts`), so they may stand anywhere in it that
+  // is clear of the plaza. The walk in from the path crosses their lawn to the
+  // foot of the station's stairs.
+  {
+    id: 'fastCoaster',
+    footprint: { kind: 'circle', radius: FAST_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII.fastCoaster,
+    band: { min: 40, max: ANYWHERE },
+    door: { reach: FAST_FOOTPRINT_RADIUS + DOORMAT_STAND_OFF, pavedTo: FAST_STAIRS_REACH, apronWalked: true },
+    cameraFacing: true,
+  },
+  {
+    id: 'logFlume',
+    footprint: { kind: 'circle', radius: FLUME_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII.logFlume,
+    band: { min: 30, max: ANYWHERE },
+    door: { reach: FLUME_FOOTPRINT_RADIUS + DOORMAT_STAND_OFF, pavedTo: FLUME_STAIRS_REACH, apronWalked: true },
     cameraFacing: true,
   },
   // Fun-fair stalls: doorways into mini-games, small plots near the paths.
