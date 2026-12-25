@@ -96,6 +96,8 @@ export interface PointerControlsOptions {
    * (spreading two fingers is also positive).
    */
   onWheelZoom(notches: number): void;
+  /** Fired for every press anywhere on the page, before anything else: a finger, a pen or any mouse button. */
+  onPress?(target: EventTarget | null): void;
   /**
    * **A pointer that is somebody else's gesture, not the park's.** True for an
    * event target means that pointer is never tracked here at all — no tap, no
@@ -323,6 +325,7 @@ export class PointerControls {
   // ------------------------------------------------------------- handlers
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    this.options.onPress?.(event.target);
     if (this.options.ignores?.(event.target)) return;
     const startedOnCanvas = event.target === this.canvas;
     // A mouse can never pinch — the only thing a mouse pointer could ever

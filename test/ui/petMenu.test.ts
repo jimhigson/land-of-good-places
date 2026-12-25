@@ -1,5 +1,6 @@
 import '../../scripts/headless-dom.mjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Controls } from '../../src/core/input/Controls';
 import { InputSystem } from '../../src/core/input/InputSystem';
 import type { FrameContext } from '../../src/core/types';
 import { companionsInBackpack, gameStore } from '../../src/state';
@@ -22,13 +23,14 @@ const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0]
 let input: InputSystem;
 let keys: EventTarget;
 let menu: PetMenu;
+let controls: Controls;
 let router: InteractRouter;
 let may: boolean;
 const tick = async (frames = 1): Promise<void> => {
   for (let i = 0; i < frames; i += 1) {
     input.update();
     menu.update();
-    menu.control(input, DT);
+    controls.give(input, DT);
     router.update({ input } as unknown as FrameContext);
     await Promise.resolve();
   }
@@ -66,6 +68,7 @@ beforeEach(async () => {
   input = new InputSystem();
   input.attach(keys as unknown as Window);
   menu = new PetMenu({ bringOut: (uid) => gameStore.setFollowing(uid, true), mayOpen: () => may });
+  controls = new Controls([menu]);
   router = new InteractRouter([{ name: 'petMenu', active: () => menu.isOpen, run: () => menu.pressChosen() }], {
     notePress: () => undefined,
     handleInteractPress: () => undefined,
@@ -136,7 +139,7 @@ describe('the menu of pets in her backpack', () => {
     }
     input.update();
     expect(input.moveAmount).toBeGreaterThan(0);
-    expect(menu.control(input, DT)).toBe(true);
+    expect(controls.give(input, DT)).toBe(false);
     expect([input.moveAmount, input.isDown('jump'), input.justPressed('jump')]).toEqual([0, false, false]);
   });
 

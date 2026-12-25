@@ -82,7 +82,7 @@ const RIDERS = [
   { id: 'pet.ripika', top: 1.48, width: 1.206, depth: 0.86 },
   // Keeb-Kerb (#799) is measured off the built pet, below, not copied: its
   // size is a rule (as tall as every pet unless that makes it wider than the
-  // widest other companion — `sizeKeebKerb`, `WIDTH_CAPPED_PETS`), so a copied
+  // widest other companion — `sizeToWidthCap`, `WIDTH_CAPPED_PETS`), so a copied
   // row would go on passing after the rule had gone. The first pet, at the
   // game's own ear spread, measured 1.606 m wide, and an outer chair put its
   // ear 1.853 m out against the 1.8 m glass — this row is what said so.

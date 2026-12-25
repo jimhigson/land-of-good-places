@@ -38,7 +38,7 @@ const RUN_STEP = 0.2;
 const RUN_MARGIN = 0.02;
 /**
  * How tall a body the physics world is asked about, metres. Keeb-Kerb stands
- * 1.033 m (`sizeKeebKerb`: the width cap makes it shorter than the standard
+ * 1.033 m (`sizeToWidthCap`: the width cap makes it shorter than the standard
  * 1.46 m); asking to 1.5 m, over every pet's standard height, keeps it off a
  * low shelf it would fit under too, so the room never relies on its cap.
  */

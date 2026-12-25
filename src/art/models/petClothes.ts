@@ -71,7 +71,7 @@ import { createSantaHat } from './santaHat';
  * critter body for bunny, kitten and mouse; the puff; RiPika; Keeb-Kerb), plus
  * the snakes, who have no body for anything but a hat.
  */
-export type PetBodyShape = 'critter' | 'ripika' | 'puff' | 'keebKerb' | 'snake';
+export type PetBodyShape = 'critter' | 'ripika' | 'puff' | 'keebKerb' | 'axolotl' | 'snake';
 
 /**
  * **What suits each body.** A hat suits everybody with a head. A jacket and a
@@ -87,6 +87,8 @@ export const SHAPE_SLOTS: Readonly<Record<PetBodyShape, readonly PetGarmentSlot[
   ripika: ['hat', 'jacket', 'dress', 'shoes'],
   puff: ['hat', 'shoes'],
   keebKerb: ['hat'],
+  // Its body is a tube with a tail, low to the ground, and its feet are its toes.
+  axolotl: ['hat'],
   snake: ['hat'],
 };
 
@@ -102,6 +104,7 @@ export function petBodyShape(itemId: string): PetBodyShape | null {
   if (species === 'ripika' || species === 'ripikaWild') return 'ripika';
   if (species === 'puff') return 'puff';
   if (species === 'keebKerb') return 'keebKerb';
+  if (species === 'axolotl') return 'axolotl';
   if (species.startsWith('snake')) return 'snake';
   return null;
 }

@@ -557,6 +557,36 @@ export class TapNavigator implements GameSystem {
     return this.active ? this.target : null;
   }
 
+  /**
+   * **The way she is about to walk**, as `x, z` pairs into `out` from her
+   * feet: on along the leg she is walking, each waypoint after it, and the
+   * destination, cut off `reach` metres along. Returns how many points it
+   * wrote (pairs, her feet included); 0 when she is not walking anywhere.
+   * Her line reads it to get out of her way before she gets there
+   * (`Parade.watchWayAhead`). Allocates nothing once `out` has grown.
+   */
+  wayAhead(out: number[], reach: number): number {
+    out.length = 0;
+    if (!this.active) return 0;
+    let x = this.player.position.x;
+    let z = this.player.position.z;
+    out.push(x, z);
+    let left = reach;
+    const last = this.routeLength;
+    for (let i = this.routeLength === 0 ? last : this.routeIndex; i <= last && left > 1e-6; i += 1) {
+      const nx = i < last ? (this.route[i * 2] ?? this.target.x) : this.target.x;
+      const nz = i < last ? (this.route[i * 2 + 1] ?? this.target.z) : this.target.z;
+      const d = Math.hypot(nx - x, nz - z);
+      if (d < 1e-6) continue;
+      const t = Math.min(1, left / d);
+      x += (nx - x) * t;
+      z += (nz - z) * t;
+      out.push(x, z);
+      left -= d * t;
+    }
+    return out.length / 2;
+  }
+
   /** True while the current journey is one the world is fast-forwarded through. */
   get dashing(): boolean {
     return this.active && this.cruiseBoost > 1;

@@ -14,6 +14,7 @@ import type { KeebKerbGlbFigure } from '../../minigames/keebKerb/glbFigure';
 import { LazyPart } from '../../world/LazyPart';
 import { chunkPart } from '../../world/lazyChunks';
 import type { KeebKerbAsset } from '../../minigames/keebKerb/glbAsset';
+import type * as AxolotlPetKit from './axolotlPet';
 import type * as FigureKit from '../../minigames/keebKerb/figureKit';
 
 /**
@@ -33,22 +34,22 @@ import type * as FigureKit from '../../minigames/keebKerb/figureKit';
  * with the same code it drives RiPika with. There is no follow or AI logic in
  * here — assets never contain it (ART_DIRECTION.md §7).
  */
-export type PetKind = 'bunny' | 'kitten' | 'mouse' | 'puff' | 'ripika' | 'keebKerb';
+export type PetKind = 'bunny' | 'kitten' | 'mouse' | 'puff' | 'ripika' | 'keebKerb' | 'axolotl';
 
-export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika', 'keebKerb'];
+export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika', 'keebKerb', 'axolotl'];
 
 /**
- * **The pets sized by the width cap** ({@link sizeKeebKerb}): as tall as every
+ * **The pets sized by the width cap** ({@link sizeToWidthCap}): as tall as every
  * pet unless that would make them wider than the widest companion not in this
  * list, and then exactly that wide, and shorter. Every other pet stands at
  * {@link PET_RENDER_HEIGHT} whatever its width, and the widest of them sets the
  * cap ({@link widestCompanion}). `check:assets` holds both rules on the built
  * pets, reading this list for which rule is whose.
  */
-export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb'];
+export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb', 'axolotl'];
 
 /**
- * The recipe-driven kinds. Three of the six are built elsewhere and are excluded
+ * The recipe-driven kinds. Four of the seven are built elsewhere and are excluded
  * here rather than given a column in {@link RECIPES}:
  *
  * - the **singing puff** is a different body plan (one ball, no ears, no tail),
@@ -59,9 +60,11 @@ export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb'];
  *   wheel already call;
  * - **Keeb-Kerb** (#799) is the arcade game's hero, built from the Artist's
  *   own file by the game's own `createKeebKerbGlbFigure()`, so the pet and the
- *   hero are one character — see {@link createKeebKerbPet}.
+ *   hero are one character — see {@link createKeebKerbPet};
+ * - **the axolotl** (#1070) swims and waves its tail, and is built by
+ *   `axolotlPet.ts` from its own lazy file ({@link AXOLOTL_PET_BODY}).
  */
-type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb'>;
+type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb' | 'axolotl'>;
 
 /**
  * A critter's colours, and its name. Its **shape** is the Artist's
@@ -225,6 +228,9 @@ export const RIPIKA_DISPLAY_NAME = 'RiPika';
 /** The name Keeb-Kerb answers to as a pet (#799), and in the shop and the Cute-o-dex. */
 export const KEEB_KERB_DISPLAY_NAME = 'Keeb-Kerb';
 
+/** The name the axolotl answers to (#1070). */
+export const AXOLOTL_DISPLAY_NAME = 'Axolotl';
+
 export function createPet(kind: PetKind): PetHandle {
   if (kind === 'puff') {
     const puff = createPuffCreature({ variant: 'pet' });
@@ -259,6 +265,8 @@ export function createPet(kind: PetKind): PetHandle {
   if (kind === 'keebKerb') {
     return { ...createKeebKerbPet(), kind: 'keebKerb', displayName: KEEB_KERB_DISPLAY_NAME };
   }
+
+  if (kind === 'axolotl') return createAxolotlPet();
 
   return createCritter(kind, RECIPES[kind]);
 }
@@ -648,6 +656,26 @@ export const KEEB_KERB_PET_BODY = new LazyPart<KeebKerbPetFigures>("Keeb-Kerb's 
   return keebKerbPetFigures(kit, await kit.loadKeebKerbAsset('pet'));
 });
 
+/**
+ * **The axolotl's body is a file** (#1070): its shape and the code that swims
+ * it, one lazy chunk, waited for exactly as {@link KEEB_KERB_PET_BODY} is. The
+ * fountain asks for it when she is near and has not caught it yet
+ * (`world/fountainAxolotlHome.ts`).
+ */
+export const AXOLOTL_PET_BODY = chunkPart<typeof AxolotlPetKit>("the axolotl's body", 'src/art/models/axolotlPet.ts', () => import('./axolotlPet'));
+
+/** The axolotl as a pet that can also swim: {@link createPet}`('axolotl')`, for the fountain. */
+export function createAxolotlPet(): PetHandle & AxolotlPetKit.AxolotlFigure {
+  const body = AXOLOTL_PET_BODY.loaded;
+  if (!body) {
+    throw new Error(
+      "createPet('axolotl'): its body is a lazy file that has not loaded yet. " +
+        'Wait for AXOLOTL_PET_BODY (art/models/pets.ts) before building one; in Node, import scripts/lib/keebKerbPetBody.mts.',
+    );
+  }
+  return { ...body.createAxolotlFigure(sizeToWidthCap), kind: 'axolotl', displayName: AXOLOTL_DISPLAY_NAME };
+}
+
 /** The pet contract's faces, as the figure's own expressions. */
 const KEEB_KERB_FACES: Readonly<Record<Expression, KeebKerbExpression>> = {
   neutral: 'calm',
@@ -675,7 +703,7 @@ let widestCompanionWidth: number | null = null;
 /**
  * **The widest any uncapped companion stands** (every kind not in
  * {@link WIDTH_CAPPED_PETS}), measured off each one as built — the puff,
- * today. Keeb-Kerb's size cap ({@link sizeKeebKerb}) reads it, so a wider
+ * today. Keeb-Kerb's size cap ({@link sizeToWidthCap}) reads it, so a wider
  * kitten tomorrow moves the cap with it rather than a number here.
  */
 function widestCompanion(): number {
@@ -716,7 +744,7 @@ function widestCompanion(): number {
  *
  * Returns the height it stands, for {@link CreatureHandle.height}.
  */
-function sizeKeebKerb(sizer: Group, body: Group): number {
+function sizeToWidthCap(sizer: Group, body: Group): number {
   const { bottom, top } = visibleBounds(body);
   const scale = Math.min(PET_RENDER_HEIGHT / (top - bottom), widestCompanion() / visibleWidth(body));
   sizer.scale.setScalar(scale);
@@ -816,7 +844,7 @@ function createKeebKerbPet(): CreatureHandle {
 
   // Built standing at rest — both boots down, no stride — and measured so.
   pose(0);
-  const height = sizeKeebKerb(sizer, body);
+  const height = sizeToWidthCap(sizer, body);
   const { bottom, top } = visibleBounds(figure.root);
   head.position.y = (bottom + top) / 2;
 

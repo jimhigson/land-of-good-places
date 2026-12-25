@@ -1,0 +1,52 @@
+# The axolotl that lives in the fountain, and walks behind her once caught.
+#
+# Jim, 25 December 2026: "Let's put an axolotl that lives in the fountain in the
+# middle of the lake and be captured as your pet!"
+#
+# Built, measured and packed by `scripts/build-axolotl-pet.mts`; its colours come
+# from `axolotl_pet_constants.sculta`, which that script writes from the game's
+# palette. They are for the studio preview: the game paints the parts itself
+# (`src/art/models/axolotlPet.ts`).
+#
+# Z-up, facing -Y; the .glb is Y-up and faces +Z. The feet stand on z = 0. The
+# game sizes the whole animal to the other pets, so only proportions matter.
+#
+# Six parts. `skin` (body and tail, one smooth shape), the `tummy`, the `fin` round
+# its tail and one `leg` (the game stands it at all four corners) are bent by the
+# game as it swims and walks. `head` and `gills` (one side's; the other is the
+# mirror image) ride on the head, and the gills wave.
+
+# --- the body, running straight on into the tail -----------------------------
+# Radius along its length, then warped along the line of its back: level over the
+# legs, and up at the tail, so the tail is seen over it from behind.
+_spine = bezier([(0, -0.30, 0.39), (0, 0.16, 0.24), (0, 0.66, 0.16), (0, 0.55, 0.98)], segs=30)
+_girth = nurbs([(0, 0, 0), (0.17, 0, 0), (0.26, 0, 0.1), (0.29, 0, 0.3), (0.23, 0, 0.48), (0.14, 0, 0.62), (0.105, 0, 0.82), (0.085, 0, 1.0), (0.065, 0, 1.24), (0, 0, 1.24)], segs=18)
+_body = revolve([(r, h) for (r, flat, h) in _girth], segs=20) | deform("curve", path=_spine, axis=z) | scale(1.08, 1, 1)
+skin = _body | decimate(faces=1500) | smooth(80) | mat("skin", color=SKIN)
+
+# The fin: the same line, from the hips on, taller than the tail and thin across.
+fin = revolve([(0, 0.5), (0.14, 0.56), (0.18, 0.68), (0.2, 0.82), (0.205, 0.98), (0.185, 1.12), (0.12, 1.25), (0, 1.32)], segs=12) | deform("curve", path=_spine, axis=z) | scale(0.2, 1, 1) | subsurf(levels=2) | decimate(faces=420) | smooth(80) | mat("pale", color=PALE)
+# The tummy: the body's own shape a hair bigger, inside a ball under it.
+tummy = (_body | move(0, 0, -0.3) | scale(1.03, 1.03, 1.03) | move(0, 0, 0.3)) | intersect(sphere(1, segs=36, rings=18) | scale(0.215, 0.36, 0.2) | move(0, -0.02, 0.11)) | decimate(faces=420) | smooth(80) | mat("pale", color=PALE)
+
+# --- one leg: its left front one, from the hip to three round toes ------------
+_thigh = tube([(0.17, -0.12, 0.2), (0.25, -0.13, 0.15), (0.285, -0.145, 0.06)], r=0.07)
+_toes = union([sphere(0.044, segs=12, rings=8) | scale(1, 1.2, 0.85) | move(0.288 + 0.052 * i, -0.215 + 0.014 * i * i, 0.037) for i in [-1, 0, 1]])
+leg = union([_thigh, sphere(0.08, segs=14, rings=10) | scale(1, 1.1, 0.75) | move(0.287, -0.155, 0.06), _toes]) | decimate(faces=300) | smooth(80) | mat("skin", color=SKIN)
+
+# --- the head: wide and flat, widest at the cheeks ----------------------------
+HX = 0.45
+HY = 0.32
+HZ = 0.28
+head = sphere(1, segs=30, rings=18) | deform("lattice", corners=[(-1.06, -1.0, -1), (1.06, -1.0, -1), (-1.06, 1, -1), (1.06, 1, -1), (-0.9, -0.94, 1), (0.9, -0.94, 1), (-0.9, 1, 1), (0.9, 1, 1)]) | scale(HX, HY, HZ) | move(0, -0.36, 0.55) | smooth(80) | mat("skin", color=SKIN)
+
+# --- the gills: three feathery plumes to a side ---------------------------------
+# Each is a tapering stalk with soft fronds down both edges, biggest in the middle.
+def along(a, b, c, t) = a * (1 - t) * (1 - t) + 2 * b * t * (1 - t) + c * t * t
+def frond(ax, ay, az, bx, by, bz, cx, cy, cz, t, side, s) = sphere(1, segs=12, rings=8) | scale(0.066 * s, 0.046 * s, 0.066 * s) | move(along(ax, bx, cx, t) + side * 0.12 * s * (az - cz), along(ay, by, cy, t), along(az, bz, cz, t) + side * 0.12 * s * (cx - ax))
+def plume(ax, ay, az, bx, by, bz, cx, cy, cz) = union([tube([(along(ax, bx, cx, t / 6), along(ay, by, cy, t / 6), along(az, bz, cz, t / 6)) for t in range(7)], r=0.045)] + [frond(ax, ay, az, bx, by, bz, cx, cy, cz, 0.4 + 0.2 * (k // 2), 2 * (k % 2) - 1, 1.08 - 0.14 * (k // 2)) for k in range(6)] + [frond(ax, ay, az, bx, by, bz, cx, cy, cz, 0.98, 0, 0.8)])
+_top = plume(0.26, -0.28, 0.72, 0.38, -0.24, 0.88, 0.42, -0.10, 1.04)
+_mid = plume(0.36, -0.28, 0.60, 0.50, -0.26, 0.68, 0.62, -0.08, 0.77)
+_low = plume(0.36, -0.28, 0.47, 0.50, -0.26, 0.47, 0.61, -0.08, 0.49)
+def soft(m) = m | remesh(0.02) | subsurf(levels=1) | decimate(faces=250)
+gills = union([soft(_top), soft(_mid), soft(_low)]) | smooth(80) | mat("gills", color=GILLS)
