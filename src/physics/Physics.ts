@@ -479,6 +479,18 @@ export class Physics {
     }
   }
 
+  /**
+   * A collider, without the library's own copy of what it was made from. It
+   * keeps the shape it was given to answer `collider.shape`, which nothing here
+   * asks: the park's 2700 hulls and meshes are a million drawn vertices, 15 MB
+   * the engine has already taken its own copy of. Asked, it reads one back.
+   */
+  private build(desc: ColliderDesc, body?: RigidBody): Collider {
+    const collider = this.world.createCollider(desc, body);
+    collider.clearShapeCache();
+    return collider;
+  }
+
   /** Builds every solid registered since the last build, and steps so queries see them — and anything put down since ({@link seePlaced}). */
   flush(): void {
     if (this.pending.length === 0) {
@@ -494,7 +506,7 @@ export class Physics {
         this.unbuildable.push(`${owner}: ${solid.what}`);
         continue;
       }
-      const collider = this.world.createCollider(desc);
+      const collider = this.build(desc);
       const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
       this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true, drawn: sources } : { owner, what: solid.what, drawn: sources });
       solid.collider = collider;
@@ -510,7 +522,7 @@ export class Physics {
    * when its builder made it from a drawing ({@link SolidInfo.drawn}).
    */
   addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true; readonly drawn?: readonly DrawnSource[] } = {}): Collider {
-    const collider = this.world.createCollider(desc);
+    const collider = this.build(desc);
     this.info.set(collider.handle, {
       owner: this.ownerNow,
       what,
@@ -592,7 +604,7 @@ export class Physics {
         .setRotation({ x: _rotation.x, y: _rotation.y, z: _rotation.z, w: _rotation.w }),
     );
     const colliders = descs.map((desc) => {
-      const collider = this.world.createCollider(desc, body);
+      const collider = this.build(desc, body);
       this.info.set(collider.handle, drawn ? { owner: this.ownerNow, what, drawn } : { owner: this.ownerNow, what });
       return collider;
     });
@@ -642,7 +654,7 @@ export class Physics {
         .setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w })
         .setCcdEnabled(ccd),
     );
-    const collider = this.world.createCollider(desc, body);
+    const collider = this.build(desc, body);
     this.info.set(collider.handle, { owner: this.ownerNow, what });
     return { body, collider };
   }
