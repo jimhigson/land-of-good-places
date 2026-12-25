@@ -1130,6 +1130,9 @@ export const GAMEPAD_DEADZONE = 0.22;
 /** Threshold above which a trigger/analogue button counts as pressed. */
 export const GAMEPAD_BUTTON_THRESHOLD = 0.5;
 
+/** A trigger resting under this much of its travel is not being pulled. */
+export const GAMEPAD_TRIGGER_DEADZONE = 0.06;
+
 // ------------------------------------------------------------------- loop
 
 /** Frame delta is clamped to this many seconds to survive tab-switching. */

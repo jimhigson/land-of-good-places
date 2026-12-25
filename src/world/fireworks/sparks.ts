@@ -124,7 +124,7 @@ function onBall(rng: Rng, into: Vector3): Vector3 {
 /** Outlines a set piece is drawn in, 1 across, facing the children. */
 function heart(t: number): [number, number] {
   const a = t * Math.PI * 2;
-  return [(16 * Math.sin(a) ** 3) / 17, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a) + 2.5) / 17];
+  return [(16 * Math.pow(Math.sin(a), 3)) / 17, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a) + 2.5) / 17];
 }
 function star(t: number): [number, number] {
   const point = t * 10;

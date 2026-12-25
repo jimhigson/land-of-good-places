@@ -13,7 +13,6 @@ import {
   CAMERA_SHOT_ZOOM_MAX,
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_MIN,
-  CAMERA_ZOOM_STEP,
   CAMERA_FOLLOW_BAND,
   CAMERA_LOOK_BAND,
   cameraViewHalfHeight,
@@ -653,6 +652,15 @@ export class IsoCamera {
   }
 
   /**
+   * Zooms by a natural-log amount: `InputSystem.zoomStep`, a zoom button held.
+   * Not while a shot holds its own framing, which it would only fight.
+   */
+  zoomBy(amount: number): void {
+    if (amount === 0 || this.focusOverrideActive) return;
+    this.nudgeZoom(this.zoomTarget * (Math.exp(amount) - 1));
+  }
+
+  /**
    * **The closest a player may pinch in and still have all of her inside
    * {@link CAMERA_FOLLOW_BAND}** (#790): the zoom at which her height, hat and
    * all, fills the band's height — `CAMERA_ZOOM_MAX` wherever that is nearer.
@@ -1104,19 +1112,10 @@ export class IsoCamera {
    * framing (#745). Ignored unless it is this frame's path, ending at `target`.
    */
   update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath, height = KID_HEIGHT): void {
-    const { dt, input } = context;
+    const { dt } = context;
 
     if (!this.focusOverrideActive) this.subjectHeight = height;
     this.capPlayerZoom();
-
-    // Manual pinch/scroll zoom is ignored while a shot is holding its own
-    // framing — it would only be overwritten by the next re-asserted
-    // `setZoomTarget` a moment later anyway, but reading it here too would
-    // mean the frustum visibly jitters for that one frame first.
-    if (!this.focusOverrideActive) {
-      if (input.justPressed('zoomIn')) this.nudgeZoom(CAMERA_ZOOM_STEP);
-      if (input.justPressed('zoomOut')) this.nudgeZoom(-CAMERA_ZOOM_STEP);
-    }
 
     const previousZoom = this.zoomValue;
     this.zoomValue = damp(this.zoomValue, this.zoomTarget, 0.12, dt);

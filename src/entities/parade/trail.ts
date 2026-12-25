@@ -40,6 +40,9 @@ const MAX_LENGTH = 30;
  */
 export const TELEPORT_GAP = 3;
 
+/** Two passes of the trail this near a body are the same spot to it, metres ({@link PlayerTrail.nearestBehind}). */
+const SAME_SPOT = 0.6;
+
 /**
  * Crumbs the ring holds, at most. `MAX_LENGTH / STEP` = 250 can be live at
  * once; a power of two so the wrap is a mask.
@@ -84,6 +87,11 @@ export class PlayerTrail {
   /** Total distance the player has walked since the last break in the trail. */
   get length(): number {
     return this.size === 0 ? 0 : this.travelled - (this.ats[this.head] ?? 0);
+  }
+
+  /** Metres walked since the trail last broke: a place on it is `walked - behind`, and stays so as she walks on. */
+  get walked(): number {
+    return this.travelled;
   }
 
   /** Throws the history away — used when the character is moved, not walked. */
@@ -196,6 +204,9 @@ export class PlayerTrail {
     return true;
   }
 
+  /** How far back along the trail the point nearest the body last asked about is ({@link distanceTo}), metres: her latest pass, where she has been by more than once. */
+  nearestBehind = 0;
+
   /**
    * **How far this body is from the line at all**, in metres on the plan — the
    * shortest distance to any point of the trail, not to one follower's own
@@ -225,8 +236,9 @@ export class PlayerTrail {
    * body has left the line.
    */
   distanceTo(x: number, z: number): number {
+    this.nearestBehind = 0;
     if (this.size === 0) return Number.POSITIVE_INFINITY;
-    const { xs, zs } = this;
+    const { xs, zs, ats } = this;
     if (this.size === 1) {
       return Math.hypot(x - (xs[this.head] ?? 0), z - (zs[this.head] ?? 0));
     }
@@ -249,7 +261,14 @@ export class PlayerTrail {
       const dx = x - (ax + abx * t);
       const dz = z - (az + abz * t);
       const distance = Math.hypot(dx, dz);
-      if (distance < best) best = distance;
+      // The latest pass by here, of those within a stride: pottering winds the
+      // trail round and round one spot, and a pet following every loop of it
+      // got nowhere while she walked away (25 Dec 2026).
+      if (distance < best || distance < SAME_SPOT) {
+        best = Math.min(best, distance);
+        const at = ats[a] ?? 0;
+        this.nearestBehind = this.travelled - (at + ((ats[b] ?? 0) - at) * t);
+      }
     }
     return best;
   }

@@ -27,7 +27,7 @@ src/
     mathUtils.ts     lerp/damp/smoothstep/angles + the seeded Rng
     textures.ts      procedural canvas textures (grass, wood, stone, signs)
     types.ts         FrameContext and the GameSystem interface
-    input/           keyboard + gamepad, unified behind named actions
+    input/           every device, unified behind named actions — see "Input"
 
   state/             plain observable store: park name, player, clock, money
   world/             the park itself (see below)
@@ -40,7 +40,8 @@ src/
 `Game.tick()` runs the same order every frame, and the order is deliberate:
 
 1. **`input.update()`** — snapshot the devices once. Every system then sees
-   identical input, and edge queries like `justPressed` behave.
+   identical input, and edge queries like `justPressed` behave. Then
+   `controls.give()` decides who has them this frame: see "Input".
 2. **`player.update()`** — the player moves first, because the camera and the
    sun's shadow frustum both follow wherever they end up.
 3. **`camera.update()`** — follows the player, handles zoom.
@@ -66,6 +67,36 @@ fully `readonly`, so nobody can stash it and mutate it later. It carries `dt`,
 
 To add a system: build it, expose a `group` if it has geometry, add the group to
 the scene, and call `game.addSystem(it)`.
+
+### Input
+
+**Everything she does goes through `core/input/`.** Code asks for what it
+needs (use, back, move, zoom, map); the layer turns a keyboard, a controller, a
+mouse and fingers into that. Nothing else looks at a key code or a pad button.
+
+- **What there is to ask for** is `GameAction` in `actions.ts`, with one table
+  per device beside it.
+- **`InputSystem`** answers for this frame: `justPressed`, `justReleased`,
+  `isDown`, `moveX`/`moveY`, and `value`, 0 to 1, so a trigger or a stick keeps
+  its strength. An on-screen button joins in with `pressVirtual` or
+  `holdVirtual`.
+- **`zoomStep(dt)`** is the one owner of how fast a held zoom goes
+  (`HoldZoom.ts`). It answers in natural logs: multiply your zoom by `Math.exp`
+  of it. Pass real seconds, not the frame context's `dt`, which is 0 in a pause.
+- **`Controls`** decides who has the controls, once a frame. Its owners
+  (`Game.controlOwners`: the book, the map, the pet menu and so on) are asked in
+  order, most modal first. The first whose `control(input, dt)` returns true has
+  them, and everything after it hears nothing. If nobody takes them they are the
+  park's: `Game.parkControls`, her walking, and whatever she is riding.
+- **The use button** (E, Enter, Y) goes through `world/InteractRouter.ts`, later
+  in the frame, because what it means depends on what is selected. An owner that
+  wants it adds a claim there.
+- **`PointerControls`** turns fingers and the mouse on the canvas into taps,
+  drags, pinches and hovers. A pointer acts on what is under it, whoever has the
+  controls.
+
+To add something that takes over the controls: implement `ControlOwner`, put it
+in `Game.controlOwners` where it belongs in the order, and add its use claim.
 
 ---
 

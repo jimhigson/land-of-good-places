@@ -9,6 +9,7 @@ import { FAST_COURSE } from './course';
 import {
   FAST_CAR_PITCH,
   FAST_FEET,
+  FAST_ENVELOPE,
   FAST_SEAT_X,
   FAST_SEAT_Z,
 } from './dimensions';
@@ -34,9 +35,12 @@ export const FAST_SHOTS: readonly RideShot[] = [
   { from: 281, view: 'eyes' },
 ];
 
+/** Where the camera that looks back at her is bolted, in the first car's frame. */
+export const FAST_HER_EYE = [0.15, 2.05, 3.3] as const;
+
 /** The fast coaster, standing on its plot. */
 export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRideSystem {
-  return physics.ownedBy('fast coaster', () => {
+  return physics.ownedBy('fastCoaster', () => {
     const place = new RidePlace(FAST_COASTER_PLOT_ID, FAST_PLOT_CENTRE);
     buildTrack(physics, place);
     const station = buildStation(
@@ -61,11 +65,12 @@ export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRid
       course: FAST_COURSE,
       cars,
       pitch: FAST_CAR_PITCH,
+      envelope: FAST_ENVELOPE,
       seats,
       station: station.spots,
       lift,
       shots: FAST_SHOTS,
-      herEye: [0.15, 2.05, 3.3],
+      herEye: FAST_HER_EYE,
       sound: new RideWind(),
     });
   });

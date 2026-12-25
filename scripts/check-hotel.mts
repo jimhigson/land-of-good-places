@@ -65,7 +65,6 @@ import { HotelCinematic, MIN_SHOT_DISTANCE } from '../src/world/hotel/cinematic.
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
 import { visibleBounds, visibleReachXZ } from '../src/art/style/measure.ts';
-import { PET_KINDS } from '../src/art/models/pets.ts';
 import { BED_MATTRESS_TOP, STAIR_RAIL_RADIUS } from '../src/art/models/hotelAssets.ts';
 import {
   CAMERA_DISTANCE,
@@ -133,7 +132,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { placedEntry } from '../src/world/parkLayout.ts';
 import { TOWER_DOOR_HALF, TOWER_FACADE_ALONG } from '../src/world/hotel/Hotel.ts';
-import { CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z, WARDROBE_KIND, walkedIntoWardrobe } from '../src/world/hotel/interior.ts';
+import { CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z, WARDROBE_KIND, STATUE_KINDS, walkedIntoWardrobe } from '../src/world/hotel/interior.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { gameStore, walksInParade } from '../src/state/index.ts';
 import { shopItem, ALL_CATALOGUE_ITEMS } from '../src/world/building/shops/catalogue.ts';
@@ -583,8 +582,8 @@ for (const resident of hotel.residents) {
 // went stale the last time it changed.
 hotel.hotelRoot.updateMatrixWorld(true);
 const firstStatue = new Vector3(NaN, NaN, NaN);
-hotel.hotelRoot.getObjectByName(`hotel.petStatue.${PET_KINDS[0]}`)?.getWorldPosition(firstStatue);
-if (Number.isNaN(firstStatue.x)) problems.push(`no corridor statue named hotel.petStatue.${PET_KINDS[0]} to probe`);
+hotel.hotelRoot.getObjectByName(`hotel.petStatue.${STATUE_KINDS[0]}`)?.getWorldPosition(firstStatue);
+if (Number.isNaN(firstStatue.x)) problems.push(`no corridor statue named hotel.petStatue.${STATUE_KINDS[0]} to probe`);
 
 const mustBeSolid: readonly [string, number, number][] = [
   // On the axis south of the arch (the imperial relayout) — the walk-through
@@ -6434,9 +6433,9 @@ const peopleAway = (() => {
       points: drawnPoints(figure),
     });
   });
-  if (statues.length !== PET_KINDS.length) {
+  if (statues.length !== STATUE_KINDS.length) {
     problems.push(
-      `probe 34: found ${statues.length} corridor statue(s) named ${STATUE_PREFIX}<kind> where PET_KINDS has ${PET_KINDS.length} — ` +
+      `probe 34: found ${statues.length} corridor statue(s) named ${STATUE_PREFIX}<kind> where STATUE_KINDS has ${STATUE_KINDS.length} — ` +
         'the probe cannot find what it measures',
     );
   } else {

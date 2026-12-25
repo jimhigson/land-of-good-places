@@ -2717,9 +2717,14 @@ if (inPart('line')) {
     else if (onLine.length === 0) say(false, `her line on the line: none of her ${herLine().length} companions was left on the line behind her (she walked ${lineWalk}), so the case asserts nothing`);
     else {
       // Until the train has come up to the nearest of them and stood there.
+      // They are held in her line for it: left to themselves most wander off
+      // the track within seconds (#1057), and the train might have nobody to
+      // stop for. How many do is noted below; that all do once she walks on is asked.
+      const minds = (parade as unknown as { members: { wander: { formUp(): void } }[] }).members;
       let nearest = Infinity;
       let stood = 0;
       play(90, STILL_INPUT, 1 / 30, () => {
+        for (const pet of minds) pet.wander.formUp();
         let gap = Infinity;
         for (const p of herLine()) if (train.onTheLine(p.x, p.y, p.z, PARADE_MEMBER_RADIUS)) gap = Math.min(gap, edgeAhead(p.x, p.z, PARADE_MEMBER_RADIUS));
         nearest = Math.min(nearest, gap);
@@ -2727,6 +2732,14 @@ if (inPart('line')) {
         return stood > 4;
       });
       say(nearest >= MARGIN && nearest < 10 && stood > 3, `her line on the line: the train held standing with its nose ${heldAt.toFixed(1)} m round a ${route.length.toFixed(0)} m loop, she walked ${lineWalk}; ${onLine.length} of her companions left on the track behind her as she hopped the fence, the train comes up and stops ${nearest.toFixed(2)} m short of the nearest (${MARGIN.toFixed(2)} asked), standing ${stood.toFixed(1)} s`);
+      let offIn = 0;
+      let left = Infinity;
+      play(20, STILL_INPUT, 1 / 30, () => {
+        offIn += 1 / 30;
+        left = herLine().filter((p) => train.onTheLine(p.x, p.y, p.z, PARADE_MEMBER_RADIUS)).length;
+        return left === 0;
+      });
+      note(`left to themselves as she stands, ${left} of her companions still on the line after ${offIn.toFixed(1)} s (asserts nothing: one with no way over the fence waits there for her to walk on)`);
       // She walks on; her line follows her off the line, over the fence, and the train goes by.
       const spot = route.distanceNear(player.position.x, player.position.z);
       const walkedFrom = { x: player.position.x, z: player.position.z };
@@ -3158,6 +3171,9 @@ if (inPart('line')) {
     // the two (CI on #948: "its tail: 0.64 m inside it"). She starts half the
     // room out, and never further than the 6 m she always started at.
     const others = train.trains.filter((other) => other !== red);
+    // Pulled up behind this one, not still rolling up to it: the room is
+    // measured now and stood in seconds from now.
+    play(30, STILL_INPUT, 1 / 30, () => others.every((other) => other.runningSpeed === 0));
     const roomAhead = Math.min(Infinity, ...others.map((other) => route.forwardGap(red.noseDistance(), other.tailDistance())));
     const roomBehind = Math.min(Infinity, ...others.map((other) => route.forwardGap(other.noseDistance(), red.tailDistance())));
     const outFrom = (room: number): number => Math.min(6, room / 2);

@@ -662,7 +662,7 @@ function checkRestPose(subject: Subject): void {
  * The second half is Keeb-Kerb's (#799): the Artist's Keeb-Kerb is a ball
  * with its ears and arms out to the sides, 1.70 m across at the standard
  * height — wider than she is, and up through its bed's canopy asleep, since a
- * sleeping pet lies on its side. `sizeKeebKerb` (`art/models/pets.ts`) scales
+ * sleeping pet lies on its side. `sizeToWidthCap` (`art/models/pets.ts`) scales
  * it to the widest other companion instead. Every other pet is taller than it
  * is wide, so for them nothing changed, and a pet that comes out short *and*
  * narrow still fails here: the allowance is one exact width, not a range.
@@ -706,7 +706,7 @@ function checkPetHeightParity(): void {
   const rule =
     'Every pet is rendered at one height so a parade of them reads as a collection rather than a mistake; ' +
     `a pet in WIDTH_CAPPED_PETS is that height unless it would then be wider than the widest other companion, ` +
-    'and then it is exactly that wide — see sizeToStandard, sizeKeebKerb and WIDTH_CAPPED_PETS in art/models/pets.ts.';
+    'and then it is exactly that wide — see sizeToStandard, sizeToWidthCap and WIDTH_CAPPED_PETS in art/models/pets.ts.';
   for (const { kind, built, width, capped } of pets) {
     const standard = Math.abs(built - PET_RENDER_HEIGHT) <= PET_HEIGHT_TOLERANCE;
     const sizes = `builds ${built.toFixed(3)} m tall and ${width.toFixed(3)} m wide, against PET_RENDER_HEIGHT ${PET_RENDER_HEIGHT.toFixed(3)} m`;
@@ -726,7 +726,7 @@ function checkPetHeightParity(): void {
       process.stderr.write(
         `  note: pet.${kind} stands ${built.toFixed(3)} m, shorter than PET_RENDER_HEIGHT, because at that ` +
           `height it would be wider than every other companion: it is ${width.toFixed(3)} m wide, the widest other is ` +
-          `pet.${capSetBy} at ${cap.toFixed(3)} m (sizeKeebKerb, art/models/pets.ts)\n`,
+          `pet.${capSetBy} at ${cap.toFixed(3)} m (sizeToWidthCap, art/models/pets.ts)\n`,
       );
       continue;
     }
