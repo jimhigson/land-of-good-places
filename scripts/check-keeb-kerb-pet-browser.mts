@@ -387,14 +387,6 @@ try {
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
   await page.waitForTimeout(2500);
-  // A long tap route dashes, her first dash finds the dust secret, and finding
-  // anything opens the Cute-o-dex over the park until a press. This check is
-  // about the catch, so that secret is found quietly before she moves.
-  await page.evaluate(async () => {
-    const { gameStore } = await import(/* @vite-ignore */ '/src/state/store.ts' as string);
-    const { discoverSecret } = await import(/* @vite-ignore */ '/src/state/secrets.ts' as string);
-    gameStore.quietly(() => discoverSecret('secret.dust'));
-  });
   let r = await room(page);
   /** Whether she caught it: the reload clauses only mean anything once she has. */
   let caught = false;

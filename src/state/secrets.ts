@@ -9,7 +9,7 @@ import type { IconName } from '../core/icons';
  *
  * The Cute-o-dex has always had a "Secrets 🌟" section and nothing has ever
  * been in it — every other page is built from the shop catalogue, and a shop
- * cannot sell you "run fast enough to kick up dust". So secrets get their own
+ * cannot sell you "beat the other cart on the rails". So secrets get their own
  * little table, the same way flowers do (`FLOWER_COLOURS`, picked rather than
  * bought, rendered from their own list in `CuteODex`).
  *
@@ -21,10 +21,10 @@ import type { IconName } from '../core/icons';
  * The point of a "thing to do" is that nobody tells you exactly what it is.
  * The card says `???` until it happens, with a hint for a child who presses it
  * (Jim, 25 Dec 2026), and then it says what you did — which is how a
- * six-year-old finds out that running was worth doing.
+ * six-year-old finds out that doing it was worth it.
  */
 export interface Secret {
-  /** Stable id and Cute-o-dex key, e.g. `secret.dust`. */
+  /** Stable id and Cute-o-dex key, e.g. `secret.railRace`. */
   readonly id: string;
   /** What the card is called once it is found. */
   readonly name: string;
@@ -43,13 +43,6 @@ export interface Secret {
 }
 
 export const SECRETS: readonly Secret[] = [
-  {
-    id: 'secret.dust',
-    name: 'Dust cloud',
-    icon: 'bolt',
-    hint: 'What do your feet do when you really hurry?',
-    done: 'You ran so fast you kicked up dust!',
-  },
   {
     id: 'secret.railRace',
     name: 'Race winner',
@@ -158,15 +151,14 @@ export function secretProgressLabel(id: string): string | null {
 /**
  * Records a thing-to-do as done, the first time it happens.
  *
- * Deliberately cheap enough to call from a hot path — the dust effect calls it
- * on every single footfall — because the alternative is the caller keeping its
+ * Deliberately cheap enough to call from a hot path, because the alternative is the caller keeping its
  * own "have I done this yet" flag, which is a flag that a save/reload can get
  * out of step with the book. After the first time this is one map lookup and
  * one property read, and it allocates nothing.
  *
  * `placement` has to be one of the `CUTE_PLACEMENTS`, none of which really
  * describes a deed; `backpack` is the inert one — only `parade` has any effect
- * on the world, and nothing walks behind you because you ran fast.
+ * on the world, and nothing walks behind you because you won a race.
  */
 export function discoverSecret(id: string): void {
   if (gameStore.get().collection[id]?.discovered === true) return;

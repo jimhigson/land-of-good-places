@@ -700,10 +700,7 @@ export class Game {
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until
-    // she is there, no marker — the pet is the mark. Not a sprint: the first
-    // sprint of a save earns the "Dust cloud" secret, whose reveal and
-    // Cute-o-dex would stop the catch half-way and hand her a secret she did
-    // not find herself.
+    // she is there, no marker — the pet is the mark. Not a sprint.
     const catchRun: CatchRun = {
       start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),

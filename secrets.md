@@ -14,11 +14,10 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **9** secrets.
+There are **8** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
-| 💨 | Dust cloud | You ran so fast you kicked up dust! | Anywhere |
 | 🏆 | Race winner | You beat the other cart on the rails! | The Rail Race |
 | 🔑 | Keyring collector | You collected your first keychain! | The keychain stall |
 | 🦎 | Reptile friend | You said hi to every animal in the house! | The Reptile House |
@@ -33,7 +32,6 @@ do, never the exact action:
 
 | Secret | Hint |
 |---|---|
-| Dust cloud | What do your feet do when you really hurry? |
 | Race winner | Somebody on the rails wants to race you. |
 | Keyring collector | Your backpack would love something dangly. |
 | Reptile friend | Everybody in the Reptile House likes a hello. |
@@ -46,21 +44,6 @@ do, never the exact action:
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
 ---
-
-## 💨 Dust cloud
-
-**Run** until little puffs of dust kick up behind her feet. The first puff
-earns the card.
-
-How to run:
-- **Keyboard:** hold **Shift** while you walk.
-- **Controller:** press the **left stick in** while you walk.
-- **Touch screen:** **double-tap** a spot on the ground, and she runs there
-  instead of walking.
-
-Walking fast does not count, and nor does holding run while she wades through
-water. She has to be on the ground, not on a ride, and moving at running speed.
-Anywhere will do.
 
 ## 🏆 Race winner
 
@@ -244,9 +227,9 @@ after those 8 seconds.
 
 These developer links mark secrets as found without doing them:
 
-- `/cute-o-dex?collect=secret.dust`: any secret's id, from
+- `/cute-o-dex?collect=secret.railRace`: any secret's id, from
   `src/state/secrets.ts`. Comma-separate several.
-- `/cute-o-dex?show=secret.dust`: that secret left unfound and brought up grey
+- `/cute-o-dex?show=secret.railRace`: that secret left unfound and brought up grey
   with its hint. Any id in the Cute-o-dex works, such as `pet.kitten`.
 - `/hotel-tv?filmEnd=8`: the axolotl film starts 8 seconds from its end, for the
   Axolotl fan card (see above).
