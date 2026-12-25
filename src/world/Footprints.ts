@@ -1,6 +1,7 @@
 import { CircleGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
+import { CULLS_ITSELF } from './cullSquares';
 import { pointIsOnDrawnPath } from './paving';
 import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
 
@@ -66,6 +67,7 @@ export class Footprints {
     });
     this.mesh = new InstancedMesh(print, material, MAX_PRINTS);
     this.mesh.name = 'footprints';
+    this.mesh.userData[CULLS_ITSELF] = 'footprints: rewritten as she walks';
     this.mesh.count = 0;
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.receiveShadow = true;

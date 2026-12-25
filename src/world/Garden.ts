@@ -244,7 +244,8 @@ function grassColour(x: number, height: number, z: number, wobble: number, out: 
 
   // A slow wobble breaks up the regularity of the sine hills.
   const brightness = 0.94 + wobble * 0.12 * Math.sin(x * 0.31 + z * 0.27);
-  out.multiplyScalar(brightness);
+  // Snow throws back nearly all the light there is.
+  out.multiplyScalar(snowy ? brightness * 1.15 : brightness);
 }
 
 /** The park's edge leash lives in `parkEdgeLeash.ts`; its name is asked for here by older readers. */
