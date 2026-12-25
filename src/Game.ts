@@ -806,7 +806,7 @@ export class Game {
         // it: the chip rides a running creature and can slip out from under a
         // finger (`ActionChips.claimTap`).
         if (this.actionChips.claimTap(point.ndcX, point.ndcY) || this.parade.handleTap(point)) {
-          this.input.takePointerPress();
+          if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
@@ -815,7 +815,7 @@ export class Game {
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
         if (this.selection.handleTap(point.ndcX, point.ndcY)) {
-          this.input.takePointerPress();
+          if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
         // A tap on the slide on the castle's roof walks her up its steps to it:
@@ -3599,6 +3599,7 @@ export class Game {
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&
+      !this.selfie &&
       !this.panelIsOpen() &&
       !this.miniGames.active &&
       !this.dressUp &&
