@@ -30,14 +30,25 @@
  *   work an outline would otherwise do: the shaded side of a tent, the far
  *   facet of a mountain, the underside of a roof. An earlier pass of this file
  *   drew a dark ink stroke round everything, which reads as a sticker set
- *   rather than as this idiom.
+ *   rather than as this idiom. (The pictures of real models are the exception,
+ *   since 25 December 2026: they are icons, and wear the icons' line.)
  * - **One soft ellipse shadow** under each object, so it sits on the grass.
  * - **Three or four flat colours per object**, no gradients anywhere.
  * - **Generous empty lawn.** Nothing crowded; every label readable.
  */
 
+import { ICON_LINE_EM } from '../core/icons';
 import { PALETTE, hexToCss } from '../core/palette';
+import { uiUnitPx } from '../core/uiScale';
 import { recordSilhouette, type Silhouette } from './canvasSilhouette';
+
+/** The size of the drawn icons beside the map, its own button's among them: `.pill--icon .emoji`, `--lgp-text-xl`. */
+const ICON_BESIDE_THE_MAP = 1.55;
+
+/** The line round every picture on the map, CSS pixels: the one on the drawn icons beside it, however big the picture. */
+export function mapIconLinePx(): number {
+  return ICON_LINE_EM * ICON_BESIDE_THE_MAP * uiUnitPx();
+}
 
 /**
  * The map's palette, sampled from the reference.

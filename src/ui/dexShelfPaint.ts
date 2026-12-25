@@ -1,5 +1,6 @@
 import type { LayoutSection, Rect } from './dexShelfLayout';
 import { PLATE_LINE } from './dexShelfLayout';
+import { PICTURE_EM } from './inkOutline';
 import { CANVAS_ICON_PX, iconImage, type IconName } from '../core/icons';
 
 /**
@@ -46,7 +47,7 @@ export interface PaintCubby {
 export interface PaintSection {
   readonly title: string;
   /** The heading's picture, drawn (a thing's own icon) — or `null` for {@link glyph}. */
-  readonly picture: CanvasImageSource | null;
+  readonly picture: HTMLImageElement | null;
   readonly glyph: IconName;
   readonly tally: string | null;
   readonly cubbies: readonly PaintCubby[];
@@ -238,15 +239,20 @@ function paintHeading(
     right = x + (star.x - rect.x) - unit * 0.5;
   }
   const icon = unit * 1.3;
+  const across = icon * PICTURE_EM;
   let left = x + unit * 0.125;
   if (section.picture) {
-    ctx.drawImage(section.picture, left, middle - icon / 2, icon, icon);
+    // As much bigger than a drawing as a picture is in the page, which is what
+    // makes its ink line the drawing's thickness.
+    const { naturalWidth: w, naturalHeight: h } = section.picture;
+    const scale = (icon * PICTURE_EM) / Math.max(w, h);
+    ctx.drawImage(section.picture, left + (across - w * scale) / 2, middle - (h * scale) / 2, w * scale, h * scale);
   } else {
     // The heading's own drawing (`core/icons.ts`); warmed before the shelf opens.
     const drawing = iconImage(section.glyph, CANVAS_ICON_PX);
-    if (drawing) ctx.drawImage(drawing, left, middle - icon / 2, icon, icon);
+    if (drawing) ctx.drawImage(drawing, left + (across - icon) / 2, middle - icon / 2, icon, icon);
   }
-  left += icon + unit * 0.5;
+  left += across + unit * 0.5;
   ctx.font = plateFont(style);
   ctx.fillStyle = css(SHELF_COLOURS.ink);
   ctx.textAlign = 'left';

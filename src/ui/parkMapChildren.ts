@@ -1,5 +1,6 @@
+import { OutlinedPicture } from './inkOutline';
 import { BatchedSources, FRONT_VIEW, renderModelIcon } from './modelIcon';
-import { mapLabelFont, paintMapName } from './parkMapArt';
+import { mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
 import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { headPortrait, type NpcAvatar } from '../entities/npc/npcAvatar';
 import { SPACE_GARDEN, spaceAt } from '../world/spaces';
@@ -36,7 +37,7 @@ export interface MapBox {
 }
 
 /** A finished face, or `null` where there is none to draw. */
-export type FacePicture = HTMLCanvasElement | null;
+export type FacePicture = { readonly width: number; readonly height: number; readonly outlined: OutlinedPicture } | null;
 
 /** A face zoomed out, and zoomed in, in `uiUnitPx()` units across. */
 const SMALL_FACE = 1.1;
@@ -67,9 +68,6 @@ const NAME_REST_MS = 1200;
 
 /** Pixels along a face picture's longer side: {@link BIG_FACE} at two device pixels to the CSS pixel. */
 const FACE_PX = 112;
-
-/** The white edge round a face, so dark hair reads on the lawn, in picture pixels. */
-const RIM_PX = 5;
 
 /** The places a name may go round a face, best first. */
 const NAME_SIDES = ['under', 'over', 'right', 'left'] as const;
@@ -209,7 +207,9 @@ export class MapChildren {
 
   /** Everybody's face, for the layer under the rides' pictures and names. */
   paintFaces(ctx: CanvasRenderingContext2D): void {
-    const size = this.facePx;
+    const line = mapIconLinePx();
+    // The face and its line together are the size.
+    const size = this.facePx - line * 2;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -218,7 +218,7 @@ export class MapChildren {
       const fit = size / Math.max(face.width, face.height);
       const w = face.width * fit;
       const h = face.height * fit;
-      ctx.drawImage(face, px - w / 2, py - h / 2, w, h);
+      face.outlined.draw(ctx, px - w / 2, py - h / 2, w, h, line);
     }
     ctx.restore();
   }
@@ -341,42 +341,16 @@ function overlaps(a: MapBox, b: MapBox, pad: number): boolean {
 
 /**
  * **A child's face, from her own head** (`npcAvatar.ts`'s `headPortrait`), with
- * a white edge round it. Made once and kept: how a child of the crowd looks
+ * the icons' ink line round it. Made once and kept: how a child of the crowd looks
  * never changes.
  */
 export function childFacePicture(renderer: WebGLRenderer, child: MapChild): FacePicture {
   try {
     const head = headPortrait(child.avatar);
-    const icon = renderModelIcon(renderer, head, { size: FACE_PX - RIM_PX * 2, view: FRONT_VIEW, batched: new BatchedSources(head) });
-    return icon ? withWhiteEdge(icon.canvas) : null;
+    const icon = renderModelIcon(renderer, head, { size: FACE_PX, view: FRONT_VIEW, batched: new BatchedSources(head) });
+    return icon ? { width: icon.canvas.width, height: icon.canvas.height, outlined: new OutlinedPicture(icon.canvas) } : null;
   } catch (error) {
     console.error(`Land of Good Places: the map could not draw ${child.name}'s face`, error);
     return null;
   }
-}
-
-function withWhiteEdge(picture: HTMLCanvasElement): HTMLCanvasElement {
-  const white = canvasLike(picture.width, picture.height);
-  white.ctx.drawImage(picture, 0, 0);
-  white.ctx.globalCompositeOperation = 'source-in';
-  white.ctx.fillStyle = '#fff';
-  white.ctx.fillRect(0, 0, picture.width, picture.height);
-
-  const out = canvasLike(picture.width + RIM_PX * 2, picture.height + RIM_PX * 2);
-  const steps = 16;
-  for (let i = 0; i < steps; i += 1) {
-    const angle = (i / steps) * Math.PI * 2;
-    out.ctx.drawImage(white.canvas, RIM_PX + Math.cos(angle) * RIM_PX, RIM_PX + Math.sin(angle) * RIM_PX);
-  }
-  out.ctx.drawImage(picture, RIM_PX, RIM_PX);
-  return out.canvas;
-}
-
-function canvasLike(width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('parkMapChildren: 2D canvas context unavailable');
-  return { canvas, ctx };
 }

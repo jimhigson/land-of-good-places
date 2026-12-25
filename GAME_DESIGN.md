@@ -146,6 +146,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   only while somebody is in the backpack, and always last in the row. B on a
   keyboard, the right stick pressed in (R3) on a controller. The list stays open
   so several can be called out, and closes when the backpack is empty.
+- **A model shown as an icon is outlined like the drawn icons** (Jim, 25 Dec
+  2026: *"When showing renders as icons, make them outlined in black only to
+  match the icons, with the outline at the same line thickness"*). One line in
+  the icons' ink round the outside, no other edge, as thick as a drawn icon's at
+  that size: tabs, menus, chips, shops, the map's places and children, and the
+  Cute-o-dex. Things not found yet have none. `ui/inkOutline.ts` draws it, and
+  `ui/inkHull.ts` round the Cute-o-dex's live models.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that
