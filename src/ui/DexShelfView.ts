@@ -332,6 +332,7 @@ export class DexShelfView {
 
     // The flash faces the viewer: the hop ring lies on the ground, and here
     // the "ground" is the shelf's front.
+    // flat-ok: the shelf's own little scene, not the park; the flash faces the viewer in that frame.
     this.flashSpace.rotation.x = Math.PI / 2;
     this.flashSpace.add(this.rings.root, this.sparks.root);
     this.scene.add(this.world, this.flashSpace);

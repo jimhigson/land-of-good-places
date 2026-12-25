@@ -261,8 +261,11 @@ export function drawnFarTrees(world: World): { readonly trees: readonly DrawnFar
   for (let i = 0; i < planted; i += 1) {
     trunks.getMatrixAt(i, matrix);
     matrix.premultiply(trunks.matrixWorld).decompose(at, turn, scale);
+    // flat-ok: the trunk's own local +Y, rotated by its instance quaternion on the next expression.
     axis.set(0, 1, 0).applyQuaternion(turn);
+    // flat-ok: the trunk geometry's own local box, scaled and carried along the leaning axis.
     const bottom = at.clone().addScaledVector(axis, trunkBox.min.y * scale.y);
+    // flat-ok: as above: the trunk's own local box.
     const top = at.clone().addScaledVector(axis, trunkBox.max.y * scale.y);
     const trunkRadius = Math.max(scale.x, scale.z) * Math.max(Math.abs(trunkBox.min.x), trunkBox.max.x, Math.abs(trunkBox.min.z), trunkBox.max.z);
     canopies.getMatrixAt(i, matrix);
@@ -318,10 +321,13 @@ export function drawnTreelineParts(world: World): DrawnPart[] {
 /** The nearest distance from `point` to the segment `a`–`b`. */
 export function toSegment(point: Readonly<Vector3>, a: Readonly<Vector3>, b: Readonly<Vector3>): number {
   const dx = b.x - a.x;
+  // flat-ok: a segment between two points in the same frame, not a height over ground.
   const dy = b.y - a.y;
   const dz = b.z - a.z;
   const ll = dx * dx + dy * dy + dz * dz;
+  // flat-ok: as above: a segment's own components.
   const t = ll > 0 ? Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy + (point.z - a.z) * dz) / ll)) : 0;
+  // flat-ok: as above: a segment's own components.
   return Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t, point.z - a.z - dz * t);
 }
 

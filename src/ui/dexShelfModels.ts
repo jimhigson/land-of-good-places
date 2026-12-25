@@ -177,6 +177,7 @@ function createShelfAxolotl(): AssetHandle {
   const box = new Box3().setFromObject(axolotl.root);
   return {
     root: axolotl.root,
+    // flat-ok: the model's own height in the shelf's little scene, not a height in the park.
     height: box.max.y - box.min.y,
     update: (dt) => axolotl.swim(dt, 0.35),
     dispose: () => axolotl.dispose(),

@@ -18,7 +18,6 @@ import {
 import { buildDoorFrame, doorFramePostWidth, type DoorFrame } from '../../art/models/doorFrames';
 import { sphereGridSegments } from '../geo/warp';
 import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
-import { lazyArrayView } from '../../boot/lazyView';
 import {
   BUILDING_FLOOR_COUNT,
   BUILDING_FLOOR_HEIGHT,
@@ -93,9 +92,10 @@ import {
   TOWER_HEIGHT,
   CASTLE_PLINTH_DEPTH,
 } from './layout';
-import { SLIDE_PLAN } from '../slide/plan';
+import { createSlideSteps } from '../../art/models/slideSteps';
+import { CASTLE_SLIDE_STEPS, ROOF_SLIDE_STEPS, slideTopOver, stepsCover, type SlideStepsPlace } from '../slide/steps';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
-import { CHUTE_ENVELOPE, SlideRide } from './SlideRide';
+import { SlideRide } from './SlideRide';
 import { markSolid, markSolidInstances } from './solidMarks';
 import { TRAMPOLINE_SURFACE_HEIGHT } from './Trampoline';
 import type { Physics } from '../../physics/Physics';
@@ -577,21 +577,6 @@ function buildCornerPillars(plan: ShellPlan): InstancedMesh {
 // ----------------------------------------------------------- roof terrace
 
 /**
- * **The one opening in the roof garden's south (+Z) edge** — where the
- * ginormous slide leaves.
- *
- * Four things step round it: the parapet kerb, the merlons standing on the
- * kerb, the curtain wall falling away below it, and the deck plate itself
- * ({@link roofDeckShapes}), which has to *fill* the gap the other three leave.
- * They used to say it four times over in their own inline literals; a moved
- * doorway now moves all four, which is what CLAUDE.md's "one owner; everyone
- * else asks" is for.
- */
-export const ROOF_SLIDE_GAPS: readonly (readonly [number, number])[] = lazyArrayView(() => [
-  [SLIDE_PLAN.roofDoorMinX, SLIDE_PLAN.roofDoorMaxX],
-]);
-
-/**
  * **The roof deck's plate, stopping where the curtain wall starts** (#467).
  *
  * Jim, on the roof garden: *"the roof has an issue we've seen before of
@@ -619,15 +604,7 @@ function roofDeckShapes(plan: ShellPlan): Shape[] {
   const ox = outerX(plan);
   const oz = outerZ(plan);
   const band = ROOF_PARAPET_THICKNESS;
-  const shapes = [planRect(-ox, ox - band, -oz, oz - band)];
-  // Where the wall steps aside for the slide there is nothing to hide the
-  // plate — and nothing to stand on either, so the plate carries on to the
-  // edge rather than leaving a notch in the floor at the slide's mouth. Read
-  // from the list the wall steps round, so the two cannot disagree.
-  for (const [start, end] of ROOF_SLIDE_GAPS) {
-    shapes.push(planRect(Math.max(start, -ox), Math.min(end, ox - band), oz - band, oz));
-  }
-  return shapes;
+  return [planRect(-ox, ox - band, -oz, oz - band)];
 }
 
 /**
@@ -636,21 +613,19 @@ function roofDeckShapes(plan: ShellPlan): Shape[] {
  * "The top floor is the roof" was the family's fifth note, and it changes what
  * the top of the tower is for. There is no storey above it, so the sky backdrop,
  * the sun and the fairy-lit night all reach it; the parapet is low enough to see
- * over at the camera's 38°; and the ginormous slide launches out of the gap in
- * the south parapet, over the garden, into the ball pit.
+ * over at the camera's 38°; and the ginormous slide launches from the top of its
+ * steps, out over the south battlement, into the ball pit.
  */
 function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   const ox = outerX(plan);
   const oz = outerZ(plan);
 
-  // A parapet all the way round, with a gap where the slide leaves and another
-  // where you step out of the lift.
+  // A parapet all the way round, with a gap where you step out of the lift. The
+  // slide goes out over it, as it does on the castle in the park.
   const shapes: Shape[] = [];
   const band = ROOF_PARAPET_THICKNESS;
   shapes.push(planRect(-ox, ox, -oz, -oz + band));
-  for (const [start, end] of segmentsMinusGaps(-ox, ox, ROOF_SLIDE_GAPS)) {
-    shapes.push(planRect(start, end, oz - band, oz));
-  }
+  shapes.push(planRect(-ox, ox, oz - band, oz));
   for (const [start, end] of segmentsMinusGaps(-oz + band, oz - band, [
     [LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z],
   ])) {
@@ -691,9 +666,7 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
     markSolidInstances(
       buildMerlons(
         'roof-battlement',
-        // The merlon run keeps off the slide's gap and the lift's, the same two
-        // openings the kerb below it steps round — asked of `segmentsMinusGaps`
-        // rather than restated, so a moved doorway takes its merlons with it.
+        // The merlon run keeps off the lift's doorway, as the kerb below it does.
         roofMerlonSlots(plan),
         ROOF_CRENEL_BASE,
       ),
@@ -727,6 +700,7 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   }
   roof.add(pavilion);
 
+  roof.add(createSlideSteps(ROOF_SLIDE_STEPS));
   roof.add(buildSlideMouth(plan));
 
   roof.add(
@@ -735,7 +709,7 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
       z: ROOF_PAVILION_Z,
       halfX: ROOF_PAVILION_HALF_X,
       halfZ: ROOF_PAVILION_HALF_Z,
-    }),
+    }, ROOF_SLIDE_STEPS),
   );
 }
 
@@ -750,11 +724,8 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
 const ROOF_CRENEL_BASE = 0.55;
 
 /**
- * The merlon slots round the roof garden's parapet, stepping round the two
- * openings in it.
- *
- * The openings are asked of the same numbers the kerb steps round, so a merlon
- * can never end up standing in the slide's doorway.
+ * The merlon slots round the roof garden's parapet, stepping round the lift's
+ * doorway.
  */
 function roofMerlonSlots(plan: ShellPlan): MerlonSlot[] {
   const ox = outerX(plan);
@@ -766,9 +737,7 @@ function roofMerlonSlots(plan: ShellPlan): MerlonSlot[] {
     gaps: readonly (readonly [number, number])[],
   ): boolean => !gaps.some(([start, end]) => along + half > start && along - half < end);
   return slots.filter((slot) => {
-    // The slide leaves through the south (+Z) run; the lift door is in the
-    // west (−X) one.
-    if (slot.z === oz) return clearOf(slot.x, ROOF_SLIDE_GAPS);
+    // The lift door is in the west (−X) run.
     if (slot.x === -ox) return clearOf(slot.z, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]);
     return true;
   });
@@ -809,13 +778,6 @@ export const ROOF_BATTLEMENT_TOP = ROOF_TURRET_EAVES;
 export const ROOF_GUARD_SOLID = 'castle roof guard (not drawn)';
 
 /**
- * **The roof guard's other piece — across the slide's gap, at the plate's edge**
- * (named apart from {@link ROOF_GUARD_SOLID} so a check can take it out alone;
- * it is the same guard, made by {@link addRoofGuard}).
- */
-export const ROOF_GUARD_EDGE_SOLID = 'castle roof guard, slide gap (not drawn)';
-
-/**
  * **How high on the roof garden her feet can get above the floor** — the
  * highest top she can *take off from*, and what a launch from there reaches.
  * Every number is the game's own (`core/constants.ts`), none is typed here:
@@ -832,7 +794,9 @@ export const ROOF_GUARD_EDGE_SOLID = 'castle roof guard, slide gap (not drawn)';
  *   1.60 m, and a 17 m/s one 7.2 m up — both off the castle; 10 of its 48
  *   flights leave.
  *
- * The bounce binds. The guard (below) must stand over the higher of the two.
+ * The bounce binds. The guard (below) must stand over the higher of the two —
+ * and over a jump from the handrail at the top of the slide's steps, whose
+ * height is the park's own: `check:slide-steps` holds that on every park.
  */
 const ROOF_FEET_REACH = Math.max(
   BUILDING_STEP_UP + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY),
@@ -858,23 +822,10 @@ export const ROOF_GUARD_TOP = ROOF_FEET_REACH + BUILDING_STEP_UP;
  *
  * It stands where the stone does: over the merlons' own footprint, flush with
  * their inner face, from their tops ({@link ROOF_BATTLEMENT_TOP}) up to
- * {@link ROOF_GUARD_TOP}, all the way round and stepping round the same two
- * doorways the parapet does (the slide's and the lift's). From the merlons'
+ * {@link ROOF_GUARD_TOP}, all the way round and stepping round the lift's
+ * doorway as the parapet does. From the merlons'
  * tops down nothing changed: it is **above** them, so the stone she can see is
  * still what stops her below that, and a crenel is still a crenel.
- *
- * **And across the slide's gap, at the plate's edge, from the floor up**
- * (Jim's answer applied to the walk-off, 9 December 2026). The gap is a door —
- * the slide boards her **by arriving**, within 1.9 m of its pad
- * (`Building.checkRideTriggers`) — but a strip at its west end (x 17.5 to 18.1)
- * lies outside that circle, and past the plate's edge there is no floor: walked
- * out of, she fell for ever (689 m at 10 s, no landing, only the menu's Next
- * day brings her back). The old engine held her at the edge of the floor
- * (`castleFloorBounds`, a body's radius inside it at every height: z 15.18 at
- * the gap), and this piece restores exactly that: its inner face is the plate's
- * edge line (`z = 15.8`), so a body stops with its middle at 15.18 as it did.
- * It is **beyond** the pad (z 14.56), so the pad, the circle and the boarding are
- * untouched.
  *
  * Not drawn, so not made from a drawing: its boxes are the ring's own numbers,
  * posed by the roof's own matrix like every solid up here
@@ -887,36 +838,26 @@ export function addRoofGuard(physics: Physics, roof: Group): void {
   // The merlons stand centred on the outer face line, `CASTLE_MERLON_DEPTH` deep
   // (`rectangleMerlonSlots`), so the ring is that wide about it.
   const half = CASTLE_MERLON_DEPTH / 2;
-  /** One box in plan, its floor, and what it is called. */
-  type Piece = readonly [minX: number, maxX: number, minZ: number, maxZ: number, bottom: number, what: string];
-  const above = (minX: number, maxX: number, minZ: number, maxZ: number): Piece => [
-    minX, maxX, minZ, maxZ, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID,
-  ];
+  /** One box in plan. */
+  type Piece = readonly [minX: number, maxX: number, minZ: number, maxZ: number];
   const pieces: Piece[] = [
-    above(-ox - half, ox + half, -oz - half, -oz + half),
-    ...segmentsMinusGaps(-ox - half, ox + half, ROOF_SLIDE_GAPS).map(([start, end]) => above(start, end, oz - half, oz + half)),
-    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(([start, end]) =>
-      above(-ox - half, -ox + half, start, end),
-    ),
-    above(ox - half, ox + half, -oz + half, oz - half),
-    // Across the slide's gap: on the plate's edge line, from the floor (0, the
-    // plate's top) up, as far east as the ring's own end (the corner turret closes the rest).
-    ...ROOF_SLIDE_GAPS.map(
-      ([start, end]): Piece => [Math.max(start, -ox), Math.min(end, ox + half), oz, oz + 2 * half, 0, ROOF_GUARD_EDGE_SOLID],
-    ),
+    [-ox - half, ox + half, -oz - half, -oz + half],
+    [-ox - half, ox + half, oz - half, oz + half],
+    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(([start, end]): Piece => [-ox - half, -ox + half, start, end]),
+    [ox - half, ox + half, -oz + half, oz - half],
   ];
   roof.updateWorldMatrix(true, false);
   const place = new Matrix4().copy(roof.matrixWorld);
   const turn = new Quaternion().setFromRotationMatrix(place);
   const centre = new Vector3();
-  for (const [minX, maxX, minZ, maxZ, bottom, what] of pieces) {
-    const halfHeight = (ROOF_GUARD_TOP - bottom) / 2;
-    centre.set((minX + maxX) / 2, bottom + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
+  const halfHeight = (ROOF_GUARD_TOP - ROOF_BATTLEMENT_TOP) / 2;
+  for (const [minX, maxX, minZ, maxZ] of pieces) {
+    centre.set((minX + maxX) / 2, ROOF_BATTLEMENT_TOP + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
     physics.addStatic(
       physics.R.ColliderDesc.cuboid((maxX - minX) / 2, halfHeight, (maxZ - minZ) / 2)
         .setTranslation(centre.x, centre.y, centre.z)
         .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
-      what,
+      ROOF_GUARD_SOLID,
     );
   }
 }
@@ -1015,11 +956,8 @@ function buildRoofCurtainWalls(plan: ShellPlan): Mesh {
   const shapes: Shape[] = [
     // The east face, full depth.
     planRect(ox - ROOF_PARAPET_THICKNESS, ox, -oz, oz),
-    // The south face, stepping round the gap the ginormous slide leaves
-    // through — the same numbers the parapet above it steps round.
-    ...segmentsMinusGaps(-ox, ox - ROOF_PARAPET_THICKNESS, ROOF_SLIDE_GAPS).map(([start, end]) =>
-      planRect(start, end, oz - ROOF_PARAPET_THICKNESS, oz),
-    ),
+    // The south face.
+    planRect(-ox, ox - ROOF_PARAPET_THICKNESS, oz - ROOF_PARAPET_THICKNESS, oz),
   ];
 
   const wall = new Mesh(
@@ -1146,72 +1084,30 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
 }
 
 /**
- * **The top of the ginormous slide, joined to the edge of the roof.**
+ * **The top of the ginormous slide, going out over the edge of the roof.**
  *
  * Jim, having ridden it on 5 August 2026: *"getting on the slide should look
  * like the start of the slide attached to the edge of the roof, not just a
- * circle to walk onto"*. It was exactly a circle to walk onto — an
- * `entrancePad` cylinder at `SLIDE_PLAN.entryX/entryZ` and, nine metres further
- * south, an unexplained notch in the parapet. Nothing joined the two, so
- * boarding read as standing on a marker and being teleported.
- *
- * ### Why the answer is not "move the chute's start"
- *
- * The obvious reading of Jim's note is that the garden chute should begin lower,
- * at the battlements rather than 3.44 m over them. It should not, and
- * `theGinormousSlideLeavesOverTheBattlements` is the reason: that air is what
- * keeps the ride out of the masonry, it is measured on every seed, and lowering
- * `START_Y` to meet the stonework is the one change that invariant exists to
- * refuse.
- *
- * The thing Jim is *looking at* when he boards is not the garden chute at all.
- * The roof he steps off is the **interior's** roof — `Shell.ts` calls the two
- * "disconnected worlds", and the launch is deliberately a change of space (see
- * `Building.startGiantSlide`). So the fix belongs on the side he can see: give
- * the interior terrace the slide's own top, running from the boarding pad out
- * through the gap in the parapet and tipping over the edge. The ride then reads
- * as one continuous thing — you get into the top of a slide and it takes you
- * away — without moving a single metre of the garden chute or touching the air
- * the invariant holds open.
- *
- * ### One owner for the gap
- *
- * The mouth is centred on `SLIDE_PLAN.roofDoorMinX/MaxX` — the **same** numbers
- * that cut the notch in the parapet a few lines above — rather than on
- * `entryX`, which is where they both come from. Two things that must line up
- * read one source, so the mouth cannot end up beside its own doorway.
+ * circle to walk onto"*. The roof she steps off is the **interior's**, a
+ * different place from the castle in the park, and the launch is a change of
+ * space (`Building.startGiantSlide`), so the garden wears a slide top of its own:
+ * it starts at the front of the steps' platform, as high over this roof as the
+ * real chute starts over the castle's (`slide/steps.ts`, the one owner of both),
+ * runs level out over the battlement as that one does, and falls away.
  */
 function buildSlideMouth(plan: ShellPlan): Group {
   const oz = outerZ(plan);
-  const x = (SLIDE_PLAN.roofDoorMinX + SLIDE_PLAN.roofDoorMaxX) / 2;
-  // **Behind** the pad, not in front of it. Jim moved the boarding point to
-  // roughly a metre from the edge (`ROOF_ENTRY_INSET`), so there is no longer
-  // any roof left to put a chute on *south* of the pad — the lip has to come up
-  // to meet her from inboard and carry her straight out over the parapet.
-  //
-  // Far enough back that the pad still reads as the marked spot you stand on
-  // rather than being swallowed: the pad is 1.2 m in radius and the trough
-  // floor sits above it, so a lip starting under the pad's own centre would
-  // hide the "press here" cue completely.
-  const startZ = SLIDE_PLAN.entryZ - 1.6;
-
-  // The trough floor sits `CHUTE_ENVELOPE.below` under the centre line, so a
-  // centre line at this height puts the floor just on the terrace deck rather
-  // than sunk into it or hovering over it.
-  const deck = CHUTE_ENVELOPE.below + 0.14;
-
+  const { x, z } = ROOF_SLIDE_STEPS;
+  const level = slideTopOver(ROOF_SLIDE_STEPS);
   const mouth = new SlideRide(
     [
-      // A flat lip you step into, level all the way to the parapet…
-      new Vector3(x, deck, startZ),
-      new Vector3(x, deck, SLIDE_PLAN.entryZ),
-      new Vector3(x, deck, oz - 0.3),
-      // …then it tips as it leaves the gap in the parapet…
-      new Vector3(x, deck - 0.9, oz + 1.2),
-      // …and falls away over the edge, which is what makes it read as attached
-      // to the roof rather than sitting on it.
-      new Vector3(x, deck - 3.2, oz + 2.7),
-      new Vector3(x, deck - 6.2, oz + 3.9),
+      new Vector3(x, level, z),
+      new Vector3(x, level, z + 1),
+      new Vector3(x, level, oz + 1.6),
+      new Vector3(x, level - 0.6, oz + 3.2),
+      new Vector3(x, level - 2.4, oz + 5.4),
+      new Vector3(x, level - 5.4, oz + 8),
+      new Vector3(x, level - 9.6, oz + 11),
     ],
     { name: 'slide-roof-mouth' },
   );
@@ -1229,12 +1125,13 @@ function buildSlideMouth(plan: ShellPlan): Group {
  * roof garden the ring misses the pavilion by 0.7 m and this filter drops
  * nothing; on the facade's much tighter plate it would otherwise stand two mint
  * spheres inside the shed. Asked rather than assumed, because "it happens to
- * miss" is not a mechanism.
+ * miss" is not a mechanism. The slide's `steps` are stepped round the same way.
  */
 function buildRoofPlanters(
   plan: ShellPlan,
   scale: number,
   pavilion: { x: number; z: number; halfX: number; halfZ: number },
+  steps: SlideStepsPlace,
 ): InstancedMesh {
   const count = 18;
   const spots: Vector3[] = [];
@@ -1245,7 +1142,7 @@ function buildRoofPlanters(
     const clear =
       Math.abs(x - pavilion.x) > pavilion.halfX + 0.62 * scale ||
       Math.abs(z - pavilion.z) > pavilion.halfZ + 0.62 * scale;
-    if (clear) spots.push(new Vector3(x, 0.35 * scale, z));
+    if (clear && !stepsCover(steps, x, z, 0.62 * scale)) spots.push(new Vector3(x, 0.35 * scale, z));
   }
 
   const planters = new InstancedMesh(
@@ -1395,6 +1292,11 @@ function buildCastle(plan: ShellPlan, group: Group): void {
   group.add(markSolidInstances(buildEntranceSteps(), 'box', 'castle entrance steps'));
   group.add(buildCourtyard(plan));
   group.add(buildCastleRoofGarden(plan));
+  // Up to the slide's start, over the battlement. Beside the roof garden rather
+  // than in it: what is in there has to stay under the chute.
+  const steps = createSlideSteps(CASTLE_SLIDE_STEPS);
+  steps.position.y = CASTLE_WALL_HEIGHT;
+  group.add(steps);
   group.add(buildCastleWalls(plan));
   group.add(buildCruiserWindows(plan));
   group.add(buildCrenellations(plan));
@@ -1789,7 +1691,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
     z: pavilionZ,
     halfX: ROOF_PAVILION_HALF_X * FACADE_SCALE,
     halfZ: ROOF_PAVILION_HALF_Z * FACADE_SCALE,
-  });
+  }, CASTLE_SLIDE_STEPS);
   planters.name = 'castle-roof-planters';
   planters.position.y = CASTLE_WALL_HEIGHT;
   group.add(planters);

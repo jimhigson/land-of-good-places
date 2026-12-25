@@ -12,6 +12,7 @@ import { BALL_PIT_X, BALL_PIT_Z, CASTLE_WALL_HEIGHT, castleToWorld, worldToCastl
 import { CHUTE_ENVELOPE, SlideFrame, troughFloorAt, type SlideRide } from '../building/SlideRide';
 import { faceOnGround, upFor } from '../up';
 import { slideLandingSpot } from './landing';
+import { CASTLE_SLIDE_STEPS, stepsWalk } from './steps';
 import {
   REST_BIN,
   SLIDE_AT_REST_FOR,
@@ -46,8 +47,9 @@ type Phase =
   | 'emerge' // waiting for nobody to be looking at the top of the stairs
   | 'roof' // walking about the roof
   | 'look' // at the battlements, looking out (and waving)
-  | 'wait' // at the slide's top, for the chute to be clear
-  | 'hop' // up over the battlement into the top of the chute
+  | 'wait' // at the foot of the slide's steps, for the chute to be clear
+  | 'steps' // up them
+  | 'hop' // off the platform into the top of the chute
   | 'slide'; // down it
 
 interface Rider {
@@ -99,7 +101,7 @@ interface RoofGraph {
   readonly cells: readonly RoofCell[];
   /** Where she comes up onto the roof: the clear cell furthest from every battlement, so the swap happens out of sight of the ground. */
   readonly arrival: number;
-  /** Where she climbs into the slide from: the clear cell nearest the top of the chute. */
+  /** Where she starts up the slide's steps from: the clear cell nearest their foot. */
   readonly boarding: number;
   /** Cells by the battlements, where she is seen from the park. */
   readonly lookouts: readonly number[];
@@ -127,8 +129,8 @@ interface RoofGraph {
  *    is seen from the park, looking out and sometimes waving. The roof is
  *    walked over its clear cells — asked of the physics world, so the
  *    pavilion, the planters and the turrets are walked round, not through.
- * 4. **Up into the top of the chute**, which runs out over the south
- *    battlement a few metres above the deck: a cartoon hop.
+ * 4. **Up the slide's steps** (`slide/steps.ts`) to the platform over the
+ *    south battlement, and a hop off it into the top of the chute.
  * 5. **Down the slide as the body the physics slides** (`SlideBody`) — hers,
  *    the same pieces, joints, push and pull, made from this child's drawn
  *    self — out of the mouth, into the balls, until she is lying still.
@@ -155,6 +157,8 @@ export class RoofRiders implements RoofSlideService {
   private slider: Rider | null = null;
   /** The door's middle, in the castle's own frame. */
   private readonly doorLocal = new Vector3();
+  /** Up the slide's steps, world metres: where she starts, their foot, their top, the platform. */
+  private readonly steps: readonly Vector3[];
   /** A step into the lobby from the door's middle, where she is lost from sight. */
   private readonly inside = new Vector3();
   /** Out of sight under the castle, where she climbs its stairs. */
@@ -176,6 +180,7 @@ export class RoofRiders implements RoofSlideService {
     this.slide = options.slide;
     this.door = { x: options.door.x, z: options.door.z };
     this.body = new SlideBody(options.physics, options.slide, SLIDE_TUNING, CROWD_SLIDER_GROUPS);
+    this.steps = stepsWalk(CASTLE_SLIDE_STEPS).map((p) => castleToWorld(_local.set(p.x, CASTLE_WALL_HEIGHT + p.y, p.z), new Vector3()));
     worldToCastle(_v.set(options.door.x, options.door.y, options.door.z), this.doorLocal);
     castleToWorld(_local.set(this.doorLocal.x, this.doorLocal.y, this.doorLocal.z - INTO_THE_LOBBY), this.inside);
     castleToWorld(_local.set(this.doorLocal.x, HIDDEN_BELOW, this.doorLocal.z - INTO_THE_LOBBY - 1), this.hidden);
@@ -374,6 +379,19 @@ export class RoofRiders implements RoofSlideService {
         character.setScriptedPose(rider.at.x, rider.at.y, rider.at.z, rider.facing, 0);
         if (this.slider !== null || this.options.playerOnSlide()) return;
         this.slider = rider;
+        rider.phase = 'steps';
+        rider.leg = 0;
+        rider.cell = -1;
+        rider.path = [];
+        return;
+      }
+
+      case 'steps': {
+        const next = this.steps[rider.leg];
+        if (next) {
+          if (this.walkTo(rider, next, dt, NPC_WALK_SPEED * ROOF_PACE)) rider.leg += 1;
+          return;
+        }
         rider.phase = 'hop';
         rider.timer = 0;
         rider.from.copy(rider.at);
@@ -384,8 +402,6 @@ export class RoofRiders implements RoofSlideService {
         this.slide.tangentAt(t, this.tangent);
         rider.facing = Math.atan2(this.tangent.x, this.tangent.z);
         character.body.setEnabled(false);
-        rider.cell = -1;
-        rider.path = [];
         return;
       }
 
@@ -691,12 +707,12 @@ export class RoofRiders implements RoofSlideService {
    * on, asked of the physics world as it stands — so whatever is drawn on the
    * roof (the pavilion, the planters, the turrets) is walked round because it
    * is solid, not because this file knows it is there. Null, said once, if
-   * the top of the slide is out of a hop's reach of the roof on this park.
+   * no clear floor is within reach of the slide's steps on this park.
    */
   private roofGraph(): RoofGraph | null {
     if (this.roof !== undefined) return this.roof;
-    this.roof = buildRoofGraph(this.physics, this.slide, this.boardingT());
-    if (!this.roof) console.warn('the castle roof: nowhere to stand within a hop of the slide top; the crowd stays off the roof on this park');
+    this.roof = buildRoofGraph(this.physics);
+    if (!this.roof) console.warn("the castle roof: nowhere to stand at the foot of the slide's steps; the crowd stays off the roof on this park");
     return this.roof;
   }
 }
@@ -722,7 +738,7 @@ function routeOver(roof: RoofGraph, from: number, to: number): number[] {
   return path.reverse();
 }
 
-function buildRoofGraph(physics: Physics, slide: SlideRide, boardingT: number): RoofGraph | null {
+function buildRoofGraph(physics: Physics): RoofGraph | null {
   const halfWall = BUILDING_WALL_THICKNESS / 2;
   const faceX = BUILDING_HALF_X - halfWall;
   const faceZ = BUILDING_HALF_Z - halfWall;
@@ -772,19 +788,18 @@ function buildRoofGraph(physics: Physics, slide: SlideRide, boardingT: number): 
   }
   if (cells.length === 0) return null;
 
-  // Where she climbs into the chute from: the cell nearest under its top.
-  const top = slide.pointAt(boardingT, new Vector3());
-  worldToCastle(top, _local);
+  // Where she starts up the slide's steps from: the cell nearest their foot.
+  const foot = stepsWalk(CASTLE_SLIDE_STEPS)[0]!;
   let boarding = -1;
   let nearest = Infinity;
   cells.forEach((cell, at) => {
-    const d = Math.hypot(cell.x - _local.x, cell.z - _local.z);
+    const d = Math.hypot(cell.x - foot.x, cell.z - foot.z);
     if (d < nearest) {
       nearest = d;
       boarding = at;
     }
   });
-  if (boarding < 0 || cells[boarding]!.feet.distanceTo(top) > HOP_REACH) return null;
+  if (boarding < 0 || nearest > STEPS_REACH) return null;
 
   // Everything she can walk to from there, and nothing she cannot.
   const reached = new Uint8Array(cells.length);
@@ -882,12 +897,12 @@ const LOOK_DOWN_FROM = 1.5;
 const DECK_TOLERANCE = 0.25;
 /** Her feet over the deck, metres: a skin and a little, so the deck is not in her way. */
 const FEET_OFF_THE_DECK = 0.03;
-/** The furthest the top of the chute may be from where she stands on the roof for her to hop up into it, metres. */
-const HOP_REACH = 7.5;
-/** Seconds of the hop up into the chute. */
-const HOP_SECONDS = 1.1;
+/** The furthest the clear cell she waits on may be from where the slide's steps are started up, metres: two cells. */
+const STEPS_REACH = 2;
+/** Seconds of the hop off the platform into the chute. */
+const HOP_SECONDS = 0.8;
 /** How high the hop rises over the straight line, metres. */
-const HOP_ARC = 1.2;
+const HOP_ARC = 0.5;
 /** About how long one of the crowd is, lying down, metres: where to wait and hop to, before she is measured. */
 const TYPICAL_SPAN = 1.2;
 /** The hop lands this far over the trough's centre line, metres: about where she will lie. */
