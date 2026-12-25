@@ -3744,6 +3744,10 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   cursor: pointer;
 }
 
+.name-key:focus-visible {
+  outline: none;
+}
+
 .name-key--wide {
   flex: 1;
   width: auto;

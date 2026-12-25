@@ -57,7 +57,7 @@ function openLetters(input: HTMLInputElement, over: HTMLElement): void {
   const last = document.createElement('div');
   last.className = 'name-keyboard-row';
   last.append(
-    key('name-key--wide', 'Rub out', iconSvg('left'), () => {
+    key('name-key--wide', 'Rub out', `${iconSvg('left')} rub out`, () => {
       input.value = input.value.slice(0, -1);
       show();
     }),
