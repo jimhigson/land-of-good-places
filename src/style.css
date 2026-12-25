@@ -3667,7 +3667,8 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 
 /* No room for the rainbow ring of the HIGHLIGHT RULE on these: a plain one. */
-:is(input, [role='slider'])[data-pad-focus='true'] {
+:is(input, [role='slider'])[data-pad-focus='true'],
+[role='slider']:focus-visible {
   outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
   outline-offset: 0.125rem;
 }
@@ -3897,10 +3898,6 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
     );
   border: 0.1875rem solid #fff;
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
-}
-
-.colourwheel-wheel:focus-visible {
-  outline: none; /* the shared rainbow focus ring (see near the top of this file) covers it */
 }
 
 .colourwheel-cursor {
