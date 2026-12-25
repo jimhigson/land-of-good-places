@@ -13,9 +13,12 @@
 
 def star(ro, ri, k) = [((ro * ((i + 1) % 2) + ri * (i % 2)) * cos(pi / 2 + pi * i / k), (ro * ((i + 1) % 2) + ri * (i % 2)) * sin(pi / 2 + pi * i / k)) for i in range(2 * k)]
 
+# No two faces share a plane (`check:coplanar`): what lies in a surface is let
+# into it, the surface under it cut away.
+
 # ---- a picnic table: three chunky planks, a plank bench each side, A-frames
 _pw = 2 * TD / 3
-table_top = union([box(2 * HL, _pw - 0.02, 0.08, at=(0, (i - 1) * _pw, 0), z0=TOP - 0.08) | bevel(top_rim, 0.02) for i in range(3)] + [box(0.1, 2 * TD - 0.12, 0.05, at=(sx * (HL - 0.38), 0, 0), z0=TOP - 0.12) for sx in [-1, 1]])
+table_top = union([box(2 * HL, _pw - 0.06, 0.08, at=(0, (i - 1) * _pw, 0), z0=TOP - 0.08) | bevel(top_rim, 0.02) for i in range(3)] + [box(0.1, 2 * TD - 0.12, 0.05, at=(sx * (HL - 0.38), 0, 0), z0=TOP - 0.12) for sx in [-1, 1]])
 table_bench_front = box(2 * HL, 2 * BD, 0.08, at=(0, -BO, 0), z0=BT - 0.08) | bevel(top_rim, 0.025)
 table_bench_back = box(2 * HL, 2 * BD, 0.08, at=(0, BO, 0), z0=BT - 0.08) | bevel(top_rim, 0.025)
 # Each end: two splayed legs, and one beam that carries both benches.
@@ -27,7 +30,7 @@ table_frame = union(_legs + _beams) | intersect(box(6, 6, TOP + 0.01, z0=-0.1))
 # ---- on it: a plate of melon, a jug of lemonade, two cups. Foot at z = 0.
 food_plate = cyl(0.21, 0.035, segs=20, at=(-0.42, 0, 0), z0=0) | bevel(top_rim, 0.012)
 _wedge = cyl(0.13, 0.055, segs=20, axis=y) | intersect(box(0.4, 0.4, 0.2, z0=0))
-_rind = cyl(0.152, 0.05, segs=20, axis=y) | cut(cyl(0.12, 0.2, segs=20, axis=y)) | intersect(box(0.4, 0.4, 0.2, z0=0))
+_rind = cyl(0.152, 0.05, segs=20, axis=y) | cut(cyl(0.13, 0.2, segs=20, axis=y)) | intersect(box(0.4, 0.4, 0.2, z0=0))
 food_melon = union([_wedge | rot(0, 0, a) | move(-0.42 + dx, dy, 0.03) for (a, dx, dy) in [(12, 0, -0.075), (-9, 0.01, 0.075)]])
 food_rind = union([_rind | rot(0, 0, a) | move(-0.42 + dx, dy, 0.031) for (a, dx, dy) in [(12, 0, -0.075), (-9, 0.01, 0.075)]])
 _jug = loft([(0, [(0.1 * cos(2 * pi * i / 18), 0.1 * sin(2 * pi * i / 18)) for i in range(18)]), (0.12, [(0.115 * cos(2 * pi * i / 18), 0.115 * sin(2 * pi * i / 18)) for i in range(18)]), (0.26, [(0.075 * cos(2 * pi * i / 18), 0.075 * sin(2 * pi * i / 18)) for i in range(18)]), (0.3, [(0.09 * cos(2 * pi * i / 18), 0.09 * sin(2 * pi * i / 18)) for i in range(18)])])
@@ -60,13 +63,14 @@ _body = union([cyl(0.085, 0.4, segs=14, z0=0.42)] + [box(0.13, 0.022, 0.13, at=(
 _nose = cone(0.115, 0.0, 0.2, segs=14, z0=0.8)
 _stick = cyl(0.018, 0.42, segs=8, z0=0.04)
 rockets_bodies = union([_body | move(px, py, pz) for (px, py, pz) in _at_a])
-rockets_bodies_blue = union([_body | move(px, py, pz) for (px, py, pz) in _at_b])
+rockets_bodies_blue = union([_body | rot(0, 0, 45) | move(px, py, pz) for (px, py, pz) in _at_b])
 rockets_noses = union([_nose | move(px, py, pz) for (px, py, pz) in _at_a + _at_b])
 rockets_sticks = union([_stick | move(px, py, pz) for (px, py, pz) in _at_a + _at_b])
 
 # ---- a striped rug, and a picnic basket to stand on its corner
-rug_cloth = box(2.3, 1.7, 0.09, z0=-0.07) | bevel(vertical, 0.12)
-rug_stripes = union([box(0.22, 1.5, 0.05, at=(x, 0, 0), z0=-0.02) for x in [-0.8, -0.27, 0.27, 0.8]])
+_stripe_at = [-0.8, -0.27, 0.27, 0.8]
+rug_cloth = box(2.3, 1.7, 0.09, z0=-0.07) | bevel(vertical, 0.12) | cut(union([box(0.22, 1.5, 0.2, at=(x, 0, 0), z0=-0.02) for x in _stripe_at]))
+rug_stripes = union([box(0.22, 1.5, 0.05, at=(x, 0, 0), z0=-0.02) for x in _stripe_at])
 basket_body = loft([(0, [(-0.22, -0.15), (0.22, -0.15), (0.22, 0.15), (-0.22, 0.15)]), (0.25, [(-0.27, -0.19), (0.27, -0.19), (0.27, 0.19), (-0.27, 0.19)])])
 basket_lid = box(0.6, 0.42, 0.05, z0=0.24) | bevel(top_rim, 0.02)
 basket_handle = cyl(0.21, 0.05, segs=22, axis=y, at=(0, 0, 0.27)) | cut(cyl(0.165, 0.2, segs=22, axis=y, at=(0, 0, 0.27))) | intersect(box(1, 1, 0.5, z0=0.27))
