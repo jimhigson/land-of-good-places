@@ -5,7 +5,8 @@ import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
 import { coloursOf } from '../../art/models/parachute';
-import { createParachutePack, type ParachutePackHandle } from '../../art/models/parachutePack';
+import type { ParachutePackHandle } from '../../art/models/parachutePack';
+import { PARACHUTE } from '../../world/balloon/parachutePart';
 import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
@@ -1338,8 +1339,11 @@ export class ParadeMember {
       return;
     }
     if (!this.chutePack) {
+      // Loaded, or there would be no jump to wear one for (`BalloonRide.canJumpOut`).
+      const kit = PARACHUTE.loaded;
+      if (!kit) return;
       const { height } = this.handle;
-      this.chutePack = createParachutePack(clamp(height / KID_HEIGHT, MIN_JETPACK_SCALE, 1), this.chuteColours[0]);
+      this.chutePack = kit.createParachutePack(clamp(height / KID_HEIGHT, MIN_JETPACK_SCALE, 1), this.chuteColours[0]);
       this.chutePack.root.position.set(0, height * 0.26, -height * 0.15);
       (this.creature?.body ?? this.root).add(this.chutePack.root);
     }

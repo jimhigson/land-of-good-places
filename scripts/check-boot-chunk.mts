@@ -126,6 +126,21 @@ const LAZY_MODULES = [
   'src/minigames/ferrisWheel/space.ts',
   'src/minigames/ferrisWheel/sparks.ts',
   'src/world/ferrisWheel/clouds.ts',
+  // The fireworks show, fetched as she nears the picnic area (`world/fireworks/show.ts`).
+  'src/world/fireworks/show.ts',
+  'src/world/fireworks/programme.ts',
+  'src/world/fireworks/shots.ts',
+  'src/world/fireworks/sounds.ts',
+  'src/world/fireworks/sparks.ts',
+  'src/world/fireworks/WatchingCrowd.ts',
+  // The parachute jump and its pack, fetched as she nears the balloon (`world/balloon/parachutePart.ts`).
+  'src/world/balloon/parachuteKit.ts',
+  'src/world/balloon/ParachuteJump.ts',
+  'src/world/balloon/herPack.ts',
+  'src/art/models/parachutePack.ts',
+  'src/art/assets/parachutePackGlb.ts',
+  // The slide's steps: their bytes only, fetched with the game (`art/models/slideSteps.ts`).
+  'src/art/assets/slideStepsGlb.ts',
   // The Land Hotel's inside, and the inside half of its kit (`world/interiors.ts`).
   'src/world/hotel/interior.ts',
   'src/world/hotel/dressing.ts',
