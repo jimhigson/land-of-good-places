@@ -13,7 +13,7 @@ import { nodFor, type Nod } from './nods';
 import { gather, solve, type Actor, type Shot, type Surroundings } from './shot';
 
 /**
- * **"Do you want to be my pet?"** (#1085) — the one scene of a pet being asked,
+ * **"Do you want to join my adventure?"** (#1085) — the one scene of a pet being asked,
  * wherever she met it:
  *
  * 1. **come**: she walks up to it, or it comes out to her; they turn to each
@@ -31,7 +31,7 @@ import { gather, solve, type Actor, type Shot, type Surroundings } from './shot'
 type Phase = 'come' | 'ask' | 'nod' | 'out' | 'card' | 'home' | 'over';
 
 /** What she says. */
-export const ASKING = 'Do you want to be my pet?';
+export const ASKING = 'Do you want to join my adventure?';
 
 /** The camera's way down, and its way back, seconds. */
 const DOWN = 1;
@@ -305,7 +305,7 @@ export class InviteScene {
     const shape = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps;
-      if (!physics.standingSpot(shape, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t, 0, { people: false })) return false;
+      if (!physics.standingSpot(shape, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t, 0, { people: false })) return false; // flat-ok: a point along a straight line
     }
     return true;
   }
@@ -416,7 +416,7 @@ export class InviteScene {
     return t >= 1;
   }
 
-  /** "Do you want to be my pet?", over her head, until it has nodded. */
+  /** "Do you want to join my adventure?", over her head, until it has nodded. */
   private speak(): void {
     const saying = this.phaseNow === 'ask' || this.phaseNow === 'nod';
     this.bubble.setText(saying ? ASKING : null);

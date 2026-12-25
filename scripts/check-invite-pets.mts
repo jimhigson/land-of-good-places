@@ -1,7 +1,7 @@
 /**
  * **`check:invite-pets` — every way she gets a pet asks it to join her** (#1085),
- * in a real browser. Jim, 25 Dec 2026: *"the player asks them 'do you want to be
- * my pet?' Then they nod. In this the camera should move down to show them both
+ * in a real browser. Jim, 25 Dec 2026: *"the player asks them
+ * ['Do you want to join my adventure?'] Then they nod. In this the camera should move down to show them both
  * from the side, and be non-interactive while this is playing."*
  *
  * Each source (`/invite?ask=`) on its own fresh profile, with a different device
@@ -11,7 +11,8 @@
  * 2. from the question to the end of the nod **both of them are wholly in the
  *    picture** and most of each is really seen: rays from the camera, against
  *    everything drawn, not the scene's own reckoning (`shot.ts`);
- * 3. the camera is low and to their side, and the pet's head or body really goes down;
+ * 3. the camera is **down at their height and to their side**, **both faces** are seen (the
+ *    front of each head, by rays), and the pet's head or body really goes down;
  * 4. **nothing pressed does anything**: she does not move, no book, map, menu or
  *    game opens, and nothing pressed happens afterwards either;
  * 5. it ends with that pet in her line, once, and her own zoom back.
@@ -25,7 +26,8 @@
  * Proved red on seed 5, 25 Dec 2026, a mutation at a time:
  * - `input.swallow()` out of `Game.tick`: she walks 15.05 m, and the park pauses;
  * - `uiRoot.inert` out of it: the C key opens the Cute-o-dex over the scene;
- * - `PITCHES = [62]` in `shot.ts`: the camera looks 62 degrees down;
+ * - `PITCHES = [62]` in `shot.ts`: the camera is 3.3 m over her head;
+ * - `OPEN` turned about, so both look away from it: 0 of 3 places on either face;
  * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;
  * - `this.nod(…)` out of `scene.ts`: the puff dips 0.009 m;
  * - the arriving pet left out of `savedGame()`: closed halfway, it is not hers.
@@ -43,6 +45,11 @@ const BOOT_TIMEOUT_MS = 240_000;
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
 const SEEN = 0.7;
+/** Jim's own words, 25 Dec 2026. */
+const ASKED = 'Do you want to join my adventure?';
+/** At their height: no steeper than this, degrees, nor this far over the top of her head, metres. */
+const LOW = 25;
+const OVER_HER = 0.8;
 const SEEN_AFLOAT = 0.45;
 
 type Device = 'keys' | 'pad' | 'mouse' | 'touch';
@@ -72,10 +79,18 @@ interface Record {
   readonly seconds: number;
   /** The furthest either went past the picture's edge while she asks and it nods, as a share of half of it. */
   readonly past: number;
+  /** What she says, and how far that is past the edge, the same way. */
+  readonly said: string;
+  readonly saidPast: number;
   /** The least of each that was seen, asked once a beat. */
   readonly herSeen: number;
   readonly petSeen: number;
   readonly pitch: number;
+  /** How far the camera is over the top of her head, metres: below 0 is under it. */
+  readonly over: number;
+  /** The least of each face seen, of three places up the front of it. */
+  readonly herFace: number;
+  readonly petFace: number;
   /** How square on it is: 0 straight along the two of them, 1 from the side. */
   readonly side: number;
   /** The most any part of the pet went down as it nodded, metres. */
@@ -92,7 +107,7 @@ async function watch(page: Page): Promise<void> {
     const g = (globalThis as any).game;
     const scene = g.engine.scene;
     const V = g.player.position.constructor;
-    const note = { beats: [] as string[], seconds: 0, past: -9, herSeen: 1, petSeen: 1, pitch: 0, side: 1, nod: 0, strayed: 0, opened: [] as string[] };
+    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[] };
     (globalThis as any).inviteNote = note;
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
@@ -144,6 +159,26 @@ async function watch(page: Page): Promise<void> {
       }
       return met === 0 ? 0 : first / met;
     };
+    /** How many of three places up the front of a head the camera has a clear line to. */
+    const faceSeen = (meshes: any[], head: any, all: any[], heights: number[]): number => {
+      const forward = new V().setFromMatrixColumn(head.matrixWorld, 2).normalize();
+      const up = new V().setFromMatrixColumn(head.matrixWorld, 1).normalize();
+      const at = new V().setFromMatrixPosition(head.matrixWorld);
+      const eye = new V().setFromMatrixPosition(g.camera.camera.matrixWorld);
+      let clear = 0;
+      for (const height of heights) {
+        const middle = at.clone().addScaledVector(up, height);
+        // In from in front of it, to the skin; then from the camera to there.
+        raycaster.set(middle.clone().addScaledVector(forward, 3), forward.clone().negate());
+        const skin = raycaster.intersectObjects(meshes, false)[0]?.point;
+        if (!skin) continue;
+        raycaster.set(eye, skin.clone().sub(eye).normalize());
+        raycaster.far = eye.distanceTo(skin) - 0.05;
+        if (raycaster.intersectObjects(all, false).length === 0) clear += 1;
+        raycaster.far = Infinity;
+      }
+      return clear;
+    };
     const invites = g.invites;
     const update = invites.update.bind(invites);
     let looked = '';
@@ -173,6 +208,17 @@ async function watch(page: Page): Promise<void> {
         point.project(g.camera.camera);
         note.past = Math.max(note.past, Math.abs(point.x) - 1, Math.abs(point.y) - 1);
       }
+      const { sprite } = playing.bubble;
+      note.said = playing.bubble.currentText ?? '';
+      const middle = new V().setFromMatrixPosition(sprite.matrixWorld);
+      const size = new V().setFromMatrixScale(sprite.matrixWorld);
+      for (const [x, y] of [[-1, -1], [1, 1]]) {
+        const corner = middle.clone();
+        corner.addScaledVector(new V().setFromMatrixColumn(g.camera.camera.matrixWorld, 0), (x! * size.x) / 2);
+        corner.addScaledVector(new V().setFromMatrixColumn(g.camera.camera.matrixWorld, 1), (y! * size.y) / 2);
+        corner.project(g.camera.camera);
+        note.saidPast = Math.max(note.saidPast, Math.abs(corner.x) - 1, Math.abs(corner.y) - 1);
+      }
       // How far any part of it dips: a head on a neck, or the whole of one that is all head.
       const parts = pet.map((mesh) => (mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox)).getCenter(new V()).applyMatrix4(mesh.matrixWorld).y);
       if (phase === 'ask') level = parts;
@@ -182,7 +228,15 @@ async function watch(page: Page): Promise<void> {
       const all = drawnThings();
       note.herSeen = Math.min(note.herSeen, seen(her, all));
       note.petSeen = Math.min(note.petSeen, seen(pet, all));
+      const { handle } = playing.guest;
+      const tall = handle.height;
+      // Up from the neck, or from the feet of one that is all head.
+      const petHead = handle.head ?? handle.body;
+      const from0 = new V().setFromMatrixPosition(petHead.matrixWorld).distanceTo(new V().setFromMatrixPosition(playing.pet.matrixWorld));
+      note.herFace = Math.min(note.herFace, faceSeen(her, g.player.model.head, all, [0.25, 0.4, 0.55]));
+      note.petFace = Math.min(note.petFace, faceSeen(pet, petHead, all, [0.35, 0.45, 0.55].map((share) => Math.max(0.05, share * tall - from0 * 0.6))));
       const { eye, pitchDegrees } = playing.picture;
+      note.over = eye.y - g.player.position.y - g.player.topHeight;
       note.pitch = pitchDegrees;
       const line = from.setFromMatrixPosition(playing.pet.matrixWorld).sub(g.player.position);
       const out = eye.clone().sub(g.player.position).addScaledVector(line, -0.5);
@@ -304,16 +358,16 @@ try {
     }
     const zoom = await page.evaluate(() => (globalThis as any).game.invites.playing?.zoomBefore ?? null);
     let go = 0;
-    let shot = false;
+    const shots = new Set<string>();
     const until = Date.now() + 90_000;
     let now = await state(page);
     while (now.holds && Date.now() < until) {
       await hammer(page, device, go, width, height);
       go += 1;
       now = await state(page);
-      if (now.phase === 'nod' && !shot) {
-        shot = true;
-        await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}.png` });
+      if (now.phase && ['ask', 'nod', 'out'].includes(now.phase) && !shots.has(now.phase)) {
+        shots.add(now.phase);
+        await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}-${now.phase}.png` });
       }
     }
     // Its card, if it has one, put away the way she would; then nothing left to happen.
@@ -336,10 +390,14 @@ try {
     if (!/^come ask nod( out)? card home$/.test(order)) bad.push(`its beats were "${order}"`);
     if (note.seconds > LONGEST) bad.push(`it took ${note.seconds.toFixed(1)} s, over ${LONGEST}`);
     if (note.past > 0) bad.push(`one of them is ${(note.past * 50).toFixed(0)}% of the picture past its edge`);
+    if (note.said !== ASKED) bad.push(`she says "${note.said}"`);
+    if (note.saidPast > 0) bad.push(`what she says is ${(note.saidPast * 50).toFixed(0)}% of the picture past its edge`);
     if (note.herSeen < SEEN) bad.push(`only ${(note.herSeen * 100).toFixed(0)}% of her is seen`);
     const least = source.ask === 'axolotl' ? SEEN_AFLOAT : SEEN;
     if (note.petSeen < least) bad.push(`only ${(note.petSeen * 100).toFixed(0)}% of the pet is seen`);
-    if (note.pitch > 35) bad.push(`the camera looks ${note.pitch.toFixed(0)} degrees down: not low`);
+    if (note.pitch > LOW || note.over > OVER_HER) bad.push(`the camera is ${note.over.toFixed(1)} m over her head, looking ${note.pitch.toFixed(0)} degrees down: not at their height`);
+    if (note.herFace < 2) bad.push(`her face is not seen (${note.herFace} of 3 places on it)`);
+    if (note.petFace < 2) bad.push(`the pet's face is not seen (${note.petFace} of 3 places on it)`);
     if (note.side < 0.25) bad.push(`it is not seen from the side (${note.side.toFixed(2)})`);
     if (!(note.nod > 0.02)) bad.push(`it never nodded (${note.nod.toFixed(3)} m)`);
     if (go < 5) bad.push(`only ${go} presses while it played: that input does nothing is not measured`);
@@ -358,7 +416,7 @@ try {
     if (bad.length === 0) {
       console.log(
         `  ok   ${what}: ${note.seconds.toFixed(1)} s, ${go} presses ignored, her ${(note.herSeen * 100).toFixed(0)}% and it ${(note.petSeen * 100).toFixed(0)}% seen, ` +
-          `${(-note.past * 50).toFixed(0)}% inside the edge, ${note.pitch.toFixed(0)} degrees down, nodded ${note.nod.toFixed(2)} m, in her line`,
+          `${(-note.past * 50).toFixed(0)}% inside the edge, ${note.pitch.toFixed(0)} degrees down, faces ${note.herFace} and ${note.petFace} of 3, nodded ${note.nod.toFixed(2)} m, in her line`,
       );
     }
     await context.close();

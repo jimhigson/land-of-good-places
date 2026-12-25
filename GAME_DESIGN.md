@@ -1144,7 +1144,8 @@ Change 'collect' to 'invite to join'."*
 
 Every pet is asked the same way, wherever it is: the castle roof, the arcade, the
 fountain, the castle's stalls and the Reptile House Nursery. She walks up, they
-face each other, she asks, and it always nods yes. Nothing runs away and nothing
+face each other, she asks, and it always nods yes. What she asks is Jim's second
+wording, the same day: *"Do you want to join my adventure?"* Nothing runs away and nothing
 is grabbed or trapped. It takes about four seconds, and nothing she presses does
 anything until it is over. Toys, keychains and eggs are still collected.
 

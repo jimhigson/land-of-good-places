@@ -60,7 +60,7 @@ const TRIANGLES_A_LOOK = 4000;
 
 /** Round from square on, degrees; how steeply down, degrees; how far off, metres. In the order they are liked. */
 const SWINGS = [0, 14, -14, 28, -28, 42, -42] as const;
-const PITCHES = [9, 15, 24, 34, 46] as const;
+const PITCHES = [9, 15, 22] as const;
 const DISTANCES = [5.2, 4.2, 6.4, 3.4] as const;
 /** The least clear air round the camera, metres. */
 const EYE_CLEAR = 0.35;
@@ -69,7 +69,13 @@ const MARGIN = 0.07;
 /** Air over their heads for what she says, metres. */
 const HEADROOM = 0.75;
 /** How far to each side of the middle nothing should stand close to the camera, metres. */
-const AIR_BESIDE = 1.7;
+const AIR_BESIDE = [1.7, 2.7];
+/**
+ * A room is built to be looked into from the way the game always looks: its
+ * drawn walls are across from there, and its other edges are open. The more a
+ * view is swung from that way, the more of the open edge is behind them.
+ */
+const BACKDROP = 0.16;
 /** How many clear views are looked at for one with nothing close beside them. */
 const SECOND_LOOKS = 30;
 
@@ -264,6 +270,7 @@ export function* solve(camera: IsoCamera, around: Surroundings, people: readonly
   const bounds = playBoundsAt(her.at.x, her.at.z);
   const points = [...outline(her, up, HEADROOM), ...outline(pet, up, 0.1)];
 
+  const indoors = !isOutdoors(her.at.x, her.at.z);
   const tries: { eye: Vector3; cost: number }[] = [];
   for (const side of [1, -1]) {
     for (const swing of SWINGS) {
@@ -280,7 +287,7 @@ export function* solve(camera: IsoCamera, around: Surroundings, people: readonly
           const swung = Math.abs(((((yaw - yawNow) % 360) + 540) % 360) - 180);
           // Out through a wall whose back is not drawn is a view, but not the first choice.
           const outside = !isOutdoors(eye.x, eye.z) && !bounds.contains(eye.x, eye.z) ? 30 : 0;
-          tries.push({ eye, cost: Math.abs(swing) * 0.45 + (pitch - PITCHES[0]) * 0.7 + far * 5 + swung * 0.05 + outside });
+          tries.push({ eye, cost: Math.abs(swing) * 0.45 + (pitch - PITCHES[0]) * 0.7 + far * 5 + swung * (indoors ? BACKDROP : 0.05) + outside });
         }
       }
     }
@@ -290,7 +297,7 @@ export function* solve(camera: IsoCamera, around: Surroundings, people: readonly
 
   const targets = [...lookedAt(her, across, up), ...lookedAt(pet, across, up)];
   // The air at each side of them, which a post close to the camera would fill.
-  const air = [1, -1].flatMap((side) => [0.3, 0.8].map((share) => middle.clone().addScaledVector(across, side * AIR_BESIDE).addScaledVector(up, top * share)));
+  const air = AIR_BESIDE.flatMap((out) => [out, -out]).flatMap((out) => [0.3, 0.8].map((share) => middle.clone().addScaledVector(across, out).addScaledVector(up, top * share)));
   let best: { eye: Vector3; seen: number; zoom: number } | null = null;
   let clearest = Infinity;
   let since = 0;
