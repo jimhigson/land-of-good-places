@@ -356,6 +356,12 @@ export class RideLift extends Lift<RideLiftStop> {
     this.toWorld(x, stop.y, z, guest.at);
   }
 
+  /** Is a world point inside the shaft, or within `margin` of it? */
+  encloses(point: Vector3, margin: number): boolean {
+    const at = this.root.worldToLocal(_local.copy(point));
+    return Math.abs(at.x) < RIDE_LIFT_HALF_WIDTH + margin && Math.abs(at.z) < RIDE_LIFT_HALF_DEPTH + margin && at.y > -margin && at.y < this.model.top + margin; // flat-ok: the lift's own frame, up its shaft
+  }
+
   /** A lift that only brings people down (`RideLiftSite.boardAt`): the Skyride's way out is not called from the ground. */
   get downOnly(): boolean {
     return this.site.boardAt !== undefined;
@@ -376,7 +382,7 @@ export class RideLift extends Lift<RideLiftStop> {
         standX: stand.x,
         standY: stand.y,
         standZ: stand.z,
-        actions: () => pressAction('Call the lift', () => this.call()),
+        actions: () => pressAction('Call the lift', () => this.call(), 'lift'),
       };
     });
   }

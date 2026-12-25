@@ -47,6 +47,7 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { pressAction, type InteractZone } from '../interact';
+import type { ModelThing } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROW_PITCH, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
@@ -154,6 +155,19 @@ const CAR_PAINT: readonly CruiserCarPaint[] = [
   { tub: PALETTE.leafDeep, seats: PALETTE.markerPink },
   { tub: ART.jumperRed },
 ];
+
+/**
+ * **The Skyride's chip is a picture of its car** (`ui/thingIcon.ts`): the
+ * first car's paint, from the very model every car on the line is built from.
+ */
+const SKYRIDE_CAR_THING: ModelThing = {
+  kind: 'model',
+  id: 'ride:skyride:car',
+  build: () => {
+    const model = CRUISER_CAR_MODEL.loaded;
+    return model ? { root: model.createCruiserCar(CAR_PAINT[0]), height: 1 } : null;
+  },
+};
 /**
  * **How many cars run on the loop at once**: one per colour in
  * {@link CAR_PAINT}. They run in block sections, as a real coaster's do: one
@@ -1053,7 +1067,7 @@ export class Coaster implements GameSystem {
         selectRank: 1,
         verb: 'Ride',
         highlight: highlightObject(car.train),
-        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), '\u{1F6A0}'),
+        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), 'lift', SKYRIDE_CAR_THING),
       },
     ];
   }

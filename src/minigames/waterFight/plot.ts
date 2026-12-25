@@ -10,6 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { buildWaterGun, waterGunMaterials } from './waterGun';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
 import { bendOntoSphere } from '../../world/geo/warp';
@@ -106,12 +107,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     hedge: toonMaterial(PALETTE.leafMid),
     hedgeLight: toonMaterial(PALETTE.leafLight),
     pipe: toonMaterial(PALETTE.markerMint),
-    gunBody: toonMaterial(PALETTE.markerPink),
-    gunTank: toonMaterial(PALETTE.waterTop),
-    gunTrim: toonMaterial(PALETTE.blossomWhite),
     post: toonMaterial(PALETTE.wood),
     board: toonMaterial(PALETTE.woodLight),
   };
+  const gunMaterials = waterGunMaterials();
 
   /**
    * Local height of the ground under a plot-local point.
@@ -318,21 +317,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     gun.rotation.x = -1.05;
     gun.rotation.z = rng.range(-0.18, 0.18);
     root.add(gun);
-
-    const housing = solid(new Mesh(new RoundedBoxGeometry(0.26, 0.3, 0.9, 4, 0.1), materials.gunBody));
-    gun.add(housing);
-    addOutline(housing, 0.016);
-
-    const barrel = solid(new Mesh(new CylinderGeometry(0.09, 0.1, 0.45, 10), materials.gunTrim));
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.z = 0.62;
-    gun.add(barrel);
-
-    const tank = decal(new Mesh(new CylinderGeometry(0.16, 0.16, 0.55, 12), materials.gunTank));
-    tank.rotation.x = Math.PI / 2;
-    tank.position.y = 0.26;
-    gun.add(tank);
-    rackParts.push(housing, barrel, tank);
+    // The gun itself is `waterGun.ts`'s, the one the stall's chip pictures.
+    rackParts.push(...buildWaterGun(gun, gunMaterials));
   }
   physics.solid(rackParts, 'hull', 'water gun rack');
 

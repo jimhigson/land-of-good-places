@@ -2,6 +2,7 @@ import { Group, Object3D, Vector3 } from 'three';
 import { CIRCULAR_PARK_AREA, PARK_BOUNDARY } from '../../world/boundary';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
+import { isChristmas } from '../../core/season';
 import { CHILD_FOOTPRINT, KID_SKIN_TONES } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
 import {
@@ -1498,7 +1499,8 @@ export class NpcSystem implements GameSystem {
     this.group.add(model.root);
     this.individualModels.push(model);
 
-    if (pinned.hat) {
+    // In December she has a Santa hat on already, as every kid does (`createKid`).
+    if (pinned.hat && !isChristmas()) {
       // The same attachment `entities/WornHat.ts` gives the player, minus
       // the reactive machinery: a pinned kid's hat is chosen once and never
       // taken off, so there is nothing to subscribe to.

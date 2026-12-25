@@ -1,3 +1,5 @@
+import type { IconName } from '../../core/icons';
+
 /**
  * **What she wins from the claw machine (#825)** — the one place that says.
  *
@@ -13,7 +15,7 @@ export interface ClawPrize {
   /** What the reveal says she has won: "You won {name}!". */
   readonly name: string;
   /** The picture that rises out of the capsule. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** Hands it over. Called once, the moment the capsule opens. */
   grant(): void;
 }
@@ -22,7 +24,7 @@ export interface ClawPrize {
 export function clawPrize(_capsule: number): ClawPrize {
   return {
     name: 'a shiny star',
-    glyph: '⭐',
+    glyph: 'star',
     // Placeholder: nothing is saved until Jim says what the prize is.
     grant: () => undefined,
   };

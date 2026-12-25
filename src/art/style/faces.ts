@@ -11,6 +11,7 @@ import { PALETTE } from '../../core/palette';
 import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
+import type { IconName } from '../../core/icons';
 
 /**
  * Faces are PAINTED, not built.
@@ -976,16 +977,16 @@ export const FACE_PAINT_DESIGNS: readonly FacePaintDesign[] = [
 ];
 
 /** Label + glyph for the picker panel and the "wearing" chip. */
-export const FACE_PAINT_INFO: Record<FacePaintDesign, { label: string; glyph: string }> = {
-  tiger: { label: 'Tiger', glyph: '🐯' },
-  butterfly: { label: 'Butterfly', glyph: '🦋' },
-  catWhiskers: { label: 'Kitty', glyph: '🐱' },
-  unicorn: { label: 'Unicorn', glyph: '🦄' },
-  spiderWeb: { label: 'Spider Web', glyph: '🕸️' },
-  rainbowCheeks: { label: 'Rainbow', glyph: '🌈' },
-  flowerCheeks: { label: 'Flower Garden', glyph: '🌸' },
-  starEye: { label: 'Star and Moon', glyph: '🌙' },
-  ripikaCheeks: { label: 'RiPika', glyph: '💛' },
+export const FACE_PAINT_INFO: Record<FacePaintDesign, { label: string; glyph: IconName }> = {
+  tiger: { label: 'Tiger', glyph: 'paw' },
+  butterfly: { label: 'Butterfly', glyph: 'flower' },
+  catWhiskers: { label: 'Kitty', glyph: 'paw' },
+  unicorn: { label: 'Unicorn', glyph: 'star' },
+  spiderWeb: { label: 'Spider Web', glyph: 'sparkle' },
+  rainbowCheeks: { label: 'Rainbow', glyph: 'rainbow' },
+  flowerCheeks: { label: 'Flower Garden', glyph: 'flower' },
+  starEye: { label: 'Star and Moon', glyph: 'moon' },
+  ripikaCheeks: { label: 'RiPika', glyph: 'heart' },
 };
 
 /**

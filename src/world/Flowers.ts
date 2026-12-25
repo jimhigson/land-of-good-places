@@ -442,7 +442,7 @@ export class Flowers implements GameSystem {
           // before this runs, so there is no second proximity test to disagree
           // with the chip — see `world/InteractRouter.ts`.
           () => this.pickByIndex(i),
-          '🌼',
+          'flower',
           'Pick the flower!',
           // This flower, in its own colour, as the Cute-o-dex draws it (`ui/thingIcon.ts`).
           () => ({ kind: 'flower', colour: FLOWER_COLOURS[this.colourIndex[i] ?? 0] ?? 'yellow' }),

@@ -1,5 +1,6 @@
 import type { LayoutSection, Rect } from './dexShelfLayout';
 import { PLATE_LINE } from './dexShelfLayout';
+import { CANVAS_ICON_PX, iconImage, type IconName } from '../core/icons';
 
 /**
  * **The Cute-o-dex shelf's words, painted** — each section's heading, every
@@ -49,7 +50,7 @@ export interface PaintSection {
   readonly title: string;
   /** The heading's picture, drawn (a thing's own icon) — or `null` for {@link glyph}. */
   readonly picture: CanvasImageSource | null;
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly tally: string | null;
   readonly cubbies: readonly PaintCubby[];
 }
@@ -282,9 +283,9 @@ function paintHeading(
     ctx.arc(cx, middle, r - unit * STAR_RING, 0, Math.PI * 2);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.font = textFont(style, 1.3);
-    ctx.textAlign = 'center';
-    ctx.fillText('⭐', cx, middle);
+    const starPx = unit * 1.3;
+    const starPicture = iconImage('star', CANVAS_ICON_PX);
+    if (starPicture) ctx.drawImage(starPicture, cx - starPx / 2, middle - starPx / 2, starPx, starPx);
     right = x + (star.x - rect.x) - unit * 0.5;
   }
   const icon = unit * 1.3;
@@ -292,10 +293,9 @@ function paintHeading(
   if (section.picture) {
     ctx.drawImage(section.picture, left, middle - icon / 2, icon, icon);
   } else {
-    ctx.font = textFont(style, icon / unit);
-    ctx.fillStyle = css(SHELF_COLOURS.ink);
-    ctx.textAlign = 'left';
-    ctx.fillText(section.glyph, left, middle);
+    // The heading's own drawing (`core/icons.ts`); warmed before the shelf opens.
+    const drawing = iconImage(section.glyph, CANVAS_ICON_PX);
+    if (drawing) ctx.drawImage(drawing, left, middle - icon / 2, icon, icon);
   }
   left += icon + unit * 0.5;
   ctx.font = plateFont(style);
@@ -367,21 +367,22 @@ function paintBadge(
 }
 
 /**
- * A secret's emoji, painted for its cubby: the deed has no model, so its emoji
- * stands in the space — as a silhouette until it is done, the emoji with every
+ * A secret's drawing, painted for its cubby: the deed has no model, so a drawing
+ * stands in the space — as a silhouette until it is done, the drawing with every
  * colour crushed out of it (`.dex-icon--hidden` did this with a CSS filter).
  */
-export function paintEmoji(emoji: string, sizePx: number, dpr: number, hidden: boolean, family: string): HTMLCanvasElement {
+export function paintEmoji(icon: IconName, sizePx: number, dpr: number, hidden: boolean): HTMLCanvasElement {
   const side = Math.ceil(sizePx * 1.3 * dpr);
   const canvas = document.createElement('canvas');
   canvas.width = side;
   canvas.height = side;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
-  ctx.font = `${sizePx * dpr}px ${family}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(emoji, side / 2, side / 2 + sizePx * dpr * 0.04);
+  const drawing = iconImage(icon, CANVAS_ICON_PX);
+  if (drawing) {
+    const px = sizePx * dpr;
+    ctx.drawImage(drawing, (side - px) / 2, (side - px) / 2, px, px);
+  }
   if (hidden) {
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';

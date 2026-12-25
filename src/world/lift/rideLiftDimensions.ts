@@ -20,7 +20,7 @@
  * post each side, and no more. The Skyride's track bends towards its entry
  * lift on some parks: 3 m wide, the shaft stood in the car's way on seeds 3, 6
  * and 10. At this the least gap to the car on the sixteen checked-in parks is
- * 0.27 m (seed 3), over the 0.2 m the deck itself keeps (`STATION_CART_GAP`).
+ * 0.26 m (seed 3), over the 0.2 m the deck itself keeps (`STATION_CART_GAP`).
  */
 export const RIDE_LIFT_HALF_WIDTH = 1.1;
 

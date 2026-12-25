@@ -36,11 +36,13 @@ import type { Player, RideHolder } from '../../../entities/Player';
 import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
+import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
 import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitles';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
+import { discoverSecret } from '../../../state';
 import { createAxolotlShow } from './axolotlShow';
 import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
@@ -412,6 +414,15 @@ export function petRowOffsets(radii: readonly number[]): number[] {
   return offsets.map((offset) => offset - middle);
 }
 
+
+/** The Watch TV chip is a picture of the telly itself (`ui/thingIcon.ts`), as `tvSet.ts` builds it. */
+const TV_THING: ModelThing = {
+  kind: 'model',
+  id: 'hotel:tv',
+  build: () => ({ root: createBigTv().root }),
+  view: { yaw: 0.3, pitch: 0.1 },
+};
+
 export class SuiteTv {
   /** Her comfy view of the screen. */
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
@@ -578,7 +589,7 @@ export class SuiteTv {
         actions: () =>
           this.seated || this.player?.riding
             ? []
-            : [{ id: 'primary', label: 'Watch TV', glyph: '📺', run: () => this.sitDown(false) }],
+            : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: () => this.sitDown(false) }],
       },
     ];
   }
@@ -612,6 +623,7 @@ export class SuiteTv {
     this.arrived = false;
     this.toCorner = 0;
     this.show(this.channel).rewind();
+    this.seekForTesting();
     this.setOn(true);
     player.model.leftArm.add(this.remoteHandle().root);
     this.onWatch?.({
@@ -663,6 +675,18 @@ export class SuiteTv {
       player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });
     }
     this.onWatch?.(null);
+  }
+
+  /**
+   * **A test link** (`/hotel-tv?filmEnd=8`): the film starts that many seconds
+   * from its end, so the ending can be seen without sitting through it all.
+   * Nothing a child can reach; the watch still has to be played out.
+   */
+  private seekForTesting(): void {
+    const left = new URLSearchParams(window.location.search).get('filmEnd');
+    if (left === null) return;
+    const seconds = Number(left === '' ? 8 : left);
+    if (Number.isFinite(seconds)) this.show(this.channel).seekToEnd?.(seconds);
   }
 
   /** Changes over to `id`, from the start of its loop. */
@@ -731,6 +755,8 @@ export class SuiteTv {
     }
     const show = this.show(this.channel);
     show.advance(dt);
+    // One whole showing, start to end, is a deed (`secret.axolotlFilm`).
+    if (show.takeFinished?.() === true && this.channel === 'axolotls') discoverSecret('secret.axolotlFilm');
     this.sincePicture += dt;
     if (this.warmShows.has(this.channel)) this.glow = Math.min(1, this.glow + dt / WARM_UP_SECONDS);
     this.screenMaterial.uniforms.glow!.value = this.glow;

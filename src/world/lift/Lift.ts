@@ -35,7 +35,7 @@ import { liftDoorOpenness, LIFT_COMING_SECONDS, LIFT_STEP_SECONDS, smoothstep01,
 export interface LiftStop {
   /** "Ground floor", "The roof", "Skyride platform". */
   readonly name: string;
-  /** What the round button says. */
+  /** What the round button says ({@link Lift.buttonFace}). */
   readonly glyph: string;
 }
 
@@ -105,6 +105,11 @@ export abstract class Lift<S extends LiftStop> implements LiftPanelSource {
 
   // ------------------------------------------------- what each lift says
 
+  /** What a stop's round button shows: its letter or number, or a drawing where a lift has one for it. */
+  protected buttonFace(stop: S): Pick<FloorInfo, 'glyph' | 'icon'> {
+    return { glyph: stop.glyph };
+  }
+
   /** The stop she is at, or in the car at — null when she is nowhere near this lift. */
   protected abstract here(): S | null;
   /** Is she standing where the call button is offered, at `here`? */
@@ -152,7 +157,7 @@ export abstract class Lift<S extends LiftStop> implements LiftPanelSource {
     const list: FloorInfo[] = [];
     for (let index = this.stops.length - 1; index >= 0; index -= 1) {
       const stop = this.stops[index]!;
-      list.push({ index, name: stop.name, glyph: stop.glyph, here: stop === here, reachable: this.phase === 'aboard' });
+      list.push({ index, name: stop.name, ...this.buttonFace(stop), here: stop === here, reachable: this.phase === 'aboard' });
     }
     return list;
   }

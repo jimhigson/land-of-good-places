@@ -1,6 +1,7 @@
 import whatsnewData from '../../whatsnew.json';
 import { gameStore } from '../state';
 import { saveFlags } from '../state/flags';
+import { iconNameOr, iconSvg } from '../core/icons';
 
 /**
  * The "what's new" welcome panel.
@@ -27,7 +28,8 @@ import { saveFlags } from '../state/flags';
 
 export interface WhatsNewEntry {
   readonly id: number;
-  readonly emoji: string;
+  /** A drawing from `core/icons.ts`. */
+  readonly icon: string;
   readonly title: string;
   readonly line: string;
 }
@@ -65,7 +67,7 @@ export class WhatsNew {
 
     const glyph = document.createElement('span');
     glyph.className = 'shop-glyph';
-    glyph.textContent = '✨';
+    glyph.innerHTML = iconSvg('sparkle');
 
     const titles = document.createElement('div');
     titles.className = 'shop-titles';
@@ -83,7 +85,7 @@ export class WhatsNew {
     this.okButton = document.createElement('button');
     this.okButton.type = 'button';
     this.okButton.className = 'shop-buy whatsnew-ok';
-    this.okButton.innerHTML = '<span class="emoji">👍</span><span>OK, let’s go!</span>';
+    this.okButton.innerHTML = `<span class="emoji">${iconSvg('ok')}</span><span>OK, let’s go!</span>`;
     this.okButton.addEventListener('click', () => {
       this.okButton.blur();
       this.close();
@@ -157,7 +159,7 @@ export class WhatsNew {
     }
 
     if (unseen.length > 0) {
-      this.show('✨ While you were away…', 'The park grew a little!', unseen);
+      this.show('While you were away…', 'The park grew a little!', unseen);
     }
     // Nothing unseen: say nothing, show nothing. Most loads end here.
   }
@@ -184,7 +186,7 @@ export class WhatsNew {
     const row = document.createElement('div');
     row.className = 'whatsnew-row';
     row.innerHTML =
-      `<span class="row-icon">${escapeHtml(entry.emoji)}</span>` +
+      `<span class="row-icon">${iconSvg(iconNameOr(entry.icon))}</span>` +
       '<span class="row-text">' +
       `<span class="row-name">${escapeHtml(entry.title)}</span>` +
       `<span class="row-blurb">${escapeHtml(entry.line)}</span>` +

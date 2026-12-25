@@ -206,7 +206,9 @@ export function createRideLift(rise: number): RideLiftModel {
     for (const sx of [-1, 1]) {
       const a = sx * door;
       const b = sx * jambX1;
-      add(box(frameMaterial, Math.min(a, b), Math.max(a, b), sill, sill + RIDE_LIFT_DOOR_HEIGHT, z0, z1));
+      // The bottom door's run down onto the plinth, like the posts: ending at the
+      // floor put their feet in the plane of a path's kerb (`check:coplanar`, seed 4).
+      add(box(frameMaterial, Math.min(a, b), Math.max(a, b), sill > 0 ? sill : PLINTH_TOP, sill + RIDE_LIFT_DOOR_HEIGHT, z0, z1));
     }
     add(box(frameMaterial, -jambX1, jambX1, sill + RIDE_LIFT_DOOR_HEIGHT, sill + RIDE_LIFT_DOOR_HEIGHT + 0.3, z0, z1));
     const g0 = sz * faceZ - GLASS / 2 + sz * 0.005;

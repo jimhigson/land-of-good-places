@@ -23,6 +23,7 @@ import {
   TOILET_STAND_X,
   TOILET_STAND_Z,
 } from './layout';
+import type { ModelThing } from '../../ui/thingIcon';
 
 /**
  * The cute toilets, on deck one.
@@ -520,6 +521,17 @@ export function basinParts(): readonly PropPart[] {
 export function privacyRoofSpan(roofY = ROOF_Y): { readonly base: number; readonly top: number } {
   return { base: roofY, top: roofY + ROOF_PANEL_Y + ROOF_PANEL_THICKNESS / 2 };
 }
+
+/**
+ * **A toilet's chip is a picture of the pan** (`ui/thingIcon.ts`) — the very
+ * {@link buildPan} the castle's and the hotel's are built with.
+ */
+export const TOILET_THING: ModelThing = {
+  kind: 'model',
+  id: 'toilet:pan',
+  build: () => ({ root: buildPan(0, 0).group }),
+  view: { yaw: 0.5, pitch: 0.3 },
+};
 
 export function buildPan(x: number, z: number): PanParts {
   const group = new Group();

@@ -1,10 +1,12 @@
-import { Group, Vector3, type BufferAttribute, type Mesh, type MeshToonMaterial, type Texture } from 'three';
+import { Box3, Group, Vector3, type BufferAttribute, type Mesh, type MeshToonMaterial, type Texture } from 'three';
 import { PALETTE } from '../../core/palette';
+import { isChristmas } from '../../core/season';
 import { toonMaterial } from '../style/materials';
 import { dropHiddenOutlineFaces } from '../style/outlineHiddenFaces';
 import { visibleBounds, visiblePoints, visibleReachXZ } from '../style/measure';
 import type { AssetHandle, CreatureHandle } from '../style/asset';
 import type { Expression } from '../style/faces';
+import { createSantaHat } from './santaHat';
 import { LIBRARY_GLB_STYLES, libraryKitMesh } from './libraryAssets';
 import { kitBounds, libraryPart } from './libraryKit';
 // The owl, the dragon, the cat and the book pile are the reading room's nodes:
@@ -122,6 +124,15 @@ export function createLibraryOwl(): OwlHandle {
   hang(head, face.mesh);
   hang(head, libraryKitMesh('owl-beak'));
   hang(head, libraryKitMesh('owl-glasses'));
+  if (isChristmas()) {
+    // On the crown of her head, wherever the kit has it: `head` is only moved here, never turned.
+    root.updateMatrixWorld(true);
+    const skull = new Box3().setFromObject(face.mesh, true);
+    const width = skull.max.x - skull.min.x;
+    const santa = createSantaHat(width * 0.72);
+    santa.position.set(0, skull.max.y - head.position.y - width * 0.14, (skull.min.z + skull.max.z) / 2 - head.position.z); // flat-ok: the owl's own frame, before anything places her
+    head.add(santa);
+  }
 
   const wingL = pivotGroup('library.owl.wingL', 'owl-wingL');
   body.add(wingL);

@@ -573,7 +573,7 @@ export class Entrance implements GameSystem {
       standZ: signZ,
       verb: 'Read',
       highlight: highlightObject(signGroup),
-      actions: () => pressAction(WELCOME_SIGN_TEXT, () => playOpenChime(), '👋'),
+      actions: () => pressAction(WELCOME_SIGN_TEXT, () => playOpenChime(), 'hand'),
     };
   }
 }

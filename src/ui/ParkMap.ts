@@ -35,6 +35,7 @@ import {
 import type { World } from '../world/World';
 import type { Player } from '../entities/Player';
 import type { LeavableBuilding, WayOut } from '../world/wayOut';
+import { iconEl, iconSvg } from '../core/icons';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
@@ -448,7 +449,7 @@ export class ParkMap {
     this.button.type = 'button';
     this.button.className = 'pill pill--icon pill--map';
     iconLabel(this.button, 'Open the park map');
-    this.button.innerHTML = '<span class="emoji" aria-hidden="true">🗺️</span>';
+    this.button.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('map')}</span>`;
     this.button.addEventListener('click', () => {
       this.button.blur();
       this.toggle();
@@ -983,7 +984,7 @@ export class ParkMap {
     chip.className = 'parkmap-refuse';
     chip.style.left = `${clientX - rect.left}px`;
     chip.style.top = `${clientY - rect.top}px`;
-    chip.textContent = `🚫 ${message}`;
+    chip.replaceChildren(iconEl('none'), ` ${message}`);
     this.canvasWrap.append(chip);
     chip.addEventListener('animationend', () => chip.remove());
     window.setTimeout(() => chip.remove(), 900);
