@@ -57,7 +57,7 @@ const layout = await import('../../src/world/building/layout.ts');
 const { keepOutsFor } = await import('../../src/world/building/dressing.ts');
 const { greatHallSeats } = await import('../../src/world/building/castleFurniture.ts');
 const { castleEntranceBand } = await import('../../src/world/building/Building.ts');
-const { SLIDE_PLAN } = await import('../../src/world/slide/plan.ts');
+const { ROOF_SLIDE_STEPS, stepsWalk } = await import('../../src/world/slide/steps.ts');
 
 const physics = park.world.physics;
 physics.flush();
@@ -329,7 +329,7 @@ for (const floor of CASTLE_FLOORS) {
   // The car, behind its shut doors: shut away from the flood.
   if (reaches(cells, layout.LIFT_CAR_X, layout.LIFT_DOOR_Z, 0.4)) fail(`${floor.name}: the flood walked into the lift car through its shut doors`);
   if (floor === CASTLE_MALL) wanted.push({ what: 'the porch', x: 0, z: INTERIOR_HALF_Z + 2.4, radius: 0.4 });
-  if (floor === CASTLE_ROOF) wanted.push({ what: "the slide's pad", x: SLIDE_PLAN.entryX, z: SLIDE_PLAN.entryZ, radius: 1.2 });
+  if (floor === CASTLE_ROOF) wanted.push({ what: "the foot of the slide's steps", x: stepsWalk(ROOF_SLIDE_STEPS)[0]!.x, z: stepsWalk(ROOF_SLIDE_STEPS)[0]!.z, radius: 0.6 });
   if (floor === CASTLE_HALL) {
     for (const seat of greatHallSeats(floor.index)) {
       if (!seat.free) continue;

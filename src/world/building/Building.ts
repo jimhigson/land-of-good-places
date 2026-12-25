@@ -2,7 +2,7 @@ import { doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrame
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
-import { CylinderGeometry, Group, Mesh, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three';
+import { Group, Object3D, Quaternion, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three';
 import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
@@ -18,6 +18,7 @@ import {
   type CastleFloor,
 } from './floors';
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
+import { CASTLE_SLIDE_STEPS, onStepsPlatform, ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint, stepsWalk } from '../slide/steps';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
 import { castleTowersAsDrawn, disposeOccluders, planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
@@ -120,7 +121,6 @@ const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
 import { pressAction, type InteractZone } from '../interact';
-import { softMaterial } from './parts';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
@@ -480,14 +480,6 @@ const SLIDE_TOP_INSIDE = 1.5;
 const SLIDE_TOP_PAST = 1;
 /** How far off the chute's floor at its top she may be and still be climbing through it, metres: the front door's figure. */
 const SLIDE_TOP_STOREY = 1.6;
-/** How near the slide's boarding pad on the roof garden (`SLIDE_PLAN.entryX/entryZ`) she boards it, metres. */
-const SLIDE_BOARD_RADIUS = 1.9;
-/**
- * How far outside {@link SLIDE_BOARD_RADIUS} she stands, metres, having climbed
- * up the chute: clear of the pad's reach, and her body (0.62 m round) still
- * clear of the roof mouth's inboard end, 1.6 m behind the pad.
- */
-const SLIDE_CLIMB_OUT_CLEAR = 0.6;
 
 /**
  * **The top of the ginormous slide, as a door** — crossed climbing up the
@@ -512,6 +504,11 @@ export function slideTopBand(slide: SlideRide): PortalBand {
     y: end.y - CHUTE_ENVELOPE.below,
   };
 }
+
+/** What on the roof garden is the slide, to a tap: `Shell.ts`'s chute mouth and `art/models/slideSteps.ts`. */
+const SLIDE_TOP_PARTS: ReadonlySet<string> = new Set(['slide-roof-mouth', 'slide-steps']);
+const _tap = /* @__PURE__ */ new Raycaster();
+const _tapAt = /* @__PURE__ */ new Vector2();
 
 export class Building implements GameSystem {
   readonly name = 'building';
@@ -1068,7 +1065,6 @@ export class Building implements GameSystem {
     const roof = this.shell.floorGroups[CASTLE_ROOF.index];
     if (roof) roof.add(this.trampoline.group);
 
-    addRideEntrances(this.shell.floorGroups);
     // Roundels, planters and benches, so sixty metres of floor plate reads as a
     // place rather than a car park. Must be before the fader claims materials.
     // The rest of each storey's dressing — fire, cloth, clutter, the banquet —
@@ -1271,6 +1267,10 @@ export class Building implements GameSystem {
     // registered with the old engine any more.
     registerMarkedSolids(physics, this.interiorRoot);
     registerMarkedSolids(physics, this.gardenRoot);
+    // The slide's steps, on both roofs, for the router: a channel between two
+    // handrails is narrower than its lattice.
+    this.connectors.add(stepsWalk(ROOF_SLIDE_STEPS).map((p) => ({ x: floorX(CASTLE_ROOF, p.x), y: BUILDING_BASE_Y + p.y, z: floorZ(CASTLE_ROOF, p.z) })));
+    this.connectors.add(stepsWalk(CASTLE_SLIDE_STEPS).map((p) => castleToWorld(new Vector3(p.x, CASTLE_WALL_HEIGHT + p.y, p.z), new Vector3())));
     // The ball pit: its floor, its wall, and every ball a body (`BallPit`).
     this.ballPit.addToWorld(physics);
     // …and the crowd told where it is, to come and play in it
@@ -1827,18 +1827,37 @@ export class Building implements GameSystem {
 
   /**
    * **In at the top of the slide** — onto the roof garden, by the slide's own
-   * top there, as if she had just climbed out of it (Jim, 12 Dec 2026: *"you
-   * appear near the lift, not near the slide when getting to the top"*). The
-   * roof's slide mouth runs out from its boarding pad along +Z, over the
-   * parapet (`Shell.ts`'s `buildSlideMouth`), so climbing out of it is stepping
-   * back off its inboard end, towards −Z, and facing that way: the chute
-   * behind her. She stands {@link SLIDE_CLIMB_OUT_CLEAR} outside the pad's
-   * boarding reach, so arriving can never board the slide and send her
-   * straight back down it. Through {@link stepThroughDoor}, the front door's
+   * steps there, as if she had just climbed out of it and down them (Jim, 12
+   * Dec 2026: *"you appear near the lift, not near the slide when getting to
+   * the top"*): at their foot, facing away, the slide behind her. Not on the
+   * platform, where standing is boarding: she would go straight back down.
+   * Through {@link stepThroughDoor}, the front door's
    * own arrival; her companions follow as through any door.
    */
   private arriveFromTheSlide(): void {
-    this.stepThroughDoor(CASTLE_ROOF, SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ - (SLIDE_BOARD_RADIUS + SLIDE_CLIMB_OUT_CLEAR), Math.PI);
+    const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
+    this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI);
+  }
+
+  /**
+   * **A tap on the slide in the roof garden** — its chute, its platform or its
+   * steps, as drawn: the platform, world metres, where standing is boarding it.
+   * Null for a tap anywhere else, or from any other floor.
+   */
+  slideTopTapped(ndcX: number, ndcY: number, camera: PerspectiveCamera): Vector3 | null {
+    if (!this.inside || this.ride || this.currentFloor()?.index !== CASTLE_ROOF.index) return null;
+    const roof = this.shell.floorGroups[CASTLE_ROOF.index];
+    _tap.setFromCamera(_tapAt.set(ndcX, ndcY), camera);
+    const hit = roof?.children.some((child) => SLIDE_TOP_PARTS.has(child.name) && _tap.intersectObject(child, true).length > 0);
+    if (!hit) return null;
+    const top = stepsWalk(ROOF_SLIDE_STEPS).at(-1)!;
+    return new Vector3(floorX(CASTLE_ROOF, top.x), BUILDING_BASE_Y + top.y, floorZ(CASTLE_ROOF, top.z));
+  }
+
+  /** `/slide-steps`: on the roof garden beside the foot of the slide's steps, for looking at them and walking up them. */
+  requestSlideSteps(): boolean {
+    const beside = stepsPoint(ROOF_SLIDE_STEPS, -2.6, stepsFootBehind(ROOF_SLIDE_STEPS) + 0.6);
+    return this.enterCastleSpawn(CASTLE_ROOF.index, beside);
   }
 
   /**
@@ -2298,12 +2317,8 @@ export class Building implements GameSystem {
    * The one ride you board by arriving: the ginormous slide, on the roof
    * garden.
    *
-   * **No height test any more.** It used to check `|localY − TOP_DECK *
-   * BUILDING_FLOOR_HEIGHT| < 1.4`, because the boarding pad's x and z were
-   * shared with four other decks and only height could tell them apart. The
-   * roof garden is its own space now, so being *near the pad* already means
-   * being on the roof — and the helter-skelter's trigger, which sat above this
-   * one, is gone with the ride.
+   * On the platform at the top of the slide's steps, and by its height: the
+   * roof under the platform is somewhere she walks.
    */
   private checkRideTriggers(player: Player): void {
     if (!this.inside) return;
@@ -2312,7 +2327,7 @@ export class Building implements GameSystem {
 
     const localX = player.position.x - floor.originX;
     const localZ = player.position.z - floor.originZ;
-    if (near(localX, localZ, SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ, SLIDE_BOARD_RADIUS)) {
+    if (onStepsPlatform(ROOF_SLIDE_STEPS, localX, localZ, player.position.y - BUILDING_BASE_Y)) {
       this.startGiantSlide(player);
     }
   }
@@ -3094,13 +3109,6 @@ export class Building implements GameSystem {
 
 // ---------------------------------------------------------------- geometry
 
-function near(x: number, z: number, targetX: number, targetZ: number, radius: number): boolean {
-  const dx = x - targetX;
-  const dz = z - targetZ;
-  return dx * dx + dz * dz <= radius * radius;
-}
-
-
 /**
  * The ginormous slide, built from its solved plan.
  *
@@ -3122,32 +3130,6 @@ function buildGinormousSlide(): SlideRide {
   const points = SLIDE_PLAN.points.map((p) => new Vector3(p.x, p.y, p.z));
 
   return ginormousSlideRide(points);
-}
-
-/**
- * Little painted pads so a child can see where a thing begins.
- *
- * Each of these used to have a small board beside it naming the ride. The
- * boards went with every other sign in the park on 28 July 2026 (the family:
- * they are hard to read), and the pads — a disc of the ride's own colour,
- * readable from right across the deck at the camera's fixed angle — turned out
- * to be doing most of the work anyway. The stairs and the grown-up say their
- * names on the sign card now (`building/interactZones.ts`); the helter-skelter
- * and the ginormous slide are things you use by *arriving*, so they offer no
- * actions, are not selectable, and have only their pad. Which is the same
- * answer the SELECTION RULE already gave them.
- */
-function addRideEntrances(floorGroups: readonly Group[]): void {
-  // One pad left, and it is the one that matters: the ginormous slide's, on the
-  // roof garden. The stairs had a pad on every deck — *"the one thing in the
-  // building you press a button at rather than walk up, so it has to be the
-  // most obvious thing on the floor"* — and the helter-skelter had its own.
-  // Both rides are gone; the lift is a doorway in a wall, not a spot on the
-  // floor, so it is marked by its alcove rather than by a disc.
-  const roof = floorGroups[CASTLE_ROOF.index];
-  if (roof) {
-    roof.add(entrancePad(SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ, PALETTE.slideChute));
-  }
 }
 
 /**
@@ -3207,10 +3189,3 @@ const LOBBY_DEPTH = 1.8;
 
 /** Half the lobby wall's thickness, metres: the old engine's facade walls' 0.3 m. */
 const LOBBY_WALL_HALF = 0.3;
-
-function entrancePad(x: number, z: number, colour: number): Mesh {
-  const pad = new Mesh(new CylinderGeometry(1.2, 1.2, 0.08, 24), softMaterial(colour, 0.6));
-  pad.receiveShadow = true;
-  pad.position.set(x, 0.04, z);
-  return pad;
-}

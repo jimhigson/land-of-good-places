@@ -420,7 +420,7 @@ export class BalloonRide implements GameSystem {
   private dropChutes(dt: number): void {
     let left = 0;
     for (const fallen of this.falling) {
-      if (fallen.chute.fall(dt, fallen.wearer)) this.falling[left++] = fallen;
+      if (fallen.chute.fall(dt, fallen.wearer, this.physics)) this.falling[left++] = fallen;
       else this.clearChute(fallen);
     }
     this.falling.length = left;
