@@ -3161,7 +3161,7 @@ body:has(.parkmap[data-open='true'][data-focus='game']) #app > .focus-ring {
 }
 
 .focus-ring span {
-  --ring-width: calc(var(--lgp-highlight-width) * 1.6);
+  --ring-width: calc(var(--lgp-highlight-width) * 2.6);
   position: absolute;
   overflow: hidden;
 }
