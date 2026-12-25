@@ -4,8 +4,7 @@ import { disposeTree } from '../../art/style/materials';
 import { visiblePoints } from '../../art/style/measure';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { modelReady, shopItem } from '../../world/building/shops/catalogue';
-import { measurePetFit, wearOutfit, type WornOutfit } from '../../art/models/petClothes';
-import { petClothesLive } from '../../state/petClothesPreview';
+import { measurePetFit, outfitToDraw, wearOutfit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 
 /**
@@ -219,7 +218,7 @@ export class BackpackPeek {
     // In what it chose at its wardrobe, the same as it walks — measured on the
     // bare model, before it is shrunk to the bag, and after its size is taken,
     // so a hat does not make it come out of the bag smaller.
-    const outfit = petClothesLive() ? this.outfits.get(id) : undefined;
+    const outfit = outfitToDraw(this.outfits.get(id));
     const fit = outfit ? measurePetFit(id, handle) : null;
     this.worn = fit && outfit ? wearOutfit(fit, outfit) : null;
     handle.root.scale.setScalar(PEEK_HEIGHT / Math.max(0.12, this.size));

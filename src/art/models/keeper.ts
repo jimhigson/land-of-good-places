@@ -1,4 +1,5 @@
 import { CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { isChristmas } from '../../core/season';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds } from '../style/measure';
@@ -6,6 +7,7 @@ import { addOutline, solid, toonMaterial } from '../style/materials';
 import { sharedFacePatch } from '../style/sharedFace';
 import type { Expression } from '../style/faces';
 import { blob, type CreatureHandle } from '../style/asset';
+import { createSantaHat } from './santaHat';
 
 /**
  * The friendly blob who runs a shop.
@@ -100,7 +102,15 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   );
   cap.position.set(-0.02, 0.3, 0.02);
   cap.rotation.z = 0.12;
-  head.add(cap);
+  if (isChristmas()) {
+    // Everybody's December hat instead of the shop's cap, down over the tuft.
+    const santa = createSantaHat(2 * skullR);
+    santa.position.y = 0.2;
+    head.add(santa);
+    tuft.visible = false;
+  } else {
+    head.add(cap);
+  }
 
   const face = sharedFacePatch('keeper', {
     radius: skullR,

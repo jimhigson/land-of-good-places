@@ -14,12 +14,16 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { isChristmas } from '../../core/season';
+import { petClothesLive } from '../../state/petClothesPreview';
+import { ART } from '../style/artPalette';
 import type { PetGarmentSlot, PetOutfit } from '../../state/types';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../style/asset';
 import { chunkPart } from '../../world/lazyChunks';
 import type * as PetClothesKitModule from './petClothesKit';
 import { createPet } from './pets';
+import { createSantaHat } from './santaHat';
 
 /**
  * **The pets' clothes** — Jim, 20 Dec 2026: *"have a smaller [wardrobe] for
@@ -146,7 +150,52 @@ export const PET_GARMENTS: readonly PetGarment[] = [
   { id: 'petShoes.slippers', slot: 'shoes', displayName: 'Slippers', colour: PALETTE.markerPink, trim: PALETTE.blossomWhite, style: 'slippers' },
 ];
 
+/**
+ * **The Santa hat a pet wears in December when it has no hat of its own**
+ * (Jim, 25 Dec 2026: *"be given a santa hat if loaded and they have no hat
+ * already"*). It is given by {@link outfitToDraw} each time a pet is drawn and
+ * never saved, so it is gone when the season is; and it is not one of
+ * {@link PET_GARMENTS}, so no pet can choose it at its wardrobe and keep it.
+ */
+const PET_SANTA_HAT: PetGarment = {
+  id: 'petHat.santa',
+  slot: 'hat',
+  displayName: 'Santa Hat',
+  colour: ART.jumperRedDark,
+  trim: ART.cream,
+  style: 'bobbleHat',
+};
+
+/** How much of a pet's skull the Santa hat is sized to: it perches between the ears, as their other hats do. */
+const PET_SANTA_SIZE = 0.72;
+
+/**
+ * **What a pet is drawn wearing**, given what it chose: its choice while the
+ * pets' clothes are on ({@link petClothesLive}), and in December a Santa hat
+ * wherever that leaves it bare-headed. Every place that dresses a pet asks this.
+ */
+export function outfitToDraw(chosen: PetOutfit | undefined): PetOutfit | undefined {
+  const own = petClothesLive() ? chosen : undefined;
+  return isChristmas() && !own?.hat ? { ...own, hat: PET_SANTA_HAT.id } : own;
+}
+
+/** Whether `outfit` has anything on it that comes in the lazy chunk ({@link PET_CLOTHES}). */
+export function needsPetClothes(outfit: PetOutfit): boolean {
+  return Object.values(outfit).some((id) => id !== undefined && id !== PET_SANTA_HAT.id);
+}
+
+/**
+ * Puts the December hat on a pet that is nobody's companion (a hotel guest, a
+ * wild one, somebody else's on the wheel). Call it on the model as built.
+ */
+export function dressForSeason(itemId: string, handle: AssetHandle): void {
+  const outfit = outfitToDraw(undefined);
+  const fit = outfit ? measurePetFit(itemId, handle) : null;
+  if (fit && outfit) wearOutfit(fit, outfit);
+}
+
 export function petGarment(id: string): PetGarment | null {
+  if (id === PET_SANTA_HAT.id) return PET_SANTA_HAT;
   return PET_GARMENTS.find((garment) => garment.id === id) ?? null;
 }
 
@@ -353,6 +402,15 @@ const authored = new Map<string, GarmentBuild>();
  */
 export function registerGarmentMesh(garmentId: string, shape: PetBodyShape, build: GarmentBuild): void {
   authored.set(`${garmentId}|${shape}`, build);
+}
+
+for (const shape of Object.keys(SHAPE_SLOTS) as PetBodyShape[]) {
+  registerGarmentMesh(PET_SANTA_HAT.id, shape, (fit) => {
+    // `wearOutfit` writes the attach point onto what it is given, so the size goes inside.
+    const worn = new Group();
+    worn.add(createSantaHat(fit.headWidth * PET_SANTA_SIZE));
+    return worn;
+  });
 }
 
 /**

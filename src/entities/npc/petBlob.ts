@@ -1,6 +1,8 @@
 import { Group, Mesh, TorusGeometry } from 'three';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
+import { isChristmas } from '../../core/season';
+import { createSantaHat } from '../../art/models/santaHat';
 import { createFacePatch } from '../../art/style/faces';
 import { solid, toonMaterial } from '../../art/style/materials';
 import { blob } from '../../art/style/asset';
@@ -86,6 +88,12 @@ export function createPetBlob(): PetBlobHandle {
   earFlop.position.set(0.14, 0.12, -0.02);
   earFlop.rotation.z = 1.15;
   head.add(earFlop);
+
+  if (isChristmas()) {
+    const santa = createSantaHat(2 * skullR * 0.75);
+    santa.position.y = 0.17;
+    head.add(santa);
+  }
 
   const collar = solid(new Mesh(new TorusGeometry(0.15, 0.032, 8, 16), collarMat));
   collar.rotation.x = Math.PI / 2;
