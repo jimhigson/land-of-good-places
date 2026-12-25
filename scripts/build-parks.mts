@@ -9,6 +9,8 @@
  * LGP_LANES=8 …                             # seeds at a time (default: min(4, cores))
  * LGP_RESTART_LANES=4 …                     # restarts of one seed at a time, speculatively (default 1;
  *                                           #   the answer is the same — acceptPark consumes them in order)
+ * LGP_PROCS=8 …                             # solves at a time in all, shared by every seed: sets both of the
+ *                                           #   above, and as seeds finish the slow ones get their share
  * … -- --from-recorded                      # try each seed's recorded restart (the manifest's) first;
  *                                           #   only a seed rejected there is searched from restart 0
  * … -- --recorded-only                      # the recorded restart or nothing: a seed rejected there
@@ -72,7 +74,10 @@ if (requested.some((n) => !Number.isInteger(n) || n < 0)) throw new Error(`build
 const seeds = requested.length > 0 ? requested : [...SUPPORTED_PARK_SEEDS];
 const unsupported = seeds.filter((seed) => !SUPPORTED_PARK_SEEDS.includes(seed));
 if (unsupported.length > 0) throw new Error(`build:parks: seeds ${unsupported.join(', ')} are not supported (only ${SUPPORTED_PARK_SEEDS.join(', ')})`);
-const lanes = Math.max(1, Math.min(Number(process.env['LGP_LANES'] ?? 4), cpus().length));
+const procs = process.env['LGP_PROCS'] === undefined ? null : Number(process.env['LGP_PROCS']);
+if (procs !== null && (!Number.isInteger(procs) || procs < 1)) throw new Error(`build:parks: bad LGP_PROCS ${process.env['LGP_PROCS']}`);
+const lanes = Math.max(1, Math.min(procs ?? Number(process.env['LGP_LANES'] ?? 4), cpus().length));
+const restartLanes = Math.max(1, procs ?? Number(process.env['LGP_RESTART_LANES'] ?? 1));
 const force = process.argv.includes('--force');
 const fresh = process.argv.includes('--fresh');
 const solveAll = process.env['LGP_SOLVE_ALL'] === '1';
@@ -91,7 +96,7 @@ if (fromRecorded) {
 // Any other switch changes what a park build does (`LGP_WARP`, `LGP_LAYOUT_RUNG`,
 // `LGP_PARK_RESTART`, …), and a file built under one is not the park its
 // seed is: refused rather than checked in.
-const HARMLESS = new Set(['LGP_SEEDS', 'LGP_LANES', 'LGP_RESTART_LANES', 'LGP_PARK_TIMEOUT_MS', 'LGP_SOLVE_ALL']);
+const HARMLESS = new Set(['LGP_SEEDS', 'LGP_LANES', 'LGP_RESTART_LANES', 'LGP_PROCS', 'LGP_PARK_TIMEOUT_MS', 'LGP_SOLVE_ALL']);
 const switches = Object.keys(process.env).filter((key) => key.startsWith('LGP_') && !HARMLESS.has(key));
 if (switches.length > 0) {
   console.error(`build:parks: refusing to build parks under ${switches.join(', ')} — they would not be the parks the seeds are`);
@@ -156,16 +161,15 @@ if (toSolve.length > 0 && broken.length === 0) {
     );
   } else {
     console.log(
-      `build:parks: solving ${toSolve.length} seed(s) again [${toSolve.join(', ')}] — ${process.env['LGP_RESTART_LANES'] ?? 1} restart(s) of each at a time. ` +
+      `build:parks: solving ${toSolve.length} seed(s) again [${toSolve.join(', ')}] — ${procs === null ? `${restartLanes} restart(s) of each at a time` : `${procs} solve(s) at a time in all`}. ` +
         'This is minutes per seed.',
     );
-    const restartLanes = Math.max(1, Number(process.env['LGP_RESTART_LANES'] ?? 1));
     if (fromRecorded) {
       console.log(
         `build:parks: --from-recorded — trying ${toSolve.map((seed) => `${seed}:${recordedRestarts.get(seed) ?? 'none'}`).join(', ')} first`,
       );
     }
-    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes, recordedRestarts, !recordedOnly);
+    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes, recordedRestarts, !recordedOnly, procs ?? Infinity);
   }
 }
 

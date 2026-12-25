@@ -310,6 +310,48 @@ function fileAttempt(scratch: string, solves: Map<string, ProbeResult>) {
   };
 }
 
+/**
+ * **One pool of `slots` attempts, shared by every seed** (`LGP_PROCS`): the
+ * waiting attempt with the lowest restart goes next, so the attempts that must
+ * run are never held up by speculative ones, and once the easy seeds are done
+ * their slots all go to the slow one. It decides only *when* an attempt runs;
+ * which one is the answer is still `acceptPark`'s, in restart order.
+ */
+export function pooled<T>(
+  slots: number,
+  attempt: (seed: number, restart: number, signal?: AbortSignal) => Promise<T>,
+): (seed: number, restart: number, signal?: AbortSignal) => Promise<T> {
+  let free = slots;
+  const waiting: { readonly restart: number; readonly go: () => void }[] = [];
+  return async (seed, restart, signal) => {
+    // Past the answer before its turn came: its result would be thrown away
+    // unseen, so it leaves the queue at once rather than hold its seed up.
+    const past = (): Error => new Error(`seed ${seed} restart ${restart}: not started, the seed is answered`);
+    if (signal?.aborted) throw past();
+    if (free > 0) free -= 1;
+    else {
+      await new Promise<void>((go, leave) => {
+        const turn = { restart, go };
+        waiting.push(turn);
+        waiting.sort((a, b) => a.restart - b.restart);
+        signal?.addEventListener('abort', () => {
+          const at = waiting.indexOf(turn);
+          if (at < 0) return;
+          waiting.splice(at, 1);
+          leave(past());
+        });
+      });
+    }
+    try {
+      return await attempt(seed, restart, signal);
+    } finally {
+      const next = waiting.shift();
+      if (next) next.go();
+      else free += 1;
+    }
+  };
+}
+
 /** Where solves in flight keep their files: never in `parks/`, which is tracked. */
 function scratchDir(root: string): string {
   return join(root, '.cache', 'lgp-parks', 'attempts', String(process.pid));
@@ -374,13 +416,14 @@ export async function buildAcceptedParks(
   restartLanes = 1,
   startAt: ReadonlyMap<number, number> = new Map(),
   freshSearch = true,
+  procs = Infinity,
 ): Promise<{ outcomes: SeedOutcome[]; controlProblem: string | null }> {
   const scratch = scratchDir(root);
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
   const sourceHash = parkSourceHash(root);
   const solves = new Map<string, ProbeResult>();
-  const attempt = fileAttempt(scratch, solves);
+  const attempt = pooled(procs, fileAttempt(scratch, solves));
 
   const outcomes: SeedOutcome[] = [];
   let control: Promise<string | null> | null = null;

@@ -271,6 +271,7 @@
     "check:served-no-midwalk-links": "BOOTS=spawn,continue pnpm run with-dev-server pnpm run check:no-midwalk-links",
     "check:served-no-midwalk-links-bus": "BOOTS=bus,skip pnpm run with-dev-server pnpm run check:no-midwalk-links",
     "build:parks": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-parks.mts",
+    "solve:parks": "LGP_PROCS=${LGP_PROCS:-3} nice -n 19 pnpm run build:parks",
     "validate:parks": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/validate-parks.mts",
     "check:prebuilt-park": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-prebuilt-park.mts",
     "check:procgen-boundary": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-procgen-boundary.mts",
