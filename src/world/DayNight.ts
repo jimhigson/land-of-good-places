@@ -283,6 +283,17 @@ const MOON_INTENSITY = 0.62;
  */
 const MOON_FILL_BOOST = 1.7;
 
+/** What the fireworks make of the sky while they last ({@link DayNight.setShowLook}). */
+export interface ShowLook {
+  /** The time of day drawn, 0..1 as the park's clock. */
+  time: number;
+  fogNear: number;
+  fogFar: number;
+  /** The bursts' light on the park: how much, and what colour. */
+  glow: number;
+  readonly glowColour: Color;
+}
+
 /**
  * Where {@link DayNight.applyNapNightSky} parks the moon on screen — a fixed
  * azimuth/altitude, not the real midnight moon's own position.
@@ -572,6 +583,20 @@ export class DayNight implements GameSystem {
   }
 
   /**
+   * **The sky for the fireworks** (`world/fireworks/`, issue #1043): while a
+   * look is set the park is drawn at its `time` and its haze pushed out to
+   * `fogNear`/`fogFar`, with `glow` of `glowColour` on everything; the park's
+   * own clock stands still meanwhile, and `null` gives the park back exactly
+   * the evening — or morning — it had. The object is read every frame, so the
+   * show writes into one it keeps.
+   */
+  setShowLook(look: Readonly<ShowLook> | null): void {
+    this.showLook = look;
+  }
+
+  private showLook: Readonly<ShowLook> | null = null;
+
+  /**
    * Told once a frame by `World`, from `Hotel.isNapping`.
    *
    * PR #279's follow-up (Jim, 18 Aug 2026): *"while sleeping, the sky
@@ -641,7 +666,7 @@ export class DayNight implements GameSystem {
   }
 
   update(context: FrameContext): void {
-    if (!this.paused) {
+    if (!this.paused && !this.showLook) {
       this.time += context.dt / DAY_LENGTH_SECONDS;
       while (this.time >= 1) {
         this.time -= 1;
@@ -662,7 +687,8 @@ export class DayNight implements GameSystem {
     this.ambientLight.visible = !this.indoors;
 
     if (!this.indoors) {
-      this.applyLook(this.time);
+      this.applyLook(this.showLook?.time ?? this.time);
+      if (this.showLook) this.applyShowGlow(this.showLook);
       this.followPlayer(context.playerPosition);
     } else {
       // The sky-only exception to "nothing about the look changes indoors" —
@@ -1022,6 +1048,18 @@ export class DayNight implements GameSystem {
       // night — see `fitFogTo`.
       this.noteFog(fog, 1 - clockNight);
     }
+  }
+
+  /** The fireworks' own haze and light, over the look just applied — see {@link setShowLook}. */
+  private applyShowGlow(look: Readonly<ShowLook>): void {
+    const fog = this.scene.fog;
+    if (fog instanceof Fog) {
+      fog.near = Math.max(fog.near, look.fogNear);
+      fog.far = Math.max(fog.far, look.fogFar);
+      this.noteFog(fog, 0);
+    }
+    this.ambientLight.color.lerp(look.glowColour, clamp01(look.glow * 0.6));
+    this.ambientLight.intensity += look.glow;
   }
 
   /**

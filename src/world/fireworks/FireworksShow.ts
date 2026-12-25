@@ -1,0 +1,351 @@
+import { Color, Group, MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { createPicnicPiece } from '../../art/models/picnicArea';
+import { clamp01, smoothstep } from '../../core/mathUtils';
+import { fitCameraToViewport } from '../../core/RideCamera';
+import type { FrameContext, GameSystem } from '../../core/types';
+import type { PetTableLink } from '../building/greatHallBanquet';
+import type { Player, RideHolder } from '../../entities/Player';
+import type { Physics } from '../../physics/Physics';
+import type { ModelThing } from '../../ui/thingIcon';
+import type { DayNight, ShowLook } from '../DayNight';
+import { highlightObject } from '../highlight';
+import { pressAction, type InteractZone } from '../interact';
+import { PicnicArea } from './PicnicArea';
+import { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
+import { frameShot } from './shots';
+import type { PicnicSite } from './site';
+import { FireworksSounds } from './sounds';
+import { buildSparks, CLIMB_SECONDS, type Sparks } from './sparks';
+import { WatchingCrowd } from './WatchingCrowd';
+
+/**
+ * **The fireworks show** (issue #1043; Jim, 25 Dec 2026: *"a fireworks show,
+ * where if the player goes to a particular area they press action to watch a
+ * fireworks display. It should then show lots of children all watching
+ * together, switching between aerial drone shots in the fireworks, shots of
+ * the children reacting and over-shoulder shots of the children's
+ * perspective"*).
+ *
+ * "Watch fireworks", anywhere in the picnic area, at any time of day. The iris
+ * shuts; when it opens she is on the front bench among a crowd of children
+ * with her pets in front of her, evening is falling, and `programme.ts` plays
+ * through one camera that cuts from shot to shot (`shots.ts`). At the end, or
+ * whenever she asks (Escape, B, the End ride button), the iris shuts again and
+ * she is standing beside her bench in the park as it was: its own time of day,
+ * its own children, its own camera.
+ */
+
+/** Seconds the evening takes to fall. */
+const NIGHTFALL = 5.2;
+/** The time of day the show is under, past midnight counted on from 1. */
+const SHOW_TIME = 1.03;
+/** A show asked for in daylight opens on the last of the sun. */
+const EVENING = 0.71;
+/** Under a night sky the park's haze closes at fifty metres; the show's cameras are further off than that. */
+const FOG_NEAR = 130;
+const FOG_FAR = 520;
+/** The bursts' light on the park: the most of it, and how slowly it comes and goes, seconds. */
+const GLOW_MOST = 0.55;
+const GLOW_SLOWNESS = 0.55;
+/** How long one shell lights the park, seconds. */
+const SHELL_LIGHT = 1.6;
+
+const WATCH_THING: ModelThing = {
+  kind: 'model',
+  id: 'fireworks:rockets',
+  build: () => ({ root: createPicnicPiece('rockets') }),
+  view: { yaw: 0.6, pitch: 0.2 },
+};
+
+/** Her line of companions, as the show sees them: the banquet's seam, and the telly's cheer. */
+export interface FireworksPets extends Pick<PetTableLink, 'sendPetsToTable' | 'callPetsBackFromTable'> {
+  cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number;
+}
+
+type Phase = 'idle' | 'starting' | 'on' | 'leaving';
+
+export class FireworksShow implements GameSystem {
+  readonly name = 'fireworks';
+  readonly group = new Group();
+  readonly area: PicnicArea;
+  /** The one camera the show is seen through: it is moved, cut and lensed, never swapped. */
+  readonly camera = new PerspectiveCamera(60, 1, 0.1, 700);
+  /**
+   * The show wants the screen (`true`) or gives it back: `cut` is everything
+   * that changes, to be run behind the shut iris (`Game`).
+   */
+  onShowChange: ((on: boolean, cut: () => void) => void) | null = null;
+
+  private readonly dayNight: DayNight;
+  private player: Player | null = null;
+  private pets: FireworksPets | null = null;
+  private phase: Phase = 'idle';
+  private clock = 0;
+  private shot = -1;
+  private crowd: WatchingCrowd | null = null;
+  private sparks: Sparks | null = null;
+  private readonly sounds = new FireworksSounds();
+  /** The next shell to go up, and to burst. */
+  private nextUp = 0;
+  private nextBurst = 0;
+  private readonly look: ShowLook = { time: 0, fogNear: FOG_NEAR, fogFar: FOG_FAR, glow: 0, glowColour: new Color(0xffffff) };
+  private nightFrom = 0;
+  private readonly frame: Matrix4;
+  private readonly eye = new Vector3();
+  private readonly aim = new Vector3();
+  private readonly shellColour = new Color();
+  private viewWidth = 1;
+  private viewHeight = 1;
+  private lens = 0;
+
+  constructor(physics: Physics, dayNight: DayNight, site: PicnicSite) {
+    this.dayNight = dayNight;
+    this.area = new PicnicArea(physics, site);
+    this.group.name = 'fireworks';
+    this.group.add(this.area.group);
+    this.frame = this.area.frame();
+    this.camera.name = 'fireworks:camera';
+    this.camera.up.setFromMatrixColumn(this.frame, 1);
+  }
+
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  attachParade(pets: FireworksPets): void {
+    this.pets = pets;
+  }
+
+  resize(width: number, height: number): void {
+    this.viewWidth = width;
+    this.viewHeight = height;
+    this.fitLens(this.lens || 60);
+  }
+
+  /** True from the press until she is let go. */
+  get isRiding(): boolean {
+    return this.phase === 'starting' || this.phase === 'on';
+  }
+
+  /** True while the show is what is on the screen: the park's own children are off it. */
+  get showing(): boolean {
+    return this.phase !== 'idle' && this.crowd !== null && this.crowd.group.visible;
+  }
+
+  /** Where the show has got to, for an instrument: seconds in, and the shot's kind. */
+  get progress(): { readonly seconds: number; readonly shot: string | null } {
+    return { seconds: this.clock, shot: this.phase === 'on' ? (SHOTS[this.shot]?.kind ?? null) : null };
+  }
+
+  private readonly holder: RideHolder = {
+    holding: 'the fireworks',
+    letGo: () => this.letHerGo(),
+    // Nothing carries her: her pets sit on the grass in front of her bench.
+    companion: 'not a ride',
+  };
+
+  interactZones(): InteractZone[] {
+    if (this.phase !== 'idle') return [];
+    const { site, herSeat } = this.area;
+    return [
+      {
+        id: 'fireworks-picnic',
+        label: 'Fireworks',
+        x: site.x,
+        y: herSeat.y,
+        z: site.z,
+        pickRadius: 2.4,
+        standX: herSeat.stand.x,
+        standZ: herSeat.stand.z,
+        standY: herSeat.stand.y,
+        standRadius: site.layout.radius,
+        reachX: site.x,
+        reachZ: site.z,
+        verb: 'Watch',
+        highlight: highlightObject(this.area.group),
+        actions: () => pressAction('Watch Fireworks', () => void this.requestWatch(), undefined, WATCH_THING),
+      },
+    ];
+  }
+
+  /** `/picnic`: stood in the picnic area, beside the front bench. */
+  requestStand(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    const { stand } = this.area.herSeat;
+    player.teleportTo(stand.x, stand.y, stand.z, stand.facing);
+    return true;
+  }
+
+  /** **The show, please** — from the chip, or `/fireworks`. */
+  requestWatch(): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.phase !== 'idle') return false;
+    const { site } = this.area;
+    if (Math.hypot(player.position.x - site.x, player.position.z - site.z) > site.layout.radius + 3) this.requestStand();
+    this.phase = 'starting';
+    player.beginRide(this.holder);
+    // On her feet where she is until the iris is shut.
+    player.ridePosture = 'walking';
+    this.screen(true, () => this.curtainUp());
+    return true;
+  }
+
+  /** "Let me go": Escape, B or the End ride button, read as one press by `Game`. */
+  endRide(): void {
+    if (this.isRiding) this.letHerGo();
+  }
+
+  private screen(on: boolean, cut: () => void): void {
+    if (this.onShowChange) this.onShowChange(on, cut);
+    else cut();
+  }
+
+  private letHerGo(): void {
+    if (!this.isRiding) return;
+    const { stand } = this.area.herSeat;
+    this.phase = 'leaving';
+    this.sounds.hush();
+    this.pets?.callPetsBackFromTable();
+    this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });
+    this.screen(false, () => this.curtainDown());
+  }
+
+  /** Behind the shut iris: the children, the evening and the first shot. */
+  private curtainUp(): void {
+    const player = this.player;
+    // Let go before the iris had even shut: there is no show to begin.
+    if (this.phase !== 'starting' || !player) return;
+    if (!this.crowd || !this.sparks) {
+      this.crowd = new WatchingCrowd(this.area);
+      this.sparks = buildSparks(SHELLS);
+      this.sparks.mesh.matrixAutoUpdate = false;
+      this.sparks.mesh.matrix.copy(this.frame);
+      this.sparks.mesh.matrixWorldNeedsUpdate = true;
+      this.group.add(this.crowd.group, this.sparks.mesh);
+      this.sparks.setLens(MathUtils.degToRad(this.camera.fov), this.viewHeight);
+    }
+    this.crowd.group.visible = true;
+    this.sparks.mesh.visible = true;
+    const { herSeat, petPlaces } = this.area;
+    player.setRidePose(herSeat.x, herSeat.y, herSeat.z, herSeat.facing);
+    player.ridePosture = 'gazing';
+    this.pets?.sendPetsToTable(petPlaces.map((place) => ({ ...place, bowl: false })));
+    this.clock = 0;
+    this.shot = -1;
+    this.nextUp = 0;
+    this.nextBurst = 0;
+    const now = this.dayNight.timeOfDay;
+    this.nightFrom = now < 0.2 ? 1 + now : Math.max(now, EVENING);
+    this.look.glow = 0;
+    this.phase = 'on';
+    this.sounds.begin();
+    this.dayNight.setShowLook(this.look);
+    this.play(0);
+  }
+
+  /** Behind the shut iris: the park as it was. */
+  private curtainDown(): void {
+    if (this.phase !== 'leaving') return;
+    this.phase = 'idle';
+    this.dayNight.setShowLook(null);
+    if (this.crowd) this.crowd.group.visible = false;
+    if (this.sparks) this.sparks.mesh.visible = false;
+  }
+
+  update(context: FrameContext): void {
+    if (this.phase === 'on') {
+      this.play(context.dt);
+      if (this.clock >= SHOW_SECONDS) this.letHerGo();
+    } else if (this.phase === 'leaving' && this.showing) {
+      this.play(context.dt);
+    }
+  }
+
+  /** Jumps the show to `seconds` in — for an instrument, and for nothing in the game. */
+  skipTo(seconds: number): void {
+    if (this.phase !== 'on') return;
+    this.clock = Math.max(0, Math.min(seconds, SHOW_SECONDS - 0.01));
+    this.nextUp = SHELLS.filter((shell) => shell.at - CLIMB_SECONDS <= this.clock).length;
+    this.nextBurst = SHELLS.filter((shell) => shell.at <= this.clock).length;
+    this.play(0);
+  }
+
+  /** One frame of it, `dt` on from the last. */
+  private play(dt: number): void {
+    const { crowd, sparks, player } = this;
+    if (!crowd || !sparks || !player) return;
+    this.clock += dt;
+    let index = SHOTS.length - 1;
+    while (index > 0 && shotStart(index) > this.clock) index -= 1;
+    const shot = SHOTS[index]!;
+    if (index !== this.shot) {
+      this.shot = index;
+      if (this.phase === 'on') {
+        player.ridePosture = shot.moods[0]!;
+        if (shot.kind === 'reaction' && index > 0) {
+          this.pets?.cheerPetsAtPlaces('big', 0.3);
+          if (shot.jumping > 0.1) this.sounds.cheer();
+          else this.sounds.ooh();
+        }
+        if (shot.kind === 'farewell') this.sounds.cheer();
+      }
+    }
+    this.fire();
+    sparks.setTime(this.clock);
+    crowd.update(shot, this.clock);
+
+    this.look.time = (this.nightFrom + Math.max(0, SHOW_TIME - this.nightFrom) * smoothstep(0, 1, this.clock / NIGHTFALL)) % 1;
+    this.glow(dt);
+
+    const u = clamp01((this.clock - shotStart(index)) / shot.seconds);
+    this.fitLens(frameShot(shot, u, this.eye, this.aim));
+    this.camera.position.copy(this.eye.applyMatrix4(this.frame));
+    this.camera.lookAt(this.aim.applyMatrix4(this.frame));
+    this.camera.updateMatrixWorld(true);
+  }
+
+  /** Every rocket and burst whose moment has come, heard. */
+  private fire(): void {
+    const heard = this.phase === 'on';
+    while (this.nextUp < SHELLS.length && SHELLS[this.nextUp]!.at - CLIMB_SECONDS <= this.clock) {
+      if (heard && (this.nextUp < 24 || this.nextUp % 3 === 0)) this.sounds.whistle(CLIMB_SECONDS, this.nextUp);
+      this.nextUp += 1;
+    }
+    while (this.nextBurst < SHELLS.length && SHELLS[this.nextBurst]!.at <= this.clock) {
+      if (heard) this.sounds.burst(SHELLS[this.nextBurst]!, this.nextBurst);
+      this.nextBurst += 1;
+    }
+  }
+
+  /**
+   * The bursts' light on the park and the children's faces. It follows them
+   * slowly on purpose — half a second behind, up and down — so however fast
+   * the finale comes, the whole picture never flickers.
+   */
+  private glow(dt: number): void {
+    let wanted = 0;
+    let latest = -1;
+    for (let i = this.nextBurst - 1; i >= 0 && this.clock - SHELLS[i]!.at < SHELL_LIGHT; i -= 1) {
+      if (latest < 0) latest = i;
+      wanted += 1 - (this.clock - SHELLS[i]!.at) / SHELL_LIGHT;
+    }
+    const step = 1 - Math.exp(-dt / GLOW_SLOWNESS);
+    const most = this.clock > LAST_BURST_AT + SHELL_LIGHT ? 0 : GLOW_MOST;
+    this.look.glow += (Math.min(1, wanted * 0.6) * most - this.look.glow) * step;
+    if (latest >= 0) this.look.glowColour.lerp(this.shellColour.setHex(SHELLS[latest]!.colour), step);
+  }
+
+  private fitLens(fov: number): void {
+    if (fov === this.lens && this.camera.aspect === this.viewWidth / Math.max(1, this.viewHeight)) return;
+    this.lens = fov;
+    fitCameraToViewport(this.camera, fov, this.viewWidth, this.viewHeight);
+    this.sparks?.setLens(MathUtils.degToRad(this.camera.fov), this.viewHeight);
+  }
+
+  dispose(): void {
+    this.dayNight.setShowLook(null);
+    this.crowd?.dispose();
+    this.sparks?.dispose();
+  }
+}

@@ -61,10 +61,14 @@ export interface BalloonPlacementWorld {
 /** The last search, for an instrument to report — where the deck went, how many spots were tried, why the others were not. */
 export let lastBalloonSearch: SiteSearch | null = null;
 
-export function placeBalloon(
-  world: BalloonPlacementWorld,
-  tapZones: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[],
-): BalloonRide | null {
+/** What stands how tall in the park as built, and where the Skyride's rails run — read once, asked by every late placement. */
+export interface DrawnPark {
+  readonly drawn: DrawnTops;
+  readonly skyride: readonly { readonly x: number; readonly z: number }[];
+}
+
+/** Reads the finished park: the balloon's deck and the fireworks' picnic area (`fireworks/site.ts`) are both placed against it. */
+export function readDrawnPark(world: BalloonPlacementWorld): DrawnPark {
   const drawn = new DrawnTops(PARK_BOUNDARY.extent, READ_MARGIN);
   drawn.read(
     [
@@ -104,17 +108,34 @@ export function placeBalloon(
       }
     }
   }
+  return { drawn, skyride };
+}
+
+/** Every tap target a late placement must keep off: the ones handed in, and the booths' and the Rail Race's. */
+export function lateTapTargets(
+  world: BalloonPlacementWorld,
+  tapZones: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[],
+): { readonly x: number; readonly z: number; readonly pickRadius: number }[] {
+  return [
+    ...tapZones,
+    ...world.stalls.interactZones(),
+    ...world.facePaintStall.interactZones(),
+    ...world.keychainShop.interactZones(),
+    ...world.railRace.interactZones(),
+  ];
+}
+
+export function placeBalloon(
+  world: BalloonPlacementWorld,
+  tapZones: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[],
+  park: DrawnPark,
+): BalloonRide | null {
+  const { drawn, skyride } = park;
   const search = findBalloonSite({
     physics: world.physics,
     claims: world.groundClaims,
     drawn,
-    targets: [
-      ...tapZones,
-      ...world.stalls.interactZones(),
-      ...world.facePaintStall.interactZones(),
-      ...world.keychainShop.interactZones(),
-      ...world.railRace.interactZones(),
-    ],
+    targets: lateTapTargets(world, tapZones),
     rails: skyride,
   });
   lastBalloonSearch = search;
