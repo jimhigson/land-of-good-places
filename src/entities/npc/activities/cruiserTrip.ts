@@ -1,4 +1,4 @@
-import { cruiserService } from '../../../world/coaster/cruiserService';
+import { cruiserService, type CruiserService } from '../../../world/coaster/cruiserService';
 import type { CharacterIntent, DriverContext } from '../driver';
 import type { Activity, ActivityBudget, ActivityHold, ActivityHost } from './activity';
 import { BudgetSlot } from './budget';
@@ -18,7 +18,7 @@ import { Backstop, Errand, NO_LIMIT } from './errand';
  * a few children on it rather than the whole park.
  */
 export class CruiserTrip implements Activity {
-  readonly name = 'cruiserTrip';
+  readonly name: string;
   readonly hold: ActivityHold = 'intent';
 
   private mode: 'none' | 'walking' | 'aboard' = 'none';
@@ -40,7 +40,12 @@ export class CruiserTrip implements Activity {
   /** In a wheelchair: she goes to the ride's lift, never its stairs. */
   private readonly byLift: boolean;
 
-  constructor(budget?: ActivityBudget, byLift = false) {
+  /** Whose ride: the Skyride's, or one of the two big rides' (`world/thrillRide/service.ts`). */
+  private readonly service: () => CruiserService | null;
+
+  constructor(budget?: ActivityBudget, byLift = false, service: () => CruiserService | null = cruiserService, name = 'cruiserTrip') {
+    this.name = name;
+    this.service = service;
     this.byLift = byLift;
     this.slot = new BudgetSlot(budget, 'refuse');
   }
@@ -73,7 +78,7 @@ export class CruiserTrip implements Activity {
 
   update(host: ActivityHost, context: DriverContext, intent: CharacterIntent): boolean {
     const { dt } = context;
-    const service = cruiserService();
+    const service = this.service();
     if (!service) {
       if (this.mode !== 'none') return this.abandon(host);
       return false;
@@ -131,7 +136,7 @@ export class CruiserTrip implements Activity {
   }
 
   private abandon(host: ActivityHost): boolean {
-    const service = cruiserService();
+    const service = this.service();
     if (service && this.ticket !== null) service.leave(this.ticket);
     this.ticket = null;
     this.mode = 'none';

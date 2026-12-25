@@ -7,6 +7,10 @@ import { pressAction, type InteractZone } from '../interact';
 import { RideShots } from './shots';
 import { keepRigidOnSphere } from '../geo/warp';
 import type { RideLift } from '../lift/RideLift';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
+import { RideMoods } from './mood';
+import { ThrillRiders } from './riders';
+import { setThrillRideService, type ThrillRideName } from './service';
 import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
 import type { CoursePose, RideCourse, RideShot, ShotCut, ThrillRideSystem } from './types';
@@ -20,7 +24,7 @@ export interface RideSeat {
 }
 
 export interface ThrillRideOptions {
-  readonly name: string;
+  readonly name: ThrillRideName;
   /** "Rollercoaster": the chip reads "Ride Rollercoaster". */
   readonly title: string;
   readonly place: RidePlace;
@@ -43,6 +47,10 @@ export interface ThrillRideOptions {
 /** Seconds a train stands in the station: while her view goes into her eyes, and with nobody getting on. */
 const HER_WAIT = 2.2;
 const EMPTY_WAIT = 16;
+/** …and with children sat in it and her on the platform, who may be about to get in. */
+const LONGEST_WAIT = 30;
+/** How far a pet bounces off its cushion when the ride drops, metres. */
+const PET_BOUNCE = 0.16;
 /** How long pulling away and rolling in take: the course is run at its own pace between. */
 const PULL_AWAY = 1.6;
 const REACH = 9;
@@ -54,7 +62,7 @@ const REACH = 9;
  * their own course, cars and station.
  */
 export class ThrillRide implements ThrillRideSystem {
-  readonly name: string;
+  readonly name: ThrillRideName;
   readonly group: Group;
   readonly shots: RideShots;
   onRideChange: ((riding: boolean) => void) | null = null;
@@ -67,6 +75,9 @@ export class ThrillRide implements ThrillRideSystem {
   /** Seconds into the lap, or null standing in the station. */
   private lap: number | null = null;
   private stood = 0;
+  private readonly riders: ThrillRiders;
+  private readonly moods = new RideMoods();
+  private elapsed = 0;
   private readonly pose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   private readonly at = new Vector3();
   private readonly turn = new Quaternion();
@@ -95,6 +106,43 @@ export class ThrillRide implements ThrillRideSystem {
       place: options.place,
     });
     this.place(0);
+    // Everybody else's seats: hers and her pet's are the first two.
+    const crowd = options.seats.slice(2);
+    const lead = ((options.cars.length - 1) * options.pitch) / 2;
+    const along = crowd.map((each) => {
+      options.course.poseAt(lead - each.car * options.pitch, this.pose);
+      const seatAt = new Vector3(each.x, each.y, each.z).applyQuaternion(this.pose.turn).add(this.pose.position);
+      return { x: seatAt.x, near: seatAt.z > this.pose.position.z };
+    });
+    this.riders = new ThrillRiders({
+      name: options.name,
+      place: options.place,
+      station: options.station,
+      lift: options.lift,
+      seats: crowd.length,
+      seatAt: (index, at, turn) => {
+        const each = crowd[index]!;
+        const in_ = options.cars[each.car]!;
+        in_.updateWorldMatrix(true, false);
+        in_.localToWorld(at.set(each.x, each.y, each.z));
+        return this.yawOf(in_.getWorldQuaternion(turn));
+      },
+      seatAlong: (index) => along[index]!,
+      open: () => this.lap === null && this.stood < (this.riding ? HER_WAIT : LONGEST_WAIT),
+      mood: () => this.moods.now,
+      herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
+    });
+    setThrillRideService(options.name, this.riders);
+  }
+
+  /** The crowd's turn, after the train has moved: everybody else on it, or on their way to it. */
+  carryRiders(crowd: readonly NpcCharacter[], dt: number): void {
+    this.riders.carry(crowd, dt);
+  }
+
+  /** What each child the ride has is doing — for instruments. */
+  riderPhases(): readonly string[] {
+    return this.riders.phases();
   }
 
   get camera(): PerspectiveCamera {
@@ -121,6 +169,7 @@ export class ThrillRide implements ThrillRideSystem {
 
   /** Puts the train at a moment of its lap — for a check or a picture. */
   setLap(seconds: number): void {
+    if (this.lap === null) this.riders.depart();
     this.lap = seconds;
   }
 
@@ -163,7 +212,10 @@ export class ThrillRide implements ThrillRideSystem {
     const car = this.options.cars[place.car]!;
     car.updateWorldMatrix(true, false);
     // A pet stands on the cushion she would sit on.
-    car.localToWorld(this.at.set(place.x, place.y + KID_HIP_HEIGHT, place.z));
+    const { posture, face } = this.moods.now;
+    const bounce = posture === 'thrilled' ? Math.abs(Math.sin(this.elapsed * 11)) * PET_BOUNCE : 0;
+    car.localToWorld(this.at.set(place.x, place.y + KID_HIP_HEIGHT + bounce, place.z));
+    seat.mood = face;
     seat.x = this.at.x;
     seat.y = this.at.y;
     seat.z = this.at.z;
@@ -233,6 +285,7 @@ export class ThrillRide implements ThrillRideSystem {
     this.stood = 0;
     this.riding = true;
     player.beginRide(this.holder);
+    this.riders.fillTrain();
     this.shots.begin();
     this.place(0);
     this.seatHer();
@@ -278,14 +331,21 @@ export class ThrillRide implements ThrillRideSystem {
     car.localToWorld(this.at.set(seat.x, seat.y, seat.z));
     car.getWorldQuaternion(this.turn);
     player.setRideFrame(this.at, this.turn, this.yawOf(this.turn));
+    player.ridePosture = this.moods.now.posture;
+    player.rideFace = this.moods.now.face;
   }
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
     const { course } = this;
+    this.elapsed = elapsed;
     if (this.lap === null) {
       this.stood += dt;
-      if (this.stood >= (this.riding ? HER_WAIT : EMPTY_WAIT) && (this.riding || !this.onPlatform())) this.lap = 0;
+      const due = this.riding ? this.stood >= HER_WAIT : this.stood >= LONGEST_WAIT || (this.stood >= EMPTY_WAIT && !this.onPlatform());
+      if (due && !this.riders.settling) {
+        this.lap = 0;
+        this.riders.depart();
+      }
     } else {
       // Pulling away gently and rolling in to a stop; at the ride's own pace between.
       const pace = Math.min(1, 0.12 + this.lap / PULL_AWAY, 0.06 + (course.seconds - this.lap) / 0.8);
@@ -297,6 +357,7 @@ export class ThrillRide implements ThrillRideSystem {
     }
     const along = this.along;
     this.place(along);
+    this.moods.update(this.options.cars[0]!.quaternion, this.lap !== null, dt);
     if (!this.riding) return;
     this.seatHer();
     const cut = this.shots.choose(along);
@@ -308,6 +369,8 @@ export class ThrillRide implements ThrillRideSystem {
   }
 
   dispose(): void {
+    setThrillRideService(this.name, null);
+    this.riders.dispose();
     this.options.sound?.stop();
     this.shots.dispose();
   }

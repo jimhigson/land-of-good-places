@@ -2,6 +2,7 @@ import type { Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { InteractZone } from '../interact';
 import type { RideLift } from '../lift/RideLift';
 import type { GameSystem } from '../../core/types';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 
 /**
@@ -58,6 +59,8 @@ export interface ThrillRideSystem extends GameSystem {
   onRideChange: ((riding: boolean) => void) | null;
   onCut: ShotCut | null;
   attachPlayer(player: Player): void;
+  /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
+  carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
   resize(width: number, height: number): void;
   interactZones(): InteractZone[];
   /** The ride's deep link: stood on its platform and into the next car. */

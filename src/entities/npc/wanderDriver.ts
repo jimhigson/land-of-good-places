@@ -14,6 +14,7 @@ import { TreeClimb, type ClimbPhase, type ClimberBudget } from './activities/tre
 import { BusArrival } from './activities/busArrival';
 import { TrainTrip } from './activities/trainTrip';
 import { CruiserTrip } from './activities/cruiserTrip';
+import { THRILL_RIDES, thrillRideService, type ThrillRideName } from '../../world/thrillRide/service';
 import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 import { BallPitPlay } from './activities/ballPitPlay';
@@ -130,6 +131,8 @@ export interface WanderOptions {
   readonly riderBudget?: ActivityBudget;
   /** Shared across every child, so the Sky Cruiser has a few riders at a time, not the park (`CruiserTrip`). */
   readonly cruiserBudget?: ActivityBudget;
+  /** The same for each of the two big rides. */
+  readonly thrillBudgets?: Readonly<Record<ThrillRideName, ActivityBudget>>;
   /** This child uses a wheelchair: up and down by a ride's lift, never its stairs. */
   readonly wheelchair?: boolean;
   /** Shared across every child, so standing still draws one or two chatters, not a mob. */
@@ -161,6 +164,8 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly climb: TreeClimb;
   private readonly train: TrainTrip;
   private readonly cruiser: CruiserTrip;
+  /** A go on the rollercoaster, and one on the log flume: the same trip to another ride. */
+  private readonly thrills: Readonly<Record<ThrillRideName, CruiserTrip>>;
   private readonly bus: BusArrival;
   private readonly chat: ChatToPlayer;
   private readonly paint: FacePaintVisit;
@@ -209,6 +214,9 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.train = new TrainTrip(options.riderBudget);
     // Draws nothing until she is near the Sky Cruiser's stairs, so it too can be built anywhere in here.
     this.cruiser = new CruiserTrip(options.cruiserBudget, options.wheelchair);
+    const thrill = (ride: ThrillRideName): CruiserTrip =>
+      new CruiserTrip(options.thrillBudgets?.[ride], options.wheelchair, () => thrillRideService(ride), ride);
+    this.thrills = { fastCoaster: thrill('fastCoaster'), logFlume: thrill('logFlume') };
     // Stagger the first decision so the whole park does not set off in step.
     // The first destination is chosen on the first frame the child is actually
     // steered, rather than here: choosing needs a position, to know which space
@@ -244,7 +252,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     //
     // The roof goes after the ball pit, which it hands her to in the balls:
     // offered the frame first, the pit picks up her play the frame after.
-    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, this.roof, this.paint];
+    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -377,6 +385,16 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   /** Her Sky Cruiser ticket while the ride has her. `Coaster` reads this every frame — see `CruiserPassenger` in `world/coaster/cruiserService.ts`. */
   get cruiserTicket(): number | null {
     return this.cruiser.cruiserTicket;
+  }
+
+  /** Her ticket for a big ride while it has her — `ThrillPassenger` (`world/thrillRide/service.ts`). */
+  thrillTicket(ride: ThrillRideName): number | null {
+    return this.thrills[ride].cruiserTicket;
+  }
+
+  /** Put on a big ride at once, to ride with the player — `ThrillBoarder`. */
+  boardThrill(ride: ThrillRideName, ticket: number): boolean {
+    return !this.occupied && this.thrills[ride].boardNow(ticket);
   }
 
   /** Her ticket while the castle's roof has her — see `RoofPassenger` (`world/slide/roofService.ts`). */

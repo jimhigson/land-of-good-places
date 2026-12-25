@@ -42,6 +42,12 @@ export function stationLift(plan: StationPlan): { readonly x: number; readonly z
   return { x: -plan.half - RIDE_LIFT_HALF_DEPTH, z: plan.edgeZ + plan.depth / 2 };
 }
 
+/** A place on a station's way up or down, as designed. */
+export interface StationWay {
+  readonly x: number;
+  readonly z: number;
+}
+
 /** Where the walking bits of a station are, as designed. */
 export interface StationSpots {
   /** Stood at the head of the entry stairs, and where a rider is put down. */
@@ -51,6 +57,17 @@ export interface StationSpots {
   readonly foot: Vector3;
   readonly deckY: number;
   onDeck(x: number, z: number): boolean;
+  /** On either staircase, or at its foot. */
+  onStairs(x: number, z: number): boolean;
+  /** The height underfoot: deck, stairs or lawn. */
+  floor(x: number, z: number): number;
+  /** The crowd's way, from the lawn up onto the deck and from the deck down to the lawn, and where they wait. */
+  readonly wayUp: readonly StationWay[];
+  readonly wayDown: readonly StationWay[];
+  readonly queue: readonly StationWay[];
+  /** How far across the deck a rider hops out to, from the near side of a car and from the far one. */
+  readonly landNear: number;
+  readonly landFar: number;
 }
 
 export interface BuiltStation {
@@ -169,16 +186,31 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     );
   });
 
+  const stairFoot = FEET_APART / 2;
+  const stairHead = stairFoot + run;
+  const landing = (stairHead + half) / 2;
+  const onDeck = (x: number, z: number): boolean => Math.abs(x) <= half && z >= edgeZ && z <= front + STAIR_WIDTH && !(Math.abs(x) < stairHead && z > front);
   const spots: StationSpots = {
     enter: new Vector3(-half + 1.1, deckY, edgeZ + depth / 2),
     leave: new Vector3(half - 1.6, deckY, edgeZ + depth / 2),
     foot: new Vector3(-FEET_APART / 2 + 0.9, footY, footZ),
     deckY,
-    onDeck: (x, z) => Math.abs(x) <= half && z >= edgeZ && z <= front + STAIR_WIDTH && !(Math.abs(x) < FEET_APART / 2 + run && z > front),
+    onDeck,
+    onStairs: (x, z) => Math.abs(x) < stairHead && z > front && z < front + STAIR_WIDTH + 0.5,
+    floor: (x, z) => {
+      if (onDeck(x, z)) return deckY;
+      const along = Math.abs(x) - stairFoot;
+      if (along < 0 || along > run || z < front || z > front + STAIR_WIDTH) return ground(x, z);
+      return footY + rise + (along / run) * (deckY - footY - rise);
+    },
+    wayUp: [{ x: -0.3, z: footZ + 1.3 }, { x: -0.2, z: footZ }, { x: -landing, z: footZ }, { x: -landing, z: front - 0.8 }],
+    wayDown: [{ x: landing, z: front - 0.8 }, { x: landing, z: footZ }, { x: 0.2, z: footZ }, { x: 0.3, z: footZ + 1.3 }],
+    queue: [-0.4, -2, -3.6].map((x) => ({ x, z: front - 0.6 })),
+    landNear: edgeZ + 0.7,
+    landFar: edgeZ + 1.7,
   };
   const at = (x: number, y: number): Vector3 => place.world({ x, y, z: lift.z }, new Vector3());
   const local = new Vector3();
-  const run1 = FEET_APART / 2 + run;
   const site: RideLiftSite = {
     what: `the ${title}'s lift`,
     middle: at(lift.x, 0),
@@ -192,7 +224,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     },
     onStairs: (x, y, z) => {
       place.design({ x, y, z }, local);
-      return local.y > footY + RISE / 2 && local.y <= deckY - 0.5 && Math.abs(local.x) <= run1 && local.z >= front && local.z <= front + STAIR_WIDTH + 0.5;
+      return local.y > footY + RISE / 2 && local.y <= deckY - 0.5 && spots.onStairs(local.x, local.z);
     },
   };
   return { group, spots, lift: site };
