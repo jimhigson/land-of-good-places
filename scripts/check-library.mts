@@ -6239,12 +6239,20 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
       `${landedByHer.toFixed(1)} s after taking off, waiting ${owl.waited.toFixed(2)} s; the child moved ${waitingMoved.toFixed(3)} m (0.01 allowed); ${verdict(toWaiting)}`,
   );
 
-  // 5. On her head at take-off: home first, then the child stood on her head, then asked to fly.
+  // 5. On her head at take-off: home first, then the child hopped onto her head, then asked to fly.
   const home3 = watching();
   settle(true, home3, 'flying home');
-  child.player.teleportTo(OX + spot.x, LIBRARY_FLOOR_Y + drawnOwlTop, OZ + spot.z, 0);
+  // Up there the way a child gets there: a hop off the desk's top behind the owl. (Put down on her head, she
+  // is set on the floor beside: nobody is put down on a person, #1046.)
+  child.player.teleportTo(OX + spot.x, LIBRARY_FLOOR_Y + topAt(spot.x, spot.z + 1.5), OZ + spot.z + 1.5, Math.PI);
   camera.snapTo(child.player.position);
-  child.run(0.5);
+  child.run(0.4);
+  child.input.pressVirtual('jump');
+  for (let i = 0; i < Math.round(1.6 / CHILD_DT); i += 1) {
+    const { x, z } = child.room();
+    const left = Math.hypot(spot.x - x, spot.z - z);
+    child.step(left < 0.06 ? undefined : child.towards(spot.x - x, spot.z - z, false, Math.min(1, left / 0.5)));
+  }
   const headFeet = child.player.position.y - LIBRARY_FLOOR_Y; // flat-ok: her feet over the reading room's own flat floor
   const onHead = Math.abs(headFeet - drawnOwlTop) <= 0.02 && !child.player.isAirborne;
   const onHerHead = watching();
@@ -6258,7 +6266,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const flewAfter = run(onHerHead, 'the owl taking off once her head is free', OWL_FLIGHT_SECONDS + 8, undefined, () => owl.perched);
   say(
     onHead && stayedDown && onHerHead.waitedFor.has('the child') && !Number.isNaN(flewAfter) && onHerHead.insideFrames === 0,
-    `the child stood on her head (her feet at ${headFeet.toFixed(3)} m, her drawn top ${drawnOwlTop.toFixed(3)}: on her head ${onHead}): asked to fly, she stayed down for '${waitingHead || 'nobody'}' (${stayedDown}) ` +
+    `the child hopped off the desk onto her head (her feet at ${headFeet.toFixed(3)} m, her drawn top ${drawnOwlTop.toFixed(3)}: on her head ${onHead}): asked to fly, she stayed down for '${waitingHead || 'nobody'}' (${stayedDown}) ` +
       `(for '${waitingHead || 'nobody'}' at 3 s) and flew once the child stepped off (perched ${flewAfter.toFixed(1)} s later); ${verdict(onHerHead)}`,
   );
 
