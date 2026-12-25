@@ -1,0 +1,73 @@
+# The fast rollercoaster's train, in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Jim, 25 Dec 2026: "A genuinely fast rollercoaster with drops, banked
+# corners, and a loop de loop. Make the car more streamlined for this one."
+#
+# Not run on its own: `scripts/build-fast-car.mts` writes
+# `fast_car_constants.sculta` from the game's own numbers and puts it in front.
+#
+# Written in the game's own frame — x across, y up, z the way it goes, the
+# rails' tops at y 0 — and stood into Sculta's Z-up one at the very end, which
+# the .glb export undoes. One car's parts, then the first car's nose and the
+# last car's tail.
+
+BOT = 0.1            # the hull's underside
+WALL = 0.1
+END = CAR_L / 2
+W = CAR_HALF_W - 0.02
+
+# ---- a slice across the hull: a rounded belly, sides leaning in a little ---
+K = 5
+def slice(w, b, t, r) = [(w - r + r * sin(i * pi / 2 / K), b + r - r * cos(i * pi / 2 / K)) for i in range(K + 1)] + [(w - 0.05, t - 0.03), (w - 0.1, t), (-w + 0.1, t), (-w + 0.05, t - 0.03)] + [(-w + r - r * cos(i * pi / 2 / K), b + r - r * sin(i * pi / 2 / K)) for i in range(K + 1)]
+
+# The shoulder line rises to the back of each car, so the whole train rakes forward.
+FRONT_TOP = CAR_SIDE - 0.16
+BACK_TOP = CAR_SIDE
+_hull = loft([(-END, slice(W, BOT, BACK_TOP, 0.3)), (-0.5, slice(W, BOT, BACK_TOP, 0.3)), (0.1, slice(W, BOT, CAR_SIDE - 0.13, 0.3)), (END, slice(W, BOT, FRONT_TOP, 0.3))])
+COCK_BACK = SEAT_Z - 0.33
+COCK_FRONT = END - 0.1
+_cockpit = box(2 * (W - WALL - 0.04), 1.2, COCK_FRONT - COCK_BACK, at=(0, FEET + 0.6, (COCK_FRONT + COCK_BACK) / 2)) | bevel(all, 0.07, segs=2)
+_shell = _hull | cut(_cockpit)
+
+# ---- the nose: a long bullet, turned up at its tip to clear the rails on a bend
+_stations = [(0, 0.0, BOT, FRONT_TOP, 0.3), (0.18, 0.02, 0.13, FRONT_TOP - 0.005, 0.28), (0.4, 0.12, 0.18, FRONT_TOP - 0.04, 0.2), (0.62, 0.3, 0.25, FRONT_TOP - 0.09, 0.15), (0.8, 0.54, 0.31, FRONT_TOP - 0.15, 0.08), (0.9, 0.78, 0.35, FRONT_TOP - 0.21, 0.03)]
+_nose = loft([(END + z, slice(W - n, b, t, r)) for (z, n, b, t, r) in _stations])
+_stripe = loft([(END + z, [(-0.17 * (W - n), t - 0.05), (0.17 * (W - n), t - 0.05), (0.17 * (W - n), t + 0.014), (-0.17 * (W - n), t + 0.014)]) for (z, n, b, t, r) in _stations])
+_lamps = [sphere(1, segs=16, rings=8) | scale(0.13, 0.075, 0.12) | move(s * 0.5, FRONT_TOP - 0.13, END + 0.63) for s in [1, -1]]
+_screen = loft([(COCK_FRONT - 0.1, [(-W + 0.2, FRONT_TOP - 0.05), (W - 0.2, FRONT_TOP - 0.05), (W - 0.3, FRONT_TOP + 0.16), (-W + 0.3, FRONT_TOP + 0.16)]), (END + 0.12, [(-W + 0.24, FRONT_TOP - 0.05), (W - 0.24, FRONT_TOP - 0.05), (W - 0.32, FRONT_TOP + 0.02), (-W + 0.32, FRONT_TOP + 0.02)])])
+
+# ---- the tail: tapered away, with a fin -------------------------------------
+_tail = loft([(-END - 0.75, slice(0.4, 0.34, BACK_TOP - 0.12, 0.05)), (-END - 0.5, slice(0.68, 0.24, BACK_TOP - 0.06, 0.12)), (-END - 0.22, slice(W - 0.12, 0.15, BACK_TOP - 0.01, 0.24)), (-END, slice(W, BOT, BACK_TOP, 0.3))])
+def blade(x) = [(-END - 0.86, 1.32), (-END - 0.62, 1.34), (-END + 0.1, BACK_TOP - 0.05), (-END - 0.68, BACK_TOP - 0.2)]
+_fins = [extrude2d(blade(0), -0.045, 0.045) | rot(0, -90, 0) | move(s * 0.46, 0, 0) for s in [1, -1]]
+_wing = box(1.12, 0.07, 0.27, at=(0, 1.32, -END - 0.73)) | bevel(all, 0.025, segs=1)
+
+# ---- a lemon flash down each side -------------------------------------------
+_flash = [box(0.05, 0.1, CAR_L - 0.12, at=(s * (W - 0.012), 0.47, 0)) | bevel(all, 0.018, segs=1) for s in [1, -1]]
+
+# ---- two bucket seats, a rider's hips on the cushion --------------------------
+def cushion(x) = box(0.84, SEAT_TOP - FEET + 0.04, 0.5, at=(x, (SEAT_TOP + FEET - 0.04) / 2, SEAT_Z - 0.02)) | bevel(all, 0.06, segs=3)
+def backrest(x) = box(0.78, 0.66, 0.14, at=(x, SEAT_TOP + 0.2, SEAT_Z - 0.29)) | bevel(all, 0.065, segs=3)
+_seats = [cushion(SEAT_X), backrest(SEAT_X), cushion(-SEAT_X), backrest(-SEAT_X)]
+
+# ---- the bar they hold --------------------------------------------------------
+BAR_Z = 0.36
+BAR_Y = 0.74
+_bar = [tube([(s * 0.07, FEET - 0.02, BAR_Z + 0.2), (s * 0.07, BAR_Y - 0.1, BAR_Z + 0.06), (s * 0.13, BAR_Y, BAR_Z), (s * 0.86, BAR_Y, BAR_Z)], r=0.042) for s in [1, -1]]
+
+# ---- under it: a keel to the next car, and wheels on the rails -------------------
+_wheels = [cyl(0.1, 0.1, segs=18, axis=x, at=(sx * GAUGE / 2, 0.1, sz * 0.62)) for (sx, sz) in [(1, 1), (-1, 1), (1, -1), (-1, -1)]]
+_axles = [box(GAUGE + 0.06, 0.07, 0.09, at=(0, 0.1, z)) for z in [0.62, -0.62]]
+_keel = [box(0.2, 0.09, CAR_PITCH - 0.2, at=(0, 0.09, 0))]
+
+def stand(m) = m | rot(90, 0, 0)
+shell = stand(_shell) | mat("shell", color=SKY)
+flash = stand(union(_flash)) | mat("flash", color=LEMON)
+seats = stand(union(_seats)) | mat("seats", color=PINK)
+bar = stand(union(_bar)) | mat("bar", color=LEMON)
+under = stand(union(_wheels + _axles + _keel)) | mat("under", color=INK)
+nose = stand(_nose) | mat("nose", color=SKY)
+nose_trim = stand(union([_stripe] + _lamps)) | mat("nose_trim", color=LEMON)
+screen = stand(_screen) | mat("screen", color=PINK)
+tail = stand(_tail) | mat("tail", color=SKY)
+fins = stand(union(_fins + [_wing])) | mat("fins", color=LEMON)

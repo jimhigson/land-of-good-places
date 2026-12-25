@@ -69,7 +69,8 @@ export interface RidersDeps {
   seatAlong(seat: number): { readonly x: number; readonly near: boolean };
   /** Is the train standing in the station, and may still be got into? */
   open(): boolean;
-  mood(): RideMood;
+  /** How whoever is in this seat feels just now. */
+  mood(seat: number): RideMood;
   /** Her feet while she is on foot, or null. */
   herFeet(): Vector3 | null;
 }
@@ -369,7 +370,7 @@ export class ThrillRiders implements CruiserService {
           return;
         }
         const facing = this.deps.seatAt(rider.seat, this.here, this.turn);
-        const mood = this.deps.mood();
+        const mood = this.deps.mood(rider.seat);
         rider.character.setScriptedSeat(this.here.x, this.here.y, this.here.z, facing, this.turn, mood.posture);
         rider.character.setScriptedFace(mood.face);
         return;
