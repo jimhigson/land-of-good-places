@@ -82,8 +82,8 @@ function seeThrough(material: Material | Material[]): boolean {
   return all.every((one) => !one.visible || one.colorWrite === false || (one.transparent && one.opacity < 0.95));
 }
 
-/** Copies what is drawn within {@link REACH} of `about`. Yields as it goes. */
-export function* gather(scene: Scene, about: Readonly<Vector3>, ignore: readonly (Object3D | null)[]): Generator<void, Surroundings> {
+/** Copies what is drawn within `reach` of `about`. Yields as it goes. */
+export function* gather(scene: Scene, about: Readonly<Vector3>, ignore: readonly (Object3D | null)[], reach = REACH): Generator<void, Surroundings> {
   const skip = new Set(ignore);
   const meshes: Mesh[] = [];
   const visit = (object: Object3D): void => {
@@ -115,9 +115,9 @@ export function* gather(scene: Scene, about: Readonly<Vector3>, ignore: readonly
       c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(matrix);
       work += 1;
       if (work % TRIANGLES_A_LOOK === 0) yield;
-      if (Math.min(a.x, b.x, c.x) > about.x + REACH || Math.max(a.x, b.x, c.x) < about.x - REACH) continue;
-      if (Math.min(a.z, b.z, c.z) > about.z + REACH || Math.max(a.z, b.z, c.z) < about.z - REACH) continue;
-      if (Math.min(a.y, b.y, c.y) > about.y + REACH || Math.max(a.y, b.y, c.y) < about.y - REACH) continue;
+      if (Math.min(a.x, b.x, c.x) > about.x + reach || Math.max(a.x, b.x, c.x) < about.x - reach) continue;
+      if (Math.min(a.z, b.z, c.z) > about.z + reach || Math.max(a.z, b.z, c.z) < about.z - reach) continue;
+      if (Math.min(a.y, b.y, c.y) > about.y + reach || Math.max(a.y, b.y, c.y) < about.y - reach) continue;
       if ((count + 1) * 9 > corners.length) {
         const more = new Float32Array(corners.length * 2);
         more.set(corners);
@@ -136,7 +136,7 @@ export function* gather(scene: Scene, about: Readonly<Vector3>, ignore: readonly
     const sphere = geometry.boundingSphere;
     if (!sphere) return false;
     _centre.copy(sphere.center).applyMatrix4(matrix);
-    return _centre.distanceTo(about) < sphere.radius * matrix.getMaxScaleOnAxis() + REACH;
+    return _centre.distanceTo(about) < sphere.radius * matrix.getMaxScaleOnAxis() + reach;
   };
   for (const mesh of meshes) {
     const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;

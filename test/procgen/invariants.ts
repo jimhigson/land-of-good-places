@@ -11412,7 +11412,7 @@ const aTapOnTheFountainWadesIn: Invariant = (facts) => {
 
 /**
  * **The axolotl in the fountain stays in its water** (#1070): however it swims,
- * rests, peeps over the edge or hurries to be caught, no drawn point of it is
+ * rests, peeps over the edge or hurries to her, no drawn point of it is
  * past the open water, under the basin's floor, behind the falling jets or in
  * any stone, and it is never wholly under the water either. `axolotlSwim.ts`
  * swims it.
@@ -11427,7 +11427,7 @@ const aTapOnTheFountainWadesIn: Invariant = (facts) => {
 const theAxolotlStaysInTheWater: Invariant = (facts) => {
   const swim = facts.axolotlSwim;
   process.stderr.write(
-    `[axolotl] ${swim.frames} frames, ${swim.slices}/12 of the way round, ${swim.peeps} peeps, ${swim.hurries} catches begun, ` +
+    `[axolotl] ${swim.frames} frames, ${swim.slices}/12 of the way round, ${swim.peeps} peeps, ${swim.hurries} askings begun, ` +
       `${swim.probes} points asked of the solids; from ${swim.nearest.toFixed(2)} to ${swim.furthest.toFixed(2)} m out, ` +
       `${swim.overFloor.toFixed(2)} m over the floor, its top ${swim.overWater.toFixed(2)} m or more out of the water\n`,
   );
@@ -11440,6 +11440,20 @@ const theAxolotlStaysInTheWater: Invariant = (facts) => {
   if (!(swim.overFloor >= 0)) fouls.push(`it goes ${(-swim.overFloor).toFixed(2)} m into the basin's floor`);
   if (!(swim.overWater >= 0.2)) fouls.push(`its top is only ${swim.overWater.toFixed(2)} m out of the water: a child cannot see it`);
   for (const where of swim.inStone) fouls.push(`part of it is inside something solid, ${where}`);
+  return fouls;
+};
+
+/**
+ * **She and the axolotl are both in plain view when she asks it** (#1085),
+ * wherever round the rim she does, on a computer and on an upright phone.
+ *
+ * Proved red on seed 5, 25 Dec 2026: PROOF_HERE
+ */
+const theAxolotlIsAskedInPlainView: Invariant = (facts) => {
+  const ask = facts.axolotlAsk;
+  process.stderr.write(`[axolotl asked] ${ask.asked - ask.covered.length}/${ask.asked} places show both of them, past ${ask.triangles} drawn triangles\n`);
+  const fouls = ask.covered.map((where) => `one of them is covered: ${where}`);
+  if (!ask.control) fouls.push('control: a line right through the statue is called clear, so nothing here could be covered');
   return fouls;
 };
 
@@ -16468,6 +16482,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],
   ['the axolotl in the fountain stays in the water', theAxolotlStaysInTheWater],
+  ['she and the axolotl are in plain view when she asks it', theAxolotlIsAskedInPlainView],
   ['the road arrives at the park and goes in through the gate', theRoadArrivesAtTheParkAndGoesIn],
   [
     'the bus stop and the walk in from it are clear of trees and bushes',
