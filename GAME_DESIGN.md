@@ -146,6 +146,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   only while somebody is in the backpack, and always last in the row. B on a
   keyboard, the right stick pressed in (R3) on a controller. The list stays open
   so several can be called out, and closes when the backpack is empty.
+- **A model shown as an icon is outlined like the drawn icons** (Jim, 25 Dec
+  2026: *"When showing renders as icons, make them outlined in black only to
+  match the icons, with the outline at the same line thickness"*). One line in
+  the icons' ink round the outside, no other edge, as thick as a drawn icon's at
+  that size: tabs, menus, chips, shops, the map's places and children, and the
+  Cute-o-dex. Things not found yet have none. `ui/inkOutline.ts` draws it, and
+  `ui/inkHull.ts` round the Cute-o-dex's live models.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that
@@ -1139,7 +1146,9 @@ hers the fountain is empty.
 
 - **RiPika roams the park** — spot it running around; wave and it bursts into
   confetti sparks
-- **Photo mode** — a camera button that snaps you and your toys in a cute frame
+- **Save a selfie** (25 December 2026 — built, #1072) — a photo button at the
+  top left: her face, smiling, with her pets jumping into the picture; save it
+  to the device or skip
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of

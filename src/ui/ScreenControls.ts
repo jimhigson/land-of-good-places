@@ -83,6 +83,11 @@ export class ScreenControls {
       container.append(button);
     }
 
+    this.rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'tap');
+    this.rideEnd.append(label('End ride'));
+    this.rideEnd.hidden = true;
+    container.append(this.rideEnd);
+
     container.append(this.root);
   }
 
