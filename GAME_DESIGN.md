@@ -133,6 +133,11 @@ Unless the grown-ups turn on **Mayhem mode**…
   *As built:* `ui/SignCard.ts` and `ui/FloorPill.ts` are deleted, `InteractZone`
   has no `sign` any more, and every zone spells its chip's call to action where
   it is registered.
+- **PRIORITY RULE (25 December 2026):** *"low priority actions can be shown,
+  which don't override higher priority ones"*. Every action has a priority
+  (`ACTION_PRIORITY`), ordinary unless it says otherwise, and only the highest on
+  offer shows. The first low one: facing one of her companions from up to 4 m,
+  with nothing else on offer, the button puts it in her backpack.
 - **PREVIEW RULE — absolute, applies everywhere (28 July 2026):** **every
   screen that changes how the character looks is the character-creation
   screen, with fewer choices.** Face painting, hats, and anything else that

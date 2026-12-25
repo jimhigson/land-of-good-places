@@ -139,7 +139,7 @@ class Rig {
 }
 
 const SETTLE = LOW_PRIORITY_WAIT + LOW_PRIORITY_GUARD + 0.5;
-const PUT = (name: string): string => `Put ${name} in backpack`;
+const PUT = (name: string): string => `Put ${name} in bag`;
 
 let rig: Rig;
 beforeEach(() => {
@@ -267,6 +267,12 @@ describe('the pet prompt', () => {
     expect(rig.shown).toEqual([PUT('Facing')]);
     rig.press();
     expect(rig.putAway).toEqual(['Facing']);
+  });
+
+  it('names the nearer of two she faces equally', () => {
+    rig.pets = [rig.pet('Second', 0, 3.6), rig.pet('First', 3, 1.4)];
+    rig.step(SETTLE);
+    expect(rig.shown).toEqual([PUT('First')]);
   });
 
   it('works by a press on the chip', () => {

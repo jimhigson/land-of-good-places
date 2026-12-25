@@ -1103,14 +1103,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * it out again. A tap on it and the action button both come here.
    */
   putInBackpack(uid: string): void {
-    this.hopsIntoBag = uid;
-    // The store tells {@link sync} before this returns.
+    // Remembered, because the store tells {@link sync} a moment later.
+    this.hopsIntoBag.add(uid);
     gameStore.setFollowing(uid, false);
-    this.hopsIntoBag = null;
   }
 
   /** Who {@link putInBackpack} is putting away: {@link sync} sends that one hopping, not poofing. */
-  private hopsIntoBag: string | null = null;
+  private readonly hopsIntoBag = new Set<string>();
   private readonly bagMouth = (): Object3D => this.player.model.backpackAnchor;
 
   /**
@@ -1522,7 +1521,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     for (let index = this.members.length - 1; index >= 0; index -= 1) {
       const member = this.members[index]!;
       if (keep.has(member.uid)) continue;
-      member.beginExit(member.uid === this.hopsIntoBag ? this.bagMouth : null);
+      member.beginExit(this.hopsIntoBag.has(member.uid) ? this.bagMouth : null);
       this.leaving.push(member);
       this.members.splice(index, 1);
       // Nothing walks anywhere while it is poofing out of existence, so the
@@ -1530,6 +1529,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // body that is not coming back.
       this.routes.delete(member.uid);
     }
+    this.hopsIntoBag.clear();
 
     // --- joiners ------------------------------------------------------------
     const byUid = new Map(this.members.map((member) => [member.uid, member]));

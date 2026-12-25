@@ -26,6 +26,8 @@ const KEEP_REACH = 5;
 /** How squarely she must face it to pick it, and how far off that she may turn before letting go, radians. */
 export const PICK_ANGLE = 0.6;
 const KEEP_ANGLE = 1.15;
+/** Of two she faces about equally, the nearer: a metre counts as this many radians off. */
+const NEARER = 0.1;
 /** How long she must have been looking at it, seconds. */
 const PICK_SECONDS = 0.25;
 /** The most it may be above or below her, metres: on the floor she is on. */
@@ -59,7 +61,7 @@ export class PetPrompt {
   private readonly to = new Vector3();
   private kept: HandyPet | null = null;
   private best: HandyPet | null = null;
-  private bestAngle = Infinity;
+  private bestScore = Infinity;
 
   constructor(deps: PetPromptDeps) {
     this.deps = deps;
@@ -70,7 +72,7 @@ export class PetPrompt {
     const { player, parade } = this.deps;
     this.kept = null;
     this.best = null;
-    this.bestAngle = Infinity;
+    this.bestScore = Infinity;
     if (!player.riding && !player.isFlying) {
       this.forward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
       this.up.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her model's own up, turned by her pose
@@ -104,9 +106,9 @@ export class PetPrompt {
     const held = mine && this.lookedFor >= PICK_SECONDS;
     if (away > (held ? KEEP_REACH : PICK_REACH) || angle > (held ? KEEP_ANGLE : PICK_ANGLE)) return;
     if (mine) this.kept = pet;
-    else if (angle < this.bestAngle) {
+    else if (angle + away * NEARER < this.bestScore) {
       this.best = pet;
-      this.bestAngle = angle;
+      this.bestScore = angle + away * NEARER;
     }
   };
 
@@ -118,7 +120,7 @@ export class PetPrompt {
         list: [
           {
             id: 'pet-in-backpack',
-            label: `Put ${pet.displayName} in backpack`,
+            label: `Put ${pet.displayName} in bag`,
             glyph: 'paw',
             thing: catalogueThing(pet.itemId),
             priority: ACTION_PRIORITY.low,
