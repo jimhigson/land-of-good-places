@@ -126,6 +126,16 @@ export class ThrillRide implements ThrillRideSystem {
     return { x: spot.x, z: spot.z };
   }
 
+  tops(): readonly Vector3[] {
+    const { course, frame } = this.options;
+    const out: Vector3[] = [];
+    for (let d = 0; d < course.length; d += 2) {
+      course.poseAt(d, this.pose);
+      out.push(frame.localToWorld(this.pose.position.clone().add(this.at.set(0, 2.4, 0).applyQuaternion(this.pose.turn))));
+    }
+    return out;
+  }
+
   private world(local: Vector3, into: Vector3): Vector3 {
     return this.options.frame.localToWorld(into.copy(local));
   }

@@ -80,7 +80,8 @@ import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
 import { drapePathsOverBridges, layStationApproaches } from './pathGraph';
-import type { GroundClaims } from '../boot/groundClaims';
+import type { Claim, GroundClaims } from '../boot/groundClaims';
+import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
@@ -602,6 +603,12 @@ export class World implements GameSystem {
     // stands — everything solid and everything drawn is here but the crowd,
     // who are built after it and walk round the deck like anything else.
     // Chosen, not solved: see `balloon/placement.ts`.
+    this.groundClaims.commit('thrillRides', {
+      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
+        const plot = PARK_LAYOUT.entries.get(id);
+        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
+      }),
+    });
     const drawnPark = readDrawnPark(this);
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {

@@ -35,7 +35,7 @@ export const FAST_SHOTS: readonly RideShot[] = [
   { from: 86, view: 'eyes' },
   { from: 147, view: 'outside', eye: [22, 9, 21], across: 17 },
   { from: 184, view: 'eyes' },
-  { from: 222, view: 'outside', eye: [-6, 3.2, -14.5], across: 11 },
+  { from: 222, view: 'outside', eye: [-9, 3.4, -2.6], across: 11 },
   { from: 252, view: 'her' },
   { from: 281, view: 'eyes' },
 ];

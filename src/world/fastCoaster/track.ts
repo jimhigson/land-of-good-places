@@ -76,6 +76,8 @@ function tube(across: number, rise: number, radius: number): BufferGeometry {
 }
 
 function merged(parts: BufferGeometry[]): BufferGeometry {
+  // Plain colours: nothing here is painted, so nothing needs texture coordinates.
+  for (const part of parts) part.deleteAttribute('uv');
   const whole = mergeGeometries(parts);
   if (!whole) throw new Error('fast coaster: its track would not merge');
   for (const part of parts) part.dispose();
