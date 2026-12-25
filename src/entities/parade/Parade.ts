@@ -1492,8 +1492,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (onLine) {
       // Well back along it, having fallen in late: along the ground she
       // covered, bend by bend, never straight across to its place.
+      const { journeying } = this.around;
       let aim = member.offset;
-      if (behind - member.offset > RUN_ALONG) this.trail.sample((aim = Math.max(member.offset, behind - RUN_ALONG_AIM - member.reach(dt))), member.target);
+      if (behind - member.offset > RUN_ALONG) this.trail.sample((aim = Math.max(member.offset, behind - RUN_ALONG_AIM - (journeying ? member.reach(dt) : 0))), member.target);
       // Round the bends in between, as she went: straight across one goes
       // into whatever she walked round there, and it stood against it while
       // she went on (check:tap-dash, 25 Dec 2026, seed 5: 5.1 m).
@@ -1507,7 +1508,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         member.bends[1] = _join.z;
         count = 1;
       }
-      member.round(count + this.trail.bends(closestBehind, aim, count > 0 ? HUGGING : OFF_HER_LINE, member.bends, BENDS_MOST, count));
+      // Not on an ordinary walk with nothing in its way: straight on past
+      // the loops of her pottering is how it catches up there.
+      if (journeying || count > 0) member.round(count + this.trail.bends(closestBehind, aim, count > 0 ? HUGGING : OFF_HER_LINE, member.bends, BENDS_MOST, count));
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
       return true;
