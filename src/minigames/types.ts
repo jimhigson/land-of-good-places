@@ -63,6 +63,8 @@ export interface MiniGameInput {
    * pad without reading it a second time. Null while none is connected.
    */
   readonly pad: GamepadFrame | null;
+  /** A mouse is the last thing she used, so whatever only a mouse needs should show. */
+  readonly mouse: boolean;
 }
 
 export interface MiniGameFrame {

@@ -3435,7 +3435,7 @@ export class Game {
     this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     const onRide = this.endableRide() !== null;
-    this.screenControls.setRideEndVisible(onRide, this.miniGames.active);
+    this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&
