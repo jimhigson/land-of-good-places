@@ -369,7 +369,7 @@ function verdictFile(seed: number, sourceHash: string): string {
  * acceptance loop on the spot, silently, in whatever process had asked — which
  * is how opening the game after a render-only edit became a 12-30 minute solve.
  *
- * A seed outside the game's sixteen has no checked-in park to read, so tooling
+ * A seed outside the game's own has no checked-in park to read, so tooling
  * that explores one still gets the loop's verdict at this source
  * ({@link acceptanceSourceHash}), cached under `.cache/lgp-accepted/`.
  */
@@ -491,7 +491,7 @@ export function acceptanceMetadata(accepted: AcceptedPark): AcceptanceMetadata {
  * **Which restart of `seed` is its park**: the checked-in park's
  * (`parks/manifest.json`). What `check:park` and `test:procgen` measure. A
  * game seed with none throws ({@link noCheckedInPark}) rather than search for
- * one; only a seed outside the game's sixteen falls back to the acceptance
+ * one; only a seed outside the game's own falls back to the acceptance
  * loop's verdict at this source.
  */
 export async function acceptedRestartOf(

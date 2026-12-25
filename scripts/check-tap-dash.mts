@@ -123,7 +123,7 @@ import { bandWalkedThrough, type PortalBand } from '../src/world/tapSpacing.ts';
 import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
 
 /** The seeds walked: the canonical park and three more from the pool. */
-const SEEDS = [5, 0, 9, 13];
+const SEEDS = [5, 0, 11, 13];
 
 /**
  * **Journeys walked whatever the seeded stream draws**: routes that once
@@ -193,6 +193,11 @@ const SEEDS = [5, 0, 9, 13];
  * recover from, and the clear-dash fix (`DASH_CLEAR_AHEAD`) went with the
  * dash. The pins stand as long journeys started off her map, where the hop
  * still bites; every number in a `why` below is the dash's, measured before.
+ *
+ * **Park 9 was retired on 25 Dec 2026** (eight parks, not sixteen) and its pin
+ * went with it: it never bit under the hop, only under the clear-dash fix that
+ * went with the dash, so it guarded nothing the others do not. Park 11 is
+ * walked in its place.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -210,15 +215,6 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     why:
       'a 252.6 m route from off her map (drawn on park 5\'s restart 20, #946): 4.35 s door to door at 1/60 and 4.37 s at 1/30; ' +
       'without the hop the moment she is blocked, 4.53 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.87 s / 4.90 s; without both, 4.57 s at both',
-  },
-  {
-    seed: 9,
-    from: { x: -33.901908621797226, z: 6.9468419214729575 },
-    to: { x: 85.86949043066252, z: 28.842472769381118 },
-    why:
-      'a 162.8 m route from off her map (drawn on park 9\'s restart 2, #946): 4.33 s door to door at 1/60 and 1/30; ' +
-      'without the dash once clear (`DASH_CLEAR_AHEAD`), 4.60 s at both; without both, 4.60 s at both; ' +
-      'NOT the hop: with only the hop out it still arrives in 4.33 s — the hop is pinned on parks 0, 5 and 13',
   },
   {
     seed: 13,
