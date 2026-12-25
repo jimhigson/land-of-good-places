@@ -611,6 +611,7 @@ export class World implements GameSystem {
       claims: this.groundClaims,
       drawn: drawnPark.drawn,
       rails: drawnPark.skyride,
+      buildings: (['building', 'hotel'] as const).map((id) => new Box3().setFromObject(this.anchorPlots.getGroup(id))),
       screens: [ferrisSphere(this.anchorPlots.getGroup('ferrisWheel'))],
       targets: [
         ...lateTapTargets(this, tapZones),

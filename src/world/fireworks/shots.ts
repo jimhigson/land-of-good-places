@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import { lerp, smoothstep } from '../../core/mathUtils';
+import { angleDelta, lerp, smoothstep } from '../../core/mathUtils';
 import { SKY_MIDDLE, type Shot } from './programme';
 
 /**
@@ -10,9 +10,10 @@ import { SKY_MIDDLE, type Shot } from './programme';
  * sun goes down and a farewell that pulls back from it.
  *
  * `u` is how far through the shot it is, 0..1; `eye` and `aim` are written in
- * place; the lens is returned, degrees.
+ * place; the lens is returned, degrees. `park` is the middle of the park, in
+ * the same frame.
  */
-export function frameShot(shot: Shot, u: number, eye: Vector3, aim: Vector3): number {
+export function frameShot(shot: Shot, u: number, eye: Vector3, aim: Vector3, park: Vector3): number {
   const s = smoothstep(0, 1, u);
   switch (shot.kind) {
     case 'opening':
@@ -24,8 +25,11 @@ export function frameShot(shot: Shot, u: number, eye: Vector3, aim: Vector3): nu
       return shoulder(shot.take, u, eye, aim);
     case 'reaction':
       return reaction(shot.take, u, eye, aim);
-    case 'drone':
-      return drone(shot.take, u, eye, aim);
+    case 'drone': {
+      const lens = drone(shot.take, u, eye, aim);
+      overThePark(shot.take, park, eye, aim);
+      return lens;
+    }
     case 'farewell':
       // Up and back from the crowd, the whole sky over them and the park below it.
       eye.set(lerp(1.5, 7, s), lerp(4, 17, s), lerp(-9, -27, s));
@@ -98,5 +102,29 @@ function drone(take: number, u: number, eye: Vector3, aim: Vector3): number {
       aim.set(x + lerp(2, 10, u), y - 8, z + 8);
       return 64;
     }
+  }
+}
+
+/** The way each drone looks half-way through its shot, about up, 0 being on towards the fireworks. */
+const DRONE_LOOKS = [1.27, -2.74, 0] as const;
+
+/**
+ * **A drone always has the park under its bursts.** Where the benches could
+ * not face straight in (`site.ts`), the fireworks stand near the park's edge
+ * and a drone looking its usual way would look out over the woods: its whole
+ * path is turned about the middle of the sky until it looks in at the park.
+ */
+function overThePark(take: number, park: Vector3, eye: Vector3, aim: Vector3): void {
+  const { x, z } = SKY_MIDDLE;
+  const dx = park.x - x;
+  const dz = park.z - z;
+  const turn = angleDelta(DRONE_LOOKS[take] ?? 0, Math.atan2(dx, dz)) * smoothstep(12, 32, Math.hypot(dx, dz));
+  const sin = Math.sin(turn);
+  const cos = Math.cos(turn);
+  for (const point of [eye, aim]) {
+    const px = point.x - x;
+    const pz = point.z - z;
+    point.x = x + px * cos + pz * sin;
+    point.z = z - px * sin + pz * cos;
   }
 }

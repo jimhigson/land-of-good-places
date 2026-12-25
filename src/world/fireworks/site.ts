@@ -1,4 +1,4 @@
-import { Object3D, Ray, type Sphere, Vector3 } from 'three';
+import { type Box3, Object3D, Ray, type Sphere, Vector3 } from 'three';
 import type { GroundClaims } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { angleDelta } from '../../core/mathUtils';
@@ -61,6 +61,8 @@ export interface PicnicAsk {
   readonly targets: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[];
   /** Big things to see round that a ray slips through the middle of: the ferris wheel. */
   readonly screens: readonly Sphere[];
+  /** Buildings whose solids stop lower than they are drawn: the castle and the hotel. */
+  readonly buildings: readonly Box3[];
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
@@ -223,7 +225,7 @@ function hiddenSky(ask: PicnicAsk, x: number, z: number, facing: number): number
       );
       asked += share * weight;
       _sight.set(_eye, _way);
-      if (hit || ask.screens.some((screen) => _sight.intersectsSphere(screen))) hidden += share * weight;
+      if (hit || ask.screens.some((screen) => _sight.intersectsSphere(screen)) || ask.buildings.some((box) => _sight.intersectsBox(box))) hidden += share * weight;
     }
   }
   return hidden / asked;

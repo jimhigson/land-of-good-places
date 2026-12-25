@@ -9,6 +9,7 @@ import type { Physics } from '../../physics/Physics';
 import type { ModelThing } from '../../ui/thingIcon';
 import type { DayNight, ShowLook } from '../DayNight';
 import { highlightObject } from '../highlight';
+import { groundPoint } from '../terrain';
 import { pressAction, type InteractZone } from '../interact';
 import { PicnicArea } from './PicnicArea';
 import { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
@@ -95,6 +96,8 @@ export class FireworksShow implements GameSystem {
   private readonly look: ShowLook = { time: 0, fogNear: FOG_NEAR, fogFar: FOG_FAR, glow: 0, glowColour: new Color(0xffffff) };
   private nightFrom = 0;
   private readonly frame: Matrix4;
+  /** The middle of the park, in the area's own frame: what the drones fly over. */
+  private readonly park: Vector3;
   private readonly eye = new Vector3();
   private readonly aim = new Vector3();
   private readonly shellColour = new Color();
@@ -110,6 +113,7 @@ export class FireworksShow implements GameSystem {
     this.stage.visible = false;
     this.group.add(this.area.group, this.stage);
     this.frame = this.area.frame();
+    this.park = groundPoint(0, 0).applyMatrix4(this.frame.clone().invert());
     this.camera.name = 'fireworks:camera';
     this.camera.up.setFromMatrixColumn(this.frame, 1);
   }
@@ -303,7 +307,7 @@ export class FireworksShow implements GameSystem {
     this.glow(dt);
 
     const u = clamp01((this.clock - shotStart(index)) / shot.seconds);
-    this.fitLens(frameShot(shot, u, this.eye, this.aim));
+    this.fitLens(frameShot(shot, u, this.eye, this.aim, this.park));
     this.camera.position.copy(this.eye.applyMatrix4(this.frame));
     this.camera.lookAt(this.aim.applyMatrix4(this.frame));
     this.camera.updateMatrixWorld(true);
