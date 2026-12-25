@@ -4,6 +4,7 @@ import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
+import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -460,7 +461,8 @@ type DeepLink =
    * `?collect=toy.teddy` collects that thing (or several, comma-separated)
    * once the park is up, the ordinary way, instead of opening the shelf — so
    * the collect reveal, the thing big and then flying into its space, can be
-   * seen without hunting for one. Ids are the book's: a catalogue id,
+   * seen without hunting for one. Named twice, the second shows nothing
+   * (Jim, 25 Dec 2026). Ids are the book's: a catalogue id,
    * `flower.<colour>`, a secret's id or `book.<id>`.
    */
   | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[] }
@@ -1012,7 +1014,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
   // first frame rather than arriving a moment after. And the fireworks picnic
-  // area's furniture (`art/models/picnicArea.ts`).
+  // area's furniture (`art/models/picnicArea.ts`), and the steps up to the
+  // slide on the castle's roof (`art/models/slideSteps.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1026,6 +1029,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
     PICNIC_AREA_GLB.load(),
+    SLIDE_STEPS_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1123,6 +1127,19 @@ function grantDebugPets(search: string): void {
 }
 
 /**
+ * `?bagpets=N` on any deep link: own `N` companions and have every one of them
+ * in her backpack — what the pets button at the top left opens. Granted by
+ * {@link grantDebugPets}, then all put away by its `?pets=0`, so it is as
+ * unsavable and as forgiving as they are.
+ */
+function grantDebugBagPets(search: string): void {
+  const asked = new URLSearchParams(search).get('bagpets');
+  if (asked === null) return;
+  grantDebugPets(`pets=${asked}`);
+  grantDebugPets('pets=0');
+}
+
+/**
  * The most companions `?pets=` will grant. Not a rule about the game — the
  * store puts no ceiling on ownership — purely a guard on a hand-typed URL.
  */
@@ -1217,14 +1234,15 @@ const DEX_SHOWCASE: readonly string[] = [
  * `markBookRead`, `discoverSecret`, `giveLibraryCard`), so what is on the shelf
  * is exactly what a child would have put there.
  */
-function grantDexShowcase(all: boolean): void {
+function grantDexShowcase(all: boolean, except: readonly string[]): void {
   makeSessionUnsavable();
   // Stocking the shelf is not finding anything: no reveal for any of it.
-  gameStore.quietly(() => stockDexShowcase(all));
+  gameStore.quietly(() => stockDexShowcase(all, except));
 }
 
-function stockDexShowcase(all: boolean): void {
-  const items = all ? DEX_ITEMS : DEX_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
+/** `except`: what `?collect=` is about to collect, left off the shelf so it is new, and is shown off. */
+function stockDexShowcase(all: boolean, except: readonly string[]): void {
+  const items = DEX_ITEMS.filter((item) => (all || DEX_SHOWCASE.includes(item.id)) && !except.includes(item.id));
   for (const item of items) {
     gameStore.buy({
       id: item.id,
@@ -1242,9 +1260,11 @@ function stockDexShowcase(all: boolean): void {
   // A jet pack goes straight on when bought; a shelf to look at wants her on her feet.
   gameStore.setWornJetpack(null);
   gameStore.setCarried(null);
-  for (const colour of all ? FLOWER_COLOURS : (['pink', 'yellow'] as const)) gameStore.collectFlower(colour);
-  for (const book of all ? BOOKS : BOOKS.slice(0, 1)) markBookRead(book);
-  for (const secret of all ? SECRETS : SECRETS.slice(0, 1)) discoverSecret(secret.id);
+  for (const colour of all ? FLOWER_COLOURS : (['pink', 'yellow'] as const)) {
+    if (!except.includes(`flower.${colour}`)) gameStore.collectFlower(colour);
+  }
+  for (const book of all ? BOOKS : BOOKS.slice(0, 1)) if (!except.includes(bookCollectionId(book.id))) markBookRead(book);
+  for (const secret of all ? SECRETS : SECRETS.slice(0, 1)) if (!except.includes(secret.id)) discoverSecret(secret.id);
   giveLibraryCard();
 }
 
@@ -1320,6 +1340,7 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  grantDebugBagPets(location.search);
   // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
   // funnel, because the hotel decides whether to build the pets' wardrobe as
   // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
@@ -1339,7 +1360,7 @@ function launchGame(
   // `/cute-o-dex` stocks the shelf here, before the park is built, for the
   // reason `?pets=` does: the hotel reads the inventory once, in its own
   // constructor.
-  if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all);
+  if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all, deepLink.collect);
 
   const engine = new Engine(canvas);
   // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from

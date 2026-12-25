@@ -30,7 +30,7 @@
  * (`scripts/physics/stepbench3.mts`).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
@@ -361,6 +361,32 @@ export class Physics {
       }
     }
     return solids;
+  }
+
+  /**
+   * **A solid of one part of a mesh drawn as several parts baked into one**
+   * (`style/bake.ts`): `part` is that part's geometry in the first mesh's own
+   * frame, as it was baked. A plain mesh's {@link solidInstanceParts}: a
+   * ride lift's roof ball, baked into its frame to save its draws, is its own
+   * solid rather than inside the frame's box. Drawn by `drawn`, every mesh of
+   * it, as {@link solid}'s are.
+   */
+  solidPart(drawn: Mesh | readonly Mesh[], part: BufferGeometry, shape: SolidShape, what: string): Solid {
+    const sources = (Array.isArray(drawn) ? drawn : [drawn]) as readonly Mesh[];
+    const frame = sources[0];
+    if (!frame) throw new Error(`${what}: a solid part needs the mesh it is drawn in`);
+    const solid = new Solid(what);
+    this.pending.push({
+      solid,
+      owner: this.ownerNow,
+      pieces: () => {
+        frame.updateWorldMatrix(true, false);
+        return [{ geometry: part, matrix: frame.matrixWorld.clone() }];
+      },
+      shape,
+      drawn: sources.map((object) => ({ object })),
+    });
+    return solid;
   }
 
   /** Takes a solid away (a tree felled to make room). */

@@ -37,7 +37,11 @@ export class CruiserTrip implements Activity {
   /** The whole go, from the foot back to the foot: a ride that never hands her back is given up on. */
   private readonly aboard = new Backstop(ABOARD_TIMEOUT);
 
-  constructor(budget?: ActivityBudget) {
+  /** In a wheelchair: she goes to the ride's lift, never its stairs. */
+  private readonly byLift: boolean;
+
+  constructor(budget?: ActivityBudget, byLift = false) {
+    this.byLift = byLift;
     this.slot = new BudgetSlot(budget, 'refuse');
   }
 
@@ -99,7 +103,8 @@ export class CruiserTrip implements Activity {
       }
 
       case 'walking': {
-        const step = this.walk.step(host, context, intent, service.foot.x, service.foot.z);
+        const foot = this.byLift ? service.liftFoot : service.foot;
+        const step = this.walk.step(host, context, intent, foot.x, foot.z);
         if (step === 'givenUp') return this.abandon(host);
         if (step === 'arrived') {
           this.mode = 'aboard';

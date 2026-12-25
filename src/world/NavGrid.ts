@@ -1076,6 +1076,15 @@ export class NavGrid {
   }
 
   /**
+   * Is `(x, z)`, on a level within {@link MAX_LEVEL_GAP} of `y`, somewhere a
+   * walker can stand **that a route may pass through** — so not ground a
+   * closure keeps routes off, which her own map keeps ({@link CLOSED_COST})?
+   */
+  isOpenAt(x: number, z: number, y: number): boolean {
+    return this.canStandAt(x, z, y) && !this.isClosed(this.standableNodeIn(this.cellAt(x, z), y));
+  }
+
+  /**
    * The levels of the cell holding `(x, z)` — every height a walker of this
    * size can stand at there, highest first. Empty off the lattice. For the
    * instruments, which ask what the map says about one spot, and for

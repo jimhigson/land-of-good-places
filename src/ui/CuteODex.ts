@@ -58,7 +58,8 @@ import { CANVAS_ICON_PX, iconSvg, warmIcons, type IconName } from '../core/icons
  * collect something for the cute-o-dex it should switch to the c-o-d screen
  * with that item shown over the whole page, and then moving/shrinking down
  * into its compartment space when the user clicks/presses button"*). Every
- * collect the store announces (`gameStore.onCollect`) is queued here; `Game`
+ * first collect the store announces (`gameStore.onCollect`) is queued here — a
+ * repeat shows nothing (Jim, 25 Dec 2026); `Game`
  * asks {@link CuteODex.revealWaiting} each frame and, when nothing else has
  * the screen, {@link CuteODex.showNextReveal} opens the book with the thing big
  * over it (`DexReveal`). Her press sends it into its space; the book stays
@@ -172,13 +173,6 @@ const KEEPSAKES = { title: 'Keepsakes', glyph: 'gift' } as const;
 /** A beat between one thing landing in its space and the next one appearing, so the hop is seen. */
 const NEXT_REVEAL_MS = 450;
 
-/** One collect waiting to be shown off. */
-interface PendingReveal {
-  readonly id: string;
-  /** She already had one when this one came. */
-  readonly again: boolean;
-}
-
 /** Stick travel that counts as a push, and the travel back that re-arms it — `BookReader.steer`'s numbers. */
 const STEER_FIRE = 0.6;
 const STEER_REARM = 0.3;
@@ -254,10 +248,10 @@ export class CuteODex {
 
   /** The new thing shown big, then flown into its space. */
   private readonly reveal: DexReveal;
-  /** Collects not shown off yet, oldest first. */
-  private readonly reveals: PendingReveal[] = [];
-  /** The one on screen now, and the id of its cubby, drawn empty until it lands. */
-  private current: PendingReveal | null = null;
+  /** The ids of new things not shown off yet, oldest first. */
+  private readonly reveals: string[] = [];
+  /** The new one on screen now: its cubby is drawn empty until it lands. */
+  private current: string | null = null;
   /** When the next reveal may appear — see {@link NEXT_REVEAL_MS}. */
   private nextRevealAt = 0;
   private readonly stopListening: () => void;
@@ -368,7 +362,7 @@ export class CuteODex {
     window.addEventListener('keydown', this.onKeyDown);
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
     this.stopListening = gameStore.onCollect((id) => {
-      this.reveals.push({ id, again: (gameStore.get().collection[id]?.count ?? 1) > 1 });
+      this.reveals.push(id);
     });
   }
 
@@ -391,13 +385,13 @@ export class CuteODex {
   showNextReveal(): void {
     if (this.reveal.active || this.prizeShowing()) return;
     if (!this.open) this.openShelf();
-    for (let next = this.reveals.shift(); next; next = this.reveals.shift()) {
-      const id = next.id;
+    for (let next = this.reveals.shift(); next !== undefined; next = this.reveals.shift()) {
+      const id = next;
       const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
       // Nothing on the shelf for it (nothing collected lacks a space today):
       // there is nowhere for it to fly.
       if (!cubby) continue;
-      this.current = next;
+      this.current = id;
       this.heldId = id;
       this.shelf?.hold(id);
       // Its space is put on screen now, behind the reveal, so the flight has
@@ -410,7 +404,6 @@ export class CuteODex {
         {
           thing: cubby.entry.thing,
           name: cubby.entry.name,
-          again: next.again,
           home: () => this.shelf?.homeRect(id) ?? null,
         },
         () => this.landed(id),
@@ -515,7 +508,7 @@ export class CuteODex {
     if (this.reveal.active) {
       // Closed from outside while it was still waiting for her ("Next day"):
       // shown again next time rather than lost.
-      if (this.reveal.waiting && this.current) this.reveals.unshift(this.current);
+      if (this.reveal.waiting && this.current !== null) this.reveals.unshift(this.current);
       this.reveal.cancel();
       this.current = null;
       this.viewingId = null;
@@ -795,7 +788,6 @@ export class CuteODex {
         thing: entry.thing,
         found: entry.found,
         inUse: entry.found && dexInUse(entry.id, state),
-        count: state.collection[entry.id]?.count ?? 1,
       };
     });
     return {
@@ -854,7 +846,6 @@ export class CuteODex {
       {
         thing: cubby.entry.thing,
         name: cubby.entry.name,
-        again: false,
         home: () => this.shelf?.homeRect(id) ?? null,
         view: { use },
       },

@@ -1317,6 +1317,14 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     gameStore.setFollowing(uid, false);
   }
 
+  /** **Brings one companion out** of her backpack, hopping up out of it to its place in her line. */
+  bringOut(uid: string): void {
+    this.hopsOutOfBag.add(uid);
+    gameStore.setFollowing(uid, true);
+  }
+
+  private readonly hopsOutOfBag = new Set<string>();
+
   /** Who {@link putInBackpack} is putting away: {@link sync} sends that one hopping, not poofing. */
   private readonly hopsIntoBag = new Set<string>();
   private readonly bagMouth = (): Object3D => this.player.model.backpackAnchor;
@@ -1746,6 +1754,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (aboard && !aboard.stays) visible = visible.filter((item) => item.uid === aboard.companion);
     const signature = visible.map((item) => item.uid).join(',');
     if (signature === this.signature) {
+      this.hopsOutOfBag.clear();
       this.dress(visible);
       this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
       return;
@@ -1813,6 +1822,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.length = 0;
     this.members.push(...ordered);
     this.spaceOut();
+    for (const member of ordered) {
+      if (this.hopsOutOfBag.has(member.uid) && !byUid.has(member.uid)) member.hopOutOfBag(this.bagMouth);
+    }
+    this.hopsOutOfBag.clear();
     this.dress(visible);
     this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
   }

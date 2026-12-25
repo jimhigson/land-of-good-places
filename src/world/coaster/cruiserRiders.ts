@@ -3,12 +3,14 @@ import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { smoothstep } from '../../core/mathUtils';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Car } from './Coaster';
+import type { LiftGuest, RideLift } from '../lift/RideLift';
 import {
   FLIGHTS_Z0,
   LANDING_Z1,
   LOWER_FLIGHT_X1,
   SIDE_SIGN,
   STATION_FOOT,
+  STATION_LIFT,
   STATION_STAIRS_TOP,
   STATION_WAY_OUT,
   STATION_WAY_UP,
@@ -41,6 +43,8 @@ export interface CruiserDeck {
   herFeet(): Vector3 | null;
   /** How a seat of a train faces: the yaw and whole turn of the car it is in, which on a bend is not the front car's. */
   seatTurn(car: Car, seat: number, into: Quaternion): number;
+  /** The lift beside a platform's stairs: the way up or down for a child in a wheelchair. */
+  lift(side: StationSide): RideLift | null;
 }
 
 type Phase =
@@ -55,6 +59,7 @@ type Phase =
   | 'toTop' // across it to just inside the gate
   | 'atTop' // there, waiting for the exit stairs
   | 'descend' // through the gate, down the exit stairs, and off at their foot
+  | 'inLift' // up to the entry platform or down from the exit, a child in a wheelchair
   | 'back'; // back the way she came on a staircase, to let her by
 
 interface Rider {
@@ -76,6 +81,8 @@ interface Rider {
   heldBy: 'her' | Rider | null;
   /** On the deck, kept waiting by her past {@link DECK_PATIENCE}: she walks on past her for the rest of this walk. */
   pastHer: boolean;
+  /** Her trip in a platform's lift, while she is on one, and whose lift it is. */
+  lift: { readonly by: RideLift; readonly guest: LiftGuest; readonly side: StationSide } | null;
   spot: number | null;
   car: Car | null;
   seat: number;
@@ -153,6 +160,7 @@ const SUMMON_REACH = 100;
  */
 export class CruiserRiders implements CruiserService {
   readonly foot: { readonly x: number; readonly z: number };
+  readonly liftFoot: { readonly x: number; readonly z: number };
   private readonly deck: CruiserDeck;
   private readonly riders: Rider[] = [];
   /** Tickets given and not yet given back: true once the ride has had her. */
@@ -173,12 +181,14 @@ export class CruiserRiders implements CruiserService {
     this.deck = deck;
     const foot = deck.floorAt(STATION_FOOT.x, STATION_FOOT.z, new Vector3());
     this.foot = { x: foot.x, z: foot.z };
+    const aside = deck.lift('entry')?.asideAt(0) ?? foot;
+    this.liftFoot = { x: aside.x, z: aside.z };
   }
 
   join(): number | null {
     let queuing = 0;
     for (const taken of this.tickets.values()) if (!taken) queuing += 1;
-    for (const rider of this.riders) if (QUEUING.has(rider.phase) || (rider.phase === 'back' && rider.resume === 'atFoot')) queuing += 1;
+    for (const rider of this.riders) if (QUEUING.has(rider.phase) || rider.lift?.side === 'entry' || (rider.phase === 'back' && rider.resume === 'atFoot')) queuing += 1;
     if (queuing >= WAIT_SPOTS.length) return null;
     const ticket = this.nextTicket;
     this.nextTicket += 1;
@@ -300,6 +310,7 @@ export class CruiserRiders implements CruiserService {
         held: 0,
         heldBy: null,
         pastHer: false,
+        lift: null,
         spot: null,
         car,
         seat,
@@ -339,6 +350,7 @@ export class CruiserRiders implements CruiserService {
       held: 0,
       heldBy: null,
       pastHer: false,
+      lift: null,
       spot: null,
       car: null,
       seat: 0,
@@ -355,6 +367,12 @@ export class CruiserRiders implements CruiserService {
     // Her seat, as she left it — and only while it is still hers to give back.
     const car = rider.car;
     const seat = car?.seats[rider.seat];
+    // Out of the lift, never left standing in its shaft.
+    if (rider.lift) {
+      const out = rider.lift.by.dropGuest(rider.lift.guest);
+      rider.character.setScriptedPose(out.x, out.y, out.z, rider.facing, 0);
+      rider.lift = null;
+    }
     const hers =
       ((rider.phase === 'toCar' || rider.phase === 'hopIn') && seat === 'claimed') ||
       (rider.phase === 'riding' && (seat === 'aboard' || seat === 'off')) ||
@@ -398,9 +416,45 @@ export class CruiserRiders implements CruiserService {
     return this.riders.some((r) => (LEAVING.has(r.phase) || (r.phase === 'back' && r.resume === 'atTop')) && nearTheGate(r.at.x, r.at.z, NPC_RADIUS));
   }
 
+  /**
+   * **Into a platform's lift, if it is free** — a child in a wheelchair, who
+   * never takes the stairs (Jim, 19 Dec 2026). It takes one person at a time,
+   * and her first (`RideLift.takeGuest`): until then she waits beside the door.
+   */
+  private callLift(rider: Rider, side: StationSide): boolean {
+    const by = this.deck.lift(side);
+    const guest = by?.takeGuest(side === 'entry' ? 0 : 1);
+    if (!by || !guest) return false;
+    rider.lift = { by, guest, side };
+    rider.phase = 'inLift';
+    return true;
+  }
+
   private step(rider: Rider, dt: number): void {
     switch (rider.phase) {
+      case 'inLift': {
+        const lift = rider.lift;
+        if (!lift) return this.letGo(rider);
+        const { at, facing, pace, done } = lift.guest;
+        rider.facing = facing;
+        rider.y = at.y;
+        rider.at = this.deck.toStation(at);
+        rider.character.setScriptedPose(at.x, at.y, at.z, facing, pace);
+        if (!done) return;
+        rider.lift = null;
+        if (lift.side === 'exit') return this.handBack(rider);
+        const spot = WAIT_SPOTS[rider.spot ?? 0]!;
+        this.walkOn(rider, 'toSpot', [{ x: rider.at.x, z: spot.z }, spot]);
+        return;
+      }
+
       case 'atFoot': {
+        if (rider.character.usesWheelchair) {
+          this.stand(rider, dt, { x: STATION_LIFT.x, z: STATION_LIFT.z });
+          const spot = this.freeSpot();
+          if (spot !== null && this.callLift(rider, 'entry')) rider.spot = spot;
+          return;
+        }
         this.stand(rider, dt, UP_THE_STAIRS[0]!);
         if (this.stairsBusy('entry')) return;
         const spot = this.freeSpot();
@@ -418,9 +472,7 @@ export class CruiserRiders implements CruiserService {
           // The far place by the lane, so the walk never passes through whoever waits at the near one.
           this.walkOn(rider, 'toSpot', spot === WAIT_SPOTS[0] ? [{ x: LANE_X, z: OFF_THE_TOP.z - 0.7 }, { x: LANE_X, z: spot.z }, spot] : [spot]);
         } else if (going === 'arrived') {
-          this.tickets.delete(rider.ticket);
-          this.done.add(rider.ticket);
-          this.letGo(rider);
+          this.handBack(rider);
         } else if (going === 'held' && rider.held > GIVE_WAY) {
           const climbing = rider.phase === 'climb';
           if (climbing) rider.spot = null;
@@ -515,7 +567,10 @@ export class CruiserRiders implements CruiserService {
         if (car && car.seats[rider.seat] === 'off') car.seats[rider.seat] = 'empty';
         rider.car = null;
         // Across the exit platform by its lane, clear of the car's edge where the next one lands.
-        this.walkOn(rider, 'toTop', [{ x: -LANE_X, z: rider.at.z }, { x: -LANE_X, z: TOP_WAIT.z }, TOP_WAIT]);
+        // Or, in a wheelchair, the other way: to beside the lift's top door.
+        const lift = rider.character.usesWheelchair ? this.deck.lift('exit') : null;
+        const wait = lift ? this.deck.toStation(lift.asideAt(1)) : TOP_WAIT;
+        this.walkOn(rider, 'toTop', [{ x: -LANE_X, z: rider.at.z }, { x: -LANE_X, z: wait.z }, { x: wait.x, z: wait.z }]);
         return;
       }
 
@@ -524,10 +579,22 @@ export class CruiserRiders implements CruiserService {
         return;
 
       case 'atTop':
+        if (rider.character.usesWheelchair && this.deck.lift('exit')) {
+          this.stand(rider, dt, { x: -STATION_LIFT.x, z: STATION_LIFT.z });
+          this.callLift(rider, 'exit');
+          return;
+        }
         this.stand(rider, dt, DOWN_THE_STAIRS[1]!);
         if (!this.stairsBusy('exit')) this.walkOn(rider, 'descend', DOWN_THE_STAIRS);
         return;
     }
+  }
+
+  /** Down on the ground at the end of her go: her ticket is done, and the park has her back. */
+  private handBack(rider: Rider): void {
+    this.tickets.delete(rider.ticket);
+    this.done.add(rider.ticket);
+    this.letGo(rider);
   }
 
   /**
