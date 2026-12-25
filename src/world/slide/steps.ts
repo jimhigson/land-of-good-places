@@ -135,7 +135,9 @@ export const ROOF_SLIDE_STEPS: SlideStepsPlace = lazyView(() => ({
   z: SLIDE_PLAN.entryZ + STEPS_PLATFORM_LENGTH / 2,
   yaw: 0,
   rise: CASTLE_SLIDE_STEPS.rise,
-  poles: POLES_UNDER,
+  // Up out of the battlement's stone, under the platform's front edge: stood on the
+  // floor, they and the battlement shut her out of the corner behind the steps.
+  poles: 0,
 }));
 
 const _probe = /* @__PURE__ */ new Vector3();

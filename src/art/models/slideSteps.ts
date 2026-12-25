@@ -95,14 +95,15 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
     spots.push([STEPS_PLATFORM_LENGTH + down, -down]);
   }
   const top = poles > STEPS_PLATFORM_LENGTH ? -(poles - STEPS_PLATFORM_LENGTH) - STEPS_STRINGER_DEPTH / 2 : -STEPS_PLATFORM_THICK / 2;
-  // The struts lean out from the poles to the platform's front, at 45° where the roof leaves room to clear its battlement.
-  const strutFoot = Math.min(top - 0.05, Math.max(-0.1 - (poles - 0.2), STRUT_LOWEST - rise));
+  // The struts lean from the poles to the platform's far end from them, at 45° where there is room under them.
+  const strutTo = poles < STEPS_PLATFORM_LENGTH / 2 ? STEPS_PLATFORM_LENGTH - 0.2 : 0.2;
+  const strutFoot = Math.min(top - 0.05, Math.max(-0.1 - Math.abs(poles - strutTo), STRUT_LOWEST - rise));
   for (const side of [-1, 1]) {
     for (const [behind, h] of spots) uprights.push(piece('baluster', move(side * railAcross, h, -behind)));
     const x = side * STEPS_POLE_ACROSS;
     uprights.push(piece('pole_foot', move(x, -rise, -poles)));
     uprights.push(poleBetween(new Vector3(x, -rise, -poles), new Vector3(x, top, -poles)));
-    uprights.push(poleBetween(new Vector3(x, strutFoot, -poles), new Vector3(x, -STEPS_PLATFORM_THICK / 2, -0.2)));
+    uprights.push(poleBetween(new Vector3(x, strutFoot, -poles), new Vector3(x, -STEPS_PLATFORM_THICK / 2, -strutTo)));
   }
 
   const root = new Group();
@@ -118,5 +119,5 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
   return root;
 }
 
-/** The lowest a strut leaves its pole, over the roof's floor: clear of the battlement it leans out over. */
-const STRUT_LOWEST = 1.6;
+/** The lowest a strut leaves its pole, over the roof's floor: clear of the battlement it leans out over, and of her head as she walks under it (2.12 m). */
+const STRUT_LOWEST = 2.3;

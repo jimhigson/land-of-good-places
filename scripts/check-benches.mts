@@ -94,6 +94,7 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
+const { ROOF_SLIDE_STEPS, stepsCover } = await import('../src/world/slide/steps.ts');
 const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID, ROOF_GUARD_TOP } = await import(
   '../src/world/building/Shell.ts'
 );
@@ -1435,6 +1436,7 @@ for (const floor of CASTLE_FLOORS) {
       // overhangs the plate's edge, so the bearings that start in the sky (or
       // in the battlement) are not walks; the ones over the roof must be.
       let turretWalks = 0;
+      let behindSteps = 0;
       for (let b = 0; b < BEARINGS; b += 1) {
         const angle = (b / BEARINGS) * Math.PI * 2;
         const dirX = Math.cos(angle);
@@ -1446,7 +1448,13 @@ for (const floor of CASTLE_FLOORS) {
             floorZ(floor, spot.z + dirZ * (CASTLE_TURRET_FOOTPRINT_RADIUS + out)),
           ),
         );
-        if (start === undefined) continue;
+        if (start === undefined) {
+          // The slide's steps stand along the battlement beside the south-east
+          // turret (#1045): a bearing they stand across is theirs to stop.
+          const out = CASTLE_TURRET_FOOTPRINT_RADIUS + 4;
+          if (stepsCover(ROOF_SLIDE_STEPS, spot.x + dirX * out, spot.z + dirZ * out, PLAYER_RADIUS)) behindSteps += 1;
+          continue;
+        }
         turretWalks += 1;
         for (let step = 0; step < 20; step += 1) {
           walker.step(-dirX * PLAYER_LONGEST_STEP, -dirZ * PLAYER_LONGEST_STEP);
@@ -1467,7 +1475,7 @@ for (const floor of CASTLE_FLOORS) {
           );
         }
       }
-      if (turretWalks < 3) {
+      if (turretWalks < 2 || turretWalks + behindSteps < 3) {
         fail(`only ${turretWalks} of ${BEARINGS} walks at the corner turret at [${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}] had the roof under them to start on`);
       }
     }
