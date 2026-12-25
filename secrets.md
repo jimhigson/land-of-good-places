@@ -1,11 +1,13 @@
 # Secrets
 
 Every secret in the game, and exactly how to find each one. This page is for
-grown-ups. In the game nobody tells her about these.
+grown-ups. In the game nobody tells her exactly what to do: all she gets is a
+short hint.
 
 A secret is something she *does*, not something she buys. Each one is a card on
 the Cute-o-dex's **Secrets** page. The card shows a silhouette and `???` until
-she does the thing, then it shows what she did. Secrets count towards the
+she does the thing, then it shows what she did. Choosing a card she has not
+found brings its picture up big and grey, with the hint over it. Secrets count towards the
 Cute-o-dex total and its completion prize, and they are saved with her game.
 
 **The list lives in `src/state/secrets.ts`.** If this page and that file ever
@@ -25,6 +27,21 @@ There are **9** secrets.
 | 📚 | Big reader | You read every chapter book! | The Library |
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
+
+The hint for each, until it is found. It names the place or the kind of thing to
+do, never the exact action:
+
+| Secret | Hint |
+|---|---|
+| Dust cloud | What do your feet do when you really hurry? |
+| Race winner | Somebody on the rails wants to race you. |
+| Keyring collector | Your backpack would love something dangly. |
+| Reptile friend | Everybody in the Reptile House likes a hello. |
+| Snake spotter | Tiny tails are hiding in the Reptile House. |
+| Story listener | Listen out for the owl in the Library. |
+| Big reader | One Library shelf is for very good readers. |
+| Dragon friend | One Library bookcase is not like the others. |
+| Axolotl fan | Something good is on the telly in the hotel. |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -229,6 +246,8 @@ These developer links mark secrets as found without doing them:
 
 - `/cute-o-dex?collect=secret.dust`: any secret's id, from
   `src/state/secrets.ts`. Comma-separate several.
+- `/cute-o-dex?show=secret.dust`: that secret left unfound and brought up grey
+  with its hint. Any id in the Cute-o-dex works, such as `pet.kitten`.
 - `/hotel-tv?filmEnd=8`: the axolotl film starts 8 seconds from its end, for the
   Axolotl fan card (see above).
 - `/cute-o-dex?all`: everything in the Cute-o-dex, every secret included.

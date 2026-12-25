@@ -339,6 +339,8 @@ export interface LibraryBook {
   readonly kind: BookKind;
   /** At most 24 characters (BREVITY RULE). */
   readonly title: string;
+  /** What the Cute-o-dex says until she has read it: where to look, never the title. */
+  readonly hint: string;
   /** The cover boards' colour, and the bookmark's in the Cute-o-dex. */
   readonly cover: PaletteKey;
   /** The picture on the title page. */
@@ -369,6 +371,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'ripikaBalloon',
     kind: 'picture',
     title: "RiPika's Balloon",
+    hint: 'Read about a balloon by the back Library wall.',
     cover: 'blossomPink',
     titlePicture: {
       cast: [{ model: 'ripika', mood: 'happy' }, { model: 'balloon', variant: 'dalmatian', at: [0.9, 1.3, 0] }],
@@ -443,6 +446,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'biscuitBreakfast',
     kind: 'picture',
     title: "Biscuit's Breakfast",
+    hint: 'A hungry bear is in a book at the Library.',
     cover: 'flowerYellow',
     titlePicture: {
       cast: [{ model: 'biscuit', mood: 'happy' }],
@@ -509,6 +513,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'trillaHigh',
     kind: 'picture',
     title: 'Trilla Goes Up High',
+    hint: 'Look for a story near the Library story rug.',
     cover: 'flowerViolet',
     titlePicture: {
       cast: [{ model: 'trilla', mood: 'happy' }],
@@ -566,6 +571,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'catBusDay',
     kind: 'picture',
     title: "The Cat Bus's Long Day",
+    hint: 'A story about a bus is in a far Library corner.',
     cover: 'slideChute',
     titlePicture: {
       cast: [{ model: 'catBus', turn: 35 }],
@@ -628,6 +634,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'duckBars',
     kind: 'picture',
     title: 'Duck, Duck, Duck!',
+    hint: 'A race with lots of ducking is in the Library.',
     cover: 'markerLemon',
     titlePicture: {
       cast: [{ model: 'cart', colour: 'markerPink', turn: 30 }],
@@ -699,6 +706,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'bookDragon',
     kind: 'picture',
     title: 'The Dragon Who Reads',
+    hint: 'A dragon story is on the Library side wall.',
     cover: 'leafDeep',
     titlePicture: {
       cast: [{ model: 'dragon', mood: 'happy' }],
@@ -773,6 +781,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'foreverSlide',
     kind: 'picture',
     title: 'The Forever Slide',
+    hint: 'A very long slide is in a Library book.',
     cover: 'slideRail',
     titlePicture: {
       cast: [{ model: 'kid', mood: 'happy', pose: 'armsUp' }],
@@ -828,6 +837,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'fireflies',
     kind: 'picture',
     title: 'Fireflies at Night',
+    hint: 'Read to the end of a Library book about lights.',
     cover: 'markerLilac',
     titlePicture: {
       cast: [{ model: 'ripika', mood: 'happy' }],
@@ -895,6 +905,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'fountainWish',
     kind: 'picture',
     title: 'The Fountain Wish',
+    hint: 'Somebody makes a wish in a Library book.',
     cover: 'waterTop',
     titlePicture: {
       cast: [{ model: 'statue', size: 0.55 }],
@@ -961,6 +972,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'keychainStall',
     kind: 'picture',
     title: 'The Keychain Stall',
+    hint: 'A Library book is all about little keyrings.',
     cover: 'stonePink',
     titlePicture: {
       cast: [{ model: 'keychain', variant: 'ripika', size: 6 }],
@@ -1025,6 +1037,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'bigParade',
     kind: 'picture',
     title: 'The Big Parade',
+    hint: 'A marching story is in the middle of the Library.',
     cover: 'fairyPink',
     titlePicture: {
       cast: [
@@ -1101,6 +1114,7 @@ export const PICTURE_BOOKS: readonly LibraryBook[] = [
     id: 'goodnightPark',
     kind: 'picture',
     title: 'Goodnight, Park',
+    hint: 'Read a sleepy Library story right to the end.',
     cover: 'skyNightBottom',
     titlePicture: {
       cast: [{ model: 'ripika', mood: 'blink' }],

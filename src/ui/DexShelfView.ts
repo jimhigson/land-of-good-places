@@ -18,6 +18,7 @@ import {
   Vector3,
   WebGLRenderer,
   type MeshToonMaterial,
+  type Object3D,
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { uiUnitPx } from '../core/uiScale';
@@ -37,6 +38,7 @@ import {
   HOP_SECONDS,
   REST_YAW,
   SECRET_EMOJI_SIZE,
+  SHADOW_COLOUR,
   STAND_Z,
   SWAY,
   SWAY_RATE,
@@ -45,6 +47,7 @@ import {
   disposeCubbyThing,
   hashPhase,
   shelfThingId,
+  silhouette,
   type CubbyThing,
 } from './dexCubby';
 import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
@@ -230,7 +233,8 @@ export class DexShelfView {
   /** The wood: frames, bookcases and the cubbies' insides, coloured per vertex. */
   private readonly woodMaterial: MeshToonMaterial;
   /** One flat shadow colour for every silhouette; shared, so `disposeTree` leaves it. */
-  private readonly shadow = markShared(new MeshBasicMaterial({ color: 0x8f7a86 }));
+  private readonly shadow = markShared(new MeshBasicMaterial({ color: SHADOW_COLOUR }));
+  private readonly disguise = (root: Object3D): void => silhouette(root, this.shadow);
   private readonly highlightMaterial: MeshBasicMaterial;
   /** The rim's: the same sweeping strip, flat on the front. */
   private readonly rimMaterial: MeshBasicMaterial;
@@ -588,7 +592,7 @@ export class DexShelfView {
       // loading): the empty cubby is drawn, and the thing arrives in it later.
       let placed = this.placed.get(cubby.modelKey);
       if (placed === undefined && builds < BUILDS_PER_FRAME) {
-        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? null : this.shadow);
+        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? null : this.disguise);
         if (built !== 'wait') {
           builds += 1;
           placed = built ? { ...built, hop: 0, phase: hashPhase(cubby.modelKey), shell: undefined } : null;
