@@ -206,6 +206,9 @@ export class InputSystem {
   private pointerWentDown = false;
   private pointerPressed = false;
   private pressedWhileLooking = false;
+  /** What a click landed on, until somebody uses it or it starts her looking round. */
+  private lookFrom: EventTarget | null = null;
+  private clickEnded = false;
   private readonly pointerAt = { x: 0, y: 0 };
 
   private attached = false;
@@ -278,9 +281,10 @@ export class InputSystem {
     return this.pointerPressed ? this.pointerAt : null;
   }
 
-  /** {@link pointerPress} pressed something. While the mouse is looking, one that did not gives the pointer back. */
+  /** {@link pointerPress} pressed something. While the mouse is looking, one that did not gives the pointer back; while it is not, one that did not starts it. */
   takePointerPress(): void {
     this.pointerPressed = false;
+    this.lookFrom = null;
   }
 
   /** Which way to look about without walking: the right stick, or J, L, U and K. Right and up are positive. */
@@ -614,6 +618,11 @@ export class InputSystem {
     // She clicked while looking round, and it was nobody's: she wants the
     // pointer.
     if (this.pointerPressed && this.pressedWhileLooking) mouseLook.release();
+    // A whole click that everybody has had a frame to use, and nobody did.
+    if (this.lookFrom && this.clickEnded && !this.pointerWentDown) {
+      mouseLook.begin(this.lookFrom);
+      this.lookFrom = null;
+    }
     this.pointerPressed = this.pointerWentDown;
     this.pointerWentDown = false;
     for (const code of this.keysThisFrame) {
@@ -854,7 +863,8 @@ export class InputSystem {
     this.pressedWhileLooking = mouseLook.looking;
     this.pointerAt.x = mouseLook.looking ? window.innerWidth / 2 : event.clientX;
     this.pointerAt.y = mouseLook.looking ? window.innerHeight / 2 : event.clientY;
-    if (event.pointerType === 'mouse' && event.button === 0) mouseLook.begin(event.target);
+    this.lookFrom = event.pointerType === 'mouse' && event.button === 0 && !mouseLook.looking ? event.target : null;
+    this.clickEnded = false;
   };
 
   /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */
@@ -878,6 +888,7 @@ export class InputSystem {
 
   private readonly onMouseUp = (event: MouseEvent): void => {
     this.heldMouseButtons.delete(event.button);
+    if (event.button === 0) this.clickEnded = true;
   };
 
   private readonly onContextMenu = (event: Event): void => {

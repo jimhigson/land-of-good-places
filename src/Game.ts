@@ -799,14 +799,19 @@ export class Game {
         // A tap where a wild pet's "Catch it!" was a moment ago is a press on
         // it: the chip rides a running creature and can slip out from under a
         // finger (`ActionChips.claimTap`).
-        if (this.actionChips.claimTap(point.ndcX, point.ndcY)) return;
-        if (this.parade.handleTap(point)) return;
+        if (this.actionChips.claimTap(point.ndcX, point.ndcY) || this.parade.handleTap(point)) {
+          this.input.takePointerPress();
+          return;
+        }
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
         // *selects* it and goes no further. Selection is free — it costs no
         // walk — and that is exactly what makes a distant thing take two taps
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
-        if (this.selection.handleTap(point.ndcX, point.ndcY)) return;
+        if (this.selection.handleTap(point.ndcX, point.ndcY)) {
+          this.input.takePointerPress();
+          return;
+        }
         // A tap on the slide on the castle's roof walks her up its steps to it:
         // the chute itself runs out past the battlement, where no tap can land.
         const slideTop = this.world.building.slideTopTapped(point.ndcX, point.ndcY, this.camera.camera);
@@ -894,7 +899,8 @@ export class Game {
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
-      ignores: (target) => this.parkMap.holds(target),
+      // While the mouse looks round, it points at nothing.
+      ignores: (target) => mouseLook.looking || this.parkMap.holds(target),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts

@@ -80,7 +80,7 @@ export class MouseLook {
     if (held) this.release();
   }
 
-  /** A click on `target`: starts looking, if there is a view to look round and it was not on a button. */
+  /** A click on `target`, and soon after it, as browsers insist: starts looking, if there is a view to look round and it was not on a button. */
   begin(target: EventTarget | null): void {
     if (this.locked || !this.offered || !(target instanceof Element)) return;
     if (target.closest('button, a, input, [role="button"]')) return;
