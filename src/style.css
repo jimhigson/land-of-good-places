@@ -3950,7 +3950,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 /* Wide enough for "Wheelchair", its longest word. */
 .charcreate-styles[role='tablist'] {
-  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  /* …but never fewer than three across on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 30%), 1fr));
+}
+
+.charcreate-styles[role='tablist'] > .charcreate-style-btn {
+  padding-inline: 0.125rem;
 }
 
 .charcreate-style-btn {
