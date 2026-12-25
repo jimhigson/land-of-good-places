@@ -67,6 +67,8 @@ export const STEER_SPEED = 2.3;
 const STEER_RESPONSE = 2.5;
 /** The fastest the drift is steered towards a landing spot, metres a second. */
 export const GUIDE_SPEED = 3.2;
+/** …and the slowest, so she gets right onto it, metres a second. */
+const ARRIVE_SPEED = 0.3;
 /** How often the spot she is heading for is asked about, seconds. */
 const LOOK_EVERY = 0.2;
 /** How far a landing spot is looked for, metres. */
@@ -264,7 +266,11 @@ export class ParachuteJump {
       // she comes: held whenever there was a spot to steer to — and low down
       // there always is one — she hovered here for good (Jim, 25 Dec 2026:
       // "it is currently impossible to land").
-      if (over < OVER_THINGS + 0.25 && landingRefusal(this.ask, this.ground.x, this.ground.z) !== null) wanted = Math.max(wanted, 0);
+      if (over < OVER_THINGS + 0.25 && landingRefusal(this.ask, this.ground.x, this.ground.z) !== null) {
+        wanted = Math.max(wanted, 0);
+        // On her spot and it will not do after all: pick another.
+        if (this.spot && across < 0.02) this.spot = null;
+      }
     }
     this.rise += (wanted - this.rise) * (1 - Math.exp(-CHUTE_DRAG * held * dt));
     if (this.blocked) this.rise = Math.max(this.rise, LIFT_OVER);
@@ -290,8 +296,6 @@ export class ParachuteJump {
         this.height = 0.05;
         this.rise = 0;
         this.lookIn = 0;
-        // On her spot and it will not do after all: pick another.
-        if (this.spot && Math.hypot(this.spot.x - this.ground.x, this.spot.z - this.ground.z) < 0.1) this.spot = null;
       }
     }
     this.draw(context.elapsed, this.stage === 'down' ? 0 : 1);
@@ -360,7 +364,7 @@ export class ParachuteJump {
       const dx = target.x - this.ground.x;
       const dz = target.z - this.ground.z;
       const d = Math.hypot(dx, dz);
-      if (d > 0.02) {
+      if (d > 1e-4) {
         const ux = dx / d;
         const uz = dz / d;
         const along = vx * ux + vz * uz;
@@ -370,7 +374,8 @@ export class ParachuteJump {
         }
         const over = Math.max(0.3, this.height - this.floorNow);
         const time = Math.max(0.35, over / FLOAT_SPEED - 0.3);
-        const pace = Math.min(GUIDE_SPEED, d / time, d / Math.max(dt, 1e-3));
+        // All the way there, not ever nearer: beside the spot may be ground that will not do.
+        const pace = Math.min(GUIDE_SPEED, Math.max(ARRIVE_SPEED, d / time), d / Math.max(dt, 1e-3));
         const pull = Math.max(0, pace - Math.max(0, along));
         vx += ux * pull;
         vz += uz * pull;
