@@ -64,7 +64,11 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
+    // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
+    'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',
+    // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
+    'test/parade/herWay.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/wheel-zoom.test.ts',
     'test/adaptiveResolution.test.ts',
@@ -101,6 +105,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // A gap or ledge she does not fit is never somewhere she is left (#840's review): her body on the bare planet, milliseconds.
     'test/collision/refusedDrop.test.ts',
     'test/store/library-card.test.ts',
+    // The fountain's axolotl caught, saved and loaded again (#1070): milliseconds.
+    'test/store/fountain-axolotl.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',
     'test/arcade/wildKeebKerb.test.ts',

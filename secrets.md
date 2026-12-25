@@ -216,6 +216,9 @@ from the start:
 On the card, the picture is the **pink axolotl from the film**: a silhouette
 until she has watched it, then in full colour.
 
+This is not the axolotl in the plaza fountain. That one is a **pet** to catch,
+with its own space among the Cute-o-dex's pets, and it earns no secret.
+
 To see the ending without sitting through the whole film:
 https://landofgoodplaces.blockstack.ing/hotel-tv?filmEnd=8
 starts the film 8 seconds before its end (change the number to taste, or leave

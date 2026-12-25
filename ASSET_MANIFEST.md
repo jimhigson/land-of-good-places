@@ -192,6 +192,7 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
+| `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
@@ -1774,3 +1775,19 @@ coil and rears it up.
 
 `createBabySnake(colourway)` in `src/art/models/babySnake.ts` paints it in the
 snakes' own colourways and gives it the head, face and tongue every snake has.
+
+## Axolotl pet (#1070)
+
+Jim, 25 December 2026: *"Let's put an axolotl that lives in the fountain in the
+middle of the lake and be captured as your pet!"*
+
+**Sculta.** `art/sculta/axolotl_pet.sculta` is the source and
+`art/sculta/axolotl_pet_constants.sculta` is generated from the game's palette.
+`pnpm run sculpt:axolotl-pet` builds, checks and packs it into
+`src/art/assets/axolotlPet.glb` and `axolotlPetGlb.ts`.
+
+`src/art/models/axolotlPet.ts` assembles it: the leg four times over, the gills
+mirrored, and the same painted face as the other pets baked into the head. There
+are no bones; the wave of the tail, the walk and the flutter of the gills bend
+the geometry itself. It is not the telly's axolotl
+(`src/art/models/axolotl.ts`), which is made for a film's close-ups.
