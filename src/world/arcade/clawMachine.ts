@@ -36,6 +36,7 @@ import {
   CLAW_REST_Z,
 } from './clawMachineDimensions';
 import { ARCADE_CLAW_MACHINE, ARCADE_CLAW_STAND, ARCADE_CLAW_YAW, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './layout';
+import { iconImage, type IconName } from '../../core/icons';
 
 /**
  * **The claw machine in the arcade (#825)** — Jim, 2 December 2026: *"a claw
@@ -153,7 +154,7 @@ export class ClawMachine {
   /** The live parts are shown ({@link showStill}). */
   private liveShown = true;
   /** What the prize's picture shows now. */
-  private paintedGlyph = '';
+  private paintedGlyph: IconName | '' = '';
   /** Her dissolve's clones are standing in until drawn ({@link warmCamera}). */
   private priming = false;
   private prize: ClawPrize | null = null;
@@ -220,9 +221,9 @@ export class ClawMachine {
     this.drawLiveOnce();
     this.showStill(this.standingStill());
     // The prize's picture painted now, while the room is furnished, rather than on the frame it is
-    // revealed: an emoji drawn into a canvas, and its upload, were most of that frame (`paintPrize`).
+    // revealed: a drawing painted into a canvas, and its upload, were most of that frame (`paintPrize`).
     this.paintedGlyph = clawPrize(0).glyph;
-    paintPrize(this.prizeSprite, this.paintedGlyph);
+    paintPrize(this.prizeSprite, clawPrize(0).glyph);
   }
 
   /**
@@ -781,7 +782,7 @@ function prizeSprite(): Sprite {
   return sprite;
 }
 
-function paintPrize(sprite: Sprite, glyph: string): void {
+function paintPrize(sprite: Sprite, glyph: IconName): void {
   const texture = sprite.material.map;
   const canvas = texture?.image as HTMLCanvasElement | undefined;
   const ctx = canvas?.getContext('2d');
@@ -793,9 +794,8 @@ function paintPrize(sprite: Sprite, glyph: string): void {
   glow.addColorStop(1, 'rgba(255, 246, 200, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 256, 256);
-  ctx.font = '170px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(glyph, 128, 140);
+  // The prize's drawing (`core/icons.ts`); once it has decoded, this paints again with it.
+  const drawing = iconImage(glyph, 256, () => paintPrize(sprite, glyph));
+  if (drawing) ctx.drawImage(drawing, 28, 36, 200, 200);
   texture.needsUpdate = true;
 }

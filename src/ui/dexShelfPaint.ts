@@ -1,9 +1,6 @@
 import type { LayoutSection, Rect } from './dexShelfLayout';
 import { PLATE_LINE } from './dexShelfLayout';
-import { iconImage, type IconName } from '../core/icons';
-
-/** The size the shelf's drawings are decoded at: a heading or a cubby, at a phone's pixel ratio. */
-export const SHELF_ICON_PX = 128;
+import { CANVAS_ICON_PX, iconImage, type IconName } from '../core/icons';
 
 /**
  * **The Cute-o-dex shelf's words, painted** — each section's heading, every
@@ -287,7 +284,7 @@ function paintHeading(
     ctx.fillStyle = fill;
     ctx.fill();
     const starPx = unit * 1.3;
-    const starPicture = iconImage('star', SHELF_ICON_PX);
+    const starPicture = iconImage('star', CANVAS_ICON_PX);
     if (starPicture) ctx.drawImage(starPicture, cx - starPx / 2, middle - starPx / 2, starPx, starPx);
     right = x + (star.x - rect.x) - unit * 0.5;
   }
@@ -297,7 +294,7 @@ function paintHeading(
     ctx.drawImage(section.picture, left, middle - icon / 2, icon, icon);
   } else {
     // The heading's own drawing (`core/icons.ts`); warmed before the shelf opens.
-    const drawing = iconImage(section.glyph, SHELF_ICON_PX);
+    const drawing = iconImage(section.glyph, CANVAS_ICON_PX);
     if (drawing) ctx.drawImage(drawing, left, middle - icon / 2, icon, icon);
   }
   left += icon + unit * 0.5;
@@ -381,7 +378,7 @@ export function paintEmoji(icon: IconName, sizePx: number, dpr: number, hidden: 
   canvas.height = side;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
-  const drawing = iconImage(icon, SHELF_ICON_PX);
+  const drawing = iconImage(icon, CANVAS_ICON_PX);
   if (drawing) {
     const px = sizePx * dpr;
     ctx.drawImage(drawing, (side - px) / 2, (side - px) / 2, px, px);

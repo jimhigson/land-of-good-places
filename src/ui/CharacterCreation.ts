@@ -1005,7 +1005,7 @@ export class CharacterCreation {
       button.setAttribute('aria-selected', active ? 'true' : 'false');
       button.dataset.selected = active ? 'true' : 'false';
       button.innerHTML =
-        `<span class="charcreate-style-glyph">${tab.glyph}</span><span>${escapeHtml(tab.label)}</span>`;
+        `<span class="charcreate-style-glyph">${iconSvg(tab.glyph)}</span><span>${escapeHtml(tab.label)}</span>`;
       const handle: TabHandle = { meta: tab, button };
       button.addEventListener('click', () => selectTab(handle));
       tabHandles.push(handle);
@@ -1290,7 +1290,7 @@ export class CharacterCreation {
       button.dataset.selected = choice.value === initial ? 'true' : 'false';
       button.setAttribute('aria-pressed', choice.value === initial ? 'true' : 'false');
       button.innerHTML =
-        `<span class="charcreate-style-glyph">${choice.thing ? thingIconHtml(choice.thing, choice.glyph) : choice.glyph}</span>` +
+        `<span class="charcreate-style-glyph">${choice.thing ? thingIconHtml(choice.thing, choice.glyph) : iconSvg(choice.glyph)}</span>` +
         `<span>${escapeHtml(choice.label)}</span>`;
       button.addEventListener('click', () => {
         onPick(choice.value);
@@ -1340,7 +1340,7 @@ export class CharacterCreation {
       button.dataset.selected = noneOption.selected ? 'true' : 'false';
       button.setAttribute('aria-pressed', noneOption.selected ? 'true' : 'false');
       button.innerHTML =
-        `<span class="row-icon">${noneOption.icon}</span>` +
+        `<span class="row-icon">${iconSvg(noneOption.icon)}</span>` +
         `<span class="row-name">${escapeHtml(noneOption.label)}</span>`;
       button.addEventListener('click', () => {
         noneOption.onPick();

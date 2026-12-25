@@ -190,11 +190,12 @@ const DRAWINGS = {
     dot(16.200, 8.200, 0.9) +
     line('M8 16c2.500 2 5.500 2 8 0', INK, 1.400),
   turtle:
-    shape('M3 17a9 8.500 0 0 1 18 0z', GREEN) +
-    line('M8.500 17c0-3.500 1-6 3.500-8.500M15.500 17c0-3.500-1-6-3.500-8.500', INK, 1.200) +
-    shape('M19.500 14.500c1.500-1.500 3.500-1 3.500.8s-2 2.200-3.500 1.700z', GREEN_LIGHT) +
-    box(5, 17, 3.500, 3, 1.200, GREEN_LIGHT) +
-    box(15, 17, 3.500, 3, 1.200, GREEN_LIGHT),
+    shape('M2.500 17a7.500 7 0 0 1 15 0z', GREEN) +
+    line('M7.500 17c0-3 .8-5 2.500-7M12.500 17c0-3-.8-5-2.500-7', INK, 1.200) +
+    shape('M16.500 16c0-3 1.500-5.500 3.800-5.500 2 0 2.700 2 2.700 3.800 0 1.200-.6 1.700-1.700 1.700z', GREEN_LIGHT) +
+    dot(20.600, 12.500, 0.8) +
+    box(4, 17, 3.500, 3.200, 1.200, GREEN_LIGHT) +
+    box(12, 17, 3.500, 3.200, 1.200, GREEN_LIGHT),
   leaf: shape('M4 20C3.500 10 9 4.500 20 4c.5 11-4.500 16.500-16 16z', GREEN) + line('M4 20 14 10', INK, 1.300),
   tree:
     box(10.300, 14, 3.400, 7.500, 1, BARK) +
@@ -407,6 +408,9 @@ export function isIconName(value: unknown): value is IconName {
 export function iconNameOr(value: unknown): IconName {
   return isIconName(value) ? value : 'sparkle';
 }
+
+/** The size a drawing is decoded at for a canvas (the Cute-o-dex shelf): a heading or a cubby, at a phone's pixel ratio. */
+export const CANVAS_ICON_PX = 128;
 
 const svgCache = new Map<IconName, string>();
 

@@ -22,8 +22,7 @@ import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type Prize
 import { DexReveal } from './DexReveal';
 import { thingIconPicture } from './thingIcon';
 import { iconLabel } from './Hud';
-import { iconSvg, warmIcons, type IconName } from '../core/icons';
-import { SHELF_ICON_PX } from './dexShelfPaint';
+import { CANVAS_ICON_PX, iconSvg, warmIcons, type IconName } from '../core/icons';
 
 /**
  * The Cute-o-dex — the collection book, and the shelf her things live on.
@@ -263,7 +262,7 @@ export class CuteODex {
 
   constructor(container: HTMLElement) {
     // The headings' and secrets' drawings, decoded now, behind the loading cover, so the shelf has them the moment it paints.
-    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...SECRETS.map((secret) => secret.icon)], SHELF_ICON_PX);
+    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...SECRETS.map((secret) => secret.icon)], CANVAS_ICON_PX);
     // --- the menu pill ----------------------------------------------------
     this.pill = document.createElement('button');
     this.pill.type = 'button';
