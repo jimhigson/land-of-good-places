@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { DEG, angleDelta, damp } from './mathUtils';
+import { DEG, angleDelta, damp } from '../mathUtils';
 
 /**
  * **Looking around a ride by tilting the phone.** The park through a window you
@@ -167,10 +167,8 @@ export async function requestOrientationPermission(): Promise<boolean> {
       const answer = await constructor.requestPermission?.();
       permission = answer === 'granted' ? 'granted' : 'denied';
     } catch {
-      // Refused, or called outside a gesture. Either way the child drags, and
-      // that is a working ride rather than a broken one — so this is not worth
-      // a word to anybody.
-      permission = 'denied';
+      // Asked outside a tap, which is nobody's refusal: the next one may do.
+      // Meanwhile the child drags, and that is a working ride.
     }
     permissionInFlight = null;
     return permission === 'granted';
@@ -179,8 +177,55 @@ export async function requestOrientationPermission(): Promise<boolean> {
   return permissionInFlight;
 }
 
+const ANSWER_KEY = 'lgp-tilt-look';
+
+/** What she said when asked, `null` if she has not been, or it could not be kept. */
+function answer(): string | null {
+  try {
+    return window.localStorage.getItem(ANSWER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** She is on a ride the phone could turn her head on: {@link tiltQuestionDue} from now. */
+let rideWantsTilt = false;
+
+/** A ride with a tilt view has set off. */
+export function noteTiltRide(): void {
+  rideWantsTilt = true;
+}
+
+/** Is it time to ask (`ui/TiltQuestion.ts`)? Once ever, on her first such ride, and only on a phone that must be asked. */
+export function tiltQuestionDue(): boolean {
+  if (!rideWantsTilt) return false;
+  rideWantsTilt = false;
+  return needsOrientationPermission() && permission === 'unasked' && answer() === null;
+}
+
+function keepAnswer(yes: boolean): void {
+  try {
+    window.localStorage.setItem(ANSWER_KEY, yes ? 'yes' : 'no');
+  } catch {
+    // Not kept: she is asked again another day.
+  }
+}
+
+/** Asks the phone, and keeps what it said: turned down there is a no as well, and she is not pestered. */
+async function askThePhone(): Promise<void> {
+  await requestOrientationPermission();
+  if (permission !== 'unasked') keepAnswer(permission === 'granted');
+}
+
+/** Her answer. **From inside her tap**, or iOS will not give the sensors. */
+export function answerTiltQuestion(yes: boolean): void {
+  if (yes) void askThePhone();
+  else keepAnswer(false);
+}
+
 /**
- * Asks for the sensor **once, on the first thing the child touches.**
+ * Gets the sensor back for somebody who has said yes ({@link answerTiltQuestion}),
+ * **on the first thing she touches**: an iPhone forgets between visits.
  *
  * Call it at boot. It waits for the first real gesture of the session — any
  * tap, any key — asks then, and unhooks itself.
@@ -199,16 +244,19 @@ export async function requestOrientationPermission(): Promise<boolean> {
  */
 export function askForOrientationOnFirstGesture(): void {
   if (!isOrientationLookSupported()) return;
+  if (needsOrientationPermission() && answer() !== 'yes') return;
 
+  // The ends of touches, not their beginnings: a finger going down is not yet
+  // a tap to iOS, and asking then is refused.
+  const taps = ['touchend', 'click', 'keydown'] as const;
   const ask = (): void => {
-    window.removeEventListener('pointerdown', ask, true);
-    window.removeEventListener('keydown', ask, true);
-    void requestOrientationPermission();
+    for (const tap of taps) window.removeEventListener(tap, ask, true);
+    if (needsOrientationPermission()) void askThePhone();
+    else void requestOrientationPermission();
   };
   // Capture, so a handler that stops propagation cannot swallow the one gesture
   // this gets. Passive: it never touches the event, it only notices it.
-  window.addEventListener('pointerdown', ask, { capture: true, passive: true });
-  window.addEventListener('keydown', ask, { capture: true, passive: true });
+  for (const tap of taps) window.addEventListener(tap, ask, { capture: true, passive: true });
 }
 
 /** True once permission is settled and positive. Nothing listens without it. */

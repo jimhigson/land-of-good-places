@@ -105,6 +105,14 @@ export const KEYBOARD_ACTION_BINDINGS: Readonly<Record<string, GameAction>> = {
   ArrowDown: 'duck',
 };
 
+/** Codes that move the park's view without moving her: the right stick's, on a keyboard. */
+export const KEYBOARD_PEEK_BINDINGS: Readonly<Record<string, readonly [number, number]>> = {
+  KeyJ: [-1, 0],
+  KeyL: [1, 0],
+  KeyK: [0, -1],
+  KeyU: [0, 1],
+};
+
 /**
  * Mouse buttons, keyed by `MouseEvent.button` (0 = left, 2 = right — 1, the
  * middle button, is left alone).

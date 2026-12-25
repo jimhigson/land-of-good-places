@@ -263,7 +263,7 @@ export class PointerControls {
    * work, precisely when a finger starts over a button or a chip.
    *
    * Listening on `window` in the capture phase instead — the same pattern
-   * `core/rideLook.ts`, `minigames/dodgems/steering.ts` and
+   * `core/input/heldStick.ts`, `minigames/dodgems/steering.ts` and
    * `minigames/waterFight/controls.ts` already use for their own input —
    * means this file sees every pointer down anywhere on the page, before the
    * element underneath it and before anything of its own could call

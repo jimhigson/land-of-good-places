@@ -58,6 +58,9 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { askAboutTilt } from './ui/TiltQuestion';
+import { mouseLook } from './core/input/mouseLook';
+import { tiltQuestionDue } from './core/input/deviceOrientationLook';
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
@@ -152,6 +155,8 @@ const GLIDE_HOME_SECONDS = 1.2;
  * her own camera when she is done, seconds ({@link Game.openWardrobe}). A touch
  * longer than {@link GLIDE_HOME_SECONDS}: it is the moment, not a way home.
  */
+/** How fast a stick held right over slides the park past, in screen heights a second. */
+const PEEK_SCREENS_PER_SECOND = 0.9;
 const WARDROBE_SWEEP_SECONDS = 1.5;
 
 /**
@@ -827,13 +832,19 @@ export class Game {
           if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
           return;
         }
-        if (this.parade.handleTap(point)) return;
+        if (this.parade.handleTap(point)) {
+          if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
+          return;
+        }
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
         // *selects* it and goes no further. Selection is free — it costs no
         // walk — and that is exactly what makes a distant thing take two taps
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
-        if (this.selection.handleTap(point.ndcX, point.ndcY)) return;
+        if (this.selection.handleTap(point.ndcX, point.ndcY)) {
+          if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
+          return;
+        }
         // A tap on the slide on the castle's roof walks her up its steps to it:
         // the chute itself runs out past the battlement, where no tap can land.
         const slideTop = this.world.building.slideTopTapped(point.ndcX, point.ndcY, this.camera.camera);
@@ -921,7 +932,8 @@ export class Game {
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
-      ignores: (target) => this.parkMap.holds(target) || this.invites.holds,
+      // While the mouse looks round, it points at nothing.
+      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.holds,
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -2188,6 +2200,10 @@ export class Game {
    * being played right now, and used to say it three times over.
    */
   private uiOwnsTheScreen(): boolean {
+    return this.panelIsOpen() || this.player.riding;
+  }
+
+  private panelIsOpen(): boolean {
     return (
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
@@ -2195,8 +2211,7 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
-      this.invites.holds ||
-      this.player.riding
+      this.invites.holds
     );
   }
 
@@ -2381,10 +2396,19 @@ export class Game {
     if (!this.cameraOverride && !this.miniGames.active && !gameStore.get().paused) {
       this.camera.zoomBy(input.zoomStep(dt));
     }
+    // Looking about the park: what dragging the view does, for a hand on a stick or the keys.
+    if ((input.peekX !== 0 || input.peekY !== 0) && !this.lookAroundBlocked()) {
+      const pixels = this.engine.height * PEEK_SCREENS_PER_SECOND * dt;
+      this.camera.lookByPixels(-input.peekX * pixels, input.peekY * pixels);
+    }
 
     const leave = input.justPressed('menu') || input.justPressed('cancel');
     if (this.parkMap.isOpen && leave) {
       this.parkMap.close();
+      return;
+    }
+    if (leave && this.tvWatch) {
+      this.world.hotel.stopWatchingTv();
       return;
     }
     const ride = leave ? this.endableRide() : null;
@@ -3658,7 +3682,22 @@ export class Game {
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
-    this.screenControls.setRideEndVisible(this.endableRide() !== null);
+    const onRide = this.endableRide() !== null;
+    this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    // The pointer comes back for anything with buttons in it.
+    mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
+    this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
+    if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
+    // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
+    const pausable =
+      !onRide &&
+      !this.selfie &&
+      !this.panelIsOpen() &&
+      !this.miniGames.active &&
+      !this.dressUp &&
+      !this.world.arcade.clawPlaying &&
+      !this.world.keychainShop.viewOpen;
+    this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.
     const tvArrived = this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera;

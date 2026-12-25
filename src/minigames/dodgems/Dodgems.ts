@@ -19,7 +19,8 @@ import { createCar, type CarModel, type DriverKind } from './car';
 import { createGiggles, type Giggles } from './giggles';
 import { createDodgemsHud, type DodgemsHud } from './hud';
 import { createSparks, type Sparks } from './sparks';
-import { createSteering, type Steering } from './steering';
+import type { HeldStick } from '../../core/input/heldStick';
+import { createSteering } from './steering';
 import { createWobblyTree, type AppleTarget, type WobblyTree } from './tree';
 import { createPortraitStrip, type PortraitInfo, type PortraitStrip } from '../portraitStrip';
 import { ART } from '../../art/style/artPalette';
@@ -251,7 +252,7 @@ class Dodgems implements MiniGame {
   private giggles: Giggles | null = null;
   private hud: DodgemsHud | null = null;
   private portraits: PortraitStrip | null = null;
-  private steering: Steering | null = null;
+  private steering: HeldStick | null = null;
   private readonly cars: Car[] = [];
   private readonly rng = new Rng(0xd0d63e);
   /** The ring painted on the floor under the player's car — "this one is you". */

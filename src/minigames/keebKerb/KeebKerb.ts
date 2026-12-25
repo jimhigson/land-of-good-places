@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
 import {
   KEEB_KERB_ID,
@@ -71,6 +72,10 @@ export interface KeebKerbDebug {
   readonly view: KeebView;
 }
 
+/** How far above her feet, in screen heights, a held mouse means "up here". */
+const MOUSE_ABOVE = 0.18;
+const FEET = new Vector3();
+
 class KeebKerb implements MiniGame {
   readonly id = KEEB_KERB_ID;
   readonly title = KEEB_KERB_TITLE;
@@ -98,6 +103,8 @@ class KeebKerb implements MiniGame {
   private cardPressesIgnored = 0;
   /** The pad's Start paused the game: nothing moves until A or Start, and B quits. */
   private paused = false;
+  /** She is using a mouse. */
+  private mouse = false;
   /** Seconds into the phase the clear or finale card came up; null until it has. */
   private cardShownAt: number | null = null;
   private completed = false;
@@ -173,6 +180,10 @@ class KeebKerb implements MiniGame {
     }
   }
 
+  private onScreenButtons(mouse: boolean): boolean {
+    return mouse || ((this.controls?.touchSeen ?? false) && !(this.controls?.padConnected ?? false));
+  }
+
   // ---------------------------------------------------------------- phases
 
   private showTitle(): void {
@@ -193,8 +204,14 @@ class KeebKerb implements MiniGame {
     const many = this.reached > 0;
     this.hud?.showCard({
       title: KEEB_KERB_TITLE,
-      lines: [touch ? 'Walk, jump, and press Jump again to float!' : 'Walk with ← →. Space to jump — and again to float!'],
-      go: touch ? 'Tap to play!' : 'Press Space to play!',
+      lines: [
+        this.mouse
+          ? 'Hold the mouse button and Keeb-Kerb comes to it. Point up high to float!'
+          : touch
+            ? 'Walk, jump, and press Jump again to float!'
+            : 'Walk with ← →. Space to jump — and again to float!',
+      ],
+      go: this.mouse ? 'Click to play!' : touch ? 'Tap to play!' : 'Press Space to play!',
       ...(many
         ? {
             picker: {
@@ -276,7 +293,14 @@ class KeebKerb implements MiniGame {
     // when it is unplugged (Jim, 4 December).
     controls.feedPad(frame.input.pad);
     hud.setPad(controls.padConnected);
-    hud.setTouch(controls.touchSeen && !controls.padConnected);
+    // A mouse gets the buttons too, and a press anywhere else calls her to it.
+    hud.setTouch(this.onScreenButtons(frame.input.mouse));
+    if (frame.input.mouse !== this.mouse) {
+      this.mouse = frame.input.mouse;
+      if (this.phase === 'title') this.renderTitleCard();
+    }
+    const at = FEET.copy(this.view.hero.root.position).project(this.camera);
+    controls.comeToMouse(((at.x + 1) / 2) * window.innerWidth, ((1 - at.y) / 2) * window.innerHeight, window.innerHeight * MOUSE_ABOVE, dt);
 
     // The pad's Start pauses: everything holds still under a menu where A or
     // Start resumes and B quits, and B does nothing in play (Jim, 5 December:
@@ -329,7 +353,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'Hooray!',
             lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
-            go: controls.padConnected ? 'Press A to go on!' : controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
+            go: this.mouse ? 'Click to go on!' : controls.padConnected ? 'Press A to go on!' : controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
         }
         const go = this.cardAnswered(controls, hud, CARD_LOCKOUT);
@@ -347,7 +371,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'You did it!',
             lines: ['Keeb-Kerb made it all the way home.', 'Every level, done!'],
-            go: controls.padConnected ? 'Press A to finish' : controls.touchSeen ? 'Tap to finish' : 'Space to finish',
+            go: this.mouse ? 'Click to finish' : controls.padConnected ? 'Press A to finish' : controls.touchSeen ? 'Tap to finish' : 'Space to finish',
           });
         }
         if (this.cardAnswered(controls, hud, FINALE_LOCKOUT)) this.leave();
@@ -402,7 +426,7 @@ class KeebKerb implements MiniGame {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
         // Every tip names what she presses on the screen she has: a key, or a button to tap.
-        const touch = (this.controls?.touchSeen ?? false) && !(this.controls?.padConnected ?? false);
+        const touch = this.onScreenButtons(this.mouse);
         if (event.kind === 'gain' && event.ability) this.hud?.say(touch ? ABILITY[event.ability].touchTip : ABILITY[event.ability].tip, 2.4);
         // A friend with a power in her cheeks: say how to take it, the first few times.
         if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
@@ -412,7 +436,7 @@ class KeebKerb implements MiniGame {
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;
-          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : touch ? 'Tap Jump in the air to float!' : 'Press Space in the air to float!', 2.2);
+          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : this.mouse ? 'Hold the button up high to float!' : touch ? 'Tap Jump in the air to float!' : 'Press Space in the air to float!', 2.2);
         }
         if (event.kind === 'goal' && this.phase === 'play') this.reachGoal();
       }
