@@ -14,10 +14,13 @@ import { ROUTES, routeCurve } from '../world/pathGraph';
 import { STALLS } from '../minigames';
 import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
+import type { ControlOwner } from '../core/input/Controls';
+import type { InputSystem } from '../core/input/InputSystem';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder, mapLabelFont, paintMapName } from './parkMapArt';
 import { MapChildren, childFacePicture, type FacePicture, type MapBox, type MapChild } from './parkMapChildren';
+import { focusRing } from './focusRing';
 import { iconLabel } from './Hud';
 import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
 import { BatchedSources, ModelIconCache, type ModelIcon } from './modelIcon';
@@ -25,6 +28,7 @@ import { mapPictureOf } from './parkMapModels';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
   clampMapView,
+  MAP_MIN_ZOOM,
   defaultMapView,
   frameHalfExtent,
   outdoorParkMapProjection,
@@ -44,7 +48,7 @@ import { iconEl, iconSvg } from '../core/icons';
  * **Half the screen, beside the game** (Jim, 16 December 2026: *"Map should
  * split the screen 50/50 about its longest axis, with the map taking half and
  * the game in the other half, no borders, edge-to-edge, with an 'x' button to
- * close the map."*). Opened by a HUD pill, the `M` key or Y on a pad, it takes
+ * close the map."*). Opened by a HUD pill, the `M` key or Select on a pad, it takes
  * the right half of a landscape screen or the bottom half of a portrait one,
  * and the park keeps running in the other half — her camera and the whole HUD
  * drawn for that half, not squashed into it. The split is CSS alone
@@ -93,6 +97,12 @@ import { iconEl, iconSvg } from '../core/icons';
  * registered `InteractZone`, she walks to its stand point and uses it on
  * arrival — the ordinary walk-up-and-press-E flow, not a second one — and
  * only a tap that names nothing at all falls through to the old rule.
+ *
+ * **One half has the controls, and it is outlined** (Jim, 25 December 2026: *"the
+ * map button switching first to the map, then game with map showing, then game
+ * only"*, and *"The focused one outlined while the map is open"*). See
+ * {@link ParkMap.press} and {@link ParkMap.control}. A mouse and fingers act on
+ * whatever is under them, and pressing a half gives it the controls.
  *
  * **It pauses nothing.** The park plays on beside it — she can walk, hop and
  * tap in her half while her marker moves on the map (redrawn only when it has
@@ -343,7 +353,14 @@ function boxRound(px: number, py: number, radius: number): MapBox {
   return { left: px - radius, right: px + radius, top: py - radius, bottom: py + radius };
 }
 
-export class ParkMap {
+/** How fast a stick pushed all the way moves the pointer over the map: this much of the map's diagonal a second. */
+const POINTER_SPEED = 0.4;
+
+/** How near the map's edge its pointer may go, CSS pixels. */
+const POINTER_INSET_PX = 14;
+
+export class ParkMap implements ControlOwner {
+  readonly name = 'parkMap';
   private readonly root: HTMLElement;
   private readonly button: HTMLButtonElement;
   private readonly canvasWrap: HTMLElement;
@@ -379,6 +396,16 @@ export class ParkMap {
   private readonly resizeObserver: ResizeObserver;
 
   private open = false;
+  /** While open: the map has the controls, rather than the game beside it. */
+  private mapHasControls = false;
+  /**
+   * **What the stick, the arrows and the zoom buttons are pointing at**, in
+   * world metres: the middle of the map, except where the map can go no
+   * further and the pointer goes on to the edge without it. `null` until they
+   * are used, and again once a finger or the mouse moves the map.
+   */
+  private pointing: { x: number; z: number } | null = null;
+  private readonly pointer: HTMLElement;
   /**
    * Counts the picks the map has acted on, so **the latest one wins**. A pick
    * from inside waits for the door's iris to open before its walk starts; by
@@ -536,29 +563,118 @@ export class ParkMap {
     });
     this.closeButton = close;
 
-    this.root.append(this.canvasWrap, close);
+    this.pointer = document.createElement('div');
+    this.pointer.className = 'parkmap-pointer';
+    this.pointer.hidden = true;
+    this.pointer.innerHTML = iconSvg('aim');
+    this.canvasWrap.append(this.pointer);
+
+    this.root.append(this.canvasWrap, close, focusRing());
     // **Beside the game, not over it** — a sibling of `#app` (the game's canvas
     // and its HUD), so `#app` can shrink to its half while this takes the other.
     // Inside `#ui-root` it would shrink with the game.
     const app = container.closest('#app');
     (app?.parentElement ?? document.body).append(this.root);
+    app?.append(focusRing());
 
     // Redrawn for whatever size its half is: on opening, on a rotation, on a
     // window resized. Observed on the canvas's own box rather than the window,
     // because the split moves it without the window changing size at all.
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.canvasWrap);
-
-    window.addEventListener('keydown', this.onKeyDown);
   }
 
   get isOpen(): boolean {
     return this.open;
   }
 
+  /** The map has the controls: the stick, the zoom and the buttons are its, not the game's. */
+  get focused(): boolean {
+    return this.open && this.mapHasControls;
+  }
+
+  /** The on-screen button: open, or shut. */
   toggle(): void {
     if (this.open) this.close();
     else this.openMap();
+  }
+
+  /** The map button on a pad or a keyboard, in turn: the map, the game with the map showing, the game alone. */
+  press(): void {
+    if (!this.open) this.openMap();
+    else if (this.mapHasControls) this.focus(false);
+    else this.close();
+  }
+
+  /** A finger or the mouse came down somewhere: that half has the controls. */
+  pressedOn(target: EventTarget | null): void {
+    if (this.open) this.focus(this.holds(target));
+  }
+
+  private focus(map: boolean): void {
+    this.mapHasControls = map;
+    this.root.dataset.focus = map ? 'map' : 'game';
+    if (!map) this.point(null);
+  }
+
+  /**
+   * **The controls, once a frame, while they are the map's**: the stick or
+   * arrows move the pointer and the map with it, the zoom buttons zoom about
+   * it, A or Space walks her to it (E, Enter and Y come through
+   * `InteractRouter`'s claim, to {@link pickPointed}), and Escape or B shuts
+   * the map. She stands still.
+   */
+  control(input: InputSystem, dt: number): boolean {
+    if (!this.focused) return false;
+    if (input.justPressed('menu') || input.justPressed('cancel')) {
+      this.close();
+      return true;
+    }
+    const zoom = input.zoomStep(dt);
+    if (input.moveAmount > 0 || zoom !== 0) {
+      const reach = POINTER_SPEED * Math.hypot(this.canvasCssWidth, this.canvasCssHeight) * dt;
+      this.steer(input.moveX * reach, -input.moveY * reach, Math.exp(zoom));
+    }
+    if (input.justPressed('jump')) this.pickPointed();
+    return true;
+  }
+
+  /** Walks her to what the pointer is on; the first press only brings the pointer out. */
+  pickPointed(): void {
+    if (!this.pointing) {
+      this.point(this.firstPointing());
+      return;
+    }
+    const [px, py] = this.planeToCanvas(this.pointing.x, this.pointing.z);
+    const rect = this.canvas.getBoundingClientRect();
+    this.pickAt(px, py, rect.left + px, rect.top + py);
+  }
+
+  /** Moves the pointer by canvas pixels and the zoom by a factor, and the view after them. */
+  private steer(dx: number, dy: number, factor: number): void {
+    const from = this.pointing ?? this.firstPointing();
+    const [px, py] = this.planeToCanvas(from.x, from.z);
+    const inset = (at: number, size: number): number => Math.min(size - POINTER_INSET_PX, Math.max(POINTER_INSET_PX, at));
+    const [x, z] = this.canvasToPlane(inset(px + dx, this.canvasCssWidth), inset(py + dy, this.canvasCssHeight));
+    const before = this.currentView();
+    const next = clampMapView({ zoom: before.zoom * factor, centreX: x, centreZ: z }, this.canvasCssWidth, this.canvasCssHeight);
+    if (next.zoom !== before.zoom || next.centreX !== before.centreX || next.centreZ !== before.centreZ) this.setView(next);
+    this.point({ x, z });
+  }
+
+  /** Where the pointer comes out: on her, with the whole park in view, or else the middle of what is. */
+  private firstPointing(): { x: number; z: number } {
+    const view = this.currentView();
+    const her = view.zoom <= MAP_MIN_ZOOM ? this.deps.whereInPark() : null;
+    return her ? { x: her.x, z: her.z } : { x: view.centreX, z: view.centreZ };
+  }
+
+  private point(at: { x: number; z: number } | null): void {
+    this.pointing = at;
+    this.pointer.hidden = at === null;
+    if (!at) return;
+    const [px, py] = this.planeToCanvas(at.x, at.z);
+    this.pointer.style.transform = `translate(${px}px, ${py}px)`;
   }
 
   /** The children's faces, one job each, for a cover to make before the map is ever opened. */
@@ -580,6 +696,7 @@ export class ParkMap {
 
     this.open = true;
     this.root.dataset.open = 'true';
+    this.focus(true);
     this.button.dataset.active = 'true';
     // Opened inside a building, it stays open there — see `update`.
     this.lastInside = this.deps.whereInPark()?.inside ?? null;
@@ -631,6 +748,7 @@ export class ParkMap {
     // in reads as the map being broken. Gesture state goes with it, so a
     // finger lifted outside the canvas cannot leave a pinch half-started.
     this.view = null;
+    this.focus(false);
     this.mapPointers.clear();
     this.pinchStartDistance = 0;
     this.gestureMoved = false;
@@ -638,24 +756,12 @@ export class ParkMap {
   }
 
   dispose(): void {
-    window.removeEventListener('keydown', this.onKeyDown);
     this.resizeObserver.disconnect();
     this.root.remove();
     this.button.remove();
   }
 
   // -------------------------------------------------------------- internals
-
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target as HTMLElement | null;
-    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-
-    if (event.code === 'KeyM') {
-      event.preventDefault();
-      this.toggle();
-    }
-  };
 
   /**
    * **Not now** — something else has stopped the park (a shop, the
@@ -695,6 +801,12 @@ export class ParkMap {
     this.render();
   }
 
+  /** {@link setView}, for a finger, a mouse or its wheel: the pointer is the sticks', and goes. */
+  private setViewByHand(next: MapView): void {
+    this.point(null);
+    this.setView(next);
+  }
+
   private onCanvasPointerDown(event: PointerEvent): void {
     // Sliding away, it is not the map any more: a finger on it must not pick.
     // (`pointer-events: none` in `style.css` already says so; this is the map's
@@ -729,7 +841,7 @@ export class ParkMap {
       const distance = this.pointerSeparation();
       if (this.pinchStartDistance > 0 && distance > 0) {
         const centre = this.pointerCentre();
-        this.setView(
+        this.setViewByHand(
           zoomedAboutPoint(
             this.currentView(),
             this.pinchStartZoom * (distance / this.pinchStartDistance),
@@ -752,7 +864,7 @@ export class ParkMap {
       if (tapDriftedTooFar(start, point.x, point.y)) this.gestureMoved = true;
     }
     if (this.gestureMoved) {
-      this.setView(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight));
+      this.setViewByHand(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight));
     }
   }
 
@@ -788,7 +900,7 @@ export class ParkMap {
     // the one owner of "how much is one notch", including the deltaMode
     // normalisation a line-mode (Firefox) or page-mode wheel needs.
     const factor = Math.exp(wheelNotches(event) * 0.2);
-    this.setView(
+    this.setViewByHand(
       zoomedAboutPoint(
         this.currentView(),
         this.currentView().zoom * factor,
@@ -886,7 +998,7 @@ export class ParkMap {
     // **The map stays open** (Jim, 16 December 2026: *"clicking on the map
     // shouldn't close it any more"*). It sits beside the park now, so she
     // watches herself set off in one half and her marker move in the other.
-    // ✕, Y, M and Esc/B shut it, and so does going into a building (`update`).
+    // ✕, Select, M and Esc/B shut it, and so does going into a building (`update`).
     if (!from.inside) {
       this.picks += 1;
       go();
@@ -1099,6 +1211,8 @@ export class ParkMap {
     // The people go on last — see `ground`.
     this.children.follow(this.projection, this.currentView().zoom, performance.now(), true);
     this.compose(this.deps.whereInPark());
+    // On its spot still, on a canvas of a new size.
+    if (this.pointing) this.point(this.pointing);
     // How many names actually got placed, for QA to read off the DOM.
     // Counting painted text runs from outside over-counts, because a long name
     // is drawn as two lines — which is exactly how a "9 of 14" was reported to

@@ -1169,7 +1169,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (after.space !== visit.space) fail(`${visit.name}: the tap on her own castle moved her to ${after.space}`);
     if (!after.map) fail(`${visit.name}: the map closed on a refused tap`);
     if (after.map) {
-      await page.keyboard.press('KeyM');
+      await page.keyboard.press('Escape');
       await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
     }
     await page.evaluate(() => {
