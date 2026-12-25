@@ -501,16 +501,14 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
     if (!was || was.stays) return;
     const rode = this.members.find((member) => member.onSeat) ?? null;
-    rode?.leaveSeat();
-    this.formUpBehind();
+    // Her companion hops down from where it sat to its place in the line, before
+    // the rest come out of her backpack: it is first in the line, and one of
+    // them stood on its place sent it to the nearest other — up on the edge of
+    // the balloon's basket (#1046).
+    if (rode) this.stepOffSeat(rode);
+    else this.formUpBehind();
     this.signature = null;
     this.sync(gameStore.get());
-    // Her companion hops down from where it sat to its place in the line.
-    if (rode && this.members.includes(rode)) {
-      this.aimAtLine(rode);
-      rode.placeAt(rode.target.x, rode.target.y, rode.target.z, this.player.group.rotation.y);
-      rode.hop(0);
-    }
   }
 
   /**
