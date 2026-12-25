@@ -217,7 +217,7 @@ export function arcadeStandSpots(): ArcadeSpot[] {
  * walk from the arrival up to Keeb-Kerb's cabinet, and a 2.8 m machine on it
  * would hide the one real game from the door. At x 3.6 its footprint (x 2.8
  * to 4.4) clears that walk, a body's width either side of it, by more than
- * two metres, and the east wall's free floor beyond it is left to the wild
+ * two metres, and the east wall's free floor beyond it is left to the
  * Keeb-Kerb (#801).
  */
 export const ARCADE_CLAW_MACHINE = { x: 3.6, z: 0, facing: 0 } as const;
@@ -230,7 +230,7 @@ export const ARCADE_CLAW_YAW = (ARCADE_CLAW_MACHINE.facing * Math.PI) / 180;
  * ledge by the room's one rule for every machine in it
  * ({@link ARCADE_CABINET_STAND_OUT}: her radius and a hand's breadth past
  * the footprint), facing the glass. A member of {@link arcadeStandSpots}, so
- * the put-down rule, the reachability check and the wild Keeb-Kerb's
+ * the put-down rule, the reachability check and the Keeb-Kerb's
  * keep-outs (#801) all hear of it from the one owner.
  */
 export const ARCADE_CLAW_STAND: ArcadeSpot = (() => {
@@ -283,7 +283,7 @@ export type ArcadeKeepOut =
 
 /**
  * **Where nothing that wanders the room may stand** (#799) — the one owner,
- * room-local, asked by the wild Keeb-Kerb (`wildKeebKerb.ts`) and the check
+ * room-local, asked by the Keeb-Kerb (`wildKeebKerb.ts`) and the check
  * that catches it:
  *
  * - **every cabinet's footprint** (`ARCADE_CABINET_SLOTS`, the drawn and solid

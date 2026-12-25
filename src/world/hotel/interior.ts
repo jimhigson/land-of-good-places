@@ -1460,10 +1460,6 @@ export class HotelInterior {
 
     // -------------------------------------------------- the camera moments
     this.cine = new HotelCinematic(deps.camera);
-    // See `dismissView`: one listener for every kind of press there is.
-    const press = (): void => this.dismissView();
-    window.addEventListener('pointerdown', press);
-    window.addEventListener('keydown', press);
   }
 
   get liftPanel(): LiftPanelSource {
@@ -1623,10 +1619,7 @@ export class HotelInterior {
    * A press, while a held shot is up — the way out of a picture or a window.
    *
    * Jim asked for *"any-press exit"*, and any press genuinely means any: a tap,
-   * a click, a key, a controller button. Rather than teach three input systems
-   * about this, it listens on the window itself, which is the one place all of
-   * them arrive. Registered once for the hotel's whole life and guarded on
-   * `dismissible`, so it costs nothing at all until a shot is actually holding.
+   * a click, a key, a controller button (`InputSystem.anyPress`, `pointerPress`).
    */
   private dismissView(): void {
     if (!this.cine.dismissible) return;
@@ -2227,6 +2220,7 @@ export class HotelInterior {
    */
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
+    if (input.anyPress || input.pointerPress) this.dismissView();
     if (this.petWardrobeErrands && this.player) {
       const at = this.player.position;
       this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);

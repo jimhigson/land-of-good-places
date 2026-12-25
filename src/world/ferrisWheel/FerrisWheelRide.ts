@@ -504,7 +504,6 @@ export class FerrisWheelRide implements GameSystem {
     this.player.beginRide(this.holder);
     if (this.onRideChange) this.onRideChange(true, cut);
     else cut();
-    window.addEventListener('pointerdown', this.onPointerDown, true);
     return true;
   }
 
@@ -606,6 +605,10 @@ export class FerrisWheelRide implements GameSystem {
 
     if (this.clock >= RIDE_END && this.cardTime < 0) this.showCard();
 
+    if (context.input.pointerPress && this.pointAt(context.input.pointerPress)) context.input.takePointerPress();
+    if (!this.riding) return;
+    if (this.cardTime < 0 && context.input.justPressed('jump')) this.waveAhead();
+
     if (this.cardTime >= 0) {
       this.cardTime += dt;
       // `interact` is not read here — `world/InteractRouter.ts` holds the only
@@ -653,7 +656,6 @@ export class FerrisWheelRide implements GameSystem {
     if (!this.riding) return;
     this.riding = false;
     this.cardTime = -1;
-    window.removeEventListener('pointerdown', this.onPointerDown, true);
 
     // The wheel's planned exit — checked by `endRide`'s put-down rule.
     const { x, z } = FERRIS_WHEEL_EXIT;
@@ -738,20 +740,21 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   private buildCues(): void {
-    const lookHint = this.touch ? 'drag to look around!' : 'use the arrow keys to look around!';
+    const lookHint = this.touch ? 'drag to look around!' : 'use the arrows or a stick to look around!';
+    const wave = (who: string): string => (this.touch ? `Tap ${who}` : `Press Space or A, or click ${who}`);
     this.cues = [
       { at: BOARD_END + 3, say: 'Look how small the park is!' },
       { at: BOARD_END + 8, say: `Try it — ${lookHint}` },
       { at: 22, say: 'Through the clouds!' },
       { at: 31, say: 'Look — the whole Earth!' },
       { at: ALIEN_IN + 1.5, say: 'A flying saucer somewhere — go find it!' },
-      { at: ALIEN_IN + 8, say: 'Tap the alien to wave back!', unless: () => this.alien?.greeted ?? false },
+      { at: ALIEN_IN + 8, say: `${wave('the alien')} to wave back!`, unless: () => this.alien?.greeted ?? false },
       { at: NEBULA_IN + 1.5, say: 'A nebula made of sweets!' },
-      { at: NEBULA_IN + 7, say: 'Tap the nebula — it sparkles!', unless: () => this.nebula?.greeted ?? false },
+      { at: NEBULA_IN + 7, say: `${wave('the nebula')} — it sparkles!`, unless: () => this.nebula?.greeted ?? false },
       { at: RIPIKA_IN + 1.5, say: "It's Space RiPika!" },
-      { at: RIPIKA_IN + 7, say: 'Tap RiPika to wave!', unless: () => this.ripika?.greeted ?? false },
+      { at: RIPIKA_IN + 7, say: `${wave('RiPika')} to wave!`, unless: () => this.ripika?.greeted ?? false },
       { at: TURTLES_IN + 1.5, say: 'Space turtles, paddling by!' },
-      { at: TURTLES_IN + 7, say: 'Tap the turtles to wave!', unless: () => this.turtles?.greeted ?? false },
+      { at: TURTLES_IN + 7, say: `${wave('the turtles')} to wave!`, unless: () => this.turtles?.greeted ?? false },
       { at: SPACE_END + 1, say: 'Bye bye, space!' },
       { at: DESCEND_END - 3, say: 'Nearly home!' },
     ];
@@ -859,22 +862,23 @@ export class FerrisWheelRide implements GameSystem {
     }
   }
 
-  private readonly onPointerDown = (event: PointerEvent): void => {
+  /** Did it press anybody, or the card? */
+  private pointAt(press: { readonly x: number; readonly y: number }): boolean {
     // The card says "Tap to go back to the park", so a tap has to do it — on a
     // phone there is no other press that can.
     if (this.cardTime >= 0) {
       if (this.cardTime > CARD_LOCKOUT) this.leave();
-      return;
+      return true;
     }
-    if (!this.rideView) return;
+    if (!this.rideView) return false;
     const canvas = document.getElementById('game-canvas');
-    if (!(canvas instanceof HTMLCanvasElement)) return;
+    if (!(canvas instanceof HTMLCanvasElement)) return false;
     const bounds = canvas.getBoundingClientRect();
-    if (bounds.width <= 0 || bounds.height <= 0) return;
+    if (bounds.width <= 0 || bounds.height <= 0) return false;
 
     this.pointer.set(
-      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-      -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+      ((press.x - bounds.left) / bounds.width) * 2 - 1,
+      -((press.y - bounds.top) / bounds.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.rideView.camera);
 
@@ -882,9 +886,27 @@ export class FerrisWheelRide implements GameSystem {
       if (!friend.greetable) continue;
       if (this.raycaster.intersectObject(friend.hitTarget, false).length === 0) continue;
       this.greet(friend);
-      return;
+      return true;
     }
-  };
+    return false;
+  }
+
+  /** Space, or A: a wave to whichever friend is nearest the middle of what she sees. */
+  private waveAhead(): void {
+    const camera = this.rideView?.camera;
+    if (!camera) return;
+    let nearest: SpaceFriend | null = null;
+    let from = 1;
+    for (const friend of this.friends) {
+      if (!friend.greetable) continue;
+      const at = friend.hitTarget.getWorldPosition(this.scratch).project(camera);
+      const away = Math.max(Math.abs(at.x), Math.abs(at.y));
+      if (at.z > 1 || away >= from) continue;
+      nearest = friend;
+      from = away;
+    }
+    if (nearest) this.greet(nearest);
+  }
 
   private get friends(): readonly SpaceFriend[] {
     return [this.ripika, this.alien, this.nebula, this.turtles].filter(
@@ -920,7 +942,6 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   dispose(): void {
-    window.removeEventListener('pointerdown', this.onPointerDown, true);
     this.teardown();
   }
 }

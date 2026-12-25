@@ -134,7 +134,7 @@ const SKINS: Readonly<Record<ShopId, Skin>> = {
     skin: ART.biscuitMuzzle,
   },
   stickerPet: {
-    greeting: 'The little ones like being carried.',
+    greeting: 'Who would like to come with you?',
     apron: PALETTE.markerLilac,
     hair: PALETTE.hair,
     skin: ART.corgiTanDark,

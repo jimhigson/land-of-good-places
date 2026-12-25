@@ -1,4 +1,4 @@
-import { Mesh, Vector3, type BufferAttribute } from 'three';
+import { Mesh, Vector3, type BufferAttribute, type Scene } from 'three';
 import type { World } from '../../src/world/World.ts';
 
 /**
@@ -7,8 +7,8 @@ import type { World } from '../../src/world/World.ts';
  * `invariants.ts`'s `theAxolotlStaysInTheWater` holds the figures below.
  *
  * She is taken through everything that changes what it does: nowhere near,
- * stood at the rim on each side, in the water with it, and pressing "Catch it!"
- * from far enough round that it must hurry (let go before it leaps).
+ * stood at the rim on each side, in the water with it, and asking it to
+ * join her from far enough round that it must hurry.
  */
 export interface AxolotlSwimFacts {
   readonly frames: number;
@@ -119,9 +119,7 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
         was = swimmer.state;
         if (was === 'peep') peeps += 1;
       }
-      // Once it leaps it is on its way to her, over the rim on purpose.
-      if (was === 'leap') swimmer.letGo();
-      else if (frames % LOOK_EVERY === 0) measure();
+      if (frames % LOOK_EVERY === 0) measure();
       swimmer.worldOf(at).sub(fountain.centre);
       been.add(Math.floor(((Math.atan2(at.x, at.z) + Math.PI) / (2 * Math.PI)) * 12) % 12);
     }
@@ -133,11 +131,71 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
   for (const bearing of [0, 1.6, 3.1, 4.7]) {
     stand(bearing, FOUNTAIN_RIM_RADIUS + 1.6);
     live(0.1, () => her);
-    swimmer.beginCatch();
+    swimmer.ask();
     hurries += 1;
     live(2.4, () => stand(bearing, FOUNTAIN_RIM_RADIUS + 1.6));
     live(3, () => stand(bearing + Math.PI, FOUNTAIN_RIM_RADIUS + 1.6));
   }
   swimmer.dispose();
   return { frames, slices: been.size, peeps, hurries, furthest, nearest, openWater: OPEN_WATER_RADIUS, bowl: BOWL_RADIUS, overFloor, overWater, inStone, probes, control };
+}
+
+/**
+ * **Asking it, from all the way round the rim, in this built park** (#1085):
+ * how much of the two of them the scene's own camera would see, on a computer
+ * and on an upright phone. The people of the park are not asked: they move.
+ */
+export interface AxolotlAskFacts {
+  readonly asked: number;
+  readonly triangles: number;
+  /** The places something is in front of one of them, with how much is seen. */
+  readonly covered: readonly string[];
+  /** Whether a view straight through the fountain's own bowl is called covered: the test can see stone. */
+  readonly control: boolean;
+}
+
+export async function askTheAxolotl(world: World, scene: Scene): Promise<AxolotlAskFacts> {
+  const { gather, solve, crossed } = await import('../../src/world/petInvite/shot.ts');
+  const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
+  const { FOUNTAIN_RIM_RADIUS, WATER_HEIGHT } = await import('../../src/world/Fountain.ts');
+  const { FountainAxolotl } = await import('../../src/world/fountainAxolotl.ts');
+  const { CAMERA_YAW_DEGREES, PLAYER_RADIUS } = await import('../../src/core/constants.ts');
+  const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
+  const { fountain, physics } = world;
+  const drain = <T>(work: Generator<void, T>): T => {
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
+  };
+  scene.updateMatrixWorld(true);
+  const place = (bearing: number, out: number, up: number): Vector3 => new Vector3(Math.sin(bearing) * out, up, Math.cos(bearing) * out).applyQuaternion(fountain.group.quaternion).add(fountain.centre);
+  const around = drain(gather(scene, fountain.centre, [world.npcs.group, world.fountainAxolotl.root], 14));
+  const covered: string[] = [];
+  let asked = 0;
+  for (const [shape, width, height] of [['computer', 1280, 800], ['phone', 390, 844]] as const) {
+    const camera = new IsoCamera();
+    camera.resize(width, height);
+    for (let i = 0; i < 12; i += 1) {
+      const bearing = (i * Math.PI) / 6;
+      const swimmer = new FountainAxolotl(fountain, place(bearing, FOUNTAIN_RIM_RADIUS + 2, 0));
+      const { home, sunk, handle } = swimmer.ask();
+      const shot = drain(
+        solve(
+          camera,
+          around,
+          [],
+          { at: home!.stand.clone(), height: KID_HEIGHT, radius: PLAYER_RADIUS, wide: 1.12, sunk: 0 },
+          { at: home!.at.clone(), height: handle.height, radius: 0.6, wide: 0.6, sunk: sunk ?? 0 },
+          CAMERA_YAW_DEGREES,
+          (eye) => physics.standsClear({ radius: 0.2, height: 0.4 }, eye.x, eye.y - 0.2, eye.z), // flat-ok: a lens-sized ball round a point
+        ),
+      );
+      asked += 1;
+      if (shot.seen < 1 || !(shot.zoom > 0)) covered.push(`${shape}, ${i * 30} degrees round: ${(shot.seen * 100).toFixed(0)}% seen, zoom ${shot.zoom.toFixed(2)}`);
+      swimmer.dispose();
+    }
+  }
+  const control = crossed(around, place(0, 6, WATER_HEIGHT + 0.4), place(Math.PI, 6, WATER_HEIGHT + 0.4));
+  return { asked, triangles: around.count, covered, control };
 }

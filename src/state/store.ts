@@ -704,47 +704,47 @@ class GameStore {
   }
 
   /**
-   * She caught a wild one in the roof garden's long grass, and it is hers now
-   * (issue #406).
+   * **She asked a pet to be hers, and it said yes** (`world/petInvite/`): every
+   * pet joins her through here, wherever they met. It costs nothing unless a
+   * shop has a price on it and she is playing with money; `null` only when she
+   * cannot pay.
    *
-   * {@link collectFlower}'s sibling, and public for the same reason: a thing
-   * *found in the world* is not a purchase, so it must not go through `buy()`
-   * and touch the purse — but `grantFree` is private, and a system reaching
-   * into it would be the second way to acquire something, which is how the
-   * two would drift.
+   * It is hers from the press, before the scene of being asked has played, so a
+   * page closed halfway has it in her line when she comes back. Until the scene
+   * is done it is {@link arriving}: nobody draws a second one of it.
    *
-   * Unlike a picked flower it arrives **following her**: the whole reward for
-   * a chase across the roof is the animal now walking behind her, and a pet
-   * filed silently onto her shelf would look like nothing had
-   * happened. That is what the `false` means — not worn, so `grantFree` files
-   * it into the parade rather than onto her head.
-   *
-   * She keeps everything she catches, and there is no cap: Jim, 30 August
-   * 2026, *"Yes you can have multiple pets. Currently there is no limit."*
+   * She keeps every one that joins her, and there is no cap (Jim, 30 August
+   * 2026: *"Yes you can have multiple pets. Currently there is no limit."*).
    */
-  catchWildPet(spec: PurchaseSpec): InventoryItem {
+  invitePet(spec: PurchaseSpec, price = 0): InventoryItem | null {
+    if (price > 0 && !this.spend(price)) return null;
     const item = this.grantFree(spec, false);
+    this.arrivingUid = item.uid;
     this.notify();
     return item;
   }
 
+  /** The pet that is hers but still in the scene of being asked, by uid. Never saved. */
+  get arriving(): string | null {
+    return this.arrivingUid;
+  }
+
+  /** The scene is over: it may walk with her like the rest. */
+  petArrived(): void {
+    if (this.arrivingUid === null) return;
+    this.arrivingUid = null;
+    this.notify();
+  }
+
+  private arrivingUid: string | null = null;
+
   /**
-   * {@link catchWildPet}, but never twice for the same animal — the pairing
-   * {@link grantFreeOnce} is to `grantFree`.
-   *
-   * For callers that may run again over a save that already has the pet: the
-   * `/slide-with-pets` deep link, which grants three companions so the ride can
-   * be seen on a fresh profile and which somebody will paste twice. Catching in
-   * the roof garden stays on {@link catchWildPet}, because catching a *second*
-   * kitten there is a real second animal and Jim asked for no cap.
-   *
-   * Written here rather than as an ownership test at the call site: an
-   * `inventory.find` beside the caller would be a second description of
-   * "already got one", and this file already owns that question — down to
-   * keeping her Cute-o-dex `acquiredAt` honest and leaving a pet she put
-   * away on her shelf.
+   * A pet given to her with no scene, and never twice for the same kind: the
+   * pairing {@link grantFreeOnce} is to `grantFree`. For the links and checks
+   * that want companions out on a fresh profile (`/slide-with-pets`), which run
+   * again over a save that already has them.
    */
-  catchWildPetOnce(spec: PurchaseSpec): InventoryItem {
+  givePetOnce(spec: PurchaseSpec): InventoryItem {
     const item = this.grantFreeOnce(spec, false);
     this.notify();
     return item;
@@ -754,7 +754,7 @@ class GameStore {
    * She was **given** something to keep — the library card the owl hands her
    * (#718, `world/library/libraryCard.ts`) — and it is hers, once.
    *
-   * {@link catchWildPetOnce}'s sibling, and the same two lines: a keepsake is
+   * {@link givePetOnce}'s sibling, and the same two lines: a keepsake is
    * not a purchase, so it must not touch the purse through `buy()`, and
    * `grantFree` is private, so this is the public door for it. Idempotent by
    * catalogue id through {@link grantFreeOnce}: pressing the owl's chip a

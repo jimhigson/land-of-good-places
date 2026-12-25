@@ -9,7 +9,8 @@ import '../../scripts/headless-canvas.mjs';
 import '../../procgen/install.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { CATCH_KEEP_RADIUS, CATCH_OFFER_RADIUS, WildPets, type CatchRun } from '../../src/world/building/WildPets';
+import { INVITE_KEEP_RADIUS, INVITE_OFFER_RADIUS, WildPets } from '../../src/world/building/WildPets';
+import type { PetGuest } from '../../src/world/petInvite/invites';
 import { roofHabitat } from '../../src/world/building/roofWildlife';
 import {
   TOP_DECK,
@@ -29,9 +30,9 @@ import { keepOutsFor } from '../../src/world/building/dressing';
 import { CASTLE_FLOOR_RADIUS, CASTLE_ROOF } from '../../src/world/building/floors';
 
 /** How near the drawn creature a tap target must sit to count as on it — a
- *  tolerance for this test, not the catch reach (which is `CATCH_OFFER_RADIUS`,
+ *  tolerance for this test, not the catch reach (which is `INVITE_OFFER_RADIUS`,
  *  and much wider since 20 Dec 2026). */
-const CATCH_RADIUS = 2.2;
+const TAP_REACH = 2.2;
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { gameStore } from '../../src/state';
 import { shopItem } from '../../src/world/building/shops/catalogue';
@@ -40,16 +41,16 @@ import type { FrameContext } from '../../src/core/types';
 import type { InputSystem } from '../../src/core/input';
 
 /**
- * **Catching a wild one, and the two promises that make the chase fair.**
+ * **Asking one to join her, on the real roof.**
  *
  * Issue #406. These run against the real `WildPets` driving the real roof
  * meadow, because the interesting claims are all about behaviour over time and
  * none of them can be read off the source:
  *
- * - **The pet she catches is the pet she owns.** The whole feature rests on a
- *   caught animal resolving to a catalogue entry the parade, the Cute-o-dex and
- *   the hotel bed can all talk about. A wild creature whose id was not in the
- *   catalogue would be caught, vanish, and leave her with nothing — the exact
+ * - **The pet she asks is the pet she owns.** The whole feature rests on a
+ *   animal resolving to a catalogue entry the parade, the Cute-o-dex and
+ *   the hotel bed can all talk about. A creature whose id was not in the
+ *   catalogue would be asked, vanish, and leave her with nothing — the exact
  *   ghost shape this repo keeps producing.
  * - **She cannot fail.** Jim ruled no failure state, and the rule that makes it
  *   literally true rather than nominally is that a creature *never begins a
@@ -90,7 +91,7 @@ function run(pets: WildPets, seconds: number, playerAt: Vector3): void {
 }
 
 /** Every zone `WildPets` is currently offering, by the creature behind it. */
-function catchActions(pets: WildPets) {
+function inviteActions(pets: WildPets) {
   return pets
     .interactZones()
     .flatMap((zone) => (zone.actions?.() ?? []).map((action) => ({ zone, action })));
@@ -100,7 +101,7 @@ function petsOwned() {
   return gameStore.get().inventory.filter((item) => item.kind === 'pet');
 }
 
-describe('wild pets in the roof garden', () => {
+describe('the pets in the roof garden', () => {
   let pets: WildPets;
 
   // The store is a module singleton with no reset, so — exactly as
@@ -130,18 +131,18 @@ describe('wild pets in the roof garden', () => {
     expect(moved, 'a creature that is out should have gone somewhere').toBe(true);
   });
 
-  it('offers "Catch it!" on every creature that is out', () => {
+  it('offers "Invite to join" on every creature that is out', () => {
     run(pets, 8, new Vector3(200, 0, 200));
-    const actions = catchActions(pets);
+    const actions = inviteActions(pets);
     expect(actions.length).toBeGreaterThan(0);
-    for (const { action } of actions) expect(action.label).toBe('Catch it!');
+    for (const { action } of actions) expect(action.label).toBe('Invite to join');
   });
 
-  it('catching one makes it hers — a real catalogue pet, out and walking', () => {
+  it('asking one makes it hers — a real catalogue pet, out and walking', () => {
     run(pets, 8, new Vector3(200, 0, 200));
     const before = petsOwned().length;
 
-    const first = catchActions(pets)[0];
+    const first = inviteActions(pets)[0];
     expect(first, 'there must be something to catch').toBeDefined();
     first!.action.run();
 
@@ -155,10 +156,10 @@ describe('wild pets in the roof garden', () => {
     expect(caught.following, 'it should fall in behind her, not wait on her shelf').toBe(true);
   });
 
-  it('the caught creature leaves the roof, and another comes to replace it', () => {
+  it('the one she asked leaves the roof, and another comes to replace it', () => {
     run(pets, 8, new Vector3(200, 0, 200));
     const before = pets.interactZones().length;
-    const first = catchActions(pets)[0];
+    const first = inviteActions(pets)[0];
     first!.action.run();
     expect(pets.interactZones().length).toBe(before - 1);
 
@@ -167,13 +168,13 @@ describe('wild pets in the roof garden', () => {
     expect(pets.interactZones().length).toBeGreaterThanOrEqual(before);
   });
 
-  it('lets her keep every one she catches — there is no cap', () => {
+  it('lets her keep every one she asks — there is no cap', () => {
     const far = new Vector3(200, 0, 200);
     const before = petsOwned().length;
     let caught = 0;
     for (let i = 0; i < 8; i += 1) {
       run(pets, 8, far);
-      const next = catchActions(pets)[0];
+      const next = inviteActions(pets)[0];
       if (!next) continue;
       next.action.run();
       caught += 1;
@@ -182,12 +183,12 @@ describe('wild pets in the roof garden', () => {
     expect(petsOwned().length - before).toBe(caught);
   });
 
-  it('a wild RiPika is the mossy one, not a second identical yellow mouse', () => {
+  it('the RiPika up here is the mossy one, not a second identical yellow mouse', () => {
     // Whichever kinds surface, any RiPika among them must grant the wild entry.
     const far = new Vector3(200, 0, 200);
     for (let i = 0; i < 12; i += 1) {
       run(pets, 6, far);
-      for (const { action } of catchActions(pets)) action.run();
+      for (const { action } of inviteActions(pets)) action.run();
     }
     const owned = petsOwned().map((item) => item.id);
     expect(owned.length).toBeGreaterThan(0);
@@ -316,12 +317,11 @@ describe('wild pets in the roof garden', () => {
  * second of these still holds.
  */
 /**
- * **Near is enough** (Jim, 20 Dec 2026): *"any time you are near one you have
- * the option to catch it, and so long as you are quite close, your player
- * moves quickly towards it and catches it."* Measured on the real `WildPets`,
+ * **Near is enough** (Jim, 20 Dec 2026), and nothing runs away (#1085).
+ * Measured on the real `WildPets`,
  * with her stood at chosen distances from a real creature, frame by frame.
  */
-describe('catching one is easy once she is near it', () => {
+describe('asking one is easy once she is near it', () => {
   /** A creature that is out, and a frame with her `metres` east of it (no time passing). */
   function standNear(pets: WildPets, uid: string, metres: number): void {
     const one = pets.out.find((o) => o.uid === uid)!;
@@ -338,88 +338,56 @@ describe('catching one is easy once she is near it', () => {
     return { pets, uid: uid! };
   }
 
-  it('offers "Catch it!" from CATCH_OFFER_RADIUS and holds it out to CATCH_KEEP_RADIUS, and no further', () => {
+  it('offers "Invite to join" from INVITE_OFFER_RADIUS and holds it out to INVITE_KEEP_RADIUS, and no further', () => {
     const { pets, uid } = outOnRoof();
-    standNear(pets, uid, CATCH_OFFER_RADIUS + 1);
-    expect(zoneOf(pets, uid)?.standRadius, 'not near yet: the zone reaches only CATCH_OFFER_RADIUS').toBe(CATCH_OFFER_RADIUS);
-    standNear(pets, uid, CATCH_OFFER_RADIUS - 0.5);
+    standNear(pets, uid, INVITE_OFFER_RADIUS + 1);
+    expect(zoneOf(pets, uid)?.standRadius, 'not near yet: the zone reaches only INVITE_OFFER_RADIUS').toBe(INVITE_OFFER_RADIUS);
+    standNear(pets, uid, INVITE_OFFER_RADIUS - 0.5);
     const near = zoneOf(pets, uid)!;
-    expect(near.standRadius, 'near: held out to CATCH_KEEP_RADIUS').toBe(CATCH_KEEP_RADIUS);
+    expect(near.standRadius, 'near: held out to INVITE_KEEP_RADIUS').toBe(INVITE_KEEP_RADIUS);
     expect(near.selectRank, 'outranks the things round it').toBe(1);
-    expect(near.lateTapSeconds, 'a tap just after it fades still counts').toBeGreaterThan(0);
-    standNear(pets, uid, (CATCH_OFFER_RADIUS + CATCH_KEEP_RADIUS) / 2);
-    expect(zoneOf(pets, uid)?.standRadius, 'between the two: still offered (hysteresis)').toBe(CATCH_KEEP_RADIUS);
-    standNear(pets, uid, CATCH_KEEP_RADIUS + 0.5);
-    expect(zoneOf(pets, uid)?.standRadius, 'past CATCH_KEEP_RADIUS: let go').toBe(CATCH_OFFER_RADIUS);
-    standNear(pets, uid, (CATCH_OFFER_RADIUS + CATCH_KEEP_RADIUS) / 2);
-    expect(zoneOf(pets, uid)?.standRadius, 'and not offered again until she is back inside CATCH_OFFER_RADIUS').toBe(CATCH_OFFER_RADIUS);
+    standNear(pets, uid, (INVITE_OFFER_RADIUS + INVITE_KEEP_RADIUS) / 2);
+    expect(zoneOf(pets, uid)?.standRadius, 'between the two: still offered (hysteresis)').toBe(INVITE_KEEP_RADIUS);
+    standNear(pets, uid, INVITE_KEEP_RADIUS + 0.5);
+    expect(zoneOf(pets, uid)?.standRadius, 'past INVITE_KEEP_RADIUS: let go').toBe(INVITE_OFFER_RADIUS);
+    standNear(pets, uid, (INVITE_OFFER_RADIUS + INVITE_KEEP_RADIUS) / 2);
+    expect(zoneOf(pets, uid)?.standRadius, 'and not offered again until she is back inside INVITE_OFFER_RADIUS').toBe(INVITE_OFFER_RADIUS);
   });
 
-  it('a press runs her to it, it stands still for her, and it is hers when she gets there', () => {
+  it('a press sends that very animal to be asked, once, and takes it off the roof', () => {
     const { pets, uid } = outOnRoof();
-    const runs: { x: number; z: number; done: () => void }[] = [];
-    let stops = 0;
-    const catchRun: CatchRun = {
-      start: (x, z, done) => {
-        runs.push({ x, z, done });
-        return true;
-      },
-      stop: () => {
-        stops += 1;
-      },
-    };
-    pets.catchRun = catchRun;
-    standNear(pets, uid, 6);
-    const at = pets.out.find((o) => o.uid === uid)!;
-    const before = petsOwned().length;
-    zoneOf(pets, uid)!.actions!()[0]!.run();
-
-    expect(runs.length, 'the press starts one run').toBe(1);
-    expect(Math.hypot(runs[0]!.x - at.x, runs[0]!.z - at.z), 'to where it is').toBeLessThan(1e-9);
-    expect(petsOwned().length, 'not caught before she gets there').toBe(before);
-
-    // She is on her way: a second of frames with her still 6 m off. It must
-    // not move an inch, or the run would be aimed at where it was.
-    const herWay = new Vector3(at.x + 6, 0, at.z);
-    for (let i = 0; i < 30; i += 1) pets.update(frame(101 + i / 60, 1 / 60, herWay));
-    const still = pets.out.find((o) => o.uid === uid);
-    expect(still, 'still out while she runs').toBeDefined();
-    expect(Math.hypot(still!.x - at.x, still!.z - at.z), 'it stood still for her').toBeLessThan(1e-9);
-
-    // She arrives.
-    pets.update(frame(102, 1 / 60, new Vector3(at.x + 0.8, 0, at.z)));
-    expect(petsOwned().length, 'hers on arrival').toBe(before + 1);
-    expect(pets.out.some((o) => o.uid === uid), 'gone from the roof').toBe(false);
-    expect(stops, 'and she stops there').toBe(1);
-  });
-
-  it('a run that ends short of it still catches it — no press near one ends in nothing', () => {
-    const { pets, uid } = outOnRoof();
-    let done: (() => void) | null = null;
-    pets.catchRun = {
-      start: (_x, _z, finished) => {
-        done = finished;
-        return true;
-      },
-      stop: () => undefined,
+    const guests: PetGuest[] = [];
+    pets.invite = (guest) => {
+      guests.push(guest);
+      return true;
     };
     standNear(pets, uid, 6);
-    const before = petsOwned().length;
-    zoneOf(pets, uid)!.actions!()[0]!.run();
-    expect(done, 'a run started').not.toBeNull();
-    // Stuck on something knee-high, 3 m short: the run gives up.
-    standNear(pets, uid, 3);
-    done!();
-    expect(petsOwned().length).toBe(before + 1);
+    const drawn = pets.root.children.length;
+    const action = zoneOf(pets, uid)!.actions!()[0]!;
+    action.run();
+    // Pressed twice before a frame has looked again (#871).
+    action.run();
+    expect(guests, 'two presses, one asking').toHaveLength(1);
+    expect(uid).toContain(guests[0]!.spec.id.replace(/^pet\.|Wild$/g, ''));
+    expect(pets.out.some((o) => o.uid === uid), 'no longer the roof\'s to move').toBe(false);
+    expect(pets.root.children.length, 'the scene has the body').toBeGreaterThanOrEqual(drawn - 1);
   });
 
-  it('with no run to make (riding, or already being walked), the press catches it at once', () => {
+  it('never runs from her: she can walk right up to one', () => {
     const { pets, uid } = outOnRoof();
-    pets.catchRun = { start: () => false, stop: () => undefined };
-    standNear(pets, uid, 6);
-    const before = petsOwned().length;
-    zoneOf(pets, uid)!.actions!()[0]!.run();
-    expect(petsOwned().length).toBe(before + 1);
+    const from = { ...pets.out.find((o) => o.uid === uid)! };
+    const her = new Vector3(from.x + 8, 0, from.z);
+    let t = 0;
+    // At a walk, straight at it.
+    for (; t < 10; t += 1 / 60) {
+      const one = pets.out.find((o) => o.uid === uid)!;
+      const away = Math.hypot(one.x - her.x, one.z - her.z);
+      if (away < 1.2) break;
+      her.x += ((one.x - her.x) / away) * (3 / 60);
+      her.z += ((one.z - her.z) / away) * (3 / 60);
+      pets.update(frame(100 + t, 1 / 60, her));
+    }
+    expect(t, 'seconds to walk up to it').toBeLessThan(8);
   });
 });
 
@@ -531,7 +499,7 @@ describe('the roof garden gets the burrows it asks for', () => {
  * Standing a real player exactly on top of a real bunny, the running game
  * measured the gap between them at **1341.6 m**. `SAFE_DIVE_RANGE` was
  * therefore never satisfied and the dive gate never engaged; nothing ever
- * fled; and "Catch it!" could not appear at any distance, so no creature could
+ * fled; and "Invite to join" could not appear at any distance, so no creature could
  * ever be caught. Nothing was red — `tsc` sees two numbers, the check chain has
  * no opinion, and the behavioural tests above drove the class in local metres
  * from *both* sides, so they agreed with each other and with nothing else.
@@ -539,7 +507,7 @@ describe('the roof garden gets the burrows it asks for', () => {
  * The fix is one subtraction on the way in and one addition on the way out.
  * The test is that the way out lands where `World.interactZones` will look.
  */
-describe('the wild pets are where the player is', () => {
+describe('the pets up there are where the player is', () => {
   it('offers its tap targets in world metres, on the roof floor plate', () => {
     const pets = new WildPets(roofHabitat(TOP_DECK), camera);
     // Far enough away in *world* metres to leave them roaming undisturbed.
@@ -591,8 +559,8 @@ describe('the wild pets are where the player is', () => {
       );
       expect(
         nearest,
-        'every "Catch it!" must sit on an animal she can see, not on empty roof',
-      ).toBeLessThan(CATCH_RADIUS);
+        'every "Invite to join" must sit on an animal she can see, not on empty roof',
+      ).toBeLessThan(TAP_REACH);
     }
   });
 });

@@ -21,7 +21,7 @@
  *    only the ones a child could actually stand at (see `standable`) — a
  *    route must spend most of its length on paving. Two statements, both about
  *    **one** population (routes that arrived, over pairs the paving can serve
- *    within {@link OFF_PATH_COST_MULTIPLIER}): a **mean** floor of 70%, and a
+ *    within the grass's price, `SOLVER_PRICES`): a **mean** floor of 70%, and a
  *    **distribution** rule — *at least 75% of routes are at least 60% paved* —
  *    so one heroic route cannot carry a bad mean. Both numbers were derived by
  *    measuring all five procgen seeds, and the tables that derive them sit on
@@ -36,7 +36,7 @@
  *      destinations spread over the whole park — grass, meadow, the gaps
  *      between attractions;
  *    - **nothing may become eccentric**: no weighted route may be longer than
- *      {@link OFF_PATH_COST_MULTIPLIER} (plus the smoother's own 8% allowance)
+ *      the walkers' grass price (plus the smoother's own allowance)
  *      times the unweighted one. That bound is not a tuning knob, it is
  *      arithmetic — paving costs exactly the distance walked, so an optimal
  *      weighted route can never exceed the multiplier times the direct one —
@@ -50,6 +50,19 @@
  *    paving fraction. Two routers that ever stopped sharing the constant — the
  *    bug class CLAUDE.md names as this repo's most-cited — would part company
  *    here, on a number, rather than in somebody's play session.
+ *
+ * 4. **The middle of a path before its edge** (#1090, Jim, 25 December 2026:
+ *    *"weight the central 50% of the path higher than the edges, but edges
+ *    still higher than the grass"*): at least half the walks' length is in the
+ *    middle half, the same walks with the edge at the middle's price fail that
+ *    bar in the same run, and they are neither longer nor more on the grass.
+ *
+ * **Two sets of prices since 25 December 2026** (#1090). Clause 1 is about the
+ * park, and accepts or refuses it: it walks at the prices the park was solved
+ * with (`SOLVER_PRICES`, `procgen/world/pavedRoutes.ts`), so a change to how
+ * people walk cannot refuse a solved park. Clauses 2 to 4 are about the router
+ * the game runs, at `WALKER_PRICES`. Every measured run below was before the
+ * two parted, at 1.6 for both.
  *
  * "On the paving" is asked of `pathGraph.ts`'s own `isOnPath`, the same
  * function the scenery placer uses, so this check cannot invent a second idea

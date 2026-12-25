@@ -160,7 +160,7 @@ export class World implements GameSystem {
   readonly scenery: Scenery;
   readonly flowers: Flowers;
   readonly fountain: Fountain;
-  /** The axolotl living in it, until she catches it (#1070). */
+  /** The axolotl living in it, until it is her pet (#1070). */
   readonly fountainAxolotl: FountainAxolotlHome;
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
@@ -182,7 +182,7 @@ export class World implements GameSystem {
   /** The video game arcade (#791): a giant walk-in arcade cabinet whose door leads to a room of cabinets. */
   readonly arcade: Arcade;
   /**
-   * **The wild Keeb-Kerb wandering the arcade's room** (#799): the roof
+   * **The Keeb-Kerb wandering the arcade's room** (#799): the roof
    * garden's `WildPets`, in the arcade's habitat (`arcade/wildKeebKerb.ts`).
    * Hung off the room's root in room-local metres; lives while she is in the
    * room and banks the time while she is not, as the roof's do.
@@ -190,8 +190,8 @@ export class World implements GameSystem {
   readonly arcadeWildlife: WildPets;
 
   /**
-   * **Every place wild pets roam** — the roof garden's and the arcade's — for
-   * `Game` to install the run a "Catch it!" makes (`WildPets.catchRun`) on all
+   * **Every place pets potter about** — the roof garden's and the arcade's — for
+   * `Game` to install how one is asked to join her (`WildPets.invite`) on all
    * of them at once, rather than on whichever it remembered.
    */
   get wildPets(): readonly WildPets[] {
@@ -371,7 +371,7 @@ export class World implements GameSystem {
       camera,
     }));
     tapZones.push(...this.arcade.interactZones());
-    // No collider: a creature she catches is not furniture, on the roof or here.
+    // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
     // The water-fight garden's shop window: takes the "coming soon" sign off the
@@ -1075,14 +1075,13 @@ export class World implements GameSystem {
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
-      this.fountainAxolotl.passUnseen();
     }
     this.building.update(context);
     this.hotel.update(context);
     this.reptileHouse.update(context);
     this.library.update(context);
     this.arcade.update(context);
-    // The wild Keeb-Kerb's body is a lazy file: asked for once the arcade's
+    // The Keeb-Kerb's body is a lazy file: asked for once the arcade's
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
     if (ARCADE_ROOM.loaded) askForWildKeebKerb();

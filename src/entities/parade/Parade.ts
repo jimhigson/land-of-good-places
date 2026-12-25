@@ -1859,6 +1859,15 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     return null;
   }
 
+  /** The pet that has just said yes joins her line from where it stands (`world/petInvite/`). */
+  welcome(uid: string, at: Readonly<Vector3>, facing: number): void {
+    // The newest is the front of a line too long to be all out at once.
+    this.rotation = 0;
+    gameStore.petArrived();
+    this.sync(gameStore.get());
+    this.members.find((member) => member.uid === uid)?.welcomeAt(at.x, at.y, at.z, facing);
+  }
+
   /**
    * Brings the parade into line with what the player owns.
    *
@@ -1866,7 +1875,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * not changed — buying an ice cream must not rebuild eight models.
    */
   private sync(state: GameState): void {
-    const out = state.inventory.filter((item) => isOut(item, state.carriedUid));
+    const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== gameStore.arriving);
     // Newest first: the thing you just bought walks right behind you, which is
     // how a six-year-old finds out that buying it worked.
     out.reverse();
@@ -2112,7 +2121,8 @@ function restingIds(state: GameState, visible: readonly InventoryItem[]): string
   const ids = new Set<string>();
   for (const item of state.inventory) {
     if (outside.has(item.uid)) continue;
-    if (item.uid === state.carriedUid) continue;
+    // Still being asked to join her (`world/petInvite/`): it is not in her bag.
+    if (item.uid === state.carriedUid || item.uid === gameStore.arriving) continue;
     // A hat on your head, a flower in your hair and a keychain on your bag are
     // at rest. Without this the same thing is drawn twice — once where it is
     // worn, once peeking out of the backpack behind it — which is easy to hit

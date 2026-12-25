@@ -87,7 +87,7 @@ console.log(`cells ${cells}, blocked ${blocked}; levels per free cell: ${[...lev
     mark('lift');
     for (const p of lay.pieces) g.layPiece(lay, shapes, p);
     mark('pieces');
-    forEachPavedDisc((x: number, z: number, r: number) => g.stampCircle(x, z, r, g.paved));
+    g.stampPaving();
     mark('paving');
     g.takeNodes(lay);
     mark('nodes');

@@ -282,14 +282,32 @@ interface Scene {
  *
  * The notes below on each figure are its history before this.
  */
+/*
+ * **Re-measured on 25 December 2026**, on the same park 5, when the culler
+ * began skipping a moving instanced mesh with no instance in view
+ * (`itemCull.ts`'s `Unfiled`). Off-screen draws / triangles: reptile house
+ * 2 / 122,477 -> 0 / 18,653 (the snake pools), sky cruiser 30 / 57,083 ->
+ * 6 / 40,542 (parts of the child beside her), hotel 9 / 4,007 -> 8 / 2,087.
+ *
+ * Two rose, compared mesh by mesh with 2095994da, which still measures the old
+ * figures exactly:
+ *
+ * - rail race 51,014 -> 53,166: the fireworks' picnic table (#1053) stands at
+ *   the edge of the view, 1,576; the living flowers stand elsewhere, 576.
+ * - slide 90,801 -> 91,180: the living flowers, 344; the station's batch, 35.
+ *
+ * The flowers are always drawn whole: about 24,000 of the slide's triangles
+ * and 7,400 of the rail race's. They stand in no order in their buffer, so
+ * ranges of it cannot leave them out; planting them square by square would.
+ */
 const BUDGETS: Readonly<Record<string, Scene>> = {
   park: { path: '/spawn', clock: 1, space: 'garden', offDraws: 2, offTris: 47_581 },
   'castle deck 0': { path: '/castle?deck=0', clock: 1, space: 'castle.', offDraws: 1, offTris: 4_439 },
   'castle deck 1': { path: '/castle?deck=1', clock: 1, space: 'castle.', offDraws: 1, offTris: 67_813 },
   'castle deck 2': { path: '/castle?deck=2', clock: 1, space: 'castle.', offDraws: 0, offTris: 33_579 },
-  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 9, offTris: 4_007 },
+  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 8, offTris: 2_087 },
   library: { path: '/library', clock: 1, space: 'library', offDraws: 1, offTris: 62_190 },
-  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 2, offTris: 122_477 },
+  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 0, offTris: 18_653 },
   // The arcade (#791), measured on feat/arcade-791, seed 5, Apple M4 Pro: all
   // eight off-screen draws are the room's children's ponytails
   // (`npcs/kid/hair.ponytail`, frustumCulled=false), none the arcade's own.
@@ -387,7 +405,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // 53a51625: 4 / 135,144 and 14 / 157,656) is the park too — #909's head
   // code on that park measures those figures exactly. CI's SwiftShader
   // measured the same two figures (run 49263929633, Checks shard 11).
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 0, offTris: 51_014, headroom: 1 },
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 0, offTris: 53_166, headroom: 1 },
   // **Re-measured after #958 and #962, 14 / 184,936 -> 44 / 90,058.** The
   // Skyride's lens is now first person, and its bigger cars seat children
   // beside her: one of them, drawn in full detail, sits just off the edge of
@@ -398,7 +416,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // park 5 on an M4 Pro and on CI's SwiftShader (run 50493750075, shard 11):
   // the same two figures. A child's bound cut to her own size would take the
   // 29 back.
-  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 30, offTris: 57_083 },
+  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 6, offTris: 40_542 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 1, offTris: 159_617 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
   // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
@@ -409,7 +427,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // at its edge. Measured the same on SwiftShader here and in CI. Then 21 /
   // 170,562 on #909's park 5, where no ball batch is off the screen: see the
   // Rail Race's notes above.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 2, offTris: 90_801, headroom: 1 },
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 2, offTris: 91_180, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>

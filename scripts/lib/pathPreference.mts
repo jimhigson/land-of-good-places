@@ -9,9 +9,8 @@
  * before returning, so the park it was handed is the park the caller had.
  */
 import type { HeadlessPark } from '../park-harness.mts';
-import { MAX_ROUTE_WAYPOINTS, type NavGrid } from '../../src/world/NavGrid.ts';
+import { MAX_ROUTE_WAYPOINTS, WALKER_PRICES, type NavGrid } from '../../src/world/NavGrid.ts';
 import {
-  OFF_PATH_COST_MULTIPLIER,
   forgetPavingForTesting,
   pavingSourceForTesting,
   publishPaving,
@@ -22,6 +21,7 @@ import { JourneyPlanner } from '../../src/entities/npc/journey.ts';
 import { gardenAttractions } from '../../src/entities/npc/attractions.ts';
 import { SPACE_GARDEN } from '../../src/world/spaces.ts';
 import type { ClauseKind } from './checkScope.mts';
+import { pathZones, zoneShares } from './pathZones.mts';
 import { floorViewOf, standingLevel } from './floorUnderfoot.mts';
 // The probes, the routing, the paved-only lattice, the population and the bar
 // are the measure's own, moved out so the solver's desire paving asks exactly
@@ -29,6 +29,7 @@ import { floorViewOf, standingLevel } from './floorUnderfoot.mts';
 import {
   PAVED_FLOOR,
   PAVED_SHARE,
+  SOLVER_PRICES,
   insidePlay,
   junctionProbes,
   measureWalk,
@@ -44,6 +45,21 @@ import {
   type WalkView,
 } from '../../procgen/world/pavedRoutes.ts';
 
+
+/** How much of the walks' length must be in the middle half of a path (#1090): 56-64% over the 8 parks, 30-37% with the edge at the middle's price. */
+const MIDDLE_FLOOR = 0.5;
+/**
+ * How much longer than straight there, all told, the walks may be. Jim,
+ * 25 December 2026 (#1090), shown park 5's walks at grass 3.2 and told that the
+ * average goes from 89 m to 106 m and the ball pit to the Sky Cruiser from
+ * 40 m to 102 m: *"3.2 is best"*. That is 26.9% over going straight there; at
+ * a grass price of 6 it is 35%, and this fails.
+ */
+const WALKS_GROWTH = 0.3;
+/** How much longer, all told, keeping to the middle may make them: -0.7 to 0.6% over the 8 parks. */
+const MIDDLE_GROWTH = 0.03;
+/** How much more of the way may be grass: 0.2 points at most over the 8 parks (18.4% against 18.2%, park 10), and up to 2.2 less. */
+const MIDDLE_GRASS = 0.01;
 
 export interface PathPreferenceResult {
   /** The instrument could not measure (too few probes, no paving) — never a restart. */
@@ -122,7 +138,8 @@ export async function pathPreference(
     /** The lattice a finger is routed on, built exactly as `Game.ts` builds it (`pavedRoutes.ts`). */
     const playerGrid = (): NavGrid => gridFor(view);
 
-    // The weighted router — the one the game runs. Built here rather than further
+    // The weighted router, at the solver's prices: what the park was solved and
+    // is accepted by. The walkers' own is `walkers`, below. Built here rather than further
     // down because the probe set is derived *from it*: see `standable` below.
     const weighted = playerGrid();
 
@@ -194,7 +211,7 @@ export async function pathPreference(
     // Some junction pairs have no paved route the router could take *without*
     // taking a detour this feature is designed to refuse. The worst-route floor
     // below must not gate on those, because satisfying it and satisfying
-    // `OFF_PATH_COST_MULTIPLIER` are mutually exclusive there — see the header.
+    // the grass's price are mutually exclusive there — see the header.
     //
     // So: the shortest route that stays on paving the whole way, measured on a
     // lattice whose cells are paved according to `isOnPath` — the same function
@@ -320,7 +337,17 @@ export async function pathPreference(
       return { voids: [lastError], decisions, code, table, summary: '' };
     }
 
-    const weightedHops = hops.map((hop) => trace(weighted, hop.fromX, hop.fromZ, hop.toX, hop.toZ));
+    // The router the game runs, at what walking costs now: the `code` clauses are
+    // about it, whatever the park was solved with.
+    const walkers = all ? gridFor(view, WALKER_PRICES) : null;
+    const walkerRuns = walkers ? probes.map((probe) => trace(walkers, probe.ax, probe.az, probe.bx, probe.bz)) : [];
+    const weightedHops = hops.map((hop) => trace(walkers!, hop.fromX, hop.fromZ, hop.toX, hop.toZ));
+
+    // The same walks with a path's edge at the price of its middle: the router
+    // as it was before #1090, in this same park.
+    const zones = all ? pathZones() : null;
+    const flat = all ? gridFor(view, { ...WALKER_PRICES, edge: 1 }) : null;
+    const flatRuns = flat ? probes.map((probe) => trace(flat, probe.ax, probe.az, probe.bx, probe.bz)) : [];
 
     // Destinations for the reachability sweep are chosen *before* the paving is
     // forgotten, because they are chosen from the park, not from the router.
@@ -334,7 +361,7 @@ export async function pathPreference(
     }
     const reachFrom = junctions[0]!;
     const weightedReach = reachTargets.map((t) =>
-      trace(weighted, reachFrom.x, reachFrom.z, t.x, t.z),
+      trace(walkers!, reachFrom.x, reachFrom.z, t.x, t.z),
     );
 
     forgetPavingForTesting();
@@ -419,7 +446,7 @@ export async function pathPreference(
      * **The pairs the paving is able to serve at all.**
      *
      * A pair is servable when an all-paved walk exists that costs no more than
-     * {@link OFF_PATH_COST_MULTIPLIER} times the unweighted route — i.e. when the
+     * {@link SOLVER_PRICES}'s grass times the unweighted route — i.e. when the
      * router could have taken the paving without breaking the very bound the
      * `no comic detour` assertion enforces. The comparison is against the
      * unweighted route rather than the straight line because that is the walk the
@@ -427,7 +454,7 @@ export async function pathPreference(
      * conservative choice: it excludes fewer pairs than a straight line would.
      *
      * On a non-servable pair, satisfying a paving floor and satisfying
-     * {@link OFF_PATH_COST_MULTIPLIER} are **mutually exclusive**: the weighted A*
+     * {@link SOLVER_PRICES}'s grass are **mutually exclusive**: the weighted A*
      * is optimal under its own cost function, so if it chose an unpaved route then
      * every paved alternative costs more than the multiplier times the direct one,
      * and the `no comic detour` assertion below positively *forbids* taking it.
@@ -473,8 +500,8 @@ export async function pathPreference(
       table.push(
         `  not servable by paving: ${probes[i]!.label} — the shortest all-paved walk is ` +
           `${Number.isFinite(s.paved) ? `${s.paved.toFixed(1)} m` : 'nonexistent'} against a ` +
-          `${s.budget.toFixed(1)} m budget (${OFF_PATH_COST_MULTIPLIER}x the ` +
-          `${(s.budget / OFF_PATH_COST_MULTIPLIER).toFixed(1)} m unweighted route)`,
+          `${s.budget.toFixed(1)} m budget (${SOLVER_PRICES.grass}x the ` +
+          `${(s.budget / SOLVER_PRICES.grass).toFixed(1)} m unweighted route)`,
       );
     }
 
@@ -489,7 +516,7 @@ export async function pathPreference(
     //   *scored better than a real one* — six 1-waypoint stubs counted as 100%
     //   paved, lifting the canonical mean from a true 79.5% to a reported 81.4%.
     // - **Servable**, because on the other pairs a paving floor and
-    //   `OFF_PATH_COST_MULTIPLIER` cannot both be satisfied — see the comment on
+    //   the grass's price cannot both be satisfied — see the comment on
     //   `servable` above. Asserting a paving floor there would be asserting that
     //   the router should do the thing `no comic detour` forbids.
 
@@ -508,7 +535,7 @@ export async function pathPreference(
     if (population.length < 8) {
       err(
         `check:path-preference — only ${population.length} of ${probes.length} probes both ` +
-          `arrive and have a paved route inside ${OFF_PATH_COST_MULTIPLIER}x ` +
+          `arrive and have a paved route inside ${SOLVER_PRICES.grass}x ` +
           `(${servableCount} servable, ${probes.length - unreached.length} arriving), which is ` +
           'too few to assert a distribution over. Either the paving or the multiplier ' +
           'has moved a long way; re-derive the probes rather than lowering the bar.',
@@ -563,7 +590,7 @@ export async function pathPreference(
       mean(populationWeighted) >= MEAN_PAVED_FLOOR,
       `routes stay on the paving: mean ${(mean(populationWeighted) * 100).toFixed(1)}% of route ` +
         `length is paved over the ${population.length} of ${probes.length} probes that arrive and ` +
-        `the paving can serve within ${OFF_PATH_COST_MULTIPLIER}x ` +
+        `the paving can serve within ${SOLVER_PRICES.grass}x ` +
         `(floor ${(MEAN_PAVED_FLOOR * 100).toFixed(0)}%; ` +
         `unweighted, the same routes manage ${(mean(populationUnweighted) * 100).toFixed(1)}%)`,
       'decision',
@@ -640,7 +667,7 @@ export async function pathPreference(
       `most routes are mostly paved: ${overFloor} of ${population.length} routes ` +
         `(${(share * 100).toFixed(1)}%) are at least ${(PAVED_FLOOR * 100).toFixed(0)}% paved, ` +
         `bar ${(PAVED_SHARE * 100).toFixed(0)}% (over the probes that arrive and the paving can ` +
-        `serve within ${OFF_PATH_COST_MULTIPLIER}x, of ${probes.length} probes in all)`,
+        `serve within ${SOLVER_PRICES.grass}x, of ${probes.length} probes in all)`,
       'decision',
     );
 
@@ -650,7 +677,7 @@ export async function pathPreference(
      * This is the mutation test, run on every invocation rather than written down
      * in a comment that goes stale. `unweightedRuns` came from a second lattice
      * built with the paving forgotten, i.e. `NavGrid` exactly as it behaved before
-     * issue #416, so if `OFF_PATH_COST_MULTIPLIER` were reverted to 1 the two
+     * issue #416, so if the grass's price were reverted to 1 the two
      * columns would coincide and **this assertion would fail before the one above
      * did**. A bar the unweighted router also clears is a bar that proves nothing
      * about the feature — which is precisely how the old `MEAN_PAVED_FLOOR = 0.75`
@@ -677,28 +704,36 @@ export async function pathPreference(
     );
 
     /**
-     * The arithmetic bound on eccentricity — see this file's header. `1.08` is
-     * `SMOOTH_CORNER_TOLERANCE` from `NavGrid`, the only slack the smoother is
-     * allowed, and it is written as a product rather than as a single number so
-     * that changing either constant moves this bar with it instead of leaving a
-     * stale one behind.
+     * The arithmetic bound on eccentricity — see this file's header:
+     * the grass's price, and the only slack the smoother is allowed.
      */
-    const DETOUR_CEILING = OFF_PATH_COST_MULTIPLIER * 1.08;
+    const DETOUR_CEILING = WALKER_PRICES.grass * (1 + WALKER_PRICES.cornerSlack);
     let longest = 0;
     let longestLabel = '';
-    for (let i = 0; i < probes.length; i += 1) {
-      const ratio = weightedRuns[i]!.length / Math.max(unweightedRuns[i]!.length, 0.01);
+    for (let i = 0; i < walkerRuns.length; i += 1) {
+      const ratio = walkerRuns[i]!.length / Math.max(unweightedRuns[i]!.length, 0.01);
       if (ratio > longest) {
         longest = ratio;
         longestLabel = probes[i]!.label;
       }
     }
-    check(
+    if (all) check(
       longest <= DETOUR_CEILING,
       `no comic detour: the worst route is ${((longest - 1) * 100).toFixed(1)}% longer than ` +
         `the direct one (${longestLabel}), ceiling ${((DETOUR_CEILING - 1) * 100).toFixed(0)}%`,
       'code',
     );
+
+    if (all) {
+      const total = (runs: readonly Traced[]): number => runs.reduce((sum, run) => sum + run.length, 0);
+      const grown = total(walkerRuns) / total(unweightedRuns) - 1;
+      check(
+        grown <= WALKS_GROWTH,
+        `the paths are a longer way round that Jim accepted, and no longer: ${(grown * 100).toFixed(1)}% over going straight there, ` +
+          `on ${probes.length} walks (at most ${(WALKS_GROWTH * 100).toFixed(0)}%)`,
+        'code',
+      );
+    }
 
     // The router's own clauses — code, the same on every park. Asked only when
     // all clauses are (the script); the acceptance loop skips their routing.
@@ -728,6 +763,22 @@ export async function pathPreference(
         'code',
       );
 
+      // The middle of a path before its edge (#1090), on the walk she is given,
+      // smoothed; where the middle is, asked of `pathZones.mts` and not of the
+      // router. The same bar must fail with the edge at the middle's price.
+      if (zones) {
+        const now = zoneShares(zones, walkerRuns.map((r) => r.path));
+        const was = zoneShares(zones, flatRuns.map((r) => r.path));
+        const pc = (v: number): string => `${(v * 100).toFixed(1)}%`;
+        const said = (s: typeof now): string => `${pc(s.middle)} middle, ${pc(s.edge)} edge, ${pc(s.grass)} grass, ${(s.metres / probes.length).toFixed(1)} m a walk`;
+        log(`  the ground walked on: ${said(now)}; with a path's edge at its middle's price: ${said(was)}`);
+        check(now.middle >= MIDDLE_FLOOR, `walks keep to the middle of the path: ${pc(now.middle)} of their length (at least ${pc(MIDDLE_FLOOR)})`, 'code');
+        check(was.middle < MIDDLE_FLOOR, `that is a real bar: with the edge at the middle's price they manage ${pc(was.middle)}`, 'code');
+        check(now.grass <= was.grass + MIDDLE_GRASS, `keeping to the middle takes nobody onto the grass: ${pc(now.grass)} of the way, against ${pc(was.grass)} (at most ${pc(MIDDLE_GRASS)} more)`, 'code');
+        const growth = now.metres / was.metres - 1;
+        check(growth <= MIDDLE_GROWTH, `and it is not a longer way round: the walks grew ${pc(growth)} (at most ${pc(MIDDLE_GROWTH)})`, 'code');
+      }
+
       // Reachability: a preference, not a wall.
       let lost = 0;
       let lostExample = '';
@@ -753,7 +804,7 @@ export async function pathPreference(
       let widestDisagreement = 0;
       let disagreementLabel = '';
       for (let i = 0; i < probes.length; i += 1) {
-        const gap = Math.abs(fraction(npcRuns[i]!) - weightedPaved[i]!);
+        const gap = Math.abs(fraction(npcRuns[i]!) - fraction(walkerRuns[i]!));
         if (gap > widestDisagreement) {
           widestDisagreement = gap;
           disagreementLabel = probes[i]!.label;

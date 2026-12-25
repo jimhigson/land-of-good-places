@@ -1,11 +1,12 @@
 import { Vector3 } from 'three';
 import type { ParkBoundary } from './boundary';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
-import { GRAVITY, JUMP_SPEED } from '../core/constants';
+import { GRAVITY, JUMP_SPEED, MAIN_LOOP_WIDTH } from '../core/constants';
 import type { BodyShape, Physics } from '../physics/Physics';
 import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
 import { heightAlongUp, upFor } from './up';
-import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER } from './paving';
+import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER, PASSING_COST, PATH_EDGE_COST_MULTIPLIER, PATH_MIDDLE_SHARE } from './paving';
+import { forEachVisitorNear } from './visitors';
 import type { RouteRequest } from './routeScheduler';
 
 /**
@@ -167,6 +168,22 @@ import type { RouteRequest } from './routeScheduler';
  * plainly see and walks her the long way about.
  */
 export const NAV_CELL = 0.5;
+/** Ground a path's edge covers, and ground its middle does ({@link NavGrid}'s `stampPaving`); 0 is off the paving. */
+const EDGE = 1;
+const MIDDLE = 2;
+/** What a visitor makes of the ground about her ({@link NavGrid}'s `markVisitors`): where one coming will be met, and where one is. */
+const COMING = 1;
+const OCCUPIED = 2;
+/** How near the start of a walk a visitor is planned round, metres. */
+const PASSING_REACH = 12;
+/** Slower than this, metres a second, is standing. */
+const PASSING_STILL = 0.3;
+/** How far either side of the line to somebody coming their ground reaches, metres: past the edges of the widest path. */
+const PASSING_ROOM = 3;
+/** The ground somebody stands on, metres round: two bodies. */
+const PASSING_OCCUPIED = 1.1;
+/** How far to either hand the paving's depth is read, cells. */
+const PASSING_SIDE_CELLS = 2;
 /**
  * **How every lattice in the process has been built** — for the checks, which
  * count rather than time (`check:library`'s NAV REBUILDS). `full` is a whole
@@ -354,8 +371,13 @@ const MAX_STEP = DEFAULT_RULES.stepHeight;
 const JUMP_RISE = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 const JUMP_DROP = 10;
 const JUMP_CELLS = 5;
-/** What a hop adds to its length, in cell units (a cell of paving is 1): about 20 m of path walked round rather than hop. */
-const JUMP_COST = 40;
+/**
+ * What a hop adds to its length, in cells of **grass**: 12.5 m of it walked
+ * round rather than hop. Mostly what she would hop is a bush on the grass, so
+ * it goes by the grass's price: held at a fixed 40 while grass went from 1.6
+ * to 3.2 (#1090), she hopped bushes she used to walk round.
+ */
+const JUMP_COST = 25;
 /** And each metre it drops her, in cell units: a stair down beats jumping off the deck it serves. */
 const JUMP_DROP_COST = 8;
 /** `cameVia` of a hop ({@link NavGrid.findRoute}'s jumps): not a connector's number, which count from 1 either way. */
@@ -513,10 +535,14 @@ export const STAND_SEARCH_REACH = 2.2;
  * curve is a polygon on a lattice and refusing a chord for a few centimetres
  * of grass would emit a waypoint every half metre round the ring road.
  * Because each emitted segment is bounded against the legs beneath it, the
- * smoothed walk is never more than 8% dearer than the weighted route it
+ * smoothed walk is never more than 3% dearer than the weighted route it
  * smooths.
+ *
+ * It was 8% until a path's middle was priced apart from its edge (#1090): a
+ * chord half along an edge is only 10% dearer than the middle it left, so 8%
+ * pulled most walks straight back to the edge.
  */
-const SMOOTH_CORNER_TOLERANCE = 0.08;
+export const SMOOTH_CORNER_TOLERANCE = 0.03;
 
 /**
  * **A declared way between two levels** — a walk path, first point on one
@@ -559,6 +585,7 @@ interface ShelvedLattice {
   readonly originZ: number;
   readonly blocked: Uint8Array<ArrayBuffer>;
   readonly paved: Uint8Array<ArrayBuffer>;
+  readonly pavedDepth: Uint8Array<ArrayBuffer>;
   readonly flatCost: number;
   readonly levelStart: Int32Array<ArrayBuffer>;
   readonly nodeHeight: Float32Array<ArrayBuffer>;
@@ -608,6 +635,10 @@ class SearchContext {
   generation = -1;
   /** Her own route ({@link NavGrid.findRoute}'s `free`): hops allowed. */
   free = false;
+  /** Leaves room for other visitors, and the cells they are about in, as {@link NavGrid}'s `markVisitors` left them when it began. */
+  passing = false;
+  busy = new Uint8Array(0);
+  readonly busyCells: number[] = [];
   /** Begun on a closed node, so it may step out of the closures ({@link CLOSED_COST}). */
   leaves = false;
 
@@ -680,7 +711,22 @@ export interface NavGridOptions {
    * map. Every other map — the crowd's, the park generator's — keeps them shut.
    */
   readonly roam?: boolean;
+  /** What walking costs on this map; everybody who walks the park goes by {@link WALKER_PRICES}. */
+  readonly prices?: RoutePrices;
 }
+
+/** What a route is chosen by. A metre down the middle of a path is 1, always: the search's estimate is worked out on it. */
+export interface RoutePrices {
+  /** A metre on the grass. */
+  readonly grass: number;
+  /** A metre along a path's edge. */
+  readonly edge: number;
+  /** How much dearer a straight line may be than the corners it cuts ({@link SMOOTH_CORNER_TOLERANCE}). */
+  readonly cornerSlack: number;
+}
+
+/** What walking costs her, the children, the pets and everybody else in the park. */
+export const WALKER_PRICES: RoutePrices = { grass: OFF_PATH_COST_MULTIPLIER, edge: PATH_EDGE_COST_MULTIPLIER, cornerSlack: SMOOTH_CORNER_TOLERANCE };
 
 export class NavGrid {
   private cells = 0;
@@ -691,8 +737,17 @@ export class NavGrid {
   private blocked = new Uint8Array(0);
   /** Per cell, while a whole lattice is laid: 1 where the space's edge takes the ground off the map (`stampBoundary`). */
   private edged = new Uint8Array(0);
+  /** What each cell's ground is: 0, {@link EDGE} or {@link MIDDLE}. */
   private paved = new Uint8Array(0);
-  private flatCost: number = OFF_PATH_COST_MULTIPLIER;
+  /** How far each paved cell is from unpaved ground, decimetres: which side of a path it is on, asked near other visitors ({@link passingCost}). */
+  private pavedDepth = new Uint8Array(0);
+  /** The visitors the search in hand leaves room for ({@link markVisitors}); `null` for one that leaves none. */
+  private busy: Uint8Array | null = null;
+  /** What a metre of each costs, by that number. */
+  private readonly prices: readonly number[];
+  private readonly cornerSlack: number;
+  private readonly jumpCost: number;
+  private flatCost: number;
   private levelStart = new Int32Array(0);
   private nodeHeight = new Float32Array(0);
   /** Each node's height along up ({@link heightAlongUp}) at its cell's centre: what a step is measured in. */
@@ -783,6 +838,11 @@ export class NavGrid {
     this.physics = physics;
     this.body = body;
     this.roam = options.roam === true;
+    const { grass, edge, cornerSlack } = options.prices ?? WALKER_PRICES;
+    this.prices = [grass, edge, 1];
+    this.cornerSlack = cornerSlack;
+    this.jumpCost = JUMP_COST * grass;
+    this.flatCost = grass;
     if (typeof space === 'function') {
       this.spaceOf = space;
       this.pinned = false;
@@ -836,6 +896,7 @@ export class NavGrid {
     goalY: number,
     out: Float32Array,
     free = false,
+    passing = false,
   ): number {
     this.reachedGoal = false;
     this.routeEndY = startY;
@@ -843,6 +904,7 @@ export class NavGrid {
     if (!this.ensureLattice()) return 0;
     const search = this.syncSearch;
     search.free = free;
+    search.passing = passing;
     if (!this.beginRoute(search, startX, startZ, startY, goalX, goalZ, goalY)) return 0;
     this.stepSearch(search, Infinity);
     const count = this.finishRoute(search, startX, startZ, startY, goalX, goalZ, out);
@@ -882,6 +944,7 @@ export class NavGrid {
       this.queuedFor = request;
       this.queuedSerial = request.serial;
       search.free = request.free;
+      search.passing = request.passing;
       if (!this.beginRoute(search, request.startX, request.startZ, request.startY, request.goalX, request.goalZ, request.goalY)) {
         this.queuedFor = null;
         return this.answer(request, 0, false, request.startY);
@@ -941,6 +1004,7 @@ export class NavGrid {
     const aimCell = goalNode >= 0 ? (this.nodeCell[goalNode] ?? goalCell) : goalCell;
 
     search.leaves = this.isClosed(startNode);
+    this.markVisitors(search, startX, startZ, startY);
     this.beginSearch(search, startNode, goalNode, aimCell, goalY);
     return true;
   }
@@ -1019,7 +1083,10 @@ export class NavGrid {
     search.routeEndY = search.reachedGoal ? this.floorNear(goalX, goalZ, nodeY) : nodeY;
 
     const pathLength = this.reconstruct(search, search.startNode, endNode);
-    return this.smooth(startX, startZ, startY, goalX, goalZ, pathLength, search.reachedGoal, search.routeEndY, out);
+    this.busy = search.busyCells.length > 0 ? search.busy : null;
+    const count = this.smooth(startX, startZ, startY, goalX, goalZ, pathLength, search.reachedGoal, search.routeEndY, out);
+    this.busy = null;
+    return count;
   }
 
   /**
@@ -1417,10 +1484,12 @@ export class NavGrid {
     if (this.blocked.length !== total) {
       this.blocked = new Uint8Array(total);
       this.paved = new Uint8Array(total);
+      this.pavedDepth = new Uint8Array(total);
       this.levelStart = new Int32Array(total + 1);
     } else {
       this.blocked.fill(0);
       this.paved.fill(0);
+      this.pavedDepth.fill(0);
     }
     if (this.edged.length !== total) this.edged = new Uint8Array(total);
     else this.edged.fill(0);
@@ -1515,8 +1584,7 @@ export class NavGrid {
         }
         if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
       } else if (pending.phase === 2) {
-        forEachPavedDisc((x, z, radius) => this.stampCircle(x, z, radius, this.paved));
-        this.flatCost = this.paved.includes(1) ? 1 : OFF_PATH_COST_MULTIPLIER;
+        this.flatCost = this.stampPaving() ? 1 : (this.prices[0] ?? 1);
         pending.phase = 3;
       } else if (pending.phase === 3) {
         const lay = pending.lay;
@@ -2072,6 +2140,7 @@ export class NavGrid {
       originZ: this.originZ,
       blocked: this.blocked,
       paved: this.paved,
+      pavedDepth: this.pavedDepth,
       flatCost: this.flatCost,
       levelStart: this.levelStart,
       nodeHeight: this.nodeHeight,
@@ -2095,6 +2164,7 @@ export class NavGrid {
     this.shelf = this.capture(this.builtBoundary);
     this.blocked = new Uint8Array(0);
     this.paved = new Uint8Array(0);
+    this.pavedDepth = new Uint8Array(0);
     this.levelStart = new Int32Array(0);
     this.nodeHeight = new Float32Array(0);
     this.nodeUp = new Float32Array(0);
@@ -2119,6 +2189,7 @@ export class NavGrid {
     this.originZ = shelf.originZ;
     this.blocked = shelf.blocked;
     this.paved = shelf.paved;
+    this.pavedDepth = shelf.pavedDepth;
     this.flatCost = shelf.flatCost;
     this.levelStart = shelf.levelStart;
     this.nodeHeight = shelf.nodeHeight;
@@ -2559,27 +2630,77 @@ export class NavGrid {
     this.pointJump = new Uint8Array(size);
   }
 
-  private stampCircle(x: number, z: number, radius: number, into: Uint8Array): void {
-    const minX = this.columnOf(x - radius);
-    const maxX = this.columnOf(x + radius);
-    const minZ = this.rowOf(z - radius);
-    const maxZ = this.rowOf(z + radius);
-    if (maxX < 0 || maxZ < 0 || minX >= this.cells || minZ >= this.cells) return;
+  /**
+   * **Which cells are a path's middle and which its edge** (#1090), into
+   * {@link paved}. True when there is any paving here.
+   *
+   * A cell is middle when it is at least {@link PATH_MIDDLE_SHARE} of its
+   * path's half width from the nearest ground that is **not paved** — not from
+   * the edge of its own ribbon, so where paths cross, run into each other or
+   * meet the plaza the whole patch is one paved area and no strip of "edge"
+   * runs across it. That distance is the greater of two that never overstate
+   * it: how deep the cell lies in the deepest of its discs (exact on a lone
+   * path, however it lies across the lattice), and a sweep over the lattice
+   * from the unpaved cells (what sees two ribbons as one).
+   */
+  private stampPaving(): boolean {
+    const side = this.cells;
+    const total = side * side;
+    // How far each cell is from unpaved ground, metres; 0 where unpaved.
+    const depth = new Float32Array(total);
+    // How far from it the middle begins, by the narrowest path over the cell.
+    const wanted = new Float32Array(total).fill(Infinity);
+    let any = false;
+    forEachPavedDisc((x, z, radius) => {
+      const fromX = Math.max(0, this.columnOf(x - radius));
+      const toX = Math.min(side - 1, this.columnOf(x + radius));
+      const fromZ = Math.max(0, this.rowOf(z - radius));
+      const toZ = Math.min(side - 1, this.rowOf(z + radius));
+      // The plaza is no path: its middle begins where the widest path's would.
+      const half = Math.min(radius, MAIN_LOOP_WIDTH / 2);
+      // Never a band too thin to hold a line of cell centres.
+      const begins = Math.min(half * PATH_MIDDLE_SHARE, Math.max(0, half - CELL / 2));
+      for (let cz = fromZ; cz <= toZ; cz += 1) {
+        const dz = this.originZ + cz * CELL - z;
+        for (let cx = fromX; cx <= toX; cx += 1) {
+          const dx = this.originX + cx * CELL - x;
+          const squared = dx * dx + dz * dz;
+          if (squared > radius * radius) continue;
+          const cell = cz * side + cx;
+          any = true;
+          this.paved[cell] = EDGE;
+          const deep = radius - Math.sqrt(squared);
+          if (deep > (depth[cell] ?? 0)) depth[cell] = deep;
+          if (begins < (wanted[cell] ?? 0)) wanted[cell] = begins;
+        }
+      }
+    });
+    if (!any) return false;
 
-    const fromX = minX < 0 ? 0 : minX;
-    const toX = maxX >= this.cells ? this.cells - 1 : maxX;
-    const fromZ = minZ < 0 ? 0 : minZ;
-    const toZ = maxZ >= this.cells ? this.cells - 1 : maxZ;
-    const radiusSquared = radius * radius;
-
-    for (let cz = fromZ; cz <= toZ; cz += 1) {
-      const dz = this.originZ + cz * CELL - z;
-      const row = cz * this.cells;
-      for (let cx = fromX; cx <= toX; cx += 1) {
-        const dx = this.originX + cx * CELL - x;
-        if (dx * dx + dz * dz <= radiusSquared) into[row + cx] = 1;
+    // The sweep: down the lattice and back up it, each paved cell a step
+    // further from the unpaved ground than its nearest neighbour towards it.
+    const steps = new Float32Array(total);
+    for (let cell = 0; cell < total; cell += 1) if (this.paved[cell] !== 0) steps[cell] = Infinity;
+    const D = CELL * Math.SQRT2;
+    const off = (cx: number, cz: number): number => (cx < 0 || cz < 0 || cx >= side || cz >= side ? Infinity : (steps[cz * side + cx] ?? 0));
+    for (let pass = 0; pass < 2; pass += 1) {
+      const back = pass === 0 ? -1 : 1;
+      for (let i = 0; i < total; i += 1) {
+        const cell = pass === 0 ? i : total - 1 - i;
+        if (steps[cell] === 0) continue;
+        const cx = cell % side;
+        const cz = (cell - cx) / side;
+        steps[cell] = Math.min(steps[cell] ?? 0, off(cx + back, cz) + CELL, off(cx, cz + back) + CELL, off(cx - 1, cz + back) + D, off(cx + 1, cz + back) + D);
       }
     }
+    for (let cell = 0; cell < total; cell += 1) {
+      if (this.paved[cell] === 0) continue;
+      // The unpaved cell's centre may lie up to a whole cell past the edge.
+      const deep = Math.max(depth[cell] ?? 0, (steps[cell] ?? 0) - CELL);
+      if (deep >= (wanted[cell] ?? 0)) this.paved[cell] = MIDDLE;
+      this.pavedDepth[cell] = Math.min(255, Math.round(deep * 10));
+    }
+    return true;
   }
 
   /** Marks every cell of `fromX..toX`, `fromZ..toZ` within `radius` of the segment. */
@@ -2789,7 +2910,7 @@ export class NavGrid {
         squeeze = !across;
         step = Math.SQRT2;
       }
-      step *= this.costOf(neighbourCell);
+      step *= this.costOf(neighbourCell, NEIGHBOUR_X[i] ?? 0, NEIGHBOUR_Z[i] ?? 0);
 
       const from = this.levelStart[neighbourCell] ?? 0;
       const to = this.levelStart[neighbourCell + 1] ?? 0;
@@ -2920,7 +3041,7 @@ export class NavGrid {
             if (rise > JUMP_RISE || rise < -JUMP_DROP) continue;
             const length = d * (i >= 4 ? Math.SQRT2 : 1);
             const ground = this.costOf(there) * ((this.nodeSample[to] ?? 0) >= CLOSED_NODE ? CLOSED_COST : 1);
-            visit(to, length * ground + JUMP_COST + Math.max(0, -rise) * JUMP_DROP_COST);
+            visit(to, length * ground + this.jumpCost + Math.max(0, -rise) * JUMP_DROP_COST);
           }
         }
         if (level) break;
@@ -3174,6 +3295,14 @@ export class NavGrid {
    * does.
    */
   private stepSearch(search: SearchContext, deadline: number): boolean {
+    // The visitors this search leaves room for are its own, and nobody else's.
+    this.busy = search.busyCells.length > 0 ? search.busy : null;
+    const ended = this.runSearch(search, deadline);
+    this.busy = null;
+    return ended;
+  }
+
+  private runSearch(search: SearchContext, deadline: number): boolean {
     const goalNode = search.goalNode;
     const goalX = search.goalColumn;
     const goalZ = search.goalRow;
@@ -3278,11 +3407,82 @@ export class NavGrid {
   }
 
   /**
-   * What a metre of this cell costs, relative to a metre of paving
-   * (issue #416). One number, from `world/paving.ts`, for both movers.
+   * What a metre of this cell costs, relative to a metre down the middle of a
+   * path (issues #416, #1090). One number, from `world/paving.ts`, for both movers.
    */
-  private costOf(cell: number): number {
-    return this.paved[cell] === 1 ? 1 : OFF_PATH_COST_MULTIPLIER;
+  private costOf(cell: number, wayX = 0, wayZ = 0): number {
+    const busy = this.busy;
+    if (busy && busy[cell] !== 0 && this.paved[cell] !== 0) return this.passingCost(cell, wayX, wayZ, busy[cell] ?? 0);
+    return this.prices[this.paved[cell] ?? 0] ?? 1;
+  }
+
+  /**
+   * What a metre of paving costs walking `(wayX, wayZ)` where another visitor
+   * is about ({@link PASSING_COST}). Which side of the path a cell is on is
+   * read off how deep the paving is a metre to either hand.
+   */
+  private passingCost(cell: number, wayX: number, wayZ: number, busy: number): number {
+    if (busy === OCCUPIED) return PASSING_COST.occupied;
+    if (this.paved[cell] === MIDDLE) return PASSING_COST.middle;
+    const scale = PASSING_SIDE_CELLS / Math.max(Math.hypot(wayX, wayZ), 1e-6);
+    const cx = cell % this.cells;
+    const cz = (cell - cx) / this.cells;
+    // Her right, walking (x, z) with up out of the page: (-z, x).
+    const sx = Math.round(-wayZ * scale);
+    const sz = Math.round(wayX * scale);
+    return this.depthAt(cx + sx, cz + sz) < this.depthAt(cx - sx, cz - sz) ? PASSING_COST.right : PASSING_COST.left;
+  }
+
+  private depthAt(cx: number, cz: number): number {
+    return cx < 0 || cz < 0 || cx >= this.cells || cz >= this.cells ? 0 : (this.pavedDepth[cz * this.cells + cx] ?? 0);
+  }
+
+  /**
+   * **The visitors near where a walk starts, marked for its search alone** —
+   * nothing of the lattice changes. Somebody coming marks the ground between
+   * her and them, where the two will meet; somebody standing marks the ground
+   * they are on. Only near the start: anybody further has moved by the time she
+   * is there, and the stretch is planned again then (`PassingWatch`).
+   */
+  private markVisitors(search: SearchContext, x: number, z: number, y: number): void {
+    for (const cell of search.busyCells) search.busy[cell] = 0;
+    search.busyCells.length = 0;
+    if (!search.passing) return;
+    if (search.busy.length !== this.cells * this.cells) search.busy = new Uint8Array(this.cells * this.cells);
+    forEachVisitorNear(x, y, z, PASSING_REACH, (one, distance) => {
+      const speed = Math.hypot(one.vx, one.vz);
+      const coming = -((one.x - x) * one.vx + (one.z - z) * one.vz) / distance;
+      if (speed > PASSING_STILL && coming > speed / 2) {
+        // Down the whole line between them, and a little past the walker coming.
+        const from = -PASSING_ROOM / distance;
+        for (let t = from; t <= 1 - from; t += CELL / distance) this.markDisc(search, x + (one.x - x) * t, z + (one.z - z) * t, PASSING_ROOM, COMING);
+      } else if (speed <= PASSING_STILL) {
+        this.markDisc(search, one.x, one.z, PASSING_OCCUPIED, OCCUPIED);
+      } else if (coming > -speed / 2) {
+        // Crossing in front: nowhere in particular to be.
+      } else {
+        // The same way: where they will be when she draws level is ahead of them.
+        this.markDisc(search, one.x + one.vx, one.z + one.vz, PASSING_OCCUPIED, OCCUPIED);
+      }
+    });
+  }
+
+  private markDisc(search: SearchContext, x: number, z: number, radius: number, as: number): void {
+    for (let cz = this.rowOf(z - radius); cz <= this.rowOf(z + radius); cz += 1) {
+      for (let cx = this.columnOf(x - radius); cx <= this.columnOf(x + radius); cx += 1) {
+        if (cx < 0 || cz < 0 || cx >= this.cells || cz >= this.cells) continue;
+        if (Math.hypot(this.originX + cx * CELL - x, this.originZ + cz * CELL - z) > radius) continue;
+        const cell = cz * this.cells + cx;
+        if (search.busy[cell] === 0) search.busyCells.push(cell);
+        if ((search.busy[cell] ?? 0) < as) search.busy[cell] = as;
+      }
+    }
+  }
+
+  /** Is `(x, z)` on a path? */
+  isPaved(x: number, z: number): boolean {
+    const cell = this.built ? this.cellAt(x, z) : -1;
+    return cell >= 0 && (this.paved[cell] ?? 0) !== 0;
   }
 
   /** Octile distance, in cells: exact for an eight-connected lattice. */
@@ -3461,7 +3661,7 @@ export class NavGrid {
             this.pointZ[furthest + 1] ?? 0,
           );
           if (chordCost < 0) break;
-          if (chordCost > (polyCost + legCost) * (1 + SMOOTH_CORNER_TOLERANCE)) break;
+          if (chordCost > (polyCost + legCost) * (1 + this.cornerSlack)) break;
           polyCost += legCost;
           furthest += 1;
         }
@@ -3531,6 +3731,8 @@ export class NavGrid {
     const distance = Math.hypot(bx - ax, bz - az);
     const steps = Math.max(1, Math.ceil(distance / (CELL * 0.5)));
     const slice = distance / steps / CELL;
+    const wayX = distance > 0 ? (bx - ax) / distance : 0;
+    const wayZ = distance > 0 ? (bz - az) / distance : 0;
     let previousHeight = aHeight;
     let previousUp = heightAlongUp(ax, aHeight, az);
     let cost = 0;
@@ -3549,7 +3751,7 @@ export class NavGrid {
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
       previousHeight = this.nodeHeight[node] ?? 0;
       previousUp = up;
-      cost += slice * this.costOf(cell) * (sample >= CLOSED_NODE ? CLOSED_COST : 1);
+      cost += slice * this.costOf(cell, wayX, wayZ) * (sample >= CLOSED_NODE ? CLOSED_COST : 1);
     }
     return cost;
   }

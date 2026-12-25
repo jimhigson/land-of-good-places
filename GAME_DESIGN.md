@@ -889,7 +889,7 @@ Other dodgems have cute drivers — sometimes RiPika drives one.
    has the unfixed version of that same mistake. `dodgems/steering.ts` is
    the file the ferris wheel's look control was originally modelled on,
    which is exactly how the error propagated. That control is now
-   `core/rideLook.ts`, read by `core/RideCamera.ts` — the corrected signs
+   `core/input/rideLook.ts`, read by `core/RideCamera.ts` — the corrected signs
    are there, in one place, gated by `pnpm run check:ride-camera`. Apply the same correction there, and
    check nothing else copied `steering.ts` before it was fixed.
 2. **The car cannot keep turning** — with the keyboard it sticks at a
@@ -1138,9 +1138,23 @@ Every cute thing you buy or find:
 
 Jim: *"Let's put an axolotl that lives in the fountain in the middle of the lake
 and be captured as your pet!"* It swims round the plaza fountain, comes to the
-side she is on and peeps over the edge at her. "Catch it!" is offered and always
-works, as for the wild pets on the castle roof. There is only one, so once it is
-hers the fountain is empty.
+side she is on and peeps over the edge at her. "Invite to join" is offered, as
+for the pets on the castle roof. There is only one, so once it is hers the
+fountain is empty.
+
+### Pets are invited, not caught (25 December 2026, #1085)
+
+Jim: *"Now let's make all pets collected non-forcefully - the player asks them
+'do you want to be my pet?' Then they nod. In this the camera should move down to
+show them both from the side, and be non-interactive while this is playing.
+Change 'collect' to 'invite to join'."*
+
+Every pet is asked the same way, wherever it is: the castle roof, the arcade, the
+fountain, the castle's stalls and the Reptile House Nursery. She walks up, they
+face each other, she asks, and it always nods yes. What she asks is Jim's second
+wording, the same day: *"Do you want to join my adventure?"* Nothing runs away and nothing
+is grabbed or trapped. It takes about four seconds, and nothing she presses does
+anything until it is over. Toys, keychains and eggs are still collected.
 
 ### Other cute features
 

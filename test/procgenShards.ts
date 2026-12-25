@@ -53,6 +53,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/geo/claimSurface.test.ts',
     'test/input/held-zoom.test.ts',
     'test/parade/personality.test.ts',
+    'test/parade/trail.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
     // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
@@ -81,6 +82,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/parkSolveNudge.test.ts',
     'test/geo/boundaryDistance.test.ts',
     'test/procgen/acceptedPark.test.ts',
+    'test/procgen/pooledAttempts.test.ts',
     'test/procgen/gridAxes.test.ts',
     'test/procgen/pavingLegibility.test.ts',
     'test/spookyJumpscare.test.ts',

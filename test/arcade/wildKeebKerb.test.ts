@@ -278,7 +278,7 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     expect(allowed, 'the plan lets a wandering creature stand where she must').toEqual([]);
   });
 
-  it('caught, it is hers, and the room never grows another', () => {
+  it('asked, it is hers, and the room never grows another', () => {
     const physics = furnishedRoom();
     const wild = new WildPets(arcadeHabitat(physics), camera);
     const her = new Vector3(ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z);
@@ -286,14 +286,14 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     let t = 0;
     for (; t < 5; t += dt) wild.update(frame(t, dt, her));
     const one = wild.out[0];
-    expect(one, 'there must be one to catch').toBeDefined();
-    // Stand beside it, the way the walk to its zone does, and press "Catch it!".
+    expect(one, 'there must be one to ask').toBeDefined();
+    // Stand beside it, the way the walk to its zone does, and press "Invite to join".
     her.set(one!.x + 1, ARCADE_FLOOR_Y, one!.z);
     wild.update(frame(t, dt, her));
     const zone = wild.interactZones().find((candidate) => candidate.id.startsWith('wildPet:keebKerb'));
-    expect(zone, 'it offers a zone to catch it by').toBeDefined();
-    const action = zone!.actions?.().find((candidate) => candidate.label === 'Catch it!');
-    expect(action, 'the zone offers "Catch it!"').toBeDefined();
+    expect(zone, 'it offers a zone to ask it by').toBeDefined();
+    const action = zone!.actions?.().find((candidate) => candidate.label === 'Invite to join');
+    expect(action, 'the zone offers "Invite to join"').toBeDefined();
     const before = gameStore.get().inventory.filter((item) => item.id === 'pet.keebKerb').length;
     action!.run();
 
@@ -304,11 +304,11 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
 
     // A minute later — the roof would have grown three more by now.
     for (const end = t + 60; t < end; t += dt) wild.update(frame(t, dt, her));
-    expect(wild.out.length, 'the room grew another Keeb-Kerb after she caught hers').toBe(0);
+    expect(wild.out.length, 'the room grew another Keeb-Kerb after she had hers').toBe(0);
     expect(wild.interactZones().length).toBe(0);
   });
 
-  it('one catch is one Keeb-Kerb: a second "Catch it!" on it, pressed before the next frame, catches nothing (#871)', () => {
+  it('one asking is one Keeb-Kerb: a second "Invite to join" on it, pressed before the next frame, gets nothing (#871)', () => {
     // A fresh profile: the test above caught one, and the room grows none once she has it.
     gameStore.hydrate({ v: 2, at: 0, purchases: 0, game: {}, flags: {} });
     const physics = furnishedRoom();
@@ -318,7 +318,7 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     let t = 0;
     for (; t < 5; t += dt) wild.update(frame(t, dt, her));
     const one = wild.out[0];
-    expect(one, 'there must be one to catch').toBeDefined();
+    expect(one, 'there must be one to ask').toBeDefined();
     her.set(one!.x + 1, ARCADE_FLOOR_Y, one!.z);
     wild.update(frame(t, dt, her));
     // The action as the chip holds it: drawn this frame, and pressed twice
@@ -329,13 +329,13 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
       .interactZones()
       .find((candidate) => candidate.id.startsWith('wildPet:keebKerb'))
       ?.actions?.()
-      .find((candidate) => candidate.label === 'Catch it!');
-    expect(action, 'the zone offers "Catch it!"').toBeDefined();
+      .find((candidate) => candidate.label === 'Invite to join');
+    expect(action, 'the zone offers "Invite to join"').toBeDefined();
     const count = (): number => gameStore.get().inventory.filter((item) => item.id === 'pet.keebKerb').length;
     const before = count();
     action!.run();
     action!.run();
-    expect(count(), 'one catch saved this many Keeb-Kerbs').toBe(before + 1);
+    expect(count(), 'one asking saved this many Keeb-Kerbs').toBe(before + 1);
     expect(wild.out.length, 'gone from the room').toBe(0);
   });
 });

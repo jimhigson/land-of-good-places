@@ -768,6 +768,9 @@ export class Player implements GameSystem {
    */
   waterHappy = false;
 
+  /** Smiling because of who she is with: a pet she is asking to join her (`world/petInvite/`). */
+  beaming = false;
+
   /**
    * True while some other system wants the face to read a frown without
    * fighting the blink state machine in `animate()` — the Rail Race sets this
@@ -1234,6 +1237,12 @@ export class Player implements GameSystem {
    */
   get isFlying(): boolean {
     return this.flying;
+  }
+
+  /** Turns her where she stands, by `most` radians at the most: to face whoever she is talking to. */
+  turnTo(facing: number, most: number): void {
+    this.facingAngle = turnTowards(this.facingAngle, facing, most);
+    faceOnGround(this.group, this.facingAngle);
   }
 
   /**
@@ -2281,7 +2290,7 @@ export class Player implements GameSystem {
         ? 'blink'
         : this.railRaceFrown
           ? 'frown'
-          : (this.rideFace ?? (this.waterHappy || this.smelling ? 'happy' : 'neutral')),
+          : (this.rideFace ?? (this.waterHappy || this.beaming || this.smelling ? 'happy' : 'neutral')),
     );
 
     // The pose worn on any ride — "holding on, delighted", with the tree-climb

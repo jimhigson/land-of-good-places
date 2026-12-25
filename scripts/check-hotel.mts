@@ -1207,7 +1207,7 @@ if (!mezzanine) {
       };
       hotel.attachPlayer(walker as never);
       hotel.adoptRestoredPlayer();
-      hotel.update({ dt: 1 / 60, elapsed: 0 } as never);
+      hotel.update({ dt: 1 / 60, elapsed: 0, input: {} } as never);
       const moved = Math.hypot(
         walker.position.x - LOBBY.originX,
         walker.position.z - (LOBBY.originZ - 9 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT),
@@ -1443,7 +1443,7 @@ if (keylessReach > -0.5) {
 // And the key must actually open it: grant it, let one frame turn the lock,
 // and the same march must now pass clean through the doorway.
 saveFlags.giveHotelKey();
-hotel.update({ dt: 1 / 60, elapsed: 0 } as never);
+hotel.update({ dt: 1 / 60, elapsed: 0, input: {} } as never);
 const keyedReach = marchAtSuiteDoor();
 if (keyedReach < 1) {
   problems.push(
@@ -1674,7 +1674,7 @@ const fallenPlayer = {
 };
 hotel.attachPlayer(fallenPlayer as never);
 hotel.adoptRestoredPlayer();
-hotel.update({ dt: 1 / 60, elapsed: 0 } as never);
+hotel.update({ dt: 1 / 60, elapsed: 0, input: {} } as never);
 if (fallenPlayer.position.y < 0) {
   problems.push(
     `a player 6 m below the corridor floor is still at y=${fallenPlayer.position.y.toFixed(2)} m ` +

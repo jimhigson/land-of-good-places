@@ -1,4 +1,5 @@
 import type { LazyPart } from './LazyPart';
+import { PET_INVITE } from './petInvite/invites';
 import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
 import { LAZY_BODIES } from './building/shops/catalogue';
@@ -52,7 +53,7 @@ export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Ho
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
 export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'));
 
-/** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not caught it (`fountainAxolotlHome.ts`). */
+/** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not got it (`fountainAxolotlHome.ts`). */
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
@@ -83,9 +84,11 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   // A save on any castle deck restores onto it (`Building.adoptRestoredPlayer`).
   if (space !== undefined && castleFloorFor(space)) parts.add(CASTLE_INTERIOR);
   if (pathname === '/castle') parts.add(CASTLE_INTERIOR);
+  // Whichever place `/invite?ask=` is about: the castle's roof if it does not say.
+  if (pathname === '/invite') for (const part of [CASTLE_INTERIOR, REPTILE_HALL, ARCADE_ROOM, PET_INVITE]) parts.add(part);
   // A room that builds a companion brings that companion's body when the body
   // is a lazy file (Keeb-Kerb's, #799): the hotel builds every companion (its
-  // statues and its beds, `Hotel.furnish`), and the arcade is where a wild
+  // statues and its beds, `Hotel.furnish`), and the arcade is where the
   // Keeb-Kerb lives (`arcade/wildKeebKerb.ts`).
   if (parts.has(HOTEL_INTERIOR)) for (const body of LAZY_BODIES) parts.add(body);
   if (parts.has(ARCADE_ROOM)) parts.add(KEEB_KERB_PET_BODY);

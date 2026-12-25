@@ -1,5 +1,5 @@
 /**
- * **`check:keeb-kerb-pet-browser` — she catches Keeb-Kerb wandering the arcade,
+ * **`check:keeb-kerb-pet-browser` — she asks the Keeb-Kerb wandering the arcade,
  * in a real browser, on a fresh profile** (#799).
  *
  * Jim, 2 Dec 2026: *"The pet can be collected by catching it walking around
@@ -14,28 +14,22 @@
  *    doorway and every spot she is invited to stand (`arcadeFloorClear`, the
  *    plan the creature itself obeys; `test/arcade/wildKeebKerb.test.ts` runs
  *    its control and every frame).
- * 4. **She catches it** the way she catches a bunny on the roof: a mouse click
- *    on it (projected from the game's own camera), then a click on the
- *    *"Catch it!"* chip where the chip is drawn — it rides on the running
- *    creature, so it is clicked where it is, the way a finger does, not waited
- *    on to hold still — and again, a lunge at a time, if it bolted before she
- *    got there. Each lunge is given {@link LUNGE_MS}, about what a child waits
- *    before tapping again. When it cannot be clicked from where she stands
- *    (off screen, hidden behind the claw machine, or the click missed it), she
- *    walks {@link WALK_TOWARDS_M} towards it on a click of the floor, as a
- *    child would — round whatever stands in the way, because a click on the
- *    claw machine selects the machine rather than walking her.
+ * 4. **She asks it to join her** (#1085; the scene itself is
+ *    `check:invite-pets`): a mouse click on it, projected from the game's own
+ *    camera, then one on its *"Invite to join"* chip. When it cannot be clicked
+ *    from where she stands (off screen, or hidden behind the claw machine), she
+ *    walks {@link WALK_TOWARDS_M} towards it on a click of the floor.
  *
  *    **She presses only what she means** ({@link aimAt}). Every chip floats
  *    over its thing, and the claw machine's *"Play"* hangs just above its top:
  *    exactly where a Keeb-Kerb hiding behind the machine is drawn. A click
  *    there used to start the claw game, which holds her at its controls; and a
- *    *"Catch it!"* found a moment earlier could turn into the Keeb-Kerb
+ *    *"Invite to join"* found a moment earlier could turn into the Keeb-Kerb
  *    cabinet's *"Play"* under the pointer as she walked into its stand, and
  *    open the mini-game. Either way the chase spent the rest of its 240 s
  *    clicking a park nobody could see (CI on 5688e7b0: 106 clicks, 5 presses,
  *    108 walks, nothing caught). So a click meant for the park reaches only the
- *    park, a press meant for *"Catch it!"* reaches only that chip, and if she
+ *    park, a press meant for *"Invite to join"* reaches only that chip, and if she
  *    is ever in a game anyway the check says so at once rather than timing out.
  * 5. **It is hers and in her line**: a parade member is `pet.keebKerb`, the
  *    autosave writes it to her inventory following her, and it is gone from the room.
@@ -69,8 +63,8 @@ const WALK_IN_MS = 30_000;
 /** How long the room has to show a Keeb-Kerb once she is in it. It is there from the room's first frame (`WildPets.nextEmergence`: no burrows), so this only covers its body's fetch on a slow machine. */
 const APPEARS_MS = 12_000;
 /** How long she watches it before chasing, and how far it must cover in that time to count as wandering. */
-const WATCH_MS = 4_000;
-const WANDERS_M = 2;
+const WATCH_MS = 8_000;
+const WANDERS_M = 1;
 /**
  * How long the chase may take: tap, chip, walk, and again if it bolted. A
  * chase has luck in it by design, and CI draws slower than wall time, so this
@@ -157,14 +151,14 @@ function look(r: Room): void {
   }
 }
 
-/** What a click may reach: the park (the canvas), or the *"Catch it!"* chip and nothing else. */
+/** What a click may reach: the park (the canvas), or the *"Invite to join"* chip and nothing else. */
 type Aim = 'park' | 'catch';
 
 /**
  * **She presses only what she means.** Installs, once, a capture-phase guard
  * on the page's pointer and mouse events that lets a click through only to
  * what {@link aimAt} last named: the canvas, for a tap on the park, or a
- * *"Catch it!"* chip. Anything else under the pointer when the event lands — a
+ * *"Invite to join"* chip. Anything else under the pointer when the event lands — a
  * *"Play"* chip floating over the claw machine where the creature is drawn, or
  * a chip row that changed under the pointer between finding the chip and
  * clicking it — is withheld, as a child withholds a press on a button she did
@@ -178,7 +172,7 @@ async function guardAim(page: Page): Promise<void> {
     const meant = (target: EventTarget | null): boolean => {
       if (aim.want === 'park') return target instanceof HTMLCanvasElement;
       const chip = target instanceof Element ? target.closest('.action-chip') : null;
-      return chip !== null && (chip.textContent ?? '').includes('Catch it!');
+      return chip !== null && (chip.textContent ?? '').includes('Invite to join');
     };
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
       window.addEventListener(
@@ -191,7 +185,7 @@ async function guardAim(page: Page): Promise<void> {
           const target = event.target instanceof Element ? event.target : null;
           const chip = target?.closest('.action-chip') ?? null;
           const what = chip ? `the "${(chip.textContent ?? '').replace(/\s+/g, ' ').trim()}" chip` : (target?.tagName.toLowerCase() ?? 'nothing');
-          const key = `${aim.want === 'park' ? 'a tap on the park' : 'a "Catch it!" press'} that would have landed on ${what}`;
+          const key = `${aim.want === 'park' ? 'a tap on the park' : 'a "Invite to join" press'} that would have landed on ${what}`;
           aim.withheld[key] = (aim.withheld[key] ?? 0) + 1;
         },
         true,
@@ -326,7 +320,7 @@ async function putTheRevealAway(page: Page): Promise<string | null> {
 }
 
 /**
- * Presses the *"Catch it!"* chip if one is offered within `timeoutMs`: by a
+ * Presses the *"Invite to join"* chip if one is offered within `timeoutMs`: by a
  * click where it is drawn, because it rides on the running creature and never
  * holds still for Playwright's `click()`. Never any other chip — standing at
  * Keeb-Kerb's cabinet offers "Play", which is not what she came for — and
@@ -336,7 +330,7 @@ async function putTheRevealAway(page: Page): Promise<string | null> {
  * **Offered means she can press it**: the chip row shown, and the chip itself
  * what a finger at its middle touches. A row put away is `opacity: 0;
  * pointer-events: none` (`.action-chips[data-show='false']`), which Playwright
- * still calls visible — so a "Catch it!" left in a put-away row was "pressed"
+ * still calls visible — so a "Invite to join" left in a put-away row was "pressed"
  * by a click that fell through to the park and walked her there instead. With
  * the guard holding such clicks back, a chase on a row that stayed put away
  * pressed nothing 251 times in 240 s; before the guard, every one of those
@@ -347,7 +341,7 @@ async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
   for (;;) {
     const at = await page.evaluate(() => {
       for (const chip of document.querySelectorAll<HTMLElement>('.action-chip')) {
-        if (!(chip.textContent ?? '').includes('Catch it!')) continue;
+        if (!(chip.textContent ?? '').includes('Invite to join')) continue;
         if (chip.closest(".action-chips[data-show='false']")) continue;
         const box = chip.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) continue;
@@ -423,7 +417,7 @@ try {
     if (!first) {
       fail(`no Keeb-Kerb wandering the room ${APPEARS_MS} ms after she walked in (out: ${JSON.stringify(r.wild)})`);
     } else {
-      ok(`a wild Keeb-Kerb is in the room at (${first.x.toFixed(1)}, ${first.z.toFixed(1)}), ${((Date.now() - lookStarted) / 1000).toFixed(1)} s after she came in`);
+      ok(`a Keeb-Kerb is in the room at (${first.x.toFixed(1)}, ${first.z.toFixed(1)}), ${((Date.now() - lookStarted) / 1000).toFixed(1)} s after she came in`);
       if (r.wild.length !== 1) fail(`the room has ${r.wild.length} creatures out, expected one Keeb-Kerb: ${JSON.stringify(r.wild)}`);
       await shot(page, '1-wandering');
       let path = 0;
@@ -441,7 +435,7 @@ try {
       if (path < WANDERS_M) fail(`Keeb-Kerb covered only ${path.toFixed(2)} m in ${WATCH_MS} ms: standing, not wandering`);
       else ok(`it wanders: ${path.toFixed(1)} m in ${WATCH_MS / 1000} s`);
 
-      // 4. She catches it: a "Catch it!" chip already offered is pressed; else
+      // 4. She catches it: a "Invite to join" chip already offered is pressed; else
       // a click on it, then its chip; else (off screen, or the click did not
       // land on it) a walk towards it — again until it is hers.
       await guardAim(page);
@@ -499,16 +493,16 @@ try {
         `  note: the chase withheld ${held.reduce((sum, [, n]) => sum + n, 0)} press(es) that would have reached something she did not aim at${held.map(([what, n]) => `\n        ${n} × ${what}`).join('')}\n`,
       );
       if (r.playing) {
-        fail(`she ended up playing ${r.playing} mid-chase (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it): a press reached something she did not aim at`);
+        fail(`she ended up playing ${r.playing} mid-chase (${taps} clicks on it, ${chips} "Invite to join" presses, ${walks} walks towards it): a press reached something she did not aim at`);
       } else if (!r.line.includes(PET_ID)) {
-        fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it; line: ${r.line.join(', ')})`);
+        fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} clicks on it, ${chips} "Invite to join" presses, ${walks} walks towards it; line: ${r.line.join(', ')})`);
       } else {
         caught = true;
-        ok(`caught: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Catch it!" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
+        ok(`asked: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Invite to join" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
         await shot(page, '2-caught');
         const shownOff = await putTheRevealAway(page);
-        if (shownOff === null) fail('caught, but the Cute-o-dex never opened to show it off');
+        if (shownOff === null) fail('asked, but the Cute-o-dex never opened to show it off');
         else ok(`the Cute-o-dex showed "${shownOff}" off, and was put away`);
       }
 
@@ -519,7 +513,7 @@ try {
         process.stderr.write('  note: the after-the-catch clauses (gone from the room, saved, never regrown) were not run, because she never caught it\n');
       } else {
         // 5. Gone from the room, and saved as hers.
-        if (r.wild.length > 0) fail(`caught, yet still in the room: ${JSON.stringify(r.wild)}`);
+        if (r.wild.length > 0) fail(`hers, yet still in the room: ${JSON.stringify(r.wild)}`);
         const savedBy = Date.now() + SAVED_MS;
         let saved = await savedInventory(page);
         while (Date.now() < savedBy && !saved?.some((item) => item.id === PET_ID)) {

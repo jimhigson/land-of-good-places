@@ -1262,7 +1262,7 @@ camera in `SpaceFerrisWheel.ts`), and GAME_DESIGN.md records its directions
 as **confirmed correct — do not disturb**. Those two facts pick the plan:
 
 1. **Extract, never rewrite.** Move `look.ts` verbatim to
-   `src/core/rideLook.ts` (it is already self-contained and ride-agnostic —
+   `src/core/input/rideLook.ts` (it is already self-contained and ride-agnostic —
    drag sets a turn rate, keyboard adds, deadzone distinguishes drag from
    hold). Build `src/core/RideCamera.ts` around it: a `PerspectiveCamera`
    (FOV ~60°), a **mount** callback the ride supplies each frame (eye
@@ -1323,7 +1323,7 @@ Wave-3 `Activity` extraction** (the trip block becomes
 | **T3** | Crossings: `crossings.ts`, the four instances, new path routes (esplanade, spooky spur, picnic spur), disembarking-kids esplanade audit, puff suppression under decks/shells. | `src/world/train/crossings.ts` (new), `src/world/paths.ts` (route rows), `src/world/entrance/disembarkingKids.ts`, `src/world/train/puffs.ts` | T1, T2 |
 | **T4** | Guards: `rails/guards.ts`, offset walls, platform-face walls, visible dressing at the reachable stretches, closure assert. | `src/world/rails/guards.ts` (new), small hooks in `src/world/train/ParkTrain.ts` | T1 (parallel with T3) |
 | **T5** | Stations & graph: station paving aprons, `poiGraph` seeds (spurs, platforms, decks, islands, esplanade), train-trip walk phase moves onto the graph. | `src/entities/npc/poiGraph.ts`, `src/entities/npc/activities/trainTrip.ts` | T1, T3, **and Wave 3** |
-| **C1** | `RideCamera` by extraction: `core/rideLook.ts` (moved), `core/RideCamera.ts`, ferris adopts with parity, `Game.cameraOverride` + suspension guards. | `src/core/RideCamera.ts`, `src/core/rideLook.ts` (new/moved), `src/minigames/ferrisWheel/*`, `src/Game.ts` | — (parallel with T1–T5) |
+| **C1** | `RideCamera` by extraction: `core/input/rideLook.ts` (moved), `core/RideCamera.ts`, ferris adopts with parity, `Game.cameraOverride` + suspension guards. | `src/core/RideCamera.ts`, `src/core/input/rideLook.ts` (new/moved), `src/minigames/ferrisWheel/*`, `src/Game.ts` | — (parallel with T1–T5) |
 | **C2** | First-person train ride: `train/ride.ts`, boarding blink, alight grammar, Sky/fog perspective tuning pass, tunnel lamps + portal whistle. | `src/world/train/ride.ts` (new), `src/world/Sky.ts` tuning | C1, T3 |
 | **C3** | `rails/path.ts` + elevated two-track mesh + pylons + clearance validator (decision 1 PR-2, amended for the pair). | `src/world/rails/*` (new) | T1 |
 | **C4** | Coaster presence: anchors row, station, ambient NPC carts, World wiring, route re-validation. | `src/world/coaster/*` (new), `src/world/anchors.ts`, `src/world/World.ts` | C3 |

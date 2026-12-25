@@ -12,6 +12,12 @@ import type { KeebInput } from './sim';
  */
 const PAD_TILT = 0.4;
 
+/** Client pixels between her and the pointer that count as there. */
+const MOUSE_NEAR = 20;
+/** Seconds from one hop towards the pointer to the next, and how long each is held. */
+const MOUSE_HOP_EVERY = 0.45;
+const MOUSE_HOP_HELD = 0.3;
+
 /**
  * **Keeb-Kerb's own reading of the keyboard and the thumb buttons.**
  *
@@ -58,6 +64,13 @@ export interface KeebControls {
   /** True once per press of the pad's Start, and of its B. */
   takeStart(): boolean;
   takeBack(): boolean;
+  /**
+   * **A mouse has one button and no thumbs**, so held down it calls her: she
+   * walks to the pointer, and hops and floats up to it when it is above her.
+   * Told each frame where her feet are, in client pixels, and how far above
+   * them the pointer must be to be "up".
+   */
+  comeToMouse(feetX: number, feetY: number, above: number, dt: number): void;
   /** Forgets every press not yet read (on leaving the pause menu, so the A that resumed does not jump). */
   clearPresses(): void;
   /** Wires the left/right pad: the half of it a thumb is on is the way she walks. */
@@ -99,6 +112,13 @@ export function createControls(touch: boolean): KeebControls {
   const padPointers = new Map<number, number>();
   const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set(), drop: new Set() };
   const cleanups: (() => void)[] = [];
+  /** The mouse, held down over the game rather than on a button. */
+  let mouseHeld = false;
+  let mouseX = 0;
+  let mouseY = 0;
+  let mouseMove = 0;
+  let mouseJump = false;
+  let mouseHopFor = 0;
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const code = event.code;
@@ -133,7 +153,21 @@ export function createControls(touch: boolean): KeebControls {
     buttonPointers.jump.clear();
     buttonPointers.action.clear();
     buttonPointers.drop.clear();
+    mouseHeld = false;
   };
+  // Not in the capture phase: a press on a button or a card stops before it gets here.
+  const onMouse = (event: PointerEvent): void => {
+    if (event.pointerType !== 'mouse') return;
+    mouseX = event.clientX;
+    mouseY = event.clientY;
+    if (event.type === 'pointerdown' && event.button === 0) mouseHeld = true;
+    else if (event.type !== 'pointermove') mouseHeld = false;
+  };
+  const MOUSE_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;
+  for (const type of MOUSE_EVENTS) window.addEventListener(type, onMouse);
+  cleanups.push(() => {
+    for (const type of MOUSE_EVENTS) window.removeEventListener(type, onMouse);
+  });
   window.addEventListener('keydown', onKeyDown, { capture: true });
   window.addEventListener('keyup', onKeyUp, { capture: true });
   window.addEventListener('blur', onBlur);
@@ -172,6 +206,7 @@ export function createControls(touch: boolean): KeebControls {
     }
     for (const direction of padPointers.values()) move += direction;
     if (pad) move += pad.move;
+    move += mouseMove;
     return Math.max(-1, Math.min(1, move));
   }
 
@@ -189,7 +224,7 @@ export function createControls(touch: boolean): KeebControls {
     read(): KeebInput {
       const input = {
         move: axis(),
-        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0 || (pad?.jump ?? false),
+        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0 || (pad?.jump ?? false) || mouseJump,
         action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0 || (pad?.action ?? false),
         drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0 || (pad?.drop ?? false),
         down: downLatch || anyKey(DOWN_KEYS) || padDown() || (pad?.down ?? false),
@@ -246,6 +281,18 @@ export function createControls(touch: boolean): KeebControls {
       if (now.move !== 0 && now.move !== padPrevious.move) stepQueued = now.move;
       pad = now;
       padPrevious = now;
+    },
+
+    comeToMouse(feetX: number, feetY: number, above: number, dt: number): void {
+      const dx = mouseX - feetX;
+      mouseMove = mouseHeld && Math.abs(dx) > MOUSE_NEAR ? Math.sign(dx) : 0;
+      if (mouseHeld && feetY - mouseY > above) {
+        mouseJump = mouseHopFor < MOUSE_HOP_HELD;
+        mouseHopFor = (mouseHopFor + dt) % MOUSE_HOP_EVERY;
+      } else {
+        mouseJump = false;
+        mouseHopFor = 0;
+      }
     },
 
     get padConnected(): boolean {

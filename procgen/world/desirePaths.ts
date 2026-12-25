@@ -13,7 +13,7 @@
  * owner): junction to junction of the solved network, routed by the player's
  * `NavGrid` with the paving weighting, over the population the measure makes
  * its claim about (arrived, and servable by the paving within
- * `OFF_PATH_COST_MULTIPLIER`). A route under {@link PAVED_FLOOR} is a route
+ * `SOLVER_PRICES`). A route under {@link PAVED_FLOOR} is a route
  * the bar counts against the park; each stretch of grass it crosses — from
  * where it steps off the paving to where it steps back on — is a desire line.
  *

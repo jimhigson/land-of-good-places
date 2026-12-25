@@ -49,6 +49,7 @@ import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
+import { beginVisitors, tellVisitor } from '../../world/visitors';
 import { CrowdBody } from './crowdBody';
 // Chatting (see the additive block in wanderDriver.ts): the shared budget
 // that caps how many children may be mid-chat at once, and the speed below
@@ -265,7 +266,11 @@ const FIXED_ASIDE_MOST = ASIDE_MOST * 2.4;
  */
 const ASIDE_HEIGHT_GAP = 0.5;
 
+/** How much of a visitor's speed is this frame's own. */
+const VISITOR_EASE = 0.2;
+
 const _asideUp = /* @__PURE__ */ new Vector3();
+const _offStage = /* @__PURE__ */ new Vector3();
 
 /** How far `b` is above `a`, along the up at `a`. */
 function riseFrom(a: Readonly<Vector3>, b: Readonly<Vector3>): number {
@@ -1105,6 +1110,7 @@ export class NpcSystem implements GameSystem {
     this.markWhoIsElsewhere();
     this.updateIndoorVisits(dt);
     this.stepAside();
+    this.tellVisitors(dt);
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.
@@ -1249,6 +1255,33 @@ export class NpcSystem implements GameSystem {
 
   // ---------------------------------------------------------------- internals
 
+  /** Where everybody told of last frame stood, and how fast they were going, by slot; the player last. */
+  private readonly seen: { x: number; z: number; vx: number; vz: number }[] = [];
+
+  /**
+   * **Who is walking about, for whoever is planning a walk** (`visitors.ts`,
+   * #1090). Not a child up a tree, on the train or somewhere the player is
+   * not, nor the player riding: none of them is on a path to be passed.
+   */
+  private tellVisitors(dt: number): void {
+    beginVisitors();
+    const tell = (slot: number, at: Readonly<Vector3>, about: boolean): void => {
+      let was = this.seen[slot];
+      if (!was) {
+        was = { x: at.x, z: at.z, vx: 0, vz: 0 };
+        this.seen[slot] = was;
+      }
+      // Eased over a few frames: a child far off is stepped every other one.
+      was.vx += ((at.x - was.x) / dt - was.vx) * VISITOR_EASE;
+      was.vz += ((at.z - was.z) / dt - was.vz) * VISITOR_EASE;
+      was.x = at.x;
+      was.z = at.z;
+      if (about) tellVisitor(at.x, at.y, at.z, was.vx, was.vz);
+    };
+    this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !this.elsewhere.has(character) && !onTheTrain(character)));
+    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding);
+  }
+
   /**
    * **Everybody steps aside from whoever is in their personal space** —
    * children from each other ({@link SEPARATION}) and from the player
@@ -1285,6 +1318,7 @@ export class NpcSystem implements GameSystem {
   private stepAside(): void {
     const everybody = this.characters;
     for (const character of everybody) character.aside.set(0, 0, 0);
+    this.offStage();
     const spaceSq = SEPARATION * SEPARATION;
     for (let a = 0; a < everybody.length; a += 1) {
       const first = everybody[a];
@@ -1345,6 +1379,70 @@ export class NpcSystem implements GameSystem {
     for (const character of everybody) {
       const speed = Math.hypot(character.aside.x, character.aside.z);
       if (speed > FIXED_ASIDE_MOST) character.aside.multiplyScalar(FIXED_ASIDE_MOST / speed);
+    }
+  }
+
+  /**
+   * **A scene's own floor** (`Parade.keepOffStage`'s other half): while one is
+   * set, a child on it walks off the nearest way, and one coming to it stops at
+   * its edge. `null` when the scene is over.
+   */
+  keepOffStage(stage: { readonly points: readonly number[]; readonly radius: number } | null): void {
+    this.stage = stage;
+  }
+
+  /** No child who could walk off it is on the scene's floor. */
+  get stageClear(): boolean {
+    return !this.stage || this.characters.every((c) => this.staysPut(c) || !this.onStage(c, 0));
+  }
+
+  /** Every child who will not be moved for anybody just now: a scene looks round them. */
+  *standingStill(): Generator<{ readonly at: Readonly<Vector3>; readonly radius: number; readonly height: number }> {
+    for (const character of this.characters) {
+      if (this.elsewhere.has(character) || !this.staysPut(character)) continue;
+      yield { at: character.position, radius: CHILD_FOOTPRINT / 2, height: character.avatar.height };
+    }
+  }
+
+  private stage: { readonly points: readonly number[]; readonly radius: number } | null = null;
+
+  private staysPut(character: NpcCharacter): boolean {
+    return character.fixed || character.climbing || onTheTrain(character);
+  }
+
+  /** Whether they are within `more` of the scene's floor; {@link _offStage} is then the way off it, and how far. */
+  private onStage(character: NpcCharacter, more: number): boolean {
+    if (!this.stage || this.elsewhere.has(character)) return false;
+    const { points, radius } = this.stage;
+    const { x, z } = character.position;
+    const wide = radius + NPC_RADIUS + more;
+    let deepest = 0;
+    for (let i = 0; i + 3 < points.length; i += 2) {
+      const ax = points[i]!;
+      const az = points[i + 1]!;
+      const dx = points[i + 2]! - ax;
+      const dz = points[i + 3]! - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz)));
+      const awayX = x - ax - dx * t;
+      const awayZ = z - az - dz * t;
+      const away = Math.hypot(awayX, awayZ);
+      if (wide - away <= deepest) continue;
+      deepest = wide - away;
+      // Square to the strip for somebody stood right on its line.
+      const along = Math.max(1e-6, Math.hypot(dx, dz));
+      if (away > 1e-3) _offStage.set(awayX / away, deepest, awayZ / away);
+      else _offStage.set(-dz / along, deepest, dx / along);
+    }
+    return deepest > 0;
+  }
+
+  private offStage(): void {
+    if (!this.stage) return;
+    for (const character of this.characters) {
+      if (this.staysPut(character) || !this.onStage(character, 0.5)) continue;
+      const speed = Math.min(_offStage.y * ASIDE_RATE, FIXED_ASIDE_MOST * 0.6);
+      character.aside.x += _offStage.x * speed;
+      character.aside.z += _offStage.z * speed;
     }
   }
 

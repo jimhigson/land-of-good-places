@@ -504,8 +504,8 @@ kbd {
 
 /* -------------------------------------------------------- screen controls */
 
-/* Bottom-right and thumb-sized, touch-only: a keyboard has the space bar and
-   walking is a tap on the park itself either way. One button — hop, and once
+/* Bottom-right and thumb-sized, for a finger or a mouse: a keyboard has the
+   space bar and walking is a tap on the park itself either way. One button — hop, and once
    a jet pack is worn and there is room to fly, the same button climbs on a
    hold too. See `ui/ScreenControls.ts`. */
 .screen-controls {
@@ -591,6 +591,66 @@ kbd {
   padding: 0 1.25rem;
   font-weight: 800;
   background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 150%);
+}
+
+/* Over a mini-game's own layer (z-index 40), where a mouse needs it. */
+.ride-end {
+  z-index: 45;
+}
+
+.look-hint,
+.tilt-question {
+  position: absolute;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: var(--lgp-cream);
+  border: 0.1875rem solid #fff;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+}
+
+.look-hint {
+  padding: 0.4375rem 1rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.look-hint[hidden] {
+  display: none;
+}
+
+.tilt-question {
+  z-index: 45;
+  display: grid;
+  gap: 0.75rem;
+  width: min(20rem, 88vw);
+  padding: 1rem;
+  border-radius: 1.5rem;
+  pointer-events: auto;
+  text-align: center;
+  --shop-accent: var(--lgp-sky);
+}
+
+.tilt-question p {
+  margin: 0;
+  font-size: var(--lgp-text-lg);
+}
+
+.park-pause {
+  position: absolute;
+  top: calc(0.875rem + env(safe-area-inset-top));
+  right: calc(0.875rem + env(safe-area-inset-right));
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.park-pause .screen-glyph {
+  font-size: 1.75rem;
+  line-height: 1;
 }
 
 .ride-end .screen-glyph {
@@ -3400,14 +3460,6 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
    measured with `elementFromPoint`). */
 .action-chips[data-show='false'] .action-chip {
   pointer-events: none;
-}
-
-/* Except for a moment after a wild pet's "Catch it!" fades: the tap that was
-   already on its way down still lands on it and still catches that pet
-   (`InteractZone.lateTapSeconds`, `ActionChips.late`). Half a second, and only
-   for a zone that asked; the iris rule below still hides it outright. */
-.action-chips[data-show='false'][data-late='true'] .action-chip {
-  pointer-events: auto;
 }
 
 /* Nor while the iris is shut. A chip is the call to action for the thing she
