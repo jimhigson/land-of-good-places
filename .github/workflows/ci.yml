@@ -12,7 +12,8 @@ name: CI
 #
 # - the two required aggregators at the bottom `needs:` the Parks validation
 #   as well as their own shards, and are red if it is;
-# - the PR preview `needs:` it and runs only on its success.
+# - the PR preview `needs:` it and runs only on its success — except a draft's,
+#   which waits for nothing (`preview-draft` below).
 #
 # **CI runs on pull requests, not on main.** Jim, 13 Dec 2026: "why do we run
 # tests before deploying? The tests already ran on the PRs, this is wrong".
@@ -92,12 +93,27 @@ jobs:
     needs: [parks]
     # Only once every checked-in park is accepted by this commit: a preview is
     # handed to Jim as the work itself, and a rejected park is not that.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.parks.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.parks.result == 'success' }}
     uses: ./.github/workflows/pr-preview.yml
     secrets: inherit
     permissions:
       contents: read
       # The preview link is a PR conversation comment: the Issues API.
+      issues: write
+      pull-requests: write
+
+  # **An early look, minutes after the push: a draft's preview can hold parks
+  # that are not accepted yet.** No `needs`, so it does not say the parks are
+  # good. Nothing merges on it: a draft cannot be merged, the preview is not a
+  # required check, and once the PR is ready for review its next push previews
+  # through the job above.
+  preview-draft:
+    name: PR preview (draft)
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+    uses: ./.github/workflows/pr-preview.yml
+    secrets: inherit
+    permissions:
+      contents: read
       issues: write
       pull-requests: write
 
