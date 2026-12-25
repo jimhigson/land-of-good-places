@@ -26,8 +26,9 @@ import { faceOnGround } from '../up';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
 import { BalloonFlight, CRUISE_HEIGHT, type ObstacleTops } from './flight';
 import { Chute, HER_CHUTE } from './Chute';
-import { HerPack } from './herPack';
-import { ParachuteJump, type FallenChute, type PetChuteLink } from './ParachuteJump';
+import type { HerPack } from './herPack';
+import type { FallenChute, ParachuteJump, PetChuteLink } from './ParachuteJump';
+import { PARACHUTE } from './parachutePart';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 
 /**
@@ -63,6 +64,8 @@ export const JUMP_FROM_HEIGHT = 5;
 const AUTO_JUMP_HEIGHT = CRUISE_HEIGHT - 1;
 /** …and over the park this far in from its wall, metres, so she floats down over the park. */
 const AUTO_JUMP_INSIDE = 14;
+/** Her parachute is fetched once she is this near the deck, metres: long before she can jump. */
+const FETCH_WITHIN = 30;
 
 /** Her pace walking to the basket's side, metres a second, and the longest it takes. */
 const STEP_TO_THE_BASKET_SPEED = 3.2;
@@ -155,7 +158,7 @@ export class BalloonRide implements GameSystem {
   private jump: ParachuteJump | null = null;
   /** Her parachute, packed until she jumps: made with the ride, so its shaders are ready before she does. */
   private readonly chute = new Chute(HER_CHUTE);
-  /** Her pack, made when there is a her. */
+  /** Her pack, made once the parachute has been fetched ({@link fetchParachute}). */
   private pack: HerPack | null = null;
   /** The chutes of a landed jump, coming down over whoever hung from them ({@link Chute.fall}). */
   private falling: FallenChute[] = [];
@@ -219,9 +222,9 @@ export class BalloonRide implements GameSystem {
     return this.phase !== 'parked' && !this.empty;
   }
 
-  /** May she jump out now? In the basket, flying, high enough up for the chute. */
+  /** May she jump out now? In the basket, flying, high enough up for the chute, and the chute here ({@link PARACHUTE}). */
   get canJumpOut(): boolean {
-    if (this.phase !== 'flying' || this.empty || !this.player?.riding) return false;
+    if (this.phase !== 'flying' || this.empty || !this.player?.riding || !this.pack) return false;
     const at = this.balloon.root.position;
     return altitudeAt(at.x, at.y, at.z) >= JUMP_FROM_HEIGHT;
   }
@@ -389,6 +392,7 @@ export class BalloonRide implements GameSystem {
       }
     }
     if (this.falling.length > 0) this.dropChutes(dt);
+    if (!this.pack) this.fetchParachute();
     if (this.backOnTheDeckIn > 0) {
       this.backOnTheDeckIn -= dt;
       if (this.backOnTheDeckIn <= 0) {
@@ -414,6 +418,21 @@ export class BalloonRide implements GameSystem {
         this.stepOut(dt);
         return;
     }
+  }
+
+  /** Her parachute, asked for as she comes near, and its pack made ready long before she can jump. */
+  private fetchParachute(): void {
+    const player = this.player;
+    if (!player) return;
+    const kit = PARACHUTE.loaded;
+    if (kit) {
+      this.pack = new kit.HerPack(player);
+      return;
+    }
+    if (PARACHUTE.fetching) return;
+    const { x, z } = player.position;
+    // One that will not come is asked for again while she is here: until it does there is no jump to offer.
+    if (this.isRiding || Math.hypot(x - this.site.x, z - this.site.z) < FETCH_WITHIN) PARACHUTE.load().catch(() => undefined);
   }
 
   /** The landed canopies, a frame on: each gone once it has broken up, and its wearer's pack with it. */
@@ -513,14 +532,14 @@ export class BalloonRide implements GameSystem {
    */
   jumpOut(): boolean {
     const player = this.player;
-    if (!player || !this.canJumpOut) return false;
+    const kit = PARACHUTE.loaded;
+    if (!player || !kit || !this.pack || !this.canJumpOut) return false;
     const flight = this.plannedFlight();
     const now = flight.poseAt(this.clock).at;
     const soon = flight.poseAt(Math.min(flight.seconds, this.clock + 0.1)).at;
     const feet = this.herFeet(new Vector3());
     this.passUnseen();
-    this.pack ??= new HerPack(player);
-    const jump = new ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
+    const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
       feet,
       facing: this.yaw,
       carried: { x: (soon.x - now.x) / 0.1, z: (soon.z - now.z) / 0.1 },

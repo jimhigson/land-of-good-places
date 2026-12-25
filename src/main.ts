@@ -4,6 +4,7 @@ import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
+import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -1012,7 +1013,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
   // first frame rather than arriving a moment after. And the fireworks picnic
-  // area's furniture (`art/models/picnicArea.ts`).
+  // area's furniture (`art/models/picnicArea.ts`), and the steps up to the
+  // slide on the castle's roof (`art/models/slideSteps.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1026,6 +1028,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
     PICNIC_AREA_GLB.load(),
+    SLIDE_STEPS_GLB.load(),
   ]);
   return module.Game;
 }
