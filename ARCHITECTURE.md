@@ -98,6 +98,12 @@ mouse and fingers into that. Nothing else looks at a key code or a pad button.
 To add something that takes over the controls: implement `ControlOwner`, put it
 in `Game.controlOwners` where it belongs in the order, and add its use claim.
 
+To add something **made of buttons** (a shop, a menu, a card): nothing but
+`screens.add({ name, root, isOpen, back })` (`core/input/Screens.ts`). A stick,
+d-pad or the arrows then move between its buttons, the use button or A presses
+the lit one, and B or Escape goes back. Anything that is more than a button (a
+colour wheel, one to hold) says how it is worked with `workedBy`.
+
 ---
 
 ## The world
