@@ -428,8 +428,8 @@ export class World implements GameSystem {
     // hanging in mid-air over a stump nobody can see. Building the coaster
     // first means every garland below is generated from the trees the park
     // actually keeps.
-    this.thrillRides = this.buildThrillRides();
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
+    this.thrillRides = this.buildThrillRides();
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
@@ -1333,8 +1333,8 @@ export class World implements GameSystem {
       );
     }
     const built = {
-      fastCoaster: coaster.createFastCoaster(this.physics),
-      logFlume: flume.createLogFlume(this.physics),
+      fastCoaster: coaster.createFastCoaster(this.physics, this.rideLifts),
+      logFlume: flume.createLogFlume(this.physics, this.rideLifts),
     } as const;
     const rides: ThrillRideSystem[] = [];
     for (const id of ['fastCoaster', 'logFlume'] as const) {

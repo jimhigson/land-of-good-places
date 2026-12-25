@@ -5687,7 +5687,7 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
 /**
  * **Each ride's lift stands clear of everything, with room at its door** (Jim,
  * 25 Dec 2026: *"the sky ride and rail race both need a lift up"*). The
- * Skyride has one to each platform and the Rail Race one. As built: no other
+ * Skyride has one to each platform, the Rail Race one and each big ride one. As built: no other
  * solid is inside a shaft, a child fits at the bottom door's stand spot, and
  * no part of a shaft is nearer the Skyride's cars than the deck beside it.
  */
@@ -5695,7 +5695,8 @@ const rideLiftsStandClear: Invariant = (facts) => {
   const { physics, rideLifts, coaster } = facts.world;
   const complaints: string[] = [];
   const gaps: string[] = [];
-  if (rideLifts.all.length !== 3) complaints.push(`the park has ${rideLifts.all.length} ride lifts, not one to each of the Skyride's platforms and one to the Rail Race's`);
+  const wanted = 3 + facts.world.thrillRides.length;
+  if (rideLifts.all.length !== wanted) complaints.push(`the park has ${rideLifts.all.length} ride lifts, not ${wanted}: one to each of the Skyride's platforms, one to the Rail Race's and one to each big ride's`);
   for (const lift of rideLifts.all) {
     const what = lift.site.what;
     const inside = new Set<string>();

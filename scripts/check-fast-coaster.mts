@@ -1,7 +1,7 @@
 /**
  * **`check:fast-coaster`: the rollercoaster is fast, holds together and clears
  * itself** — measured on the circuit as it is run (`fastCoaster/circuit.ts`)
- * and the supports as they are planned, on the roundest ground the planet has.
+ * and the supports as they are planned.
  * One design in every park, so this is every park's.
  */
 import { Vector3 } from 'three';
@@ -9,8 +9,9 @@ import { FAST_CIRCUIT, FAST_CREST, FAST_LENGTH } from '../src/world/fastCoaster/
 import { FAST_COURSE } from '../src/world/fastCoaster/course.ts';
 import { FAST_CAR_PITCH, FAST_CARS, FAST_ENVELOPE, FAST_NOSE } from '../src/world/fastCoaster/dimensions.ts';
 import { FAST_FOOTPRINT_RADIUS, FAST_PLOT_CENTRE } from '../src/world/fastCoaster/plot.ts';
-import { outsideTheTrain, planSupports } from '../src/world/fastCoaster/track.ts';
-import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
+import { FAST_STATION, outsideTheTrain, planSupports } from '../src/world/fastCoaster/track.ts';
+import { RIDE_LIFT_CROWN_OVER_TOP, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../src/world/lift/rideLiftDimensions.ts';
+import { stationLift } from '../src/world/thrillRide/station.ts';
 
 const problems: string[] = [];
 const say = (ok: boolean, what: string): void => {
@@ -70,11 +71,8 @@ say(nearest > 0.4, `nearest the train comes to its own track and riders: ${neare
 const reach = Math.max(...FAST_CIRCUIT.map((c) => Math.hypot(c.p[0] - FAST_PLOT_CENTRE.x, c.p[2] - FAST_PLOT_CENTRE.z)));
 say(reach + FAST_ENVELOPE.halfWidth <= FAST_FOOTPRINT_RADIUS + 0.05, `inside its plot: ${(reach + FAST_ENVELOPE.halfWidth).toFixed(2)} of ${FAST_FOOTPRINT_RADIUS} m`);
 
-const curve = (x: number, z: number): number => {
-  const r2 = (x - FAST_PLOT_CENTRE.x) ** 2 + (z - FAST_PLOT_CENTRE.z) ** 2;
-  return Math.sqrt(GROUND_SPHERE_RADIUS ** 2 - r2) - GROUND_SPHERE_RADIUS;
-};
-const supports = planSupports(curve);
+// Designed flat; the whole ride is curved with the planet after (`thrillRide/frame.ts`).
+const supports = planSupports(() => 0);
 const at = supports.map((s) => s.spine);
 let longest = 0;
 let last: number | null = null;
@@ -97,6 +95,12 @@ for (const { foot, head, spine } of supports) {
   }
 }
 say(tight > 0.3, `the train passes every post by at least ${tight.toFixed(2)} m`);
+const lift = stationLift(FAST_STATION);
+let byLift = Infinity;
+for (let x = -1; x <= 1; x += 0.25) for (let z = -1; z <= 1; z += 0.25) for (let y = 0; y <= FAST_STATION.deckY + RIDE_LIFT_CROWN_OVER_TOP; y += 0.25) {
+  byLift = Math.min(byLift, outsideTheTrain(q.set(lift.x + x * RIDE_LIFT_HALF_DEPTH, y, lift.z + z * RIDE_LIFT_HALF_WIDTH)));
+}
+say(byLift > 0.3, `the train passes the lift by at least ${byLift.toFixed(2)} m`);
 const length = (FAST_CARS - 1) * FAST_CAR_PITCH + FAST_NOSE;
 say(length < 12, `a train ${length.toFixed(1)} m from first seat to last, and ${FAST_COURSE.seconds.toFixed(1)} s round`);
 

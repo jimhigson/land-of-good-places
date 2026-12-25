@@ -6,6 +6,7 @@ import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
 import { RideShots } from './shots';
 import { keepRigidOnSphere } from '../geo/warp';
+import type { RideLift } from '../lift/RideLift';
 import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
 import type { CoursePose, RideCourse, RideShot, ShotCut, ThrillRideSystem } from './types';
@@ -31,6 +32,7 @@ export interface ThrillRideOptions {
   /** Hers first, then her pet's beside her, then everyone else's. */
   readonly seats: readonly RideSeat[];
   readonly station: StationSpots;
+  readonly lift: RideLift;
   readonly shots: readonly RideShot[];
   /** In the first car's frame: where the camera that looks back at her is bolted. */
   readonly herEye: readonly [number, number, number];
@@ -105,6 +107,11 @@ export class ThrillRide implements ThrillRideSystem {
 
   get showsHer(): boolean {
     return this.shots.view !== 'eyes';
+  }
+
+  /** The lift up to its platform (`World.rideLifts` keeps it). */
+  get lift(): RideLift {
+    return this.options.lift;
   }
 
   /** How far round the course the middle of the train is, metres. */

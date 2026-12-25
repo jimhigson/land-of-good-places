@@ -14,12 +14,16 @@ import { toonMaterial } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 import type { RidePlace } from '../thrillRide/frame';
 import type { CoursePose } from '../thrillRide/types';
-import { FAST_CIRCUIT, FAST_LENGTH, FAST_STATION_LANE } from './circuit';
+import type { StationPlan } from '../thrillRide/station';
+import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_STAND_OUT } from '../lift/rideLiftDimensions';
+import { FAST_CIRCUIT, FAST_LENGTH, FAST_STATION_HEIGHT, FAST_STATION_LANE } from './circuit';
 import { FAST_COURSE } from './course';
 import {
+  FAST_CAR_HALF_WIDTH,
   FAST_DECK_DEPTH,
   FAST_DECK_GAP,
   FAST_DECK_HALF,
+  FAST_DECK_RISE,
   FAST_ENVELOPE,
   FAST_GAUGE,
   FAST_RAIL_RADIUS,
@@ -135,10 +139,20 @@ export function outsideTheTrain(q: Vector3, skipNear?: Vector3): number {
   return best;
 }
 
-/** Over the station's platform and its stairs, where children walk: no post there. */
+/** The platform beside the track. */
+export const FAST_STATION: StationPlan = {
+  deckY: FAST_STATION_HEIGHT + FAST_DECK_RISE,
+  edgeZ: FAST_STATION_LANE + FAST_CAR_HALF_WIDTH + FAST_DECK_GAP,
+  depth: FAST_DECK_DEPTH,
+  half: FAST_DECK_HALF,
+};
+/** Past the deck's ends, metres: the lift, and room to stand at its bottom door. */
+const PAST_THE_DECK = 2 * RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT + 1;
+
+/** Over the station's platform, its stairs and its lift, where children walk: no post there. */
 function inTheStation(x: number, z: number): boolean {
   const inner = FAST_STATION_LANE + FAST_ENVELOPE.halfWidth + FAST_DECK_GAP - 0.4;
-  return z > inner && z < inner + FAST_DECK_DEPTH + 5 && Math.abs(x) < FAST_DECK_HALF + 2;
+  return z > inner && z < inner + FAST_DECK_DEPTH + 5 && x > -FAST_DECK_HALF - PAST_THE_DECK && x < FAST_DECK_HALF + 2;
 }
 
 /** Is a bar from `a` to `b` clear of the train all along? The last of it, at the spine it holds, is not asked. */

@@ -72,7 +72,8 @@ import { CARRIAGE_BODY_HALF_WIDTH } from '../train/trainDimensions';
  * cannot be right here.
  */
 const WELCOME_SIGN_PREFERRED_X = 7;
-const WELCOME_SIGN_PREFERRED_Z = 56;
+/** 6.58 m in from the arch, wherever the park's size has put it (#1073). */
+const WELCOME_SIGN_PREFERRED_Z = ENTRANCE_GATE_Z - 6.5792;
 /** Near the +45° every sign and anchor in the park uses — the one angle the fixed isometric camera reads square-on (ARCHITECTURE.md). */
 const WELCOME_SIGN_YAW = Math.PI * 0.25;
 

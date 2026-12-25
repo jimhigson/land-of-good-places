@@ -30,13 +30,14 @@ export function createFastCar(first: boolean): Group {
     return add(mesh);
   };
   const length = FAST_CAR_LENGTH;
-  box(2 * FAST_CAR_HALF_WIDTH, 0.14, length, 0, 0.13, 0, dark);
+  // Each part set a little in from the last, so no two faces share a plane.
+  box(2 * FAST_CAR_HALF_WIDTH - 0.06, 0.14, length - 0.06, 0, 0.13, 0, dark);
   for (const side of [-1, 1]) addOutline(box(0.12, FAST_CAR_SIDE - 0.1, length, side * (FAST_CAR_HALF_WIDTH - 0.06), 0.1 + (FAST_CAR_SIDE - 0.1) / 2, 0));
-  box(2 * FAST_CAR_HALF_WIDTH, 0.95, 0.14, 0, 0.1 + 0.475, -length / 2 + 0.07);
+  box(2 * FAST_CAR_HALF_WIDTH - 0.1, 0.93, 0.14, 0, 0.12 + 0.465, -length / 2 + 0.1);
   for (const side of [-1, 1]) {
     box(0.9, FAST_FEET + KID_HIP_HEIGHT - 0.2, 0.62, side * FAST_SEAT_X, 0.2 + (FAST_FEET + KID_HIP_HEIGHT - 0.2) / 2, FAST_SEAT_Z - 0.1, seat);
   }
-  box(0.16, 0.14, FAST_CAR_PITCH - length + 0.4, 0, 0.13, -length / 2 - (FAST_CAR_PITCH - length) / 2, dark);
+  box(0.16, 0.09, FAST_CAR_PITCH - length + 0.4, 0, 0.13, -length / 2 - (FAST_CAR_PITCH - length) / 2, dark);
   if (first) {
     const nose = new Mesh(new SphereGeometry(1, 24, 12, 0, Math.PI), shell);
     nose.scale.set(FAST_CAR_HALF_WIDTH, 0.42, FAST_NOSE + 0.25);

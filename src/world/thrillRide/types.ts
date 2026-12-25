@@ -1,5 +1,6 @@
 import type { Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { InteractZone } from '../interact';
+import type { RideLift } from '../lift/RideLift';
 import type { GameSystem } from '../../core/types';
 import type { Player } from '../../entities/Player';
 
@@ -53,6 +54,7 @@ export interface ThrillRideSystem extends GameSystem {
   readonly isRiding: boolean;
   /** True while the view shows her from outside, so she must be drawn. */
   readonly showsHer: boolean;
+  readonly lift: RideLift;
   onRideChange: ((riding: boolean) => void) | null;
   onCut: ShotCut | null;
   attachPlayer(player: Player): void;

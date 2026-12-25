@@ -1,4 +1,5 @@
 import type { Physics } from '../../physics/Physics';
+import type { RideLifts } from '../lift/RideLifts';
 import type { ThrillRideSystem } from '../thrillRide/types';
 
 /**
@@ -8,6 +9,6 @@ import type { ThrillRideSystem } from '../thrillRide/types';
  * folder needs touching for it: the park, `Game`, the map and `/log-flume` all
  * take it from here.
  */
-export function createLogFlume(_physics: Physics): ThrillRideSystem | null {
+export function createLogFlume(_physics: Physics, _lifts: RideLifts): ThrillRideSystem | null {
   return null;
 }

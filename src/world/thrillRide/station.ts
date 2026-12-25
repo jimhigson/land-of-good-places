@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { sphereGridSegments } from '../geo/warp';
+import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
+import type { RideLiftSite } from '../lift/RideLift';
 import type { RidePlace } from './frame';
 import type { Physics } from '../../physics/Physics';
 import { stairRampCollider } from '../../physics/stairRamp';
@@ -11,7 +13,8 @@ import { stairRampCollider } from '../../physics/stairRamp';
  * **A big ride's platform and its two staircases**, in the ride's own frame:
  * a deck beside the track on its +z side, the way in climbing one way along
  * its front and the way out coming down the other, so both start and end in
- * the middle where the path does.
+ * the middle where the path does. The way in's end of the deck has the lift's
+ * top door in it ({@link stationLift}).
  */
 export interface StationPlan {
   /** The deck's top, its track-side edge, how deep it is, and half its length along the track. */
@@ -29,6 +32,16 @@ const FEET_APART = 1.2;
 const RAIL = 0.95;
 const SLAB = 0.3;
 
+/**
+ * **Where a station's lift stands** (`lift/RideLift.ts`), as designed: off the
+ * way in's end of the deck, half way across it, so its top door opens where
+ * she waits for the train and its bottom door on the open lawn beyond. One
+ * lift serves the way in and the way out, since both are the one deck.
+ */
+export function stationLift(plan: StationPlan): { readonly x: number; readonly z: number } {
+  return { x: -plan.half - RIDE_LIFT_HALF_DEPTH, z: plan.edgeZ + plan.depth / 2 };
+}
+
 /** Where the walking bits of a station are, as designed. */
 export interface StationSpots {
   /** Stood at the head of the entry stairs, and where a rider is put down. */
@@ -43,9 +56,10 @@ export interface StationSpots {
 export interface BuiltStation {
   readonly group: Group;
   readonly spots: StationSpots;
+  readonly lift: RideLiftSite;
 }
 
-export function buildStation(physics: Physics, place: RidePlace, plan: StationPlan, name: string): BuiltStation {
+export function buildStation(physics: Physics, place: RidePlace, plan: StationPlan, name: string, title: string): BuiltStation {
   const { deckY, edgeZ, depth, half } = plan;
   const ground = (x: number, z: number): number => place.ground(x, z);
   const front = edgeZ + depth;
@@ -83,6 +97,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
       legs.push(new CylinderGeometry(0.17, 0.22, deckY - SLAB - y, 8).translate(x, (deckY - SLAB + y) / 2, z));
     }
   }
+  const lift = stationLift(plan);
   const flights: Mesh[] = [];
   const m = new Matrix4();
   const rails: BufferGeometry[] = [];
@@ -120,7 +135,8 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
       new Vector3(x0 + side * 0.2, footY + rise, outer),
       new Vector3(headX, deckY, outer),
       new Vector3(end, deckY, outer),
-      new Vector3(end, deckY, edgeZ + 0.1),
+      // The way in's end is open where the lift's top door is.
+      new Vector3(end, deckY, side < 0 ? lift.z + RIDE_LIFT_HALF_WIDTH + 0.12 : edgeZ + 0.1),
     ];
     for (let i = 0; i + 1 < line.length; i += 1) beam(line[i]!, line[i + 1]!);
     for (const p of line) post(p.x, p.y, p.z);
@@ -160,5 +176,24 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     deckY,
     onDeck: (x, z) => Math.abs(x) <= half && z >= edgeZ && z <= front + STAIR_WIDTH && !(Math.abs(x) < FEET_APART / 2 + run && z > front),
   };
-  return { group, spots };
+  const at = (x: number, y: number): Vector3 => place.world({ x, y, z: lift.z }, new Vector3());
+  const local = new Vector3();
+  const run1 = FEET_APART / 2 + run;
+  const site: RideLiftSite = {
+    what: `the ${title}'s lift`,
+    middle: at(lift.x, 0),
+    towards: at(-half, 0),
+    topSill: at(-half, deckY),
+    bottomName: 'Ground',
+    topName: title,
+    isUp: (x, y, z) => {
+      place.design({ x, y, z }, local);
+      return local.y > deckY - 0.5 && spots.onDeck(local.x, local.z);
+    },
+    onStairs: (x, y, z) => {
+      place.design({ x, y, z }, local);
+      return local.y > footY + RISE / 2 && local.y <= deckY - 0.5 && Math.abs(local.x) <= run1 && local.z >= front && local.z <= front + STAIR_WIDTH + 0.5;
+    },
+  };
+  return { group, spots, lift: site };
 }
