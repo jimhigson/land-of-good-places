@@ -27,7 +27,7 @@ export const FLUME_RIM = 0.36;
 /** The channel's outside, ribs and all. */
 export const FLUME_OUTSIDE = FLUME_CHANNEL_HALF + FLUME_WALL + FLUME_RIB;
 /** The length of channel each modelled bay is. */
-export const FLUME_BAY = 1.5;
+export const FLUME_BAY = 0.75;
 
 /** The pool's rim over its water: she hops it from the lawn and from the pool alike. */
 export const FLUME_POOL_RIM = 0.32;
@@ -38,3 +38,6 @@ export const FLUME_DECK_RISE = 0.42;
 export const FLUME_DECK_GAP = 0.04;
 export const FLUME_DECK_DEPTH = 2.6;
 export const FLUME_DECK_HALF = 6;
+
+/** A trestle's post, half its thickness. */
+export const FLUME_POST = 0.17;
