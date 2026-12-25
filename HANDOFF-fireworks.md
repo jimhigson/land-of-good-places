@@ -1,4 +1,6 @@
-# Fireworks (#1043)
+# Fireworks (#1043), PR #1053
 
-Measured: open lawn found at build (balloon way). Every one of seeds 0..15 has a clear 7 m-radius disc (min 31 spots) and 5.5 m (min 177). No re-solve needed.
-Plan: src/world/fireworks/{site,picnicArea,show,crowd,burst shader}.ts; placed after the balloon in World.
+- Picnic area: `src/world/fireworks/site.ts` finds a lawn at build (as the balloon does); all 16 parks take the full five-table layout, nothing re-solved.
+- Show: `FireworksShow.ts` plays `programme.ts`; cameras in `shots.ts`; sparks are one instanced draw in `sparks.ts`; crowd in `WatchingCrowd.ts`.
+- `world.fireworks.skipTo(seconds)` jumps the show, for screenshots.
+- A posture writes the root's Euler angles, so the crowd puts each root's quaternion back after it (children were upside down on some lawns).

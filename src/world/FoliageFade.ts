@@ -241,7 +241,7 @@ export class FoliageFade implements GameSystem {
       // them. Skips the sightline maths entirely.
       if (slotIndex === -1 && !nearPlayer) continue;
 
-      const wantsFade = nearPlayer && this.onSightline(cameraPosition, playerPosition, occluder);
+      const wantsFade = nearPlayer && !this.resting && this.onSightline(cameraPosition, playerPosition, occluder);
 
       if (slotIndex === -1) {
         if (wantsFade) this.beginFade(i, occluder);
@@ -286,6 +286,7 @@ export class FoliageFade implements GameSystem {
       const carried = nearPlayer && (occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false);
       const wantsFade =
         nearPlayer &&
+        !this.resting &&
         !carried &&
         (occluder.hides
           ? occluder.hides(cameraPosition, playerPosition)
@@ -382,7 +383,6 @@ export class FoliageFade implements GameSystem {
     z: number,
     radius: number,
   ): boolean {
-    if (this.resting) return false;
     const abx = player.x - camera.x;
     const aby = player.y - camera.y;
     const abz = player.z - camera.z;
