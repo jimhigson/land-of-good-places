@@ -37,6 +37,8 @@ export class RideLifts {
   /** Set by `Game` once its navigator exists. */
   walker: LiftWalker | null = null;
   private trip: LiftTrip | null = null;
+  /** The lift has her, or is coming for her, on a trip that goes on from its other door. */
+  private carrying = false;
 
   constructor(cancelWalk: () => void) {
     this.group.name = 'ride-lifts';
@@ -68,9 +70,22 @@ export class RideLifts {
     this.trip = null;
     const { x, y, z } = player.position;
     if (!trip.lift.isAtDoors(trip.from, x, y, z)) return;
-    trip.lift.carry(trip.to, (arrived) => {
+    this.carrying = true;
+    const taken = trip.lift.carry(trip.to, (arrived) => {
+      this.carrying = false;
       if (arrived) this.walker?.walkTo(trip.then.x, trip.then.y, trip.then.z);
     });
+    if (!taken) this.carrying = false;
+  }
+
+  /**
+   * **Is she part way through a trip by a lift?** Walked to its door, waiting
+   * for it or in it: still on her way to where she was sent, though she is not
+   * walking (`Selection.walking` — a press on a ride's platform from the ground
+   * is kept until she is up there).
+   */
+  get onTrip(): boolean {
+    return this.trip !== null || this.carrying;
   }
 
   /**
@@ -79,6 +94,8 @@ export class RideLifts {
    * ride's deck and the ground under it: the door to walk to instead, and the
    * lift carries her on (and her walk resumes from its other door). Null for
    * anybody who takes the stairs, and for any walk that stays on one level.
+   * A walk for somewhere on the stairs themselves is a walk to their other
+   * end: it stops there.
    * `TapNavigator.byLift` asks this of every tap and routed walk.
    */
   byLift(x: number, y: number, z: number): Vector3 | null {
@@ -87,10 +104,13 @@ export class RideLifts {
     if (!player || !player.usesWheelchair) return null;
     const her = player.position;
     for (const lift of this.lifts) {
-      const there = lift.site.isUp(x, y, z);
-      if (there === lift.site.isUp(her.x, her.y, her.z)) continue;
+      const up = lift.site.isUp(her.x, her.y, her.z);
+      const stairs = lift.site.onStairs(x, y, z);
+      const there = stairs ? !up : lift.site.isUp(x, y, z);
+      if (there === up) continue;
       const from = there ? 0 : 1;
-      this.trip = { lift, from, to: there ? 1 : 0, then: { x, y, z } };
+      const to = there ? 1 : 0;
+      this.trip = { lift, from, to, then: stairs ? lift.standAt(to, new Vector3()) : { x, y, z } };
       return lift.standAt(from, new Vector3());
     }
     return null;

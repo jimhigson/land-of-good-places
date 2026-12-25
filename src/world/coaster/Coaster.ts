@@ -17,6 +17,7 @@ import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
 import {
   STATION_HEIGHT,
+  STATION_PLATFORM_HALF_LENGTH,
   STATION_PLATFORM_INNER_X,
   STATION_PLATFORM_OUTER_X,
 } from './cruiserStationDimensions';
@@ -26,6 +27,7 @@ import {
   STATION_DOOR,
   STATION_ENTRY_SPOT,
   STATION_LIFT,
+  STATION_RISER,
   STATION_SIDES,
   STATION_WAY_OUT,
   STATION_FOOT,
@@ -539,6 +541,7 @@ export class Coaster implements GameSystem {
         mayClaim: (car, seat) => this.mayClaim(car, seat),
         herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
         seatTurn: (car, seat, into) => this.seatTurn(car, seat, into),
+        lift: (side) => this.lifts[side] ?? null,
       });
       setCruiserService(this.riders);
     }
@@ -844,6 +847,9 @@ export class Coaster implements GameSystem {
       bottomName: 'Ground',
       topName: side === 'entry' ? 'Skyride' : 'Skyride exit',
       isUp: (px, py, pz) => this.onPlatform(side, px, py, pz),
+      onStairs: (px, py, pz) => this.onStairs(side, px, py, pz),
+      // Away from the track, where the crowd waits on the deck too.
+      outer: at(SIDE_SIGN[side], 0, base),
     };
   }
 
@@ -855,6 +861,17 @@ export class Coaster implements GameSystem {
     const flat = frame.flat({ x, y, z }, new Vector3());
     const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
     return flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW && overThePlatform(side, local.x, local.z);
+  }
+
+  /** Is a world point on side `side`'s stairs or their landing, off the ground? */
+  private onStairs(side: StationSide, x: number, y: number, z: number): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return false;
+    const flat = frame.flat({ x, y, z }, new Vector3());
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    if (local.x * SIDE_SIGN[side] < 0 || local.z <= STATION_PLATFORM_HALF_LENGTH) return false;
+    return stationFloorAt(local.x, local.z) > 0 && flat.y > this.stationBase() + STATION_RISER / 2;
   }
 
   /** The station's base: the rail's flat height at the stop, less the deck's. */

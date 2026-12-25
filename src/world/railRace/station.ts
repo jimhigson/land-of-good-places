@@ -307,6 +307,12 @@ export function railRaceLiftSite(placement: StationPlacement = railRaceStationPl
       unplaced(placement, { x, y, z }, local);
       return local.y > TOP_LANDING_Y - 1.2 && local.z < TOP_LANDING_FRONT_Z + 0.1 && Math.abs(local.x) < STATION_LANE_WIDTH + 0.3;
     },
+    onStairs: (x, y, z) => {
+      unplaced(placement, { x, y, z }, local);
+      const plan = RAIL_RACE_STATION_TOWER_PLAN;
+      // flat-ok: the station's own unbent frame, where its up is y
+      return local.y > STATION_RISER / 2 && local.y <= TOP_LANDING_Y - 1.2 && Math.abs(local.x) <= plan.halfX && local.z >= plan.minZ && local.z <= plan.maxZ;
+    },
   };
 }
 

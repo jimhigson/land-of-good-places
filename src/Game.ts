@@ -1144,7 +1144,7 @@ export class Game {
       zones: () => this.currentZones(),
       blocked: () => this.selectionBlocked(),
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
-      walking: () => this.tapNavigator.isNavigating,
+      walking: () => this.tapNavigator.isNavigating || this.world.rideLifts.onTrip,
       flash: (zone) => this.highlights.flashZone(zone),
       pointsAtOther: () => this.tvWatch?.pointing() === true,
     });

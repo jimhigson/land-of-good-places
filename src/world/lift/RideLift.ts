@@ -75,7 +75,40 @@ export interface RideLiftSite {
   readonly topName: string;
   /** Is a world point up where the top door lets her out (the deck it serves), rather than below it? */
   isUp(x: number, y: number, z: number): boolean;
+  /** Is a world point on the stairs between the ground and that deck — neither up nor down? */
+  onStairs(x: number, y: number, z: number): boolean;
+  /**
+   * A point off the lift's middle, drawn, on the side the crowd keeps to at
+   * its doors ({@link RideLift.asideAt}): away from the track. Left out where
+   * none of the crowd rides.
+   */
+  readonly outer?: { readonly x: number; readonly y: number; readonly z: number };
 }
+
+/**
+ * **One of the crowd in the lift** ({@link RideLift.takeGuest}): how far
+ * through her trip she is, and where that puts her. The ride she is on
+ * (`coaster/cruiserRiders.ts`) reads her pose from it every frame.
+ */
+export interface LiftGuest {
+  readonly from: RideLiftStop;
+  readonly to: RideLiftStop;
+  /** Seconds since the car was at her stop: null while it is still coming. */
+  t: number | null;
+  readonly at: Vector3;
+  facing: number;
+  /** How fast she is moving on her own wheels, metres a second. */
+  pace: number;
+  /** She is out at the far door, and the lift has let her go. */
+  done: boolean;
+}
+
+/** Seconds one of the crowd takes from beside the door into the car, or out of it: a stroll. */
+const GUEST_STEP_SECONDS = 1.6;
+/** How far to the side of a door the crowd waits, and is let out: her standing at the door, and one of them, and a little. */
+const ASIDE = 1.6;
+/** …and so how fast she rolls, for her wheels. */
+const GUEST_PACE = (RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT + ASIDE) / GUEST_STEP_SECONDS / 1.3;
 
 const _local = /* @__PURE__ */ new Vector3();
 const _world = /* @__PURE__ */ new Vector3();
@@ -143,6 +176,10 @@ export class RideLift extends Lift<RideLiftStop> {
   /** When, in the call's `coming` seconds, the empty car reached her: null until it has. */
   private carCameAt: number | null = null;
   /** A ride asked of it on her behalf ({@link carry}): where to, and who to tell. */
+  /** One of the crowd it is carrying, or null: it carries one person at a time. */
+  private guest: LiftGuest | null = null;
+  /** Which way across the lift the crowd keeps to: its own +X or −X. */
+  private readonly asideSign: 1 | -1;
   private autopilot: { readonly to: RideLiftStop; readonly done: (arrived: boolean) => void } | null = null;
 
   constructor(physics: Physics, site: RideLiftSite, deps: LiftDeps) {
@@ -172,6 +209,7 @@ export class RideLift extends Lift<RideLiftStop> {
     this.carStop = stops[0]!;
     // The root built above is the one shown.
     this.root = root;
+    this.asideSign = site.outer && root.worldToLocal(_local.set(site.outer.x, site.outer.y, site.outer.z)).x < 0 ? -1 : 1;
     this.model = createRideLift(rise);
     root.add(this.model.root);
     root.updateMatrixWorld(true);
@@ -225,6 +263,92 @@ export class RideLift extends Lift<RideLiftStop> {
     return true;
   }
 
+  // -------------------------------------------------------------- the crowd
+
+  /** Beside stop `index`'s door, where one of the crowd waits for the car and is let out: world, clear of {@link standAt}. */
+  asideAt(index: 0 | 1, into = new Vector3()): Vector3 {
+    return this.toWorld(this.asideSign * ASIDE, this.stops[index]!.y, (index === 1 ? 1 : -1) * (RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT), into);
+  }
+
+  /**
+   * **Takes one of the crowd from beside stop `from`'s door to beside the
+   * other's** — a child in a wheelchair, who never takes the stairs. Null while
+   * it has somebody, or while she is in it or has called it: she comes first.
+   * Whoever asked moves the child to the guest's pose every frame until it is
+   * `done`, or gives her up ({@link dropGuest}).
+   */
+  takeGuest(from: 0 | 1): LiftGuest | null {
+    if (this.guest || this.autopilot || (this.phase !== 'away' && this.phase !== 'waiting')) return null;
+    const guest: LiftGuest = { from: this.stops[from]!, to: this.stops[from === 0 ? 1 : 0]!, t: null, at: this.asideAt(from), facing: this.facingOutAt(from) + Math.PI, pace: 0, done: false };
+    this.guest = guest;
+    return guest;
+  }
+
+  /** Lets go of a guest wherever she has got to: beside the door of the stop the car is nearer. Returns where that is. */
+  dropGuest(guest: LiftGuest): Vector3 {
+    if (this.guest !== guest) return guest.at;
+    this.guest = null;
+    if (guest.t === null) return guest.at;
+    const nearer = Math.abs(guest.to.y - this.carY) < Math.abs(guest.from.y - this.carY) ? guest.to : guest.from; // flat-ok: stop heights in the lift's own frame, up its shaft
+    this.carStop = nearer;
+    this.carY = nearer.y;
+    return this.asideAt(nearer.index, guest.at);
+  }
+
+  /** When, in a guest's own seconds, the car sets off, gets there, and she is out: after the doors' 0.7 s and her roll in. */
+  private guestTimes(guest: LiftGuest): { readonly off: number; readonly there: number; readonly out: number } {
+    const off = LIFT_COMING_SECONDS + GUEST_STEP_SECONDS;
+    const there = off + this.travelSeconds(guest.from, guest.to);
+    return { off, there, out: there + GUEST_STEP_SECONDS };
+  }
+
+  private carryGuest(guest: LiftGuest, dt: number): void {
+    if (guest.t === null) {
+      this.moveCarTowards(guest.from, RIDE_LIFT_CALL_SPEED * dt);
+      if (this.carStop === guest.from && this.carY === guest.from.y) guest.t = 0;
+      return;
+    }
+    guest.t += dt;
+    const { off, there, out } = this.guestTimes(guest);
+    if (guest.t < off) {
+      this.guestStep(guest, guest.from, 1 - smoothstep01((guest.t - LIFT_COMING_SECONDS) / GUEST_STEP_SECONDS), -1);
+      guest.pace = guest.t < LIFT_COMING_SECONDS ? 0 : GUEST_PACE;
+    } else if (guest.t < there) {
+      const seconds = there - off;
+      const t = smoothstep01((guest.t - off - DOORS_SLIDE_SECONDS) / (seconds - 2 * DOORS_SLIDE_SECONDS));
+      this.carY = guest.from.y + (guest.to.y - guest.from.y) * t; // flat-ok: stop heights in the lift's own frame, up its shaft
+      this.toWorld(0, this.carY, 0, guest.at);
+      guest.facing = this.facingOutAt(guest.to.index);
+      guest.pace = 0;
+    } else {
+      this.carStop = guest.to;
+      this.carY = guest.to.y;
+      this.guestStep(guest, guest.to, smoothstep01((guest.t - there) / GUEST_STEP_SECONDS), 1);
+      guest.pace = GUEST_PACE;
+      if (guest.t < out) return;
+      guest.pace = 0;
+      guest.done = true;
+      this.guest = null;
+    }
+  }
+
+  /** A guest `out01` of the way from the car's middle to beside `stop`'s door, bent through the doorway; `way` 1 rolling out, −1 in. */
+  private guestStep(guest: LiftGuest, stop: RideLiftStop, out01: number, way: 1 | -1): void {
+    const out = stop.index === 1 ? 1 : -1;
+    const via = 2 * (1 - out01) * out01;
+    const end = out01 * out01;
+    const x = end * this.asideSign * ASIDE;
+    const z = out * (via * (RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT) + end * (RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT));
+    // Facing along the curve: its own slope there.
+    const dx = 2 * out01 * this.asideSign * ASIDE;
+    const dz = out * 2 * (1 - out01) * (RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT);
+    if (Math.hypot(dx, dz) > 1e-3) {
+      _dir.set(way * dx, 0, way * dz).transformDirection(this.root.matrixWorld);
+      guest.facing = Math.atan2(_dir.x, _dir.z);
+    }
+    this.toWorld(x, stop.y, z, guest.at);
+  }
+
   /** The 'Lift' tap target at each door: a tap walks her there and calls it, as the castle's does. */
   interactZones(): InteractZone[] {
     return this.stops.map((stop) => {
@@ -240,7 +364,7 @@ export class RideLift extends Lift<RideLiftStop> {
         standX: stand.x,
         standY: stand.y,
         standZ: stand.z,
-        actions: () => pressAction('Call the lift', () => this.call(), '\u{1F6D7}'),
+        actions: () => pressAction('Call the lift', () => this.call()),
       };
     });
   }
@@ -251,8 +375,10 @@ export class RideLift extends Lift<RideLiftStop> {
     const player = this.deps.player();
     const here = this.ridingUs() ? null : this.here();
     // Called: the car comes to her, briskly, and only then do the doors open.
+    // Not while it has one of the crowd in it: hers is the next trip.
+    if (this.guest) this.carryGuest(this.guest, dt);
     if (this.phase !== 'coming') this.carCameAt = null;
-    else if (here && this.carCameAt === null) {
+    else if (here && this.carCameAt === null && !this.guest) {
       this.moveCarTowards(here, RIDE_LIFT_CALL_SPEED * dt);
       if (this.carStop === here && this.carY === here.y) this.carCameAt = this.phaseT;
     }
@@ -367,9 +493,20 @@ export class RideLift extends Lift<RideLiftStop> {
       const opensAt = this.travelSeconds(this.from, this.to) - DOORS_SLIDE_SECONDS;
       return index === this.to.index ? smoothstep01((this.phaseT - opensAt) / DOORS_SLIDE_SECONDS) : 0;
     }
+    if (this.guest) return this.guestDoorsAt(this.guest, index);
     if (this.carStop.index !== index) return 0;
     if (this.phase === 'coming') return this.carCameAt === null ? 0 : liftDoorOpenness('coming', this.phaseT - this.carCameAt);
     return this.doorOpenness();
+  }
+
+  /** {@link doorsOpenAt} while it carries one of the crowd: the same beats, on her clock. */
+  private guestDoorsAt(guest: LiftGuest, index: 0 | 1): number {
+    if (guest.t === null) return 0;
+    const { off, there } = this.guestTimes(guest);
+    if (index === guest.from.index) {
+      return guest.t < off ? liftDoorOpenness('coming', guest.t) : 1 - smoothstep01((guest.t - off) / DOORS_SLIDE_SECONDS);
+    }
+    return smoothstep01((guest.t - (there - DOORS_SLIDE_SECONDS)) / DOORS_SLIDE_SECONDS);
   }
 
   // ------------------------------------------------------------ internals

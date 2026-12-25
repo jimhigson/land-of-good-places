@@ -13,6 +13,8 @@
 export interface CruiserService {
   /** The foot of the stairs, world metres: where she walks to, and where she is handed back. */
   readonly foot: { readonly x: number; readonly z: number };
+  /** …and where a child in a wheelchair does instead: beside the bottom door of the entry platform's lift. She never takes the stairs. */
+  readonly liftFoot: { readonly x: number; readonly z: number };
   /** A turn on the ride, or null if the deck has no room for one more to wait. */
   join(): number | null;
   /** True once the ride has walked her back down to the foot — or never had her, and has forgotten the ticket. */
