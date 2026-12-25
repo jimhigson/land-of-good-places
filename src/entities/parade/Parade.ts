@@ -1395,6 +1395,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
   }
 
+  /** Everybody out with her, those waiting in her backpack for room to stand among them: a selfie's pets (`selfie/Selfie.ts`). */
+  get companions(): readonly ParadeMember[] {
+    return this.members;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.unsubscribe();

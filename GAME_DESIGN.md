@@ -1139,7 +1139,9 @@ hers the fountain is empty.
 
 - **RiPika roams the park** — spot it running around; wave and it bursts into
   confetti sparks
-- **Photo mode** — a camera button that snaps you and your toys in a cute frame
+- **Save a selfie** (25 December 2026 — built, #1072) — a photo button at the
+  top left: her face, smiling, with her pets jumping into the picture; save it
+  to the device or skip
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of

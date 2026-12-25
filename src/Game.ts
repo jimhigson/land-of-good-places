@@ -1,4 +1,5 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { OverlayPause } from './core/overlayPause';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -288,6 +289,9 @@ export interface GameOptions {
   readonly arriveByBus?: boolean;
 }
 
+/** Her selfie camera (#1072), fetched the first time she takes one. */
+const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
+
 /**
  * **The item culler, a lazy chunk of its own** (`world/itemCull.ts`): fetched
  * as the game starts rather than carried in the boot set, which
@@ -377,6 +381,8 @@ export class Game {
   private readonly petMenu: PetMenu;
   /** Who has her controls this frame — see {@link controlOwners}. */
   private readonly controls: Controls;
+  /** Where a selfie's flash and photo go. */
+  private readonly selfieHost: HTMLElement;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
   readonly wornFlower: WornFlower;
@@ -985,6 +991,7 @@ export class Game {
       bringOut: (uid) => this.parade.bringOut(uid),
       mayOpen: () => this.petMenuMayOpen(),
     });
+    this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
     // The keyring rack is things in the world, not buttons: a direction chooses
@@ -1000,6 +1007,7 @@ export class Game {
         else this.selection.step(0, 0);
       },
     });
+    this.selfieHost = uiRoot;
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -2159,6 +2167,100 @@ export class Game {
     );
   }
 
+  /**
+   * **Takes a selfie** (#1072): the button at the top left, P, or LB. True if
+   * one is being taken; anything that has her or the screen refuses it, and
+   * nothing happens. The camera itself is `selfie/Selfie.ts`, fetched the first
+   * time.
+   */
+  takeSelfie(): boolean {
+    if (!this.selfieMayStart()) return false;
+    SELFIE.load().then(
+      ({ Selfie }) => {
+        // She may have walked on to a ride while it was fetched.
+        if (!this.selfieMayStart()) return;
+        this.parkMap.close();
+        this.petMenu.close();
+        this.tapNavigator.cancel();
+        this.camera.cancelLook();
+        const selfie = new Selfie({
+          player: this.player,
+          companions: () => this.parade.companions,
+          others: () => this.world.npcs.all.map((child) => child.position),
+          physics: this.world.physics,
+          input: this.input,
+          ui: this.selfieHost,
+          home: () => this.camera.camera,
+          aspect: () => this.engine.aspect,
+          picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
+          skin: () => gameStore.get().player.skinColour,
+          finished: () => {
+            this.selfie = null;
+            this.selfiePause.sync(false);
+            this.cameraOverride = null;
+          },
+        });
+        this.selfie = selfie;
+        this.cameraOverride = selfie.camera;
+      },
+      (error: unknown) => console.error('Land of Good Places: the selfie camera did not load', error),
+    );
+    return true;
+  }
+
+  private selfie: import('./selfie/Selfie').Selfie | null = null;
+  private readonly selfiePause = new OverlayPause();
+
+  private selfieMayStart(): boolean {
+    const { arrival } = this.world.entrance;
+    return !(
+      this.selfie ||
+      this.screenIsBusy() ||
+      this.dressUp ||
+      this.cameraOverride ||
+      this.miniGames.active ||
+      this.transitions.wiping ||
+      this.revealHold.holding ||
+      this.bookGlance.active ||
+      this.shopping.busy ||
+      this.cuteODex.prizeShowing() ||
+      this.treeClimbing.playerClimbing ||
+      this.world.hotel.isNapping ||
+      this.world.reptileHouse.babyCloseup.active ||
+      this.world.keychainShop.viewOpen ||
+      this.world.arcade.clawPlaying ||
+      this.world.rideLifts.onTrip ||
+      (arrival && !arrival.finished)
+    );
+  }
+
+  /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright. */
+  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement {
+    const { renderer } = this.engine;
+    const screen = renderer.getSize(new Vector2());
+    const ratio = renderer.getPixelRatio();
+    const before = this.cameraOverride;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    this.cameraOverride = camera;
+    // The canvas's own pixels only, not its size on the page. The screen is
+    // drawn again before the browser shows anything.
+    renderer.setDrawingBufferSize(width, height, 1);
+    const usual = renderer.toneMappingExposure;
+    renderer.toneMappingExposure = usual * exposure;
+    try {
+      this.sky.setView(skyViewFor(camera, this.camera.forward));
+      this.draw(this.noteView());
+      canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
+    } finally {
+      renderer.toneMappingExposure = usual;
+      renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
+      this.cameraOverride = before;
+    }
+    return canvas;
+  }
+
   /** The pets menu opens whenever its button is there to press and nothing is over the park. */
   private petMenuMayOpen(): boolean {
     return !this.uiOwnsTheScreen() && !this.dressUp && !this.parkMap.focused && !gameStore.get().paused;
@@ -2225,6 +2327,11 @@ export class Game {
           return true;
         },
       },
+      {
+        // The selfie being taken. The press that takes one is the park's: `parkControls`.
+        name: 'selfie',
+        control: () => this.selfie?.control() ?? false,
+      },
       this.parkMap,
       this.petMenu,
       // Every panel made of buttons, her wardrobe among them.
@@ -2261,6 +2368,8 @@ export class Game {
     const padStartOwnedByMiniGame =
       this.miniGames.ownsPadStartAndBack && ((pad?.has('menu') ?? false) || (pad?.has('inventory') ?? false));
     if (padStartOwnedByMiniGame) return;
+    // Not in a curtain game: LB is a button of Keeb-Kerb's own.
+    if (!this.miniGames.active && input.justPressed('photo') && this.takeSelfie()) return;
     if (input.justPressed('inventory')) {
       // Refuses over a shop.
       this.cuteODex.openBook();
@@ -2396,6 +2505,7 @@ export class Game {
       this.miniGames.frozen ||
       // Her controls are the menu's while it is open, so a chip would lie.
       this.petMenu.isOpen ||
+      this.selfie !== null ||
       gameStore.get().paused
     );
   }
@@ -2966,7 +3076,10 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !babyCloseup);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !this.selfie && !babyCloseup);
+    this.hud.setSelfieAvailable(this.selfieMayStart());
+    // Everybody back where the park has them, before it looks (`Selfie.pose`).
+    this.selfie?.unpose();
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
@@ -3004,6 +3117,7 @@ export class Game {
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
+    this.selfiePause.sync(this.selfie !== null);
     const paused = gameStore.get().paused || this.miniGames.frozen;
     this.world.dayNight.setPaused(paused);
 
@@ -3313,6 +3427,12 @@ export class Game {
     // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
     const physicsDt = this.frameContext.dt;
     this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
+
+    if (this.selfie) {
+      this.world.labels.quiet = true;
+      this.selfie.update(tick.dt);
+      this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
+    }
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides

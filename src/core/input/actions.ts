@@ -20,7 +20,7 @@ export type GameAction =
   | 'inventory' // open the Cute-o-dex, where her things are
   | 'map' // the park map: open, then hand the controls to the game, then shut (M on a keyboard, Select on a pad)
   | 'pets' // open and shut the menu of pets in her backpack (B on a keyboard, the right stick pressed in on a pad)
-  | 'photo' // photo mode shutter
+  | 'photo' // takes a selfie (`selfie/Selfie.ts`)
   | 'sprint' // run faster
   | 'zoomIn'
   | 'zoomOut'
@@ -164,7 +164,7 @@ export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   1: 'cancel',
   2: 'interactSecond', // X presses the second chip when two show (Jim, 24 Dec 2026)
   3: 'interact', // Y uses it, as E does (Jim, 24 Dec 2026)
-  4: 'photo', // LB: drops a power in Keeb-Kerb
+  4: 'photo', // LB: takes a selfie; drops a power in Keeb-Kerb
   5: 'menu', // RB: the pause menu / "all done" (was Start, which now opens the Cute-o-dex)
   6: 'zoomOut',
   7: 'zoomIn',
