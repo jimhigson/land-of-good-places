@@ -78,6 +78,9 @@ const BACK_REACH = 2;
 /** How far over a rider's feet the carriage floor under her is looked for from, metres. */
 const RIDER_LOOK_UP = 0.6;
 
+/** How a child sits in a seat a script carries: `ridePose.ts`. */
+type SeatPosture = 'seated' | 'reclined' | 'braced' | 'thrilled';
+
 /** How high a child lifts at the middle of her hop onto a seat or off it (metres): a hop, not a slide. */
 export const SEAT_HOP_LIFT = 0.12;
 
@@ -155,7 +158,9 @@ export class NpcCharacter {
    */
   private scriptedSeated = false;
   /** How she sits in that seat: holding on, or lying in the ginormous slide (`world/slide/roofRiders.ts`). */
-  private scriptedPosture: 'seated' | 'reclined' = 'seated';
+  private scriptedPosture: SeatPosture = 'seated';
+  /** The face a ride has her wearing, or null for her driver's ({@link setScriptedFace}). */
+  private scriptedFace: Expression | null = null;
   private readonly scriptedTurn = new Quaternion();
 
   // --- sitting down (see world/library/storyTime.ts) -------------------------
@@ -396,7 +401,7 @@ export class NpcCharacter {
    * the chute's frame with the recline in it. Posed at once, not at her next
    * update: the slide builds her body from her drawn self as she lies.
    */
-  setScriptedSeat(x: number, y: number, z: number, facing: number, turn: Quaternion, posture: 'seated' | 'reclined' = 'seated'): void {
+  setScriptedSeat(x: number, y: number, z: number, facing: number, turn: Quaternion, posture: SeatPosture = 'seated'): void {
     this.scriptedSeated = true;
     this.scriptedPosture = posture;
     this.scriptedTurn.copy(turn);
@@ -409,7 +414,13 @@ export class NpcCharacter {
     this.avatar.rig.root.quaternion.copy(turn);
   }
 
+  /** The face she wears while scripted, whatever her driver would have her look like: a big ride's drop. Null for her own. */
+  setScriptedFace(face: Expression | null): void {
+    this.scriptedFace = face;
+  }
+
   endScripted(): void {
+    this.scriptedFace = null;
     this.scriptedFlag = false;
     this.scriptedSeated = false;
 
@@ -868,8 +879,9 @@ export class NpcCharacter {
       // it (`roofRiders.ts`), so that turn replaces the pose's `rotation.x`.
       if (this.scriptedFlag && this.scriptedSeated) rig.root.quaternion.copy(this.scriptedTurn);
       else faceOnGround(rig.root, this.facing);
-      if (this.intent.expression !== this.expression) {
-        this.expression = this.intent.expression;
+      const face = this.scriptedFace ?? this.intent.expression;
+      if (face !== this.expression) {
+        this.expression = face;
         this.avatar.setExpression(this.expression);
       }
       return;

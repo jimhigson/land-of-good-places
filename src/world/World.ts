@@ -1097,6 +1097,7 @@ export class World implements GameSystem {
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
     if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
+    if (parkDrawn) for (const ride of this.thrillRides) ride.carryRiders(this.npcs.riders, context.dt);
     // The castle roof's, and the ginormous slide's (`slide/roofRiders.ts`).
     if (parkDrawn) this.building.carryRoofRiders(this.npcs.riders, context.dt);
 
