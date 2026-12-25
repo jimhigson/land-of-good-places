@@ -3,8 +3,8 @@ import { PLATE_LINE } from './dexShelfLayout';
 import { CANVAS_ICON_PX, iconImage, type IconName } from '../core/icons';
 
 /**
- * **The Cute-o-dex shelf's words, painted** — each section's heading, every
- * name plate and every "×2" badge, onto one canvas per section that the 3D
+ * **The Cute-o-dex shelf's words, painted** — each section's heading and
+ * every name plate, onto one canvas per section that the 3D
  * shelf (`DexShelfView`) wears as a texture.
  *
  * Painted at the screen's own pixel density, the same size in CSS pixels as
@@ -13,8 +13,8 @@ import { CANVAS_ICON_PX, iconImage, type IconName } from '../core/icons';
  * root scale (`minTextPx`), the heading's picture at `--lgp-text-lg`. The
  * colours are the ones the DOM shelf had (`.dex-cubby-label` and friends).
  *
- * Only the painted strips are stored — the heading, then each row's plates,
- * then the badges — never the open cubbies between them, so a shelf of a
+ * Only the painted strips are stored — the heading, then each row's plates
+ * — never the open cubbies between them, so a shelf of a
  * hundred things costs a few megabytes of texture rather than a screenful per
  * row.
  */
@@ -30,7 +30,6 @@ export const SHELF_COLOURS = {
   plate: 0xe6bd8c,
   plateInUse: 0xffd3e7,
   ink: 0x4a3a52,
-  badge: 0xff7fb6,
 } as const;
 
 /** `.dex-cubby[data-found='false'] .dex-cubby-label`: a missing thing's plate is faded. */
@@ -42,8 +41,6 @@ export interface PaintCubby {
   readonly id: string;
   readonly found: boolean;
   readonly inUse: boolean;
-  /** How many she has; a badge shows when it is more than one. */
-  readonly count: number;
 }
 
 export interface PaintSection {
@@ -72,8 +69,6 @@ export interface PaintStyle {
 export interface PaintedQuad {
   readonly at: Rect;
   readonly from: Rect;
-  /** Drawn in front of the shelf's face by this much — badges stand over the openings. */
-  readonly lift: number;
 }
 
 export interface PaintedSection {
@@ -143,25 +138,13 @@ export function plateWrapper(style: Pick<PaintStyle, 'unit' | 'family'>): (text:
   };
 }
 
-/** A badge's size: `.dex-badge`, which held "×2" in the plate's words. */
-function badgeSize(ctx: CanvasRenderingContext2D, text: string, unit: number): { w: number; h: number } {
-  const h = Math.round(unit * 1.6);
-  const w = Math.max(unit * 1.7, ctx.measureText(text).width + unit * 0.625 + unit * 0.25);
-  return { w: Math.ceil(w), h };
-}
-
 export function paintSection(layout: LayoutSection, section: PaintSection, style: PaintStyle): PaintedSection {
-  const { unit, dpr } = style;
+  const { dpr } = style;
   const snap = (value: number): number => Math.ceil(value * dpr) / dpr;
   const originX = layout.bookcase.x;
   const width = layout.bookcase.w;
 
-  // Measure first: the canvas is sized once, before anything is painted.
-  const measure = document.createElement('canvas').getContext('2d');
-  if (!measure) throw new Error('2D canvas unavailable — cannot paint the Cute-o-dex shelf.');
-  measure.font = plateFont(style);
-
-  type Job = { at: Rect; from: Rect; lift: number; paint: (ctx: CanvasRenderingContext2D, x: number, y: number) => void };
+  type Job = { at: Rect; from: Rect; paint: (ctx: CanvasRenderingContext2D, x: number, y: number) => void };
   const jobs: Job[] = [];
   let cursor = 0;
 
@@ -170,7 +153,6 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
   jobs.push({
     at: heading,
     from: { x: heading.x - originX, y: cursor, w: heading.w, h: heading.h },
-    lift: 0,
     paint: (ctx, x, y) => paintHeading(ctx, x, y, heading, layout.star, section, style),
   });
   cursor = snap(cursor + heading.h);
@@ -194,42 +176,9 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
     jobs.push({
       at: plate,
       from,
-      lift: 0,
       paint: (ctx, x, y) => paintPlate(ctx, x, y, plate, cubby.lines, found, inUse, style),
     });
   }
-
-  // The badges, along the bottom.
-  let badgeX = 0;
-  let badgeRowHeight = 0;
-  for (const cubby of layout.cubbies) {
-    const data = section.cubbies[cubby.index - (layout.cubbies[0]?.index ?? 0)];
-    if (!data || !data.found || data.count <= 1) continue;
-    const text = `×${data.count}`;
-    const size = badgeSize(measure, text, unit);
-    if (badgeX + size.w > width) {
-      badgeX = 0;
-      cursor = snap(cursor + badgeRowHeight);
-      badgeRowHeight = 0;
-    }
-    // `.dex-badge`: top right of the opening, a quarter in.
-    const inset = Math.round(unit * 0.25 * dpr) / dpr;
-    const at: Rect = {
-      x: cubby.opening.x + cubby.opening.w - inset - size.w,
-      y: cubby.opening.y + inset,
-      w: size.w,
-      h: size.h,
-    };
-    jobs.push({
-      at,
-      from: { x: badgeX, y: cursor, w: size.w, h: size.h },
-      lift: 2,
-      paint: (ctx, x, y) => paintBadge(ctx, x, y, size, text, style),
-    });
-    badgeX = snap(badgeX + size.w + 1);
-    badgeRowHeight = Math.max(badgeRowHeight, size.h);
-  }
-  cursor = snap(cursor + badgeRowHeight);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(width * dpr));
@@ -251,7 +200,7 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
     // The canvas's own size, so a painted pixel maps to exactly one texel.
     width: canvas.width / dpr,
     height: canvas.height / dpr,
-    quads: jobs.map(({ at, from, lift }) => ({ at, from, lift })),
+    quads: jobs.map(({ at, from }) => ({ at, from })),
     plates,
   };
 }
@@ -339,31 +288,6 @@ function paintPlate(
   lines.forEach((words, index) => ctx.fillText(words, x + rect.w / 2, top + line * (index + 0.5)));
   ctx.globalAlpha = 1;
   ctx.letterSpacing = '0px';
-}
-
-function paintBadge(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: { w: number; h: number },
-  text: string,
-  style: PaintStyle,
-): void {
-  const { unit } = style;
-  const border = unit * 0.125;
-  const radius = size.h / 2;
-  ctx.beginPath();
-  ctx.roundRect(x, y, size.w, size.h, radius);
-  ctx.fillStyle = '#fff';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.roundRect(x + border, y + border, size.w - border * 2, size.h - border * 2, radius - border);
-  ctx.fillStyle = css(SHELF_COLOURS.badge);
-  ctx.fill();
-  ctx.font = plateFont(style);
-  ctx.fillStyle = '#fff';
-  ctx.textAlign = 'center';
-  ctx.fillText(text, x + size.w / 2, y + size.h / 2);
 }
 
 /**
