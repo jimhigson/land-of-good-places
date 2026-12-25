@@ -399,6 +399,7 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
   }
   let jumpedAt: { x: number; z: number; height: number; outside: number } | null = null;
   let spot: { x: number; z: number } | null = null;
+  let petsDown: { x: number; z: number }[] = [];
   let carried = 0;
   let seconds = 0;
   let solid: string | null = null;
@@ -420,7 +421,10 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
       balloon!.steerParachuteTo(to.x, to.z);
       tapped = true;
     }
-    if (now.landingSpot) spot = { ...now.landingSpot };
+    if (now.landingSpot) {
+      spot = { ...now.landingSpot };
+      petsDown = now.petLandingSpots;
+    }
     carried = Math.max(carried, now.petsCarried);
     if (!solid && now.heightNow > 0.4 && seconds > 1.2) {
       solid = insideSolid(player.position, 0.9);
@@ -457,10 +461,14 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
   // Her pets: down round her, each on a good spot, and at her heels after.
   const petSpots = [...parade.standing()].map((at) => ({ x: at.x, z: at.z }));
   if (petSpots.length !== pets) faults.push(`${petSpots.length} of ${pets} pet(s) out with her after landing`);
-  for (const pet of petSpots) {
+  if (petsDown.length !== pets) faults.push(`only ${petsDown.length} of ${pets} pet(s) had a spot to come down on`);
+  // Judged where each came down: by now it is already walking to her.
+  for (const pet of petsDown) {
     petLandings += 1;
     const fault = landingFault(pet.x, pet.z, PET_LANDING_ROOM);
     if (fault) faults.push(`a pet landed ${fault}`);
+  }
+  for (const pet of petSpots) {
     const apart = Math.hypot(pet.x - player.position.x, pet.z - player.position.z);
     if (apart > PET_NEAR) faults.push(`a pet landed ${apart.toFixed(1)} m from her`);
   }
