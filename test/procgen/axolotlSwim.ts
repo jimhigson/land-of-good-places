@@ -28,7 +28,7 @@ export interface AxolotlSwimFacts {
   /** Drawn points found inside a solid of the park, with where. */
   readonly inStone: readonly string[];
   readonly probes: number;
-  /** A point in the rim asked the same way: the probe can see the stone. */
+  /** Points walked out through the basin's wall asked the same way: the probe can see the stone. */
   readonly control: boolean;
 }
 
@@ -36,6 +36,7 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
   // Imported here, after this seed's park is built (`parkFacts.ts`'s rule).
   await import('../../scripts/lib/keebKerbPetBody.mts');
   const { FountainAxolotl } = await import('../../src/world/fountainAxolotl.ts');
+  const { ASK_PAST_PEOPLE } = await import('../../src/physics/Physics.ts');
   const { BASIN_FLOOR_TOP, BOWL_RADIUS, FOUNTAIN_RIM_RADIUS, OPEN_WATER_RADIUS, WATER_HEIGHT } = await import('../../src/world/Fountain.ts');
   const { fountain, physics } = world;
   physics.flush();
@@ -43,22 +44,32 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
   const her = new Vector3();
   const stand = (bearing: number, out: number): Vector3 =>
     her.set(Math.sin(bearing) * out, 0, Math.cos(bearing) * out).applyQuaternion(fountain.group.quaternion).add(fountain.centre);
-  const touches = (x: number, y: number, z: number): boolean => {
-    let hit = false;
+  /** What solid a point is on the skin of or inside, if any. A child paddling is not one: they come and go. */
+  const touches = (x: number, y: number, z: number): string | null => {
+    let hit: string | null = null;
     physics.world.intersectionsWithShape(
       { x, y, z },
       { x: 0, y: 0, z: 0, w: 1 },
       new physics.R.Ball(0.005),
-      () => {
-        hit = true;
+      (collider) => {
+        const what = physics.infoOf(collider)?.what ?? 'something unnamed';
+        // The train waits at the world's middle until its first frame, which this park never has.
+        if (what.startsWith('train ')) return true;
+        hit = what;
         return false;
       },
       physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK_PAST_PEOPLE,
     );
     return hit;
   };
   const at = new Vector3();
-  const control = touches(...stand(1, FOUNTAIN_RIM_RADIUS + 0.12).add(at.set(0, 0.9, 0)).toArray());
+  // The basin is solid as drawn, a skin: walk a point out through its wall and it must be met.
+  let control = false;
+  for (let out = OPEN_WATER_RADIUS - 0.3; out < FOUNTAIN_RIM_RADIUS + 0.4; out += 0.01) {
+    stand(1, out);
+    if (touches(her.x, her.y + 0.6, her.z)) control = true;
+  }
 
   const swimmer = new FountainAxolotl(fountain, stand(0, 50));
   world.fountainAxolotl.root.add(swimmer.root);
@@ -87,7 +98,8 @@ export async function swimTheAxolotl(world: World): Promise<AxolotlSwimFacts> {
         at.fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld);
         if (i % PROBE_EVERY === 0) {
           probes += 1;
-          if (touches(at.x, at.y, at.z) && inStone.length < 5) inStone.push(`${swimmer.state} at ${at.toArray().map((v) => v.toFixed(2)).join(', ')}`);
+          const met = touches(at.x, at.y, at.z);
+          if (met && inStone.length < 5) inStone.push(`${met}: ${swimmer.state} at ${at.toArray().map((v) => v.toFixed(2)).join(', ')}`);
         }
         fountain.group.worldToLocal(at);
         const out = Math.hypot(at.x, at.z);

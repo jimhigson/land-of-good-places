@@ -11417,9 +11417,12 @@ const aTapOnTheFountainWadesIn: Invariant = (facts) => {
  * any stone, and it is never wholly under the water either. `axolotlSwim.ts`
  * swims it.
  *
- * Proved red on seed 5 by letting it 0.5 m nearer the rim (`SWIM_OUT + 0.5`:
- * "reaches 4.46 m out, past the open water at 4.10") and, the other way, the
- * bowl (`SWIM_IN - 0.5`).
+ * Proved red on seed 5, 25 Dec 2026, a mutation of `fountainAxolotl.ts` at a time:
+ * - `SWIM_OUT + 0.5`: 4.48 m out, past the open water at 4.04, and in the basin;
+ * - `SWIM_IN - 0.5`: 0.96 m from the middle, into the bowl at 1.35;
+ * - `FLOAT_DEPTH = 0.75`: 0.11 m into the floor, and 0.17 m of it showing;
+ * - and as first built, tipping up to peep whichever way it faced: 4.23 m out,
+ *   its tail over the rim.
  */
 const theAxolotlStaysInTheWater: Invariant = (facts) => {
   const swim = facts.axolotlSwim;

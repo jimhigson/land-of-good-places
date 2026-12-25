@@ -333,6 +333,8 @@ export class FountainAxolotl {
       WATER_HEIGHT - FLOAT_DEPTH + Math.sin(elapsed * 1.7) * 0.03 + this.peep * PEEP_LIFT,
       Math.cos(this.bearing) * this.out,
     );
-    root.rotation.set(-this.peep * PEEP_TIP, this.facing, 0, 'YXZ');
+    // Only as far as it is facing out: tipped up side-on, its tail would lean out over the rim.
+    const outward = Math.max(0, Math.cos(this.facing - this.bearing));
+    root.rotation.set(-this.peep * outward * PEEP_TIP, this.facing, 0, 'YXZ');
   }
 }
