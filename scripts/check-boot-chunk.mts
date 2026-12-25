@@ -59,6 +59,8 @@ const BOOT_DYNAMIC = ['src/main.ts', 'src/Game.ts', 'src/world/parkPlan.ts', 'sr
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // Her selfie camera — the first time she takes one (`Game.takeSelfie`).
+  'src/selfie/Selfie.ts',
   // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
   'src/art/models/petClothesKit.ts',
   'src/art/assets/petClothesGlb.ts',

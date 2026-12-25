@@ -416,6 +416,7 @@ export class MiniGameHost {
       renderer: this.engine.renderer,
       touch: this.touch,
       overlay: this.overlay.content,
+      leave: () => this.overlay.requestQuit(),
       finish: (result) => {
         // First result wins: a game that calls finish twice (a race that ends
         // as the player also quits, say) must not fire two exits.
@@ -464,9 +465,12 @@ export class MiniGameHost {
     // The one place B means "leave": not for a game that owns the pad's B
     // (its pause menu quits instead), where a cancel the pad's B is holding is
     // the game's. The keyboard's cancel and the ✕ leave every game.
-    const padBack = game.ownsPadStartAndBack === true && (this.input.gamepadFrame?.held.has('cancel') ?? false);
+    // Escape leaves too: it is the key a child presses to get out.
+    const held = game.ownsPadStartAndBack === true ? this.input.gamepadFrame?.held : undefined;
     const quit =
-      (this.input.justPressed('cancel') && !padBack) || this.overlay.takeQuitRequest();
+      (this.input.justPressed('cancel') && !held?.has('cancel')) ||
+      (this.input.justPressed('menu') && !held?.has('menu')) ||
+      this.overlay.takeQuitRequest();
 
     const input: MiniGameInput = {
       hold,

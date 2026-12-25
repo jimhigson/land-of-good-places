@@ -137,7 +137,7 @@ const DESTINATION_RADIUS = 1.8;
  * tighter than `WAYPOINT_RADIUS`, as a pet goes to every one (`petRoute.ts`).
  * Turning in from 0.7 m walked children into the end of the wall they were
  * going round, at the foot of park 1's railway bridge, (-64.7, 45.2), and every
- * plan from there went the same way: 7 trips of 40 ended there (#1090).
+ * plan from there went the same way: 6 trips of 40 ended there (25 Dec 2026).
  */
 const SHARP_CORNER_RADIUS = 0.3;
 

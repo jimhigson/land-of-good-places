@@ -252,7 +252,6 @@ export class FacePaintStall implements GameSystem {
       onClose: () => this.closePanel(),
     });
     this.hint = buildHint(uiRoot);
-    window.addEventListener('keydown', this.onKeyDown);
   }
 
   /** True while the picker or the painting moment owns the screen. Mirrors `Shopping.uiOpen`. */
@@ -304,7 +303,7 @@ export class FacePaintStall implements GameSystem {
   }
 
   update(context: FrameContext): void {
-    const { elapsed, input } = context;
+    const { elapsed } = context;
     this.frameElapsed = elapsed;
 
     // A gentle idle sway on the painter, whether or not anyone is nearby —
@@ -326,11 +325,6 @@ export class FacePaintStall implements GameSystem {
     const busy = this.uiOpen;
 
     setHintVisible(this.hint, inRange && !busy);
-
-    if (panel.isOpen) {
-      if (input.justPressed('menu') || input.justPressed('cancel')) this.closePanel();
-      return;
-    }
 
     // The press itself is not read here any more. It arrives through this
     // stall's own chip action (issue #122): a `Math.hypot(...) <= REACH` test
@@ -365,7 +359,6 @@ export class FacePaintStall implements GameSystem {
   }
 
   dispose(): void {
-    window.removeEventListener('keydown', this.onKeyDown);
     this.panel?.dispose();
     this.hint?.remove();
     disposeGroup(this.group);
@@ -373,22 +366,6 @@ export class FacePaintStall implements GameSystem {
   }
 
   // -------------------------------------------------------------- internals
-
-  /**
-   * Keys for the open picker.
-   *
-   * A DOM listener rather than the `InputSystem`, for the same reason
-   * `Shopping` uses one: the panel wants the *keys* (which design, which
-   * direction), not the game's action vocabulary. It only ever acts while the
-   * picker is open, so ordinary play is untouched. `FacePaintPanel.handleKey`
-   * was written for this and had nothing calling it.
-   */
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
-    const panel = this.panel;
-    if (!panel?.isOpen) return;
-    if (panel.handleKey(event.code)) event.preventDefault();
-  };
 
   private openPanel(): void {
     const current = gameStore.get().player.facePaint;

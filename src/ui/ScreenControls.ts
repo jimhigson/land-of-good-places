@@ -41,18 +41,20 @@ export class ScreenControls {
   private readonly hopGlyph: HTMLElement | null = null;
   private readonly hopLabel: HTMLElement | null = null;
   /**
-   * Top right, touch only, while she is on the Sky Cruiser: "End ride". It
+   * Top right, for a finger or a mouse, while she is on a ride that can be
+   * left ({@link setRideEndVisible}): "End ride". Escape and B do it too. It
    * presses `cancel`, so it is the same press as Escape and B, and `Game.tick`
    * is the one reader that ends the ride (Jim, 17 Dec 2026: "on mobile there
    * should be an end ride button in the top-right").
    */
-  private readonly rideEnd: HTMLButtonElement | null = null;
+  private readonly rideEnd: HTMLButtonElement;
   private rideEndVisible = false;
 
   private jetpackAvailable = false;
   private parachuteAvailable = false;
 
   private readonly input: InputSystem;
+  private readonly touch = isTouchDevice();
 
   constructor(container: HTMLElement, input: InputSystem) {
     this.input = input;
@@ -61,7 +63,7 @@ export class ScreenControls {
 
     // Touch only — see the header. Held, not tapped, so it can also carry the
     // jet pack's hold-to-fly: see the class doc comment.
-    if (isTouchDevice()) {
+    if (this.touch) {
       const hop = this.button('screen-btn screen-btn--hop', 'hop', 'Hop');
       const hopLabel = label('hop');
       hop.append(hopLabel);
@@ -69,21 +71,25 @@ export class ScreenControls {
       this.hop = hop;
       this.hopGlyph = hop.querySelector<HTMLElement>('.screen-glyph');
       this.hopLabel = hopLabel;
-
-      const rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'tap');
-      rideEnd.append(label('End ride'));
-      rideEnd.hidden = true;
-      container.append(rideEnd);
-      this.rideEnd = rideEnd;
     }
+
+    this.rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'tap');
+    this.rideEnd.append(label('End ride'));
+    this.rideEnd.hidden = true;
+    container.append(this.rideEnd);
 
     container.append(this.root);
   }
 
-  /** Shows the end-ride button: true while she is riding the Sky Cruiser. */
-  setRideEndVisible(visible: boolean): void {
+  /**
+   * Whether she is on a ride she can leave (`Game.endableRide`). The button
+   * shows for a finger, or while a mouse is what she is using; a keyboard and a
+   * controller have Escape and B.
+   */
+  setRideEndVisible(leavable: boolean): void {
+    const visible = leavable && (this.touch || this.input.mouseInUse);
     // Called every frame (`Game.updateHud`): written only when it changes.
-    if (visible === this.rideEndVisible || !this.rideEnd) return;
+    if (visible === this.rideEndVisible) return;
     this.rideEndVisible = visible;
     this.rideEnd.hidden = !visible;
     if (!visible) delete this.rideEnd.dataset.pressed;
@@ -136,7 +142,7 @@ export class ScreenControls {
 
   dispose(): void {
     this.input.clearVirtualHolds();
-    this.rideEnd?.remove();
+    this.rideEnd.remove();
     for (const button of this.buttons) button.replaceWith(button.cloneNode(true));
     this.root.remove();
   }

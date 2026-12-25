@@ -43,6 +43,7 @@ import {
   SWAY,
   SWAY_RATE,
   addCubbyLights,
+  HULL_LINE,
   buildCubbyThing,
   disposeCubbyThing,
   hashPhase,
@@ -50,6 +51,7 @@ import {
   silhouette,
   type CubbyThing,
 } from './dexCubby';
+import { BEHIND_HULLS, inkHullMaterial, setHullLine } from './inkHull';
 import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
 import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
 import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
@@ -235,6 +237,8 @@ export class DexShelfView {
   /** One flat shadow colour for every silhouette; shared, so `disposeTree` leaves it. */
   private readonly shadow = markShared(new MeshBasicMaterial({ color: SHADOW_COLOUR }));
   private readonly disguise = (root: Object3D): void => silhouette(root, this.shadow);
+  /** The ink line round everything she has found, in place of its own edges. */
+  private readonly ink = inkHullMaterial();
   private readonly highlightMaterial: MeshBasicMaterial;
   /** The rim's: the same sweeping strip, flat on the front. */
   private readonly rimMaterial: MeshBasicMaterial;
@@ -481,6 +485,7 @@ export class DexShelfView {
     this.sparks.dispose();
     this.woodMaterial.dispose();
     this.shadow.dispose();
+    this.ink.dispose();
     this.instrument?.magenta.dispose();
     this.instrument?.flat.dispose();
     this.renderer.dispose();
@@ -566,6 +571,7 @@ export class DexShelfView {
     // The camera: square on to the front, one world unit a CSS pixel there.
     this.camera.position.set(this.width / 2, -(scrollTop + this.height / 2), this.cameraDistance());
     this.camera.updateMatrixWorld();
+    setHullLine(this.ink, HULL_LINE * this.layout.opening, this.height);
 
     // Only what is in view (and a cubby's height either side, for the
     // perspective at the edges) is drawn at all.
@@ -592,7 +598,7 @@ export class DexShelfView {
       // loading): the empty cubby is drawn, and the thing arrives in it later.
       let placed = this.placed.get(cubby.modelKey);
       if (placed === undefined && builds < BUILDS_PER_FRAME) {
-        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? null : this.disguise);
+        const built = buildCubbyThing(cubby.spec.thing, cubby.spec.found ? this.ink : this.disguise);
         if (built !== 'wait') {
           builds += 1;
           placed = built ? { ...built, hop: 0, phase: hashPhase(cubby.modelKey), shell: undefined } : null;
@@ -893,6 +899,7 @@ export class DexShelfView {
 
     const faceMesh = new Mesh(face.geometry(), this.woodMaterial);
     const insideMesh = new Mesh(inside.geometry(), this.woodMaterial);
+    faceMesh.renderOrder = insideMesh.renderOrder = BEHIND_HULLS;
 
     // The words: the heading and the plates, painted.
     const painted = this.paint(laid, spec);
@@ -966,7 +973,7 @@ export class DexShelfView {
         slot.shell.visible = false;
       }
     }
-    disposeCubbyThing(placed.handle);
+    disposeCubbyThing(placed);
   }
 
   // -------------------------------------------------------------- input
