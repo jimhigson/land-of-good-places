@@ -1,6 +1,7 @@
-# HANDOFF dex-hints (issue #1066), branch feat/dex-hints
+# HANDOFF dex-hints (issue #1066)
 
-1. Repeats show nothing: `store.collect` tells `onCollect` only for a new id; the ×N badge, "Another one!" and
-   "Eaten 3!" are gone. Proved by test/store/collect-repeat.test.ts and check:book-reader section 12.
-   check:book-reader section 6 was red on main since #1051 (a click now brings a book up front): fixed here.
-2. Hints: in progress.
+1. Repeats show nothing: merged as #1074. Proved by test/store/collect-repeat.test.ts and check:book-reader section 12.
+2. Hints (branch feat/dex-hints-2): `hint` is a required field on `ShopItem`, `LibraryBook`, `Secret` and `FLOWER_HINT`.
+   `CuteODex.view` brings up an unfound thing too; `DexReveal` greys it with `GreyedOut` (dexCubby.ts), whose shaders
+   compile as the book opens. Proved by test/ui/dexHints.test.ts, check:brevity and check:book-reader section 13.
+   Deep link: `/cute-o-dex?show=pet.kitten`.

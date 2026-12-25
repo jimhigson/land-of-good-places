@@ -114,6 +114,15 @@
  *    ice cream collected once brings up its card; collected three more times it
  *    brings up none, and nothing but the heading and the name plates is
  *    painted on its shelf (no "x2").
+ * 13. **Something she has not found comes up grey, with its hint** (Jim, 25 Dec
+ *    2026). A real click on an unfound space, and each use key, brings the
+ *    thing up greyed out: every pixel read back off the reveal's canvas is near
+ *    grey, its name still "???", its own hint over it
+ *    at the TEXT RULE's size and on the screen, and nothing to use; a press
+ *    puts it back. CONTROL: a found thing up front reads as coloured to the
+ *    same instrument, and shows no hint. Then every unfound space in turn:
+ *    each shows its own hint and links no shader program (they are compiled as
+ *    the book opens).
  *
  * It does **not** judge whether the pictures look right — a model can cover
  * the picture and still be the wrong model, badly framed. That is visual QA,
@@ -136,6 +145,7 @@ import {
 } from '../src/world/library/reader/pageGeometry.ts';
 import { READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { PALETTE } from '../src/core/palette.ts';
+import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
@@ -393,6 +403,20 @@ async function sendRevealsHome(page: Page, settleMs = 1500, limitMs = 60_000): P
     await page.waitForTimeout(100);
   }
   return shown;
+}
+
+/** What section 13 reads of the thing up front. */
+interface UpFront {
+  readonly phase: string;
+  readonly name: string;
+  readonly hint: string | null;
+  readonly usable: boolean;
+  readonly onScreen: boolean;
+  readonly fontPx: number;
+  readonly rootPx: number;
+  /** How many solid pixels it drew, and the share of them with any real colour. */
+  readonly drawn: number;
+  readonly coloured: number;
 }
 
 async function openPrizes(page: Page): Promise<string[]> {
@@ -1885,6 +1909,134 @@ try {
     assert(firstTime.length === 1 && firstTime[0] === 'Minty Moon', 'CONTROL: the first Minty Moon brings up its card', `shown: ${JSON.stringify(firstTime)}`);
     assert(iceCream.eaten === 4 && nextTimes.length === 0, 'three more bring up no card', `eaten ${iceCream.eaten}; shown: ${JSON.stringify(nextTimes)}`);
     assert(iceCream.extras === 0, 'and no badge is painted on the shelf', `${iceCream.extras} thing(s) painted besides the heading and the plates`);
+
+    // 13. Something she has not found comes up grey, with its hint over it.
+    said.push('\nsomething not found yet:');
+    const upFront = (): Promise<UpFront> =>
+      shelfPage.evaluate(async () => {
+        const dex = (window as unknown as { game: any }).game.cuteODex;
+        const reveal = dex.reveal;
+        // Drawn and read in one go: the canvas does not keep its picture.
+        reveal.draw(performance.now() / 1000, 0);
+        const gl = reveal.renderer.getContext() as WebGL2RenderingContext;
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+        const pixels = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let drawn = 0;
+        let coloured = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3]! < 250) continue;
+          drawn += 1;
+          const [r, g, b] = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!];
+          if (Math.max(r, g, b) - Math.min(r, g, b) > 40) coloured += 1;
+        }
+        const clue = document.querySelector<HTMLElement>('.dex-reveal-clue')!;
+        const box = clue.getBoundingClientRect();
+        return {
+          phase: document.querySelector<HTMLElement>('.dex-reveal')!.dataset.phase ?? '',
+          name: document.querySelector('.dex-reveal-name')!.textContent ?? '',
+          hint: clue.hidden ? null : clue.textContent,
+          usable: !document.querySelector<HTMLElement>('.dex-reveal-use')!.hidden,
+          onScreen: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          fontPx: Number.parseFloat(getComputedStyle(clue).fontSize),
+          rootPx: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+          drawn,
+          coloured: drawn > 0 ? coloured / drawn : Number.NaN,
+        };
+      });
+    const phaseIs = (phase: string): Promise<boolean> =>
+      shelfPage
+        .waitForFunction((want) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === want, phase, { timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false);
+    /** Past the pop and `DexReveal`'s arming time. */
+    const settled = (): Promise<void> => shelfPage.waitForTimeout(600);
+    const clickSpace = async (id: string): Promise<void> => {
+      await shelfPage.evaluate((which) => (window as unknown as { game: any }).game.cuteODex.shelfProbe().scrollTo(which), id);
+      await nextFrames(shelfPage);
+      const at = await shelfPage.evaluate((which) => (window as unknown as { game: any }).game.cuteODex.shelfProbe().openingRect(which) as ScreenRect | null, id);
+      if (!at) throw new Error(`check:book-reader: ${id} has no space on the shelf`);
+      await shelfPage.mouse.click(at.x + at.w / 2, at.y + at.h / 2);
+    };
+    const wanted = shopItem('pet.kitten');
+    if (!wanted) throw new Error("check:book-reader: 'pet.kitten' is not in the catalogue");
+    await clickSpace('ice.minty');
+    await phaseIs('big');
+    await settled();
+    const control = await upFront();
+    assert(
+      control.phase === 'big' && control.name === 'Minty Moon' && control.hint === null && control.coloured > 0.3,
+      'CONTROL: a found thing comes up in colour, with no hint',
+      `"${control.name}", ${control.phase}, hint ${JSON.stringify(control.hint)}, ${(control.coloured * 100).toFixed(1)}% of ${control.drawn} pixels coloured`,
+    );
+    await shelfPage.mouse.click(5, 5);
+    await phaseIs('off');
+    await clickSpace(wanted.id);
+    const rose = await phaseIs('big');
+    await settled();
+    const mystery = await upFront();
+    await shelfPage.screenshot({ path: `${SHOTS}/cute-o-dex-not-found.png` });
+    assert(
+      rose && mystery.name === '???' && mystery.hint === wanted.hint && !mystery.usable,
+      'a click on an unfound space brings it up, still "???", with its own hint and nothing to use',
+      `phase ${mystery.phase}, "${mystery.name}", hint ${JSON.stringify(mystery.hint)}, use button ${mystery.usable ? 'SHOWN' : 'hidden'}`,
+    );
+    assert(
+      mystery.drawn > 1000 && mystery.coloured < 0.01,
+      'and it is greyed out',
+      `${(mystery.coloured * 100).toFixed(1)}% of ${mystery.drawn} pixels coloured`,
+    );
+    assert(
+      mystery.onScreen && mystery.fontPx >= mystery.rootPx,
+      'and its hint is on the screen and big enough to read',
+      `${mystery.fontPx} px against the ${mystery.rootPx} px minimum; on screen ${mystery.onScreen}`,
+    );
+    await shelfPage.mouse.click(5, 5);
+    assert(await phaseIs('off'), 'a press puts it back', 'back on the shelf');
+    for (const key of ['KeyE', 'Enter', 'Space']) {
+      await nextFrames(shelfPage);
+      await shelfPage.keyboard.down(key);
+      const up = await phaseIs('big');
+      await shelfPage.keyboard.up(key);
+      await settled();
+      await shelfPage.keyboard.press('Escape');
+      const down = await phaseIs('off');
+      const open = await shelfPage.evaluate(() => (window as unknown as { game: any }).game.cuteODex.isOpen as boolean);
+      assert(up && down && open, `${key} brings it up, and Escape puts it back with the book still open`, `up ${up}, back ${down}, book open ${open}`);
+      await nextFrames(shelfPage);
+    }
+    // Every other unfound space, through the same door a click takes.
+    const all = await shelfPage.evaluate(async () => {
+      const dex = (window as unknown as { game: any }).game.cuteODex;
+      const { dexEntries } = await import('/src/ui/CuteODex.ts');
+      const hints = new Map((dexEntries() as { id: string; hint: string }[]).map((entry) => [entry.id, entry.hint]));
+      const { gameStore } = await import('/src/state/index.ts');
+      const programs = dex.reveal.renderer.info.programs as { cacheKey: string }[];
+      const known = new Set(programs.map((program) => program.cacheKey));
+      const wrong: string[] = [];
+      const linked: string[] = [];
+      let shown = 0;
+      for (const [id, hint] of hints) {
+        if (gameStore.get().collection[id]?.discovered) continue;
+        dex.view(id);
+        for (let i = 0; i < 300 && dex.reveal.model === 'wait'; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+        dex.reveal.draw(performance.now() / 1000, 0);
+        const said = document.querySelector<HTMLElement>('.dex-reveal-clue');
+        if (!said || said.hidden || said.textContent !== hint || !hint) wrong.push(id);
+        for (const program of dex.reveal.renderer.info.programs as { cacheKey: string }[]) {
+          if (known.has(program.cacheKey)) continue;
+          known.add(program.cacheKey);
+          linked.push(id);
+        }
+        shown += 1;
+        dex.reveal.cancel();
+        dex.viewingId = null;
+        dex.heldId = null;
+      }
+      return { shown, wrong, linked };
+    });
+    assert(all.shown > 60 && all.wrong.length === 0, 'every unfound space shows its own hint', `${all.shown} spaces; wrong: ${JSON.stringify(all.wrong)}`);
+    assert(all.linked.length === 0, 'and none links a shader program as it comes up', `linked by: ${JSON.stringify(all.linked)}`);
   } finally {
     await shelfContext.close();
   }

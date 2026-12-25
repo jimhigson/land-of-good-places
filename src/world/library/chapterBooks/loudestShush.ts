@@ -39,6 +39,7 @@ export const loudestShush: LibraryBook = {
   id: 'loudestShush',
   kind: 'chapter',
   title: 'The Loudest Shush',
+  hint: "The big readers' shelf has a very noisy story.",
   // Coral, the shelf's only red. Every book wears a colour of its own
   // (test/library/chapter-books.test.ts, case 4); the evening violet
   // `trampolinePad` is Catch That Chicken!'s.

@@ -32,6 +32,7 @@ const { FIXTURES } = vi.hoisted(() => {
     id,
     kind: 'chapter' as const,
     title,
+    hint: 'A fixture.',
     cover: 'markerSky' as const,
     titlePicture: { cast: [{ model: 'biscuit' as const }], sky: 'skyDayBottom' as const },
     pages: Array.from({ length: 8 }, (_, index) =>
@@ -63,7 +64,7 @@ describe('Big reader', () => {
   it('is a Cute-o-dex secret with the words the brief gave it', () => {
     const row = SECRETS.find((secret) => secret.id === BIG_READER_SECRET_ID);
     expect(row, `SECRETS has no '${BIG_READER_SECRET_ID}' row — discoverSecret would silently do nothing`).toBeDefined();
-    expect(row).toEqual({ id: 'secret.bigReader', name: 'Big reader', icon: 'books', done: 'You read every chapter book!' });
+    expect(row).toEqual({ id: 'secret.bigReader', name: 'Big reader', icon: 'books', done: 'You read every chapter book!', hint: 'One Library shelf is for very good readers.' });
   });
 
   it('reads three fixture chapter books after the twelve picture books (the mock took)', () => {

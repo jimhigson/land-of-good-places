@@ -59,7 +59,7 @@ import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { parkInterests, type Interest } from './entities/parade/interests';
 import { terrainHeight } from './world/terrain';
-import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
+import { catalogueThing, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
@@ -732,10 +732,7 @@ export class Game {
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until
-    // she is there, no marker — the pet is the mark. Not a sprint: the first
-    // sprint of a save earns the "Dust cloud" secret, whose reveal and
-    // Cute-o-dex would stop the catch half-way and hand her a secret she did
-    // not find herself.
+    // she is there, no marker — the pet is the mark. Not a sprint.
     const catchRun: CatchRun = {
       start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),
@@ -1112,6 +1109,8 @@ export class Game {
     // would link programs the park's warm-up never did. Made here instead,
     // behind the same covers, after the park's own warm-up.
     queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
+    // And every child's face on the map, for the same reason.
+    queuePictureWarm(this.parkMap.faceJobs());
     let iconsMade = 0;
     this.revealHold.setWork({
       get pending() {

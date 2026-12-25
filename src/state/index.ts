@@ -2,6 +2,7 @@ export {
   gameStore,
   FLOWER_COLOURS,
   FLOWER_HEX,
+  FLOWER_HINT,
   FLOWER_ICON,
   isEdible,
   opensWhenBought,

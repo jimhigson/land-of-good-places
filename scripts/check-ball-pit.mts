@@ -44,10 +44,12 @@
  * 3. **Strays go home onto a heap still moving, and it stays a heap.** With
  *    her {@link AWAY_FROM_PIT} m off, every ball in the bowl is set moving at
  *    up to {@link STIR} m/s, as a child of the crowd wading through it does,
- *    and {@link STRAYS} are put over the wall on the lawn. In the
- *    {@link SETTLE_FOR} s after, the strays must all be home, no ball may go
- *    {@link SUNK} m into the floor, and none may go faster than
- *    {@link STIR_TOP} m/s. On park 4 a pile put to sleep mid-tumble as the
+ *    and a child's kick is made in it; {@link STRAYS_AFTER} s later
+ *    {@link STRAYS} are put over the wall on the lawn, and
+ *    {@link WOKEN_AFTER} s after that every ball is woken, as a child wading
+ *    in wakes them. In the {@link SETTLE_FOR} s after, the strays must all be
+ *    home, no ball may go {@link SUNK} m into the floor, and none may go
+ *    faster than the kick sent one. On park 4 a pile put to sleep mid-tumble as the
  *    strays came home woke 0.4 s later into a blast: 558 balls through the
  *    floor, at up to 26 m/s, while Eleri rode the slide (`BallPit.bringHome`).
  *
@@ -61,9 +63,16 @@
  *    `ball-pit-kick`, labelled "Kick balls", ranked under every zone you act
  *    on (`selectRank` below 0, as flowers and signs: a door, a ride, a stall
  *    or a person she stands at wins the button), and pressing it must kick
- *    that one ball and no other: it rises {@link ROSE} m and comes down at
+ *    that one ball and no other (the crowd is held still, or a child running
+ *    into the pit kicks too): it rises {@link ROSE} m and comes down at
  *    least {@link STRAY_FAR} m from where it lay, and her leg swings. Red on
  *    the kick as it was before, which was offered only in the pit.
+ *
+ * **The crowd is held still**, and part 3 does by hand what its children did
+ * by chance. Proved red on park 5, 25 Dec 2026, each a line of `BallPit.ts`:
+ * `bringHome(true)` (the pile slept mid-tumble) reds 3; `inFront` false
+ * outside the wall's foot reds 4; no `half` on a kick's width reds 2; a kick
+ * at a third of its speed reds 1 and 4.
  *
  * Every number it measured is printed, and it exits 1 on any failure.
  */
@@ -128,10 +137,16 @@ const STRAY_OUT = 3;
 const STRAY_BEHIND = 1;
 /** How far from where it lay part 4's stray must come down, metres: one not kicked rolled 2.56 m down the lawn on park 2, one kicked came down 10.15 m. */
 const STRAY_FAR = 5;
+/** How far ahead of part 4's stray must be open air, metres: past the furthest one came down, 10.27 m (park 6), and up to how high: one kicked tops out 3.5 m up. */
+const STRAY_CLEAR = 11;
+const STRAY_TOP = 4;
 /** How fast the heap is set moving in part 3, at most, m/s: a child wading through it. */
 const STIR = 2.5;
 /** How many balls part 3 puts over the wall. */
 const STRAYS = 5;
+/** How long after a child's kick they go over, the kicked balls still coming down, and how long after that every ball is woken, seconds. */
+const STRAYS_AFTER = 1;
+const WOKEN_AFTER = 0.4;
 /** How long part 3 watches, seconds. */
 const SETTLE_FOR = 4;
 /**
@@ -142,8 +157,6 @@ const SETTLE_FOR = 4;
  * pile slept mid-tumble put one 1280 mm in (parks 2 and 4).
  */
 const SUNK = BALL_RADIUS;
-/** The fastest a ball of a stirred heap may go, m/s: four times the stir. */
-const STIR_TOP = 4 * STIR;
 
 const seed = process.env['LGP_SEED'] ?? '(default)';
 const { world, scene } = quietly(() => buildHeadlessPark());
@@ -162,6 +175,12 @@ function frame(): void {
   world.update(context as never);
   world.physics.step(DT);
 }
+
+// **The crowd stands still.** Its children run into the pit and kick as she does
+// (`ballPitPlay.ts`), up to 140 balls a kick, and one of theirs during a part
+// here was counted as hers: which parks went red turned on where the crowd had
+// wandered to by then, so any change to the park moved it (25 Dec 2026).
+world.npcs.update = (): void => {};
 
 const pit = world.building.ballPit;
 pit.group.updateWorldMatrix(true, false);
@@ -357,7 +376,7 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of he
   player.teleport(middle.x + away.x, middle.z + away.z, 0);
   for (let t = 0; t < 0.5; t += DT) frame();
   const her = player.position.clone().applyMatrix4(toLocal);
-  const bodies = (pit as unknown as { bodies: { translation(): { x: number; y: number; z: number }; setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void; linvel(): { x: number; y: number; z: number } }[] }).bodies;
+  const bodies = (pit as unknown as { bodies: { translation(): { x: number; y: number; z: number }; setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void; wakeUp(): void; linvel(): { x: number; y: number; z: number } }[] }).bodies;
   // Deterministic, so a red run is the same red run.
   const r = (k: number): number => (((Math.sin(k * 12.9898) * 43758.5453) % 1) + 1) % 1;
   const v = new Vector3();
@@ -365,6 +384,14 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of he
     v.set(r(i * 3) * 2 - 1, r(i * 3 + 1) * 0.5, r(i * 3 + 2) * 2 - 1).normalize().multiplyScalar(STIR * r(i + 0.5)).applyQuaternion(pitTurn); // flat-ok: a velocity in the pit's own frame, turned onto the sphere
     bodies[i]!.setLinvel(v, true);
   }
+  // A child of the crowd kicks in the pit, as `ballPitPlay.ts` has her: a heap
+  // only stirred, then stopped, does not blow apart; one just kicked does.
+  const child = new Vector3(-3, floorY, 0).applyMatrix4(toWorld);
+  const childKicked = pit.kick(child, new Vector3(1, 0, 0).applyQuaternion(pitTurn)); // flat-ok: a direction in the pit's own frame, turned onto the sphere
+  if (childKicked < FLEW) failures.push(`the kick that sets part 3's heap tumbling moved ${childKicked} balls: nothing was tumbling`);
+  // Nothing after the kick gives a ball more speed than it had: falling, it only gets back what it went up with.
+  const kickTop = Math.max(...bodies.map((body) => Math.hypot(body.linvel().x, body.linvel().y, body.linvel().z)));
+  for (let t = 0; t < STRAYS_AFTER; t += DT) frame();
   const laid = lay();
   const tops = laid.map((p, i) => [p.y, i] as const).sort((a, b) => b[0] - a[0]).slice(0, STRAYS);
   tops.forEach(([, i], k) => {
@@ -376,7 +403,14 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of he
   let sunkBall = -1;
   let fastest = 0;
   let homeAt = Number.NaN;
+  let woken = false;
   for (let t = 0; t < SETTLE_FOR; t += DT) {
+    // As a child wading in wakes them. A heap stopped mid-tumble lies still
+    // until something does, and only then blows apart.
+    if (!woken && t >= WOKEN_AFTER) {
+      for (const body of bodies) body.wakeUp();
+      woken = true;
+    }
     frame();
     const now = lay();
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
@@ -391,14 +425,26 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of he
     if (Number.isNaN(homeAt) && pit.ballsAway === 0) homeAt = t;
   }
   console.log(
-    `3. her ${Math.hypot(her.x, her.z).toFixed(0)} m from the middle, the heap set moving at up to ${STIR} m/s and ${STRAYS} balls put over the wall: ` +
+    `3. her ${Math.hypot(her.x, her.z).toFixed(0)} m from the middle, the heap set moving at up to ${STIR} m/s, ${childKicked} balls of it kicked, and ${STRAYS_AFTER} s later ${STRAYS} balls put over the wall: ` +
       `${Number.isNaN(homeAt) ? `${pit.ballsAway} still out` : `all home ${homeAt.toFixed(2)} s on`}; in ${SETTLE_FOR} s the deepest a ball went into the floor was ${(sunk * 1000).toFixed(0)} mm ` +
-      `(ball ${sunkBall}; ${(SUNK * 1000).toFixed(0)} mm may), the fastest ${fastest.toFixed(1)} m/s (${STIR_TOP} may), ${pit.ballsAwake} awake at the end`,
+      `(ball ${sunkBall}; ${(SUNK * 1000).toFixed(0)} mm may), the fastest ${fastest.toFixed(1)} m/s (${kickTop.toFixed(1)}, the fastest the kick sent one, may), ${pit.ballsAwake} awake at the end`,
   );
   if (Math.hypot(her.x, her.z) < 30) failures.push(`she stood ${Math.hypot(her.x, her.z).toFixed(1)} m from the middle for part 3, where strays do not go home: nothing was measured`);
   if (!Number.isFinite(homeAt)) failures.push(`${pit.ballsAway} balls put over the wall were still out ${SETTLE_FOR} s later, with her ${AWAY_FROM_PIT} m off`);
   if (sunk > SUNK) failures.push(`a stirred heap, its strays brought home, put ball ${sunkBall} ${(sunk * 1000).toFixed(0)} mm into the floor: the heap was stopped mid-tumble and blew apart`);
-  if (fastest > STIR_TOP) failures.push(`a stirred heap, its strays brought home, threw a ball at ${fastest.toFixed(1)} m/s`);
+  if (fastest > kickTop) failures.push(`a kicked heap, its strays brought home, threw a ball at ${fastest.toFixed(1)} m/s, faster than the kick's ${kickTop.toFixed(1)}`);
+}
+
+/** Whether a stray kicked straight out from the pit on bearing `angle` meets nothing solid for {@link STRAY_CLEAR} m, at every height it flies at. */
+function flightClear(angle: number): boolean {
+  const { R, world: engine } = world.physics;
+  const out = new Vector3(Math.sin(angle), 0, Math.cos(angle)); // flat-ok: a direction in the pit's own frame, turned onto the sphere below
+  const along = out.clone().applyQuaternion(pitTurn);
+  for (let up = 1; up <= STRAY_TOP; up += 0.5) {
+    const from = out.clone().multiplyScalar(BALL_PIT_WALL_FOOT_RADIUS + STRAY_OUT).setY(up).applyMatrix4(toWorld);
+    if (engine.castShape(from, pitTurn, along, new R.Ball(BALL_RADIUS * 2), 0, STRAY_CLEAR, true)) return false;
+  }
+  return true;
 }
 
 // 4. A single stray on the lawn, kicked where it lies.
@@ -409,20 +455,25 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of he
   const bodies = (pit as unknown as { bodies: { setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void; setAngvel(v: { x: number; y: number; z: number }, wake: boolean): void }[] }).bodies;
   const laid = lay();
   const stray = laid.reduce((best, p, i) => (p.y > laid[best]!.y ? i : best), 0);
-  // On the grass, a ball's radius up, on the side of the pit away from part 1's kick.
-  const strayAt = new Vector3(0, 0, BALL_PIT_WALL_FOOT_RADIUS + STRAY_OUT);
+  // On the grass, a ball's radius up, on the side of the pit away from part 1's
+  // kick, or the first side round from it with nothing solid where the ball
+  // will fly: on park 15 it hit a castle tower 3.5 m up and dropped at 3.50 m.
+  const side = Array.from({ length: 16 }, (_, k) => (k / 16) * Math.PI * 2).find(flightClear);
+  if (side === undefined) failures.push(`no side of the pit has ${STRAY_CLEAR} m of open air for a kicked stray: part 4 measured a ball hitting something`);
+  const [sideX, sideZ] = [Math.sin(side ?? 0), Math.cos(side ?? 0)];
+  const strayAt = new Vector3(sideX, 0, sideZ).multiplyScalar(BALL_PIT_WALL_FOOT_RADIUS + STRAY_OUT);
   bodies[stray]!.setTranslation(new Vector3(strayAt.x, BALL_RADIUS + 0.4, strayAt.z).applyMatrix4(toWorld), true);
   bodies[stray]!.setLinvel({ x: 0, y: 0, z: 0 }, true);
   bodies[stray]!.setAngvel({ x: 0, y: 0, z: 0 }, true);
   // Let it drop onto the grass and stop.
   for (let t = 0; t < 2; t += DT) frame();
   const lies = lay()[stray]!;
-  standAt(lies.x, lies.y - BALL_RADIUS, lies.z - STRAY_BEHIND, 0, 1);
+  standAt(lies.x - sideX * STRAY_BEHIND, lies.y - BALL_RADIUS, lies.z - sideZ * STRAY_BEHIND, sideX, sideZ);
   const her = player.position.clone().applyMatrix4(toLocal);
   const zone = kickZone();
   const actions = zone?.actions?.() ?? [];
   console.log(
-    `4. a stray on the lawn ${Math.hypot(lies.x, lies.z).toFixed(2)} m from the middle (${(Math.hypot(lies.x, lies.z) - BALL_PIT_WALL_FOOT_RADIUS).toFixed(2)} m outside the wall's foot), ` +
+    `4. a stray on the lawn (${side === undefined ? 'no side clear' : `${((side * 180) / Math.PI).toFixed(0)}° round`}) ${Math.hypot(lies.x, lies.z).toFixed(2)} m from the middle (${(Math.hypot(lies.x, lies.z) - BALL_PIT_WALL_FOOT_RADIUS).toFixed(2)} m outside the wall's foot), ` +
       `${pit.ballsAway} out of the bowl; her ${Math.hypot(her.x, her.z).toFixed(2)} m from the middle, ${Math.hypot(lies.x - her.x, lies.z - her.z).toFixed(2)} m behind it facing it: ` +
       (zone ? `zone offered, rank ${zone.selectRank ?? 0}, ${actions.length} action(s): ${actions.map((a) => `"${a.label}"`).join(', ')}` : 'no kick offered'),
   );

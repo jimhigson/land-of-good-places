@@ -38,7 +38,7 @@ import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
 import { CharacterBody } from '../physics/CharacterBody';
-import { discoverSecret, gameStore, type PlayerState } from '../state';
+import { gameStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
@@ -58,9 +58,9 @@ import type { WornJetpack } from './WornJetpack';
  * sprint (× `PLAYER_SPRINT_MULTIPLIER`, 11.1), nearer the walk so the dust
  * starts early in the sprint rather than only at the very top of it.
  *
- * Private, and read in exactly one place: {@link Player.isRunning}. The dust,
- * `secret.dust` and the library owl's shush all ask that getter, so "running"
- * means one thing everywhere it is asked.
+ * Private, and read in exactly one place: {@link Player.isRunning}. The dust
+ * and the library owl's shush both ask that getter, so "running" means one
+ * thing everywhere it is asked.
  */
 const DUST_SPEED = PLAYER_MAX_SPEED * 1.12;
 
@@ -1171,9 +1171,9 @@ export class Player implements GameSystem {
    * `DUST_SPEED`'s own note gives: holding sprint while wading is not running,
    * and nor is the first instant of a sprint before she has got anywhere.
    *
-   * Three things ask, and before this getter existed they could only have
-   * asked by keeping a copy: the dust off her heels ({@link spawnRunningDust}),
-   * the `secret.dust` card it awards, and the library owl's "Shhh!" (#718).
+   * Two things ask, and before this getter existed they could only have
+   * asked by keeping a copy: the dust off her heels ({@link spawnRunningDust})
+   * and the library owl's "Shhh!" (#718).
    * `DUST_SPEED` itself stays private, so nobody can rebuild the rule beside
    * it and drift.
    */
@@ -1941,10 +1941,6 @@ export class Player implements GameSystem {
       -forwardX,
       -forwardZ,
     );
-
-    // She has done the thing. Idempotent and cheap after the first time — see
-    // `discoverSecret` on why this is not a flag kept out here.
-    discoverSecret('secret.dust');
   }
 
   /**

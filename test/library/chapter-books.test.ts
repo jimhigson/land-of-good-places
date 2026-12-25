@@ -27,12 +27,12 @@ beforeEach(() => {
 /**
  * A small stable hash (FNV-1a, 32-bit, as hex) of the picture books' words
  * and pictures — everything but the `kind` tag they gained with the chapter
- * books. Written out here so the test needs nothing of Node's.
+ * books, and the Cute-o-dex `hint` (#1066), which is not in the book. Written out here so the test needs nothing of Node's.
  */
 function pictureBooksDigest(books: readonly LibraryBook[]): string {
   const text = JSON.stringify(
     books.map((book) => {
-      const { kind: _kind, ...rest } = book;
+      const { kind: _kind, hint: _hint, ...rest } = book;
       return rest;
     }),
   );

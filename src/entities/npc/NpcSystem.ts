@@ -553,6 +553,8 @@ export class NpcSystem implements GameSystem {
    */
   private readonly planner: JourneyPlanner;
   private readonly characters: NpcCharacter[] = [];
+  /** The first of {@link characters}: the park's own crowd, without the rooms' residents. */
+  private readonly crowdChildren: NpcCharacter[] = [];
   private readonly petList: Pet[] = [];
   /** One-off `CharacterModel`s built by `buildIndividualAvatar` — disposed by hand in `dispose()`,
    *  since they are real scene objects rather than members of `this.kids`' instanced batch. */
@@ -861,6 +863,7 @@ export class NpcSystem implements GameSystem {
       );
       character.setWalkPhase(rng.range(0, TAU));
       this.characters.push(character);
+      this.crowdChildren.push(character);
 
       if (pinned?.petItemId) {
         const pet = this.buildPinnedPet(pinned.petItemId, pinned.name);
@@ -1020,6 +1023,15 @@ export class NpcSystem implements GameSystem {
    */
   get all(): readonly NpcCharacter[] {
     return this.characters;
+  }
+
+  /**
+   * **The park's own children**, wherever each of them is just now — in the
+   * garden, in a shop, on a ride. Not the residents of a room, some of whom are
+   * pets. For the park map, which shows each one's face.
+   */
+  get children(): readonly NpcCharacter[] {
+    return this.crowdChildren;
   }
 
   /**
