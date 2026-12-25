@@ -252,6 +252,7 @@ export class FarGround {
   private readonly capListeners: ((middle: Readonly<Vector3>, angle: number) => void)[] = [];
 
   /** The cap now drawn: its middle's direction from the centre, and its half-angle. */
+  // flat-ok: the sphere's own centred frame: the direction from the planet's centre to the pole, the starting point before the cap is chosen.
   private readonly capMiddle = new Vector3(0, 1, 0);
   private capAngle = Math.PI;
   private drawn: number;
