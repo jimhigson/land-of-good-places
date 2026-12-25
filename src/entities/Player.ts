@@ -1118,6 +1118,18 @@ export class Player implements GameSystem {
     return this.facingAngle;
   }
 
+  /**
+   * **The walk she is asked for this frame**, m/s in the world — the stick, the
+   * keys or a tap's route laid onto the ground, before she has eased into it.
+   * Zero when nothing asks her to move. Her line reads it to see where she is
+   * about to go, not only where she has been going: turned round on the spot,
+   * her velocity still points the old way for a few frames, and the pets she
+   * is turning back into need those frames to get out of her way.
+   */
+  get walkAsked(): Readonly<Vector3> {
+    return this.desiredVelocity;
+  }
+
   /** Downward speed, negative while falling. Rides and trampolines read this. */
   get verticalSpeed(): number {
     return this.verticalVelocity;
