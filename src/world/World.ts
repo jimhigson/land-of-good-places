@@ -47,7 +47,7 @@ import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
-import { dressWaterFightPlot } from '../minigames/waterFight/plot';
+import { dressWaterFightPlot, paddlingPools } from '../minigames/waterFight/plot';
 import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
 import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
@@ -158,6 +158,8 @@ export class World implements GameSystem {
   readonly fountain: Fountain;
   /** The axolotl living in it, until she catches it (#1070). */
   readonly fountainAxolotl: FountainAxolotlHome;
+  /** The paddling pools on the water fight's lawn. */
+  readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
