@@ -67,3 +67,11 @@ export function petKeyHtml(): string {
     '<span class="use-key__pad use-key__pad--start" aria-hidden="true">R3</span></kbd>'
   );
 }
+
+/** The selfie button's key: P on a keyboard, LB on a controller (`GAMEPAD_ACTION_BINDINGS` button 4). */
+export function selfieKeyHtml(): string {
+  return (
+    '<kbd class="use-key"><span class="use-key__kb">P</span>' +
+    '<span class="use-key__pad use-key__pad--start" aria-hidden="true">LB</span></kbd>'
+  );
+}

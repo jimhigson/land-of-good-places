@@ -1,0 +1,250 @@
+/**
+ * **`check:selfie` — "Save a selfie" takes one and saves it** (#1072), in a real
+ * browser on the running game, with real presses.
+ *
+ * Jim: *"the player get a picture of their face, with the park or whatever is
+ * behind them showing, smiling, with their pets jumping into the frame too. It
+ * shows the photo and gives the option to save or skip. If save, it is saved to
+ * the current device like a file download as an image file."*
+ *
+ * With one pet and with eight, on a computer and an upright phone:
+ *
+ * 1. the button takes one, and **every pet is in the photo**, all but an edge
+ *    of it, and **none over her face**;
+ * 2. Save downloads a JPEG of {@link WIDTH} by {@link HEIGHT}, named without her
+ *    name, that is a picture (not one flat colour) with her face in the middle;
+ * 3. afterwards she, her pets, the camera and the park are as they were, and
+ *    nothing of it is left on screen;
+ * 4. Skip saves nothing, by keys and by pad too.
+ *
+ * `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
+ * them where the photo had them; each must turn this red.
+ */
+import { mkdirSync, readFileSync } from 'node:fs';
+import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+
+const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
+const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
+const BREAK = process.env.SELFIE_BREAK ?? '';
+const BOOT_MS = 240_000;
+const WAIT_MS = 60_000;
+const WIDTH = 2048;
+const HEIGHT = 1536;
+
+const failures: string[] = [];
+const expect = (ok: boolean, words: string): void => {
+  if (!ok) failures.push(words);
+};
+mkdirSync(SHOTS, { recursive: true });
+
+/** What the page answers with; the game is `window.game` in the served build. */
+interface Seen {
+  readonly pets: readonly { readonly uid: string; readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }[];
+  readonly face: { readonly x: number; readonly y: number; readonly radius: number };
+}
+
+/** Every pet's box and her face in the photo, −1 to 1 each way, as the photo's own lens has them. */
+const measure = (page: Page): Promise<Seen> =>
+  page.evaluate(async () => {
+    // Asked of the served source, by the page.
+    const three = '/node_modules/.vite/deps/three.js';
+    const { Box3, Vector3 } = (await import(three)) as typeof import('three');
+    const game = (window as unknown as { game: any }).game;
+    const selfie = game.selfie;
+    const lens = selfie.photoLens.clone();
+    lens.aspect = 4 / 3;
+    lens.fov = (2 * Math.atan(1.22 / selfie.reach) * 180) / Math.PI;
+    lens.updateProjectionMatrix();
+    lens.updateMatrixWorld(true);
+    const pets = selfie.posed.map(({ uid, root }: { uid: string; root: import('three').Object3D }) => {
+      root.updateWorldMatrix(true, true);
+      let [left, right, top, bottom] = [Infinity, -Infinity, -Infinity, Infinity];
+      root.traverseVisible((node) => {
+        const mesh = node as import('three').Mesh;
+        const position = mesh.isMesh ? mesh.geometry.getAttribute('position') : null;
+        if (!position) return;
+        const at = new Vector3();
+        for (let i = 0; i < position.count; i += 7) {
+          at.fromBufferAttribute(position as import('three').BufferAttribute, i).applyMatrix4(mesh.matrixWorld).project(lens);
+          left = Math.min(left, at.x);
+          right = Math.max(right, at.x);
+          top = Math.max(top, at.y);
+          bottom = Math.min(bottom, at.y);
+        }
+      });
+      return { uid, left, right, top, bottom };
+    });
+    void Box3;
+    const face = selfie.face.clone().project(lens);
+    return { pets, face: { x: face.x, y: face.y, radius: 0.3 } };
+  });
+
+/** Everything that must be as it was. */
+const park = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const { game } = window as unknown as { game: any };
+    const round = (values: number[]): string => values.map((value) => value.toFixed(3)).join(',');
+    return [
+      `she ${round(game.player.position.toArray())} ${round(game.player.group.quaternion.toArray())}`,
+      `selfie ${String(game.selfie)} camera ${String(game.cameraOverride)}`,
+      `left on screen ${document.querySelectorAll('.selfie-flash, .selfie-print').length}`,
+    ].join('; ');
+  });
+/** Each pet's distance from her, metres, and size: they breathe and shuffle, so near is as it was. */
+const petsBy = (page: Page): Promise<{ uid: string; away: number; scale: number }[]> =>
+  page.evaluate(() => {
+    const { game } = window as unknown as { game: any };
+    return game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, away: pet.root.position.distanceTo(game.player.position), scale: pet.root.scale.y }));
+  });
+
+const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
+const over = async (page: Page, how: string): Promise<void> => {
+  await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie === null, null, { timeout: WAIT_MS }).catch(() => failures.push(`${how}: the selfie is still up`));
+};
+
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+try {
+  for (const { name, width, height, touch, pets } of [
+    { name: 'computer', width: 1280, height: 800, touch: false, pets: 8 },
+    { name: 'upright phone', width: 390, height: 844, touch: true, pets: 1 },
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, acceptDownloads: true });
+    const page = await context.newPage();
+    page.on('pageerror', (error) => failures.push(`${name}: the page threw — ${String(error)}`));
+    let saves = 0;
+    page.on('download', () => (saves += 1));
+    await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
+    await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
+    await page.evaluate(async (count) => {
+      const [state, catalogue] = ['/src/state/index.ts', '/src/world/building/shops/catalogue.ts'];
+      const { gameStore } = await import(state!);
+      const { ALL_CATALOGUE_ITEMS } = await import(catalogue!);
+      gameStore.quietly(() => {
+        const kinds = ALL_CATALOGUE_ITEMS.filter((item: { id: string }) => item.id.startsWith('pet.'));
+        for (const kind of kinds.slice(1, count)) gameStore.catchWildPetOnce(kind);
+      });
+    }, pets);
+    await page.waitForFunction((count) => (window as unknown as { game: any }).game.parade.companions.length >= count, pets, { timeout: WAIT_MS });
+    await page.waitForTimeout(3000);
+    const before = await park(page);
+    const stood = await petsBy(page);
+
+    const button = page.locator('#hud-menu .pill--selfie');
+    if (touch) await button.tap();
+    else await button.click();
+    await photo(page);
+    if (BREAK === 'crowd') {
+      await page.evaluate(() => {
+        const { game } = window as unknown as { game: any };
+        const { selfie } = game;
+        const pose = selfie.pose.bind(selfie);
+        selfie.pose = () => {
+          pose();
+          for (const { root } of selfie.posed) root.position.copy(selfie.face);
+        };
+      });
+      await page.waitForTimeout(500);
+    }
+    const seen = await measure(page);
+    await page.screenshot({ path: `${SHOTS}/${name.replace(' ', '-')}.png` });
+    expect(seen.pets.length === pets, `${name}: ${seen.pets.length} of her ${pets} pets are in it`);
+    for (const pet of seen.pets) {
+      const share = (Math.min(1, pet.right) - Math.max(-1, pet.left)) / (pet.right - pet.left);
+      const tall = (Math.min(1, pet.top) - Math.max(-1, pet.bottom)) / (pet.top - pet.bottom);
+      expect(share > 0.8 && tall > 0.75, `${name}: ${pet.uid} is cut off — ${(share * 100).toFixed(0)}% of its width and ${(tall * 100).toFixed(0)}% of its height in the photo`);
+      // The box of her eyes, nose and mouth.
+      const { x, y, radius } = seen.face;
+      const across = Math.min(pet.right, x + radius) - Math.max(pet.left, x - radius);
+      const up = Math.min(pet.top, y + radius) - Math.max(pet.bottom, y - radius);
+      expect(!(across > 0.02 && up > 0.02), `${name}: ${pet.uid} is over her face by ${across.toFixed(2)} by ${up.toFixed(2)}`);
+    }
+    const saving = page.waitForEvent('download', { timeout: WAIT_MS });
+    const save = page.locator('.selfie-button', { hasText: 'Save' });
+    if (touch) await save.tap();
+    else await save.click();
+    const file = await saving;
+    const path = `${SHOTS}/${name.replace(' ', '-')}.jpg`;
+    await file.saveAs(path);
+    const bytes = readFileSync(path);
+    expect(/^Land of Good Places selfie \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.jpg$/.test(file.suggestedFilename()), `${name}: the file is called "${file.suggestedFilename()}"`);
+    const picture = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${base64}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 48;
+      const pen = canvas.getContext('2d')!;
+      pen.drawImage(image, 0, 0, 64, 48);
+      const { data } = pen.getImageData(0, 0, 64, 48);
+      const colours = new Set<number>();
+      for (let i = 0; i < data.length; i += 4) colours.add(((data[i]! >> 5) << 6) | ((data[i + 1]! >> 5) << 3) | (data[i + 2]! >> 5));
+      return { width: image.naturalWidth, height: image.naturalHeight, colours: colours.size };
+    }, bytes.toString('base64'));
+    expect(bytes[0] === 0xff && bytes[1] === 0xd8, `${name}: the file is not a JPEG`);
+    expect(picture.width === WIDTH && picture.height === HEIGHT, `${name}: the photo is ${picture.width} by ${picture.height}, not ${WIDTH} by ${HEIGHT}`);
+    expect(picture.colours > 20, `${name}: the photo has ${picture.colours} colours in it: nothing was drawn`);
+
+    if (BREAK === 'leave') {
+      await page.evaluate(() => {
+        const { game } = window as unknown as { game: any };
+        for (const { root } of game.selfie.posed) root.position.y += 5; // flat-ok: only a break, to be caught
+        const kept = game.selfie.kept;
+        for (const one of kept) one.position.copy(one.object.position);
+        game.selfie.unpose = () => {};
+        game.parade.update = () => {};
+      });
+    }
+    await over(page, `${name}, Save`);
+    await page.waitForTimeout(100);
+    const after = await park(page);
+    expect(after === before, `${name}: not as it was — before "${before}", after "${after}"`);
+    const now = await petsBy(page);
+    for (const pet of stood) {
+      const is = now.find((one) => one.uid === pet.uid);
+      expect(!!is && Math.abs(is.away - pet.away) < 0.6 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} stood ${pet.away.toFixed(2)} m from her, and after it ${is ? `${is.away.toFixed(2)} m at ${is.scale.toFixed(2)} its size` : 'is gone'}`);
+    }
+    expect(saves === 1, `${name}: ${saves} files saved by one Save`);
+
+    if (!touch) {
+      await page.keyboard.press('KeyP');
+      await photo(page);
+      await page.keyboard.press('ArrowRight', { delay: 150 });
+      await page.keyboard.press('Space', { delay: 150 });
+      await over(page, 'P, right, Space');
+      await page.evaluate(() => {
+        const pad = { index: 0, id: 'check', connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+        (window as unknown as { checkPad: typeof pad }).checkPad = pad;
+        navigator.getGamepads = () => [pad as unknown as Gamepad];
+        window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
+      });
+      const press = async (index: number): Promise<void> => {
+        for (const down of [true, false]) {
+          await page.evaluate(([at, on]) => {
+            const { checkPad } = window as unknown as { checkPad: { timestamp: number; buttons: unknown[] } };
+            checkPad.buttons[at as number] = { pressed: on, touched: on, value: on ? 1 : 0 };
+            checkPad.timestamp += 1;
+          }, [index, down] as const);
+          await page.waitForTimeout(150);
+        }
+      };
+      await press(4); // LB
+      await photo(page);
+      await press(1); // B
+      await over(page, 'LB, B');
+      expect(saves === 1, `${name}: skipping saved ${saves - 1} files`);
+    }
+    console.log(`check:selfie — ${name}: ${seen.pets.length} pets in the photo, ${picture.width} by ${picture.height}, ${picture.colours} colours, ${Math.round(bytes.length / 1024)} KB, "${file.suggestedFilename()}"`);
+    await context.close();
+  }
+} finally {
+  await browser.close().catch(() => {});
+}
+if (failures.length > 0) {
+  for (const failure of failures) console.error(`  ✗ ${failure}`);
+  console.error(`check:selfie FAILED — ${failures.length} problem(s)`);
+  process.exit(1);
+}
+console.log(`check:selfie OK — screenshots and the saved files in ${SHOTS}`);

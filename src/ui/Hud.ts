@@ -1,5 +1,7 @@
 import { gameStore, type GameState } from '../state';
 import { iconSvg } from '../core/icons';
+import { isTouchDevice } from '../core/device';
+import { selfieKeyHtml } from './useKey';
 
 /** How long "Controller connected" stays up after a gamepad is plugged in, before it fades (260 ms, `style.css`). */
 export const PAD_PILL_SHOWN_MS = 1800;
@@ -119,6 +121,23 @@ export class Hud {
    */
   mountDexPill(pill: HTMLElement): void {
     this.moneyPill.after(pill);
+  }
+
+  /**
+   * "Save a selfie" (#1072), after the map: `press` takes one. The camera's
+   * key and pad button go on it, as on the Cute-o-dex.
+   */
+  mountSelfiePill(press: () => void): void {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pill pill--icon pill--map pill--selfie';
+    iconLabel(button, 'Save a selfie');
+    button.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('photo')}</span>${isTouchDevice() ? '' : selfieKeyHtml()}`;
+    button.addEventListener('click', () => {
+      button.blur();
+      press();
+    });
+    this.menu.append(button);
   }
 
   /** The pets-in-her-backpack button (`ui/PetMenu.ts`), last in the row: it comes and goes, and must move nothing. */

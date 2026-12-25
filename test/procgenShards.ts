@@ -64,6 +64,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
+    // A selfie's file name, the way it is saved on each device, and its light: milliseconds.
+    'test/selfie/selfie.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
