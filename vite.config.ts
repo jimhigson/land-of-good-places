@@ -122,6 +122,29 @@ function lazyChunksPlugin(version: string): Plugin {
  * question, which CI answers before anything is deployed.
  */
 /**
+ * **Scripts with no character past `ÿ` in them.** A browser holds a script's
+ * text for as long as the page lives, at one byte a character, or at two for
+ * the whole file if a single character needs it. One dash in a message did that
+ * to 8.4 of the 14.5 MB the park ships (its models are packed in its scripts).
+ * Each is written as its escape instead, which is the same string: after
+ * minifying, only strings, templates and patterns hold any.
+ */
+function narrowScriptsPlugin(): Plugin {
+  return {
+    name: 'narrow-scripts',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue;
+        if (/String\.raw`[^`]*[^\0-\xff]/.test(file.code)) this.error(`${file.fileName}: a String.raw with a character past ÿ would change if it were escaped`);
+        file.code = file.code.replace(/[^\0-\xff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+      }
+    },
+  };
+}
+
+/**
  * **Rapier's engine as a file of its own**, in the built game.
  *
  * `@dimforge/rapier3d-compat` carries its WebAssembly as one 4.1 MB base64
@@ -270,6 +293,7 @@ export default defineConfig({
     versionFilePlugin(APP_VERSION),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
+    narrowScriptsPlugin(),
     prebuiltParksPlugin(APP_VERSION),
     devParksPlugin(APP_VERSION),
     VitePWA({
