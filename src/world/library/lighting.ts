@@ -1,6 +1,7 @@
 import { Color, DirectionalLight, Group, HemisphereLight, PointLight, Vector3, type Light } from 'three';
 import { PALETTE } from '../../core/palette';
 import { LIGHT_DECAY } from '../LampPosts';
+import { LIBRARY_DEN_READING_LIGHT } from './layout';
 
 /**
  * **The reading room's own light — dim, warm, and the same at midnight as at
@@ -67,6 +68,17 @@ const KEY_INTENSITY = 0.25;
  */
 export const LIBRARY_INTERIOR_LIFT = 0.04;
 
+/**
+ * **The den's reading light is a pool on loan** (Jim, 26 Dec 2026): the room's
+ * eight are its budget, so while she is in the den the far east lamp's light —
+ * a room's width off the screen — shines over the long book instead. The same
+ * light moved, so the number of lights, and every shader, stays as it was.
+ */
+const LENT_POOL = 'east-floor-lamp';
+/** Brighter and further than a lamp's: she, the book and the dragon are lit in their own colours by this one alone. */
+const DEN_READING_INTENSITY = 8;
+const DEN_READING_DISTANCE = 6.5;
+
 export interface PoolSpot {
   readonly id: string;
   /** Room-local. */
@@ -79,6 +91,8 @@ export class LibraryLighting {
   readonly group = new Group();
   /** Every light, for the checks: none may be black, and the pools are within budget. */
   readonly lights: Light[] = [];
+  private readonly lent: { readonly light: PointLight; readonly home: Vector3 };
+  private denLit = false;
 
   constructor(pools: readonly PoolSpot[]) {
     this.group.name = 'library-lighting';
@@ -105,6 +119,20 @@ export class LibraryLighting {
       this.group.add(light);
       this.lights.push(light);
     }
+    const light = this.lights.find((one): one is PointLight => one instanceof PointLight && one.name === `library-pool-${LENT_POOL}`);
+    if (!light) throw new Error(`Library: no pool '${LENT_POOL}' to light the den with`);
+    this.lent = { light, home: light.position.clone() };
+  }
+
+  /** Lights the den's book while she is in there, and the far lamp's corner while she is not. */
+  lightDen(inDen: boolean): void {
+    if (inDen === this.denLit) return;
+    this.denLit = inDen;
+    const { light, home } = this.lent;
+    const at = inDen ? LIBRARY_DEN_READING_LIGHT : home;
+    light.position.set(at.x, at.y, at.z);
+    light.intensity = inDen ? DEN_READING_INTENSITY : LIBRARY_POOL_INTENSITY;
+    light.distance = inDen ? DEN_READING_DISTANCE : LIBRARY_POOL_DISTANCE;
   }
 }
 

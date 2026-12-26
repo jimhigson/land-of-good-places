@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
@@ -225,10 +225,10 @@ import {
 } from '../../src/world/train/trainDimensions.ts';
 import {
   FENCE_OFFSET,
-  PLATFORM_LENGTH,
   RIDER_HEADROOM,
   STATION_GAP,
   TRAIN_CLEARANCE_Y,
+  stationSpread,
 } from '../../src/world/train/clearance.ts';
 // A leaf module (imports nothing), so it cannot pin the park's seed the way a
 // static import of `train/route.ts` would — see that constant's own note.
@@ -6019,6 +6019,50 @@ const flowersClearTheRailway: Invariant = (facts) => {
 };
 
 /**
+ * **No flower grows into another.** Measured on the drawn blooms: each head and
+ * petal ring's own size in the built meadow, never the scatter's rule.
+ */
+const flowersClearEachOther: Invariant = (facts) => {
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  const scale = new Vector3();
+  const blooms: { x: number; z: number; reach: number }[] = [];
+  facts.world.flowers.group.updateMatrixWorld(true);
+  facts.world.flowers.group.traverse((object) => {
+    if (!(object instanceof InstancedMesh)) return;
+    if (object.name !== 'living-flower-heads' && object.name !== 'living-flower-petals') return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox;
+    if (!box) return;
+    const unit = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+    for (let index = 0; index < object.count; index += 1) {
+      object.getMatrixAt(index, matrix);
+      scale.setFromMatrixScale(matrix);
+      const reach = unit * Math.max(scale.x, scale.z);
+      if (reach <= 0) continue;
+      at.setFromMatrixPosition(matrix).applyMatrix4(object.matrixWorld);
+      blooms.push({ x: at.x, z: at.z, reach });
+    }
+  });
+  if (blooms.length === 0) {
+    return ['the meadow reported no blooms at all — this invariant measured nothing'];
+  }
+  const fouls: string[] = [];
+  blooms.forEach((a, i) => {
+    for (const b of blooms.slice(i + 1)) {
+      const apart = Math.hypot(a.x - b.x, a.z - b.z);
+      // A large flower's head and petals are one flower, on one stem.
+      if (apart < 0.01 || apart >= a.reach + b.reach) continue;
+      fouls.push(
+        `flowers at ${fmt([a.x, a.z])} and ${fmt([b.x, b.z])} are ${apart.toFixed(2)} m apart ` +
+          `with blooms reaching ${a.reach.toFixed(2)} and ${b.reach.toFixed(2)} m — one grows into the other`,
+      );
+    }
+  });
+  return fouls;
+};
+
+/**
  * The suite. **Add an invariant by adding a line here.**
  */
 /**
@@ -10398,58 +10442,29 @@ function isCarriedName(route: string, carried: ReadonlySet<number>, nameOf: (own
  * rules instead of the park.
  */
 /**
- * **No two stations stand in each other.**
- *
- * The stations used to be planned independently — one scored search per seed
- * bearing, neither aware of the other — and on seeds 3 and 23 both searches
- * converged on the same stretch of loop. The park was built with Sunny Side and
- * Bluebell Halt interpenetrating: two decks in one plane over 18 m², two
- * canopy roofs over another 9 m², one smeared station where a child expected
- * two. Nothing caught it. `check:coplanar` found it, which is a rendering check
- * finding a placement bug — so the placement gets its own assertion here, where
- * it belongs.
- *
- * Measured on the park that was built (`facts.world.train.stations`), never on
- * the rule that built it, and the threshold is the game's own: `fence.ts`
- * leaves the lineside fence open for `STATION_GAP` either side of a platform,
- * so two stands closer than a platform's length plus two of those windows are
- * sharing one opening. That is `plan.ts`'s `STATION_SEPARATION`, and it is read
- * from `clearance.ts` rather than restated.
- *
- * Deliberately generous-side-of-honest: the assertion is that they do not
- * *crowd*, at the same distance the planner is scored against, not merely that
- * they do not touch. Two stations 8 m apart would pass a bare overlap test and
- * still be one station as far as a six-year-old is concerned.
+ * **The railway's stations stand well apart**: along the track and in a straight
+ * line, by the least `clearance.ts` allows (`stationSpread`). Jim, 26 December
+ * 2026: *"two stations far too close together - let's have a new rule"*. The
+ * shipped park had them 19 m apart on a loop of 235 m. Asked of the stations as
+ * built, not of the plan.
  */
-const stationsDoNotCrowdEachOther: Invariant = (facts) => {
+const stationsStandWellApart: Invariant = (facts) => {
   const complaints: string[] = [];
-  const stations = facts.world.train.stations;
-  const needed = PLATFORM_LENGTH + STATION_GAP * 2;
-
-  for (let i = 0; i < stations.length; i += 1) {
-    for (let j = i + 1; j < stations.length; j += 1) {
-      const a = stations[i];
-      const b = stations[j];
-      if (!a || !b) continue;
-      const gap = Math.hypot(a.standX - b.standX, a.standZ - b.standZ);
-      if (gap < needed) {
-        complaints.push(
-          `${a.name} at (${fmt([a.standX, a.standZ])}) and ${b.name} at ` +
-            `(${fmt([b.standX, b.standZ])}) stand ${gap.toFixed(1)} m apart — ` +
-            `closer than the ${needed.toFixed(1)} m two platforms need before their ` +
-            'fence openings stop being one opening',
-        );
-      }
+  const { stations, route } = facts.world.train;
+  const standing = stations.map((s) => ({ name: s.name, distance: s.distance, x: s.standX, z: s.standZ }));
+  if (standing.length < 2) return [`the park has ${standing.length} station(s), and a train needs two to go between`];
+  standing.forEach((a, i) => {
+    for (const b of standing.slice(i + 1)) {
+      const spread = stationSpread(a, b, route.length, standing.length);
+      if (spread >= 1) continue;
+      const ahead = route.wrap(a.distance - b.distance);
+      complaints.push(
+        `${a.name} at (${fmt([a.x, a.z])}) and ${b.name} at (${fmt([b.x, b.z])}) are ` +
+          `${Math.min(ahead, route.length - ahead).toFixed(1)} m apart along a loop of ${route.length.toFixed(1)} m and ` +
+          `${Math.hypot(a.x - b.x, a.z - b.z).toFixed(1)} m in a straight line — ${(spread * 100).toFixed(0)}% of the least they may be`,
+      );
     }
-  }
-
-  if (stations.length < 2) {
-    process.stderr.write(
-      `stationsDoNotCrowdEachOther: only ${stations.length} station(s) in this park — ` +
-        'asserts nothing\n',
-    );
-  }
-
+  });
   return complaints;
 };
 
@@ -12612,20 +12627,16 @@ const RING_TIGHTEST_BEND = 20;
 
 /**
  * The spacing Jim asked for, in metres — **deliberately a literal, and
- * deliberately not `SLEEPER_SPACING`.**
+ * deliberately not `SLEEPER_SPACING`.** Written against the imported constant,
+ * this check would double its own expectation whenever somebody doubled the
+ * constant: mutation-tested 7 August 2026, and it did.
  *
- * Mutation-tested 7 August 2026, and it failed: written against the imported
- * constant, this check doubled its own expectation the moment somebody doubled
- * the constant, so `SLEEPER_SPACING = 2` passed cleanly. That is this repo's own
- * "green can mean incapable of failing" in miniature — a check comparing the
- * builder to itself.
- *
- * The claim being guarded is not "the code did what the constant said", which is
- * a tautology. It is Jim's: "cross-bars like railway sleepers between the tracks
- * at about 1m intervals". So the metre is written here, once, and a constant
- * that walks away from it makes this go red.
+ * It was 1 ("about 1m intervals"). 26 December 2026: *"The sleepers on the
+ * racetrack could be spaced twice as far apart as they are no and still look
+ * fine."* Then, seeing 2 m: *"we can decrease the sleeper count by another
+ * third"*.
  */
-const ABOUT_A_METRE = 1;
+const SLEEPER_GAP = 3;
 
 /**
  * **Every one of the four tracks has a branch under it, and the tree really does
@@ -12833,10 +12844,11 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
 };
 
 /**
- * **The sleepers bridge both of their lane's rails, about a metre apart.**
+ * **The sleepers bridge both of their lane's rails, about two metres apart, in that lane's own colour.**
  *
- * Jim asked for "cross-bars like railway sleepers between the tracks at about 1m
- * intervals". Two claims, so two assertions.
+ * Jim asked for "cross-bars like railway sleepers between the tracks", since 26
+ * December 2026 two metres apart and "in the same colour as the track". Three
+ * claims, so three assertions.
  *
  * The bridging half is the `check:tie-frame` bug in a second ride: the Sky
  * Cruiser once oriented its sleepers by a *minimal* rotation onto the tangent,
@@ -12859,11 +12871,11 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     const byLane = railCentreLinesByLane(ring);
     const perLane = Math.floor(sleepers.count / lanes);
 
-    const expected = Math.floor(route.length / ABOUT_A_METRE);
+    const expected = Math.floor(route.length / SLEEPER_GAP);
     if (perLane !== expected) {
       complaints.push(
         `the ${ring.label} ring lays ${perLane} sleepers along a ${route.length.toFixed(1)} m lane — ` +
-          `expected ${expected}, one about every ${ABOUT_A_METRE} m`,
+          `expected ${expected}, one about every ${SLEEPER_GAP} m`,
       );
     }
 
@@ -12917,6 +12929,25 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       );
     }
 
+    // Colour: a lane's rails and its sleepers are one colour. Read off the drawn
+    // rail (any vertex: the black stretches are ink) and the drawn sleepers.
+    for (let lane = 0; lane < lanes; lane += 1) {
+      const rail = ring.group.getObjectByName(`railRace:rail-${lane}`) as Mesh | undefined;
+      const painted = rail?.geometry.getAttribute('color');
+      const own = new Set<string>();
+      const key = (r: number, g: number, b: number): string => [r, g, b].map((v) => v.toFixed(3)).join(',');
+      for (let v = 0; painted && v < painted.count; v += 1) own.add(key(painted.getX(v), painted.getY(v), painted.getZ(v)));
+      let wrong = 0;
+      const tint = new Color();
+      for (let i = lane * perLane; i < (lane + 1) * perLane; i += 1) {
+        const { mesh, row } = sleepers.locate(i);
+        if (!mesh.instanceColor) { wrong += 1; continue; }
+        mesh.getColorAt(row, tint);
+        if (!own.has(key(tint.r, tint.g, tint.b))) wrong += 1;
+      }
+      if (wrong > 0) complaints.push(`${wrong} of lane ${lane}'s ${perLane} sleepers on the ${ring.label} ring are not the colour of that lane's rails`);
+    }
+
     // Spacing, measured between consecutive sleepers of one lane.
     for (let i = 1; i < perLane; i += 1) {
       const a = new Vector3();
@@ -12925,9 +12956,9 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       a.setFromMatrixPosition(matrix);
       sleepers.getMatrixAt(i, matrix);
       b.setFromMatrixPosition(matrix);
-      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - ABOUT_A_METRE));
+      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - SLEEPER_GAP));
     }
-    // **How far "about a metre" is allowed to stray, and why it is not tight.**
+    // **How far a gap is allowed to stray, and why it is not tight.**
     //
     // (Since the structural-backtrack sleeper fix, sleepers are laid evenly
     // along each lane's own drawn rail — `stationsEvenlyAlongDrawn` — so the
@@ -12936,27 +12967,20 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     // failing seeds 1, 3, 8, 9 at 0.257–0.267 m because the bends there are
     // 17.7 m, not 20, while sleepers were still spaced by centre line.)
     //
-    // Sleepers used to be laid every `SLEEPER_SPACING` of *centre-line* distance, but
+    // Sleepers used to be laid evenly in *centre-line* distance, but
     // each one belongs to a lane offset up to `laneSpan / 2` from that centre —
     // and on a bend an outer lane covers more ground per metre of centre-line
     // than an inner one. The spread is therefore `spacing * halfSpan / bendRadius`
     // by construction, and this ring's tightest bend is about 20 m (measured, and
     // documented in `raceCameraNeverRunsBackwards`, which exists because a 27.5 m
-    // camera stand-off inverts on it). On the race ring that is
-    // `1 * 4.125 / 20` = 0.21 m, and the built rings measure 0.150–0.208 m across
-    // the five seeds — the arithmetic, not slop.
-    //
-    // Jim asked for "about 1m intervals", so what is worth asserting is that the
-    // *built* gap stays inside a band a person would still call about a metre,
-    // and that is what this does. A regression that mattered — sleepers at 2 m
-    // because someone doubled the constant to save triangles — is a mile outside
-    // it.
-    const spread = (ABOUT_A_METRE * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
+    // camera stand-off inverts on it). Sleepers back at 2 m, or out at 4, are a
+    // mile outside this.
+    const spread = (SLEEPER_GAP * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
     const stepTolerance = spread + 0.05;
     if (worstStep > stepTolerance) {
       complaints.push(
         `sleepers on the ${ring.label} ring sit up to ${worstStep.toFixed(3)} m away from the ` +
-          `${ABOUT_A_METRE} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
+          `${SLEEPER_GAP} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
           `${(route.laneSpan / 2).toFixed(2)} m off the centre line can pick up on this ring's ` +
           'tightest bend',
       );
@@ -16422,11 +16446,12 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every wall run goes alongside a path, and some stand flush against one', wallsRunAlongsideAPath],
   ['no tree stands on the railway', treesClearTheRailway],
   ['no flower grows on the railway', flowersClearTheRailway],
+  ['no flower grows into another', flowersClearEachOther],
   ['no entrance prop stands on the railway', entrancePropsClearTheRailway],
   ['the train runs through no plot and no stall', trainClearsEveryPlotAndStall],
   ['the park train keeps its turning circle', trainKeepsItsTurningCircle],
   ['no two plots overlap', plotsDoNotOverlap],
-  ['no two stations stand in each other', stationsDoNotCrowdEachOther],
+  ['the stations stand well apart', stationsStandWellApart],
   ['every entrance has standable ground', entrancesAreUsable],
   [
     'the park gate arch stands over its gateway, and the gateway stays open',

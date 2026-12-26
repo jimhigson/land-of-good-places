@@ -9,12 +9,11 @@ park's own stars Earth-accurate.
 - **Follow camera:** looks down, so it is shown the north-west sky as if level (see `StarPoints`). Rides, `/view`, selfie: exact.
 - **Building:** `src/world/planetarium/`, on the arcade's pattern (`Planetarium.ts`); model `art/sculta/planetarium.sculta` (`pnpm run sculpt:planetarium`); sizes in `dimensions.ts`. Room at (-600, -1200), code-built (`room.ts`).
 - **Show:** `show.ts` (time, camera, dome), `figures.ts` (names, facts, pictures), `sketch.ts` (drawing), `showHud.ts` (words and buttons, one `Screens` entry), `skyline.ts` (round the dome's edge). `Game` takes the view there through `onWatch`.
-- **Whose sky:** `whereFrom.ts` (the choice), `skyPlaces.ts` (ten places; her own place only on the press, whole degrees, kept nowhere). Checks always see 23:30 on 26 Dec 2026 there.
+- **Whose sky:** `whereFrom.ts` (the choice), `skyPlaces.ts` (eleven places; her own place only on the press, whole degrees, kept nowhere). Checks always see 23:30 on 26 Dec 2026 there.
 - **Audience:** `Audience.ts`: 16 children and 3 pets in 19 of 32 seats (`PLANETARIUM_TAKEN` in `layout.ts`), 3 of them coming and going; not drawn or moved during the show.
 - **Links:** `/planetarium`, `/planetarium?at=x,z`, `/star-show`, `/star-show?from=australia`, `/planetarium-door`.
 - **Park:** the planetarium was added to the shipped park 5 with nothing else moved (`scripts/add-planetarium.mts`, then `LGP_SEEDS=5 pnpm run build:parks`), and its plot is left out of the park's size (`plotRadii.ts`). A new solve would still move every building; one such park is on the branch `park/planetarium-reshuffled`.
 - **Its place in park 5** (whoever changes `parks/5.json` next, keep these clear): plot middle (40, -20.5), radius 7.00 m; door (45.43, -15.07), facing south-east; path 2.6 m wide from the Log Flume's at (53.12, -17.7) by (48.2, -17.7) and (46.4, -14.1) to the door. The climbable tree at (30.13, -20.55) is gone for the map's taps.
 - **To put it into another version of park 5** (`fix/station-spacing`, and `feat/keeb-house` at (28, -85)): merge with THEIR `parks/5.json` and manifest line, run `add-planetarium.mts` on that file, then `pnpm run validate:parks`, and only if it passes `LGP_SEEDS=5 pnpm run build:parks` to stamp it (a refused park is solved again and overwritten: keep a copy).
-- **PR:** #1141, draft, goes in after `integrate/looks`.
-- **Red on `integrate/looks` too, not from here:** `check:nav-frame` (1), `check:map-indoors` (the hotel's 4), `check:exits` (46 there).
-- **Still to do:** the rest of `check`, breaking the new checks on purpose, Jim's yes.
+- **On main:** #1141 (26 Dec 2026). San Francisco and the crowd-cull fix: #1180.
+- **Red on main too, not from here:** `check:nav-frame` (1), `check:map-indoors` (#1181), the arcade's draws in `check:render-budget`, `check:undrawn-still` (#1151).
