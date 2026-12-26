@@ -35,7 +35,7 @@
  * time of day must come out of a trip to space exactly as it went in.
  */
 
-import { Fog, Scene, Vector3 } from 'three';
+import { Fog, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { DayNight, Sky } from '../src/world/index.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { FOG_FAR, FOG_NEAR } from '../src/core/constants.ts';
@@ -274,6 +274,11 @@ console.log('the sun and the moon change places in the shadow with nothing to be
 {
   const from = new Vector3();
   const was = new Vector3();
+  // The light is placed just before each draw: on foot, and here from 40 m up, looking down.
+  const eye = new PerspectiveCamera(50, 1.6, 0.1, 500);
+  eye.position.set(0, 40, 0);
+  eye.lookAt(30, 0, 0);
+  eye.updateMatrixWorld();
   let swaps = 0;
   let mostShown = 0;
   // Where they change places the light goes on as it was going: the sun may set as fast as the golden hour likes.
@@ -284,7 +289,12 @@ console.log('the sun and the moon change places in the shadow with nothing to be
   for (let minute = 0; minute <= MINUTES; minute += 1) {
     dayNight.setTimeOfDay((minute % MINUTES) / MINUTES);
     dayNight.update(FRAME);
-    from.copy(dayNight.keyLight.position).sub(dayNight.keyLight.target.position).normalize();
+    const up = dayNight.sunDirectionVector.y > 0 ? dayNight.sunDirectionVector : dayNight.moonDirectionVector;
+    for (const aloft of [1, 0]) {
+      dayNight.fitShadowsTo(eye, aloft);
+      from.copy(dayNight.keyLight.position).sub(dayNight.keyLight.target.position).normalize();
+      if (dayNight.keyLight.shadow.intensity > 0) check(from.dot(up) > 0.9999, `the shadows fall from what is up, at minute ${minute}, ${aloft ? 'from high up' : 'on foot'}`);
+    }
     const total = dayNight.sunLight.intensity + dayNight.moonLight.intensity;
     if (minute > 0) {
       if (from.dot(was) < 0.9) {

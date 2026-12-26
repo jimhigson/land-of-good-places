@@ -85,6 +85,8 @@ export class BulbLight {
   private readonly drawnFor = new Int32Array(BULB_SHADOWS).fill(-1);
   /** One of the maps is of another light than it is now to show: it cannot wait. */
   private changed = false;
+  /** How strong the balloon's flame shines now (`balloon/BurnerFire.ts`); where it is goes straight into {@link bulbLight}. */
+  flame = 0;
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
@@ -181,6 +183,7 @@ export class BulbLight {
       if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
       if (scene !== park) return;
       bulbLight.now.x = this.night;
+      bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
       if (!casting || !(this.myTurn || this.changed)) return;
       own(this.casting, scene, camera);
       for (let k = 0; k < BULB_SHADOWS; k += 1) if (bulbLight.near[k]!.w > 0) this.drawnFor[k] = this.nearest[k]!;
@@ -191,6 +194,7 @@ export class BulbLight {
     park.onAfterRender = (...drawn): void => {
       after(...drawn);
       bulbLight.now.x = 0;
+      bulbLight.flame.w = 0;
     };
   }
 

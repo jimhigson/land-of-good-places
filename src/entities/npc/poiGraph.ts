@@ -361,7 +361,11 @@ export class PoiGraph {
       const y =
         grid.levelsAt(seed.x, seed.z).find((level) => reachable(seed.x, seed.z, level)) ??
         sample(seed.x, seed.z, TOP_REFERENCE);
-      const spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
+      // Out of the leaves, if it can be: she could stand in a bush, but nobody
+      // should be waiting in one.
+      const inTheOpen = (px: number, pz: number, py: number): boolean => reachable(px, pz, py) && !grid.isLeafy(px, pz);
+      let spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, inTheOpen);
+      if (spot && !inTheOpen(spot.x, spot.z, spot.y)) spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
       if (!spot) {
         noSpot.push(seed);
         continue;
