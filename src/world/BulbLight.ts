@@ -1,5 +1,5 @@
-import { Color, DataUtils, DepthTexture, FloatType, HalfFloatType, LinearFilter, Matrix4, NearestFilter, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Light, type Scene, type WebGLRenderer } from 'three';
-import { BULB_REACH, BULB_SHADOWS, bulbFalloff, bulbLight } from '../core/bulbLightShader';
+import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Light, type Scene, type WebGLRenderer } from 'three';
+import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { TiledInstances } from '../core/tiledInstances';
 import { upAt } from './terrain';
@@ -26,7 +26,6 @@ const BULBS_PER_SOURCE = 3;
 /** Metres to a texel of the picture. */
 const TEXEL = 1;
 const STRENGTH = 5;
-const SHADOW_SIZE = 256;
 /** Half the angle a source looks down through: out to where its light on the ground ends. */
 const LOOK = (56 * Math.PI) / 180;
 
@@ -62,7 +61,7 @@ export class BulbLight {
 
   /** The bytes this keeps on the graphics card. */
   get bytes(): number {
-    return bulbLight.field.image.width * bulbLight.field.image.height * 8 + BULB_SHADOWS * SHADOW_SIZE * SHADOW_SIZE * 12;
+    return bulbLight.field.image.width * bulbLight.field.image.height * 8 + BULB_SHADOWS * BULB_SHADOW_SIZE * BULB_SHADOW_SIZE * 12;
   }
 
   private paint(): void {
@@ -110,18 +109,13 @@ export class BulbLight {
     const light = new SpotLight(0xffffff, 1, 9, LOOK);
     light.name = `bulb-shadow-${k}`;
     const shadow = light.shadow;
-    shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
     shadow.camera.near = 0.25;
     shadow.radius = 2;
     // The sun's own count: another would make three compile its blur again for every map.
     shadow.blurSamples = 10;
-    // As three makes them, but here, so that the texture every material reads is known from the start.
-    const target = { format: RGFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
-    const depthTexture = new DepthTexture(SHADOW_SIZE, SHADOW_SIZE, FloatType);
-    depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
-    shadow.map = new WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { ...target, depthTexture });
-    shadow.mapPass = new WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { ...target, depthBuffer: false });
-    bulbLight.shadowMap[k] = shadow.map.texture;
+    shadow.map = bulbShadowTargets[k]!;
+    shadow.mapPass = new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
     return light;
   }
 

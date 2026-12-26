@@ -345,6 +345,8 @@ export class FairyLights implements GameSystem {
       color: 0x6b5a4a,
       transparent: true,
       opacity: 0.75,
+      // Or it would cut a dark dash through the flare of every bulb it hangs before.
+      depthWrite: false,
       fog: true,
     });
 

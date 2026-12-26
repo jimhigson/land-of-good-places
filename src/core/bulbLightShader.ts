@@ -1,4 +1,4 @@
-import { DataTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, ShaderChunk, ShaderLib, Vector4, type Texture } from 'three';
+import { DataTexture, DepthTexture, FloatType, HalfFloatType, LinearFilter, Matrix4, NearestFilter, RGBAFormat, RGFormat, ShaderChunk, ShaderLib, Vector4, WebGLRenderTarget } from 'three';
 
 /**
  * **The fairy lights' colour, falling on everything**: the shader half.
@@ -13,8 +13,8 @@ import { DataTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, ShaderCh
  *
  * Taught to three's own shaders, before the first is compiled, so there is
  * nothing for a material to opt in to and never a second version of a shader.
- * The values are held in arrays because three copies a material's uniforms by
- * `slice`: every material then reads these very objects.
+ * three gives each material a copy of every uniform; these are {@link shared}, so
+ * that every material reads the very objects here.
  */
 
 /** How many of the nearest sources cast shadows. */
@@ -29,20 +29,35 @@ const emptyField = (): DataTexture => {
   return texture;
 };
 
-const each = <T>(make: () => T): T[] => Array.from({ length: BULB_SHADOWS }, make);
+/** three asks a uniform's value for a clone of itself: this one hands over itself. */
+function shared<T extends { clone(): unknown }>(value: T): T {
+  value.clone = () => value;
+  return value;
+}
+
+const each = <T extends { clone(): unknown }>(make: () => T): T[] => Array.from({ length: BULB_SHADOWS }, () => shared(make()));
+
+export const BULB_SHADOW_SIZE = 256;
+
+/** The shadow maps, as three would make them for a soft shadow, but made here: every material must know them from the start. */
+export const bulbShadowTargets = Array.from({ length: BULB_SHADOWS }, () => {
+  const depthTexture = new DepthTexture(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, FloatType);
+  depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
+  return new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthTexture });
+});
 
 export const bulbLight = {
   /** x: how strong it is now; 0 costs a material nothing but the question. y: whether shadows are drawn. */
-  now: new Vector4(),
+  now: shared(new Vector4()),
   /** Where the picture lies: its low corner in x and z, then one over its size in x and z. */
-  ground: new Vector4(0, 0, 1, 1),
+  ground: shared(new Vector4(0, 0, 1, 1)),
   /** The picture. Lower half: colour. Upper half: where the light comes from times how much of it there is, and how much. */
-  field: emptyField(),
+  field: shared(emptyField()),
   /** The sources that cast shadows: where, and how much of their shadow shows. */
   near: each(() => new Vector4()),
   nearColour: each(() => new Vector4()),
   shadowMatrix: each(() => new Matrix4()),
-  shadowMap: each<Texture>(emptyField),
+  shadowMap: bulbShadowTargets.map((target) => shared(target.texture)),
 } as const;
 
 /** GLSL and TypeScript both: how much of a source's light is left, `d2` being the ground distance squared. */
@@ -53,9 +68,9 @@ export const bulbFalloff = (d2: number): number => {
 
 const DECLARE = /* glsl */ `
 #define BULB_SHADOWS ${BULB_SHADOWS}
-uniform vec4 bulbNow[1];
-uniform vec4 bulbGround[1];
-uniform highp sampler2D bulbField[1];
+uniform vec4 bulbNow;
+uniform vec4 bulbGround;
+uniform highp sampler2D bulbField;
 uniform vec4 bulbNear[BULB_SHADOWS];
 uniform vec4 bulbNearColour[BULB_SHADOWS];
 uniform mat4 bulbShadowMatrix[BULB_SHADOWS];
@@ -78,19 +93,19 @@ vec3 bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, c
 
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct )
-if (bulbNow[0].x > 0.0) {
+if (bulbNow.x > 0.0) {
   vec3 bulbAt = cameraPosition + geometryPosition * mat3(viewMatrix);
-  vec2 bulbSpot = (bulbAt.xz - bulbGround[0].xy) * bulbGround[0].zw;
+  vec2 bulbSpot = (bulbAt.xz - bulbGround.xy) * bulbGround.zw;
   if (all(greaterThan(bulbSpot, vec2(0.0))) && all(lessThan(bulbSpot, vec2(1.0)))) {
-    vec4 bulbFrom = textureLod(bulbField[0], vec2(bulbSpot.x, bulbSpot.y * 0.5 + 0.5), 0.0);
+    vec4 bulbFrom = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5 + 0.5), 0.0);
     if (bulbFrom.w > 0.004) {
       vec3 bulbWay = bulbFrom.xyz / bulbFrom.w - bulbAt;
-      vec3 bulbColour = textureLod(bulbField[0], vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
-      if (bulbNow[0].y > 0.0) {
+      vec3 bulbColour = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
+      if (bulbNow.y > 0.0) {
         vec3 bulbOff = bulbAt + (geometryNormal * mat3(viewMatrix)) * 0.06;
 ${Array.from({ length: BULB_SHADOWS }, (_, k) => `        bulbColour -= bulbShade(bulbShadowMap[${k}], bulbShadowMatrix[${k}], bulbNear[${k}], bulbNearColour[${k}].rgb, bulbOff);`).join('\n')}
       }
-      directLight.color = max(bulbColour, vec3(0.0)) * bulbNow[0].x * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y)));
+      directLight.color = max(bulbColour, vec3(0.0)) * bulbNow.x * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y)));
       directLight.direction = normalize((viewMatrix * vec4(bulbWay, 0.0)).xyz);
       RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
     }
@@ -106,9 +121,9 @@ export function teachBulbLight(): void {
   ShaderChunk.lights_fragment_end = LIGHT + ShaderChunk.lights_fragment_end;
   for (const name of ['toon', 'physical', 'standard', 'lambert', 'phong'] as const) {
     Object.assign(ShaderLib[name]!.uniforms, {
-      bulbNow: { value: [bulbLight.now] },
-      bulbGround: { value: [bulbLight.ground] },
-      bulbField: { value: [bulbLight.field] },
+      bulbNow: { value: bulbLight.now },
+      bulbGround: { value: bulbLight.ground },
+      bulbField: { value: bulbLight.field },
       bulbNear: { value: bulbLight.near },
       bulbNearColour: { value: bulbLight.nearColour },
       bulbShadowMatrix: { value: bulbLight.shadowMatrix },

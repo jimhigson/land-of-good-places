@@ -302,6 +302,8 @@ export class TreeLights implements GameSystem {
       color: PALETTE.barkDark,
       transparent: true,
       opacity: 0.7,
+      // Or it would cut a dark dash through the flare of every bulb it hangs before.
+      depthWrite: false,
       fog: true,
     });
     const merged = wireTubes.length > 0 ? mergeGeometries(wireTubes, false) : null;

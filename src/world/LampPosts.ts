@@ -2,6 +2,7 @@ import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, Cy
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
+import { BulbGlow } from './bulbGlow';
 import { LINES_DRAWN } from '../core/inkLook';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
@@ -178,6 +179,7 @@ export class LampPosts implements GameSystem {
     return this.lampPositions;
   }
 
+  private readonly flare: BulbGlow;
   private readonly groundGlow: Group;
   private readonly groundGlowMaterial: MeshBasicMaterial;
   private readonly lights: PointLight[] = [];
@@ -267,6 +269,9 @@ export class LampPosts implements GameSystem {
     const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
     for (const tile of outlines.tiles) tile.renderOrder = -1;
     outlines.group.visible = !LINES_DRAWN;
+    // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
+    this.flare = new BulbGlow('lamp-flare', posts, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
+    this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.
@@ -314,6 +319,8 @@ export class LampPosts implements GameSystem {
 
     this.groundGlowMaterial.opacity = lit * 0.5;
     this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
+
+    this.flare.update(this.hiddenBehindView ? 0 : lit);
 
     this.assignNearestLights(playerPosition);
     // The hand-over boundary: the distance to the furthest lamp currently
@@ -389,6 +396,7 @@ export class LampPosts implements GameSystem {
 
   dispose(): void {
     this.groundGlowMaterial.dispose();
+    this.flare.dispose();
   }
 
   /** Hands the small pool of real lights to the lamps nearest the player. */
