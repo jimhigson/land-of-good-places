@@ -15,6 +15,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { TiledInstances } from '../../core/tiledInstances';
 import { clamp01, lerp } from '../../core/mathUtils';
@@ -27,6 +28,7 @@ import { terrainHeight } from '../terrain';
 import { archFeet } from './arch';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import type { Physics } from '../../physics/Physics';
+import { sleeperStrip, SLEEPERS_FLAT_BELOW_PX, STRIP_LET_IN, type StripFrame } from '../rail/sleeperStrip';
 import {
   drawnDirection,
   railFrameAt,
@@ -426,12 +428,9 @@ export function buildRailRaceTrack(
   // formula that agrees today. `scripts/check-tie-frame.mts` exists because the
   // Sky Cruiser once used a *minimal* rotation onto the tangent here and its
   // sleepers rolled off the rails on every climb (#112).
-  // Far off, its top alone (2 triangles): the plank is under 2 pixels thick
-  // there, and there are 1,500 of them in the picture from across the park.
-  const plank = new BoxGeometry(1, 1, 1);
-  const plankTop = plank.clone();
-  plankTop.setIndex([...plank.index!.array.slice(12, 18)]);
-  const sleeperGeometry = withLevels(plank, [{ shape: plankTop, below: 7 }]);
+  // Far off they are not drawn: each lane's `sleeperStrip` below, painted with
+  // the same sleepers, is what is left there.
+  const sleeperGeometry = withLevels(new BoxGeometry(1, 1, 1), [{ shape: null, below: SLEEPERS_FLAT_BELOW_PX }], 0);
   keep(sleeperGeometry);
   const sleepersPerLane = Math.floor(route.length / SLEEPER_SPACING);
   const sleepers = new InstancedMesh(
@@ -460,6 +459,7 @@ export function buildRailRaceTrack(
   const railRadius = RAIL_RADIUS_AT_PARK_SCALE * ringSizeVsRace * RIDE_SCALE;
   const sleeperDrop = railRadius + (SLEEPER_THICKNESS * ringSizeVsRace) / 2;
 
+  const strips: Mesh[] = [];
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
     const laneColour = new Color(LANE_COLOURS[lane % LANE_COLOURS.length]!);
     // The adapter that makes a lane of this ring look like any other route in
@@ -483,8 +483,15 @@ export function buildRailRaceTrack(
     // 17.7 m bend (seed 3). Same count on every lane, so each lane's spacing is
     // its own lap over that count: the same everywhere on it.
     const stations = stationsEvenlyAlongDrawn(sampler, sleepersPerLane);
+    const stripFrames: StripFrame[] = [];
     for (let i = 0; i < sleepersPerLane; i += 1) {
       railFrameAt(sampler, stations[i]!, sleeperFrame);
+      stripFrames.push({
+        point: sleeperMid.clone().addScaledVector(sleeperFrame.up, -(railRadius + STRIP_LET_IN)),
+        side: sleeperFrame.side.clone(),
+        up: sleeperFrame.up.clone(),
+        along: i * SLEEPER_SPACING,
+      });
       sleeperBasis.makeBasis(sleeperFrame.side, sleeperFrame.up, sleeperFrame.forward);
       sleeperRotation.setFromRotationMatrix(sleeperBasis);
       matrix.compose(
@@ -502,6 +509,16 @@ export function buildRailRaceTrack(
       sleepers.setColorAt(sleeperIndex, laneColour);
       sleeperIndex += 1;
     }
+    stripFrames.push({ ...stripFrames[0]!, along: sleepersPerLane * SLEEPER_SPACING });
+    strips.push(
+      sleeperStrip(stripFrames, {
+        halfWidth: sleeperScale.x / 2,
+        pitch: SLEEPER_SPACING,
+        depth: sleeperScale.z,
+        first: 0,
+        colour: laneColour,
+      }),
+    );
     const railMaterial = railMaterials[lane % railMaterials.length]!;
     let baseColours: Float32Array | null = null;
     const attributes: BufferAttribute[] = [];
@@ -541,6 +558,16 @@ export function buildRailRaceTrack(
     railBaseColoursByLane[lane] = baseColours!;
     railColourAttributesByLane[lane] = attributes;
   }
+
+  // The four lanes' far sleepers as one mesh: they share a material, and round
+  // the ring they are all on screen or none is.
+  const strip = strips[0]!;
+  const joined = mergeGeometries(strips.map((lane) => lane.geometry));
+  for (const lane of strips) lane.geometry.dispose();
+  strip.geometry = joined;
+  strip.name = 'railRace:sleeper-strip';
+  group.add(strip);
+  keep(joined);
 
   sleepers.count = sleeperIndex;
   sleepers.instanceMatrix.needsUpdate = true;
