@@ -91,7 +91,7 @@ function look(): Record<string, number> {
     space: num('uSpace'),
     sunVisible: num('uSunVisible'),
     moonVisible: num('uMoonVisible'),
-    keyIntensity: dayNight.keyLight.intensity,
+    keyIntensity: dayNight.sunLight.intensity,
     moonIntensity: dayNight.moonLight.intensity,
     fillIntensity: dayNight.fillLight.intensity,
     ambientIntensity: dayNight.ambientLight.intensity,
@@ -269,11 +269,46 @@ console.log('the climb is clamped, so nothing can blend past space');
   near(dayNight.spaceFactor, 0, 0, 'space factor below zero');
 }
 
+// --- 5. one shadow map, for the sun and then for the moon --------------------
+console.log('the sun and the moon change places in the shadow with nothing to be seen');
+{
+  const from = new Vector3();
+  const was = new Vector3();
+  let swaps = 0;
+  let mostShown = 0;
+  let mostStep = 0;
+  let lit = -1;
+  const MINUTES = 24 * 60;
+  for (let minute = 0; minute <= MINUTES; minute += 1) {
+    dayNight.setTimeOfDay((minute % MINUTES) / MINUTES);
+    dayNight.update(FRAME);
+    from.copy(dayNight.keyLight.position).sub(dayNight.keyLight.target.position).normalize();
+    const total = dayNight.sunLight.intensity + dayNight.moonLight.intensity;
+    if (minute > 0) {
+      if (from.dot(was) < 0.9) {
+        swaps += 1;
+        mostShown = Math.max(mostShown, dayNight.keyLight.shadow.intensity);
+      }
+      mostStep = Math.max(mostStep, Math.abs(total - lit));
+    }
+    lit = total;
+    was.copy(from);
+    check(dayNight.keyLight.castShadow && !(dayNight.sunLight.castShadow && dayNight.moonLight.castShadow), `one light casts, at minute ${minute}`);
+  }
+  check(swaps === 2, `the shadow's light changes sides at dusk and at dawn: expected 2, got ${swaps}`);
+  check(mostShown === 0, `a shadow swung across the park with ${mostShown.toFixed(3)} of it showing`);
+  check(mostStep < 0.1, `the light jumped by ${mostStep.toFixed(3)} in a minute of the park's clock`);
+  dayNight.setTimeOfDay(0);
+  dayNight.update(FRAME);
+  check(dayNight.moonLight === dayNight.keyLight && dayNight.keyLight.shadow.intensity === 1, 'at midnight the moon casts the shadows');
+  console.log(`  ${swaps} changes, ${mostShown.toFixed(3)} of a shadow showing at the most; biggest step of light ${mostStep.toFixed(3)} a minute`);
+}
+
 // ---------------------------------------------------------------------------
 
 console.log(
   failures === 0
-    ? `\nPASS: ${checks} checks. Space is the far end of night, and fog knows it is not.`
+    ? `\nPASS: ${checks} checks. Space is the far end of night, fog knows it is not, and the moon casts the night's shadows.`
     : `\n${failures} FAILURE(S) out of ${checks} checks`,
 );
 process.exit(failures === 0 ? 0 : 1);
