@@ -210,8 +210,10 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
   // re-solve, which ships restart 4 again — and an unshipped restart is solved
   // live, which spent the 24 M pieces budget with the cruiser still searching
   // (CI run 49069084053).
+  // Asked only when the control runs: with no park file (parks 0 and 10 stopped
+  // shipping on 25 Dec 2026) asking is a whole acceptance solve, 22 minutes of
+  // procgen shard 1 without an answer.
   const otherSeed = seed === 10 ? 0 : 10;
-  const controlPark = { seed: otherSeed, restart: acceptedRestart({ LGP_SEED: String(otherSeed) }) };
   const [baseline, bowed, other] = await Promise.all([
     buildDigest(park.env),
     buildDigest({ ...park.env, LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
@@ -219,7 +221,9 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
     // that park file. Before parks were checked in, leaving it unset made the
     // resolver run the whole acceptance loop (442 s on #705's CI, over the
     // 240 s timeout), measuring nothing this test asks about.
-    options.control ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: String(controlPark.restart) }) : Promise.resolve(null),
+    options.control
+      ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: String(acceptedRestart({ LGP_SEED: String(otherSeed) })) })
+      : Promise.resolve(null),
   ]);
 
   describe('scenery scatter is decoupled from the paths', () => {
