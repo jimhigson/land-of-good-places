@@ -34,7 +34,7 @@ import { hexToCss } from '../../core/palette';
 
 const STYLE_ID = 'lgp-waterfight-styles';
 
-const STYLES = `
+const STYLES = /* css */ `
 /* The framework's hold pad says "HOLD to go!", which is the rail racer's
    control, not ours. Hidden by attribute so it returns intact on the way out. */
 body[data-waterfight='true'] .mg-hold { display: none; }

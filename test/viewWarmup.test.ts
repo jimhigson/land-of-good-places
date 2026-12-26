@@ -27,6 +27,8 @@ function fakeRenderer(materials: readonly Material[], programs: Map<Material, Ma
     properties: { get: (material: Material) => (programs.has(material) ? { programs: programs.get(material) } : {}) },
     info: { programs: [] },
     initTexture: () => undefined,
+    getRenderTarget: () => null,
+    setRenderTarget: () => undefined,
   } as unknown as WebGLRenderer;
 }
 

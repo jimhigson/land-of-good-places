@@ -1,8 +1,8 @@
-import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
-import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
@@ -10,6 +10,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
+import { notToon } from '../art/style/notToon';
 
 /**
  * Cute curly cast-iron-style lamp posts, standing just off the paths.
@@ -236,15 +237,6 @@ export class LampPosts implements GameSystem {
     const curlLow = painted(upThePost(curlGeometry, curlLowY, CURL_QUATERNION), PALETTE.stonePink);
     const curlHigh = painted(upThePost(curlGeometry, curlHighY, CURL_QUATERNION), PALETTE.stonePink);
     const body = merged([base, shaft, curlLow, curlHigh, housing, cap, finial], 'body');
-    // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
-    // rule against outlining every little part.
-    const outline = merged(
-      [
-        painted(upThePost(outlineGeometry(shaftGeometry, 0.018), shaftY), inkTint(PALETTE.stonePinkDark)),
-        painted(upThePost(outlineGeometry(housingGeometry, 0.018), housingY), inkTint(PALETTE.stonePinkLight)),
-      ],
-      'outline',
-    );
 
     const lamps = this.lampPositions.map((foot) => {
       placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
@@ -263,8 +255,6 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
-    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
-    for (const tile of outlines.tiles) tile.renderOrder = -1;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.
@@ -276,12 +266,12 @@ export class LampPosts implements GameSystem {
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
     // invisible all day rather than a faint disc sitting on the daylit grass. -
-    this.groundGlowMaterial = new MeshBasicMaterial({
+    this.groundGlowMaterial = notToon('light', new MeshBasicMaterial({
       map: glowTexture(PALETTE.fairyWarm),
       transparent: true,
       opacity: 0,
       depthWrite: false,
-    });
+    }));
     // A pool 12.6 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.
