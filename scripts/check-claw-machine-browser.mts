@@ -816,7 +816,6 @@ async function state(page: Page): Promise<ClawState> {
     }
     const sprite = root.getObjectByName('claw-prize');
     const prize = sprite?.visible ? (sprite.getWorldPosition(new V()).project(camera) as { x: number; y: number }) : null;
-    const slot = g.highlights?.slots?.[0];
     return {
       phase: c.game.phase,
       playing: c.isPlaying,
@@ -827,7 +826,7 @@ async function state(page: Page): Promise<ClawState> {
       z: g.player.position.z,
       zoom: g.camera.zoom,
       selected: g.selection?.selected?.id ?? null,
-      outlined: !!(slot?.shell?.visible || slot?.ring?.visible),
+      outlined: !!g.highlights.lit,
       wins: c.game.wins,
       slips: c.game.slips,
       drops: c.game.drops,
