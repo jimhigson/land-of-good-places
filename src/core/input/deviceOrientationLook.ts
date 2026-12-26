@@ -188,6 +188,11 @@ function answer(): string | null {
   }
 }
 
+/** A phone or a tablet: a finger is its main way of pointing. A computer with a touch screen as well has a mouse for that. */
+function heldInTheHand(): boolean {
+  return window.matchMedia?.('(pointer: coarse)').matches ?? false;
+}
+
 /** She is on a ride the phone could turn her head on: {@link tiltQuestionDue} from now. */
 let rideWantsTilt = false;
 
@@ -196,11 +201,15 @@ export function noteTiltRide(): void {
   rideWantsTilt = true;
 }
 
-/** Is it time to ask (`ui/TiltQuestion.ts`)? Once ever, on her first such ride, and only on a phone that must be asked. */
+/**
+ * Is it time to ask (`ui/TiltQuestion.ts`)? Once ever, on her first such ride,
+ * and only on a phone or tablet that must be asked. That it has a permission to
+ * ask for is not enough: Chrome on a computer has one too.
+ */
 export function tiltQuestionDue(): boolean {
   if (!rideWantsTilt) return false;
   rideWantsTilt = false;
-  return needsOrientationPermission() && permission === 'unasked' && answer() === null;
+  return heldInTheHand() && needsOrientationPermission() && permission === 'unasked' && answer() === null;
 }
 
 function keepAnswer(yes: boolean): void {
