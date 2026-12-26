@@ -1,10 +1,9 @@
 import { modelBytes } from '../../core/modelFile';
-import { BackSide, Group, Mesh, MeshBasicMaterial, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { Group, Mesh, type MeshToonMaterial } from 'three';
 import santaHatUrl from '../assets/santaHat.glb?url';
 import { ART } from '../style/artPalette';
 import { readGlbParts } from '../style/glb';
-import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
-import { notToon } from '../style/notToon';
+import { markShared, solid, toonMaterial } from '../style/materials';
 
 /**
  * **The Santa hat**, modelled in Sculta (`art/sculta/santa_hat.sculta`, built
@@ -21,13 +20,8 @@ import { notToon } from '../style/notToon';
 const parts = readGlbParts(modelBytes(santaHatUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
-/** The ink line round the felt, on a head one unit wide. */
-const INK = 0.014;
-
 let felt: MeshToonMaterial | null = null;
 let fur: MeshToonMaterial | null = null;
-let ink: MeshBasicMaterial | null = null;
-let hull: BufferGeometry | null = null;
 
 function piece(name: 'felt' | 'fur', material: MeshToonMaterial): Mesh {
   const part = parts.get(name);
@@ -45,16 +39,7 @@ export function createSantaHat(headWidth: number): Group {
   root.name = 'santaHat';
   const sized = new Group();
   sized.scale.setScalar(headWidth);
-  const cloth = piece('felt', felt);
-  // `addOutline`'s line, made once: there is a hat on nearly everybody.
-  hull ??= markShared(outlineGeometry(cloth.geometry, INK));
-  ink ??= markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(ART.jumperRedDark), side: BackSide })));
-  const line = new Mesh(hull, ink);
-  line.castShadow = false;
-  line.receiveShadow = false;
-  line.renderOrder = -1;
-  cloth.add(line);
-  sized.add(cloth, piece('fur', fur));
+  sized.add(piece('felt', felt), piece('fur', fur));
   root.add(sized);
   return root;
 }
