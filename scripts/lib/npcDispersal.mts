@@ -22,7 +22,8 @@ import {
 } from '../../src/entities/npc/NpcSystem.ts';
 import { MAX_CONCURRENT_PAINTED } from '../../src/entities/npc/activities/facePaintVisit.ts';
 import { MAX_INSIDE } from '../../src/entities/npc/journey.ts';
-import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
+import { SPACE_GARDEN, spaceAt, type SpaceId } from '../../src/world/spaces.ts';
+import { castleFloorFor } from '../../src/world/building/floors.ts';
 import { PARK_SEED } from '../../src/world/parkManifest.ts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { ClauseKind } from './checkScope.mts';
@@ -364,20 +365,19 @@ export async function npcDispersal(
   const meanVariety =
     samples.reduce((total, sample) => total + sample.distinctDestinations, 0) / samples.length;
   /**
-   * How many places there are to go from the garden.
+   * How many places there are to go from the garden **whoever is indoors**: the
+   * castle's shops not counted.
    *
-   * **State-dependent, and worth knowing about.** `destinationsIn` filters the
-   * castle's shops out while the castle is full, so this reads 10 or 17 depending
-   * on what the last frame happened to look like, which moves the variety bar
-   * between 4 and 6. It changes no verdict today — the five seeds average 7.8–8.9
-   * — but it means this is a *snapshot* of the pool rather than the fixed size of
-   * it, and a future change that made the castle full more often would quietly
-   * raise the bar rather than lower it. Sampled after the run for that reason:
-   * the bar should never be read from a frame in the middle of one.
+   * `destinationsIn` takes the castle's shops away while the castle is full, so
+   * asked on whatever the last frame was this read 13 or 20, and the bar 5 or 8:
+   * main passed on a mean of 7.3 and a branch failed on 7.7 (26 Dec 2026). What
+   * is always open is the same on every frame.
    */
   const destinationPool = (
-    world.npcs as unknown as { planner: { destinationsIn: (s: string) => unknown[] } }
-  ).planner.destinationsIn(SPACE_GARDEN).length;
+    world.npcs as unknown as { planner: { destinationsIn: (s: string) => { space: SpaceId }[] } }
+  ).planner
+    .destinationsIn(SPACE_GARDEN)
+    .filter((place) => castleFloorFor(place.space) === null).length;
   const worstFree = samples.reduce((a, b) => (b.free < a.free ? b : a));
 
   check(
@@ -437,7 +437,7 @@ export async function npcDispersal(
     meanVariety >= minimumDestinations,
     `the crowd averaged only ${meanVariety.toFixed(1)} distinct attractions across the run ` +
       `(fewest ${worstVariety.distinctDestinations} at t=${worstVariety.t.toFixed(0)}s), below the ` +
-      `${minimumDestinations} expected of a ${destinationPool}-destination park — they may be spread ` +
+      `${minimumDestinations} expected of a park with ${destinationPool} places always open — they may be spread ` +
       'out, but not because each is going somewhere of their own, so the mechanism this check exists ' +
       'for is not what did it',
     'decision',
@@ -463,7 +463,7 @@ export async function npcDispersal(
     `worst clump: ${worstClump.largestClump} children at t=${worstClump.t.toFixed(0)}s (allows <= ${maximumClump})`,
   );
   notes.push(
-    `destination variety: mean ${meanVariety.toFixed(1)} of ${destinationPool} available ` +
+    `destination variety: mean ${meanVariety.toFixed(1)} for ${destinationPool} always open ` +
       `(needs >= ${minimumDestinations}); fewest ${worstVariety.distinctDestinations} at ` +
       `t=${worstVariety.t.toFixed(0)}s`,
   );

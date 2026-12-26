@@ -784,6 +784,8 @@ const STEP_OFF_RISE = 1.5;
 let wasSeated = false;
 let steppingOff: { what: string; left: number; far: number; high: number; moved: boolean; watched: number } | null = null;
 const herLast = new Vector3();
+/** Everywhere she has been since the seat was left, a frame at a time. */
+const herWay: Vector3[] = [];
 /** Every ride her companion stepped off, with the furthest and highest it got from her. */
 const steppedOff = new Map<string, string>();
 function watchSteppingOff(dt: number): void {
@@ -795,6 +797,7 @@ function watchSteppingOff(dt: number): void {
   const jumped = leftNow ? 0 : Math.hypot(her.x - herLast.x, her.z - herLast.z);
   herLast.copy(her);
   if (leftNow) steppingOff = { what: player.rideHolder?.holding ?? boarding?.holder.holding ?? 'a ride just left', left: STEP_OFF_SECONDS, far: 0, high: -Infinity, moved: false, watched: STEP_OFF_SECONDS };
+  if (leftNow) herWay.length = 0;
   wasSeated = seated;
   if (!steppingOff) return;
   // This check moving her on (a walk-away, Next day, the next exit) ends the
@@ -808,9 +811,18 @@ function watchSteppingOff(dt: number): void {
   const companion = parade.companionAt(0);
   if (companion && !steppingOff.moved) {
     const at = companion.root.position;
-    const p = player.position;
-    steppingOff.far = Math.max(steppingOff.far, Math.hypot(at.x - p.x, at.z - p.z));
-    steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(p.x, p.y, p.z));
+    // **From her way, not from where she has got to**: this check walks her off at once, and a companion trotting
+    // 4.2 m behind her down a lift's stairs is following her, not thrown (5 rides over by 0.07-0.21 m, or a flight
+    // of stairs up, main's CI, 26 Dec 2026). One thrown is far from everywhere she has been.
+    herWay.push(player.position.clone());
+    let from = player.position;
+    let least = Infinity;
+    for (const p of herWay) {
+      const d = p.distanceToSquared(at);
+      if (d < least) [least, from] = [d, p];
+    }
+    steppingOff.far = Math.max(steppingOff.far, Math.hypot(at.x - from.x, at.z - from.z));
+    steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(from.x, from.y, from.z));
   }
   steppingOff.left -= dt;
   if (steppingOff.left > 0) return;
@@ -819,7 +831,7 @@ function watchSteppingOff(dt: number): void {
   if (moved) process.stderr.write(`check:exits — 4c: her companion off ${what} was watched ${watched.toFixed(2)} s of ${STEP_OFF_SECONDS} before this check moved her on; what it asserts covers those ${watched.toFixed(2)} s only\n`);
   steppingOff = null;
   const ok = far <= STEP_OFF_REACH && high <= STEP_OFF_RISE;
-  steppedOff.set(what, `${what}: off its seat, her companion ${far.toFixed(2)} m from her at the furthest and ${high.toFixed(2)} m over her feet at the highest in ${moved ? `${watched.toFixed(2)} s, when this check moved her on` : `${STEP_OFF_SECONDS} s`}${ok ? '' : ' — FLUNG'}`);
+  steppedOff.set(what, `${what}: off its seat, her companion ${far.toFixed(2)} m from her way at the furthest and ${high.toFixed(2)} m over it at the highest in ${moved ? `${watched.toFixed(2)} s, when this check moved her on` : `${STEP_OFF_SECONDS} s`}${ok ? '' : ' — FLUNG'}`);
   if (!ok) fail(`her companion stepping off ${what}: ${far.toFixed(2)} m from her (${STEP_OFF_REACH} allowed) and ${high.toFixed(2)} m over her feet (${STEP_OFF_RISE} allowed) within ${STEP_OFF_SECONDS} s of leaving its seat`);
 }
 
@@ -3037,7 +3049,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "jumping out of the hot air balloon (Jim, 21 Dec 2026): driven by check:parachute on three parks, which jumps her out by the jump button and `/parachute` and judges every landing by its own measures — kept out of here, which already runs to the edge of its shard's clock",
   'src/world/balloon/ParachuteJump.ts: player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });':
     "the parachute's landing, through the put-down rule like every other: driven by check:parachute on three parks, which asserts the rule leaves her on her landing spot and every spot is walkable ground inside the park",
-  'src/Game.ts: this.endableRide()?.endRide();':
+  'src/Game.ts: ride.endRide();':
     "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
 /**
@@ -3156,7 +3168,9 @@ for (const key of [...Object.keys(NOT_DRIVEN), ...Object.keys(DRIVEN_IN)]) {
  * own feet, people aside; and no frame of a walk-out may carry her further
  * than {@link FRAME_REACH}, a sprint's frame and a step's lift.
  */
-if (walksWatched < 100) fail(`her body on walks: only ${walksWatched} walks watched — too few to say she is never inside anything on one`);
+/** The fewest walks each part must have watched: whole, 100 as ever; the rides' part made 54 and the ends' 25 (26 Dec 2026), and "places" still makes 100 alone. */
+const FEWEST_WALKS = PART_ASKED === 'rides' ? 45 : PART_ASKED === 'ends' ? 20 : 100;
+if (walksWatched < FEWEST_WALKS) fail(`her body on walks: only ${walksWatched} walks watched — too few to say she is never inside anything on one`);
 if (insideOnWalks.length > 0) {
   fail(
     `her body was inside something on ${insideOnWalks.length} walk(s):\n      ` +
