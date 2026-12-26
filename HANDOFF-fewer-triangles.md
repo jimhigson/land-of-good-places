@@ -23,8 +23,17 @@ drawn; tubes 10 to 16 sides where they should look round.
 - A solid made from a drawn shape moves when the shape gets fewer sides: the
   bush is drawn at 1.025 so it keeps its old volume (`check:collider-fit`).
 
-## Left (second PR)
-Rail Race is at 45% of the old count, not 25%. What is left in it, triangles a
-frame: crowd up to 91k at its peak, pit balls 47k (1,100 at the ruled least of
-80), bushes 36k, entrance 26k, dodgems 22k, treeline 18k, far road 8k.
-Not measured: memory, any real phone.
+## Second branch (feat/fewer-triangles-2, on top of #1123)
+- From the Rail Race a metre is about 4 pixels, so a child is 5 pixels tall.
+  Children have a third level (`LOD_FAR`), sleepers are a top alone, bushes and
+  modelled things go coarser sooner.
+- **The last code commit is Jim's call**: pit balls under 80 triangles and bulbs
+  under 20 once they are specks. Leave it out by reverting that one commit.
+  Rail Race 472,071 a frame without it, 430,016 with it (1,150,114 before all this).
+- On the Rail Race the pit was wholly hidden in 86 of 108 sampled frames that
+  drew it.
+
+## Left
+The merged props (`staticBatch.ts`) are about 75k a frame there and have no
+cheaper drawing. The crowd's dark outline shells are about half of a far child
+and go with the outlines branch. Not measured: memory, any real phone.
