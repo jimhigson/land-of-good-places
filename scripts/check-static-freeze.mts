@@ -210,7 +210,7 @@ async function openPark(context: BrowserContext, path: string, seeds: number[]):
     Object.assign(window, { __THREE_DEVTOOLS__: hook, __checkScenes: scenes });
   });
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  // The park is up once its scene holds thousands of objects. A reload while
+  // The park is up once its scene holds this many objects (about 1970 now: merged originals are taken out). A reload while
   // it boots is harmless — vite reloads the first page to connect after a
   // source edit — so a navigation here is waited out; one *after* the park is
   // up is fatal (`assertSameBoot`), since the audit would see a fresh boot.
@@ -229,7 +229,7 @@ async function openPark(context: BrowserContext, path: string, seeds: number[]):
       if (/context was destroyed|navigation/i.test(String(error))) return 0;
       throw error;
     });
-    if (size > 2000) break;
+    if (size > 1500) break;
     if (Date.now() > deadline) throw new Error(`the park never appeared at ${BASE}${path} (largest scene: ${size} objects)`);
     await sleep(500);
   }

@@ -14,9 +14,8 @@ import type { InstancedMesh, Object3D } from 'three';
  *    around it. So a zone that supplies nothing still lights up, and anything
  *    added to the park later inherits the rule for free.
  *  - **Supplying a target upgrades the ring to a real outline.** A zone that
- *    hands over the `Object3D` it stands for gets an inverted-hull rainbow shell
- *    hugging its actual silhouette — the same technique as the ink outlines in
- *    ART_DIRECTION, in rainbow, animated.
+ *    hands over the `Object3D` it stands for gets one even rainbow band round
+ *    its actual silhouette, drawn as the ink lines are (`core/rainbowBand.ts`).
  *
  * That is the whole surface. One optional field on the zone; see
  * `world/Highlights.ts` for what draws it.
@@ -25,17 +24,15 @@ import type { InstancedMesh, Object3D } from 'three';
  *
  * The crowd, the trees and the flowers are `InstancedMesh`es, where "the thing"
  * is one instance rather than one object. {@link highlightInstance} names that
- * case explicitly, and the renderer shares a single shell geometry across every
- * instance of a mesh — highlighting flower #212 costs no more than highlighting
- * a stall.
+ * case explicitly, and only that one is drawn round.
  *
  * ### What it must never do
  *
  * Never scale anything to produce an outline. `root.scale` is reserved for
  * gameplay squash-and-stretch and `body.scale` is written every frame by
- * `applyWalk` (ASSET_MANIFEST.md's asset contract), so the shell is a separate
- * mesh carrying a *copy* of the target's world matrix — it never touches, adds
- * to, or reparents anything the animators own.
+ * `applyWalk` (ASSET_MANIFEST.md's asset contract), so the band is drawn from the
+ * target's own meshes where they stand — it never touches, adds to, or
+ * reparents anything the animators own.
  */
 export interface HighlightTarget {
   /** The mesh or group the rainbow should hug. */
@@ -58,7 +55,7 @@ export function highlightInstance(mesh: InstancedMesh, instanceId: number): High
   return { object: mesh, instanceId };
 }
 
-/** A stable cache key for a target — one shell geometry per object, shared by every instance. */
+/** A stable cache key for a target — one per object, shared by every instance. */
 export function highlightKey(target: HighlightTarget): string {
   return target.object.uuid;
 }
