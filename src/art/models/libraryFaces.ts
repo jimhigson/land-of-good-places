@@ -197,6 +197,10 @@ export const LIBRARY_FACE_ROWS = {
  * certain.
  */
 function paintHead(head: LibraryFacedHead, options: FacePaintOptions): CanvasTexture {
+  return planarUvCanvasTexture(() => paintHeadCanvas(head, options));
+}
+
+function paintHeadCanvas(head: LibraryFacedHead, options: FacePaintOptions): HTMLCanvasElement {
   const { width, height } = libraryFaceCanvasSize(head);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -213,7 +217,7 @@ function paintHead(head: LibraryFacedHead, options: FacePaintOptions): CanvasTex
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, 1);
   ctx.fillRect(0, 0, Math.ceil(width * 0.08), Math.ceil(height * 0.08));
-  return planarUvCanvasTexture(canvas);
+  return canvas;
 }
 
 function paintSet<F extends string>(head: LibraryFacedHead, paints: Readonly<Record<F, FacePaintOptions>>): Record<F, CanvasTexture> {

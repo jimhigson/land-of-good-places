@@ -700,7 +700,7 @@ let _column = new Float64Array(64);
 /** A sheet cut to a band, as `(a, b)` points. */
 const _sheet = new Float64Array(16);
 /** No cut yet: {@link NavGrid.layPiece}'s starting point before it asks for one. */
-const _noCut: Float64Array = new Float64Array(0);
+const _noCut = new Float32Array(0);
 
 /** How a {@link NavGrid} reads the world, beyond the body it is for. */
 export interface NavGridOptions {
@@ -1982,7 +1982,7 @@ export class NavGrid {
     const hLow = e[p * 6 + 4] ?? 0;
     const hHigh = e[p * 6 + 5] ?? 0;
     let lastBucket = NaN;
-    let lastCut: Float64Array = _noCut;
+    let lastCut: Float32Array = _noCut;
     /** How far from `(pa, pb)` this piece's cut between `bottom` and her crown is, in its own frame. */
     const distanceAt = (pa: number, pb: number, bottom: number): number => {
       if (bottom > hHigh || bottom + span < hLow) return Infinity;
@@ -4008,7 +4008,7 @@ function pieceDistance(shapes: RouteShapes, p: number, x: number, z: number, y: 
  * (three world points), or null if it misses. Its edges count as inside, so a
  * centre on the seam of two faces meets both (one level, met twice).
  */
-function plumbHeight(d: Float64Array, o: number, x: number, z: number): number | null {
+function plumbHeight(d: Float32Array, o: number, x: number, z: number): number | null {
   const ax = d[o] ?? 0;
   const az = d[o + 2] ?? 0;
   const e1x = (d[o + 3] ?? 0) - ax;

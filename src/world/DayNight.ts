@@ -2,10 +2,13 @@ import {
   Color,
   DirectionalLight,
   Fog,
+  HalfFloatType,
   HemisphereLight,
+  RGFormat,
   Scene,
   Vector2,
   Vector3,
+  WebGLRenderTarget,
   type Camera,
   type WebGLRenderer,
 } from 'three';
@@ -431,6 +434,14 @@ export class DayNight implements GameSystem {
     // VSM's blur hides most of what the resolution loses.
     const shadowSize = shadowMapSize();
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    // The blur's halfway picture, as three makes it (`WebGLShadowMap`'s
+    // `VSMPass`) but without the depth buffer it never reads: 16 MB of a
+    // phone's graphics memory at 2048².
+    this.keyLight.shadow.mapPass = new WebGLRenderTarget(shadowSize, shadowSize, {
+      format: RGFormat,
+      type: HalfFloatType,
+      depthBuffer: false,
+    });
     const shadowCamera = this.keyLight.shadow.camera;
     shadowCamera.left = -SHADOW_AREA;
     shadowCamera.right = SHADOW_AREA;

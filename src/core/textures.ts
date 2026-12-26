@@ -1,6 +1,7 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { hexToCss, PALETTE } from './palette';
 import { Rng } from './mathUtils';
+import { paintedTexture, paintOnDemand } from './paintedTexture';
 import { markShared } from '../art/style/materials';
 
 /**
@@ -40,6 +41,12 @@ function cached<T extends Texture>(key: string, build: () => T): T {
   // This cache owns every texture it hands out, so `disposeTree` must never
   // free one — see the ownership note in `art/style/materials.ts`.
   const texture = markShared(build());
+  // Its canvas is let go once it is on the GPU, and painted afresh if it is ever
+  // asked for again (`paintedTexture.ts`): every builder here paints from fixed
+  // numbers and seeded `Rng`s, so it is the same picture.
+  if (texture instanceof CanvasTexture) {
+    paintOnDemand(texture, () => (build() as unknown as CanvasTexture).image as HTMLCanvasElement, texture.image as HTMLCanvasElement);
+  }
   cache.set(key, texture);
   return texture;
 }
@@ -769,6 +776,9 @@ export function hazardTapeTexture(repeat = 4): CanvasTexture {
    sign's size.
 --------------------------------------------------------------------------- */
 
+/** What a name pill's words are measured with, before its canvas exists. */
+let measuring: CanvasRenderingContext2D | null = null;
+
 /** Canvas height of the name pill (see {@link nameLabelTexture}). */
 export const NAME_LABEL_CANVAS_HEIGHT = 160;
 /** Font size the name is painted at inside that canvas. */
@@ -782,39 +792,45 @@ export const NAME_LABEL_FONT_PX = 62;
 export function nameLabelTexture(name: string, accent: number = PALETTE.markerPink): CanvasTexture {
   const width = 512;
   const height = NAME_LABEL_CANVAS_HEIGHT;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2D canvas context unavailable');
-
-  ctx.font = `bold ${NAME_LABEL_FONT_PX}px "Trebuchet MS", "Segoe UI", sans-serif`;
-  const textWidth = ctx.measureText(name).width;
+  const font = `bold ${NAME_LABEL_FONT_PX}px "Trebuchet MS", "Segoe UI", sans-serif`;
+  measuring ??= createCanvas(1).ctx;
+  measuring.font = font;
+  const textWidth = measuring.measureText(name).width;
   const pillWidth = Math.min(width - 16, textWidth + 96);
   const pillX = (width - pillWidth) / 2;
   const pillY = 26;
   const pillHeight = 96;
 
-  // Drop shadow
-  ctx.fillStyle = '#4a3a5233';
-  roundedRect(ctx, pillX, pillY + 8, pillWidth, pillHeight, pillHeight / 2);
-  ctx.fill();
+  // Painted when it is first near enough to show, and its canvas let go once it
+  // is on the GPU (`paintedTexture.ts`).
+  const texture = paintedTexture(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+    ctx.font = font;
 
-  ctx.fillStyle = '#fff6ea';
-  roundedRect(ctx, pillX, pillY, pillWidth, pillHeight, pillHeight / 2);
-  ctx.fill();
+    // Drop shadow
+    ctx.fillStyle = '#4a3a5233';
+    roundedRect(ctx, pillX, pillY + 8, pillWidth, pillHeight, pillHeight / 2);
+    ctx.fill();
 
-  ctx.strokeStyle = hexToCss(accent);
-  ctx.lineWidth = 8;
-  roundedRect(ctx, pillX + 4, pillY + 4, pillWidth - 8, pillHeight - 8, (pillHeight - 8) / 2);
-  ctx.stroke();
+    ctx.fillStyle = '#fff6ea';
+    roundedRect(ctx, pillX, pillY, pillWidth, pillHeight, pillHeight / 2);
+    ctx.fill();
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = hexToCss(PALETTE.ink);
-  ctx.fillText(name, width / 2, pillY + pillHeight / 2 + 3);
+    ctx.strokeStyle = hexToCss(accent);
+    ctx.lineWidth = 8;
+    roundedRect(ctx, pillX + 4, pillY + 4, pillWidth - 8, pillHeight - 8, (pillHeight - 8) / 2);
+    ctx.stroke();
 
-  const texture = new CanvasTexture(canvas);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = hexToCss(PALETTE.ink);
+    ctx.fillText(name, width / 2, pillY + pillHeight / 2 + 3);
+    return canvas;
+  });
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
   // The painted pill, shadow included, as fractions of the canvas: what
