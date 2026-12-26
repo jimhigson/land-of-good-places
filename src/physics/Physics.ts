@@ -223,6 +223,18 @@ const _scale = /* @__PURE__ */ new Vector3();
  */
 export const MAX_STEP = 1 / 20;
 
+/**
+ * **The longest step while somebody is sliding down the chute**, seconds: a
+ * longer frame is stepped in slices ({@link Physics.stepFinelyFor}). The
+ * trough holds a slider step by step, so a long one let her gather speed the
+ * trough would have rubbed off: at 20 fps she did 11.8 m/s where she does 7.8
+ * at 60, took off at the bump 53 m down and cleared the wall of the bend after
+ * it (#1142: the first ride after a load, whose frames are the longest).
+ * Sliced, she tops out at 7.7-9.7 m/s at every rate from 15 to 60 fps. A
+ * little longer than a 60 fps frame, so that one arriving late is not two.
+ */
+const FINE_STEP = 1 / 50;
+
 /** The slices a frame of `dt` seconds needs for none to be longer than {@link MAX_STEP}. */
 export function substepsFor(dt: number): number {
   return Math.max(1, Math.ceil(dt / MAX_STEP - 1e-9));
@@ -728,6 +740,20 @@ export class Physics {
    * that is how far a free body travels (a slider; nothing else is moved by
    * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
+  /** Who is in the chute: see {@link stepFinelyFor}. */
+  private readonly finely = new Set<object>();
+
+  /**
+   * `who` is sliding down the chute, or no longer is: while anybody is, no
+   * step is longer than {@link FINE_STEP}. Not for as long as she is a free
+   * body: out in the ball pit every ball is awake, and stepping them twice a
+   * frame is dear on a slow phone and buys her landing nothing.
+   */
+  stepFinelyFor(who: object, sliding: boolean): void {
+    if (sliding) this.finely.add(who);
+    else this.finely.delete(who);
+  }
+
   /**
    * **Who is in whose way, this frame**: a walker (her, a child of the
    * crowd, a companion) whose walk a person in front of it took mostly away
@@ -757,7 +783,7 @@ export class Physics {
   step(dt = 1 / 60, substeps = 1): void {
     this.inTheWay.clear();
     this.flush();
-    const slices = Math.max(1, Math.floor(substeps));
+    const slices = Math.max(1, Math.floor(substeps), this.finely.size > 0 ? Math.ceil(dt / FINE_STEP - 1e-9) : 1);
     this.world.integrationParameters.dt = Math.min(Math.max(dt / slices, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);

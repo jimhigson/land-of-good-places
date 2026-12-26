@@ -422,6 +422,7 @@ export class SlideBody {
       this.middleT = this.nearestT(_here.set(m.x, m.y, m.z), t);
       this.toesAhead = (toesT - this.middleT) * this.slide.length;
     }
+    this.physics.stepFinelyFor(this, true);
     this.follow();
   }
 
@@ -534,6 +535,7 @@ export class SlideBody {
     if (this.middleT >= 1) {
       this.middleT = 1;
       this.flown = true;
+      this.physics.stepFinelyFor(this, false);
     }
     if (this.flown) this.holdEnergy();
     this.t = this.flown ? 1 : Math.min(1, this.middleT + this.toesAhead / this.slide.length);
@@ -631,6 +633,7 @@ export class SlideBody {
    * and their place not at all, so a bend left on them would walk off with her.
    */
   leave(): void {
+    this.physics.stepFinelyFor(this, false);
     for (const bend of this.bends) {
       bend.part.quaternion.copy(bend.rest);
       bend.part.position.copy(bend.restAt);

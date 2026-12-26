@@ -49,6 +49,11 @@
  *    faster than falling the chute's whole drop would have made her.
  * 4. **Its control is flung.** The same ride, with that step a microsecond
  *    long as it was, must break clause 3.
+ * 5. **A slow machine's ride is the same ride** (#1142). At {@link SLOW_FPS}
+ *    fps she goes out of the mouth, and her fastest down the chute is within
+ *    {@link SAME_RIDE} of clause 3's ride at {@link PEEK_FPS}.
+ * 6. **Its control is not.** The same slow ride with its frames stepped whole
+ *    (`Physics.stepFinelyFor` a no-op) must break clause 5.
  *
  * Each park, rate and arm is its own process, from the park as built.
  *
@@ -130,6 +135,14 @@ const THROWN_LIFT = 0.25;
 const PEEK_EVERY = 3;
 const PEEK_FPS = 60;
 
+/**
+ * A slow machine: the first ride after a load, on a phone. Stepped whole she
+ * did 11.9 m/s there against 8 at 60 fps; in slices, 8 to 9.8 at every rate
+ * from 12 to 60 but one (10.1 at 34).
+ */
+const SLOW_FPS = 15;
+const SAME_RIDE = 1.3;
+
 const ARM = process.env['SLIDE_LAUNCH_ARM'];
 const RATE = Number(process.env['SLIDE_LAUNCH_FPS']);
 
@@ -153,7 +166,7 @@ interface ArmResult {
 
 interface PeekResult {
   readonly park: number;
-  readonly arm: 'peeked' | 'peeked-control';
+  readonly arm: 'peeked' | 'peeked-control' | 'slow' | 'slow-control';
   /** Steps of the engine's own she was in the chute for. */
   readonly peeks: number;
   /** Whether she left by the mouth, how far down she was when the ride ended if not, metres, and her fastest, m/s. */
@@ -164,7 +177,7 @@ interface PeekResult {
   readonly fair: number;
 }
 
-if (ARM === 'peeked' || ARM === 'peeked-control') {
+if (ARM === 'peeked' || ARM === 'peeked-control' || ARM === 'slow' || ARM === 'slow-control') {
   process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(await peekedRide(ARM))}\n`);
   process.exit(0);
 } else if (ARM) {
@@ -327,7 +340,7 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
   return { park, fps, arm: control ? 'control' : 'fixed', firedAt, samples, limit: mass * PLANET_PULL * THROWN_LIFT, rise, riseAt, allOfHerUp, handedBack: !player.riding };
 }
 
-/** Clauses 3 and 4: down the chute with somebody put down elsewhere every few frames. */
+/** Clauses 3 to 6: down the chute with somebody put down elsewhere every few frames, or on a slow machine. */
 async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
   await import('./headless-canvas.mjs');
   const { Vector3 } = await import('three');
@@ -349,7 +362,9 @@ async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
   };
   console.warn = (): void => {};
   const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
-  const dt = 1 / PEEK_FPS;
+  const slow = arm === 'slow' || arm === 'slow-control';
+  const dt = 1 / (slow ? SLOW_FPS : PEEK_FPS);
+  if (arm === 'slow-control') physics.stepFinelyFor = (): void => {};
   let frameNo = 0;
   let peeks = 0;
   function frame(): void {
@@ -357,7 +372,7 @@ async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
     const context = { dt, elapsed: frameNo * dt, frame: frameNo, input: still, playerPosition: player.position, cameraForward: camera.forward };
     player.update(context as never);
     world.update(context as never);
-    if (building.slideBody.sliding && !building.slideBody.out && frameNo % PEEK_EVERY === 0) {
+    if (!slow && building.slideBody.sliding && !building.slideBody.out && frameNo % PEEK_EVERY === 0) {
       physics.notePlaced();
       physics.flush();
       peeks += 1;
@@ -408,7 +423,7 @@ async function parent(): Promise<void> {
   );
 
   const peeked = await Promise.all(
-    PARKS.flatMap((park) => (['peeked', 'peeked-control'] as const).map((arm) => ({ park, arm }))).map(async ({ park, arm }): Promise<PeekResult> => {
+    PARKS.flatMap((park) => (['peeked', 'peeked-control', 'slow', 'slow-control'] as const).map((arm) => ({ park, arm }))).map(async ({ park, arm }): Promise<PeekResult> => {
       const { stdout } = await run(process.execPath, ['--no-warnings', '--import', './scripts/ts-extension-resolver-register.mjs', self], {
         env: { ...process.env, LGP_SEED: String(park), SLIDE_LAUNCH_ARM: arm },
         maxBuffer: 64 * 1024 * 1024,
@@ -421,12 +436,19 @@ async function parent(): Promise<void> {
 
   const failures: string[] = [];
   for (const r of peeked) {
-    const said = `${r.out ? 'out of the mouth' : `the ride ended ${r.down.toFixed(1)} m down the chute`}, ${r.peeks} steps of the engine's own on the way, ${r.fastest.toFixed(1)} m/s at most (falling the whole way: ${r.fair.toFixed(1)})`;
-    const flung = !r.out || !(r.fastest <= r.fair);
-    process.stderr.write(`check:slide-launch park ${r.park} at ${PEEK_FPS} fps, somebody put down every ${PEEK_EVERY} frames\n  ${r.arm === 'peeked' ? 'as the game is' : 'control (a microsecond long)'}: ${said}\n`);
-    if (r.peeks === 0) failures.push(`park ${r.park}, ${r.arm}: nothing was measured — ${said}`);
-    else if (r.arm === 'peeked' && flung) failures.push(`park ${r.park}: flung in the chute by somebody put down elsewhere (#1142) — ${said}`);
-    else if (r.arm === 'peeked-control' && !flung) failures.push(`park ${r.park}: the control was not flung in the chute — ${said} — so clause 3 could not have caught it, and asserted nothing`);
+    const slow = r.arm === 'slow' || r.arm === 'slow-control';
+    const control = r.arm === 'peeked-control' || r.arm === 'slow-control';
+    const same = slow ? peeked.find((o) => o.park === r.park && o.arm === 'peeked')! : null;
+    const limit = same ? same.fastest * SAME_RIDE : r.fair;
+    const said =
+      `${r.out ? 'out of the mouth' : `the ride ended ${r.down.toFixed(1)} m down the chute`}, ${r.fastest.toFixed(1)} m/s at most, ` +
+      (same ? `flung past ${limit.toFixed(1)} (${SAME_RIDE} of ${same.fastest.toFixed(1)} at ${PEEK_FPS} fps)` : `flung past ${limit.toFixed(1)} (falling the whole way), ${r.peeks} steps of the engine's own`);
+    const what = slow ? `${SLOW_FPS} fps` : `${PEEK_FPS} fps, somebody put down every ${PEEK_EVERY} frames`;
+    process.stderr.write(`check:slide-launch park ${r.park} at ${what}\n  ${control ? 'control:       ' : 'as the game is:'} ${said}\n`);
+    const flung = !r.out || !(r.fastest <= limit);
+    if (r.fastest === 0 || (!slow && r.peeks === 0)) failures.push(`park ${r.park} at ${what}, ${r.arm}: nothing was measured — ${said}`);
+    else if (!control && flung) failures.push(`park ${r.park} at ${what}: flung in the chute (#1142) — ${said}`);
+    else if (control && !flung) failures.push(`park ${r.park} at ${what}: the control was not flung in the chute — ${said} — so this ride could not have caught it, and asserted nothing`);
   }
   const say = (r: ArmResult): string =>
     r.firedAt === null

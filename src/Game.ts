@@ -3593,7 +3593,8 @@ export class Game {
     // Everything has moved: the physics world catches up, carrying riders and
     // moving anybody something walked into (`physics/Physics.ts`). A
     // fast-forwarded frame is sliced so no free body takes a step longer than
-    // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
+    // the physics' own `MAX_STEP`; a real-time frame is one step, but for a long
+    // one with somebody in the slide's chute (`Physics.stepFinelyFor`).
     const physicsDt = this.frameContext.dt;
     this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
