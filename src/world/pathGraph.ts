@@ -458,7 +458,12 @@ export function buildPaths(): Mesh[] {
       const a = samples[i - 1] as PathSample;
       const b = samples[i] as PathSample;
       if (a.run !== b.run) continue;
-      if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < a.halfWidth + overhang) return true;
+      const reach = a.halfWidth + overhang;
+      // Beside the segment's own box by more than it reaches: most of them are.
+      const near = reach + 1e-9;
+      if ((x > a.x + near && x > b.x + near) || (x < a.x - near && x < b.x - near)) continue;
+      if ((z > a.z + near && z > b.z + near) || (z < a.z - near && z < b.z - near)) continue;
+      if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
     }
     return false;
   });
