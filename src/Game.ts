@@ -760,6 +760,9 @@ export class Game {
       player: this.player,
       physics: this.world.physics,
       labels: this.world.labels,
+      holdButtons: () => {
+        this.uiRoot.inert = true;
+      },
       walk: (x, y, z, done) => {
         this.tapNavigator.cancel();
         return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
@@ -1677,6 +1680,7 @@ export class Game {
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
         this.world.dayNight.fitFogTo(camera, 1);
+        this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1688,6 +1692,7 @@ export class Game {
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
+        this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -3738,9 +3743,12 @@ export class Game {
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
+    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
     return camera;
   }
+
+  private footTaken = 0;
 
   private updateHud(tick: LoopTick): void {
     this.hud.setFps(tick.fps);
@@ -3762,6 +3770,12 @@ export class Game {
     mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
+    // Words at the foot of the screen stand over the buttons there, never under them.
+    const footTaken = Math.round(Math.max(this.actionChips.footTaken, this.screenControls.footTaken));
+    if (footTaken !== this.footTaken) {
+      this.footTaken = footTaken;
+      this.uiRoot.style.setProperty('--foot-taken', `${footTaken}px`);
+    }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&
@@ -4059,8 +4073,10 @@ export class Game {
   private doorInFacing = 0;
   private doorTimer = 0;
 
-  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. */
+  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. Already that far on, she is not walked back. */
   private walkOnThroughDoor(metres: number, at: Readonly<Vector3>, facing: number): void {
+    const her = this.player.position;
+    if ((her.x - at.x) * Math.sin(facing) + (her.z - at.z) * Math.cos(facing) >= metres) return;
     const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }

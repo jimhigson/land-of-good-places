@@ -51,6 +51,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/coSolve.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
+    'test/core/outOfSight.test.ts',
     'test/modelFile.test.ts',
     'test/geo/claimSurface.test.ts',
     'test/input/held-zoom.test.ts',
@@ -117,6 +118,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The claw machine's own game, pure state: milliseconds.
     'test/arcade/clawGame.test.ts',
     'test/viewWarmup.test.ts',
+    'test/shadowBox.test.ts',
+    'test/shadowJoin.test.ts',
     // Keeb-Kerb's card moments on browser-shaped frames (#855): milliseconds.
     'test/arcade/keebKerbCards.test.ts',
     'test/store/live-look.test.ts',

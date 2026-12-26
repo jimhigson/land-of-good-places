@@ -1691,7 +1691,8 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
   const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 10, 5), finialMaterial, finials, true));
   group.add(
     // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
-    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2), copingMaterial, collars, false)).group,
+    // A half ball of three rows with its top row left out: that row is wholly inside the finial, so it was never seen.
+    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 3), copingMaterial, collars, false)).group,
     finialTiles.group,
   );
   // The ball at each end of the coping is solid too; its collar sits inside it and the coping.
