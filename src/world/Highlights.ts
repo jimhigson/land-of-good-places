@@ -83,6 +83,7 @@ export class Highlights implements GameSystem {
   /** The fallback, for what has nothing to draw round. */
   private readonly ring: Mesh;
   private lit: { readonly id: string; readonly highlight: HighlightTarget | null } | null = null;
+  private targets: readonly HighlightTarget[] = [];
 
   /**
    * The activation flash: the hop rainbow's own pool, fired at whatever was
@@ -174,8 +175,9 @@ export class Highlights implements GameSystem {
     const solid = zone?.highlight && hasMesh(zone.highlight.object) ? zone.highlight : null;
     if (zone?.id !== this.lit?.id || solid !== this.lit?.highlight) {
       this.lit = zone && { id: zone.id, highlight: solid };
-      lightUp(this.name, solid ? [solid] : []);
+      this.targets = solid ? [solid] : [];
     }
+    lightUp(this.name, this.targets);
     // No object named, or nothing drawn under it: the ring is the guarantee that
     // every registered interactable is highlighted regardless.
     this.ring.visible = zone !== null && !solid;

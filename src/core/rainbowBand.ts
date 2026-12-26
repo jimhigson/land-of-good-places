@@ -48,11 +48,19 @@ const KEEP_FRAMES = 120;
 
 interface Lit { readonly targets: readonly HighlightTarget[]; readonly swell: number }
 const lit = new Map<string, Lit>();
+/** Where a lit instance stands in its mesh. Read while its mesh is whole: during a frame the culler packs it, and instance `i` is not at `i`. */
+const places = new WeakMap<HighlightTarget, Matrix4>();
 
-/** Lights `targets` for `owner`, instead of whatever it had lit. `swell` widens the band: 1 is its own width. */
+/** Lights `targets` for `owner`, instead of whatever it had lit; every frame, for an instance that moves. `swell` widens the band: 1 is its own width. */
 export function lightUp(owner: string, targets: readonly HighlightTarget[], swell = 1): void {
-  if (targets.length === 0) lit.delete(owner);
-  else lit.set(owner, { targets, swell });
+  if (targets.length === 0) { lit.delete(owner); return; }
+  lit.set(owner, { targets, swell });
+  for (const target of targets) {
+    if (target.instanceId === undefined || !(target.object as InstancedMesh).isInstancedMesh) continue;
+    const place = places.get(target) ?? new Matrix4();
+    (target.object as InstancedMesh).getMatrixAt(target.instanceId, place);
+    places.set(target, place);
+  }
 }
 
 /** Where the colours have got to, in rainbows, and how strongly they are drawn. One for everything lit. */
@@ -170,7 +178,6 @@ export class RainbowBand {
     const unit = Math.max(POINT * (size.y / 2), point);
     const shorter = Math.min((right - left) * size.x, (top - bottom) * size.y) / 2 / unit;
     const width = Math.min(MathUtils.mapLinear(MathUtils.clamp(shorter, ...ACROSS), ...ACROSS, ...BAND_POINTS) * unit * swell, WIDEST - 2);
-    (globalThis as any).bandSize = [shorter, width / unit];
     const u = this.material.uniforms;
     const box = this.shared.box.value;
     const pad = Math.ceil(width) + 2;
@@ -347,10 +354,9 @@ function shownIn(object: Object3D, scene: Scene): boolean {
 }
 
 /** The world matrix of the thing itself: of the one instance, for one of many. */
-function placeOf({ object, instanceId }: HighlightTarget): Matrix4 {
-  if (instanceId === undefined || !(object as InstancedMesh).isInstancedMesh) return object.matrixWorld;
-  (object as InstancedMesh).getMatrixAt(instanceId, _world);
-  return _world.premultiply(object.matrixWorld);
+function placeOf(target: HighlightTarget): Matrix4 {
+  const place = places.get(target);
+  return place ? _world.multiplyMatrices(target.object.matrixWorld, place) : target.object.matrixWorld;
 }
 
 function partOfShape(material: Material, solid: boolean): boolean {
