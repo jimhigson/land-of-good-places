@@ -69,9 +69,9 @@ export interface Wall {
 }
 /** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
 export const CAUGHT = 0.25;
-/** How upright its string is (the cosine) when something has held it back too far, about 40 degrees, and when it is over her again. */
-const HELD_OVER = 0.77;
-const OVER_HER = 0.88;
+/** How upright its string is (the cosine) when something has held it back too far, about 32 degrees, and when it is over her again. */
+const HELD_OVER = 0.85;
+const OVER_HER = 0.93;
 /** Solids one balloon can be up against at once. */
 export const WALLS = 3;
 
