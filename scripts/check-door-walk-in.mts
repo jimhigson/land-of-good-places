@@ -16,7 +16,8 @@
  * At each door of `World.leavableBuildings`, on a phone, a pet out, the key held
  * from the park until the game takes over: she is sent along the way the door
  * faced her, arrives, and is not {@link HELD_SECONDS} about it. So the walk in
- * is clear of whatever stands there, for her width, as it is played.
+ * is clear of whatever stands there, for her width, as it is played. If she got
+ * further in than that by herself, she is left there, not walked back.
  */
 import { writeSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -58,7 +59,13 @@ try {
     g.walkOnThroughDoor = function (metres: number, at: any, facing: number) {
       // She lets go on the frame the game takes over: the longest she can hold.
       for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) window.dispatchEvent(new KeyboardEvent('keyup', { code, key: code, bubbles: true }));
-      return mutate === 'facing' ? walkOn.call(this, metres, player.position, player.facing) : walkOn.call(this, metres, at, facing);
+      w.__walk = null;
+      if (mutate === 'facing') walkOn.call(this, metres, player.position, player.facing);
+      else walkOn.call(this, metres, at, facing);
+      // Not walked: she must be that far in already.
+      const p = { x: player.position.x, z: player.position.z };
+      const now = g.frameContext.elapsed;
+      w.__walk ??= { to: p, from: p, at: p, began: now, ended: now, already: (p.x - at.x) * Math.sin(facing) + (p.z - at.z) * Math.cos(facing), metres };
     };
     const walkFor = g.tapNavigator.walkFor;
     g.tapNavigator.walkFor = function (points: any[], ...rest: unknown[]) {
@@ -109,12 +116,15 @@ try {
       return { put: w.__put, walk: w.__walk, pets: w.game.parade.companions.length };
     });
     const { put, walk, pets } = seen;
+    if (walk.already !== undefined) {
+      say(walk.already >= walk.metres, `${door}: ${pets} pet(s) out, not walked, being ${walk.already.toFixed(2)} m in already (${walk.metres} wanted)`);
+    }
     const way = Math.atan2(walk.to.x - put.x, walk.to.z - put.z) - put.facing;
     const off = Math.abs((Math.atan2(Math.sin(way), Math.cos(way)) * 180) / Math.PI);
     const seconds = walk.ended - walk.began;
     const short = Math.hypot(walk.at.x - walk.to.x, walk.at.z - walk.to.z);
     const drift = Math.hypot(walk.from.x - put.x, walk.from.z - put.z);
-    say(
+    if (walk.already === undefined) say(
       pets > 0 && off <= OFF_LINE_DEGREES && seconds <= HELD_SECONDS && short <= SHORT_M,
       `${door}: ${pets} pet(s) out, drifted ${drift.toFixed(2)} m behind the iris, sent ${off.toFixed(0)} degrees off the door's line (${OFF_LINE_DEGREES} allowed), ` +
         `there in ${seconds.toFixed(2)} s (${HELD_SECONDS}), ${short.toFixed(2)} m short (${SHORT_M})`,
