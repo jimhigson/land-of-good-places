@@ -37,7 +37,7 @@ export const LONG_BOOK_WORDS = {
     'creativecommons.org/licenses/by-sa/4.0',
     'Find this book, and more of his stories, at:',
     'www.crimperbooks.co.uk/books/troll',
-    'It was very slightly changed for this game.',
-    'One phrase in chapter 7 is ours, and one drawing and his extra pages are left out.',
+    'For this game, spelling was corrected and one phrase in chapter 7 was changed.',
+    'One drawing and his extra pages are left out.',
   ],
 } as const;

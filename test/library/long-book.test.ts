@@ -35,11 +35,20 @@ describe('the long book', () => {
   });
 
   /** The digest is of lines 163 to 2420 of the author's own file, fetched 26 Dec 2026. */
-  it('differs from his file only in the phrase ATTRIBUTION.md lists', () => {
-    const his = story.replace('were completely bonkers.', 'were on drugs.');
+  it('differs from his file only where CORRECTIONS.md says, each place put back', () => {
+    const rows = readFileSync(new URL('CORRECTIONS.md', FOLDER), 'utf8')
+      .split('\n')
+      .map((line) => line.split('|').map((cell) => cell.trim()))
+      .filter(([, chapter]) => /^(\d+|Epilogue)$/.test(chapter ?? ''));
+    expect(rows).toHaveLength(71);
+    let his = story;
+    for (const [, , theirs, now] of rows) {
+      expect(his.split(now!), `“${now}”, once`).toHaveLength(2);
+      his = his.replace(now!, () => theirs!);
+    }
     expect(createHash('sha256').update(his).digest('hex')).toBe('729be97c9655640890910bd542943c2417fc3f3a22ae86f5e119108afe6a9ef3');
     const listed = readFileSync(new URL('ATTRIBUTION.md', FOLDER), 'utf8');
-    for (const each of ['chapter 7', 'were on drugs', 'were completely bonkers', 'Every school has FOTS', 'by-sa/4.0', 'by-sa/3.0']) expect(listed).toContain(each);
+    for (const each of ['chapter 7', 'were on drugs', 'were completely bonkers', 'CORRECTIONS.md', 'Spelling corrected', 'Every school has FOTS', 'by-sa/4.0', 'by-sa/3.0']) expect(listed).toContain(each);
   });
 
   it.each(FLOORS)('keeps every page in its margins, and every section on whole spreads (letters of %i)', (floor) => {
@@ -90,7 +99,7 @@ describe('the long book', () => {
     expect(words(0)).toContain('by Ryan Cartwright');
     expect(words(0)).toContain('Drawings by Yagoo876');
     const last = words(book.sections - 1);
-    for (const each of ['Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'very slightly changed']) expect(last).toContain(each);
+    for (const each of ['Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'spelling was corrected', 'one phrase in chapter 7 was changed']) expect(last).toContain(each);
     expect(last.replaceAll(' ', '')).toContain('www.crimperbooks.co.uk/books/troll');
   });
 });

@@ -34,7 +34,7 @@ export const DRAWINGS: readonly DrawingSpot[] = [
   { file: 'ch5-kitchen', chapter: 4, after: '“What the..?” I stuttered.', size: [800, 554] },
   { file: 'ch6-garden', chapter: 5, after: 'started muttering to himself.', size: [900, 739] },
   { file: 'ch8-messy', chapter: 7, after: 'pretty much like mine – a mess.', size: [800, 546] },
-  { file: 'ch10-trollwool', chapter: 9, after: 'I cannot afford to be late.', size: [900, 779] },
+  { file: 'ch10-trollwool', chapter: 9, after: 'I cannot afford to be late.”', size: [900, 779] },
   { file: 'ch11-trapped', chapter: 10, after: 'asteroid just past Saturn.', size: [800, 582] },
   { file: 'ch11-roboteers', chapter: 10, after: 'finding lost dogs and cats.', size: [800, 538] },
 ];

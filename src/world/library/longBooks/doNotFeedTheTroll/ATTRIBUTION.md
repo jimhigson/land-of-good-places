@@ -42,8 +42,11 @@ All © Ryan Cartwright.
 ## What was changed
 
 - **One phrase, in chapter 7.** "whether these two were on drugs" is now
-  "whether these two were completely bonkers". Every other word of chapters 1 to
-  10 and the epilogue is as he wrote it, his spelling and punctuation included.
+  "whether these two were completely bonkers".
+- **Spelling corrected**, and missing words and quote marks put back, in 70
+  places. `CORRECTIONS.md` lists every one, and `corrections.diff` shows them
+  against his file. All the rest of chapters 1 to 10 and the epilogue is as he
+  wrote it.
 - **Left out of the text:** the front pages, "Please buy this book", the page
   about his first book, "About this story", the sample chapter of "Sugar the
   Robot", and "About the author".
