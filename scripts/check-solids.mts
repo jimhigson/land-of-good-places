@@ -2442,6 +2442,7 @@ if (inPart('line')) {
       const station = stations[index]!;
       // Until it stands at this one (the first: now, in its first dwell).
       play(300, STILL_INPUT, 1 / 30, () => red.stoppedAt() === index && red.runningSpeed === 0);
+      if (player.riding) throw new Error(`check:solids clause 8: she is aboard a train before ${station.name} is asked, so the case would ask nothing`);
       if (red.stoppedAt() !== index) {
         held.push(`${station.name}: it never came to stand there (its nose at ${red.noseDistance().toFixed(1)} m round, moving ${red.runningSpeed.toFixed(2)})`);
         continue;
@@ -2464,6 +2465,9 @@ if (inPart('line')) {
         const near = [...parade.standing()].filter((p) => train.onTheLine(p.x, p.y, p.z, PARADE_MEMBER_RADIUS)).length;
         held.push(`${station.name}: with her on its platform at (${station.standX.toFixed(1)}, ${station.standZ.toFixed(1)}) it never left in 20 s (${near} of her line on the line)`);
       }
+      // Off the platform before the red train is waited for at the next one: the
+      // other train calls here too, and she would get on it.
+      player.teleportTo(ENTRANCE_PLAYER_X, terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
     }
     say(asked === stations.length && stayed.length === 0, `at every station (${asked} of ${stations.length}): on the line 2.2 m past its nose as it waits, the train stays at least her own width (${MARGIN.toFixed(2)} m) short of her and stands the 14 s${stayed.length ? ` — ${stayed.join('; ')}` : ''}`);
     say(asked === stations.length && held.length === 0, `at every station: up on the platform where its chip stands her, with her line about her, it leaves${held.length ? ` — ${held.join('; ')}` : ''}`);
