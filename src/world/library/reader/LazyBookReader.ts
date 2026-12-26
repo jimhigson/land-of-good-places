@@ -8,6 +8,7 @@ import { LIBRARY_ROOM } from '../../interiors';
 /** The reader's chunk — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
 const READER = chunkPart<typeof BookReaderModule>('the book reader', 'src/world/library/reader/BookReader.ts', () => import('./BookReader'));
 import type { PaintedFace } from './pageFaces';
+import type { LongPlace } from './longBook';
 
 /**
  * **The book reader, fetched the first time a book is opened** — never at boot.
@@ -63,7 +64,7 @@ export class LazyBookReader {
       }
       const pending = this.pendingBook;
       this.pendingBook = null;
-      if (pending && !this.disposed) reader.openLibraryBook(pending);
+      if (pending && !this.disposed) this.openNow(reader, pending);
       return reader;
     });
     this.loading.catch((error: unknown) => {
@@ -134,10 +135,36 @@ export class LazyBookReader {
 
   /** {@link BookReader.openLibraryBook}, once the reader is in. */
   openLibraryBook(book: LibraryBook): boolean {
-    if (this.reader) return this.reader.openLibraryBook(book);
+    if (this.reader) return this.openNow(this.reader, book);
     this.pendingBook = book;
     void this.load();
     return true;
+  }
+
+  /** Opens it, once its words are here if it is the long book. The park is held meanwhile, as for the chunk. */
+  private openNow(reader: BookReader, book: LibraryBook): boolean {
+    if (!book.long) return reader.openLibraryBook(book);
+    this.pendingBook = book;
+    reader.fetchLongBook(book).then(
+      (volume) => {
+        if (this.disposed || this.pendingBook !== book) return;
+        this.pendingBook = null;
+        reader.openLibraryBook(book, volume);
+      },
+      (error: unknown) => {
+        console.error('Land of Good Places: the long book did not load', error);
+        if (this.pendingBook === book) this.pendingBook = null;
+      },
+    );
+    return true;
+  }
+
+  get showingChapters(): boolean {
+    return this.reader?.showingChapters ?? false;
+  }
+
+  get longPlace(): LongPlace | null {
+    return this.reader?.longPlace ?? null;
   }
 
   close(): void {
@@ -153,8 +180,8 @@ export class LazyBookReader {
     this.reader?.previous();
   }
 
-  steer(moveX: number): void {
-    this.reader?.steer(moveX);
+  steer(moveX: number, moveY = 0): void {
+    this.reader?.steer(moveX, moveY);
   }
 
   pressFocused(): void {

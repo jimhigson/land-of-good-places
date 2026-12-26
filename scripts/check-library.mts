@@ -189,7 +189,7 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -1312,10 +1312,10 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
   let escaped = 0;
   const deepest = headings.map(() => -Infinity);
   // The baby dragon on its nest (#719, plan Step 13) fills the den's far
-  // corner: a grid spot whose body would stand in one of those two solids is
+  // corner: and its long book stands by it: a grid spot whose body would stand in one of those three solids is
   // set apart by name, never by a rectangle of this clause's own — and only
   // those; a body that cannot stand anywhere else still fails.
-  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID);
+  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID || solid.what === "the dragon's long book");
   const underCreatures: string[] = [];
   for (const body of bodies) {
     if (libraryDenContains(body.x, body.z) && creatureSolids.some((solid) => depthInSolid(solid, body) > -PLAYER_RADIUS)) {
@@ -1343,8 +1343,8 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
     }
   }
   say(
-    placed === bodies.length - underCreatures.length && underCreatures.length <= 2 && creatureSolids.length === 2 && escaped === 0,
-    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon and its nest set apart, at most 2: ${underCreatures.join(' ') || 'none'}), ` +
+    placed === bodies.length - underCreatures.length && underCreatures.length <= 3 && creatureSolids.length === 3 && escaped === 0,
+    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon, its nest and its long book set apart, at most 3: ${underCreatures.join(' ') || 'none'}), ` +
       `${marches} marches (${headings.length} headings, 5 cm and the sprint stride): ${escaped} ended outside the den and the room`,
   );
   // Against each wall's drawn inner face: no deeper than the resolver's slack,
@@ -7954,22 +7954,35 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     );
   }
 
-  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf go translucent; in the central aisle, nothing does.
+  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf are not drawn at all, only their feet are, and the reading light is lit; in the central aisle, nothing does.
   child.stand(LIBRARY_DEN_DOORWAY_STAND.x, LIBRARY_DEN_DOORWAY_STAND.z, LIBRARY_DEN_DOORWAY_STAND.facing);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(library.westMaterial.opacity < 0.5, `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall fades to ${library.westMaterial.opacity.toFixed(2)} within 60 frames`);
+  const drawn = (object: Object3D): boolean => {
+    for (let at: Object3D | null = object; at && at !== library.roomRoot; at = at.parent) if (!at.visible) return false;
+    return true;
+  };
+  const stumpsDrawn = (): number => {
+    let count = 0;
+    library.roomRoot.traverse((object) => {
+      if (object.name === 'library.stump' && drawn(object)) count += 1;
+    });
+    return count;
+  };
+  const poolAt = (): string => library.lighting.lights.filter((light) => light instanceof PointLight && libraryDenContains(light.position.x, light.position.z)).length.toString();
+  say(!drawn(library.westWall), `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall is not drawn within 60 frames (opacity ${library.westMaterial.opacity.toFixed(2)})`);
+  say(poolAt() === '1', `and ${poolAt()} of the room's ${LIBRARY_LIGHT_BUDGET} pools of light shines in the den`);
   const behindLeaf = { x: open.x, z: open.z - open.halfDepth - PLAYER_RADIUS - 0.3 };
   child.stand(behindLeaf.x, behindLeaf.z, 0);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(leaf.fader.alpha < 0.5, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf hides her and fades to ${leaf.fader.alpha.toFixed(2)}`);
+  say(!drawn(leaf.leaf) && stumpsDrawn() === 3, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf is not drawn (${leaf.fader.alpha.toFixed(2)}), and ${stumpsDrawn()} feet are: the wall's two spans' and the leaf's`);
   child.stand(0.6, 1.2, 180);
   camera.snapTo(player.position);
   for (let i = 0; i < 90; i += 1) child.step();
   const fadedStacks = library.stacks.filter((stack) => stack.alpha < 0.999).map((stack) => stack.id);
   say(
-    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0,
+    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0 && drawn(library.westWall) && drawn(leaf.leaf) && stumpsDrawn() === 0 && poolAt() === '0',
     `CONTROL: in the open central aisle the west wall (${library.westMaterial.opacity.toFixed(2)}) and the leaf (${leaf.fader.alpha.toFixed(2)}) are solid again and no stack fades (${fadedStacks.join(', ') || 'none'})`,
   );
   note(
@@ -8286,8 +8299,9 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
     const approaches: string[] = [];
     const missed: string[] = [];
     let skipped = 0;
-    for (let k = 0; k < 16; k += 1) {
-      const angle = (k / 16) * 2 * Math.PI;
+    const bearings = 32;
+    for (let k = 0; k < bearings; k += 1) {
+      const angle = (k / bearings) * 2 * Math.PI;
       // The farthest clear start on this bearing, from startOut in towards the nest.
       let from: LocalPoint | null = null;
       for (let out = startOut; out >= 1.6 && !from; out -= 0.2) {
@@ -8307,13 +8321,13 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
       for (let i = 0; i < 10; i += 1) child.step();
       const at = child.room();
       const off = Math.hypot(at.x - nest.x, at.z - nest.z);
-      const label = `${Math.round((k * 360) / 16)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
+      const label = `${Math.round((k * 360) / bearings)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
       approaches.push(label);
       if (!sayHiUp() || !den.metThisVisit) missed.push(`${label}: chip ${sayHiUp() ? 'up' : 'NOT up'}, met ${den.metThisVisit}`);
     }
     say(
       approaches.length >= 5 && missed.length === 0,
-      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
+      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner, the long book beside it; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
         `"Say hi!" up and the dragon met at ${approaches.length - missed.length} of them${missed.length ? ` — NOT at ${missed.join('; ')}` : ''}`,
     );
     child.stand(LIBRARY_DRAGON_STAND.x, LIBRARY_DRAGON_STAND.z, LIBRARY_DRAGON_STAND.facing);
