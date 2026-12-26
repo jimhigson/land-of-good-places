@@ -544,17 +544,21 @@ export const LIBRARY_DEN_DOORWAY_STAND: StandSpot = { what: "inside the secret d
  */
 export const LIBRARY_DRAGON_STAND: StandSpot = { what: 'beside the baby dragon', x: -20.6, z: -6.3, facing: 270, den: true };
 
-/** The baby dragon's nest of books (#719): in the den's far corner, facing the doorway and the camera. */
-export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.6, z: -6.3, facing: 45 };
+/**
+ * The baby dragon's nest of books (#719): in the den's far corner, facing the
+ * doorway and the camera, a child's width clear of the long book, so a jump
+ * over the dragon never leaves her stuck behind it.
+ */
+export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.4, z: -6.65, facing: 45 };
 
 /** The dragon's long book on its stand (Jim, 26 Dec 2026): under the den's west lantern, its front to the south. */
-export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -22.95, z: -4.5, facing: 0 };
+export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -22.98, z: -4.34, facing: 0 };
 
 /**
  * In front of the long book, reading it: due south of it, so on the screen she
  * stands to its left with the dragon to its right, and hides neither.
  */
-export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -22.95, z: -2.95, facing: 180, den: true };
+export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -22.98, z: -2.904, facing: 180, den: true };
 
 /**
  * Where the reading light shines from while she is in the den: out from the
@@ -570,12 +574,12 @@ export const LIBRARY_DEN_READING_LIGHT: LocalPoint & { readonly y: number } = { 
  * none is behind the reading room's cases as the camera looks.
  */
 export const LIBRARY_STORY_THINGS: readonly (LocalPoint & { readonly facing: number })[] = [
-  { x: -21.05, z: -7.45, facing: 20 },
+  { x: -20.92, z: -7.45, facing: 20 },
   { x: -20.45, z: -7.5, facing: 40 },
   { x: -19.95, z: -7.4, facing: 0 },
-  { x: -21.6, z: -7.35, facing: 30 },
-  { x: -23.65, z: -5.35, facing: 60 },
-  { x: -22, z: -4.8, facing: 45 },
+  { x: -21.37, z: -7.4, facing: 30 },
+  { x: -21.3, z: -6.9, facing: 60 },
+  { x: -22.05, z: -4.15, facing: 45 },
   { x: -23.55, z: -2.3, facing: 60 },
   { x: -22.35, z: -2.35, facing: 40 },
   { x: -20.75, z: -7.05, facing: 25 },

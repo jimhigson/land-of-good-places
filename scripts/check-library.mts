@@ -1302,10 +1302,10 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
   let escaped = 0;
   const deepest = headings.map(() => -Infinity);
   // The baby dragon on its nest (#719, plan Step 13) fills the den's far
-  // corner: a grid spot whose body would stand in one of those two solids is
+  // corner: and its long book stands by it: a grid spot whose body would stand in one of those three solids is
   // set apart by name, never by a rectangle of this clause's own — and only
   // those; a body that cannot stand anywhere else still fails.
-  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID);
+  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID || solid.what === "the dragon's long book");
   const underCreatures: string[] = [];
   for (const body of bodies) {
     if (libraryDenContains(body.x, body.z) && creatureSolids.some((solid) => depthInSolid(solid, body) > -PLAYER_RADIUS)) {
@@ -1333,8 +1333,8 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
     }
   }
   say(
-    placed === bodies.length - underCreatures.length && underCreatures.length <= 2 && creatureSolids.length === 2 && escaped === 0,
-    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon and its nest set apart, at most 2: ${underCreatures.join(' ') || 'none'}), ` +
+    placed === bodies.length - underCreatures.length && underCreatures.length <= 3 && creatureSolids.length === 3 && escaped === 0,
+    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon, its nest and its long book set apart, at most 3: ${underCreatures.join(' ') || 'none'}), ` +
       `${marches} marches (${headings.length} headings, 5 cm and the sprint stride): ${escaped} ended outside the den and the room`,
   );
   // Against each wall's drawn inner face: no deeper than the resolver's slack,
