@@ -17,6 +17,7 @@ import { FarScenery } from './farScenery';
 import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
+import { KeebHouseHost } from './keebHouse/host';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
@@ -179,6 +180,8 @@ export class World implements GameSystem {
   readonly fountain: Fountain;
   /** The axolotl living in it, until it is her pet (#1070). */
   readonly fountainAxolotl: FountainAxolotlHome;
+  /** Keeb-Kerb at his front door, asking her in for dinner. */
+  readonly keebHouse: KeebHouseHost;
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
@@ -646,6 +649,7 @@ export class World implements GameSystem {
     this.softBushes = new SoftBushes(this.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
+    this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
@@ -657,7 +661,7 @@ export class World implements GameSystem {
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
     this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
-    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2);
+    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -759,6 +763,7 @@ export class World implements GameSystem {
       ...this.building.screenLabels,
       ...this.arcadeWildlife.screenLabels,
       ...this.fountainAxolotl.screenLabels,
+      ...this.keebHouse.screenLabels,
     ]) {
       this.labels.add(label);
     }
@@ -794,6 +799,7 @@ export class World implements GameSystem {
       this.flowers.group,
       this.fountain.group,
       this.fountainAxolotl.root,
+      this.keebHouse.root,
       this.fairyLights.group,
       this.lampPosts.group,
       this.treeLights.group,
@@ -1136,6 +1142,7 @@ export class World implements GameSystem {
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
+      this.keebHouse.update(context);
       this.fairyLights.update(context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
@@ -1497,6 +1504,8 @@ export class World implements GameSystem {
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
+    // On the doormat of Keeb-Kerb's house (`/keeb-house`).
+    ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);
 
   /**
@@ -1626,6 +1635,7 @@ export class World implements GameSystem {
       );
     this.fountain.attachPlayer(player);
     this.fountainAxolotl.attachPlayer(player);
+    this.keebHouse.attachPlayer(player);
     // Puts her aboard the cat bus, if one is bringing her in.
     this.entrance.attachPlayer(player);
   }
@@ -1675,6 +1685,7 @@ export class World implements GameSystem {
     this.planetarium.dispose();
     this.arcadeWildlife.dispose();
     this.fountainAxolotl.dispose();
+    this.keebHouse.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
     this.lampPosts.dispose();
