@@ -61,11 +61,11 @@ const OFTEN: readonly (readonly [WeatherKind, number])[] = [
   ['rainy', 16],
 ];
 
-/** One spell of weather, in park days (150 s each): a little over two minutes. */
+/** One spell of weather, in park days: a little under one, so it wanders round the clock. */
 const SPELL_DAYS = 0.9;
-/** The end of a spell spent turning into the next: about half a minute. */
+/** The end of a spell spent turning into the next, in park days. */
 const TURN_DAYS = 0.2;
-/** How long the ground takes to dry once the rain has gone: about a minute. */
+/** How long the ground takes to dry once the rain has gone, in park days. */
 const DRIES_DAYS = 0.42;
 /** The fastest it may change, whatever the clock does ("Next day" jumps it): the whole way in this many seconds. */
 const CHANGES_IN = 8;

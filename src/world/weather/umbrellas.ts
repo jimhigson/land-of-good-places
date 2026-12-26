@@ -1,5 +1,4 @@
 import {
-  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -8,23 +7,21 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   TorusGeometry,
   Vector3,
   type Material,
   type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { inkTint, outlineGeometry, toonMaterial } from '../../art/style/materials';
-import { ART } from '../../art/style/artPalette';
+import { toonMaterial } from '../../art/style/materials';
 import { clamp01, smoothstep } from '../../core/mathUtils';
 import { UMBRELLA_GRIP } from '../../entities/umbrellaPose';
 import { CULLS_ITSELF } from '../cullSquares';
 
 /**
  * **An umbrella over everybody who is out in the rain.** One set of instanced
- * meshes for the whole park — the cloth, its ink line and the stick — so a
- * crowd of them is three draws, and hers one more: the rainbow one.
+ * meshes for the whole park — the cloth and the stick — so a crowd of them is
+ * two draws, and hers one more: the rainbow one.
  *
  * Each is put in its holder's left hand every frame, from her own arm as posed
  * (`entities/umbrellaPose.ts`), its cloth just clear of the top of her
@@ -90,7 +87,6 @@ const size = new Vector3();
 export class Umbrellas {
   readonly group = new Group();
   private readonly cloth: InstancedMesh;
-  private readonly ink: InstancedMesh;
   private readonly sticks: InstancedMesh;
   private readonly hers: InstancedMesh;
   private readonly all: readonly InstancedMesh[];
@@ -106,10 +102,9 @@ export class Umbrellas {
     const cloth = clothGeometry((rib) => (rib % 2 === 0 ? WHITE : colour.setRGB(1.7, 1.7, 1.7)));
     const clothMaterial = toonMaterial(0xffffff, { vertexColors: true, side: DoubleSide });
     this.cloth = this.build('umbrella-cloth', cloth, clothMaterial, capacity);
-    this.ink = this.build('umbrella-ink', outlineGeometry(cloth, 0.022), new MeshBasicMaterial({ color: inkTint(ART.ink), side: BackSide }), capacity);
     this.sticks = this.build('umbrella-sticks', stickGeometry(), toonMaterial(0xfff4e2, { vertexColors: true }), capacity);
     this.hers = this.build('umbrella-rainbow', clothGeometry((rib) => colour.setHex(RAINBOW[rib] ?? 0xffffff)), clothMaterial, 1);
-    this.all = [this.cloth, this.ink, this.sticks, this.hers];
+    this.all = [this.cloth, this.sticks, this.hers];
     this.holderOf = new Int32Array(capacity).fill(-1);
   }
 
@@ -134,7 +129,6 @@ export class Umbrellas {
     }
     this.hers.count = hers;
     this.cloth.count = crowd;
-    this.ink.count = shown;
     this.sticks.count = shown;
     for (const mesh of this.all) {
       mesh.visible = mesh.count > 0;
@@ -189,7 +183,6 @@ export class Umbrellas {
     const wide = scale * grown * spread;
     place.copy(rootTurn).scale(size.set(wide, scale * grown * (1.5 - 0.5 * out), wide)).setPosition(hand);
     cloth.setMatrixAt(slot, place);
-    this.ink.setMatrixAt(stick, place);
   }
 
   /** Puts {@link hand} this far up from her feet, out to the umbrella's side and forward. */
@@ -204,7 +197,7 @@ export class Umbrellas {
     // One slot, nowhere, until it rains: the warm-up draws it like everything else.
     mesh.setMatrixAt(0, place.makeScale(0, 0, 0));
     // The same shader for hers as the crowd's, so one program does both.
-    if (material instanceof MeshBasicMaterial === false) for (let i = 0; i < capacity; i += 1) mesh.setColorAt(i, WHITE);
+    for (let i = 0; i < capacity; i += 1) mesh.setColorAt(i, WHITE);
     mesh.count = 1;
     mesh.visible = false;
     this.group.add(mesh);

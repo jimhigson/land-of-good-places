@@ -16,7 +16,7 @@ const JUMPED = Math.cos((8 * Math.PI) / 180);
 /**
  * **Where the big rainbow is, and how much of it there is.**
  *
- * A real one is always opposite the sun, but a day here is 150 seconds, and a
+ * A real one is always opposite the sun, but a day here is a few minutes, and a
  * rainbow sinking as fast as the sun climbs looks wrong (Jim, 26 Dec 2026). So
  * its place is chosen as it appears, on the side away from the sun and always
  * as tall, and it **stays there until it has quite gone**. It may come at any
