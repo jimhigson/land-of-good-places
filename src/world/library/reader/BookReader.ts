@@ -19,6 +19,7 @@ import {
   type MeshToonMaterial,
   type WebGLRenderer,
 } from 'three';
+import { renderInked } from '../../../core/inkPass';
 import { PALETTE } from '../../../core/palette';
 import { gameStore, type GameState } from '../../../state';
 import { kidLookOf } from '../../../entities/kidLook';
@@ -759,7 +760,7 @@ export class BookReader {
     if (!this.open) return;
     renderer.clearDepth();
     renderer.render(this.backdrop, this.camera);
-    renderer.render(this.scene, this.camera);
+    renderInked(renderer, this.scene, this.camera);
   }
 
   dispose(): void {

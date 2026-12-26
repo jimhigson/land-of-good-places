@@ -35,6 +35,7 @@ import type { Expression } from '../../../art/style/faces';
 import { addOutline, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
 import { createPet, type PetHandle } from '../../../art/models/pets';
 import { CueMarks, readingSeconds, SUBTITLE_GAP, type CueMark, type TvCue, type TvShow } from './shows';
+import { renderInked } from '../../../core/inkPass';
 
 /**
  * **"Keeb-Kerb!" — a gag cartoon** (Jim, 20 Dec 2026: *"a keeb-kirb
@@ -1049,7 +1050,7 @@ export function createKeebKerbShow(): TvShow {
       renderer.setRenderTarget(target);
       renderer.setClearColor(SKY, 1);
       renderer.clear(true, true, true);
-      renderer.render(scene, camera);
+      renderInked(renderer, scene, camera);
       react(aspect);
       renderer.clearDepth();
       renderer.render(overlay, overlayCamera);

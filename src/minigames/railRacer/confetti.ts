@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * Confetti and sparkles — one instanced mesh, one draw call, no textures.
@@ -59,7 +60,7 @@ export function createConfetti(): Confetti {
 
   const geometry = new PlaneGeometry(0.17, 0.24);
   // Double-sided: a tumbling square of paper shows its back half the time.
-  const material = new MeshBasicMaterial({ toneMapped: false, side: DoubleSide });
+  const material = withoutInk(new MeshBasicMaterial({ toneMapped: false, side: DoubleSide }), 'effect');
   const mesh = new InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;
   mesh.count = 0;
