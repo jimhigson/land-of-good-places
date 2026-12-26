@@ -605,7 +605,8 @@ kbd {
 .tilt-question {
   position: absolute;
   left: 50%;
-  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  /* `--foot-taken`: what the buttons at the foot take, from `Game.updateHud`. */
+  bottom: max(calc(1.25rem + env(safe-area-inset-bottom)), calc(var(--foot-taken, 0px) + 0.75rem));
   transform: translateX(-50%);
   background: var(--lgp-cream);
   border: 0.1875rem solid #fff;

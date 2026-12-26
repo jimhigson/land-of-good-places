@@ -7,6 +7,9 @@ import { catalogueThing, thingIcon } from './thingIcon';
 /** The jet pack in the catalogue — the hop button's picture once she can fly. */
 const JETPACK_ID = 'gear.jetpack';
 
+/** Room for the longest line of words said at the foot of the screen, CSS px. */
+const WIDEST_WORDS = 520;
+
 /**
  * The on-screen **hop** button in the bottom-right corner — and, once there is
  * a jet pack on her back and she is outdoors, the fly button too. It is the
@@ -128,6 +131,9 @@ export class ScreenControls {
 
   private hopMeasuredFor = '';
   private hopTook = 0;
+  private hopTop = 0;
+  /** Is the hop button there to press ({@link setVisible})? */
+  private up = false;
 
   /** How much of the screen's right side the hop button takes, CSS px, or 0 while it is not shown: measured again only when the window changes. */
   get hopTakes(): number {
@@ -136,9 +142,15 @@ export class ScreenControls {
     if (now !== this.hopMeasuredFor || this.hopTook === 0) {
       const box = this.hop.getBoundingClientRect();
       this.hopTook = box.width === 0 ? 0 : window.innerWidth - box.left;
+      this.hopTop = box.width === 0 ? 0 : window.innerHeight - box.top;
       this.hopMeasuredFor = now;
     }
     return this.hopTook;
+  }
+
+  /** How much of the foot of the screen the hop button takes, CSS px, where the window is too narrow for a line of words beside it; else 0. */
+  get footTaken(): number {
+    return this.up && this.hopTakes > 0 && window.innerWidth - 2 * this.hopTakes < WIDEST_WORDS ? this.hopTop : 0;
   }
 
   /**
@@ -181,6 +193,7 @@ export class ScreenControls {
   /** Fades the whole cluster in or out — used to hide it while a ride is on. */
   setVisible(allowed: boolean): void {
     const visible = allowed && this.shown;
+    this.up = visible;
     // Called every frame (`Game.updateHud`): written only when it changes.
     setDataFlag(this.root, 'hidden', visible ? 'false' : 'true');
     // A cluster that fades out under a finger never delivers the `pointerup`.
