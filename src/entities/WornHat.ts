@@ -1,5 +1,6 @@
 import type { Group } from 'three';
 import { clamp01 } from '../core/mathUtils';
+import { visibleReachXZ } from '../art/style/measure';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
 import { gameStore, type GameState } from '../state';
@@ -110,6 +111,14 @@ export class WornHat implements GameSystem {
     return this.currentHeight;
   }
 
+  /** How far the worn hat reaches from the middle of her head, its brim and all, metres; nought bare-headed. */
+  get brim(): number {
+    if (!this.mesh) return 0;
+    return (this.brimReach ??= visibleReachXZ(this.mesh));
+  }
+
+  private brimReach: number | null = null;
+
   update({ dt }: FrameContext): void {
     // Deliberately here, and deliberately derived from `this.mesh` rather than
     // fired from inside `sync`: `sync` has several early returns (an item that
@@ -166,6 +175,7 @@ export class WornHat implements GameSystem {
 
   private clear(): void {
     this.currentHeight = null;
+    this.brimReach = null;
     if (!this.mesh) return;
     this.anchor().remove(this.mesh);
     disposeTree(this.mesh);

@@ -1,4 +1,4 @@
-import { Box3, Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
+import { Vector3, Box3, Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -21,7 +21,11 @@ import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { Footprints } from './Footprints';
-import { Snowfall } from './Snowfall';
+import type { Snowfall } from './Snowfall';
+import { WEATHER_PART } from './weather/part';
+import type { WeatherShow } from './weather/show';
+import type { Spray } from './weather/sprayBow';
+import { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -112,6 +116,12 @@ function ferrisSphere(wheel: Object3D): Sphere {
   return sphere;
 }
 
+/** The weather's own chunk, which `main.ts`'s `loadGame()` fetches with the game. */
+function weatherKit(): typeof import('./weather/show') {
+  if (!WEATHER_PART.loaded) throw new Error('World: the weather is not loaded');
+  return WEATHER_PART.loaded;
+}
+
 /**
  * The park itself: ground, scenery, fountain, lights, reserved plots and the
  * clock.
@@ -168,8 +178,11 @@ export class World implements GameSystem {
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   readonly fireflies: Fireflies;
+  /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
+  readonly weather = new Weather();
+  readonly weatherShow: WeatherShow;
   /** The Christmas snow, or `null` for the rest of the year. */
-  readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
+  readonly snowfall: Snowfall | null = isChristmas() ? new (weatherKit().Snowfall)() : null;
   /** Her footprints in it, and her pets'. */
   readonly footprints: Footprints | null = isChristmas() ? new Footprints() : null;
   readonly anchorPlots: AnchorPlots;
@@ -745,6 +758,9 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
+    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays());
+    this.dayNight.setWeather(this.weather.mix);
+
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
     // can take the whole park off screen in one go — see its own note. The
@@ -778,6 +794,7 @@ export class World implements GameSystem {
       ...this.thrillRides.map((ride) => ride.group),
       ...(this.snowfall ? [this.snowfall.group] : []),
       ...(this.footprints ? [this.footprints.mesh] : []),
+      ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -1027,6 +1044,12 @@ export class World implements GameSystem {
     // no day or night indoors): its walls are open-topped for the camera, and
     // a noon sky over a lamplit room read as a lit room with the lamps on.
     this.dayNight.setNapSkyOverride(this.hotel.isNapping || this.library.playerIsInside);
+    this.weather.update(
+      context.dt,
+      this.dayNight.dayCount + this.dayNight.timeOfDay,
+      this.fireworks?.showing ? 1 : 0,
+      !this.parkDrawn,
+    );
     this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
@@ -1120,6 +1143,9 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
+      this.weatherShow.update(context.dt, context.elapsed, this.weather.mix, night, this.dayNight.spaceFactor);
+      const { sunDirectionVector: sun, keyLight } = this.dayNight;
+      this.weatherShow.updateSunlit(context.dt, context.elapsed, this.weather.mix, sun, keyLight.color, context.playerPosition);
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
@@ -1358,6 +1384,28 @@ export class World implements GameSystem {
     return rides;
   }
 
+  /** Where there is spray in the air for a small rainbow: the fountain, always, and the log flume's pool as a log comes down. */
+  private sprays(): readonly Spray[] {
+    const { centre } = this.fountain;
+    const waves = this.thrillRides.map((ride) => ride.group.getObjectByName('logFlume:waves')).find((found) => found !== undefined);
+    const fountain: Spray = { at: new Vector3(centre.x, this.fountain.waterLevel, centre.z), radius: 3.4, ahead: 2.6, amount: () => 1 };
+    if (!waves) return [fountain];
+    const at = waves.getWorldPosition(new Vector3());
+    return [
+      fountain,
+      {
+        at,
+        radius: 3.2,
+        ahead: 1.2,
+        amount: () => {
+          if (!waves.visible) return 0;
+          waves.getWorldPosition(at);
+          return 1;
+        },
+      },
+    ];
+  }
+
   private thrillRide(name: string): ThrillRideSystem | undefined {
     return this.thrillRides.find((ride) => ride.name === name);
   }
@@ -1491,6 +1539,7 @@ export class World implements GameSystem {
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
+    this.weatherShow.attachPlayer(player);
     // So the meadow can ask her to bend, pick and smell — see `Flowers.pick`.
     this.flowers.attachPlayer(player);
 
@@ -1555,6 +1604,7 @@ export class World implements GameSystem {
     this.treeLights.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();
+    this.weatherShow.dispose();
     this.footprints?.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();

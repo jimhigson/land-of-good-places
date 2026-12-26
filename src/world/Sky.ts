@@ -11,6 +11,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../core/palette';
+import { BOW_COLOUR } from './bowColour';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
 
 /**
@@ -278,6 +279,9 @@ export class Sky {
         // that means; right now it means the star field's horizon fade eases
         // off until there is none, because up there there is no horizon.
         uSpace: { value: 0 },
+        // The big rainbow: which way is dead opposite the sun, and how strong it is.
+        uAntiSun: { value: new Vector3(0, -1, 0) },
+        uBow: { value: 0 },
         // Screen height (0 = bottom, 1 = top) treated as the horizon line. The
         // park's hill crest sits around 60% up the frame, so anchoring the
         // gradient here is what puts the sunset glow just above the treetops
@@ -317,6 +321,8 @@ export class Sky {
         uniform float uTanHalfFovX;
         uniform float uTanHalfFovY;
         uniform float uSpace;
+        uniform vec3 uAntiSun;
+        uniform float uBow;
 
         // Cheap 2D hash for the star field.
         float hash(vec2 p) {
@@ -347,6 +353,7 @@ export class Sky {
           return vec2(direction.x, direction.y) / a.z + (direction.z > 0.0 ? 67.0 : 83.0);
         }
 
+        ${BOW_COLOUR}
         void main() {
           vec2 ndc = vUv * 2.0 - 1.0;
           vec2 p = vec2(ndc.x * uAspect, ndc.y);
@@ -385,6 +392,22 @@ export class Sky {
 
           // Warm band hugging the horizon — this is what sells sunrise/sunset.
           colour = mix(colour, uHorizonColour, pow(1.0 - h, 2.0) * uHorizonStrength);
+
+          // The big rainbow, where a real one is: a ring 42 degrees round the
+          // point opposite the sun, red outside, and round it at 51 a faint
+          // second one the other way about. Twice as wide as a real one, so a
+          // child sees seven colours in it. The park is drawn over all of it.
+          if (uBow > 0.001 && uPerspective > 0.5) {
+            float off = degrees(acos(clamp(dot(ray, uAntiSun), -1.0, 1.0)));
+            float t = (off - 39.7) / 4.4;
+            float lies = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t);
+            colour = mix(colour, bowColour(t), lies * uBow * 0.72);
+            float t2 = (off - 49.4) / 5.0;
+            float lies2 = smoothstep(0.0, 0.3, t2) * smoothstep(1.0, 0.7, t2);
+            colour = mix(colour, bowColour(1.0 - t2), lies2 * uBow * 0.2);
+            // The sky inside it is a little brighter.
+            colour += vec3(0.05) * uBow * smoothstep(41.0, 24.0, off);
+          }
 
           // Stars: one candidate per cell of a coarse grid, jittered within it.
           //

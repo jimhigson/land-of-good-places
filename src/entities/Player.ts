@@ -16,6 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
+import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
 import { DASH_CADENCE_SPEED } from './tapDash';
@@ -1057,6 +1058,14 @@ export class Player implements GameSystem {
     faceOnGround(this.group, this.facingAngle);
   }
 
+  /** Is she getting about by herself, on the ground: not on a ride or a seat, and not flying? */
+  get onOwnFeet(): boolean {
+    return !this.ridingFlag && !this.flying;
+  }
+
+  /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
+  umbrella = 0;
+
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
     return this.ridingFlag;
@@ -2010,6 +2019,11 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
+  /** How far her hat reaches from the middle of her head, metres; nought for none. */
+  get hatBrim(): number {
+    return this.wornHat?.brim ?? 0;
+  }
+
   /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
   private applyKick(dt: number): void {
     if (this.kickTime < 0) return;
@@ -2254,6 +2268,7 @@ export class Player implements GameSystem {
     // below (a flower, a kick, flying) layer over her sitting just as they do
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
+    if (!this.usesWheelchair) holdUmbrella(model, this.umbrella);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.
@@ -2336,7 +2351,7 @@ export class Player implements GameSystem {
     model.update(dt);
 
     // The name label counter-rotates so it never tips with the character.
-    this.label.sprite.position.y = this.labelTopHeight() + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
+    this.label.sprite.position.y = this.labelTopHeight() + this.umbrella * UMBRELLA_TOPS + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.
     // Distance is measured from what the camera is *looking at*, not from the
