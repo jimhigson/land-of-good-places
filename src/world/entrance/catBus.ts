@@ -239,8 +239,6 @@ const DRIVER_AREA_LENGTH = 1.45;
 const FACE_RADIUS = BODY_WIDTH * 0.52;
 /** How the face sphere is squashed: full width, a little shorter, flattened toward the windscreen. */
 const FACE_SQUASH = [1, 0.92, 0.6] as const;
-/** The face's outline hull, pushed out along its normals by this much before the squash. */
-const FACE_OUTLINE = 0.02 * DETAIL;
 /** Where the face sphere's centre sits above the bus's origin — see `createCatBus`. */
 const FACE_Y = BODY_BOTTOM_Y + BODY_HEIGHT * 0.62;
 const BODY_LENGTH = CABIN_LENGTH_FROM_SEATS + DRIVER_AREA_LENGTH + FACE_RADIUS * 1.1;
@@ -823,9 +821,8 @@ function roadHeightAt(distance: number): number {
  * ART_DIRECTION §7's asset contract, not the roof (which would crop a name
  * label, and would let a tree stand in front of the cat's face).
  *
- * The drawn top is the **face sphere's crown, outline hull included** — the
- * squashed sphere at the front stands 6 cm above the ear tips (measured
- * vertex-precisely on 6 Sep 2026: face 6.043 m, ears 5.985 m). This used to
+ * The drawn top is the **face sphere's crown** — the squashed sphere at the
+ * front stands just above the ear tips (6.0 m against 5.985 m). This used to
  * be a second, hand-copied statement of the ears' geometry ("ear tips
  * included"), 6.8 cm under the thing actually drawn — the two-definitions
  * disease, ruled out by the Architect's ruling 3 on step 2. It is now derived
@@ -838,8 +835,8 @@ function roadHeightAt(distance: number): number {
  * what may lean over the road it drives (the road's corridor claim carries it
  * as `headroom`), can ask before there is a bus to ask.
  */
-/** The face's up semi-axis, outline hull included: the pushed-out sphere, squashed. */
-const FACE_SEMI_Y = (FACE_RADIUS + FACE_OUTLINE) * FACE_SQUASH[1];
+/** The face's up semi-axis: the sphere, squashed. */
+const FACE_SEMI_Y = FACE_RADIUS * FACE_SQUASH[1];
 export const CAT_BUS_TOP = CAT_BUS_RIDE_LIFT + FACE_Y + FACE_SEMI_Y;
 
 /**
@@ -865,25 +862,52 @@ function crownHeightUnderPitch(pitch: number): number {
   return FACE_Y * c + FACE_Z * s + FACE_SEMI_Y * c;
 }
 
+/** Where the ears' cones stand on the roof (the `+x` one; the other mirrors `x` and `lean`). */
+const EAR = {
+  x: BODY_WIDTH * 0.3,
+  y: BODY_BOTTOM_Y + BODY_HEIGHT + 0.28 * DETAIL,
+  z: FACE_Z - 0.35 * DETAIL,
+  height: 0.56 * DETAIL,
+  lean: -0.22,
+  turn: Math.PI / 4,
+} as const;
+
+/** How high the higher ear tip stands above the chassis origin, nose up by `pitch` and rolled by `roll` either way. */
+function earTipHeightUnder(pitch: number, roll: number): number {
+  let highest = -Infinity;
+  for (const side of [1, -1]) {
+    // The cone's tip, turned as the mesh is: lean, then turn.
+    const out = -Math.sin(side * EAR.lean) * (EAR.height / 2);
+    const x = side * EAR.x + out * Math.cos(EAR.turn);
+    const y = EAR.y + Math.cos(EAR.lean) * (EAR.height / 2);
+    const z = EAR.z - out * Math.sin(EAR.turn);
+    const rolled = y * Math.cos(roll) + Math.abs(x) * Math.sin(roll);
+    highest = Math.max(highest, rolled * Math.cos(pitch) + z * Math.sin(pitch));
+  }
+  return highest;
+}
+
 /**
- * **The top of the bus as it drives** — the face's crown at full heave and
- * full nose-up pitch, from {@link crownHeightUnderPitch}. {@link CAT_BUS_TOP}
- * stays the rest top for the name label and the asset contract; this one is
- * what `check:swept-bus` sweeps — the guard for Jim's road rule (trestle
- * slots over the road are not built) against the drawn park.
+ * **The top of the bus as it drives**, at full heave and full nose-up pitch:
+ * the higher of the face's crown ({@link crownHeightUnderPitch}) and an ear
+ * tip ({@link earTipHeightUnder}). {@link CAT_BUS_TOP} stays the rest top for
+ * the name label and the asset contract; this one is what `check:swept-bus`
+ * sweeps — the guard for Jim's road rule (trestle slots over the road are not
+ * built) against the drawn park.
  *
- * **Roll is deliberately absent.** The crown sits on the bus's centreline,
- * where roll has no first-order lift; to second order it *lowers* the crown
- * (the centre drops by `FACE_Y (1 − cos roll)`, more than the wider x-axis
- * raises the extent) — 4.8 mm at full roll, measured on the posed mesh. So
- * the highest pose is heave + pitch with no roll, and that is what this is.
- * `check:swept-bus` poses the drawn bus at full heave, full pitch (both
- * signs) and roll 0 / ±full, and asserts this equals the highest of them
- * within a millimetre — the same assertion the rest top gets — so a derived
- * number here can never again describe a bus that is not drawn.
+ * The crown is on the centreline, where roll only lowers it, so it is asked
+ * with none. The ears are off it, so they are asked at full roll, and there
+ * one of them stands highest.
+ *
+ * `check:swept-bus` poses the drawn bus at full heave, full pitch (both signs)
+ * and roll 0 / ±full, and asserts this equals the highest of them within a
+ * millimetre — the same assertion the rest top gets — so a derived number here
+ * can never again describe a bus that is not drawn.
  */
 export const CAT_BUS_DRIVEN_TOP =
-  CAT_BUS_RIDE_LIFT + CAT_BUS_MAX_HEAVE + crownHeightUnderPitch(CAT_BUS_MAX_PITCH);
+  CAT_BUS_RIDE_LIFT +
+  CAT_BUS_MAX_HEAVE +
+  Math.max(crownHeightUnderPitch(CAT_BUS_MAX_PITCH), earTipHeightUnder(CAT_BUS_MAX_PITCH, CAT_BUS_MAX_ROLL));
 
 /**
  * The doorway, sized by the child who walks down out of it.
@@ -1408,9 +1432,6 @@ export function createCatBus(): CatBusHandle {
   faceSphere.name = 'cat-bus-face';
   faceSphere.position.set(0, faceY, faceZ);
   chassis.add(faceSphere);
-  // Before the bake, so the outline takes its tint from the bodywork's own
-  // colour rather than from the white the baked material carries.
-  addOutline(faceSphere, FACE_OUTLINE);
 
   // **The face is painted into the head's own UV map. There is no second mesh.**
   //
@@ -1447,13 +1468,13 @@ export function createCatBus(): CatBusHandle {
 
   // --- ears --------------------------------------------------------------------
   // Triangular, on the roof, leaning outward a touch — "nothing is plumb".
-  const earGeometry = new ConeGeometry(0.34 * DETAIL, 0.56 * DETAIL, 4);
+  const earGeometry = new ConeGeometry(0.34 * DETAIL, EAR.height, 4);
   const earInnerGeometry = new ConeGeometry(0.18 * DETAIL, 0.32 * DETAIL, 4);
   for (const side of [-1, 1] as const) {
     const ear = solid(new Mesh(earGeometry, roofMaterial));
-    ear.position.set(side * BODY_WIDTH * 0.3, BODY_BOTTOM_Y + BODY_HEIGHT + 0.28 * DETAIL, faceZ - 0.35 * DETAIL);
-    ear.rotation.z = side * -0.22;
-    ear.rotation.y = Math.PI / 4;
+    ear.position.set(side * EAR.x, EAR.y, EAR.z);
+    ear.rotation.z = side * EAR.lean;
+    ear.rotation.y = EAR.turn;
     chassis.add(ear);
     addOutline(ear, 0.016 * DETAIL);
 
