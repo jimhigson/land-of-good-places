@@ -33,7 +33,8 @@ drawn; tubes 10 to 16 sides where they should look round.
   modelled things go coarser sooner.
 - **The last code commit is Jim's call**: pit balls under 80 triangles and bulbs
   under 20 once they are specks. Leave it out by reverting that one commit.
-  Rail Race 472,071 a frame without it, 430,016 with it (1,150,114 before all this).
+  With the drawn lines, Rail Race is 652,264 a frame without it and 613,533 with it
+  (#1123 alone 752,279; before all this 1,709,569).
 - On the Rail Race the pit was wholly hidden in 86 of 108 sampled frames that
   drew it.
 
