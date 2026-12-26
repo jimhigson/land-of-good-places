@@ -16,8 +16,8 @@ import { upAt } from './terrain';
  * explains. The nearest to her also cast shadows, {@link BULB_SHADOWS} at most and none
  * further off than its own pool of light reaches (Jim: "only … the lights which
  * are very close"), so away from the strings nothing is drawn for them: each looks
- * straight down from its bulb and keeps a small soft shadow map, and its shadow
- * is a soft violet with some of the next bulb's colour in it.
+ * straight down from its bulb and keeps a small soft shadow map, and has a
+ * soft colour of its own for its shadow.
  *
  * `?bulbLight=off|light|shadows` compares them.
  */
@@ -26,17 +26,19 @@ const asked = typeof location === 'undefined' ? null : new URLSearchParams(locat
 export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : 'shadows';
 
 const BULBS_PER_SOURCE = 5;
+/** The most of a shadow that comes in a second. */
+const MELT = 6;
 /** Metres to a texel of the picture. */
 const TEXEL = 1;
 /** Half the angle a source looks down through: out to where its light on the ground ends. */
 const LOOK = (56 * Math.PI) / 180;
 
-/** In every shadow, so that they are one family (Jim, 26 Dec 2026: the violet one "is just right"). */
-const SHADOW_COLOUR = new Color(0.32, 0.22, 0.66);
-/** How much of its colour is the next bulb's instead. */
-const SHADOW_TINT = 0.45;
-/** The brightest part of that colour: the same for all, or a red one is paint and a blue one hardly there. */
-const SHADOW_BRIGHT = 0.5;
+/**
+ * The shadows' colours, one bulb after another: violet, blue, rose and teal. All
+ * about as strong, all pastel: worked out from the next bulb's own light instead,
+ * a gold bulb's was hard red paint and most of the rest were grey.
+ */
+const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Color(0.74, 0.28, 0.6), new Color(0.06, 0.58, 0.55)] as const;
 
 interface Source {
   readonly at: Vector3;
@@ -54,6 +56,8 @@ export class BulbLight {
   private readonly nearest = new Int32Array(BULB_SHADOWS + 1);
   private readonly distance = new Float64Array(BULB_SHADOWS + 1);
   private night = 0;
+  /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
+  private shown = new Float32Array(0);
 
   constructor(strings: readonly TiledInstances[]) {
     const matrix = new Matrix4();
@@ -65,14 +69,10 @@ export class BulbLight {
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
         colour.setRGB(colour.r ** 2.2, colour.g ** 2.2, colour.b ** 2.2);
-        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: new Color() });
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]! });
       }
     }
-    // A bulb's shadow is lit by the next one along the string.
-    this.sources.forEach(({ shadow }, i) => {
-      const next = this.sources[(i + 1) % this.sources.length]!.colour;
-      shadow.copy(next).multiplyScalar(SHADOW_BRIGHT / Math.max(next.r, next.g, next.b)).lerp(SHADOW_COLOUR, 1 - SHADOW_TINT);
-    });
+    this.shown = new Float32Array(this.sources.length);
     this.paint();
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
   }
@@ -160,6 +160,7 @@ export class BulbLight {
   }
 
   update(night: number, player: Vector3, elapsed: number): void {
+    const melt = MELT * clamp01(elapsed - bulbLight.now.z);
     bulbLight.now.z = elapsed;
     this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
     this.casting.length = 0;
@@ -168,12 +169,16 @@ export class BulbLight {
     this.findNearest(player);
     // Gone by the end of its own pool of light, and by where the next one along would take its place, so none pops.
     const edge = Math.min(this.distance[BULB_SHADOWS]!, 1e6);
+    this.shown[this.nearest[BULB_SHADOWS]!] = 0;
     for (let k = 0; k < BULB_SHADOWS; k += 1) {
-      const source = this.sources[this.nearest[k]!]!;
+      const i = this.nearest[k]!;
+      const source = this.sources[i]!;
       const light = this.lights[k]!;
       const distance = this.distance[k]!;
       const near = bulbLight.near[k]!;
-      near.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.35, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.6, distance));
+      near.set(source.at.x, source.at.y, source.at.z, 0);
+      const want = smoothstep(edge, edge * 0.55, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.75, distance);
+      near.w = this.shown[i] = Math.min(want, this.shown[i]! + melt);
       if (near.w <= 0) continue;
       this.casting.push(light);
       if (!light.position.equals(source.at)) {

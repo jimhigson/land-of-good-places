@@ -73,7 +73,7 @@ export const bulbFalloff = (d2: number): number => {
  */
 const STRENGTH = 'mix(1.2, 2.6, bulbFlat)';
 /** How much of all other light a bulb's shadow takes with it: taking only the bulb's own, it hardly shows. */
-const SHADE = 'mix(0.35, 0.72, bulbFlat)';
+const SHADE = 'mix(0.35, 0.75, bulbFlat)';
 const ROOM = 'mix(0.25, 0.6, bulbFlat)';
 const TINT = 'mix(0.12, 0.6, bulbFlat)';
 
