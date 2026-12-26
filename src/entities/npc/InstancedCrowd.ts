@@ -22,6 +22,7 @@ import {
   nextLodLevel,
   projectedShare,
 } from '../../core/instancedLod';
+import { levelShape } from '../../core/detail';
 import { HorizonEye } from '../../world/horizon';
 
 /**
@@ -273,8 +274,9 @@ export class InstancedCrowd {
       const scale = scratchMatrix.multiplyMatrices(toPrototype, source.matrixWorld).getMaxScaleOnAxis();
       // Only a part whose material reads its UVs needs its UV seams kept.
       const textured = materials.some((material) => (material as Material & { map?: unknown }).map != null);
-      const lowGeometry =
-        scale > 0 ? lowDetailGeometry(source.geometry, LOD_LOW_TOLERANCE_M / scale, textured) : source.geometry;
+      // A part with a cheaper level of its own (the head, `core/detail.ts`) starts from that.
+      const own = levelShape(source.geometry, 1);
+      const lowGeometry = scale > 0 ? lowDetailGeometry(own, LOD_LOW_TOLERANCE_M / scale, textured) : own;
       const build = (material: Material, geometry: BufferGeometry, suffix: string): InstancedMesh => {
         const mesh = new InstancedMesh(geometry, material, capacity);
         mesh.name = `crowd:${source.name || source.geometry.type}${suffix}`;

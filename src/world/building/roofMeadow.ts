@@ -8,6 +8,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PLAYER_RADIUS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
@@ -637,7 +638,7 @@ function tuftGeometry(): BufferGeometry {
     const height = MEADOW_GRASS_HEIGHT * rng.range(0.76, 1.16);
     // A cone, not a tapered cylinder: a flat top face however small is a
     // speck of specular in a field of hundreds.
-    const blade = new CylinderGeometry(0, rng.range(0.062, 0.1), height, 5);
+    const blade = new CylinderGeometry(0, rng.range(0.062, 0.1), height, 3, 1, true);
     blade.scale(1.3, 1, 0.55);
     blade.translate(0, height / 2, 0);
     blade.rotateZ(lean);
@@ -695,6 +696,7 @@ export function buildRoofMeadow(deck: number): Group | null {
   turf.name = `castle-roof-turf-${deck}`;
   turf.castShadow = false;
   turf.receiveShadow = true;
+  turf.userData[NOT_IN_SHADOW_MAP] = true;
 
   const tufts = new InstancedMesh(
     tuftGeometry(),
@@ -704,6 +706,7 @@ export function buildRoofMeadow(deck: number): Group | null {
   tufts.name = `castle-roof-grass-${deck}`;
   tufts.castShadow = false;
   tufts.receiveShadow = true;
+  tufts.userData[NOT_IN_SHADOW_MAP] = true;
 
   const rng = new Rng(0x6a5511 + deck);
   const matrix = new Matrix4();

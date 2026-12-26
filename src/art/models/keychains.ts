@@ -10,6 +10,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import { roundFor } from '../../core/detail';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visibleTop } from '../style/measure';
@@ -208,12 +209,12 @@ function addTinyFace(
   blushColour: number = ART.blush,
 ): void {
   for (const side of [-1, 1] as const) {
-    const eye = decal(new Mesh(new SphereGeometry(0.009, 8, 6), toonMaterial(ART.ink)));
+    const eye = decal(new Mesh(new SphereGeometry(0.009, 8, 5), toonMaterial(ART.ink)));
     eye.position.set(side * eyeGap, y, z);
     eye.scale.set(0.8, 1.15, 0.5);
     keyring.add(eye);
 
-    const cheek = decal(new Mesh(new SphereGeometry(0.011, 8, 6), toonMaterial(blushColour)));
+    const cheek = decal(new Mesh(new SphereGeometry(0.011, 8, 5), toonMaterial(blushColour)));
     cheek.position.set(side * blushGap, y - 0.012, z - 0.002);
     cheek.scale.set(1, 0.65, 0.3);
     keyring.add(cheek);
@@ -228,7 +229,7 @@ function ripikaKeyring(): Group {
   const yellow = toonMaterial(ART.ripikaYellow);
   const cocoa = toonMaterial(ART.ripikaTip);
 
-  const skull = blob(0.05, yellow, [1.06, 0.95, 0.9], 18);
+  const skull = blob(0.05, yellow, [1.06, 0.95, 0.9]);
   keyring.add(skull);
   addOutline(skull, 0.008);
 
@@ -240,7 +241,7 @@ function ripikaKeyring(): Group {
     ear.rotation.z = side * 0.42;
     keyring.add(ear);
 
-    const tip = solid(new Mesh(new SphereGeometry(0.011, 8, 6), cocoa));
+    const tip = solid(new Mesh(new SphereGeometry(0.011, 8, 5), cocoa));
     tip.position.set(side * 0.045, 0.085, -0.006);
     keyring.add(tip);
   }
@@ -278,7 +279,7 @@ function strawberryKeyring(): Group {
   // the shoulders; at `KEYCHAIN_WORN_SCALE` it poked out as a detached dark
   // ring around the berry's top (Jim's screenshot, 23 August 2026). No cap,
   // no disc.
-  const body = solid(new Mesh(new ConeGeometry(0.05, 0.085, 14, 1, true), red));
+  const body = solid(new Mesh(new ConeGeometry(0.05, 0.085, 10, 1, true), red));
   // Turned over so the point hangs downwards, which is which way up a
   // strawberry is.
   body.rotation.x = Math.PI;
@@ -288,7 +289,7 @@ function strawberryKeyring(): Group {
   // a fan of dark flaps — see `addSmoothOutline`'s own doc.
   addSmoothOutline(body, 0.008);
 
-  const shoulders = blob(0.05, red, [1, 0.5, 1], 16);
+  const shoulders = blob(0.05, red, [1, 0.5, 1]);
   shoulders.position.y = 0.085;
   keyring.add(shoulders);
   // The shoulders are the berry's widest point, so they own part of the
@@ -321,7 +322,7 @@ function strawberryKeyring(): Group {
   // The calyx: five flattened leaves, splayed.
   for (let i = 0; i < 5; i += 1) {
     const angle = (i / 5) * Math.PI * 2;
-    const leaf = solid(new Mesh(new SphereGeometry(0.016, 8, 6), green));
+    const leaf = solid(new Mesh(new SphereGeometry(0.016, 8, 5), green));
     leaf.scale.set(1, 0.35, 1.6);
     leaf.position.set(Math.sin(angle) * 0.026, 0.1, Math.cos(angle) * 0.026);
     leaf.rotation.y = -angle;
@@ -347,7 +348,7 @@ function rainbowKeyring(): Group {
   });
 
   for (const side of [-1, 1] as const) {
-    const cloud = blob(0.024, toonMaterial(ART.cream), [1.3, 0.8, 0.9], 12);
+    const cloud = blob(0.024, toonMaterial(ART.cream), [1.3, 0.8, 0.9]);
     cloud.position.set(side * 0.066, 0.004, 0);
     keyring.add(cloud);
   }
@@ -360,7 +361,7 @@ function heartKeyring(): Group {
   const keyring = new Group();
   const pink = toonMaterial(PALETTE.markerPink);
 
-  const point = solid(new Mesh(new ConeGeometry(0.052, 0.078, 12), pink));
+  const point = solid(new Mesh(new ConeGeometry(0.052, 0.078, 10), pink));
   point.rotation.x = Math.PI;
   point.position.y = 0.039;
   keyring.add(point);
@@ -368,13 +369,13 @@ function heartKeyring(): Group {
   addSmoothOutline(point, 0.008);
 
   for (const side of [-1, 1] as const) {
-    const lobe = blob(0.032, pink, [1, 0.95, 0.8], 14);
+    const lobe = blob(0.032, pink, [1, 0.95, 0.8]);
     lobe.position.set(side * 0.026, 0.081, 0);
     keyring.add(lobe);
   }
 
   // One shine dot, the way every glossy thing in the park is lit.
-  const shine = decal(new Mesh(new SphereGeometry(0.009, 8, 6), toonMaterial(ART.cream)));
+  const shine = decal(new Mesh(new SphereGeometry(0.009, 8, 5), toonMaterial(ART.cream)));
   shine.scale.set(1.4, 0.9, 0.4);
   shine.position.set(-0.024, 0.088, 0.026);
   keyring.add(shine);
@@ -400,7 +401,7 @@ function rumiKeyring(): Group {
   const skin = toonMaterial(0xf0b787);
 
   // The dress: an A-line cone, point up under the head.
-  const dress = solid(new Mesh(new ConeGeometry(0.036, 0.062, 12), ink));
+  const dress = solid(new Mesh(new ConeGeometry(0.036, 0.062, 10), ink));
   dress.position.y = 0.031;
   keyring.add(dress);
   // A cone, so the outline is the welded kind — see `addSmoothOutline`.
@@ -408,33 +409,31 @@ function rumiKeyring(): Group {
 
   // Two little ink shoes peeking out under the hem.
   for (const side of [-1, 1] as const) {
-    const shoe = solid(new Mesh(new SphereGeometry(0.009, 8, 6), ink));
+    const shoe = solid(new Mesh(new SphereGeometry(0.009, 8, 5), ink));
     shoe.scale.set(0.9, 0.7, 1.2);
     shoe.position.set(side * 0.013, 0.006, 0.008);
     keyring.add(shoe);
   }
 
-  /** Facets round the head and the hair — one number, because the hair's roll below is half of one. */
-  const HEAD_SEGMENTS = 16;
-  const head = blob(0.031, skin, [1, 0.95, 0.95], HEAD_SEGMENTS);
+  const head = blob(0.031, skin, [1, 0.95, 0.95]);
   head.position.y = 0.088;
   keyring.add(head);
   addOutline(head, 0.008);
 
   // The hair: a slightly bigger dome sat back off the face, so the front of
   // the skull shows skin — the same one-blob hair every doll this size gets.
-  const hair = blob(0.034, lilac, [1.02, 0.96, 0.98], HEAD_SEGMENTS);
+  const hair = blob(0.034, lilac, [1.02, 0.96, 0.98]);
   // **Rolled half a facet round its own axis, so no face of it can share a
-  // plane with a face of the head.** Two 16-sided blobs of nearly the same
+  // plane with a face of the head.** Two 10-sided blobs of nearly the same
   // radius, one just behind the other, put their matching facets (and their
   // outline hulls' facets) within a few millimetres of one plane all round
   // the line where the two meet — `check:coplanar` found seven or eight such
   // seams on this 7 cm doll, the count moving with how the shop leans on each
   // seed. A stand-off would be a number to maintain; a half-facet roll makes
-  // every hair facet point 11.25 degrees away from its head neighbour, at any
+  // every hair facet point 18 degrees away from its head neighbour, at any
   // lean. The same fix as the rail race's trestle fork (#696). The outline is
   // built from this geometry below, so it rolls with it.
-  hair.geometry.rotateY(Math.PI / HEAD_SEGMENTS);
+  hair.geometry.rotateY(Math.PI / roundFor(0.034).sides);
   hair.position.set(0, 0.095, -0.008);
   keyring.add(hair);
   addOutline(hair, 0.008);
@@ -442,7 +441,7 @@ function rumiKeyring(): Group {
   // The ponytail: a tie bobble high on the back of the head, and a tapered
   // swish falling behind the dress — the one thing that says "Rumi" at a
   // dozen pixels, so it gets real length.
-  const tie = solid(new Mesh(new SphereGeometry(0.009, 8, 6), lilacDark));
+  const tie = solid(new Mesh(new SphereGeometry(0.009, 8, 5), lilacDark));
   tie.position.set(0, 0.112, -0.036);
   keyring.add(tie);
 
@@ -451,7 +450,7 @@ function rumiKeyring(): Group {
   tail.rotation.x = -0.18;
   keyring.add(tail);
 
-  const tailTip = solid(new Mesh(new SphereGeometry(0.011, 8, 6), lilac));
+  const tailTip = solid(new Mesh(new SphereGeometry(0.011, 8, 5), lilac));
   tailTip.position.set(0, 0.028, -0.049);
   keyring.add(tailTip);
 

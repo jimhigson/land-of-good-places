@@ -326,7 +326,7 @@ export function ownPart(name: string, geometry: BufferGeometry, style: PartStyle
 /** A rounded box with its base at `base`, centred on X and Z there — chunky-toy edges. */
 export function boxAt(name: string, style: PartStyle, w: number, h: number, d: number, x: number, base: number, z: number, radius = 0.05): Mesh {
   const r = Math.max(0.001, Math.min(radius, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
-  const mesh = ownPart(name, new RoundedBoxGeometry(w, h, d, 3, r), style);
+  const mesh = ownPart(name, new RoundedBoxGeometry(w, h, d, 2, r), style);
   mesh.position.set(x, base + h / 2, z);
   return mesh;
 }

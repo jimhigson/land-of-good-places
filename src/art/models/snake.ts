@@ -76,7 +76,7 @@ const COLOURWAYS: Readonly<Record<SnakeColourway, ColourwaySpec>> = {
 /** The kit head is 0.38 m wide at scale 1 — the width an adult body of this radius wants. */
 const HEAD_NATIVE_RADIUS = 0.19;
 
-const UNIT_SPHERE = markShared(new SphereGeometry(1, 14, 10));
+const UNIT_SPHERE = markShared(new SphereGeometry(1, 11, 6));
 
 /**
  * **The wave, in numbers a bound can be built from.** A segment is thrown

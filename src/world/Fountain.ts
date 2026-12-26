@@ -221,7 +221,7 @@ export class Fountain implements GameSystem {
     // Its own triangles: the wall she climbs, the floor she wades on.
     physics.solid(basin, 'mesh', 'fountain basin');
 
-    const rim = new Mesh(new TorusGeometry(this.rimRadius + 0.06, RIM_TUBE, 10, 44), trimMaterial);
+    const rim = new Mesh(new TorusGeometry(this.rimRadius + 0.06, RIM_TUBE, 6, 44), trimMaterial);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = RIM_CREST_CENTRE;
     rim.castShadow = true;
@@ -250,7 +250,7 @@ export class Fountain implements GameSystem {
     this.group.add(column);
     physics.solid(column, 'hull', 'fountain centrepiece');
 
-    const bowl = new Mesh(new CylinderGeometry(BOWL_RADIUS, 0.55, BOWL_TOP - BOWL_BOTTOM, 24), trimMaterial);
+    const bowl = new Mesh(new CylinderGeometry(BOWL_RADIUS, 0.55, BOWL_TOP - BOWL_BOTTOM, 16), trimMaterial);
     bowl.position.y = (BOWL_TOP + BOWL_BOTTOM) / 2;
     bowl.castShadow = true;
     bowl.receiveShadow = true;
@@ -258,7 +258,7 @@ export class Fountain implements GameSystem {
     physics.solid(bowl, 'hull', 'fountain centrepiece');
 
     const bowlWater = new Mesh(
-      new CylinderGeometry(1.2, 1.2, 0.06, 24),
+      new CylinderGeometry(1.2, 1.2, 0.06, 16),
       this.waterMaterial,
     );
     bowlWater.position.y = 2.14;
