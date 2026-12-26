@@ -291,11 +291,11 @@ function inkMaterial(): ShaderMaterial {
         return normalize(n);
       }
       vec4 h0; vec3 n0; float z0;
-      // Whether a line lies between here and there: another part, a fold of 35 degrees or a step in distance.
+      // Whether a line lies between here and there: another part, a fold of 44 degrees or a step in distance.
       bool parted(vec2 p, float z) {
         vec4 h = texture2D(hidden, p);
         bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
-        return (other || dot(facing(h.xy), n0) < 0.819 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+        return (other || dot(facing(h.xy), n0) < 0.72 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
       }
       bool parted(vec2 p) { return parted(p, away(p)); }
       // The share of a disc cut off by a straight edge this far from its middle, in radii.
