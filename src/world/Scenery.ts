@@ -372,6 +372,7 @@ export class Scenery {
       const round = new physics.R.Cylinder((high - low) / 2, stem.radius() + 2 * PLAYER_RADIUS + WALK_ROUND_SPARE);
       const turn = stemTurn.copy(stem.rotation() as Quaternion);
       const at = stemCentre.copy(stem.translation() as Vector3);
+      // flat-ok: the stem's own axis, turned with it to the planet's up
       at.addScaledVector(stemFlat.set(0, 1, 0).applyQuaternion(turn), (low + high) / 2 - (BUSH_STEM_TOP - BUSH_STEM_SINK) / 2);
       let tight = false;
       physics.world.intersectionsWithShape(
@@ -396,6 +397,7 @@ export class Scenery {
       const own = stem.translation();
       const tight = kept.some((other) => {
         const there = other.translation();
+        // flat-ok: a straight 3-D distance between two stems, not a height
         return Math.hypot(there.x - own.x, there.y - own.y, there.z - own.z) < stem.radius() + other.radius() + 2 * PLAYER_RADIUS + WALK_ROUND_SPARE;
       });
       if (tight) clear(bush, stem);

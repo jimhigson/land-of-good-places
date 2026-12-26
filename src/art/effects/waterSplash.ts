@@ -117,6 +117,7 @@ export function createDropletField(look: FleckLook = waterLook()): {
   const scale = new Vector3();
   const axis = new Vector3(0.2, 0.6, 0.4).normalize();
   const colour = new Color();
+  // flat-ok: the fountain's droplets fly in its group's own frame; a caller out on the lawn passes the planet's up
   const skyward = new Vector3(0, 1, 0);
   // Uploads are per frame only while there is something to upload: an idle
   // splash (every fountain and pond in the park, nearly all the time) used to

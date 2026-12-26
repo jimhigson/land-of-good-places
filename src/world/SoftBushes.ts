@@ -285,6 +285,7 @@ export class SoftBushes {
       );
       _from.copy(f).applyMatrix4(_give);
       _give.elements[12] = f.x - _from.x;
+      // flat-ok: one part of a 3-D offset, not a height
       _give.elements[13] = f.y - _from.y;
       _give.elements[14] = f.z - _from.z;
       bushes.nudgeMatrixAt(this.instance[ball]!, _place.multiplyMatrices(_give, one.placed));

@@ -95,6 +95,7 @@ const bushes = scenery.bushes.map((bush) => {
     // Up the planet there, from over her step to over her head.
     const up = upFor(b.x, y, b.z, new Vector3());
     physics.world.intersectionsWithShape(
+      // flat-ok: the cylinder's own axis, turned to the planet's up there
       { x: at.x + up.x * 1.4, y: y + up.y * 1.4, z: at.z + up.z * 1.4 }, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up), new physics.R.Cylinder(1.4 - BUILDING_STEP_UP - 0.06, reach),
       (c) => {
         const what = physics.infoOf(c)?.what;
