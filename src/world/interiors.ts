@@ -3,13 +3,15 @@ import { PET_INVITE } from './petInvite/invites';
 import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
 import { LAZY_BODIES } from './building/shops/catalogue';
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import { castleFloorFor } from './building/floors';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as FireworksShowModule from './fireworks/show';
 import type * as LibraryRoomModule from './library/room';
 import type * as ArcadeRoomModule from './arcade/room';
+import type * as PlanetariumRoomModule from './planetarium/room';
+import { STAR_DATA } from './stars/catalogue';
 import type * as HotelInteriorModule from './hotel/interior';
 import type * as CastleInteriorModule from './building/castleInterior';
 import type * as FountainAxolotlModule from './fountainAxolotl';
@@ -48,6 +50,9 @@ export const LIBRARY_ROOM = chunkPart<typeof LibraryRoomModule>('the Library rea
  */
 export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room', 'src/world/arcade/room.ts', () => import('./arcade/room'));
 
+/** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
+export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
+
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'));
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
@@ -57,7 +62,7 @@ export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castl
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
-export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];
+export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, PLANETARIUM_ROOM, STAR_DATA, HOTEL_INTERIOR, CASTLE_INTERIOR];
 
 /**
  * The rooms a boot must load before the game is built: the one a restored save
@@ -79,6 +84,7 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   if (pathname === '/library' || pathname === '/library-den' || pathname === '/book') parts.add(LIBRARY_ROOM);
   if (space === SPACE_ARCADE) parts.add(ARCADE_ROOM);
   if (pathname === '/arcade' || pathname === '/keeb-kerb' || pathname === '/claw-machine') parts.add(ARCADE_ROOM);
+  if (space === SPACE_PLANETARIUM || pathname === '/planetarium' || pathname === '/star-show') for (const part of [PLANETARIUM_ROOM, STAR_DATA]) parts.add(part);
   if (HOTEL_ROOM_Z.some(([room]) => room === space)) parts.add(HOTEL_INTERIOR);
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
   // A save on any castle deck restores onto it (`Building.adoptRestoredPlayer`).

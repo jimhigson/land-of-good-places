@@ -1488,6 +1488,84 @@ kbd {
   pointer-events: auto;
 }
 
+/* The planetarium's show (`world/planetarium/showHud.ts`): its words and
+   buttons along the bottom, clear of the stars above them. */
+.star-show {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.star-show[data-show='true'] {
+  visibility: visible;
+  opacity: 1;
+}
+
+.star-show[data-show='true'] button {
+  pointer-events: auto;
+}
+
+.star-show-card {
+  width: min(34rem, 100%);
+  padding: 0.75rem 1.25rem;
+  border-radius: 1.5rem;
+  background: rgba(18, 26, 61, 0.86);
+  color: #fff;
+  text-align: center;
+}
+
+.star-show-card h2 {
+  margin: 0;
+  color: #ffe58a;
+  font-size: var(--lgp-text-lg);
+}
+
+.star-show-card p {
+  margin: 0.25rem 0 0.625rem;
+  font-size: var(--lgp-text-md);
+}
+
+.star-show-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.star-show-btn {
+  appearance: none;
+  cursor: pointer;
+  min-width: 6.5rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 0.1875rem solid #fff;
+  background: var(--lgp-cream);
+  color: var(--lgp-ink);
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+}
+
+.star-show-btn--next {
+  background: #ffe58a;
+}
+
+.star-show-btn:disabled {
+  opacity: 0.4;
+}
+
+.star-show-close {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  right: calc(1rem + env(safe-area-inset-right));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shop-card,
   .surprise-egg,
