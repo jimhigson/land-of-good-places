@@ -250,7 +250,14 @@ jobs:
         # the rides in 21, and the rides ridden to their end in 22. 23 is
         # `check:prebuilt-park` (9m30s), out of 6, where `check:climb-wave`
         # (14m30s) before it left it one step short of the watchdog.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        #
+        # 24 (the same day) is `check:pet-slide` (19m38s, job 160710588082),
+        # out of 2, which had not reached its last three steps. The same run
+        # put 9 at 30 minutes and 14 at 25 with a dozen steps still to go, so
+        # `check:served-selfie` (7m20s) and `check:served-invite-pets` went
+        # from 9 to 8 (6 min), and `check:parachute` (14m15s) from 14 to 21
+        # (5 min).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium
