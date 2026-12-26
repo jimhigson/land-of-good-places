@@ -50,16 +50,17 @@ const BANDS_PER_OBJECT = 2.2;
 /** Texture offsets per second. Slow — "you can touch this", not "look at me". */
 export const SWEEP_SPEED = 0.16;
 
-let stripTexture: CanvasTexture | null = null;
+const stripTextures: { lined?: CanvasTexture; smooth?: CanvasTexture } = {};
 
 /**
- * The rainbow strip: six `ART.rainbow` bands separated by thin plum lines.
- *
- * Drawn once and shared. The separators matter more than they look — see the
- * "pigment, not light" note above.
+ * The rainbow strip: the six `ART.rainbow` colours, each running into the next.
+ * Drawn once and shared. The Cute-o-dex's has thin plum lines between them
+ * (`lined`); the band round things in the world has none.
  */
-export function rainbowStripTexture(): CanvasTexture {
-  if (stripTexture) return stripTexture;
+export function rainbowStripTexture(lined = true): CanvasTexture {
+  const kind = lined ? 'lined' : 'smooth';
+  const made = stripTextures[kind];
+  if (made) return made;
 
   const width = 384;
   const height = 4;
@@ -82,7 +83,7 @@ export function rainbowStripTexture(): CanvasTexture {
   ctx.fillStyle = hexToCss(ART.ink);
   ctx.globalAlpha = 0.5;
   const separator = Math.max(2, Math.round(width / bands.length / 14));
-  for (let i = 0; i < bands.length; i += 1) {
+  for (let i = 0; lined && i < bands.length; i += 1) {
     ctx.fillRect(Math.round((i * width) / bands.length), 0, separator, height);
   }
   ctx.globalAlpha = 1;
@@ -92,7 +93,7 @@ export function rainbowStripTexture(): CanvasTexture {
   texture.wrapS = RepeatWrapping;
   texture.wrapT = ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  stripTexture = texture;
+  stripTextures[kind] = texture;
   return texture;
 }
 
@@ -231,6 +232,8 @@ function isMesh(object: Object3D): object is Mesh {
 
 /** Frees the shared strip. Only needed when tearing everything down. */
 export function disposeRainbowStrip(): void {
-  stripTexture?.dispose();
-  stripTexture = null;
+  for (const kind of ['lined', 'smooth'] as const) {
+    stripTextures[kind]?.dispose();
+    delete stripTextures[kind];
+  }
 }

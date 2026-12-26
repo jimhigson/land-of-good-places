@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, CustomBlending, Fog, Frustum, Group, Matrix4, Mesh, MinEquation, NearestFilter, NoBlending, OneFactor,
   OneMinusSrcAlphaFactor, PlaneGeometry, RGFormat, RedFormat, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, WebGLRenderTarget,
-  type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
+  MathUtils, type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
 import { rainbowStripTexture } from '../art/effects/rainbowOutline';
@@ -15,7 +15,7 @@ import { INK_WEIGHT, inkMetres, laidOf, noInkOf } from './inkLook';
  *
  * Everything the lit thing is made of is drawn as one flat shape (how far away
  * it is, and nothing else), before anything touches the screen. The band is
- * every pixel within {@link BAND} of that shape and not in it, so it goes round
+ * every pixel within {@link BAND_POINTS} of that shape and not in it, so it goes round
  * the outside of the whole thing and nowhere else, as wide far away as close
  * to. A gap in the thing that is closed all round (between a basket's ropes) is
  * part of it: which gaps are not is found on a small grid, {@link GRID} squares
@@ -26,9 +26,12 @@ import { INK_WEIGHT, inkMetres, laidOf, noInkOf } from './inkLook';
  * the thing. With nothing lit, nothing here is drawn and no picture is kept.
  */
 
-/** The band's width, as a share of half the screen's height, and the least it may be in points of the screen: a six-year-old must see it at once, on a phone. */
-const BAND = 0.02;
-const BAND_POINTS = 6;
+/** The band's width in points of the screen round a small thing and a large one: a six-year-old must see it at once, and still see that a flower has petals. */
+const BAND_POINTS = [3.75, 6] as const;
+/** How many points across those two are, along the shorter side. */
+const ACROSS = [60, 260] as const;
+/** A point is at least this share of half the screen's height: a big screen is seen from further off. */
+const POINT = 1 / 437;
 /** The widest it can be, in pixels: what the shaders look across. */
 const WIDEST = 40;
 /** Whole rainbows from one side of the thing to the other, so that several colours show at once, and the fewest points one may be squeezed into. */
@@ -164,7 +167,10 @@ export class RainbowBand {
       top = Math.max(top, edge(y, tall, 1));
     }
     from = Math.max(from, lens.near);
-    const width = Math.min(Math.max(BAND * (size.y / 2), BAND_POINTS * point) * swell, WIDEST - 2);
+    const unit = Math.max(POINT * (size.y / 2), point);
+    const shorter = Math.min((right - left) * size.x, (top - bottom) * size.y) / 2 / unit;
+    const width = Math.min(MathUtils.mapLinear(MathUtils.clamp(shorter, ...ACROSS), ...ACROSS, ...BAND_POINTS) * unit * swell, WIDEST - 2);
+    (globalThis as any).bandSize = [shorter, width / unit];
     const u = this.material.uniforms;
     const box = this.shared.box.value;
     const pad = Math.ceil(width) + 2;
@@ -250,7 +256,7 @@ export class RainbowBand {
     const u = this.material.uniforms;
     u['offset']!.value = rainbowSweep.offset;
     u['opacity']!.value = rainbowSweep.opacity;
-    u['strip']!.value = rainbowStripTexture();
+    u['strip']!.value = rainbowStripTexture(false);
   };
 
   /** Everything drawn for `target` in this view that is solid; if nothing is, everything drawn. */
