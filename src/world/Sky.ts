@@ -280,6 +280,7 @@ export class Sky {
         // off until there is none, because up there there is no horizon.
         uSpace: { value: 0 },
         // The big rainbow: which way is dead opposite the sun, and how strong it is.
+        // flat-ok: only its first value: a direction to or from the sun, written every frame
         uAntiSun: { value: new Vector3(0, -1, 0) },
         uBow: { value: 0 },
         // Screen height (0 = bottom, 1 = top) treated as the horizon line. The

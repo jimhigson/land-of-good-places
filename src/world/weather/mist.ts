@@ -265,6 +265,7 @@ export class Mist {
     uDepth: { value: null as Texture | null },
     uUnproject: { value: new Matrix4() },
     uEyeWorld: { value: new Matrix4() },
+    // flat-ok: only its first value: a direction to or from the sun, written every frame
     uSun: { value: new Vector3(0, 1, 0) },
     uNoise: { value: null as Texture | null },
     uState: { value: null as Texture | null },

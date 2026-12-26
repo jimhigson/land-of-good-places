@@ -70,6 +70,7 @@ export class SprayBows {
   readonly group = new Group();
   private readonly bows: { readonly spray: Spray; readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>; shown: number }[] = [];
   private readonly time = { value: 0 };
+  // flat-ok: only its first value: a direction to or from the sun, written every frame
   private readonly antiSun = { value: new Vector3(0, -1, 0) };
 
   constructor(sprays: readonly Spray[]) {
