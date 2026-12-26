@@ -29,7 +29,8 @@ import {
   type PavingGround,
 } from '../../src/world/pavingLegibility';
 import { edgeDistanceAlong } from './parkLayout';
-import { ANCHORS } from '../../src/world/anchors';
+import { ANCHORS, ANCHORS_BY_ID } from '../../src/world/anchors';
+import { BOOTH_PATH_WIDTH, boothApproach, hasTicketBooth } from '../../src/world/ticketBooth/spots';
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
@@ -4444,6 +4445,21 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // the node and there is no past-the-doormat extension: walking past a
   // counter walks into the booth.
   for (const stand of STALL_STANDS) {
+    if (hasTicketBooth(stand.id)) {
+      // Beside its ride, where the ride's own path ends: that path runs on to it.
+      const ride = ANCHORS_BY_ID[stand.id];
+      const id = `stall.${stand.id}`;
+      const at = STALL_PLACEMENTS[stand.id].position;
+      const paved = pavingGapToRouteNetwork(network(), stand.x, stand.z) >= PLAYER_RADIUS / 2;
+      nodes.push({ id, kind: 'stall', x: stand.x, z: stand.z });
+      edges.push({
+        from: ride.id,
+        to: id,
+        paved,
+        route: { name: `approach-${id}`, width: BOOTH_PATH_WIDTH, closed: false, points: boothApproach(ride.position, ride.entrance, at) },
+      });
+      continue;
+    }
     spur(`stall.${stand.id}`, 'stall', stand.x, stand.z, stand.x, stand.z, 2.6);
     yield (progress += 1);
   }

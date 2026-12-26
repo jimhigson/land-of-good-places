@@ -96,6 +96,7 @@ import { drapePathsOverBridges, layStationApproaches, settlePaths } from './path
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
+import { TICKET_BOOTH_STAND } from './ticketBooth/dimensions';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
@@ -667,7 +668,11 @@ export class World implements GameSystem {
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
       const { x, z } = this.balloon.site;
-      this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+      const [boothX, boothZ] = this.balloon.site.booth;
+      this.flowers.keepClearOfTapZones([
+        { x, z, pickRadius: this.balloon.deckRadius },
+        { x: boothX, z: boothZ, pickRadius: TICKET_BOOTH_STAND },
+      ]);
     }
 
     // The fireworks' picnic area, on the best lawn left once the balloon has
@@ -682,6 +687,7 @@ export class World implements GameSystem {
       targets: [
         ...lateTapTargets(this, tapZones),
         ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
+        ...(this.balloon ? [{ x: this.balloon.site.booth[0], z: this.balloon.site.booth[1], pickRadius: TICKET_BOOTH_STAND }] : []),
       ],
     });
     this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;

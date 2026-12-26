@@ -19,7 +19,11 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import { companionBehind, type CompanionSeat, type Player, type RideHolder } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
 import { highlightObject, type HighlightTarget } from '../highlight';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, pressZone, type InteractZone } from '../interact';
+import type { StallProp } from '../../minigames/types';
+import { TICKET_BOOTH_STAND } from '../ticketBooth/dimensions';
+import { createTicketBoothProp } from '../ticketBooth/prop';
+import { BOOTH_FACING, boothStand } from '../ticketBooth/spots';
 import type { ModelThing } from '../../ui/thingIcon';
 import { LIFT_COMPANION_BACK } from '../liftCompanion';
 import { PARK_BOUNDARY } from '../boundary';
@@ -149,6 +153,8 @@ export class BalloonRide implements GameSystem {
   private readonly balloon: HotAirBalloonHandle;
   /** The burner's flame, light and roar. */
   private readonly fire: BurnerFire;
+  /** Its ticket booth, beside the deck. */
+  private readonly booth: StallProp;
   /** Is its gas on. */
   private burning = false;
   /** How far open its vent is, 0 to 1. */
@@ -215,6 +221,14 @@ export class BalloonRide implements GameSystem {
     this.group.add(castsShadow(deck));
     physics.solid(deck, 'hull', 'balloon deck');
     this.deckTop = liftFromGround(site.x, site.z, DECK_HEIGHT);
+
+    const [boothX, boothZ] = site.booth;
+    this.booth = createTicketBoothProp('hotAirBalloon');
+    this.booth.root.position.set(boothX, terrainHeight(boothX, boothZ), boothZ);
+    faceOnGround(this.booth.root, BOOTH_FACING);
+    this.group.add(this.booth.root);
+    this.booth.root.updateMatrixWorld(true);
+    this.booth.addSolids(physics);
 
     this.group.add(this.chute.root);
     this.balloon = createHotAirBalloon();
@@ -370,7 +384,21 @@ export class BalloonRide implements GameSystem {
         pickParts: this.pickParts,
         actions: () => pressAction('Ride Balloon', () => this.requestBoard(), 'balloon', BALLOON_THING),
       },
+      this.boothZone(),
     ];
+  }
+
+  /** The booth's window: the same ride as the basket's own chip. */
+  private boothZone(): InteractZone {
+    const [x, z] = this.site.booth;
+    const [standX, standZ] = boothStand(this.site.booth);
+    return pressZone(
+      { id: 'hotAirBalloon-booth', label: 'Balloon', x, y: terrainHeight(x, z), z, pickRadius: TICKET_BOOTH_STAND, standX, standZ, verb: 'Ride', highlight: highlightObject(this.booth.root) },
+      () => this.requestBoard(),
+      'balloon',
+      'Ride Balloon',
+      () => BALLOON_THING,
+    );
   }
 
   /**
@@ -447,6 +475,7 @@ export class BalloonRide implements GameSystem {
     this.advance(context);
     const { x, y, z } = this.balloon.root.position;
     const near = this.player && !this.empty && this.isRiding ? 1 : clamp01(1 - (this.player?.position.distanceTo(_tmp.set(x, y, z)) ?? Infinity) / HEARD_WITHIN);
+    this.booth.update(context.elapsed);
     this.fire.update(context.dt, context.elapsed, this.burning, this.nightFactor, near);
   }
 

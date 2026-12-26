@@ -31,6 +31,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'duckbar.glb': 150,
   'fastCar.glb': 150,
   'ferrisKiosk.glb': 60,
+  'ticketBooth.glb': 20,
   'gateArch.glb': 120,
   'glasses.glb': 160,
   // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,

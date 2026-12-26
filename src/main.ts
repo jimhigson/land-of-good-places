@@ -78,6 +78,7 @@ import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type OtherDeepLinkPath } from './deepLinkPaths';
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
+import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
 import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
@@ -1070,6 +1071,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     CRUISER_CAR_MODEL.load(),
     CRUISER_STATION_MODEL.load(),
     FERRIS_KIOSK_MODEL.load(),
+    TICKET_BOOTH_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),

@@ -1,10 +1,12 @@
 import type { GroundClaims } from '../../boot/groundClaims';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } from '../../art/models/hotAirBalloon';
-import { PLAYER_RADIUS } from '../../core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt } from '../terrain';
+import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, TICKET_BOOTH_WALL_TOP } from '../ticketBooth/dimensions';
+import { boothOpenGround, boothStand, boothView, distanceToBooth } from '../ticketBooth/spots';
 import { SETS_OFF_AT, type ObstacleTops } from './route';
 
 /**
@@ -62,6 +64,8 @@ export interface BalloonSite {
   readonly z: number;
   /** Which way the parked basket faces, radians as `Player.facing`: towards the park's middle. */
   readonly facing: number;
+  /** Its ticket booth's middle, beside the deck. */
+  readonly booth: readonly [number, number];
 }
 
 export interface SiteAsk {
@@ -102,11 +106,63 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
   for (const spot of spots) {
     tried += 1;
     const why = refusalAt(ask, spot.x, spot.z);
-    if (why === null) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z) }, tried, refusals };
-    refusals[why] = (refusals[why] ?? 0) + 1;
+    const booth = why === null ? boothBeside(ask, spot.x, spot.z) : null;
+    if (booth) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z), booth }, tried, refusals };
+    const said = why ?? 'no room for its booth';
+    refusals[said] = (refusals[said] ?? 0) + 1;
   }
   return { site: null, tried, refusals };
 }
+
+/** Clear walking between the deck and the booth, metres. */
+const DECK_TO_BOOTH = WALKABLE_GAP + 0.1;
+/** The bearings round the deck the booth is tried at. */
+const BOOTH_BEARINGS = 32;
+
+/**
+ * Where the balloon's ticket booth stands: a walk's width off the deck, on
+ * open lawn, never behind the balloon as the camera sees it, and with its
+ * window as near the deck as the lawn allows. Null if there is no such spot.
+ */
+function boothBeside(ask: SiteAsk, x: number, z: number): readonly [number, number] | null {
+  const spots: { at: readonly [number, number]; walk: number }[] = [];
+  for (let k = 0; k < BOOTH_BEARINGS; k += 1) {
+    const a = (k / BOOTH_BEARINGS) * Math.PI * 2;
+    // Out along the bearing until the whole of it is clear of the deck.
+    for (let out = DECK_RADIUS + DECK_TO_BOOTH; out < DECK_RADIUS + DECK_TO_BOOTH + 2.5; out += 0.1) {
+      const at = [x + Math.sin(a) * out, z + Math.cos(a) * out] as const;
+      if (distanceToBooth(at, [x, z]) < DECK_RADIUS + DECK_TO_BOOTH) continue;
+      const stand = boothStand(at);
+      spots.push({ at, walk: Math.hypot(stand[0] - x, stand[1] - z) });
+      break;
+    }
+  }
+  spots.sort((a, b) => a.walk - b.walk);
+  return spots.find(({ at }) => boothMayStand(ask, at, [x, z]))?.at ?? null;
+}
+
+function boothMayStand(ask: SiteAsk, at: readonly [number, number], deck: readonly [number, number]): boolean {
+  if (PARK_BOUNDARY.distanceToEdge(at[0], at[1]) < BOOTH_REACH + ROOM_ROUND_IT) return false;
+  if (distanceToPath(at[0], at[1]) < BOOTH_REACH) return false;
+  const [body, ...open] = [{ kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: BOOTH_REACH } } as const, ...boothOpenGround(at, [])];
+  if (ask.claims && ![body, ...open].every((claim) => claim && ask.claims?.allows(BALLOON_FEATURE, claim))) return false;
+  if (!ask.physics.groundClear(at[0], at[1], BOOTH_REACH + ROOM_ROUND_IT, BOOTH_TOP)) return false;
+  if (ask.drawn.topNear(at[0], at[1], BOOTH_REACH) > groundRadiusAt(at[0], at[1]) + 1) return false;
+  const view = boothView(at);
+  // The balloon itself never stands between the booth and the camera.
+  for (let i = 0; i <= 6; i += 1) {
+    const x = view.from[0] + ((view.to[0] - view.from[0]) * i) / 6;
+    const z = view.from[1] + ((view.to[1] - view.from[1]) * i) / 6;
+    if (Math.hypot(x - deck[0], z - deck[1]) < DECK_RADIUS + view.half) return false;
+    if (ask.drawn.topNear(x, z, view.half) > groundRadiusAt(x, z) + 1) return false;
+    if (!ask.physics.groundClear(x, z, view.half, BOOTH_TOP)) return false;
+  }
+  return true;
+}
+
+/** The booth's reach from its middle, awning and all, and its top, metres. */
+const BOOTH_REACH = 1.6;
+const BOOTH_TOP = TICKET_BOOTH_WALL_TOP + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT;
 
 /** Why the deck may not stand at (x, z), or null if it may. */
 function refusalAt(ask: SiteAsk, x: number, z: number): string | null {

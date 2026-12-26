@@ -1,6 +1,7 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
-import type { StallProp } from './stallProp';
+import type { Group } from 'three';
+import type { Physics, Solid } from '../physics/Physics';
 import type { Object3D } from 'three';
 import type { IconThing } from '../ui/thingIcon';
 import type { AnchorId } from '../world/anchors';
@@ -150,6 +151,30 @@ export type MiniGameFactory = () => Promise<MiniGame>;
 /** The group the park built in an anchor plot, or `null` before the park is up. */
 export type LiveModels = (anchor: AnchorId) => Object3D | null;
 
+/** A booth as built: drawn, and solid as it is drawn. */
+export interface StallProp {
+  readonly root: Group;
+  /** Total height in metres, sign bobble and all. */
+  readonly height: number;
+  /**
+   * **Makes the booth solid as it is drawn** (#891), from its own meshes —
+   * called by `minigames/stalls.ts` when the booth is built and again after it
+   * steps aside, so its solids always follow its drawing. Owned `'booth'`.
+   * Meshes, never a group: the park's static batching takes a merged mesh off
+   * its parent, and a group walked afterwards would come back empty.
+   */
+  addSolids(physics: Physics): Solid[];
+  /**
+   * Stands the booth at `(x, z)`, turned to `facing`, when it is not simply
+   * leant onto its own patch of the planet (`standOnSphere`, the default in
+   * `minigames/stalls.ts`): the ferris kiosk stands in the wheel's own frame,
+   * because it is built into the wheel (`ferrisWheel/kioskProp.ts`).
+   */
+  stand?(x: number, z: number, facing: number): void;
+  update(elapsed: number): void;
+  dispose(): void;
+}
+
 export interface StallDefinition {
   readonly id: string;
   /** The stall's name — and, since it names an obvious-purpose ride, its chip. */
@@ -197,9 +222,9 @@ export interface StallDefinition {
    */
   readonly firstPerson?: boolean;
   /**
-   * Builds this stall's own booth, in place of the striped games booth —
-   * the ferris wheel's ticket kiosk, built into the wheel
-   * (`ferrisWheel/kioskProp.ts`). Absent for every games booth.
+   * Builds this stall's booth: a ride's ticket booth (`world/ticketBooth/prop.ts`),
+   * or the kiosk built into the ferris wheel (`ferrisWheel/kioskProp.ts`).
+   * Absent for the Spooky House, a house of its own.
    */
   readonly prop?: () => StallProp;
 }

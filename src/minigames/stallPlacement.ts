@@ -1,5 +1,6 @@
 import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
+import { shapesOverlap } from '../boot/groundClaims';
 import { CAMERA_FACING_YAW } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
@@ -13,6 +14,8 @@ import {
 } from './ferrisWheel/wheelPlan';
 import { ferrisGroundPoint } from './ferrisWheel/approach';
 import { SPOOKY_HOUSE_DOOR_REACH } from '../world/spookyHouse/layout';
+import { TICKET_BOOTH_STAND } from '../world/ticketBooth/dimensions';
+import { BOOTH_FACING, BOOTH_RIDES, boothSpots, boothView, hasTicketBooth, type BoothRideId } from '../world/ticketBooth/spots';
 
 /**
  * Where each stall stands, and where a child stands to be served.
@@ -101,6 +104,17 @@ function ferrisKiosk(): StallPlacement {
 }
 
 /**
+ * A ride's ticket booth: beside the ride where its path ends, never a plot of
+ * its own (`ticketBooth/spots.ts`'s rule, and its best spot).
+ */
+function ticketBooth(id: BoothRideId): StallPlacement {
+  const ride = ANCHORS_BY_ID[id];
+  const position = boothSpots(BOOTH_RIDES[id], ride.position, ride.entrance)[0];
+  if (!position) throw new Error(`stalls: no room beside '${id}' for its ticket booth — see boothSpots`);
+  return { position, facing: BOOTH_FACING, standDistance: TICKET_BOOTH_STAND };
+}
+
+/**
  * The face-paint stall, which `world/FacePaintStall.ts` builds rather than
  * `stalls.ts`.
  *
@@ -140,14 +154,12 @@ function facePaintStall(): StallPlacement {
 /**
  * The layout entry each stall's spot is drawn from, for the stalls feature
  * builder: when it asks whether a shifted booth is clear of the park's plots,
- * the booth's **own** plot must be the one exception. The ferris kiosk has no
- * entry of its own — it is placed by relation to the wheel, beside its deck
- * ({@link ferrisKiosk}) — so it is deliberately absent.
+ * the booth's **own** plot must be the one exception. The ferris kiosk and the
+ * ticket booths have none — each is placed by relation to its ride — so they
+ * are deliberately absent.
  */
 export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
   spookyHouse: 'stall.spookyHouse',
-  waterFight: 'stall.waterFight',
-  dodgems: 'stall.dodgems',
   facePaint: 'stall.facePaint',
   keychain: 'stall.keychain',
 };
@@ -198,9 +210,9 @@ function stallPlacementsNow() {
   return {
     // A whole house, not a booth: she stands out in front of its door.
     spookyHouse: shifted('spookyHouse', { ...placedStall('stall.spookyHouse'), standDistance: SPOOKY_HOUSE_DOOR_REACH }),
-    waterFight: shifted('waterFight', placedStall('stall.waterFight')),
+    waterFight: shifted('waterFight', ticketBooth('waterFight')),
     spaceFerrisWheel: shifted('spaceFerrisWheel', ferrisKiosk()),
-    dodgems: shifted('dodgems', placedStall('stall.dodgems')),
+    dodgems: shifted('dodgems', ticketBooth('dodgems')),
     facePaint: shifted('facePaint', facePaintStall()),
     keychain: shifted('keychain', placedStall('stall.keychain')),
   } as const satisfies Record<string, StallPlacement>;
@@ -283,6 +295,24 @@ export function distanceToBoothBodies(x: number, z: number, except?: string): nu
     best = Math.min(best, distanceToQuad(x, z, [c.frontLeft, c.frontRight, c.backRight, c.backLeft]) - box.wallHalfThickness);
   }
   return best;
+}
+
+/**
+ * Whether a string of lights from (ax, az) to (bx, bz) would hang between a
+ * ticket booth's front and the camera (`ticketBooth/spots.ts`'s `boothView`).
+ */
+export function hangsBeforeABooth(ax: number, az: number, bx: number, bz: number): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25)); // flat-ok: one string's own span
+  for (const [id, placement] of Object.entries(STALL_PLACEMENTS)) {
+    if (!hasTicketBooth(id)) continue;
+    const { from, to, half } = boothView(placement.position);
+    const view = { shape: 'capsule', x1: from[0], z1: from[1], x2: to[0], z2: to[1], halfWidth: half } as const;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      if (shapesOverlap(view, { shape: 'disc', x: ax + (bx - ax) * t, z: az + (bz - az) * t, radius: 0.2 })) return true;
+    }
+  }
+  return false;
 }
 
 /** Plan distance from a point to a convex quad (corners in order), negative inside. */

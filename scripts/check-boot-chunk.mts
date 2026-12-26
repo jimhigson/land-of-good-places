@@ -167,6 +167,8 @@ const LAZY_MODULES = [
   // The ferris wheel's ticket kiosk model: fetched with the game, not in the boot
   // set (`minigames/ferrisWheel/kioskModel.ts`).
   'src/art/models/ferrisKiosk.ts',
+  // The ticket booths' (`world/ticketBooth/model.ts`).
+  'src/art/models/ticketBooth.ts',
   // The spooky house's outside and the welcome sign, the same way
   // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
   'src/art/models/spookyHouse.ts',
@@ -214,6 +216,7 @@ const LAZY_MODELS = [
   'slideSteps.glb',
   'spookyHouse.glb',
   'storyProps.glb',
+  'ticketBooth.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
 ];

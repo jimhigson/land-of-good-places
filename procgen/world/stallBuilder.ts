@@ -10,6 +10,7 @@ import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../b
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { clearOfFootprints } from './parkLayout';
 import { STALL_SHIFT_REACH, type BoothRelocator } from '../../src/world/stallsFeature';
+import { BOOTH_RIDES, boothApproach, boothOpenGround, boothSpotCost, boothSpots, hasTicketBooth } from '../../src/world/ticketBooth/spots';
 /**
  * **The stalls' builder** — which booths stand, and where one steps aside to.
  * Moved verbatim from `src/world/stallsFeature.ts`, which keeps the booth
@@ -64,6 +65,10 @@ function claimsFor(id: string, placement: StallPlacement): Claim[] {
   return [
     ...boothClaims(placement.position[0], placement.position[1], placement.facing, box),
     { kind: 'walkable', shape: { shape: 'disc', x: sx, z: sz, radius: PLAYER_RADIUS } },
+    // A ride's ticket booth is seen from the path, and the way to it is open.
+    ...(hasTicketBooth(id)
+      ? boothOpenGround(placement.position, boothApproach(ANCHORS_BY_ID[id].position, ANCHORS_BY_ID[id].entrance, placement.position))
+      : []),
   ];
 }
 
@@ -108,6 +113,7 @@ function spurEndFor(id: string): readonly [number, number] {
     return [entry.entranceX, entry.entranceZ];
   }
   if (id === 'spaceFerrisWheel') return ANCHORS_BY_ID.ferrisWheel.entrance;
+  if (hasTicketBooth(id)) return ANCHORS_BY_ID[id].entrance;
   throw new Error(
     `stalls: '${id}' has no plot in STALL_LAYOUT_IDS and no stated relation, so there is no spur ` +
       'end to measure its counter from. Give it one, or it gets a weaker acceptance gate than ' +
@@ -172,7 +178,10 @@ export function stallBuilder(
     // Off every plot but the booth's own. The ferris kiosk has no plot of its
     // own — it belongs beside the wheel's entrance — so it is asked with no
     // exception, which is the stricter question and the right one for it.
-    if (!clearOfFootprints(x, z, box.halfWidth, layoutId)) return false;
+    // A ticket booth stands against its ride, by the rule that says how close.
+    const ride = hasTicketBooth(id) ? ANCHORS_BY_ID[id] : null;
+    if (ride && hasTicketBooth(id) && boothSpotCost(BOOTH_RIDES[id], ride.position, ride.entrance, [x, z]) === null) return false;
+    if (!clearOfFootprints(x, z, box.halfWidth, layoutId ?? ride?.id)) return false;
     const wanted = claimsFor(id, candidate);
     if (claims.blockers('stalls', wanted).length > 0) return false;
     if (wanted.some((claim) => keepClearOf.some((other) => shapesOverlap(claim.shape, other.shape)))) return false;
@@ -198,15 +207,35 @@ export function stallBuilder(
     if (!physics.groundClear(standX, standZ, PLAYER_RADIUS, KID_HEIGHT)) return false;
     // **Every booth, with no exception.** `spurEndFor` is total — see its own
     // comment for why the ferris kiosk is not the exception it looks like.
-    const [spurX, spurZ] = spurEndFor(id);
-    if (!walkableStraightLine(physics, spurX, spurZ, standX, standZ)) return false;
-    return true;
+    const walk = ride ? boothApproach(ride.position, ride.entrance, [x, z]) : [spurEndFor(id), [standX, standZ] as const];
+    return walk.every((to, i) => {
+      const from = walk[i - 1];
+      return from === undefined || walkableStraightLine(physics, from[0], from[1], to[0], to[1]);
+    });
   };
 
   const increment = (id: string, placement: StallPlacement, label: string): Increment => ({
     claims: claimsFor(id, placement),
     label,
   });
+
+  /** Stands a ticket booth in the first of its spots the built park has room for ({@link boothSpots}), or answers null with it where it was. */
+  const takeClearSpot = (id: string): Increment | null => {
+    const booth = relocator(id);
+    if (!booth || !hasTicketBooth(id)) return null;
+    const ride = ANCHORS_BY_ID[id];
+    const [homeX, homeZ] = placementOf(id).position;
+    booth.withdrawCollision();
+    for (const [x, z] of boothSpots(BOOTH_RIDES[id], ride.position, ride.entrance)) {
+      if (Math.hypot(x - homeX, z - homeZ) > STALL_SHIFT_REACH) continue; // flat-ok: a step of a metre or so
+      if (!accepts(id, x, z, [])) continue;
+      setStallShift(id, x - homeX, z - homeZ);
+      booth.placeAt(x, z);
+      return increment(id, placementOf(id), `${id} at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+    }
+    booth.placeAt(homeX, homeZ);
+    return null;
+  };
 
   return {
     name: 'stalls',
@@ -227,6 +256,17 @@ export function stallBuilder(
       const placement = placementOf(id);
       const wanted = claimsFor(id, placement);
       const blockers = claims.blockers('stalls', wanted).map((b) => b.feature);
+      // A ticket booth's best spot was chosen beside its ride before the park
+      // stood: asked now of the park as built, it takes the next that is clear,
+      // or refuses the park.
+      if (hasTicketBooth(id)) {
+        const chosen = takeClearSpot(id);
+        if (chosen) {
+          committed.push(id);
+          return chosen;
+        }
+        return refusal(`stalls: no clear spot beside ${id} for its ticket booth`, { blockers, claims: wanted });
+      }
       if (blockers.length > 0) {
         return refusal(
           `stalls: ${id} at (${placement.position[0].toFixed(1)}, ${placement.position[1].toFixed(1)}) ` +

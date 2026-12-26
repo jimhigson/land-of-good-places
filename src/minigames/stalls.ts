@@ -10,7 +10,7 @@ import { bandWalkedThrough, distanceToBand, type PortalBand } from '../world/tap
 import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
-import { createStallProp } from './stallProp';
+import { createTicketBoothProp } from '../world/ticketBooth/prop';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
 import { SPOOKY_HOUSE_MODEL } from '../world/spookyHouse/model';
 import { chunkPart } from '../world/lazyChunks';
@@ -105,24 +105,8 @@ function stallsNow(): readonly StallDefinition[] {
     thing: () => ({ kind: 'model', id: 'stall:waterFight:gun', build: createWaterGun, view: SIDE_ON }),
     accent: PALETTE.markerMint,
     stripe: PALETTE.markerSky,
-    // The one stall that stands *inside* an anchor plot rather than clear of
-    // one. That is not the exception it looks like: the water fight owns the
-    // `waterFight` plot (see `waterFight/plot.ts`, which takes its "coming
-    // soon" sign down and dresses it), so this booth is the doorway into the
-    // ride the plot was reserved for, not a stall squatting on somebody else's
-    // building site.
-    // Well inside the plot, and specifically clear of where the garden path
-    // stops: `world/paths.ts` runs its water-fight spur on to [-25, 20], which
-    // the first placement sat almost exactly on top of. Two metres of open
-    // grass now separate the path's last step from the nearest corner of the
-    // booth.
     ...STALL_PLACEMENTS.waterFight,
-    // Turned towards the path rather than square down +Z. The counter still
-    // meets the isometric camera at an angle you can read the sign from, and —
-    // the number that actually mattered — the stand point ends up *between* the
-    // path and the booth, so walking up is a straight line that never scrapes
-    // along the side of it.
-
+    prop: () => createTicketBoothProp('waterFight'),
     create: () => WATER_FIGHT.load().then((m) => m.createWaterFight()),
   },
   {
@@ -171,17 +155,8 @@ function stallsNow(): readonly StallDefinition[] {
     }),
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
-    // The ticket kiosk for the ride standing in the `dodgems` anchor plot: just
-    // outside the bumper wall, a couple of metres from the doorway in it, and
-    // right where the path spur from the garden arrives. Checked against the
-    // ride's own geometry (`dodgems/plot.ts`): the booth and the point a child
-    // stands at are both clear of the barrier, and the walk from the end of the
-    // path to the counter is a straight line across open grass.
     ...STALL_PLACEMENTS.dodgems,
-    // Same rule the rail racer follows: the counter faces the default camera,
-    // and the stand point in front of it ends up between the kiosk and the
-    // ride's doorway rather than inside the rink.
-
+    prop: () => createTicketBoothProp('dodgems'),
     create: () => DODGEMS.load().then((m) => m.createDodgems()),
   },
   ];
@@ -454,11 +429,9 @@ export class MiniGameStalls implements GameSystem {
 }
 
 /**
- * **A booth as built**: what is drawn, and the solids made from it. Every
- * stall is a striped mini-game booth ({@link createStallProp}) except the
- * Spooky House, which is a whole house now (Jim, 16 Dec 2026: *"the spooky
- * house should look like it looks on the map"*), and the ferris wheel's ticket
- * kiosk, built into the wheel (`StallDefinition.prop`). All are solid as drawn.
+ * **A booth as built**: what is drawn, and the solids made from it: a ride's
+ * ticket booth or the ferris wheel's kiosk (`StallDefinition.prop`), or the
+ * Spooky House, a whole house. All are solid as drawn.
  */
 interface BoothProp {
   readonly root: Group;
@@ -504,5 +477,6 @@ function boothPropFor(definition: StallDefinition): BoothProp {
       doorBand: spookyHouseDoorBand,
     };
   }
-  return definition.prop ? definition.prop() : createStallProp(definition);
+  if (!definition.prop) throw new Error(`boothPropFor: '${definition.id}' has no booth of its own`);
+  return definition.prop();
 }
