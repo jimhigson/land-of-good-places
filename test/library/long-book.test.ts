@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DRAGONS_BOOK } from '../../src/world/library/longBooks/index.ts';
 import { DRAWINGS } from '../../src/world/library/longBooks/trollLayout.ts';
-import { LongBookVolume, wordsOf, type LongPage } from '../../src/world/library/reader/longBook.ts';
+import { saveFlags } from '../../src/state/flags.ts';
+import { gameStore } from '../../src/state/index.ts';
+import { loadSave, SAVE_VERSION, writeSave, type SavedFlags, type SavedLongBook } from '../../src/state/save.ts';
+import { isBookRead, markBookRead } from '../../src/world/library/readBooks.ts';
+import { LongBookmark } from '../../src/world/library/reader/longBookmark.ts';
+import { LongBookVolume, wordsOf, type LongPage, type LongPlace } from '../../src/world/library/reader/longBook.ts';
 import { PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH, PAGE_MARGIN_BOTTOM, PAGE_MARGIN_X } from '../../src/world/library/reader/pageGeometry.ts';
 
 /**
@@ -101,5 +106,81 @@ describe('the long book', () => {
     const last = words(book.sections - 1);
     for (const each of ['Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'spelling was corrected', 'one phrase in chapter 7 was changed']) expect(last).toContain(each);
     expect(last.replaceAll(' ', '')).toContain('www.crimperbooks.co.uk/books/troll');
+  });
+});
+
+const kept = new Map<string, string>();
+const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+(globalThis as { window?: unknown }).window = { localStorage: storage, sessionStorage: storage };
+
+describe("her ribbon in the long book", () => {
+  const start = (): LongBookmark => {
+    saveFlags.hydrate({});
+    return new LongBookmark();
+  };
+  /** Out to the save's own text and back, as a reload does. */
+  const reload = (): void => {
+    expect(writeSave({ v: SAVE_VERSION, at: 1, purchases: 0, game: {}, flags: saveFlags.snapshot() })).toBe(true);
+    saveFlags.hydrate(loadSave()!.flags);
+  };
+  /** What a save with this in it reads as. */
+  const read = (longBook?: unknown): SavedLongBook | undefined => {
+    expect(writeSave({ v: SAVE_VERSION, at: 1, purchases: 0, game: {}, flags: { longBook } as SavedFlags })).toBe(true);
+    return loadSave()!.flags.longBook;
+  };
+  const place = (chapter: number, paragraph: number, word = 0): LongPlace => ({ chapter, paragraph, word });
+
+  it('is at the same words after a reload, on a phone turned on its side', () => {
+    const ribbon = start();
+    const upright = volume(45);
+    const page = upright.pages(6)[9]!;
+    ribbon.turnedTo(page.from!);
+    reload();
+    const at = new LongBookmark().at!;
+    expect(at).toEqual(page.from);
+    const sideways = volume(62).pageAt(at);
+    const next = volume(62).pages(sideways.section)[sideways.index + 1]!.from!;
+    expect(sideways.section).toBe(6);
+    expect(sideways.from!.paragraph).toBeLessThanOrEqual(at.paragraph);
+    expect(next.paragraph * 1e4 + next.word).toBeGreaterThan(at.paragraph * 1e4 + at.word);
+  });
+
+  it('stays put while she looks at other chapters, and keeps the place she left when she reads on', () => {
+    const ribbon = start();
+    ribbon.turnedTo(place(4, 10, 3));
+    expect(ribbon.back).toBeNull();
+    ribbon.lookAt();
+    expect(ribbon.at).toEqual(place(4, 10, 3));
+    expect(ribbon.back).toEqual(place(4, 10, 3));
+    ribbon.turnedTo(place(1, 5));
+    expect(ribbon.at).toEqual(place(1, 5));
+    reload();
+    const again = new LongBookmark();
+    expect(again.goBack()).toEqual(place(4, 10, 3));
+    expect(again.at).toEqual(place(4, 10, 3));
+  });
+
+  it('counts each chapter once, and the book when all eleven are done', () => {
+    const ribbon = start();
+    for (const chapter of [3, 0, 3]) ribbon.finish(chapter);
+    expect(ribbon.done).toEqual([0, 3]);
+    for (let chapter = 0; chapter < 10; chapter += 1) ribbon.finish(chapter);
+    expect(ribbon.allDone).toBe(false);
+    ribbon.finish(10);
+    expect(ribbon.allDone).toBe(true);
+  });
+
+  it('is nowhere in an old save, and reads nothing it does not know', () => {
+    start();
+    expect(saveFlags.snapshot().longBook).toBeUndefined();
+    expect(read()).toBeUndefined();
+    expect(read({ v: 9, at: [1, 2, 3], done: [1] })).toBeUndefined();
+    expect(read({ v: 1, at: ['x', 2, 3], done: [1, 'no'] })).toEqual({ v: 1, done: [1] });
+  });
+
+  it('files the book as read, with no part in Big reader', () => {
+    gameStore.hydrate({ v: 2, at: 0, purchases: 0, game: {}, flags: {} });
+    markBookRead(DRAGONS_BOOK);
+    expect(isBookRead(gameStore.get(), DRAGONS_BOOK.id)).toBe(true);
   });
 });

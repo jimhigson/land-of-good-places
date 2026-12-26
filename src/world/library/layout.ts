@@ -548,10 +548,10 @@ export const LIBRARY_DRAGON_STAND: StandSpot = { what: 'beside the baby dragon',
 export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.6, z: -6.3, facing: 45 };
 
 /** The dragon's long book on its stand (Jim, 26 Dec 2026): against the den's west wall, its front to the room. */
-export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -23.2, z: -4, facing: 90 };
+export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -23.35, z: -4, facing: 90 };
 
 /** In front of the long book, reading it: due east of it, so the camera sees them side by side. */
-export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -21.95, z: -4, facing: 270, den: true };
+export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -21.8, z: -4, facing: 270, den: true };
 
 /**
  * Where the small thing from each chapter of the long book stands once she has

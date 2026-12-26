@@ -107,6 +107,16 @@ declare module 'node:child_process' {
  */
 declare module 'node:fs' {
   export function globSync(pattern: string): string[];
+  export function readFileSync(path: URL, encoding: 'utf8'): string;
+}
+
+/** A digest of a text, for `test/library/long-book.test.ts`: the author's file is held to without a copy of it. */
+declare module 'node:crypto' {
+  interface Hash {
+    update(text: string): Hash;
+    digest(encoding: 'hex'): string;
+  }
+  export function createHash(algorithm: 'sha256'): Hash;
 }
 
 /** A model file fetched by its own part, as `src/vite-env.d.ts` declares it for the game. */

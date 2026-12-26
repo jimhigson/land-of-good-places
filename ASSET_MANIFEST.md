@@ -191,6 +191,7 @@ question asked is whether the bytes still match.
 | `fastCar.glb` | `node … scripts/build-fast-car.mts` (Sculta, not Blender) | 81 KB | the fast rollercoaster's train (#61) — 10 nodes, 2 414 triangles |
 | `logFlume.glb` | `pnpm run sculpt:log-flume` (Sculta, not Blender) | 211 KB | the log flume's kit (#62): the log, its duck, a length of channel, the lift's belt, the winding house, the beaver and its post — 22 nodes |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
+| `dragonsBook.glb` | `pnpm run sculpt:dragons-book` (Sculta) | 221 KB | the dragon's long book on its stand, and eleven small things from its story — 31 nodes |
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
@@ -1702,6 +1703,17 @@ are drawn 2 m high with no vertex in the middle of their slope, and
 and the pole. The same builder stands them on the castle in the park and in the
 roof garden, at `src/world/slide/steps.ts`'s one height. Sizes:
 `src/world/slide/stepsSize.ts`. The flight is solid as its hull, a smooth slope.
+
+### 61 — The dragon's long book (`src/art/models/dragonsBook.ts`, `art/sculta/dragons_book.sculta`)
+
+The one very long book in the library's secret den, shut on a sloping stand with
+gold corners and a ring to lift, and one small thing for each chapter she
+finishes: a sign, a cheese roll, a ball of blue wool, a lunch box, a tin of
+beans, a telephone, a hay bale, a toy hang-glider, a plan, a tray of chips and a
+small spaceship. Every part and its paint: `dragonsBookParts.ts`; where each
+stands: `library/layout.ts`. All solid as drawn, and all but the book lower than
+a step. The things are our own models of objects the story names; whatever in
+them counts as adapted from the book is shared under its licence (CC BY-SA 4.0).
 
 ### 60 — The fireworks' picnic area, authored in Sculta (`src/art/models/picnicArea.ts`)
 

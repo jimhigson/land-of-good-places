@@ -66,6 +66,10 @@ const LAZY_MODULES = [
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/pagePictures.ts',
   'src/world/library/reader/storyProps.ts',
+  // The dragon's long book: its words, its drawings and its pages, on opening it (`longBookFiles.ts`).
+  'src/world/library/reader/longBookFiles.ts',
+  'src/world/library/longBooks/doNotFeedTheTroll/story.txt?raw',
+  'src/world/library/longBooks/doNotFeedTheTroll/drawings/cover.webp?inline',
   // The Reptile House's hall floor and the kits it alone is drawn from (`world/interiors.ts`).
   'src/world/reptileHouse/hall.ts',
   'src/world/reptileHouse/exhibits.ts',
@@ -88,6 +92,8 @@ const LAZY_MODULES = [
   'src/art/models/libraryFaces.ts',
   'src/art/models/libraryDenAssets.ts',
   'src/art/models/libraryDenKit.ts',
+  'src/world/library/DragonsBook.ts',
+  'src/art/models/dragonsBook.ts',
   // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
   // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
   'src/minigames/keebKerb/KeebKerb.ts',
