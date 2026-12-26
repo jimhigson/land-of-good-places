@@ -395,6 +395,17 @@ export class GroundClaims {
     this.setSections(feature, sections);
   }
 
+  /**
+   * {@link commitSection} for many at once. Each commit lays the feature's
+   * whole list out again, so a park file's 597 bushes one by one copied
+   * 178,000 claims to end with 597.
+   */
+  commitSections(feature: string, added: Iterable<readonly [number, FeatureContribution]>): void {
+    const sections = new Map(this.contributions.get(feature)?.sections ?? []);
+    for (const [section, contribution] of added) sections.set(section, contribution);
+    if (sections.size > 0) this.setSections(feature, sections);
+  }
+
   /** Withdraw one section; the feature's other increments stay committed. */
   withdrawSection(feature: string, section: number): void {
     const existing = this.contributions.get(feature);
