@@ -60,6 +60,9 @@ export const REFERENCE_HEIGHT_PX = 1748;
 /** A thing at a cheaper level goes back to a finer one only when it is this much bigger than where it left. */
 export const LEVEL_SLACK = 1.18;
 
+/** What a draw costs, in triangles: fewer than this are drawn needlessly rather than given a draw of their own to leave them out. */
+export const GAP_TRIANGLES = 500;
+
 export interface CheaperLevel {
   /** The cheaper shape: the same attributes as the full one. `null` draws nothing. */
   readonly shape: BufferGeometry | null;

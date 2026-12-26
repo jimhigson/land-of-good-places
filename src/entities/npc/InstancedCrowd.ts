@@ -25,7 +25,7 @@ import {
   projectedShare,
   triangleCount,
 } from '../../core/instancedLod';
-import { LEVEL_SLACK, levelShape, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { HorizonEye } from '../../world/horizon';
 
 /**
@@ -591,6 +591,7 @@ export class InstancedCrowd {
     const low = lowMesh ? (this.draws.get(lowMesh) ?? null) : null;
     const farMesh = part.far[v] ?? null;
     const far = farMesh ? (this.draws.get(farMesh) ?? null) : null;
+    const farUsed = far && low && this.farIsWorthADraw(p, v, triangleCount(low.mesh.geometry) - triangleCount(far.mesh.geometry), keep) ? far : null;
     if (!full) return;
     if (farMesh) farMesh.castShadow = false;
     const castFrom = !part.casts ? null : low && getLodMode() !== 'off' ? low : full;
@@ -605,7 +606,7 @@ export class InstancedCrowd {
     let shadowOnly = 0;
     for (let m = 0; m < memberTotal; m += 1) {
       if (this.committedChoice[m * partTotal + p] !== v) continue;
-      const into = !keep || keep[m] ? this.drawAt(this.level[m]!, full, low, far) : null;
+      const into = !keep || keep[m] ? this.drawAt(this.level[m]!, full, low, farUsed) : null;
       if (into) this.packMember(into, m, p);
       if (castFrom && into !== castFrom) this.shadowOnly[shadowOnly++] = m;
     }
@@ -616,6 +617,17 @@ export class InstancedCrowd {
     this.endPack(full);
     if (low) this.endPack(low);
     if (far) this.endPack(far);
+  }
+
+  /** Whether the far shape of a part saves more than the draw of its own it costs, for the children now that far off; else the low one draws them. */
+  private farIsWorthADraw(p: number, v: number, saved: number, keep: Uint8Array | null): boolean {
+    let far = 0, low = 0;
+    for (let m = 0; m < this.members.length; m += 1) {
+      if ((keep && !keep[m]) || this.committedChoice[m * this.parts.length + p] !== v) continue;
+      if (this.level[m] === LOD_FAR) far += 1;
+      else if (this.level[m] === LOD_LOW) low += 1;
+    }
+    return far > 0 && (low === 0 || far * saved > GAP_TRIANGLES);
   }
 
   /** Which of a part's meshes draws a child at `level`: its own, or the nearest finer one the part has. */
