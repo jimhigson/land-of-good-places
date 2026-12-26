@@ -137,8 +137,8 @@ const CUSHION_SEAT_TOLERANCE = 0.02;
 
 /** How much of the foot of a wall is left when the rest of it is not drawn: a line on the floor, over no part of anything. */
 const STUMP_HEIGHT = 0.12;
-/** Inside its wall's faces, so the two are never one surface. */
-const STUMP_INSET = 0.01;
+/** Well inside its wall's faces, which are drawn again as it goes. */
+const STUMP_INSET = 0.06;
 
 /** The feet of walls that are not being drawn: boxes on the floor, in the room's own frame. */
 function stumps(root: Group, material: Material, feet: readonly { readonly x: number; readonly z: number; readonly sizeX: number; readonly sizeZ: number }[]): Group {

@@ -21,7 +21,7 @@ H = 0.86
 T = 0.2
 book_cover = onto_desk(union([box(W, H, 0.04, at=(0.02, 0.01, 0), z0=0.004) | bevel(top_rim, 0.012), box(W, H, 0.045, at=(0.02, 0.01, 0), z0=T - 0.03) | bevel(top_rim, 0.014), cyl(T / 2 + 0.006, H - 0.008, segs=16, axis=y, at=(-W / 2 + 0.03, 0.01, T / 2 + 0.008))]))
 book_pages = onto_desk(box(W - 0.09, H - 0.08, T - 0.05, at=(0.015, 0.01, 0), z0=0.03))
-_corner = [box(0.17, 0.17, 0.064, at=(sx * (W / 2 - 0.075) + 0.02, sy * (H / 2 - 0.075) + 0.01, 0), z0=T - 0.036) | cut(box(0.3, 0.3, 0.4, z0=-0.2) | rot(0, 0, 45) | move(sx * (W / 2 - 0.23) + 0.02, sy * (H / 2 - 0.23) + 0.01, T)) for (sx, sy) in [(1, -1), (1, 1)]]
+_corner = [box(0.178, 0.178, 0.073, at=(sx * (W / 2 - 0.075) + 0.02, sy * (H / 2 - 0.075) + 0.01, 0), z0=T - 0.045) | cut(box(0.3, 0.3, 0.4, z0=-0.2) | rot(0, 0, 45) | move(sx * (W / 2 - 0.23) + 0.02, sy * (H / 2 - 0.23) + 0.01, T)) for (sx, sy) in [(1, -1), (1, 1)]]
 # A round boss with a ring to lift, as on a trapdoor.
 _boss = cyl(0.13, 0.05, segs=22, at=(0.03, 0.09, 0), z0=T - 0.01) | bevel(top_rim, 0.015)
 _ring = torus(0.105, 0.021, segs=22, rings=8) | rot(14, 0, 0) | move(0.03, 0.0, T + 0.062)
