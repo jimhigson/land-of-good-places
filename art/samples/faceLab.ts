@@ -44,7 +44,7 @@ function lineFace(material: MeshToonMaterial, field: Texture, look: InkLook): vo
     Object.assign(shader.uniforms, { field: { value: field }, faceInk: { value: new Color(look.colour).convertLinearToSRGB() }, faceKeep: { value: look.keep }, faceLens: { value: new Vector3(1 / Math.tan((12 * Math.PI) / 180), TALL / 2, 0) } });
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform sampler2D field; uniform vec3 faceInk, faceLens; uniform float faceKeep;\n${INK_WIDTH_GLSL}\nvoid main() {`)
-      .replace('#include <fog_fragment>', `{
+      .replace('#include <alphatest_fragment>', `float faceCover = 0.0; {
         const float texel = 1.0 / 128.0;
         float d = texture2D(field, vMapUv).r * ${FIELD_REACH.toFixed(1)};
         vec2 down = vec2(texture2D(field, vMapUv + vec2(texel, 0.0)).r - texture2D(field, vMapUv - vec2(texel, 0.0)).r, texture2D(field, vMapUv + vec2(0.0, texel)).r - texture2D(field, vMapUv - vec2(0.0, texel)).r);
@@ -52,12 +52,15 @@ function lineFace(material: MeshToonMaterial, field: Texture, look: InkLook): vo
         // Texels a pixel covers across the line, seen from here.
         float step_ = max(length(vec2(dot(dFdx(vMapUv), down), dot(dFdy(vMapUv), down))) * 128.0, 1e-4);
         vec2 wide = inkWidth(vViewPosition.z, faceLens.x, faceLens.y);
-        float half_ = min(wide.x, ${(FIELD_REACH - 1).toFixed(1)} / step_ - 0.5);
-        float cover = wide.y * (1.0 - smoothstep(half_ - 0.6, half_ + 0.6, d / step_)) * (1.0 - faceKeep);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, faceInk, cover);
-        gl_FragColor.a = max(gl_FragColor.a, cover);
+        // Never more than a set share of the face, so a small face keeps its eyes: past that the line thins, then fades.
+        float half_ = min(wide.x, 2.5 / step_);
+        float seen = wide.y * min(half_ / 0.7, 1.0);
+        half_ = max(half_, 0.7);
+        faceCover = seen * (1.0 - smoothstep(half_ - 0.6, half_ + 0.6, d / step_)) * (1.0 - faceKeep);
+        diffuseColor.a = max(diffuseColor.a, faceCover);
       }
-      #include <fog_fragment>`);
+      #include <alphatest_fragment>`)
+      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, faceInk, faceCover);\n#include <fog_fragment>');
   };
   material.customProgramCacheKey = () => 'faceLine';
 }

@@ -40,12 +40,21 @@ export const INK_BLACK: Readonly<InkLook> = { colour: ART.ink, keep: 0 };
 /** Half a line's width in metres on the thing, held between a least and a most on the screen (in half screen heights). */
 export const INK_WIDTH = { metres: 0.007, least: 0.0009, most: 0.00325 } as const;
 
+/**
+ * A line that ought to be this share of the thinnest that can be drawn is not
+ * drawn at all, and fades in from there: so it is also where the hidden picture
+ * may stop, and nothing pops ({@link inkReach}).
+ */
+const INK_FAINTEST = 0.15;
+/** Metres from the eye at which the last of a line has faded, through a lens this long (`projectionMatrix[5]`). */
+export const inkReach = (lens: number): number => (INK_WIDTH.metres * lens) / (INK_WIDTH.least * INK_FAINTEST);
+
 /** GLSL: half a line's width in pixels at `away` metres, and how strongly it is drawn once it can get no thinner. */
 export const INK_WIDTH_GLSL = /* glsl */ `
   vec2 inkWidth(float away, float lens, float halfHeight) {
     float wide = ${INK_WIDTH.metres} * lens / away * halfHeight;
     float least = ${INK_WIDTH.least} * halfHeight;
-    return vec2(clamp(wide, least, ${INK_WIDTH.most} * halfHeight), clamp(wide / least, 0.0, 1.0));
+    return vec2(clamp(wide, least, ${INK_WIDTH.most} * halfHeight), clamp((wide / least - ${INK_FAINTEST}) / ${1 - INK_FAINTEST}, 0.0, 1.0));
   }`;
 
 /** What a drawn thing is, as far as the hidden picture's program cares. */
@@ -88,6 +97,7 @@ export class InkPass {
   screenHeight = 0;
   readonly root = new Group();
   private armed: Camera | null = null;
+  private backdrop: () => void = () => undefined;
 
   constructor(scene: Scene) {
     const screen = new BufferGeometry();
@@ -113,7 +123,7 @@ export class InkPass {
     }
     this.root.userData[CULLS_ITSELF] = 'ink lines: the whole screen, always';
     this.root.visible = false;
-    this.first.onBeforeRender = (renderer, view, camera) => { if (camera === this.armed) this.picture(renderer, view as Scene, camera); };
+    this.first.onBeforeRender = (renderer, view, camera) => { if (camera !== this.armed) return; this.picture(renderer, view as Scene, camera); this.backdrop(); };
     scene.add(this.root);
   }
 
@@ -124,7 +134,9 @@ export class InkPass {
   get bytes(): number { return this.target ? this.target.width * this.target.height * 8 : 0; }
 
   /** Draws `render`'s one view with its lines. Any other view of the scene drawn at other times has none. */
-  during(camera: Camera, render: () => void): void {
+  during(camera: Camera, render: () => void, backdrop: () => void = () => undefined): void {
+    this.backdrop = backdrop;
+    if (!this.enabled) backdrop();
     this.armed = this.enabled ? camera : null;
     this.root.visible = this.enabled;
     if (!this.enabled && this.target) { this.target.depthTexture?.dispose(); this.target.dispose(); this.target = null; }
@@ -132,7 +144,9 @@ export class InkPass {
   }
 
   private picture(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
-    const { scale, reach, cut } = this.options;
+    const { scale, cut } = this.options;
+    const fogFar = scene.fog instanceof Fog ? scene.fog.far : Infinity;
+    const reach = Math.min(this.options.reach, cut ? Math.min(inkReach((camera as PerspectiveCamera).projectionMatrix.elements[5]!), fogFar) : Infinity);
     renderer.getDrawingBufferSize(_size);
     const target = this.sized(Math.max(1, Math.round(_size.x * scale)), Math.max(1, Math.round(_size.y * scale)));
     const before = renderer.getRenderTarget();
@@ -190,8 +204,9 @@ export class InkPass {
     u['tall']!.value = this.screenHeight || _size.y;
     (u['range']!.value as Vector2).set(lens.near, lens.far);
     u['lens']!.value = lens.projectionMatrix.elements[5]!;
+    u['reach']!.value = Math.min(reach, 1e9);
     const fog = scene.fog instanceof Fog ? scene.fog : null;
-    (u['mist']!.value as Vector2).set(Math.min(fog?.near ?? 1e8, reach * 0.6), Math.min(fog?.far ?? 1e9, reach));
+    (u['mist']!.value as Vector2).set(Math.min(fog?.near ?? 1e8, this.options.reach * 0.6), Math.min(fog?.far ?? 1e9, this.options.reach));
     (u['ink']!.value as Color).setHex(this.look.colour);
     u['keep']!.value = this.look.keep;
   }
@@ -300,14 +315,14 @@ function inkMaterial(options: InkOptions): ShaderMaterial {
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
     defines: { ...(options.disc ? { DISC: '' } : {}), ...(options.early ? { EARLY: '' } : {}) },
     uniforms: {
-      hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() },
+      hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
       lens: { value: 1 }, tall: { value: 1 }, ink: { value: new Color() }, keep: { value: 0 },
     },
     vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       varying vec2 at;
       uniform sampler2D hidden, deep;
-      uniform vec2 size, range, mist;
+      uniform vec2 size, range, mist; uniform float reach;
       uniform float lens, keep, tall;
       uniform vec3 ink;
       ${INK_WIDTH_GLSL}
@@ -338,7 +353,7 @@ function inkMaterial(options: InkOptions): ShaderMaterial {
           nearest = min(nearest, zs[k]);
         }
         #ifdef EARLY
-          if (nearest >= mist.y) return 0.0;
+          if (nearest >= reach) return 0.0;
         #endif
         vec4 h0 = texture2D(hidden, p);
         vec3 n0 = facing(h0.xy);

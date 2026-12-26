@@ -4408,13 +4408,14 @@ export class Game {
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
     // The sky is a full-screen backdrop drawn first with depth testing off; the
     // depth buffer is then cleared so the world composites cleanly on top.
-    renderer.clear(true, true, true);
+    const early = new URLSearchParams(location.search).has('inkFirst') && !this.miniGames.hidesPark;
+    if (!early) renderer.clear(true, true, true);
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
       if (WAY) { begin(renderer); renderer.clear(true, true, true); unresolved(() => this.sky.render(renderer)); }
-      else this.sky.render(renderer);
-      renderer.clearDepth();
+      else if (!early) this.sky.render(renderer);
+      if (!early) renderer.clearDepth();
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
       const itemCull = this.itemCull?.enabled ? this.itemCull : null;
@@ -4427,7 +4428,7 @@ export class Game {
       try {
         this.inkPass ??= new InkPass(this.engine.scene);
         if (WAY) { this.inkPass.enabled = false; renderer.render(this.engine.scene, camera); end(renderer, this.engine.scene, camera); }
-        else this.inkPass.during(camera, () => renderer.render(this.engine.scene, camera));
+        else this.inkPass.during(camera, () => renderer.render(this.engine.scene, camera), () => { if (early) { renderer.clear(true, true, true); this.sky.render(renderer); renderer.clearDepth(); } });
       } finally {
         itemCull?.restore();
       }
