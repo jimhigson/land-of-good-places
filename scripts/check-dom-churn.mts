@@ -227,17 +227,25 @@ async function ready(page: Page): Promise<void> {
           render: (...a: unknown[]) => void;
           setRenderTarget: (...a: unknown[]) => void;
           getContext: () => WebGL2RenderingContext;
-          info: { render: { calls: number } };
+          info: { autoReset: boolean; reset: () => void; render: { calls: number } };
         };
       };
     };
     const renderer = game.engine.renderer;
     const tally = { frames: 0, renders: 0, targets: 0, draws: 0, drawsThisFrame: 0, drawsCounted: 0, drawsSkipped: 0 };
     const render = renderer.render.bind(renderer);
+    // One picture can be drawn inside another (the sky, inside the frame the
+    // drawn lines are found in: `core/inkPass.ts`), and left to itself three
+    // starts its count again at each. So the count is reset here, by the
+    // outermost only, and holds everything drawn within it.
+    renderer.info.autoReset = false;
+    let within = 0;
     renderer.render = (...a: unknown[]) => {
       tally.renders++;
-      render(...a);
-      // `info.render.calls` resets at each render call, so sum them per frame.
+      if (within === 0) renderer.info.reset();
+      within++;
+      try { render(...a); } finally { within--; }
+      if (within > 0) return;
       const calls = renderer.info.render.calls;
       tally.drawsThisFrame += calls;
       tally.drawsCounted += calls;
