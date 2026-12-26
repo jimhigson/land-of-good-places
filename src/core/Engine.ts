@@ -11,6 +11,7 @@ import { FOG_FAR, FOG_NEAR } from './constants';
 import { AdaptiveResolution, adaptiveResolutionRequested } from './adaptiveResolution';
 import { pixelRatioCap } from './device';
 import { PALETTE } from './palette';
+import { teachBulbLight } from './bulbLightShader';
 
 /**
  * Owns the WebGL renderer, the scene and the canvas sizing.
@@ -46,6 +47,7 @@ export class Engine {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    teachBulbLight();
 
     this.renderer = new WebGLRenderer({
       canvas,

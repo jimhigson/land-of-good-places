@@ -20,6 +20,7 @@ import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
+import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
 import { Snowfall } from './Snowfall';
 import { isChristmas } from '../core/season';
@@ -167,6 +168,8 @@ export class World implements GameSystem {
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
+  /** The colour both kinds of string throw on what is near them. */
+  readonly bulbLight: BulbLight;
   readonly fireflies: Fireflies;
   /** The Christmas snow, or `null` for the rest of the year. */
   readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
@@ -627,6 +630,7 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
+    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs]);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -1069,6 +1073,7 @@ export class World implements GameSystem {
       this.fairyLights.update(context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
+      this.bulbLight.update(eveningGlow, context.playerPosition);
       this.fireflies.update(context);
       this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
       this.footprints?.update(context.playerPosition);
@@ -1553,6 +1558,7 @@ export class World implements GameSystem {
     this.fairyLights.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
+    this.bulbLight.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();
     this.footprints?.dispose();

@@ -219,7 +219,7 @@ export class TreeLights implements GameSystem {
   nightFactor = 0;
 
   /** A tile of the park at a time (`core/tiledInstances.ts`): see the build. */
-  private readonly bulbs: TiledInstances;
+  readonly bulbs: TiledInstances;
   /** Each bulb's colour this frame, written to its instance by {@link update}. */
   private readonly bulbColour = new Color();
   private readonly bulbMaterial: MeshBasicMaterial;

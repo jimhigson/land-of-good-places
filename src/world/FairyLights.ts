@@ -260,7 +260,7 @@ export class FairyLights implements GameSystem {
    * above the horizon are drawn. Bulb `i` here is still bulb `i` of
    * `bulbColours` / `bulbBase`.
    */
-  private readonly bulbs: TiledInstances;
+  readonly bulbs: TiledInstances;
   private readonly glow: BulbGlow;
   private readonly bulbGeometry: SphereGeometry;
   private readonly bulbMaterial: MeshBasicMaterial;
