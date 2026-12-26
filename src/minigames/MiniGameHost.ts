@@ -431,6 +431,7 @@ export class MiniGameHost {
     this.holdPrevious = false;
     this.overlay.setShown(true);
     this.overlay.setHeld(false);
+    this.overlay.setHoldVisible(game.watched !== true);
     this.phase = 'play';
     // **Shut until the game's first frame is warm** (`core/viewWarmup.ts`).
     // Opened at once, the first frame of the opening was the one that linked

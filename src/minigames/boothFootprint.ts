@@ -20,6 +20,7 @@
 
 import type { Claim } from '../boot/groundClaims';
 import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
+import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_RING_RADIUS } from '../world/keebHouse/dimensions';
 import {
   SPOOKY_HOUSE_GROUND_REACH,
   SPOOKY_HOUSE_HALF_DEPTH,
@@ -83,6 +84,14 @@ export const SPOOKY_HOUSE_BOOTH_BOX: BoothBox = {
   front: SPOOKY_HOUSE_HALF_DEPTH,
   back: -SPOOKY_HOUSE_HALF_DEPTH,
   wallHalfThickness: SPOOKY_HOUSE_GROUND_REACH,
+};
+
+/** Keeb-Kerb's house (`art/models/keebHouse.ts`): the box round its stone ring, out to the front of its arch. */
+export const KEEB_HOUSE_BOOTH_BOX: BoothBox = {
+  halfWidth: KEEB_HOUSE_RING_RADIUS,
+  front: KEEB_HOUSE_ARCH_FRONT_Z,
+  back: -KEEB_HOUSE_RING_RADIUS,
+  wallHalfThickness: 0.1,
 };
 
 /**
@@ -163,6 +172,7 @@ const BOX_BY_ID: Readonly<Record<string, BoothBox>> = {
   dodgems: MINI_GAME_BOOTH_BOX,
   facePaint: FACE_PAINT_BOOTH_BOX,
   keychain: KEYCHAIN_BOOTH_BOX,
+  keebHouse: KEEB_HOUSE_BOOTH_BOX,
 };
 
 export function boothBoxFor(id: string): BoothBox {
