@@ -194,6 +194,15 @@ export class LongBookVolume {
     return found;
   }
 
+  /** The page nearest what `old` showed, `old` being from before the pages were laid out again. */
+  same(old: LongPage): LongPage {
+    const pages = this.pages(old.section);
+    if (old.from) return this.pageAt(old.from);
+    // A page of our own, or one with only a drawing on it.
+    const file = old.drawings[0]?.file;
+    return pages.find((page) => file !== undefined && page.drawings.some((each) => each.file === file)) ?? pages.find((page) => !page.blank) ?? pages[0]!;
+  }
+
   /**
    * The pages from `around` spreads before `page`'s spread to as many after it,
    * fewer at the covers, and which of them is `page`.
@@ -265,7 +274,7 @@ export class LongBookVolume {
       if (isDrawing(block)) {
         const [w, h] = block.size;
         // Room kept under it for the lines that must share its page (the title page's last).
-        const under = story ? 0 : blocks.slice(at + 1).reduce((sum, each) => sum + (isDrawing(each) ? 0 : (this.linesOf(each).length + PARAGRAPH_GAP) * this.px * each.scale * CHAPTER_LINE_HEIGHT), 0);
+        const under = story ? 0 : blocks.slice(at + 1).reduce((sum, each) => sum + (isDrawing(each) ? 0 : (this.linesOf(each).length + PARAGRAPH_GAP) * this.px * each.scale * CHAPTER_LINE_HEIGHT), PAGE_GAP);
         const gap = empty() ? 0 : PAGE_GAP;
         const full = Math.min(WIDTH / w, (BOTTOM - PAGE_MARGIN_TOP) / h);
         let scale = Math.min(full, (BOTTOM - y - gap - under) / h);
