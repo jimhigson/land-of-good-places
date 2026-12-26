@@ -13,7 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { heapedBallLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
+import { ballLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
@@ -325,7 +325,7 @@ export class BallPit {
     // casts a shadow — there is nothing down there for it to land on), so
     // casting is off; they still receive, so the pile reads as lit rather
     // than flat.
-    const ball = heapedBallLevels(BALL_RADIUS);
+    const ball = ballLevels(BALL_RADIUS);
     this.ballReach = ball.boundingSphere!.center.length() + ball.boundingSphere!.radius;
     const material = softMaterial(0xffffff, 0.42);
     const markDrawn = (): void => {
