@@ -47,6 +47,10 @@ function coverSheet(): Texture | null {
 }
 let sheetTexture: Texture | null | undefined;
 
+/** A cover's picture is painted this much brighter than it is on the sheet while the book is unread, so it shows in the aisles' dark; read, less so. */
+const UNREAD_PICTURE = new Color(1.6, 1.6, 1.6);
+const READ_PICTURE = new Color(1.3, 1.3, 1.3);
+
 /** A read book's boards: its own colour gone to paper grey, still a little lighter or darker than the next. */
 export function readBookGrey(cover: number): Color {
   const colour = new Color(cover);
@@ -101,7 +105,8 @@ export function createDisplayBook(cover: number, tile: number): DisplayBook {
       onCover.push(face ? [at.x / DISPLAY_BOOK_WIDTH + 0.5, at.y / DISPLAY_BOOK_HEIGHT] : null);
       boards.push(colour === 'cover');
       plain.push(new Color(colour === 'pages' ? ART.cream : colour === 'stand' ? PALETTE.woodLight : cover));
-      at.applyMatrix4(place);
+      // Sculta packs a moved part about its own origin, and says where that goes.
+      at.add(part.position).applyMatrix4(place);
       positions.push(at.x, at.y, at.z);
       at.fromBufferAttribute(normal, i).transformDirection(place);
       normals.push(at.x, at.y, at.z);
@@ -122,7 +127,6 @@ export function createDisplayBook(cover: number, tile: number): DisplayBook {
   const column = tile % COVER_COLUMNS;
   const row = Math.floor(tile / COVER_COLUMNS);
   const grey = readBookGrey(cover);
-  const white = new Color(1, 1, 1);
   let shown: boolean | null = null;
   const setRead = (read: boolean): void => {
     if (read === shown) return; // asked every frame she is in the room
@@ -132,7 +136,7 @@ export function createDisplayBook(cover: number, tile: number): DisplayBook {
       // Every corner with no picture reads the sheet's one white strip, along its foot, and takes its colour from its corner.
       if (!spot) uv.setXY(i, 0.5, WHITE_V);
       else uv.setXY(i, ((read ? 1 : 0) + (column + spot[0]) / COVER_COLUMNS) / 2, WHITE_SHARE + (1 - WHITE_SHARE) * (1 - (row + 1 - spot[1]) / sheetRows));
-      const colour = spot ? white : boards[i] && read ? grey : plain[i]!;
+      const colour = spot ? (read ? READ_PICTURE : UNREAD_PICTURE) : boards[i] && read ? grey : plain[i]!;
       colours.setXYZ(i, colour.r, colour.g, colour.b);
     }
     uv.needsUpdate = true;
