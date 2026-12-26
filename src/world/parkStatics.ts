@@ -108,6 +108,7 @@ const BATCH_TILE_M = ONE_TILE;
  * - **The slide's legs**, and **the Rail Race's finish rainbow**.
  * - **The park train** — its stations, bridges and track; and **each car in
  *   its own frame**, so a car's merged parts ride the track with it.
+ * - **Each Sky Cruiser car in its own frame.**
  * - **Each race cart in its own frame** — hopper, frame, seats, lamps. The
  *   wheels spin, and stay.
  * - **Each rival rider a moving part at a time** — body, head, arms and legs,
@@ -119,8 +120,8 @@ const BATCH_TILE_M = ONE_TILE;
  *
  * Not here: the slide is raycast by its own cameras; the fountain's statue
  * turns *and* fades to glass when she stands behind it (`FoliageFade`), which
- * a folded copy could not; the castle's front fades its porch roof; the sky
- * cruiser, the ball pit and the lamp posts hold too little to merge.
+ * a folded copy could not; the castle's front fades its porch roof; the
+ * ball pit and the lamp posts hold too little to merge.
  */
 export function batchParkStatics(world: World): BatchCount[] {
   // Everything a rainbow outline can be drawn round, as the zones name it: a
@@ -173,6 +174,11 @@ export function batchParkStatics(world: World): BatchCount[] {
   for (const car of world.train.group.children) {
     if (/^train-(locomotive|carriage-\d+)$/.test(car.name)) counts.push(area(car, car.name, ONE_TILE));
   }
+  const cars: Object3D[] = [];
+  world.coaster.group.traverse((node) => {
+    if (node.name === 'cruiser-car') cars.push(node);
+  });
+  for (const car of cars) counts.push(area(car, 'sky-cruiser-car', ONE_TILE));
   for (const cart of world.railRace.group.children) {
     if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
   }
