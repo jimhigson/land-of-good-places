@@ -20,24 +20,13 @@ import { SITE_RAMP_IDEAL } from './bridgeFit';
  * - a station landing **near it in space** while a hundred metres away around
  *   the circuit, its canopy posts blocking the deck (seeds 2 and 15).
  *
- * `clearance.ts` owns the two distances. This module owns **the test**, for the
- * same reason and in the same shape: it is asked from two directions.
+ * `clearance.ts` owns the two distances. This module owns **the test**, and the
+ * placer (`procgen/world/train/stations.ts`) asks it of every place a station
+ * could stand: both when it picks the places and when a loop has just closed
+ * and the question is whether it has any.
  *
- * - `train/plan.ts` asks it of every candidate station distance, and scores a
- *   conflicting one far below any other fault, so the placer avoids the
- *   crossing whenever its window contains anywhere that can.
- * - `train/route.ts`'s `satisfies` backstop asks whether the window contains
- *   such a place **at all** — because when it does not, the placer has no move
- *   that helps, and the loop itself is the thing that has to be rejected. A
- *   penalty cannot discriminate when every candidate carries it (seed 15).
- *
- * Those two questions must be the same question. Written twice they would be
- * two rules kept in step by hand, which is precisely how the crossing and the
- * station came to disagree in the first place.
- *
- * There is no three.js here and no `TrainRoute`: the callers hold routes of two
- * different types (a `TrainRoute` on one side, a bare `SolvedRailRoute` that has
- * only just closed on the other), so the route arrives as a sampling function.
+ * There is no three.js here and no `TrainRoute`: the route arrives as a sampling
+ * function.
  */
 
 /** The least a caller has to say about a point. */
@@ -107,11 +96,6 @@ export interface CrossingConflict {
   readonly inSpace: boolean;
 }
 
-/** True when neither rule is broken — the station leaves the crossing alone. */
-export function crossingIsClear(conflict: CrossingConflict): boolean {
-  return !conflict.alongLoop && !conflict.inSpace;
-}
-
 /**
  * Does a station platform centred at `stationDistance` stand on the loop's own
  * chosen crossing?
@@ -150,49 +134,4 @@ export function stationCrossingConflict(
   }
 
   return { alongLoop, inSpace };
-}
-
-/**
- * **The window the station placer searches**, either way along the loop from a
- * station seed's ideal bearing.
- *
- * Owned here rather than in `plan.ts` because `satisfies` has to ask about
- * exactly the same window: "is there anywhere in here that clears the
- * crossing?" is only the right question if "here" is the ground the placer will
- * really look at.
- */
-export const STATION_SEARCH_WINDOW = 60;
-/** Pitch the window is searched at. */
-export const STATION_SEARCH_STEP = 2;
-
-/**
- * **Can a station seeded at `target` be placed clear of the chosen crossing at
- * all?**
- *
- * The placer scores every candidate in the window and takes the lowest, with a
- * conflict costing 5000 against a worst case of about 1600 for every other
- * fault put together — so whenever one crossing-clear candidate exists, the
- * station lands on a crossing-clear candidate. When none exists the placer has
- * no move at all, which is the case this answers.
- */
-export function crossingSurvivesStationAt(
-  target: number,
-  routeLength: number,
-  corridor: CrossingCorridor,
-  flatPointAt: (distance: number) => FlatPoint,
-): boolean {
-  for (
-    let offset = -STATION_SEARCH_WINDOW;
-    offset <= STATION_SEARCH_WINDOW;
-    offset += STATION_SEARCH_STEP
-  ) {
-    const conflict = stationCrossingConflict(
-      target + offset,
-      routeLength,
-      corridor,
-      flatPointAt,
-    );
-    if (crossingIsClear(conflict)) return true;
-  }
-  return false;
 }

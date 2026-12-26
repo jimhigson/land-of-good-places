@@ -258,10 +258,12 @@ export const LIBRARY_EXTERIOR_PLAN: LibraryExteriorPlan = measureExterior();
 
 /**
  * The bookcase unit's footprint, off `shelf-carcass`: how long, deep and tall.
+ * `boardInset`: how far the boards' front edge stands behind the case's front.
  * `layout.ts` reads it to stand a child clear of a case's front; the dressed
  * case's books are `libraryAssets.ts`'s.
  */
-export const LIBRARY_SHELF_FOOTPRINT: { readonly length: number; readonly depth: number; readonly height: number } = (() => {
+export const LIBRARY_SHELF_FOOTPRINT: { readonly length: number; readonly depth: number; readonly height: number; readonly boardInset: number } = (() => {
   const carcass = kitBounds(['shelf-carcass', 'shelf-shelves']);
-  return { length: carcass.maxX - carcass.minX, depth: carcass.maxZ - carcass.minZ, height: carcass.maxY - carcass.minY };
+  const boards = kitBounds(['shelf-shelves']);
+  return { length: carcass.maxX - carcass.minX, depth: carcass.maxZ - carcass.minZ, height: carcass.maxY - carcass.minY, boardInset: carcass.maxZ - boards.maxZ };
 })();

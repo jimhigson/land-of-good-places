@@ -74,6 +74,14 @@ export const PLACE_PICTURES: Readonly<Record<SkyPlaceId | 'here' | 'world', stri
     box(16.500, 10, 5.500, 11.500, 0.8, PINK) +
     shape('M7.500 21.500V9.500h1.700V6.500L12 4l2.800 2.500v3h1.700v12z', SKY) +
     `<g fill="${YELLOW}" stroke="none"><rect x="9.600" y="11" width="1.500" height="2"/><rect x="12.900" y="11" width="1.500" height="2"/><rect x="9.600" y="15" width="1.500" height="2"/><rect x="12.900" y="15" width="1.500" height="2"/></g>`,
+  // The Golden Gate Bridge.
+  sanFrancisco:
+    shape('M1.500 17.500q2.600-1.600 5.200 0t5.300 0 5.300 0 5.200 0v4h-21z', SKY) +
+    line('M1.500 11.500Q5 10.500 7 4.500 12 17 17 4.500 19 10.500 22.500 11.500', INK, 1.300) +
+    line('M12 11v3', INK, 1.100) +
+    box(5.500, 3, 3, 15.500, 0.6, RED) +
+    box(15.500, 3, 3, 15.500, 0.6, RED) +
+    box(1.500, 13, 21, 2.600, 0.6, RED),
   // A polar bear's face.
   northPole: disc(6.500, 6.500, 2.700, SHINE) + disc(17.500, 6.500, 2.700, SHINE) + disc(12, 12.500, 8.700, SHINE) + oval(12, 15.700, 4, 3, SKY) + dot(8.800, 11, 1.100) + dot(15.200, 11, 1.100) + oval(12, 14.300, 1.500, 1, INK),
   // A penguin.

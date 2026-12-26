@@ -151,6 +151,23 @@ export interface SavedPlace {
   readonly park?: string;
 }
 
+/** A chapter, a paragraph of it and a word of that, each from 0. */
+export type SavedBookPlace = readonly [chapter: number, paragraph: number, word: number];
+
+/**
+ * Her ribbon in the dragon's long book. Places are in the text, never page
+ * numbers, which are different on every screen. Any other `v` is not read.
+ */
+export interface SavedLongBook {
+  readonly v: 1;
+  /** Where the ribbon is. */
+  readonly at?: SavedBookPlace;
+  /** Where it was before she went off to another chapter and read on from there. */
+  readonly was?: SavedBookPlace;
+  /** The chapters she has read to their last page, from 0. */
+  readonly done: readonly number[];
+}
+
 /** The one-time things that have already happened on this device. */
 export interface SavedFlags {
   /** Was `lgp:hasCreatedCharacter`. */
@@ -176,6 +193,8 @@ export interface SavedFlags {
    * that a reload forgets is a find that "didn't count" (Jim, 24 Dec 2026).
    */
   readonly reptileBabiesFound?: readonly number[];
+  /** Absent until she opens the dragon's long book. */
+  readonly longBook?: SavedLongBook;
 }
 
 /**
@@ -768,7 +787,22 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
   put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
+  put(flags, 'longBook', readLongBook(value['longBook']));
   return flags;
+}
+
+function readLongBook(value: unknown): SavedLongBook | undefined {
+  if (!isRecord(value) || value['v'] !== 1) return undefined;
+  const book: Mutable<SavedLongBook> = { v: 1, done: readIndexList(value['done']) ?? [] };
+  put(book, 'at', readBookPlace(value['at']));
+  put(book, 'was', readBookPlace(value['was']));
+  return book;
+}
+
+function readBookPlace(value: unknown): SavedBookPlace | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined;
+  const [chapter, paragraph, word] = value.map((each: unknown) => (Number.isInteger(each) && (each as number) >= 0 ? (each as number) : undefined));
+  return chapter === undefined || paragraph === undefined || word === undefined ? undefined : [chapter, paragraph, word];
 }
 
 // ------------------------------------------------------------- primitives

@@ -1200,10 +1200,10 @@ export class World implements GameSystem {
     this.npcs.update(context);
     if (parkDrawn) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall?.falling ?? 0);
-      const { sunDirectionVector: sun, keyLight } = this.dayNight;
-      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, keyLight.color, context.playerPosition);
+      const { sunDirectionVector: sun, sunLight } = this.dayNight;
+      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
-        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, keyLight, this.dayNight.haze, context.playerPosition,
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition,
       );
       this.stalls.update(context);
       this.facePaintStall.update(context);

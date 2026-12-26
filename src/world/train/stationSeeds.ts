@@ -31,7 +31,7 @@ export const STATION_SEEDS: readonly StationSeed[] = [
 
 /**
  * How far out along its bearing a station seed's ideal point sits, metres —
- * the radius the target distance is taken at, before the placer's own
- * `STATION_SEARCH_WINDOW` slide either way from it.
+ * the radius the target distance is taken at. The placer prefers places near it,
+ * and keeps the stations well apart whatever the bearings say.
  */
 export const STATION_SEED_RADIUS = 57.6 * PARK_EXTENT_SCALE;

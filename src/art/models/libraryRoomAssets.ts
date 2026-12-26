@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three';
+import { Color, CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
@@ -161,9 +161,13 @@ export function libraryBookShapes(): readonly BookShape[] {
   return bookShapes;
 }
 
+/** How far a background book's colour is taken towards the shelf's own wood: they sit back, so the big ones she can read stand out. */
+const BOOK_FADE = 0.45;
+
 /**
- * The books' colours, seeded per instance — bright spines from the park's own
- * palette, never a colour of the room's own (ART_DIRECTION §5).
+ * The background books' colours, seeded per instance — spines from the park's
+ * own palette, never a colour of the room's own (ART_DIRECTION §5), each
+ * faded towards the wood ({@link BOOK_FADE}).
  */
 export const LIBRARY_BOOK_COLOURS: readonly number[] = [
   PALETTE.markerPink,
@@ -181,7 +185,7 @@ export const LIBRARY_BOOK_COLOURS: readonly number[] = [
   ART.castleTapestry,
   ART.snakeMint,
   ART.hothouseClay,
-];
+].map((colour) => new Color(colour).lerp(new Color(PALETTE.wood), BOOK_FADE).getHex());
 
 /**
  * The books' shared material. White is not a paint here but the identity of

@@ -215,10 +215,11 @@ export function maxTrunkLean(trunkHeight: number): number {
  *
  * Jim, 26 December 2026: *"The sleepers on the racetrack could be spaced twice
  * as far apart as they are no and still look fine."* They were 1 m, his "about
- * 1m intervals" of 5 August. A distance in the world, deliberately **not**
+ * 1m intervals" of 5 August. On seeing them at 2 m: *"On the railway race, I
+ * think we can decrease the sleeper count by another third."* A distance in the world, deliberately **not**
  * scaled by a ring's own size the way a sleeper's width is.
  */
-export const SLEEPER_SPACING = 2;
+export const SLEEPER_SPACING = 3;
 
 /**
  * A sleeper's own dimensions, authored at the race ring's size the way every
@@ -230,12 +231,13 @@ export const SLEEPER_SPACING = 2;
  *
  * Thickness and depth were 0.14 and 0.42. Jim, 26 December 2026: *"The rail race
  * sleepers should also be thicker in height and depth by about double now there
- * are less of them."* It hangs from the rails (`track.ts`'s `sleeperDrop`), so
+ * are less of them."* And at the third wider gap, *"while also increasing the
+ * height and depth by a third"*. It hangs from the rails (`track.ts`'s `sleeperDrop`), so
  * all of the extra thickness is below.
  */
 export const SLEEPER_OVERHANG = 0.5;
-export const SLEEPER_THICKNESS = 0.28;
-export const SLEEPER_ALONG_TRACK = 0.84;
+export const SLEEPER_THICKNESS = 0.37;
+export const SLEEPER_ALONG_TRACK = 1.12;
 
 /**
  * Rail centre-to-centre within one lane, **at park scale**. Narrow: it is a
