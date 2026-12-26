@@ -17,6 +17,8 @@ import {
 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
+import { LINES_DRAWN } from '../../core/inkLook';
+import { inkFace } from './faceLine';
 
 /**
  * The house material system for Land of Good Places.
@@ -118,6 +120,13 @@ export function ownTextures(material: Material, textures: Iterable<Texture>): vo
   (material as unknown as HasUserData).userData[OWNED_TEXTURES] = [...textures];
 }
 
+/** three's clone drops the shader's own additions: a face keeps its line (`faceLine.ts`). */
+function inkedClone<T extends Material>(material: T): T {
+  const clone = material.clone();
+  inkFace(clone);
+  return clone;
+}
+
 /**
  * **`material.clone()`, without serialising the textures it owns.**
  *
@@ -138,11 +147,11 @@ export function ownTextures(material: Material, textures: Iterable<Texture>): vo
  */
 export function cloneMaterial<T extends Material>(material: T): T {
   const data = (material as unknown as HasUserData).userData;
-  if (!(OWNED_TEXTURES in data)) return material.clone();
+  if (!(OWNED_TEXTURES in data)) return inkedClone(material);
   const owned = data[OWNED_TEXTURES];
   delete data[OWNED_TEXTURES];
   try {
-    return material.clone();
+    return inkedClone(material);
   } finally {
     data[OWNED_TEXTURES] = owned;
   }
@@ -170,6 +179,7 @@ export function showMap(material: Material & { map: Texture | null }, texture: T
   const was = material.map;
   if (was === texture) return;
   material.map = texture;
+  if (inkFace(material)) material.needsUpdate = true;
   if (
     was === null ||
     texture === null ||
@@ -244,6 +254,7 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     gradientMap: toonRamp(),
   });
   if (options.map) material.map = options.map;
+  inkFace(material);
   if (options.normalMap) {
     material.normalMap = options.normalMap;
     if (options.normalScale) material.normalScale.set(options.normalScale[0], options.normalScale[1]);
@@ -282,6 +293,15 @@ export function inkTint(colour: number, amount = 0.62): number {
   return new Color(colour).lerp(new Color(ART.ink), amount).multiplyScalar(0.86).getHex();
 }
 
+/** Three corners in one place, carrying whatever `geometry` carries, and never drawn: the shell of a thing whose line is drawn over the picture. */
+function husk(geometry: BufferGeometry): BufferGeometry {
+  const made = new BufferGeometry();
+  for (const [name, { itemSize }] of Object.entries(geometry.attributes)) made.setAttribute(name, new BufferAttribute(new Float32Array(3 * itemSize), itemSize));
+  if (geometry.index) made.setIndex([0, 1, 2]);
+  made.setDrawRange(0, 0);
+  return made;
+}
+
 /**
  * Builds the inverted-hull outline shell for a geometry.
  *
@@ -292,6 +312,7 @@ export function inkTint(colour: number, amount = 0.62): number {
  * here is a squashed sphere.
  */
 export function outlineGeometry(geometry: BufferGeometry, thickness: number): BufferGeometry {
+  if (LINES_DRAWN) return husk(geometry);
   const clone = ownedClone(geometry);
   const position = clone.getAttribute('position') as BufferAttribute | undefined;
   const normal = clone.getAttribute('normal') as BufferAttribute | undefined;
@@ -305,6 +326,8 @@ export function outlineGeometry(geometry: BufferGeometry, thickness: number): Bu
     );
   }
   position.needsUpdate = true;
+  // For the outline sample page (`art/samples/outlineLab.ts`), which draws the same line other ways.
+  clone.userData['inkWidth'] = thickness;
   clone.computeBoundingSphere();
   return clone;
 }
@@ -366,6 +389,8 @@ function addOutlineFromGeometry(
   thickness: number,
   colour?: number,
 ): Mesh {
+  // The whole-screen line stands in for every shell (`core/inkPass.ts`): what is handed back is hung on nothing.
+  if (LINES_DRAWN) return new Mesh(husk(geometry), new MeshBasicMaterial({ side: BackSide }));
   const base = (mesh.material as { color?: Color }).color;
   const tint = colour ?? inkTint(base ? base.getHex() : ART.ink);
   const outline = new Mesh(
@@ -399,6 +424,7 @@ export function isOutlineMesh(mesh: Mesh): boolean {
  * hull's walls, which draw the slab's silhouette, are kept.
  */
 export function withoutOutlineFloor(slab: Mesh): void {
+  if (LINES_DRAWN) return;
   const outline = slab.children.find((child): child is Mesh => (child as Mesh).isMesh === true && isOutlineMesh(child as Mesh));
   if (!outline) throw new Error(`withoutOutlineFloor: '${slab.name}' has no ink outline`);
   const source = outline.geometry.index ? outline.geometry.toNonIndexed() : outline.geometry;

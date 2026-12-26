@@ -19,6 +19,7 @@ import {
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
+import { LINES_DRAWN } from '../../core/inkLook';
 import { inkTint, outlineGeometry, toonRamp } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
@@ -232,7 +233,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   }
 
   // ---- ink: an inverted hull for every part, skinned and morphed with a skinned one
-  const inked = options.outlines ?? true;
+  const inked = (options.outlines ?? true) && !LINES_DRAWN;
   const bodyInk: Mesh[] = [];
   const bootInk: Mesh[] = [];
   const inkOf = new Map<Mesh, Mesh>();

@@ -308,8 +308,7 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   headMesh.position.set(-centre.x, -centre.y, -centre.z);
   const faces = sunnyFaceTextures();
   const headMaterial = headMesh.material as MeshToonMaterial;
-  headMaterial.map = faces.neutral;
-  headMaterial.needsUpdate = true;
+  showMap(headMaterial, faces.neutral);
   head.add(headMesh);
   // The mouth's lining tilts with the head — it is the head's own flesh.
   const mouth = parts.mesh('rh-mouth');

@@ -14,7 +14,7 @@ import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visibleTop } from '../style/measure';
 import { addOutline, addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
-import { starGeometry } from '../style/shapes';
+import { frontOf, starGeometry } from '../style/shapes';
 import { blob, type AssetHandle } from '../style/asset';
 import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 
@@ -257,12 +257,11 @@ function starKeyring(): Group {
   // — see that function's own `rotation` doc comment, and
   // `glasses.ts`'s `STAR_ROTATION`, which flips the same default for the
   // same reason. Jim, 23 August 2026: "the star is upside down again."
-  const star = solid(
-    new Mesh(starGeometry(0.115, 0.028, 5, 0, Math.PI), toonMaterial(PALETTE.flowerYellow)),
-  );
+  const shape = starGeometry(0.115, 0.028, 5, 0, Math.PI);
+  const star = solid(new Mesh(shape, toonMaterial(PALETTE.flowerYellow)));
   keyring.add(star);
   addOutline(star, 0.008);
-  addTinyFace(keyring, 0.004, 0.026, 0.018, 0.032);
+  addTinyFace(keyring, 0.012, frontOf(shape), 0.015, 0.025);
   return keyring;
 }
 

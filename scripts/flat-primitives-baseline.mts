@@ -146,7 +146,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/art/effects/waterSplash.ts::FLAT_DISC::mesh.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/balloons.ts::FLAT_DISC::beakTop.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/balloons.ts::FLAT_DISC::tie.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/art/models/biscuit.ts::FLAT_DISC::collar.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/biscuit.ts::FLAT_DISC::hem.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/castleAssets.ts::AXIS_ALIGNED_BOX::box.max.y": { count: 2, rule: 'AXIS_ALIGNED_BOX' },
   "src/art/models/gateArch.ts::AXIS_ALIGNED_BOX::MEDALLION.max.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },

@@ -16,6 +16,7 @@ import {
   type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { LINES_DRAWN } from '../../core/inkLook';
 import { PATH_SURFACE_LIFT } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { inkTint, solid, toonMaterial } from '../../art/style/materials';
@@ -213,6 +214,7 @@ export class Chute {
     this.outline = new Mesh(hull, pixelled(new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide }), this.vanished));
     this.outline.name = 'parachute:canopy-outline';
     this.outline.renderOrder = -1;
+    this.outline.visible = !LINES_DRAWN;
     // Its points move about under it: never culled by where they once were.
     this.canopy.frustumCulled = false;
     this.outline.frustumCulled = false;

@@ -21,6 +21,7 @@ import type { AssetHandle, CreatureHandle } from '../style/asset';
 import type { Expression } from '../style/faces';
 import { createFaceLife, type FaceLife } from '../style/faceLife';
 import { visibleBounds } from '../style/measure';
+import { LINES_DRAWN } from '../../core/inkLook';
 import { inkTint, markShared, outlineGeometry, showMap, toonMaterial } from '../style/materials';
 import { reptileCreatureMesh } from './reptileCreaturesAssets';
 import { PET_RENDER_HEIGHT } from './pets';
@@ -148,6 +149,7 @@ export class SnakeSegmentPool {
     this.outline.castShadow = false;
     this.outline.receiveShadow = false;
     this.outline.count = 0;
+    this.outline.visible = !LINES_DRAWN;
     this.meshes = [this.body, this.outline];
     parent.add(this.body, this.outline);
   }

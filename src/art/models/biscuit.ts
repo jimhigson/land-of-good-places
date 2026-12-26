@@ -65,17 +65,12 @@ export function createBiscuit(): BiscuitHandle {
   body.add(top);
   addOutline(top, 0.014);
 
-  // Ribbed hem and collar: two flattened rings in the darker red.
+  // Ribbed hem: a flattened ring in the darker red. No collar: the head sits over the neck.
   const hem = solid(new Mesh(new TorusGeometry(0.198, 0.028, 8, 24), jumperDark));
   hem.rotation.x = Math.PI / 2;
   hem.position.y = 0.205;
   hem.scale.set(1.02, 1.02, 0.78);
   body.add(hem);
-
-  const collar = solid(new Mesh(new TorusGeometry(0.145, 0.034, 8, 22), jumperDark));
-  collar.rotation.x = Math.PI / 2;
-  collar.position.y = 0.53;
-  body.add(collar);
 
   // --- the two hearts ---------------------------------------------------------
   for (const side of [-1, 1] as const) {

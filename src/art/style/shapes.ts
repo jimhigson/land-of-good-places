@@ -111,6 +111,12 @@ export function starGeometry(
   return geometry;
 }
 
+/** How far forward (+Z) a shape reaches, for what is stuck on its front. */
+export function frontOf(geometry: BufferGeometry): number {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!.max.z;
+}
+
 /** A point `distance` from `from`, along the straight line toward `to`. */
 function normalizeTo(
   from: { x: number; y: number },
