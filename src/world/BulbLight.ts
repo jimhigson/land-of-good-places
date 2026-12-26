@@ -1,7 +1,7 @@
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
 import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import type { TiledInstances } from '../core/tiledInstances';
+import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
 
 /**
@@ -61,6 +61,8 @@ interface Source {
   readonly from: number;
   readonly look: number;
   readonly lamp: boolean;
+  /** False: lights what is near it, and throws no shadow. */
+  readonly casts: boolean;
 }
 
 /** Has no shadow map yet: three has to make it before anything is drawn with it. */
@@ -91,21 +93,23 @@ export class BulbLight {
   private shown = new Float32Array(0);
 
   /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. */
-  constructor(strings: readonly TiledInstances[], lanterns: readonly Vector3[], below: number) {
+  constructor({ bulbs, runs }: FairyBulbs, lanterns: readonly Vector3[], below: number) {
     const matrix = new Matrix4();
-    for (const bulbs of strings) {
-      for (let i = 1; i < bulbs.count; i += BULBS_PER_SOURCE) {
-        const { mesh, row } = bulbs.locate(i);
+    let first = 0;
+    for (const { points, lights } of runs) {
+      for (let i = 1; lights && i < points.length; i += BULBS_PER_SOURCE) {
+        const { mesh, row } = bulbs.locate(first + i);
         const colour = new Color();
         mesh.getColorAt(row, colour);
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
         colour.setRGB(Math.pow(colour.r, 2.2), Math.pow(colour.g, 2.2), Math.pow(colour.b, 2.2));
-        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false });
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(first + i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false, casts: lights !== 'colour' });
       }
+      first += points.length;
     }
     this.paint();
-    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true });
+    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     this.shown = new Float32Array(this.sources.length);
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
   }
@@ -261,7 +265,8 @@ export class BulbLight {
     const { nearest, distance, sources } = this;
     distance.fill(Infinity);
     for (let i = 0; i < sources.length; i += 1) {
-      const { at, reach } = sources[i]!;
+      const { at, reach, casts } = sources[i]!;
+      if (!casts) continue;
       // None for her on a ride high over the string.
       const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z) / reach;
       let k = BULB_SHADOWS;

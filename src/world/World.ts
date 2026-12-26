@@ -18,6 +18,7 @@ import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
+import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
@@ -182,6 +183,8 @@ export class World implements GameSystem {
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
+  /** The bulbs of every string of fairy lights, wherever it hangs. */
+  readonly fairyBulbs: FairyBulbs;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
@@ -657,8 +660,14 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
-    this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
-    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2);
+    this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
+    this.fairyBulbs = new FairyBulbs([
+      { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
+      { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      ...this.arcade.bulbs,
+    ]);
+    this.fairyLights.group.add(this.fairyBulbs.group);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -781,7 +790,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
-    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.bulbs, this.treeLights.bulbs]);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -1139,6 +1148,7 @@ export class World implements GameSystem {
       this.fountainAxolotl.update(context);
       this.fairyLights.update(context);
       for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
+      this.fairyBulbs.update(eveningGlow, context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
@@ -1679,6 +1689,7 @@ export class World implements GameSystem {
     this.fountainAxolotl.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
+    this.fairyBulbs.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
     this.bulbLight.dispose();
