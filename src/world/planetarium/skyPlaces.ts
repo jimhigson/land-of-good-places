@@ -54,7 +54,7 @@ export function skyOver(place: SkyPlace, moment: Date | null = realMoment()): { 
 
 /** Seconds the browser has to say, once it is allowed to; and in all, with its own question on the screen. */
 const ANSWER_SECONDS = 5;
-const ASKING_SECONDS = 12;
+const ASKING_SECONDS = 8;
 
 /**
  * Asks the browser, roughly, once. Gives its answer, or after a refusal, a

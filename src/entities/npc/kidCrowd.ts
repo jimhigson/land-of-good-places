@@ -155,6 +155,8 @@ export interface KidCrowdOptions {
    * pays for no chair parts at all.
    */
   readonly wheelchairs?: boolean;
+  /** `false`: nobody wears a bag, and none is drawn. For a crowd sat in chairs with backs. */
+  readonly backpacks?: false;
 }
 
 /** The joints a walk cycle needs, resolved once per child. */
@@ -278,7 +280,7 @@ export class KidCrowd {
       // The floor-length simulated ponytail is deliberately not among them —
       // see `CROWD_HAIR_STYLES` for the full reasoning.
       hairStyles: CROWD_HAIR_STYLES,
-      backpack: true,
+      backpack: options.backpacks ?? true,
       backpackKind: PROTOTYPE_BACKPACK,
       // Every bag a background child can wear, built into the one prototype —
       // exactly what `hairStyles` above does for hair. The two creature-head
