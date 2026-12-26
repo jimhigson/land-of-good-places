@@ -17,6 +17,9 @@ export const OWL_ZONE_ID = 'library-owl';
 /** Its Say hi zone's id (`Library.ts` builds the zone) — the item the dragon's words' bubble answers. */
 export const DRAGON_ZONE_ID = 'library-dragon';
 
+/** The zone of the long book the dragon guards. */
+export const DRAGONS_BOOK_ZONE_ID = 'library-dragons-book';
+
 /** Her Pet zone's id (`Library.ts` builds the zone) — the item her purr's bubble answers. */
 export const CAT_ZONE_ID = 'library-cat';
 

@@ -19,7 +19,7 @@ export interface SkyPlace {
   readonly rough?: true;
 }
 
-export type SkyPlaceId = 'britain' | 'egypt' | 'india' | 'japan' | 'kenya' | 'brazil' | 'australia' | 'newYork' | 'northPole' | 'southPole';
+export type SkyPlaceId = 'britain' | 'egypt' | 'india' | 'japan' | 'kenya' | 'brazil' | 'australia' | 'newYork' | 'sanFrancisco' | 'northPole' | 'southPole';
 
 export const SKY_PLACES: Readonly<Record<SkyPlaceId, SkyPlace & { readonly name: string }>> = {
   britain: { name: 'Britain', from: 'Britain', latitude: PARK_LATITUDE, longitude: -1 },
@@ -30,6 +30,7 @@ export const SKY_PLACES: Readonly<Record<SkyPlaceId, SkyPlace & { readonly name:
   brazil: { name: 'Brazil', from: 'Brazil', latitude: -23, longitude: -43 },
   australia: { name: 'Australia', from: 'Australia', latitude: -34, longitude: 151 },
   newYork: { name: 'New York', from: 'New York', latitude: 41, longitude: -74 },
+  sanFrancisco: { name: 'San Francisco', from: 'San Francisco', latitude: 38, longitude: -122 },
   northPole: { name: 'North Pole', from: 'the North Pole', latitude: 90, longitude: 0 },
   southPole: { name: 'South Pole', from: 'the South Pole', latitude: -90, longitude: 0 },
 };
