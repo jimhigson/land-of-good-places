@@ -13,9 +13,11 @@ import { upAt } from './terrain';
  * One bulb in {@link BULBS_PER_SOURCE} stands for its neighbours: five, and four
  * colours, so the pools change colour along a string. The light of
  * all of them is worked out once, into the picture `core/bulbLightShader.ts`
- * explains. The {@link BULB_SHADOWS} nearest her also cast shadows: each looks
- * straight down from its bulb and keeps a small soft shadow map, and a shadow
- * takes away that one source's colour, so what is left there is its neighbours'.
+ * explains. The nearest to her also cast shadows, {@link BULB_SHADOWS} at most and none
+ * further off than its own pool of light reaches (Jim: "only … the lights which
+ * are very close"), so away from the strings nothing is drawn for them: each looks
+ * straight down from its bulb and keeps a small soft shadow map, and its shadow
+ * is a soft violet with some of the next bulb's colour in it.
  *
  * `?bulbLight=off|light|shadows` compares them.
  */
@@ -29,15 +31,26 @@ const TEXEL = 1;
 /** Half the angle a source looks down through: out to where its light on the ground ends. */
 const LOOK = (56 * Math.PI) / 180;
 
+/** In every shadow, so that they are one family (Jim, 26 Dec 2026: the violet one "is just right"). */
+const SHADOW_COLOUR = new Color(0.36, 0.2, 0.85);
+/** How much of its colour is the next bulb's instead. */
+const SHADOW_TINT = 0.6;
+/** The brightest part of that colour: the same for all, or a red one is paint and a blue one hardly there. */
+const SHADOW_BRIGHT = 0.6;
+
 interface Source {
   readonly at: Vector3;
   readonly colour: Color;
+  /** Its shadow's: its own always, so it never changes as she walks. */
+  readonly shadow: Color;
 }
 
 export class BulbLight {
   mode: BulbLightMode = BULB_LIGHT_MODE;
   private readonly sources: Source[] = [];
   private readonly lights: SpotLight[] = [];
+  /** Those of {@link lights} near enough to her to cast now. */
+  private readonly casting: SpotLight[] = [];
   private readonly nearest = new Int32Array(BULB_SHADOWS + 1);
   private readonly distance = new Float64Array(BULB_SHADOWS + 1);
   private night = 0;
@@ -52,9 +65,14 @@ export class BulbLight {
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
         colour.setRGB(colour.r ** 2.2, colour.g ** 2.2, colour.b ** 2.2);
-        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour });
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: new Color() });
       }
     }
+    // A bulb's shadow is lit by the next one along the string.
+    this.sources.forEach(({ shadow }, i) => {
+      const next = this.sources[(i + 1) % this.sources.length]!.colour;
+      shadow.copy(next).multiplyScalar(SHADOW_BRIGHT / Math.max(next.r, next.g, next.b)).lerp(SHADOW_COLOUR, 1 - SHADOW_TINT);
+    });
     this.paint();
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
   }
@@ -115,7 +133,7 @@ export class BulbLight {
     const shadow = light.shadow;
     shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
     shadow.camera.near = 0.25;
-    shadow.radius = 2;
+    shadow.radius = 4;
     // The sun's own count: another would make three compile its blur again for every map.
     shadow.blurSamples = 10;
     shadow.map = bulbShadowTargets[k]!;
@@ -131,7 +149,7 @@ export class BulbLight {
       own(lights, scene, camera);
       if (scene !== park) return;
       bulbLight.now.x = this.night;
-      if (this.night > 0 && bulbLight.now.y > 0 && (camera.layers.mask & 1) !== 0) own(this.lights, scene, camera);
+      if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) own(this.casting, scene, camera);
     };
     // Off once the park is drawn, not when something else is: the ink pass draws its backdrop in the middle of it.
     const after = park.onAfterRender.bind(park);
@@ -144,14 +162,20 @@ export class BulbLight {
   update(night: number, player: Vector3, elapsed: number): void {
     bulbLight.now.z = elapsed;
     this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
-    bulbLight.now.y = this.mode === 'shadows' && this.sources.length > BULB_SHADOWS ? 1 : 0;
-    if (this.night === 0 || bulbLight.now.y === 0) return;
+    this.casting.length = 0;
+    bulbLight.now.y = 0;
+    if (this.night === 0 || this.mode !== 'shadows' || this.sources.length <= BULB_SHADOWS) return;
     this.findNearest(player);
-    // The next one along is where a source would be handed over: its shadow is gone by then, so none pops.
-    const edge = this.distance[BULB_SHADOWS]!;
+    // Gone by the end of its own pool of light, and by where the next one along would take its place, so none pops.
+    const edge = Math.min(this.distance[BULB_SHADOWS]!, 1e6);
     for (let k = 0; k < BULB_SHADOWS; k += 1) {
       const source = this.sources[this.nearest[k]!]!;
       const light = this.lights[k]!;
+      const distance = this.distance[k]!;
+      const near = bulbLight.near[k]!;
+      near.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.7, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.6, distance));
+      if (near.w <= 0) continue;
+      this.casting.push(light);
       if (!light.position.equals(source.at)) {
         light.position.copy(source.at);
         upAt(source.at.x, source.at.y, source.at.z, light.target.position).negate().add(source.at);
@@ -160,9 +184,9 @@ export class BulbLight {
         light.shadow.updateMatrices(light);
       }
       bulbLight.shadowMatrix[k]!.copy(light.shadow.matrix);
-      bulbLight.near[k]!.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.85, this.distance[k]!));
-      bulbLight.nearColour[k]!.set(source.colour.r, source.colour.g, source.colour.b, 0);
+      bulbLight.nearColour[k]!.set(source.shadow.r, source.shadow.g, source.shadow.b, 0);
     }
+    bulbLight.now.y = this.casting.length;
   }
 
   /** The nearest sources to her, nearest first, each keeping its own light while it is among them. */
@@ -171,7 +195,8 @@ export class BulbLight {
     distance.fill(Infinity);
     for (let i = 0; i < sources.length; i += 1) {
       const at = sources[i]!.at;
-      const d = Math.hypot(at.x - player.x, at.z - player.z);
+      // Up or down as far as its light goes: none for her on a ride high over the string.
+      const d = Math.abs(at.y - player.y) > 6 ? Infinity : Math.hypot(at.x - player.x, at.z - player.z);
       let k = BULB_SHADOWS;
       if (d >= distance[k]!) continue;
       for (; k > 0 && distance[k - 1]! > d; k -= 1) {
