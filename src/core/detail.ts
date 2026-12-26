@@ -305,6 +305,57 @@ export function heapedBallLevels(radius: number): BufferGeometry {
   ]);
 }
 
+/**
+ * Gives a shape made by joining others the cheaper levels its parts had. The
+ * joined vertices must be the parts' own, all of them, part after part
+ * (`world/staticBatch.ts`), each part's corners turned round if `turned`.
+ *
+ * A part changes level at a size of its own; the joined shape is drawn at one
+ * level, by its own size. So a level is kept by how many pixels a metre is
+ * when it begins, and each part draws the cheapest of its own begun by then.
+ */
+export function carryLevels(joined: BufferGeometry, parts: readonly { readonly geometry: BufferGeometry; readonly turned: boolean }[]): void {
+  const each = parts.map(({ geometry }) => {
+    const levels = levelsOf(geometry);
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    return { levels, begins: levels?.below.map((below) => below / geometry.boundingSphere!.radius) ?? [Infinity] };
+  });
+  // Rounded, or the same tolerance on two parts would make two levels.
+  const steps = [...new Set(each.flatMap(({ begins }) => begins.map((at) => (at === Infinity ? at : Math.round(at * 1000) / 1000))))].sort((a, b) => b - a);
+  if (steps.length < 2) return;
+  const corners: number[] = [];
+  const start: number[] = [];
+  const count: number[] = [];
+  for (const step of steps) {
+    start.push(corners.length);
+    let first = 0;
+    parts.forEach(({ geometry, turned }, i) => {
+      const { levels, begins } = each[i]!;
+      const vertices = geometry.getAttribute('position').count;
+      const level = begins.filter((at) => at >= step - 0.001).length - 1;
+      const index = levels?.index ?? geometry.index;
+      const from = levels?.start[level] ?? 0;
+      const to = from + (levels?.count[level] ?? index?.count ?? vertices);
+      const corner = (c: number): number => first + (index ? index.getX(c) : c);
+      for (let c = from; c + 2 < to; c += 3) corners.push(corner(c), corner(c + (turned ? 2 : 1)), corner(c + (turned ? 1 : 2)));
+      first += vertices;
+    });
+    count.push(corners.length - start[start.length - 1]!);
+  }
+  if (joined.boundingSphere === null) joined.computeBoundingSphere();
+  const { radius } = joined.boundingSphere!;
+  const vertices = joined.getAttribute('position').count;
+  const levels: Levels = {
+    index: new BufferAttribute(vertices > 65535 ? new Uint32Array(corners) : new Uint16Array(corners), 1),
+    start,
+    count,
+    below: steps.map((step) => step * radius),
+    vertices,
+    shadow: 1,
+  };
+  joined.userData[LEVELS] = levels;
+}
+
 /** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
 const FAR_TOLERANCES = [0.01, 0.035, 0.12] as const;
 

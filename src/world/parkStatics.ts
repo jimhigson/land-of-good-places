@@ -181,7 +181,7 @@ export function batchParkStatics(world: World): BatchCount[] {
   world.coaster.group.traverse((node) => {
     if (node.name === 'cruiser-car') cars.push(node);
   });
-  for (const car of cars) counts.push(area(car, 'sky-cruiser-car', ONE_TILE));
+  for (const car of cars) counts.push(area(car, 'sky-cruiser-car', ONE_TILE, { keepLevels: true }));
   for (const cart of world.railRace.group.children) {
     if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
   }
