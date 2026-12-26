@@ -240,7 +240,7 @@ function groundRamp(): DataTexture {
  * How much of its colour a lamp, a bulb or a lit sign makes for itself: enough
  * to read as lit after dark, with the rest left for the shading to shape.
  */
-export const GLOW = 0.75;
+export const GLOW = 0.85;
 
 /**
  * A toon material that lights itself. three adds one `emissive` colour to a
