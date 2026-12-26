@@ -22,6 +22,7 @@ import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
+import { InstancePack, type InstanceRuns } from './instancePack';
 import { drawsNothing, ShadowJoin } from './shadowJoin';
 import type { World } from './World';
 
@@ -71,9 +72,11 @@ import type { World } from './World';
  * {@link GAP_TRIANGLES} hidden triangles between two is drawn rather than
  * split (a draw costs more than that many triangles). A mesh's runs are drawn
  * with `WEBGL_multi_draw` where the browser has it (iPhone Safari 15+, Chrome),
- * as one call per run where it does not; an instanced mesh's runs, one
- * instanced call each, starting from their own instance by moving the attribute
- * pointers along the buffer already on the card (WebGL 2 has no base instance).
+ * as one call per run where it does not. An instanced mesh's runs in the
+ * picture are packed into one a level of detail ({@link InstancePack}); in a
+ * shadow map they are one instanced call each, starting from their own instance
+ * by moving the attribute pointers along the buffer already on the card (WebGL 2
+ * has no base instance).
  * A square's verdict and a mesh's runs are kept until the camera moves.
  *
  * ## Levels of detail
@@ -501,7 +504,7 @@ abstract class Filed implements Drawn {
     for (let i = 0; i < this.cells.n * 6; i += 3) box.expandByPoint(boundScratch.set(b[i]!, b[i + 1]!, b[i + 2]!));
   }
   /** Gap allowed inside a run, in this record's units. */
-  abstract gap(): number;
+  abstract gap(view: View): number;
   /** Where cell `c` starts at a level, and how much of it there is: the same at every level unless the levels are separate stretches of index. */
   startAt(c: number, _level: number): number {
     return this.cells.start[c]!;
@@ -542,7 +545,7 @@ abstract class Filed implements Drawn {
     if (runs.stamp === view.stamp && runs.content === this.content) return runs;
     const t0 = performance.now();
     const cells = this.cells;
-    const gap = this.gap();
+    const gap = this.gap(view);
     const planes = view.planes;
     let n = 0;
     let end = 0;
@@ -850,14 +853,17 @@ class FiledInstances extends Filed {
   private matrixVersion = -1;
   private filedCount = -1;
   private trianglesEach = 1;
+  /** What is in the picture, for as long as that is more than one run. */
+  pack: InstancePack | null = null;
 
   constructor(mesh: InstancedMesh) {
     super(mesh);
     this.instances = mesh;
   }
 
-  gap(): number {
-    return Math.floor(GAP_TRIANGLES / this.trianglesEach);
+  /** In the picture its runs are packed, so nothing out of sight need be drawn to join two of them. */
+  gap(view: View): number {
+    return view.horizon ? 0 : Math.floor(GAP_TRIANGLES / this.trianglesEach);
   }
 
   override levels(): Levels | undefined {
@@ -945,6 +951,11 @@ class FiledInstances extends Filed {
     return range.start === 0 && range.count === Infinity;
   }
 
+  /** Whether its runs in the picture are packed: not one alone, nor something see-through with levels, which must keep its order. */
+  packs(runs: InstanceRuns, material: Material): boolean {
+    return runs.n > 1 && !(this.levels() && material.transparent);
+  }
+
   drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
     const mesh = this.instances;
     const total = mesh.count;
@@ -971,10 +982,13 @@ class FiledInstances extends Filed {
       }
       // Otherwise three sets up and draws nothing (a count of 0), and each run
       // is drawn from its own first instance by moving the instanced
-      // attributes' pointers along their buffers — then put back.
+      // attributes' pointers along their buffers — then put back. In the
+      // picture all the runs at one level are packed into one first.
       mesh.count = 0;
       cull.drawWhole(camera, scene, geometry, material, object, null);
-      cull.drawInstanceRuns(mesh, geometry, material, runs, levels);
+      const packs = camera === cull.mainCamera && this.packs(runs, material);
+      if (packs) (this.pack ??= new InstancePack()).lay(runs);
+      cull.drawInstanceRuns(mesh, geometry, material, packs ? this.pack!.runs : runs, levels, packs ? this.pack : null);
     } finally {
       mesh.count = total;
       geometry.index = index;
@@ -1786,14 +1800,14 @@ export class ItemCull {
     (this.original as RenderBufferDirect).call(this.renderer, camera, scene, geometry, material, object, group as never);
   }
 
-  /** Draws an instanced mesh's runs after three has set it up with a count of 0. */
-  drawInstanceRuns(mesh: InstancedMesh, geometry: BufferGeometry, material: Material, runs: Runs, levels: Levels | undefined): void {
+  /** Draws an instanced mesh's runs, or its `pack`'s, after three has set it up with a count of 0. */
+  drawInstanceRuns(mesh: InstancedMesh, geometry: BufferGeometry, material: Material, runs: InstanceRuns, levels: Levels | undefined, pack: InstancePack | null): void {
     const gl = this.gl!;
     const program = this.properties!.get(material).currentProgram;
     if (!program) return;
     const attributes = program.getAttributes();
     // The instanced attributes this program reads, and where.
-    const bound: { location: number; slots: number; size: number; buffer: WebGLBuffer | null; normalized: boolean }[] = [];
+    const bound: { location: number; slots: number; size: number; buffer: WebGLBuffer | null; packed: WebGLBuffer | null; normalized: boolean }[] = [];
     for (const name in attributes) {
       const a = attributes[name]!;
       if (a.location < 0) continue;
@@ -1806,6 +1820,7 @@ export class ItemCull {
         slots: a.locationSize,
         size: attribute.itemSize,
         buffer: gl.getVertexAttrib(a.location, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) as WebGLBuffer | null,
+        packed: pack ? pack.buffer(gl, attribute as InstancedBufferAttribute) : null,
         normalized: attribute.normalized,
       });
     }
@@ -1814,15 +1829,15 @@ export class ItemCull {
     const indexBytes = index ? (index.array as Uint16Array).BYTES_PER_ELEMENT : 0;
     const type = indexBytes === 4 ? gl.UNSIGNED_INT : indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE;
     const corners = index ? index.count : position.count;
-    const point = (first: number): void => {
+    const point = (first: number, packed: boolean): void => {
       for (const b of bound) {
-        gl.bindBuffer(GL_ARRAY_BUFFER, b.buffer);
+        gl.bindBuffer(GL_ARRAY_BUFFER, packed ? b.packed : b.buffer);
         const per = b.size / b.slots;
         for (let i = 0; i < b.slots; i += 1) gl.vertexAttribPointer(b.location + i, per, GL_FLOAT, b.normalized, b.size * 4, (first * b.size + per * i) * 4);
       }
     };
     for (let r = 0; r < runs.n; r += 1) {
-      point(runs.start[r]!);
+      point(runs.start[r]!, pack !== null);
       const level = runs.level[r]!;
       const first = levels ? levels.start[level]! : 0;
       const many = levels ? levels.count[level]! : corners;
@@ -1831,7 +1846,7 @@ export class ItemCull {
       this.info!.update(many, GL_TRIANGLES, runs.count[r]!);
     }
     // three believes they point at the start: put them back.
-    point(0);
+    point(0, false);
   }
 
   // --- the registry --------------------------------------------------------
@@ -2023,6 +2038,10 @@ export class ItemCull {
     this.last.cells -= record.cells.n;
     this.refileQueue.delete(record);
     this.instancedRecords.delete(record as FiledInstances);
+    if (record instanceof FiledInstances) {
+      record.pack?.dispose(this.gl);
+      record.pack = null;
+    }
     const hinge = this.hingeOfRecord.get(record);
     if (hinge) {
       hinge.records.delete(record);
@@ -2086,12 +2105,13 @@ export class ItemCull {
    *
    * `corners`: how many corners of its shape each draw takes, where the shape
    * has levels of detail (`core/detail.ts`) — one number for a whole draw, one
-   * for each run of instances.
+   * for each run of instances. `draws`: how many draws the runs of instances
+   * are, packed ({@link InstancePack}).
    */
   plannedDraw(object: Object3D):
     | { readonly kind: 'whole'; readonly corners?: number }
     | { readonly kind: 'none' }
-    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
+    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly draws?: number; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
     for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
@@ -2108,7 +2128,8 @@ export class ItemCull {
     if (record instanceof FiledInstances) {
       const levels = record.levels();
       const each = levels ? { corners: Array.from(runs.level.subarray(0, runs.n), (level) => levels.count[level]!) } : {};
-      return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
+      const draws = record.packs(runs, material) ? new Set(runs.level.subarray(0, runs.n)).size : runs.n;
+      return { kind: 'instances', draws, index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
     }
     return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
   }
