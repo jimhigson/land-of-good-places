@@ -111,6 +111,8 @@ function draw(rng: Rng, last: WeatherKind): WeatherKind {
 export class Weather {
   /** The weather now, eased. Read it live; never write it. */
   readonly mix: WeatherMix = { ...KINDS.clear };
+  /** Seconds of weather there have been, for all that falls, drifts or shimmers. It stops when the park is paused, as `elapsed` does not. */
+  time = 0;
 
   private readonly held: Held | null =
     weatherAsked(typeof location === 'undefined' ? '' : (location.search ?? '')) ?? (underTest() ? 'clear' : null);
@@ -127,6 +129,7 @@ export class Weather {
    * the park, so it may be changed at once.
    */
   update(dt: number, clock: number, quiet: number, unseen: boolean): void {
+    this.time += dt;
     if (this.held) {
       this.now = this.next = this.held;
       this.aim(0, 0, quiet);

@@ -759,7 +759,7 @@ export class World implements GameSystem {
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays());
-    this.dayNight.setWeather(this.weather.mix);
+    this.dayNight.setWeather(this.weather);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -1143,9 +1143,9 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
-      this.weatherShow.update(context.dt, context.elapsed, this.weather.mix, night, this.dayNight.spaceFactor);
+      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor);
       const { sunDirectionVector: sun, keyLight } = this.dayNight;
-      this.weatherShow.updateSunlit(context.dt, context.elapsed, this.weather.mix, sun, keyLight.color, context.playerPosition);
+      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, keyLight.color, context.playerPosition);
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);

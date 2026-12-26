@@ -11,7 +11,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../core/palette';
-import { BOW_COLOUR } from './bowColour';
+import { BOW_COLOUR, BOW_DROPS } from './bowColour';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
 
 /**
@@ -89,6 +90,8 @@ export interface SkyView {
   readonly right: Vector3;
   readonly up: Vector3;
   readonly forward: Vector3;
+  /** Where the eye is, from the middle of the planet, metres. */
+  readonly eye: Vector3;
   /** `tan` of half the vertical field of view. Zero when there is no such thing. */
   readonly tanHalfFovY: number;
   /**
@@ -104,6 +107,7 @@ export interface SkyView {
 const VIEW_RIGHT = new Vector3();
 const VIEW_UP = new Vector3();
 const VIEW_FORWARD = new Vector3();
+const VIEW_EYE = new Vector3();
 /** Scratch for {@link Sky.directionToScreen}. Same reason: no per-frame allocation. */
 const DIRECTION = new Vector3();
 
@@ -141,6 +145,7 @@ export function skyViewFor(
       right: VIEW_RIGHT.set(1, 0, 0),
       up: VIEW_UP.set(0, 1, 0),
       forward: VIEW_FORWARD.set(0, 0, 1),
+      eye: VIEW_EYE.set(0, GROUND_SPHERE_RADIUS, 0),
       tanHalfFovY: 0,
       perspective: false,
     };
@@ -152,11 +157,14 @@ export function skyViewFor(
   VIEW_RIGHT.normalize();
   VIEW_UP.normalize();
   VIEW_FORWARD.normalize().negate();
+  VIEW_EYE.setFromMatrixPosition(override.matrixWorld);
+  VIEW_EYE.y += GROUND_SPHERE_RADIUS;
   return {
     yaw: Math.atan2(VIEW_FORWARD.x, VIEW_FORWARD.z),
     right: VIEW_RIGHT,
     up: VIEW_UP,
     forward: VIEW_FORWARD,
+    eye: VIEW_EYE,
     tanHalfFovY: Math.tan((override.fov * DEG) / 2),
     perspective: true,
   };
@@ -219,6 +227,7 @@ const LEVEL_VIEW: SkyView = {
   right: new Vector3(1, 0, 0),
   up: new Vector3(0, 1, 0),
   forward: new Vector3(0, 0, 1),
+  eye: new Vector3(0, GROUND_SPHERE_RADIUS, 0),
   tanHalfFovY: 0,
   perspective: false,
 };
@@ -283,6 +292,12 @@ export class Sky {
         // flat-ok: only its first value: a direction to or from the sun, written every frame
         uAntiSun: { value: new Vector3(0, -1, 0) },
         uBow: { value: 0 },
+        uDropTime: { value: 0 },
+        // Straight up where the eye is; the height, in degrees, at which it sees the
+        // ground end; and how far over that the top of the bow is.
+        uEyeUp: { value: new Vector3() },
+        uBowFrom: { value: 0 },
+        uBowTall: { value: 40 },
         // Screen height (0 = bottom, 1 = top) treated as the horizon line. The
         // park's hill crest sits around 60% up the frame, so anchoring the
         // gradient here is what puts the sunset glow just above the treetops
@@ -324,6 +339,10 @@ export class Sky {
         uniform float uSpace;
         uniform vec3 uAntiSun;
         uniform float uBow;
+        uniform float uDropTime;
+        uniform vec3 uEyeUp;
+        uniform float uBowFrom;
+        uniform float uBowTall;
 
         // Cheap 2D hash for the star field.
         float hash(vec2 p) {
@@ -355,6 +374,7 @@ export class Sky {
         }
 
         ${BOW_COLOUR}
+        ${BOW_DROPS}
         void main() {
           vec2 ndc = vUv * 2.0 - 1.0;
           vec2 p = vec2(ndc.x * uAspect, ndc.y);
@@ -394,20 +414,32 @@ export class Sky {
           // Warm band hugging the horizon — this is what sells sunrise/sunset.
           colour = mix(colour, uHorizonColour, pow(1.0 - h, 2.0) * uHorizonStrength);
 
-          // The big rainbow, where a real one is: a ring 42 degrees round the
-          // point opposite the sun, red outside, and round it at 51 a faint
-          // second one the other way about. Twice as wide as a real one, so a
-          // child sees seven colours in it. The park is drawn over all of it.
+          // The big rainbow: a ring 42 degrees round the point opposite the
+          // sun, red outside, and round that a faint second one the other way
+          // about. Four times as wide as a real one, so a child sees seven
+          // colours in it (Jim). It is light on drifting rain, so it shows
+          // where there are drops (see BOW_DROPS), looked up by the way the
+          // ray points: it stays where it is in the sky as she looks about.
+          // The park is drawn over all of it.
           if (uBow > 0.001 && uPerspective > 0.5) {
             float off = degrees(acos(clamp(dot(ray, uAntiSun), -1.0, 1.0)));
-            float t = (off - 39.7) / 4.4;
-            float lies = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t);
-            colour = mix(colour, bowColour(t), lies * uBow * 0.72);
-            float t2 = (off - 49.4) / 5.0;
-            float lies2 = smoothstep(0.0, 0.3, t2) * smoothstep(1.0, 0.7, t2);
-            colour = mix(colour, bowColour(1.0 - t2), lies2 * uBow * 0.2);
+            // Whole at its top, melting away towards the ground.
+            float high = degrees(asin(clamp(dot(ray, uEyeUp), -1.0, 1.0))) - uBowFrom;
+            float melts = smoothstep(0.02, 0.8, high / uBowTall);
+            if (off > 36.0 && off < 63.0 && melts > 0.0) {
+              float drops = bowDrops(ray * 3.6, uDropTime);
+              float shows = bowShows(drops, uBow) * melts;
+              // Thick rain spreads it a little; its middle never moves.
+              float wide = 8.2 + 1.6 * drops;
+              float t = (off - 41.9) / wide + 0.5;
+              float lies = smoothstep(0.0, 0.22, t) * smoothstep(1.0, 0.78, t);
+              colour = mix(colour, bowColour(t), lies * shows * 0.9);
+              float t2 = (off - 56.6) / (wide * 1.14) + 0.5;
+              float lies2 = smoothstep(0.0, 0.3, t2) * smoothstep(1.0, 0.7, t2);
+              colour = mix(colour, bowColour(1.0 - t2), lies2 * shows * 0.24);
+            }
             // The sky inside it is a little brighter.
-            colour += vec3(0.05) * uBow * smoothstep(41.0, 24.0, off);
+            colour += vec3(0.05) * uBow * melts * smoothstep(41.0, 24.0, off);
           }
 
           // Stars: one candidate per cell of a coarse grid, jittered within it.
@@ -524,6 +556,15 @@ export class Sky {
     (uniforms.uViewForward as { value: Vector3 }).value.copy(view.forward);
     (uniforms.uTanHalfFovY as { value: number }).value = view.tanHalfFovY;
     (uniforms.uTanHalfFovX as { value: number }).value = view.tanHalfFovY * this.aspect;
+
+    // The bow's feet melt where the ground is seen to end, which on a planet
+    // this small is well under the level, and further under it from a ride.
+    const up = (uniforms.uEyeUp as { value: Vector3 }).value.copy(view.eye).normalize();
+    const from = -Math.acos(clamp(GROUND_SPHERE_RADIUS / view.eye.length(), -1, 1)) / DEG;
+    const antiSun = (uniforms.uAntiSun as { value: Vector3 }).value;
+    (uniforms.uBowFrom as { value: number }).value = from;
+    // Of a low bow, too, the top is whole.
+    (uniforms.uBowTall as { value: number }).value = Math.max(6, Math.asin(clamp(antiSun.dot(up), -1, 1)) / DEG + 42 - from);
 
     // Look up and the horizon slides down the frame. Without this the stars
     // would move correctly while the gradient and the horizon band stayed

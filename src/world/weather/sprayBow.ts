@@ -1,5 +1,5 @@
 import { Group, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
-import { BOW_COLOUR } from '../bowColour';
+import { BOW_COLOUR, BOW_DROPS } from '../bowColour';
 import { CULLS_ITSELF } from '../cullSquares';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
 
@@ -51,14 +51,14 @@ const FRAGMENT = /* glsl */ `
   varying vec2 vAt;
   varying float vSunny;
   ${BOW_COLOUR}
+  ${BOW_DROPS}
 
   void main() {
     float t = (length(vAt) - 0.72) / 0.27;
     float lies = smoothstep(0.0, 0.25, t) * smoothstep(1.0, 0.75, t);
-    // Drops drift through it: some of it is always a little fainter.
-    float along = atan(vAt.y, vAt.x);
-    float drift = 0.72 + 0.28 * sin(along * 5.0 + uTime * 0.9) * sin(along * 3.0 - uTime * 0.6);
-    float alpha = lies * smoothstep(0.02, 0.35, vAt.y) * drift * uAmount * vSunny * 0.55;
+    // Light on drops, as the big one is.
+    float shows = bowShows(bowDrops(vec3(vAt * 1.9, 3.0), uTime * 1.6), uAmount * vSunny);
+    float alpha = lies * smoothstep(0.02, 0.45, vAt.y) * shows * 0.7;
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(bowColour(t), alpha);
     #include <tonemapping_fragment>

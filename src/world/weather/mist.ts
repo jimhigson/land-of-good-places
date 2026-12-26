@@ -27,6 +27,7 @@ import {
 import { Rng } from '../../core/mathUtils';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { CULLS_ITSELF } from '../cullSquares';
+import { WIND_ALONG } from '../bowColour';
 
 /**
  * **Mist lying on the ground, and rays of sun through the air**, laid over the
@@ -115,7 +116,7 @@ const FLOW_FRAGMENT = /* glsl */ `
     vec2 speed = was.xy + uDt * 0.35 * (l.xy + r.xy + d.xy + u.xy - 4.0 * c.xy) - 0.34 * vec2(dx.z, dy.z);
 
     // A light wind that wanders, and eddies set going at the size of a bank.
-    vec2 wind = 2.2 * vec2(1.0, 0.45);
+    vec2 wind = 2.2 * ${WIND_ALONG};
     vec2 stir = texture2D(uNoise, vUv * 2.0 + vec2(uTime * 0.006, -uTime * 0.004)).rg - 0.5;
     speed += uDt * (0.25 * (wind - speed) + 4.0 * vec2(-stir.y, stir.x));
 

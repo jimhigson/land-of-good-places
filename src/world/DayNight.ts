@@ -637,10 +637,12 @@ export class DayNight implements GameSystem {
   private showLook: Readonly<ShowLook> | null = null;
 
   /** The weather (`weather/weather.ts`), read live every frame: the sky, the lights, the shadows and the haze all follow it. */
-  setWeather(mix: Readonly<WeatherMix>): void {
-    this.weather = mix;
+  setWeather(weather: { readonly mix: Readonly<WeatherMix>; readonly time: number }): void {
+    this.weather = weather.mix;
+    this.weatherClock = weather;
   }
 
+  private weatherClock: { readonly time: number } = { time: 0 };
   private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 };
 
   /**
@@ -1164,6 +1166,7 @@ export class DayNight implements GameSystem {
     this.sky.setSpace(this.spaceFactorValue);
     // The big rainbow, while there is sun on wet ground and the sun is up.
     (uniforms.uAntiSun as { value: Vector3 }).value.copy(sunDirection).negate();
+    (uniforms.uDropTime as { value: number }).value = this.weatherClock.time;
     (uniforms.uBow as { value: number }).value =
       sunOnWet(this.weather) * (1 - this.spaceFactorValue) * smoothstep(-0.02, 0.12, sunDirection.y);
 
