@@ -8255,8 +8255,9 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
     const approaches: string[] = [];
     const missed: string[] = [];
     let skipped = 0;
-    for (let k = 0; k < 16; k += 1) {
-      const angle = (k / 16) * 2 * Math.PI;
+    const bearings = 32;
+    for (let k = 0; k < bearings; k += 1) {
+      const angle = (k / bearings) * 2 * Math.PI;
       // The farthest clear start on this bearing, from startOut in towards the nest.
       let from: LocalPoint | null = null;
       for (let out = startOut; out >= 1.6 && !from; out -= 0.2) {
@@ -8276,13 +8277,13 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
       for (let i = 0; i < 10; i += 1) child.step();
       const at = child.room();
       const off = Math.hypot(at.x - nest.x, at.z - nest.z);
-      const label = `${Math.round((k * 360) / 16)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
+      const label = `${Math.round((k * 360) / bearings)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
       approaches.push(label);
       if (!sayHiUp() || !den.metThisVisit) missed.push(`${label}: chip ${sayHiUp() ? 'up' : 'NOT up'}, met ${den.metThisVisit}`);
     }
     say(
       approaches.length >= 5 && missed.length === 0,
-      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
+      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner, the long book beside it; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
         `"Say hi!" up and the dragon met at ${approaches.length - missed.length} of them${missed.length ? ` — NOT at ${missed.join('; ')}` : ''}`,
     );
     child.stand(LIBRARY_DRAGON_STAND.x, LIBRARY_DRAGON_STAND.z, LIBRARY_DRAGON_STAND.facing);
