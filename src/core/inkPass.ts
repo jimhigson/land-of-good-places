@@ -224,10 +224,16 @@ export class InkPass {
     return material;
   }
 
-  dispose(): void {
+  /** Lets the hidden picture and the scene go, and keeps the shaders: for a pass that draws a picture now and then. */
+  rest(): void {
     this.root.removeFromParent();
     this.target?.depthTexture?.dispose();
     this.target?.dispose();
+    this.target = null;
+  }
+
+  dispose(): void {
+    this.rest();
     for (const material of this.hidden.values()) material.dispose();
     this.composite.dispose();
     this.lines.geometry.dispose();

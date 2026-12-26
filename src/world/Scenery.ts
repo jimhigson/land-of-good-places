@@ -740,16 +740,7 @@ const heartInstance = new Matrix4();
  * drawing; a bush is the one open-park solid that is only part of one.
  */
 function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedMesh; readonly row: number }[], top: number): Collider | null {
-  const points: number[] = [];
-  const keep = (p: Vector3): void => {
-    points.push(p.x, p.y, p.z);
-  };
-  const cross = (p: Vector3, q: Vector3, rp: number, rq: number): void => {
-    if (rp <= top === rq <= top) return;
-    const t = (top - rp) / (rq - rp);
-    // flat-ok: a point part way along a 3-D edge, cut at a planet radius
-    points.push(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
-  };
+  heartLength = 0;
   for (const { mesh, row } of blobs) {
     mesh.updateWorldMatrix(true, false);
     mesh.getMatrixAt(row, heartInstance);
@@ -758,19 +749,45 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
     const index = mesh.geometry.getIndex();
     const count = index ? index.count : position.count;
     for (let i = 0; i + 2 < count; i += 3) {
-      const corners = [heartA, heartB, heartC] as const;
-      corners.forEach((corner, k) => corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(heartMatrix));
-      const radii = corners.map((corner) => planetRadiusAt(corner.x, corner.y, corner.z));
-      corners.forEach((corner, k) => {
-        if (radii[k]! <= top) keep(corner);
-        const next = (k + 1) % 3;
-        cross(corner, corners[next]!, radii[k]!, radii[next]!);
-      });
+      heartA.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(heartMatrix);
+      heartB.fromBufferAttribute(position, index ? index.getX(i + 1) : i + 1).applyMatrix4(heartMatrix);
+      heartC.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(heartMatrix);
+      const ra = planetRadiusAt(heartA.x, heartA.y, heartA.z);
+      const rb = planetRadiusAt(heartB.x, heartB.y, heartB.z);
+      const rc = planetRadiusAt(heartC.x, heartC.y, heartC.z);
+      heartEdge(heartA, heartB, ra, rb, top);
+      heartEdge(heartB, heartC, rb, rc, top);
+      heartEdge(heartC, heartA, rc, ra, top);
     }
   }
-  if (points.length < 12) return null;
-  const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
+  if (heartLength < 12) return null;
+  const desc = physics.R.ColliderDesc.convexHull(heartPoints.slice(0, heartLength));
   return desc ? physics.addStatic(desc, 'bush', { drawn: blobs.map(({ mesh, row }) => ({ object: mesh, instance: row })) }) : null;
+}
+
+/** The points of the bush being read by {@link bushHeart}: one buffer for every bush. */
+let heartPoints = new Float32Array(4096);
+let heartLength = 0;
+
+function heartPoint(x: number, y: number, z: number): void {
+  if (heartLength + 3 > heartPoints.length) {
+    const longer = new Float32Array(heartPoints.length * 2);
+    longer.set(heartPoints);
+    heartPoints = longer;
+  }
+  heartPoints[heartLength] = x;
+  heartPoints[heartLength + 1] = y;
+  heartPoints[heartLength + 2] = z;
+  heartLength += 3;
+}
+
+/** The edge from `p` to `q`, at `rp` and `rq` from the planet's centre: `p` if it is under `top`, and where the edge crosses it. */
+function heartEdge(p: Vector3, q: Vector3, rp: number, rq: number, top: number): void {
+  if (rp <= top) heartPoint(p.x, p.y, p.z);
+  if (rp <= top === rq <= top) return;
+  const t = (top - rp) / (rq - rp);
+  // flat-ok: a point part way along a 3-D edge, cut at a planet radius
+  heartPoint(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
 }
 
 /**

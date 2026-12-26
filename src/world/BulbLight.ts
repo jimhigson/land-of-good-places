@@ -241,6 +241,13 @@ export class BulbLight {
     bulbLight.now.y = this.casting.length;
   }
 
+  /** While she is indoors: the park is not drawn, so none of this may be either. {@link update} brings it back. */
+  rest(): void {
+    this.night = 0;
+    this.casting.length = 0;
+    bulbLight.now.y = 0;
+  }
+
   /** The nearest sources to her for how far each reaches, so a lamp comes before a bulb as near: nearest first, each keeping its own light while it is among them. */
   private findNearest(player: Vector3): void {
     const { nearest, distance, sources } = this;
