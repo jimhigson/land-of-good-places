@@ -31,6 +31,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   },
   light: {
     'art/effects/spritePuffs.ts': 1,
+    'art/models/balloonBurner.ts': 1,
     'minigames/ferrisWheel/space.ts': 1,
     'minigames/spookyHouse/room.ts': 1,
     'minigames/waterFight/rainbow.ts': 1,

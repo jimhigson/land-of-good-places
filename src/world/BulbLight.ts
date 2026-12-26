@@ -72,6 +72,8 @@ export class BulbLight {
   private readonly nearest = new Int32Array(BULB_SHADOWS + 1);
   private readonly distance = new Float64Array(BULB_SHADOWS + 1);
   private night = 0;
+  /** How strong the balloon's flame shines now (`balloon/BurnerFire.ts`); where it is goes straight into {@link bulbLight}. */
+  flame = 0;
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
@@ -167,6 +169,7 @@ export class BulbLight {
       own(lights, scene, camera);
       if (scene !== park || lights === this.casting) return;
       bulbLight.now.x = this.night;
+      bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
       // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
       if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) shadows.render(this.casting, scene, camera);
     };
@@ -175,6 +178,7 @@ export class BulbLight {
     park.onAfterRender = (...drawn): void => {
       after(...drawn);
       bulbLight.now.x = 0;
+      bulbLight.flame.w = 0;
     };
   }
 
