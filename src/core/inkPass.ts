@@ -124,6 +124,11 @@ export class InkPass {
         const own = mesh.material;
         mesh.material = hidden;
         try { compile([mesh]); } finally { mesh.material = own; }
+        // three leaves a compiled material unmarked until it is first drawn, and
+        // then looks its shader up again, by the number of lamps lit among the
+        // rest: one first drawn after dark was made anew, in play. This one is
+        // the same under any lamps, so it is marked as looked up now.
+        (renderer.properties.get(hidden) as { __version?: number }).__version = hidden.version;
       }
     } finally {
       renderer.setRenderTarget(before);
@@ -219,10 +224,16 @@ export class InkPass {
     return material;
   }
 
-  dispose(): void {
+  /** Lets the hidden picture and the scene go, and keeps the shaders: for a pass that draws a picture now and then. */
+  rest(): void {
     this.root.removeFromParent();
     this.target?.depthTexture?.dispose();
     this.target?.dispose();
+    this.target = null;
+  }
+
+  dispose(): void {
+    this.rest();
     for (const material of this.hidden.values()) material.dispose();
     this.composite.dispose();
     this.lines.geometry.dispose();

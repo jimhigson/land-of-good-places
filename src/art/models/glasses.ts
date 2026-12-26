@@ -1,21 +1,18 @@
 import { modelPart } from '../../core/modelFile';
 import {
-  BackSide,
   CanvasTexture,
   Color,
   DoubleSide,
   Group,
   Mesh,
-  MeshBasicMaterial,
   NoColorSpace,
-  type BufferGeometry,
   type MeshToonMaterial,
 } from 'three';
 import glassesUrl from '../assets/glasses.glb?later&url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { expandQuantizedPart, glbCanvasTexture, readGlbParts, type GlbPart } from '../style/glb';
-import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
+import { markShared, solid, toonMaterial } from '../style/materials';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import {
@@ -25,7 +22,6 @@ import {
   type GlassesKind,
   type GlassesLensColour,
 } from '../../state/types';
-import { notToon } from '../style/notToon';
 
 /**
  * **Her glasses** — sunglasses, star glasses and heart glasses, modelled in
@@ -119,14 +115,6 @@ export const GLASSES_LENS_SWATCHES: Readonly<Record<GlassesLensColour, LensSwatc
   clear: { colour: PALETTE.glassTint, opacity: 0.22, label: 'Clear' },
 };
 
-/**
- * Ink outline round the frame, in metres (ART_DIRECTION §2: 0.016–0.022 on the
- * kid and props). Under that range on purpose: a rim is only a few
- * centimetres wide, and a heavier line swallows it. Exported for the review
- * renders (`art/blend/glasses_render.py`), which draw the same line.
- */
-export const GLASSES_FRAME_INK = 0.012;
-
 /** The glint's emissive strength: enough to read as a white streak on the darkest tint. */
 const GLINT_EMISSIVE = ART.cream;
 
@@ -137,7 +125,6 @@ const GLINT_EMISSIVE = ART.cream;
 export const GLASSES_GLB = modelPart('the glasses', glassesUrl);
 
 let readParts: Map<string, GlbPart> | null = null;
-const hulls = new Map<string, BufferGeometry>();
 
 /** The model's nodes, read the first time anything asks once the chunk is here; `null` before. */
 function glassesParts(): Map<string, GlbPart> | null {
@@ -168,16 +155,6 @@ function part(name: string): GlbPart {
   const found = parts?.get(name);
   if (!found) throw new Error(`glasses: no node '${name}' (has the chunk loaded?)`);
   return found;
-}
-
-/** The frame's ink hull, made once per kind and shared. */
-function hullOf(kind: GlassesKind): BufferGeometry {
-  let hull = hulls.get(kind);
-  if (!hull) {
-    hull = markShared(outlineGeometry(part(`${kind}.frame`).geometry, GLASSES_FRAME_INK));
-    hulls.set(kind, hull);
-  }
-  return hull;
 }
 
 let glint: CanvasTexture | null = null;
@@ -227,18 +204,6 @@ function lensGlint(): { emissive: CanvasTexture; alpha: CanvasTexture } | null {
   return { emissive: glint, alpha: glintAlpha };
 }
 
-const inks = new Map<number, MeshBasicMaterial>();
-
-/** The frame's ink: `addOutline`'s back-faced darker shade of its own colour, shared per colour. */
-function inkMaterial(colour: number): MeshBasicMaterial {
-  let material = inks.get(colour);
-  if (!material) {
-    material = markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(colour), side: BackSide })));
-    inks.set(colour, material);
-  }
-  return material;
-}
-
 /** The see-through lens material for one tint. */
 function lensMaterial(swatch: LensSwatch): MeshToonMaterial {
   const maps = lensGlint();
@@ -262,12 +227,6 @@ function lensMaterial(swatch: LensSwatch): MeshToonMaterial {
 function dress(fit: Group, kind: GlassesKind, frame: FrameSwatch, lens: LensSwatch): void {
   const frameMesh = solid(new Mesh(part(`${kind}.frame`).geometry, toonMaterial(frame.colour)));
   frameMesh.name = `glasses.${kind}.frame`;
-  const ink = new Mesh(hullOf(kind), inkMaterial(frame.colour));
-  ink.name = `glasses.${kind}.ink`;
-  ink.castShadow = false;
-  ink.receiveShadow = false;
-  ink.renderOrder = -1;
-  frameMesh.add(ink);
 
   const lensMesh = new Mesh(part(`${kind}.lens`).geometry, lensMaterial(lens));
   lensMesh.name = `glasses.${kind}.lens`;
