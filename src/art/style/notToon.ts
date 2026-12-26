@@ -10,8 +10,9 @@ import type { Material } from 'three';
  * every file that makes one: a new one goes red there until it is asked for.
  */
 export const NOT_TOON = {
-  sky: 'the sky and what is in it: the dome, a rainbow, a planet’s haze',
-  light: 'light itself, with no surface: the glow round a lamp, a pool of light on the ground, a sunbeam, a firefly',
+  /** Approved: Jim, 26 December 2026, *"yes the sky is a known exception and fine."* The rest are his to rule on. */
+  sky: 'the sky, with its sun, moon and stars',
+  light: 'light itself, with no surface: the glow round a lamp, a pool of light on the ground, a sunbeam, a firefly, a rainbow, a planet’s haze',
   spark: 'sparks, sparkles, fireworks and snowflakes in the air',
   picture: 'a flat drawing turned to face the camera: labels, speech bubbles, music notes, a droplet, the finished picture on the telly',
   marker: 'a sign from the game, not a thing in the park: the rainbow highlight, a tap marker, the ring round who you aim at',

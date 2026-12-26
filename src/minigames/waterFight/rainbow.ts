@@ -135,7 +135,7 @@ export function createRainbow(): Rainbow {
   }
   geometry.setAttribute('color', new BufferAttribute(colours, 3));
 
-  const material = notToon('sky', new MeshBasicMaterial({
+  const material = notToon('light', new MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 0,

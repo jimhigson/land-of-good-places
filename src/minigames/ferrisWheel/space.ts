@@ -178,7 +178,7 @@ export function createSpaceShow(): SpaceShow {
   const halo = decal(
     new Mesh(
       new SphereGeometry(EARTH_RADIUS * 1.045, 40, 28),
-      notToon('sky', new MeshBasicMaterial({
+      notToon('light', new MeshBasicMaterial({
         color: PALETTE.skyDayBottom,
         transparent: true,
         opacity: 0.3,
