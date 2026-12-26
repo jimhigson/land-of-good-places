@@ -1489,6 +1489,306 @@ kbd {
   pointer-events: auto;
 }
 
+/* The planetarium's show (`world/planetarium/showHud.ts`): its words and
+   buttons along the bottom, clear of the stars above them. */
+.star-show {
+  position: absolute;
+  inset: 0;
+  /* Over the put-away Hop button, which still takes a tap (and the HUD's own, 6). */
+  z-index: 7;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.star-show[data-show='true'] {
+  visibility: visible;
+  opacity: 1;
+}
+
+.star-show[data-show='true'] button {
+  pointer-events: auto;
+}
+
+.star-show-card {
+  width: min(34rem, 100%);
+  padding: 0.75rem 1.25rem;
+  border-radius: 1.5rem;
+  background: rgba(18, 26, 61, 0.86);
+  color: #fff;
+  text-align: center;
+}
+
+.star-show-card h2 {
+  margin: 0;
+  color: #ffe58a;
+  font-size: var(--lgp-text-lg);
+}
+
+.star-show-card p {
+  margin: 0.25rem 0 0.625rem;
+  font-size: var(--lgp-text-md);
+}
+
+.star-show-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.star-show-btn {
+  appearance: none;
+  cursor: pointer;
+  min-width: 6.5rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 0.1875rem solid #fff;
+  background: var(--lgp-cream);
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+  transition: transform 90ms ease, box-shadow 90ms ease;
+  color: var(--lgp-ink);
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+}
+
+.star-show-btn:active {
+  transform: translateY(0.25rem) scale(0.96);
+  box-shadow: 0 0.0625rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.star-show-btn--next {
+  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 150%);
+}
+
+.star-show-btn:disabled {
+  opacity: 0.4;
+}
+
+/* A phone on its side has no height to spare: the words stand at the left. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .star-show {
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 0 0 calc(1rem + env(safe-area-inset-left));
+  }
+
+  .star-show-card {
+    width: 38%;
+    padding: 0.75rem;
+  }
+
+  .star-show-btn {
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+/* Whose sky (`world/planetarium/whereFrom.ts`): asked over the dark dome. */
+.star-from {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  /* Clear of the close button: below it, or on a phone on its side, beside it. */
+  padding: calc(4.25rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) calc(0.75rem + env(safe-area-inset-left));
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.star-from[data-show='true'] {
+  visibility: visible;
+  opacity: 1;
+}
+
+.star-from-panel {
+  display: none;
+  max-width: 46rem;
+  max-height: 100%;
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 1rem 1.25rem 1.25rem;
+  border-radius: 1.5rem;
+  background: rgba(18, 26, 61, 0.86);
+  color: #fff;
+  text-align: center;
+}
+
+.star-from[data-asking='where'] [data-asks='where'],
+.star-from[data-asking='finding'] [data-asks='finding'],
+.star-from[data-asking='places'] [data-asks='places'] {
+  display: block;
+}
+
+.star-from-panel h2 {
+  margin: 0 0 0.875rem;
+  color: #ffe58a;
+  font-size: var(--lgp-text-lg);
+}
+
+.star-from-panel p {
+  margin: 0;
+  font-size: var(--lgp-text-md);
+}
+
+.star-from-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.875rem;
+}
+
+.star-show-btn.star-from-big,
+.star-show-btn.star-from-place {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 1.25rem;
+  padding: 0.625rem 0.5rem;
+  line-height: 1.1;
+}
+
+.star-show-btn.star-from-big {
+  width: 10rem;
+  min-height: 9rem;
+}
+
+.star-show-btn.star-from-place {
+  min-width: 0;
+  width: 7rem;
+}
+
+.star-from-picture {
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.star-from-big .star-from-picture {
+  font-size: 4.5rem;
+}
+
+/* All eleven on every screen with no scrolling, the last row in the middle: six and five, or upright three rows of three and two. */
+[data-asks='places'] .star-from-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 3.25rem));
+}
+
+.star-show-btn.star-from-place {
+  grid-column: span 2;
+}
+
+.star-show-btn.star-from-place:nth-child(7) {
+  grid-column: 2 / span 2;
+}
+
+@media (orientation: portrait) {
+  .star-from-panel {
+    padding: min(1rem, 1.4vh) 1rem min(1.25rem, 1.6vh);
+  }
+
+  .star-from-panel h2 {
+    margin-bottom: min(0.875rem, 1.2vh);
+  }
+
+  .star-from-row {
+    gap: min(0.875rem, 1.1vh);
+  }
+
+  [data-asks='places'] .star-from-row {
+    grid-template-columns: repeat(6, minmax(0, 4rem));
+  }
+
+  .star-show-btn.star-from-place:nth-child(7) {
+    grid-column: span 2;
+  }
+
+  .star-show-btn.star-from-place:nth-child(10) {
+    grid-column: 2 / span 2;
+  }
+
+  .star-show-btn.star-from-place {
+    width: auto;
+    gap: min(0.375rem, 0.4vh);
+    padding: min(0.625rem, 0.7vh) 0.25rem;
+    font-size: min(var(--lgp-text-md), 2.6vh, 4.3vw);
+  }
+
+  .star-from-place .star-from-picture {
+    font-size: min(3.5rem, 6vh);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 30rem) {
+  .star-from {
+    padding: calc(0.5rem + env(safe-area-inset-top)) calc(4.25rem + env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) calc(4.25rem + env(safe-area-inset-left));
+  }
+
+  .star-from-panel {
+    padding: 0.5rem 0.875rem 0.75rem;
+  }
+
+  .star-from-panel h2 {
+    margin-bottom: 0.375rem;
+  }
+
+  .star-from-row {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+
+  .star-show-btn.star-from-big {
+    width: min(10rem, 29vw);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .star-show-btn.star-from-place {
+    width: auto;
+    padding: 0.375rem 0.125rem;
+    font-size: min(var(--lgp-text-md), 2.1vw);
+  }
+
+  .star-from-place .star-from-picture {
+    font-size: min(3rem, 12vh);
+  }
+}
+
+/* A small phone on its side: six across want the room to the left of the panel too. */
+@media (orientation: landscape) and (max-height: 30rem) and (max-width: 42rem) {
+  .star-from[data-asking='places'] {
+    padding-left: calc(0.5rem + env(safe-area-inset-left));
+  }
+
+  [data-asks='places'].star-from-panel {
+    padding-inline: 0.5rem;
+  }
+
+  [data-asks='places'] .star-from-row {
+    column-gap: 0.25rem;
+  }
+
+  .star-show-btn.star-from-place {
+    font-size: 2.4vw;
+  }
+}
+
+.star-show-close {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  right: calc(1rem + env(safe-area-inset-right));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shop-card,
   .surprise-egg,
@@ -3319,6 +3619,34 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   font-size: var(--lgp-text-lg);
   background: rgba(255, 255, 255, 0.92);
   box-shadow: var(--lgp-shadow);
+}
+
+/* North on the map: a letter on a disc, and a point turned to `--north`. */
+.parkmap-compass {
+  position: absolute;
+  z-index: 1;
+  top: calc(1.25rem + env(safe-area-inset-top));
+  left: calc(1.25rem + env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--lgp-shadow);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.parkmap-compass::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem;
+  background: var(--lgp-pink-deep);
+  clip-path: polygon(50% 0, calc(50% + 0.5rem) 0.75rem, calc(50% - 0.5rem) 0.75rem);
+  transform: rotate(var(--north));
 }
 
 /* Portrait: the map's top edge is the middle of the screen, so the notch is
@@ -6048,6 +6376,129 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 .book-close:active,
 .book-turn:active .book-turn-arrow {
   transform: translateY(0.125rem);
+}
+
+/* The dragon's long book: its chapters button, the ✕'s mirror image, and the
+   chapters page, a card with one row to a chapter (`LongBookContents.ts`). */
+.book-contents-open {
+  appearance: none;
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: calc(0.75rem + env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 0.25rem solid #fff;
+  background: var(--lgp-cream);
+  box-shadow: var(--lgp-shadow);
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.book-reader:not([data-long='true']) .book-contents-open {
+  display: none;
+}
+
+.book-contents {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(74, 58, 82, 0.4);
+}
+
+.book-contents[hidden] {
+  display: none;
+}
+
+.book-contents-card {
+  display: flex;
+  flex-direction: column;
+  width: min(27.5rem, 94vw);
+  max-height: 92vh;
+  max-height: 92dvh;
+  border: 0.375rem solid #fff;
+  border-radius: 1.625rem;
+  background: var(--lgp-cream);
+  color: var(--lgp-ink);
+  overflow: hidden;
+}
+
+.book-contents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.625rem 0.25rem 1.1rem;
+}
+
+.book-contents-head h2 {
+  margin: 0;
+  font-size: var(--lgp-text-lg);
+}
+
+.book-contents-shut {
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 0.1875rem solid #fff;
+  border-radius: 999px;
+  background: var(--lgp-pink);
+  color: var(--lgp-ink);
+  font: inherit;
+  font-weight: 800;
+}
+
+.book-contents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem 0.75rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.book-contents-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.35rem 0.75rem;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
+  border-radius: 1.125rem;
+  background: #fff;
+  color: var(--lgp-ink);
+  font: inherit;
+  text-align: left;
+}
+
+.book-contents-row strong {
+  min-width: 1.6rem;
+}
+
+.book-contents-row[aria-current='true'],
+.book-contents-bookmark {
+  background: #fff3b8;
+}
+
+.book-contents-bookmark {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.book-contents-words {
+  flex: 1;
+}
+
+.book-contents-bookmark .book-contents-words {
+  display: none;
+}
+
+.book-contents-mark {
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
 /* A chapter book on a screen too short for its paragraphs — a phone held on

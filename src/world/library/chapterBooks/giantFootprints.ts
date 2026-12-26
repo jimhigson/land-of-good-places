@@ -32,7 +32,7 @@ export const giantFootprints: LibraryBook = {
   id: 'giantFootprints',
   kind: 'chapter',
   title: 'The Giant Footprints',
-  hint: "Follow big feet to the big readers' shelf.",
+  hint: "Follow big feet to the older readers' room.",
   cover: 'leafBlue',
   titlePicture: {
     cast: [

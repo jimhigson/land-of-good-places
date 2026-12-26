@@ -214,6 +214,8 @@ export const OWN = {
   binBack: { colour: PALETTE.woodDark },
   rugField: { colour: PALETTE.markerPink },
   rugBorder: { colour: PALETTE.flowerYellow },
+  olderRugField: { colour: PALETTE.spookyPurpleLight },
+  olderRugBorder: { colour: PALETTE.markerLemon },
   // The doormat inside the way out: daylight cream edged in sky blue, the
   // lightest thing on the dim floor, so the door reads from across the room.
   doormatField: { colour: ART.cream, lift: 0.35 },

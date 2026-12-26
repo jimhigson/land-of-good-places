@@ -117,7 +117,7 @@ const NIGHT_FOG_COLOUR = 0x1a2145;
 /** {@link NIGHT_FOG_COLOUR} as a Color, so the per-frame blend allocates nothing. */
 const NIGHT_FOG = new Color(NIGHT_FOG_COLOUR);
 
-const SKY_KEYS: readonly SkyKey[] = [
+export const SKY_KEYS: readonly SkyKey[] = [
   {
     t: 0.0, // deep night
     top: PALETTE.skyNightTop,
@@ -142,16 +142,29 @@ const SKY_KEYS: readonly SkyKey[] = [
   },
   {
     t: 0.21, // first light
-    top: PALETTE.skyDawnTop,
-    bottom: PALETTE.skyDawnBottom,
-    horizon: 0xffb98a,
+    top: 0x737ccc,
+    bottom: 0xf4bcd8,
+    horizon: 0xffabc4,
     horizonStrength: 0.75,
-    sun: 0xffb98a,
+    sun: 0xffb0bc,
     sunIntensity: 0.9,
-    ambientSky: 0xbfc6ec,
-    ambientGround: 0x8d8090,
-    ambientIntensity: 0.7,
-    fog: 0xf2c3ad,
+    ambientSky: 0xccbeee,
+    ambientGround: 0x988496,
+    ambientIntensity: 0.72,
+    fog: 0xecb4cc,
+  },
+  {
+    t: 0.262, // sunrise: pink, on the ground and in the haze as in the sky
+    top: 0x8fa2ea,
+    bottom: 0xffcade,
+    horizon: 0xffb0c6,
+    horizonStrength: 0.7,
+    sun: 0xffb2bc,
+    sunIntensity: 3.2,
+    ambientSky: 0xf0d0f2,
+    ambientGround: 0xd6b0c0,
+    ambientIntensity: 1.06,
+    fog: 0xfac6d8,
   },
   {
     t: 0.31, // morning
@@ -340,8 +353,12 @@ const MOON_FILL_BOOST = 1.7;
 const NIGHT_LIGHT = 0.5;
 const DARK_BELOW = -0.28;
 
+/** How high the sun or the moon stands (the sine of it) when its shadow first shows, and when it is all there. */
+const SHADOW_GONE = 0.01;
+const SHADOW_FULL = 0.1;
+
 /**
- * **What the weather does to the sun's shadows**: how wide they are blurred, in
+ * **What the weather does to the shadows**: how wide they are blurred, in
  * texels of the shadow map, and how dark they are. Numbers the blur and the
  * light already take, so no weather needs a shader or a buffer of its own.
  */
@@ -416,27 +433,17 @@ export class DayNight implements GameSystem {
   readonly name = 'dayNight';
 
   /**
-   * The sun. Casts the park's shadows, and **only ever shines by day** — it
-   * used to be flipped round to the far side of the sky and dimmed to serve
-   * as the moon as well, which meant a light of intensity ≈ 1.1 teleporting
-   * 180° across the park the instant the sun touched the horizon, swinging
-   * every shadow with it. It now simply fades out at the horizon and
-   * {@link moonLight} fades in.
+   * Whichever of the sun and the moon is up, and it casts the park's shadows:
+   * one shadow map serves them both. They change places with {@link otherLight}
+   * as they pass each other at the horizon, where each gives half its light and
+   * the shadow has faded to nothing. Before July 2026 this light alone was
+   * flipped across the sky at full strength, and every shadow swung with it.
    */
   readonly keyLight: DirectionalLight;
-  /**
-   * The moon: pale, cool and dim, rising and setting on the moon's own arc —
-   * which is the sun's arc reflected through the origin, exactly the arc the
-   * moon is *drawn* on in {@link Sky} (`uMoonPosition`). One directional light
-   * lights the whole park evenly, so night reads everywhere at once instead of
-   * only in the pools under the lamp posts.
-   *
-   * It casts **no shadow**. A second shadow map would double the shadow pass
-   * for the whole game to buy faint shadows nobody looks for at midnight; and
-   * with no moon shadow there is no way for one to leak into the building's
-   * interior, which is a bug this park has had before (see {@link setIndoors}).
-   */
-  readonly moonLight: DirectionalLight;
+  /** The one that is down, still or already glowing at dusk and dawn. Casts nothing. */
+  private readonly otherLight: DirectionalLight;
+  /** Whether {@link keyLight} is the moon now. */
+  private moonIsKey = false;
   /** The cool opposite fill. Casts nothing; colours the shadow side. */
   readonly fillLight: DirectionalLight;
   readonly ambientLight: HemisphereLight;
@@ -553,14 +560,10 @@ export class DayNight implements GameSystem {
     scene.add(this.keyLight, this.keyLight.target);
     this.shadowCache = new SunShadowCache(this.keyLight, scene);
 
-    // The moon. Positioned exactly the way the sun's key light is — a point
-    // far out along the direction the light comes *from*, aimed at a target —
-    // except that with no shadow camera to keep centred on the action there is
-    // nothing to gain from following the player, so its target simply sits at
-    // the origin and only the direction ever changes.
-    this.moonLight = new DirectionalLight(PALETTE.moon, 0);
-    this.moonLight.castShadow = false;
-    scene.add(this.moonLight, this.moonLight.target);
+    // No shadow camera to keep by her, so its target stays at the origin and only its direction changes.
+    this.otherLight = new DirectionalLight(PALETTE.moon, 0);
+    this.otherLight.castShadow = false;
+    scene.add(this.otherLight, this.otherLight.target);
 
     // The cool opposite fill (ART_DIRECTION.md §6). It shines from the far side
     // of the sun and slightly above, never casts a shadow, and exists purely so
@@ -578,7 +581,7 @@ export class DayNight implements GameSystem {
     // is an object, so without this the ferris wheel's car — drawn a second
     // time on VIEWMODEL_LAYER, over the top of everything — comes out pure
     // black. See VIEWMODEL_LAYER's own note.
-    for (const light of [this.keyLight, this.moonLight, this.fillLight, this.ambientLight]) {
+    for (const light of [this.keyLight, this.otherLight, this.fillLight, this.ambientLight]) {
       light.layers.enable(VIEWMODEL_LAYER);
     }
 
@@ -646,6 +649,20 @@ export class DayNight implements GameSystem {
    */
   get sunDirectionVector(): Readonly<Vector3> {
     return this.sunDirection;
+  }
+
+  /** Towards whichever of the two is up, whose shadows they are. */
+  private get castingFrom(): Vector3 {
+    return this.moonIsKey ? this.moonDirection : this.sunDirection;
+  }
+
+  /** The sun's light, and the moon's, whichever of the two each is now. */
+  get sunLight(): DirectionalLight {
+    return this.moonIsKey ? this.otherLight : this.keyLight;
+  }
+
+  get moonLight(): DirectionalLight {
+    return this.moonIsKey ? this.keyLight : this.otherLight;
   }
 
   /** World-space direction *towards* the moon. The sun's, reflected. */
@@ -808,7 +825,7 @@ export class DayNight implements GameSystem {
     // either the lit scene or the shadow pass, and needs no further per-frame
     // work (see `InteriorLighting`, which is what lights the room instead).
     this.keyLight.visible = !this.indoors;
-    this.moonLight.visible = !this.indoors;
+    this.otherLight.visible = !this.indoors;
     this.fillLight.visible = !this.indoors;
     this.ambientLight.visible = !this.indoors;
 
@@ -849,7 +866,7 @@ export class DayNight implements GameSystem {
         this.noteFog(fog, 0);
       }
     }
-    this.sky.setTime(context.elapsed);
+    this.sky.setTime(context.elapsed, this.time);
 
     gameStore.setTimeOfDay(this.time, this.days, this.lightsOnValue);
   }
@@ -890,7 +907,7 @@ export class DayNight implements GameSystem {
   fitShadowsTo(camera: PerspectiveCamera, aloft: number): void {
     if (this.shadowCacheOn || this.indoors) return;
     const { shadow, target, position } = this.keyLight;
-    const sun = this.sunDirection;
+    const sun = this.castingFrom;
     const centre = target.position.copy(this.shadowCentre);
     let half = SHADOW_AREA;
     let towards = SHADOW_DEPTH;
@@ -1048,7 +1065,7 @@ export class DayNight implements GameSystem {
    * onto exactly the texels it had — no shimmer as she walks.
    */
   private followPlayer(playerPosition: Vector3): void {
-    const sun = this.sunDirection;
+    const sun = this.castingFrom;
     if (!this.shadowCacheOn) {
       // Three's own pass redraws the map every frame: {@link fitShadowsTo} places it for each draw.
       this.shadowCentre.copy(playerPosition);
@@ -1149,33 +1166,26 @@ export class DayNight implements GameSystem {
     const sunStrength = look.sunIntensity * sunUp;
     const moonStrength = MOON_INTENSITY * moonUp;
 
-    this.keyLight.color.setHex(look.sun);
-    this.keyLight.intensity = sunStrength;
+    this.moonDirection.copy(this.sunDirection).negate();
+    this.moonIsKey = this.sunDirection.y < 0;
+    const { sunLight, moonLight } = this;
+    sunLight.color.setHex(look.sun);
+    sunLight.intensity = sunStrength;
 
+    const dimmed = lerp(1, NIGHT_LIGHT, smoothstep(0, DARK_BELOW, this.sunDirection.y) * (1 - this.spaceFactorValue));
+    moonLight.color.setHex(PALETTE.moon);
+    moonLight.intensity = moonStrength * dimmed;
+    this.otherLight.position.copy(this.moonIsKey ? this.sunDirection : this.moonDirection).multiplyScalar(120);
+
+    // Gone by the horizon, where the two change places: see {@link keyLight}.
+    const risen = smoothstep(SHADOW_GONE, SHADOW_FULL, Math.abs(this.sunDirection.y));
     const { sun, cloud, mist } = this.weather;
     const soft = Math.min(1, cloud + mist);
     const shadow = this.keyLight.shadow;
     this.shadowRadius = lerp(lerp(SHADOW_CLEAR.radius, SHADOW_SUNNY.radius, sun), SHADOW_SOFT.radius, soft);
     shadow.radius = this.shadowRadius;
-    shadow.intensity = lerp(lerp(SHADOW_CLEAR.strength, SHADOW_SUNNY.strength, sun), SHADOW_SOFT.strength, soft);
-
-    // The shadow pass is the single most expensive thing this light does, and
-    // at night it renders a map for a light of intensity zero. Freezing the
-    // map (rather than clearing `castShadow`, which changes three.js's light
-    // counts and recompiles every material in the park) skips the pass
-    // outright. Never frozen before the first map exists, or the shader would
-    // sample a texture that was never created.
-    //
-    // The sun's map is drawn by `SunShadowCache` now (three's own
-    // `autoUpdate` stays off), which also never skips the first map.
-    if (this.shadowCacheOn) this.shadowCache.active = sunStrength > 0.02;
-    else this.keyLight.shadow.autoUpdate = sunStrength > 0.02 || this.keyLight.shadow.map === null;
-
-    this.moonDirection.copy(this.sunDirection).negate();
-    this.moonLight.position.copy(this.moonDirection).multiplyScalar(120);
-    this.moonLight.color.setHex(PALETTE.moon);
-    const dimmed = lerp(1, NIGHT_LIGHT, smoothstep(0, DARK_BELOW, this.sunDirection.y) * (1 - this.spaceFactorValue));
-    this.moonLight.intensity = moonStrength * dimmed;
+    shadow.intensity = risen * lerp(lerp(SHADOW_CLEAR.strength, SHADOW_SUNNY.strength, sun), SHADOW_SOFT.strength, soft);
+    this.drawShadows(risen > 0);
 
     // The fill sits opposite whichever of the two is actually lighting the
     // park, but still above it: straight opposite would light the ground from
@@ -1239,6 +1249,18 @@ export class DayNight implements GameSystem {
     }
   }
 
+  /**
+   * Whether the shadow map is drawn. Freezing it (rather than clearing
+   * `castShadow`, which changes three.js's light counts and recompiles every
+   * material in the park) skips the pass outright. Never frozen before the first
+   * map exists, or the shader would sample a texture that was never created:
+   * {@link SunShadowCache}, which draws it, never skips that one either.
+   */
+  private drawShadows(on: boolean): void {
+    if (this.shadowCacheOn) this.shadowCache.active = on;
+    else this.keyLight.shadow.autoUpdate = on || this.keyLight.shadow.map === null;
+  }
+
   /** The fireworks' own sky, haze and light, over the look just applied — see {@link setShowLook}. */
   private applyShowLook(look: Readonly<ShowLook>): void {
     // Deep night right down to the horizon, stars and all.
@@ -1257,9 +1279,15 @@ export class DayNight implements GameSystem {
       this.noteFog(fog, 0);
     }
     // The moon's light comes from where the bursts are instead, and takes their colour as each one goes.
-    this.moonLight.position.copy(look.from).multiplyScalar(120);
-    this.moonLight.color.setHex(PALETTE.moon).lerp(look.glowColour, look.glow * 0.75);
-    this.moonLight.intensity += look.glow * SHOW_LIGHT;
+    // All of it from the light that casts nothing, or every burst would swing the park's shadows round.
+    const moonStrength = this.moonLight.intensity;
+    if (this.moonIsKey) {
+      this.keyLight.intensity = 0;
+      this.drawShadows(false);
+    }
+    this.otherLight.position.copy(look.from).multiplyScalar(120);
+    this.otherLight.color.setHex(PALETTE.moon).lerp(look.glowColour, look.glow * 0.75);
+    this.otherLight.intensity = moonStrength + look.glow * SHOW_LIGHT;
     this.ambientLight.color.lerp(look.glowColour, look.glow * 0.35);
     this.ambientLight.intensity += look.fill + look.glow * 0.22;
   }
@@ -1315,7 +1343,8 @@ export class DayNight implements GameSystem {
     const sunPosition = (uniforms.uSunPosition as { value: Vector2 }).value;
     this.sky.directionToScreen(sunAzimuth, altitude, sunPosition);
     (uniforms.uSunColour as { value: Color }).value.setHex(
-      sunDirection.y > 0 ? look.sun : PALETTE.sunSet,
+      // In the east it is rising, and pink from before it is up.
+      sunDirection.y > 0 || sunDirection.x > 0 ? look.sun : PALETTE.sunSet,
     );
     // Below the horizon it fades out, always. The *bearing* fade is the
     // orthographic cheat's own safety rail: with no field of view, a disc more

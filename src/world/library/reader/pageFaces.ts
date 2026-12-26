@@ -20,6 +20,7 @@ import {
   PICTURE_WIDTH,
 } from './pageGeometry';
 import { READER_WORDS } from './readerWords';
+import type { LongPage } from './longBook';
 
 export { CHAPTER_DESIGN_SCALE, CHAPTER_LINE_HEIGHT, CHAPTER_MIN_PICTURE_SCALE, MIN_PICTURE_SCALE, PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH };
 
@@ -100,6 +101,8 @@ export interface PageFace {
   readonly page: number;
   /** Which side of the spread it is seen on — where its spine edge is. */
   readonly side: 'left' | 'right';
+  /** A page of the long book, laid out by `longBook.ts`. */
+  readonly long?: LongPage;
 }
 
 /** The faces of `book`, in reading order — see the file comment. Always an even count; "The End" always last. */
@@ -233,14 +236,7 @@ export class PageArtist {
       paintEndpaper(ctx, PALETTE[book.cover]);
     }
     const { fontPx, lines, words, pictureBox: drawnPicture, pictureScale } = painted;
-
-    const texture = new CanvasTexture(canvas);
-    texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = 8;
-    texture.minFilter = LinearMipmapLinearFilter;
-    texture.generateMipmaps = true;
-    texture.needsUpdate = true;
-    texture.name = `book:${book.id}:face${faceIndex}`;
+    const texture = pageTexture(canvas, `book:${book.id}:face${faceIndex}`);
     return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale };
   }
 
@@ -250,6 +246,43 @@ export class PageArtist {
     const picture = face?.kind === 'title' ? book.titlePicture : face?.kind === 'story' ? book.pages[face.page]?.picture : undefined;
     if (!face || !picture) return;
     this.keep(`${book.id}:${face.page}:${lookKey(look)}`, await renderPictureLater(this.renderer, picture, look));
+  }
+
+  /** Paints a page of the long book. `drawing` gives the author's picture, or null while it is on its way. */
+  paintLong(face: PageFace, page: LongPage, cover: number, drawing: (file: string) => HTMLImageElement | null): PaintedFace {
+    const canvas = document.createElement('canvas');
+    canvas.width = PAGE_CANVAS_WIDTH;
+    canvas.height = PAGE_CANVAS_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('PageArtist: no 2D context to paint a page into.');
+    paintPaper(ctx, face.side, cover);
+    if (page.blank) paintEndpaper(ctx, cover);
+    ctx.fillStyle = hexToCss(PALETTE.ink);
+    ctx.textBaseline = 'middle';
+    for (const line of page.lines) {
+      ctx.font = font(line.px);
+      ctx.textAlign = line.centred ? 'center' : 'left';
+      ctx.fillText(line.text, line.centred ? PAGE_CANVAS_WIDTH / 2 : line.x, line.y);
+    }
+    // Black lines on white paper: multiplied, the white is our paper.
+    for (const each of page.drawings) {
+      const image = drawing(each.file);
+      if (!image) continue;
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(image, each.x, each.y, each.w, each.h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    return {
+      face,
+      texture: pageTexture(canvas, `book:long:${page.section}:${page.index}`),
+      fontPx: page.lines.reduce((least, line) => Math.min(least, line.px), page.lines.length > 0 ? Infinity : 0),
+      canvasHeight: PAGE_CANVAS_HEIGHT,
+      lines: page.lines.map((line) => line.text),
+      coverage: null,
+      words: null,
+      pictureBox: null,
+      pictureScale: null,
+    };
   }
 
   /** Drops every cached picture — the reader does, when a book closes. */
@@ -289,6 +322,25 @@ interface Painted {
   readonly words: PaintedWords | null;
   readonly pictureBox: CanvasRect | null;
   readonly pictureScale: number | null;
+}
+
+function pageTexture(canvas: HTMLCanvasElement, name: string): CanvasTexture {
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  texture.name = name;
+  return texture;
+}
+
+/** How wide `text` is in the page's own letters. */
+export function measureWords(text: string, px: number): number {
+  if (!measuring) measuring = document.createElement('canvas').getContext('2d');
+  if (!measuring) return text.length * px;
+  measuring.font = font(px);
+  return measuring.measureText(text).width;
 }
 
 function font(px: number): string {

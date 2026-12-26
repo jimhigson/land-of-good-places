@@ -1,0 +1,15 @@
+# The lamp along the top of a library bookcase: a long glass shade on two brass
+# necks, shining down over the books. The authoring source; run
+# `pnpm run sculpt:shelf-lamp`, never sculta by hand: the script puts the sizes
+# in front of this file, read from src/art/models/shelfLampPlan.ts:
+#   LW  the shade's length    LO  how far out its middle stands from the case's front
+#   LT  the lamp's top over the case's top
+#
+# Z-up, exported as (x, z, -y): origin on the front edge of the case's top, at
+# the lamp's middle, -y out over the books, +Z in the game.
+
+_section = [(-0.13, 0), (-0.13, 0.05), (-0.07, 0.12), (0.07, 0.12), (0.13, 0.05), (0.13, 0)]
+lamp_shade = extrude2d(_section, -LW / 2, LW / 2) | rot(90, 0, 0) | rot(0, 0, 90) | move(0, -LO, LT - 0.12)
+_post = box(0.06, 0.06, LT - 0.06, at=(0, 0.12, 0), z0=0)
+_neck = box(0.06, LO + 0.03, 0.05, at=(0, (0.15 - LO + 0.12) / 2, 0), z0=LT - 0.06)
+lamp_brass = union([union([_post, _neck]) | move(s * LW * 0.32, 0, 0) for s in [-1, 1]])

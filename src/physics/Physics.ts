@@ -365,11 +365,11 @@ export class Physics {
    * air round its shaft — and each is drawn by its instance
    * ({@link SolidInfo.drawn}).
    */
-  solidInstanceParts(mesh: InstancedMesh, parts: readonly BufferGeometry[], shape: SolidShape, what: string): Solid[] {
+  solidInstanceParts(mesh: InstancedMesh, parts: readonly BufferGeometry[], shape: SolidShape, what: string | ((instance: number) => string)): Solid[] {
     const solids: Solid[] = [];
     for (let index = 0; index < mesh.count; index += 1) {
       for (const geometry of parts) {
-        const solid = new Solid(what);
+        const solid = new Solid(typeof what === 'string' ? what : what(index));
         this.pending.push({ solid, owner: this.ownerNow, pieces: () => [{ geometry, matrix: instancePiece(mesh, index).matrix }], shape, drawn: [{ object: mesh, instance: index }] });
         solids.push(solid);
       }

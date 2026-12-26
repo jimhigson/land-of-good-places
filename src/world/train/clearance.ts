@@ -246,12 +246,49 @@ export const STATION_GAP = 6.5;
  * How long a station platform is along the track, metres.
  *
  * Here rather than in `station.ts` for the same reason as everything else in
- * this file: `plan.ts` has to know it — it is half of how far apart two
- * stations must stand (#472) — and `station.ts` builds meshes, so a plan that
+ * this file: the park's solver has to know it, and `station.ts` builds meshes, so a plan that
  * imported it would drag the whole scene layer into the pure planning pass.
  * `station.ts` reads it from here, so there is still one definition.
  */
 export const PLATFORM_LENGTH = 7.2;
+
+/**
+ * **How far apart along the loop two stations stand at least**, as a share of
+ * an even spread: with two stations, a third of the loop.
+ *
+ * Jim, 26 December 2026, on two platforms a train's length apart: *"two
+ * stations far too close together - let's have a new rule when placing the
+ * train stations for a minimum distance apart"*.
+ */
+const STATION_SPACING_SHARE = 2 / 3;
+/** The least of that on a small loop, metres: the train and a platform, twice over. */
+const STATION_SPACING_FLOOR = 45;
+/**
+ * And how far apart in a straight line, metres, since a loop comes back beside
+ * itself: the normal camera shows about 36 m of ground from corner to corner
+ * (`CAMERA_VIEW_HEIGHT` at its pitch, on a 16:9 screen), so two stations are
+ * never in one picture.
+ */
+const STATION_SPACING_STRAIGHT = 40;
+
+/** What {@link stationSpread} needs to know of a station. */
+interface StandingStation {
+  readonly distance: number;
+  readonly x: number;
+  readonly z: number;
+}
+
+/**
+ * **How well apart two stations stand**, as a share of the minimum: 1 or more
+ * keeps it. The one owner of the rule, asked by the placer
+ * (`procgen/world/train/stations.ts`) and by the invariant.
+ */
+export function stationSpread(a: StandingStation, b: StandingStation, loopLength: number, stationCount: number): number {
+  const ahead = Math.abs(a.distance - b.distance) % loopLength;
+  const along = Math.min(ahead, loopLength - ahead);
+  const alongNeeded = Math.max(STATION_SPACING_FLOOR, (loopLength / stationCount) * STATION_SPACING_SHARE);
+  return Math.min(along / alongNeeded, Math.hypot(a.x - b.x, a.z - b.z) / STATION_SPACING_STRAIGHT);
+}
 
 /**
  * Half-width of the corridor a bridge site's deck and ramps are probed at.

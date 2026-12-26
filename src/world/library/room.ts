@@ -1,4 +1,7 @@
-import type { Group, MeshToonMaterial, Object3D } from 'three';
+import type { BulbPicture } from '../BulbLight';
+import { shelfLightPicture } from './shelfLamps';
+import { buildOlderReadersRoom, type OlderRoomShell } from './olderRoom';
+import { BoxGeometry, Group, Mesh, type Material, type MeshToonMaterial, type Object3D } from 'three';
 import type { Physics, Solid } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { SpeechBubble } from '../../ui/SpeechBubble';
@@ -18,9 +21,12 @@ import { LibraryCat } from './LibraryCat';
 import { buildLibraryDenShell, buildReadingRoomShell, type LibraryDenShell } from './roomShell';
 import { CAT_ZONE_ID, DRAGON_ZONE_ID } from './roomIds';
 import {
+  LIBRARY_FURNITURE,
+  LIBRARY_INNER_X,
   LIBRARY_FLOOR_Y,
   LIBRARY_HALF_X,
   LIBRARY_DEN_INNER,
+  LIBRARY_OLDER_INNER,
   LIBRARY_HALF_Z,
   LIBRARY_ORIGIN_X,
   LIBRARY_ORIGIN_Z,
@@ -32,6 +38,7 @@ import {
   type LibraryPlayerSeat,
   type LocalPoint,
 } from './layout';
+import { libraryDenGap } from './shell';
 
 /**
  * **The Library's reading room, furnished** — its shell, the secret den and
@@ -120,6 +127,12 @@ export interface LibraryRoomContent {
   readonly faders: readonly StackFader[];
   /** The west wall's fade, while she is in the den. */
   readonly westWallFader: StackFader;
+  /** The east wall's: there while she is in the older readers' room, gone otherwise. */
+  readonly eastWallFader: StackFader;
+  /** The light of the lamps along the bookcases, for `World` to light the room by (`shelfLamps.ts`). */
+  readonly shelfLight: BulbPicture;
+  /** The older readers' room (`olderRoom.ts`). */
+  readonly older: OlderRoomShell;
   readonly den: LibraryDen;
   readonly cat: LibraryCat;
   readonly lighting: LibraryLighting;
@@ -132,6 +145,25 @@ export interface LibraryRoomContent {
  */
 const CUSHION_SEAT_TOLERANCE = 0.02;
 
+/** How much of the foot of a wall is left when the rest of it is not drawn: a line on the floor, over no part of anything. */
+const STUMP_HEIGHT = 0.12;
+/** Well inside its wall's faces, which are drawn again as it goes. */
+const STUMP_INSET = 0.06;
+
+/** The feet of walls that are not being drawn: boxes on the floor, in the room's own frame. */
+function stumps(root: Group, material: Material, feet: readonly { readonly x: number; readonly z: number; readonly sizeX: number; readonly sizeZ: number }[]): Group {
+  const group = new Group();
+  group.name = 'library.stumps';
+  for (const foot of feet) {
+    const box = new Mesh(new BoxGeometry(foot.sizeX - 2 * STUMP_INSET, STUMP_HEIGHT, foot.sizeZ - 2 * STUMP_INSET), material);
+    box.name = 'library.stump';
+    box.position.set(foot.x, STUMP_HEIGHT / 2, foot.z);
+    group.add(box);
+  }
+  root.add(group);
+  return group;
+}
+
 /** Furnishes the reading room into `deps.roomRoot`: every solid registered, every keep-out held clear. */
 export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
   const { roomRoot, denRoot, physics, controls } = deps;
@@ -141,6 +173,8 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
   // walls through the same props, so every one is held clear of every stand
   // spot like any bookcase; its lintel hung in the west wall.
   const denShell = buildLibraryDenShell(denRoot, props, shell);
+  // The older readers' room, off the east aisle; its cases, chairs and lamps are furnished with the rest.
+  const older = buildOlderReadersRoom(roomRoot, props, physics);
   const furnished = furnishReadingRoom(roomRoot, props);
   // The owl (#718): after the furniture, whose shelf books her glow lights,
   // and before `assertClear`, so her solid is checked against every keep-out.
@@ -156,6 +190,36 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     90,
     { length: 2 * LIBRARY_HALF_Z, depth: 2 * LIBRARY_WALL_HALF, height: LIBRARY_WALL_HEIGHT },
     [shell.westMaterial],
+  );
+  // The wall between the reading room and the older readers' room, there while she is in the second.
+  const eastWallFader = new StackFader(
+    'east-wall',
+    shell.eastWall,
+    { x: LIBRARY_HALF_X, z: 0 },
+    270,
+    { length: 2 * LIBRARY_HALF_Z, depth: 2 * LIBRARY_WALL_HALF, height: LIBRARY_WALL_HEIGHT },
+    [shell.eastMaterial],
+  );
+  // What hangs on the west wall goes with it: a sconce is not left in the air.
+  for (const spec of LIBRARY_FURNITURE) {
+    const piece = furnished.pieces.get(spec.id);
+    if (spec.kind === 'sconce' && spec.at.x === -LIBRARY_INNER_X && piece) shell.westWall.add(piece);
+  }
+  const [gapNorth, gapSouth] = libraryDenGap();
+  const westSpans = [[-LIBRARY_HALF_Z + LIBRARY_WALL_HALF, gapNorth], [gapSouth, LIBRARY_HALF_Z - LIBRARY_WALL_HALF]].map(([a, b]) => ({
+    x: -LIBRARY_HALF_X,
+    z: (a! + b!) / 2,
+    sizeX: 2 * LIBRARY_WALL_HALF,
+    sizeZ: b! - a!,
+  }));
+  // Both are gone, not see-through, while she is in the den; each leaves the
+  // foot of itself drawn, so she sees what stops her and where the way out is.
+  westWallFader.leaveStump(
+    stumps(roomRoot, shell.fabric.wall, westSpans),
+  );
+  const openLeaf = secretShelf.openFootprint;
+  secretShelf.fader.leaveStump(
+    stumps(roomRoot, shell.fabric.wall, [{ x: openLeaf.x, z: openLeaf.z, sizeX: 2 * openLeaf.halfLength, sizeZ: 2 * openLeaf.halfDepth }]),
   );
   // The creatures (#719, plan Step 13): the dragon on its nest in the den,
   // the cat on her pile by the desk — every solid of theirs through the
@@ -195,6 +259,15 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     floorY: LIBRARY_FLOOR_Y,
     wallTop: LIBRARY_WALL_HEIGHT,
   });
+  addCeiling(physics, {
+    space: "the library's older readers' room",
+    minX: LIBRARY_ORIGIN_X + LIBRARY_HALF_X + LIBRARY_WALL_HALF,
+    maxX: LIBRARY_ORIGIN_X + LIBRARY_OLDER_INNER.east + LIBRARY_WALL_HALF,
+    minZ: LIBRARY_ORIGIN_Z + LIBRARY_OLDER_INNER.north - LIBRARY_WALL_HALF,
+    maxZ: LIBRARY_ORIGIN_Z + LIBRARY_OLDER_INNER.south + LIBRARY_WALL_HALF,
+    floorY: LIBRARY_FLOOR_Y,
+    wallTop: LIBRARY_WALL_HEIGHT,
+  });
   return {
     props,
     roomWalls: shell.walls,
@@ -210,6 +283,9 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     secretShelf,
     faders,
     westWallFader,
+    eastWallFader,
+    shelfLight: shelfLightPicture(),
+    older,
     den,
     cat,
     lighting,

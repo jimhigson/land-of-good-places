@@ -1,4 +1,5 @@
 import { Vector3, type Group, type Object3D } from 'three';
+import { SHELF_LAMP_TOP } from '../../art/models/shelfLampPlan';
 import { angleDelta, clamp, clamp01, damp, lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { BUILDING_STEP_UP } from '../../core/constants';
@@ -143,7 +144,7 @@ export const HEAD_TURN_HALF_LIFE = 0.09;
 /** The wings' ease, up and back down. */
 const WING_HALF_LIFE = 0.08;
 
-/** The recommended book's glow: `GLOW_BASE + GLOW_SWING · (½ + ½ sin(GLOW_RATE · t))` on its cover's emissive. */
+/** The recommended book's glow: `GLOW_BASE + GLOW_SWING · (½ + ½ sin(GLOW_RATE · t))` on top of what every book gives out (`BOOK_REST_GLOW`). */
 export const GLOW_BASE = 0.25;
 export const GLOW_SWING = 0.35;
 export const GLOW_RATE = 2.4;
@@ -167,7 +168,7 @@ const BEACON_POOL = 6;
 
 /** How long one flight takes, desk to story chair or back (seconds) — the plan's 3.2. */
 export const OWL_FLIGHT_SECONDS = 3.2;
-/** How far over the stacks' measured top her feet cruise (metres). */
+/** How far over the lamps on the stacks' tops her feet cruise (metres). */
 export const OWL_CRUISE_OVER_STACKS = 0.6;
 /** She rises straight up to her cruise by this share of a flight … */
 export const OWL_CLIMBED_BY = 0.2;
@@ -226,9 +227,9 @@ export function cardHandOver(): Readonly<RoomPoint> {
   return { x: at.x, y: size.top, z: at.z };
 }
 
-/** Her cruise height over the room's floor: the stacks' measured top and {@link OWL_CRUISE_OVER_STACKS} — never typed. */
+/** Her cruise height over the room's floor: the stacks' measured top, the lamp along it and {@link OWL_CRUISE_OVER_STACKS} — never typed. */
 export function owlCruiseHeight(): number {
-  return libraryBookcaseSize('stack').height + OWL_CRUISE_OVER_STACKS;
+  return libraryBookcaseSize('stack').height + SHELF_LAMP_TOP + OWL_CRUISE_OVER_STACKS;
 }
 
 /** A point of the reading room's own frame: metres east, up from its floor, and toward the camera. */
@@ -1077,13 +1078,12 @@ export class LibraryOwl {
   }
 
   /**
-   * **The recommended book glows until it is read.** Its own cover material's
-   * emissive (`createShelfBook` sets the emissive to the cover's colour at
-   * intensity 0) breathes between {@link GLOW_BASE} and `GLOW_BASE +
+   * **The recommended book glows until it is read.** What it gives out of
+   * its own colour (`displayBook.ts`'s `setGlow`) breathes between {@link GLOW_BASE} and `GLOW_BASE +
    * GLOW_SWING`, a pair of warm twinkles rises off it every
    * {@link TWINKLE_EVERY} seconds, and a sky-blue sparkle rises off the top of
    * its case right over it every {@link BEACON_EVERY}, where it can be seen
-   * across the room. Every other book reads 0 — written only on
+   * across the room. Every other book is at rest — written only on
    * the frame a book stops glowing, never every frame. The recommendation
    * clears on the frame `isBookRead` turns true. **Never the rainbow**, which
    * means "selected" and nothing else.
@@ -1093,7 +1093,7 @@ export class LibraryOwl {
     const wanted = this.recommendedId;
     if (this.glowingId !== wanted) {
       const was = this.shelfBooks.find((placed) => placed.book.id === this.glowingId);
-      if (was) was.material.emissiveIntensity = 0;
+      was?.setGlow(0);
       this.glowingId = wanted;
       this.twinkleIn = 0;
       this.beaconIn = 0;
@@ -1101,7 +1101,7 @@ export class LibraryOwl {
     if (wanted === null) return;
     const placed = this.shelfBooks.find((candidate) => candidate.book.id === wanted);
     if (!placed) return;
-    placed.material.emissiveIntensity = GLOW_BASE + GLOW_SWING * (0.5 + 0.5 * Math.sin(elapsed * GLOW_RATE));
+    placed.setGlow(GLOW_BASE + GLOW_SWING * (0.5 + 0.5 * Math.sin(elapsed * GLOW_RATE)));
     // The book's spot in the room's frame: a stack's book rides its stack's group, a wall case's the room.
     const at = placed.mesh.getWorldPosition(this.scratch);
     this.roomRoot.worldToLocal(at);

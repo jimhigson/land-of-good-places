@@ -7,7 +7,9 @@ import { createLibrarySecretBook, librarySecretBookSize } from '../../art/models
 import { denKitBounds } from '../../art/models/libraryDenKit';
 import { isShared } from '../../art/style/materials';
 import { playSecretDoor, playSecretThunk } from '../../ui/chime';
-import { bookcaseCentre, bookInstances, bookSpot, READABLE_PROUD, StackFader, type PlacedBook } from './furnish';
+import { bakedBodyMaterial } from '../../art/style/bake';
+import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { bookcaseCentre, bookInstances, bookSpot, PULL_BOOK_PROUD, StackFader, type PlacedBook } from './furnish';
 import { LIBRARY_SECRET_BOOK, LIBRARY_SECRET_BOOKCASE, type LocalPoint } from './layout';
 import { libraryDenGap } from './shell';
 import type { Mover } from '../../physics/Physics';
@@ -190,7 +192,7 @@ export class SecretLeaf {
     // handed twice that reach as its depth.
     const size = librarySecretBookSize();
     const spineReach = size.depth / 2 + size.proud;
-    this.bookHome = bookSpot(spec.kind, LIBRARY_SECRET_BOOK.shelf, LIBRARY_SECRET_BOOK.along, 2 * spineReach, READABLE_PROUD).add(toLeaf);
+    this.bookHome = bookSpot(spec.kind, LIBRARY_SECRET_BOOK.shelf, LIBRARY_SECRET_BOOK.along, 2 * spineReach, PULL_BOOK_PROUD).add(toLeaf);
     this.pullBook.position.copy(this.bookHome);
     this.leaf.add(this.pullBook);
 
@@ -227,7 +229,15 @@ export class SecretLeaf {
     // is shut away behind it until it does.
     this.solid = props.moving('the secret shelf', this.leaf, 'box');
 
-    const fading: Material[] = [...model.materials, bookMaterial, ...ownPaint];
+    // The lamp along its top, like every case's: it swings with the leaf.
+    const lampPaint = bakedBodyMaterial();
+    const lamp = new Mesh(shelfLampGeometry(), lampPaint);
+    lamp.name = 'library.secretShelf.lamp';
+    lamp.position.set(length / 2, height, depth);
+    this.leaf.add(lamp);
+    props.moving("the secret shelf's lamp", lamp, 'box');
+
+    const fading: Material[] = [...model.materials, bookMaterial, ...ownPaint, lampPaint];
     this.fader = new StackFader(
       'secret-shelf-open',
       this.leaf,

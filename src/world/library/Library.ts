@@ -37,13 +37,17 @@ import { LIBRARY_ROOM } from '../interiors';
 import { LIBRARY_CHIPS } from './libraryLines';
 import { shelfBookZoneId } from './shelfBooks';
 import type { LibraryOwl, OwlBystander } from './LibraryOwl';
-import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, OWL_ZONE_ID } from './roomIds';
+import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, DRAGONS_BOOK_ZONE_ID, OWL_ZONE_ID } from './roomIds';
+import { DRAGONS_BOOK } from './longBooks';
 import { hasLibraryCard, LIBRARY_CARD } from './libraryCard';
+import { DISPLAY_BOOK_HEIGHT } from '../../art/models/displayBookPlan';
 import { gameStore } from '../../state';
+import { isBookRead } from './readBooks';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
 import { StoryBook } from './storyBook';
 import type { LibraryBook } from './books';
 import type { OwlBook } from './reader/owlBook';
+import type { BulbPicture } from '../BulbLight';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
 import type { LibraryKidDriver } from './libraryKidDriver';
 import type { SecretLeaf } from './secretShelf';
@@ -60,6 +64,7 @@ import {
 } from './shell';
 import {
   libraryDenContains,
+  libraryOlderContains,
   LIBRARY_ARRIVAL,
   LIBRARY_BOUNDING_RADIUS,
   LIBRARY_CAT_PILE,
@@ -68,6 +73,8 @@ import {
   LIBRARY_DESK_STAND,
   LIBRARY_DRAGON_NEST,
   LIBRARY_DRAGON_STAND,
+  LIBRARY_DRAGONS_BOOK,
+  LIBRARY_DRAGONS_BOOK_STAND,
   LIBRARY_EXTERIOR_PLAN,
   LIBRARY_FLOOR_Y,
   LIBRARY_LIBRARIAN_SPOT,
@@ -210,6 +217,7 @@ interface FurnishedRoom extends LibraryRoomContent {
   /** The two creature zones, built once: neither creature walks. */
   readonly catZone: InteractZone;
   readonly dragonZone: InteractZone;
+  readonly dragonsBookZone: InteractZone;
 }
 
 /**
@@ -256,6 +264,8 @@ const STACK_FADED_ALPHA = 0.28;
  * near any two picks come.
  */
 const SHELF_BOOK_PICK_RADIUS = 0.7;
+/** Her chip hangs this far over a book's top, metres: a cover slants up the screen, and its far corner must show too. */
+const BOOK_CHIP_CLEAR = 0.6;
 
 /**
  * How close (XZ metres) a tap must land to the owl to count as her (#718):
@@ -286,6 +296,8 @@ const CAT_STAND_RADIUS = 1.6;
 
 /** The baby dragon's zone (#719, its id and its reach `LibraryDen.ts`'s): its pick (the dragon on its nest is a metre and more across). */
 const DRAGON_PICK_RADIUS = 1.0;
+/** The long book's: the book on its stand is most of a metre across. */
+const DRAGONS_BOOK_PICK_RADIUS = 0.8;
 
 /**
  * **One of the library's three children, met again in the crowd** (#718):
@@ -579,6 +591,7 @@ export class Library implements GameSystem {
       pullZone: this.secretBookZone(content),
       catZone: this.buildCatZone(content),
       dragonZone: this.buildDragonZone(content),
+      dragonsBookZone: this.buildDragonsBookZone(content),
     };
   }
 
@@ -733,6 +746,11 @@ export class Library implements GameSystem {
   /** In the reading room: the sky's lights go off and the room lights itself. */
   get playerIsInside(): boolean {
     return this.inside;
+  }
+
+  /** The light of the lamps along the bookcases while she is in here, or null (`shelfLamps.ts`). */
+  get shelfLight(): BulbPicture | null {
+    return this.inside ? (this.room?.shelfLight ?? null) : null;
   }
 
   /** Where story time is: `'idle'`, `'gathering'`, `'reading'` or `'dispersing'`. */
@@ -986,7 +1004,7 @@ export class Library implements GameSystem {
     if (!this.player?.riding) {
       if (room.owl.atDesk) zones.push(room.owlZone);
       zones.push(...room.bookZones, room.pullZone, room.catZone);
-      if (room.secretShelf.open) zones.push(room.dragonZone);
+      if (room.secretShelf.open) zones.push(room.dragonZone, room.dragonsBookZone);
     }
     zones.push(...this.sitZones(room));
     return zones;
@@ -1073,6 +1091,7 @@ export class Library implements GameSystem {
     }
     if (this.seatedOn !== null) this.updateSeated(player, context);
     if (this.inside && room) {
+      this.dressBooks(room);
       this.updateSecretLeaf(room, player, dt, context.elapsed);
       this.updateCreatures(room, player, dt, context.elapsed);
       this.fadeStacks(room, player, dt);
@@ -1208,6 +1227,12 @@ export class Library implements GameSystem {
     if (context.input.justPressed('jump')) this.standUp();
   }
 
+  /** Every book she has read to its end stands grey with its ribbon, from the frame its bookmark is filed. */
+  private dressBooks(room: FurnishedRoom): void {
+    const state = gameStore.get();
+    for (const placed of room.shelfBooks) placed.setRead(isBookRead(state, placed.book.id));
+  }
+
   /**
    * **The secret shelf, every frame inside** (#719): its own clock (the
    * twinkle, the slide, the swing), then **the guard** (plan Decision 24) — if
@@ -1226,7 +1251,14 @@ export class Library implements GameSystem {
       console.warn('Library: she was in the secret den with the shelf shut — the guard opened it (nobody is ever sealed in)');
     }
     this.syncDen(room, player);
-    room.westWallFader.fadeTowards(inDen ? STACK_FADED_ALPHA : 1, dt);
+    room.eastWallFader.fadeTowards(this.playerInOlderRoom(player) ? 1 : 0, dt);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
+    // In the den, the wall and the open leaf are both between her and the
+    // camera all the time: not see-through, but gone, each leaving its line on
+    // the floor (26 Dec 2026).
+    room.westWallFader.fadeTowards(inDen ? 0 : 1, dt);
+    if (inDen) leaf.fader.fadeTowards(0, dt);
+    room.lighting.lightDen(inDen);
   }
 
   /**
@@ -1245,7 +1277,7 @@ export class Library implements GameSystem {
       const her = this.herInRoom;
       her.x = player.position.x - LIBRARY_ORIGIN_X;
       her.z = player.position.z - LIBRARY_ORIGIN_Z;
-      room.den.update(dt, elapsed, her, this.playerInDen(player), room.secretShelf.open);
+      room.den.update(dt, elapsed, her, this.playerInDen(player), room.secretShelf.open, this.bookOpener?.isOpen() ?? false);
     }
   }
 
@@ -1272,6 +1304,11 @@ export class Library implements GameSystem {
     this.creatureLineFor = 0;
     this.room?.den.leave();
     this.room?.cat.leave();
+  }
+
+  /** Is she in the older readers' room? `libraryOlderContains`, asked of her room-local feet. */
+  private playerInOlderRoom(player: Player): boolean {
+    return libraryOlderContains(player.position.x - LIBRARY_ORIGIN_X, player.position.z - LIBRARY_ORIGIN_Z);
   }
 
   /** Is she in the secret den? `libraryDenContains`, asked of her room-local feet. */
@@ -1303,7 +1340,9 @@ export class Library implements GameSystem {
     const localX = player.position.x - LIBRARY_ORIGIN_X;
     const localZ = player.position.z - LIBRARY_ORIGIN_Z;
     const feet = player.position.y - LIBRARY_FLOOR_Y; // flat-ok: height above the reading room's own flat floor, in its own space off the sphere
+    const inDen = this.playerInDen(player);
     for (const stack of room.faders) {
+      if (inDen && stack === room.secretShelf.fader) continue;
       let hides = false;
       for (const up of [0.3, 1, 1.7]) {
         this.from.set(localX, feet + up, localZ);
@@ -1369,7 +1408,10 @@ export class Library implements GameSystem {
     this.setLeafFor(room, spot.x, spot.z);
     // A fresh visit starts with every stack, the leaf and the west wall solid.
     for (const fader of room.faders) fader.setAlpha(1);
+    this.dressBooks(room);
     room.westWallFader.setAlpha(1);
+    room.eastWallFader.setAlpha(this.player && this.playerInOlderRoom(this.player) ? 1 : 0);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
     if (arriving) room.owl.enter();
   }
 
@@ -1549,6 +1591,7 @@ export class Library implements GameSystem {
       x: LIBRARY_ORIGIN_X + local.x,
       y: LIBRARY_FLOOR_Y + 1,
       z: LIBRARY_ORIGIN_Z + local.z,
+      chipY: LIBRARY_FLOOR_Y + mesh.position.y + DISPLAY_BOOK_HEIGHT + BOOK_CHIP_CLEAR,
       pickRadius: SHELF_BOOK_PICK_RADIUS,
       standX: LIBRARY_ORIGIN_X + slot.stand.x,
       standZ: LIBRARY_ORIGIN_Z + slot.stand.z,
@@ -1677,6 +1720,31 @@ export class Library implements GameSystem {
       verb: 'Say hi',
       highlight: highlightObject(room.den.dragon.root),
       actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), 'star', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
+    };
+  }
+
+  /** The long book the dragon guards: "Read it!" opens it at her ribbon, and the dragon listens. */
+  private buildDragonsBookZone(room: LibraryRoomContent): InteractZone {
+    return {
+      id: DRAGONS_BOOK_ZONE_ID,
+      label: DRAGONS_BOOK.title,
+      x: LIBRARY_ORIGIN_X + LIBRARY_DRAGONS_BOOK.x,
+      y: LIBRARY_FLOOR_Y + 1,
+      z: LIBRARY_ORIGIN_Z + LIBRARY_DRAGONS_BOOK.z,
+      pickRadius: DRAGONS_BOOK_PICK_RADIUS,
+      standX: LIBRARY_ORIGIN_X + LIBRARY_DRAGONS_BOOK_STAND.x,
+      standZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGONS_BOOK_STAND.z,
+      verb: 'Read',
+      highlight: highlightObject(room.den.longBook.book),
+      actions: () =>
+        pressAction(
+          LIBRARY_CHIPS.read,
+          () => {
+            if (this.bookOpener?.open(DRAGONS_BOOK.id)) room.den.listen();
+          },
+          'book',
+          { kind: 'book', book: DRAGONS_BOOK },
+        ),
     };
   }
 

@@ -1,5 +1,6 @@
-import { CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three';
+import { Color, CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
@@ -7,6 +8,7 @@ import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { kitBounds, kitTop, libraryPart, libraryPartNames } from './libraryKit';
 import { markShared } from '../style/materials';
+import { shelfLampGeometry } from './shelfLamp';
 import { LIBRARY_ROOM_PART_NAMES } from './libraryRoomKit';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial, type BakedModel } from '../style/bake';
 import {
@@ -161,9 +163,13 @@ export function libraryBookShapes(): readonly BookShape[] {
   return bookShapes;
 }
 
+/** How far a background book's colour is taken towards the shelf's own wood: they sit back, so the big ones she can read stand out. */
+const BOOK_FADE = 0.45;
+
 /**
- * The books' colours, seeded per instance — bright spines from the park's own
- * palette, never a colour of the room's own (ART_DIRECTION §5).
+ * The background books' colours, seeded per instance — spines from the park's
+ * own palette, never a colour of the room's own (ART_DIRECTION §5), each
+ * faded towards the wood ({@link BOOK_FADE}).
  */
 export const LIBRARY_BOOK_COLOURS: readonly number[] = [
   PALETTE.markerPink,
@@ -181,7 +187,7 @@ export const LIBRARY_BOOK_COLOURS: readonly number[] = [
   ART.castleTapestry,
   ART.snakeMint,
   ART.hothouseClay,
-];
+].map((colour) => new Color(colour).lerp(new Color(PALETTE.wood), BOOK_FADE).getHex());
 
 /**
  * The books' shared material. White is not a paint here but the identity of
@@ -426,10 +432,10 @@ export function librarySideTableSize(): { readonly top: number; readonly radius:
  * floor. The story rug is pink with a sunny border; the doormat inside the way
  * out is cream with a sky-blue one.
  */
-export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' = 'story'): AssetHandle {
+export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' | 'older' = 'story'): AssetHandle {
   const root = new Group();
-  root.name = kind === 'story' ? 'library.rug' : 'library.doormat';
-  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : [OWN.doormatField, OWN.doormatBorder];
+  root.name = { story: 'library.rug', doormat: 'library.doormat', older: 'library.older.rug' }[kind];
+  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : kind === 'older' ? [OWN.olderRugField, OWN.olderRugBorder] : [OWN.doormatField, OWN.doormatBorder];
   // A border a quarter of a metre wide on the story rug, half that on a doormat.
   const rim = Math.min(0.25, Math.min(width, depth) / 8);
   const border = decal(ownPart('rug-border', new RoundedBoxGeometry(width, 0.02, depth, 1, 0.009), borderStyle));
@@ -469,12 +475,24 @@ export function bakedGlowMaterial(colour: number, intensity: number): Material {
   return paint(intensity >= 0.9 ? { colour, glow: true } : { colour, lift: intensity });
 }
 
-/** Every bookcase kind, baked once. */
-const bakedCases = new Map<BookcaseKind, BakedModel>();
-export function libraryBookcaseBaked(kind: BookcaseKind): BakedModel {
+/** A bookcase baked with the lamps along its top, and the parts it is solid as: the case, and each lamp. */
+export interface BakedBookcase extends BakedModel {
+  readonly parts: readonly BufferGeometry[];
+}
+
+/** Every bookcase kind, baked once: with a lamp over each face that has books on it, in the same draw. */
+const bakedCases = new Map<BookcaseKind, BakedBookcase>();
+export function libraryBookcaseBaked(kind: BookcaseKind): BakedBookcase {
   let baked = bakedCases.get(kind);
   if (!baked) {
-    baked = bakeModel(buildBookcase(kind));
+    const bare = bakeModel(buildBookcase(kind));
+    const { height, depth } = libraryBookcaseSize(kind);
+    const lamps = [0, ...(kind === 'stack' ? [Math.PI] : [])].map((turn) => shelfLampGeometry().clone().translate(0, height, depth / 2).rotateY(turn));
+    const parts = [bare.body, ...lamps];
+    const body = mergeGeometries(parts);
+    if (!body) throw new Error(`libraryRoomAssets: the ${kind} case would not merge with its lamps`);
+    body.computeBoundingSphere();
+    baked = { ...bare, body, parts };
     bakedCases.set(kind, baked);
   }
   return baked;
