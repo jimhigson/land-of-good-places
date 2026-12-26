@@ -25,7 +25,7 @@ import {
   projectedShare,
   triangleCount,
 } from '../../core/instancedLod';
-import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { HorizonEye } from '../../world/horizon';
 
 /**
@@ -292,6 +292,8 @@ export class InstancedCrowd {
         // `pack` says which of a part's meshes casts, every draw.
         mesh.castShadow = casts;
         mesh.receiveShadow = options.receiveShadow ?? false;
+        // Painted on another part (`decal`): nothing of its own to add to the map.
+        if (!source.castShadow && !source.receiveShadow) mesh.userData[NOT_IN_SHADOW_MAP] = true;
         // Culled, against a sphere `flush` rebuilds from the live instances —
         // see the class doc.
         mesh.frustumCulled = true;

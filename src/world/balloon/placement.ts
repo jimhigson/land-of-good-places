@@ -3,7 +3,7 @@ import type { GroundClaims } from '../../boot/groundClaims';
 import type { Physics } from '../../physics/Physics';
 import { PARK_BOUNDARY } from '../boundary';
 import { BalloonRide } from './BalloonRide';
-import { OUT_PAST_THE_WALL, SWEEP_RADIUS } from './flight';
+import { OUT_PAST_THE_WALL, SWEEP_RADIUS } from './route';
 import { DrawnTops } from './obstacles';
 import { findBalloonSite, type SiteSearch } from './site';
 

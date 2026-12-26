@@ -283,13 +283,20 @@ const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
 /**
- * **Whether a box's top is narrower than her foot**: its two sides across
- * her up, either less than {@link FOOT_HALF_WIDTH} from its middle. Boxes
- * only — a box's top is its whole width, read off its shape; any other
- * shape is never narrow here. Her step's one rule for it ({@link CharacterBody}),
+ * **Whether a thing's top is narrower than her foot**: its two sides across
+ * her up, either less than {@link FOOT_HALF_WIDTH} from its middle — or a
+ * standing post's (a cylinder: a bush's stem), by its radius. A box's top and a
+ * post's are their whole width, read off the shape; any other shape is never
+ * narrow here. Her step's one rule for it ({@link CharacterBody}),
  * asked by the checks too, never restated.
  */
 export function narrowTopped(collider: RAPIER_NS.Collider, up: Vector3): boolean {
+  if (collider.shapeType() === rapier().ShapeType.Cylinder) {
+    const turn = collider.rotation();
+    _boxTurn.set(turn.x, turn.y, turn.z, turn.w);
+    // flat-ok: the post's own axis, turned into the world by its rotation and then measured against her up
+    return collider.radius() < FOOT_HALF_WIDTH && Math.abs(_boxAxis.set(0, 1, 0).applyQuaternion(_boxTurn).dot(up)) > Math.SQRT1_2;
+  }
   const half = collider.shapeType() === rapier().ShapeType.Cuboid ? collider.halfExtents() : null;
   if (!half) return false;
   const turn = collider.rotation();
@@ -412,11 +419,17 @@ export class CharacterBody {
     physics.enrol(this);
   }
 
-  /** Stands her with her feet at `(x, y, z)`, at rest. */
-  place(x: number, y: number, z: number): void {
+  /**
+   * Stands her with her feet at `(x, y, z)`, at rest. `carried`: whatever held
+   * her last frame holds her still, and has moved her on (a rollercoaster).
+   */
+  place(x: number, y: number, z: number, carried = false): void {
     // Further than a frame's walk: a put-down, which queries must see before
-    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is not.
-    if (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x)) this.physics.notePlaced();
+    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is
+    // not, however fast the seat goes. Told by the distance alone, a child of
+    // the crowd on the rollercoaster asked for a step of the whole world at
+    // the next question, nearly every frame.
+    if (!carried && (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x))) this.physics.notePlaced();
     this.feet.set(x, y, z);
     this.vUp = 0;
     this.velocity.set(0, 0, 0);
@@ -1093,6 +1106,9 @@ export class CharacterBody {
     if (v.lengthSq() - along * along > 1e-18) return false;
     const ground = this.groundHit();
     if (ground === null || !this.settled(ground)) return false;
+    // At rest on a top narrower than her foot (a bush's stem) is no floor to
+    // stay on: the move goes ahead, and ends by hopping her off ({@link leavePerch}).
+    if (narrowTopped(ground.collider, up)) return false;
     const n = ground.normal1;
     if (n.x * up.x + n.y * up.y + n.z * up.z < Math.cos((this.rules.maxClimbDeg * Math.PI) / 180)) return false;
     this.vUp = 0;

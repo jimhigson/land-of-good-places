@@ -717,6 +717,13 @@ export class Player implements GameSystem {
   speedMultiplier = 1;
 
   /**
+   * How much of her speed the leaves she is pushing through leave her, 1
+   * outside them. `world/SoftBushes.ts` owns it, as the fountain does
+   * {@link speedMultiplier}: a bush is not water, and one must not undo the other.
+   */
+  leafDrag = 1;
+
+  /**
    * How much of a dash is showing in her pose, 0..1 — damped from her speed
    * above a sprint, so the extra lean comes on and goes off rather than
    * snapping. See `animate`.
@@ -1636,7 +1643,7 @@ export class Player implements GameSystem {
     const inputLength = this.moveDirection.length();
     // A long tapped journey does not make her faster: it fast-forwards the
     // whole world (`entities/timeWarp.ts`), and she walks through it.
-    const speedLimit = PLAYER_MAX_SPEED * (input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1) * this.speedMultiplier;
+    const speedLimit = PLAYER_MAX_SPEED * (input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1) * this.speedMultiplier * this.leafDrag;
 
     if (inputLength > 1e-4) {
       this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);

@@ -6,6 +6,7 @@ import {
 import { notToon } from '../art/style/notToon';
 import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
+import { RainbowBand } from './rainbowBand';
 
 /**
  * **The ink line: one owner, for the whole screen.**
@@ -47,6 +48,8 @@ export class InkPass {
   private readonly lines: Mesh;
   private readonly composite = inkMaterial();
   readonly root = new Group();
+  /** The rainbow round whatever is lit, from the same shaders. */
+  readonly rainbow = new RainbowBand(this.root);
   private armed: Camera | null = null;
   private backdrop: () => void = () => undefined;
 
@@ -94,6 +97,7 @@ export class InkPass {
     this.backdrop = backdrop;
     if (this.root.parent !== scene) scene.add(this.root);
     this.root.visible = true;
+    this.rainbow.prepare(scene);
     try { renderer.render(scene, camera); } finally { this.armed = null; this.root.visible = false; }
   }
 
@@ -120,6 +124,7 @@ export class InkPass {
     // Compiled as they are drawn: into a target, which is another program from the screen's.
     renderer.setRenderTarget(this.target ?? this.sized(1, 1));
     try {
+      compile(this.rainbow.passes);
       for (const [mesh, hidden] of wanted.values()) {
         const own = mesh.material;
         mesh.material = hidden;
@@ -133,7 +138,7 @@ export class InkPass {
     } finally {
       renderer.setRenderTarget(before);
     }
-    compile([this.first, this.lines]);
+    compile([this.first, this.lines, this.rainbow.mesh]);
     return [...used];
   }
 
@@ -187,6 +192,7 @@ export class InkPass {
       drawn += 1;
     }
     this.drawn = drawn;
+    this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side));
     renderer.setClearColor(_clear, alpha);
     renderer.setRenderTarget(before);
 
@@ -226,6 +232,7 @@ export class InkPass {
 
   /** Lets the hidden picture and the scene go, and keeps the shaders: for a pass that draws a picture now and then. */
   rest(): void {
+    this.rainbow.letGo();
     this.root.removeFromParent();
     this.target?.depthTexture?.dispose();
     this.target?.dispose();
@@ -234,6 +241,7 @@ export class InkPass {
 
   dispose(): void {
     this.rest();
+    this.rainbow.dispose();
     for (const material of this.hidden.values()) material.dispose();
     this.composite.dispose();
     this.lines.geometry.dispose();
@@ -247,7 +255,8 @@ function hiddenMaterial(side: Side): ShaderMaterial {
   return notToon('ink', new ShaderMaterial({
     side,
     blending: NoBlending,
-    uniforms: { part: { value: new Vector2() }, byColour: { value: 0 } },
+    // `lit`: where in depth the rainbow's thing starts and how deep it is, when only that is wanted (`rainbowBand.ts`).
+    uniforms: { part: { value: new Vector2() }, byColour: { value: 0 }, lit: { value: new Vector2() } },
     vertexShader: /* glsl */ `
       #include <common>
       #include <batching_pars_vertex>
@@ -283,7 +292,9 @@ function hiddenMaterial(side: Side): ShaderMaterial {
     fragmentShader: /* glsl */ `
       varying vec3 vFacing;
       flat varying vec2 vPart;
+      uniform vec2 lit;
       void main() {
+        if (lit.y > 0.0) { gl_FragColor = vec4(clamp((1.0 / gl_FragCoord.w - lit.x) / lit.y, 0.0, 0.996)); return; }
         vec3 n = normalize(vFacing);
         #ifdef DOUBLE_SIDED
           if (!gl_FrontFacing) n = -n;

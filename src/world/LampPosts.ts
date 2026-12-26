@@ -2,9 +2,10 @@ import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeom
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
+import { BulbGlow } from './bulbGlow';
 import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight } from './terrain';
+import { placeOnSphere, upAt, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -179,6 +180,10 @@ export class LampPosts implements GameSystem {
     return this.lampPositions;
   }
 
+  /** The middle of every lantern: where its light comes from. */
+  readonly lanterns: Vector3[] = [];
+
+  private readonly flare: BulbGlow;
   private readonly groundGlow: Group;
   private readonly groundGlowMaterial: MeshBasicMaterial;
   private readonly lights: PointLight[] = [];
@@ -230,6 +235,7 @@ export class LampPosts implements GameSystem {
       { shape: tiny.body, below: 32 },
     ]);
 
+    for (const foot of this.lampPositions) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(LANTERN_Y).add(foot));
     const lamps = this.lampPositions.map((foot) => {
       placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
       return new Matrix4().compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
@@ -247,6 +253,9 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
+    // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
+    this.flare = new BulbGlow('lamp-flare', posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: LANTERN_Y, strength: 0.95 }, PALETTE.fairyWarm);
+    this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.
@@ -294,6 +303,8 @@ export class LampPosts implements GameSystem {
 
     this.groundGlowMaterial.opacity = lit * 0.5;
     this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
+
+    this.flare.update(this.hiddenBehindView ? 0 : lit);
 
     this.assignNearestLights(playerPosition);
     // The hand-over boundary: the distance to the furthest lamp currently
@@ -369,6 +380,7 @@ export class LampPosts implements GameSystem {
 
   dispose(): void {
     this.groundGlowMaterial.dispose();
+    this.flare.dispose();
   }
 
   /** Hands the small pool of real lights to the lamps nearest the player. */
@@ -417,7 +429,9 @@ export const LAMP_RADIUS = 0.22;
 /** A lamp's parts, foot to finial: the base, the shaft, the lantern's housing and its cap, and the ball on top. */
 const BASE_HEIGHT = 0.28;
 const SHAFT_LENGTH = 2.35;
-const HOUSING_HEIGHT = 0.55;
+export const HOUSING_HEIGHT = 0.55;
+/** The middle of the lantern, up the post. */
+const LANTERN_Y = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT / 2;
 const CAP_HEIGHT = 0.34;
 const FINIAL_RADIUS = 0.09;
 const FINIAL_Y = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT + FINIAL_RADIUS;
@@ -465,12 +479,11 @@ function lampParts(detail: LampDetail): { body: BufferGeometry; solid: BufferGeo
   const shaftGeometry = new CylinderGeometry(0.09, 0.13, SHAFT_LENGTH, detail.round, 1, true);
   const housingGeometry = new CylinderGeometry(0.3, 0.34, HOUSING_HEIGHT, 6);
   const shaftY = BASE_HEIGHT + SHAFT_LENGTH / 2;
-  const housingY = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT / 2;
   const capY = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT / 2;
 
   const base = painted(upThePost(new CylinderGeometry(0.16, 0.23, BASE_HEIGHT, detail.round), BASE_HEIGHT / 2), PALETTE.stonePinkDark);
   const shaft = painted(upThePost(shaftGeometry, shaftY), PALETTE.stonePinkDark);
-  const housing = painted(upThePost(housingGeometry, housingY), PALETTE.stonePinkLight);
+  const housing = painted(upThePost(housingGeometry, LANTERN_Y), PALETTE.stonePinkLight);
   const cap = painted(upThePost(new ConeGeometry(0.38, CAP_HEIGHT, 6), capY), PALETTE.stonePinkDark);
   const finial = painted(upThePost(sphere(FINIAL_RADIUS, LUMP), FINIAL_Y), PALETTE.stonePink);
   // The decorative curl rings lie flat by default: stood upright round the pole.

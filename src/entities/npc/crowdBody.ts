@@ -53,6 +53,8 @@ export class CrowdBody {
   readonly physics: Physics;
   /** At rest on what holds it up: a quick step, or a controller move that went nowhere. */
   private resting = false;
+  /** Held where it is by {@link hold} last, and nothing else since: held again, it is carried along rather than put down. */
+  private held = false;
   /** How many moves were quick, and how many the controller's — for the checks and `crowd-cost.mts`. */
   static readonly counts = { quick: 0, swept: 0, still: 0 };
 
@@ -107,12 +109,14 @@ export class CrowdBody {
    */
   setEnabled(enabled: boolean): void {
     this.body.setEnabled(enabled);
+    this.held = false;
     if (!enabled) this.resting = false;
   }
 
   /** Stood with its feet at `(x, y, z)`, at rest, with no question asked: a seat it is held on. */
   hold(x: number, y: number, z: number): void {
-    this.body.place(x, y, z);
+    this.body.place(x, y, z, this.held);
+    this.held = true;
     this.resting = false;
   }
 
@@ -124,6 +128,7 @@ export class CrowdBody {
    */
   putDown(x: number, y: number, z: number, reach = 1.5): Readonly<Vector3> {
     const spot = this.physics.standingSpot(this.shape, x, y, z, reach, { exclude: this.body.collider });
+    this.held = false;
     if (spot) {
       this.body.place(spot.x, spot.y, spot.z);
       this.body.grounded = true;
@@ -145,6 +150,7 @@ export class CrowdBody {
   putDownIfRoom(x: number, y: number, z: number, reach = 1.5): Readonly<Vector3> | null {
     const spot = this.physics.standingSpot(this.shape, x, y, z, reach, { exclude: this.body.collider });
     if (!spot) return null;
+    this.held = false;
     this.body.place(spot.x, spot.y, spot.z);
     this.body.grounded = true;
     this.body.supported = true;
@@ -161,6 +167,7 @@ export class CrowdBody {
   walk(vx: number, vz: number, dt: number, hop = 0): void {
     const body = this.body;
     if (!body.isEnabled || dt <= 0) return;
+    this.held = false;
     if (hop > 0 && body.supported) body.vUp = hop;
     const speed = Math.hypot(vx, vz);
     if (body.grounded && body.vUp === 0) {

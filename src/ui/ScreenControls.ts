@@ -126,6 +126,21 @@ export class ScreenControls {
     return this.touch || this.input.mouseInUse;
   }
 
+  private hopMeasuredFor = '';
+  private hopTook = 0;
+
+  /** How much of the screen's right side the hop button takes, CSS px, or 0 while it is not shown: measured again only when the window changes. */
+  get hopTakes(): number {
+    if (!this.shown) return 0;
+    const now = `${window.innerWidth}x${window.innerHeight}`;
+    if (now !== this.hopMeasuredFor || this.hopTook === 0) {
+      const box = this.hop.getBoundingClientRect();
+      this.hopTook = box.width === 0 ? 0 : window.innerWidth - box.left;
+      this.hopMeasuredFor = now;
+    }
+    return this.hopTook;
+  }
+
   /**
    * Whether a jet pack is worn and there is room here to fly — the exact fact
    * `Player.canFlyHere` answers. Re-skins the hop button to say so; does not

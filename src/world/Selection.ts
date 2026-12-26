@@ -479,7 +479,7 @@ export class Selection implements GameSystem {
 
     if (!this.current) return;
     const primary =
-      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
+      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions.find((action) => !action.second);
     if (primary) this.commit(primary);
   }
 
@@ -491,7 +491,7 @@ export class Selection implements GameSystem {
     if (!this.lowShowing) this.notePress();
     if (this.deps.blocked() || !this.current) return;
     const primary =
-      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
+      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions.find((action) => !action.second);
     const other = this.currentActions.filter((action) => action !== primary)[after - 1];
     if (other) this.commit(other);
   }

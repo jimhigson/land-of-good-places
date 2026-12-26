@@ -68,6 +68,8 @@ const DEEP = 1.7;
 const RAY_TOP = 13;
 const RAY_STEPS = 20;
 const RAY_SHARE = 4;
+/** The mist is worked out at one part in this of the screen each way: it is soft, and all its sums are most of its cost. */
+const MIST_SHARE = 4;
 
 const metres = (value: number): string => value.toFixed(3);
 
@@ -193,19 +195,13 @@ const RAY_FRAGMENT = /* glsl */ `
   }
 `;
 
-const MIST_FRAGMENT = /* glsl */ `
+/** How much mist is in front of a pixel, and how much of the sun it has caught. */
+const MIST_THERE = /* glsl */ `
   ${PLACE}
   uniform sampler2D uState;
   uniform sampler2D uNoise;
-  uniform sampler2D uRays;
-  uniform vec2 uRaySize;
-  uniform vec3 uShade;
-  uniform vec3 uLit;
-  uniform vec3 uSunlight;
   uniform float uMist;
-  uniform float uBeams;
   uniform float uTime;
-
   float mistOver(vec2 column) {
     vec2 at = column / ACROSS;
     vec4 state = texture2D(uState, at);
@@ -214,39 +210,62 @@ const MIST_FRAGMENT = /* glsl */ `
     return smoothstep(0.08, 0.72, state.w - (1.0 - fine) * 0.2);
   }
 
-  void main() {
-    vec3 eye; vec3 ray; float far;
-    vec3 end = seenAt(eye, ray, far);
+  /** The sun caught, 0..1, and the cover. */
+  vec2 mistThere(vec3 eye, vec3 ray, float far, vec3 end) {
     float low = heightOf(end);
     float high = heightOf(eye);
-    float towards = 0.5 + 0.5 * dot(ray, uSun);
+    float drop = (high - low) / DEEP;
+    // How much mist lies along the way: thickest on the ground, thinning upwards.
+    float along = exp(-max(low, 0.0) / DEEP) * (abs(drop) > 0.01 ? (1.0 - exp(-drop)) / drop : 1.0) * far;
+
+    // Looked at where the ray is at three heights, so a bank has a top and a side.
+    float slope = far / max(high - low, 0.01);
+    vec2 a = columnOf(end);
+    vec2 b = columnOf(end - ray * min(slope * 0.7, far));
+    vec2 c = columnOf(end - ray * min(slope * 1.6, far));
+    float bank = mistOver(a) * 0.45 + mistOver(b) * 0.33 + mistOver(c) * 0.22;
+    // Less mist on the side the sun is on: the light gets in there.
+    float behind = mistOver(b + uSun.xz * 2.6);
+    float caught = clamp(0.5 + 1.6 * (bank - behind), 0.0, 1.0);
+    float glow = pow(0.5 + 0.5 * dot(ray, uSun), 5.0);
+    float cover = 1.0 - exp(-uMist * along * (0.008 + 0.4 * bank * bank));
+    return vec2(clamp(caught * 0.75 + glow * 0.6, 0.0, 1.0), 0.6 * (1.0 - exp(-cover / 0.6 * 1.3)));
+  }
+`;
+
+const MIST_FRAGMENT = /* glsl */ `
+  ${MIST_THERE}
+  uniform sampler2D uSmall;
+  uniform sampler2D uRays;
+  uniform vec2 uRaySize;
+  uniform vec3 uShade;
+  uniform vec3 uLit;
+  uniform vec3 uSunlight;
+  uniform float uBeams;
+
+  void main() {
+    vec3 eye; vec3 ray; float far; vec3 end;
     vec3 outColour = vec3(0.0);
     float cover = 0.0;
 
     if (uMist > 0.003) {
-      // How much mist lies along the way: thickest on the ground, thinning upwards.
-      float drop = (high - low) / DEEP;
-      float along = exp(-max(low, 0.0) / DEEP) * (abs(drop) > 0.01 ? (1.0 - exp(-drop)) / drop : 1.0) * far;
-
-      // Looked at where the ray is at three heights, so a bank has a top and a side.
-      float slope = far / max(high - low, 0.01);
-      vec2 a = columnOf(end);
-      vec2 b = columnOf(end - ray * min(slope * 0.7, far));
-      vec2 c = columnOf(end - ray * min(slope * 1.6, far));
-      float bank = mistOver(a) * 0.45 + mistOver(b) * 0.33 + mistOver(c) * 0.22;
-      // Less mist on the side the sun is on: the light gets in there.
-      float behind = mistOver(b + uSun.xz * 2.6);
-      float caught = clamp(0.5 + 1.6 * (bank - behind), 0.0, 1.0);
-      float glow = pow(towards, 5.0);
-      vec3 colour = mix(uShade, uLit, clamp(caught * 0.75 + glow * 0.6, 0.0, 1.0));
-      cover = 1.0 - exp(-uMist * along * (0.008 + 0.4 * bank * bank));
-      cover = 0.6 * (1.0 - exp(-cover / 0.6 * 1.3));
-      gl_FragColor = vec4(colour, 1.0);
+      // Soft enough to be taken from the small picture, but at the edge of a
+      // thing, where that runs across from what is behind it, worked out here.
+      vec4 small = texture2D(uSmall, vUv);
+      vec2 there = small.xy;
+      if (small.z > 0.0) {
+        end = seenAt(eye, ray, far);
+        there = mistThere(eye, ray, far, end);
+      }
+      cover = there.y;
+      gl_FragColor = vec4(mix(uShade, uLit, there.x), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       outColour = gl_FragColor.rgb * cover;
     }
     if (uBeams > 0.003) {
+      end = seenAt(eye, ray, far);
+      float towards = 0.5 + 0.5 * dot(ray, uSun);
       // Sixteen looks round the pixel hide the steps the rays were marched in.
       vec2 e = 1.0 / uRaySize;
       float shaft = 0.0;
@@ -256,6 +275,28 @@ const MIST_FRAGMENT = /* glsl */ `
       outColour += uSunlight * shaft * uBeams * (0.38 + 0.5 * towards * towards);
     }
     gl_FragColor = vec4(outColour, cover);
+  }
+`;
+
+/**
+ * The mist worked out for one pixel in {@link MIST_SHARE}² of the screen: the
+ * sun it has caught, its cover, and whether the edge of anything runs through it.
+ */
+const SMALL_FRAGMENT = /* glsl */ `
+  ${MIST_THERE}
+  void main() {
+    vec3 eye; vec3 ray; float far;
+    vec3 end = seenAt(eye, ray, far);
+    // Depth goes up evenly over anything flat: where it does not, there is an edge.
+    ivec2 last = textureSize(uDepth, 0) - 1;
+    ivec2 at = ivec2(vUv * vec2(last + 1));
+    float here = texelFetch(uDepth, min(at, last), 0).r;
+    float bend = 0.0;
+    for (int i = 0; i < 4; i += 1) {
+      ivec2 way = MIST_REACH * (i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(0, 1) : i == 2 ? ivec2(1, 1) : ivec2(1, -1));
+      bend = max(bend, abs(texelFetch(uDepth, clamp(at + way, ivec2(0), last), 0).r + texelFetch(uDepth, clamp(at - way, ivec2(0), last), 0).r - 2.0 * here));
+    }
+    gl_FragColor = vec4(mistThere(eye, ray, far, end), bend > 0.03 * (1.0 - here) ? 1.0 : 0.0, 1.0);
   }
 `;
 
@@ -275,6 +316,8 @@ export class Mist {
   private readonly rays: WebGLRenderTarget;
   private readonly step: ShaderMaterial;
   private readonly march: ShaderMaterial;
+  private readonly small: WebGLRenderTarget;
+  private readonly look: ShaderMaterial;
   private readonly bench = new Scene();
   private readonly quad: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -297,7 +340,7 @@ export class Mist {
     this.shared.uNoise.value = this.noise;
     const defines = {
       PLANET: metres(GROUND_SPHERE_RADIUS), CELLS: metres(CELLS), ACROSS: metres(ACROSS), DEEP: metres(DEEP),
-      RAY_TOP: metres(RAY_TOP), RAY_STEPS: metres(RAY_STEPS), MOVERS,
+      RAY_TOP: metres(RAY_TOP), RAY_STEPS: metres(RAY_STEPS), MOVERS, MIST_REACH: MIST_SHARE / 2,
     };
     const pass = (name: string, fragmentShader: string, uniforms: ShaderMaterial['uniforms']): ShaderMaterial =>
       notToon('air', new ShaderMaterial({
@@ -314,13 +357,17 @@ export class Mist {
       }));
     }
     this.rays = new WebGLRenderTarget(1, 1, { format: RedFormat, type: UnsignedByteType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+    this.small = new WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+    // The same `uMist` as the layer's own.
+    const uMist = { value: 0 };
+    this.look = pass('mist-small', SMALL_FRAGMENT, { uMist });
     this.quad = new Mesh(this.screen, this.step);
     this.quad.frustumCulled = false;
     this.bench.add(this.quad);
 
     const over = pass('mist', MIST_FRAGMENT, {
       uRays: { value: this.rays.texture }, uRaySize: { value: new Vector2(1, 1) }, uShade: { value: new Color() }, uLit: { value: new Color() },
-      uSunlight: { value: new Color() }, uMist: { value: 0 }, uBeams: { value: 0 },
+      uSunlight: { value: new Color() }, uMist, uSmall: { value: this.small.texture }, uBeams: { value: 0 },
     });
     over.setValues({ transparent: true, premultipliedAlpha: true, blending: NormalBlending });
     this.mesh = new Mesh(this.screen, over);
@@ -339,13 +386,14 @@ export class Mist {
       const target = renderer.getRenderTarget();
       this.flow(renderer);
       this.draw(renderer, this.march, this.rays);
+      this.draw(renderer, this.look, this.small);
       renderer.setRenderTarget(target);
     };
   }
 
   /** Bytes its pictures hold. */
   get bytes(): number {
-    return CELLS * CELLS * 2 + this.states.length * CELLS * CELLS * 8 + this.rays.width * this.rays.height;
+    return CELLS * CELLS * 2 + this.states.length * CELLS * CELLS * 8 + this.rays.width * this.rays.height + this.small.width * this.small.height * 4;
   }
 
   /** Whether there is any of it to draw. */
@@ -391,21 +439,28 @@ export class Mist {
       const times = Math.min(Math.floor(this.owed / FLOW_STEP), MOST_STEPS);
       for (let i = 0; i < times; i += 1) this.flow(renderer);
       this.owed -= times * FLOW_STEP;
+      this.fit(renderer, target, this.small, MIST_SHARE);
+      this.draw(renderer, this.look, this.small);
     }
     const map = light.shadow.map?.texture;
     if (uniforms['uBeams']!.value > 0.003 && map) {
-      renderer.getDrawingBufferSize(_size);
-      if (target) _size.set(target.width, target.height);
-      const w = Math.ceil(_size.x / RAY_SHARE);
-      const h = Math.ceil(_size.y / RAY_SHARE);
-      if (this.rays.width !== w || this.rays.height !== h) this.rays.setSize(w, h);
-      (uniforms['uRaySize']!.value as Vector2).set(w, h);
+      this.fit(renderer, target, this.rays, RAY_SHARE);
+      (uniforms['uRaySize']!.value as Vector2).set(this.rays.width, this.rays.height);
       const m = this.march.uniforms;
       m['uShadow']!.value = map;
       (m['uShadowMatrix']!.value as Matrix4).copy(light.shadow.matrix);
       this.draw(renderer, this.march, this.rays);
     }
     renderer.setRenderTarget(target);
+  }
+
+  /** Sizes `picture` to one part in `share` of what is being drawn into. */
+  private fit(renderer: WebGLRenderer, into: WebGLRenderTarget | null, picture: WebGLRenderTarget, share: number): void {
+    if (into) _size.set(into.width, into.height);
+    else renderer.getDrawingBufferSize(_size);
+    const w = Math.ceil(_size.x / share);
+    const h = Math.ceil(_size.y / share);
+    if (picture.width !== w || picture.height !== h) picture.setSize(w, h);
   }
 
   private flow(renderer: WebGLRenderer): void {
@@ -428,8 +483,9 @@ export class Mist {
     this.screen.dispose();
     this.noise.dispose();
     this.rays.dispose();
+    this.small.dispose();
     for (const state of this.states) state.dispose();
-    for (const material of [this.step, this.march, this.mesh.material]) material.dispose();
+    for (const material of [this.step, this.march, this.look, this.mesh.material]) material.dispose();
   }
 }
 
