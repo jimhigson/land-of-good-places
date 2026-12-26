@@ -440,14 +440,15 @@ export const LIBRARY_FURNITURE: readonly FurnitureSpec[] = [
  * something or in the middle of an open floor, never in a way through.
  */
 export const LIBRARY_STANDING_LAMPS: readonly LocalPoint[] = [
-  ...STACK_ROW_ZS.flatMap((z) => [-2.55, 3.55, 12.45].map((x) => ({ x, z }))),
+  // None at the near end of the back row, by the story rug: the children walk to their cushions there.
+  ...STACK_ROW_ZS.flatMap((z) => [-2.55, 3.55, 12.45].map((x) => ({ x, z }))).filter(({ x, z }) => !(x === 3.55 && z === STACK_ROW_ZS[0])),
   // Either side of the door, and the two corners in front.
   { x: -2.75, z: 12.3 },
   { x: 2.75, z: 12.3 },
   { x: -17.25, z: 12.25 },
   { x: 17.25, z: 12.3 },
   // The open floors: the entrance hall's two halves, and before the north wall's books.
-  { x: -6, z: 8 },
+  { x: -8.2, z: 8 },
   { x: 12.6, z: 9 },
   { x: -7.9, z: -9.2 },
   // The older readers' room's front corners.

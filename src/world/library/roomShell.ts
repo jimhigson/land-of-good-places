@@ -318,6 +318,10 @@ export interface DenLamp {
   readonly y: number;
 }
 
+/** The den's lamps: how far over their niches they hang, and how far out as a share of a room case's. */
+const DEN_LAMP_UP = 0.25;
+const DEN_LAMP_OUT = 0.5;
+
 /** What {@link buildLibraryDenShell} built. */
 export interface LibraryDenShell {
   /**
@@ -420,12 +424,14 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, room: 
   const south = props.drawn('den wall (south)', model.walls.south, 'box');
   const lintel = props.drawn('library lintel', model.lintel, 'box');
   const lanternSolids = lanterns.map((lantern) => props.drawn('library den lantern', lantern, 'box'));
-  // A lamp along the top of every one of its bookcases, all one draw.
+  // A lamp along the top of every one of its bookcases, all one draw. On the
+  // wall over the niche, and closer to it than a room case's lamp: out over
+  // the dragon's corner it stopped a jump short and stood her on the dragon.
   const spots = plan.niches.map((niche) => {
-    const top = plan.floorTop + niche.shelfTops.at(-1)! + niche.shelfClear.at(-1)!;
+    const top = plan.floorTop + niche.shelfTops.at(-1)! + niche.shelfClear.at(-1)! + DEN_LAMP_UP;
     const long = Math.min(1, (niche.length + 0.1) / SHELF_LAMP_LENGTH);
     const yaw = (niche.facing * Math.PI) / 180;
-    return { niche, top, long, matrix: new Matrix4().compose(new Vector3(niche.centre.x, top, niche.centre.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(long, 1, 1)) }; // flat-ok: turned out of its wall, in the den kit's own frame
+    return { niche, top, long, matrix: new Matrix4().compose(new Vector3(niche.centre.x, top, niche.centre.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(long, 1, DEN_LAMP_OUT)) }; // flat-ok: turned out of its wall, in the den kit's own frame
   });
   const shelfLamps = new InstancedMesh(shelfLampGeometry(), bakedBodyMaterial(), spots.length);
   shelfLamps.name = 'library.den.shelfLamps';

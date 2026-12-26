@@ -4,7 +4,7 @@ import { LIGHT_DECAY } from '../LampPosts';
 import { LIBRARY_DEN_READING_LIGHT } from './layout';
 
 /**
- * **The reading room's own light — dim, warm, and the same at midnight as at
+ * **The reading room's own light — warm, and the same at midnight as at
  * noon.** Jim's brief (#714): *"a dimly lit atmosphere"*, decided as *warm
  * pools of lamplight from reading lamps and sconces, plum shadows between the
  * stacks, never black.*
@@ -14,15 +14,15 @@ import { LIBRARY_DEN_READING_LIGHT } from './layout';
  * because nothing here follows the clock there is no day or night inside.
  *
  * - **A low plum fill**: a hemisphere of lilac over plum ink — what the
- *   shadows between the stacks are made of. Low, so the room reads dim; never
+ *   shadows between the stacks are made of. Low, so the lamps still show; never
  *   zero, so nothing bottoms out at black.
- * - **A dim warm key over the camera's shoulder** (the fixed rig looks from
+ * - **A warm key over the camera's shoulder** (the fixed rig looks from
  *   +X+Z, so the light does too): the faces the camera sees keep their shape
  *   without the room reading lit.
  * - **The room's own materials barely glow** ({@link LIBRARY_INTERIOR_LIFT}):
  *   the park's other interiors lift every surface by a sixth of its colour so a
  *   cutaway never reads gloomy, which is right for a doll's house and wrong for
- *   a dim reading room — at that lift the floor read lit with no lamps at all.
+ *   a room its lamps light — at that lift the floor read lit with no lamps at all.
  * - **Warm pools**: one `PointLight` per lamp the layout marks `pool` — the
  *   story corner's two floor lamps, the nooks' lamps, the desk lamp and three
  *   sconces. Every other lamp and sconce glows (an emissive shade) without a
@@ -41,7 +41,7 @@ import { LIBRARY_DEN_READING_LIGHT } from './layout';
  * Short on purpose: eleven metres of reach (the first cut) overlapped every
  * pool with every other and lit the whole room the same warm orange, so there
  * were no pools at all. At five and a half, each lamp lights its own corner
- * and the aisles between stay dim.
+ * and the lamps with no light of their own (`shelfLamps.ts`) light the rest.
  */
 export const LIBRARY_POOL_INTENSITY = 4.5;
 export const LIBRARY_POOL_DISTANCE = 5.5;
@@ -49,13 +49,14 @@ export const LIBRARY_POOL_DISTANCE = 5.5;
 export const LIBRARY_LIGHT_BUDGET = 8;
 
 /**
- * The fill and the key: low, so the room reads dim and its lamps read as
- * pools, and high enough that its darkest floor — the aisles between the
- * stacks, out of every lamp's reach — still renders brighter than
+ * The fill and the key: bright enough to read every spine and see every aisle
+ * by (Jim, 26 December 2026: *"the library still looks very dark"*), under the
+ * lamps so they still read as pools: its darkest floor — the aisles between the
+ * stacks, out of every lamp's reach — renders brighter than
  * `PALETTE.ink` (`check:library`'s LIGHT clause, which measures it with the
  * floor's own small lift and asserts the lift alone could not pass). The hotel
- * lights its rooms with a daylight fill of 1.05 and a key of 1.55; this is the
- * park's dimmest room on purpose.
+ * lights its rooms with a daylight fill of 1.05 and a key of 1.55; this is
+ * a cosier room.
  */
 const FILL_INTENSITY = 0.95;
 const KEY_INTENSITY = 0.6;

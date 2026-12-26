@@ -6,6 +6,7 @@
  * pnpm run check:library
  * LIBRARY_CHECK_REMOVE='stack-2-3' pnpm run check:library    # take a room solid out: must go red
  * LIBRARY_CHECK_OPEN_SHELL=1 pnpm run check:library          # take the drawn building's one solid out (#891): FACADE and STEPS must go red
+ * LIBRARY_CHECK_MUTATE=lamps-out pnpm run check:library       # the floor lamps and the den's bookcase lamps give no light: LAMPS must go red
  * LIBRARY_CHECK_DARK=1 pnpm run check:library                # the room's fill and key turned off: must go red
  * LIBRARY_CHECK_MUTATE=faces-upside-down pnpm run check:library  # the creatures' faces flipped: must go red
  * LIBRARY_CHECK_MUTATE=shift-books pnpm run check:library   # expect slot i to hold BOOKS[i+1]: must go red, naming the books
@@ -189,12 +190,13 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BufferGeometry, Color, DataUtils, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
-import { LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
+import { shelfLightPicture } from '../src/world/library/shelfLamps.ts';
+import { LIBRARY_DEN_PLAN, LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
 import type { WornHat } from '../src/entities/WornHat.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
@@ -330,6 +332,7 @@ import {
   LIBRARY_DRAGON_STAND,
   LIBRARY_FLOOR_Y,
   LIBRARY_FURNITURE,
+  LIBRARY_STANDING_LAMPS,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
   LIBRARY_INNER_X,
@@ -436,6 +439,7 @@ const MUTATIONS = [
   'seal-den',
   'seal-older',
   'east-wall-stays',
+  'lamps-out',
   'open-leaf-hollow',
   'resident-in-den',
   'block-walk',
@@ -1451,7 +1455,7 @@ console.log("\nTHE DEN, DRAWN — the Artist's den, every drawn wall on its body
   for (const root of [model.root, model.lintel]) {
     root.traverse((part) => {
       if (!(part instanceof Mesh)) return;
-      if (part === shellOfDen.books) return;
+      if (part === shellOfDen.books || part.name === 'library.den.shelfLamps') return;
       if (isOutlineMesh(part)) {
         outlines += 1;
         return;
@@ -2390,7 +2394,31 @@ console.log('\nDOORS — both ways, on the real building:');
   say(faded.length === 0, `CONTROL: in the open central aisle no stack fades (${faded.length === 0 ? 'none' : faded.join(', ')})`);
 }
 
-console.log('\nLIGHT — dim, warm, never black:');
+console.log('\nLAMPS — one on every bookcase, floor lamps standing about, and no dark floor between them:');
+{
+  const denLamps = library.denShell.lamps;
+  say(denLamps.length === LIBRARY_DEN_PLAN.niches.length, `${denLamps.length} lamps on the den's ${LIBRARY_DEN_PLAN.niches.length} bookcases`);
+  const solids = library.solids.filter(({ what }) => /^floor lamp \d+$/.test(what)).length;
+  say(solids === LIBRARY_STANDING_LAMPS.length && solids >= 10, `${solids} floor lamps standing about, each solid (${LIBRARY_STANDING_LAMPS.length} laid out)`);
+  const picture = shelfLightPicture(denLamps);
+  // The lamps' light over the floor, at every metre she can stand on in the three rooms.
+  let dimmest = { at: [0, 0], value: Infinity };
+  let cells = 0;
+  for (let x = Math.ceil(LIBRARY_DEN_INNER.west); x < LIBRARY_OLDER_INNER.east; x += 1) {
+    for (let z = -Math.floor(LIBRARY_INNER_Z); z < LIBRARY_INNER_Z; z += 1) {
+      const inRoom = Math.abs(x) < LIBRARY_INNER_X;
+      if (!inRoom && !libraryDenContains(x, z) && !libraryOlderContains(x, z)) continue;
+      cells += 1;
+      const i = Math.floor((OX + x - picture.x0) / picture.texel);
+      const j = Math.floor((OZ + z - picture.z0) / picture.texel);
+      const value = mutating('lamps-out') ? 0 : DataUtils.fromHalfFloat(picture.data[(j * picture.wide + i) * 4]!);
+      if (value < dimmest.value) dimmest = { at: [x, z], value };
+    }
+  }
+  say(cells > 700 && dimmest.value >= 0.7, `the lamps' light at its dimmest, (${dimmest.at[0]}, ${dimmest.at[1]}), is ${dimmest.value.toFixed(2)} (0.7 wanted; ${cells} places in the three rooms)`);
+}
+
+console.log('\nLIGHT — warm, never black:');
 {
   const lights = library.lighting.lights;
   if (process.env['LIBRARY_CHECK_DARK']) {

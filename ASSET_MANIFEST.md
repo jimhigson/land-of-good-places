@@ -1854,4 +1854,4 @@ books on it: `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
 `pnpm run sculpt:shelf-lamp`, `src/art/assets/shelfLamp.glb`. It is baked into
 its bookcase, so no lamp is a draw of its own. The light it gives is not a
 light either: `src/world/library/shelfLamps.ts` works out one picture of them
-all, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.
+all, the den's and the floor lamps standing about (`LIBRARY_STANDING_LAMPS`) with them, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.
