@@ -46,6 +46,8 @@ interface ShelfLamp {
   /** How far out from the case's front its light goes, and past the glass's ends. */
   readonly reach: number;
   readonly past: number;
+  /** How bright it is in front of the case. */
+  readonly aisle: number;
   readonly space: Space;
 }
 
@@ -63,6 +65,8 @@ const AISLE_TO = 3.2;
 /** A knee-high case has the open floor by the way in before it, not an aisle: its light goes further, and falls as from this height, so it is not all lost along the boards. */
 const LOW_REACH = 7.5;
 const LOW_FROM = 2.6;
+/** And it is brighter there, on her face as she comes in. */
+const LOW_AISLE = 1.8;
 /** And gone this far past the glass's ends. */
 const PAST_THE_END = 2.6;
 /** How much of it is lost with each metre it falls, so the top shelf is the brightest and the floor has only a little. */
@@ -77,7 +81,7 @@ const PALE = 0.4;
 const TEXEL = 0.25;
 
 /** The lamp over the way out (`roomShell.ts`), on the floor she first walks in on. */
-const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: SHELF_LAMP_LENGTH / 2, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, space: 'room' };
+const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: SHELF_LAMP_LENGTH / 2, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, aisle: LOW_AISLE, space: 'room' };
 
 /** Every lamp: one over each face of books of every case, and the one over the way out. */
 function shelfLamps(): ShelfLamp[] {
@@ -91,7 +95,7 @@ function shelfLamps(): ShelfLamp[] {
       const out = stack ? depth / 2 : depth;
       const x = spec.at.x + Math.sin(yaw) * out;
       const z = spec.at.z + Math.cos(yaw) * out;
-      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, space: spaceAt(x, z) };
+      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, aisle: low ? LOW_AISLE : IN_THE_AISLE, space: spaceAt(x, z) };
     });
   });
   return [...cases, EXIT_LAMP];
@@ -127,10 +131,10 @@ export function shelfLightPicture(): BulbPicture {
         if (out < -lamp.behind || out > lamp.reach) continue;
         const past = Math.max(0, Math.abs(along) - lamp.half) / lamp.past;
         const much =
-          lerp(ON_THE_BOOKS, IN_THE_AISLE, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, lamp.reach, out)) * (1 - smoothstep(0, 1, past));
+          lerp(ON_THE_BOOKS, lamp.aisle, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, lamp.reach, out)) * (1 - smoothstep(0, 1, past));
         if (much <= 0) continue;
         // The nearest part of the nearest lamp: to the fourth, so between two shelves it swings over from one to the other.
-        const w = much ** 4;
+        const w = Math.pow(much, 4);
         const at = clamp(along, -lamp.half, lamp.half);
         most = Math.max(most, much);
         all += w;
