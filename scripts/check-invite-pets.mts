@@ -17,8 +17,9 @@
  *    game opens, and nothing pressed happens afterwards either;
  * 5. it ends with that pet in her line, once, and her own zoom back;
  * 6. the Cute-o-dex's button (or key) pressed **straight after** "Invite to join",
- *    before the game has had another frame, does nothing either (#1145). The
- *    frame she asks in is held for {@link SLOW_FRAME_MS} to be sure it lands there.
+ *    before the game has had another frame, does nothing either (#1145). That
+ *    frame is {@link LATE_FRAME_MS} late, to be sure of it. (A pad is only looked
+ *    at once a frame, so it has no such moment.)
  *
  * And one page is closed halfway through: the pet is hers when it opens again.
  *
@@ -48,8 +49,8 @@ const DEVICES = ['keys', 'pad', 'mouse', 'touch'] as const;
 /** Every case with this one device, in place of its own. */
 const WITH = DEVICES.find((one) => one === process.env.CHECK_INVITE_PETS_DEVICE);
 const BOOT_TIMEOUT_MS = 240_000;
-/** How long the frame she asks in is made to last, for a second press to land in it. */
-const SLOW_FRAME_MS = 400;
+/** How late the game's next frame is made after she asks, for a second press to land before it. */
+const LATE_FRAME_MS = 400;
 /** The scene, press to card, in the park's own seconds. */
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
@@ -330,7 +331,7 @@ const state = (page: Page): Promise<{ line: string[]; owned: string[]; zoom: num
 /** A pad's Start, which opens the Cute-o-dex: its place in {@link hammer}'s list. */
 const PAD_BOOK = 7;
 
-/** The press of `device` that opens the Cute-o-dex, worked out now: a page in the middle of a frame answers no questions. */
+/** The press of `device` that opens the Cute-o-dex, worked out now: there is no time to ask the page once she has pressed. */
 async function bookPress(page: Page, device: Device): Promise<() => Promise<void>> {
   if (device === 'keys') return () => page.keyboard.press('KeyC');
   if (device === 'pad') return () => hammer(page, 'pad', PAD_BOOK, 0, 0);
@@ -347,22 +348,24 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
   const until = Date.now() + BOOT_TIMEOUT_MS;
   await page.waitForFunction((label) => (globalThis as any).game?.selection?.actions?.some((action: any) => action.label.includes(label)), label, { timeout: BOOT_TIMEOUT_MS });
   await watch(page);
-  // The frame she asks in, held; and said, so the second press can be sent while it is.
+  // The game's next frame after she asks, late; and said, so the second press lands before it.
+  // The page itself is not kept busy: a finger's tap is only a press once the page has gone round again.
   let asking = (): void => {};
   const asked = new Promise<void>((done) => (asking = done));
   page.on('console', (message) => message.text() === 'check:asking' && asking());
   await page.evaluate((ms) => {
-    const { invites } = (globalThis as any).game;
+    const { invites, loop } = (globalThis as any).game;
     const was = invites.ask.bind(invites);
     invites.ask = (guest: unknown): boolean => {
       const answer = was(guest);
       if (answer) {
+        loop.stop();
+        setTimeout(() => loop.start(), ms);
         console.log('check:asking');
-        for (const end = performance.now() + ms; performance.now() < end; );
       }
       return answer;
     };
-  }, SLOW_FRAME_MS);
+  }, LATE_FRAME_MS);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
   while (Date.now() < until && !(await state(page)).asking) {
