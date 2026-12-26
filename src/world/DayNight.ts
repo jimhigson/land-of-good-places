@@ -33,7 +33,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
-import { sunOnWet, type WeatherMix } from './weather/weather';
+import type { Weather, WeatherMix } from './weather/weather';
 import { LINES_DRAWN } from '../core/inkLook';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
@@ -639,14 +639,14 @@ export class DayNight implements GameSystem {
   private showLook: Readonly<ShowLook> | null = null;
 
   /** The weather (`weather/weather.ts`), read live every frame: the sky, the lights, the shadows and the haze all follow it. */
-  setWeather(weather: { readonly mix: Readonly<WeatherMix>; readonly time: number }): void {
+  setWeather(weather: Weather): void {
     this.weather = weather.mix;
-    this.weatherClock = weather;
+    this.weatherNow = weather;
   }
 
   /** The colour of the haze now. Read only. */
   readonly haze = new Color();
-  private weatherClock: { readonly time: number } = { time: 0 };
+  private weatherNow: Weather | null = null;
   private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 };
 
   /**
@@ -1169,11 +1169,12 @@ export class DayNight implements GameSystem {
     // after riding it: "the stars need to be all around in every direction,
     // not just upwards."
     this.sky.setSpace(this.spaceFactorValue);
-    // The big rainbow, while there is sun on wet ground and the sun is up.
-    (uniforms.uAntiSun as { value: Vector3 }).value.copy(sunDirection).negate();
-    (uniforms.uDropTime as { value: number }).value = this.weatherClock.time;
-    (uniforms.uBow as { value: number }).value =
-      sunOnWet(this.weather) * (1 - this.spaceFactorValue) * smoothstep(-0.02, 0.12, sunDirection.y);
+    if (this.weatherNow) {
+      const { bow, time } = this.weatherNow;
+      (uniforms.uBowAt as { value: Vector3 }).value.copy(bow.at);
+      (uniforms.uDropTime as { value: number }).value = time;
+      (uniforms.uBow as { value: number }).value = sunDirection.y > 0 ? bow.shown : 0;
+    }
 
     // --- place sun and moon on screen ------------------------------------
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on

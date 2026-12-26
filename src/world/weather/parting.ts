@@ -26,10 +26,9 @@ export class Parting {
       let was = this.where.get(root);
       if (!was) this.where.set(root, (was = _at.clone()));
       const x = (_at.x - was.x) / Math.max(dt, 1e-3);
-      const y = (_at.y - was.y) / Math.max(dt, 1e-3);
+      const speed = _at.distanceTo(was) / Math.max(dt, 1e-3);
       const z = (_at.z - was.z) / Math.max(dt, 1e-3);
       was.copy(_at);
-      const speed = Math.hypot(x, y, z);
       if (count >= MOVERS || speed < LEAST || speed > MOST || _at.distanceToSquared(middle) > NEAR * NEAR) continue;
       mist.part(count, _at, x, z, wide);
       count += 1;

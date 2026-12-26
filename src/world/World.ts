@@ -25,7 +25,7 @@ import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
-import { Weather } from './weather/weather';
+import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -179,7 +179,7 @@ export class World implements GameSystem {
   readonly treeLights: TreeLights;
   readonly fireflies: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
-  readonly weather = new Weather();
+  readonly weather: Weather = new (weatherKit().Weather)();
   readonly weatherShow: WeatherShow;
   /** The Christmas snow, or `null` for the rest of the year. */
   readonly snowfall: Snowfall | null = isChristmas() ? new (weatherKit().Snowfall)() : null;
@@ -1062,6 +1062,7 @@ export class World implements GameSystem {
       this.fireworks?.showing ? 1 : 0,
       !this.parkDrawn,
     );
+    this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read

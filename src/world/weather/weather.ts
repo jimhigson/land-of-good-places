@@ -1,6 +1,7 @@
 import { clamp01, lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { isChristmas, underTest } from '../../core/season';
 import { PARK_SEED } from '../parkManifest';
+import { Bow } from './bow';
 
 /**
  * **What the weather is** — the one owner of the question. Jim, 26 Dec 2026:
@@ -113,6 +114,8 @@ export class Weather {
   readonly mix: WeatherMix = { ...KINDS.clear };
   /** Seconds of weather there have been, for all that falls, drifts or shimmers. It stops when the park is paused, as `elapsed` does not. */
   time = 0;
+
+  readonly bow = new Bow();
 
   private readonly held: Held | null =
     weatherAsked(typeof location === 'undefined' ? '' : (location.search ?? '')) ?? (underTest() ? 'clear' : null);

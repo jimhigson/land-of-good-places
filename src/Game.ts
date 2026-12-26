@@ -26,6 +26,7 @@ import {
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
+import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import {
   ENTRANCE_ANGLE,
@@ -523,7 +524,7 @@ export class Game {
     const canvas = engine.canvas;
     this.camera = new IsoCamera();
     this.input = new InputSystem();
-    this.sky = new Sky();
+    this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
 
     // The building needs a way to move the camera, the clock and the screen
     // wipe when a child walks through its front door into its own space. It is

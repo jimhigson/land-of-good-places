@@ -39,13 +39,19 @@ export const BOW_DROPS = /* glsl */ `
       f.z);
   }
   float bowDrops(vec3 p, float time) {
+    // The whole of it goes round her on the wind: sideways, and never up or
+    // down (Jim). Nearer in and further out by turns, its patches change as they go.
+    float turn = time * 0.044;
+    p = vec3(p.x * cos(turn) + p.z * sin(turn), p.y, p.z * cos(turn) - p.x * sin(turn)) * (1.0 + 0.22 * sin(time * 0.13));
+    vec3 quick = p * 0.05 * sin(time * 1.1);
     // Far off zero, where the noise would show its seams; each turned a
     // different way, so its squares never line up into a straight edge.
-    p += 60.0 - vec3(1.0, -0.35, 0.45) * time * 0.16;
+    p += 60.0;
+    quick += p;
     vec3 q = vec3(dot(p, vec3(0.36, 0.48, -0.80)), dot(p, vec3(-0.80, 0.60, 0.0)), dot(p, vec3(0.48, 0.64, 0.60)));
-    vec3 r = vec3(dot(p, vec3(0.60, 0.0, 0.80)), dot(p, vec3(0.64, 0.60, -0.48)), dot(p, vec3(-0.48, 0.80, 0.36)));
-    float broad = bowNoise(q) * 0.46 + bowNoise(r * 1.7 + 7.1) * 0.27 + bowNoise(q * 3.6 + 3.3) * 0.16;
-    float fine = bowNoise(r * 8.0 - vec3(0.9, -1.4, 0.4) * time) * 0.11;
+    vec3 r = vec3(dot(quick, vec3(0.60, 0.0, 0.80)), dot(quick, vec3(0.64, 0.60, -0.48)), dot(quick, vec3(-0.48, 0.80, 0.36)));
+    float broad = bowNoise(q) * 0.46 + bowNoise(q.yzx * 1.7 + 7.1) * 0.27 + bowNoise(q * 3.6 + 3.3) * 0.16;
+    float fine = bowNoise(r * 8.0) * 0.11;
     return broad + fine;
   }
   float bowShows(float drops, float there) {

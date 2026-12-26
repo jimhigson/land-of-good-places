@@ -15,6 +15,8 @@ import { Steam } from './steam';
 import { sunOnWet, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
+export { Weather } from './weather';
+export { SKY_BOW } from './skyBow';
 
 /**
  * **What the weather puts in the park**: the rain, an umbrella over everybody
