@@ -211,6 +211,11 @@ export class ThrillRide implements ThrillRideSystem {
     return this.riders.phases();
   }
 
+  /** The first car of every train: what its headlights are on. */
+  get frontCars(): readonly Object3D[] {
+    return this.options.trains.map((cars) => cars[0]!);
+  }
+
   get trainCount(): number {
     return this.runs.length;
   }
