@@ -12,7 +12,7 @@ import { PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom 
 import { smoothstep } from '../../core/mathUtils';
 import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
-import { sunOnWet, type WeatherMix } from './weather';
+import { sunOnWet, sunShines, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
 export { Weather } from './weather';
@@ -146,8 +146,8 @@ export class WeatherShow {
   updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
     const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
-    // Only after rain, as the big one.
-    this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
+    // All day, not only after rain: "rainbows all day" (Jim, 26 Dec 2026).
+    this.bows.update(dt, elapsed, sunShines(mix) * up);
   }
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */

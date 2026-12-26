@@ -1355,9 +1355,10 @@ export class ItemCull {
   private readonly fileAllAtOnce: boolean;
 
   /** Draws what casts a shadow together. */
-  readonly shadowJoin = new ShadowJoin();
+  readonly shadowJoin: ShadowJoin;
 
-  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
+  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false, shadowJoin = new ShadowJoin()) {
+    this.shadowJoin = shadowJoin;
     this.enabled = enabled;
     this.roots = roots;
     this.fileAllAtOnce = fileAllAtOnce;
