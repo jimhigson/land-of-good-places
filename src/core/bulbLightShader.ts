@@ -47,11 +47,11 @@ export const bulbShadowTargets = Array.from({ length: BULB_SHADOWS }, () => {
 });
 
 export const bulbLight = {
-  /** x: how strong it is now, 0 to 1; 0 costs a material nothing but the question. y: how many cast shadows. z: seconds. */
+  /** x: how strong it is now, 0 to 1; 0 costs a material nothing but the question. y: how many cast shadows. z: seconds. w: how much of the light is lost with each metre it falls: none in the park, whose bulbs are all near the ground. */
   now: shared(new Vector4()),
   /** Where the picture lies: its low corner in x and z, then one over its size in x and z. */
   ground: shared(new Vector4(0, 0, 1, 1)),
-  /** The picture. Lower half: colour. Upper half: where the light comes from times how much of it there is, and how much. */
+  /** The picture. Lower half: colour. Upper half: where the light comes from times how much of it there is, and how much; in x and z from the picture's middle, as half a float is only good near nothing. */
   field: shared(emptyField()),
   /** The sources that cast shadows: where, and how much of their shadow shows. */
   near: each(() => new Vector4()),
@@ -147,14 +147,14 @@ ${Array.from({ length: BULB_SHADOWS }, (_, k) => `    bulbDark = bulbShade(bulbS
   if (all(greaterThan(bulbSpot, vec2(0.0))) && all(lessThan(bulbSpot, vec2(1.0)))) {
     vec4 bulbFrom = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5 + 0.5), 0.0);
     if (bulbFrom.w > 0.004) {
-      vec3 bulbWay = bulbFrom.xyz / bulbFrom.w - bulbAt;
+      vec3 bulbWay = bulbFrom.xyz / bulbFrom.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - bulbAt;
       vec3 bulbColour = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
       if (bulbDeep > 0.0) {
         bulbColour = mix(bulbColour, bulbTint / bulbAll, bulbDeep);
         reflectedLight.directDiffuse *= 1.0 - ${SHADE} * bulbDeep * bulbNow.x;
       }
       float bulbWave = 0.86 + 0.14 * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
-      bulbColour = max(bulbColour, vec3(0.0)) * bulbNow.x * bulbWave * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y)));
+      bulbColour = max(bulbColour, vec3(0.0)) * bulbNow.x * bulbWave * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y))) * clamp(1.0 - bulbNow.w * bulbWay.y, 0.0, 1.0);
       float bulbRoom = max(bulbColour.r, max(bulbColour.g, bulbColour.b));
       const vec3 bulbEye = vec3(0.3, 0.55, 0.15);
       float bulbWas = dot(reflectedLight.directDiffuse, bulbEye) * (1.0 + 0.55 * bulbRoom * bulbFlat);

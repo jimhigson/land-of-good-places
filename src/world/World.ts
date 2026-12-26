@@ -1133,7 +1133,7 @@ export class World implements GameSystem {
     } else {
       this.fountain.wade(context.dt);
       this.softBushes.notHere(this.her);
-      this.bulbLight.rest();
+      this.bulbLight.rest(this.library.shelfLight);
     }
     this.building.update(context);
     this.hotel.update(context);

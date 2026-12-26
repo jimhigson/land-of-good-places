@@ -628,9 +628,10 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     group.applyMatrix4(transform);
     const body = bakedBodyMaterial();
     const outline = bakedOutlineMaterial();
-    const caseBody = addBaked(group, libraryBookcaseBaked('stack'), body, outline);
-    // Solid as drawn (#891): the case, its shelves filled.
-    props.drawn(`bookcase ${spec.id}`, caseBody, 'box');
+    const bakedStack = libraryBookcaseBaked('stack');
+    const caseBody = addBaked(group, bakedStack, body, outline);
+    // Solid as drawn (#891): the case, its shelves filled, and the lamps along its top.
+    props.drawnParts(`bookcase ${spec.id}`, caseBody, bakedStack.parts, 'box');
     const bookMaterial = libraryBookMaterial().clone();
     const instanced = bookInstances(books, shapes, bookMaterial);
     instanced.name = `${group.name}.books`;
@@ -655,8 +656,8 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     cases.instanceMatrix.needsUpdate = true;
     cases.computeBoundingSphere();
     root.add(cases);
-    // Solid as drawn (#891): each case its own box, its shelves filled.
-    for (const [index, id] of (fixedIds.get(kind) ?? []).entries()) props.drawnInstance(`bookcase ${id}`, cases, index, 'box');
+    // Solid as drawn (#891): each case its own box, its shelves filled, and the lamp along its top.
+    props.drawnInstanceParts((fixedIds.get(kind) ?? []).map((id) => `bookcase ${id}`), cases, baked.parts, 'box');
     if (baked.outline) {
       const shells = new InstancedMesh(baked.outline, outlineMaterial, matrices.length);
       shells.name = `library.cases.${kind}.outline`;

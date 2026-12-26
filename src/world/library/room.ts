@@ -1,3 +1,5 @@
+import type { BulbPicture } from '../BulbLight';
+import { shelfLightPicture } from './shelfLamps';
 import { buildOlderReadersRoom, type OlderRoomShell } from './olderRoom';
 import type { Group, MeshToonMaterial, Object3D } from 'three';
 import type { Physics, Solid } from '../../physics/Physics';
@@ -124,6 +126,8 @@ export interface LibraryRoomContent {
   readonly westWallFader: StackFader;
   /** The east wall's: there while she is in the older readers' room, gone otherwise. */
   readonly eastWallFader: StackFader;
+  /** The light of the lamps along the bookcases, for `World` to light the room by (`shelfLamps.ts`). */
+  readonly shelfLight: BulbPicture;
   /** The older readers' room (`olderRoom.ts`). */
   readonly older: OlderRoomShell;
   readonly den: LibraryDen;
@@ -237,6 +241,7 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     faders,
     westWallFader,
     eastWallFader,
+    shelfLight: shelfLightPicture(),
     older,
     den,
     cat,

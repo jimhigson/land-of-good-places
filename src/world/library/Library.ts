@@ -43,6 +43,7 @@ import { DISPLAY_BOOK_HEIGHT } from '../../art/models/displayBookPlan';
 import { gameStore } from '../../state';
 import { isBookRead } from './readBooks';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
+import type { BulbPicture } from '../BulbLight';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
 import type { LibraryKidDriver } from './libraryKidDriver';
 import type { SecretLeaf } from './secretShelf';
@@ -730,6 +731,11 @@ export class Library implements GameSystem {
   /** In the reading room: the sky's lights go off and the room lights itself. */
   get playerIsInside(): boolean {
     return this.inside;
+  }
+
+  /** The light of the lamps along the bookcases while she is in here, or null (`shelfLamps.ts`). */
+  get shelfLight(): BulbPicture | null {
+    return this.inside ? (this.room?.shelfLight ?? null) : null;
   }
 
   /** Where story time is: `'idle'`, `'gathering'`, `'reading'` or `'dispersing'`. */

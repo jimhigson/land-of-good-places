@@ -128,6 +128,7 @@
     "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:older-room": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-older-room.mts",
+    "sculpt:shelf-lamp": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-shelf-lamp.mts",
     "sculpt:log-flume": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-log-flume.mts",
     "sculpt:picnic-area": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-picnic-area.mts",
     "sculpt:axolotl-pet": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-axolotl-pet.mts",

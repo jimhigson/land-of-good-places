@@ -50,6 +50,19 @@ const LAMP_LOOK = (60 * Math.PI) / 180;
 /** Metres over its lantern that a lamp's shadows are cast from: the lantern is hardly over her hat, and from there her shadow is three metres across. */
 const LAMP_OVER = 1.4;
 
+/** A picture of light from above, as `core/bulbLightShader.ts` reads it. */
+export interface BulbPicture {
+  readonly data: Uint16Array<ArrayBuffer>;
+  readonly wide: number;
+  readonly deep: number;
+  /** Its low corner, world metres, and metres to a texel. */
+  readonly x0: number;
+  readonly z0: number;
+  readonly texel: number;
+  /** How much of its light is lost with each metre it falls ({@link bulbLight}'s `now.w`); none unless said. */
+  readonly fades?: number;
+}
+
 interface Source {
   readonly at: Vector3;
   readonly colour: Color;
@@ -74,6 +87,8 @@ export class BulbLight {
   private night = 0;
   /** How strong the balloon's flame shines now (`balloon/BurnerFire.ts`); where it is goes straight into {@link bulbLight}. */
   flame = 0;
+  private park: BulbPicture | null = null;
+  private showing: BulbPicture | null = null;
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
@@ -113,6 +128,7 @@ export class BulbLight {
     x0 -= margin; z0 -= margin;
     const wide = Math.ceil((x1 + margin - x0) / TEXEL);
     const deep = Math.ceil((z1 + margin - z0) / TEXEL);
+    const midX = x0 + (wide * TEXEL) / 2, midZ = z0 + (deep * TEXEL) / 2;
     const sum = new Float32Array(wide * deep * 8);
     for (const { at, colour } of this.sources) {
       const reach = Math.ceil(BULB_REACH / TEXEL) + 1;
@@ -125,7 +141,7 @@ export class BulbLight {
           if (w <= 0) continue;
           const o = (j * wide + i) * 8;
           sum[o]! += colour.r * w; sum[o + 1]! += colour.g * w; sum[o + 2]! += colour.b * w;
-          sum[o + 4]! += at.x * w; sum[o + 5]! += at.y * w; sum[o + 6]! += at.z * w; sum[o + 7]! += w;
+          sum[o + 4]! += (at.x - midX) * w; sum[o + 5]! += at.y * w; sum[o + 6]! += (at.z - midZ) * w; sum[o + 7]! += w;
         }
       }
     }
@@ -139,11 +155,20 @@ export class BulbLight {
         data[(wide * deep + n) * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + 4 + c]! * much);
       }
     }
+    this.show((this.park = { data, wide, deep, x0, z0, texel: TEXEL }));
+  }
+
+  /** Puts a picture on the graphics card in place of the one there: a change of place, never a frame's work. */
+  private show(picture: BulbPicture | null): void {
+    if (!picture || picture === this.showing) return;
+    this.showing = picture;
+    const { data, wide, deep, x0, z0, texel, fades = 0 } = picture;
+    bulbLight.now.w = fades;
     const field = bulbLight.field;
     field.dispose();
     field.image = { data, width: wide, height: deep * 2 };
     field.needsUpdate = true;
-    bulbLight.ground.set(x0, z0, 1 / (wide * TEXEL), 1 / (deep * TEXEL));
+    bulbLight.ground.set(x0, z0, 1 / (wide * texel), 1 / (deep * texel));
   }
 
   /** A light that is in no scene: three is only asked to draw its shadow map. */
@@ -187,6 +212,7 @@ export class BulbLight {
     this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
     this.casting.length = 0;
     bulbLight.now.y = 0;
+    this.show(this.park);
     if (this.night === 0 || this.mode !== 'shadows' || this.sources.length <= BULB_SHADOWS) return;
     this.findNearest(player);
     // Gone by the end of its own pool of light, and by where the next one along would take its place, so none pops.
@@ -222,9 +248,14 @@ export class BulbLight {
     bulbLight.now.y = this.casting.length;
   }
 
-  /** While she is indoors: the park is not drawn, so none of this may be either. {@link update} brings it back. */
-  rest(): void {
-    this.night = 0;
+  /**
+   * While she is indoors: the park is not drawn, so none of its light may be
+   * either. {@link update} brings it back. A room with lamps of its own to
+   * light it by (the library's shelves) hands their picture, and is lit by that.
+   */
+  rest(room: BulbPicture | null = null): void {
+    this.show(room);
+    this.night = room && this.mode !== 'off' ? 1 : 0;
     this.casting.length = 0;
     bulbLight.now.y = 0;
   }
