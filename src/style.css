@@ -3398,6 +3398,34 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   box-shadow: var(--lgp-shadow);
 }
 
+/* North on the map: a letter on a disc, and a point turned to `--north`. */
+.parkmap-compass {
+  position: absolute;
+  z-index: 1;
+  top: calc(1.25rem + env(safe-area-inset-top));
+  left: calc(1.25rem + env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--lgp-shadow);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.parkmap-compass::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem;
+  background: var(--lgp-pink-deep);
+  clip-path: polygon(50% 0, calc(50% + 0.5rem) 0.75rem, calc(50% - 0.5rem) 0.75rem);
+  transform: rotate(var(--north));
+}
+
 /* Portrait: the map's top edge is the middle of the screen, so the notch is
    not over it — only the home bar, at the bottom. */
 @media (orientation: portrait) {

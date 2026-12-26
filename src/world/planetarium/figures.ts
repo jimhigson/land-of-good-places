@@ -129,6 +129,9 @@ export const SHOW_FIGURES: readonly Figure[] = [
       sketch.limb([star('Aldebaran'), star('Tianguan')], 1.2, PALE);
       sketch.blob(between(nose, brow, 0.75), 4.6, 3.7, brow, '#c9957a');
       sketch.blob(between(nose, brow, 0.12), 1.7, 2.3, brow, PALE);
+      const ear = along(brow, nose, star('Ain'));
+      for (const side of [-1, 1]) sketch.blob(ear(0.4, side * 4.2), 0.9, 1.7, ear(3, side * 4.2), HIDE);
+      for (const side of [-1, 1]) sketch.eye(ear(3.6, side * 0.8), 0.32);
       sketch.eye(star('Aldebaran'), 0.5);
       sketch.eye(star('Ain'), 0.45);
     },
