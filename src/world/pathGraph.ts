@@ -273,7 +273,13 @@ export function distanceToDrawnPaving(drawn: readonly PathSample[], x: number, z
   const plazaDistance = Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.radius;
   let best = plazaDistance;
   for (const sample of drawn) {
-    const d = Math.hypot(x - sample.x, z - sample.z) - sample.halfWidth;
+    const dx = x - sample.x;
+    const dz = z - sample.z;
+    // Too far off to be nearer, whatever the rounding: no root is taken of it.
+    // Asked tens of thousands of times as a park is built, over every sample.
+    const reach = best + sample.halfWidth + 1e-9;
+    if (reach < 0 || dx * dx + dz * dz > reach * reach) continue;
+    const d = Math.hypot(dx, dz) - sample.halfWidth;
     if (d < best) best = d;
   }
   return best;
@@ -1259,7 +1265,7 @@ class KerbCover {
           if (seen.has(id)) continue;
           seen.add(id);
           const cover = paving[id]!;
-          if (cover.owner === owner || !boxesOverlap(cover.box, box)) continue;
+          if (cover.owner === owner || !boxesOverlap(cover.box, box) || whollyOutside(deep, cover.plan)) continue;
           const deepOverlap = intersectConvex(deep, cover.plan);
           if (deepOverlap.length < 3 || Math.abs(signedArea(deepOverlap)) < KERB_SLIVER_AREA) continue;
           deepUncovered = deepUncovered.flatMap((piece) => subtractConvex(piece, cover.plan) ?? [piece]);
@@ -1420,7 +1426,7 @@ function intersectConvex(piece: readonly [number, number][], cover: PlanPolygon)
   for (let k = 0; k < cover.length && rest.length >= 3; k += 1) {
     const [ax, az] = cover[k]!;
     const [bx, bz] = cover[(k + 1) % cover.length]!;
-    rest = clipToSide(rest, ([x, z]) => orientation * ((bx - ax) * (z - az) - (bz - az) * (x - ax)));
+    rest = clipToSide(rest, ax, az, bx, bz, orientation);
   }
   return rest;
 }
@@ -1467,28 +1473,33 @@ function subtractConvex(
   for (let k = 0; k < cover.length && rest.length >= 3; k += 1) {
     const [ax, az] = cover[k]!;
     const [bx, bz] = cover[(k + 1) % cover.length]!;
-    // > 0 inside this edge's half-plane, for either winding of the cover.
-    const side = ([x, z]: [number, number]): number =>
-      orientation * ((bx - ax) * (z - az) - (bz - az) * (x - ax));
-    const outside = clipToSide(rest, (p) => -side(p));
+    const outside = clipToSide(rest, ax, az, bx, bz, -orientation);
     if (outside.length >= 3 && Math.abs(signedArea(outside)) >= KERB_SLIVER_AREA) out.push(outside);
-    rest = clipToSide(rest, side);
+    rest = clipToSide(rest, ax, az, bx, bz, orientation);
   }
   if (rest.length < 3 || Math.abs(signedArea(rest)) < KERB_SLIVER_AREA) return null;
   return out;
 }
 
-/** Sutherland–Hodgman against one half-plane: keeps where `side(p) >= 0`. */
+/**
+ * Sutherland–Hodgman against one half-plane, the edge from a to b's: keeps
+ * where `sideOf` is not negative. `sense` is the sign of the winding whose
+ * inside is kept.
+ */
 function clipToSide(
   polygon: readonly [number, number][],
-  side: (p: [number, number]) => number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  sense: number,
 ): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < polygon.length; i += 1) {
     const p = polygon[i]!;
     const q = polygon[(i + 1) % polygon.length]!;
-    const sp = side(p);
-    const sq = side(q);
+    const sp = sideOf(p, ax, az, bx, bz, sense);
+    const sq = sideOf(q, ax, az, bx, bz, sense);
     if (sp >= 0) out.push(p);
     if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
       const t = sp / (sp - sq);
@@ -1496,6 +1507,30 @@ function clipToSide(
     }
   }
   return out;
+}
+
+/** Positive where `p` is inside the edge from a to b, wound the way `sense` says. */
+function sideOf(p: readonly [number, number], ax: number, az: number, bx: number, bz: number, sense: number): number {
+  return sense * ((bx - ax) * (p[1] - az) - (bz - az) * (p[0] - ax));
+}
+
+/**
+ * Is the whole of `piece` outside one edge of the convex `cover`, so that they
+ * meet nowhere? Most pairs {@link KerbCover} finds in one another's boxes are,
+ * and this makes nothing to say so.
+ */
+function whollyOutside(piece: readonly (readonly [number, number])[], cover: PlanPolygon): boolean {
+  const orientation = Math.sign(signedArea(cover));
+  for (let k = 0; k < cover.length; k += 1) {
+    const a = cover[k]!;
+    const b = cover[(k + 1) % cover.length]!;
+    let outside = true;
+    for (let i = 0; outside && i < piece.length; i += 1) {
+      outside = sideOf(piece[i] as [number, number], a[0], a[1], b[0], b[1], orientation) < -1e-9;
+    }
+    if (outside) return true;
+  }
+  return false;
 }
 
 // Derived from a decision the park's driver may unwind: forgotten with it.

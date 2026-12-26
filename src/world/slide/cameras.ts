@@ -1,4 +1,5 @@
 import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
+import { rayMeets } from '../../core/rayMeets';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 import { castleQuaternionAt, castleToWorld, castleTowerSolids } from '../building/layout';
@@ -743,7 +744,7 @@ function chuteBlocksView(sight: Raycaster, eye: Vector3, at: Vector3, chute: Obj
   sight.set(eye, toRider.divideScalar(reach));
   sight.far = reach - RIDER_RAY_BACKOFF;
   if (sight.far <= 0) return false;
-  return sight.intersectObject(chute, true).length > 0;
+  return rayMeets(sight, chute);
 }
 
 /**
