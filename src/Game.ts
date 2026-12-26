@@ -1518,6 +1518,10 @@ export class Game {
     const balloon = this.world.balloon;
     if (balloon) {
       balloon.onJumpOut = () => this.balloonJumped();
+      balloon.onViewCut = () => {
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
+      };
       balloon.onRideChange = (riding, home) => {
         if (riding) {
           this.balloonZoom = this.camera.targetZoom;
@@ -3748,6 +3752,7 @@ export class Game {
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
+    this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
@@ -4228,7 +4233,10 @@ export class Game {
    */
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
-    if (!balloon || this.balloonShot === null) return;
+    if (!balloon) return;
+    // Toy balloons float where the basket's burner is: put away while she rides.
+    this.heldBalloons.group.visible = !balloon.isRiding;
+    if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;
     if (this.balloonShot === 'in') {
@@ -4239,8 +4247,8 @@ export class Game {
       }
       if (!shot) {
         this.balloonShot = null;
-        this.cameraOverride = eye;
-        this.player.group.visible = false;
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
         return;
       }
       if (shot.intoEyes <= 0) {
