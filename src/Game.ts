@@ -1671,7 +1671,7 @@ export class Game {
         renderer.clear(true, true, true);
         this.sky.render(renderer);
         renderer.clearDepth();
-        renderer.render(scene, camera);
+        renderInked(renderer, scene, camera);
         const own = this.cameraOverride ?? this.camera.camera;
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);

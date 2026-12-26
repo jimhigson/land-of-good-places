@@ -147,6 +147,9 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
   material.customProgramCacheKey = faceKey;
   return true;
 }
+/** The edges of the face `material` shows, for whoever uploads textures ahead of need (`core/viewWarmup.ts`). */
+export const edgesOfFace = (material: Material & { map?: Texture | null }): Texture | null => (material.map?.userData[EDGES] as Texture | undefined) ?? null;
+
 const faceKey = (): string => 'faceLine';
 
 /** The colour as the screen takes it: the line is mixed in after the picture is. */

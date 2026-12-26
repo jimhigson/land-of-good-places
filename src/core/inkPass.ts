@@ -98,6 +98,41 @@ export class InkPass {
     try { renderer.render(scene, camera); } finally { this.armed = null; this.root.visible = false; }
   }
 
+  /**
+   * Compiles what the hidden picture and the lines will want for `objects`, so
+   * that no shader is made in play. Returns the materials, to wait for.
+   */
+  warm(renderer: WebGLRenderer, objects: readonly Object3D[], scene: Scene, camera: Camera): Material[] {
+    const wanted = new Map<string, [Mesh, Material | Material[]]>();
+    for (const object of objects) {
+      const mesh = object as Mesh & { instanceColor?: unknown; _colorsTexture?: unknown };
+      if (!mesh.isMesh || this.root.children.includes(mesh)) continue;
+      for (const own of [mesh.material].flat() as Material[]) {
+        const key = `${kindOf(mesh)}/${own.side}/${mesh.instanceColor ? 1 : 0}${mesh._colorsTexture ? 1 : 0}/${mesh.geometry.morphAttributes.position?.length ?? 0}${mesh.geometry.hasAttribute('normal') ? 1 : 0}`;
+        if (!wanted.has(key)) wanted.set(key, [mesh, this.material(kindOf(mesh), own.side)]);
+      }
+    }
+    const before = renderer.getRenderTarget();
+    const used = new Set<Material>();
+    const compile = (meshes: readonly Mesh[]): void => {
+      const list = { traverse: (visit: (object: Object3D) => void) => meshes.forEach(visit), traverseVisible: () => undefined } as unknown as Object3D;
+      for (const material of renderer.compile(list, camera, scene) ?? []) used.add(material);
+    };
+    // Compiled as they are drawn: into a target, which is another program from the screen's.
+    renderer.setRenderTarget(this.target ?? this.sized(1, 1));
+    try {
+      for (const [mesh, hidden] of wanted.values()) {
+        const own = mesh.material;
+        mesh.material = hidden;
+        try { compile([mesh]); } finally { mesh.material = own; }
+      }
+    } finally {
+      renderer.setRenderTarget(before);
+    }
+    compile([this.first, this.lines]);
+    return [...used];
+  }
+
   private picture(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     const lens = camera as PerspectiveCamera;
     const fog = scene.fog instanceof Fog ? scene.fog : null;
@@ -118,7 +153,7 @@ export class InkPass {
       const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
       if (object === this.first || !(object as Mesh).isMesh || !material.depthWrite || !material.depthTest || !material.colorWrite) continue;
       object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
-      const kind: Kind = (object as SkinnedMesh).isSkinnedMesh ? Kind.Skinned : (object as BatchedMesh).isBatchedMesh ? Kind.Batched : (object as InstancedMesh).isInstancedMesh ? Kind.Instanced : Kind.Plain;
+      const kind = kindOf(object);
       if (!this.keepFar) {
         const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
         if (sphere && -_sphere.copy(sphere).applyMatrix4(object.modelViewMatrix).center.z - _sphere.radius > reach) continue;
@@ -315,13 +350,24 @@ function inkMaterial(): ShaderMaterial {
   });
 }
 
-const passes = new WeakMap<WebGLRenderer, InkPass>();
+const kindOf = (object: Object3D): Kind =>
+  (object as SkinnedMesh).isSkinnedMesh ? Kind.Skinned : (object as BatchedMesh).isBatchedMesh ? Kind.Batched : (object as InstancedMesh).isInstancedMesh ? Kind.Instanced : Kind.Plain;
 
-/** The one pass a renderer's pictures share, or null while the lines are off (`inkLook.ts`). */
+/** One for the screen and one for each picture drawn into a target, so that a telly's never resizes the screen's. */
+const passes = new WeakMap<WebGLRenderer | WebGLRenderTarget, InkPass>();
+
+/** The pass `renderer`'s picture is drawn with — the screen's, or the one for the target it is drawing into — or null while the lines are off (`inkLook.ts`). */
 export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
   if (!LINES_DRAWN) return null;
-  let pass = passes.get(renderer);
-  if (!pass) passes.set(renderer, (pass = new InkPass()));
+  const into = renderer.getRenderTarget() as WebGLRenderTarget | null;
+  const found = passes.get(into ?? renderer);
+  if (found) return found;
+  const pass = new InkPass();
+  passes.set(into ?? renderer, pass);
+  into?.addEventListener('dispose', () => {
+    pass.dispose();
+    passes.delete(into);
+  });
   return pass;
 }
 
