@@ -47,6 +47,7 @@ import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { LINES_DRAWN } from '../../core/inkLook';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
 
@@ -286,7 +287,7 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
     ranges.push(side === undefined ? { name: part.name, start, count } : { name: part.name, side, start, count });
     start += count;
     bodies.push(body);
-    if (style.outline !== undefined) {
+    if (style.outline !== undefined && !LINES_DRAWN) {
       hulls.push(coloured(trimmed(outlineGeometry(part.geometry, style.outline)).applyMatrix4(matrix), inkTint(style.colour)));
     }
   }

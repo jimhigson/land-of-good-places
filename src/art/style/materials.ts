@@ -17,6 +17,7 @@ import {
 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
+import { LINES_DRAWN } from '../../core/inkLook';
 
 /**
  * The house material system for Land of Good Places.
@@ -368,6 +369,8 @@ function addOutlineFromGeometry(
   thickness: number,
   colour?: number,
 ): Mesh {
+  // The whole-screen line stands in for every shell (`core/inkPass.ts`): what is handed back is hung on nothing.
+  if (LINES_DRAWN) return new Mesh(new BufferGeometry(), new MeshBasicMaterial({ side: BackSide }));
   const base = (mesh.material as { color?: Color }).color;
   const tint = colour ?? inkTint(base ? base.getHex() : ART.ink);
   const outline = new Mesh(
@@ -401,6 +404,7 @@ export function isOutlineMesh(mesh: Mesh): boolean {
  * hull's walls, which draw the slab's silhouette, are kept.
  */
 export function withoutOutlineFloor(slab: Mesh): void {
+  if (LINES_DRAWN) return;
   const outline = slab.children.find((child): child is Mesh => (child as Mesh).isMesh === true && isOutlineMesh(child as Mesh));
   if (!outline) throw new Error(`withoutOutlineFloor: '${slab.name}' has no ink outline`);
   const source = outline.geometry.index ? outline.geometry.toNonIndexed() : outline.geometry;

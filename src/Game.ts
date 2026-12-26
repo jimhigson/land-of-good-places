@@ -81,6 +81,8 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
+import { LINE_MODE, LINE_WEIGHT, LINES_DRAWN } from './core/inkLook';
+import { renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -2073,6 +2075,7 @@ export class Game {
       space: spaceAt(x, z),
       at: [x, y, z].map((metres) => Math.round(metres * 10) / 10),
       riding: this.player.riding,
+      lines: LINES_DRAWN ? `${LINE_MODE} ${LINE_WEIGHT}` : 'off',
       miniGame: this.miniGames.active,
       dex: this.cuteODex.revealing ? 'reveal' : this.cuteODex.isOpen,
       book: this.bookReader.isOpen,
@@ -4400,12 +4403,18 @@ export class Game {
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
     // The sky is a full-screen backdrop drawn first with depth testing off; the
     // depth buffer is then cleared so the world composites cleanly on top.
-    renderer.clear(true, true, true);
+    // With the ink line on, both wait until its hidden picture is taken
+    // (`InkPass.render`): nothing touches the screen before then.
+    const inked = LINES_DRAWN && !this.miniGames.hidesPark;
+    if (!inked) renderer.clear(true, true, true);
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
-      this.sky.render(renderer);
-      renderer.clearDepth();
+      const backdrop = (): void => {
+        if (inked) renderer.clear(true, true, true);
+        this.sky.render(renderer);
+        renderer.clearDepth();
+      };
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
       const itemCull = this.itemCull?.enabled ? this.itemCull : null;
@@ -4416,7 +4425,7 @@ export class Game {
       if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
-        renderer.render(this.engine.scene, camera);
+        renderInked(renderer, this.engine.scene, camera, backdrop);
       } finally {
         itemCull?.restore();
       }
@@ -4430,7 +4439,7 @@ export class Game {
       if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
         renderer.clearDepth();
         this.cameraOverride.layers.set(VIEWMODEL_LAYER);
-        renderer.render(this.engine.scene, this.cameraOverride);
+        renderInked(renderer, this.engine.scene, this.cameraOverride);
         this.cameraOverride.layers.set(0);
       }
     }

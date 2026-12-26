@@ -17,6 +17,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { renderInked } from '../../core/inkPass';
 import { PALETTE } from '../../core/palette';
 import { isChristmas } from '../../core/season';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../../core/constants';
@@ -1768,7 +1769,7 @@ export class BusJourney {
       // decide here beyond the lens — the pan down the aisle is what makes a
       // tall frame work, and it is the same pan a wide one gets.
     }
-    renderer.render(this.scene, this.camera);
+    renderInked(renderer, this.scene, this.camera);
   }
 
   dispose(): void {
