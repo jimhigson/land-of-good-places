@@ -1735,23 +1735,41 @@ export class ItemCull {
    * frame as drawn (`check:cull-audit`): `whole`, `none`, or ranges — of
    * instances, or of corners of `index` (the sorted one if it has one), or of
    * vertices. Only between {@link apply} and {@link restore}.
+   *
+   * `corners`: how many corners of its shape each draw takes, where the shape
+   * has levels of detail (`core/detail.ts`) — one number for a whole draw, one
+   * for each run of instances.
    */
   plannedDraw(object: Object3D):
-    | { readonly kind: 'whole' }
+    | { readonly kind: 'whole'; readonly corners?: number }
     | { readonly kind: 'none' }
-    | { readonly kind: 'instances' | 'corners'; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
+    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
     const record = (object as Recorded)[RECORD];
-    if (!this.armed || record === undefined) return { kind: 'whole' };
-    if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? { kind: 'whole' } : { kind: 'none' };
-    if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : { kind: 'whole' };
-    if (record instanceof Unfiled) return record.seenIn(this.mainView) ? { kind: 'whole' } : { kind: 'none' };
-    if (!(record instanceof Filed) || record.dead) return { kind: 'whole' };
+    if (!this.armed) return { kind: 'whole' };
+    if (record === undefined) return this.plannedAsOne(object);
+    if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
+    if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
+    if (record instanceof Unfiled) return record.seenIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
+    if (!(record instanceof Filed) || record.dead) return this.plannedAsOne(object);
     const material = (object as Mesh).material as Material;
     if (record instanceof FiledTriangles && record.sorted && material.transparent) return { kind: 'whole' };
     const runs = record.runsFor(this, this.mainView);
     if (runs.n === 0) return { kind: 'none' };
-    if (record instanceof FiledInstances) return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n };
+    if (record instanceof FiledInstances) {
+      const levels = record.levels();
+      const each = levels ? { corners: Array.from(runs.level.subarray(0, runs.n), (level) => levels.count[level]!) } : {};
+      return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
+    }
     return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
+  }
+
+  /** {@link plannedDraw} of a thing {@link drawAsOne} draws. */
+  private plannedAsOne(object: Object3D): { readonly kind: 'whole'; readonly corners?: number } | { readonly kind: 'none' } {
+    const mesh = object as Mesh;
+    const levels = mesh.isMesh ? levelsOf(mesh.geometry) : undefined;
+    if (levels === undefined || Array.isArray(mesh.material) || mesh.geometry.drawRange.count !== Infinity) return { kind: 'whole' };
+    const corners = levels.count[this.levelAsOne(this.mainCamera!, mesh.geometry, mesh, levels)]!;
+    return corners === 0 ? { kind: 'none' } : { kind: 'whole', corners };
   }
 }
 
