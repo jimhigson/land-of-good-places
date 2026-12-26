@@ -27,7 +27,7 @@ export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'ligh
 
 const BULBS_PER_SOURCE = 5;
 /** Metres from a bulb, height and all, past which it has no shadow for her: more than from the ground at the edge of its light. */
-const OVER_THE_STRING = 7;
+const OVER_THE_STRING = 7.5;
 /** The most of a shadow that comes in a second. */
 const MELT = 6;
 /** Metres to a texel of the picture. */
@@ -46,7 +46,9 @@ const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Co
 const LAMP_SHADOW = new Color(0.42, 0.3, 0.78);
 /** Metres its shadows reach: inside the pool of light it lays on the ground, and as far as it can look down to. */
 const LAMP_REACH = 5.6;
-const LAMP_LOOK = (66 * Math.PI) / 180;
+const LAMP_LOOK = (60 * Math.PI) / 180;
+/** Metres over its lantern that a lamp's shadows are cast from: the lantern is hardly over her hat, and from there her shadow is three metres across. */
+const LAMP_OVER = 1.4;
 
 interface Source {
   readonly at: Vector3;
@@ -88,7 +90,7 @@ export class BulbLight {
       }
     }
     this.paint();
-    for (const at of lanterns) this.sources.push({ at, colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: below + 0.05, look: LAMP_LOOK, lamp: true });
+    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true });
     this.shown = new Float32Array(this.sources.length);
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
   }
