@@ -18,6 +18,7 @@ import { ART } from '../../art/style/artPalette';
 import { markShared, toonMaterial, groundMaterial } from '../../art/style/materials';
 import { readGlbParts } from '../../art/style/glb';
 import railwayTrackPiecesUrl from '../../art/assets/railwayTrackPieces.glb?url';
+import { sleeperStrip, SLEEPERS_FLAT_BELOW_PX, STRIP_LET_IN, type StripFrame } from '../rail/sleeperStrip';
 import { rideFrame } from '../rail/sweptRail';
 import { markBentOntoSphere } from '../geo/warp';
 import { liftFromGround } from '../terrain';
@@ -56,6 +57,9 @@ import { laidOnGround } from '../../core/inkLook';
  * - **the sleepers** — an `InstancedMesh`, one per bay;
  * - **the stones** — one shape, turned, squashed and tinted, scattered over
  *   the bed as an `InstancedMesh`.
+ *
+ * From further off the stones are the bed's gravel texture alone, and the
+ * sleepers a strip they are painted on (`rail/sleeperStrip.ts`).
  *
  * The bed and the rails are built a section at a time ({@link SECTION_LENGTH}),
  * a section's bed being its solid, and merged into one draw each by
@@ -291,10 +295,17 @@ function geometryOf(bent: Bent, withColours: boolean, withUvs: boolean): BufferG
 
 const emptyBent = (): Bent => ({ positions: [], normals: [], colours: [], uvs: [] });
 
-/** A stone, not drawn once it is a speck. */
+/**
+ * A stone is not drawn under this size: the bed's own texture is gravel, and
+ * from there reads the same (Jim, 26 December 2026: *"The stones along the
+ * railway can become a much simpler surface at moderate distances"*).
+ */
+const STONES_FLAT_BELOW_PX = 4;
+
+/** A stone. */
 let stone: BufferGeometry | null = null;
 function stoneShape(): BufferGeometry {
-  stone ??= markShared(withLevels(piece('stone'), [{ shape: null, below: 1.5 }], 0));
+  stone ??= markShared(withLevels(piece('stone'), [{ shape: null, below: STONES_FLAT_BELOW_PX }], 0));
   return stone;
 }
 
@@ -326,7 +337,7 @@ function sleeperWithGrain(): BufferGeometry {
     }
   }
   geometry.setAttribute('uv', new BufferAttribute(uv, 2));
-  sleeperGeometry = markShared(geometry);
+  sleeperGeometry = markShared(withLevels(geometry, [{ shape: null, below: SLEEPERS_FLAT_BELOW_PX }], 0));
   return sleeperGeometry;
 }
 
@@ -423,6 +434,28 @@ export function buildTrack(route: TrainRoute): Track {
   }
   sleepers.computeBoundingSphere();
   group.add(sleepers);
+
+  // Where they are too small to draw one by one: painted on a strip inside them.
+  const along: StripFrame[] = [];
+  for (let i = 0; i <= bays; i += 1) {
+    const frame = frames.at(i, 0);
+    along.push({
+      point: inFrame(frame, 0, SLEEPER_TOP - STRIP_LET_IN, new Vector3()),
+      side: new Vector3(1, 0, 0).applyQuaternion(frame.turn),
+      up: new Vector3(0, 1, 0).applyQuaternion(frame.turn), // flat-ok: the frame's own up, turned onto the planet
+      along: i * frames.bay,
+    });
+  }
+  const strip = sleeperStrip(along, {
+    halfWidth: SLEEPER_LENGTH / 2,
+    pitch: frames.bay,
+    depth: SLEEPER_WIDTH,
+    first: frames.bay / 2,
+    colour: colour.set(PALETTE.wood).multiply(new Color(0.97, 0.93, 0.89)),
+  });
+  strip.name = 'track-sleepers-flat';
+  disposables.push(strip.geometry);
+  group.add(strip);
 
   // --- the stones ------------------------------------------------------------
   const stoneMesh = new InstancedMesh(stoneShape(), stoneMaterial, stones.length);
