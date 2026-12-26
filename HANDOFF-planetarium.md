@@ -13,6 +13,8 @@ park's own stars Earth-accurate.
 - **Audience:** `Audience.ts`: 16 children and 3 pets in 19 of 32 seats (`PLANETARIUM_TAKEN` in `layout.ts`), 3 of them coming and going; not drawn or moved during the show.
 - **Links:** `/planetarium`, `/planetarium?at=x,z`, `/star-show`, `/star-show?from=australia`, `/planetarium-door`.
 - **Park:** the planetarium was added to the shipped park 5 with nothing else moved (`scripts/add-planetarium.mts`, then `LGP_SEEDS=5 pnpm run build:parks`), and its plot is left out of the park's size (`plotRadii.ts`). A new solve would still move every building; one such park is on the branch `park/planetarium-reshuffled`.
+- **Its place in park 5** (whoever changes `parks/5.json` next, keep these clear): plot middle (40, -20.5), radius 7.00 m; door (45.43, -15.07), facing south-east; path 2.6 m wide from the Log Flume's at (53.12, -17.7) by (48.2, -17.7) and (46.4, -14.1) to the door. The climbable tree at (30.13, -20.55) is gone for the map's taps.
+- **To put it into another version of park 5** (`fix/station-spacing`, and `feat/keeb-house` at (28, -85)): merge with THEIR `parks/5.json` and manifest line, run `add-planetarium.mts` on that file, then `pnpm run validate:parks`, and only if it passes `LGP_SEEDS=5 pnpm run build:parks` to stamp it (a refused park is solved again and overwritten: keep a copy).
 - **PR:** #1141, draft, goes in after `integrate/looks`.
 - **Red on `integrate/looks` too, not from here:** `check:nav-frame` (1), `check:map-indoors` (the hotel's 4), `check:exits` (46 there).
 - **Still to do:** the rest of `check`, breaking the new checks on purpose, Jim's yes.
