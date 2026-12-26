@@ -627,7 +627,7 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
-    this.fireflies = new Fireflies(this.scenery);
+    this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
     this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs]);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now

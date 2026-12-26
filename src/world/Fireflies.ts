@@ -1,6 +1,7 @@
-import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, Sphere, Vector3 } from 'three';
+import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, Matrix4, Sphere, Vector3 } from 'three';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
+import type { TiledInstances } from '../core/tiledInstances';
 import type { FrameContext, GameSystem } from '../core/types';
 import { BulbGlow } from './bulbGlow';
 import { distanceToPath } from './pathGraph';
@@ -27,14 +28,18 @@ const PER_KNOT = 5;
 /** Metres between two such bushes, so that they are met one at a time along the paths. */
 const APART = 9;
 /** How far from the paving a bush may be. */
-const BY_A_PATH = 5;
+const BY_A_PATH = 8;
+/** And how far from a string of lights: gold flies among gold bulbs are lost. */
+const OFF_THE_STRINGS = 5;
+/** The widest clump a knot goes round, in metres from its middle. */
+const WIDEST = 3.4;
 
 /** Metres clear of the leaves: the least, and how much further some go. */
 const CLEAR = 0.3;
 const FURTHER = 0.45;
 /** Metres a second. */
 const SPEED = 0.75;
-const DIM = 0.45;
+const DIM = 0.5;
 
 /** Warm gold with the odd green one. */
 const FLY_COLOURS = [PALETTE.fairyWarm, PALETTE.fairyWarm, PALETTE.fairyWarm, PALETTE.fairyMint];
@@ -67,12 +72,12 @@ export class Fireflies implements GameSystem {
   private readonly colours: InstancedBufferAttribute;
   private readonly glow: BulbGlow;
 
-  constructor(scenery: Scenery) {
+  constructor(scenery: Scenery, strings: readonly TiledInstances[]) {
     this.group.name = 'fireflies';
     const rng = new Rng(0xf1efa1);
 
-    for (const bush of bushesByPaths(scenery)) {
-      const { center: at, radius } = scenery.bushBounds(bush, new Sphere());
+    for (const bush of bushesByPaths(scenery, strings)) {
+      const { center: at, radius } = bush;
       const up = upAt(at.x, at.y, at.z);
       const across = new Vector3(1, 0, 0).addScaledVector(up, -up.x).normalize();
       const along = new Vector3().crossVectors(up, across);
@@ -141,16 +146,39 @@ export class Fireflies implements GameSystem {
   }
 }
 
-/** The bushes nearest the paving, {@link APART} from one another. */
-function bushesByPaths(scenery: Scenery): number[] {
+/**
+ * The balls round the bushes nearest the paving, {@link APART} from one another.
+ * Bushes that touch are one bush here; and each stands clear of every other
+ * thing with leaves, so a fly round one is never in the leaves of another.
+ */
+function bushesByPaths(scenery: Scenery, strings: readonly TiledInstances[]): Sphere[] {
+  const bushes = scenery.bushes.map((_, i) => scenery.bushBounds(i, new Sphere()));
+  const trees = scenery.foliageOccluders;
+  const bulbs = strings.flatMap((string) => Array.from({ length: string.count }, (_, i) => new Vector3().setFromMatrixPosition(string.getMatrixAt(i, new Matrix4()))));
+  const room = CLEAR + FURTHER;
   const near = scenery.bushes
-    .map(({ x, z }, i) => ({ i, x, z, off: distanceToPath(x, z) }))
+    .map(({ x, z }, i) => ({ i, off: distanceToPath(x, z) }))
     .filter(({ off }) => off < BY_A_PATH)
     .sort((a, b) => a.off - b.off || a.i - b.i);
-  const chosen: typeof near = [];
-  for (const bush of near) {
+  const chosen: Sphere[] = [];
+  for (const { i } of near) {
     if (chosen.length === KNOTS) break;
-    if (chosen.every(({ x, z }) => Math.hypot(x - bush.x, z - bush.z) >= APART)) chosen.push(bush);
+    const clump = bushes[i]!.clone();
+    for (let grown = true; grown && clump.radius <= WIDEST;) {
+      grown = false;
+      for (const bush of bushes) {
+        // Not one already inside it, and none it would not come near.
+        const apart = clump.center.distanceTo(bush.center);
+        if (apart + bush.radius <= clump.radius + 1e-3 || apart > clump.radius + bush.radius + room) continue;
+        clump.union(bush);
+        grown = true;
+      }
+    }
+    if (clump.radius > WIDEST) continue;
+    if (chosen.some((other) => other.center.distanceTo(clump.center) < APART)) continue;
+    if (bulbs.some((bulb) => bulb.distanceTo(clump.center) < clump.radius + OFF_THE_STRINGS)) continue;
+    if (trees.some(({ footX, footZ, centreY, radius }) => Math.hypot(footX - clump.center.x, centreY - clump.center.y, footZ - clump.center.z) < clump.radius + radius + room)) continue;
+    chosen.push(clump);
   }
-  return chosen.map(({ i }) => i);
+  return chosen;
 }
