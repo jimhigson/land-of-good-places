@@ -57,8 +57,8 @@ export const LIBRARY_LIGHT_BUDGET = 8;
  * lights its rooms with a daylight fill of 1.05 and a key of 1.55; this is the
  * park's dimmest room on purpose.
  */
-const FILL_INTENSITY = 0.4;
-const KEY_INTENSITY = 0.25;
+const FILL_INTENSITY = 0.95;
+const KEY_INTENSITY = 0.6;
 
 /**
  * How much the reading room's floor and walls glow by themselves, as a share
@@ -76,7 +76,7 @@ export const LIBRARY_INTERIOR_LIFT = 0.04;
  */
 const LENT_POOL = 'east-floor-lamp';
 /** Brighter and further than a lamp's: she, the book and the dragon are lit in their own colours by this one alone. */
-const DEN_READING_INTENSITY = 8;
+const DEN_READING_INTENSITY = 5;
 const DEN_READING_DISTANCE = 6.5;
 
 export interface PoolSpot {

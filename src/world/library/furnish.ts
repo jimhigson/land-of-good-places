@@ -38,6 +38,7 @@ import {
   libraryReadingLampSize,
   librarySideTableSize,
   LIBRARY_BOOK_COLOURS,
+  libraryFloorLampBaked,
   type BakedModel,
   type BookShape,
   type LampHandle,
@@ -57,6 +58,7 @@ import {
   LIBRARY_READABLE_SLOTS,
   LIBRARY_SCONCE_HEIGHT,
   LIBRARY_SECRET_BOOK,
+  LIBRARY_STANDING_LAMPS,
   type BookcaseSpec,
   type FurnitureSpec,
   type LocalPoint,
@@ -816,6 +818,20 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       }
     }
   }
+  // The lamps that only stand and shine: one draw, each solid as drawn.
+  const lampPlan = libraryFloorLampSize();
+  const standing = new InstancedMesh(libraryFloorLampBaked(), bodyMaterial, LIBRARY_STANDING_LAMPS.length);
+  standing.name = 'library.standingLamps';
+  const lampNames = LIBRARY_STANDING_LAMPS.map((_, i) => `floor lamp ${i + 1}`);
+  LIBRARY_STANDING_LAMPS.forEach(({ x, z }, i) => {
+    standing.setMatrixAt(i, placement(x, 0, z, 0));
+    props.disc(lampNames[i]!, x, z, lampPlan.radius, lampPlan.height, lampPlan.topHalf);
+  });
+  standing.instanceMatrix.needsUpdate = true;
+  standing.computeBoundingSphere();
+  root.add(standing);
+  props.drawnInstanceParts(lampNames, standing, [libraryFloorLampBaked()], 'hull');
+
   const shelfBooks = SHELF_BOOKS.map((entry) => {
     const placed = shelved.get(entry.slot.index);
     if (!placed) throw new Error(`Library: readable book '${entry.book.id}' names case '${entry.slot.bookcase}', which the room does not build`);

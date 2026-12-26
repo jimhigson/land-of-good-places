@@ -16,7 +16,7 @@ import { markShared } from '../style/materials';
  */
 
 /** The glass is lit from inside: its paint is this many times as bright as paint is, so it shines in the dim room without a material of its own. */
-const GLASS = 3.2;
+export const LAMP_GLASS = 3.2;
 
 let geometry: BufferGeometry | null = null;
 
@@ -25,7 +25,7 @@ export function shelfLampGeometry(): BufferGeometry {
   const parts = readGlbParts(modelBytes(shelfLampUrl));
   const pieces = (
     [
-      ['lamp_shade', new Color(PALETTE.fairyWarm).multiplyScalar(GLASS)],
+      ['lamp_shade', new Color(PALETTE.fairyWarm).multiplyScalar(LAMP_GLASS)],
       ['lamp_brass', new Color(PALETTE.liftFrame)],
     ] as const
   ).map(([name, colour]) => {

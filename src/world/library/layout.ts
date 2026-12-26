@@ -431,6 +431,30 @@ export const LIBRARY_FURNITURE: readonly FurnitureSpec[] = [
   { id: 'older-floor-lamp', kind: 'floorLamp', at: { x: 28.3, z: -8.4 }, facing: 0 },
 ];
 
+/**
+ * **The floor lamps standing about the library** (Jim, 26 December 2026: *"there
+ * should be both floor lamps and lamps on every bookshelf"*): at both ends of the
+ * aisles, by the door, in the corners and in the open floors. All of them are one
+ * draw, and their light is in the picture the bookcases' lamps make
+ * (`shelfLamps.ts`), so another is one more line here. Each stands against
+ * something or in the middle of an open floor, never in a way through.
+ */
+export const LIBRARY_STANDING_LAMPS: readonly LocalPoint[] = [
+  ...STACK_ROW_ZS.flatMap((z) => [-2.55, 3.55, 12.45].map((x) => ({ x, z }))),
+  // Either side of the door, and the two corners in front.
+  { x: -2.75, z: 12.3 },
+  { x: 2.75, z: 12.3 },
+  { x: -17.25, z: 12.25 },
+  { x: 17.25, z: 12.3 },
+  // The open floors: the entrance hall's two halves, and before the north wall's books.
+  { x: -6, z: 8 },
+  { x: 12.6, z: 9 },
+  { x: -7.9, z: -9.2 },
+  // The older readers' room's front corners.
+  { x: 18.85, z: 0.35 },
+  { x: 28.6, z: 0.4 },
+];
+
 // ===========================================================================
 // The story corner — who sits where (#718)
 // ===========================================================================

@@ -284,7 +284,7 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     faders,
     westWallFader,
     eastWallFader,
-    shelfLight: shelfLightPicture(),
+    shelfLight: shelfLightPicture(denShell.lamps),
     older,
     den,
     cat,
