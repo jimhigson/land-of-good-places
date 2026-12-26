@@ -323,8 +323,10 @@ const overlapConfinedToZone = (
 export const shapesOverlap = (a: ClaimShape, b: ClaimShape): boolean =>
   coreDistance(a, b) < reachOf(a) + reachOf(b);
 
+type Bounds = readonly [number, number, number, number];
+
 /** Cheap per-axis bounds, so most pairs are dismissed without a hypot. */
-const bounds = (s: ClaimShape): readonly [number, number, number, number] =>
+const bounds = (s: ClaimShape): Bounds =>
   s.shape === 'disc'
     ? [
         s.x - s.radius - CLAIM_BROAD_PHASE_SLACK,
@@ -336,7 +338,7 @@ const bounds = (s: ClaimShape): readonly [number, number, number, number] =>
 
 interface Contribution {
   readonly claims: readonly Claim[];
-  readonly claimBounds: readonly (readonly [number, number, number, number])[];
+  readonly claimBounds: readonly Bounds[];
   readonly crossings: readonly Crossing[];
   readonly demands: readonly Demand[];
   /** Commit order, so refusals are reported deterministically. */
@@ -530,8 +532,10 @@ export class GroundClaims {
   blockers(feature: string, claims: readonly Claim[]): readonly Refusal[] {
     const seen = new Map<string, Refusal>();
     for (const claim of claims) {
-      for (const refusal of this.refusalsOf(feature, claim)) {
-        if (!seen.has(refusal.feature)) seen.set(refusal.feature, refusal);
+      const box = bounds(claim.shape);
+      for (const [other, contribution] of this.contributions) {
+        const refusal = this.refusalBy(feature, claim, box, other, contribution);
+        if (refusal && !seen.has(other)) seen.set(other, refusal);
       }
     }
     return [...seen.values()].sort(
@@ -581,36 +585,34 @@ export class GroundClaims {
   }
 
   private refusalOf(feature: string, claim: Claim): Refusal | null {
-    for (const refusal of this.refusalsOf(feature, claim)) return refusal;
+    const box = bounds(claim.shape);
+    for (const [other, contribution] of this.contributions) {
+      const refusal = this.refusalBy(feature, claim, box, other, contribution);
+      if (refusal) return refusal;
+    }
     return null;
   }
 
-  private *refusalsOf(feature: string, claim: Claim): Generator<Refusal, void, void> {
-    const [minX, minZ, maxX, maxZ] = bounds(claim.shape);
-    for (const [otherName, contribution] of this.contributions) {
-      if (otherName === feature) continue;
-      for (let i = 0; i < contribution.claims.length; i += 1) {
-        const other = contribution.claims[i] as Claim;
-        const rule = CLAIM_COMPATIBILITY[claim.kind][other.kind];
-        if (rule === true) continue;
-        const [oMinX, oMinZ, oMaxX, oMaxZ] = contribution.claimBounds[i] as readonly [
-          number,
-          number,
-          number,
-          number,
-        ];
-        if (oMinX > maxX || oMaxX < minX || oMinZ > maxZ || oMaxZ < minZ) continue;
-        if (!shapesOverlap(claim.shape, other.shape)) continue;
-        if (
-          rule === 'crossing' &&
-          this.overlapInsideDeclaredCrossing(feature, otherName, claim.shape, other.shape)
-        ) {
-          continue;
-        }
-        yield { feature: otherName, kind: other.kind };
-        break; // one refusal per refusing feature is enough for any caller
+  /**
+   * The first of `otherName`'s claims that refuses `claim`: one refusal per
+   * refusing feature is enough for any caller. A search asks this of tens of
+   * thousands of spots, so it makes nothing unless it refuses.
+   */
+  private refusalBy(feature: string, claim: Claim, box: Bounds, otherName: string, contribution: Contribution): Refusal | null {
+    if (otherName === feature) return null;
+    for (let i = 0; i < contribution.claims.length; i += 1) {
+      const other = contribution.claims[i] as Claim;
+      const rule = CLAIM_COMPATIBILITY[claim.kind][other.kind];
+      if (rule === true) continue;
+      const at = contribution.claimBounds[i] as Bounds;
+      if (at[0] > box[2] || at[2] < box[0] || at[1] > box[3] || at[3] < box[1]) continue;
+      if (!shapesOverlap(claim.shape, other.shape)) continue;
+      if (rule === 'crossing' && this.overlapInsideDeclaredCrossing(feature, otherName, claim.shape, other.shape)) {
+        continue;
       }
+      return { feature: otherName, kind: other.kind };
     }
+    return null;
   }
 
   /**
