@@ -20,7 +20,7 @@ export const STAR_GLSL = /* glsl */ `
     c = mix(c, vec3(1.0, 0.86, 0.6), smoothstep(0.4, 1.0, bv));
     return mix(c, vec3(1.0, 0.62, 0.36), smoothstep(1.0, 1.7, bv));
   }
-  /** How wide a star is drawn (thousandths of the picture's height) and how bright, by its magnitude. */
+  /** How wide a star is drawn (roughly, thousandths of the picture's height) and how bright, by its magnitude. */
   float starWidth(float mag) { return 2.6 + 17.0 * pow(clamp((5.0 - mag) / 6.5, 0.0, 1.0), 1.5); }
   float starLight(float mag) { return mix(1.0, 0.16, smoothstep(1.6, 6.2, mag)); }
 `;
@@ -118,7 +118,7 @@ export class StarPoints {
           light *= mix(1.0, smoothstep(0.08, 0.13, fromMoon), step(0.01, uMoonVisible));
           bool out_ = seen.z <= 1e-4 || light < 0.004;
           gl_Position = out_ ? vec4(2.0, 2.0, 0.0, 1.0) : vec4(ndc, 0.0, 1.0);
-          gl_PointSize = max(2.0, starWidth(mag) * uPixels * 0.001);
+          gl_PointSize = max(2.0, starWidth(mag) * uPixels * 0.0013);
           vLight = starColour(mix(${BV_FROM.toFixed(2)}, ${BV_TO.toFixed(2)}, look.y)) * light;
         }
       `,
