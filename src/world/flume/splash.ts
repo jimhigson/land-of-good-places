@@ -23,6 +23,8 @@ import { Rng } from '../../core/mathUtils';
 import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
 import { inPool } from './pool';
 import type { ShotView } from '../thrillRide/types';
+import { toonMaterial } from '../../art/style/materials';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The splash at the foot of the drop** (#1073): a wave curling away on each
@@ -112,19 +114,18 @@ export class FlumeSplash {
 
   constructor() {
     this.root.name = 'logFlume:splash';
-    this.drops = new InstancedMesh(dropGeometry(), new MeshBasicMaterial({ vertexColors: true }), DROPS);
+    this.drops = new InstancedMesh(dropGeometry(), toonMaterial(0xffffff, { vertexColors: true, glow: 0.5 }), DROPS);
     const clear = new IcosahedronGeometry(1, 2);
     clear.deleteAttribute('uv');
-    clear.deleteAttribute('normal');
     this.faint = new InstancedBufferAttribute(new Float32Array(DROPS * 4).fill(1), 4);
     this.faint.setUsage(DynamicDrawUsage);
     clear.setAttribute('color', this.faint);
-    this.nearDrops = new InstancedMesh(clear, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), DROPS);
+    this.nearDrops = new InstancedMesh(clear, toonMaterial(0xffffff, { vertexColors: true, glow: 0.5, transparent: true }), DROPS);
     this.nearDrops.renderOrder = 80;
     // flat-ok: a ring under 5 m across, on the pool, in the ride's frame
-    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: PALETTE.waterFoam }), RINGS);
-    this.waves = new Mesh(waveGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
-    this.lens = new Mesh(lensGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), toonMaterial(PALETTE.waterFoam, { glow: 0.5 }), RINGS);
+    this.waves = new Mesh(waveGeometry(), toonMaterial(0xffffff, { vertexColors: true, glow: 0.5, side: DoubleSide }));
+    this.lens = new Mesh(lensGeometry(), notToon('screen', new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false })));
     this.lens.renderOrder = 90;
     this.lens.matrixAutoUpdate = false;
     for (const mesh of [this.drops, this.nearDrops, this.rings, this.waves, this.lens]) {
@@ -348,7 +349,6 @@ export class FlumeSplash {
 function dropGeometry(): BufferGeometry {
   const g = new IcosahedronGeometry(1, 1);
   g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
   const position = g.getAttribute('position');
   const white = new Color(0xffffff);
   const under = new Color(PALETTE.waterTop).lerp(white, 0.45);
@@ -400,6 +400,7 @@ function waveGeometry(): BufferGeometry {
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(paint), 3));
   geometry.setIndex(index);
+  geometry.computeVertexNormals();
   return geometry;
 }
 

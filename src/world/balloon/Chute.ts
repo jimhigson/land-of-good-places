@@ -24,6 +24,7 @@ import type { Physics } from '../../physics/Physics';
 import { altitudeAt } from '../terrain';
 import { ChuteCloth, type ClothBall } from './chuteCloth';
 import { KNEE_HIGH } from './landing';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **One parachute, drawn**: its cloth canopy (`chuteCloth.ts`), the strings
@@ -210,7 +211,7 @@ export class Chute {
     hull.setAttribute('position', this.hull);
     hull.setAttribute('cloth', geometry.getAttribute('cloth'));
     hull.setIndex(geometry.getIndex());
-    this.outline = new Mesh(hull, pixelled(new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide }), this.vanished));
+    this.outline = new Mesh(hull, pixelled(notToon('ink', new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide })), this.vanished));
     this.outline.name = 'parachute:canopy-outline';
     this.outline.renderOrder = -1;
     // Its points move about under it: never culled by where they once were.

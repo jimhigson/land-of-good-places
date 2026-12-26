@@ -10,6 +10,7 @@ import {
   REPTILE_PALM_HEIGHT,
 } from '../../world/reptileHouse/layout';
 import { assertMeasured, loadReptileKit, partBox, partRadiusXZ, type PartStyle } from './reptileKit';
+import { notToon } from '../style/notToon';
 
 /**
  * **The Reptile House's plant kit** (spec ASSET GROUPS 3) — instancing units
@@ -155,7 +156,7 @@ export function instancedPlant(name: string, items: readonly PlantInstance[]): I
     const hull = markShared(outlineGeometry(part.geometry, style.outline));
     const outline = new InstancedMesh(
       hull,
-      new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide }),
+      notToon('ink', new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide })),
       count,
     );
     outline.name = `${name}:outline`;

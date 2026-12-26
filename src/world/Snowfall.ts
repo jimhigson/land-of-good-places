@@ -11,6 +11,7 @@ import {
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { Rng } from '../core/mathUtils';
 import { CULLS_ITSELF } from './cullSquares';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **It snows in the park at Christmas** (Jim, 25 Dec 2026: *"it should be
@@ -247,7 +248,7 @@ export class Snowfall {
     this.geometry.setAttribute('aFlake', new InstancedBufferAttribute(flakes, 4));
     this.geometry.instanceCount = FLAKES;
 
-    this.material = new ShaderMaterial({
+    this.material = notToon('spark', new ShaderMaterial({
       name: 'snowfall',
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
@@ -255,7 +256,7 @@ export class Snowfall {
       defines: { ACROSS: defined(ACROSS), TALL: defined(TALL), NEAR: defined(NEAR), PLANET: defined(GROUND_SPHERE_RADIUS) },
       transparent: true,
       depthWrite: false,
-    });
+    }));
     const mesh = new Mesh(this.geometry, this.material);
     mesh.name = 'snowflakes';
     // Its flakes are wherever the camera is; there is no box to cull by.
@@ -274,7 +275,7 @@ export class Snowfall {
 
     // The big one is always in the park, off the edge of the view between
     // times: its shader is made ready with everybody else's, before play.
-    this.bigMaterial = new ShaderMaterial({
+    this.bigMaterial = notToon('spark', new ShaderMaterial({
       name: 'snowflake',
       vertexShader: BIG_VERTEX,
       fragmentShader: BIG_FRAGMENT,
@@ -283,7 +284,7 @@ export class Snowfall {
       depthWrite: false,
       depthTest: false,
       side: DoubleSide,
-    });
+    }));
     const big = new Mesh(this.bigQuad, this.bigMaterial);
     big.name = 'big-snowflake';
     big.frustumCulled = false;

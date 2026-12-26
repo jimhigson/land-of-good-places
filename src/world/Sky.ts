@@ -12,6 +12,7 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
+import { notToon } from '../art/style/notToon';
 
 /**
  * How far the sky slides when the park slides — the authored stand-in for the
@@ -242,7 +243,7 @@ export class Sky {
   // every rate, wrap and seam that came with it.
 
   constructor() {
-    this.material = new ShaderMaterial({
+    this.material = notToon('sky', new ShaderMaterial({
       depthTest: false,
       depthWrite: false,
       fog: false,
@@ -447,7 +448,7 @@ export class Sky {
           #include <colorspace_fragment>
         }
       `,
-    });
+    }));
 
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;

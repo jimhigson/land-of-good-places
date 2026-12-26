@@ -49,6 +49,7 @@ import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
+import { notToon } from '../style/notToon';
 
 /** The four interiors with a way out to the park, one style each. */
 export type DoorFrameStyle = 'hotel' | 'library' | 'reptile' | 'castle';
@@ -306,7 +307,7 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
     const hull = mergeGeometries(hulls, false);
     for (const g of hulls) g.dispose();
     if (hull) {
-      if (!outlineMaterial) outlineMaterial = markShared(new MeshBasicMaterial({ vertexColors: true, side: BackSide }));
+      if (!outlineMaterial) outlineMaterial = markShared(notToon('ink', new MeshBasicMaterial({ vertexColors: true, side: BackSide })));
       outline = new Mesh(hull, outlineMaterial);
       outline.name = `doorframe-${name}-outline`;
       outline.castShadow = false;

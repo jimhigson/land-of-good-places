@@ -39,6 +39,7 @@ import { bookFaces, chapterBookFits, PAGE_CANVAS_HEIGHT, PageArtist, type PageFa
 import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
 import { READER_WORDS } from './readerWords';
 import { iconSvg } from '../../../core/icons';
+import { notToon } from '../../../art/style/notToon';
 
 /**
  * **The library's book reader: a real book, open in front of you** (#717).
@@ -875,13 +876,13 @@ export class BookReader {
       colours.set([ink.r, ink.g, ink.b, 0.5 + 0.38 * eased], i * 4);
     }
     geometry.setAttribute('color', new BufferAttribute(colours, 4));
-    const material = new MeshBasicMaterial({
+    const material = notToon('screen', new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
       depthTest: false,
       depthWrite: false,
       toneMapped: false,
-    });
+    }));
     const mesh = new Mesh(geometry, material);
     mesh.name = 'reader.vignette';
     mesh.frustumCulled = false;

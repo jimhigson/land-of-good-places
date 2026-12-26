@@ -4,13 +4,13 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   PlaneGeometry,
   Quaternion,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
+import { toonMaterial } from '../../art/style/materials';
 
 /**
  * Confetti and sparkles — one instanced mesh, one draw call, no textures.
@@ -59,7 +59,7 @@ export function createConfetti(): Confetti {
 
   const geometry = new PlaneGeometry(0.17, 0.24);
   // Double-sided: a tumbling square of paper shows its back half the time.
-  const material = new MeshBasicMaterial({ toneMapped: false, side: DoubleSide });
+  const material = toonMaterial(0xffffff, { side: DoubleSide, glow: 0.5 });
   const mesh = new InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;
   mesh.count = 0;

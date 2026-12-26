@@ -30,6 +30,7 @@ import {
 } from './dexCubby';
 import { secretIsEmoji, type ShelfThing } from './dexShelfModels';
 import { iconSvg } from '../core/icons';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **The moment she collects something** (Jim, 16 Dec 2026: *"every time you
@@ -139,14 +140,14 @@ function sunbeams(): Mesh<BufferGeometry, MeshBasicMaterial> {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colour, 4));
-  const material = new MeshBasicMaterial({
+  const material = notToon('light', new MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
     side: DoubleSide,
-  });
+  }));
   return new Mesh(geometry, material);
 }
 

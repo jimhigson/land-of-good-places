@@ -11,7 +11,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   type MeshToonMaterial,
   Quaternion,
   Vector3,
@@ -20,7 +19,7 @@ import { PALETTE } from '../../core/palette';
 import { TiledInstances } from '../../core/tiledInstances';
 import { clamp01, lerp } from '../../core/mathUtils';
 import { hazardTapeTexture } from '../../core/textures';
-import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { duckBarAssetGeometry } from '../../art/models/duckBarAsset';
 import { duckBarPose } from './barReach';
@@ -561,7 +560,7 @@ export function buildRailRaceTrack(
   // the duck-bar sleeves' per-instance colour below) is what lets that one draw
   // call still light up just the zone×lane actually sparking, rather than
   // needing a material — and therefore a draw call — per stretch.
-  const sparkMaterial = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const sparkMaterial = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
   keep(sparkMaterial);
   const { geometry: sparkGeometry, segments: sparkSegments } = buildSparkRibbons(route, layout);
   keep(sparkGeometry);

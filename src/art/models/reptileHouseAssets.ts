@@ -16,6 +16,7 @@ import { TALLEST_CHILD_HEIGHT } from './kid';
 import type { BufferAttribute } from 'three';
 import { sunnyFaceTextures, type SnakeExpression } from './snakeFace';
 import { keepRigidOnSphere } from '../../world/geo/warp';
+import { notToon } from '../style/notToon';
 
 /**
  * **"Sunny, the snake who is the building"** — the Reptile House's exterior
@@ -209,7 +210,7 @@ export function reptileHouseDrawnTopAt(x: number, z: number): number {
   const kit = houseKit();
   const from = 100;
   const ray = new Raycaster(new Vector3(x, from, z), new Vector3(0, -1, 0)); // flat-ok: house-local metres, where the kit's own up is +Y
-  const material = new MeshBasicMaterial();
+  const material = notToon('unseen', new MeshBasicMaterial());
   let top = 0;
   for (const name of kit.names) {
     const part = kit.part(name);

@@ -24,7 +24,7 @@ import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { Rng, smoothstep } from '../../../core/mathUtils';
 import { blob } from '../../../art/style/asset';
-import { addOutline, decal, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
+import { addOutline, decal, disposeTree, groundMaterial, toonMaterial } from '../../../art/style/materials';
 import {
   AXOLOTL_GOLD,
   AXOLOTL_LILAC,
@@ -35,6 +35,7 @@ import {
 } from '../../../art/models/axolotl';
 import { seaweed } from '../dressing';
 import { CueMarks, SubtitleRun, type CueMark, type TvCue, type TvShow } from './shows';
+import { notToon } from '../../../art/style/notToon';
 
 /**
  * **"Axolotls!" — the nature documentary** (Jim, 20 Dec 2026: *"a documentary
@@ -126,7 +127,7 @@ export function createAxolotlShow(): TvShow {
 
   // ------------------------------------------------------------ the pond
   const rng = new Rng(0xa201);
-  const sand = new Mesh(new CircleGeometry(34, 48), softMaterial(PALETTE.pathSand));
+  const sand = new Mesh(new CircleGeometry(34, 48), groundMaterial(PALETTE.pathSand));
   sand.rotation.x = -Math.PI / 2; // flat-ok: the documentary's own flat scene, never in the park
   scene.add(sand);
 
@@ -164,14 +165,14 @@ export function createAxolotlShow(): TvShow {
   }
 
   // Sunbeams: tall pale cones slanting down from the surface.
-  const beamMaterial = new MeshBasicMaterial({
+  const beamMaterial = notToon('light', new MeshBasicMaterial({
     color: ART.cream,
     transparent: true,
     opacity: 0.09,
     blending: AdditiveBlending,
     depthWrite: false,
     fog: false,
-  });
+  }));
   const beams: Mesh[] = [];
   for (let i = 0; i < 5; i += 1) {
     const beam = decal(new Mesh(new ConeGeometry(1.4, 22, 16, 1, true), beamMaterial));
@@ -183,7 +184,7 @@ export function createAxolotlShow(): TvShow {
 
   // Bubbles, rising and wobbling, one instanced mesh for all of them.
   const BUBBLES = 36;
-  const bubbleMaterial = new MeshBasicMaterial({ color: PALETTE.waterFoam, transparent: true, opacity: 0.75 });
+  const bubbleMaterial = toonMaterial(PALETTE.waterFoam, { transparent: true, depthWrite: true, opacity: 0.75, glow: 0.5 });
   const bubbles = new InstancedMesh(new SphereGeometry(0.09, 10, 8), bubbleMaterial, BUBBLES);
   bubbles.frustumCulled = false;
   scene.add(bubbles);
@@ -222,7 +223,7 @@ export function createAxolotlShow(): TvShow {
   // The sparkle round the gold one's leg as it grows back: little stars circling it.
   const SPARKS = 9;
   // Bright pink: they read against the gold one and the sand both.
-  const sparkMaterial = new MeshBasicMaterial({ color: PALETTE.markerPink, fog: false });
+  const sparkMaterial = notToon('spark', new MeshBasicMaterial({ color: PALETTE.markerPink, fog: false }));
   const sparks = new InstancedMesh(new OctahedronGeometry(0.04, 0), sparkMaterial, SPARKS);
   sparks.frustumCulled = false;
   sparks.visible = false;
