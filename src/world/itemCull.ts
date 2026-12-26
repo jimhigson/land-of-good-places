@@ -18,6 +18,7 @@ import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
+import { drawsNothing, ShadowJoin } from './shadowJoin';
 import type { World } from './World';
 
 /**
@@ -268,9 +269,10 @@ const SHADOW_SPREAD = 0.75;
  * into `eye`'s view, and returns where they end. A thing outside any of them is
  * neither in the picture nor between the light and anything that is.
  *
- * A plane of the view stands if going along the light never crosses into it;
- * and where one that stands meets one that does not, so does the plane through
- * their edge that the light runs along.
+ * Where a plane of the view that the light never crosses into meets one that it
+ * does, the plane through their edge that the light runs along is such a one.
+ * (The first plane is another, but is left out: behind a thing at the edge of the
+ * picture, the ground just past it still softens that thing's own shaded side.)
  */
 function reachPlanes(eye: Float64Array, dx: number, dy: number, dz: number, out: Float64Array): number {
   let end = 24;
@@ -287,7 +289,6 @@ function reachPlanes(eye: Float64Array, dx: number, dy: number, dz: number, out:
   for (let p = 0; p < 24; p += 4) {
     const stands = along(p);
     if (stands > 0) continue;
-    add(eye[p]!, eye[p + 1]!, eye[p + 2]!, eye[p + 3]!);
     for (let q = 0; q < 24; q += 4) {
       const falls = along(q);
       if (falls <= 0) continue;
@@ -316,11 +317,6 @@ function maxScaleOf(e: ArrayLike<number>, o = 0): number {
       e[o + 8]! * e[o + 8]! + e[o + 9]! * e[o + 9]! + e[o + 10]! * e[o + 10]!,
     ),
   );
-}
-
-/** A matrix that draws nothing: every basis vector zero (a hidden instance). */
-function drawsNothing(a: ArrayLike<number>, o: number): boolean {
-  return a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0 && a[o + 4] === 0 && a[o + 5] === 0 && a[o + 6] === 0 && a[o + 8] === 0 && a[o + 9] === 0 && a[o + 10] === 0;
 }
 
 function grow<T extends Int32Array | Float32Array | Float64Array | Uint8Array | Uint32Array>(a: T, need: number, make: (n: number) => T): T {
@@ -721,6 +717,7 @@ class FiledTriangles extends Filed {
   drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
     const range = geometry.drawRange;
     const sorted = this.sorted;
+    if (cull.joins(camera, material) && cull.shadowJoin.take(geometry, sorted ?? this.original, material, object, runs.start, runs.count, runs.n, 0, (sorted ?? this.original ?? (geometry.attributes['position'] as BufferAttribute)).count)) return;
     if (sorted) geometry.index = sorted;
     try {
       // three draws the first run, setting everything up; the rest follow
@@ -891,6 +888,12 @@ class FiledInstances extends Filed {
     const levels = this.levels();
     const index = geometry.index;
     const range = geometry.drawRange;
+    if (cull.joins(camera, material)) {
+      const corners = (index ?? geometry.attributes['position'] as BufferAttribute).count;
+      const from = levels?.start[levels.shadow] ?? 0;
+      const count = levels?.count[levels.shadow] ?? corners;
+      if (cull.shadowJoin.takeInstances(geometry, levels?.index ?? index, material, mesh, runs.n, runs.start, runs.count, from, count)) return;
+    }
     if (levels) geometry.index = levels.index;
     try {
       // From the first instance: three draws it as it is, with a smaller count.
@@ -1303,6 +1306,9 @@ export class ItemCull {
    */
   private readonly fileAllAtOnce: boolean;
 
+  /** Draws what casts a shadow together. */
+  readonly shadowJoin = new ShadowJoin();
+
   constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
     this.enabled = enabled;
     this.roots = roots;
@@ -1337,6 +1343,7 @@ export class ItemCull {
 
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
+    if (this.multiDraw) this.shadowJoin.begin(scene);
     this.setView(this.mainView, camera, true);
     for (const pack of this.packs) pack.wear(this.mainView);
     this.armed = true;
@@ -1347,6 +1354,7 @@ export class ItemCull {
   restore(): void {
     if (!this.enabled) return;
     this.armed = false;
+    this.shadowJoin.end();
     for (const pack of this.packs) pack.takeOff();
     if (this.scene) this.scene.matrixWorldAutoUpdate = this.sceneAutoUpdate;
     this.last.ms += this.planMs;
@@ -1426,10 +1434,16 @@ export class ItemCull {
     const original = renderer.renderBufferDirect;
     this.original = original;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      if (this.shadowJoin.owns(object)) {
+        if (!isDepthMaterial(material) || !this.shadowJoin.ready(object)) return;
+        original.call(renderer, camera, scene, geometry, material, object, group);
+        this.shadowJoin.drawn(object);
+        return;
+      }
       if (isDepthMaterial(material) && (object.userData[NOT_IN_SHADOW_MAP] === true || (this.armed && camera !== this.mainCamera && this.throwsNothing(camera, object as Mesh)))) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
-        if (this.armed && levelsOf(geometry) !== undefined) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
+        if (this.armed && (levelsOf(geometry) !== undefined || this.joins(camera, material))) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
@@ -1460,11 +1474,13 @@ export class ItemCull {
     const levels = levelsOf(geometry);
     const range = geometry.drawRange;
     if (levels === undefined || group !== null || range.count !== Infinity) {
+      if (this.joins(camera, material) && this.takeAsOne(geometry, geometry.index, material, object, group)) return;
       this.drawWhole(camera, scene, geometry, material, object, group);
       return;
     }
     const level = this.levelAsOne(camera, geometry, object, levels);
     if (levels.count[level] === 0) return;
+    if (this.joins(camera, material) && this.takeAsOne(geometry, levels.index, material, object, null, levels.start[level]!, levels.count[level]!)) return;
     const index = geometry.index;
     geometry.index = levels.index;
     range.start = levels.start[level]!;
@@ -1476,6 +1492,28 @@ export class ItemCull {
       range.start = 0;
       range.count = Infinity;
     }
+  }
+
+  /** Hands a thing drawn as one to {@link shadowJoin}: the corners asked for that its group and its range both hold. */
+  private takeAsOne(geometry: BufferGeometry, index: BufferAttribute | null, material: Material, object: Mesh, group: unknown, from = 0, many = Infinity): boolean {
+    const all = (index ?? (geometry.attributes['position'] as BufferAttribute)).count;
+    const range = geometry.drawRange;
+    const part = group as { start: number; count: number } | null;
+    const start = Math.max(from, range.start, part?.start ?? 0);
+    const end = Math.min(all, from + many, range.start + range.count, part ? part.start + part.count : Infinity);
+    if (end <= start) return true;
+    this.oneStart[0] = start;
+    this.oneCount[0] = end - start;
+    if (!(object as InstancedMesh).isInstancedMesh) return this.shadowJoin.take(geometry, index, material, object, this.oneStart, this.oneCount, 1, start, end - start);
+    const mesh = object as InstancedMesh;
+    return this.shadowJoin.takeInstances(geometry, index, material, mesh, 1, [0], [mesh.count], start, end - start);
+  }
+  private readonly oneStart = new Int32Array(1);
+  private readonly oneCount = new Int32Array(1);
+
+  /** Whether a draw goes into the shadow map, where it can be one of many ({@link ShadowJoin}). */
+  joins(camera: Camera, material: Material): boolean {
+    return this.armed && this.multiDraw !== null && camera !== this.mainCamera && isDepthMaterial(material);
   }
 
   /** The level {@link drawAsOne} last drew each thing at, for the slack. */
