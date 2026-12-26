@@ -39,7 +39,9 @@ import { shelfBookZoneId } from './shelfBooks';
 import type { LibraryOwl, OwlBystander } from './LibraryOwl';
 import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, OWL_ZONE_ID } from './roomIds';
 import { hasLibraryCard, LIBRARY_CARD } from './libraryCard';
+import { DISPLAY_BOOK_HEIGHT } from '../../art/models/displayBookPlan';
 import { gameStore } from '../../state';
+import { isBookRead } from './readBooks';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
 import type { LibraryKidDriver } from './libraryKidDriver';
@@ -249,6 +251,8 @@ const STACK_FADED_ALPHA = 0.28;
  * near any two picks come.
  */
 const SHELF_BOOK_PICK_RADIUS = 0.7;
+/** Her chip hangs this far over a book's top, metres: a cover slants up the screen, and its far corner must show too. */
+const BOOK_CHIP_CLEAR = 0.6;
 
 /**
  * How close (XZ metres) a tap must land to the owl to count as her (#718):
@@ -1064,6 +1068,7 @@ export class Library implements GameSystem {
     }
     if (this.seatedOn !== null) this.updateSeated(player, context);
     if (this.inside && room) {
+      this.dressBooks(room);
       this.updateSecretLeaf(room, player, dt, context.elapsed);
       this.updateCreatures(room, player, dt, context.elapsed);
       this.fadeStacks(room, player, dt);
@@ -1197,6 +1202,12 @@ export class Library implements GameSystem {
       return;
     }
     if (context.input.justPressed('jump')) this.standUp();
+  }
+
+  /** Every book she has read to its end stands grey with its ribbon, from the frame its bookmark is filed. */
+  private dressBooks(room: FurnishedRoom): void {
+    const state = gameStore.get();
+    for (const placed of room.shelfBooks) placed.setRead(isBookRead(state, placed.book.id));
   }
 
   /**
@@ -1360,6 +1371,7 @@ export class Library implements GameSystem {
     this.setLeafFor(room, spot.x, spot.z);
     // A fresh visit starts with every stack, the leaf and the west wall solid.
     for (const fader of room.faders) fader.setAlpha(1);
+    this.dressBooks(room);
     room.westWallFader.setAlpha(1);
     if (arriving) room.owl.enter();
   }
@@ -1533,6 +1545,7 @@ export class Library implements GameSystem {
       x: LIBRARY_ORIGIN_X + local.x,
       y: LIBRARY_FLOOR_Y + 1,
       z: LIBRARY_ORIGIN_Z + local.z,
+      chipY: LIBRARY_FLOOR_Y + mesh.position.y + DISPLAY_BOOK_HEIGHT + BOOK_CHIP_CLEAR,
       pickRadius: SHELF_BOOK_PICK_RADIUS,
       standX: LIBRARY_ORIGIN_X + slot.stand.x,
       standZ: LIBRARY_ORIGIN_Z + slot.stand.z,

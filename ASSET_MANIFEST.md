@@ -183,6 +183,7 @@ question asked is whether the bytes still match.
 | `reptileNoodle.glb` | `pnpm run blend:reptile-noodle` | 112 KB | Noodle the python and her rock — 8 nodes, 4 982 triangles |
 | `reptileStall.glb` | `pnpm run blend:reptile-stall` | 73 KB | Scales & Tails' dressing and the Noodle-o-meter — 17 nodes, 2 449 triangles |
 | `library.glb` | `pnpm run blend:library` | 439 KB | the Library kit (#715): building, furniture, books, owl, dragon, cat — 65 nodes, 18 568 triangles |
+| `displayBook.glb` | `pnpm run sculpt:display-book` (Sculta, not Blender) | 183 KB | a big book on its stand, cover out, for the Library's shelves — 5 nodes, 124 triangles, and one sheet of every book's cover, bright and as it looks once read |
 | `storyProps.glb` | `pnpm run blend:story-props` | 449 KB | the story-props kit: every prop the six chapter books' pictures need that the park had no model for — 31 assets, 61 nodes, 17 232 triangles |
 | `libraryDen.glb` | `pnpm run blend:library-den` | 80 KB | the Library's secret den kit (#719, Library v2): the den's room, a wall lantern, the pull book — 14 nodes, 2 748 triangles |
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
@@ -1813,3 +1814,18 @@ mirrored, and the same painted face as the other pets baked into the head. There
 are no bones; the wave of the tail, the walk and the flutter of the gills bend
 the geometry itself. It is not the telly's axolotl
 (`src/art/models/axolotl.ts`), which is made for a film's close-ups.
+
+### 63 — The Library's big books, modelled in Sculta (`src/art/models/displayBook.ts`)
+
+Every book she can read stands cover out on a little wooden stand, 1.1 m by
+1.35 m: far bigger than a real book, on purpose, so a child sees from across
+the room which ones are hers. `art/sculta/display_book.sculta` is the shape,
+its sizes from `src/art/models/displayBookPlan.ts`.
+
+The covers are not painted by hand: `pnpm run sculpt:display-book` opens the
+game in a silent browser and has the picture-book reader draw each book's own
+title picture (`scripts/lib/coverSheetPage.ts`), bright on the left of one
+sheet and grey with a gold star and ribbon on the right. Reading a book to its
+end moves its picture to the right half: one mesh, one draw, no new shader.
+**Run it again when a book is added or its cover or title picture changes**;
+`check:library` goes red until you do.
