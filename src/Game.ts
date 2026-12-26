@@ -2873,7 +2873,8 @@ export class Game {
    * catch up — the exact opening-pan bug `world/entrance/arrivalSpawn.ts`
    * records, arrived at from the other direction.
    */
-  enterDebugSpawn(x: number, z: number, y?: number, facing?: number): void {
+  enterDebugSpawn(x: number, z: number, y?: number, facing?: number, timeOfDay?: number): void {
+    if (timeOfDay !== undefined) this.world.dayNight.setTimeOfDay(timeOfDay);
     // A `rotation.y` of `t` sends local +Z to world `(sin t, cos t)`, so
     // looking at the origin from `(x, z)` is the bearing of `(-x, -z)`. At the
     // origin itself that degenerates (`atan2(0, 0)` is 0, i.e. an arbitrary
