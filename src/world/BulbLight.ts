@@ -1,4 +1,4 @@
-import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Light, type Scene, type WebGLRenderer } from 'three';
+import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
 import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { TiledInstances } from '../core/tiledInstances';
@@ -63,6 +63,9 @@ interface Source {
   readonly lamp: boolean;
 }
 
+/** Has no shadow map yet: three has to make it before anything is drawn with it. */
+const unmapped = (light: Light): boolean => (light as DirectionalLight).shadow?.map === null;
+
 export class BulbLight {
   mode: BulbLightMode = BULB_LIGHT_MODE;
   private readonly sources: Source[] = [];
@@ -72,6 +75,16 @@ export class BulbLight {
   private readonly nearest = new Int32Array(BULB_SHADOWS + 1);
   private readonly distance = new Float64Array(BULB_SHADOWS + 1);
   private night = 0;
+  /**
+   * While these cast, the moon's map and theirs are drawn in turn, a frame each:
+   * a millisecond apiece, and a frame has 8.3. Neither is ever more than a frame
+   * behind her.
+   */
+  private myTurn = false;
+  /** Whose light each map was last drawn for. */
+  private readonly drawnFor = new Int32Array(BULB_SHADOWS).fill(-1);
+  /** One of the maps is of another light than it is now to show: it cannot wait. */
+  private changed = false;
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
@@ -164,10 +177,14 @@ export class BulbLight {
     const shadows = renderer.shadowMap;
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
-      own(lights, scene, camera);
+      const casting = scene === park && this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0;
+      if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
       if (scene !== park) return;
       bulbLight.now.x = this.night;
-      if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) own(this.casting, scene, camera);
+      if (!casting || !(this.myTurn || this.changed)) return;
+      own(this.casting, scene, camera);
+      for (let k = 0; k < BULB_SHADOWS; k += 1) if (bulbLight.near[k]!.w > 0) this.drawnFor[k] = this.nearest[k]!;
+      this.changed = false;
     };
     // Off once the park is drawn, not when something else is: the ink pass draws its backdrop in the middle of it.
     const after = park.onAfterRender.bind(park);
@@ -182,6 +199,8 @@ export class BulbLight {
     bulbLight.now.z = elapsed;
     this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
     this.casting.length = 0;
+    this.myTurn = !this.myTurn;
+    this.changed = false;
     bulbLight.now.y = 0;
     if (this.night === 0 || this.mode !== 'shadows' || this.sources.length <= BULB_SHADOWS) return;
     this.findNearest(player);
@@ -192,6 +211,8 @@ export class BulbLight {
       const distance = this.distance[k]!;
       const near = bulbLight.near[k]!;
       near.w = 0;
+      const drawnFor = this.drawnFor[k]!;
+      this.drawnFor[k] = -1;
       // Fewer than there is room for: whatever this place held before is not one of them.
       if (distance >= 1) continue;
       const i = this.nearest[k]!;
@@ -202,6 +223,8 @@ export class BulbLight {
       near.w = this.shown[i] = Math.min(want, this.shown[i]! + melt);
       if (near.w <= 0) continue;
       this.casting.push(light);
+      this.drawnFor[k] = drawnFor;
+      if (drawnFor !== i) this.changed = true;
       if (!light.position.equals(source.at)) {
         light.position.copy(source.at);
         upAt(source.at.x, source.at.y, source.at.z, light.target.position).negate().add(source.at);
