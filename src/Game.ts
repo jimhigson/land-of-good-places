@@ -82,7 +82,6 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
-import { LINE_MODE, LINE_WEIGHT, LINES_DRAWN } from './core/inkLook';
 import { inkPassOf, renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
@@ -2076,7 +2075,6 @@ export class Game {
       space: spaceAt(x, z),
       at: [x, y, z].map((metres) => Math.round(metres * 10) / 10),
       riding: this.player.riding,
-      lines: LINES_DRAWN ? `${LINE_MODE} ${LINE_WEIGHT}` : 'off',
       miniGame: this.miniGames.active,
       dex: this.cuteODex.revealing ? 'reveal' : this.cuteODex.isOpen,
       book: this.bookReader.isOpen,
@@ -4407,7 +4405,7 @@ export class Game {
     // depth buffer is then cleared so the world composites cleanly on top.
     // With the ink line on, both wait until its hidden picture is taken
     // (`InkPass.render`): nothing touches the screen before then.
-    const inked = LINES_DRAWN && !this.miniGames.hidesPark;
+    const inked = !this.miniGames.hidesPark;
     if (!inked) renderer.clear(true, true, true);
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.

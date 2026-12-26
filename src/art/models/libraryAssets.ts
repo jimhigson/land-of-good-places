@@ -15,7 +15,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { addOutline, decal, markShared, solid, toonMaterial, withoutOutlineFloor, type ToonOptions } from '../style/materials';
+import { addOutline, decal, markShared, solid, toonMaterial, type ToonOptions } from '../style/materials';
 import { visibleBounds, visiblePoints } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import type { GlbPart } from '../style/glb';
@@ -441,7 +441,6 @@ export function createLibraryExterior(): LibraryExterior {
   for (const name of ['shell-plinth', 'shell-steps', 'shell-columns']) {
     const slab = root.getObjectByName(name);
     if (!(slab instanceof Mesh)) throw new Error(`libraryAssets: the shell has no ${name} node`);
-    withoutOutlineFloor(slab);
   }
   const windows = root.getObjectByName('shell-windows');
   if (!(windows instanceof Mesh)) throw new Error('libraryAssets: the shell has no windows node');

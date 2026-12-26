@@ -3,7 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_FAINTEST, INK_LOOKS, LAID, laidOf, INK_WEIGHTS, INK_WIDTH_GLSL, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, inkView, noInkOf, type InkLook, type InkWeight } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkView, laidOf, noInkOf, type InkWeight } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -38,8 +38,7 @@ const _clear = /* @__PURE__ */ new Color();
 export class InkPass {
   /** How many things the last hidden picture drew. */
   drawn = 0;
-  look: InkLook = INK_LOOKS[LINE_MODE === 'tinted' ? 'tinted' : 'black'];
-  weight: InkWeight = INK_WEIGHTS[LINE_WEIGHT];
+  weight: InkWeight = INK_WEIGHT;
   /** Set by an effect that reads {@link depth}: far things are then kept in it, though their lines have faded. */
   keepFar = false;
   private target: WebGLRenderTarget | null = null;
@@ -103,13 +102,13 @@ export class InkPass {
    * that no shader is made in play. Returns the materials, to wait for.
    */
   warm(renderer: WebGLRenderer, objects: readonly Object3D[], scene: Scene, camera: Camera): Material[] {
-    const wanted = new Map<string, [Mesh, Material | Material[]]>();
+    const wanted = new Map<Material, [Mesh, Material]>();
     for (const object of objects) {
-      const mesh = object as Mesh & { instanceColor?: unknown; _colorsTexture?: unknown };
+      const mesh = object as Mesh;
       if (!mesh.isMesh || this.root.children.includes(mesh)) continue;
       for (const own of [mesh.material].flat() as Material[]) {
-        const key = `${kindOf(mesh)}/${own.side}/${mesh.instanceColor ? 1 : 0}${mesh._colorsTexture ? 1 : 0}/${mesh.geometry.morphAttributes.position?.length ?? 0}${mesh.geometry.hasAttribute('normal') ? 1 : 0}`;
-        if (!wanted.has(key)) wanted.set(key, [mesh, this.material(kindOf(mesh), own.side)]);
+        const hidden = this.material(mesh, mesh.geometry, own.side);
+        if (!wanted.has(hidden)) wanted.set(hidden, [mesh, hidden]);
       }
     }
     const before = renderer.getRenderTarget();
@@ -162,7 +161,7 @@ export class InkPass {
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
       const laid = laidOf(material);
       const inked = noInkOf(material) === null && laid === null;
-      const draw = this.material(kind, material.side);
+      const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
       const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
@@ -188,8 +187,6 @@ export class InkPass {
     inkView.weight.value.set(this.weight.metres, this.weight.least, this.weight.most);
     (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
     u['reach']!.value = reach;
-    (u['ink']!.value as Color).setHex(this.look.colour);
-    u['keep']!.value = this.look.keep;
   }
 
   private sized(width: number, height: number): WebGLRenderTarget {
@@ -200,8 +197,16 @@ export class InkPass {
     return this.target;
   }
 
-  private material(kind: Kind, side: Side): ShaderMaterial {
-    const key = kind * 4 + side;
+  /**
+   * What `object` is drawn into the hidden picture with. One for each kind of
+   * thing the renderer writes a different shader for, and never one between two:
+   * going from one kind to the other it would look the shader up again, by the
+   * number of lamps lit among the rest, and make a new one in play at dusk.
+   */
+  private material(object: Object3D, geometry: BufferGeometry, side: Side): ShaderMaterial {
+    const { instanceColor, _colorsTexture } = object as { instanceColor?: unknown; _colorsTexture?: unknown };
+    const morphs = geometry.morphAttributes.position?.length ?? 0;
+    const key = kindOf(object) + side * 4 + (instanceColor ? 16 : 0) + (_colorsTexture ? 32 : 0) + (geometry.attributes['normal'] ? 64 : 0) + (geometry.morphAttributes.normal ? 128 : 0) + morphs * 256;
     let material = this.hidden.get(key);
     if (!material) this.hidden.set(key, (material = hiddenMaterial(side)));
     return material;
@@ -278,7 +283,7 @@ function inkMaterial(): ShaderMaterial {
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
       hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
-      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color() }, keep: { value: 0 },
+      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color(INK_COLOUR) },
     },
     vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
@@ -286,7 +291,7 @@ function inkMaterial(): ShaderMaterial {
       uniform sampler2D hidden, deep;
       uniform vec2 size, range, mist, lens;
       uniform vec3 weight, ink;
-      uniform float reach, keep;
+      uniform float reach;
       ${INK_WIDTH_GLSL}
       float away(vec2 p) { float d = texture2D(deep, p).x; return range.x * range.y / (range.y - d * (range.y - range.x)); }
       vec3 facing(vec2 e) {
@@ -349,7 +354,7 @@ function inkMaterial(): ShaderMaterial {
           cover *= mix(0.25, 1.0, room);
         }
         // It goes into the haze as the thing it is on does.
-        cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest)) * (1.0 - keep);
+        cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest));
         gl_FragColor = vec4(ink, 1.0);
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
@@ -363,9 +368,8 @@ const kindOf = (object: Object3D): Kind =>
 /** One for the screen and one for each picture drawn into a target, so that a telly's never resizes the screen's. */
 const passes = new WeakMap<WebGLRenderer | WebGLRenderTarget, InkPass>();
 
-/** The pass `renderer`'s picture is drawn with — the screen's, or the one for the target it is drawing into — or null while the lines are off (`inkLook.ts`). */
-export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
-  if (!LINES_DRAWN) return null;
+/** The pass `renderer`'s picture is drawn with — the screen's, or the one for the target it is drawing into . */
+export function inkPassOf(renderer: WebGLRenderer): InkPass {
   const into = renderer.getRenderTarget() as WebGLRenderTarget | null;
   const found = passes.get(into ?? renderer);
   if (found) return found;
@@ -380,10 +384,5 @@ export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
 
 /** `renderer.render`, with the ink line: how every picture of the toy world is drawn. `backdrop` as {@link InkPass.render}. */
 export function renderInked(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop?: () => void): void {
-  const pass = inkPassOf(renderer);
-  if (pass) pass.render(renderer, scene, camera, backdrop);
-  else {
-    backdrop?.();
-    renderer.render(scene, camera);
-  }
+  inkPassOf(renderer).render(renderer, scene, camera, backdrop);
 }

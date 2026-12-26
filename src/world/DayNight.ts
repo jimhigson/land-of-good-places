@@ -34,7 +34,6 @@ import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
 import type { Weather, WeatherMix } from './weather/weather';
-import { LINES_DRAWN } from '../core/inkLook';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -301,8 +300,8 @@ const SHADOW_SOFT = { radius: 9, strength: 0.5 } as const;
 
 /** How much nearer the haze comes in rain, and in mist, metres off its near and far ends. */
 const RAIN_HAZE = { near: 26, far: 40 } as const;
-/** The mist itself (`weather/mist.ts`) is what is seen. Without the ink line there is no telling how far things are, so then this stands in for it. */
-const MIST_HAZE = LINES_DRAWN ? ({ near: 8, far: 20 } as const) : ({ near: 56, far: 104 } as const);
+/** The mist itself (`weather/mist.ts`) is what is seen: this only softens what is far off. */
+const MIST_HAZE = { near: 8, far: 20 } as const;
 /** The colour cloud pulls the sky, the light and the haze towards, over their own brightness. */
 const CLOUD_TINT = new Color(0.9, 0.97, 1.08);
 

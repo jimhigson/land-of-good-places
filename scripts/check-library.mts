@@ -2602,7 +2602,7 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   }
   say(threw === '', `with no reader attached (headless), pressing every chip is harmless${threw ? ` — it threw ${threw}` : ''}`);
 
-  // A book in a stack fades with its stack, outline and all; one on a wall case never does.
+  // A book in a stack fades with its stack; one on a wall case never does.
   const stacked = library.shelfBooks.find((placed) => library.stacks.some((stack) => stack.id === placed.slot.bookcase));
   const walled = library.shelfBooks.find((placed) => !library.stacks.some((stack) => stack.id === placed.slot.bookcase));
   const stack = stacked ? library.stacks.find((candidate) => candidate.id === stacked.slot.bookcase) : undefined;
@@ -2625,11 +2625,11 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     const faded = alphas(stacked);
     const solidStill = alphas(walled);
     say(
-      stack.alpha < 0.5 && faded.length >= 2 && faded.every((alpha) => alpha < 0.5),
-      `standing behind ${stack.id} at (${behind.x.toFixed(2)}, ${behind.z.toFixed(2)}), the stack fades to ${stack.alpha.toFixed(2)} and its readable book '${stacked.book.id}' with it (book and outline: ${faded.map((alpha) => alpha.toFixed(2)).join(', ')})`,
+      stack.alpha < 0.5 && faded.length >= 1 && faded.every((alpha) => alpha < 0.5),
+      `standing behind ${stack.id} at (${behind.x.toFixed(2)}, ${behind.z.toFixed(2)}), the stack fades to ${stack.alpha.toFixed(2)} and its readable book '${stacked.book.id}' with it (each part drawn: ${faded.map((alpha) => alpha.toFixed(2)).join(', ')})`,
     );
     say(
-      solidStill.length >= 2 && solidStill.every((alpha) => alpha === 1),
+      solidStill.length >= 1 && solidStill.every((alpha) => alpha === 1),
       `CONTROL: '${walled.book.id}', on ${walled.slot.bookcase} (a wall case, which never fades), stays solid (${solidStill.map((alpha) => alpha.toFixed(2)).join(', ')})`,
     );
     // Back into the open central aisle, so every stack is solid again for what follows.
