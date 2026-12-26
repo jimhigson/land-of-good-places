@@ -27,6 +27,7 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
@@ -760,6 +761,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.group, this.treeLights.group]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
