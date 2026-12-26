@@ -106,6 +106,8 @@ export interface ChipAvoids {
 
 /** Left between the chips and the hop button while she rides, CSS px. */
 const HOP_GAP = 18;
+/** A row whose foot is within this of the screen's is at home at the bottom, CSS px. */
+const FOOT = 90;
 
 /** What the menu's buttons keep to themselves: from the screen's top left to here, CSS px. */
 export interface Corner {
@@ -223,6 +225,12 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.sync(actions);
     this.wanted = this.place(zone);
     this.apply();
+  }
+
+  /** How much of the foot of the screen the row takes, CSS px, while it is at home there; else 0. For whatever else is said at the foot (`Game`, `--foot-taken`). */
+  get footTaken(): number {
+    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    return this.wanted && this.laidOut.bottom > height - FOOT ? height - this.laidOut.top : 0;
   }
 
   measure(_view: LabelView, out: ScreenRect): boolean {
