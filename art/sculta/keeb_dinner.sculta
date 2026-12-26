@@ -19,7 +19,7 @@ cloth_cream = revolve(_cloth, segs=28)
 cloth_pink = disc(TABLE_R - 0.2, TABLE_H + 0.01, TABLE_H + 0.03, 28) | cut(disc(TABLE_R - 0.34, 0, 3, 28))
 
 # ---- her chair, and his tall stool
-chair_wood = union([box(0.95, 0.85, 0.12, at=(0, 0, SEAT_H - 0.06))] + [box(0.12, 0.12, SEAT_H - 0.1, at=(x * 0.38, y * 0.33, (SEAT_H - 0.1) / 2)) for x in [-1, 1] for y in [-1, 1]])
+chair_wood = union([box(0.95, 0.85, 0.12, at=(0, 0, SEAT_H - 0.06))] + [box(0.12, 0.12, SEAT_H - 0.1, at=(x * 0.38, y * 0.33, (SEAT_H - 0.1) / 2)) for (x, y) in [(-1, -1), (-1, 1), (1, -1), (1, 1)]])
 chair_mint = stood(extrude2d(arched(0.46, 1.0, 0, 8), 0, 0.12)) | move(0, 0.5, SEAT_H - 0.02)
 stool_wood = union([disc(0.5, STOOL_H - 0.14, STOOL_H, 18), cyl(0.16, STOOL_H - 0.1, segs=10, z0=0), disc(0.42, 0, 0.1, 14)])
 stool_yellow = disc(0.44, STOOL_H - 0.01, STOOL_H + 0.05, 18)

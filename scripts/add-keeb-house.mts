@@ -39,12 +39,20 @@ const BUSH_FOOT = 0.85;
 /** A tree clear of the plot that stands between the camera and the doorstep. */
 const DOORSTEP_TREE = { x: 35.11, z: -81.29 };
 
+/** Two street lamps: one by the door, beside his window, and one half way up the path. */
+const LAMPS = [
+  { x: 35.21, z: -83.16 },
+  { x: 20, z: -74.7 },
+] as const;
+/** Lawn kept clear of bushes round a lamp, metres. */
+const LAMP_MARGIN = 0.6;
+
 interface Entry { id: string; x: number; z: number; footprint: unknown; boundingRadius: number; entranceX: number; entranceZ: number; signYaw: number }
 interface Park {
   features: {
     layout: { entries: Entry[] };
     pathGraph: { graph: { nodes: { id: string }[]; edges: { to: string }[] } };
-    world: { trees: [number, number, ...unknown[]][]; bushes: [number, number, ...unknown[]][] };
+    world: { trees: [number, number, ...unknown[]][]; bushes: [number, number, ...unknown[]][]; lamps: unknown[] };
   };
 }
 
@@ -87,10 +95,13 @@ const toSegment = (x: number, z: number, a: readonly [number, number], b: readon
 };
 const inTheWay = (x: number, z: number, foot: number): boolean =>
   Math.hypot(x - AT.x, z - AT.z) < plot.boundingRadius + PLOT_MARGIN + foot || // flat-ok: as above
+  LAMPS.some((lamp) => Math.hypot(x - lamp.x, z - lamp.z) < LAMP_MARGIN + foot) || // flat-ok: as above
   points.slice(1).some((b, i) => toSegment(x, z, points[i] as readonly [number, number], b) < PATH_WIDTH / 2 + PATH_MARGIN + foot);
 const before = { trees: world.trees.length, bushes: world.bushes.length };
 world.trees = world.trees.filter(([x, z]) => !inTheWay(x, z, TREE_FOOT) && Math.hypot(x - DOORSTEP_TREE.x, z - DOORSTEP_TREE.z) > 0.1);
 world.bushes = world.bushes.filter(([x, z]) => !inTheWay(x, z, BUSH_FOOT));
+
+world.lamps.push(...LAMPS);
 
 const root = process.cwd();
 const manifest = readParksManifest(root);

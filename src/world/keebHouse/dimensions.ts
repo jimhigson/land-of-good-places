@@ -30,6 +30,9 @@ export const KEEB_HOUSE_CHIMNEY_X = -1.75;
 export const KEEB_HOUSE_CHIMNEY_Z = -0.35;
 export const KEEB_HOUSE_TOP_Y = 5.05;
 
+/** Just out from the window, in the dome's right cheek: where its light falls from (x, y, z). */
+export const KEEB_HOUSE_WINDOW_LIGHT = [4.1, 1.9, 2.8] as const;
+
 /** How far the house goes on under its own ground line, for the planet's curve. */
 export const KEEB_HOUSE_SKIRT = 0.5;
 

@@ -170,6 +170,8 @@ export interface StallDefinition {
   readonly thing: (live: LiveModels) => IconThing | null;
   /** What its chip says, where the title is a place's name and not an invitation. Omitted: the title. */
   readonly chip?: string;
+  /** Metres over the ground its chip hangs, for a building whose door must stay in sight. Omitted: the usual height. */
+  readonly chipLift?: number;
   /** Awning stripe + trim colour. From PALETTE. */
   readonly accent: number;
   /** The other stripe. From PALETTE. */

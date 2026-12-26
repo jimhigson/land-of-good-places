@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Color, Group, Vector3 } from 'three';
 import { createPet, KEEB_KERB_PET_BODY, type PetHandle } from '../../art/models/pets';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { PALETTE } from '../../core/palette';
@@ -7,8 +7,9 @@ import type { Player } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
 import type { MiniGameStalls } from '../../minigames/stalls';
 import type { ManagedLabel } from '../../ui/LabelManager';
+import type { Glow } from '../BulbLight';
 import { SpeechBubble } from '../../ui/SpeechBubble';
-import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_HALL_Z } from './dimensions';
+import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_HALL_Z, KEEB_HOUSE_WINDOW_LIGHT } from './dimensions';
 
 /**
  * **Keeb-Kerb at his own front door** (Jim, 26 Dec 2026: *"On finding it,
@@ -29,6 +30,9 @@ const FETCH_WITHIN = 45;
 const COME_OUT_WITHIN = 15;
 const GO_IN_BEYOND = 19;
 
+/** Lamplight, as strong a hue as the fairy lights' own. */
+const WINDOW_LIGHT = new Color(1, 0.52, 0.12);
+
 const ASKS = ['Come in for dinner!', 'Dinner is ready!', 'I made lots of food!'] as const;
 const ASK_SECONDS = 4.5;
 /** Quiet between two askings while she stands about. */
@@ -43,7 +47,7 @@ const STRIDES_A_SECOND = 2.4;
 const WAY_OUT = [
   [0, KEEB_HOUSE_HALL_Z + 0.55],
   [0, KEEB_HOUSE_ARCH_FRONT_Z + 0.35],
-  [2.3, KEEB_HOUSE_ARCH_FRONT_Z + 0.5],
+  [2.6, KEEB_HOUSE_ARCH_FRONT_Z + 0.75],
 ] as const;
 const LEGS = WAY_OUT.slice(1).map((to, i) => Math.hypot(to[0] - WAY_OUT[i]![0], to[1] - WAY_OUT[i]![1])); // flat-ok: the house's own frame
 const WAY_LENGTH = LEGS.reduce((sum, leg) => sum + leg, 0);
@@ -94,6 +98,13 @@ export class KeebHouseHost {
   /** Him, at the door or in the hall: null until his body has loaded, and while hers is out. For the checks. */
   get atHome(): PetHandle | null {
     return this.pet?.root.visible ? this.pet : null;
+  }
+
+  /** The warm light its window throws on the ground at night (`BulbLight`). */
+  windowLight(): Glow[] {
+    this.root.updateMatrixWorld();
+    const [x, y, z] = KEEB_HOUSE_WINDOW_LIGHT;
+    return [{ at: this.root.localToWorld(new Vector3(x, y, z)), colour: WINDOW_LIGHT }];
   }
 
   attachPlayer(player: Player): void {

@@ -36,6 +36,8 @@ export interface InteractZone {
   readonly y: number;
   readonly z: number;
   /** How close (in XZ metres) a tapped point must land to count as this thing. */
+  /** Metres over {@link y} its chip hangs, where the usual height would cover something. Omitted: worked out from the pick radius. */
+  readonly chipLift?: number;
   readonly pickRadius: number;
 
   /** Where the character should end up. Often, but not always, the thing itself. */

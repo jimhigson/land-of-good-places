@@ -14,7 +14,8 @@ def stood(m, front) = m | rot(90, 0, 0) | move(0, -front, 0)
 
 # ---- the stone ring round its foot, cut away at the door
 _ring = revolve([(0, -SKIRT), (RING_R - 0.12, -SKIRT), (RING_R - 0.02, 0.1), (RING_R, RING_H - 0.1), (RING_R - 0.12, RING_H), (0, RING_H)], segs=28)
-ring = _ring | cut(box(2 * ARCH_X - 0.2, 4, 3, at=(0, -(HALL_Z + 2.02), 0)))
+# ...with the hall's floor boards where the cut was.
+ring = _ring | cut(box(2 * ARCH_X - 0.2, 4, 3, at=(0, -(HALL_Z + 2.02), 0))) | add(box(2 * ARCH_X - 0.1, DOOR_Z - HALL_Z + 0.3, SKIRT + 0.07, at=(0, -(DOOR_Z + HALL_Z - 0.2) / 2, (0.07 - SKIRT) / 2)))
 
 # ---- the dome, with a hall cut in behind the door
 _dome = revolve([(0, 0.1)] + [(DOME_R * cos(pi / 2 * i / 9), 0.1 + (DOME_H - 0.1) * sin(pi / 2 * i / 9)) for i in range(9)] + [(0, DOME_H)], segs=32)

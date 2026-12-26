@@ -38,6 +38,8 @@ export interface KeebHouseSolid {
 
 export interface KeebHouseExterior {
   readonly root: Group;
+  /** What lights up when she may go in: all of it but the grass at its foot. */
+  readonly house: Group;
   readonly height: number;
   readonly solids: readonly KeebHouseSolid[];
   /** 0 shut, 1 swung right back into the hall. */
@@ -52,12 +54,15 @@ const DOOR_SWING = 1.75;
 export function createKeebHouseExterior(): KeebHouseExterior {
   const root = new Group();
   root.name = 'stall:keebHouse';
+  const house = new Group();
+  house.name = 'keebHouse:house';
+  root.add(house);
   const door = new Group();
   door.name = 'keebHouse:door';
   // Moves, so it is neither frozen nor merged (`world/staticFreeze.ts`).
   door.userData['swings'] = true;
   door.position.set(-KEEB_HOUSE_DOOR_HALF, 0, KEEB_HOUSE_DOOR_Z);
-  root.add(door);
+  house.add(door);
 
   const meshes = new Map<KeebHousePart, Mesh>();
   for (const name of NAMES) {
@@ -68,13 +73,14 @@ export function createKeebHouseExterior(): KeebHouseExterior {
     if (HUNG.has(name)) {
       mesh.userData['swings'] = true;
       door.add(mesh);
-    } else root.add(mesh);
+    } else (name === 'grass' ? root : house).add(mesh);
     meshes.set(name, mesh);
   }
   const of = (...names: KeebHousePart[]): Mesh[] => names.map((name) => meshes.get(name)!);
 
   return {
     root,
+    house,
     height: visibleBounds(root).top,
     solids: [
       { meshes: of('ring', 'dome', 'arch', 'hall'), shape: 'mesh', what: "Keeb-Kerb's house" },
