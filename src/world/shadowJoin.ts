@@ -219,6 +219,11 @@ export class ShadowJoin {
     }
   }
 
+  /** Its own meshes, for the park's warm-up to make their shaders behind the cover. */
+  get casters(): readonly Object3D[] {
+    return [this.front, this.both];
+  }
+
   end(): void {
     this.front.visible = false;
     this.both.visible = false;
