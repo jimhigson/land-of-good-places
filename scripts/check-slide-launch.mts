@@ -44,14 +44,15 @@
  * 3. **Nobody put down elsewhere throws her out of the chute** (#1142). The
  *    engine takes a step of its own when a question follows a put-down
  *    (`Physics.seePlaced`); she is on the slide in that step too. With one
- *    asked for every {@link PEEK_EVERY} frames all the way down, at
- *    {@link PEEK_FPS} fps, she still goes out of the mouth, and never goes
+ *    asked for every frame all the way down, at each of {@link PEEK_RATES},
+ *    she still goes out of the mouth, and never goes
  *    faster than falling the chute's whole drop would have made her.
  * 4. **Its control is flung.** The same ride, with that step a microsecond
- *    long as it was, must break clause 3.
- * 5. **A slow machine's ride is the same ride** (#1142). At {@link SLOW_FPS}
- *    fps she goes out of the mouth, and her fastest down the chute is within
- *    {@link SAME_RIDE} of clause 3's ride at {@link PEEK_FPS}.
+ *    long as it was, must break clause 3 at one of those rates at least.
+ * 5. **A slow machine's ride is made of steps she is proved on** (#1142). At
+ *    {@link SLOW_FPS} fps she goes out of the mouth, no faster than clause 3
+ *    allows, and no step of the engine's while she is in the chute is longer
+ *    than a frame of the slowest of {@link PEEK_RATES}.
  * 6. **Its control is not.** The same slow ride with its frames stepped whole
  *    (`Physics.stepFinelyFor` a no-op) must break clause 5.
  *
@@ -127,21 +128,26 @@ const PRESS_DEPTH = 0.3;
 const THROWN_LIFT = 0.25;
 
 /**
- * How often a step of the engine's own is asked for on the way down, frames,
- * and the frame rate. In the running game a child on the rollercoaster asked
- * for one nearly every frame, and 18 rides of 20 were thrown. Tried on park 5
- * at nine rates from 48 to 70 fps, every third frame threw seven of them.
+ * The frame rates she rides with a step of the engine's own asked for every
+ * frame, as a child on the rollercoaster asked for them in the running game
+ * (18 rides of 20 thrown). Which of them fling the control turns on
+ * millimetres of her: one ride at 60 fps with one asked for every third frame
+ * was flung on one day's park (30.7 m/s) and not the next's (8.3), when her
+ * drawn shape had changed a little. So several, and the control must be flung
+ * in one of them; the game as it is in none.
  */
-const PEEK_EVERY = 3;
-const PEEK_FPS = 60;
+const PEEK_RATES = [60, 48, 52, 58, 66] as const;
 
 /**
  * A slow machine: the first ride after a load, on a phone. Stepped whole she
- * did 11.9 m/s there against 8 at 60 fps; in slices, 8 to 9.8 at every rate
- * from 12 to 60 but one (10.1 at 34).
+ * gathers speed the trough would have rubbed off, takes off at the bump 53 m
+ * down and can clear the wall of the next bend. Judged by the steps and not by
+ * the speed they give her: that is chaotic (10.0 to 11.9 m/s stepped whole at
+ * 12 to 18 fps, 7.5 to 10.1 sliced), and a line between the two was crossed the
+ * wrong way by one ride in three.
  */
 const SLOW_FPS = 15;
-const SAME_RIDE = 1.3;
+const LONGEST_STEP = 1 / Math.min(...PEEK_RATES);
 
 const ARM = process.env['SLIDE_LAUNCH_ARM'];
 const RATE = Number(process.env['SLIDE_LAUNCH_FPS']);
@@ -166,6 +172,7 @@ interface ArmResult {
 
 interface PeekResult {
   readonly park: number;
+  readonly fps: number;
   readonly arm: 'peeked' | 'peeked-control' | 'slow' | 'slow-control';
   /** Steps of the engine's own she was in the chute for. */
   readonly peeks: number;
@@ -175,10 +182,12 @@ interface PeekResult {
   readonly fastest: number;
   /** The fastest anything can fairly go down it, m/s: {@link SLIDE_PUSH_BELOW} off the level top, then all the chute's drop at the planet's pull. */
   readonly fair: number;
+  /** The longest step the engine took with her in the chute, s. */
+  readonly longest: number;
 }
 
 if (ARM === 'peeked' || ARM === 'peeked-control' || ARM === 'slow' || ARM === 'slow-control') {
-  process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(await peekedRide(ARM))}\n`);
+  process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(await peekedRides(ARM))}\n`);
   process.exit(0);
 } else if (ARM) {
   if (!RATES.includes(RATE as (typeof RATES)[number])) throw new Error(`check:slide-launch — no frame rate "${RATE}"`);
@@ -341,7 +350,7 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
 }
 
 /** Clauses 3 to 6: down the chute with somebody put down elsewhere every few frames, or on a slow machine. */
-async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
+async function peekedRides(arm: PeekResult['arm']): Promise<PeekResult[]> {
   await import('./headless-canvas.mjs');
   const { Vector3 } = await import('three');
   const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
@@ -363,16 +372,18 @@ async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
   console.warn = (): void => {};
   const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
   const slow = arm === 'slow' || arm === 'slow-control';
-  const dt = 1 / (slow ? SLOW_FPS : PEEK_FPS);
+  let dt = 1 / 60;
   if (arm === 'slow-control') physics.stepFinelyFor = (): void => {};
   let frameNo = 0;
+  let elapsed = 0;
   let peeks = 0;
   function frame(): void {
     frameNo += 1;
-    const context = { dt, elapsed: frameNo * dt, frame: frameNo, input: still, playerPosition: player.position, cameraForward: camera.forward };
+    elapsed += dt;
+    const context = { dt, elapsed, frame: frameNo, input: still, playerPosition: player.position, cameraForward: camera.forward };
     player.update(context as never);
     world.update(context as never);
-    if (!slow && building.slideBody.sliding && !building.slideBody.out && frameNo % PEEK_EVERY === 0) {
+    if (!slow && building.slideBody.sliding && !building.slideBody.out) {
       physics.notePlaced();
       physics.flush();
       peeks += 1;
@@ -381,29 +392,47 @@ async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
   }
   if (player.riding) player.letGo();
   for (let s = 0; s < 2; s += dt) frame();
-  if (!building.requestBoardSlide(false)) throw new Error('check:slide-launch — the slide would not board');
-  for (let s = 0; !player.riding && s < 10; s += dt) frame();
-  if (arm === 'peeked-control') {
-    // The step as it was: a microsecond, as it still is with nobody jointed.
-    const set = physics.world.impulseJoints as unknown as { len(): number };
-    if (set.len() === 0) throw new Error('check:slide-launch — nobody is jointed on the slide: this control takes nothing away');
-    set.len = (): number => 0;
-  }
   const body = building.slideBody;
   const top = body.slide.pointAt(0, new Vector3());
   const mouth = body.slide.pointAt(1, new Vector3());
   const drop = heightAlongUp(top.x, top.y, top.z) - heightAlongUp(mouth.x, mouth.y, mouth.z);
   const fair = Math.sqrt(SLIDE_PUSH_BELOW ** 2 + 2 * PLANET_PULL * drop);
-  let down = 0;
-  let fastest = 0;
-  for (let s = 0; player.riding && !body.out && s < 60; s += dt) {
-    if (body.sliding) {
-      down = body.t * body.slide.length;
-      fastest = Math.max(fastest, body.speed);
+  const joints = physics.world.impulseJoints as unknown as { len(): number };
+  const len = joints.len.bind(joints);
+  const results: PeekResult[] = [];
+  let longest = 0;
+  const stepWorld = physics.stepWorld.bind(physics);
+  physics.stepWorld = (): void => {
+    if (body.sliding && !body.out) longest = Math.max(longest, physics.world.integrationParameters.dt);
+    stepWorld();
+  };
+  for (const fps of slow ? [SLOW_FPS] : PEEK_RATES) {
+    dt = 1 / fps;
+    joints.len = len;
+    if (!building.requestBoardSlide(false)) throw new Error('check:slide-launch — the slide would not board');
+    for (let s = 0; !player.riding && s < 10; s += dt) frame();
+    if (arm === 'peeked-control') {
+      // The step as it was: a microsecond, as it still is with nobody jointed.
+      if (len() === 0) throw new Error('check:slide-launch — nobody is jointed on the slide: this control takes nothing away');
+      joints.len = (): number => 0;
     }
-    frame();
+    peeks = 0;
+    longest = 0;
+    let down = 0;
+    let fastest = 0;
+    for (let s = 0; player.riding && !body.out && s < 60; s += dt) {
+      if (body.sliding) {
+        down = body.t * body.slide.length;
+        fastest = Math.max(fastest, body.speed);
+      }
+      frame();
+    }
+    results.push({ park: Number(process.env['LGP_SEED']), fps, arm, peeks, out: body.out, down, fastest, fair, longest });
+    // Down, up on her feet, and ready to go again.
+    for (let s = 0; player.riding && s < 20; s += dt) frame();
+    for (let s = 0; s < 2; s += dt) frame();
   }
-  return { park: Number(process.env['LGP_SEED']), arm, peeks, out: body.out, down, fastest, fair };
+  return results;
 }
 
 async function parent(): Promise<void> {
@@ -422,33 +451,40 @@ async function parent(): Promise<void> {
     }),
   );
 
-  const peeked = await Promise.all(
-    PARKS.flatMap((park) => (['peeked', 'peeked-control', 'slow', 'slow-control'] as const).map((arm) => ({ park, arm }))).map(async ({ park, arm }): Promise<PeekResult> => {
+  const peeked = (
+    await Promise.all(
+    PARKS.flatMap((park) => (['peeked', 'peeked-control', 'slow', 'slow-control'] as const).map((arm) => ({ park, arm }))).map(async ({ park, arm }): Promise<PeekResult[]> => {
       const { stdout } = await run(process.execPath, ['--no-warnings', '--import', './scripts/ts-extension-resolver-register.mjs', self], {
         env: { ...process.env, LGP_SEED: String(park), SLIDE_LAUNCH_ARM: arm },
         maxBuffer: 64 * 1024 * 1024,
       });
       const line = stdout.split('\n').find((l) => l.startsWith('SLIDE_LAUNCH '));
       if (!line) throw new Error(`check:slide-launch — park ${park}, ${arm}: the ride printed no result`);
-      return JSON.parse(line.slice('SLIDE_LAUNCH '.length)) as PeekResult;
+      return JSON.parse(line.slice('SLIDE_LAUNCH '.length)) as PeekResult[];
     }),
-  );
+  )
+  ).flat();
 
   const failures: string[] = [];
+  const flungControls = new Set<string>();
   for (const r of peeked) {
     const slow = r.arm === 'slow' || r.arm === 'slow-control';
     const control = r.arm === 'peeked-control' || r.arm === 'slow-control';
-    const same = slow ? peeked.find((o) => o.park === r.park && o.arm === 'peeked')! : null;
-    const limit = same ? same.fastest * SAME_RIDE : r.fair;
     const said =
       `${r.out ? 'out of the mouth' : `the ride ended ${r.down.toFixed(1)} m down the chute`}, ${r.fastest.toFixed(1)} m/s at most, ` +
-      (same ? `flung past ${limit.toFixed(1)} (${SAME_RIDE} of ${same.fastest.toFixed(1)} at ${PEEK_FPS} fps)` : `flung past ${limit.toFixed(1)} (falling the whole way), ${r.peeks} steps of the engine's own`);
-    const what = slow ? `${SLOW_FPS} fps` : `${PEEK_FPS} fps, somebody put down every ${PEEK_EVERY} frames`;
+`flung past ${r.fair.toFixed(1)} (falling the whole way), ` +
+      (slow ? `the longest step ${(r.longest * 1000).toFixed(1)} ms, proved up to ${(LONGEST_STEP * 1000).toFixed(1)}` : `${r.peeks} steps of the engine's own`);
+    const what = slow ? `${r.fps} fps` : `${r.fps} fps, somebody put down every frame`;
     process.stderr.write(`check:slide-launch park ${r.park} at ${what}\n  ${control ? 'control:       ' : 'as the game is:'} ${said}\n`);
-    const flung = !r.out || !(r.fastest <= limit);
+    const flung = !r.out || !(r.fastest <= r.fair) || (slow && !(r.longest <= LONGEST_STEP));
     if (r.fastest === 0 || (!slow && r.peeks === 0)) failures.push(`park ${r.park} at ${what}, ${r.arm}: nothing was measured — ${said}`);
-    else if (!control && flung) failures.push(`park ${r.park} at ${what}: flung in the chute (#1142) — ${said}`);
-    else if (control && !flung) failures.push(`park ${r.park} at ${what}: the control was not flung in the chute — ${said} — so this ride could not have caught it, and asserted nothing`);
+    else if (!control && flung) failures.push(`park ${r.park} at ${what}: she was flung, or could have been (#1142) — ${said}`);
+    if (control && flung) flungControls.add(`${r.park} ${r.arm}`);
+  }
+  for (const park of PARKS) {
+    for (const arm of ['peeked-control', 'slow-control']) {
+      if (!flungControls.has(`${park} ${arm}`)) failures.push(`park ${park}, ${arm}: broke nothing on any ride — so these rides could not have caught it, and asserted nothing`);
+    }
   }
   const say = (r: ArmResult): string =>
     r.firedAt === null
