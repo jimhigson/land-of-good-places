@@ -419,11 +419,17 @@ export class CharacterBody {
     physics.enrol(this);
   }
 
-  /** Stands her with her feet at `(x, y, z)`, at rest. */
-  place(x: number, y: number, z: number): void {
+  /**
+   * Stands her with her feet at `(x, y, z)`, at rest. `carried`: whatever held
+   * her last frame holds her still, and has moved her on (a rollercoaster).
+   */
+  place(x: number, y: number, z: number, carried = false): void {
     // Further than a frame's walk: a put-down, which queries must see before
-    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is not.
-    if (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x)) this.physics.notePlaced();
+    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is
+    // not, however fast the seat goes. Told by the distance alone, a child of
+    // the crowd on the rollercoaster asked for a step of the whole world at
+    // the next question, nearly every frame.
+    if (!carried && (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x))) this.physics.notePlaced();
     this.feet.set(x, y, z);
     this.vUp = 0;
     this.velocity.set(0, 0, 0);

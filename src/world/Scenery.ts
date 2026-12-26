@@ -12,6 +12,7 @@ import {
   Quaternion,
   Mesh,
   Object3D,
+  Sphere,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -286,6 +287,20 @@ export class Scenery {
   private readonly bushColliders: BushCollider[];
   /** What draws every bush: `world/SoftBushes.ts` leans the ones being pushed through. */
   readonly bushMesh: TiledInstances;
+
+  /** The ball round clump `i` of {@link bushes} as it is drawn: every blob, lean and all. */
+  bushBounds(i: number, target: Sphere): Sphere {
+    const { instanceStart, instanceCount } = this.bushColliders[i]!;
+    const blob = new Sphere();
+    const matrix = new Matrix4();
+    target.makeEmpty();
+    for (let b = 0; b < instanceCount; b += 1) {
+      this.bushMesh.getMatrixAt(instanceStart + b, matrix);
+      target.union(blob.set(blob.center.set(0, 0, 0), 1).applyMatrix4(matrix));
+    }
+    return target;
+  }
+
   private readonly physics: Physics;
 
   /**
@@ -1378,10 +1393,8 @@ export function clearOfCruiser(x: number, z: number, reach: number, topY: number
  * around and hide behind", so these are laid out as a loose, open maze rather
  * than a fence line.
  */
-/** A wooden wall's corner post at its foot, and its ball cap — its radius, and how squashed it is drawn. */
+/** A wooden wall's corner post at its foot. */
 const POST_FOOT_RADIUS = 0.21;
-const CAP_RADIUS = 0.24;
-const CAP_SQUASH = 0.8;
 
 function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
   const group = new Group();
@@ -1396,15 +1409,13 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
 
   const boardMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const postMaterial = toonMaterial(PALETTE.woodDark);
-  const capMaterial = toonMaterial(PALETTE.woodLight);
   const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8);
-  const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 5);
 
   /**
    * **One post per corner, however many runs end there.**
    *
    * The maze is L-shaped pieces, so an L's two arms share an endpoint — and
-   * each arm used to stand its own post and its own ball cap at it. Two
+   * each arm used to stand its own post at it. Two
    * eight-sided posts on the same spot put every one of their facets in one
    * plane: nine coplanar seams and 3.13 m² of it, at 1.3 m from a child who is
    * hiding behind that exact corner (#472). The shorter post is entirely
@@ -1474,20 +1485,9 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     post.receiveShadow = true;
     group.add(post);
 
-    const cap = new Mesh(capGeometry, capMaterial);
-    cap.position.set(corner.x, corner.top, corner.z);
-    standOnSphere(cap);
-    cap.scale.set(1, CAP_SQUASH, 1);
-    cap.castShadow = true;
-    group.add(cap);
-    // The post and the ball on it, as drawn: taller than the boards either
-    // side by a third of a metre and a cap, so a child walking along a wall's
-    // top meets the post (or steps up onto its cap). Each a hull of its own:
-    // one hull round both flared from the post's foot out to the ball's
-    // widest, 0.16 m clear of the drawn post at her hip (`check:collider-fit`,
-    // #946), as a lamp's parts are each their own.
+    // The post as drawn: taller than the boards either side by a third of a
+    // metre, so a child walking along a wall's top meets it (or steps up onto it).
     physics.solid(post, 'hull', 'wooden wall post');
-    physics.solid(cap, 'hull', 'wooden wall post');
   }
 
   return group;
