@@ -143,7 +143,8 @@ export function placeFinishCamera(
   }
   const back = Math.max((maxX - minX) / (tanH * (RIGHT - LEFT)), (maxY - minY) / (tanV * (TOP - BOTTOM)));
   const x = (minX - LEFT * tanH * back + (maxX - RIGHT * tanH * back)) / 2;
-  const y = (minY - BOTTOM * tanV * back + (maxY - TOP * tanV * back)) / 2;
+  // As high in the picture as they go: on a tall screen the room left over is below them, for the card.
+  const y = maxY - TOP * tanV * back;
 
   camera.fov = (2 * Math.atan(tanV) * 180) / Math.PI;
   camera.updateProjectionMatrix();
