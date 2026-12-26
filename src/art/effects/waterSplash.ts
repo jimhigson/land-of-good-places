@@ -1,6 +1,7 @@
 import { audioContext } from '../../core/audio';
 import {
   BufferAttribute,
+  type BufferGeometry,
   Color,
   DoubleSide,
   Group,
@@ -36,6 +37,7 @@ import { notToon } from '../style/notToon';
 
 const DROPLET_CAPACITY = 48;
 const DROPLET_GRAVITY = 9;
+const WATER_COLOURS = [PALETTE.waterFoam, PALETTE.waterTop] as const;
 
 interface Droplet {
   x: number;
@@ -51,15 +53,18 @@ interface Droplet {
   size: number;
 }
 
-function createDropletField(): {
-  root: Group;
-  burst(x: number, y: number, z: number, count: number, power: number): void;
-  update(dt: number): void;
-  dispose(): void;
-} {
-  const root = new Group();
-  root.name = 'effect.waterDroplets';
+/** What a field throws up: drops of water, unless told otherwise. */
+export interface FleckLook {
+  readonly name: string;
+  readonly geometry: BufferGeometry;
+  readonly material: MeshBasicMaterial | MeshToonMaterial;
+  /** Metres a second a second, down. Less, and it flutters. */
+  readonly gravity: number;
+  /** How long one lives: at least, and at most this much more, seconds. */
+  readonly lives: readonly [number, number];
+}
 
+function waterLook(): FleckLook {
   // A soft round fleck rather than a hard-edged square — glowTexture is
   // already cached per colour, so reusing it here costs nothing extra.
   const geometry = new PlaneGeometry(0.16, 0.16);
@@ -77,6 +82,24 @@ function createDropletField(): {
     forceSinglePass: true,
     toneMapped: false,
   }));
+  return { name: 'effect.waterDroplets', geometry, material, gravity: DROPLET_GRAVITY, lives: [0.35, 0.35] };
+}
+
+/**
+ * Flecks thrown up and falling back: the fountain's droplets, and the leaves
+ * off a bush she pushes through (`world/SoftBushes.ts`). One draw, and none at
+ * all while nothing is in the air.
+ */
+export function createDropletField(look: FleckLook = waterLook()): {
+  root: Group;
+  /** `up` is the planet's, where it is not the fountain's; `colours` are picked from at random. */
+  burst(x: number, y: number, z: number, count: number, power: number, colours?: readonly number[], up?: Readonly<Vector3>): void;
+  update(dt: number): void;
+  dispose(): void;
+} {
+  const root = new Group();
+  root.name = look.name;
+  const { geometry, material, gravity, lives } = look;
   const mesh = decal(new InstancedMesh(geometry, material, DROPLET_CAPACITY));
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -94,6 +117,8 @@ function createDropletField(): {
   const scale = new Vector3();
   const axis = new Vector3(0.2, 0.6, 0.4).normalize();
   const colour = new Color();
+  // flat-ok: the fountain's droplets fly in its group's own frame; a caller out on the lawn passes the planet's up
+  const skyward = new Vector3(0, 1, 0);
   // Uploads are per frame only while there is something to upload: an idle
   // splash (every fountain and pond in the park, nearly all the time) used to
   // re-send its whole instance buffer, every frame, for no droplets at all.
@@ -103,25 +128,27 @@ function createDropletField(): {
   return {
     root,
 
-    burst(x, y, z, count, power) {
+    burst(x, y, z, count, power, colours = WATER_COLOURS, up) {
+      if (up) skyward.copy(up);
       for (let i = 0; i < count; i += 1) {
         if (droplets.length >= DROPLET_CAPACITY) break;
         const angle = Math.random() * Math.PI * 2;
         const speed = (1.4 + Math.random() * 2.2) * power;
+        const rise = (2.6 + Math.random() * 2.4) * power;
         droplets.push({
           x,
           y,
           z,
-          vx: Math.cos(angle) * speed * 0.55,
-          vy: (2.6 + Math.random() * 2.4) * power,
-          vz: Math.sin(angle) * speed * 0.55,
+          vx: Math.cos(angle) * speed * 0.55 + skyward.x * rise,
+          vy: skyward.y * rise,
+          vz: Math.sin(angle) * speed * 0.55 + skyward.z * rise,
           spin: (Math.random() - 0.5) * 10,
           angle: Math.random() * Math.PI * 2,
           life: 0,
-          ttl: 0.35 + Math.random() * 0.35,
+          ttl: lives[0] + Math.random() * lives[1],
           size: (0.55 + Math.random() * 0.55) * Math.min(1.3, 0.7 + power * 0.3),
         });
-        colour.setHex(Math.random() < 0.5 ? PALETTE.waterFoam : PALETTE.waterTop);
+        colour.setHex(colours[Math.floor(Math.random() * colours.length)] ?? PALETTE.waterFoam);
         mesh.setColorAt(droplets.length - 1, colour);
       }
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -143,7 +170,9 @@ function createDropletField(): {
           droplets.pop();
           continue;
         }
-        drop.vy -= DROPLET_GRAVITY * dt;
+        drop.vx -= skyward.x * gravity * dt;
+        drop.vy -= skyward.y * gravity * dt;
+        drop.vz -= skyward.z * gravity * dt;
         drop.x += drop.vx * dt;
         drop.y += drop.vy * dt;
         drop.z += drop.vz * dt;

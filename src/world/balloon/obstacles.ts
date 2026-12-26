@@ -4,7 +4,7 @@ import type { Physics } from '../../physics/Physics';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import type { BoundaryExtent } from '../boundary';
 import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
-import type { ObstacleTops } from './flight';
+import type { ObstacleTops } from './route';
 
 /**
  * **How tall the park stands, as built** — the balloon's one source for what

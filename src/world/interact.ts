@@ -128,6 +128,8 @@ export interface InteractZone {
    * an object upgrades that ring to an outline of the real silhouette.
    */
   readonly highlight?: HighlightTarget;
+  /** She is inside it, with no thing to tell from another: no rainbow round it, and no ring at her feet. */
+  readonly unringed?: true;
 
   /**
    * **What a tap must hit to pick this zone, part by part**, when one box round
@@ -172,6 +174,12 @@ export interface ZoneAction {
    * {@link ACTION_PRIORITY}. Omitted: ordinary.
    */
   readonly priority?: number;
+  /**
+   * Always on the second chip's key (F, or X on a pad), even with no first chip
+   * beside it — so that a key never changes from this to the first one's
+   * action under her finger.
+   */
+  readonly second?: true;
   run(): void;
 }
 

@@ -1518,6 +1518,10 @@ export class Game {
     const balloon = this.world.balloon;
     if (balloon) {
       balloon.onJumpOut = () => this.balloonJumped();
+      balloon.onViewCut = () => {
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
+      };
       balloon.onRideChange = (riding, home) => {
         if (riding) {
           this.balloonZoom = this.camera.targetZoom;
@@ -3745,6 +3749,7 @@ export class Game {
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
+    this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
@@ -3959,6 +3964,8 @@ export class Game {
             this.camera.snapShotZoom(this.doorClose);
             midpoint();
             this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
+            this.doorIn.copy(her.position);
+            this.doorInFacing = her.facing;
             this.doorShot = 'held';
           },
           opened,
@@ -3967,7 +3974,11 @@ export class Game {
             if (this.doorShot !== 'held') return;
             this.doorShot = 'out';
             this.doorShotFor = 0;
-            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, false);
+            // From where the door put her and the way it faced her, not from
+            // where she is by now: the key that walked her in is often still
+            // held behind the iris, and turned her to the park's bearing, which
+            // sent her at the Reptile House's stall instead of into the room (#1129).
+            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, this.doorIn, this.doorInFacing);
           },
         ),
       Math.max(0, DOOR_IN_SECONDS - IRIS_CLOSE_SECONDS) * 1000,
@@ -4037,13 +4048,13 @@ export class Game {
   private readonly doorFrom = new Vector3();
   /** The door took her through (she is the far side of it now). */
   private doorWent = false;
+  /** Where the door put her the far side, and the way it faced her. */
+  private readonly doorIn = new Vector3();
+  private doorInFacing = 0;
   private doorTimer = 0;
 
-  /** She walks on `metres`, the way she is facing — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
-  private walkOnThroughDoor(metres: number, turnRound: boolean): void {
-    const her = this.player;
-    const facing = her.facing + (turnRound ? Math.PI : 0);
-    const at = her.position;
+  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. */
+  private walkOnThroughDoor(metres: number, at: Readonly<Vector3>, facing: number): void {
     const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }
@@ -4056,7 +4067,7 @@ export class Game {
       this.doorShot = 'out';
       this.doorShotFor = 0;
       this.tapNavigator.cancel();
-      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, true);
+      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, this.player.position, this.player.facing + Math.PI);
     }
     if (this.doorShot === null || this.doorShot === 'held') return;
     this.doorShotFor += dt;
@@ -4225,7 +4236,10 @@ export class Game {
    */
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
-    if (!balloon || this.balloonShot === null) return;
+    if (!balloon) return;
+    // Toy balloons float where the basket's burner is: put away while she rides.
+    this.heldBalloons.group.visible = !balloon.isRiding;
+    if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;
     if (this.balloonShot === 'in') {
@@ -4236,8 +4250,8 @@ export class Game {
       }
       if (!shot) {
         this.balloonShot = null;
-        this.cameraOverride = eye;
-        this.player.group.visible = false;
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
         return;
       }
       if (shot.intoEyes <= 0) {
