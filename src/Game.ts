@@ -4229,7 +4229,10 @@ export class Game {
    */
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
-    if (!balloon || this.balloonShot === null) return;
+    if (!balloon) return;
+    // Toy balloons float where the basket's burner is: put away while she rides.
+    this.heldBalloons.group.visible = !balloon.isRiding;
+    if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;
     if (this.balloonShot === 'in') {
