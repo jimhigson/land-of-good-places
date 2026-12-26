@@ -18,8 +18,7 @@ import { RainbowBand } from './rainbowBand';
  * drawn wherever that picture changes from one pixel to the next: round every
  * thing, along every fold, and where two parts meet.
  *
- * The order in a frame is: hidden picture, solid scene, the rainbow round what
- * she can use (`rainbowBand.ts`), lines, **weather**
+ * The order in a frame is: hidden picture, solid scene, lines, **weather**
  * ({@link WEATHER_ORDER}), then glass, water and labels. {@link InkPass.depth}
  * is how far everything is, and any later full-screen effect may read it:
  * no second drawing of the scene is needed.
@@ -49,7 +48,7 @@ export class InkPass {
   private readonly lines: Mesh;
   private readonly composite = inkMaterial();
   readonly root = new Group();
-  /** The rainbow round whatever is lit: under the lines, from the same shaders. */
+  /** The rainbow round whatever is lit, from the same shaders. */
   readonly rainbow = new RainbowBand(this.root);
   private armed: Camera | null = null;
   private backdrop: () => void = () => undefined;
@@ -76,7 +75,6 @@ export class InkPass {
       mesh.layers.enableAll();
       this.root.add(mesh);
     }
-    this.rainbow.mesh.renderOrder = -1;
     this.root.userData[CULLS_ITSELF] = 'ink lines: the whole screen, always';
     this.root.visible = false;
     this.first.onBeforeRender = (renderer, view, camera) => { if (camera !== this.armed) return; this.picture(renderer, view as Scene, camera); this.backdrop(); };

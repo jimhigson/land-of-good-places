@@ -1,13 +1,13 @@
 import {
-  AddEquation, BufferAttribute, BufferGeometry, CustomBlending, Fog, Frustum, Matrix4, Mesh, MinEquation, NearestFilter, NoBlending, OneFactor,
+  AddEquation, BufferAttribute, BufferGeometry, CustomBlending, Fog, Frustum, Group, Matrix4, Mesh, MinEquation, NearestFilter, NoBlending, OneFactor,
   OneMinusSrcAlphaFactor, PlaneGeometry, RGFormat, RedFormat, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, WebGLRenderTarget,
-  type BatchedMesh, type Camera, type Group, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
+  type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
 import { rainbowStripTexture } from '../art/effects/rainbowOutline';
 import { BATCHED_AWAY_LAYER, isStaticBatch } from '../world/staticBatch';
 import type { HighlightTarget } from '../world/highlight';
-import { laidOf, noInkOf } from './inkLook';
+import { INK_WEIGHT, inkMetres, laidOf, noInkOf } from './inkLook';
 
 /**
  * **The rainbow round what is about to be used** (GAME_DESIGN.md's HIGHLIGHT
@@ -19,8 +19,8 @@ import { laidOf, noInkOf } from './inkLook';
  * the outside of the whole thing and nowhere else, as wide far away as close
  * to. A gap in the thing that is closed all round (between a basket's ropes) is
  * part of it: which gaps are not is found on a small grid, {@link GRID} squares
- * the long way. It is drawn after the solid things and under the ink, whose own black
- * line round the thing lies over its inner edge.
+ * the long way. It is drawn over the water a thing may be in, and starts just
+ * outside the thing's black line, which it never covers.
  *
  * Where something stands in front of the thing, it hides the band as it hides
  * the thing. With nothing lit, nothing here is drawn and no picture is kept.
@@ -34,6 +34,8 @@ const WIDEST = 40;
 /** Whole rainbows from one side of the thing to the other, so that several colours show at once, and the fewest points one may be squeezed into. */
 const RAINBOWS = 1.6;
 const RAINBOW_POINTS = 44;
+/** Its place among the see-through things: over water and glass, under labels. */
+const BAND_ORDER = 3;
 /** Which way across the screen the colours run: up, and a little sideways. */
 const RUN = /* @__PURE__ */ new Vector2(0.45, 1).normalize();
 /** Squares along the longer side of the grid that says what is outside the thing. */
@@ -99,7 +101,12 @@ export class RainbowBand {
     }
     this.mesh.visible = false;
     this.mesh.onBeforeRender = this.colour;
-    this.root.add(this.mesh);
+    // A group of its own: the pass's is drawn before everything see-through.
+    const after = new Group();
+    after.name = 'rainbowBand:after';
+    this.mesh.renderOrder = BAND_ORDER;
+    after.add(this.mesh);
+    this.root.add(after);
     for (const pass of this.passes) Object.assign((pass.material as ShaderMaterial).uniforms, this.shared);
   }
 
@@ -225,6 +232,7 @@ export class RainbowBand {
     const x = ((middle.x * across) / depth + 1) * (size.x / 2);
     const y = ((middle.y * tall) / depth + 1) * (size.y / 2);
     (u['run']!.value as Vector3).set(RUN.x / rainbow, RUN.y / rainbow, -(x * RUN.x + y * RUN.y) / rainbow);
+    (u['ink']!.value as Vector3).set(inkMetres(tall) * tall, INK_WEIGHT.least, INK_WEIGHT.most).multiplyScalar(size.y / 2);
     // Metres across the band there, as far in front of the thing as the floor it stands on may be.
     u['slack']!.value = Math.max(0.35, (3 * width) / metre);
   }
@@ -469,7 +477,7 @@ function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMateria
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
       ...shared, near: { value: null }, deep: { value: null }, open: { value: null }, strip: { value: null },
-      range: { value: new Vector2() }, span: { value: new Vector2() }, mist: { value: new Vector2() }, run: { value: new Vector3() }, slack: { value: 0 },
+      range: { value: new Vector2() }, span: { value: new Vector2() }, mist: { value: new Vector2() }, run: { value: new Vector3() }, ink: { value: new Vector3() }, slack: { value: 0 },
       offset: { value: 0 }, opacity: { value: 1 },
     },
     vertexShader: QUAD_VERTEX,
@@ -479,7 +487,7 @@ function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMateria
       uniform vec4 box;
       uniform float square;
       uniform vec2 size, range, span, mist;
-      uniform vec3 run;
+      uniform vec3 run, ink;
       uniform float width, slack, offset, opacity;
       // Whether this empty place is outside the thing: whether the first wholly empty square met from it is.
       bool outside() {
@@ -512,11 +520,17 @@ function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMateria
         }
         // In the shape, or further from it than the band is wide.
         if (best == 0.0 || best > 1e5) discard;
-        float cover = clamp(width + 1.0 - sqrt(best), 0.0, 1.0) * opacity;
         // Something stands in front of the thing here: it hides this too.
         float thing = span.x + far * span.y;
-        float d = texelFetch(deep, here, 0).x;
-        if (range.x * range.y / (range.y - d * (range.y - range.x)) < thing - slack - span.y / 255.0) discard;
+        float line = clamp(ink.x / thing, ink.y, ink.z);
+        for (int k = 0; k < 9; k++) {
+          // Nor does it cover the black line round what stands there.
+          vec2 by = k == 8 ? vec2(0.0) : vec2(cos(float(k) * 0.7854), sin(float(k) * 0.7854)) * line;
+          float d = texelFetch(deep, clamp(ivec2(at + by), ivec2(0), ivec2(size) - 1), 0).x;
+          if (range.x * range.y / (range.y - d * (range.y - range.x)) < thing - slack - span.y / 255.0) discard;
+        }
+        float from = sqrt(best);
+        float cover = clamp(width + 1.0 - from, 0.0, 1.0) * clamp(from - line, 0.0, 1.0) * opacity;
         cover *= 1.0 - smoothstep(mist.x, mist.y, thing);
         if (cover <= 0.0 || !outside()) discard;
         gl_FragColor = vec4(texture2D(strip, vec2(dot(at, run.xy) + run.z + offset, 0.5)).rgb, 1.0);
