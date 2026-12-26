@@ -558,6 +558,7 @@ export class Game {
     // The sun's shadow map is drawn only when something in it changed
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
+    this.world.bulbLight.install(this.engine.renderer, this.engine.scene);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`), or, for a room this build
@@ -3596,7 +3597,8 @@ export class Game {
     // Everything has moved: the physics world catches up, carrying riders and
     // moving anybody something walked into (`physics/Physics.ts`). A
     // fast-forwarded frame is sliced so no free body takes a step longer than
-    // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
+    // the physics' own `MAX_STEP`; a real-time frame is one step, but for a long
+    // one with somebody in the slide's chute (`Physics.stepFinelyFor`).
     const physicsDt = this.frameContext.dt;
     this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
