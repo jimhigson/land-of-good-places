@@ -1829,3 +1829,17 @@ sheet and grey with a gold star and ribbon on the right. Reading a book to its
 end moves its picture to the right half: one mesh, one draw, no new shader.
 **Run it again when a book is added or its cover or title picture changes**;
 `check:library` goes red until you do.
+
+### 64 — The older readers' room and the bookcase lamps, modelled in Sculta (`src/art/models/olderRoom.ts`, `shelfLamp.ts`)
+
+The room off the reading room where the chapter books live has three pieces of
+its own: a window seat, a tall night window and a globe on a stand.
+`art/sculta/older_room.sculta` is their source, `olderRoomPlan.ts` their sizes;
+`pnpm run sculpt:older-room` builds `src/art/assets/olderRoom.glb`.
+
+Every tall bookcase has a long brass lamp along its top, over each face with
+books on it: `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
+`pnpm run sculpt:shelf-lamp`, `src/art/assets/shelfLamp.glb`. It is baked into
+its bookcase, so no lamp is a draw of its own. The light it gives is not a
+light either: `src/world/library/shelfLamps.ts` works out one picture of them
+all, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.
