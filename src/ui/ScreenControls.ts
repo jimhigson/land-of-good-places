@@ -121,8 +121,8 @@ export class ScreenControls {
     if (shows) this.look.textContent = shows === 'start' ? 'Click, then move the mouse to look around!' : 'Click to get your pointer back';
   }
 
-  /** Is she using something that needs buttons on the screen? */
-  private get shown(): boolean {
+  /** Is she using something that needs buttons on the screen? A finger or a mouse; never keys or a controller. */
+  get shown(): boolean {
     return this.touch || this.input.mouseInUse;
   }
 

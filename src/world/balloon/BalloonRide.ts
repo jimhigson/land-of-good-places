@@ -52,7 +52,7 @@ import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
  * once, behind the iris, and the balloon is back on it.
  *
  * **Jump** (Space, A, the on-screen button, which turns into a parachute up
- * here — or E, Y or a tap on the "Use parachute" chip) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
+ * here — or, where there is no such button, E or Y on the "Use parachute" chip) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
  * and floats down under a parachute, her pets under theirs
  * (`ParachuteJump.ts`; Jim, 21 Dec 2026). The balloon carries on round empty
  * and comes back down onto its deck as it always does.
@@ -222,6 +222,14 @@ export class BalloonRide implements GameSystem {
     return this.phase !== 'parked' && !this.empty;
   }
 
+  /**
+   * Is the on-screen jump button there, wearing its parachute? Then that is
+   * the one way out she is shown, and there is no chip (Jim, 26 Dec 2026:
+   * *"we have two buttons to jump out. It should only be one"*). `Game` says,
+   * from `ScreenControls`, every frame.
+   */
+  jumpButtonOnScreen = false;
+
   /** May she jump out now? In the basket, flying, high enough up for the chute, and the chute here ({@link PARACHUTE}). */
   get canJumpOut(): boolean {
     if (this.phase !== 'flying' || this.empty || !this.player?.riding || !this.pack) return false;
@@ -290,7 +298,7 @@ export class BalloonRide implements GameSystem {
    * the envelope's overhang ({@link InteractZone.pickParts}).
    */
   interactZones(): InteractZone[] {
-    if (this.canJumpOut) return [this.jumpZone()];
+    if (this.canJumpOut) return this.jumpButtonOnScreen ? [] : [this.jumpZone()];
     if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
     const stand = this.besideTheBasket(_tmp);
     return [
@@ -317,8 +325,8 @@ export class BalloonRide implements GameSystem {
    * **"Use parachute"**, up in the basket, exactly while she can jump — Jim,
    * 25 Dec 2026: *"show a hint like 'e' to use parachute (or buttons etc) when
    * in the hot-air balloon"*. A chip like every other: it names E on a
-   * keyboard and Y on a controller (`ui/useKey.ts`), and on a phone it is
-   * itself the button. Jump goes on doing it too.
+   * keyboard and Y on a controller (`ui/useKey.ts`). Only where the jump
+   * button is not on the screen ({@link jumpButtonOnScreen}): never both.
    */
   private jumpZone(): InteractZone {
     const { x, y, z } = this.player!.position;
