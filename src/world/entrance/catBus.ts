@@ -964,11 +964,11 @@ export const CAT_BUS_DOOR_DROP = {
 /** One paw print: a palm oval plus three toe dots, proud of whatever it sits on. */
 export function buildPawPrint(material: ReturnType<typeof toonMaterial>): Group {
   const group = new Group();
-  const palm = decal(new Mesh(new SphereGeometry(0.09, 10, 8), material));
+  const palm = decal(new Mesh(new SphereGeometry(0.09, 10, 5), material));
   palm.scale.set(1, 0.85, 0.5);
   group.add(palm);
   for (let i = 0; i < 3; i += 1) {
-    const toe = decal(new Mesh(new SphereGeometry(0.045, 8, 7), material));
+    const toe = decal(new Mesh(new SphereGeometry(0.045, 8, 5), material));
     const a = (i - 1) * 0.55;
     toe.position.set(Math.sin(a) * 0.11, 0.13 + Math.cos(a) * 0.03, 0);
     toe.scale.setScalar(0.9);
@@ -1307,7 +1307,7 @@ export function createCatBus(): CatBusHandle {
   // Under the windows: the full-width lower body, floor to sill.
   const lowerBody = solid(
     new Mesh(
-      new RoundedBoxGeometry(BODY_WIDTH, WINDOW_SILL_Y - BODY_BOTTOM_Y, cabinLength, 4, 0.22 * DETAIL),
+      new RoundedBoxGeometry(BODY_WIDTH, WINDOW_SILL_Y - BODY_BOTTOM_Y, cabinLength, 2, 0.22 * DETAIL),
       stripedMaterial,
     ),
   );
@@ -1355,7 +1355,7 @@ export function createCatBus(): CatBusHandle {
     WALL_THICKNESS,
     windowBandHeight,
     PILLAR_Z * DETAIL,
-    3,
+    2,
     0.06 * DETAIL,
   );
   for (const side of [-1, 1] as const) {
@@ -1412,7 +1412,7 @@ export function createCatBus(): CatBusHandle {
   // its own `v` is just `|x|` — continuous with the flank it meets at the eaves,
   // with no seam and no second parameter to keep in step.
   const roof = solid(
-    new Mesh(new RoundedBoxGeometry(BODY_WIDTH * 0.94, 0.34 * DETAIL, cabinLength * 0.92, 4, 0.16 * DETAIL), stripedMaterial),
+    new Mesh(new RoundedBoxGeometry(BODY_WIDTH * 0.94, 0.34 * DETAIL, cabinLength * 0.92, 2, 0.16 * DETAIL), stripedMaterial),
   );
   roof.name = 'cat-bus-roof';
   roof.position.set(0, BODY_BOTTOM_Y + BODY_HEIGHT + 0.05 * DETAIL, body.position.z);
@@ -1430,7 +1430,7 @@ export function createCatBus(): CatBusHandle {
   // now the surface the face is *printed on* rather than a blank the face hangs
   // in front of — the UV remap below is exact at every vertex, so how finely the
   // sphere is divided is how finely the eyes are drawn.
-  const faceSphere = blob(FACE_RADIUS, bodyMaterial, [...FACE_SQUASH], 38);
+  const faceSphere = blob(FACE_RADIUS, bodyMaterial, [...FACE_SQUASH]);
   faceSphere.name = 'cat-bus-face';
   faceSphere.position.set(0, faceY, faceZ);
   chassis.add(faceSphere);
@@ -1499,7 +1499,7 @@ export function createCatBus(): CatBusHandle {
     0.05 * DETAIL,
     (WINDOW_HEAD_Y - WINDOW_SILL_Y) * 0.98,
     SEAT_PITCH - PILLAR_Z * DETAIL,
-    3,
+    2,
     0.05 * DETAIL,
   );
   for (const side of [-1, 1] as const) {
@@ -1523,7 +1523,7 @@ export function createCatBus(): CatBusHandle {
     SEAT_WIDTH * 0.86,
     SEAT_PAD_HEIGHT,
     SEAT_PITCH * 0.62,
-    3,
+    2,
     0.08 * DETAIL,
   );
   // **The back stops at the window sill.** Derived rather than a multiple of the
@@ -1536,7 +1536,7 @@ export function createCatBus(): CatBusHandle {
     SEAT_WIDTH * 0.86,
     seatBackHeight,
     0.12 * DETAIL,
-    3,
+    2,
     0.06 * DETAIL,
   );
   const seatMaterial = toonMaterial(PALETTE.stonePink);
@@ -1803,7 +1803,7 @@ export function createCatBus(): CatBusHandle {
   // The cure is to ask the bodywork where it ends rather than to keep a second
   // opinion about it — the same one-owner rule the rest of this file runs on.
   const rearBumper = solid(
-    new Mesh(new RoundedBoxGeometry(BODY_WIDTH * 0.98, 0.3 * DETAIL, 0.22 * DETAIL, 3, 0.08 * DETAIL), bumperMaterial),
+    new Mesh(new RoundedBoxGeometry(BODY_WIDTH * 0.98, 0.3 * DETAIL, 0.22 * DETAIL, 2, 0.08 * DETAIL), bumperMaterial),
   );
   rearBumper.position.set(0, BODY_BOTTOM_Y + 0.05 * DETAIL, cabinBackZ + 0.08 * DETAIL);
   chassis.add(rearBumper);
@@ -1835,7 +1835,7 @@ export function createCatBus(): CatBusHandle {
   //  - a **mudguard** over the top, on the `chassis`, so the gap between it and
   //    the tyre opens and closes as the body moves. That gap is the suspension,
   //    seen from outside, and it is what `check:cat-bus-suspension` measures.
-  const wheelGeometry = new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 18);
+  const wheelGeometry = new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 16);
   const hubGeometry = new CylinderGeometry(
     WHEEL_RADIUS * 0.42,
     WHEEL_RADIUS * 0.42,

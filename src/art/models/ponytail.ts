@@ -209,7 +209,7 @@ export class PonytailChain {
       // consecutive segments overlap into one continuous rope rather than a
       // string of visible sausages.
       const mesh = solid(
-        new Mesh(new CapsuleGeometry(radius, Math.max(0.01, this.segmentLength - radius), 5, 12), material),
+        new Mesh(new CapsuleGeometry(radius, Math.max(0.01, this.segmentLength - radius), 3, 10), material),
       );
       // Culled like any mesh: each segment is a rigid capsule posed by its own
       // position and quaternion (`place`), never a geometry rewritten, so the

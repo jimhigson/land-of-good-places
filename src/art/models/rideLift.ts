@@ -237,11 +237,11 @@ export function createRideLift(rise: number): RideLiftModel {
   const middle = bounds.getCenter(new Vector3());
   const boxPart = new BoxGeometry(size.x, size.y, size.z).translate(middle.x, middle.y, middle.z);
   const ballY = top + ROOF + RIDE_LIFT_FINIAL_RISE;
-  const finial = solid(new Mesh(new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 10), finialMaterial));
+  const finial = solid(new Mesh(new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 8), finialMaterial));
   finial.position.set(0, ballY, 0);
   addOutline(finial, 0.014);
   frame.add(finial);
-  const ballPart = new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 10).translate(0, ballY, 0);
+  const ballPart = new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 8).translate(0, ballY, 0);
   const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];
   root.add(...shaft);
 

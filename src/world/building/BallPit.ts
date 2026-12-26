@@ -9,11 +9,11 @@ import {
   Mesh,
   Quaternion,
   Sphere,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { ballLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
@@ -79,7 +79,7 @@ const FLOOR_Y = -BALL_PIT_DEPTH;
  * over the grass, and where a path runs up to the pit that band and the
  * paving shared a plane (`check:coplanar`, seed 3: 0.067 m², 9 mm apart).
  */
-const RIM_TUBE_SIDES = 12;
+const RIM_TUBE_SIDES = 8;
 
 /**
  * **How many frames a pile laid by hand stays awake** before it is put to
@@ -325,8 +325,7 @@ export class BallPit {
     // casts a shadow — there is nothing down there for it to land on), so
     // casting is off; they still receive, so the pile reads as lit rather
     // than flat.
-    const ball = new SphereGeometry(BALL_RADIUS, 12, 9);
-    ball.computeBoundingSphere();
+    const ball = ballLevels(BALL_RADIUS);
     this.ballReach = ball.boundingSphere!.center.length() + ball.boundingSphere!.radius;
     const material = softMaterial(0xffffff, 0.42);
     const markDrawn = (): void => {
@@ -338,6 +337,7 @@ export class BallPit {
       wedge.name = `balls-${w}`;
       wedge.castShadow = false;
       wedge.receiveShadow = true;
+      wedge.userData[NOT_IN_SHADOW_MAP] = true;
       wedge.onBeforeRender = markDrawn;
       // Ours, not three's — see `fitBounds`.
       const bound = new Sphere(new Vector3(), 0);

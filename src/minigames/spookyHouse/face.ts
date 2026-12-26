@@ -116,16 +116,16 @@ function createEyeStalk(side: -1 | 1): { group: Group; stalk: EyeStalk } {
   eyeball.name = `${pivot.name}.ball`;
   pivot.add(eyeball);
 
-  const sclera = solid(new Mesh(new SphereGeometry(0.36, 20, 16), toonMaterial(ART.cream)));
+  const sclera = solid(new Mesh(new SphereGeometry(0.36, 12, 6), toonMaterial(ART.cream)));
   eyeball.add(sclera);
   addOutline(sclera, 0.02, HEAD_SHADOW);
 
   const pupilGroup = new Group();
   eyeball.add(pupilGroup);
-  const pupil = solid(new Mesh(new SphereGeometry(0.19, 14, 12), toonMaterial(SOCKET_COLOUR)));
+  const pupil = solid(new Mesh(new SphereGeometry(0.19, 10, 5), toonMaterial(SOCKET_COLOUR)));
   pupil.position.y = 0.3;
   pupilGroup.add(pupil);
-  const catchlight = decal(new Mesh(new SphereGeometry(0.055, 8, 6), toonMaterial(ART.shine)));
+  const catchlight = decal(new Mesh(new SphereGeometry(0.055, 8, 5), toonMaterial(ART.shine)));
   catchlight.position.set(0.07, 0.42, 0.06);
   pupilGroup.add(catchlight);
 
@@ -210,7 +210,7 @@ export function createSpookyFace(): SpookyFace {
 
   const headMaterial = toonMaterial(HEAD_COLOUR);
 
-  const head = solid(new Mesh(new SphereGeometry(2.5, 32, 24), headMaterial));
+  const head = solid(new Mesh(new SphereGeometry(2.5, 16, 8), headMaterial));
   head.scale.set(1.18, 1.0, 0.62);
   root.add(head);
   addOutline(head, 0.03, HEAD_SHADOW);
@@ -237,7 +237,7 @@ export function createSpookyFace(): SpookyFace {
   root.add(rightBuilt.group);
 
   for (const eyeX of [-EYE_X, EYE_X]) {
-    const socket = decal(new Mesh(new TorusGeometry(0.42, 0.09, 8, 20), toonMaterial(SOCKET_COLOUR)));
+    const socket = decal(new Mesh(new TorusGeometry(0.42, 0.09, 6, 16), toonMaterial(SOCKET_COLOUR)));
     socket.position.set(eyeX, EYE_Y, EYE_Z - 0.02);
     root.add(socket);
   }
@@ -250,7 +250,7 @@ export function createSpookyFace(): SpookyFace {
     root.add(pivot);
     browPivots.push(pivot);
 
-    const brow = solid(new Mesh(new CapsuleGeometry(0.11, 0.62, 6, 10), toonMaterial(TRIM_COLOUR)));
+    const brow = solid(new Mesh(new CapsuleGeometry(0.11, 0.62, 2, 10), toonMaterial(TRIM_COLOUR)));
     brow.rotation.z = Math.PI / 2;
     brow.position.x = 0;
     pivot.add(brow);
@@ -262,12 +262,12 @@ export function createSpookyFace(): SpookyFace {
   mouthPivot.position.set(0, -1.0, 1.5);
   root.add(mouthPivot);
 
-  const cavity = solid(new Mesh(new SphereGeometry(0.85, 20, 14), toonMaterial(SOCKET_COLOUR)));
+  const cavity = solid(new Mesh(new SphereGeometry(0.85, 16, 8), toonMaterial(SOCKET_COLOUR)));
   cavity.scale.set(1.15, 0.5, 0.36);
   mouthPivot.add(cavity);
 
   const lowerLip = solid(
-    new Mesh(new TorusGeometry(0.82, 0.22, 10, 20, Math.PI), toonMaterial(TRIM_COLOUR)),
+    new Mesh(new TorusGeometry(0.82, 0.22, 8, 20, Math.PI), toonMaterial(TRIM_COLOUR)),
   );
   lowerLip.rotation.x = Math.PI;
   lowerLip.position.y = -0.42;
@@ -275,7 +275,7 @@ export function createSpookyFace(): SpookyFace {
   addOutline(lowerLip, 0.016, HEAD_SHADOW);
 
   for (const side of [-1, 1] as const) {
-    const tooth = solid(new Mesh(new SphereGeometry(0.16, 10, 8), toonMaterial(ART.cream)));
+    const tooth = solid(new Mesh(new SphereGeometry(0.16, 10, 5), toonMaterial(ART.cream)));
     tooth.scale.set(1, 1.2, 0.7);
     tooth.position.set(side * 0.42, 0.28, 0.28);
     mouthPivot.add(tooth);

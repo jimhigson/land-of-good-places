@@ -2304,8 +2304,9 @@ const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
   const toWorld = pit.group.matrixWorld.clone();
   const toLocal = toWorld.clone().invert();
   const drawn = pit.group.children.find((child): child is InstancedMesh => child instanceof InstancedMesh);
-  const geometry = drawn?.geometry as { parameters?: { radius?: number } } | undefined;
-  const r = geometry?.parameters?.radius ?? Number.NaN;
+  // Off the ball as drawn: one that carries levels of detail keeps no constructor numbers.
+  drawn?.geometry.computeBoundingSphere();
+  const r = drawn?.geometry.boundingSphere?.radius ?? Number.NaN;
   if (!(r > 0)) return [`the ball pit draws no ball whose size could be read (${r})`];
   // The floor: straight down the middle onto the pit's floor solid.
   const up = new Vector3(0, 1, 0).transformDirection(toWorld); // flat-ok: the pit group's own up, turned onto the sphere by its matrix

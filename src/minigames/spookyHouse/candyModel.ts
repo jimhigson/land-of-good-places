@@ -62,7 +62,7 @@ export function createSpookyCandy(seed = 0): AssetHandle {
   const bodyHeight = 0.16;
 
   const body = solid(
-    new Mesh(new SphereGeometry(SWEET_SHAPE.bodyRadius, 14, 10), wrapMaterial),
+    new Mesh(new SphereGeometry(SWEET_SHAPE.bodyRadius, 14, 8), wrapMaterial),
   );
   body.scale.set(1, SWEET_SHAPE.bodySquashYZ, SWEET_SHAPE.bodySquashYZ);
   body.position.y = bodyHeight;

@@ -181,7 +181,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   const halfX = anchor.footprint.kind === 'rect' ? anchor.footprint.halfX : 10;
   const halfZ = anchor.footprint.kind === 'rect' ? anchor.footprint.halfZ : 10;
   const lawn = new Mesh(
-    new RoundedBoxGeometry(halfX * 2, LAWN_THICKNESS, halfZ * 2, 3, 0.8),
+    new RoundedBoxGeometry(halfX * 2, LAWN_THICKNESS, halfZ * 2, 2, 0.8),
     materials.grass,
   );
   lawn.position.y = LAWN_MID;
@@ -195,7 +195,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     if (!clearOfDoor(x, z, radius)) continue;
     const y = poolGround(x, z);
 
-    const rim = solid(new Mesh(new TorusGeometry(radius, POOL_RIM_TUBE, 9, 30), toonMaterial(rimColour)));
+    const rim = solid(new Mesh(new TorusGeometry(radius, POOL_RIM_TUBE, 6, 30), toonMaterial(rimColour)));
     rim.rotation.x = Math.PI / 2;
     rim.position.set(x, y + POOL_RIM_TUBE, z);
     root.add(rim);
@@ -220,7 +220,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     if (!clearOfDoor(x, z, extent)) continue;
     const y = localGround(x, z);
 
-    const body = solid(new Mesh(new RoundedBoxGeometry(extent * 2, 1.2, 1.1, 4, 0.26), materials.hedge));
+    const body = solid(new Mesh(new RoundedBoxGeometry(extent * 2, 1.2, 1.1, 2, 0.26), materials.hedge));
     body.position.set(x, y + 0.6, z);
     root.add(body);
     addOutline(body, 0.02);
@@ -228,7 +228,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     const puffs = Math.round(extent * 2);
     const hedgeParts: Mesh[] = [body];
     for (let i = 0; i < puffs; i += 1) {
-      const puff = decal(new Mesh(new SphereGeometry(HEDGE_PUFF_RADIUS, 12, 9), materials.hedgeLight));
+      const puff = decal(new Mesh(new SphereGeometry(HEDGE_PUFF_RADIUS, 12, 8), materials.hedgeLight));
       puff.scale.set(1.1, HEDGE_PUFF_SQUASH, 1);
       puff.position.set(
         x + ((i + 0.5) / puffs - 0.5) * extent * 1.8,
@@ -249,7 +249,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   const stem = solid(new Mesh(new CylinderGeometry(0.07, 0.09, 0.8, 8), materials.pipe));
   stem.position.set(sprinklerX, sprinklerY + 0.4, sprinklerZ);
   root.add(stem);
-  const sprinklerHead = solid(new Mesh(new SphereGeometry(0.2, 12, 9), materials.pipe));
+  const sprinklerHead = solid(new Mesh(new SphereGeometry(0.2, 10, 5), materials.pipe));
   sprinklerHead.scale.set(1, 0.7, 1);
   sprinklerHead.position.set(sprinklerX, sprinklerY + 0.85, sprinklerZ);
   root.add(sprinklerHead);

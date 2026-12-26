@@ -68,7 +68,7 @@ export function createCandyFloss(flavour: FlossFlavour): AssetHandle {
   ];
   lumps.forEach(([x, y, z, radius], index) => {
     const colour = colours[index % colours.length] ?? PALETTE.blossomPink;
-    const lump = blob(radius, toonMaterial(colour), [1, 0.92, 1], 16);
+    const lump = blob(radius, toonMaterial(colour), [1, 0.92, 1]);
     lump.position.set(x, y, z);
     root.add(lump);
     if (index === 0) addOutline(lump, 0.011);
@@ -83,7 +83,7 @@ export function createIceCream(scoops: readonly number[]): AssetHandle {
   root.name = 'icecream';
 
   const cone = solid(
-    new Mesh(new CylinderGeometry(0.085, 0.02, 0.2, 14), toonMaterial(ART.creamDark)),
+    new Mesh(new CylinderGeometry(0.085, 0.02, 0.2, 10), toonMaterial(ART.creamDark)),
   );
   cone.position.y = 0.1;
   root.add(cone);
@@ -91,7 +91,7 @@ export function createIceCream(scoops: readonly number[]): AssetHandle {
 
   let y = 0.24;
   scoops.forEach((colour, index) => {
-    const scoop = blob(0.095, toonMaterial(colour), [1, 0.92, 1], 18);
+    const scoop = blob(0.095, toonMaterial(colour), [1, 0.92, 1]);
     // Each scoop leans a little the other way, so a triple-decker wobbles.
     scoop.position.set(index % 2 === 0 ? 0.012 : -0.012, y, 0);
     root.add(scoop);
@@ -99,7 +99,7 @@ export function createIceCream(scoops: readonly number[]): AssetHandle {
     y += 0.145;
   });
 
-  const cherry = decal(new Mesh(new SphereGeometry(0.032, 10, 8), toonMaterial(PALETTE.flowerRed)));
+  const cherry = decal(new Mesh(new SphereGeometry(0.032, 10, 5), toonMaterial(PALETTE.flowerRed)));
   cherry.position.y = y - 0.03;
   root.add(cherry);
 
@@ -145,7 +145,7 @@ export function createSurpriseEgg(shell: number, spots: number): AssetHandle {
   const root = new Group();
   root.name = 'egg.surprise';
 
-  const body = blob(0.13, toonMaterial(shell), [1, 1.3, 1], 20);
+  const body = blob(0.13, toonMaterial(shell), [1, 1.3, 1]);
   body.position.y = 0.17;
   root.add(body);
   addOutline(body, 0.012);
@@ -153,7 +153,7 @@ export function createSurpriseEgg(shell: number, spots: number): AssetHandle {
   // Seven spots as one instanced mesh, laid on the shell far enough out that
   // they protrude rather than intersecting it in a jagged starburst.
   const count = 7;
-  const dots = new InstancedMesh(new SphereGeometry(0.032, 10, 8), toonMaterial(spots), count);
+  const dots = new InstancedMesh(new SphereGeometry(0.032, 10, 5), toonMaterial(spots), count);
   dots.castShadow = false;
   dots.receiveShadow = true;
   const matrix = new Matrix4();
@@ -192,12 +192,12 @@ export function createStarToy(colour: number): AssetHandle {
   // A face patch would be a whole canvas for a 30 cm prop; two ink dots and a
   // blush do the same job at this size.
   for (const side of [-1, 1] as const) {
-    const eye = decal(new Mesh(new SphereGeometry(0.022, 8, 6), toonMaterial(ART.ink)));
+    const eye = decal(new Mesh(new SphereGeometry(0.022, 8, 5), toonMaterial(ART.ink)));
     eye.position.set(side * 0.05, 0.21, front);
     eye.scale.set(0.8, 1.2, 0.5);
     root.add(eye);
 
-    const cheek = decal(new Mesh(new SphereGeometry(0.026, 8, 6), toonMaterial(ART.blush)));
+    const cheek = decal(new Mesh(new SphereGeometry(0.026, 8, 5), toonMaterial(ART.blush)));
     cheek.position.set(side * 0.095, 0.175, front);
     cheek.scale.set(1, 0.7, 0.3);
     root.add(cheek);

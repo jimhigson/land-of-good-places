@@ -130,7 +130,7 @@ export class TapMarker {
 
     // Three little sweets orbiting the ring. Cheap, and they turn a flat target
     // reticle into something that belongs in a sweet-shop park.
-    const dotGeometry = new SphereGeometry(0.075, 10, 8);
+    const dotGeometry = new SphereGeometry(0.075, 10, 5);
     for (let i = 0; i < 3; i += 1) {
       const dot = decal(new Mesh(dotGeometry, this.dotMaterial));
       dot.scale.set(1, 0.8, 1);

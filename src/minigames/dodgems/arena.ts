@@ -115,7 +115,7 @@ export function createArena(): Arena {
   const railMaterial = toonMaterial(PALETTE.buildingTrim);
   const postMaterial = toonMaterial(PALETTE.woodLight);
 
-  const segmentGeometry = new RoundedBoxGeometry(2.7, 1.05, 0.55, 4, 0.2);
+  const segmentGeometry = new RoundedBoxGeometry(2.7, 1.05, 0.55, 2, 0.2);
   for (let i = 0; i < BARRIER_SEGMENTS; i += 1) {
     const angle = (i / BARRIER_SEGMENTS) * TAU;
     const pad = solid(new Mesh(segmentGeometry, i % 2 === 0 ? padA : padB));
@@ -144,7 +144,7 @@ export function createArena(): Arena {
   addOutline(rail, 0.02);
 
   const kerb = solid(
-    new Mesh(new TorusGeometry(ARENA_RADIUS + 0.2, 0.14, 8, 96), toonMaterial(PALETTE.buildingTrimDeep)),
+    new Mesh(new TorusGeometry(ARENA_RADIUS + 0.2, 0.14, 6, 96), toonMaterial(PALETTE.buildingTrimDeep)),
   );
   kerb.rotation.x = Math.PI / 2;
   kerb.position.y = 0.1;
@@ -159,7 +159,7 @@ export function createArena(): Arena {
   const bulbMaterials = BULB_COLOURS.map((colour) =>
     toonMaterial(colour, { emissive: colour, emissiveIntensity: 0.9 }),
   );
-  const bulbGeometry = new SphereGeometry(0.17, 10, 8);
+  const bulbGeometry = new SphereGeometry(0.17, 10, 5);
   const postGeometry = new CylinderGeometry(0.09, 0.12, 3.2, 8);
   const wireGeometry = new TorusGeometry(ARENA_RADIUS + 1.05, 0.035, 5, 96);
 
@@ -228,7 +228,7 @@ export function createArena(): Arena {
     const angle = (i / 26) * TAU + 0.12;
     const radius = ARENA_RADIUS + rng.range(4, 11);
     const material = bushMaterials[i % 5 === 4 ? 4 : rng.int(0, 3)];
-    const bush = solid(new Mesh(new SphereGeometry(rng.range(0.9, 1.7), 12, 9), material ?? padA));
+    const bush = solid(new Mesh(new SphereGeometry(rng.range(0.9, 1.7), 12, 8), material ?? padA));
     bush.position.set(Math.cos(angle) * radius, 0.35, Math.sin(angle) * radius);
     bush.scale.y = 0.86;
     root.add(bush);

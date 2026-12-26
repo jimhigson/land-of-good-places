@@ -1,0 +1,38 @@
+# Fewer triangles (feat/fewer-triangles)
+
+Jim, 26 Dec 2026: LOD, and far fewer triangles; target a quarter of the count.
+Rulings: a ball is 80 (10x5) to 224 (16x8) triangles, never outside that; only
+roughly round things (bulbs, knobs, bushes) may go to 20; too small to see, not
+drawn; tubes 10 to 16 sides where they should look round.
+
+## What is here
+- `src/core/detail.ts`: the one mechanism. `withLevels`, `ballLevels`,
+  `farLevels` (a model's own cheaper drawings), `tubeLevels` (per stretch),
+  `roundFor` (sides from size), `NOT_IN_SHADOW_MAP`.
+- `src/world/itemCull.ts` picks the level at each draw, by size on screen, and
+  packs flowers (`LivePack`).
+- `blob()` / `stub()` take their sides from their size.
+
+## Found
+- three's VSM shadows draw every *receiver* into the shadow map. Taking the
+  near ground out hardens every shadow edge; the far ground and small things
+  can go (0.00% of pixels at two spots by the gate).
+- The .glb models are already lean: 4 mm of tolerance saves under 15% of most.
+- Hiding buried pit balls would save only about a fifth of them (228 of 1100).
+
+- A solid made from a drawn shape moves when the shape gets fewer sides: the
+  bush is drawn at 1.025 so it keeps its old volume (`check:collider-fit`).
+
+- integrate/looks (#1136) is merged in: this goes in after it. A bulb is 80 triangles beside her so the drawn line is a circle.
+- Rail Race on an M4 Mac with the lines: no measurable gain in time from fewer triangles; the time follows the number of draws (about 880 a frame).
+- Red and the same on main: slide-launch, dom-churn (one run in two), render-budget's draw calls. pet-personality is #1139.
+
+- `ItemCull.plannedDraw` now says how many corners each draw takes, so check:cull-audit counts the level drawn.
+- The pets missing in the morning (check:exits): main's bug in `Parade.ts`, fixed here (`lineOutAheadOf`).
+- The big slide throws her out of its last bend on main too: #1142, not this branch's.
+
+## Left (second PR)
+Rail Race is at 45% of the old count, not 25%. What is left in it, triangles a
+frame: crowd up to 91k at its peak, pit balls 47k (1,100 at the ruled least of
+80), bushes 36k, entrance 26k, dodgems 22k, treeline 18k, far road 8k.
+Not measured: memory, any real phone.

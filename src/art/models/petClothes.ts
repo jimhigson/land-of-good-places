@@ -552,32 +552,32 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
 
   switch (garment.style) {
     case 'bobbleHat': {
-      const cap = add(new SphereGeometry(head * 0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
+      const cap = add(new SphereGeometry(head * 0.3, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       cap.scale.set(1, 0.85, 1);
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.3, head * 0.05, 8, 20), trim).rotation.x = Math.PI / 2;
+      add(new TorusGeometry(head * 0.3, head * 0.05, 6, 20), trim).rotation.x = Math.PI / 2;
       add(new SphereGeometry(head * 0.08, 12, 8), trim).position.y = head * 0.28;
       break;
     }
     case 'topHat': {
-      add(new CylinderGeometry(head * 0.38, head * 0.38, head * 0.04, 20), main, true).position.y = head * 0.02;
-      add(new CylinderGeometry(head * 0.2, head * 0.22, head * 0.36, 18), main, true).position.y = head * 0.2;
-      add(new CylinderGeometry(head * 0.225, head * 0.225, head * 0.07, 18), trim).position.y = head * 0.08;
+      add(new CylinderGeometry(head * 0.38, head * 0.38, head * 0.04, 16), main, true).position.y = head * 0.02;
+      add(new CylinderGeometry(head * 0.2, head * 0.22, head * 0.36, 16), main, true).position.y = head * 0.2;
+      add(new CylinderGeometry(head * 0.225, head * 0.225, head * 0.07, 16), trim).position.y = head * 0.08;
       break;
     }
     case 'sunHat': {
-      add(new CylinderGeometry(head * 0.55, head * 0.58, head * 0.03, 24), main, true).position.y = head * 0.015;
-      const crown = add(new SphereGeometry(head * 0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
+      add(new CylinderGeometry(head * 0.55, head * 0.58, head * 0.03, 16), main, true).position.y = head * 0.015;
+      const crown = add(new SphereGeometry(head * 0.26, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       crown.scale.set(1, 0.8, 1);
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.26, head * 0.035, 8, 20), trim).rotation.x = Math.PI / 2;
+      add(new TorusGeometry(head * 0.26, head * 0.035, 6, 20), trim).rotation.x = Math.PI / 2;
       break;
     }
     case 'partyHat': {
-      add(new ConeGeometry(head * 0.2, head * 0.5, 18), main, true).position.y = head * 0.25;
+      add(new ConeGeometry(head * 0.2, head * 0.5, 16), main, true).position.y = head * 0.25;
       add(new SphereGeometry(head * 0.06, 12, 8), trim).position.y = head * 0.52;
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.19, head * 0.03, 8, 18), trim).rotation.x = Math.PI / 2;
+      add(new TorusGeometry(head * 0.19, head * 0.03, 6, 18), trim).rotation.x = Math.PI / 2;
       break;
     }
     case 'raincoat':
@@ -586,10 +586,10 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       // A short coat from the collar down two thirds of the way to the floor.
       const length = drop * 0.72;
       const flare = garment.style === 'puffer' ? 1.18 : 1.08;
-      const coat = add(new CylinderGeometry(waist, waist * flare, length, 22, 1, true), main, true);
+      const coat = add(new CylinderGeometry(waist, waist * flare, length, 16, 1, true), main, true);
       coat.position.y = -length / 2;
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(waist * 1.02, waist * 0.12, 8, 22), trim).rotation.x = Math.PI / 2;
+      add(new TorusGeometry(waist * 1.02, waist * 0.12, 6, 22), trim).rotation.x = Math.PI / 2;
       if (garment.style === 'puffer') {
         for (const at of [0.33, 0.66]) {
           const band = add(new TorusGeometry(waist * (1 + (flare - 1) * at) * 1.01, waist * 0.07, 6, 22), main);
@@ -610,21 +610,21 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       // From the collar to just off the floor, flaring out.
       const length = drop * 0.94;
       const hem = garment.style === 'partyDress' ? 1.75 : 1.5;
-      const skirt = add(new CylinderGeometry(waist * 0.98, waist * hem, length, 24, 1, true), main, true);
+      const skirt = add(new CylinderGeometry(waist * 0.98, waist * hem, length, 16, 1, true), main, true);
       skirt.position.y = -length / 2;
-      const frill = add(new TorusGeometry(waist * hem, waist * 0.1, 8, 26), trim);
+      const frill = add(new TorusGeometry(waist * hem, waist * 0.1, 6, 26), trim);
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       frill.rotation.x = Math.PI / 2;
       frill.position.y = -length;
       // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(waist * 1.0, waist * 0.08, 8, 22), trim).rotation.x = Math.PI / 2;
+      add(new TorusGeometry(waist * 1.0, waist * 0.08, 6, 22), trim).rotation.x = Math.PI / 2;
       break;
     }
     case 'wellies':
     case 'trainers':
     case 'slippers': {
       const size = head * 0.15;
-      const shoe = add(new SphereGeometry(size, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
+      const shoe = add(new SphereGeometry(size, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       shoe.scale.set(0.8, garment.style === 'wellies' ? 1.4 : 0.75, 1.2);
       if (garment.style === 'wellies') {
         // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans

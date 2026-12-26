@@ -8,6 +8,7 @@ import {
   type Camera,
   type Material,
 } from 'three';
+import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { TERRAIN_SEGMENTS_AROUND } from '../core/constants';
 import { smoothstep } from '../core/mathUtils';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
@@ -365,6 +366,7 @@ export class FarGround {
     const mesh = new Mesh(geometry, seam.material);
     mesh.name = 'far-ground';
     mesh.receiveShadow = true;
+    mesh.userData[NOT_IN_SHADOW_MAP] = true;
     mesh.castShadow = false;
     mesh.matrixAutoUpdate = false;
     mesh.userData[CULLS_ITSELF_KEY] = 'far ground: rebuilt round the camera';
