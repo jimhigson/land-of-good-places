@@ -44,11 +44,16 @@ globalThis.__LGP_RESOLVE_RESTART__ = acceptedRestartSync;
 globalThis.__LGP_RESOLVE_PARK_FILE__ = (seed) => builtParkFileOf(process.cwd(), seed, process.env);
 
 import { resolveTsExtension } from './ts-extension-resolver.mjs';
+// And the game's models, read from the disk where the browser fetches them.
+import { installModelReader, loadModelUrl } from './lib/modelReader.mjs';
+
+installModelReader();
 
 registerHooks({
   resolve(specifier, context, next) {
     return next(resolveTsExtension(specifier, context.parentURL) ?? specifier, context);
   },
+  load: loadModelUrl,
 });
 
 const require = createRequire(import.meta.url);

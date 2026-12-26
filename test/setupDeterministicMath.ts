@@ -13,6 +13,10 @@ const { acceptedRestartSync } = (await import(/* @vite-ignore */ ACCEPTED_PARK_M
 };
 (globalThis as { __LGP_RESOLVE_RESTART__?: unknown }).__LGP_RESOLVE_RESTART__ = acceptedRestartSync;
 
+// And the models, read from the disk (`src/core/modelFile.ts`).
+const MODEL_READER_MODULE = '../scripts/lib/modelReader.mjs';
+((await import(/* @vite-ignore */ MODEL_READER_MODULE)) as { installModelReader(): void }).installModelReader();
+
 // And the physics engine, loaded before anything is built, as the game
 // (`main.ts`) and every headless script (`scripts/headless-canvas.mjs`) load
 // it: a builder makes its solids as it builds.

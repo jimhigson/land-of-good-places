@@ -8,6 +8,7 @@ import { lazyChunkMapFile } from './src/world/lazyChunks';
 import { SUPPORTED_PARK_SEEDS, parkFileName } from './src/world/prebuilt/parkFileName';
 import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
+import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
 // No `@types/node` in this project (a browser game has no business seeing
@@ -125,7 +126,7 @@ function lazyChunksPlugin(version: string): Plugin {
  * **Scripts with no character past `ÿ` in them.** A browser holds a script's
  * text for as long as the page lives, at one byte a character, or at two for
  * the whole file if a single character needs it. One dash in a message did that
- * to 8.4 of the 14.5 MB the park ships (its models are packed in its scripts).
+ * to 8.4 of the 14.5 MB the park ships (its models were packed in its scripts then).
  * Each is written as its escape instead, which is the same string: after
  * minifying, only strings, templates and patterns hold any.
  */
@@ -265,6 +266,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1200,
+    // A model is always a file, never text inside a script, however small.
+    assetsInlineLimit: (file: string) => (/\.glb$/.test(file) ? false : undefined),
     // `rolldownOptions`, not the `rollupOptions` alias Vite 8 deprecates.
     rolldownOptions: {
       output: {
@@ -291,6 +294,7 @@ export default defineConfig({
   },
   plugins: [
     versionFilePlugin(APP_VERSION),
+    modelFilesPlugin(),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
     narrowScriptsPlugin(),
@@ -334,8 +338,9 @@ export default defineConfig({
         // …and the prebuilt parks (`prebuiltParksPlugin` above): ~10 KB each
         // compressed, and precaching them is what lets a new game start
         // offline without solving.
-        // …and Rapier's engine (`rapierWasmAsFilePlugin`).
-        globPatterns: ['**/*.{js,css,html,svg,ico,wasm}', 'parks/*.json'],
+        // …and Rapier's engine (`rapierWasmAsFilePlugin`), and every model
+        // (`modelFilesPlugin`).
+        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json'],
         // Raised from workbox's 2 MiB default so that a future asset cannot
         // silently drop out of the precache and break offline play. Owned by
         // `src/boot/precacheLimit.ts`, which says why it must not be raised
