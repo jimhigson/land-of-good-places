@@ -36,6 +36,7 @@ import {
   type RailSampler,
 } from '../rail/sweptRail';
 import { ALERT_RANGE, BARS_FROM_LEVEL, DUCK_CLEARANCE_AT_PARK_SCALE, RIDER_HEAD_TOP_AT_PARK_SCALE, trestleGridIndex, ZONES_FROM_LEVEL, type HazardLayout, type RaceLevel } from './hazards';
+import { withLevels } from '../../core/detail';
 import { BAR_HALF_SPAN_AT_PARK_SCALE, BEAM_DROP, forkPlan, STRUT_RADII, RAIL_GAUGE_AT_PARK_SCALE, RAIL_RADIUS_AT_PARK_SCALE, SLEEPER_ALONG_TRACK, SLEEPER_OVERHANG, SLEEPER_SPACING, SLEEPER_THICKNESS } from './trestleGeometry';
 import { type Claim, type GroundClaims } from '../../boot/groundClaims';
 import { RAIL_RACE_FEATURE } from './feature';
@@ -425,7 +426,12 @@ export function buildRailRaceTrack(
   // formula that agrees today. `scripts/check-tie-frame.mts` exists because the
   // Sky Cruiser once used a *minimal* rotation onto the tangent here and its
   // sleepers rolled off the rails on every climb (#112).
-  const sleeperGeometry = new BoxGeometry(1, 1, 1);
+  // Far off, its top alone (2 triangles): the plank is under 2 pixels thick
+  // there, and there are 3,000 of them in the picture from across the park.
+  const plank = new BoxGeometry(1, 1, 1);
+  const plankTop = plank.clone();
+  plankTop.setIndex([...plank.index!.array.slice(12, 18)]);
+  const sleeperGeometry = withLevels(plank, [{ shape: plankTop, below: 12 }]);
   keep(sleeperGeometry);
   const sleepersPerLane = Math.floor(route.length / SLEEPER_SPACING);
   const sleepers = new InstancedMesh(
@@ -1778,8 +1784,6 @@ function buildArch(
     // Stand it across the track, the same way the old beam was turned.
     arc.rotation.y = yaw + Math.PI / 2;
     arc.name = `railRace:finish-rainbow-${i}`;
-    // It is enormous and mostly sky; per-instance culling is not worth it.
-    arc.frustumCulled = false;
     group.add(arc);
     // Outlined like everything else solid in the park — the storybook ink line
     // is what stops six bright bands reading as a gradient rather than as six
@@ -1865,7 +1869,6 @@ function buildArch(
       // so it is Jim's call rather than this ticket's.
       leg.rotation.y = (i % 2) * (Math.PI / 8);
       leg.name = `railRace:finish-rainbow-leg-${i}-${side < 0 ? 'inner' : 'outer'}`;
-      leg.frustumCulled = false;
       group.add(leg);
       addOutline(leg, LEG_OUTLINE);
     }

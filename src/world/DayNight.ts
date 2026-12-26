@@ -117,7 +117,7 @@ const NIGHT_FOG_COLOUR = 0x1a2145;
 /** {@link NIGHT_FOG_COLOUR} as a Color, so the per-frame blend allocates nothing. */
 const NIGHT_FOG = new Color(NIGHT_FOG_COLOUR);
 
-const SKY_KEYS: readonly SkyKey[] = [
+export const SKY_KEYS: readonly SkyKey[] = [
   {
     t: 0.0, // deep night
     top: PALETTE.skyNightTop,
@@ -862,7 +862,7 @@ export class DayNight implements GameSystem {
         this.noteFog(fog, 0);
       }
     }
-    this.sky.setTime(context.elapsed);
+    this.sky.setTime(context.elapsed, this.time);
 
     gameStore.setTimeOfDay(this.time, this.days, this.lightsOnValue);
   }

@@ -34,9 +34,10 @@
  *    code intended rather than the rate the world demands — a test written
  *    from the implementation, which is worth remembering.
  *
- * So the stars are no longer slid at all: the shader is handed the camera's own
- * axes and its field of view, every pixel reconstructs its own view ray, and a
- * star is a fixed direction in the world that the projection moves for free.
+ * So the sky is no longer slid at all: the shader is handed the camera's own
+ * axes and its field of view, and every pixel reconstructs its own view ray.
+ * (The stars themselves are points since the planetarium: `StarPoints.ts`,
+ * turned by the same axes. `test/stars` holds where each one stands.)
  *
  * Both assertions below compare against **three.js's own camera projection**,
  * not against anything in `Sky.ts`. That is the point: an independent reference
@@ -167,9 +168,8 @@ console.log(`  agreed on ${projected} directions, across four fields of view`);
 // --- 3. the star field's rays are the camera's rays -------------------------
 //
 // The shader rebuilds a view ray per pixel as
-// `normalize(forward + right*ndc.x*tanX + up*ndc.y*tanY)` and hashes the
-// *direction*. Same formula here, checked against three.js unprojecting the
-// same screen point — so "a star holds its place in the world" is measured
+// `normalize(forward + right*ndc.x*tanX + up*ndc.y*tanY)`. Same formula here, checked against three.js unprojecting the
+// same screen point — so "the sky holds its place in the world" is measured
 // rather than asserted, and the 30%-too-fast bug is unrepresentable.
 console.log('a ride camera: every pixel reconstructs the ray three.js would');
 let rays = 0;

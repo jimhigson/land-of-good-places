@@ -1,3 +1,5 @@
+import { NORTH } from '../world/stars/compass';
+import { PARK_MAP_FRAME } from './parkMapProjection';
 import { Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -568,6 +570,14 @@ export class ParkMap implements ControlOwner {
     });
     this.closeButton = close;
 
+    // Which way is north, the sun's and the stars' (`world/stars/compass.ts`).
+    const compass = document.createElement('div');
+    compass.className = 'parkmap-compass';
+    compass.textContent = 'N';
+    compass.setAttribute('aria-label', 'North');
+    const [across, down] = PARK_MAP_FRAME.toFrame(NORTH.x, NORTH.z);
+    compass.style.setProperty('--north', `${Math.atan2(across, -down)}rad`);
+    this.canvasWrap.append(compass);
     this.pointer = document.createElement('div');
     this.pointer.className = 'parkmap-pointer';
     this.pointer.hidden = true;

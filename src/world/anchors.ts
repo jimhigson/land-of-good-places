@@ -15,7 +15,7 @@ import { placedEntry } from './parkLayout';
  * network routes spurs to `entrance`, and scenery scattering avoids
  * `boundingRadius` so nobody plants a tree inside the ferris wheel.
  */
-export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade' | 'fastCoaster' | 'logFlume';
+export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade' | 'planetarium' | 'fastCoaster' | 'logFlume';
 
 /**
  * A plot's shape on the ground.
@@ -149,6 +149,14 @@ function anchorsNow(): readonly AnchorDefinition[] {
       'Jim, 2 Dec 2026 (#791): a giant walk-in arcade cabinet whose door leads ' +
       'to a room of arcade cabinets, its own space (world/arcade/). One is ' +
       'playable: The Adventures of Keeb-Kerb, whose prize is a keychain.',
+  }),
+    placed('planetarium', {
+    signTitle: 'The Planetarium',
+    signSubtitle: 'come and see the stars!',
+    accent: PALETTE.markerLilac,
+    notes:
+      'Jim, 26 Dec 2026: a domed building whose door leads to a round dark room, ' +
+      'its own space (world/planetarium/), with a show of the real constellations.',
   }),
     placed('ballPit', {
     signTitle: 'Ball Pit',
