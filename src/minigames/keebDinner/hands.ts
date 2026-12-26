@@ -19,7 +19,7 @@ export const GRIP = { along: -0.2, middle: -0.105, half: 0.119 } as const;
 const PALM = 0.118;
 /** Her shoulders roll forward this far, metres, to reach out. */
 const REACH = 0.16;
-const DOWN = new Vector3(0, -1, 0);
+const DOWN = new Vector3(0, -1, 0); // flat-ok: down her own arm, in its own frame
 
 const hand = new Vector3();
 const along = new Vector3();

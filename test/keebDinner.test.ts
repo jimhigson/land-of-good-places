@@ -5,7 +5,7 @@ import { AT, CLOTH_FLIGHT, flights, LINES, MENUS } from '../src/minigames/keebDi
 describe("dinner at Keeb-Kerb's", () => {
   it('happens in the order it is written, in 20 to 35 seconds', () => {
     const times = Object.values(AT);
-    expect(times).toEqual(times.toSorted((a, b) => a - b));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
     expect(AT.end).toBeGreaterThanOrEqual(20);
     expect(AT.end).toBeLessThanOrEqual(35);
   });

@@ -6,7 +6,7 @@ import { playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playS
 import { shopItem } from '../../world/building/shops/catalogue';
 import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
-import { createSayBubble } from './say';
+import { addWayOut, createSayBubble } from './say';
 import { AT, CLOTH_FLIGHT, LINES, MENUS } from './script';
 import { PET_SPOTS, stageDinner } from './stage';
 
@@ -72,6 +72,7 @@ export async function createKeebDinner(): Promise<MiniGame> {
     init(given) {
       context = given;
       say = createSayBubble(given.overlay);
+      addWayOut(given.overlay, given.leave);
     },
     update({ dt, elapsed }: MiniGameFrame) {
       const at = Math.min(elapsed, AT.end + 3);

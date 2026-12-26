@@ -107,7 +107,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
   // upright looks in from outside, and must not see past the edges.
   wall.scale.y = 1.7;
   const floor = new Mesh(own(new CircleGeometry(ROOM_RADIUS * 4, 40)), own(toonMaterial(PALETTE.woodLight)));
-  floor.rotation.x = -Math.PI / 2;
+  floor.rotation.x = -Math.PI / 2; // flat-ok: the floor of a room that is its own scene
   scene.add(wall, floor);
   const put = (name: string, x: number, y: number, z: number, yaw = 0): Group => {
     const thing = props.make(name);
@@ -151,7 +151,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
   const roomy = { across: 0.4, up: 0.3 };
   const need = (one: Morsel): number => -biggestThatFits(one.corners, one.middle, roomy, 9);
   const hersToo = laid.pop()!;
-  const feast = [...laid.toSorted((a, b) => need(a) - need(b)), hersToo];
+  const feast = [...laid.sort((a, b) => need(a) - need(b)), hersToo];
   const going = flights(feast.length);
 
   // ---- him

@@ -32,7 +32,7 @@ export const ROOM = 0.94;
  */
 export function biggestThatFits(corners: readonly Vector3[], middle: Readonly<Vector3>, half: { readonly across: number; readonly up: number }, most: number): number {
   const fits = (size: number): boolean =>
-    corners.every((corner) => outInMouth(((corner.x - middle.x) * size) / half.across, ((corner.y - middle.y) * size) / half.up) <= ROOM);
+    corners.every((corner) => outInMouth(((corner.x - middle.x) * size) / half.across, ((corner.y - middle.y) * size) / half.up) <= ROOM); // flat-ok: within one dish, in its own frame
   if (fits(most)) return most;
   let low = 0;
   let high = most;

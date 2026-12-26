@@ -1843,6 +1843,8 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
+        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
+        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {
