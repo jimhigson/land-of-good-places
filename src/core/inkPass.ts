@@ -3,7 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_FAINTEST, INK_LOOKS, INK_WEIGHTS, INK_WIDTH_GLSL, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, inkView, noInkOf, type InkLook, type InkWeight } from './inkLook';
+import { INK_FAINTEST, INK_LOOKS, LAID, laidOf, INK_WEIGHTS, INK_WIDTH_GLSL, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, inkView, noInkOf, type InkLook, type InkWeight } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -160,12 +160,17 @@ export class InkPass {
       }
       object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
-      const inked = noInkOf(material) === null;
+      const laid = laidOf(material);
+      const inked = noInkOf(material) === null && laid === null;
       const draw = this.material(kind, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
       const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
-      (draw.uniforms['part']!.value as Vector2).set((mixed & 255) / 255, inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
+      // What is laid in the ground must win over it here as it does on the screen.
+      draw.polygonOffset = material.polygonOffset;
+      draw.polygonOffsetFactor = material.polygonOffsetFactor;
+      draw.polygonOffsetUnits = material.polygonOffsetUnits;
+      (draw.uniforms['part']!.value as Vector2).set(laid ? LAID[laid] : (mixed & 255) / 255, inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
       draw.uniformsNeedUpdate = true;
       renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
       drawn += 1;
@@ -295,6 +300,8 @@ function inkMaterial(): ShaderMaterial {
       bool parted(vec2 p, float z) {
         vec4 h = texture2D(hidden, p);
         bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
+        // Neither has a line of its own: the edge of a path on the grass, or nothing.
+        if (h.w == 0.0 && h0.w == 0.0) return other;
         return (other || dot(facing(h.xy), n0) < 0.72 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
       }
       bool parted(vec2 p) { return parted(p, away(p)); }

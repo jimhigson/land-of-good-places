@@ -287,12 +287,17 @@ export function isOnPath(x: number, z: number, margin = 0): boolean {
 /**
  * The two drawn layers, kept so {@link drapePathsOverBridges} can lift the
  * stretches a bridge carries once the bridges exist. Each remembers the lift
- * it was drawn at, because that is what a re-drape has to reapply over the
- * new ground.
+ * each vertex was drawn at, because that is what a re-drape has to reapply
+ * over the new ground.
  */
 interface DrawnLayer {
   readonly mesh: Mesh;
-  readonly lift: number;
+  readonly lifts: Float32Array;
+}
+
+function drawnLayer(mesh: Mesh): DrawnLayer {
+  const at = mesh.geometry.getAttribute('position');
+  return { mesh, lifts: Float32Array.from({ length: at.count }, (_, i) => at.getY(i) - terrainHeight(at.getX(i), at.getZ(i))) };
 }
 let drawnLayers: DrawnLayer[] = [];
 /** Decides which kerb triangles are buried — rebuilt with the paths, re-asked after a drape. */
@@ -403,10 +408,7 @@ export function buildPaths(): Mesh[] {
   kerbMesh.userData['decorativeOwners'] = Int32Array.from(decorativeOwners);
   surfaceMesh.userData['doorAllowances'] = doorAllowances;
 
-  drawnLayers = [
-    { mesh: kerbMesh, lift: PATH_KERB_LIFT },
-    { mesh: surfaceMesh, lift: PATH_SURFACE_LIFT },
-  ];
+  drawnLayers = [drawnLayer(kerbMesh), drawnLayer(surfaceMesh)];
   kerbCover = new KerbCover(surface, surfaceOwners, kerb, kerbOwners, kerbMesh, surfaceMesh);
   kerbCover.apply();
 
@@ -508,7 +510,7 @@ const DRAPE_NORMAL_STEP = 0.35;
 export function drapePathsOverBridges(
   surfaceAt: (x: number, z: number) => number | null,
 ): void {
-  for (const { mesh, lift } of drawnLayers) {
+  for (const { mesh, lifts } of drawnLayers) {
     const position = mesh.geometry.getAttribute('position') as BufferAttribute;
     const normal = mesh.geometry.getAttribute('normal') as BufferAttribute;
     let lifted = 0;
@@ -517,7 +519,7 @@ export function drapePathsOverBridges(
       const z = position.getZ(i);
       const surface = surfaceAt(x, z);
       if (surface === null) continue;
-      position.setY(i, surface + lift);
+      position.setY(i, surface + (lifts[i] as number));
       lifted += 1;
       // Slope of the hump here, by central difference through the same
       // sampler. Off the bridge's own edge the sampler answers `null`, so
@@ -671,6 +673,11 @@ export function drawnCrossSection(drawn: readonly PathSample[], i: number): read
  * same two ribbons came to share a plane at five facings instead of one. The
  * ratchet reported it as worse. It was not worse — it was the same buried face
  * seen from more angles, which is what a buried face does when the park moves.
+ *
+ * The band's inner edge lies at the surface's own lift, on the surface's own
+ * edge, and only its outer edge is lower. Laid flat it stood 25 mm under the
+ * edge it meets, and wherever the camera looked at that edge from outside, a
+ * thin strip of lawn showed through all along the path.
  */
 function addRibbonKerb(
   builder: GeometryBuilder,
@@ -687,8 +694,8 @@ function addRibbonKerb(
   const stations = ribbonStations(curve, divisions);
   const [outerRight, right, left, outerLeft] = ribbonEdges(stations, pathCrossSection(width));
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, stations, left!, outerLeft!, lift, vAt);
-  addRibbonStrip(builder, stations, outerRight!, right!, lift, vAt);
+  addRibbonStrip(builder, stations, left!, outerLeft!, PATH_SURFACE_LIFT, vAt, lift);
+  addRibbonStrip(builder, stations, outerRight!, right!, lift, vAt, PATH_SURFACE_LIFT);
 }
 
 /** The plaza's kerb: the same idea round a disc, so its middle is not buried. */
@@ -708,7 +715,7 @@ function addAnnulusKerb(
       const angle = (s / segments) * Math.PI * 2;
       const x = cx + Math.cos(angle) * radiusAt;
       const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
+      builder.vertex(x, terrainHeight(x, z) + (r === 0 ? PATH_SURFACE_LIFT : lift), z, x / 6, z / 6);
     }
   }
   const stride = segments + 1;

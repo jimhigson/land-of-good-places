@@ -15,7 +15,7 @@ import {
   type Material,
 } from 'three';
 import { isLeftLive } from './staticFreeze';
-import { noInkOf } from '../core/inkLook';
+import { laidOf, noInkOf } from '../core/inkLook';
 
 /**
  * **Props that never move are drawn a tile at a time, not a mesh at a time**
@@ -384,7 +384,7 @@ function layoutOf(geometry: BufferGeometry): string {
  */
 export function materialValues(material: Material, withoutColour = false): string | null {
   // Whether it takes a line (`core/inkLook.ts`) is part of how it looks.
-  const parts: string[] = [material.type, String(noInkOf(material))];
+  const parts: string[] = [material.type, String(noInkOf(material)), String(laidOf(material))];
   const record = material as unknown as Record<string, unknown>;
   for (const key of Object.keys(record).sort()) {
     // `_alphaTest` and its kind hold values behind three's own setters, so
