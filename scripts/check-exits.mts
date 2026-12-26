@@ -174,6 +174,38 @@ import type { RideHolder } from '../src/entities/Player.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { WornJetpack } from '../src/entities/WornJetpack.ts';
 
+/**
+ * **Which part of the check this run is: `--part=places`, `--part=rides` or
+ * `--part=ends`** — or every clause, with no `--part`. The chain runs the three
+ * as three steps on three shards, so that each fits its clock: whole, it ran
+ * out 26m24s on 26 Dec 2026, on the park grown to 1.54 times its ground.
+ *
+ * - `places` (`check:exits`): the rule's own clauses, the router (2b), off the
+ *   lattice (2c), her line beside her (2d), every door (4a) and every exit in
+ *   every space (4).
+ * - `rides` (`check:exits-rides`): the booth rides boarded and let go, the
+ *   slide, every lift, the train, the tree, the tortoise, the backstops and
+ *   the links (4b).
+ * - `ends` (`check:exits-ends`): every ride ridden to its own end (4d), and
+ *   Next day from everywhere (5).
+ *
+ * The instrument's controls, the source (3) and her body on every walk run in
+ * all three: each part proves its own instrument. **The coverage (6) is not
+ * weaker for the cut**: a place this check drives is held to the part named for
+ * it in {@link DRIVEN_IN}, which must drive it, and a place no part is named
+ * for fails all three.
+ */
+const PARTS = ['places', 'rides', 'ends'] as const;
+type Part = (typeof PARTS)[number];
+const PART_ASKED = process.argv.find((arg: string) => arg.startsWith('--part='))?.slice('--part='.length) ?? null;
+if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
+  console.error(`check:exits: --part is one of ${PARTS.join(', ')}, not '${PART_ASKED}'`);
+  process.exit(2);
+}
+/** Does this run do `part`'s clauses? */
+const inPart = (part: Part): boolean => PART_ASKED === null || PART_ASKED === part;
+if (PART_ASKED !== null) process.stderr.write(`check:exits — this is --part=${PART_ASKED}: the rest of the check is --part=${PARTS.filter((part) => part !== PART_ASKED).join(' and --part=')}, run as their own steps\n`);
+
 const problems: string[] = [];
 const notes: string[] = [];
 const fail = (line: string): void => {
@@ -1634,7 +1666,7 @@ let agreeSettled = 0;
 let agreeWorstSettle = 0;
 const agreeMoved: string[] = [];
 const agreeBySpace: string[] = [];
-for (const visit of SPACES) {
+for (const visit of inPart('places') ? SPACES : []) {
   settle();
   visit.enter();
   tick(0.3);
@@ -1683,7 +1715,7 @@ for (const visit of SPACES) {
   agreeAsked += asked;
   agreeBySpace.push(`${visit.name}: ${asked} points the router walks out of, ${moved} moved`);
 }
-if (agreeAsked < 200) fail(`router agreement: only ${agreeAsked} points asked — too few to mean anything`);
+if (inPart('places') && agreeAsked < 200) fail(`router agreement: only ${agreeAsked} points asked — too few to mean anything`);
 if (agreeMoved.length > 0) {
   fail(
     `router agreement: the rule moved ${agreeMoved.length} of ${agreeAsked} points the router walks her out of exactly as given:\n      ` +
@@ -1770,7 +1802,7 @@ let sweepAsked = 0;
 let sweepOffLattice = 0;
 let sweepHopeless = 0;
 const sweepBySpace: string[] = [];
-for (const visit of SPACES) {
+for (const visit of inPart('places') ? SPACES : []) {
   settle();
   visit.enter();
   tick(0.3);
@@ -2220,13 +2252,13 @@ function walkAcross(visit: SpaceVisit, band: PortalBand): void {
 // lock on the corridor's door would shut her out of the suite she woke in the
 // moment she stepped out of it.
 if (saveFlags.hasHotelKey()) fail('the key was already given before the keyless suite door and Next day could be tried');
-{
+if (inPart('places')) {
   const corridor = SPACES.find((visit) => visit.space === CORRIDOR.space)!;
   for (const band of hotelDoorBands(CORRIDOR).filter((candidate) => candidate.kind === 'suite-door')) walkAcross(corridor, band);
 }
-nextDayFrom('the park, never checked in', () => SPACES[0]!.enter());
+if (inPart('places')) nextDayFrom('the park, never checked in', () => SPACES[0]!.enter());
 
-for (const visit of SPACES) {
+for (const visit of inPart('places') ? SPACES : []) {
   for (const band of everyBand()) walkAcross(visit, band);
 }
 
@@ -2288,7 +2320,7 @@ function zonesIn(space: SpaceId): InteractZone[] {
   return [...world.interactZones(), ...trees.interactZones()].filter((zone) => spaceAt(zone.standX, zone.standZ) === space);
 }
 
-for (const visit of SPACES) {
+for (const visit of inPart('places') ? SPACES : []) {
   settle();
   visit.enter();
   tick(0.3);
@@ -2369,7 +2401,7 @@ function waitForTheSeat(stallId: string, what: string): void {
 // the Sky Cruiser's next car from its station's deck, and the hot air
 // balloon's basket from its launch deck — stood there first from wherever she
 // is, its `teleportTo`), and left.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon', 'fireworks']) {
+for (const stallId of inPart('rides') ? ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon', 'fireworks', 'fastCoaster', 'logFlume'] : []) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2396,7 +2428,7 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBal
   judge(`booth ride ${stallId} (${holding})`, startedAt, holding, 'Player.letGo', 0);
 }
 // The ginormous slide, from the roof, ridden to its landing in the balls.
-{
+if (inPart('rides')) {
   settle();
   const startedAt = player.putDowns;
   if (world.building.requestBoardSlide(false)) {
@@ -2486,18 +2518,18 @@ function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, door
   }
   judge(label, startedAt, holding, how === 'button' ? 'a floor button' : 'Player.letGo', 0);
 }
-for (const floor of HOTEL_FLOORS) {
+for (const floor of inPart('rides') ? HOTEL_FLOORS : []) {
   const visit = SPACES.find((candidate) => candidate.space === floor.room.space);
   const lift = hotelDoorBands(floor.room).find((band) => band.kind === 'lift');
   if (!visit || !lift) continue;
   rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, lift, 'button');
 }
-{
+if (inPart('rides')) {
   const lobbyLift = hotelDoorBands(LOBBY).find((band) => band.kind === 'lift');
   const lobby = SPACES.find((candidate) => candidate.space === LOBBY.space)!;
   if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, lobbyLift, 'letGo');
 }
-for (const floor of CASTLE_FLOORS) {
+for (const floor of inPart('rides') ? CASTLE_FLOORS : []) {
   const visit = SPACES.find((candidate) => candidate.space === floor.space)!;
   rideLift(`the castle lift from ${floor.name}`, visit, world.building.liftPanel, world.building.openArea(floor)[0]!, 'button');
 }
@@ -2508,7 +2540,7 @@ for (const floor of CASTLE_FLOORS) {
 // is judged where it puts her — and let go half way up, where it steps her
 // out at the nearer door. The control first: the shaft's middle is inside a
 // solid (the instrument can see one), and both doors' stand spots are not.
-{
+if (inPart('rides')) {
   const garden = SPACES.find((candidate) => candidate.space === SPACE_GARDEN)!;
   const lifts = world.rideLifts.all;
   if (lifts.length === 0) notes.push('ride lifts: none in this park — nothing ridden');
@@ -2595,7 +2627,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 // train into the next station at once and sets her down on its platform —
 // or, the train ahead in the way of the jump, sets her down there anyway and
 // lets the train run on in its own time.
-{
+if (inPart('rides')) {
   const platform = world.train.interactZones()[0];
   /** Stood on the first platform until a train takes her: whether one did. */
   const boardAtPlatform = (): boolean => {
@@ -2645,7 +2677,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 }
 
 // A tree climbed and come down the way a child comes down: a hop.
-{
+if (inPart('rides')) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2664,7 +2696,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 }
 
 // The tortoise ridden all the way round, to its own stop.
-{
+if (inPart('rides')) {
   settle();
   const hall = SPACES.find((candidate) => candidate.space === SPACE_REPTILE_HOUSE)!;
   hall.enter();
@@ -2686,7 +2718,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 }
 
 // The backstops: fallen through a floor, she is stood back in the room.
-for (const name of ['hotel: hotel.lobby', 'the Reptile House']) {
+for (const name of inPart('rides') ? ['hotel: hotel.lobby', 'the Reptile House'] : []) {
   const visit = SPACES.find((candidate) => candidate.name === name)!;
   settle();
   visit.enter();
@@ -2716,7 +2748,10 @@ for (const [label, go] of [
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
+  ['the /skyride-lift link', () => world.rideLifts.requestAtLift(world.coaster.lifts.entry)],
+  ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
 ] as const) {
+  if (!inPart('rides')) break;
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2738,7 +2773,7 @@ for (const [label, go] of [
 
 // The /hotel-cafe link: sat at the lobby café's middle chair — the one "Leave
 // breakfast" used to strand her behind — and that chip, from there, gets her out.
-{
+if (inPart('rides')) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2765,7 +2800,7 @@ for (const [label, go] of [
 // (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
 // getting up, the way the red button or a step sideways does, puts her down
 // where she walks out.
-{
+if (inPart('rides')) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2787,7 +2822,7 @@ for (const [label, go] of [
 // it facing out (`ui/DressUpScene.ts`'s `release`, through `endRide`'s
 // put-down onto `Hotel.dressingSpot`) — the spot the /wardrobe link stands her
 // on through the same rule — and from there she walks out of the suite.
-{
+if (inPart('rides')) {
   const label = 'her wardrobe\'s "All done!"';
   settle();
   SPACES[0]!.enter();
@@ -2814,7 +2849,7 @@ for (const [label, go] of [
 // The world rides, boarded as their chips board them, and ridden to their own
 // finish with her pets out. The Rail Race's own end sets her back on its
 // station's platform, which is what is judged here.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon', 'fireworks']) {
+for (const stallId of inPart('ends') ? ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon', 'fireworks', 'fastCoaster', 'logFlume'] : []) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
@@ -2843,7 +2878,7 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBal
 // was aboard, and she could not get off. Her line out; she gets on at a
 // platform; it must leave, go all the way round, stand at a stop and offer
 // "Get off"; she takes it; and the train must go on without her.
-{
+if (inPart('ends')) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
@@ -2896,9 +2931,9 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBal
   }
 }
 
-for (const visit of SPACES) nextDayFrom(visit.name, () => visit.enter());
+for (const visit of inPart('ends') ? SPACES : []) nextDayFrom(visit.name, () => visit.enter());
 // Mid-ride: at breakfast, up a tree, on the train's platform ride, in the castle lift.
-nextDayFrom('a breakfast chair', () => {
+if (inPart('ends')) nextDayFrom('a breakfast chair', () => {
   const lobby = SPACES.find((visit) => visit.name === 'hotel: hotel.lobby')!;
   lobby.enter();
   tick(0.2);
@@ -2907,7 +2942,7 @@ nextDayFrom('a breakfast chair', () => {
   chair.actions?.()[0]?.run();
   tick(0.3);
 });
-nextDayFrom('up a tree', () => {
+if (inPart('ends')) nextDayFrom('up a tree', () => {
   SPACES[0]!.enter();
   tick(0.2);
   const tree = trees.interactZones()[0];
@@ -2918,7 +2953,7 @@ nextDayFrom('up a tree', () => {
   tick(1);
 });
 // …and in the air under the jet pack — not a ride, so the ☰ menu is up for it.
-{
+if (inPart('ends')) {
   // A jet pack on her back, as `Game` puts one there: bought (a jet pack goes
   // straight on), and her flight asking the same `WornJetpack` the HUD's fly
   // button asks — the new `Player` will not fly without one (#891).
@@ -2941,7 +2976,7 @@ nextDayFrom('up a tree', () => {
   // Taken off again, so nothing after this flies or has its backpack put away.
   gameStore.setWornJetpack(null);
 }
-nextDayFrom('the Rail Race', () => {
+if (inPart('ends')) nextDayFrom('the Rail Race', () => {
   SPACES[0]!.enter();
   tick(0.2);
   world.boardStallRide('railRacer');
@@ -2958,6 +2993,12 @@ nextDayFrom('the Rail Race', () => {
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/ui/DressUpScene.ts: player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });':
     "her wardrobe's \"All done!\" (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down onto Hotel.dressingSpot that the /wardrobe link drives, and her wardrobe's \"All done!\" case walks out from",
+  'src/ui/DressUpScene.ts: player.beginRide(this.holder);':
+    "stepping into her wardrobe (DressUpScene): built over the game's UI, so not constructible headless — the holder whose way out is the put-down named above",
+  'src/Game.ts: ride.endRide();':
+    "Escape or B on a ride she may end (Game.endableRide): Game is not constructible headless — the ride's own endRide, each driven here by its letGo and, the train's, itself",
+  'src/Game.ts: player.teleportTo(spot.x, spot.y, spot.z, Math.atan2(at.x - spot.x, at.z - spot.z));':
+    "the pet invite links (/pet?… in Game): Game is not constructible headless — the same Player.teleportTo, onto a spot `Physics.standingSpot` has already found her body fits",
   'src/world/TreeClimbing.ts: else if (this.player.riding) this.player.endRide(this.startSpot());':
     'the tree holder let go with no tree in hand — defensive: a climb always has its tree; the same endRide as the driven letGo beside it',
   'src/world/TreeClimbing.ts: if (this.player.riding) this.player.endRide(this.startSpot());':
@@ -2995,6 +3036,86 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/Game.ts: this.endableRide()?.endRide();':
     "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
+/**
+ * **Which part drives each place this check drives** ({@link PARTS}): the part
+ * named must drive it, or this fails there. Another may as well, on its way.
+ */
+const DRIVEN_IN: Readonly<Record<string, Part>> = {
+  'src/world/KeychainShop.ts: player.beginRide(this.viewHolder);': 'places',
+  'src/world/KeychainShop.ts: player.teleport(this.viewStandX, this.viewStandZ);': 'places',
+  'src/world/KeychainShop.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.viewFacing });': 'places',
+  'src/world/TreeClimbing.ts: this.player.beginRide(this.climbHolder);': 'places',
+  'src/world/TreeClimbing.ts: if (tree) this.player.endRide(this.footOf(tree));': 'places',
+  'src/world/TreeClimbing.ts: this.player.endRide({ x: pose.x, y: pose.y, z: pose.z, facing: pose.facing });': 'rides',
+  'src/world/arcade/Arcade.ts: player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);': 'places',
+  'src/world/arcade/Arcade.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/arcade/clawMachine.ts: player.beginRide(this.holder);': 'places',
+  'src/world/arcade/clawMachine.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: player.facing });': 'places',
+  'src/world/balloon/BalloonRide.ts: player.teleportTo(stand.x, stand.y, stand.z, this.site.facing + Math.PI);': 'rides',
+  'src/world/balloon/BalloonRide.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/balloon/BalloonRide.ts: if (this.player?.riding) this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });': 'rides',
+  'src/world/building/Building.ts: player.beginRide(this.feastHolder);': 'places',
+  'src/world/building/Building.ts: player.endRide(': 'places',
+  'src/world/building/Building.ts: player.teleportTo(floorX(floor, localX), BUILDING_BASE_Y, floorZ(floor, localZ), facing);': 'places',
+  'src/world/building/Building.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/building/Building.ts: player.beginRide(this.slideHolder);': 'rides',
+  'src/world/building/Building.ts: player.endRide(put);': 'rides',
+  'src/world/coaster/Coaster.ts: this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: door.facing });': 'rides',
+  'src/world/coaster/Coaster.ts: if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);': 'rides',
+  'src/world/coaster/Coaster.ts: this.player.beginRide(this.holder);': 'rides',
+  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.holder);': 'places',
+  'src/world/entrance/ArrivalSequence.ts: player.endRide({': 'places',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player.beginRide(this.holder);': 'rides',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z });': 'rides',
+  'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
+  'src/world/fireworks/FireworksShow.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/fireworks/FireworksShow.ts: this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });': 'rides',
+  'src/world/fountainAxolotlHome.ts: player.teleport(centre.x + Math.sin(bearing) * out, centre.z + Math.cos(bearing) * out, bearing + Math.PI);': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(bed.x, BED_MATTRESS_TOP, bed.z + NAP_FEET_Z, 0);': 'ends',
+  'src/world/hotel/interior.ts: player.teleportTo(room.originX, 0, room.originZ, Math.PI);': 'places',
+  'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + x, 0, SUITE.originZ + z, Math.atan2(stand.x - x, stand.z - 0.8 - z));': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing + Math.PI);': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(room.originX + bathroom.standX, 0, room.originZ + bathroom.standZ, facing);': 'rides',
+  'src/world/hotel/interior.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/hotel/interior.ts: player.teleportTo(room.originX + landing.x, 0, room.originZ + landing.z, landing.facing);': 'places',
+  'src/world/hotel/interior.ts: player.teleportTo( #2': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/hotel/interior.ts: player.endRide({ x: seat.x, y: 0, z: seat.z, facing: chair?.facing ?? player.facing });': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.bedHolder);': 'ends',
+  'src/world/hotel/interior.ts: player.endRide({ x: bed.x, y: BED_MATTRESS_TOP, z: bed.z + NAP_FEET_Z, facing: 0 });': 'ends',
+  "src/world/hotel/interior.ts: player.beginRide({ holding: 'a painting', letGo: () => this.cine.cancel(), companion: 'not a ride' });": 'places',
+  'src/world/hotel/interior.ts: player.endRide(stand);': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(holder);': 'places',
+  'src/world/hotel/interior.ts: player.endRide(stood); #2': 'places',
+  'src/world/hotel/tv/SuiteTv.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/hotel/tv/SuiteTv.ts: player.teleportTo(SUITE.originX + SUITE_TV_SOFA_X, 0, SUITE.originZ + STAND_Z, SEATED_FACING);': 'rides',
+  'src/world/hotel/tv/SuiteTv.ts: player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });': 'rides',
+  'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + top, z: LIBRARY_ORIGIN_Z + at.z });': 'places',
+  'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
+  'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
+  'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
+  'src/world/lift/Lift.ts: player.endRide(this.letOut(player));': 'rides',
+  'src/world/lift/RideLifts.ts: player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);': 'rides',
+  'src/world/railRace/RailRace.ts: this.player.beginRide(this.holder);': 'rides',
+  'src/world/railRace/RailRace.ts: this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });': 'rides',
+  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + z, facing);': 'rides',
+  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(mat.x, this.outsideGround(mat.x, mat.z), mat.z, facing);': 'rides',
+  'src/world/reptileHouse/tortoiseRide.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/reptileHouse/tortoiseRide.ts: player.endRide({': 'places',
+  'src/world/reptileHouse/tortoiseRide.ts: player.endRide({ #2': 'rides',
+  'src/world/thrillRide/ThrillRide.ts: player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);': 'rides',
+  'src/world/thrillRide/ThrillRide.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/thrillRide/ThrillRide.ts: this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });': 'rides',
+  'src/world/train/ParkTrain.ts: this.ridden?.endRide();': 'rides',
+  'src/world/train/Train.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/train/Train.ts: player.endRide(': 'rides',
+};
 const undriven: string[] = [];
 const covered: string[] = [];
 for (const [site, placement] of [...sites].sort()) {
@@ -3002,16 +3123,22 @@ for (const [site, placement] of [...sites].sort()) {
   // Runtime frames carry the line the call starts on, which is the line matched.
   if (driven.has(site)) {
     covered.push(`${site} (${placement}) ×${driven.get(site)}`);
+    if (!DRIVEN_IN[key]) fail(`${site} (${placement}) is driven here, and no part is named for it — name it in DRIVEN_IN as '${key}'`);
   } else if (NOT_DRIVEN[key]) {
     undriven.push(`${site} (${placement}): ${NOT_DRIVEN[key]}`);
+  } else if (DRIVEN_IN[key] && !inPart(DRIVEN_IN[key])) {
+    undriven.push(`${site} (${placement}): --part=${DRIVEN_IN[key]}'s to drive`);
+  } else if (DRIVEN_IN[key]) {
+    undriven.push(`${site} (${placement}): NOT DRIVEN`);
+    fail(`${site} (${placement}) places her and --part=${DRIVEN_IN[key]}, named for it in DRIVEN_IN, never drove it: '${key}'`);
   } else {
     undriven.push(`${site} (${placement}): NOT DRIVEN and no reason given`);
-    fail(`${site} (${placement}) places her and this check never drove it — drive it in (4)/(5), or name it in NOT_DRIVEN as '${key}' with why`);
+    fail(`${site} (${placement}) places her and this check never drove it — drive it in (4)/(5) and name its part in DRIVEN_IN, or name it in NOT_DRIVEN as '${key}' with why`);
   }
 }
 const keys = new Set(siteKeys.values());
-for (const key of Object.keys(NOT_DRIVEN)) {
-  if (!keys.has(key)) fail(`NOT_DRIVEN names '${key}', which is no longer a placement — remove it, or name the line as it now reads`);
+for (const key of [...Object.keys(NOT_DRIVEN), ...Object.keys(DRIVEN_IN)]) {
+  if (!keys.has(key)) fail(`NOT_DRIVEN or DRIVEN_IN names '${key}', which is no longer a placement — remove it, or name the line as it now reads`);
 }
 
 // ------------------------------------------------------------------ her body, on every walk
