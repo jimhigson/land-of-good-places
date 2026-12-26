@@ -99,13 +99,13 @@ function glowMaterial(style: GlowStyle): ShaderMaterial {
       },
     ]),
     vertexShader: /* glsl */ `
-      uniform float night, reach;
+      uniform float night, reach, coreSize;
       #ifdef USE_FOG
         uniform float fogNear, fogFar;
       #endif
       varying vec2 at;
       varying vec3 tint;
-      varying float strength;
+      varying float strength, middleSize;
       void main() {
         at = position.xy / reach;
         vec4 bulb = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
@@ -121,20 +121,22 @@ function glowMaterial(style: GlowStyle): ShaderMaterial {
         float share = reach * lens / max(away, 0.01);
         strength *= min(1.0, share / ${LEAST_ON_SCREEN});
         float drawn = clamp(share, ${LEAST_ON_SCREEN}, ${MOST_ON_SCREEN}) / share;
+        // Held to its size on the screen, the haze is what gives way: the bright middle stays round the bulb.
+        middleSize = min(0.5, coreSize / min(drawn, 1.0));
         // Just in front of its bulb, so it lies over the bulb and the line round it.
         bulb.xyz *= max(0.5, 1.0 - 0.2 / max(away, 0.01));
         bulb.xy += position.xy * drawn * (-bulb.z / away);
         gl_Position = away < 0.3 || strength < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * bulb;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float core, coreSize, haze, flare, light;
+      uniform float core, haze, flare, light;
       varying vec2 at;
       varying vec3 tint;
-      varying float strength;
+      varying float strength, middleSize;
       void main() {
         float r = length(at);
         float edge = max(0.0, 1.0 - r);
-        float middle = core * exp(-r * r / (coreSize * coreSize));
+        float middle = core * exp(-r * r / (middleSize * middleSize));
         float wide = haze * edge * edge;
         // Two crossed streaks, thin across and long along, gone at the rim.
         vec2 a = abs(at);
