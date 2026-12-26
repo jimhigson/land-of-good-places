@@ -310,6 +310,7 @@ export function treeBuilder(
       if (Math.hypot(x - bush.x, z - bush.z) < reach + BUSH_COLLIDER) return null;
     }
     if (!clearOfCruiser(x, z, reach, TREE_TOP[kind])) return null;
+    if (hangsBeforeABooth(x, z, x, z, reach)) return null;
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
     // The real world as it stands: fixed structures' solids (a bridge ramp,
     // a stall) and every claim any feature has committed.

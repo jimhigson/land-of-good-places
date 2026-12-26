@@ -298,10 +298,11 @@ export function distanceToBoothBodies(x: number, z: number, except?: string): nu
 }
 
 /**
- * Whether a string of lights from (ax, az) to (bx, bz) would hang between a
- * ticket booth's front and the camera (`ticketBooth/spots.ts`'s `boothView`).
+ * Whether a string of lights from (ax, az) to (bx, bz), or a tree's crown of
+ * that `reach`, would hang between a ticket booth's front and the camera
+ * (`ticketBooth/spots.ts`'s `boothView`).
  */
-export function hangsBeforeABooth(ax: number, az: number, bx: number, bz: number): boolean {
+export function hangsBeforeABooth(ax: number, az: number, bx = ax, bz = az, reach = 0.2): boolean {
   const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25)); // flat-ok: one string's own span
   for (const [id, placement] of Object.entries(STALL_PLACEMENTS)) {
     if (!hasTicketBooth(id)) continue;
@@ -309,7 +310,7 @@ export function hangsBeforeABooth(ax: number, az: number, bx: number, bz: number
     const view = { shape: 'capsule', x1: from[0], z1: from[1], x2: to[0], z2: to[1], halfWidth: half } as const;
     for (let i = 0; i <= steps; i += 1) {
       const t = i / steps;
-      if (shapesOverlap(view, { shape: 'disc', x: ax + (bx - ax) * t, z: az + (bz - az) * t, radius: 0.2 })) return true;
+      if (shapesOverlap(view, { shape: 'disc', x: ax + (bx - ax) * t, z: az + (bz - az) * t, radius: reach })) return true;
     }
   }
   return false;
