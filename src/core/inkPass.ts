@@ -102,13 +102,13 @@ export class InkPass {
    * that no shader is made in play. Returns the materials, to wait for.
    */
   warm(renderer: WebGLRenderer, objects: readonly Object3D[], scene: Scene, camera: Camera): Material[] {
-    const wanted = new Map<string, [Mesh, Material | Material[]]>();
+    const wanted = new Map<Material, [Mesh, Material]>();
     for (const object of objects) {
-      const mesh = object as Mesh & { instanceColor?: unknown; _colorsTexture?: unknown };
+      const mesh = object as Mesh;
       if (!mesh.isMesh || this.root.children.includes(mesh)) continue;
       for (const own of [mesh.material].flat() as Material[]) {
-        const key = `${kindOf(mesh)}/${own.side}/${mesh.instanceColor ? 1 : 0}${mesh._colorsTexture ? 1 : 0}/${mesh.geometry.morphAttributes.position?.length ?? 0}${mesh.geometry.hasAttribute('normal') ? 1 : 0}`;
-        if (!wanted.has(key)) wanted.set(key, [mesh, this.material(kindOf(mesh), own.side)]);
+        const hidden = this.material(mesh, mesh.geometry, own.side);
+        if (!wanted.has(hidden)) wanted.set(hidden, [mesh, hidden]);
       }
     }
     const before = renderer.getRenderTarget();
@@ -161,7 +161,7 @@ export class InkPass {
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
       const laid = laidOf(material);
       const inked = noInkOf(material) === null && laid === null;
-      const draw = this.material(kind, material.side);
+      const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
       const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
@@ -197,8 +197,16 @@ export class InkPass {
     return this.target;
   }
 
-  private material(kind: Kind, side: Side): ShaderMaterial {
-    const key = kind * 4 + side;
+  /**
+   * What `object` is drawn into the hidden picture with. One for each kind of
+   * thing the renderer writes a different shader for, and never one between two:
+   * going from one kind to the other it would look the shader up again, by the
+   * number of lamps lit among the rest, and make a new one in play at dusk.
+   */
+  private material(object: Object3D, geometry: BufferGeometry, side: Side): ShaderMaterial {
+    const { instanceColor, _colorsTexture } = object as { instanceColor?: unknown; _colorsTexture?: unknown };
+    const morphs = geometry.morphAttributes.position?.length ?? 0;
+    const key = kindOf(object) + side * 4 + (instanceColor ? 16 : 0) + (_colorsTexture ? 32 : 0) + (geometry.attributes['normal'] ? 64 : 0) + (geometry.morphAttributes.normal ? 128 : 0) + morphs * 256;
     let material = this.hidden.get(key);
     if (!material) this.hidden.set(key, (material = hiddenMaterial(side)));
     return material;
