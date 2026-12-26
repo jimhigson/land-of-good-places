@@ -985,7 +985,7 @@ export class Game {
     const bookOpener = {
       open: (bookId: string) => this.bookReader.openBook(bookId),
       isOpen: () => this.bookReader.isOpen,
-      owlBook: (book: LibraryBook) => this.bookReader.owlBook(book),
+      owlBook: (book: LibraryBook) => this.bookReader.owlBook(book, this.engine.scene, () => this.camera.camera),
     };
     this.cuteODex.setBookReader(bookOpener);
     this.world.library.attachBookReader(bookOpener);

@@ -85,7 +85,7 @@ export class StoryBook implements OpenBookInHand {
 
   /** The camera is wanted at the pages: she is reading one of those it looks at, and its picture is there. */
   get wantsLook(): boolean {
-    return this.showing && this.book?.ready === true && closeAtLine(this.pages, this.line);
+    return this.showing && closeAtLine(this.pages, this.line);
   }
 
   /** The book itself, for the checks. */
@@ -104,7 +104,8 @@ export class StoryBook implements OpenBookInHand {
     if (!book) return;
     this.line = story.phase === 'reading' ? this.owl.scriptLine : -1;
     book.update(dt, this.line);
-    if (this.owl.perched && !this.hands.visible) this.takeUp(book);
+    // Hung in her hands only then: until it is ready it is nowhere, and drawing it would cost a hitch.
+    if (this.owl.perched && book.ready && !this.hands.visible) this.takeUp(book);
   }
 
   /** Out of her hands: the story is over, or she who was listening has gone. */

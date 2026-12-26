@@ -1,4 +1,4 @@
-import type { Mesh, PerspectiveCamera, WebGLRenderer } from 'three';
+import type { Camera, Mesh, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { bookById, type LibraryBook } from '../books';
 import type { BookReader, BookReaderOptions, ReaderFraming } from './BookReader';
 import type * as BookReaderModule from './BookReader';
@@ -146,9 +146,9 @@ export class LazyBookReader {
   }
 
   /** `book`, for the owl to hold open and turn the pages of — once the reader, whose painting it is, is in. */
-  async owlBook(book: LibraryBook): Promise<OwlBook> {
+  async owlBook(book: LibraryBook, scene: Scene, camera: () => Camera): Promise<OwlBook> {
     const [{ OwlBook }, reader] = await Promise.all([OWL_BOOK.load(), this.load()]);
-    return new OwlBook(this.options.renderer, book, () => reader.warmStep());
+    return new OwlBook(this.options.renderer, book, () => reader.warmStep(), scene, camera);
   }
 
   close(): void {

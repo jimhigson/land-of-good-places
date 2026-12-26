@@ -1,5 +1,6 @@
-import { BufferGeometry, Group, Mesh, PlaneGeometry, type BufferAttribute, type MeshToonMaterial, type Texture, type WebGLRenderer } from 'three';
+import { BufferGeometry, Group, Mesh, PlaneGeometry, type BufferAttribute, type MeshToonMaterial, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { bakeModel, bakedBodyMaterial } from '../../../art/style/bake';
+import { ViewWarmup } from '../../../core/viewWarmup';
 import { PALETTE } from '../../../core/palette';
 import { gameStore } from '../../../state';
 import type { LibraryBook } from '../books';
@@ -29,7 +30,9 @@ import { createReaderCover, READER_BLOCK_THICKNESS, READER_PAGE_HEIGHT, READER_P
  */
 
 /** Seconds between one page painted and the next. */
-const PAINT_EVERY = 0.35;
+const PAINT_EVERY = 0.25;
+/** Milliseconds a frame the finished book's shaders and pictures may take to be made ready. */
+const WARM_BUDGET_MS = 2;
 /** The least its words are painted at, canvas pixels: the TEXT RULE's floor on a phone held upright with the camera close on the pages. */
 const MIN_FONT_PX = 78;
 /** The story corner is dim, and the pages are what she came to see: they take this many times the light
@@ -55,10 +58,22 @@ export class OwlBook {
   private paintIn = 0;
   private painted = 0;
   private disposed = false;
+  private drawing = false;
+  private drawn = false;
+  private readonly renderer: WebGLRenderer;
+  private readonly warmup: ViewWarmup;
+  private readonly scene: Scene;
+  private readonly camera: () => Camera;
+  private inked = false;
+  private inkReady = false;
   private readonly book: LibraryBook;
   private readonly warm: () => boolean;
 
-  constructor(renderer: WebGLRenderer, book: LibraryBook, warm: () => boolean) {
+  constructor(renderer: WebGLRenderer, book: LibraryBook, warm: () => boolean, scene: Scene, camera: () => Camera) {
+    this.renderer = renderer;
+    this.warmup = new ViewWarmup(renderer);
+    this.scene = scene;
+    this.camera = camera;
     this.book = book;
     this.warm = warm;
     this.artist = new PageArtist(renderer);
@@ -114,9 +129,9 @@ export class OwlBook {
     return this.turn !== null;
   }
 
-  /** Every page has its picture. */
+  /** Every page has its picture, and the book can be drawn without a hitch. */
   get ready(): boolean {
-    return this.painted >= this.textures.length;
+    return this.inkReady;
   }
 
   /** One frame, the owl on line `line` of the reading (−1: not begun). */
@@ -153,11 +168,32 @@ export class OwlBook {
       this.warming = this.warm();
       return;
     }
-    if (this.ready) return;
-    this.paintIn -= dt;
-    if (this.paintIn > 0) return;
-    this.paintIn = PAINT_EVERY;
+    if (this.inkReady) return;
+    // Its shaders are made side by side by the GPU: nothing is drawn with one until they are done.
+    if (this.painted === 0 && !this.drawing && this.renderer.info.programs?.some((program) => !(program as unknown as { isReady(): boolean }).isReady())) return;
+    if (this.painted >= this.textures.length) {
+      // Last, the book itself, lit as the room is: made ready out of sight, so it can be taken up in one frame.
+      if (!this.inked) {
+        this.warmup.begin();
+        this.warmup.addRoots([this.root], this.scene, this.camera());
+        this.inked = true;
+      } else if (this.warmup.step(WARM_BUDGET_MS)) this.inkReady = true;
+      return;
+    }
     const look = readerLookFromPlayer(gameStore.get());
+    if (!this.drawn) {
+      // The picture first, and its page when the GPU has finished it.
+      this.paintIn -= dt;
+      if (this.drawing || this.paintIn > 0) return;
+      this.drawing = true;
+      this.artist.prepare(this.book, this.painted, look).catch(() => undefined).then(() => {
+        this.drawing = false;
+        this.drawn = true;
+      });
+      return;
+    }
+    this.drawn = false;
+    this.paintIn = PAINT_EVERY;
     this.textures[this.painted] = this.artist.paint({ book: this.book, faceIndex: this.painted, look, minFontPx: MIN_FONT_PX }).texture;
     this.painted += 1;
     this.show();
