@@ -70,6 +70,7 @@ import {
   ENTRANCE_GATE_HALF_WIDTH as GATE_HALF_WIDTH,
 } from './layout';
 import { buildGateArch } from './gateArch';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * **The ride to the park — the twenty seconds before the gate.**
@@ -1227,7 +1228,7 @@ export class BusJourney {
     position.needsUpdate = true;
     geometry.computeVertexNormals();
 
-    const ground = new Mesh(geometry, toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass));
+    const ground = new Mesh(geometry, withoutInk(toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass), 'ground'));
     ground.name = 'journey-ground';
     ground.receiveShadow = true;
     this.lane.add(ground);

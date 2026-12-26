@@ -35,6 +35,7 @@ import {
   TRACK_GAUGE,
   type RailwayTrackPart,
 } from './trackDimensions';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * The park railway's track: two rails on wooden sleepers, bedded in a raised
@@ -336,7 +337,7 @@ export function buildTrack(route: TrainRoute): Track {
   const iron = new Color(ART.castleIron);
 
   // One material of each, shared by every section.
-  const bedMaterial = new MeshStandardMaterial({ map: ballastTexture(), color: 0xffffff, roughness: 1, metalness: 0 });
+  const bedMaterial = withoutInk(new MeshStandardMaterial({ map: ballastTexture(), color: 0xffffff, roughness: 1, metalness: 0 }), 'ground');
   const railMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const sleeperMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const stoneMaterial = toonMaterial(0xffffff);

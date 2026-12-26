@@ -3,7 +3,7 @@ import {
   SrcAlphaFactor, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, ZeroFactor, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_LOOKS, INK_WEIGHTS, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, type InkLook, type InkWeight } from './inkLook';
+import { INK_LOOKS, INK_WEIGHTS, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, noInkOf, type InkLook, type InkWeight } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -142,7 +142,7 @@ export class InkPass {
       }
       object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
-      const inked = (material as { isMeshToonMaterial?: boolean }).isMeshToonMaterial === true;
+      const inked = noInkOf(material) === null;
       const draw = this.material(kind, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;

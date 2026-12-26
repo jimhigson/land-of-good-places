@@ -16,6 +16,7 @@ import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
 import { bendOntoSphere } from '../../world/geo/warp';
 import { segmentAlongGround } from '../../world/geo/segmentAlongGround';
 import type { Physics } from '../../physics/Physics';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * Dresses the `waterFight` anchor plot — the doorway into the garden.
@@ -122,8 +123,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   plots.setPlaceholderVisible('waterFight', false);
 
   const materials = {
-    grass: softMaterial(PALETTE.grassLight, 0.8),
-    water: softMaterial(PALETTE.waterTop, 0.26),
+    grass: withoutInk(softMaterial(PALETTE.grassLight, 0.8), 'ground'),
+    water: withoutInk(softMaterial(PALETTE.waterTop, 0.26), 'water'),
     hedge: toonMaterial(PALETTE.leafMid),
     hedgeLight: toonMaterial(PALETTE.leafLight),
     pipe: toonMaterial(PALETTE.markerMint),

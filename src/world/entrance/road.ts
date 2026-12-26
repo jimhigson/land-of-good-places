@@ -2,6 +2,7 @@ import type { BufferAttribute, BufferGeometry } from 'three';
 import { toonMaterial } from '../../art/style/materials';
 import { roadTexture, type RoadTone } from '../../core/textures';
 import { CAT_BUS_WIDTH } from './catBus';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * **The road the cat bus arrives on — one road, in two scenes.**
@@ -96,7 +97,7 @@ export const ROAD_TILE_METRES = ROAD_HALF_WIDTH * 2;
  * out.
  */
 export function roadMaterial(tone: RoadTone = 'sand'): ReturnType<typeof toonMaterial> {
-  return toonMaterial(0xffffff, { map: roadTexture(tone) });
+  return withoutInk(toonMaterial(0xffffff, { map: roadTexture(tone) }), 'ground');
 }
 
 export interface RoadUvOptions {
