@@ -1784,8 +1784,6 @@ function buildArch(
     // Stand it across the track, the same way the old beam was turned.
     arc.rotation.y = yaw + Math.PI / 2;
     arc.name = `railRace:finish-rainbow-${i}`;
-    // It is enormous and mostly sky; per-instance culling is not worth it.
-    arc.frustumCulled = false;
     group.add(arc);
     // Outlined like everything else solid in the park — the storybook ink line
     // is what stops six bright bands reading as a gradient rather than as six
@@ -1871,7 +1869,6 @@ function buildArch(
       // so it is Jim's call rather than this ticket's.
       leg.rotation.y = (i % 2) * (Math.PI / 8);
       leg.name = `railRace:finish-rainbow-leg-${i}-${side < 0 ? 'inner' : 'outer'}`;
-      leg.frustumCulled = false;
       group.add(leg);
       addOutline(leg, LEG_OUTLINE);
     }
