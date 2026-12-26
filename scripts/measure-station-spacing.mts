@@ -3,11 +3,15 @@
  * put them on the same loop.
  *
  * node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-station-spacing.mts
+ *
+ * `LGP_SOLVE=1 LGP_SEED=3` in front solves that seed's plan afresh and measures it.
  */
+import { loadPhysics } from '../src/physics/rapier.ts';
 import { TRAIN_PLAN, type PlannedStation } from '../src/world/train/plan.ts';
 import { stationSpread } from '../src/world/train/clearance.ts';
 import { planStations } from '../procgen/world/train/stations.ts';
 
+await loadPhysics();
 const { route, stations } = TRAIN_PLAN;
 const say = (what: string, them: readonly PlannedStation[]): void => {
   console.log(`${what}: ${them.map((s) => `${s.name} ${s.distance.toFixed(1)} m along, stand (${s.standX.toFixed(1)}, ${s.standZ.toFixed(1)})`).join('; ')}`);
