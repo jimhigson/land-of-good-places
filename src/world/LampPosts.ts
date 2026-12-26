@@ -6,7 +6,7 @@ import { BulbGlow } from './bulbGlow';
 import { LINES_DRAWN } from '../core/inkLook';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight } from './terrain';
+import { placeOnSphere, upAt, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -179,6 +179,9 @@ export class LampPosts implements GameSystem {
     return this.lampPositions;
   }
 
+  /** The middle of every lantern: where its light comes from. */
+  readonly lanterns: Vector3[] = [];
+
   private readonly flare: BulbGlow;
   private readonly groundGlow: Group;
   private readonly groundGlowMaterial: MeshBasicMaterial;
@@ -249,6 +252,7 @@ export class LampPosts implements GameSystem {
       'outline',
     );
 
+    for (const foot of this.lampPositions) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(housingY).add(foot));
     const lamps = this.lampPositions.map((foot) => {
       placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
       return new Matrix4().compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
@@ -445,7 +449,7 @@ export const LAMP_RADIUS = 0.22;
 /** A lamp's parts, foot to finial: the base, the shaft, the lantern's housing and its cap, and the ball on top. */
 const BASE_HEIGHT = 0.28;
 const SHAFT_LENGTH = 2.35;
-const HOUSING_HEIGHT = 0.55;
+export const HOUSING_HEIGHT = 0.55;
 const CAP_HEIGHT = 0.34;
 const FINIAL_RADIUS = 0.09;
 const FINIAL_Y = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT + FINIAL_RADIUS;
