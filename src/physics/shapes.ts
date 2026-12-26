@@ -664,7 +664,8 @@ export class RouteShapes {
       const j = from + (e[edgeFrom + k * 2 + 1] ?? 0) * 3;
       const hi = v[i + 2] ?? 0;
       const hj = v[j + 2] ?? 0;
-      for (const level of [low, high]) {
+      for (let end = 0; end < 2; end += 1) {
+        const level = end === 0 ? low : high;
         if ((hi - level) * (hj - level) >= 0) continue;
         const t = (level - hi) / (hj - hi);
         pts[n * 2] = (v[i] ?? 0) + ((v[j] ?? 0) - (v[i] ?? 0)) * t;
@@ -699,7 +700,8 @@ export class RouteShapes {
     if (!cut) {
       if (bySpan.size >= CUTS_KEPT) bySpan.clear();
       const n = this.bandOutline(p, bucket * step, bucket * step + span);
-      cut = Float32Array.from(this.outline.subarray(0, n * 2));
+      cut = new Float32Array(n * 2);
+      for (let i = 0; i < n * 2; i += 1) cut[i] = this.outline[i] ?? 0;
       bySpan.set(key, cut);
     }
     return cut;
