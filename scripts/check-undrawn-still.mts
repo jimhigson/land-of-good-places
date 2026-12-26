@@ -410,6 +410,12 @@ const rooms: Room[] = [
     crowdLives: false,
   },
   {
+    name: 'planetarium',
+    enter: () => world.planetarium.requestEnter(),
+    leave: () => (world.planetarium as unknown as { standOutside(facing: number): void }).standOutside(0),
+    crowdLives: false,
+  },
+  {
     name: 'reptile house',
     enter: () => world.reptileHouse.requestEnter(),
     leave: () => (world.reptileHouse as unknown as { leaveToOutside(): void }).leaveToOutside(),
