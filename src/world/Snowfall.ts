@@ -231,6 +231,9 @@ export function middleOfView(camera: Camera, target: Vector3): Vector3 {
 export class Snowfall {
   readonly group = new Group();
 
+  /** How much snow is falling now, 0..1. */
+  falling = 0;
+
   private readonly bigUniforms = { uAlong: { value: -1 }, uOwn: { value: 0 }, uAmount: { value: 1 }, uLight: { value: 1 } };
   private readonly bigQuad = new PlaneGeometry(1, 1);
   private readonly bigMaterial: ShaderMaterial;
@@ -301,7 +304,8 @@ export class Snowfall {
 
   /** `night` and `space` are the sky's own, 0..1 (`DayNight`). */
   update(elapsed: number, night: number, space: number): void {
-    const amount = 0.92 * (1 - Math.min(1, space * 2.5));
+    this.falling = 1 - Math.min(1, space * 2.5);
+    const amount = 0.92 * this.falling;
     this.group.visible = amount > 0.01;
     if (!this.group.visible) return;
     this.uniforms.uTime.value = elapsed;
