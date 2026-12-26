@@ -26,7 +26,7 @@ stool_yellow = disc(0.44, STOOL_H - 0.01, STOOL_H + 0.05, 18)
 
 # ---- the room: an oven with a fire in it, a window, a shelf of jars, a rug, a lamp
 _mouth = stood(extrude2d(arched(0.5, 0.95, -1, 10), 0.3, 2)) | move(0, 0, 0.45)
-oven_plaster = revolve([(0, 0), (1.1, 0), (1.1, 0.35), (1.02, 0.9), (0.75, 1.5), (0.4, 1.75), (0.4, 3.6), (0, 3.6)], segs=18) | cut(_mouth)
+oven_plaster = revolve([(0, 0), (1.1, 0), (1.1, 0.35), (1.02, 0.9), (0.75, 1.5), (0.4, 1.75), (0.4, 6.4), (0, 6.4)], segs=18) | cut(_mouth)
 oven_stone = union([box(0.2, 0.3, 0.24, at=(0.62 * cos(pi * i / 6), -1.0, 0.9 + 0.62 * sin(pi * i / 6))) for i in range(7)]) | add(disc(1.24, 0, 0.3, 18))
 oven_glow = stood(extrude2d(arched(0.5, 0.95, 0, 10), 0.3, 0.36)) | move(0, 0, 0.45)
 oven_orange = union([cone(0.16, 0, 0.5, segs=5) | move(-0.2, -0.55, 0.42), cone(0.2, 0, 0.66, segs=5) | move(0.04, -0.6, 0.42), cone(0.13, 0, 0.42, segs=5) | move(0.27, -0.52, 0.42)])
@@ -43,7 +43,7 @@ shelf_yellow = jar(0.04, 0.17, 0.48)
 rug_pink = disc(2.75, 0, 0.03, 32)
 rug_cream = disc(2.45, 0.02, 0.045, 32)
 
-lamp_stem = cyl(0.03, 1.6, segs=6, z0=0.3)
+lamp_stem = cyl(0.03, 6.3, segs=6, z0=0.3)
 lamp_orange = revolve([(0, 0.36), (0.1, 0.36), (0.47, 0.04), (0.52, 0.04), (0.14, 0.42), (0, 0.42)], segs=16)
 lamp_glow = sphere(0.17, segs=10, rings=6) | move(0, 0, 0.12)
 
@@ -80,7 +80,7 @@ roast_meat = union([lump(0.27, 1.1, 0.86, 0.75) | move(0, 0, 0.23), lump(0.13, 1
 roast_cream = union([cyl(0.035, 0.22, segs=6, z0=0) | rot(0, 90, 0) | move(0.34, y, 0.2) for y in [-0.16, 0.16]] + [sphere(0.055, segs=6, rings=4) | move(0.56, y, 0.2) for y in [-0.16, 0.16]])
 
 noodles_mint = bowl(0.36, 0.24)
-noodles_yellow = union([torus(0.18, 0.06, segs=12, tube_segs=6) | rot(12, 0, 0) | move(0, 0, 0.23), torus(0.12, 0.06, segs=10, tube_segs=6) | rot(-14, 8, 0) | move(0.02, 0, 0.3), disc(0.28, 0.13, 0.22, 14)])
+noodles_yellow = union([torus(0.18, 0.06, segs=12, rings=6) | rot(12, 0, 0) | move(0, 0, 0.23), torus(0.12, 0.06, segs=10, rings=6) | rot(-14, 8, 0) | move(0.02, 0, 0.3), disc(0.28, 0.13, 0.22, 14)])
 noodles_meat = union([sphere(0.085, segs=8, rings=5) | move(x, y, 0.36) for (x, y) in [(-0.09, -0.07), (0.1, -0.04), (0, 0.1)]])
 
 berries_pink = bowl(0.3, 0.22)
@@ -104,7 +104,7 @@ sundae_red = sphere(0.06, segs=8, rings=5) | move(0.02, 0, 0.57)
 
 # ---- the biscuit he had hidden, in the two halves it snaps into
 _crack = [(0, -0.4), (0.05, -0.18), (-0.05, -0.04), (0.05, 0.1), (-0.03, 0.22), (0, 0.4)]
-_right = extrude2d([(0.5, -0.4), (0.5, 0.4)] + [_crack[5 - i] for i in range(6)], -1, 1)
+_right = extrude2d([(0.5, -0.4), (0.5, 0.4), (0, 0.4), (-0.03, 0.22), (0.05, 0.1), (-0.05, -0.04), (0.05, -0.18), (0, -0.4)], -1, 1)
 _left = extrude2d(_crack + [(-0.5, 0.4), (-0.5, -0.4)], -1, 1)
 _biscuit = disc(0.3, 0, 0.08, 20) | bevel(top_rim, 0.025, segs=1)
 _chips = union([disc(0.045, 0.07, 0.1, 6) | move(x, y, 0) for (x, y) in [(0.13, 0.1), (0.2, -0.06), (0.1, -0.17), (-0.12, 0.14), (-0.2, 0), (-0.13, -0.16), (0.09, 0.22)]])
