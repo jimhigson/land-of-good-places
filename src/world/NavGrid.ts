@@ -692,7 +692,7 @@ interface Lay {
   readonly edged: Uint8Array;
   count: number;
   readonly floors: number[];
-  readonly pieces: Int32Array;
+  readonly pieces: number[];
 }
 
 /** A cell's raw floor heights, sorted, while its levels are merged. */
@@ -701,8 +701,6 @@ let _column = new Float64Array(64);
 const _sheet = new Float64Array(16);
 /** No cut yet: {@link NavGrid.layPiece}'s starting point before it asks for one. */
 const _noCut = new Float32Array(0);
-/** Added to a sheet's number to sort it after every solid ({@link NavGrid}'s `beginLay`): over any piece number. */
-const SHEETS_LAST = 1 << 30;
 
 /** How a {@link NavGrid} reads the world, beyond the body it is for. */
 export interface NavGridOptions {
@@ -1643,17 +1641,12 @@ export class NavGrid {
     const floors: number[] = [];
     shapes.forEachFloor(minX, minZ, maxX, maxZ, (f) => floors.push(f));
     const reach = this.body.radius + SAMPLE_REACH;
-    // Solids and closures before sheets, each in order of number: a level a
-    // solid shuts is never cut against the sheets round it. Order changes only
-    // the speed. Sorted as plain integers, a sheet's with a high bit set: a
-    // compare function made 160 MB of nothing over the park's 130,000 pieces.
+    const pieces: number[] = [];
+    shapes.forEachPiece(minX - reach, minZ - reach, maxX + reach, maxZ + reach, (p) => pieces.push(p));
+    // Solids and closures before sheets: a level a solid shuts is never cut
+    // against the sheets round it. Order changes only the speed.
     const kinds = shapes.kind.data;
-    const found: number[] = [];
-    shapes.forEachPiece(minX - reach, minZ - reach, maxX + reach, maxZ + reach, (p) =>
-      found.push(kinds[p] === PIECE_SHEET ? p + SHEETS_LAST : p),
-    );
-    const pieces = Int32Array.from(found).sort();
-    for (let i = 0; i < pieces.length; i += 1) pieces[i] = (pieces[i] ?? 0) & (SHEETS_LAST - 1);
+    pieces.sort((a, b) => (kinds[a] === PIECE_SHEET ? 1 : 0) - (kinds[b] === PIECE_SHEET ? 1 : 0) || a - b);
     return {
       fromX,
       fromZ,
