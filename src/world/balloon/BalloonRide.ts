@@ -588,6 +588,8 @@ export class BalloonRide implements GameSystem {
       this.standHerIn();
       const look = this.rideView.update(dt, elapsed);
       this.views.update(dt, flying, this.rideView, look);
+      // Seen from outside there is only her: her name would lie over the burner.
+      if (this.showsHer) this.player?.label.withhold();
     }
     if (flight.phase === 'moored') this.homeHer();
   }

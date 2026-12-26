@@ -61,6 +61,7 @@ const TILTED = 0.21;
 const CLOSE_OFF = 7.4;
 const CLOSE_UP = 3.7;
 const CLOSE_AIM_UP = 2.6;
+const CLOSE_AIM_UP_TALL = 1.5;
 /** What it holds in the frame: this tall, and this wide. */
 const CLOSE_TALL = 5.6;
 const CLOSE_ACROSS = 3.7;
@@ -404,7 +405,8 @@ export class BalloonViews {
     const round = this.close * (CLOSE_ROUND + CLOSE_DRIFT * this.shown);
     const off = this.tmp.copy(this.front).applyAxisAngle(this.up, round);
     camera.position.copy(this.beside).addScaledVector(off, CLOSE_OFF).addScaledVector(this.up, CLOSE_UP);
-    this.aim.copy(this.beside).addScaledVector(this.up, CLOSE_AIM_UP);
+    // Held upright a screen has room to spare under her: lower, so that the buttons go there and not over the burner.
+    this.aim.copy(this.beside).addScaledVector(this.up, this.width < this.height ? CLOSE_AIM_UP_TALL : CLOSE_AIM_UP);
     camera.up.copy(this.up);
     camera.lookAt(this.aim);
     this.lens(CLOSE_TALL, CLOSE_ACROSS, CLOSE_OFF, false);

@@ -104,6 +104,9 @@ export interface ChipAvoids {
   readonly topHeight: number;
 }
 
+/** Left between the chips and the hop button while she rides, CSS px. */
+const HOP_GAP = 18;
+
 /** What the menu's buttons keep to themselves: from the screen's top left to here, CSS px. */
 export interface Corner {
   right: number;
@@ -158,6 +161,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private rowHeight = 0;
   /** Her on-screen rectangle this frame, CSS px — what the chips keep clear of. */
   private readonly her: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** How much of the screen's right side the hop button takes, CSS px (`ScreenControls.hopTakes`): `Game` says. */
+  hopTakes = 0;
   /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
@@ -396,6 +401,9 @@ export class ActionChips implements GameSystem, ManagedLabel {
     } else {
       this.side = null;
     }
+
+    // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
+    if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));
 
     this.root.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     // The rectangle the row occupies — the `translate(-50%, -100%)` above,
