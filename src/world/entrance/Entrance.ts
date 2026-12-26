@@ -4,7 +4,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  type MeshStandardMaterial,
+  type MeshToonMaterial,
   PlaneGeometry,
   Vector3,
 } from 'three';
@@ -838,10 +838,10 @@ function buildGatewayPath(
     name: string,
     fromX: number,
     toX: number,
-    lift: number,
+    lift: number | ((x: number) => number),
     ballastMargin: number,
     layer: DrawnPathLayer,
-    material: MeshStandardMaterial,
+    material: MeshToonMaterial,
   ): Mesh | null => {
     const road = densify(
       entranceRoadInnerEdgeAcross((fromX + toX) / 2, Math.abs(toX - fromX) / 2),
@@ -875,12 +875,16 @@ function buildGatewayPath(
   // reproduced exactly that seam here, 1.53 m² of it against `path-kerb`,
   // measured. Nothing changes on screen; the deleted middle was never visible.
   const centre = ENTRANCE_GATE_X;
+  // From the surface's own edge down to the kerb's, as `addRibbonKerb` lays it.
+  const kerbLift = (x: number): number =>
+    PATH_SURFACE_LIFT -
+    (PATH_SURFACE_LIFT - PATH_KERB_LIFT) * Math.min(1, Math.max(0, (Math.abs(x - centre) - halfWidth) / PATH_KERB_OVERHANG));
   return [
     band(
       'entrance-gateway-path-kerb-left',
       centre - halfWidth - PATH_KERB_OVERHANG,
       centre - halfWidth,
-      PATH_KERB_LIFT,
+      kerbLift,
       PATH_KERB_OVERHANG,
       'kerb',
       pathKerbMaterial(),
@@ -889,7 +893,7 @@ function buildGatewayPath(
       'entrance-gateway-path-kerb-right',
       centre + halfWidth,
       centre + halfWidth + PATH_KERB_OVERHANG,
-      PATH_KERB_LIFT,
+      kerbLift,
       PATH_KERB_OVERHANG,
       'kerb',
       pathKerbMaterial(),

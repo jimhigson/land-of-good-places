@@ -5,7 +5,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   Quaternion,
   TorusGeometry,
   Vector3,
@@ -15,7 +14,7 @@ import {
 import { PALETTE, Rng, TAU } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { starGeometry } from '../style/shapes';
-import { addOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, decal, solid, toonMaterial, GLOW } from '../style/materials';
 import { blob, type AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 
@@ -431,7 +430,7 @@ function sparkleMesh(rng: Rng): InstancedMesh {
   const COUNT = 10;
   const mesh = new InstancedMesh(
     starGeometry(0.05, 0.01),
-    new MeshBasicMaterial({ color: ART.shine, toneMapped: false }),
+    toonMaterial(ART.shine, { glow: GLOW }),
     COUNT,
   );
   const matrix = new Matrix4();

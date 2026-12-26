@@ -9,13 +9,14 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, groundMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { buildWaterGun, waterGunMaterials } from './waterGun';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
 import { bendOntoSphere } from '../../world/geo/warp';
 import { segmentAlongGround } from '../../world/geo/segmentAlongGround';
 import type { Physics } from '../../physics/Physics';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * Dresses the `waterFight` anchor plot — the doorway into the garden.
@@ -122,8 +123,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   plots.setPlaceholderVisible('waterFight', false);
 
   const materials = {
-    grass: softMaterial(PALETTE.grassLight, 0.8),
-    water: softMaterial(PALETTE.waterTop, 0.26),
+    grass: withoutInk(groundMaterial(PALETTE.grassLight), 'ground'),
+    water: withoutInk(groundMaterial(PALETTE.waterTop), 'water'),
     hedge: toonMaterial(PALETTE.leafMid),
     hedgeLight: toonMaterial(PALETTE.leafLight),
     pipe: toonMaterial(PALETTE.markerMint),

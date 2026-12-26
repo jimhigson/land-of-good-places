@@ -1,8 +1,8 @@
-import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, TorusGeometry, Vector3 } from 'three';
+import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
-import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
@@ -11,6 +11,7 @@ import type { Physics } from '../physics/Physics';
 import { LUMP, sphere, withLevels } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
+import { notToon } from '../art/style/notToon';
 
 /**
  * Cute curly cast-iron-style lamp posts, standing just off the paths.
@@ -202,7 +203,7 @@ export class LampPosts implements GameSystem {
     }
     const count = this.lampPositions.length;
 
-    // --- the lamp: its body, its ink outline and its glow --------------------
+    // --- the lamp: its body and its glow -------------------------------------
     //
     // **The whole post is one geometry** — base, shaft, curls, housing, cap
     // and finial, each part laid in the lamp's own frame at its height up the
@@ -213,7 +214,7 @@ export class LampPosts implements GameSystem {
     // the whole park: ten draws whenever any lamp was on the screen, with
     // every lamp drawn — on the Sky Cruiser 113 of 114 off the screen, 82 k
     // triangles a frame (`check:cull-audit`, #946). Now three draws a tile
-    // (body, outline) by day, and a tile off the screen is not drawn.
+    // (its body) by day, and a tile off the screen is not drawn.
     //
     // A part at its height in the lamp's frame is where it stood placed by
     // its own height on the sphere: `placeOnSphere` measures from the foot,
@@ -227,10 +228,6 @@ export class LampPosts implements GameSystem {
     const body = withLevels(near.body, [
       { shape: far.body, below: 110 },
       { shape: tiny.body, below: 32 },
-    ]);
-    const outline = withLevels(near.outline, [
-      { shape: far.outline, below: 110 },
-      { shape: tiny.outline, below: 32 },
     ]);
 
     const lamps = this.lampPositions.map((foot) => {
@@ -250,8 +247,6 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
-    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
-    for (const tile of outlines.tiles) tile.renderOrder = -1;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.
@@ -263,12 +258,12 @@ export class LampPosts implements GameSystem {
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
     // invisible all day rather than a faint disc sitting on the daylit grass. -
-    this.groundGlowMaterial = new MeshBasicMaterial({
+    this.groundGlowMaterial = notToon('light', new MeshBasicMaterial({
       map: glowTexture(PALETTE.fairyWarm),
       transparent: true,
       opacity: 0,
       depthWrite: false,
-    });
+    }));
     // A pool 12.6 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.
@@ -464,8 +459,8 @@ interface LampDetail {
   readonly curl: readonly [tube: number, ring: number] | null;
 }
 
-/** A lamp's body and ink hull in its own frame, and the parts of the body that are solid. */
-function lampParts(detail: LampDetail): { body: BufferGeometry; outline: BufferGeometry; solid: BufferGeometry[] } {
+/** A lamp's body in its own frame, and the parts of the body that are solid. */
+function lampParts(detail: LampDetail): { body: BufferGeometry; solid: BufferGeometry[] } {
   // The shaft's ends are buried in its foot and its housing, so it has none.
   const shaftGeometry = new CylinderGeometry(0.09, 0.13, SHAFT_LENGTH, detail.round, 1, true);
   const housingGeometry = new CylinderGeometry(0.3, 0.34, HOUSING_HEIGHT, 6);
@@ -488,16 +483,7 @@ function lampParts(detail: LampDetail): { body: BufferGeometry; outline: BufferG
       )
     : [];
   const body = merged([base, shaft, ...curls, housing, cap, finial], 'body');
-  // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
-  // rule against outlining every little part.
-  const outline = merged(
-    [
-      painted(upThePost(outlineGeometry(shaftGeometry, 0.018), shaftY), inkTint(PALETTE.stonePinkDark)),
-      painted(upThePost(outlineGeometry(housingGeometry, 0.018), housingY), inkTint(PALETTE.stonePinkLight)),
-    ],
-    'outline',
-  );
-  return { body, outline, solid: [base, shaft, housing, cap, finial] };
+  return { body, solid: [base, shaft, housing, cap, finial] };
 }
 
 /** A copy of `geometry` turned by `turn`, then lifted `y` up the post: one of a lamp's parts in the lamp's own frame. */

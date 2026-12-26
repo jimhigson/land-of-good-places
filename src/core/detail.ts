@@ -244,6 +244,23 @@ export function sphere(radius: number, shape: RoundShape): SphereGeometry {
 }
 
 /**
+ * **A bulb on a string of lights.** 20 triangles is enough for the bulb, but the
+ * drawn line round it then reads as a pentagon: beside her it is a circle, 80,
+ * and 20 once it is 10 pixels across. Under a pixel across it is not drawn.
+ */
+export function bulb(radius: number): BufferGeometry {
+  return withLevels(
+    sphere(radius, BALL_LEAST),
+    [
+      { shape: sphere(radius, { sides: 8, rings: 4 }), below: 10 },
+      { shape: sphere(radius, LUMP), below: 5 },
+      { shape: null, below: 0.6 },
+    ],
+    2,
+  );
+}
+
+/**
  * The nearest anything her own size is ever seen, pixels a metre: the character
  * creator, where her head is about 540 pixels across. Everything a `blob` makes
  * is a creature or a thing she holds, so it is what they are all sized for.

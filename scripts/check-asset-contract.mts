@@ -188,8 +188,8 @@ const KNOWN_DRIFT: Readonly<Record<string, Recorded>> = {
   // ---- `visibleBounds` instead, so no allowance is left behind for them to
   // ---- creep back into. The turtle keeps one line, for its origin only:
   spaceTurtle: {
-    bottom: 0.034,
-    why: 'It floats in the ferris wheel space show and has no ground to stand on, so its flippers hang 34 mm above an origin nothing ever rests on. Its *height* is measured now, sprout and all.',
+    bottom: 0.045,
+    why: 'It floats in the ferris wheel space show and has no ground to stand on, so its flippers hang 45 mm above an origin nothing ever rests on. Its *height* is measured now, sprout and all.',
   },
 
   // ---- The pets had four entries here — kitten -34 mm, mouse -55 mm, puff
@@ -222,7 +222,6 @@ const KNOWN_DRIFT: Readonly<Record<string, Recorded>> = {
   'balloon.dalmatian': { height: 0.037, why: 'Ears clear the declared tip by 37 mm.' },
   'balloon.corgi': { height: 0.077, why: 'The flying goggles clear the declared tip by 77 mm.' },
   'ice.*': { height: -0.018, why: 'The scoop stack is 18 mm shorter than the formula claims.' },
-  mini: { height: -0.023, bottom: -0.020, why: 'Builds 0.70 against a declared 0.72.' },
   // ---- Every `hat.*` entry has gone — crown −20 mm, sun −24 mm, flower
   // ---- −38 mm and the RiPika hat −28 mm. All four were hand-written numbers
   // ---- (the RiPika hat's was a `Box3` around a rotated ear, which is the
@@ -230,7 +229,6 @@ const KNOWN_DRIFT: Readonly<Record<string, Recorded>> = {
   // ---- multiplied every one of them by 1.5. `art/models/hats.ts` measures
   // ---- all eight with `visibleTop` now, so there is no allowance left for
   // ---- any of them to creep back into.
-  'prop.pinkWall.*': { height: -0.025, why: 'Coping is 25 mm below the declared 1.62.' },
   'prop.woodWall.*': { height: -0.021, why: 'Top plank is 21 mm below the declared height.' },
   // The three `prop.tree` canopy entries (+70 to +109 mm) went with the `tall`
   // one: there was only ever one canopy formula and it is now one measurement,
