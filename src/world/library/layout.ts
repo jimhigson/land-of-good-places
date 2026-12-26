@@ -41,6 +41,7 @@
  */
 import { BUILT_SOLID_MARGIN, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS, SPUR_PAVED_REACH } from '../../core/constants';
 import { LIBRARY_EXTERIOR_PLAN, LIBRARY_SHELF_FOOTPRINT } from '../../art/models/libraryKit';
+import { DISPLAY_BOOK_REACH } from '../../art/models/displayBookPlan';
 import type { BookKind } from './bookKinds';
 
 export { LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z };
@@ -594,11 +595,10 @@ export const LIBRARY_CAT_STAND: StandSpot = { what: 'beside the library cat', x:
  * for ({@link ReadableSlot.kind}), so a check can hold every book to a slot of
  * its own kind, whichever list grows.
  *
- * **Only the two bottom shelves**: the drawn shelf's third board stands above
- * `KID_REACH_HEIGHT` (#715's contract: "only rows 1-2 are under it"), and a
- * readable book a child cannot reach is a gap she can see and never fill.
- * `furnish.ts` measures each slot's shelf off the model and throws if one is
- * out of reach, so a taller glb cannot move a book out of her hand either.
+ * **All on the second board**: a book is taller than the space between two
+ * boards, so it stands in front of the row above its own as well, high enough
+ * to be seen over whatever is on the floor; and its foot is within her reach
+ * (`KID_REACH_HEIGHT`), which `furnish.ts` measures off the model.
  */
 export interface ReadableSlot {
   readonly index: number;
@@ -610,6 +610,9 @@ export interface ReadableSlot {
   readonly stand: StandSpot;
 }
 
+/** How far a readable book and its stand reach out past its case's front: it leans on the boards' front edge. */
+export const LIBRARY_BOOK_PROUD = DISPLAY_BOOK_REACH - LIBRARY_SHELF_FOOTPRINT.boardInset;
+
 function slotStand(bookcase: string, along: number, index: number, kind: BookKind, ofKind: number): StandSpot {
   const spec = LIBRARY_BOOKCASES.find((candidate) => candidate.id === bookcase);
   if (!spec) throw new Error(`library layout: readable slot ${index} names no bookcase '${bookcase}'`);
@@ -620,7 +623,7 @@ function slotStand(bookcase: string, along: number, index: number, kind: BookKin
   const outZ = Math.cos(yaw);
   const rightX = -outZ;
   const rightZ = outX;
-  const out = bookcaseFrontOut(spec) + LIBRARY_CASE_STAND_OUT;
+  const out = bookcaseFrontOut(spec) + LIBRARY_BOOK_PROUD + LIBRARY_CASE_STAND_OUT;
   return {
     what: kind === 'picture' ? `readable book ${index + 1}'s stand (${bookcase})` : `big reader ${ofKind + 1}'s stand (${bookcase})`,
     x: spec.at.x + outX * out - rightX * along,
@@ -629,43 +632,42 @@ function slotStand(bookcase: string, along: number, index: number, kind: BookKin
   };
 }
 
-/** The picture books' twelve, spread round the room, in `books.ts`'s order. */
+/**
+ * The picture books' twelve, in `books.ts`'s order, one to a case. Every one
+ * faces the open floor on a wall case or on the front row of stacks, never an
+ * aisle between two: each is a big cover to be seen from across the room, and
+ * the stack in front of an aisle hides whatever faces it.
+ */
 const PICTURE_SHELF: readonly (readonly [string, number, number])[] = [
   ['north-2', 1, 0.6],
-  ['north-3', 0, -0.8],
+  ['north-3', 1, -0.6],
   ['north-6', 1, 0.6],
-  ['north-8', 0, -0.6],
+  ['north-7', 1, 1],
   ['west-1', 1, 0.5],
-  ['west-3', 0, -0.5],
-  ['west-5', 1, 0.6],
-  ['stack-3-1', 0, 0.6],
-  ['stack-3-3', 1, -0.6],
-  ['stack-3-4', 0, 0.4],
-  ['stack-2-2', 1, 0.5],
-  ['stack-1-5', 0, -0.5],
+  ['west-3', 1, 0.5],
+  ['north-4', 1, -1.2],
+  ['stack-3-1', 1, 0],
+  ['stack-3-2', 1, 0],
+  ['stack-3-4', 1, 0],
+  ['stack-3-3', 1, 0],
+  ['stack-3-5', 1, 0],
 ];
 
 /**
  * **The big readers' shelf** (track D of #714): the chapter books, in
- * `chapterBooks/index.ts`'s shelf order, together on one tall case —
- * `west-4`, the west wall's south-middle case, at the end of the entrance
- * hall's aisle and under `sconce-west-2`'s pool of light. Chosen because it is
- * the quiet end of the room: nothing else she can press stands near it, no
- * child's walk (Steps 7–8: the cushions, Juno's, Lark's and Fenn's routes)
- * passes it, and it is four metres south of the secret shelf (`west-2`) and of
- * the gap the den's doorway is cut through (Step 11), with `west-3` between.
- *
- * Read left to right as she faces the case, zig-zagging between the two shelves
- * she can reach (1, then 0) so each book has its own `along`, 0.6 m from the
- * next, and therefore its own stand spot.
+ * `chapterBooks/index.ts`'s shelf order, three to a case on the west wall's two
+ * southern cases, at the end of the entrance hall's aisle and under
+ * `sconce-west-2`'s pool of light. Chosen because it is the quiet end of the
+ * room: nothing else she can press stands near it, no child's walk passes it,
+ * and it is away from the secret shelf (`west-2`), with `west-3` between.
  */
 const BIG_READERS_SHELF: readonly (readonly [string, number, number])[] = [
-  ['west-4', 1, -1.5],
-  ['west-4', 0, -0.9],
-  ['west-4', 1, -0.3],
-  ['west-4', 0, 0.3],
-  ['west-4', 1, 0.9],
-  ['west-4', 0, 1.5],
+  ['west-4', 1, -1.2],
+  ['west-4', 1, 0],
+  ['west-4', 1, 1.2],
+  ['west-5', 1, -1.2],
+  ['west-5', 1, 0],
+  ['west-5', 1, 1.2],
 ];
 
 export const LIBRARY_READABLE_SLOTS: readonly ReadableSlot[] = [

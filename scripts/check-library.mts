@@ -277,7 +277,10 @@ import { bandCrossed } from '../src/world/tapSpacing.ts';
 import { SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
-import { bookcaseCentre, READABLE_LEAN, READABLE_PROUD } from '../src/world/library/furnish.ts';
+import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
+import { COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
+import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH } from '../src/art/models/displayBookPlan.ts';
+import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
 import { Selection } from '../src/world/Selection.ts';
 import { InteractRouter } from '../src/world/InteractRouter.ts';
@@ -419,6 +422,7 @@ const MUTATIONS = [
   '',
   'faces-upside-down',
   'shift-books',
+  'read-stays-bright',
   'card-twice',
   'block-route',
   'block-cushion',
@@ -844,6 +848,12 @@ function drawnBoxes(): DrawnBox[] {
       const centre = turned(piece, chair.centreX, chair.centreZ);
       boxes.push({ what: piece.id, x: centre.x, z: centre.z, facing: piece.facing, halfLength: chair.width / 2, halfDepth: chair.depth / 2, top: chair.seat, overall: chair.height });
     }
+  }
+  for (const solid of library.footprints) {
+    if (!BOOKS.some((book) => solid.what === shelfBookSolid(book.id))) continue;
+    const [a, b, c] = solid.points as [LocalPoint, LocalPoint, LocalPoint];
+    const facing = LIBRARY_BOOKCASES.find((spec) => spec.id === LIBRARY_READABLE_SLOTS[BOOKS.findIndex((book) => solid.what === shelfBookSolid(book.id))]!.bookcase)!.facing;
+    boxes.push({ what: solid.what, x: (a.x + c.x) / 2, z: (a.z + c.z) / 2, facing, halfLength: Math.hypot(b.x - a.x, b.z - a.z) / 2, halfDepth: Math.hypot(c.x - b.x, c.z - b.z) / 2, top: solid.top as number });
   }
   return boxes;
 }
@@ -2446,7 +2456,8 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   );
 
   // Each in its slot: inside its case's drawn box, at its place along the
-  // shelf, its base on its board, under the board above, in its cover's paint.
+  // shelf, its base on its board, standing out past the
+  // front no further than its own solid, big, in its cover's paint.
   const boxes = new Map(drawnBoxes().map((box) => [box.what, box]));
   const vertex = new Vector3();
   const at = new Vector3();
@@ -2463,7 +2474,6 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     }
     const size = libraryBookcaseSize(spec.kind);
     const shelfTop = size.shelfTops[slot.shelf] ?? Number.NaN;
-    const boardAbove = shelfTop + (size.shelfClear[slot.shelf] ?? Number.NaN);
     mesh.getWorldPosition(at);
     const lx = at.x - OX;
     const lz = at.z - OZ;
@@ -2484,8 +2494,19 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
       out = Math.max(out, outsideBox(box, vertex.x - OX, vertex.z - OZ));
     }
     if (out > worstOut.by) worstOut = { what: book.id, by: out };
-    const painted = (mesh.material as MeshToonMaterial).color.equals(new Color(PALETTE[book.cover]));
-    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base - shelfTop) <= 0.02 && top < boardAbove && out <= 1e-6 && painted;
+    const colours = mesh.geometry.getAttribute('color') as BufferAttribute;
+    const cover = new Color(PALETTE[book.cover]);
+    const painted = Array.from({ length: colours.count }, (_, i) => new Color().fromBufferAttribute(colours, i)).some((colour) => Math.abs(colour.r - cover.r) + Math.abs(colour.g - cover.g) + Math.abs(colour.b - cover.b) < 1e-4);
+    const solid = library.footprints.find((candidate) => candidate.what === shelfBookSolid(book.id));
+    let bare = -Infinity;
+    if (solid) {
+      for (let i = 0; i < position.count; i += 1) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        const spot = { x: vertex.x - OX, z: vertex.z - OZ };
+        if (outsideBox(box, spot.x, spot.z) > 1e-6) bare = Math.max(bare, -depthInSolid(solid, spot));
+      }
+    }
+    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base - shelfTop) <= 0.02 && top < size.height && top - base > DISPLAY_BOOK_HEIGHT * 0.95 && bare <= 0.01 && solid !== undefined && painted;
     if (ok) {
       placedOk += 1;
       continue;
@@ -2493,20 +2514,17 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     say(
       false,
       `${where} should hold '${book.id}': its mesh stands ${inside < 0 ? `${(-inside).toFixed(3)} m inside` : `${inside.toFixed(3)} m OUTSIDE`} ${slot.bookcase}'s drawn box, ` +
-        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its base at ${base.toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the board above: ${boardAbove.toFixed(3)}); ` +
-        `its furthest drawn point ${out <= 1e-6 ? 'inside' : `${out.toFixed(3)} m PAST`} the case's drawn box; painted ${painted ? 'its cover' : 'NOT its cover'}`,
+        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its base at ${base.toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the case's: ${size.height.toFixed(3)}); ` +
+        `${solid ? `what stands past the case is ${bare.toFixed(3)} m past its own solid` : 'it has NO solid of its own'}; painted ${painted ? 'its cover' : 'NOT its cover'}`,
     );
   }
   say(
     placedOk === BOOKS.length,
-    `${placedOk} of ${BOOKS.length} readable books stand in their own slots: inside their case's drawn box, every drawn point of them (drawn implies solid — ` +
-      'the case\'s capsules cover it), at their slot\'s place along the shelf, the base within 0.02 m of the board, under the board above, in their cover\'s paint',
+    `${placedOk} of ${BOOKS.length} readable books stand in their own slots: backed onto their case, what stands out of it inside their own solid, ` +
+      'at their slot\'s place along the shelf, the base within 0.02 m of the board, under the case\'s top, in their cover\'s paint',
   );
-  const nearest = Math.abs(worstOut.by) <= 1e-6 ? 'flush with it' : worstOut.by < 0 ? `${(-worstOut.by).toFixed(4)} m inside it` : `${worstOut.by.toFixed(4)} m PAST it`;
-  note(
-    `the readable books lean ${READABLE_LEAN} rad and stand up to ${READABLE_PROUD} m proud of their rows, as far as their case's front allows; ` +
-      `the nearest any drawn point of one comes to leaving its case's drawn box: ${nearest} ('${worstOut.what}')`,
-  );
+  note(`the readable books are ${DISPLAY_BOOK_WIDTH} m wide and ${DISPLAY_BOOK_HEIGHT} m tall; the furthest any stands past its case's front: ${worstOut.by.toFixed(3)} m ('${worstOut.what}')`);
+  say(COVER_SHEET_STAMP === coverStamp(), `the covers' pictures were painted from the books as they are now (${String(COVER_SHEET_STAMP)}; now ${coverStamp()}) — if not, run pnpm run sculpt:display-book`);
 
   // The Read zones, with a probe standing in the room the way DOORS stood one.
   const probe = {
@@ -2545,6 +2563,30 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   say(!library.playerIsInside && outside === 0, `outside on the doormat: ${outside} Read zones (inside: ${library.playerIsInside})`);
   library.requestEnter();
   settle();
+
+  // A book read to its end goes grey at once, and only that book; forgotten, it is bright again.
+  {
+    const has = (id: string, colour: Color): boolean => {
+      const colours = named.get(id)![0]!.geometry.getAttribute('color') as BufferAttribute;
+      const each = new Color();
+      for (let i = 0; i < colours.count; i += 1) {
+        each.fromBufferAttribute(colours, i);
+        if (Math.abs(each.r - colour.r) + Math.abs(each.g - colour.g) + Math.abs(each.b - colour.b) < 1e-4) return true;
+      }
+      return false;
+    };
+    const isGrey = (book: (typeof BOOKS)[number]): boolean => has(book.id, readBookGrey(PALETTE[book.cover])) && !has(book.id, new Color(PALETTE[book.cover]));
+    const before = BOOKS.filter(isGrey).map((book) => book.id);
+    const one = BOOKS[1]!;
+    if (!mutating('read-stays-bright')) markBookRead(one);
+    library.update(context);
+    const after = BOOKS.filter(isGrey).map((book) => book.id);
+    say(before.length === 0 && after.join() === one.id, `reading '${one.title}' to its end turned grey: ${after.join(', ') || 'nothing'} (grey before: ${before.join(', ') || 'none'})`);
+    delete (gameStore.get().collection as Record<string, CuteThing>)[bookCollectionId(one.id)];
+    library.update(context);
+    const left = BOOKS.filter(isGrey).map((book) => book.id);
+    say(left.length === 0, `CONTROL: its bookmark taken out, it is bright again (still grey: ${left.join(', ') || 'none'})`);
+  }
 
   // Each zone in its slot, read against the expected pairing.
   let zonesOk = 0;

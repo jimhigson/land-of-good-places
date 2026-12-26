@@ -27,6 +27,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'clawMachine.glb': 560,
   'cruiserCar.glb': 150,
   'cruiserStation.glb': 200,
+  // Nearly all of it the eighteen covers' pictures, bright and read.
+  'displayBook.glb': 200,
   'doorframes.glb': 400,
   'duckbar.glb': 150,
   'fastCar.glb': 150,
