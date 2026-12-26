@@ -1,0 +1,31 @@
+# The ticket booth that stands beside a ride — the authoring source. DRAFT.
+#
+# Sculta is Z-up and exports glTF as (x, z, -y): the window faces -y here, so it
+# faces +Z in the game. Origin at the middle of the booth's foot. Shape only: the
+# game colours the parts, the awning and the sign in the ride's own colours.
+
+W = 1.7                  # width, across the window
+D = 1.3                  # depth, window to back
+TOP = 2.15               # top of the walls
+SILL = 1.0               # window sill: she sees over it
+HEAD = 1.95              # window head
+WIN = 1.2                # window width
+T = 0.08                 # wall thickness
+
+ticket_booth_plinth = box(W + 0.16, D + 0.16, 0.27, z0=-0.15)
+ticket_booth_walls = box(W, D, TOP - 0.10, z0=0.10) | shell(T, open_top=true) | cut(box(WIN, 0.5, HEAD - SILL, at=(0, -D / 2, 0), z0=SILL))
+ticket_booth_ledge = box(WIN + 0.24, 0.34, 0.07, at=(0, -D / 2 - 0.09, 0), z0=SILL - 0.05)
+# A panel in the ride's colour under the window.
+ticket_booth_panel = box(WIN + 0.1, 0.06, 0.6, at=(0, -D / 2 - 0.02, 0), z0=0.24)
+ticket_booth_roof = box(W + 0.12, D + 0.12, 0.1, z0=TOP - 0.02)
+
+# The awning: six sloping strips of cloth, alternately the ride's colour and cream.
+_n = 6
+_aw = W + 0.3
+_strip = _aw / _n
+ticket_booth_awning = union([loft([(TOP + 0.06, [(-_aw / 2 + i * _strip, -D / 2 - 0.02), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.02), (-_aw / 2 + (i + 1) * _strip, -D / 2 + 0.06), (-_aw / 2 + i * _strip, -D / 2 + 0.06)]), (TOP - 0.32, [(-_aw / 2 + i * _strip, -D / 2 - 0.62), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.62), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.54), (-_aw / 2 + i * _strip, -D / 2 - 0.54)])]) for i in [0, 2, 4]])
+ticket_booth_awning_cream = union([loft([(TOP + 0.06, [(-_aw / 2 + i * _strip, -D / 2 - 0.02), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.02), (-_aw / 2 + (i + 1) * _strip, -D / 2 + 0.06), (-_aw / 2 + i * _strip, -D / 2 + 0.06)]), (TOP - 0.32, [(-_aw / 2 + i * _strip, -D / 2 - 0.62), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.62), (-_aw / 2 + (i + 1) * _strip, -D / 2 - 0.54), (-_aw / 2 + i * _strip, -D / 2 - 0.54)])]) for i in [1, 3, 5]])
+
+# The sign, up over the roof: its face is painted by the game (name and icon).
+ticket_booth_sign = box(3.0, 0.12, 1.05, at=(0, -D / 2 + 0.14, 0), z0=TOP + 0.2)
+ticket_booth_sign_posts = union([box(0.09, 0.09, 0.3, at=(sx * 0.6, -D / 2 + 0.14, 0), z0=TOP + 0.02) for sx in [-1, 1]])
