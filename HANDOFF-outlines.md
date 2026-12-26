@@ -25,8 +25,8 @@ Order: scene, lines, **weather**, glass and labels. No second scene draw is need
 - Glass, water and labels are never in the depth. The ferris car's second view overwrites the picture after the main one.
 
 ## Settled by Jim, 26 Dec
-The look is done. Rides have the same black line: `inkMetres` widens it with the lens, and past the reach of a line on foot
-things under 16 px in radius (`INK_SMALLEST`) go without. Roads and gravel stay without a line.
+The look is done. Rides have the same black line: `inkMetres` widens it with the lens, and there
+things under 16 px in radius (`inkSmallest`) go without. Roads and gravel stay without a line.
 
 ## Memory: open, not on a phone
 On this Mac the line's own target costs what it should (8 bytes a pixel). Drawing anything at all into it in the game adds one

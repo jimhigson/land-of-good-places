@@ -1,6 +1,6 @@
 import { Group, Mesh, type Material, type Object3D } from 'three';
 import { addOutline, addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
 import type { ArcadeNodeStyle } from './arcadeStyles';
 
@@ -20,8 +20,8 @@ import type { ArcadeNodeStyle } from './arcadeStyles';
  * with no row has no colour, and a row with no node is a stale table — either
  * is a broken asset, and says so at load rather than drawing ink.
  */
-export function arcadeGlbParts(base64: string, styles: Readonly<Record<string, ArcadeNodeStyle>>, file: string): Map<string, GlbPart> {
-  const parts = readGlbParts(base64ToArrayBuffer(base64));
+export function arcadeGlbParts(bytes: ArrayBuffer, styles: Readonly<Record<string, ArcadeNodeStyle>>, file: string): Map<string, GlbPart> {
+  const parts = readGlbParts(bytes);
   for (const name of parts.keys()) {
     if (!styles[name]) throw new Error(`arcade: ${file}'s node '${name}' has no row in arcadeStyles.ts`);
   }

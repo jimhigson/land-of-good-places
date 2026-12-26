@@ -109,6 +109,12 @@ declare module 'node:fs' {
   export function globSync(pattern: string): string[];
 }
 
+/** A model file fetched by its own part, as `src/vite-env.d.ts` declares it for the game. */
+declare module '*.glb?later&url' {
+  const url: string;
+  export default url;
+}
+
 /**
  * The one bundle-time constant the tests reach transitively:
  * `core/solveCache.ts` keys its localStorage cache on the game version

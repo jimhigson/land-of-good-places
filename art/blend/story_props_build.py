@@ -48,7 +48,7 @@ rainbow has as many bands as ``ART.rainbow`` has colours. All read with
 * **Faces in the node's own UVs**, exactly as the owl's: :class:`library_build.Asset`
   (imported, not copied) maps the front polygons over the node's own bounds,
   ``v`` pre-inverted, back faces parked at (0.02, 0.02), and ships the eye
-  anchors and window size as node extras — ``pack:story-props`` copies them
+  anchors and window size as node extras — ``pnpm run models`` copies them
   into ``STORY_FACES``. Paint through a default ``CanvasTexture`` /
   ``planarUvCanvasTexture``, never ``glbCanvasTexture``. Each faced node is
   built **round** (equal x and z radii) so its square canvas lands undistorted.

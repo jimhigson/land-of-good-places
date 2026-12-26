@@ -26,12 +26,13 @@
  *    the sleeper, the sleeper's top where the rails stand, the bed's top and
  *    toes, the bent pieces one unit long — and the bed's ground-laid vertices
  *    only at its toes. Any of these wrong and nothing is packed.
- * 4. **Pack** what the game reads of it into `src/art/assets/railwayTrackGlb.ts`:
+ * 4. **Pack** what the game reads of it into `src/art/assets/railwayTrackPieces.glb`,
+ *    the file it fetches:
  *    each piece's positions and triangles. The normals, the materials and
  *    Sculta's notes stay in the `.glb` — `track.ts` shades every piece itself
  *    and colours it from the palette — because this kit loads before the park
  *    does and the boot set is held to a budget (`check:boot-chunk`): the
- *    10.9 KB `.glb` packs as 5.6 KB (7.5 KB of module).
+ *    10.9 KB `.glb` packs as 5.6 KB.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -40,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { Box3, Matrix4, Vector3 } from 'three';
 import { PALETTE } from '../src/core/palette.ts';
 import { ART } from '../src/art/style/artPalette.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
+import { readGlbParts } from '../src/art/style/glb.ts';
 import {
   BALLAST_HALF_WIDTH,
   BALLAST_SHOULDER,
@@ -53,7 +54,7 @@ import {
   SLEEPER_WIDTH,
   RAILWAY_TRACK_PARTS,
 } from '../src/world/train/trackDimensions.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this track is built with. Jim approved exactly this package and version. */
 const SCULTA = 'sculta-3d@0.4.7';
@@ -63,7 +64,7 @@ const repo = resolve(here, '..');
 const constantsPath = resolve(repo, 'art/sculta/railway_track_constants.sculta');
 const scriptPath = resolve(repo, 'art/sculta/railway_track.sculta');
 const glbPath = resolve(repo, 'src/art/assets/railwayTrack.glb');
-const modulePath = resolve(repo, 'src/art/assets/railwayTrackGlb.ts');
+const piecesPath = resolve(repo, 'src/art/assets/railwayTrackPieces.glb');
 
 // --- 1. the constants -----------------------------------------------------
 
@@ -111,7 +112,7 @@ if (sculta.status !== 0) {
 
 // --- 3. measure what was built -----------------------------------------------
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const MM = 0.001;
 
@@ -278,20 +279,5 @@ for (const name of RAILWAY_TRACK_PARTS) {
   }
 }
 
-packGlbAsset({
-  glbPath,
-  bytes: packed,
-  modulePath,
-  constantName: 'RAILWAY_TRACK_GLB_BASE64',
-  label: 'build-railway-track',
-  budgetBytes: 40 * 1024,
-  docLines: [
-    "The park railway's track pieces, as authored geometry: the rail's head and",
-    'foot, a sleeper, a length of the stone bed, and a stone — positions and',
-    'triangles only, cut from the .glb (normals, materials and notes stay there).',
-    '',
-    '**Generated — do not edit.** `scripts/build-railway-track.mts` rebuilds it',
-    'from `railwayTrack.glb`, which it writes with Sculta from',
-    '`art/sculta/railway_track.sculta`, the authoring source.',
-  ],
-});
+writeFileSync(piecesPath, packed);
+holdToBudget(piecesPath);

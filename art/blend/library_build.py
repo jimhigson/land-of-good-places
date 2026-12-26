@@ -77,9 +77,9 @@ the canvas's top-left corner.
 
 **The numbers a painter needs travel in the asset, not in a comment.** Each
 faced head node carries custom properties that ``library_export.py`` ships as
-glTF node ``extras`` (``GLTFLoader``'s ``userData``), and ``pack:library``
+glTF node ``extras`` (``GLTFLoader``'s ``userData``), and ``pnpm run models``
 copies them verbatim into the typed ``LIBRARY_FACES`` beside the bytes in
-``libraryGlb.ts``: ``face_eyes_uv`` — the two eye centres ``[uL, vL, uR, vR]``,
+``libraryBuilding.glb``: ``face_eyes_uv`` — the two eye centres ``[uL, vL, uR, vR]``,
 ``L`` being the creature's own left (+X here, the canvas's right half) —
 ``face_window_m`` — the canvas's ``[width, height]`` in metres, for painting a
 round eye round — and, on the owl, ``face_rim_uv`` — the inner radius of her

@@ -1,9 +1,10 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, Color, Matrix4, Mesh, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { FAST_CARS, type FastCarPart } from '../../world/fastCoaster/dimensions';
-import { FAST_CAR_GLB_BASE64 } from '../assets/fastCarGlb';
-import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
+import fastCarUrl from '../assets/fastCar.glb?url';
+import { readGlbParts } from '../style/glb';
 import { addSmoothOutline, inkTint, solid, toonMaterial } from '../style/materials';
 
 /**
@@ -32,7 +33,7 @@ const LAST_CAR: readonly FastCarPart[] = ['tail', 'fins'];
 
 /** The train's cars, front to back: each its middle over the track at rail height, +z forward. */
 export function createFastTrain(): Mesh[] {
-  const parts = readGlbParts(base64ToArrayBuffer(FAST_CAR_GLB_BASE64));
+  const parts = readGlbParts(modelBytes(fastCarUrl));
   const colour = new Color();
   const painted = (name: FastCarPart): BufferGeometry => {
     const part = parts.get(name);

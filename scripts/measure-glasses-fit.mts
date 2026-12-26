@@ -6,7 +6,7 @@
  * ```
  *
  * Builds the real kid and the real, shipped pairs (`createGlasses` on the
- * packed `glassesGlb.ts`) and measures them together — never the rule that
+ * packed `glasses.glb`) and measures them together — never the rule that
  * placed them. `art/blend/glasses_build.py` proves its own fit as it builds;
  * this proves the bytes the game actually draws, on every hair style and under
  * every hat, which Blender cannot see.
@@ -34,11 +34,8 @@ import { BackSide, InstancedMesh, Matrix4, Mesh, Vector3, type BufferAttribute, 
 import { createKid } from '../src/art/models/kid.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { HAIR_STYLES } from '../src/art/models/hair.ts';
-import { createGlasses, GLASSES_GLB, GLASSES_KINDS, type GlassesKind } from '../src/art/models/glasses.ts';
-import * as glassesGlb from '../src/art/assets/glassesGlb.ts';
+import { createGlasses, GLASSES_KINDS, type GlassesKind } from '../src/art/models/glasses.ts';
 import { GLASSES_FIT_FILE, glassesFitText, measureGlassesFit } from './lib/glassesFit.mts';
-
-GLASSES_GLB.provide(glassesGlb);
 
 const failures: string[] = [];
 

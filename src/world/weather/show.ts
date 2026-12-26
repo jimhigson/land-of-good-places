@@ -150,7 +150,7 @@ export class WeatherShow {
   updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
     const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
-    // Only after rain, as the big one (Jim, 26 Dec 2026).
+    // Only after rain, as the big one.
     this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
   }
 

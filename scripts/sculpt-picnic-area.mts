@@ -9,8 +9,8 @@
  * `art/sculta/picnic_area.sculta` with its sizes read from
  * `src/world/fireworks/picnicPlan.ts`, to `src/art/assets/picnicArea.glb`; a
  * review render coloured from `src/art/models/picnicAreaStyles.ts`, each piece
- * moved apart so all of them can be seen; and the `.glb` packed into the module
- * the game imports.
+ * moved apart so all of them can be seen; and the `.glb` the game
+ * reads, held to its budget.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BENCH_HALF_DEPTH, BENCH_OFFSET, BENCH_TOP, TABLE_HALF_DEPTH, TABLE_HALF_LENGTH, TABLE_TOP } from '../src/world/fireworks/picnicPlan.ts';
 import { PICNIC_AREA_STYLES } from '../src/art/models/picnicAreaStyles.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCULTA = 'sculta-3d@0.4.7';
@@ -65,19 +65,4 @@ const renderPath = join(scratch, 'render.sculta');
 writeFileSync(renderPath, `${source}\n\n# Review render only: colours from picnicAreaStyles.ts\n${paint}\n`);
 sculta(['render', '--scene', '--view', 'iso', '--size', '1200', '--out', resolve(repo, 'art/renders/picnic-area.png'), renderPath]);
 
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/picnicAreaGlb.ts'),
-  constantName: 'PICNIC_AREA_GLB_BASE64',
-  label: 'sculpt:picnic-area',
-  budgetBytes: 220 * 1024,
-  docLines: [
-    '**The fireworks picnic area’s furniture, as authored geometry.** Do not edit — generated.',
-    '',
-    'Written by `pnpm run sculpt:picnic-area` from `art/sculta/picnic_area.sculta`',
-    '(Sculta), with its sizes read from `src/world/fireworks/picnicPlan.ts`.',
-    '',
-    'Shape only: `src/art/models/picnicAreaStyles.ts` owns the colours and',
-    '`src/art/models/picnicArea.ts` builds each piece from this.',
-  ],
-});
+holdToBudget(glbPath);
