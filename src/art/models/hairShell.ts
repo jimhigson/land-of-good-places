@@ -150,6 +150,9 @@ export const HAIR_SHELL_DEFAULTS = {
   rings: 8,
 } as const satisfies Omit<HairShellSpec, 'hem'>;
 
+/** The same surface when her head fills much of the screen (`closeUp`, `core/detail.ts`): round at its outer edge. */
+export const HAIR_SHELL_CLOSE = { segments: 64, rings: 20 } as const;
+
 /** Locks emerge as the hair leaves the scalp, not on the skull itself. */
 const LOCK_FADE: readonly [number, number] = [0.15, 0.75];
 /**

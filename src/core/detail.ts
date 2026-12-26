@@ -211,8 +211,17 @@ export const BALL_LEAST_BELOW_PX = 50;
  */
 export const HEAD_CLOSE: RoundShape = { sides: 32, rings: 16 };
 
-/** A child's head is {@link HEAD_CLOSE} until its radius on screen is under this many pixels: 180 across, where the two are out by a pixel and a half. Walking, it is about 110 across. */
-export const HEAD_CLOSE_ABOVE_PX = 90;
+/**
+ * What {@link closeUp} draws from: her head 180 pixels across. The two are out
+ * by a pixel and a half there. Walking, her head is about 110 across.
+ */
+const CLOSE_UP_PX_PER_METRE = 136;
+
+/** Part of a child's head: `close` when her head fills much of the screen, `plain` at every other size. */
+export function closeUp(close: BufferGeometry, plain: BufferGeometry): BufferGeometry {
+  close.computeBoundingSphere();
+  return withLevels(close, [{ shape: plain, below: CLOSE_UP_PX_PER_METRE * close.boundingSphere!.radius }]);
+}
 
 /**
  * Something only roughly round — a bulb, a knob, a berry, a pebble: 20

@@ -9,11 +9,12 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BALL_MOST, roundFor, sphere } from '../../core/detail';
+import { BALL_MOST, closeUp, roundFor, sphere } from '../../core/detail';
 import { addOutline, solid } from '../style/materials';
 import { PonytailChain } from './ponytail';
 import {
   HAIR_SHELLS,
+  HAIR_SHELL_CLOSE,
   hairShellGeometry,
   hairShellSampler,
   type HairShellName,
@@ -316,7 +317,10 @@ export function buildHair(options: HairOptions): HairRig {
   ];
   for (const [name, styles] of shells) {
     add(styles, drape, () => {
-      const shell = solid(new Mesh(hairShellGeometry(HAIR_SHELLS[name], skull), hair));
+      const shell = solid(new Mesh(
+        closeUp(hairShellGeometry({ ...HAIR_SHELLS[name], ...HAIR_SHELL_CLOSE }, skull), hairShellGeometry(HAIR_SHELLS[name], skull)),
+        hair,
+      ));
       shell.name = `hair.shell.${name}`;
       addOutline(shell, OUTLINE);
       return shell;
@@ -333,7 +337,7 @@ export function buildHair(options: HairOptions): HairRig {
   // forehead, and a character with no forehead has nowhere to put big eyes.
   add(['ponytail', 'longPonytail'], crown, () => {
     const cap = solid(
-      new Mesh(new SphereGeometry(0.455 * H, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.46), hair),
+      new Mesh(closeUp(capGeometry(0.455 * H, 40, 10), capGeometry(0.455 * H, 16, 6)), hair),
     );
     cap.scale.set(1, 1.02, 1);
     cap.position.y = 0.035 * H;
@@ -356,12 +360,12 @@ export function buildHair(options: HairOptions): HairRig {
 
   add(['bunches'], crown, () => {
     const bunches = solid(
-      fuse(hair, [
-        round(0.17 * H)
+      fuseRound(hair, (ball) => [
+        ball(0.17 * H)
           .scale(0.9, 1.15, 0.9)
           .translate(-0.42 * H, 0.04 * H, -0.12 * H),
         // A whisker bigger on the right. Nothing in this park is plumb.
-        round(0.17 * H)
+        ball(0.17 * H)
           .scale(0.94, 1.2, 0.92)
           .translate(0.42 * H, 0.05 * H, -0.12 * H),
       ]),
@@ -385,7 +389,7 @@ export function buildHair(options: HairOptions): HairRig {
 
   add(['ponytail', 'longPonytail'], fall, () => {
     const gather = solid(
-      fuse(hair, [round(0.22).scale(1, 0.82, 0.95).translate(0, 0.15, -0.1)]),
+      fuseRound(hair, (ball) => [ball(0.22).scale(1, 0.82, 0.95).translate(0, 0.15, -0.1)]),
     );
     addOutline(gather, OUTLINE_SMALL);
     return gather;
@@ -397,10 +401,10 @@ export function buildHair(options: HairOptions): HairRig {
 
   add(['ponytail'], fall, () => {
     const shortTail = solid(
-      fuse(hair, [
-        round(0.17).scale(0.95, 1, 0.95).translate(0, -0.1, -0.06),
-        round(0.145).scale(0.95, 1.05, 0.95).translate(0, -0.3, -0.1),
-        round(0.1).scale(1, 1.1, 1).translate(0, -0.46, -0.14),
+      fuseRound(hair, (ball) => [
+        ball(0.17).scale(0.95, 1, 0.95).translate(0, -0.1, -0.06),
+        ball(0.145).scale(0.95, 1.05, 0.95).translate(0, -0.3, -0.1),
+        ball(0.1).scale(1, 1.1, 1).translate(0, -0.46, -0.14),
       ]),
     );
     addOutline(shortTail, OUTLINE_SMALL);
@@ -643,13 +647,25 @@ export function buildHair(options: HairOptions): HairRig {
  * outline an even thickness on squashed parts instead of a scaled-up one.
  */
 function fuse(material: Material, geometries: readonly BufferGeometry[]): Mesh {
-  const merged = geometries.length === 1 ? geometries[0] : mergeGeometries([...geometries], false);
-  if (!merged) {
+  return new Mesh(merged(geometries), material);
+}
+
+function merged(geometries: readonly BufferGeometry[]): BufferGeometry {
+  const whole = geometries.length === 1 ? geometries[0] : mergeGeometries([...geometries], false);
+  if (!whole) {
     throw new Error('hair: geometry merge failed — mismatched attributes?');
   }
   if (geometries.length > 1) for (const geometry of geometries) geometry.dispose();
-  return new Mesh(merged, material);
+  return whole;
 }
+
+/** {@link fuse} for balls of hair beside her face: rounder ones when her head fills much of the screen. */
+function fuseRound(material: Material, make: (ball: (radius: number) => BufferGeometry) => readonly BufferGeometry[]): Mesh {
+  return new Mesh(closeUp(merged(make((radius) => sphere(radius, BUNCH_CLOSE))), merged(make(round))), material);
+}
+
+/** As round as her head is ({@link HEAD_CLOSE}), for something a third of its size. */
+const BUNCH_CLOSE = { sides: 24, rings: 12 } as const;
 
 /**
  * How many spikes, and the band of the dome they grow out of — in metres up the
@@ -774,6 +790,11 @@ const MESSY_TUFTS: readonly (readonly [number, number, number, number])[] = [
   [0.12, 3.11, 0.24, 0.7],
   [0.1, -2.36, 0.3, 1.2],
 ];
+
+/** The dome the two ponytails are gathered from. */
+function capGeometry(radius: number, sides: number, rings: number): BufferGeometry {
+  return new SphereGeometry(radius, sides, rings, 0, Math.PI * 2, 0, Math.PI * 0.46);
+}
 
 /** A ball of hair, by her face in every close view: the bigger ones are as round as a ball gets (`core/detail.ts`). */
 function round(radius: number): BufferGeometry {

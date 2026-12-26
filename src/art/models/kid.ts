@@ -25,7 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { HEAD_CLOSE, HEAD_CLOSE_ABOVE_PX, sphere, withLevels } from '../../core/detail';
+import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
 import { createSantaHat } from './santaHat';
 import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
 
@@ -374,7 +374,7 @@ function skullWithClose(authored: BufferGeometry): BufferGeometry {
   if (closeSkull) return closeSkull;
   const close = sphere(SKULL_RADIUS, HEAD_CLOSE);
   remapSphereFaceUv(close, KID_FACE);
-  closeSkull = markShared(withLevels(close, [{ shape: authored, below: HEAD_CLOSE_ABOVE_PX }]));
+  closeSkull = markShared(closeUp(close, authored));
   return closeSkull;
 }
 
