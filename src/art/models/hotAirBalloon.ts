@@ -277,13 +277,16 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
 
   // The vent's lid, a round of cloth over the crown.
   const crown = profile[profile.length - 1]!.y;
+  // As steep as the cloth it lies on, a hair above it.
+  const shoulder = profile[profile.length - 2]!;
+  const lidHeight = (VENT_RADIUS * (crown - shoulder.y)) / shoulder.x;
   const lidCloth = toonMaterial(PALETTE.flowerYellow, { side: DoubleSide });
   materials.push(lidCloth);
-  const lid = new Mesh(new ConeGeometry(VENT_RADIUS, VENT_RADIUS * 0.16, 2 * GORES, 1, true), lidCloth);
+  const lid = new Mesh(new ConeGeometry(VENT_RADIUS, lidHeight, 2 * GORES, 1, true), lidCloth);
   lid.name = 'hotAirBalloon:vent';
   addOutline(lid, 0.03);
   envelope.add(solid(lid));
-  const setVent = (open: number): void => void lid.position.set(0, crown + VENT_LIFTS * open, 0);
+  const setVent = (open: number): void => void lid.position.set(0, crown - lidHeight / 2 + 0.03 + VENT_LIFTS * open, 0);
   setVent(0);
 
   const geometries = new Set<BufferGeometry>();
