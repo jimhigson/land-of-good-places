@@ -225,10 +225,10 @@ import {
 } from '../../src/world/train/trainDimensions.ts';
 import {
   FENCE_OFFSET,
-  PLATFORM_LENGTH,
   RIDER_HEADROOM,
   STATION_GAP,
   TRAIN_CLEARANCE_Y,
+  stationSpread,
 } from '../../src/world/train/clearance.ts';
 // A leaf module (imports nothing), so it cannot pin the park's seed the way a
 // static import of `train/route.ts` would — see that constant's own note.
@@ -6019,6 +6019,50 @@ const flowersClearTheRailway: Invariant = (facts) => {
 };
 
 /**
+ * **No flower grows into another.** Measured on the drawn blooms: each head and
+ * petal ring's own size in the built meadow, never the scatter's rule.
+ */
+const flowersClearEachOther: Invariant = (facts) => {
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  const scale = new Vector3();
+  const blooms: { x: number; z: number; reach: number }[] = [];
+  facts.world.flowers.group.updateMatrixWorld(true);
+  facts.world.flowers.group.traverse((object) => {
+    if (!(object instanceof InstancedMesh)) return;
+    if (object.name !== 'living-flower-heads' && object.name !== 'living-flower-petals') return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox;
+    if (!box) return;
+    const unit = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+    for (let index = 0; index < object.count; index += 1) {
+      object.getMatrixAt(index, matrix);
+      scale.setFromMatrixScale(matrix);
+      const reach = unit * Math.max(scale.x, scale.z);
+      if (reach <= 0) continue;
+      at.setFromMatrixPosition(matrix).applyMatrix4(object.matrixWorld);
+      blooms.push({ x: at.x, z: at.z, reach });
+    }
+  });
+  if (blooms.length === 0) {
+    return ['the meadow reported no blooms at all — this invariant measured nothing'];
+  }
+  const fouls: string[] = [];
+  blooms.forEach((a, i) => {
+    for (const b of blooms.slice(i + 1)) {
+      const apart = Math.hypot(a.x - b.x, a.z - b.z);
+      // A large flower's head and petals are one flower, on one stem.
+      if (apart < 0.01 || apart >= a.reach + b.reach) continue;
+      fouls.push(
+        `flowers at ${fmt([a.x, a.z])} and ${fmt([b.x, b.z])} are ${apart.toFixed(2)} m apart ` +
+          `with blooms reaching ${a.reach.toFixed(2)} and ${b.reach.toFixed(2)} m — one grows into the other`,
+      );
+    }
+  });
+  return fouls;
+};
+
+/**
  * The suite. **Add an invariant by adding a line here.**
  */
 /**
@@ -10398,58 +10442,29 @@ function isCarriedName(route: string, carried: ReadonlySet<number>, nameOf: (own
  * rules instead of the park.
  */
 /**
- * **No two stations stand in each other.**
- *
- * The stations used to be planned independently — one scored search per seed
- * bearing, neither aware of the other — and on seeds 3 and 23 both searches
- * converged on the same stretch of loop. The park was built with Sunny Side and
- * Bluebell Halt interpenetrating: two decks in one plane over 18 m², two
- * canopy roofs over another 9 m², one smeared station where a child expected
- * two. Nothing caught it. `check:coplanar` found it, which is a rendering check
- * finding a placement bug — so the placement gets its own assertion here, where
- * it belongs.
- *
- * Measured on the park that was built (`facts.world.train.stations`), never on
- * the rule that built it, and the threshold is the game's own: `fence.ts`
- * leaves the lineside fence open for `STATION_GAP` either side of a platform,
- * so two stands closer than a platform's length plus two of those windows are
- * sharing one opening. That is `plan.ts`'s `STATION_SEPARATION`, and it is read
- * from `clearance.ts` rather than restated.
- *
- * Deliberately generous-side-of-honest: the assertion is that they do not
- * *crowd*, at the same distance the planner is scored against, not merely that
- * they do not touch. Two stations 8 m apart would pass a bare overlap test and
- * still be one station as far as a six-year-old is concerned.
+ * **The railway's stations stand well apart**: along the track and in a straight
+ * line, by the least `clearance.ts` allows (`stationSpread`). Jim, 26 December
+ * 2026: *"two stations far too close together - let's have a new rule"*. The
+ * shipped park had them 19 m apart on a loop of 235 m. Asked of the stations as
+ * built, not of the plan.
  */
-const stationsDoNotCrowdEachOther: Invariant = (facts) => {
+const stationsStandWellApart: Invariant = (facts) => {
   const complaints: string[] = [];
-  const stations = facts.world.train.stations;
-  const needed = PLATFORM_LENGTH + STATION_GAP * 2;
-
-  for (let i = 0; i < stations.length; i += 1) {
-    for (let j = i + 1; j < stations.length; j += 1) {
-      const a = stations[i];
-      const b = stations[j];
-      if (!a || !b) continue;
-      const gap = Math.hypot(a.standX - b.standX, a.standZ - b.standZ);
-      if (gap < needed) {
-        complaints.push(
-          `${a.name} at (${fmt([a.standX, a.standZ])}) and ${b.name} at ` +
-            `(${fmt([b.standX, b.standZ])}) stand ${gap.toFixed(1)} m apart — ` +
-            `closer than the ${needed.toFixed(1)} m two platforms need before their ` +
-            'fence openings stop being one opening',
-        );
-      }
+  const { stations, route } = facts.world.train;
+  const standing = stations.map((s) => ({ name: s.name, distance: s.distance, x: s.standX, z: s.standZ }));
+  if (standing.length < 2) return [`the park has ${standing.length} station(s), and a train needs two to go between`];
+  standing.forEach((a, i) => {
+    for (const b of standing.slice(i + 1)) {
+      const spread = stationSpread(a, b, route.length, standing.length);
+      if (spread >= 1) continue;
+      const ahead = route.wrap(a.distance - b.distance);
+      complaints.push(
+        `${a.name} at (${fmt([a.x, a.z])}) and ${b.name} at (${fmt([b.x, b.z])}) are ` +
+          `${Math.min(ahead, route.length - ahead).toFixed(1)} m apart along a loop of ${route.length.toFixed(1)} m and ` +
+          `${Math.hypot(a.x - b.x, a.z - b.z).toFixed(1)} m in a straight line — ${(spread * 100).toFixed(0)}% of the least they may be`,
+      );
     }
-  }
-
-  if (stations.length < 2) {
-    process.stderr.write(
-      `stationsDoNotCrowdEachOther: only ${stations.length} station(s) in this park — ` +
-        'asserts nothing\n',
-    );
-  }
-
+  });
   return complaints;
 };
 
@@ -16422,11 +16437,12 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every wall run goes alongside a path, and some stand flush against one', wallsRunAlongsideAPath],
   ['no tree stands on the railway', treesClearTheRailway],
   ['no flower grows on the railway', flowersClearTheRailway],
+  ['no flower grows into another', flowersClearEachOther],
   ['no entrance prop stands on the railway', entrancePropsClearTheRailway],
   ['the train runs through no plot and no stall', trainClearsEveryPlotAndStall],
   ['the park train keeps its turning circle', trainKeepsItsTurningCircle],
   ['no two plots overlap', plotsDoNotOverlap],
-  ['no two stations stand in each other', stationsDoNotCrowdEachOther],
+  ['the stations stand well apart', stationsStandWellApart],
   ['every entrance has standable ground', entrancesAreUsable],
   [
     'the park gate arch stands over its gateway, and the gateway stays open',
