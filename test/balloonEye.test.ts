@@ -76,7 +76,8 @@ function shares(eye: Eye, pitch: number, window: Window, yaw = 0): Record<Part, 
     for (let column = 0; column < columns; column++) {
       ndc.set(((column + 0.5) / columns) * 2 - 1, 1 - ((row + 0.5) / rows) * 2);
       raycaster.setFromCamera(ndc, camera);
-      const hit = raycaster.intersectObject(balloon.root, true)[0];
+      // The flame is light, seen through.
+      const hit = raycaster.intersectObject(balloon.root, true).find((each) => each.object.name !== 'hotAirBalloon:flame');
       counts[hit ? partOf(hit.object, balloon.basket, balloon.envelope) : 'sky'] += 1;
     }
   }

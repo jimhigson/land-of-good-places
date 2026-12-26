@@ -1157,11 +1157,16 @@ export class World implements GameSystem {
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
-      this.balloon?.update(context);
+      if (this.balloon) {
+        this.balloon.nightFactor = eveningGlow;
+        this.balloon.update(context);
+        this.bulbLight.flame = this.balloon.flameLight;
+      }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
     } else {
       this.balloon?.passUnseen();
+      this.bulbLight.flame = 0;
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
