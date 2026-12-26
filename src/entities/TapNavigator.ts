@@ -4,6 +4,7 @@ import type { InputSystem } from '../core/input';
 import type { TapPoint } from '../core/input/PointerControls';
 import type { IsoCamera } from '../core/IsoCamera';
 import { pickWalkablePoint } from '../world/pickWalkable';
+import { terrainHeight } from '../world/terrain';
 import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
 import { Passing } from '../world/passing';
@@ -208,6 +209,9 @@ export const SHORTFALL_TOLERANCE = 1.6;
  * Exported for `check:tap-open-ground`, which skips a tap no walk would follow.
  */
 export const MAX_TARGET_DISTANCE = 90;
+
+/** How long a walk asked for on the map waits for her route map to be laid over the frames before it is laid at once, seconds. */
+const NEAR_WAIT_SECONDS = 2;
 
 /**
  * A walk the game asked for rather than the player.
@@ -438,6 +442,7 @@ export class TapNavigator implements GameSystem {
     // SELECTION RULE gives `world/Selection.ts` first refusal, and a tap on
     // something selects it without walking anywhere (`Game`'s tap handler). So
     // by the time this runs, the tap is a place, and a place is walked to.
+    this.near = null;
     this.target.copy(this.hit);
     // A tap in an interior's way out walks her on through it
     // (`entities/doorwayTap.ts`): the trigger band, not the tapped floor, is
@@ -476,8 +481,39 @@ export class TapNavigator implements GameSystem {
     this.walkOn(x, y, z, scripted);
   }
 
+  /**
+   * **As near to a spot on the park map as she can get** (`ui/ParkMap.ts`):
+   * the spot itself if she can stand there, else the nearest place beside it
+   * she can walk to (`NavGrid.nearestReachable`). Never refused. She sets off
+   * once her route map is laid from where she stands, which it nearly always
+   * is already; until then the walk waits ({@link update}) rather than cost a
+   * frame, and any other walk, or her hands, forget it.
+   */
+  navigateNear(x: number, z: number): void {
+    if (this.player.riding || this.handsOff) return;
+    this.near = { x, z, waited: 0 };
+    this.setOffNear(0);
+  }
+
+  private setOffNear(dt: number): void {
+    const near = this.near;
+    if (!near) return;
+    near.waited += dt;
+    const { x, y, z } = this.player.position;
+    // With no scheduler to lay the flood over the frames, or one kept from it, it is laid here.
+    const now = this.routes === null || near.waited > NEAR_WAIT_SECONDS;
+    const spot = this.navGrid.nearestReachable(x, z, y, near.x, near.z, terrainHeight, now ? Infinity : performance.now());
+    if (spot === 'wait') return;
+    if (spot) this.walkOn(spot.x, spot.y, spot.z);
+    else this.walkOn(near.x, terrainHeight(near.x, near.z), near.z);
+  }
+
+  /** The spot {@link navigateNear} was asked for, until she sets off for it. */
+  private near: { readonly x: number; readonly z: number; waited: number } | null = null;
+
   /** {@link navigateTo}'s walk, for it and for each leg of a {@link walkFor}. */
   private walkOn(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
+    this.near = null;
     this.abandonScripted();
     this.scripted = scripted ?? null;
     const lift = scripted ? null : (this.byLift?.(x, y, z) ?? null);
@@ -624,6 +660,7 @@ export class TapNavigator implements GameSystem {
 
   /** Drops the current destination. Called when the player takes over. */
   cancel(): void {
+    this.near = null;
     this.active = false;
     this.running = false;
     this.routeLength = 0;
@@ -638,6 +675,11 @@ export class TapNavigator implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
+
+    if (this.near) {
+      if (this.input.manualMoveActive || this.player.riding) this.near = null;
+      else this.setOffNear(dt);
+    }
 
     if (this.active) {
       // Hands on the controls always win, and a ride owns the character
