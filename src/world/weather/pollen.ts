@@ -14,6 +14,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
+import { notToon } from '../../art/style/notToon';
 import { Rng } from '../../core/mathUtils';
 import { WIND_ALONG } from '../bowColour';
 import { CULLS_ITSELF } from '../cullSquares';
@@ -129,10 +130,10 @@ export class Pollen {
     for (let i = 0; i < own.length; i += 1) own[i] = rng.unit();
     geometry.setAttribute('aMote', new InstancedBufferAttribute(own, 4));
     geometry.instanceCount = MOTES;
-    this.mesh = new Mesh(geometry, new ShaderMaterial({
+    this.mesh = new Mesh(geometry, notToon('air', new ShaderMaterial({
       name: 'pollen', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, transparent: true, depthWrite: false,
       defines: { ACROSS: metres(ACROSS), TALL: metres(TALL), NEAR: metres(NEAR), PLANET: metres(GROUND_SPHERE_RADIUS), LIT_CELLS: metres(LIT_CELLS), LIT_CELL: metres(LIT_CELL) },
-    }));
+    })));
     this.mesh.name = 'pollen';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;

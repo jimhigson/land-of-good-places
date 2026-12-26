@@ -46,6 +46,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   },
   air: {
     'world/weather/mist.ts': 1,
+    'world/weather/pollen.ts': 1,
     'world/weather/rain.ts': 1,
     'world/weather/steam.ts': 1,
   },
