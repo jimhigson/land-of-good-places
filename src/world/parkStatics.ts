@@ -105,6 +105,7 @@ const BATCH_TILE_M = ONE_TILE;
  *   inside the target, skipped by the walks that measure it.
  * - **The entrance** — the arch, the bus shelter, the road, the welcome sign
  *   (but its bulbs). The arrival is live.
+ * - **The slide's legs**, and **the Rail Race's finish rainbow**.
  * - **The park train** — its stations, bridges and track; and **each car in
  *   its own frame**, so a car's merged parts ride the track with it.
  * - **Each race cart in its own frame** — hopper, frame, seats, lamps. The
@@ -155,14 +156,16 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.facePaintStall.group, 'face-paint', ONE_TILE),
     area(world.entrance.group, 'entrance', BATCH_TILE_M),
     ...(world.fireworks ? [area(world.fireworks.area.group, 'fireworks-picnic', ONE_TILE)] : []),
-    // The track is left whole: it is already drawn a ~24 m section at a time
-    // (`train/track.ts`), and merged into this area's 48 m tiles its bed and
-    // rails were drawn a tile at a time again — measured on the slide at
-    // ?clock=2, 12,160 triangles a frame off the screen, over its ceiling.
-    area(world.train.group, 'park-train', BATCH_TILE_M, {
-      skip: new Set(world.train.group.children.filter((child) => child.name === 'train-track')),
-    }),
+    // The track's beds and rails with it: the culler draws only the stretch of them in view.
+    area(world.train.group, 'park-train', BATCH_TILE_M),
   ];
+  const legs = world.anchorPlots.group.getObjectByName('ginormous-slide-supports');
+  if (legs) counts.push(area(legs, 'slide-legs', ONE_TILE));
+  // The finish's rainbow, its six bands and their legs; the rest of each ring is repainted, moved, or one mesh already.
+  for (const ring of world.railRace.group.children) {
+    if (!ring.children.some((part) => part.name.startsWith('railRace:finish-rainbow'))) continue;
+    counts.push(area(ring, 'finish-rainbow', ONE_TILE, { skip: new Set(ring.children.filter((part) => !part.name.startsWith('railRace:finish-rainbow'))) }));
+  }
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));
   // The movers, each merged in its own frame: the batches hang in the car and
