@@ -1,4 +1,6 @@
-import { Matrix4, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, type Group, Matrix4, Vector3 } from 'three';
+import { createDropletField } from '../art/effects/waterSplash';
+import { toonMaterial } from '../art/style/materials';
 import { clamp01, damp, smoothstep } from '../core/mathUtils';
 import { Spring } from '../core/Spring';
 import type { Player } from '../entities/Player';
@@ -18,7 +20,8 @@ import { upFor } from './up';
  *   and is pressed down, on a spring (`core/Spring.ts`), and springs back when
  *   they have gone. Somebody jumping in thumps it down harder.
  * - **They slow her a little** ({@link Player.leafDrag}), never to a crawl.
- * - **They rustle** as she moves through them.
+ * - **They rustle** as she moves through them, and a few fly up with each
+ *   rustle, in that bush's own green: more at a run, a shower when she jumps in.
  *
  * Pressed down is also how she is seen: a big bush is taller than she is, and
  * the ball round her drops below her chin rather than fading.
@@ -28,8 +31,9 @@ import { upFor } from './up';
  * One look-up per person near her a frame, in a table of which balls are over
  * each {@link SQUARE_M} m square. Only a ball being touched, or still springing
  * back, does any work: three springs and 64 bytes to the card
- * (`TiledInstances.nudgeMatrixAt`). No extra draw, no extra triangle, and the
- * drawn line follows, because it is the same instance.
+ * (`TiledInstances.nudgeMatrixAt`). No extra draw for that, and the drawn line
+ * follows, because it is the same instance. The leaves in the air are one draw
+ * of two triangles each, while there are any.
  */
 
 /** The side of a square of the table, metres. */
@@ -39,24 +43,29 @@ const BODY_M = 0.35;
 /** How tall, metres. */
 const BODY_TALL_M = 1.9;
 /** The most a ball leans, as a share of its radius, at its own top. */
-const LEAN = 0.4;
+const LEAN = 0.75;
 /** The most a ball is pressed down, as a share of its height, by somebody standing in the middle of it. */
-const PRESS = 0.38;
+const PRESS = 0.48;
 /** Pressed down, it spreads: this much of what it loses in height, sideways. */
-const SPREAD = 0.35;
+const SPREAD = 0.55;
 const STIFFNESS = 110;
-const DAMPING = 9;
+/** Loose enough to wobble two or three times when she has gone. */
+const DAMPING = 5.5;
 /** How hard a jump into it thumps it down: share of its height a second, per metre a second of falling. */
-const THUMP = 0.45;
+const THUMP = 0.8;
 /** Never pressed flatter, nor stretched taller, than this by the spring's bounce. */
-const FLATTEST = 0.5;
-const TALLEST = 1.12;
+const FLATTEST = 0.42;
+const TALLEST = 1.2;
 /** How much of her speed she loses in the thick of it: a quarter. */
 const DRAG = 0.25;
 /** Seconds for the drag to come and go. */
 const DRAG_EASE = 0.08;
 /** How far she goes in leaves between one rustle and the next, metres. */
 const RUSTLE_EVERY_M = 0.8;
+/** Leaves thrown up by a rustle at a walk, more at a run, and by a jump in. */
+const FLY_WALK = 2;
+const FLY_RUN = 4;
+const FLY_JUMP = 14;
 /** People further off than this from her push nothing: nobody would see it. */
 const SEEN_WITHIN_M = 30;
 /** The most balls moving at once. Past it, a ball just does not give until one has settled. */
@@ -83,6 +92,16 @@ const _give = new Matrix4();
 const _up = new Vector3();
 const _away = new Vector3();
 const _from = new Vector3();
+const _green = new Color();
+
+/** One leaf: a pointed blade, 26 cm by 14, folded along its middle. */
+function leafGeometry(): BufferGeometry {
+  const leaf = new BufferGeometry();
+  leaf.setAttribute('position', new BufferAttribute(new Float32Array([-0.13, 0, 0, 0, 0.03, 0.07, 0.13, 0, 0, 0, 0.03, -0.07]), 3));
+  leaf.setIndex([0, 1, 2, 0, 2, 3]);
+  leaf.computeVertexNormals();
+  return leaf;
+}
 
 export class SoftBushes {
   private readonly scenery: Scenery;
@@ -100,6 +119,19 @@ export class SoftBushes {
   private readonly herLast = new Vector3();
   private sinceRustle = 0;
   private wasIn = false;
+  /** The ball she is deepest in, and the greens it throws. */
+  private herBall = -1;
+  private deepestBall = -1;
+  private readonly greens = [0, 0];
+  private readonly flying = createDropletField({
+    name: 'effect.leaves',
+    geometry: leafGeometry(),
+    material: toonMaterial(0xffffff, { side: DoubleSide, glow: 0.35 }),
+    gravity: 5,
+    lives: [0.7, 0.6],
+  });
+  /** What is drawn: the leaves in the air. */
+  readonly group: Group = this.flying.root;
 
   constructor(scenery: Scenery) {
     this.scenery = scenery;
@@ -128,6 +160,7 @@ export class SoftBushes {
     if (her) {
       const at = her.position;
       const depth = her.riding ? 0 : this.push(at, her.isAirborne ? -her.verticalSpeed : 0);
+      this.herBall = depth > 0 ? this.deepestBall : -1;
       this.depth = depth;
       her.leafDrag = damp(her.leafDrag, 1 - DRAG * depth, DRAG_EASE, dt);
       this.rustle(at, depth, her.isAirborne ? -her.verticalSpeed : 0, dt);
@@ -136,6 +169,7 @@ export class SoftBushes {
       }
     }
     if (this.moving.size > 0) this.spring(dt);
+    this.flying.update(dt);
   }
 
   /** She is somewhere the park is not drawn: no leaves there. */
@@ -162,7 +196,10 @@ export class SoftBushes {
       const off = _away.length();
       if (off >= reach) continue;
       const deep = clamp01(1 - off / reach);
-      deepest = Math.max(deepest, deep);
+      if (deep > deepest) {
+        deepest = deep;
+        this.deepestBall = ball;
+      }
       const one = this.moving.get(ball) ?? this.start(ball);
       if (!one) continue;
       // In its very middle there is no "away": it is only pressed down there.
@@ -262,10 +299,22 @@ export class SoftBushes {
       if (!this.wasIn || this.sinceRustle > RUSTLE_EVERY_M) {
         this.sinceRustle = 0;
         // As loud as she is quick: a run through is twice a walk.
+        if (went > 0.005 || thump) this.throwLeaves(at, thump ? FLY_JUMP : went / dt > 9 ? FLY_RUN : FLY_WALK, thump);
         if (went > 0.005) playRustle(thump ? 1 : (0.35 + 0.65 * clamp01(went / dt / 14)) * (0.5 + 0.5 * depth));
       }
     }
     this.wasIn = isIn;
+  }
+
+  private throwLeaves(at: Readonly<Vector3>, count: number, jumped: boolean): void {
+    if (this.herBall < 0) return;
+    const { mesh, row } = this.scenery.bushMesh.locate(this.instance[this.herBall]!);
+    mesh.getColorAt(row, _green);
+    this.greens[0] = _green.getHex();
+    this.greens[1] = _green.offsetHSL(0, 0, 0.1).getHex();
+    upFor(at.x, at.y, at.z, _up);
+    _from.copy(at).addScaledVector(_up, 1.1);
+    this.flying.burst(_from.x, _from.y, _from.z, count, jumped ? 1 : 0.75, this.greens, _up);
   }
 
   /** The table: laid on the first frame, when every bush that is to be felled for a ride's leg has been. */

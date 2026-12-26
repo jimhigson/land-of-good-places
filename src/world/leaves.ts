@@ -26,7 +26,7 @@ export const LEAVES_COST_MULTIPLIER = 8;
 export const LEAVES_MARGIN = 0.3;
 
 /** The furthest a bush's leaves are ever moved from where they were planted, metres (`world/SoftBushes.ts`). */
-export const BUSH_GIVE = 0.9;
+export const BUSH_GIVE = 1.5;
 
 /** How high the middle of a ball of leaves is planted, as a share of its radius. */
 export const BALL_PLANTED_AT = 0.72;

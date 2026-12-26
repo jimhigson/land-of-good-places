@@ -702,6 +702,8 @@ export class World implements GameSystem {
     // solid — they should be the same code."* This is where that stops being
     // two implementations. The hotel is built above, before this, precisely
     // so it has guests to offer by the time the crowd is made.
+    // Every solid is in, and nobody has planned a walk yet.
+    this.scenery.clearTightStems();
     this.npcs = new NpcSystem(
       this.physics,
       camera,
@@ -773,6 +775,7 @@ export class World implements GameSystem {
     this.parkGroups = [
       this.garden.group,
       this.scenery.group,
+      this.softBushes.group,
       this.flowers.group,
       this.fountain.group,
       this.fountainAxolotl.root,

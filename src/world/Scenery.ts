@@ -19,7 +19,7 @@ import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
 import { PALETTE } from '../core/palette';
-import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../core/constants';
+import { BUILDING_STEP_UP, COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND, PLAYER_RADIUS } from '../core/constants';
 import { TiledInstances, type TileSlot } from '../core/tiledInstances';
 
 import { Rng, TAU } from '../core/mathUtils';
@@ -34,7 +34,7 @@ import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
 import { CART_ENVELOPE } from './coaster/cart';
-import type { Collider, Physics, Solid } from '../physics/Physics';
+import { ASK_PAST_PEOPLE, type Collider, type Physics, type Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
@@ -189,8 +189,8 @@ interface TreeCollider {
  * one has to hide a contiguous run rather than one index.
  */
 interface BushCollider {
-  /** Its solid in the physics world: its stem ({@link bushStem}). `null` for a bush too small to have one. */
-  readonly stem: Collider | null;
+  /** Its solid in the physics world: its stem ({@link bushStem}). `null` for a bush too small to have one, or whose stem would shut a way ({@link clearTightStems}). */
+  stem: Collider | null;
   /** First instance index in the shared `bushes` mesh this clump's blobs occupy. */
   readonly instanceStart: number;
   /** How many consecutive instances, starting there, belong to this clump. */
@@ -325,6 +325,68 @@ export class Scenery {
         visit(e[12]!, e[14]!, Math.hypot(e[0]!, e[1]!, e[2]!), i);
       }
     }
+  }
+
+  /**
+   * **A stem stands only where she can walk all the way round it.** Any other
+   * is taken out, and its bush is all leaves: in a thicket two stems can be
+   * nearer together than she is wide, and one beside a fence or a lamp shuts
+   * the gap between them, and pushing on through the leaves would stop her dead
+   * on something she cannot see.
+   *
+   * Called once, with everything solid in the park built and nobody yet
+   * planning a walk through it. Returns how many went.
+   */
+  clearTightStems(): number {
+    const { physics } = this;
+    physics.flush();
+    physics.stepWorld();
+    // What stops a walker: from over her step to over her head.
+    const low = BUILDING_STEP_UP + 0.05;
+    const high = 2.1;
+    // What is near something else goes first, so no stem gives way to one that then goes itself.
+    let went = 0;
+    const clear = (bush: BushCollider, stem: Collider): void => {
+      physics.remove(stem);
+      bush.stem = null;
+      went += 1;
+    };
+    for (const bush of this.bushColliders) {
+      const { stem } = bush;
+      if (!stem) continue;
+      const round = new physics.R.Cylinder((high - low) / 2, stem.radius() + 2 * PLAYER_RADIUS + WALK_ROUND_SPARE);
+      const turn = stemTurn.copy(stem.rotation() as Quaternion);
+      const at = stemCentre.copy(stem.translation() as Vector3);
+      at.addScaledVector(stemFlat.set(0, 1, 0).applyQuaternion(turn), (low + high) / 2 - (BUSH_STEM_TOP - BUSH_STEM_SINK) / 2);
+      let tight = false;
+      physics.world.intersectionsWithShape(
+        at,
+        turn,
+        round,
+        (c) => {
+          const what = physics.infoOf(c)?.what;
+          tight = what !== 'bush' && what !== 'ground' && !physics.moverOf(c);
+          return !tight;
+        },
+        physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+        ASK_PAST_PEOPLE,
+      );
+      if (tight) clear(bush, stem);
+    }
+    // Then of any two too near each other, the later planted.
+    const kept: Collider[] = [];
+    for (const bush of this.bushColliders) {
+      const { stem } = bush;
+      if (!stem) continue;
+      const own = stem.translation();
+      const tight = kept.some((other) => {
+        const there = other.translation();
+        return Math.hypot(there.x - own.x, there.y - own.y, there.z - own.z) < stem.radius() + other.radius() + 2 * PLAYER_RADIUS + WALK_ROUND_SPARE;
+      });
+      if (tight) clear(bush, stem);
+      else kept.push(stem);
+    }
+    return went;
   }
 
   /**
@@ -595,6 +657,8 @@ export const BUSH_STEM_LEAST = 0.06;
  * (`CharacterBody`'s `leavePerch`). At 0.9 she stayed up there for good.
  */
 export const BUSH_STEM_TOP = 0.64;
+/** How much wider than she is the way round a stem must be, metres. */
+const WALK_ROUND_SPARE = 0.1;
 /** How far a stem goes on into the ground, metres. */
 const BUSH_STEM_SINK = 0.3;
 

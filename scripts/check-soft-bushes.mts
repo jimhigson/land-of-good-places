@@ -20,7 +20,8 @@
  *    out of the far side: never held.
  * 3. **Jumping onto one, she sinks in** to the ground and walks out.
  * 4. **Every stem** is at its bush's middle, thinner than her foot and inside
- *    its leaves; a bush with none is one too small for one.
+ *    its leaves, with room for her to walk all the way round it; a bush with
+ *    none is too small for one, or would have shut a way.
  * 5. **Nobody planning a walk goes through leaves** when there is grass beside
  *    them.
  */
@@ -28,13 +29,14 @@ import './headless-canvas.mjs';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
-import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { Player } from '../src/entities/Player.ts';
 import { BUSH_STEM_LEAST, BUSH_STEM_SHARE, BUSH_STEM_TOP } from '../src/world/Scenery.ts';
 import { MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
+import { upFor } from '../src/world/up.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 
 const MUTATE = process.env['MUTATE'] ?? '';
@@ -82,11 +84,35 @@ const bushes = scenery.bushes.map((bush) => {
   }
   const bare = bushes.filter((b) => !b.stem);
   const smallest = BUSH_STEM_LEAST / BUSH_STEM_SHARE;
-  const wronglyBare = bare.filter((b) => !b.near.some((ball) => ball.r < smallest + 1e-6)).length;
-  say(bushes.length > 100 && stems.length > bushes.length / 2, `${bushes.length} bushes, ${stems.length} with a stem, ${bare.length} too small for one`);
+  const small = (b: (typeof bushes)[number]): boolean => b.near.some((ball) => ball.r < smallest + 1e-6);
+  /** What solid leaves no way for her between it and a stem standing at a bush's middle: another stem, or anything over her step. */
+  const shuts = (b: (typeof bushes)[number], reach: number): string => {
+    const y = terrainHeight(b.x, b.z);
+    const at = b.stem?.translation() ?? { x: b.x, y, z: b.z };
+    const other = stems.find((c) => c !== b.stem && Math.hypot(c.translation().x - at.x, c.translation().y - (b.stem ? at.y : c.translation().y), c.translation().z - at.z) < reach + BUSH_STEM_LEAST);
+    if (other) return 'another stem';
+    let found = '';
+    // Up the planet there, from over her step to over her head.
+    const up = upFor(b.x, y, b.z, new Vector3());
+    physics.world.intersectionsWithShape(
+      { x: at.x + up.x * 1.4, y: y + up.y * 1.4, z: at.z + up.z * 1.4 }, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up), new physics.R.Cylinder(1.4 - BUILDING_STEP_UP - 0.06, reach),
+      (c) => {
+        const what = physics.infoOf(c)?.what;
+        if (what !== undefined && what !== 'ground' && what !== 'bush' && !c.isSensor() && !physics.moverOf(c)) found = what;
+        return found === '';
+      },
+    );
+    return found;
+  };
+  const tight = bushes.filter((b) => b.stem && shuts(b, b.stem.radius() + 2 * PLAYER_RADIUS));
+  const cleared = bare.filter((b) => !small(b));
+  // A hand over the game's own spare, and the lean of the planet.
+  const wronglyBare = cleared.filter((b) => !shuts(b, FOOT_HALF_WIDTH + 2 * PLAYER_RADIUS + 0.35)).length;
+  say(bushes.length > 100 && stems.length > bushes.length / 2, `${bushes.length} bushes, ${stems.length} with a stem, ${bare.length - cleared.length} too small for one, ${cleared.length} where one would shut a way`);
   say(wide === 0, `${wide} stems as wide as her foot (${2 * FOOT_HALF_WIDTH} m across) or not a post, must be 0`);
   say(out === 0, `${out} stems whose top is out of the leaves, must be 0`);
-  say(wronglyBare === 0, `${wronglyBare} bushes with no stem though none of their balls is under ${smallest.toFixed(2)} m, must be 0`);
+  say(tight.length === 0, `${tight.length} stems she cannot walk all the way round, must be 0${tight.map((b) => ` (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) by ${shuts(b, b.stem!.radius() + 2 * PLAYER_RADIUS)}`).slice(0, 6).join('')}`);
+  say(wronglyBare === 0, `${wronglyBare} bushes with no stem though none of their balls is under ${smallest.toFixed(2)} m and nothing is near, must be 0`);
 }
 
 // ---------------------------------------------------------------- her walks
@@ -157,7 +183,9 @@ let stopped = 0;
 let longest = 0;
 let sank = 0;
 let left = 0;
-const settle = (): void => {
+const settle = (away = false): void => {
+  // Out of the way: the bush next to this one may be where she stopped.
+  if (away) player.teleport(0, 10, 0);
   for (let i = 0; i < 240; i += 1) step(0, 0);
 };
 for (const bush of walked) {
@@ -187,7 +215,7 @@ for (const bush of walked) {
     wandered = Math.max(wandered, Math.abs(p.z - bush.z - aside));
     if (moving > 0 && deepest > 0.2) gave += 1;
     slowest = Math.min(slowest, slow);
-    settle();
+    settle(true);
     if (before.every((m, k) => m.equals(scenery.bushMesh.getMatrixAt(bush.near[k]!.i, matrix)))) back += 1;
   }
   // 2. dead centre.
@@ -270,7 +298,7 @@ const touching = (): string => {
       worst = ` — first (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}), ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, over ${under ? physics.infoOf(under.collider)?.what : 'nothing'}, airborne ${player.isAirborne}, touching ${touching()}`;
     }
   }
-  say(dropped > 400 && stuck === 0, `dropped onto ${dropped} stems, she was left up on one at ${stuck}, must be 0${worst}`);
+  say(dropped >= stems.length && stuck === 0, `dropped onto ${dropped} stems, she was left up on one at ${stuck}, must be 0${worst}`);
 }
 
 // ------------------------------------------------------------ 5. the routes
