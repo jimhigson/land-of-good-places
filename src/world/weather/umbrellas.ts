@@ -14,8 +14,8 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../art/style/materials';
-import { clamp01, smoothstep } from '../../core/mathUtils';
-import { UMBRELLA_GRIP } from '../../entities/umbrellaPose';
+import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { UMBRELLA_ARM, UMBRELLA_GRIP } from '../../entities/umbrellaPose';
 import { CULLS_ITSELF } from '../cullSquares';
 
 /**
@@ -23,23 +23,29 @@ import { CULLS_ITSELF } from '../cullSquares';
  * meshes for the whole park — the cloth and the stick — so a crowd of them is
  * two draws, and hers one more: the rainbow one.
  *
- * Each is put in its holder's left hand every frame, from her own arm as posed
- * (`entities/umbrellaPose.ts`), its cloth just clear of the top of her
- * whatever hat she has on. It is held, so it is not solid.
+ * Each stands in its holder's left hand every frame, from her own arm as posed
+ * (`entities/umbrellaPose.ts`), and leans in over her as one piece: cloth and
+ * stick are drawn about one axis, from her hand to the middle of the cloth, by
+ * one matrix. It is held, so it is not solid.
  */
 
 /** Somebody who could hold one. */
 export interface UmbrellaHolder {
-  readonly root: Object3D;
+  /** Her left arm, on her body: the umbrella leans and bobs with her. */
   readonly leftArm: Object3D;
-  /** The top of her, hat and all, metres over her feet. */
-  readonly top: number;
-  /** How wide her hat is, from its middle to its brim, metres; nought for none. */
-  readonly brim: number;
-  /** In a wheelchair, with both hands on the wheels: it is hooked on the chair's side instead. */
-  readonly inChair: boolean;
+  readonly room: UmbrellaRoom;
   /** 0 put away, 1 up. */
   readonly up: number;
+}
+
+/** Where it goes past her head and whatever is on it, metres on her body before any scale of her own. */
+export interface UmbrellaRoom {
+  /** How far out from her middle her hand holds it. */
+  readonly hand: number;
+  /** How far in the stick leans for each metre it goes up. */
+  readonly lean: number;
+  /** How high its tip is over her feet. */
+  readonly tip: number;
 }
 
 const RIBS = 8;
@@ -49,24 +55,50 @@ const REACH = 1.38;
 /** How curved the cloth is: the angle it turns through from tip to rim. */
 const CURVE = 1.2;
 const DEPTH = 0.5;
-/** The lowest the rim hangs, metres over her feet, so her face shows from the park's camera; and how far over a tall hat's tip. */
-const RIM = 2.4;
-const OVER_HAT = 0.05;
+/** The stick, from her hand to the middle of the cloth, as drawn; each umbrella is sized to its holder from this. */
+const LONG = 2.24;
+/** How far past her middle the cloth has to reach, to cover all her head. */
+const COVERS = 0.95;
+/** Clear air between a hat and the cloth over it. */
+const UNDER_CLOTH = 0.12;
+
 /**
- * **The stick stands clear of her head**, which is wider than her arm is long:
- * straight up this far to her side, her hand on the far end of its crook. Clear
- * of the widest hair there is (0.91 m, the messy one) as her head rolls, and of
- * a wider brim by {@link PAST_BRIM}. The cloth is hung off its middle, so it is
- * still over her.
+ * **Past the widest hair there is**, as her head rolls: her head is wider than
+ * her arm is long, so she reaches out this far to hold it, and it leans back
+ * in. High enough that her face shows from the park's camera.
  */
-const STICK_OUT = 1.05;
-const PAST_BRIM = 0.12;
-const CLOTH_OUT = 0.36;
-/** On the side of a wheelchair, metres from her feet. */
-const CHAIR_GRIP = new Vector3(-0.66, 0.6, 0);
-/** How far out the crook is drawn, and the stick's length its curve is drawn round for. */
-const CROOK = 0.36;
-const STICK_LONG = 1.9;
+export const PAST_HAIR: UmbrellaRoom = { hand: 1.05, lean: 0.25, tip: 3.05 };
+/** Clear air between the stick's middle and a hat. */
+const PAST_HAT = 0.12;
+/** How high her hand is, holding one. */
+const HAND_UP = 0.9;
+
+/** The room a hat leaves the umbrella: `points` visits it on her body, metres. */
+export function roomPast(points: (visit: (point: Vector3) => void) => void): UmbrellaRoom {
+  // Only what is at her side, where the stick passes.
+  const beside = (visit: (out: number, up: number) => void): void =>
+    points(({ x, y, z }) => {
+      if (Math.abs(z) < 0.2 && x < 0 && y > HAND_UP + 0.1) visit(PAST_HAT - x, y - HAND_UP);
+    });
+  let { hand, lean, tip } = PAST_HAIR;
+  beside((out) => (hand = Math.max(hand, out)));
+  beside((out, up) => (lean = Math.min(lean, (hand - out) / up)));
+  // The cloth falls away from its tip, and all the more on her far side for its lean.
+  const over = overHer(hand, lean, tip);
+  points(({ x, y, z }) => (tip = Math.max(tip, y + UNDER_CLOTH + lean * (x + over) + drop(Math.hypot(x + over, z)))));
+  return { hand, lean, tip };
+}
+
+/** How far out from her middle the tip is. */
+function overHer(room: number, lean: number, tip: number): number {
+  return room - lean * (tip - HAND_UP);
+}
+
+/** How far under its tip the cloth is, `r` metres out from it. */
+function drop(r: number): number {
+  const turned = Math.asin(Math.min(1, (r / REACH) * Math.sin(CURVE)));
+  return (DEPTH * (1 - Math.cos(turned))) / (1 - Math.cos(CURVE));
+}
 
 /** The crowd's colours, all light enough to look cheerful under a grey sky. */
 const COLOURS = [0xf2607d, 0xf7a83b, 0xf6d447, 0x63c26b, 0x4fb4dd, 0x9b7be0, 0xf08cc0, 0x43bfae] as const;
@@ -74,15 +106,12 @@ const RAINBOW = [0xf25a5a, 0xf98f3c, 0xf9d648, 0x6fcf5f, 0x46c5c0, 0x4f9df0, 0x9
 
 const WHITE = new Color(1, 1, 1);
 const colour = new Color();
-const rootTurn = new Matrix4();
 const place = new Matrix4();
+const open = new Matrix4();
 const hand = new Vector3();
-const feet = new Vector3();
-const up = new Vector3();
-const right = new Vector3();
-const on = new Vector3();
-const grip = new Vector3();
-const size = new Vector3();
+const across = new Vector3();
+const along = new Vector3();
+const forward = new Vector3();
 
 export class Umbrellas {
   readonly group = new Group();
@@ -116,7 +145,11 @@ export class Umbrellas {
     let recoloured = false;
     for (let i = 0; i < holders.length && shown < this.capacity; i += 1) {
       const holder = holders[i];
-      if (!holder || holder.up <= 0) continue;
+      if (!holder) continue;
+      if (holder.up <= 0) {
+        reachOut(holder.leftArm, UMBRELLA_GRIP);
+        continue;
+      }
       const mesh = i === 0 ? this.hers : this.cloth;
       const slot = i === 0 ? hers++ : crowd++;
       if (i !== 0 && this.holderOf[slot] !== i) {
@@ -146,48 +179,34 @@ export class Umbrellas {
   }
 
   private put(holder: UmbrellaHolder, cloth: InstancedMesh, slot: number, stick: number): void {
-    const { root, leftArm } = holder;
-    leftArm.updateWorldMatrix(true, false);
-    feet.setFromMatrixPosition(root.matrixWorld);
-    if (holder.inChair) hand.copy(CHAIR_GRIP).applyMatrix4(root.matrixWorld);
-    else hand.set(0, -UMBRELLA_GRIP, 0).applyMatrix4(leftArm.matrixWorld);
-    const scale = root.matrixWorld.getMaxScaleOnAxis();
+    const { leftArm, room } = holder;
+    const body = leftArm.parent;
+    if (!body) return;
+    const out = (room.hand + leftArm.position.x) / UMBRELLA_ARM;
+    const arm = lerp(UMBRELLA_GRIP, out, smoothstep(0, 0.6, holder.up));
+    reachOut(leftArm, arm);
+    leftArm.updateMatrix();
+    hand.set(0, -arm, 0).applyMatrix4(leftArm.matrix);
 
-    // Stood as she stands and faced as she faces.
-    rootTurn.extractRotation(root.matrixWorld);
-    right.setFromMatrixColumn(rootTurn, 0);
-    up.setFromMatrixColumn(rootTurn, 1);
-    on.setFromMatrixColumn(rootTurn, 2);
-    grip.subVectors(hand, feet);
-    const gripUp = up.dot(grip);
-    const gripOut = -right.dot(grip);
-    const gripOn = on.dot(grip);
-
-    // Opened: the cloth springs out from the stick, a little past full and back.
-    const out = smoothstep(0.25, 0.85, holder.up);
-    const spread = 0.14 + 0.86 * out + 0.1 * Math.sin(clamp01((holder.up - 0.6) / 0.4) * Math.PI);
-    const grown = clamp01(holder.up * 5);
-    const stickOut = Math.max(STICK_OUT * scale, holder.brim + PAST_BRIM);
-    // Shut it is furled round its stick; open, it is over her.
-    const clothOut = stickOut + (CLOTH_OUT * scale - stickOut) * out;
-    const tip = Math.max(RIM * scale, holder.top + OVER_HAT) + DEPTH * scale;
-    const stickTop = tip - drop((stickOut - clothOut) / scale) * scale - 0.03;
-
-    // The stick, its crook reaching in to her hand.
-    this.at(gripUp, stickOut, gripOn);
-    const reach = ((stickOut - gripOut) / CROOK) * grown;
-    place.copy(rootTurn).scale(size.set(reach, (stickTop - gripUp) * grown, grown)).setPosition(hand);
+    // Along the stick, from her hand to where the middle of the cloth goes.
+    const over = overHer(room.hand, room.lean, room.tip);
+    along.set(-over, room.tip, 0).sub(hand);
+    const size = along.length() / LONG;
+    along.normalize();
+    forward.set(1, 0, 0).cross(along).normalize();
+    across.crossVectors(along, forward);
+    const grown = size * clamp01(holder.up * 5);
+    body.updateWorldMatrix(true, false);
+    place.makeBasis(across.multiplyScalar(grown), along.multiplyScalar(grown), forward.multiplyScalar(grown));
+    place.setPosition(hand).premultiply(body.matrixWorld);
     this.sticks.setMatrixAt(stick, place);
 
-    this.at(gripUp + (tip - gripUp) * grown, clothOut, gripOn * (1 - out));
-    const wide = scale * grown * spread;
-    place.copy(rootTurn).scale(size.set(wide, scale * grown * (1.5 - 0.5 * out), wide)).setPosition(hand);
-    cloth.setMatrixAt(slot, place);
-  }
-
-  /** Puts {@link hand} this far up from her feet, out to the umbrella's side and forward. */
-  private at(high: number, outwards: number, forward: number): void {
-    hand.copy(feet).addScaledVector(up, high).addScaledVector(right, -outwards).addScaledVector(on, forward);
+    // Opened: the cloth springs out from round the stick, a little past full and back.
+    const opened = smoothstep(0.25, 0.85, holder.up);
+    const spread = 0.14 + 0.86 * opened + 0.1 * Math.sin(clamp01((holder.up - 0.6) / 0.4) * Math.PI);
+    const wide = spread * Math.max(1, (over + COVERS) / (REACH * size));
+    const deep = 1.5 - 0.5 * opened;
+    cloth.setMatrixAt(slot, place.multiply(open.makeScale(wide, deep, wide).setPosition(0, LONG * (1 - deep), 0)));
   }
 
   private build(name: string, geometry: BufferGeometry, material: Material, capacity: number): InstancedMesh {
@@ -205,13 +224,17 @@ export class Umbrellas {
   }
 }
 
-/** How far under its tip the cloth is, `r` metres out from it. */
-function drop(r: number): number {
-  const turned = Math.asin(Math.min(1, (Math.abs(r) / REACH) * Math.sin(CURVE)));
-  return (DEPTH * (1 - Math.cos(turned))) / (1 - Math.cos(CURVE));
+/** Her sleeve drawn out, and her hand on the end of it, `long` metres from her shoulder. */
+function reachOut(arm: Object3D, long: number): void {
+  const [sleeve, fist] = arm.children;
+  if (!sleeve || !fist || fist.position.y === -long) return;
+  const stretch = long / UMBRELLA_GRIP;
+  sleeve.position.y *= stretch / sleeve.scale.y;
+  sleeve.scale.y = stretch;
+  fist.position.y = -long;
 }
 
-/** Eight panels, each scooped at its rim, tip at the origin and hanging down −Y. */
+/** Eight panels, each scooped at its rim, its tip {@link LONG} up +Y and hanging down from it. */
 function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
   const at: number[] = [];
   const paint: number[] = [];
@@ -228,7 +251,7 @@ function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
         const slack = step === 1 ? t * t : 0;
         const r = (REACH * Math.sin(t * CURVE)) / Math.sin(CURVE) * (1 - 0.09 * slack);
         const y = (-DEPTH * (1 - Math.cos(t * CURVE))) / (1 - Math.cos(CURVE)) + 0.05 * slack;
-        at.push(Math.cos(angle) * r, y, Math.sin(angle) * r);
+        at.push(Math.cos(angle) * r, LONG + y, Math.sin(angle) * r);
         paint.push(shade.r, shade.g, shade.b);
       }
     }
@@ -248,18 +271,15 @@ function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
   return geometry;
 }
 
-/**
- * One metre of stick up +Y, stretched to fit, and under it the crook: a half
- * ring that comes up in her hand, {@link CROOK} in from the stick.
- */
+/** The stick up +Y from her hand at the origin to the cloth, and under her hand its crook. */
 function stickGeometry(): BufferGeometry {
-  // Wide enough across that the crook's own stretch does not show in it.
-  const stick = new CylinderGeometry(0.026, 0.026, 1, 7);
-  stick.translate(0, 0.5, 0);
-  const crook = new TorusGeometry(CROOK / 2, 0.036, 6, 12, Math.PI);
+  const below = 0.16;
+  const crookWide = 0.1;
+  const stick = new CylinderGeometry(0.026, 0.026, LONG + below - 0.01, 7);
+  stick.translate(0, (LONG - below - 0.01) / 2, 0);
+  const crook = new TorusGeometry(crookWide, 0.036, 6, 12, Math.PI);
   crook.rotateZ(Math.PI);
-  crook.translate(CROOK / 2, 0, 0);
-  crook.scale(1, 1 / STICK_LONG, 1);
+  crook.translate(crookWide, -below, 0);
   const parts = [paintAll(stick, 0xffffff), paintAll(crook, 0xc98a5a)];
   const merged = mergeGeometries(parts);
   for (const part of parts) part.dispose();
