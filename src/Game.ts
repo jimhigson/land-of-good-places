@@ -1932,8 +1932,10 @@ export class Game {
         case 'bonk':
           this.raceHud.flashBonk();
           break;
-        case 'result':
+        case 'finish':
           this.raceHud.setLap(null);
+          break;
+        case 'result':
           this.raceHud.setBanner(moment.won ? 'won' : 'lost');
           break;
         case 'end':
