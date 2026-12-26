@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { TiledInstances } from '../core/tiledInstances';
+import { BulbGlow } from './bulbGlow';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -260,6 +261,7 @@ export class FairyLights implements GameSystem {
    * `bulbColours` / `bulbBase`.
    */
   private readonly bulbs: TiledInstances;
+  private readonly glow: BulbGlow;
   private readonly bulbGeometry: SphereGeometry;
   private readonly bulbMaterial: MeshBasicMaterial;
   private readonly bulbColours: Color[] = [];
@@ -489,6 +491,8 @@ export class FairyLights implements GameSystem {
       colors: this.bulbColours,
     });
     this.group.add(this.bulbs.group);
+    this.glow = new BulbGlow('fairy-bulb-glow', this.bulbs);
+    this.group.add(this.glow.mesh);
   }
 
   update({ elapsed }: FrameContext): void {
@@ -511,6 +515,7 @@ export class FairyLights implements GameSystem {
       // into the buffer it draws from.
       this.bulbs.commit();
     }
+    this.glow.update(lit);
 
     for (let i = 0; i < this.lights.length; i += 1) {
       const light = this.lights[i];
@@ -538,6 +543,7 @@ export class FairyLights implements GameSystem {
   }
 
   dispose(): void {
+    this.glow.dispose();
     this.bulbMaterial.dispose();
     this.bulbGeometry.dispose();
     for (const tile of this.bulbs.tiles) tile.dispose();
