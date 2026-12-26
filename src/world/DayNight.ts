@@ -142,16 +142,29 @@ const SKY_KEYS: readonly SkyKey[] = [
   },
   {
     t: 0.21, // first light
-    top: PALETTE.skyDawnTop,
-    bottom: PALETTE.skyDawnBottom,
-    horizon: 0xffb98a,
+    top: 0x737ccc,
+    bottom: 0xf4bcd8,
+    horizon: 0xffabc4,
     horizonStrength: 0.75,
-    sun: 0xffb98a,
+    sun: 0xffb0bc,
     sunIntensity: 0.9,
-    ambientSky: 0xbfc6ec,
-    ambientGround: 0x8d8090,
-    ambientIntensity: 0.7,
-    fog: 0xf2c3ad,
+    ambientSky: 0xccbeee,
+    ambientGround: 0x988496,
+    ambientIntensity: 0.72,
+    fog: 0xecb4cc,
+  },
+  {
+    t: 0.262, // sunrise: pink, on the ground and in the haze as in the sky
+    top: 0x8fa2ea,
+    bottom: 0xffcade,
+    horizon: 0xffb0c6,
+    horizonStrength: 0.7,
+    sun: 0xffb2bc,
+    sunIntensity: 3.2,
+    ambientSky: 0xf0d0f2,
+    ambientGround: 0xd6b0c0,
+    ambientIntensity: 1.06,
+    fog: 0xfac6d8,
   },
   {
     t: 0.31, // morning
