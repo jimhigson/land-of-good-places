@@ -5,8 +5,7 @@ import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt } from '../terrain';
-import { SETS_OFF_AT } from './flight';
-import type { ObstacleTops } from './flight';
+import { SETS_OFF_AT, type ObstacleTops } from './route';
 
 /**
  * **Where the balloon's launch deck goes** — the placement, kept apart from

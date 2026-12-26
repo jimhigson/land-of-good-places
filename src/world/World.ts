@@ -12,6 +12,7 @@ import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
+import { SoftBushes } from './SoftBushes';
 import { FarScenery } from './farScenery';
 import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
@@ -169,6 +170,8 @@ export class World implements GameSystem {
 
   readonly garden: Garden;
   readonly scenery: Scenery;
+  /** The bushes' leaves, giving way round whoever is in them. */
+  readonly softBushes: SoftBushes;
   readonly flowers: Flowers;
   readonly fountain: Fountain;
   /** The axolotl living in it, until it is her pet (#1070). */
@@ -629,6 +632,7 @@ export class World implements GameSystem {
       (id) => this.stalls.boothPlacement(id),
     );
     this.scenery = new Scenery(this.physics, phase.scenery);
+    this.softBushes = new SoftBushes(this.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
@@ -701,6 +705,8 @@ export class World implements GameSystem {
     // solid — they should be the same code."* This is where that stops being
     // two implementations. The hotel is built above, before this, precisely
     // so it has guests to offer by the time the crowd is made.
+    // Every solid is in, and nobody has planned a walk yet.
+    this.scenery.clearTightStems();
     this.npcs = new NpcSystem(
       this.physics,
       camera,
@@ -772,6 +778,7 @@ export class World implements GameSystem {
     this.parkGroups = [
       this.garden.group,
       this.scenery.group,
+      this.softBushes.group,
       this.flowers.group,
       this.fountain.group,
       this.fountainAxolotl.root,
@@ -993,6 +1000,15 @@ export class World implements GameSystem {
     return [lighting('day', false), lighting('night', true)];
   }
 
+  private her: Player | null = null;
+  private parade: Parade | null = null;
+
+  /** The feet of everybody else on foot in the park: the crowd's children and her own pets. */
+  private *walkingAbout(): Iterable<Readonly<Vector3>> {
+    for (const child of this.npcs.children) yield child.position;
+    if (this.parade) yield* this.parade.standing();
+  }
+
   /**
    * **Is the player in an interior — any interior?**
    *
@@ -1104,6 +1120,7 @@ export class World implements GameSystem {
     const crowdLive = this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn) {
       this.fountain.update(context);
+      this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
       this.fairyLights.update(context);
       this.lampPosts.update(context);
@@ -1115,6 +1132,7 @@ export class World implements GameSystem {
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
+      this.softBushes.notHere(this.her);
       this.bulbLight.rest();
     }
     this.building.update(context);
@@ -1139,11 +1157,16 @@ export class World implements GameSystem {
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
-      this.balloon?.update(context);
+      if (this.balloon) {
+        this.balloon.nightFactor = eveningGlow;
+        this.balloon.update(context);
+        this.bulbLight.flame = this.balloon.flameLight;
+      }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
     } else {
       this.balloon?.passUnseen();
+      this.bulbLight.flame = 0;
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1540,6 +1563,7 @@ export class World implements GameSystem {
    */
   attachPlayer(player: Player): void {
     this.herFeet = player.position;
+    this.her = player;
     this.labels.add(player.label);
     // What her put-downs ask of the space — see `putDownSpace`.
     player.putDownSpace = this.putDownSpace;
@@ -1603,6 +1627,7 @@ export class World implements GameSystem {
    * - the Reptile House's, of a baby snake just found (#1071).
    */
   attachParade(parade: Parade): void {
+    this.parade = parade;
     this.weatherShow.attachPets(parade.group.children);
     if (this.footprints) this.footprints.parade = parade;
     this.hotel.petParade = parade;
