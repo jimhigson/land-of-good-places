@@ -11,7 +11,7 @@ He settled on medium black for everything solid (26 Dec 2026), then: "paths shou
 
 Lines fade with the fog and, on a ride camera, with distance; the hidden picture stops where the last of them is gone.
 Everything opaque has a line unless its material says why not (`withoutInk`); `check:ink` holds that list by name.
-Paths are `laidOnGround`: a line round their outside only. `LAID` in `inkLook.ts` has roads and gravel at 0 (off) until Jim answers.
+Paths are `laidOnGround`: a line round their outside only. `LAID` in `inkLook.ts` has roads and gravel at 0 (off).
 Painted faces draw their own line (`art/style/faceLine.ts`). `outlineGeometry` and `addOutline` make nothing visible now;
 the ~300 calls to them can go in a later change.
 
@@ -24,10 +24,16 @@ Order: scene, lines, **weather**, glass and labels. No second scene draw is need
 - Set `pass.keepFar = true` while the effect is on. Otherwise things past the last line are missing from the depth on rides.
 - Glass, water and labels are never in the depth. The ferris car's second view overwrites the picture after the main one.
 
-## Waiting for Jim
-- Rides: line as now, or bolder (`metres: 0.035` in the pass's `weight`). Bolder needs things past the ordinary reach and
-  under 16 px on screen left out of the hidden picture, or it costs 245 more draws on the Rail Race; with that, about 58.
-- Roads and gravel: set their `LAID` numbers (0.4 and 0.8 were in his picture), and `check:ink`'s list.
+## Settled by Jim, 26 Dec
+The look is done. Rides have the same black line: `inkMetres` widens it with the lens, and past the reach of a line on foot
+things under 16 px in radius (`INK_SMALLEST`) go without. Roads and gravel stay without a line.
+
+## Memory: open, not on a phone
+On this Mac the line's own target costs what it should (8 bytes a pixel). Drawing anything at all into it in the game adds one
+fixed step of 80-95 MB of graphics memory, whatever is drawn and at any size; on a bare page it never appears. Cause unknown.
+
+## Seated child
+`check:library` judges only the head-on push. Sliding round her onto the cushion happens on main too: issue #1131.
 
 ## Merging with feat/all-toon (it goes first)
 Keep `withoutInk` / `laidOnGround` round its materials in every conflict; losing the terrain's mark draws a grid on the lawn

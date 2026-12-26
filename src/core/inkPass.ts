@@ -3,7 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkView, laidOf, noInkOf, type InkWeight } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_SMALLEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -38,7 +38,6 @@ const _clear = /* @__PURE__ */ new Color();
 export class InkPass {
   /** How many things the last hidden picture drew. */
   drawn = 0;
-  weight: InkWeight = INK_WEIGHT;
   /** Set by an effect that reads {@link depth}: far things are then kept in it, though their lines have faded. */
   keepFar = false;
   private target: WebGLRenderTarget | null = null;
@@ -136,7 +135,11 @@ export class InkPass {
     const lens = camera as PerspectiveCamera;
     const fog = scene.fog instanceof Fog ? scene.fog : null;
     // Where the last of a line has faded, through this lens and this haze.
-    const reach = Math.min((this.weight.metres * lens.projectionMatrix.elements[5]!) / (this.weight.least * INK_FAINTEST), fog?.far ?? 1e9);
+    const tall = lens.projectionMatrix.elements[5]!;
+    const metres = inkMetres(tall);
+    const fades = tall / (INK_WEIGHT.least * INK_FAINTEST);
+    const reach = Math.min(metres * fades, fog?.far ?? 1e9);
+    const near = INK_WEIGHT.metres * fades;
     const before = renderer.getRenderTarget();
     if (before) _size.set(before.width, before.height);
     else renderer.getDrawingBufferSize(_size);
@@ -155,7 +158,11 @@ export class InkPass {
       const kind = kindOf(object);
       if (!this.keepFar) {
         const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
-        if (sphere && -_sphere.copy(sphere).applyMatrix4(object.modelViewMatrix).center.z - _sphere.radius > reach) continue;
+        if (sphere) {
+          const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);
+          const nearest = -center.z - radius;
+          if (nearest > reach || (nearest > near && (radius * tall) / -center.z < INK_SMALLEST)) continue;
+        }
       }
       object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
@@ -183,8 +190,8 @@ export class InkPass {
     u['deep']!.value = target.depthTexture;
     (u['size']!.value as Vector2).copy(_size);
     (u['range']!.value as Vector2).set(lens.near, lens.far);
-    inkView.lens.value.set(lens.projectionMatrix.elements[5]!, _size.y / 2);
-    inkView.weight.value.set(this.weight.metres, this.weight.least, this.weight.most);
+    inkView.lens.value.set(tall, _size.y / 2);
+    inkView.weight.value.set(metres, INK_WEIGHT.least, INK_WEIGHT.most);
     (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
     u['reach']!.value = reach;
   }
