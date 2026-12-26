@@ -46,3 +46,5 @@ drawn; tubes 10 to 16 sides where they should look round.
 The merged props (`staticBatch.ts`) are about 75k a frame there and have no
 cheaper drawing. The crowd's dark outline shells are about half of a far child
 and go with the outlines branch. Not measured: memory, any real phone.
+
+26 Dec, evening: #1123 is on main (b985f2502). This branch (#1143) has main merged in and goes to main by itself. What comes next, fewer draws, is on branches of its own from main, starting with `feat/skip-specks`.
