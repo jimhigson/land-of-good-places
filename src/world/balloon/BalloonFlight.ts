@@ -1,12 +1,13 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../../art/models/hotAirBalloon';
-import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
+import { angleDelta, clamp, clamp01, smoothstep } from '../../core/mathUtils';
 import type { RigidBody } from '../../physics/Physics';
 import type { Rapier } from '../../physics/rapier';
 import { altitudeAt, liftFromGround, planetRadiusAt } from '../terrain';
 import { upFor } from '../up';
-import { bendAhead, SETS_OFF_AT, type BalloonRoute } from './route';
+import { gustAt, windAt, type Wind } from '../wind';
+import { bendAhead, SETS_OFF_AT, type BalloonRoute, type Waypoint } from './route';
 
 /**
  * **The balloon, flying** — Jim, 26 Dec 2026: *"I think it should have waypoints
@@ -29,7 +30,13 @@ import { bendAhead, SETS_OFF_AT, type BalloonRoute } from './route';
  * with the burner off, will the balloon be under the height it wants a few
  * seconds from now? Then it burns, for as long as that is so; well over, and
  * it opens the vent. **The wind** blows towards the next waypoint, never
- * suddenly; that is how it gets round, since a balloon has no engine.
+ * suddenly; that is how it gets round, since a balloon has no engine. On top of
+ * it come the park's own gusts (`world/wind.ts`), which catch the envelope high
+ * up: it leans and is carried a little, and the basket hangs back, swings and
+ * settles. Near the ground there is less of them.
+ *
+ * **On its deck** the basket is held fast and the envelope, kept warm by a
+ * blast now and then, rocks a little over it.
  *
  * It is the engine the park runs in, but a small world of its own: the park's
  * is stepped by the frame, whatever that takes, and this must fly the same on
@@ -72,14 +79,20 @@ const STILLS_BASKET = 1500;
 export const CRUISE_SPEED = 6;
 const WIND_CHANGES = 3.2;
 const WIND_MOST = 9;
-/** A light breeze across it, that comes and goes. */
-const BREEZE = 0.4;
+/** A gust's push, newtons at a metre a second. */
+const DRAG_GUST = 190;
+/** Gusts take hold this far over the envelope's middle, metres; on the deck there is this much of the wind, and all of it from this high up. */
+const GUSTS_OVER_THE_MIDDLE = 4;
+const GUSTS_ON_THE_DECK = 0.13;
+const GUSTS_WHOLE_FROM = 26;
 /** It is blown towards a place this far on along the way through the waypoints, metres: far enough to come round without swinging, near enough to keep to the way. */
 const AIMS_AHEAD = 13;
 /** The wind drops for a bend: at a right angle within that and as far again, by this share. */
 const DROPS_FOR_A_BEND = 0.45;
 /** Coming home it goes no faster than this share of the way there is to go, a second: the wind drops as the deck comes near. */
 const HOMING = 0.27;
+/** …and it gathers pace, and loses it coming home, no faster than this, metres a second squared: or the basket is flung about. */
+const GATHERS = 0.75;
 /** No wind until it is this far off the deck, metres. */
 const CALM_UNDER = 1.5;
 
@@ -95,8 +108,16 @@ const BLAST_MOST = 4;
 const REST_LEAST = 1.1;
 const LANDING_BLAST = 0.3;
 const LANDING_REST = 0.5;
+/** The vent is open, or shut, for this long at least, seconds. */
+const VENT_LEAST = 0.6;
 
-export type FlightPhase = 'rising' | 'round' | 'landing' | 'down';
+/** On its deck, the air in it is kept between these, warmed by a blast now and then. */
+const KEPT_WARM = [0.93, 0.955] as const;
+/** Seconds it takes to be drawn square onto the deck's middle, from the hand's breadth off it that it came down. */
+export const SQUARES_UP_SECONDS = 0.8;
+
+/** `moored`: standing on its deck, the basket held fast. */
+export type FlightPhase = 'moored' | 'rising' | 'round' | 'landing';
 
 const _up = /* @__PURE__ */ new Vector3();
 const _p = /* @__PURE__ */ new Vector3();
@@ -138,13 +159,15 @@ class Pose {
 }
 
 export class BalloonFlight {
-  phase: FlightPhase = 'rising';
+  phase: FlightPhase = 'moored';
+  /** Moored, and somebody is in: the air is warmed until it will all but lift. */
+  ready = false;
   /** Is the gas on; is the vent at the top open. */
   burning = false;
   venting = false;
   /** Lift, as a share of the weight: over 1 and it goes up. */
-  warmth = WARM_AT_THE_START;
-  /** Seconds since it lifted off. */
+  warmth: number = KEPT_WARM[1];
+  /** Seconds since it was let go of its deck. */
   clock = 0;
   /** As it is drawn: the basket's bottom and its turn, and the envelope's turn about its throat, against the basket's. */
   readonly at = new Vector3();
@@ -157,17 +180,20 @@ export class BalloonFlight {
 
   /** The height the pilot wants a few seconds on, metres over the ground. */
   wanted = 0;
-  /** How fast it was coming down as the basket met the deck, metres a second. */
-  touchedAt = 0;
+  /** How it came down last: how fast as the basket met the deck, metres a second, how far off the middle, metres, and turned how far from how it stands, radians. */
+  readonly cameDown = { speed: 0, off: 0, turned: 0 };
 
   private readonly world: RAPIER_NS.World;
   private readonly basket: RigidBody;
   private readonly envelope: RigidBody;
   private readonly basketPose: Pose;
   private readonly envelopePose: Pose;
-  private readonly route: BalloonRoute;
+  private readonly R: Rapier;
+  private readonly deck: Waypoint;
+  private route: BalloonRoute | null = null;
   private readonly facing: number;
-  private readonly breezeAt: number;
+  /** The moment it is, for the wind, seconds. */
+  private time: number;
   private readonly deckTop: Vector3;
   /** Heat on its way up from the burner. */
   private rising = 0;
@@ -181,21 +207,31 @@ export class BalloonFlight {
   private owed = 0;
   /** Seconds since the burner was last turned on or off. */
   private since = 10;
+  private sinceVent = 10;
   private still = 0;
+  /** How fast it is to be going along by now, metres a second. */
+  private gathered = 0;
+  /** How it stands on its deck, and how far on it is in being drawn square onto it, 0 to 1, from where. */
+  private readonly stands: Quaternion;
+  private squared = 1;
+  private readonly fromAt = new Vector3();
+  private readonly fromTurn = new Quaternion();
+  private readonly gust: Wind = { x: 0, z: 0 };
 
-  /** `facing`: the basket's on the deck. `moment`: any number; the breeze is as it is then. */
-  constructor(R: Rapier, route: BalloonRoute, facing: number, moment = 0) {
-    this.route = route;
+  /** On its `deck`, facing `facing`. `time`: seconds; the gusts are as they are then. */
+  constructor(R: Rapier, deck: Waypoint, facing: number, time = 0) {
+    this.R = R;
+    this.deck = deck;
     this.facing = facing;
-    this.breezeAt = moment % 1000;
+    this.time = time;
     const world = new R.World({ x: 0, y: 0, z: 0 });
     world.timestep = STEP_SECONDS;
     this.world = world;
-    const { deck } = route;
     this.deckTop = liftFromGround(deck.x, deck.z, deck.height);
     const top = this.deckTop;
     upFor(top.x, top.y, top.z, _up);
     _q.setFromUnitVectors(_Y, _up).multiply(new Quaternion().setFromAxisAngle(_Y, facing));
+    this.stands = _q.clone();
     const turn = { x: _q.x, y: _q.y, z: _q.z, w: _q.w };
     const boards = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(top.x, top.y, top.z).setRotation(turn));
     world.createCollider(R.ColliderDesc.cuboid(4, 0.5, 4).setTranslation(0, -0.5, 0).setFriction(1), boards);
@@ -222,9 +258,23 @@ export class BalloonFlight {
     world.createImpulseJoint(hung, this.basket, this.envelope, true);
     // The engine learns where a body's weight is on its first step: a push at a point before that turns it about the planet's middle.
     world.step();
+    this.basket.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     this.basketPose = new Pose(this.basket);
     this.envelopePose = new Pose(this.envelope);
     this.pose();
+  }
+
+  /** Let go of its deck, to fly round `route` and home. */
+  castOff(route: BalloonRoute): void {
+    if (this.phase !== 'moored') return;
+    this.route = route;
+    this.phase = 'rising';
+    this.clock = 0;
+    this.aim = 1;
+    this.still = 0;
+    this.cameDown.speed = 0;
+    this.wind.set(0, 0, 0);
+    this.basket.setBodyType(this.R.RigidBodyType.Dynamic, true);
   }
 
   /** On by `dt`, however long that is, in the flight's own steps. */
@@ -239,7 +289,7 @@ export class BalloonFlight {
 
   /** Seconds until it is down, about. */
   get secondsLeft(): number {
-    if (this.phase === 'down') return 0;
+    if (this.phase === 'moored' || !this.route) return 0;
     if (this.phase === 'landing') return this.height / 1.8;
     const { waypoints, length } = this.route;
     const legs = waypoints.length - 1;
@@ -248,7 +298,7 @@ export class BalloonFlight {
 
   /** How long a flight takes, about, seconds. */
   static secondsFor(route: BalloonRoute): number {
-    return route.length / CRUISE_SPEED + 30;
+    return route.length / CRUISE_SPEED + 47;
   }
 
   private pose(): void {
@@ -261,8 +311,8 @@ export class BalloonFlight {
   }
 
   private step(): void {
-    if (this.phase === 'down') return;
     this.clock += STEP_SECONDS;
+    this.time += STEP_SECONDS;
     const at = this.basketPose.at;
     upFor(at.x, at.y, at.z, _up);
     const v = this.basket.linvel();
@@ -273,8 +323,13 @@ export class BalloonFlight {
     _v.addScaledVector(_up, -climb);
     this.carried = _v.lengthSq() / planetRadiusAt(at.x, at.y, at.z);
     this.pace.copy(_v);
-    this.fly(climb);
-    this.blow(this.pace);
+    if (this.phase === 'moored') {
+      this.keepWarm();
+      this.squareUp();
+    } else if (this.route) {
+      this.fly(climb, this.route);
+      this.blow(this.pace, this.route);
+    }
 
     // The air in the envelope: the burner's heat gets there a moment late.
     this.rising += ((this.burning ? HEATS : 0) - this.rising) * (STEP_SECONDS / HEAT_RISES);
@@ -305,11 +360,19 @@ export class BalloonFlight {
     _w.addScaledVector(_up, -climb).sub(this.wind).negate();
     _f.copy(_up).multiplyScalar(MASS * G * this.warmth - DRAG_UP * climb * Math.abs(climb)).addScaledVector(_w, DRAG_ALONG);
     envelope.addForceAtPoint(_f, _p, true);
+    // The gusts, higher up it, and little of them near the ground; standing on its deck, the breeze too.
+    const moored = this.phase === 'moored';
+    (moored ? windAt : gustAt)(this.foot.x, this.foot.z, this.time, this.gust);
+    const share = GUSTS_ON_THE_DECK + (1 - GUSTS_ON_THE_DECK) * (moored ? 0 : smoothstep(2, GUSTS_WHOLE_FROM, this.height));
+    _f.set(this.gust.x, 0, this.gust.z);
+    _f.addScaledVector(_up, -_f.dot(_up)).multiplyScalar(DRAG_GUST * share);
+    _p.addScaledVector(_w.copy(_Y).applyQuaternion(turn), GUSTS_OVER_THE_MIDDLE);
+    envelope.addForceAtPoint(_f, _p, true);
     const spin = envelope.angvel();
     // The air turns it gently to face the way it goes; and home on the deck, the way it stood.
     _f.set(0, 0, 1).applyQuaternion(turn);
     const pace = this.pace.length();
-    const wanted = this.phase === 'round' && this.aim < this.route.waypoints.length - 1 && pace > 1.5 ? Math.atan2(this.pace.x, this.pace.z) : this.facing;
+    const wanted = this.phase === 'round' && this.route && this.aim < this.route.waypoints.length - 1 && pace > 1.5 ? Math.atan2(this.pace.x, this.pace.z) : this.facing;
     const round = clamp(angleDelta(Math.atan2(_f.x, _f.z), wanted), -0.6, 0.6);
     const about = spin.x * _up.x + spin.y * _up.y + spin.z * _up.z;
     _f.set(-spin.x, -spin.y, -spin.z).multiplyScalar(STILLS_ENVELOPE).addScaledVector(_up, round * 2400 + about * (STILLS_ENVELOPE - 3000));
@@ -320,27 +383,51 @@ export class BalloonFlight {
 
   // ------------------------------------------------------------------ the pilot
 
+  /** On its deck: a blast now and then, so that it stands; and once somebody is in, until it will all but lift. */
+  private keepWarm(): void {
+    this.since += STEP_SECONDS;
+    this.venting = false;
+    const burn = this.ready ? this.warmth < WARM_AT_THE_START : this.warmth < (this.burning ? KEPT_WARM[1] : KEPT_WARM[0]);
+    if (burn === this.burning || this.since < BLAST_LEAST) return;
+    this.burning = burn;
+    this.since = 0;
+  }
+
+  /** Down: drawn square onto the deck's middle. */
+  private squareUp(): void {
+    if (this.squared >= 1) return;
+    this.squared = Math.min(1, this.squared + STEP_SECONDS / SQUARES_UP_SECONDS);
+    const s = smoothstep(0, 1, this.squared);
+    this.basket.setNextKinematicTranslation(_w.lerpVectors(this.fromAt, this.deckTop, s));
+    this.basket.setNextKinematicRotation(_q.slerpQuaternions(this.fromTurn, this.stands, s));
+  }
+
   /** Burner on or off, vent open or shut. */
-  private fly(climb: number): void {
+  private fly(climb: number, route: BalloonRoute): void {
     this.since += STEP_SECONDS;
     const landing = this.phase === 'landing';
     let burn: boolean;
     let vent: boolean;
     if (landing) {
-      this.wanted = this.route.deck.height;
+      this.wanted = this.deck.height;
       // Slower and slower as the deck comes up.
       const soon = this.coast(climb, 1.1);
-      const deckIsUnder = Math.max(0, this.height - this.route.deck.height);
+      const deckIsUnder = Math.max(0, this.height - this.deck.height);
       burn = soon.climb < -clamp(0.35 + 0.17 * deckIsUnder, 0.45, 2.7);
       vent = this.coast(climb, 2.5).climb > -clamp(0.2 + 0.14 * deckIsUnder, 0.3, 2.2);
     } else {
       const then = this.coast(climb, LOOKS_AHEAD);
-      const wants = this.heightAhead(LOOKS_AHEAD);
+      const wants = this.heightAhead(LOOKS_AHEAD, route);
       this.wanted = wants;
       burn = this.height + then.rise < wants && climb < CLIMBS_AT_MOST;
       vent = this.height + then.rise > wants + TOO_HIGH;
     }
-    this.venting = vent && !this.burning && !burn;
+    this.sinceVent += STEP_SECONDS;
+    if (this.burning || burn) this.venting = false;
+    else if (vent !== this.venting && this.sinceVent > VENT_LEAST) {
+      this.venting = vent;
+      this.sinceVent = 0;
+    }
     const least = this.burning ? (landing ? LANDING_BLAST : BLAST_LEAST) : landing ? LANDING_REST : REST_LEAST;
     if (this.burning && this.since > BLAST_MOST) burn = false;
     if (burn === this.burning || this.since < least) return;
@@ -369,8 +456,7 @@ export class BalloonFlight {
   }
 
   /** The height it wants where it will be in `seconds`: along the line between two waypoints. */
-  private heightAhead(seconds: number): number {
-    const { waypoints } = this.route;
+  private heightAhead(seconds: number, { waypoints }: BalloonRoute): number {
     if (this.phase === 'rising') return waypoints[0]!.height + 3;
     const at = this.foot;
     const x = at.x + this.pace.x * seconds;
@@ -385,8 +471,9 @@ export class BalloonFlight {
   }
 
   private alongLeg(leg: number, x: number, z: number): number {
-    const a = this.route.waypoints[leg - 1]!;
-    const b = this.route.waypoints[leg]!;
+    const { waypoints } = this.route!;
+    const a = waypoints[leg - 1]!;
+    const b = waypoints[leg]!;
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     return ((x - a.x) * dx + (z - a.z) * dz) / Math.max(1e-6, dx * dx + dz * dz);
@@ -395,8 +482,8 @@ export class BalloonFlight {
   // ------------------------------------------------------------------- the wind
 
   /** The wind, a step on. `pace` is how fast it is going along the ground now. */
-  private blow(pace: Vector3): void {
-    const { waypoints, deck, length } = this.route;
+  private blow(pace: Vector3, route: BalloonRoute): void {
+    const { waypoints, deck, length } = route;
     const { foot } = this;
     const { at } = this.basketPose;
     const last = waypoints.length - 1;
@@ -420,22 +507,20 @@ export class BalloonFlight {
     } else liftFromGround(deck.x, deck.z, this.height, _to).sub(at);
     _to.addScaledVector(_up, -_to.dot(_up));
     const away = _to.length();
-    const bend = this.phase === 'round' ? bendAhead(this.route, this.along, 2 * AIMS_AHEAD) : 0;
-    const homeward = this.phase !== 'round' || this.aim === last;
+    const bend = this.phase === 'round' ? bendAhead(route, this.along, 2 * AIMS_AHEAD) : 0;
+    const homeward = this.phase !== 'round' || (this.aim === last && away < 10);
+    // What is left of the way, so that it slows in good time.
+    const left = this.phase === 'round' ? Math.max(away, length - this.along) : away;
     if (homeward && this.phase === 'round' && away < 3 && pace.length() < 1.6) this.phase = 'landing';
     // Behind its time, and the wind freshens.
     const late = this.clock - 8 - ((this.aim - 0.5) / last) * (length / CRUISE_SPEED);
     const speed = CRUISE_SPEED * clamp(1 + (late - 6) * 0.03, 1, 1.35) * (1 - DROPS_FOR_A_BEND * clamp01(bend / (Math.PI / 2)));
-    const wants = homeward ? Math.min(speed, away * HOMING) : speed;
+    this.gathered = this.phase === 'round' ? Math.min(speed, this.gathered + GATHERS * STEP_SECONDS) : 0.5;
+    const wants = Math.min(homeward ? speed : this.gathered, left * HOMING, Math.sqrt(1.2 * GATHERS * left));
     _to.multiplyScalar(wants / Math.max(1e-6, away));
     // It blows a little harder than it is to go, or the balloon never catches it up; harder still coming home.
     _w.subVectors(_to, pace).multiplyScalar(homeward ? 1.2 : 0.8).add(_to);
-    if (!homeward) {
-      const t = this.clock + this.breezeAt;
-      _f.set(Math.sin(t * 0.41), 0, Math.cos(t * 0.29 + 1.3)).multiplyScalar(BREEZE);
-      _w.add(_f.addScaledVector(_up, -_f.dot(_up)));
-    }
-    if (this.phase === 'rising' && this.height < this.route.deck.height + CALM_UNDER) _w.set(0, 0, 0);
+    if (this.phase === 'rising' && this.height < deck.height + CALM_UNDER) _w.set(0, 0, 0);
     if (_w.length() > WIND_MOST) _w.setLength(WIND_MOST);
     const change = _w.sub(this.wind);
     const most = WIND_CHANGES * STEP_SECONDS;
@@ -447,17 +532,27 @@ export class BalloonFlight {
   /** On the deck and still: it is down. */
   private settle(climb: number): void {
     if (this.phase !== 'landing') return;
-    const over = altitudeAt(this.basketPose.at.x, this.basketPose.at.y, this.basketPose.at.z) - this.route.deck.height;
-    if (over < 0.04 && this.touchedAt === 0) this.touchedAt = Math.max(0.001, -climb);
+    const over = altitudeAt(this.basketPose.at.x, this.basketPose.at.y, this.basketPose.at.z) - this.deck.height;
+    if (over < 0.04 && this.cameDown.speed === 0) this.cameDown.speed = Math.max(0.001, -climb);
     this.still = over < 0.05 && Math.abs(climb) < 0.12 ? this.still + STEP_SECONDS : 0;
     if (this.still < 0.35) return;
-    this.phase = 'down';
+    const { at, turn } = this.basketPose;
+    _f.set(0, 0, 1).applyQuaternion(turn);
+    this.cameDown.off = at.distanceTo(this.deckTop);
+    this.cameDown.turned = Math.abs(angleDelta(this.facing, Math.atan2(_f.x, _f.z)));
+    this.phase = 'moored';
+    this.ready = false;
     this.burning = false;
     this.venting = false;
+    this.fromAt.copy(at);
+    this.fromTurn.copy(turn);
+    this.squared = 0;
+    this.basket.setBodyType(this.R.RigidBodyType.KinematicPositionBased, true);
   }
 
   /** How far along its way it is, metres. */
   get along(): number {
+    if (!this.route) return 0;
     const { waypoints } = this.route;
     let metres = 0;
     for (let i = 1; i <= this.aim; i += 1) {
@@ -470,7 +565,7 @@ export class BalloonFlight {
 
   /** How far the ground under it is off the straight way between two waypoints, metres. */
   get drift(): number {
-    if (this.phase !== 'round') return 0;
+    if (this.phase !== 'round' || !this.route) return 0;
     const { waypoints } = this.route;
     let off = Infinity;
     for (let leg = Math.max(1, this.aim - 1); leg <= Math.min(waypoints.length - 1, this.aim + 1); leg += 1) {
@@ -480,12 +575,6 @@ export class BalloonFlight {
       off = Math.min(off, Math.hypot(a.x + (b.x - a.x) * k - this.foot.x, a.z + (b.z - a.z) * k - this.foot.z));
     }
     return off;
-  }
-
-  /** How far from the way it stood on the deck it is turned, radians. */
-  get turnedOff(): number {
-    _f.set(0, 0, 1).applyQuaternion(this.basketPose.turn);
-    return Math.abs(angleDelta(this.facing, Math.atan2(_f.x, _f.z)));
   }
 
   /** No wind at all, for an instrument to see that it is missed. */

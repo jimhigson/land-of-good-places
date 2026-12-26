@@ -51,7 +51,7 @@ const ROOM = 1;
 /** The shortest blast, seconds; and the rest between two. */
 const REAL_BLAST = 0.28;
 /** Leaning further than this is not a balloon, radians. */
-const MOST_LEAN = 0.35;
+const MOST_LEAN = 0.45;
 
 const { world } = quietly(() => buildHeadlessPark());
 const { physics } = world;
@@ -109,7 +109,11 @@ interface Flown {
 
 const parked = new Vector3();
 function fly(moment: number, rate: number, broken: Broken = {}, rows?: string[]): Flown {
-  const flight = new BalloonFlight(R, broken.route ?? route, site.facing, moment);
+  const flight = new BalloonFlight(R, route.deck, site.facing, moment);
+  // Warmed, as it is while she gets in.
+  flight.ready = true;
+  flight.advance(1);
+  flight.castOff(broken.route ?? route);
   const faults = new Set<string>();
   parked.copy(flight.at);
   const before = flight.at.clone();
@@ -125,7 +129,8 @@ function fly(moment: number, rate: number, broken: Broken = {}, rows?: string[])
   let wasBurning = false;
   let since = 9;
   let asked = 0;
-  for (let frame = 0; flight.phase !== 'down' && clock < LONGEST + 30; frame += 1) {
+  const asks: number[] = [];
+  for (let frame = 0; flight.phase !== 'moored' && clock < LONGEST + 30; frame += 1) {
     const dt = rate > 0 ? 1 / rate : [1 / 60, 1 / 20, 1 / 111, 1 / 33][frame % 4]!;
     // What came of the step before is what it lands at.
     speed = flight.velocity.length();
@@ -157,7 +162,10 @@ function fly(moment: number, rate: number, broken: Broken = {}, rows?: string[])
       const under = flight.at.clone().addScaledVector(up, -flight.height);
       outside = Math.max(outside, -PARK_BOUNDARY.distanceToEdge(under.x, under.z));
       drift = Math.max(drift, flight.drift);
-      if (flight.phase === 'round' && flight.burning && flight.height > flight.wanted + 5 && flight.velocity.dot(up) > -0.7) faults.add(`burning ${(flight.height - flight.wanted).toFixed(1)} m over the height it wants at ${clock.toFixed(0)} s`);
+      // What it wants is for a few seconds on: here, it is what it wanted then.
+      asks.push(flight.wanted);
+      const wants = Math.max(...asks.slice(-17));
+      if (flight.phase === 'round' && flight.burning && flight.height > wants + 4) faults.add(`burning ${(flight.height - wants).toFixed(1)} m over the height it wants at ${clock.toFixed(0)} s`);
       if (flight.at.distanceTo(parked) > 1) {
         const hit = touching(flight.at, flight.turn);
         if (hit) faults.add(`within ${ROOM} m of ${hit} at ${clock.toFixed(0)} s, ${flight.height.toFixed(1)} m up`);
@@ -168,21 +176,22 @@ function fly(moment: number, rate: number, broken: Broken = {}, rows?: string[])
       }
     }
   }
-  const off = Math.hypot(flight.at.x - site.x, flight.at.z - site.z);
+  const { cameDown } = flight;
+  const off = flight.phase === 'moored' ? cameDown.off : Math.hypot(flight.at.x - site.x, flight.at.z - site.z);
   const over = altitudeAt(flight.at.x, flight.at.y, flight.at.z) - DECK_HEIGHT;
-  if (flight.phase !== 'down') faults.add(`not down after ${clock.toFixed(0)} s: ${flight.phase}, ${flight.height.toFixed(1)} m up, ${off.toFixed(1)} m from the deck`);
+  if (flight.phase !== 'moored') faults.add(`not down after ${clock.toFixed(0)} s: ${flight.phase}, ${flight.height.toFixed(1)} m up, ${off.toFixed(1)} m from the deck`);
   else {
     if (off > OFF_MIDDLE) faults.add(`down ${off.toFixed(2)} m from the deck's middle`);
     if (Math.abs(over) > 0.1) faults.add(`down ${over.toFixed(2)} m over the deck`);
-    if (flight.touchedAt > SOFT) faults.add(`came down at ${flight.touchedAt.toFixed(2)} m/s`);
-    if (flight.turnedOff > OFF_FACING) faults.add(`down turned ${flight.turnedOff.toFixed(2)} rad from how it stood`);
+    if (cameDown.speed > SOFT) faults.add(`came down at ${cameDown.speed.toFixed(2)} m/s`);
+    if (cameDown.turned > OFF_FACING) faults.add(`down turned ${cameDown.turned.toFixed(2)} rad from how it stood`);
     if (clock < SHORTEST || clock > LONGEST) faults.add(`took ${clock.toFixed(0)} s`);
   }
   if (lean > MOST_LEAN) faults.add(`the basket leant ${lean.toFixed(2)} rad`);
   if (drift > DRIFT) faults.add(`${drift.toFixed(1)} m off its way: the heights are only measured ${DRIFT} m wide of it`);
   if (rail < CLEARANCE) faults.add(`${rail.toFixed(1)} m over a Skyride rail`);
   const end = flight.at.clone();
-  const touched = flight.touchedAt;
+  const touched = cameDown.speed;
   flight.dispose();
   return { faults: [...faults], seconds: clock, off, speed: touched || speed, lean, rail, highest, outside, drift, blasts, burnt, end };
 }
@@ -194,6 +203,7 @@ say(`check:balloon-flight — park ${PARK_SEED}, ${route.length.toFixed(0)} m ro
 const controls: readonly (readonly [string, RegExp, Broken])[] = [
   ['a pilot who never burns', /^not down/, { each: (flight) => void (flight.burning = false, flight.warmth = Math.min(flight.warmth, 0.97)) }],
   ['no wind', /^not down/, { each: (flight) => void flight.becalm() }],
+  ['a burner left on', /^burning/, { each: (flight) => void (flight.phase === 'round' && flight.clock > 40 && (flight.burning = true, flight.venting = false, flight.warmth += 0.0006)) }],
   ['a route among the treetops', /^within/, { route: { ...route, waypoints: route.waypoints.map((w) => ({ ...w, height: Math.min(w.height, SETS_OFF_AT * 0.55) })) } }],
 ];
 for (const [what, wanted, broken] of controls) {

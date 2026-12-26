@@ -10,7 +10,7 @@ import {
 } from '../../art/models/hotAirBalloon';
 import { addOutline, solid as castsShadow, toonMaterial } from '../../art/style/materials';
 import { PLAYER_RADIUS } from '../../core/constants';
-import { angleDelta, clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { angleDelta, clamp01, damp, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { RideCamera } from '../../core/RideCamera';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -24,7 +24,7 @@ import { PARK_BOUNDARY } from '../boundary';
 import { altitudeAt, liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround, upFor } from '../up';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
-import { BalloonFlight } from './BalloonFlight';
+import { BalloonFlight, SQUARES_UP_SECONDS } from './BalloonFlight';
 import { CRUISE_HEIGHT, planRoute, type BalloonRoute, type ObstacleTops } from './route';
 import { BurnerFire, HEARD_WITHIN } from './BurnerFire';
 import { Chute, HER_CHUTE } from './Chute';
@@ -84,9 +84,15 @@ const HOP_LIFT = BALLOON_RIM_TOP + 0.2;
  */
 export const BALLOON_INTO_HER_EYES_SECONDS = 1.1;
 /** Home, how long she stands on in the basket while the view draws out of her eyes, seconds, before she hops out. */
-const STAND_ON_SECONDS = 0.8;
+const STAND_ON_SECONDS = SQUARES_UP_SECONDS;
 /** How far from the deck's middle she stands to get in and lands getting out, metres: clear of the basket. */
 const BESIDE_THE_BASKET = BALLOON_BASKET_HALF_WIDTH + PLAYER_RADIUS + 0.35;
+/** How much of the basket's lean her eyes take: enough to feel it, and never sickening. */
+const EYES_LEAN = 0.3;
+/** How quickly the vent's lid lifts and falls, seconds. */
+const VENT_HALF_LIFE = 0.12;
+/** The balloon rocks on its deck while she is this near, metres. */
+const ROCKS_WITHIN = 90;
 /** Seconds the balloon waits where it was let go before it is back on the deck — the iris is shut by then. */
 const BACK_ON_THE_DECK_AFTER = 0.8;
 
@@ -100,13 +106,12 @@ type Phase = 'parked' | 'in' | 'flying' | 'out';
 
 const _tmp = /* @__PURE__ */ new Vector3();
 const _turn = /* @__PURE__ */ new Quaternion();
-const _turn2 = /* @__PURE__ */ new Quaternion();
-const _turn3 = /* @__PURE__ */ new Quaternion();
-const _at = /* @__PURE__ */ new Vector3();
+const _level = /* @__PURE__ */ new Quaternion();
 const _stand = /* @__PURE__ */ new Object3D();
-const _straight = /* @__PURE__ */ new Quaternion();
 // flat-ok: the yaw's own frame, that up is turned onto to read a heading
 const _Y = /* @__PURE__ */ new Vector3(0, 1, 0);
+/** The eye's own half turn in the basket. */
+const _about = /* @__PURE__ */ new Quaternion().setFromAxisAngle(_Y, BALLOON_EYE_YAW);
 
 
 /**
@@ -144,6 +149,8 @@ export class BalloonRide implements GameSystem {
   private readonly fire: BurnerFire;
   /** Is its gas on. */
   private burning = false;
+  /** How far open its vent is, 0 to 1. */
+  private vent = 0;
   /** How far into the evening it is, 0 to 1: `World` says, every frame. */
   nightFactor = 0;
   /** What a tap picks the balloon by: the basket and the envelope, each by its own box — not the air between and beside them. */
@@ -159,12 +166,8 @@ export class BalloonRide implements GameSystem {
   private readonly deckTop: Vector3;
   private player: Player | null = null;
   private route: BalloonRoute | null = null;
-  /** The flight it is on, or was last on. */
-  private flightNow: BalloonFlight | null = null;
-  /** Down, a little off the deck's middle, and drawn square onto it: from where, and how far on, 0 to 1. */
-  private readonly downAt = new Vector3();
-  private readonly downTurn = new Quaternion();
-  private squared = 1;
+  /** What moves it: on its deck, and round the park. */
+  private flightNow: BalloonFlight;
   private phase: Phase = 'parked';
   /** The basket's yaw, radians. */
   private yaw: number;
@@ -217,10 +220,10 @@ export class BalloonRide implements GameSystem {
     this.fire = new BurnerFire(this.balloon);
     this.flying = { root: this.balloon.root, velocity: new Vector3(), height: 0, blast: false, secondsLeft: 0, along: 0 };
     this.pickParts = [highlightObject(this.balloon.basket), highlightObject(this.balloon.envelope)];
-    this.eye.rotation.y = BALLOON_EYE_YAW;
     this.eye.position.set(BALLOON_EYE.x, BALLOON_EYE.y, BALLOON_EYE.z);
     this.balloon.basket.add(this.eye);
-    this.park();
+    this.flightNow = this.onItsDeck();
+    this.placeBalloon();
     // The basket and the envelope are each solid as drawn, and go where they go.
     this.balloon.root.updateMatrixWorld(true);
     this.movers.push(physics.movingSolid(this.balloon.basket, 'hull', 'balloon basket'));
@@ -305,8 +308,8 @@ export class BalloonRide implements GameSystem {
     return this.route;
   }
 
-  /** The flight it is on, or was last on: for an instrument. */
-  get flight(): BalloonFlight | null {
+  /** What moves it, for an instrument. */
+  get flight(): BalloonFlight {
     return this.flightNow;
   }
 
@@ -464,7 +467,6 @@ export class BalloonRide implements GameSystem {
     }
     if (this.falling.length > 0) this.dropChutes(dt);
     if (!this.pack) this.fetchParachute();
-    if (this.squared < 1) this.square(dt);
     if (this.backOnTheDeckIn > 0) {
       this.backOnTheDeckIn -= dt;
       if (this.backOnTheDeckIn <= 0) {
@@ -474,12 +476,13 @@ export class BalloonRide implements GameSystem {
     }
     switch (this.phase) {
       case 'parked':
-        // A little whoosh now and then, so it reads as ready to go.
-        this.burning = elapsed % 9 < 0.7;
+        // Rocking a little, with a whoosh now and then to keep it warm — for whoever is near enough to see.
+        if (this.player && this.player.position.distanceTo(this.deckTop) < ROCKS_WITHIN) this.drift(dt);
         return;
       case 'in':
-        // Lit just before it lifts.
-        this.burning = this.boardingNow.intoEyes > 0.15;
+        // Warmed until it will all but lift.
+        this.flightNow.ready = this.boardingNow.climb >= 1;
+        this.drift(dt);
         this.stepIn(dt);
         return;
       case 'flying':
@@ -487,7 +490,7 @@ export class BalloonRide implements GameSystem {
         if (this.wantsToJump(context)) this.jumpOut();
         return;
       case 'out':
-        this.burning = false;
+        this.drift(dt);
         this.stepOut(dt);
         return;
     }
@@ -543,8 +546,7 @@ export class BalloonRide implements GameSystem {
       this.rideView?.update(dt, 0);
       if (this.boardingNow.intoEyes >= 1) {
         this.phase = 'flying';
-        this.flightNow?.dispose();
-        this.flightNow = new BalloonFlight(this.physics.R, this.plannedRoute(), this.site.facing, performance.now() / 1000);
+        this.flightNow.castOff(this.plannedRoute());
         if (this.rideView) this.views.begin(this.rideView, this.plannedRoute());
       }
       return;
@@ -574,12 +576,10 @@ export class BalloonRide implements GameSystem {
   /** A frame of the flight, her in the basket and the view in her eyes. */
   private fly(dt: number, elapsed: number): void {
     const flight = this.flightNow;
-    if (!flight) return;
-    flight.advance(dt);
-    this.placeBalloon(flight.at, flight.turn, flight.envelopeTurn);
+    const wasBurning = this.burning;
+    this.drift(dt);
     const { flying } = this;
-    flying.blast = flight.burning && !this.burning;
-    this.burning = flight.burning;
+    flying.blast = flight.burning && !wasBurning;
     flying.velocity.copy(flight.velocity);
     flying.height = flight.height;
     flying.secondsLeft = flight.secondsLeft;
@@ -589,7 +589,16 @@ export class BalloonRide implements GameSystem {
       const look = this.rideView.update(dt, elapsed);
       this.views.update(dt, flying, this.rideView, look);
     }
-    if (flight.phase === 'down') this.homeHer();
+    if (flight.phase === 'moored') this.homeHer();
+  }
+
+  /** The balloon on by `dt`, wherever it is, and drawn there. */
+  private drift(dt: number): void {
+    this.flightNow.advance(dt);
+    this.burning = this.flightNow.burning;
+    this.vent = damp(this.vent, this.flightNow.venting ? 1 : 0, VENT_HALF_LIFE, dt);
+    this.balloon.vent(this.vent);
+    this.placeBalloon();
   }
 
   /** Jump pressed (or `/parachute`'s moment come), high enough up, with her in the basket. */
@@ -634,9 +643,6 @@ export class BalloonRide implements GameSystem {
   /** Down on the deck at the end of the flight: she stands on a moment while the view leaves her eyes, then hops out. */
   private homeHer(): void {
     const player = this.player;
-    this.downAt.copy(this.balloon.root.position);
-    this.downTurn.copy(this.balloon.root.quaternion);
-    this.squared = 0;
     if (this.empty) {
       // Back from flying round on its own: down on the deck, ready for another.
       this.empty = false;
@@ -733,36 +739,31 @@ export class BalloonRide implements GameSystem {
 
   /** The balloon back on its deck, facing the park. */
   private park(): void {
-    this.squared = 1;
-    this.placeBalloon(this.deckTop, this.parkedTurn(_turn), _straight);
+    this.flightNow.dispose();
+    this.flightNow = this.onItsDeck();
+    this.placeBalloon();
   }
 
-  /** How it stands on its deck. */
-  private parkedTurn(into: Quaternion): Quaternion {
-    _stand.position.copy(this.deckTop);
-    faceOnGround(_stand, this.site.facing);
-    return into.copy(_stand.quaternion);
+  private onItsDeck(): BalloonFlight {
+    return new BalloonFlight(this.physics.R, { x: this.site.x, z: this.site.z, height: DECK_HEIGHT }, this.site.facing, performance.now() / 1000);
   }
 
-  /** Down: the hand's breadth it landed off the middle, taken up as it settles, under her before she hops out. */
-  private square(dt: number): void {
-    this.squared = Math.min(1, this.squared + dt / STAND_ON_SECONDS);
-    const s = smoothstep(0, 1, this.squared);
-    _at.lerpVectors(this.downAt, this.deckTop, s);
-    this.placeBalloon(_at, _turn2.slerpQuaternions(this.downTurn, this.parkedTurn(_turn), s), _straight);
-  }
-
-  /** The one place the balloon is put anywhere: its basket at `at`, turned `turn`, and the envelope over it leant `envelope` about its throat. */
-  private placeBalloon(at: Vector3, turn: Quaternion, envelope: Quaternion): void {
+  /** The one place the balloon is put anywhere: where its flight has it, the envelope leant over the basket. */
+  private placeBalloon(): void {
+    const { at, turn, envelopeTurn } = this.flightNow;
     const { root } = this.balloon;
     root.position.copy(at);
     root.quaternion.copy(turn);
-    this.balloon.envelope.quaternion.copy(envelope);
+    this.balloon.envelope.quaternion.copy(envelopeTurn);
     // Its front, for whoever stands in it.
     upFor(at.x, at.y, at.z, _tmp);
-    _turn3.setFromUnitVectors(_tmp, _Y).multiply(turn);
-    const front = _tmp.set(0, 0, 1).applyQuaternion(_turn3);
+    const front = _tmp.set(0, 0, 1).applyQuaternion(_level.setFromUnitVectors(_tmp, _Y).multiply(turn));
     this.yaw = Math.atan2(front.x, front.z);
+    // Her eyes lean only a little of the way the basket does.
+    _stand.position.copy(at);
+    faceOnGround(_stand, this.yaw);
+    _level.copy(_stand.quaternion).slerp(turn, EYES_LEAN);
+    this.eye.quaternion.copy(turn).invert().multiply(_level).multiply(_about);
     root.updateMatrixWorld(true);
   }
 
@@ -776,8 +777,7 @@ export class BalloonRide implements GameSystem {
     this.rideView = null;
     for (const mover of this.movers) this.physics.removeMover(mover);
     this.fire.dispose();
-    this.flightNow?.dispose();
-    this.flightNow = null;
+    this.flightNow.dispose();
     this.balloon.dispose();
     this.group.traverse((object) => {
       if (object instanceof Mesh && object.parent === this.group) {

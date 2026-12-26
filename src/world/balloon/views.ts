@@ -24,7 +24,7 @@ import { upFor } from '../up';
  *   face, the basket and the burner. Cut to as a blast begins.
  * - **`wide`** — far off on the side away from the park's middle, going along
  *   slowly: the whole balloon, small, with the park under it; and every other
- *   time nearer and lower, near enough to make her out in the basket.
+ *   time nearer, near enough to make her out in the basket.
  * - **`above`** — still in the air over a point the balloon is coming to,
  *   looking straight down. It neither turns nor moves; the balloon crosses the
  *   middle along the screen's longer side.
@@ -79,8 +79,10 @@ const WIDE_PACE = 0.55;
  */
 const WIDE_SHOTS = [
   { off: 78, over: 14, tall: 46, under: 9, pace: WIDE_PACE },
-  { off: 34, over: -3, tall: 24, under: 4.5, pace: 0.8 },
+  { off: 36, over: 12, tall: 30, under: 5, pace: 0.8 },
 ] as const;
+/** Seconds ahead at which its line to the balloon is tried before it is gone to. */
+const AHEAD = [0, 2, 4, 6, 8, 10] as const;
 /** Bearings tried for it from straight away from the park's middle, radians. */
 const WIDE_ROUND = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9] as const;
 /** The balloon is this high over the ground before the wide view shows it, metres. */
@@ -104,6 +106,8 @@ const ABOVE_BEND_AT_A_PRESS = 9;
 const ABOVE_AFTER = 4;
 
 const ENVELOPE_UP = BALLOON_THROAT_Y + BALLOON_ENVELOPE_RADIUS * 1.25;
+/** How far short of the balloon's own cloth a sweep stops, metres: it leans. */
+const LEANS = 2.6;
 /** The ball swept for what is in the way, metres. */
 const SWEPT = 0.4;
 
@@ -146,6 +150,10 @@ export class BalloonViews {
   /** The view from above: the point the balloon crosses, and the way it goes there. */
   private readonly crossing = new Vector3();
   private readonly along = new Vector3();
+  /** The close view's own place beside the balloon, how fast that goes along, and the front it goes round from. */
+  private readonly beside = new Vector3();
+  private readonly carried = new Vector3();
+  private readonly front = new Vector3();
   private readonly looking = new LookWatch();
   private readonly up = new Vector3();
   private readonly middle = new Vector3();
@@ -269,7 +277,7 @@ export class BalloonViews {
     for (const side of [-this.close, this.close]) {
       this.close = side;
       this.shown = 0;
-      this.poseClose(flying);
+      this.poseClose(flying, 0);
       if (this.sees(flying, 'close')) return true;
     }
     return false;
@@ -283,16 +291,15 @@ export class BalloonViews {
     const out = this.middle.clone().setY(0);
     if (out.length() < 12) out.copy(flying.velocity).negate();
     out.addScaledVector(this.up, -out.dot(this.up)).normalize();
-    const pace = flying.velocity;
     this.wide = 1 - this.wide;
     for (const which of [this.wide, 1 - this.wide]) {
       const shot = WIDE_SHOTS[which]!;
       for (const round of WIDE_ROUND) {
         const from = this.aim.copy(out).applyAxisAngle(this.up, round).multiplyScalar(shot.off).add(this.middle).addScaledVector(this.up, shot.over);
-        // Now, and as far as it will have gone when the view is over.
-        const clear = [0, 0.5, 1].every((share) => {
-          const t = share * MOST;
-          return this.clearTo(from.clone().addScaledVector(pace, t * shot.pace), this.middle.clone().addScaledVector(pace, t));
+        // Now, and all the way it will have gone by the time the view is over.
+        const clear = AHEAD.every((seconds) => {
+          const gone = this.goneIn(seconds, flying);
+          return this.clearTo(from.clone().addScaledVector(gone, shot.pace), this.middle.clone().add(gone));
         });
         if (!clear) continue;
         this.wide = which;
@@ -301,6 +308,15 @@ export class BalloonViews {
       }
     }
     return false;
+  }
+
+  /** How far, and which way, the balloon will have gone in `seconds`, along its way. */
+  private goneIn(seconds: number, flying: Flying): Vector3 {
+    const { route } = this;
+    if (!route) return flying.velocity.clone().multiplyScalar(seconds);
+    const now = placeAlong(route, flying.along);
+    const then = placeAlong(route, flying.along + seconds * CRUISE_SPEED);
+    return liftFromGround(then.x, then.z, flying.height).sub(liftFromGround(now.x, now.z, flying.height, this.tmp));
   }
 
   private findAbove(flying: Flying): boolean {
@@ -329,7 +345,7 @@ export class BalloonViews {
     this.halfLong = this.tmp.subVectors(crossing, flying.root.position).dot(along);
     if (this.halfLong < 15) return false;
     this.layAbove();
-    const crown = this.at.copy(crossing).addScaledVector(there, BALLOON_HEIGHT + 1);
+    const crown = this.at.copy(crossing).addScaledVector(there, BALLOON_HEIGHT + LEANS);
     for (const share of [-0.9, 0, 0.9]) {
       const to = this.tmp.copy(crown).addScaledVector(along, share * this.halfLong);
       if (!this.clear(this.camera.position, to)) return false;
@@ -359,20 +375,37 @@ export class BalloonViews {
   }
 
   private pose(dt: number, flying: Flying): void {
-    if (this.view === 'close') this.poseClose(flying);
+    if (this.view === 'close') this.poseClose(flying, dt);
     else if (this.view === 'wide') this.poseWide(dt, flying);
     // The one from above stays where it was put.
   }
 
-  private poseClose(flying: Flying): void {
+  /** Alongside, level, and a little behind every swing: so that the swings are seen. */
+  private poseClose(flying: Flying, dt: number): void {
     const { camera } = this;
     const { root } = flying;
     root.updateWorldMatrix(true, false);
+    // Under where the basket hangs from, which swings least.
+    // flat-ok: the balloon's own frame, leant as it leans
+    root.localToWorld(this.at.set(0, BALLOON_THROAT_Y, 0));
+    upFor(this.at.x, this.at.y, this.at.z, this.up);
+    this.at.addScaledVector(this.up, -BALLOON_THROAT_Y);
+    const front = this.tmp.set(0, 0, 1).applyQuaternion(root.quaternion);
+    if (dt > 0) {
+      this.carried.lerp(flying.velocity, 1 - Math.pow(0.5, dt / 0.9));
+      this.beside.addScaledVector(this.carried, dt).lerp(this.at, 1 - Math.pow(0.5, dt / 0.6));
+      this.front.lerp(front, 1 - Math.pow(0.5, dt / 0.8));
+    } else {
+      this.carried.copy(flying.velocity);
+      this.beside.copy(this.at);
+      this.front.copy(front);
+    }
+    this.front.addScaledVector(this.up, -this.front.dot(this.up)).normalize();
     const round = this.close * (CLOSE_ROUND + CLOSE_DRIFT * this.shown);
-    // flat-ok: the balloon's own frame, turned and leant with it below
-    root.localToWorld(camera.position.set(Math.sin(round) * CLOSE_OFF, CLOSE_UP, Math.cos(round) * CLOSE_OFF));
-    root.localToWorld(this.aim.set(0, CLOSE_AIM_UP, 0));
-    upFor(camera.position.x, camera.position.y, camera.position.z, camera.up);
+    const off = this.tmp.copy(this.front).applyAxisAngle(this.up, round);
+    camera.position.copy(this.beside).addScaledVector(off, CLOSE_OFF).addScaledVector(this.up, CLOSE_UP);
+    this.aim.copy(this.beside).addScaledVector(this.up, CLOSE_AIM_UP);
+    camera.up.copy(this.up);
     camera.lookAt(this.aim);
     this.lens(CLOSE_TALL, CLOSE_ACROSS, CLOSE_OFF, false);
   }
@@ -407,14 +440,14 @@ export class BalloonViews {
       to.addScaledVector(this.tmp.subVectors(this.camera.position, to).normalize(), 2.4);
       return this.clear(this.camera.position, to);
     }
-    if (view === 'above') return this.clear(this.camera.position, this.at.copy(flying.root.position).addScaledVector(this.up, BALLOON_HEIGHT + 1));
+    if (view === 'above') return this.clear(this.camera.position, this.at.copy(flying.root.position).addScaledVector(this.up, BALLOON_HEIGHT + LEANS));
     return this.clearTo(this.camera.position, this.middle);
   }
 
   /** …and to the envelope of a balloon whose middle is at `middle`, short of its own cloth. */
   private clearTo(from: Vector3, middle: Vector3): boolean {
     const to = this.at.copy(middle).addScaledVector(this.up, ENVELOPE_UP - MIDDLE_UP);
-    return this.clear(from, to.addScaledVector(this.tmp.subVectors(from, to).normalize(), BALLOON_ENVELOPE_RADIUS + 1));
+    return this.clear(from, to.addScaledVector(this.tmp.subVectors(from, to).normalize(), BALLOON_ENVELOPE_RADIUS + LEANS));
   }
 
   private clear(from: Vector3, to: Vector3): boolean {

@@ -1,4 +1,5 @@
 import {
+  ConeGeometry,
   BufferGeometry,
   DataTexture,
   ExtrudeGeometry,
@@ -92,6 +93,9 @@ const FLOOR_FRAME_INSET = 0.012;
 const POST_HALF = 0.09;
 const RIM_THICKNESS = 0.16;
 const GORES = 12;
+/** The vent's lid at the crown: how wide, and how far it lifts, metres. */
+const VENT_RADIUS = 1.15;
+const VENT_LIFTS = 0.5;
 
 export interface HotAirBalloonHandle extends AssetHandle {
   /** The basket and everything in it — what she stands in, and what is solid at her height. */
@@ -102,6 +106,8 @@ export interface HotAirBalloonHandle extends AssetHandle {
   readonly burnerRig: Mesh;
   /** The burner at `heat`, 0 to 1 (at 0 its pilot flame), and how brightly the envelope shows it, 0 to 1. */
   burn(heat: number, glow: number, elapsed: number): void;
+  /** The vent at the crown, 0 shut to 1 open: its lid lifts to let hot air out. */
+  vent(open: number): void;
   dispose(): void;
 }
 
@@ -269,6 +275,17 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   addOutline(envelope, 0.03);
   root.add(solid(envelope));
 
+  // The vent's lid, a round of cloth over the crown.
+  const crown = profile[profile.length - 1]!.y;
+  const lidCloth = toonMaterial(PALETTE.flowerYellow, { side: DoubleSide });
+  materials.push(lidCloth);
+  const lid = new Mesh(new ConeGeometry(VENT_RADIUS, VENT_RADIUS * 0.3, 2 * GORES, 1, true), lidCloth);
+  lid.name = 'hotAirBalloon:vent';
+  addOutline(lid, 0.03);
+  envelope.add(solid(lid));
+  const setVent = (open: number): void => void lid.position.set(0, crown + VENT_RADIUS * 0.04 + VENT_LIFTS * open, 0);
+  setVent(0);
+
   const geometries = new Set<BufferGeometry>();
   root.traverse((object) => {
     if (!(object instanceof Mesh)) return;
@@ -286,6 +303,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
       burner.burn(heat, elapsed);
       for (const cloth of goreMaterials) cloth.emissiveIntensity = glow;
     },
+    vent: setVent,
     dispose(): void {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
