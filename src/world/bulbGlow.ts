@@ -25,7 +25,7 @@ interface GlowStyle {
   readonly haze: number;
   /** Strength of the four points of a star. */
   readonly flare: number;
-  /** 0 is paint, which hides what is behind it; 1 is light, which only adds to it. */
+  /** The middle of it: 0 is paint, which hides what is behind it; 1 is light, which only adds to it. The haze is always paint. */
   readonly light: number;
 }
 
@@ -122,7 +122,7 @@ function glowMaterial(style: GlowStyle): ShaderMaterial {
         strength *= min(1.0, share / ${LEAST_ON_SCREEN});
         float drawn = clamp(share, ${LEAST_ON_SCREEN}, ${MOST_ON_SCREEN}) / share;
         // Just in front of its bulb, so it lies over the bulb and the line round it.
-        bulb.xyz *= max(0.5, 1.0 - 0.25 / max(away, 0.01));
+        bulb.xyz *= max(0.5, 1.0 - 0.2 / max(away, 0.01));
         bulb.xy += position.xy * drawn * (-bulb.z / away);
         gl_Position = away < 0.3 || strength < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * bulb;
       }`,
@@ -141,12 +141,16 @@ function glowMaterial(style: GlowStyle): ShaderMaterial {
         float star = flare * edge * (exp(-a.x * 26.0 - a.y * 2.2) + exp(-a.y * 26.0 - a.x * 2.2));
         float cover = min(1.0, middle + wide + star) * smoothstep(0.0, 0.15, edge) * strength;
         if (cover < 0.004) discard;
-        // Palest in the very middle, its own colour everywhere else.
-        vec3 colour = mix(tint, vec3(1.0, 0.97, 0.9), 0.55 * smoothstep(0.55, 1.0, cover));
+        // Palest in the very middle; further out a deeper shade of its own
+        // colour, and paint, so that where strings bunch up they mix to a
+        // colour and not to white.
+        float near = clamp(middle, 0.0, 1.0);
+        vec3 colour = mix(pow(tint, vec3(2.0)), tint, near);
+        colour = mix(colour, vec3(1.0, 0.97, 0.9), 0.45 * smoothstep(0.6, 1.0, near));
         gl_FragColor = vec4(colour, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * (1.0 - light));
+        gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * (1.0 - light * near));
       }`,
   });
 }
