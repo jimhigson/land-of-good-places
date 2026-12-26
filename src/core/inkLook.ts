@@ -17,6 +17,21 @@ export interface InkWeight {
 export const INK_WEIGHT: InkWeight = { metres: 0.011, least: 0.0009, most: 0.0035 };
 
 /**
+ * A ride's camera is close, with a wide lens, so at a set width in metres its
+ * lines would be faint a few metres off. Jim wants the same medium black
+ * everywhere, so the wider the lens the wider the line, up to this. `lens` is the
+ * projection matrix's height term: 7.5 on foot, about 2 or less on a ride.
+ */
+const RIDE_METRES = 0.035;
+export function inkMetres(lens: number): number {
+  const foot = Math.min(Math.max((lens - 2.5) / 2.5, 0), 1);
+  return RIDE_METRES + (INK_WEIGHT.metres - RIDE_METRES) * foot;
+}
+
+/** Past where a line on foot would have faded, a thing with a radius under this share of half the screen's height goes without: too small to miss, and there are hundreds. */
+export const INK_SMALLEST = 0.018;
+
+/**
  * **Why a solid thing may go without a line.** Everything opaque has one,
  * whatever it is made of, unless its material says which of these it is.
  */
