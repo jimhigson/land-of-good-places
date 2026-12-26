@@ -7,6 +7,8 @@ import {
   BALLOON_RIM_TOP,
   createHotAirBalloon,
   type HotAirBalloonHandle,
+  BALLOON_HEIGHT,
+  BALLOON_THROAT_Y,
 } from '../../art/models/hotAirBalloon';
 import { addOutline, solid as castsShadow, toonMaterial } from '../../art/style/materials';
 import { PLAYER_RADIUS } from '../../core/constants';
@@ -454,7 +456,9 @@ export class BalloonRide implements GameSystem {
   }
 
   private advance(context: FrameContext): void {
-    const { dt, elapsed } = context;
+    const { dt } = context;
+    // The balloon first: she may still be on its rim.
+    this.moveBalloon(context);
     if (this.jump) {
       this.jump.update(context);
       if (!this.jump.active) {
@@ -474,6 +478,11 @@ export class BalloonRide implements GameSystem {
         this.park();
       }
     }
+  }
+
+  /** The balloon itself, a frame, and her getting in and out of it. */
+  private moveBalloon(context: FrameContext): void {
+    const { dt, elapsed } = context;
     switch (this.phase) {
       case 'parked':
         // Rocking a little, with a whoosh now and then to keep it warm — for whoever is near enough to see.
@@ -630,7 +639,15 @@ export class BalloonRide implements GameSystem {
     const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
       feet,
       facing: this.yaw,
-      carried: { x: velocity.x, z: velocity.z },
+      carried: velocity,
+      basket: {
+        velocity,
+        toWorld: (point) => {
+          this.balloon.basket.updateWorldMatrix(true, false);
+          return this.balloon.basket.localToWorld(point);
+        },
+      },
+      gap: (at) => this.gapTo(at),
     });
     this.jump = jump;
     this.group.add(jump.group);
@@ -640,6 +657,16 @@ export class BalloonRide implements GameSystem {
     player.beginRide(jump.holder);
     this.onJumpOut?.();
     return true;
+  }
+
+  /** How far a point is from the nearest of the basket and the envelope as they hang now, metres. */
+  private gapTo(at: Vector3): number {
+    const p = this.balloon.root.worldToLocal(_tmp.copy(at));
+    // flat-ok: in the balloon's own frame
+    const basket = Math.hypot(Math.max(0, Math.abs(p.x) - BALLOON_BASKET_HALF_WIDTH), Math.max(0, -p.y, p.y - BALLOON_THROAT_Y), Math.max(0, Math.abs(p.z) - BALLOON_BASKET_HALF_WIDTH));
+    const middle = (BALLOON_THROAT_Y + BALLOON_HEIGHT) / 2;
+    const envelope = Math.hypot(p.x, p.y - middle, p.z) - (BALLOON_HEIGHT - BALLOON_THROAT_Y) / 2; // flat-ok: as above
+    return Math.max(0, Math.min(basket, envelope));
   }
 
   /** Down on the deck at the end of the flight: she stands on a moment while the view leaves her eyes, then hops out. */
