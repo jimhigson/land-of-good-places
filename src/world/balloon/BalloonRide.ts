@@ -456,7 +456,9 @@ export class BalloonRide implements GameSystem {
   }
 
   private advance(context: FrameContext): void {
-    const { dt, elapsed } = context;
+    const { dt } = context;
+    // The balloon first: she may still be on its rim.
+    this.moveBalloon(context);
     if (this.jump) {
       this.jump.update(context);
       if (!this.jump.active) {
@@ -476,6 +478,11 @@ export class BalloonRide implements GameSystem {
         this.park();
       }
     }
+  }
+
+  /** The balloon itself, a frame, and her getting in and out of it. */
+  private moveBalloon(context: FrameContext): void {
+    const { dt, elapsed } = context;
     switch (this.phase) {
       case 'parked':
         // Rocking a little, with a whoosh now and then to keep it warm — for whoever is near enough to see.
@@ -632,8 +639,14 @@ export class BalloonRide implements GameSystem {
     const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
       feet,
       facing: this.yaw,
-      carried: { x: velocity.x, z: velocity.z },
-      rising: velocity.dot(upFor(feet.x, feet.y, feet.z, _tmp)),
+      carried: velocity,
+      basket: {
+        velocity,
+        toWorld: (point) => {
+          this.balloon.basket.updateWorldMatrix(true, false);
+          return this.balloon.basket.localToWorld(point);
+        },
+      },
       gap: (at) => this.gapTo(at),
     });
     this.jump = jump;
