@@ -9,8 +9,8 @@
  * `art/sculta/picnic_area.sculta` with its sizes read from
  * `src/world/fireworks/picnicPlan.ts`, to `src/art/assets/picnicArea.glb`; a
  * review render coloured from `src/art/models/picnicAreaStyles.ts`, each piece
- * moved apart so all of them can be seen; and the `.glb` packed into the module
- * the game imports.
+ * moved apart so all of them can be seen; and the `.glb` the game
+ * reads, held to its budget.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

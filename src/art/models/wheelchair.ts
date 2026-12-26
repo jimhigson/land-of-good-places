@@ -36,7 +36,7 @@ import { lerp } from '../../core/mathUtils';
  *
  * ## The chair's bytes are a chunk of their own
  *
- * Its `.glb` is about 186 KB of base64, and in `kid.ts`'s import graph it put
+ * Its `.glb` is about 186 KB as it was packed then, and in `kid.ts`'s import graph it put
  * the boot set over `check:boot-chunk`'s budget. So, like the Sky Cruiser's car
  * (`world/coaster/cruiserCarModel.ts`), it is {@link WHEELCHAIR_GLB}: fetched
  * with the game by `main.ts`'s `loadGame()`, because a park's crowd has chairs

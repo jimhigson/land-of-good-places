@@ -8,7 +8,7 @@
  * `art/sculta/log_flume.sculta` with its sizes read from
  * `src/world/flume/dimensions.ts`, to `src/art/assets/logFlume.glb`; a review
  * render in the game's own colours (`src/world/flume/kitStyles.ts`), the pieces
- * moved apart; and the `.glb` packed into the module the flume imports.
+ * moved apart; and the `.glb` the flume reads, held to its budget.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

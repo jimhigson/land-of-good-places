@@ -1004,7 +1004,7 @@ regenerated.
   colours, no normals (each copy's smoothing fan rides in the colour's alpha,
   which is all the game read normals for) — 1099 KB as Blender writes it,
   567 KB shipped (417 KB the model up close, 149 KB the far level).
-  `pnpm run models` embeds it, under an 800 KB budget.
+  `pnpm run models` holds it to an 800 KB budget.
   `pnpm run blend:bridge-shell` runs all four.
 - **Triangles, cut without losing a stone** (7 Dec 2026, 25 590 → 14 850):
   rings are kept only where a section point would otherwise leave the
@@ -1084,7 +1084,7 @@ lemon box on its front.
 - `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs
   scripts/build-cruiser-car.mts [--render out.png]` writes the constants, runs
   Sculta `--strict` (a car that is not watertight is refused), **measures the
-  `.glb` it wrote** and only then packs `src/art/assets/cruiserCar.glb`. The
+  `.glb` it wrote** and only then holds `src/art/assets/cruiserCar.glb` to its budget. The
   measurement: inside `CART_ENVELOPE` and `CART_BODY_LENGTH`; a ray dropped
   through each row's rider lands on the cushion at the seat top, to 5 mm; the
   wheels outboard of the rails and above the ties. The output is byte-for-byte
@@ -1169,9 +1169,9 @@ a dependency.
   `-RAIL_DEPTH`; the sleeper's top at 0 and its size; the bed's shoulders,
   the stones between the sleepers at `BALLAST_TOP`, and nothing but its toes
   at or under the ground; the bent pieces one unit long; the stone centred)
-  and only then packs `src/art/assets/railwayTrackPieces.glb` — **positions and
-  triangles only**: the normals, materials and Sculta's notes stay in the
-  `.glb`, because the kit loads before the park does and the boot set is held
+  and only then writes `src/art/assets/railwayTrackPieces.glb`, which the game reads — **positions and
+  triangles only**: the normals, materials and Sculta's notes stay in
+  `railwayTrack.glb`, because the kit loads before the park does and the boot set is held
   to a budget (`check:boot-chunk`; the first cut, 20.7 KB of module, took it
   to 5131 KB of 5120). `track.ts` works the normals out from the corners
   Sculta shared (smooth on the rail's rounded head, flat elsewhere) and
@@ -1222,7 +1222,7 @@ closed: riders hop over them, a cartoon hop.
 
 - `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
   writes `src/art/assets/cruiserStation.glb`; `pnpm run models`
-  embeds it (`cruiserStation.glb`, 173.1 KB under a 200 KB budget — most of
+  holds it to its budget (173.1 KB under 200 KB — most of
   it the three words). `pnpm run blend:cruiser-station` runs all three.
 - **Every number she stands on comes from the game**: `cruiser_station_constants.py`
   reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
@@ -1498,17 +1498,11 @@ none, as the primitive ears did.
   game unrolls it at load), packs each kind of data into one buffer view, and
   ships **no normals** for a part whose own vertex normals, derived at load
   by `petAsset.ts`, are near enough what it would have shipped
-  (`DERIVED_NORMALS` lists them with the measurements). The packer then
-  spells the file in **Z85** rather than base64 (`pack-glb-asset.mts`'
-  `encoding`; `glb.ts`' `z85ToArrayBuffer`), 6% shorter. Stripping alone took
-  the module from 107 KB to 88 KB with the line-up of every pet
-  pixel-identical; the derived normals and Z85 took the finished file from
-  110 KB to 99 KB with it differing in 65 of 3.8 million pixels. The pets ship
-  in the boot set, which had
-  about 120 KB of headroom: as floats the module was 178 KB and took the set
-  over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
+  (`DERIVED_NORMALS` lists them with the measurements). Stripping changed no
+  pixel of the line-up of every pet; the derived normals changed 65 of its
+  3.8 million. The pets ship in the boot set. `expandQuantizedPart`
   (`glb.ts`) turns it back into plain floats once, at load.
-- `pnpm run models` packs `pets.glb`.
+- `pnpm run models` holds `pets.glb` to its budget.
 - `pnpm run blend:pets` runs all three.
 - Every number lives in `art/blend/pets_constants.py`. The face canvas's guard
   band is read from `faces.ts` (`ts_const`).
@@ -1603,8 +1597,7 @@ wearing it.
 `pets_constants.py`) and asserts the node set, the fit and a 30 000-triangle
 budget. `pet_clothes_export.py` writes `src/art/assets/petClothes.glb`,
 quantized and stripped as #56's file is, with every normal derived at load.
-`pnpm run models` spells it in Z85 into
-`petClothes.glb`. `pnpm run blend:pet-clothes` runs all three, and a rerun
+`pnpm run models` holds it to its budget. `pnpm run blend:pet-clothes` runs all three, and a rerun
 writes the same `.glb` byte for byte.
 
 **Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
@@ -1772,7 +1765,7 @@ tapered tail and fins.
   **generated** by `scripts/build-fast-car.mts` from
   `src/world/fastCoaster/dimensions.ts` and `PALETTE`.
 - The script measures the `.glb` it wrote (envelope, nose, both cushions)
-  and only then packs `src/art/assets/fastCar.glb`.
+  and only then holds `src/art/assets/fastCar.glb` to its budget.
 - In the game each car is one mesh, its parts' colours on its corners.
 
 ### 62 — The log flume, modelled in Sculta (`src/world/flume/kit.ts`)
@@ -1783,7 +1776,7 @@ beaver with the post it is gnawing through.
 
 - `art/sculta/log_flume.sculta` is the source; `pnpm run sculpt:log-flume`
   hands it the sizes in `src/world/flume/dimensions.ts`, checks what it wrote
-  against the budget and packs `src/art/assets/logFlume.glb`.
+  against the budget and writes `src/art/assets/logFlume.glb`.
 - The `.glb` is shape only: `kitStyles.ts` gives each node its `PALETTE` colour,
   painted on its corners, so everything that stands still is one mesh.
 - The trestles, the pool, the water and the splash are built in code beside it.

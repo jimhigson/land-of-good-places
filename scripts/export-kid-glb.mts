@@ -213,4 +213,4 @@ console.log(
 );
 console.log(`  wrote ${OUT}`);
 console.log(`  ${kb(bytes.length)} on disk, ${kb(gzipSync(bytes).length)} gzipped`);
-console.log(`  now run \`pnpm run models\` to rebuild the module the game imports.\n`);
+console.log(`  now run \`pnpm run models\` to hold it to its budget.\n`);

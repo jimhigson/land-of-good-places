@@ -3,7 +3,7 @@ import arcadeUrl from '../../art/assets/arcade.glb?later&url';
 
 /**
  * **The arcade's outside is fetched with the game**, not carried in the boot
- * set (`check:boot-chunk`'s budget: its `.glb` is about 228 KB of base64, and
+ * set (`check:boot-chunk`'s budget: its `.glb` is about 228 KB as it was packed then, and
  * the boot set was 50 KB over once the wheelchair had gone lazy and the face
  * paints and model icons had come in).
  *
