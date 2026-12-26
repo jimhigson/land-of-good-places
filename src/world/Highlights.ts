@@ -171,7 +171,8 @@ export class Highlights implements GameSystem {
 
   // -------------------------------------------------------------- internals
 
-  private showZone(zone: InteractZone | null): void {
+  private showZone(picked: InteractZone | null): void {
+    const zone = picked?.unringed ? null : picked;
     const solid = zone?.highlight && hasMesh(zone.highlight.object) ? zone.highlight : null;
     if (zone?.id !== this.lit?.id || solid !== this.lit?.highlight) {
       this.lit = zone && { id: zone.id, highlight: solid };
