@@ -11,6 +11,9 @@ export interface LoopTick {
   fps: number;
 }
 
+/** One bad frame is a hiccup; this many together is a park that has stopped. */
+const STUCK_FRAMES = 20;
+
 /**
  * requestAnimationFrame driver.
  *
@@ -27,9 +30,13 @@ export class Loop {
   private running = false;
 
   private readonly onTick: (tick: LoopTick) => void;
+  /** Told, once, when {@link STUCK_FRAMES} frames in a row have thrown: the loop has stopped. */
+  private readonly onStuck: ((error: unknown) => void) | undefined;
+  private failures = 0;
 
-  constructor(onTick: (tick: LoopTick) => void) {
+  constructor(onTick: (tick: LoopTick) => void, onStuck?: (error: unknown) => void) {
     this.onTick = onTick;
+    this.onStuck = onStuck;
   }
 
   start(): void {
@@ -68,11 +75,21 @@ export class Loop {
       this.fpsValue += (1 / rawDelta - this.fpsValue) * 0.08;
     }
 
-    this.onTick({
-      dt,
-      elapsed: this.elapsedValue,
-      frame: this.frameValue,
-      fps: this.fpsValue,
-    });
+    try {
+      this.onTick({
+        dt,
+        elapsed: this.elapsedValue,
+        frame: this.frameValue,
+        fps: this.fpsValue,
+      });
+      this.failures = 0;
+    } catch (error) {
+      this.failures += 1;
+      if (this.failures === STUCK_FRAMES && this.onStuck) {
+        this.stop();
+        this.onStuck(error);
+      }
+      throw error;
+    }
   };
 }

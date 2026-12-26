@@ -1,5 +1,7 @@
 import { parkUnavailableIn } from '../world/prebuilt/parkUnavailable';
 import { showParkUnavailable } from './ParkUnavailableScreen';
+import { report } from '../core/blackBox';
+import { copyReportButton } from './ProblemScreen';
 import { iconSvg } from '../core/icons';
 import { screens } from '../core/input/Screens';
 import { startScreenLoop } from '../core/input/screenLoop';
@@ -49,6 +51,7 @@ export function showBootFailure(error: unknown): void {
       `<span class="emoji">${iconSvg('retry')}</span><span>Try again</span></button>` +
       '<p class="boot-hint">It tries again by itself when the internet is back.</p></div>';
     splash.querySelector('.boot-again')?.addEventListener('click', () => location.reload());
+    splash.firstElementChild?.append(copyReportButton(() => report('the park could not open', error)));
   }
   window.addEventListener('online', () => location.reload(), { once: true });
 }

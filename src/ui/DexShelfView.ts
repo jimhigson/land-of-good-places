@@ -288,6 +288,8 @@ export class DexShelfView {
   private lastTime: number | null = null;
   private elapsed = 0;
   private disposed = false;
+  /** The canvas is down to one pixel, the book being shut. */
+  private shrunk = false;
 
   /** Checks only: the cubbies' insides drawn flat magenta, shifted by this many px — see {@link probe}. */
   private instrument: { readonly offset: number; readonly magenta: MeshBasicMaterial; readonly flat: MeshBasicMaterial } | null = null;
@@ -454,6 +456,8 @@ export class DexShelfView {
       if (this.rafHandle !== null) return;
       this.lastTime = null;
       this.measure();
+      if (this.shrunk && this.width > 0 && this.height > 0) this.renderer.setSize(this.width, this.height);
+      this.shrunk = false;
       this.rafHandle = requestAnimationFrame(this.frame);
       return;
     }
@@ -461,6 +465,10 @@ export class DexShelfView {
     this.rafHandle = null;
     this.hoverId = null;
     this.scroll.stop();
+    // A shut book is not drawn: its buffers go back to the phone, and
+    // everything built stays, so it reopens as fast.
+    this.renderer.setSize(1, 1, false);
+    this.shrunk = true;
   }
 
   dispose(): void {

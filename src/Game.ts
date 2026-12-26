@@ -80,6 +80,9 @@ import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
+import { note, setProbe } from './core/blackBox';
+import { showProblem } from './ui/ProblemScreen';
+import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
 import { KID_HEIGHT } from './art/models/kidHeight';
 import { PET_KINDS } from './art/models/pets';
@@ -1920,6 +1923,17 @@ export class Game {
     this.checkClock = clockStopAt === null ? null : new CheckClock(clockStopAt);
     const frame = this.checkClock ? (tick: LoopTick) => this.checkClockFrame(tick) : (tick: LoopTick) => this.tick(tick);
     this.loadItemCull();
+    const stuck = (error: unknown): void => {
+      this.stop();
+      showProblem('the game failed on every frame', { error });
+    };
+    setProbe(() => this.crashProbe());
+    // Kept the moment she finds it, not up to five seconds later. After the
+    // call that filed it has finished, so a price paid with it is in the save too.
+    gameStore.onCollect((id) => {
+      note(`found ${id}`);
+      queueMicrotask(() => this.saveSystem.flush());
+    });
     if (perfRequested()) {
       const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
@@ -1932,13 +1946,13 @@ export class Game {
         frame(tick);
         probe.end(spaceAt(this.player.position.x, this.player.position.z), this.revealHold.holding);
         this.engine.endFrame();
-      });
+      }, stuck);
     } else {
       this.loop = new Loop((tick) => {
         this.beginEngineFrame();
         frame(tick);
         this.engine.endFrame();
-      });
+      }, stuck);
     }
   }
 
@@ -2048,6 +2062,31 @@ export class Game {
    * without the overlay did not see (0.2 %).
    */
   private perfGpuName: unknown = null;
+
+  /** What a problem report says of the park (`core/blackBox.ts`), read every couple of seconds. */
+  private crashProbe(): Record<string, unknown> {
+    const { x, y, z } = this.player.position;
+    const { memory, programs, render } = this.engine.renderer.info;
+    return {
+      seed: PARK_SEED_ASKED,
+      space: spaceAt(x, z),
+      at: [x, y, z].map((metres) => Math.round(metres * 10) / 10),
+      riding: this.player.riding,
+      miniGame: this.miniGames.active,
+      dex: this.cuteODex.revealing ? 'reveal' : this.cuteODex.isOpen,
+      book: this.bookReader.isOpen,
+      map: this.parkMap.isOpen,
+      selfie: this.selfie !== null,
+      pets: gameStore.get().inventory.filter((item) => item.following).length,
+      fps: Math.round(this.loop.fps),
+      buffer: [this.engine.canvas.width, this.engine.canvas.height],
+      geometries: memory.geometries,
+      textures: memory.textures,
+      programs: programs?.length,
+      triangles: render.triangles,
+      canvases: Array.from(document.querySelectorAll('canvas'), (canvas) => `${canvas.width}x${canvas.height}`),
+    };
+  }
 
   /** What the perf overlay's JSON says about where and on what it was measured. */
   private perfContext(): Record<string, unknown> {

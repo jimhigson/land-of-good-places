@@ -20,6 +20,7 @@ import type { DexShelfView, ShelfCubbySpec, ShelfProbe, ShelfSectionSpec } from 
 import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
+import { note } from '../core/blackBox';
 import { DexReveal } from './DexReveal';
 import { thingIconPicture } from './thingIcon';
 import { iconLabel } from './Hud';
@@ -402,6 +403,7 @@ export class CuteODex {
       // there is nowhere for it to fly.
       if (!cubby) continue;
       this.current = id;
+      note(`showing ${id}`);
       this.heldId = id;
       this.shelf?.hold(id);
       // Its space is put on screen now, behind the reveal, so the flight has
@@ -655,6 +657,7 @@ export class CuteODex {
 
   /** The thing has flown into its space: the shelf has it back, and it is the one chosen. */
   private landed(id: string): void {
+    note(`on the shelf ${id}`);
     this.current = null;
     this.viewingId = null;
     this.heldId = null;
