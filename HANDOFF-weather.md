@@ -11,3 +11,6 @@ Look at it: `?weather=clear|sunny|cloudy|misty|rain` on any link (`/spawn?pos=..
 Next: slice 3 checks, then mist and rays samples.
 
 After the mist and ray samples (Jim, 26 Dec): steam off wet grass (grass only, strongest when sun follows rain, fades as it dries; owner remembers wetness; link `weather=after-rain`), and faint rainbows in the spray of the fountain and the log flume, only in sun and seen from the sunny side. PR #1110 is changing the fountain: only place the rainbow.
+First of those three: a big rainbow in the sky after rain, opposite the sun at the true angle (42 degrees), behind everything in the park, no outline, fading out as the ground dries. Check whether the play camera (looks down) ever sees it; if not, show where it can be seen.
+
+Mist and ray samples: `src/world/weather/mist.ts` (`flow` or `noise`; takes its depth from whoever has it, `InkPass.depth` in the outlines branch, at `WEATHER_ORDER`). Not wired into the game yet.
