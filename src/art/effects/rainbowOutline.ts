@@ -145,7 +145,7 @@ export interface HighlightShell {
 
 /**
  * One direction per *point* rather than per face, for a model whose hard edges
- * keep a normal for each side (`mesh.userData.smoothShell`): pushed along its
+ * keep a normal for each side (`geometry.userData.smoothShell`): pushed along its
  * own normals such a shell comes apart at every edge, as `addOutline`'s does
  * (`addSmoothOutline`).
  */
@@ -192,7 +192,7 @@ export function buildHighlightShell(object: Object3D, thicknessScale = 1): Highl
   const take = (mesh: Mesh): void => {
     const geometry = mesh.geometry;
     const position = geometry.getAttribute('position');
-    const meshNormal = mesh.userData['smoothShell'] === true ? smoothNormals(geometry) : geometry.getAttribute('normal');
+    const meshNormal = geometry.userData['smoothShell'] === true ? smoothNormals(geometry) : geometry.getAttribute('normal');
     if (!position || !meshNormal) return;
     if (positions.length / 3 + position.count > MAX_SHELL_VERTICES) return;
 
