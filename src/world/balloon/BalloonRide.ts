@@ -7,6 +7,8 @@ import {
   BALLOON_RIM_TOP,
   createHotAirBalloon,
   type HotAirBalloonHandle,
+  BALLOON_HEIGHT,
+  BALLOON_THROAT_Y,
 } from '../../art/models/hotAirBalloon';
 import { addOutline, solid as castsShadow, toonMaterial } from '../../art/style/materials';
 import { PLAYER_RADIUS } from '../../core/constants';
@@ -631,6 +633,8 @@ export class BalloonRide implements GameSystem {
       feet,
       facing: this.yaw,
       carried: { x: velocity.x, z: velocity.z },
+      rising: velocity.dot(upFor(feet.x, feet.y, feet.z, _tmp)),
+      gap: (at) => this.gapTo(at),
     });
     this.jump = jump;
     this.group.add(jump.group);
@@ -640,6 +644,16 @@ export class BalloonRide implements GameSystem {
     player.beginRide(jump.holder);
     this.onJumpOut?.();
     return true;
+  }
+
+  /** How far a point is from the nearest of the basket and the envelope as they hang now, metres. */
+  private gapTo(at: Vector3): number {
+    const p = this.balloon.root.worldToLocal(_tmp.copy(at));
+    // flat-ok: in the balloon's own frame
+    const basket = Math.hypot(Math.max(0, Math.abs(p.x) - BALLOON_BASKET_HALF_WIDTH), Math.max(0, -p.y, p.y - BALLOON_THROAT_Y), Math.max(0, Math.abs(p.z) - BALLOON_BASKET_HALF_WIDTH));
+    const middle = (BALLOON_THROAT_Y + BALLOON_HEIGHT) / 2;
+    const envelope = Math.hypot(p.x, p.y - middle, p.z) - (BALLOON_HEIGHT - BALLOON_THROAT_Y) / 2; // flat-ok: as above
+    return Math.max(0, Math.min(basket, envelope));
   }
 
   /** Down on the deck at the end of the flight: she stands on a moment while the view leaves her eyes, then hops out. */

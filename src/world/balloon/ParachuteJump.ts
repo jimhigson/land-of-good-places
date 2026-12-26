@@ -16,10 +16,19 @@ import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLandi
  * jump high enough up, and carries on round empty; this has her from the leap
  * to her feet on the ground.
  *
- * - **The leap**: up and out over the basket's front, carried on at the
- *   balloon's own pace so it never overtakes her, and falling.
- * - **The chute opens** a beat later, with a pop, and the fall eases to a
- *   gentle float with a little sway.
+ * - **The leap**: up and out over the basket's front, with the balloon's own
+ *   speed.
+ * - **The free fall** (Jim, 26 Dec 2026: *"free-fall for a while (with real
+ *   physics) before opening parachute, to get clear of the balloon itself"*):
+ *   gravity, and the air's drag on her spread out on her front, against air
+ *   that moves as the balloon did.
+ * - **The chute opens** when she is {@link CLEAR_OF_THE_BALLOON} from the
+ *   balloon — or sooner, when she must: with no more height left than it takes
+ *   to slow her ({@link heightToSlow}) and {@link ROOM_TO_LAND} besides. **Where
+ *   there is not room for both, the soft landing wins**: from a low jump it
+ *   opens after {@link CHUTE_OPENS_AFTER}, out over the front and under the
+ *   envelope. It slows her over a moment, its pull never over
+ *   {@link CHUTE_PULLS_AT_MOST}, to a gentle float with a little sway.
  * - **She steers** with the ordinary controls: the stick or the keys,
  *   camera-relative as everything is (GAME_DESIGN.md's CONTROL RULE: never
  *   tank controls), or on a phone a tap on the park ({@link steerTo}).
@@ -45,15 +54,29 @@ import { KNEE_HIGH, LANDING_ROOM, PET_LANDING_ROOM, landingRefusal, nearestLandi
  * ground point and a height over it, and drawn at `liftFromGround`.
  */
 
-/** Seconds of the leap before the chute starts to open: the beat. */
+/** The chute starts to open no sooner than this after she leaps, seconds. */
 export const CHUTE_OPENS_AFTER = 0.55;
 /** How far past full a canopy goes as it fills, for the pop. */
 const CHUTE_POP = 1.15;
 /** Seconds the chute takes to fill. */
-const CHUTE_FILL_SECONDS = 0.65;
+const CHUTE_FILL_SECONDS = 0.9;
+/** How far she must be from the nearest of the basket and the envelope for her canopy to open, metres. */
+export const CLEAR_OF_THE_BALLOON = 12;
+/** Height left for her to float down and pick her spot in, however low she jumps, metres. */
+const ROOM_TO_LAND = 4;
+/** The fastest she can fall on her front, metres a second: where the air holds her up as hard as she is pulled down. */
+const FALLS_AT_MOST = 26;
+/** The hardest an opening chute pulls, metres a second squared: about twice her weight. */
+const CHUTE_PULLS_AT_MOST = 20;
+/** The step the fall is reckoned in, seconds, whatever the frame rate. */
+const FALL_STEP = 1 / 120;
+/** How far onto her front she lies as she falls, radians, how quickly she gets there, a second, and what she turns about, metres over her feet. */
+const LIES_FORWARD = 1.25;
+const LIES_DOWN_IN = 3.2;
+const HER_MIDDLE = 1;
 /** Her leap: up off the basket's floor, metres a second, and out over the front. */
 const LEAP_UP = 3.2;
-const LEAP_OUT = 2.6;
+const LEAP_OUT = 3.4;
 /** The pull of the fall before the chute fills, metres a second squared. */
 const FALL = 9.8;
 /** Her float down under a full chute, metres a second: gentle. */
@@ -140,6 +163,10 @@ export interface ParachuteStart {
   readonly facing: number;
   /** The balloon's pace across the ground as she leaves it, metres a second. */
   readonly carried: { readonly x: number; readonly z: number };
+  /** …and up, metres a second. */
+  readonly rising?: number;
+  /** How far a point is from the nearest of the balloon as it is now, metres; left out, there is no balloon to get clear of. */
+  readonly gap?: (at: Vector3) => number;
 }
 
 type Stage = 'leap' | 'float' | 'down' | 'done';
@@ -165,6 +192,21 @@ const _swayAxis = new Vector3();
 const _turn = new Quaternion();
 const _frame = /* @__PURE__ */ new Object3D();
 
+/** Falling at `speed` with a chute that opened `since` seconds ago: how hard it pulls, metres a second squared, for a float at `wanted`. */
+function chutePull(rise: number, wanted: number, since: number): number {
+  return Math.min(CHUTE_PULLS_AT_MOST, (wanted - rise) * CHUTE_DRAG) * clamp01(since / CHUTE_FILL_SECONDS);
+}
+
+/** How much height it takes a chute opened now to slow her to twice her float, falling at `rise` metres a second, metres. */
+export function heightToSlow(rise: number): number {
+  let down = 0;
+  for (let since = 0; since < CHUTE_FILL_SECONDS || rise < -2 * FLOAT_SPEED; since += FALL_STEP * 2) {
+    rise += (chutePull(rise, -FLOAT_SPEED, since) - FALL * (1 - clamp01(since / CHUTE_FILL_SECONDS))) * FALL_STEP * 2;
+    down -= rise * FALL_STEP * 2;
+  }
+  return down;
+}
+
 export class ParachuteJump {
   /** Whoever is floating down is held by this — and let go by being landed at once. */
   readonly holder: RideHolder;
@@ -182,6 +224,15 @@ export class ParachuteJump {
   private height: number;
   /** Speed along the up, metres a second (negative falling). */
   private rise = LEAP_UP;
+  /** When the chute began to open, on {@link t}; null while she falls free. */
+  private openedAt: number | null = null;
+  /** The speed over the ground of the air she falls through: the balloon's own. */
+  private readonly air: { readonly x: number; readonly z: number };
+  private readonly gap: ((at: Vector3) => number) | null;
+  /** How far onto her front she lies, 0 upright to 1. */
+  private lying = 0;
+  /** How far from the balloon she was when the chute began to open, metres, how fast she was falling and how high she was — for an instrument. */
+  opened: { readonly gap: number; readonly speed: number; readonly height: number; readonly after: number } | null = null;
   /** The leap's push and the balloon's pace, fading under the chute. */
   private readonly carry = { x: 0, z: 0 };
   /** Her own steering, across the ground. */
@@ -224,6 +275,9 @@ export class ParachuteJump {
     this.ground.z = start.feet.z - _up.z * this.height;
     this.carry.x = start.carried.x + Math.sin(start.facing) * LEAP_OUT;
     this.carry.z = start.carried.z + Math.cos(start.facing) * LEAP_OUT;
+    this.rise = LEAP_UP + (start.rising ?? 0);
+    this.air = { x: start.carried.x, z: start.carried.z };
+    this.gap = start.gap ?? null;
     this.floorNow = this.floorUnder(this.ground.x, this.ground.z, LANDING_ROOM);
     this.chute = chute;
     this.wearer = wearer;
@@ -275,10 +329,10 @@ export class ParachuteJump {
       return;
     }
 
-    // The chute: a beat into the leap it starts to fill, with a pop.
-    const filling = clamp01((this.t - CHUTE_OPENS_AFTER) / CHUTE_FILL_SECONDS);
+    // The chute: once she is clear, or must, it starts to fill, with a pop.
+    if (this.openedAt === null && this.t >= CHUTE_OPENS_AFTER) this.openIfTime(dt);
+    const filling = this.openedAt === null ? 0 : clamp01((this.t - this.openedAt) / CHUTE_FILL_SECONDS);
     this.open = filling <= 0 ? 0 : Math.min(CHUTE_POP, smoothstep(0, 1, filling) + Math.sin(Math.PI * filling) * (CHUTE_POP - 1) * 2);
-    const held = clamp01(filling);
     if (this.stage === 'leap' && filling >= 1) this.stage = 'float';
 
     this.steerHer(context, dt);
@@ -286,7 +340,6 @@ export class ParachuteJump {
 
     // Down: the fall, eased by the chute to a float, slowed for a soft landing,
     // and held while the drift still has to get somewhere that will do.
-    this.rise -= FALL * (1 - held) * dt;
     const floor = this.floorNow;
     const over = this.height - floor;
     let wanted = -(over < FLARE_HEIGHT ? TOUCHDOWN_SPEED + (FLOAT_SPEED - TOUCHDOWN_SPEED) * clamp01(over / FLARE_HEIGHT) : FLOAT_SPEED);
@@ -306,9 +359,7 @@ export class ParachuteJump {
         if (this.spot && across < 0.02) this.spot = null;
       }
     }
-    this.rise += (wanted - this.rise) * (1 - Math.exp(-CHUTE_DRAG * held * dt));
-    if (this.blocked) this.rise = Math.max(this.rise, LIFT_OVER);
-    this.height += this.rise * dt;
+    this.fall(dt, wanted);
     // Never down into what is under her: over a tree or a roof she floats over it.
     if (this.height < floor + (floor > 0 ? OVER_THINGS : 0)) {
       this.height = floor + (floor > 0 ? OVER_THINGS : 0);
@@ -332,6 +383,42 @@ export class ParachuteJump {
       }
     }
     this.draw(context.elapsed, this.stage === 'down' ? 0 : 1);
+  }
+
+  /** Is it time for the chute: is she clear of the balloon, or is there only just the height left to slow her? */
+  private openIfTime(dt: number): void {
+    liftFromGround(this.ground.x, this.ground.z, this.height, _at);
+    const gap = this.gap?.(_at) ?? Infinity;
+    const down = Math.max(0, -this.rise);
+    let floor = this.floorNow;
+    // The tallest of what she will be over while it slows her.
+    for (let s = 0.5; s <= 2.5; s += 0.5) floor = Math.max(floor, this.floorUnder(this.ground.x + this.carry.x * s, this.ground.z + this.carry.z * s, LANDING_ROOM));
+    const left = this.height - floor - down * dt;
+    if (gap < CLEAR_OF_THE_BALLOON && left > heightToSlow(this.rise) + ROOM_TO_LAND) return;
+    this.openedAt = this.t;
+    this.opened = { gap, speed: down, height: this.height, after: this.t };
+  }
+
+  /** A frame of coming down: gravity and the air on her body, handed over to the chute as it fills. */
+  private fall(dt: number, wanted: number): void {
+    const steps = Math.max(1, Math.ceil(dt / FALL_STEP));
+    const step = dt / steps;
+    for (let i = 1; i <= steps; i += 1) {
+      const since = this.openedAt === null ? 0 : this.t - dt + i * step - this.openedAt;
+      const free = 1 - clamp01(since / CHUTE_FILL_SECONDS);
+      const sideX = this.carry.x - this.air.x;
+      const sideZ = this.carry.z - this.air.z;
+      const drag = (FALL / FALLS_AT_MOST ** 2) * Math.hypot(sideX, sideZ, this.rise) * free * step;
+      this.carry.x -= sideX * drag;
+      this.carry.z -= sideZ * drag;
+      this.rise -= this.rise * drag + FALL * free * step;
+      if (this.openedAt !== null) this.rise += chutePull(this.rise, wanted, since) * step;
+      if (this.blocked) this.rise = Math.max(this.rise, LIFT_OVER);
+      this.height += this.rise * step;
+    }
+    // Onto her front as she falls, and swung upright under the canopy.
+    const lies = this.openedAt === null && this.t > 0.25 ? 1 : 0;
+    this.lying += (lies - this.lying) * (1 - Math.exp(-(lies ? LIES_DOWN_IN : 2 * LIES_DOWN_IN) * dt));
   }
 
   /** Let go (`Player.letGo`: "Next day", a check): down at once on the nearest spot that will do, her line with her. */
@@ -533,6 +620,8 @@ export class ParachuteJump {
       drop.ground.x += (goal.x - drop.ground.x) * k;
       drop.ground.z += (goal.z - drop.ground.z) * k;
       const floor = this.floorUnder(drop.ground.x, drop.ground.z, PET_LANDING_ROOM);
+      // Falling, it falls as she does.
+      if (this.stage === 'leap') drop.height += this.rise * dt;
       const settled = drop.spot !== null && Math.hypot(drop.spot.x - drop.ground.x, drop.spot.z - drop.ground.z) < 0.15;
       const wanted = drop.spot && settled ? Math.min(this.height, Math.max(0, this.height - PETS_BELOW)) : Math.max(0.6, this.height - PETS_BELOW);
       drop.height = Math.max(floor > 0 ? floor + OVER_THINGS : 0, drop.height + (wanted - drop.height) * k);
@@ -583,8 +672,15 @@ export class ParachuteJump {
     // flat-ok: her own up, turned with her by the sway — the hang from over her head to her feet
     _hang.set(0, SWINGS_ABOUT, 0).applyQuaternion(_turn);
     _at.copy(_hands).sub(_hang);
+    if (this.lying > 0.001) {
+      // flat-ok: laid on her front about her own middle, in her own frame
+      _at.add(_hang.set(0, HER_MIDDLE, 0).applyQuaternion(_turn));
+      _swayAxis.set(1, 0, 0).applyQuaternion(_turn);
+      _turn.premultiply(_sway.setFromAxisAngle(_swayAxis, LIES_FORWARD * this.lying));
+      _at.sub(_hang.set(0, HER_MIDDLE, 0).applyQuaternion(_turn)); // flat-ok: as above
+    }
     const player = this.player;
-    player.ridePosture = this.stage === 'leap' && this.open < 0.3 ? 'seated' : this.stage === 'down' ? 'walking' : 'hanging';
+    player.ridePosture = this.openedAt === null ? 'falling' : this.stage === 'down' ? 'walking' : 'hanging';
     player.setScriptedWalk(0);
     player.setRideFrame(_at, _turn, this.facing);
     // The canopy stands over her on the ground's own lean, not swinging with
@@ -626,6 +722,8 @@ export class ParachuteJump {
     _swayAxis.set(1, 0, 0).applyQuaternion(_frame.quaternion);
     _sway.setFromAxisAngle(_swayAxis, Math.sin(this.t * SWAY_RATE * 1.2 + slot) * sway);
     seat.turn.copy(_frame.quaternion).premultiply(_sway);
+    // On its front too, as she falls.
+    if (this.lying > 0.001) seat.turn.premultiply(_sway.setFromAxisAngle(_swayAxis, LIES_FORWARD * this.lying));
   }
 
   /** On her feet: the ride over, handed back on her spot. */
