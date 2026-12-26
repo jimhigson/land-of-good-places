@@ -210,27 +210,24 @@ async function openPark(context: BrowserContext, path: string, seeds: number[]):
     Object.assign(window, { __THREE_DEVTOOLS__: hook, __checkScenes: scenes });
   });
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  // The park is up once its scene holds thousands of objects. A reload while
+  // The park is up once the game says so (`window.game`, there in a dev build),
+  // she is in it and nothing covers it. It was a count of objects in the scene,
+  // over 2,000: scenery merged into fewer meshes took a whole park to 1,961 (26
+  // Dec 2026), and this waited three minutes for one that was up. A reload while
   // it boots is harmless — vite reloads the first page to connect after a
   // source edit — so a navigation here is waited out; one *after* the park is
   // up is fatal (`assertSameBoot`), since the audit would see a fresh boot.
   const deadline = Date.now() + 180_000;
   for (;;) {
-    const size = await page.evaluate(() => {
-      const scenes = (window as unknown as { __checkScenes: { traverse(visit: () => void): void }[] }).__checkScenes;
-      let most = 0;
-      for (const scene of scenes) {
-        let n = 0;
-        scene.traverse(() => n++);
-        most = Math.max(most, n);
-      }
-      return most;
+    const up = await page.evaluate(() => {
+      const g = (window as unknown as { game?: { player?: unknown; transitions?: { wiping: boolean } } }).game;
+      return Boolean(g?.player) && g?.transitions?.wiping === false;
     }).catch((error: unknown) => {
-      if (/context was destroyed|navigation/i.test(String(error))) return 0;
+      if (/context was destroyed|navigation/i.test(String(error))) return false;
       throw error;
     });
-    if (size > 2000) break;
-    if (Date.now() > deadline) throw new Error(`the park never appeared at ${BASE}${path} (largest scene: ${size} objects)`);
+    if (up) break;
+    if (Date.now() > deadline) throw new Error(`the park never appeared at ${BASE}${path} within three minutes`);
     await sleep(500);
   }
   boots.set(page, navigations(page));
