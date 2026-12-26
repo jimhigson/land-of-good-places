@@ -1,13 +1,4 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Group,
-  Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  type RingGeometry,
-  type Scene,
-} from 'three';
+import { Group, Mesh, MeshBasicMaterial, type Object3D, type RingGeometry, type Scene } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
 import {
   createRainbowRings,
@@ -16,16 +7,11 @@ import {
   type RainbowRings,
   type RainbowSparks,
 } from '../art/effects/rainbowRing';
-import {
-  buildHighlightShell,
-  createRainbowOutlineMaterial,
-  isInstanced,
-  SWEEP_SPEED,
-  type HighlightShell,
-} from '../art/effects/rainbowOutline';
+import { SWEEP_SPEED } from '../art/effects/rainbowOutline';
+import { lightUp, rainbowSweep } from '../core/rainbowBand';
 import { decal } from '../art/style/materials';
 import type { InteractZone } from './interact';
-import { highlightKey, type HighlightTarget } from './highlight';
+import type { HighlightTarget } from './highlight';
 import { notToon } from '../art/style/notToon';
 
 /**
@@ -46,21 +32,17 @@ import { notToon } from '../art/style/notToon';
  *
  * ### Cost
  *
- * One slot, allocated at construction — because one thing is selected. **At most
- * one extra draw call in the whole frame**, no matter how many interactables the
- * park grows. Shell geometry is built on first use and cached per object, so
- * nothing is merged in a loop.
+ * One thing is selected, so one thing is drawn round, no matter how many
+ * interactables the park grows; with nothing selected, nothing is. The drawing
+ * is `core/rainbowBand.ts`, part of the ink line's pass.
  *
  * ### Day and night
  *
- * The rainbow is unlit (`MeshBasicMaterial`), so it reads identically under the
+ * The rainbow is unlit, so it reads identically under the
  * midday sun and under a lamp post at 2 a.m. — which is the whole reason it is
  * not a toon material. What makes it survive *daylight over pale sand* is the
  * plum separators baked into the strip; see `art/effects/rainbowOutline.ts`.
  */
-
-/** One selection, one outline. */
-const SLOT_COUNT = 1;
 
 /** Clearance above the ground for the fallback ring, so it never z-fights the grass. */
 const RING_CLEARANCE = 0.07;
@@ -96,15 +78,11 @@ export class Highlights implements GameSystem {
   readonly name = 'highlights';
   readonly group = new Group();
 
-  private readonly material: MeshBasicMaterial;
   private readonly ringMaterial: MeshBasicMaterial;
   private readonly ringGeometry: RingGeometry;
-  private readonly slots: HighlightSlot[] = [];
-
-  /** One shell per target object, built lazily and kept — see the cost note above. */
-  private readonly shells = new Map<string, HighlightShell | null>();
-
-  private readonly scratchMatrix = new Matrix4();
+  /** The fallback, for what has nothing to draw round. */
+  private readonly ring: Mesh;
+  private lit: { readonly id: string; readonly highlight: HighlightTarget | null } | null = null;
 
   /**
    * The activation flash: the hop rainbow's own pool, fired at whatever was
@@ -124,7 +102,6 @@ export class Highlights implements GameSystem {
   ) {
     this.sources = sources;
     this.group.name = 'highlights';
-    this.material = createRainbowOutlineMaterial();
     this.ringGeometry = rainbowRingGeometry(RING_INNER, 1);
     this.ringMaterial = notToon('marker', new MeshBasicMaterial({
       vertexColors: true,
@@ -136,11 +113,11 @@ export class Highlights implements GameSystem {
     this.sparks = createRainbowSparks();
     this.group.add(this.rings.root, this.sparks.root);
 
-    for (let i = 0; i < SLOT_COUNT; i += 1) {
-      const slot = new HighlightSlot(this.material, this.ringGeometry, this.ringMaterial);
-      this.slots.push(slot);
-      this.group.add(slot.shell, slot.ring);
-    }
+    this.ring = decal(new Mesh(this.ringGeometry, this.ringMaterial));
+    this.ring.visible = false;
+    this.ring.renderOrder = 3;
+    this.ring.rotation.x = -Math.PI / 2;
+    this.group.add(this.ring);
 
     scene.add(this.group);
   }
@@ -173,170 +150,42 @@ export class Highlights implements GameSystem {
 
     // The sweep runs even while nothing is highlighted, so a highlight that
     // appears mid-sweep is already in step with the next one.
-    const map = this.material.map;
-    if (map) map.offset.x = (map.offset.x - context.dt * SWEEP_SPEED) % 1;
+    rainbowSweep.offset = (rainbowSweep.offset - context.dt * SWEEP_SPEED) % 1;
 
     const pulse = 1 - PULSE_DEPTH * (0.5 - 0.5 * Math.cos(context.elapsed * PULSE_HZ * Math.PI * 2));
-    this.material.opacity = pulse;
+    rainbowSweep.opacity = pulse;
     this.ringMaterial.opacity = pulse * 0.9;
 
-    this.showZone(0, this.sources.blocked() ? null : this.sources.selected());
+    this.showZone(this.sources.blocked() ? null : this.sources.selected());
   }
 
   dispose(): void {
     this.rings.dispose();
     this.sparks.dispose();
-    for (const slot of this.slots) slot.dispose();
-    for (const shell of this.shells.values()) shell?.geometry.dispose();
-    this.shells.clear();
+    lightUp(this.name, []);
     this.ringGeometry.dispose();
     this.ringMaterial.dispose();
-    this.material.dispose();
     this.group.removeFromParent();
   }
 
   // -------------------------------------------------------------- internals
 
-  private showZone(index: number, zone: InteractZone | null): void {
-    const slot = this.slots[index];
-    if (!slot) return;
-    if (!zone) {
-      slot.hide();
-      return;
+  private showZone(zone: InteractZone | null): void {
+    const solid = zone?.highlight && hasMesh(zone.highlight.object) ? zone.highlight : null;
+    if (zone?.id !== this.lit?.id || solid !== this.lit?.highlight) {
+      this.lit = zone && { id: zone.id, highlight: solid };
+      lightUp(this.name, solid ? [solid] : []);
     }
-
-    const shell = zone.highlight ? this.shellFor(zone.highlight) : null;
-    if (shell && zone.highlight) {
-      slot.showShell(zone.id, shell, this.worldMatrixOf(zone.highlight));
-      return;
-    }
-
-    // No object named, or nothing solid under it: the ring is the guarantee that
+    // No object named, or nothing drawn under it: the ring is the guarantee that
     // every registered interactable is highlighted regardless.
-    slot.showRing(
-      zone.id,
-      zone.x,
-      zone.y + RING_CLEARANCE,
-      zone.z,
-      Math.max(MIN_RING_RADIUS, zone.pickRadius),
-    );
-  }
-
-  /** The target's world matrix, with its instance's own matrix folded in if it has one. */
-  private worldMatrixOf(target: HighlightTarget): Matrix4 {
-    const { object, instanceId } = target;
-    object.updateWorldMatrix(true, false);
-    if (instanceId === undefined || !isInstanced(object)) return object.matrixWorld;
-    object.getMatrixAt(instanceId, this.scratchMatrix);
-    return this.scratchMatrix.premultiply(object.matrixWorld);
-  }
-
-  private shellFor(target: HighlightTarget): HighlightShell | null {
-    const key = highlightKey(target);
-    const existing = this.shells.get(key);
-    if (existing !== undefined) return existing;
-
-    // An instance is drawn through its own matrix, so the shell has to be pushed
-    // in geometry space by however much that matrix will shrink it — a flower
-    // head is a unit sphere scaled to nine centimetres.
-    let scale = 1;
-    if (target.instanceId !== undefined && isInstanced(target.object)) {
-      target.object.updateWorldMatrix(true, false);
-      target.object.getMatrixAt(target.instanceId, this.scratchMatrix);
-      this.scratchMatrix.premultiply(target.object.matrixWorld);
-      scale = Math.max(1e-4, maxScaleOf(this.scratchMatrix));
-    }
-
-    const shell = buildHighlightShell(target.object, scale);
-    this.shells.set(key, shell);
-    return shell;
-  }
-
-}
-
-/**
- * One highlight on screen: a rainbow shell and a fallback ring, exactly one of
- * which is ever visible.
- *
- * Both are allocated at construction and never replaced — a highlight that
- * `new`ed a mesh every time the mouse moved would allocate a few thousand of
- * them a minute.
- */
-class HighlightSlot {
-  readonly shell: Mesh;
-  readonly ring: Mesh;
-  private key: string | null = null;
-
-  constructor(material: MeshBasicMaterial, ringGeometry: RingGeometry, ringMaterial: MeshBasicMaterial) {
-    this.shell = decal(new Mesh(emptyShell(), material));
-    this.shell.visible = false;
-    this.shell.renderOrder = 3;
-    // The shell carries a *copy* of its target's world matrix rather than being
-    // parented to it — see `world/highlight.ts`: the highlight must never touch
-    // anything the animators own.
-    this.shell.matrixAutoUpdate = false;
-    this.shell.matrixWorldAutoUpdate = false;
-
-    this.ring = decal(new Mesh(ringGeometry, ringMaterial));
-    this.ring.visible = false;
-    this.ring.renderOrder = 3;
-    this.ring.rotation.x = -Math.PI / 2;
-  }
-
-  showShell(key: string, shell: HighlightShell, worldMatrix: Matrix4): void {
-    if (this.key !== key) {
-      this.key = key;
-      this.shell.geometry = shell.geometry;
-    }
-    this.shell.matrix.copy(worldMatrix);
-    this.shell.matrixWorld.copy(worldMatrix);
-    this.shell.visible = true;
-    this.ring.visible = false;
-  }
-
-  showRing(key: string, x: number, y: number, z: number, radius: number): void {
-    this.key = key;
-    this.ring.position.set(x, y, z);
+    this.ring.visible = zone !== null && !solid;
+    if (!zone || solid) return;
+    this.ring.position.set(zone.x, zone.y + RING_CLEARANCE, zone.z);
+    const radius = Math.max(MIN_RING_RADIUS, zone.pickRadius);
     this.ring.scale.set(radius, radius, 1);
-    this.ring.visible = true;
-    this.shell.visible = false;
-  }
-
-  hide(): void {
-    this.key = null;
-    this.shell.visible = false;
-    this.ring.visible = false;
-  }
-
-  dispose(): void {
-    this.shell.removeFromParent();
-    this.ring.removeFromParent();
-    // Whatever geometry the shell is holding is a cached shell owned by
-    // `Highlights`, and so are both materials. Nothing here is ours to free.
   }
 }
 
-/**
- * The shell a slot holds before its first highlight: nothing in it, but **with
- * a position attribute, as every real shell has**. Whether a geometry has one
- * is part of the program three.js builds for it (`hasPositionAttribute`), so a
- * bare `new BufferGeometry()` here compiled a program no shell ever draws
- * with — and the warm-up behind a cover (`core/viewWarmup.ts`), which compiles
- * the highlight before she can walk up to anything, linked the wrong one: the
- * first highlight in every new room was a link on a frame she saw (16–23 ms,
- * measured after the library's first walk-in).
- */
-function emptyShell(): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(0), 3));
-  return geometry;
-}
-
-/** The largest axis scale in a matrix — how much it will fatten a pushed shell. */
-function maxScaleOf(matrix: Matrix4): number {
-  const e = matrix.elements;
-  const x = Math.hypot(e[0] ?? 0, e[1] ?? 0, e[2] ?? 0);
-  const y = Math.hypot(e[4] ?? 0, e[5] ?? 0, e[6] ?? 0);
-  const z = Math.hypot(e[8] ?? 0, e[9] ?? 0, e[10] ?? 0);
-  return Math.max(x, y, z);
+function hasMesh(object: Object3D): boolean {
+  return (object as Mesh).isMesh === true || object.children.some(hasMesh);
 }
