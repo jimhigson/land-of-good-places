@@ -1272,6 +1272,8 @@ class KerbCover {
       }
     }
 
+    // Which kerb triangle last looked at each piece of paving, plus one.
+    const seen = new Int32Array(paving.length);
     // Every kerb triangle that the union of other routes' paving covers in plan.
     for (let t = 0; t < kerb.triangleCount; t += 1) {
       const corners = kerb.triangleAt(t);
@@ -1285,14 +1287,13 @@ class KerbCover {
       const sight = sightShadow(plan, KERB_BURY_MAX);
       // Contains `sight`: both are the triangle swept towards the camera, this one further.
       const deep = sightShadow(plan, KERB_HIDE_MAX);
-      const seen = new Set<number>();
       const covers: KerbCandidate['covers'][number][] = [];
       let uncovered: [number, number][][] = [sight];
       let deepUncovered: [number, number][][] = [deep];
       for (const key of cells) {
         for (const id of grid.get(key) ?? []) {
-          if (seen.has(id)) continue;
-          seen.add(id);
+          if (seen[id] === t + 1) continue;
+          seen[id] = t + 1;
           const cover = paving[id]!;
           if (cover.owner === owner || !boxesOverlap(cover.box, box) || whollyOutside(deep, cover.plan)) continue;
           const deepOverlap = intersectConvex(deep, cover.plan);
