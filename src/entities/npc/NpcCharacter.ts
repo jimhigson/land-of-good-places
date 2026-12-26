@@ -984,6 +984,7 @@ export class NpcCharacter {
     const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait);
     poseInWheelchair(rig, { phase: this.walkPhase, gait, breathe, headHeight: this.avatar.headBaseY });
     chair.roll(this.rolled);
+    holdUmbrella(rig, this.umbrella);
 
     // The right arm is still the waving arm, lifted off the rim.
     const wave = this.intent.wave;

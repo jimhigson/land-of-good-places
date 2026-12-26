@@ -3,7 +3,9 @@ import { decal, markShared, showMap, toonMaterial } from './materials';
 import {
   facePatchGeometry,
   markBakedFace,
-  paintExpressions,
+  EXPRESSIONS,
+  expressionPaints,
+  paintFace,
   paintExpressionsOnFill,
   type Expression,
   type FacePaintOptions,
@@ -32,6 +34,31 @@ interface CachedFace {
 }
 
 const cache = new Map<string, CachedFace>();
+/** Every face painted for {@link sharedFacePatch}, by what is painted in it. */
+const pictures = new Map<string, CanvasTexture>();
+
+/** Eyes drawn as a line, with no iris to colour (`drawEye`). */
+const SHUT_EYES: ReadonlySet<FacePaintOptions['eyeStyle']> = new Set(['closedHappy', 'archHappy', 'worried']);
+
+/**
+ * One texture per picture: two keys whose faces come out the same share it.
+ * Four eye colours make four open-eyed faces and one with its eyes shut.
+ */
+function sharedExpressions(base: FacePaintOptions): Record<Expression, CanvasTexture> {
+  const paints = expressionPaints(base);
+  const out = {} as Record<Expression, CanvasTexture>;
+  for (const name of EXPRESSIONS) {
+    const paint = SHUT_EYES.has(paints[name].eyeStyle) ? { ...paints[name], iris: null } : paints[name];
+    const key = JSON.stringify(Object.entries(paint).sort(([a], [b]) => (a < b ? -1 : 1)));
+    let texture = pictures.get(key);
+    if (!texture) {
+      texture = markShared(paintFace(paint));
+      pictures.set(key, texture);
+    }
+    out[name] = texture;
+  }
+  return out;
+}
 
 export function sharedFacePatch(key: string, options: FacePatchOptions): FacePatch {
   const { radius, spreadX = 1.7, spreadY = 1.7, tilt = 0.1, ...paint } = options;
@@ -39,14 +66,13 @@ export function sharedFacePatch(key: string, options: FacePatchOptions): FacePat
   let entry = cache.get(key);
   if (!entry) {
     entry = {
-      expressions: paintExpressions(paint),
+      expressions: sharedExpressions(paint),
       geometry: facePatchGeometry(radius * 1.012, spreadX, spreadY, tilt),
     };
     // This cache owns them, so no `disposeTree` may free them — every pet in the
     // park wears this one face, and the character creator's preview disposes a
     // pet on every tap. See the ownership note in `materials.ts`.
     markShared(entry.geometry);
-    for (const texture of Object.values(entry.expressions)) markShared(texture);
     cache.set(key, entry);
   }
 
@@ -126,9 +152,10 @@ export function sharedBakedFace(
 export function disposeSharedFaces(): void {
   for (const entry of cache.values()) {
     entry.geometry.dispose();
-    for (const texture of Object.values(entry.expressions)) texture.dispose();
   }
   cache.clear();
+  for (const texture of pictures.values()) texture.dispose();
+  pictures.clear();
   for (const set of bakedCache.values()) for (const texture of Object.values(set)) texture.dispose();
   bakedCache.clear();
 }

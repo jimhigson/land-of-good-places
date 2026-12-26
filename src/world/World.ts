@@ -88,7 +88,7 @@ import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
-import { drapePathsOverBridges, layStationApproaches } from './pathGraph';
+import { drapePathsOverBridges, layStationApproaches, settlePaths } from './pathGraph';
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
@@ -617,6 +617,7 @@ export class World implements GameSystem {
         drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
       },
     });
+    settlePaths();
     // The big rides' ground, before anything asks where it may stand.
     this.groundClaims.commit('thrillRides', {
       claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {

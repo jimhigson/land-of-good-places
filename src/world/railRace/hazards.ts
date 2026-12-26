@@ -460,6 +460,22 @@ export class DuckBarRefusal extends Error {
  * *where* a bar or a zone sits, is deliberately the same whichever level is
  * chosen — level only ever adds or removes whole hazards, never moves one.
  */
+/** The last question {@link nearestLegalLayoutOnce} was asked, word for word, and its answer. */
+let lastLayout: { readonly asked: string; readonly slots: readonly number[] } | null = null;
+
+/**
+ * {@link nearestLegalLayout}, kept while the question is the same. A park asks
+ * one question all its life — as it is built, and at every level chosen — and
+ * the search takes 70 ms and 92 MB to answer it.
+ */
+function nearestLegalLayoutOnce(...question: Parameters<typeof nearestLegalLayout>): readonly number[] {
+  const [lanes, tuned, window, refusedByLane] = question;
+  const refused = [...refusedByLane].map(([lane, slots]) => [lane, ...[...slots].sort((a, b) => a - b)]).sort((a, b) => a[0]! - b[0]!);
+  const asked = JSON.stringify([lanes, tuned, window.min, window.max, refused]);
+  if (lastLayout?.asked !== asked) lastLayout = { asked, slots: nearestLegalLayout(...question) };
+  return lastLayout.slots;
+}
+
 /**
  * **The legal bar layout nearest the tuned one**, found exactly.
  *
@@ -705,7 +721,7 @@ export function planHazards(
   }
   const anyRefused = [...refusedByLane.values()].some((slots) => slots.size > 0);
   const slots = anyRefused
-    ? nearestLegalLayout(order.map(({ lane }) => lane), chosen, barWindow, refusedByLane)
+    ? nearestLegalLayoutOnce(order.map(({ lane }) => lane), chosen, barWindow, refusedByLane)
     : chosen;
   order.forEach(({ lane }, k) => {
     bars.push({ at: (slots[k]! / gridCount) * loopLength, lane });
