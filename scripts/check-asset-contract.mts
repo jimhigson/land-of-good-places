@@ -220,9 +220,6 @@ const KNOWN_DRIFT: Readonly<Record<string, Recorded>> = {
   // ---- Centimetre drift. A tuning conversation, not a licence to move
   // ---- anything: each of these places a name label a couple of centimetres
   // ---- off, and no one number is worth a visual change on its own.
-  'toy.biscuit': { height: -0.018, why: 'Hand-written 1.15; builds 1.13.' },
-  biscuit: { height: -0.018, why: 'Hand-written 1.15; builds 1.13.' },
-  'egg.prize.biscuit': { height: -0.018, why: 'Hand-written 1.15; builds 1.13.' },
   'toy.star': { height: 0.021, why: 'Hand-written 0.36; builds 0.38.' },
   'egg.prize.star': { height: 0.021, why: 'Hand-written 0.36; builds 0.38.' },
   'balloon.dalmatian': { height: 0.037, why: 'Ears clear the declared tip by 37 mm.' },

@@ -787,9 +787,13 @@ for (const crowd of crowds) {
     const sp = source.getAttribute('position');
     const lp = lowMesh.geometry.getAttribute('position');
     const li = lowMesh.geometry.index;
+    // Only the corners the source draws: a hair shell keeps the inner skin's
+    // points where it does not draw them.
+    const drawn = source.index ? new Set<number>(source.index.array) : null;
     const lowCorner = (k: number): number => (li ? li.getX(k) : k);
     let worst = 0;
     for (let i = 0; i < sp.count; i += 1) {
+      if (drawn && !drawn.has(i)) continue;
       tp.fromBufferAttribute(sp, i);
       let best = Infinity;
       for (let k = 0; k < low * 3 && best > 0; k += 3) {

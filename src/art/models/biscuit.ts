@@ -1,4 +1,5 @@
 import { Group, Mesh, TorusGeometry } from 'three';
+import { visibleTop } from '../style/measure';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import {
@@ -206,7 +207,7 @@ export function createBiscuit(): BiscuitHandle {
     body,
     head,
     limbs,
-    height: 1.15,
+    height: visibleTop(root),
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(limbs, body, phase, speed, 0.6, 0.05),
     setJumperColour: (colour: number) => {

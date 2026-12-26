@@ -406,7 +406,7 @@ export function bookInstances(books: readonly PlacedBook[], shapes: readonly Boo
 function shelvedBook(shape: BookShape): BufferGeometry {
   shape.geometry.computeBoundingBox();
   const { min, max } = shape.geometry.boundingBox!;
-  const block = new BoxGeometry(max.x - min.x, max.y - min.y, max.z - min.z);
+  const block = new BoxGeometry(max.x - min.x, max.y - min.y, max.z - min.z); // flat-ok: the book's own box, in its own frame
   block.translate((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
   // `BoxGeometry` lays its faces +x, -x, +y, -y, +z, -z, six corners each.
   const corners = Array.from(block.getIndex()!.array);
