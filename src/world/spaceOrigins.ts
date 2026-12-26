@@ -12,8 +12,9 @@ import { HOTEL_FLOOR_Y, HOTEL_ORIGIN_X } from '../core/constants';
 import { registerPlanCache } from '../boot/planCaches';
 import { CASTLE_FLOORS } from './building/floors';
 import { BUILDING_BASE_Y } from './building/layout';
-import { HOTEL_ROOM_Z, REPTILE_SPACE_ORIGINS, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, type SpaceId } from './spaces';
+import { HOTEL_ROOM_Z, REPTILE_SPACE_ORIGINS, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, type SpaceId } from './spaces';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './arcade/layout';
+import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z } from './planetarium/layout';
 import { LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from './library/layout';
 import { REPTILE_HOUSE_FLOOR_Y } from './reptileHouse/layout';
 
@@ -46,6 +47,7 @@ function originsNow(): Readonly<Record<SpaceId, SpaceOrigin>> {
   [SPACE_LIBRARY]: { x: LIBRARY_ORIGIN_X, y: LIBRARY_FLOOR_Y, z: LIBRARY_ORIGIN_Z },
   // The arcade's room (#791): one flat plate at its own origin.
   [SPACE_ARCADE]: { x: ARCADE_ORIGIN_X, y: ARCADE_FLOOR_Y, z: ARCADE_ORIGIN_Z },
+  [SPACE_PLANETARIUM]: { x: PLANETARIUM_ORIGIN_X, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z },
   };
 }
 let originsMemo: Readonly<Record<SpaceId, SpaceOrigin>> | null = null;

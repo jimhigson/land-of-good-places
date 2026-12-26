@@ -266,7 +266,17 @@ import { CLAIM_COMPATIBILITY, distanceOutside, shapesOverlap, type Claim } from 
 import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
 // Space ids and `spaceAt` only — `spaces.ts` imports the constants, the castle's
 // floor table and two leaf layouts, nothing that reads the park's seed.
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import {
+  PLANETARIUM_BASE_RADIUS,
+  PLANETARIUM_DOOR_HALF,
+  PLANETARIUM_DRUM_RADIUS,
+  PLANETARIUM_DRUM_Z,
+  PLANETARIUM_LEAVES_Z,
+  PLANETARIUM_PORCH_FRONT_Z,
+  PLANETARIUM_PORCH_HALF_X,
+} from '../../src/world/planetarium/dimensions.ts';
+import type { BuildingFrame } from '../../src/world/buildingFrame.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
 import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
 
@@ -1565,6 +1575,7 @@ const drawnPavingReachesEveryDoor: Invariant = (facts) => {
     // The arcade's coin-door (#791): its front is the door frame, the only
     // thing at child height proud of the facade (`ARCADE_CONTRACT.md`).
     { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' },
+    { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' },
   ];
   let overlapsMeasured = 0;
   for (const { band, front } of bands) {
@@ -1734,7 +1745,7 @@ const UNDER_A_SOLID_TOLERANCE = PAVING_CELL / 2;
  * (`wallsRunAlongsideAPath`), the fountain's rim stands on the plaza, and a
  * lamp may stand at a path's edge; those are counted on every run, not judged.
  */
-const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'booth', 'boundary wall']);
+const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'planetarium', 'booth', 'boundary wall']);
 
 /**
  * **No drawn paving lies under a building, a booth or the boundary wall.**
@@ -13559,6 +13570,7 @@ const tapTargetsKeepTheirDistance: Invariant = (facts) => {
     ...(reptileFront ? [reptileFront] : []),
     ...(libraryFront ? [libraryFront] : []),
     ...(arcadeFront ? [arcadeFront] : []),
+    ...facts.world.planetarium.doorBands().slice(0, 1),
   ];
   for (const zone of zones) {
     for (const band of bands) {
@@ -15761,34 +15773,77 @@ const ARCADE_PROBE_BEARINGS = 48;
 const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) =>
   withWalker(facts, 'arcade walk', (walker) => arcadeWalks(facts, walker));
 
+/** What a walk at a building asks of its shape, in the building's own plan. */
+interface WalkedBuilding {
+  readonly name: string;
+  readonly building: { readonly doormat: { readonly x: number; readonly z: number }; readonly frame: BuildingFrame; doorBands(): PortalBand[] };
+  /** The plan z the walks aim at, how far out they start, and how far forward the drawn front comes. */
+  readonly middleZ: number;
+  readonly reach: number;
+  readonly frontZ: number;
+  /** How deep a point is inside what is solid (0 outside it). */
+  depth(x: number, z: number): number;
+  /** How far outside it a point is (0 in it). */
+  clear(x: number, z: number): number;
+}
+
+/** How deep a point is inside a plan box. */
+const inPlanBox = (x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): number =>
+  Math.max(0, Math.min(x - minX, maxX - x, z - minZ, maxZ - z));
+
 function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
-  const arcade = facts.world.arcade;
-  const band = arcade.doorBands()[0];
-  if (!band) return ["the arcade offers no front door band — this asserts nothing"];
-  const frame = arcade.frame;
-  const fouls: string[] = [];
-  const local = new Vector3();
   const body = ARCADE_BODY;
   const vest = ARCADE_VESTIBULE;
   const post = ARCADE_FRAME_POST;
-  /** Building-local plan of a world point. */
+  return buildingWalks(facts, walker, {
+    name: 'arcade',
+    building: facts.world.arcade,
+    middleZ: (body.minZ + body.maxZ) / 2,
+    // 3 m outside the farthest corner of what is solid, measured from the body's middle.
+    reach: Math.hypot(body.maxX, (body.maxZ - body.minZ) / 2 + (post.maxZ - body.maxZ)) + 3,
+    frontZ: post.maxZ,
+    depth: (x, z) => {
+      const inBody = inPlanBox(x, z, body.minX, body.maxX, body.minZ, body.maxZ);
+      const inVestibule = inPlanBox(x, z, vest.minX, vest.maxX, vest.minZ, vest.maxZ + 1e-6);
+      return Math.max(inVestibule > 0 ? 0 : inBody, inPlanBox(x, z, post.minX, post.maxX, post.minZ, post.maxZ), inPlanBox(x, z, -post.maxX, -post.minX, post.minZ, post.maxZ));
+    },
+    clear: (x, z) => Math.hypot(Math.max(body.minX - x, x - body.maxX, 0), Math.max(body.minZ - z, z - body.maxZ, 0)),
+  });
+}
+
+/** **The same walks at the planetarium**: in through its porch, and at no bearing into its round wall or the porch's sides. */
+const aChildWalksIntoThePlanetariumAndNowhereElse: Invariant = (facts) =>
+  withWalker(facts, 'planetarium walk', (walker) =>
+    buildingWalks(facts, walker, {
+      name: 'planetarium',
+      building: facts.world.planetarium,
+      middleZ: PLANETARIUM_DRUM_Z,
+      reach: PLANETARIUM_PORCH_FRONT_Z - PLANETARIUM_DRUM_Z + 3,
+      frontZ: PLANETARIUM_PORCH_FRONT_Z,
+      depth: (x, z) => {
+        const porch = inPlanBox(x, z, -PLANETARIUM_PORCH_HALF_X, PLANETARIUM_PORCH_HALF_X, 0, PLANETARIUM_PORCH_FRONT_Z);
+        const open = inPlanBox(x, z, -PLANETARIUM_DOOR_HALF, PLANETARIUM_DOOR_HALF, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z + 1);
+        return open > 0 ? 0 : Math.max(porch, PLANETARIUM_DRUM_RADIUS - Math.hypot(x, z - PLANETARIUM_DRUM_Z), 0);
+      },
+      clear: (x, z) => Math.max(0, Math.hypot(x, z - PLANETARIUM_DRUM_Z) - PLANETARIUM_BASE_RADIUS),
+    }),
+  );
+
+function buildingWalks(facts: ParkFacts, walker: Walker, at: WalkedBuilding): string[] {
+  const { building, name } = at;
+  const band = building.doorBands()[0];
+  if (!band) return [`the ${name} offers no front door band — this asserts nothing`];
+  const frame = building.frame;
+  const fouls: string[] = [];
+  const local = new Vector3();
   const toLocal = (x: number, z: number): Vector3 => frame.toLocal(x, terrainHeight(x, z), z, local);
-  /** How deep her centre is inside the solid body, building-local metres (0 when outside it). */
   const depthInSolid = (x: number, z: number): number => {
-    const at = toLocal(x, z);
-    const inBox = (minX: number, maxX: number, minZ: number, maxZ: number): number =>
-      Math.max(0, Math.min(at.x - minX, maxX - at.x, at.z - minZ, maxZ - at.z));
-    const inBody = inBox(body.minX, body.maxX, body.minZ, body.maxZ);
-    const inVestibule = inBox(vest.minX, vest.maxX, vest.minZ, vest.maxZ + 1e-6);
-    const bodyDepth = inVestibule > 0 ? 0 : inBody;
-    return Math.max(bodyDepth, inBox(post.minX, post.maxX, post.minZ, post.maxZ), inBox(-post.maxX, -post.minX, post.minZ, post.maxZ));
+    const here = toLocal(x, z);
+    return at.depth(here.x, here.z);
   };
-  /** Clearance of her centre from the body's outline, building-local (negative inside it). */
   const clearOfBody = (x: number, z: number): number => {
-    const at = toLocal(x, z);
-    const dx = Math.max(body.minX - at.x, at.x - body.maxX, 0);
-    const dz = Math.max(body.minZ - at.z, at.z - body.maxZ, 0);
-    return Math.hypot(dx, dz);
+    const here = toLocal(x, z);
+    return at.clear(here.x, here.z);
   };
   interface Walk {
     readonly crossed: boolean;
@@ -15828,19 +15883,18 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
   };
 
   // 1. From the doormat, at the door.
-  const front = walk(arcade.doormat.x, arcade.doormat.z, band.centreX, band.centreZ, FINE_STRIDE, 20);
-  if (front.started === false) fouls.push("nowhere to stand on the arcade's doormat — the walk in from the path was not taken");
+  const front = walk(building.doormat.x, building.doormat.z, band.centreX, band.centreZ, FINE_STRIDE, 20);
+  if (front.started === false) fouls.push(`nowhere to stand on the ${name}'s doormat — the walk in from the path was not taken`);
   else if (!front.crossed) {
     fouls.push(
-      `a child walking from the arcade's doormat ${fmt([arcade.doormat.x, arcade.doormat.z])} at its door stopped ` +
+      `a child walking from the ${name}'s doormat ${fmt([building.doormat.x, building.doormat.z])} at its door stopped ` +
         `${front.short.toFixed(2)} m short of ${band.what} — something stands between the path and the door`,
     );
   }
 
   // 2. Every bearing, both strides.
-  const centre = frame.foot(0, (body.minZ + body.maxZ) / 2);
-  // 3 m outside the farthest corner of what is solid, measured from the body's middle.
-  const reach = Math.hypot(body.maxX, (body.maxZ - body.minZ) / 2 + (post.maxZ - body.maxZ)) + 3;
+  const centre = frame.foot(0, at.middleZ);
+  const { reach } = at;
   let reachedFace = 0;
   let worst = { deepest: 0, bearing: 0, stride: 0 };
   const sideCrossings: string[] = [];
@@ -15851,14 +15905,14 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
       const bearing = (i / ARCADE_PROBE_BEARINGS) * Math.PI * 2;
       // Building-local bearing: 0 is straight out of the door (+Z).
       const startLocalX = Math.sin(bearing) * reach;
-      const startLocalZ = (body.minZ + body.maxZ) / 2 + Math.cos(bearing) * reach;
+      const startLocalZ = at.middleZ + Math.cos(bearing) * reach;
       const start = frame.foot(startLocalX, startLocalZ);
       const result = walk(start.x, start.z, centre.x, centre.z, stride, reach + 2);
       if (result.nearest <= PLAYER_RADIUS + 0.1) reachedFace += 1;
       if (result.deepest > worst.deepest) worst = { deepest: result.deepest, bearing: (bearing * 180) / Math.PI, stride };
       // Only a walk that starts in front of the facade — of the door frame's
       // front — may cross the band; from beside or behind, never.
-      const fromTheFront = startLocalZ > post.maxZ;
+      const fromTheFront = startLocalZ > at.frontZ;
       if (!fromTheFront) sideOrBack += 1;
       if (i === 0 && result.crossed) straightOnCrossed = true;
       if (result.crossed && !fromTheFront) sideCrossings.push(`${((bearing * 180) / Math.PI).toFixed(1)}° at ${stride.toFixed(3)} m strides`);
@@ -15866,19 +15920,19 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
   }
   if (worst.deepest > 1e-3) {
     fouls.push(
-      `walking at the arcade from ${worst.bearing.toFixed(1)}° (0° = out of its door) at ${worst.stride.toFixed(3)} m strides, ` +
+      `walking at the ${name} from ${worst.bearing.toFixed(1)}° (0° = out of its door) at ${worst.stride.toFixed(3)} m strides, ` +
         `her centre went ${worst.deepest.toFixed(3)} m inside its solid body — its collider has a hole there`,
     );
   }
-  if (sideCrossings.length > 0) fouls.push(`the arcade's door was crossed by a walk from beside or behind it: ${sideCrossings.join(', ')}`);
-  if (sideOrBack === 0) fouls.push('no probe at the arcade started beside or behind it — the "nowhere else" clause asserts nothing');
+  if (sideCrossings.length > 0) fouls.push(`the ${name}'s door was crossed by a walk from beside or behind it: ${sideCrossings.join(', ')}`);
+  if (sideOrBack === 0) fouls.push(`no probe at the ${name} started beside or behind it — the "nowhere else" clause asserts nothing`);
   if (!straightOnCrossed) {
-    fouls.push(`CONTROL: the straight-on probe at the arcade's door never crossed ${band.what} — the probe is not measuring the door (or something stands in front of it)`);
+    fouls.push(`CONTROL: the straight-on probe at the ${name}'s door never crossed ${band.what} — the probe is not measuring the door (or something stands in front of it)`);
   }
-  if (reachedFace === 0) fouls.push("no probe at the arcade reached its face — this asserts nothing about its walls");
-  if (unstood > ARCADE_PROBE_BEARINGS) fouls.push(`${unstood} of the arcade's ${ARCADE_PROBE_BEARINGS * 2 + 1} probes had nowhere to stand at the start — most of this measured nothing`);
+  if (reachedFace === 0) fouls.push(`no probe at the ${name} reached its face — this asserts nothing about its walls`);
+  if (unstood > ARCADE_PROBE_BEARINGS) fouls.push(`${unstood} of the ${name}'s ${ARCADE_PROBE_BEARINGS * 2 + 1} probes had nowhere to stand at the start — most of this measured nothing`);
   process.stderr.write(
-    `  aChildWalksIntoTheArcadeAndNowhereElse: seed ${facts.seed}, doormat to door in ${front.steps} frames of ${FINE_STRIDE.toFixed(3)} m, ${front.crossed ? 'in' : 'NOT in'}; ` +
+    `  aChildWalksIn: the ${name}, seed ${facts.seed}, doormat to door in ${front.steps} frames of ${FINE_STRIDE.toFixed(3)} m, ${front.crossed ? 'in' : 'NOT in'}; ` +
       `${ARCADE_PROBE_BEARINGS * 2} probes (two strides) from ${reach.toFixed(1)} m out, ${reachedFace} reached its face, ` +
       `deepest into the body ${worst.deepest.toFixed(3)} m; ${sideOrBack} from beside or behind, none of which may cross; ` +
       `straight-on ${straightOnCrossed ? 'in' : 'NOT in'}; ${unstood} probe(s) with nowhere to stand at the start; ` +
@@ -15965,6 +16019,7 @@ function wayOutIsAtItsDoor(facts: ParkFacts, building: LeavableBuilding, out: Wa
     : building === facts.world.library ? { band: facts.world.library.doorBands()[0] ?? null, front: 'shell-steps' }
     : building === facts.world.reptileHouse ? { band: facts.world.reptileHouse.doorBands()[0] ?? null, front: 'rh-mouth' }
     : building === facts.world.arcade ? { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' }
+    : building === facts.world.planetarium ? { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' }
     : null;
   if (!door) return [`${at}: no walk-in door is known for this building, so "at its door" is unmeasured`];
   const { band, front } = door;
@@ -16007,6 +16062,7 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
     SPACE_LIBRARY,
     SPACE_REPTILE_HOUSE,
     SPACE_ARCADE,
+    SPACE_PLANETARIUM,
   ];
   const spacesOf = new Map<LeavableBuilding, string[]>();
   for (const space of owned) {
@@ -16565,6 +16621,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['nothing is planted in the road the cat bus drives', nothingIsPlantedInTheBusRoad],
   ["a child walks up the Library's steps and in through its door, and nowhere else", aChildWalksUpTheLibraryStepsAndIn],
   ["a child walks into the arcade through its coin-door, and from no other bearing", aChildWalksIntoTheArcadeAndNowhereElse],
+  ["a child walks into the planetarium through its porch, and from no other bearing", aChildWalksIntoThePlanetariumAndNowhereElse],
   ['every park has its picnic area, solid, off the paths, and every seat walked to from the gate', everyParkHasItsPicnicArea],
   ["every building's way out is somewhere she can stand, in the park, and walk away from", everyBuildingsWayOutIsUsable],
 ];

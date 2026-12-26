@@ -75,6 +75,24 @@ export const LOD_LOW_BELOW_SHARE = 0.5;
  */
 export const LOD_LOW_TOLERANCE_M = 0.015;
 
+/** The farthest level: {@link lowDetailGeometry} at {@link LOD_FAR_TOLERANCE_M}. */
+export const LOD_FAR = 2;
+/**
+ * How far the farthest level may stand from the authored surface, metres, and
+ * how small a metre is on Jim's phone when it is drawn: 80 mm is under a pixel
+ * and a half there. That is a child under 25 pixels tall, seen from a ride
+ * across the park; from the Rail Race she is 5.
+ */
+export const LOD_FAR_TOLERANCE_M = 0.08;
+export const LOD_FAR_BELOW_PX_PER_METRE = 18;
+
+/** {@link nextLodLevel}, and past it the farthest level, for a thing whose metre is `pxPerMetre` on screen. */
+export function nextLodLevelWithFar(current: number, share: number, pxPerMetre: number, slack: number): number {
+  const level = nextLodLevel(Math.min(current, LOD_LOW), share);
+  if (level !== LOD_LOW || lodMode !== 'auto') return level;
+  return pxPerMetre < LOD_FAR_BELOW_PX_PER_METRE * (current === LOD_FAR ? slack : 1) ? LOD_FAR : LOD_LOW;
+}
+
 /** Below this many triangles a geometry is its own far level: nothing to save. */
 export const LOD_MIN_TRIANGLES = 48;
 
