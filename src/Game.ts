@@ -524,6 +524,7 @@ export class Game {
     this.camera = new IsoCamera();
     this.input = new InputSystem();
     this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
+    this.sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
 
     // The building needs a way to move the camera, the clock and the screen
     // wipe when a child walks through its front door into its own space. It is

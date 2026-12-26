@@ -814,7 +814,7 @@ export class DayNight implements GameSystem {
         this.noteFog(fog, 0);
       }
     }
-    this.sky.setTime(context.elapsed);
+    this.sky.setTime(context.elapsed, this.time);
 
     gameStore.setTimeOfDay(this.time, this.days, this.lightsOnValue);
   }
