@@ -284,7 +284,7 @@ function buildBoundaryWall(physics: Physics): Group {
 
   const pillarCount = pillarStations.length;
   const pillarGeometry = pillarBox();
-  const pillarMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1) });
+  const pillarMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1), ownShade: true });
   const pillars = new InstancedMesh(pillarGeometry, pillarMaterial, pillarCount);
   pillars.name = 'boundary-pillars';
   pillars.castShadow = true;
@@ -676,7 +676,7 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   geometry.computeBoundingSphere();
   geometry.userData[STONE_SOLID_PIECES] = pieces;
 
-  const material = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1) });
+  const material = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1), ownShade: true });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'boundary-stone';
   // A wall round the park, not the ground it stands on (see NOT_GROUND).

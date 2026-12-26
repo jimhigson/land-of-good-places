@@ -243,20 +243,34 @@ function groundRamp(): DataTexture {
 export const GLOW = 0.85;
 
 /**
- * A toon material that lights itself. three adds one `emissive` colour to a
- * whole material, which would wash out a string of bulbs coloured one by one or
- * the picture on a screen; here `emissive` is the **share** of whatever colour
- * the surface has at that point (paint, picture, vertex and instance colours
- * together) that it gives out, and the light falls on the rest.
+ * The two things three's toon shader cannot do, as switches in `defines`.
+ *
+ * `TOON_GLOW`: three adds one `emissive` colour to a whole material, which
+ * would wash out a string of bulbs coloured one by one or the picture on a
+ * screen. Here `emissive` is the **share** of whatever colour the surface has
+ * at that point (paint, picture, vertex and instance colours together) that it
+ * gives out, and the light falls on the rest.
+ *
+ * `TOON_OWN_SHADE`: a side turned from the sun has its own thing in the way,
+ * whatever the shadow map says. The map leaks a pale streak down such a side
+ * where the edge of another shadow crosses it.
  */
-class GlowMaterial extends MeshToonMaterial {
-  constructor() {
-    super();
-    if (!ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) {
-      ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
-    }
-    // `copy` leaves `defines` alone, and `clone` comes through here.
-    this.defines = { ...this.defines, TOON_GLOW: '' };
+function teachShaders(): void {
+  if (ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) return;
+  ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
+  const asks = '? getShadow( directionalShadowMap';
+  if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('toonMaterial: three.js no longer asks for the sun’s shadow the same way');
+  ShaderChunk.lights_fragment_begin =
+    '#ifdef TOON_OWN_SHADE\n#define TOON_FACING step( 0.0, dot( geometryNormal, directLight.direction ) ) *\n#else\n#define TOON_FACING\n#endif\n' +
+    ShaderChunk.lights_fragment_begin.replace(asks, '? TOON_FACING getShadow( directionalShadowMap');
+}
+
+/** three's `copy`, and so its `clone`, leaves `defines` behind. */
+class ToonMaterial extends MeshToonMaterial {
+  override copy(source: this): this {
+    super.copy(source);
+    this.defines = { ...source.defines };
+    return this;
   }
 }
 
@@ -294,6 +308,8 @@ export interface ToonOptions {
    * another colour.
    */
   glow?: number;
+  /** For a long thick wall: the side turned from the sun is in its own shade, with no streaks. */
+  ownShade?: boolean;
   /** For what lies flat on another surface: `polygonOffsetFactor` and `Units` both. */
   polygonOffset?: number;
 }
@@ -305,7 +321,7 @@ export interface ToonOptions {
  * specular — a toy in this park is matte painted wood, not plastic.
  */
 export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
-  const material = options.glow === undefined ? new MeshToonMaterial() : new GlowMaterial();
+  const material = new ToonMaterial();
   material.color.set(colour);
   material.gradientMap = toonRamp();
   if (options.map) material.map = options.map;
@@ -323,6 +339,10 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
   if (options.emissive !== undefined) {
     material.emissive = new Color(options.emissive);
     material.emissiveIntensity = options.emissiveIntensity ?? 1;
+  }
+  if (options.glow !== undefined || options.ownShade) {
+    teachShaders();
+    material.defines = { ...material.defines, ...(options.glow === undefined ? {} : { TOON_GLOW: '' }), ...(options.ownShade ? { TOON_OWN_SHADE: '' } : {}) };
   }
   if (options.glow !== undefined) material.emissive.setScalar(options.glow);
   if (options.side !== undefined) material.side = options.side;
