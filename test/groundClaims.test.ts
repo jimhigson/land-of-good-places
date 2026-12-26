@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Capsule, Claim, ClaimKind, Disc } from '../src/boot/groundClaims';
 import { CLAIM_COMPATIBILITY, GroundClaims, shapesOverlap } from '../src/boot/groundClaims';
 import { arcBetween, arcToRun } from '../src/boot/claimSurface';
+import { PLANET_SCALE } from './geo/planetScale';
 
 /**
  * Unit tests for the ground-claims registry — pure and fast, no park. Each
@@ -281,21 +282,22 @@ describe('out where the chart is wrong', () => {
   });
 
   it('a radial gap that looked clear in the chart is still refused, and vice versa', () => {
-    // Two footprints 150 m out, separated radially. In the chart their centres
+    // Two footprints far out (150 m on a 220 m planet), separated radially. In the chart their centres
     // are 4 m apart and their radii sum to 5, so the flat kernel refused. On the
     // ground that gap is over 5 m of real walking, so they genuinely clear.
+    const out = 150 * PLANET_SCALE;
     const ground = new GroundClaims();
-    ground.commit('tree', { claims: [claim('footprint', disc(150, 0, 2.5))] });
-    const other = claim('footprint', disc(154, 0, 2.5));
+    ground.commit('tree', { claims: [claim('footprint', disc(out, 0, 2.5))] });
+    const other = claim('footprint', disc(out + 4, 0, 2.5));
 
-    expect(flat(150, 0, 154, 0)).toBe(4); // control: the old kernel refused
-    expect(arcBetween(150, 0, 154, 0)).toBeGreaterThan(5); // the new one need not
+    expect(flat(out, 0, out + 4, 0)).toBe(4); // control: the old kernel refused
+    expect(arcBetween(out, 0, out + 4, 0)).toBeGreaterThan(5); // the new one need not
     expect(ground.allows('bush', other)).toBe(true);
 
     // And the control in the other direction: pulled close enough that even the
     // arc is inside the radii, it must still refuse — or this test would pass on
     // a kernel that had simply stopped refusing anything out here.
-    expect(ground.allows('bush', claim('footprint', disc(152, 0, 2.5)))).toBe(false);
+    expect(ground.allows('bush', claim('footprint', disc(out + 2, 0, 2.5)))).toBe(false);
   });
 
   it('a tangential gap at the same reach is unchanged — the chart is exact that way', () => {
@@ -313,20 +315,22 @@ describe('out where the chart is wrong', () => {
     // real run passes close to. If the box prefilter is ever rebuilt from the
     // chord again, this goes red.
     const ground = new GroundClaims();
-    const run = capsule(51, -141, -148, -26, 2);
+    const [ax, az, bx, bz] = [51, -141, -148, -26].map((at) => at * PLANET_SCALE) as [number, number, number, number];
+    const run = capsule(ax, az, bx, bz, 2);
     ground.commit('railway', { claims: [claim('corridor', run)] });
 
     // Sweep the whole park for any point the narrow phase says is ON the run,
     // and assert the registry agrees. A disagreement is exactly a prefilter that
     // dismissed a real overlap.
+    const SAMPLES = 2400;
     let checked = 0;
     let disagreements = 0;
-    for (let i = 0; i < 600; i += 1) {
-      const ang = (i / 600) * Math.PI * 2;
-      const r = 10 + ((i * 31) % 190);
+    for (let i = 0; i < SAMPLES; i += 1) {
+      const ang = (i / SAMPLES) * Math.PI * 2;
+      const r = (10 + ((i * 0.618034) % 1) * 190) * PLANET_SCALE;
       const px = Math.cos(ang) * r;
       const pz = Math.sin(ang) * r;
-      const onTheRun = arcToRun(px, pz, 51, -141, -148, -26) < 2 + 1.5;
+      const onTheRun = arcToRun(px, pz, ax, az, bx, bz) < 2 + 1.5;
       if (!onTheRun) continue;
       checked += 1;
       if (ground.allows('tree', claim('footprint', disc(px, pz, 1.5)))) disagreements += 1;
@@ -334,7 +338,7 @@ describe('out where the chart is wrong', () => {
     expect(checked).toBeGreaterThan(10);
     expect(disagreements).toBe(0);
     process.stderr.write(
-      `[ground claims] broad phase: ${checked} point(s) genuinely on a 199 m corridor, ` +
+      `[ground claims] broad phase: ${checked} point(s) genuinely on a ${(230 * PLANET_SCALE).toFixed(0)} m corridor, ` +
         `${disagreements} wrongly allowed\n`,
     );
   });

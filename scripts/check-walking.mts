@@ -747,6 +747,13 @@ await runCase('returning save', async (page) => {
     spot,
     { timeout: 60000 },
   );
+  // **From a page with no game on it.** The game writes its save again as its
+  // page is left (`SaveSystem`, on `pagehide`), with its own flags: patched
+  // while it was still running, the flags below were written over on the way to
+  // the reload and she was put back on the arrival bus, `riding` at every
+  // press (main's CI, 26 Dec 2026).
+  await page.route('**/no-game-here', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>no game</title>' }));
+  await page.goto(new URL('/no-game-here', at('/')).href, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
     const raw = localStorage.getItem('lgp:save');
     if (!raw) return;

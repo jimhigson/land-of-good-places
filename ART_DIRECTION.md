@@ -560,6 +560,9 @@ consulting collision.
 
 ## 8. Quick checklist before you commit an asset
 
+- [ ] The `modelling` skill (`.claude/skills/modelling/SKILL.md`) read first:
+      triangles chosen by size on screen, times the copies, with a plan for
+      when it is far away
 - [ ] Origin at the base, facing +Z, `root.scale` untouched
 - [ ] `height` measured to the true top, ears and all — and **re-measured** if
       you touched the head, or the name label will sit in the character's hair

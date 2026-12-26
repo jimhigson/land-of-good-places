@@ -73,8 +73,7 @@ export function sunStepNeeded(placed: Vector3, sun: Vector3): boolean {
  * this orange" than to derive it. Values are interpolated around the clock, so
  * the table wraps from the last entry back to the first.
  *
- * One full day takes DAY_LENGTH_SECONDS (see constants.ts) — deliberately short
- * for testing.
+ * One full day takes DAY_LENGTH_SECONDS (see constants.ts).
  */
 
 interface SkyKey {
@@ -911,7 +910,7 @@ export class DayNight implements GameSystem {
    * - **the sun has swung far enough to move a shadow** —
    *   {@link SUN_STEP_TOLERANCE} at the tip of a {@link SUN_STEP_HEIGHT}-tall
    *   thing, about a texel of the 2048² map, which VSM's blur spreads over
-   *   three. The day is 150 s long, so at noon that is ~5 steps a second and
+   *   three. The day is 180 s long, so at noon that is ~4 steps a second and
    *   in the low morning sun many more; each is one cache redraw, against the
    *   120 a second this used to cost.
    *

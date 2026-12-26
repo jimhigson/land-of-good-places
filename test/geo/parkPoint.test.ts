@@ -21,6 +21,7 @@ import {
   type ParkPoint,
 } from '../../src/world/geo';
 import { terrainHeight } from '../../src/world/terrain';
+import { PLANET_SCALE } from './planetScale';
 
 /**
  * **The park point: the one outdoor coordinate, and its one conversion to
@@ -33,6 +34,14 @@ import { terrainHeight } from '../../src/world/terrain';
  * most.
  */
 const R = PLANET_RADIUS;
+
+/**
+ * `Geo.arcTo`'s own precision, not a margin: it reads directions through acos,
+ * which near 1 can be out by sqrt(2 x epsilon) of an angle for each last-place
+ * step of its input, and two steps are allowed. 1.2e-5 m on the 273 m planet;
+ * the worst seen there is 5.8e-6.
+ */
+const ACOS_SLACK = 2 * R * Math.sqrt(2 * Number.EPSILON);
 
 /** A deterministic spread of park points: 24 bearings x 15 distances, 0..140 m. */
 function spread(): ParkPoint[] {
@@ -127,15 +136,10 @@ describe('park point', () => {
         worst = Math.max(worst, Math.abs(ga.arcTo(gb) - arcBetween(a, b)));
       }
     }
-    expect(worst).toBeLessThan(1e-6);
+    expect(worst).toBeLessThan(ACOS_SLACK);
   });
 
   it('bounds the walk between the two chart readings, both ways round', () => {
-    // The slack is `Geo.arcTo`'s own precision, not a margin on the bound: it
-    // reads coincident directions through acos, which measured 3.3e-6 m on two
-    // copies of the centre. Ten micrometres is far below anything a bound is
-    // ever asked to decide.
-    const ACOS_SLACK = 1e-5;
     let pairs = 0;
     let tangentialLong = 0;
     for (const a of spread()) {
@@ -155,10 +159,10 @@ describe('park point', () => {
   });
 
   it('control: the plain chart distance is no lower bound', () => {
-    // Two points 140 m out, a quarter turn apart: the chart reads them further
+    // Two points far out (140 m on a 220 m planet), a quarter turn apart: the chart reads them further
     // apart than the walk, which is exactly why arcAtLeast shrinks it.
-    const a = parkPolar(0, 140);
-    const b = parkPolar(Math.PI / 2, 140);
+    const a = parkPolar(0, 140 * PLANET_SCALE);
+    const b = parkPolar(Math.PI / 2, 140 * PLANET_SCALE);
     expect(arcAtMost(a, b) - arcBetween(a, b)).toBeGreaterThan(5);
     expect(arcAtLeast(a, b)).toBeLessThan(arcBetween(a, b));
   });
