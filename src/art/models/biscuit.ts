@@ -1,4 +1,5 @@
 import { Group, Mesh, TorusGeometry } from 'three';
+import { visibleTop } from '../style/measure';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import {
@@ -37,6 +38,9 @@ export interface BiscuitHandle extends CreatureHandle {
   setJumperColour(colour: number): void;
 }
 
+/** A ball set into a bigger ball: other sides than its, so no flat of one lies along a flat of the other. */
+const INSET = { sides: 12, rings: 6 } as const;
+
 export function createBiscuit(): BiscuitHandle {
   const root = new Group();
   root.name = 'biscuit';
@@ -66,7 +70,7 @@ export function createBiscuit(): BiscuitHandle {
   addOutline(top, 0.014);
 
   // Ribbed hem: a flattened ring in the darker red. No collar: the head sits over the neck.
-  const hem = solid(new Mesh(new TorusGeometry(0.198, 0.028, 8, 24), jumperDark));
+  const hem = solid(new Mesh(new TorusGeometry(0.198, 0.028, 6, 12), jumperDark));
   hem.rotation.x = Math.PI / 2;
   hem.position.y = 0.205;
   hem.scale.set(1.02, 1.02, 0.78);
@@ -80,7 +84,8 @@ export function createBiscuit(): BiscuitHandle {
     heart.rotation.z = side * -0.16;
     body.add(heart);
 
-    const rim = decal(new Mesh(heartGeometry(0.142, 0.018), heartEdge));
+    // 8 sides to the front heart's 7, so their edges are not flat against each other.
+    const rim = decal(new Mesh(heartGeometry(0.142, 0.018, 8), heartEdge));
     rim.position.z = -0.014;
     heart.add(rim);
   }
@@ -96,12 +101,12 @@ export function createBiscuit(): BiscuitHandle {
     arm.rotation.z = side * 0.34;
     pivot.add(arm);
 
-    const paw = blob(0.083, fur, [1, 0.95, 1], 16);
+    const paw = blob(0.083, fur, [1, 0.95, 1]);
     paw.position.set(side * 0.055, -0.17, 0.01);
     pivot.add(paw);
     addOutline(paw, 0.011);
 
-    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42], 12));
+    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42], INSET));
     pad.position.set(0, -0.01, 0.062);
     paw.add(pad);
   }
@@ -116,12 +121,12 @@ export function createBiscuit(): BiscuitHandle {
     leg.position.y = -0.05;
     pivot.add(leg);
 
-    const foot = blob(0.108, fur, [1, 0.74, 1.3], 18);
+    const foot = blob(0.108, fur, [1, 0.74, 1.3]);
     foot.position.set(0, -0.12, 0.04);
     pivot.add(foot);
     addOutline(foot, 0.011);
 
-    const sole = decal(blob(0.062, muzzleMat, [1, 0.62, 0.9], 14));
+    const sole = decal(blob(0.062, muzzleMat, [1, 0.62, 0.9]));
     sole.position.set(0, -0.005, 0.075);
     foot.add(sole);
   }
@@ -132,7 +137,7 @@ export function createBiscuit(): BiscuitHandle {
   body.add(head);
 
   const skullR = 0.29 * HEAD;
-  const skull = blob(skullR, fur, [1.06, 0.98, 1], 32);
+  const skull = blob(skullR, fur, [1.06, 0.98, 1]);
   head.add(skull);
   addOutline(skull, 0.014);
 
@@ -143,22 +148,22 @@ export function createBiscuit(): BiscuitHandle {
     ear.rotation.z = side * 0.22;
     head.add(ear);
 
-    const shell = blob(0.098 * HEAD, fur, [1, 1, 0.62], 18);
+    const shell = blob(0.098 * HEAD, fur, [1, 1, 0.62]);
     ear.add(shell);
     addOutline(shell, 0.012);
 
-    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5], 14));
+    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5], INSET));
     inner.position.z = 0.035 * HEAD;
     ear.add(inner);
   }
 
   // Muzzle: sticks out a good way. It is what makes a bear a bear.
-  const muzzle = blob(0.135 * HEAD, muzzleMat, [1.18, 0.86, 0.86], 22);
+  const muzzle = blob(0.135 * HEAD, muzzleMat, [1.18, 0.86, 0.86]);
   muzzle.position.set(0, -0.09 * HEAD, 0.235 * HEAD);
   head.add(muzzle);
   addOutline(muzzle, 0.011);
 
-  const nose = solid(blob(0.05 * HEAD, noseMat, [1.25, 0.9, 0.85], 16));
+  const nose = solid(blob(0.05 * HEAD, noseMat, [1.25, 0.9, 0.85]));
   nose.position.set(0, 0.035 * HEAD, 0.115 * HEAD);
   muzzle.add(nose);
   addOutline(nose, 0.008);
@@ -206,7 +211,7 @@ export function createBiscuit(): BiscuitHandle {
     body,
     head,
     limbs,
-    height: 1.12,
+    height: visibleTop(root),
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(limbs, body, phase, speed, 0.6, 0.05),
     setJumperColour: (colour: number) => {

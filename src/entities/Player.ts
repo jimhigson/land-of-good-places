@@ -1,4 +1,4 @@
-import { Group, Matrix4, Quaternion, Vector3, type BufferAttribute, type Mesh } from 'three';
+import { Group, Matrix4, Quaternion, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
 import {
   CAMERA_YAW_DEGREES,
   PLAYER_ACCELERATION,
@@ -715,6 +715,13 @@ export class Player implements GameSystem {
    * currently owns the ground underfoot. One frame stale by construction.
    */
   speedMultiplier = 1;
+
+  /**
+   * How much of her speed the leaves she is pushing through leave her, 1
+   * outside them. `world/SoftBushes.ts` owns it, as the fountain does
+   * {@link speedMultiplier}: a bush is not water, and one must not undo the other.
+   */
+  leafDrag = 1;
 
   /**
    * How much of a dash is showing in her pose, 0..1 — damped from her speed
@@ -1636,7 +1643,7 @@ export class Player implements GameSystem {
     const inputLength = this.moveDirection.length();
     // A long tapped journey does not make her faster: it fast-forwards the
     // whole world (`entities/timeWarp.ts`), and she walks through it.
-    const speedLimit = PLAYER_MAX_SPEED * (input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1) * this.speedMultiplier;
+    const speedLimit = PLAYER_MAX_SPEED * (input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1) * this.speedMultiplier * this.leafDrag;
 
     if (inputLength > 1e-4) {
       this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
@@ -2019,9 +2026,9 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
-  /** How far her hat reaches from the middle of her head, metres; nought for none. */
-  get hatBrim(): number {
-    return this.wornHat?.brim ?? 0;
+  /** The hat she has on, as drawn; `null` for none. */
+  get hatShape(): Object3D | null {
+    return this.wornHat?.shape ?? null;
   }
 
   /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
@@ -2268,7 +2275,7 @@ export class Player implements GameSystem {
     // below (a flower, a kick, flying) layer over her sitting just as they do
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
-    if (!this.usesWheelchair) holdUmbrella(model, this.umbrella);
+    holdUmbrella(model, this.umbrella);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.

@@ -83,7 +83,7 @@ export function createGarden(): Garden {
   disposables.push(field.geometry);
 
   const mown = new Mesh(
-    new RoundedBoxGeometry(ARENA_HALF_X * 2 + 0.6, 0.06, ARENA_HALF_Z * 2 + 0.6, 3, 0.5),
+    new RoundedBoxGeometry(ARENA_HALF_X * 2 + 0.6, 0.06, ARENA_HALF_Z * 2 + 0.6, 2, 0.5),
     materials.lawnMown,
   );
   mown.position.y = 0.02;
@@ -137,7 +137,7 @@ export function createGarden(): Garden {
     }
   }
 
-  const capGeometry = new SphereGeometry(0.14, 12, 9);
+  const capGeometry = new SphereGeometry(0.14, 10, 5);
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
       const cap = decal(new Mesh(capGeometry, materials.blossom));
@@ -154,7 +154,7 @@ export function createGarden(): Garden {
   for (const hedge of HEDGES) {
     const body = solid(
       new Mesh(
-        new RoundedBoxGeometry(hedge.halfX * 2, hedge.height, hedge.halfZ * 2, 4, 0.24),
+        new RoundedBoxGeometry(hedge.halfX * 2, hedge.height, hedge.halfZ * 2, 2, 0.24),
         materials.leaf,
       ),
     );
@@ -168,7 +168,7 @@ export function createGarden(): Garden {
     const puffs = Math.max(2, Math.round(hedge.halfX * 2.2));
     for (let i = 0; i < puffs; i += 1) {
       const t = puffs === 1 ? 0.5 : i / (puffs - 1);
-      const puff = decal(new Mesh(new SphereGeometry(hedge.halfZ * 0.92, 12, 9), materials.leafLight));
+      const puff = decal(new Mesh(new SphereGeometry(hedge.halfZ * 0.92, 12, 8), materials.leafLight));
       puff.scale.set(1.1, 0.62, 1.05);
       puff.position.set(
         hedge.x + (t - 0.5) * hedge.halfX * 1.75,
@@ -187,7 +187,7 @@ export function createGarden(): Garden {
     const rimMaterial = toonMaterial(pool.rim);
     disposables.push(rimMaterial);
 
-    const rim = solid(new Mesh(new TorusGeometry(pool.radius, 0.17, 9, 30), rimMaterial));
+    const rim = solid(new Mesh(new TorusGeometry(pool.radius, 0.17, 8, 30), rimMaterial));
     rim.rotation.x = Math.PI / 2;
     rim.position.set(pool.x, 0.15, pool.z);
     root.add(rim);
@@ -219,7 +219,7 @@ export function createGarden(): Garden {
     root.add(post);
     disposables.push(post.geometry);
 
-    const head = solid(new Mesh(new SphereGeometry(0.16, 12, 9), materials.pipe));
+    const head = solid(new Mesh(new SphereGeometry(0.16, 10, 5), materials.pipe));
     head.scale.set(1, 0.72, 1);
     head.position.set(x, 0.6, z);
     root.add(head);
@@ -255,7 +255,7 @@ export function createGarden(): Garden {
         ? materials.leafDeep
         : materials.leaf;
     for (let p = 0; p < 3; p += 1) {
-      const puff = solid(new Mesh(new SphereGeometry(rng.range(0.9, 1.5), 12, 9), crownMaterial));
+      const puff = solid(new Mesh(new SphereGeometry(rng.range(0.9, 1.5), 12, 8), crownMaterial));
       puff.position.set(x + rng.range(-0.7, 0.7), height + rng.range(-0.2, 0.7), z + rng.range(-0.7, 0.7));
       root.add(puff);
       disposables.push(puff.geometry);
@@ -283,7 +283,7 @@ export function createGarden(): Garden {
     if (Math.abs(x) < ARENA_HALF_X + 0.7 && Math.abs(z) < ARENA_HALF_Z + 0.7) continue;
 
     if (rng.chance(0.45)) {
-      const bush = solid(new Mesh(new SphereGeometry(rng.range(0.5, 0.95), 12, 9), rng.chance(0.4) ? materials.leafDeep : materials.leaf));
+      const bush = solid(new Mesh(new SphereGeometry(rng.range(0.5, 0.95), 12, 8), rng.chance(0.4) ? materials.leafDeep : materials.leaf));
       bush.scale.set(1.15, 0.82, 1.1);
       bush.position.set(x, 0.4, z);
       root.add(bush);
@@ -293,7 +293,7 @@ export function createGarden(): Garden {
 
     const material = flowerMaterials[rng.int(0, flowerMaterials.length - 1)];
     if (!material) continue;
-    const flower = decal(new Mesh(new SphereGeometry(0.15, 8, 6), material));
+    const flower = decal(new Mesh(new SphereGeometry(0.15, 8, 5), material));
     flower.scale.set(1, 0.5, 1);
     flower.position.set(x, 0.1, z);
     root.add(flower);

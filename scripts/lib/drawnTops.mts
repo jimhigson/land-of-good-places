@@ -71,7 +71,7 @@ export function drawnMeshName(object: Object3D, shownRoots: ReadonlySet<Object3D
 export const SOFT_TOPPED: Readonly<Record<string, string>> = {
   'roof trough': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
   'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
-  bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
+  bush: 'only its stem is solid, and the leaves over it are pushed through (Jim, 26 Dec 2026); check:soft-bushes owns it',
   'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
   'hotel.hedge': "its top is bobbles of leaves — 'a hedge's top is foliage, not floor' — as the water fight's (the planters ruling)",
   tree: 'its top is the crown of leaves (the planters ruling)',

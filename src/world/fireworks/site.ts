@@ -3,7 +3,7 @@ import type { GroundClaims } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { angleDelta } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
-import type { ObstacleTops } from '../balloon/flight';
+import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
@@ -150,10 +150,15 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
 
 /** A spread of points over a disc of lawn, 2 m apart: the grid what is drawn is read on. */
 function across(radius: number): readonly { readonly x: number; readonly z: number }[] {
+  const known = spreads.get(radius);
+  if (known) return known;
   const points: { x: number; z: number }[] = [];
+  spreads.set(radius, points);
   for (let x = -radius; x <= radius; x += 2) for (let z = -radius; z <= radius; z += 2) if (Math.hypot(x, z) < radius) points.push({ x, z });
   return points;
 }
+/** Each radius's spread, made once: the search asks at thousands of spots. */
+const spreads = new Map<number, readonly { readonly x: number; readonly z: number }[]>();
 
 /** How long the straight walk in from the nearest path is, metres past the area's edge, or null if there is none she fits down. */
 function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): number | null {

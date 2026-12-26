@@ -113,18 +113,18 @@ export function createChild(options: ChildOptions): ChildModel {
   kid.body.add(gun);
 
   const housing = solid(
-    new Mesh(new RoundedBoxGeometry(0.3, 0.34, 1.02, 4, 0.11), gunMaterial),
+    new Mesh(new RoundedBoxGeometry(0.3, 0.34, 1.02, 2, 0.11), gunMaterial),
   );
   housing.position.set(0, 0, 0.28);
   gun.add(housing);
   addOutline(housing, 0.018);
 
-  const barrel = solid(new Mesh(new CylinderGeometry(0.1, 0.11, 0.52, 12), gunDarkMaterial));
+  const barrel = solid(new Mesh(new CylinderGeometry(0.1, 0.11, 0.52, 10), gunDarkMaterial));
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.03, 0.95);
   gun.add(barrel);
 
-  const nozzle = solid(new Mesh(new ConeGeometry(0.14, 0.22, 12), trimMaterial));
+  const nozzle = solid(new Mesh(new ConeGeometry(0.14, 0.22, 10), trimMaterial));
   nozzle.rotation.x = Math.PI / 2;
   nozzle.position.set(0, 0.03, 1.28);
   gun.add(nozzle);
@@ -134,24 +134,24 @@ export function createChild(options: ChildOptions): ChildModel {
   // of water inside it that rises as the shot charges. It is the charge meter,
   // and it is on the object doing the charging rather than in the HUD, because
   // a six-year-old is looking at the gun.
-  const tank = new Mesh(new CylinderGeometry(0.19, 0.19, 0.66, 14), tankMaterial);
+  const tank = new Mesh(new CylinderGeometry(0.19, 0.19, 0.66, 10), tankMaterial);
   tank.rotation.x = Math.PI / 2;
   tank.position.set(0, 0.3, 0.28);
   gun.add(tank);
 
-  const tankWater = decal(new Mesh(new CylinderGeometry(0.155, 0.155, 0.6, 12), waterMaterial));
+  const tankWater = decal(new Mesh(new CylinderGeometry(0.155, 0.155, 0.6, 10), waterMaterial));
   tankWater.rotation.x = Math.PI / 2;
   tankWater.position.set(0, 0.3, 0.28);
   gun.add(tankWater);
 
   for (const z of [-0.02, 0.58]) {
-    const band = decal(new Mesh(new TorusGeometry(0.2, 0.03, 7, 18), gunDarkMaterial));
+    const band = decal(new Mesh(new TorusGeometry(0.2, 0.03, 6, 12), gunDarkMaterial));
     band.rotation.x = Math.PI / 2;
     band.position.set(0, 0.3, z);
     gun.add(band);
   }
 
-  const grip = solid(new Mesh(new RoundedBoxGeometry(0.13, 0.3, 0.16, 3, 0.05), gunDarkMaterial));
+  const grip = solid(new Mesh(new RoundedBoxGeometry(0.13, 0.3, 0.16, 1, 0.05), gunDarkMaterial));
   grip.position.set(0, -0.24, 0.42);
   gun.add(grip);
 
@@ -173,7 +173,7 @@ export function createChild(options: ChildOptions): ChildModel {
   kid.head.add(soak);
 
   const wetCap = decal(
-    new Mesh(new SphereGeometry(0.71, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairWetMaterial),
+    new Mesh(new SphereGeometry(0.71, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), hairWetMaterial),
   );
   wetCap.scale.set(1.02, 0.92, 1.02);
   wetCap.position.y = 0.03;
@@ -185,7 +185,7 @@ export function createChild(options: ChildOptions): ChildModel {
   const strands: Mesh[] = [];
   strandLengths.forEach((length, index) => {
     const angle = (index / strandLengths.length) * Math.PI * 2 + 0.4;
-    const strand = decal(new Mesh(new SphereGeometry(0.085, 10, 8), hairWetMaterial));
+    const strand = decal(new Mesh(new SphereGeometry(0.085, 10, 5), hairWetMaterial));
     strand.scale.set(1, length / 0.085 / 2, 1);
     strand.position.set(Math.sin(angle) * 0.6, -0.16 - length * 0.4, Math.cos(angle) * 0.6);
     soak.add(strand);
@@ -197,7 +197,7 @@ export function createChild(options: ChildOptions): ChildModel {
   const drips: Mesh[] = [];
   for (let i = 0; i < 3; i += 1) {
     const angle = (i / 3) * Math.PI * 2 + 1.1;
-    const drip = decal(new Mesh(new SphereGeometry(0.075, 10, 8), dripMaterial));
+    const drip = decal(new Mesh(new SphereGeometry(0.075, 10, 5), dripMaterial));
     drip.scale.set(1, 1.5, 1);
     drip.position.set(Math.sin(angle) * 0.58, -0.62, Math.cos(angle) * 0.58);
     soak.add(drip);

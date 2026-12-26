@@ -39,7 +39,6 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "placeOne|bookcase west-3": 0.27, // seed 5 (-617.4, -600.0)
   "placeOne|bookcase west-4": 0.27, // seed 5 (-617.4, -596.0)
   "placeOne|bookcase west-5": 0.27, // seed 5 (-617.4, -592.0)
-  "placeOne|bush": 0.24, // seed 5 (18.5, -83.4)
   "placeOne|hotel.receptionDesk": 0.14, // seed 5 (-600.0, 631.9)
   "placeOne|the cat's pile of books": 0.09, // seed 5 (-590.4, -592.8)
   "top|the tortoise ride": 0.10, // seed 5 (609.8, -583.4)

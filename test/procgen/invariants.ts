@@ -1212,10 +1212,11 @@ const entrancesAreUsable: Invariant = (facts) => {
 /**
  * No bush clump stands on the paving, or inside a plot.
  *
- * A bush is a solid collider a child has to walk round, so one sitting on a
- * path narrows it, and one inside a booth's plot is furniture in a room it does
- * not belong to. Held to the clump's **own collider radius** — the thing that
- * actually gets in the way — against the paved *surface*, not the centre line,
+ * A bush slows whoever walks into it and is walked round by everybody else, so
+ * one sitting on a path narrows it, and one inside a booth's plot is furniture
+ * in a room it does not belong to. Held to the clump's **own ground** (its
+ * planned 0.85 m, not the thin stem that is all of it that is solid since 26
+ * December 2026: what is solid is `check:soft-bushes`' to measure) against the paved *surface*, not the centre line,
  * so the number comes from the built park rather than from the generator's
  * `isPlantable` clearance. Re-deriving that clearance here would only prove the
  * scatter agrees with itself.
@@ -2293,8 +2294,9 @@ const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
   const toWorld = pit.group.matrixWorld.clone();
   const toLocal = toWorld.clone().invert();
   const drawn = pit.group.children.find((child): child is InstancedMesh => child instanceof InstancedMesh);
-  const geometry = drawn?.geometry as { parameters?: { radius?: number } } | undefined;
-  const r = geometry?.parameters?.radius ?? Number.NaN;
+  // Off the ball as drawn: one that carries levels of detail keeps no constructor numbers.
+  drawn?.geometry.computeBoundingSphere();
+  const r = drawn?.geometry.boundingSphere?.radius ?? Number.NaN;
   if (!(r > 0)) return [`the ball pit draws no ball whose size could be read (${r})`];
   // The floor: straight down the middle onto the pit's floor solid.
   const up = new Vector3(0, 1, 0).transformDirection(toWorld); // flat-ok: the pit group's own up, turned onto the sphere by its matrix
@@ -11868,8 +11870,8 @@ const theEntranceIsClearEnoughToArriveAt: Invariant = (facts) => {
     ...facts.bushes.map((bush) => ({
       x: bush.x,
       z: bush.z,
-      // A bush publishes the radius of the collider it puts in a walker's way,
-      // which is the same thing a tree's `footprint` is, under another name.
+      // A bush publishes the ground its leaves take, wider than its solid stem:
+      // nobody should be set down in the leaves either.
       footprint: bush.radius,
       what: 'bush',
     })),
@@ -12001,7 +12003,7 @@ const nothingIsPlantedInTheBusRoad: Invariant = (facts) => {
 /**
  * Room to be set down by a vehicle and walk away from it, in metres.
  *
- * `PLAYER_RADIUS` (0.62) of body, plus the 0.85 m collider of the widest bush
+ * `PLAYER_RADIUS` (0.62) of body, plus the 0.85 m of leaves of a bush
  * clump this park plants, is 1.47 — so 1.5 m is the point at which a drop-off
  * is somewhere you can *leave*, not merely somewhere you fit. `Scenery.ts`
  * reaches the same number by the same argument for a ride exit.

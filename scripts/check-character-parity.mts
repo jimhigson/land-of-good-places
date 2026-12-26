@@ -73,6 +73,7 @@ import {
   type KidBodyPart,
   type KidHandle,
 } from '../src/art/models/kid.ts';
+import { levelShape } from '../src/core/detail.ts';
 import { kidAssetPartNames } from '../src/art/models/kidAsset.ts';
 import { readGlbParts } from '../src/art/style/glb.ts';
 import { visibleTop } from '../src/art/style/measure.ts';
@@ -386,6 +387,12 @@ function winding(mesh: Mesh): { volume: number; agreement: number } {
 
 const procedural = createKid({ geometry: 'procedural' });
 const authored = createKid({});
+// The shapes the asset holds: a part with a finer drawing for close up (the
+// skull) carries the asset's own as its next level.
+authored.root.traverse((object) => {
+  const mesh = object as Mesh;
+  if (mesh.isMesh && kidAssetPartNames().includes(mesh.name)) mesh.geometry = levelShape(mesh.geometry, 1);
+});
 
 let worstNormal = 0;
 let worstApexNormal = 0;

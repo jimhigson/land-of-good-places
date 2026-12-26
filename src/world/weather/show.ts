@@ -2,14 +2,14 @@ import type { Color, DirectionalLight, Object3D, PerspectiveCamera, Texture, Vec
 import type { Physics } from '../../physics/Physics';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
-import { visibleTop } from '../../art/style/measure';
+import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
 import { Mist } from './mist';
 import { Pollen } from './pollen';
 import { Parting } from './parting';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
-import { Umbrellas, type UmbrellaHolder } from './umbrellas';
+import { PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom } from './umbrellas';
 import { smoothstep } from '../../core/mathUtils';
 import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
@@ -30,6 +30,8 @@ const UP_ABOVE = 0.3;
 const DOWN_BELOW = 0.12;
 /** Seconds one takes to go up or be put away. */
 const UP_IN = 0.7;
+/** The tip of a child's umbrella over the top of her, hat and all, metres. */
+const OVER_CROWD = 0.65;
 /** Something solid this far over her feet is a roof over her. */
 const ROOF_OVER = 1.6;
 /** How wide a gap a person, a pet and a train's car leave in the mist, metres squared. */
@@ -42,28 +44,19 @@ class Holder implements UmbrellaHolder {
   up = 0;
   readonly body: Body;
   /** Read live: her model is rebuilt when she changes how she looks. */
-  private readonly rig: () => { readonly root: Object3D; readonly leftArm: Object3D };
-  private readonly sizes: () => { readonly top: number; readonly brim: number };
+  private readonly arm: () => Object3D;
+  private readonly past: () => UmbrellaRoom;
 
-  constructor(body: Body, rig: Holder['rig'], sizes: Holder['sizes']) {
+  constructor(body: Body, arm: Holder['arm'], past: Holder['past']) {
     this.body = body;
-    this.rig = rig;
-    this.sizes = sizes;
-  }
-  get root(): Object3D {
-    return this.rig().root;
+    this.arm = arm;
+    this.past = past;
   }
   get leftArm(): Object3D {
-    return this.rig().leftArm;
+    return this.arm();
   }
-  get top(): number {
-    return this.sizes().top;
-  }
-  get brim(): number {
-    return this.sizes().brim;
-  }
-  get inChair(): boolean {
-    return this.body.usesWheelchair;
+  get room(): UmbrellaRoom {
+    return this.past();
   }
 }
 
@@ -97,21 +90,27 @@ export class WeatherShow {
 
   attachPlayer(player: Player): void {
     this.holders.length = 0;
-    const hers = { top: 0, brim: 0 };
-    const herSizes = (): typeof hers => {
-      hers.top = player.topHeight;
-      hers.brim = player.hatBrim;
-      return hers;
+    let hat: Object3D | null = null;
+    let room = PAST_HAIR;
+    const herRoom = (): UmbrellaRoom => {
+      // Measured once for each hat, at its full size.
+      const on = player.hatShape;
+      if (on !== hat) {
+        hat = on;
+        room = on ? roomPast((visit) => visiblePoints(on, (at) => visit(at.setY(at.y + player.model.hatAnchorHeight)))) : PAST_HAIR;
+      }
+      return room;
     };
-    this.holders.push(new Holder(player, () => player.model, herSizes));
+    this.holders.push(new Holder(player, () => player.model.leftArm, herRoom));
     this.parting.add([player.group], PARTS.person);
     for (const child of this.crowd) {
       const { rig, height } = child.avatar;
-      // The crowd wears no hats, and says how tall it is; a child with a model of
-      // her own (`NpcSystem.buildIndividualAvatar`) may have one on.
-      const top = child.avatar.member ? height : Math.max(height, visibleTop(rig.root));
-      const sizes = { top, brim: 0 };
-      this.holders.push(new Holder(child, () => rig, () => sizes));
+      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
+      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
+      const its = child.avatar.member
+        ? { ...PAST_HAIR, tip: Math.max(PAST_HAIR.tip, height / rig.root.scale.y + OVER_CROWD) }
+        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
+      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
     }
   }
 
