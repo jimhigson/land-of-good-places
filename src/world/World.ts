@@ -29,6 +29,7 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
@@ -769,6 +770,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.bulbs, this.treeLights.bulbs]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -1184,11 +1186,11 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
-      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor);
-      const { sunDirectionVector: sun, keyLight } = this.dayNight;
-      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, keyLight.color, context.playerPosition);
+      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall?.falling ?? 0);
+      const { sunDirectionVector: sun, sunLight } = this.dayNight;
+      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
-        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, keyLight, this.dayNight.haze, context.playerPosition,
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition,
       );
       this.stalls.update(context);
       this.facePaintStall.update(context);
