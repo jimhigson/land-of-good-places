@@ -1,18 +1,15 @@
 import {
-  BackSide,
   Box3,
   DynamicDrawUsage,
   Euler,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   Quaternion,
   Sphere,
   Vector3,
   type BufferGeometry,
 } from 'three';
-import { inkTint, outlineGeometry, toonMaterial } from '../style/materials';
-import { notToon } from '../style/notToon';
+import { toonMaterial } from '../style/materials';
 
 /**
  * **The Spooky House's ghosts, flying round it.**
@@ -136,8 +133,6 @@ export interface SpookyGhosts {
 export interface GhostLook {
   readonly bodyColour: number;
   readonly faceColour: number;
-  /** The body's inverted-hull outline thickness, metres. */
-  readonly outline: number;
 }
 
 /**
@@ -152,7 +147,6 @@ export function createSpookyGhosts(bodyGeometry: BufferGeometry, faceGeometry: B
   const middle = (body.boundingBox ?? new Box3()).getCenter(new Vector3());
   body.translate(-middle.x, -middle.y, -middle.z);
   const face = faceGeometry.clone().translate(-middle.x, -middle.y, -middle.z);
-  const outline = outlineGeometry(body, look.outline);
 
   const count = GHOST_FLIGHTS.length;
   const bodyMesh = new InstancedMesh(body, toonMaterial(look.bodyColour), count);
@@ -163,22 +157,16 @@ export function createSpookyGhosts(bodyGeometry: BufferGeometry, faceGeometry: B
   faceMesh.name = 'spooky-ghosts-face';
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = true;
-  const outlineMesh = new InstancedMesh(outline, notToon('ink', new MeshBasicMaterial({ color: inkTint(look.bodyColour), side: BackSide })), count);
-  outlineMesh.name = 'spooky-ghosts-outline';
-  outlineMesh.castShadow = false;
-  outlineMesh.receiveShadow = false;
-  outlineMesh.renderOrder = -1;
 
-  // One buffer of matrices, read by all three: written once, uploaded once.
+  // One buffer of matrices, read by both: written once, uploaded once.
   const matrices = bodyMesh.instanceMatrix;
   matrices.setUsage(DynamicDrawUsage);
   faceMesh.instanceMatrix = matrices;
-  outlineMesh.instanceMatrix = matrices;
 
   // The culling sphere holds every loop whole, so a ghost is never culled for
   // having flown out of where it was on the frame the sphere was measured.
-  outline.computeBoundingSphere();
-  const ghostReach = outline.boundingSphere?.radius ?? 1;
+  body.computeBoundingSphere();
+  const ghostReach = body.boundingSphere?.radius ?? 1;
   let low = Infinity;
   let high = -Infinity;
   let wide = 0;
@@ -188,7 +176,7 @@ export function createSpookyGhosts(bodyGeometry: BufferGeometry, faceGeometry: B
     wide = Math.max(wide, flight.reachX, flight.reachZ);
   }
   const sphere = new Sphere(new Vector3(0, (low + high) / 2, 0), Math.hypot(wide, (high - low) / 2) + ghostReach);
-  const meshes = [bodyMesh, faceMesh, outlineMesh];
+  const meshes = [bodyMesh, faceMesh];
   for (const mesh of meshes) mesh.boundingSphere = sphere.clone();
 
   const pose = new Matrix4();

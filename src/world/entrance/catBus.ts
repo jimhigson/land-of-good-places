@@ -475,6 +475,8 @@ const WHEEL_CLEARANCE = 0.08;
 const FENDER_HALF_WIDTH = WHEEL_WIDTH / 2 + 0.06;
 /** How thick the mudguard's plates are, radially. */
 const FENDER_THICKNESS = 0.11;
+/** How much further in than its half width each mudguard runs, so that it touches the bodywork instead of floating beside it. */
+const FENDER_REACH_IN = 0.03;
 /** How far each plate's outline shell stands proud of it — including inwards. */
 const FENDER_OUTLINE_THICKNESS = 0.012 * DETAIL;
 /**
@@ -1861,12 +1863,12 @@ export function createCatBus(): CatBusHandle {
   fenderSection.absarc(0, 0, FENDER_OUTER_RADIUS, FENDER_ARC_TO, FENDER_ARC_FROM, true);
   fenderSection.closePath();
   const fenderGeometry = new ExtrudeGeometry(fenderSection, {
-    depth: FENDER_HALF_WIDTH * 2,
+    depth: FENDER_HALF_WIDTH * 2 + FENDER_REACH_IN,
     bevelEnabled: false,
     curveSegments: FENDER_ARC_SEGMENTS,
   });
   // Extrusion runs 0..depth, so it is centred here rather than at every corner.
-  fenderGeometry.translate(0, 0, -FENDER_HALF_WIDTH);
+  fenderGeometry.translate(0, 0, -FENDER_HALF_WIDTH - FENDER_REACH_IN / 2);
   const wheels: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     for (const z of WHEEL_Z) {
@@ -1913,6 +1915,7 @@ export function createCatBus(): CatBusHandle {
       // roof's pale lemon made it look like.
       const arch = solid(new Mesh(fenderGeometry, bumperMaterial));
       arch.rotation.y = Math.PI / 2;
+      arch.position.x = (-side * FENDER_REACH_IN) / 2;
       fender.add(arch);
       // One outline for the whole arch. Eight plates meant eight outlines, and
       // from above they read as eight lines ruled across a plank stack.

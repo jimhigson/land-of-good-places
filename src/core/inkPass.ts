@@ -124,6 +124,11 @@ export class InkPass {
         const own = mesh.material;
         mesh.material = hidden;
         try { compile([mesh]); } finally { mesh.material = own; }
+        // three leaves a compiled material unmarked until it is first drawn, and
+        // then looks its shader up again, by the number of lamps lit among the
+        // rest: one first drawn after dark was made anew, in play. This one is
+        // the same under any lamps, so it is marked as looked up now.
+        (renderer.properties.get(hidden) as { __version?: number }).__version = hidden.version;
       }
     } finally {
       renderer.setRenderTarget(before);

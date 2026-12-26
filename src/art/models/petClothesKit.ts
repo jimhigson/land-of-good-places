@@ -1,12 +1,10 @@
 import { modelBytes } from '../../core/modelFile';
-import { BackSide, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Group, Mesh, Vector3, type Object3D } from 'three';
 import petClothesUrl from '../assets/petClothes.glb?url';
 import { expandQuantizedPart, readGlbParts, type GlbPart } from '../style/glb';
-import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
+import { markShared, solid, toonMaterial } from '../style/materials';
 import { mirrorX, petEmpty } from './petAsset';
 import { PET_GARMENTS, SHAPE_SLOTS, registerGarmentMesh, type PetBodyShape, type PetFit, type PetGarment } from './petClothes';
-import { notToon } from '../style/notToon';
 
 /**
  * **The pets' clothes, as modelled** — the Artist's `art/blend/pet_clothes_build.py`,
@@ -42,13 +40,6 @@ const PLAN: Readonly<Partial<Record<PetBodyShape, 'critter' | 'puff' | 'ripika'>
   ripika: 'ripika',
 };
 
-/**
- * Ink outline widths, in each garment's own units (ART_DIRECTION §2): a body
- * plan's metres, as its pet's own lines are (`pets.ts`' `CRITTER_OUTLINE`,
- * `ripika.ts`' `INK`), or a unit head's for a hat.
- */
-const INK = { critter: 0.009, puff: 0.009, ripika: 0.011, hat: 0.03 } as const;
-
 const parts: ReadonlyMap<string, GlbPart> = new Map(
   [...readGlbParts(modelBytes(petClothesUrl))].map(([name, part]) => {
     const expanded = expandQuantizedPart(part);
@@ -67,7 +58,6 @@ function part(name: string): GlbPart {
 }
 
 const mirrors = new Map<string, BufferGeometry>();
-const hulls = new Map<string, BufferGeometry>();
 
 /** A part's geometry, or its mirror image for the left of a pair; shared, made once. */
 function geometryOf(name: string, left: boolean): BufferGeometry {
@@ -81,54 +71,12 @@ function geometryOf(name: string, left: boolean): BufferGeometry {
   return geometry;
 }
 
-/**
- * The ink hull of one part, welded so the line does not split where the cloth
- * folds over its hem, pushed out by `thickness`; shared, made once.
- */
-function hullOf(name: string, left: boolean, thickness: number): BufferGeometry {
-  const key = `${name}|${left ? 'L' : 'R'}`;
-  let hull = hulls.get(key);
-  if (!hull) {
-    const source = new BufferGeometry();
-    const geometry = geometryOf(name, left);
-    source.setAttribute('position', geometry.getAttribute('position') as BufferAttribute);
-    const index = geometry.getIndex();
-    if (index) source.setIndex(index);
-    const welded = mergeVertices(source, 1e-5);
-    welded.computeVertexNormals();
-    hull = markShared(outlineGeometry(welded, thickness));
-    welded.dispose();
-    hulls.set(key, hull);
-  }
-  return hull;
-}
-
-/** One painted, outlined part of a garment. */
-function piece(name: string, colour: number, left: boolean, ink: number): Mesh {
+/** One painted part of a garment. */
+function piece(name: string, colour: number, left: boolean): Mesh {
   const material = toonMaterial(colour);
   const mesh = solid(new Mesh(geometryOf(name, left), material));
   mesh.name = `petGarment.${name}`;
-  const outline = new Mesh(hullOf(name, left, ink), inkMaterial(colour));
-  outline.castShadow = false;
-  outline.receiveShadow = false;
-  outline.renderOrder = -1;
-  mesh.add(outline);
   return mesh;
-}
-
-const inks = new Map<number, MeshBasicMaterial>();
-
-/**
- * The back-faced ink a garment's outline is drawn in — `addOutline`'s: a basic
- * material in a darker shade of the cloth's own colour. Shared per colour.
- */
-function inkMaterial(colour: number): MeshBasicMaterial {
-  let material = inks.get(colour);
-  if (!material) {
-    material = markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(colour), side: BackSide })));
-    inks.set(colour, material);
-  }
-  return material;
 }
 
 const _scale = new Vector3();
@@ -144,11 +92,11 @@ function partScale(local: PetFit['torso']['local']): number {
 }
 
 /** The wrapper `wearOutfit` places at an attach point, and the garment in it, scaled. */
-function dressed(garment: PetGarment, key: string, scale: number, left: boolean, ink: number): Object3D {
+function dressed(garment: PetGarment, key: string, scale: number, left: boolean): Object3D {
   const outer = new Group();
   const inner = new Group();
   inner.scale.setScalar(scale);
-  inner.add(piece(`${key}.main`, garment.colour, left, ink), piece(`${key}.trim`, garment.trim, left, ink));
+  inner.add(piece(`${key}.main`, garment.colour, left), piece(`${key}.trim`, garment.trim, left));
   outer.add(inner);
   return outer;
 }
@@ -178,7 +126,7 @@ export function registerPetClothes(): void {
       if (garment.slot === 'hat') {
         const key = garment.style;
         part(`${key}.main`);
-        registerGarmentMesh(garment.id, shape, (fit) => dressed(garment, key, fit.headWidth, false, INK.hat));
+        registerGarmentMesh(garment.id, shape, (fit) => dressed(garment, key, fit.headWidth, false));
         continue;
       }
       const plan = PLAN[shape];
@@ -189,7 +137,7 @@ export function registerPetClothes(): void {
       assertAttached(key, plan, slot);
       registerGarmentMesh(garment.id, shape, (fit, side) => {
         const local = garment.slot === 'shoes' ? fit.feet[side < 0 ? 0 : 1].local : fit.torso.local;
-        return dressed(garment, key, partScale(local), garment.slot === 'shoes' && side < 0, INK[plan]);
+        return dressed(garment, key, partScale(local), garment.slot === 'shoes' && side < 0);
       });
     }
   }
