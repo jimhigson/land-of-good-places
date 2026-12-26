@@ -6008,6 +6008,50 @@ const flowersClearTheRailway: Invariant = (facts) => {
 };
 
 /**
+ * **No flower grows into another.** Measured on the drawn blooms: each head and
+ * petal ring's own size in the built meadow, never the scatter's rule.
+ */
+const flowersClearEachOther: Invariant = (facts) => {
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  const scale = new Vector3();
+  const blooms: { x: number; z: number; reach: number }[] = [];
+  facts.world.flowers.group.updateMatrixWorld(true);
+  facts.world.flowers.group.traverse((object) => {
+    if (!(object instanceof InstancedMesh)) return;
+    if (object.name !== 'living-flower-heads' && object.name !== 'living-flower-petals') return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox;
+    if (!box) return;
+    const unit = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+    for (let index = 0; index < object.count; index += 1) {
+      object.getMatrixAt(index, matrix);
+      scale.setFromMatrixScale(matrix);
+      const reach = unit * Math.max(scale.x, scale.z);
+      if (reach <= 0) continue;
+      at.setFromMatrixPosition(matrix).applyMatrix4(object.matrixWorld);
+      blooms.push({ x: at.x, z: at.z, reach });
+    }
+  });
+  if (blooms.length === 0) {
+    return ['the meadow reported no blooms at all — this invariant measured nothing'];
+  }
+  const fouls: string[] = [];
+  blooms.forEach((a, i) => {
+    for (const b of blooms.slice(i + 1)) {
+      const apart = Math.hypot(a.x - b.x, a.z - b.z);
+      // A large flower's head and petals are one flower, on one stem.
+      if (apart < 0.01 || apart >= a.reach + b.reach) continue;
+      fouls.push(
+        `flowers at ${fmt([a.x, a.z])} and ${fmt([b.x, b.z])} are ${apart.toFixed(2)} m apart ` +
+          `with blooms reaching ${a.reach.toFixed(2)} and ${b.reach.toFixed(2)} m — one grows into the other`,
+      );
+    }
+  });
+  return fouls;
+};
+
+/**
  * The suite. **Add an invariant by adding a line here.**
  */
 /**
@@ -16337,6 +16381,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every wall run goes alongside a path, and some stand flush against one', wallsRunAlongsideAPath],
   ['no tree stands on the railway', treesClearTheRailway],
   ['no flower grows on the railway', flowersClearTheRailway],
+  ['no flower grows into another', flowersClearEachOther],
   ['no entrance prop stands on the railway', entrancePropsClearTheRailway],
   ['the train runs through no plot and no stall', trainClearsEveryPlotAndStall],
   ['the park train keeps its turning circle', trainKeepsItsTurningCircle],
