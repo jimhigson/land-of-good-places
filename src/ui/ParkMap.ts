@@ -274,7 +274,7 @@ export interface ParkMapDeps {
    * cart…) a tap landed on, as **what using it does** — walk her to its stand
    * point and use it on arrival, the same walk-up-and-press-E plumbing a chip
    * commit already uses — or `null` for anything that isn't a real, usable
-   * attraction, so the ordinary reachability check and plain walk below still
+   * attraction, so the ordinary walk and plain walk below still
    * run for open ground. Not run here: from inside a building it is run once
    * she is out of the door (#789). Wraps `Game.attractionNear`.
    */

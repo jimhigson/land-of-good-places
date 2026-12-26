@@ -468,7 +468,7 @@ const MAX_EXPANSIONS = 160_000;
 const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
 
 /** How much further off, metres, the ground beside something may be and still be chosen over the top of it ({@link NavGrid.nearestReachable}). */
-const HOP_TOP_RANK = 3;
+const TOP_RANK = 3;
 
 /** {@link NavGrid.canReach}'s flood, laid a slice at a time: done when `top` is 0. */
 interface ReachFlood {
@@ -486,8 +486,6 @@ interface ReachFlood {
   readonly order: Int32Array;
   count: number;
   hopped: number;
-  /** Per node: 1 if she only gets there by a hop, or by walking on from one. */
-  readonly byHop: Uint8Array;
   /** Begun on a closed node, so it may step out of the closures (`NavGrid`'s `CLOSED_COST`). */
   readonly leaves: boolean;
   readonly visit: (neighbour: number) => void;
@@ -1206,9 +1204,10 @@ export class NavGrid {
    * **The nearest place to `(x, z)` she can get to and stand**, however far off
    * it is: what a tap on the park map walks her to. The spot itself where there
    * is somewhere to stand in its cell, else the middle of the nearest cell.
-   * Never ground a closure keeps routes off (the railway), and not the top of
-   * something she could only hop onto when there is ground (`groundAt`) beside
-   * it ({@link HOP_TOP_RANK}). On two floors of one cell, the upper.
+   * Never ground a closure keeps routes off (the railway), and not up on
+   * something (a slide, a ride's track) when there is ground (`groundAt`) under
+   * or beside it ({@link TOP_RANK}), but for a path's bridge. On two floors of
+   * one cell, the lower.
    *
    * `'wait'` while the lattice or {@link canReach}'s flood is still being laid
    * and `deadline` has passed — the frames' own budget is laying it
@@ -1238,9 +1237,9 @@ export class NavGrid {
             const nodeX = this.nodeX(node);
             const nodeZ = this.nodeZ(node);
             const height = this.nodeHeight[node] ?? 0;
-            const up = flood.byHop[node] === 1 && height - groundAt(nodeX, nodeZ) > MAX_LEVEL_GAP;
-            const score = (ring === 0 ? 0 : Math.hypot(nodeX - x, nodeZ - z)) + (up ? HOP_TOP_RANK : 0);
-            if (score >= bestScore) continue;
+            const up = this.paved[cell] === 0 && height - groundAt(nodeX, nodeZ) > MAX_LEVEL_GAP;
+            const score = (ring === 0 ? 0 : Math.hypot(nodeX - x, nodeZ - z)) + (up ? TOP_RANK : 0);
+            if (score > bestScore || (score === bestScore && height >= (this.nodeHeight[best] ?? 0))) continue;
             best = node;
             bestScore = score;
           }
@@ -1395,7 +1394,6 @@ export class NavGrid {
       const reached = new Uint8Array(this.nodeCount);
       const stack = new Int32Array(this.nodeCount);
       const order = new Int32Array(this.nodeCount);
-      const byHop = new Uint8Array(this.nodeCount);
       const fresh: ReachFlood = {
         generation: this.generation,
         reached,
@@ -1404,13 +1402,10 @@ export class NavGrid {
         order,
         count: 0,
         hopped: 0,
-        byHop,
         leaves,
         visit: (neighbour) => {
           if (reached[neighbour] === 1) return;
           reached[neighbour] = 1;
-          // The walking is all done before the first hop is looked at.
-          if (fresh.hopped > 0) byHop[neighbour] = 1;
           stack[fresh.top++] = neighbour;
           order[fresh.count++] = neighbour;
         },
