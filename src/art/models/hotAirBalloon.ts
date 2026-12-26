@@ -279,11 +279,11 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   const crown = profile[profile.length - 1]!.y;
   const lidCloth = toonMaterial(PALETTE.flowerYellow, { side: DoubleSide });
   materials.push(lidCloth);
-  const lid = new Mesh(new ConeGeometry(VENT_RADIUS, VENT_RADIUS * 0.3, 2 * GORES, 1, true), lidCloth);
+  const lid = new Mesh(new ConeGeometry(VENT_RADIUS, VENT_RADIUS * 0.16, 2 * GORES, 1, true), lidCloth);
   lid.name = 'hotAirBalloon:vent';
   addOutline(lid, 0.03);
   envelope.add(solid(lid));
-  const setVent = (open: number): void => void lid.position.set(0, crown + VENT_RADIUS * 0.04 + VENT_LIFTS * open, 0);
+  const setVent = (open: number): void => void lid.position.set(0, crown + VENT_LIFTS * open, 0);
   setVent(0);
 
   const geometries = new Set<BufferGeometry>();

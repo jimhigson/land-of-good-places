@@ -26,7 +26,7 @@ import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
-import { BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
+import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
 import { BURNER_MOUTH_Y } from '../src/art/models/balloonBurner.ts';
 import { BalloonFlight } from '../src/world/balloon/BalloonFlight.ts';
 import type { BalloonView } from '../src/world/balloon/views.ts';
@@ -94,10 +94,26 @@ const root = balloon.group.getObjectByName('hotAirBalloon:envelope')!.parent!;
 const LONGEST = BalloonFlight.secondsFor(balloon.plannedRoute()) + 40;
 
 /** Where a point of the balloon's own is on the screen: −1 to 1 each way, or null behind the eye. */
+/** Her own eyes: no corner pole stands nearer the middle than this share of half the screen. */
+const POLE_CLEAR = 0.8;
 function onScreen(eye: PerspectiveCamera, x: number, y: number, z: number): Vector3 | null {
   const p = root.localToWorld(new Vector3(x, y, z));
-  const inFront = p.clone().sub(eye.position).dot(eye.getWorldDirection(new Vector3())) > 0;
+  const inFront = p.clone().sub(eye.getWorldPosition(new Vector3())).dot(eye.getWorldDirection(new Vector3())) > 0;
   return inFront ? p.project(eye) : null;
+}
+/** Where the nearest of the burner's corner poles stands across the middle of the screen, if one does; or null. */
+function poleInTheMiddle(eye: PerspectiveCamera): number | null {
+  eye.updateMatrixWorld(true);
+  const corner = BALLOON_BASKET_HALF_WIDTH - 0.09;
+  let found: number | null = null;
+  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
+    // flat-ok: up a pole, in the balloon's own frame
+    for (let y = BALLOON_RIM_TOP; y < BALLOON_THROAT_Y; y += 0.3) {
+      const p = onScreen(eye, sx * corner, y, sz * corner);
+      if (p && Math.abs(p.x) < POLE_CLEAR && Math.abs(p.y) < 1 && (found === null || Math.abs(p.x) < Math.abs(found))) found = p.x;
+    }
+  }
+  return found;
 }
 /** What is wrong with a picture from outside, or null. `blocked` comes apart: it is allowed for a moment. */
 function wrongWith(view: BalloonView, eye: PerspectiveCamera): { framed: string | null; blocked: boolean } {
@@ -205,7 +221,11 @@ for (const { name, width, height } of SCREENS) {
     since += DT;
     seen.set(view, (seen.get(view) ?? 0) + DT);
     if (balloon.showsHer !== (view !== 'eyes')) fail(`${name}: ${view}: she is ${balloon.showsHer ? '' : 'not '}drawn`);
-    if (view === 'eyes') return false;
+    if (view === 'eyes') {
+      const pole = poleInTheMiddle(eye);
+      if (pole !== null) fail(`${name}: a corner pole stands in the middle of what she sees, ${pole.toFixed(2)} of half the screen across`);
+      return false;
+    }
     controls(view, eye);
     const { framed, blocked } = wrongWith(view, eye);
     if (framed) fail(`${name}: ${view}: ${framed}`);
