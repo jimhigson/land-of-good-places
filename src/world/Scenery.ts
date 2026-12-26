@@ -12,6 +12,7 @@ import {
   Quaternion,
   Mesh,
   Object3D,
+  Sphere,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -282,6 +283,20 @@ export class Scenery {
   private readonly treeColliders: TreeCollider[];
   private readonly bushColliders: BushCollider[];
   private readonly bushMesh: TiledInstances;
+
+  /** The ball round clump `i` of {@link bushes} as it is drawn: every blob, lean and all. */
+  bushBounds(i: number, target: Sphere): Sphere {
+    const { instanceStart, instanceCount } = this.bushColliders[i]!;
+    const blob = new Sphere();
+    const matrix = new Matrix4();
+    target.makeEmpty();
+    for (let b = 0; b < instanceCount; b += 1) {
+      this.bushMesh.getMatrixAt(instanceStart + b, matrix);
+      target.union(blob.set(blob.center.set(0, 0, 0), 1).applyMatrix4(matrix));
+    }
+    return target;
+  }
+
   private readonly physics: Physics;
 
   /**

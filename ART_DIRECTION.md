@@ -312,6 +312,13 @@ looks the same in the game:
   a cool opposite fill. The ramp handles shape; the fill handles colour
   temperature on the shadow side.
 
+**After dark, lights look lit and colour what is near them** (Jim, 26 December
+2026). Bulbs and lanterns have one flare, `src/world/bulbGlow.ts`: use it for any
+new light, do not draw another. Fairy lights lay soft pools of their own colour,
+`src/world/BulbLight.ts`: strongest on the ground, gentle on people, or a face
+goes green. Only the lights right by her cast shadows: bulbs pastel ones, a street
+lamp a dark one. The night's own light is low, so that these do the lighting.
+
 ---
 
 ## 7. Contract with builders
