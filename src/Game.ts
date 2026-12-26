@@ -759,6 +759,9 @@ export class Game {
       player: this.player,
       physics: this.world.physics,
       labels: this.world.labels,
+      holdButtons: () => {
+        this.uiRoot.inert = true;
+      },
       walk: (x, y, z, done) => {
         this.tapNavigator.cancel();
         return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
