@@ -69,11 +69,11 @@ export class RainbowBand {
   /** The grid's three goes: which squares have some of the shape in them, which see the outside, and which see one of those. */
   readonly grids: readonly Mesh[] = [filledMaterial(), openMaterial(true), openMaterial(false)].map((material) => new Mesh(this.quad, material));
   private squares: readonly [WebGLRenderTarget, WebGLRenderTarget] | null = null;
-  /** One of an instanced mesh, by itself. */
-  private readonly single = new Mesh();
   /** What static batching draws for the thing (`world/staticBatch.ts`), whole. In the scene so that it is uploaded; the scene never draws it. */
   private readonly batched = new Map<Object3D, Mesh | null>();
   private readonly unseen = notToon('unseen', new ShaderMaterial({ visible: false }));
+  /** One of an instanced mesh, by itself. */
+  private readonly single: Mesh = new Mesh(this.quad, this.unseen);
   private shape: WebGLRenderTarget | null = null;
   private near: WebGLRenderTarget | null = null;
   private readonly root: Group;
