@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
-import { toonRamp } from '../../art/style/materials';
+import { toonMaterial } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
@@ -172,7 +172,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   /** Each painted mesh: its slot per vertex, decoded once, and the colours it is painted. */
   const painted: { readonly slot: Uint8Array; readonly colours: BufferAttribute; readonly mesh: Mesh }[] = [];
   const toon = (map: Texture | null): MeshToonMaterial => {
-    const made = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }));
+    const made = own(toonMaterial(0xffffff, { vertexColors: true }));
     if (map) made.map = map;
     return made;
   };
@@ -187,7 +187,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const plainMaterial = toon(null);
   const eyesMaterial = toon(eyeMap);
   const mouthMaterial = toon(mouthMap);
-  const film = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false }));
+  const film = own(toonMaterial(0xffffff, { vertexColors: true, transparent: true, opacity: 0.45 }));
   // Named as the file names them, so a check (or a developer) can find them.
   plainMaterial.name = 'keebKerb-toon';
   eyesMaterial.name = 'keebKerb-eyes';

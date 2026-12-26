@@ -19,6 +19,7 @@
  * where the near model's stones are. `src/world/train/bridgeLod.ts` chooses
  * between the two by how much of the picture a bridge fills.
  */
+import { modelBytes } from '../../core/modelFile';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -29,8 +30,8 @@ import {
   TextureLoader,
   type Material,
 } from 'three';
-import { BRIDGE_SHELL_GLB_BASE64 } from '../assets/bridgeShellGlb';
-import { base64ToArrayBuffer, readGlbImages, readGlbNodeExtras, readGlbParts } from '../style/glb';
+import bridgeShellUrl from '../assets/bridgeShell.glb?url';
+import { readGlbImages, readGlbNodeExtras, readGlbParts } from '../style/glb';
 import { markShared, toonMaterial } from '../style/materials';
 
 /** The node the bridge is named in the `.glb`. */
@@ -39,7 +40,7 @@ const NODE = 'bridge';
 const FAR_NODE = 'bridge-far';
 
 let bytesCache: ArrayBuffer | null = null;
-const bytes = (): ArrayBuffer => (bytesCache ??= base64ToArrayBuffer(BRIDGE_SHELL_GLB_BASE64));
+const bytes = (): ArrayBuffer => (bytesCache ??= modelBytes(bridgeShellUrl));
 
 let modelCache: BufferGeometry | null = null;
 /**

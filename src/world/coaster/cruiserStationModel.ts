@@ -3,7 +3,7 @@ import type * as CruiserStationModule from '../../art/models/cruiserStation';
 
 /**
  * **The Sky Cruiser's station model is a chunk of its own**, as its car is
- * (`cruiserCarModel.ts`): its `.glb` is about 250 KB of base64, which alone
+ * (`cruiserCarModel.ts`): its `.glb` is about 250 KB as it was packed then, which alone
  * put the boot set over `check:boot-chunk`'s budget.
  *
  * The station is in the park from the first frame, so `main.ts`'s `loadGame()`

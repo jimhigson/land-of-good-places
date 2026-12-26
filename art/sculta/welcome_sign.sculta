@@ -12,7 +12,7 @@
 #
 #   pnpm dlx sculta-3d@0.4.7 eval --scene --strict \
 #     --out src/art/assets/welcomeSign.glb art/sculta/welcome_sign.sculta
-#   pnpm run pack:welcome-sign
+#   pnpm run models
 #
 # Studio previews, as committed in art/renders/:
 #

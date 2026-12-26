@@ -2,6 +2,7 @@ import { BackSide, Color, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMateri
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from './materials';
+import { notToon } from './notToon';
 
 /**
  * **A model, baked**: every painted part merged into one geometry carrying
@@ -82,6 +83,6 @@ export function bakedBodyMaterial(): MeshToonMaterial {
 }
 
 export function bakedOutlineMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide });
+  return notToon('ink', new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }));
 }
 

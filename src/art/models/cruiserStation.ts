@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, Group, Mesh, type BufferGeometry } from 'three';
-import { CRUISER_STATION_GLB_BASE64 } from '../assets/cruiserStationGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import cruiserStationUrl from '../assets/cruiserStation.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import {
@@ -42,7 +43,7 @@ import { TALLEST_CHILD_HEIGHT } from './kid';
  * from it.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CRUISER_STATION_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(cruiserStationUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 interface PartStyle {

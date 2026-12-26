@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh, Object3D } from 'three';
-import { PARACHUTE_PACK_GLB_BASE64 } from '../assets/parachutePackGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import parachutePackUrl from '../assets/parachutePack.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, disposeTree, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { PACK_ANCHOR, PACK_PARTS, PACK_STRINGS_AT } from './parachutePackDimensions';
@@ -19,7 +20,7 @@ import { PACK_ANCHOR, PACK_PARTS, PACK_STRINGS_AT } from './parachutePackDimensi
  * `kid.jetpackAnchor.add(pack.root)` needs no offset maths. The geometry is
  * shared by every pack; a pet's is the same one, smaller.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(PARACHUTE_PACK_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(parachutePackUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 const COLOURS: Readonly<Record<(typeof PACK_PARTS)[number], number>> = {

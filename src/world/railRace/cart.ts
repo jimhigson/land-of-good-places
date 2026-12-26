@@ -10,7 +10,7 @@ import { RIDE_SCALE } from './route';
  * **A cart for the Rail Race** — one per rail, four on the ring.
  *
  * The cart is an **authored asset** (`art/blend/cart.blend` →
- * `src/art/assets/cart.glb` → `cartGlb.ts` → `art/models/cartAsset.ts`), the
+ * `src/art/assets/cart.glb` → `art/models/cartAsset.ts`), the
  * same `.glb` pipeline the player kid's body and head already use
  * (`ART-AGENT-NOTES.md` §6a). It replaces a hand-tuned procedural version
  * that shipped with the tub's own walls and floor completely burying every

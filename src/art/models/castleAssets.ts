@@ -1,8 +1,9 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
-import { CASTLE_GLB_BASE64 } from '../assets/castleGlb';
+import castleUrl from '../assets/castle.glb?url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import {
   addOutline,
   disposeTree,
@@ -21,7 +22,7 @@ import type { AssetHandle } from '../style/asset';
  * The **fifth** asset through the `.glb` pipeline, and the second authored by a
  * script: `art/blend/castle_build.py` writes `art/blend/castle.blend`,
  * `castle_export.py` writes the `.glb`, and `npm run blend:castle` runs the
- * pair and packs the result to `src/art/assets/castleGlb.ts`. The `.blend` is a
+ * pair and packs the result to `src/art/assets/castle.glb`. The `.blend` is a
  * generated artefact — edit the Python, never the file.
  *
  * ## The split, and why the glb carries no colour
@@ -71,7 +72,7 @@ import type { AssetHandle } from '../style/asset';
  * is the fault that left a render script claiming a 1.86 m child for weeks.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CASTLE_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(castleUrl));
 
 for (const part of parts.values()) markShared(part.geometry);
 

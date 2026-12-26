@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, type Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { REPTILE_STALL_GLB_BASE64 } from '../assets/reptileStallGlb';
+import reptileStallUrl from '../assets/reptileStall.glb?url';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import { REPTILE_METER_POST_HEIGHT } from '../../world/reptileHouse/layout';
@@ -41,7 +42,7 @@ let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function stallKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileStall.glb', REPTILE_STALL_GLB_BASE64, STYLES);
+  kit = loadReptileKit('reptileStall.glb', modelBytes(reptileStallUrl), STYLES);
   const label = 'reptileStall.glb';
   assertMeasured(label, 'the meter post', partBox(kit.part('rs-meter-post')).maxY, REPTILE_METER_POST_HEIGHT);
   const eave = partBox(kit.part('rs-awning')).minY;

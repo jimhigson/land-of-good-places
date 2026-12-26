@@ -1,5 +1,6 @@
-import { HOTEL_INSIDE_GLB_BASE64 } from '../assets/hotelInsideGlb';
-import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
+import { modelBytes } from '../../core/modelFile';
+import hotelInsideUrl from '../assets/hotelInside.glb?url';
+import { readGlbParts } from '../style/glb';
 import { registerHotelParts } from './hotelAssets';
 
 /**
@@ -17,5 +18,5 @@ let loaded = false;
 export function loadHotelInsideKit(): void {
   if (loaded) return;
   loaded = true;
-  registerHotelParts(readGlbParts(base64ToArrayBuffer(HOTEL_INSIDE_GLB_BASE64)));
+  registerHotelParts(readGlbParts(modelBytes(hotelInsideUrl)));
 }

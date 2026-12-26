@@ -5,8 +5,7 @@ import {
   Group,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
+  type MeshToonMaterial,
   Quaternion,
   SphereGeometry,
   TubeGeometry,
@@ -20,6 +19,7 @@ import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { WALKABLE_GAP } from '../core/constants';
+import { toonMaterial, GLOW } from '../art/style/materials';
 
 /** One pole slot: where it stands, or `null` where it was left out. */
 export type FairyPole = { readonly x: number; readonly z: number } | null;
@@ -228,7 +228,7 @@ export class FairyLights implements GameSystem {
   readonly bulbs: TiledInstances;
   private readonly glow: BulbGlow;
   private readonly bulbGeometry: SphereGeometry;
-  private readonly bulbMaterial: MeshBasicMaterial;
+  private readonly bulbMaterial: MeshToonMaterial;
   private readonly bulbColours: Color[] = [];
   private readonly bulbBase: Color[] = [];
   private readonly strings: Mesh[] = [];
@@ -271,11 +271,7 @@ export class FairyLights implements GameSystem {
     const yawRng = new Rng(0x9a17e);
     const flat = new Vector3();
 
-    const poleMaterial = new MeshStandardMaterial({
-      color: PALETTE.woodDark,
-      roughness: 0.9,
-      metalness: 0,
-    });
+    const poleMaterial = toonMaterial(PALETTE.woodDark);
     // **Open-ended: the caps are hidden faces, so they are deleted rather than
     // nudged.** Turning each post to its own bearing (below) stops their SIDE
     // facets sharing a plane, but a cylinder's end caps are flat discs
@@ -290,11 +286,7 @@ export class FairyLights implements GameSystem {
     // than hold surfaces apart, and that is exactly what this is.
     const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 8, 1, true);
     const knobGeometry = new SphereGeometry(KNOB_RADIUS, 10, 8);
-    const knobMaterial = new MeshStandardMaterial({
-      color: PALETTE.stonePink,
-      roughness: 0.6,
-      metalness: 0,
-    });
+    const knobMaterial = toonMaterial(PALETTE.stonePink);
 
     const bulbColours = [
       PALETTE.fairyWarm,
@@ -302,14 +294,8 @@ export class FairyLights implements GameSystem {
       PALETTE.fairyMint,
       PALETTE.fairyBlue,
     ];
-    const cableMaterial = new MeshBasicMaterial({
-      color: 0x6b5a4a,
-      transparent: true,
-      opacity: 0.75,
-      // Or it would cut a dark dash through the flare of every bulb it hangs before.
-      depthWrite: false,
-      fog: true,
-    });
+    // Never hiding what is behind it, or it would cut a dark dash through the flare of every bulb it hangs before.
+    const cableMaterial = toonMaterial(0x6b5a4a, { transparent: true, opacity: 0.75, depthWrite: false });
 
     const bulbPositions: Vector3[] = [];
     let poleNumber = 0;
@@ -405,13 +391,10 @@ export class FairyLights implements GameSystem {
     }
 
     // --- bulbs as one instanced mesh ---------------------------------------
-    // Unlit and opaque. Transparent bulbs turned into ghostly grey discs in
+    // Glowing and opaque. Transparent bulbs turned into ghostly grey discs in
     // daylight; solid beads that simply brighten after dark read far better,
     // and per-instance colour does all the work.
-    this.bulbMaterial = new MeshBasicMaterial({
-      color: 0xffffff,
-      fog: true,
-    });
+    this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
     this.bulbGeometry = new SphereGeometry(0.145, 8, 6);
 
     const quaternion = new Quaternion();
@@ -465,7 +448,7 @@ export class FairyLights implements GameSystem {
 
     const cableOpacity = 0.35 + lit * 0.4;
     for (const cable of this.strings) {
-      (cable.material as MeshBasicMaterial).opacity = cableOpacity;
+      (cable.material as MeshToonMaterial).opacity = cableOpacity;
     }
   }
 

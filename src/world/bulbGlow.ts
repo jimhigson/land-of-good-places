@@ -1,4 +1,5 @@
 import { AddEquation, Color, CustomBlending, InstancedBufferAttribute, InstancedMesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Sphere, UniformsLib, UniformsUtils, Vector3 } from 'three';
+import { notToon } from '../art/style/notToon';
 import { refreshInstanceBounds } from '../core/tiledInstances';
 import { smoothstep } from '../core/mathUtils';
 
@@ -80,7 +81,7 @@ export class BulbGlow {
 }
 
 function glowMaterial(size: GlowSize): ShaderMaterial {
-  return new ShaderMaterial({
+  return notToon('light', new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     fog: true,
@@ -154,5 +155,5 @@ function glowMaterial(size: GlowSize): ShaderMaterial {
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover * (1.0 - 0.35 * near));
       }`,
-  });
+  }));
 }

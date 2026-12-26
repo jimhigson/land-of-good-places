@@ -3,6 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
+import { notToon } from '../art/style/notToon';
 import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
@@ -56,7 +57,7 @@ export class InkPass {
     nothing.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
     nothing.setDrawRange(0, 0);
     // Solid, so it is in the solid queue; first of all, so the hidden picture is taken before anything is on the screen.
-    const cue = new ShaderMaterial({ depthTest: false, depthWrite: false, colorWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }' });
+    const cue = notToon('ink', new ShaderMaterial({ depthTest: false, depthWrite: false, colorWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }' }));
     this.first = new Mesh(nothing, cue);
     this.lines = new Mesh(screen, this.composite);
     this.first.name = 'inkPassCue';
@@ -232,7 +233,7 @@ export class InkPass {
 
 /** Which way a surface faces, in two bytes, and which part it is, in two more. */
 function hiddenMaterial(side: Side): ShaderMaterial {
-  return new ShaderMaterial({
+  return notToon('ink', new ShaderMaterial({
     side,
     blending: NoBlending,
     uniforms: { part: { value: new Vector2() }, byColour: { value: 0 } },
@@ -280,11 +281,11 @@ function hiddenMaterial(side: Side): ShaderMaterial {
         vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
         gl_FragColor = vec4(folded * 0.5 + 0.5, vPart);
       }`,
-  });
+  }));
 }
 
 function inkMaterial(): ShaderMaterial {
-  return new ShaderMaterial({
+  return notToon('ink', new ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
@@ -365,7 +366,7 @@ function inkMaterial(): ShaderMaterial {
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
       }`,
-  });
+  }));
 }
 
 const kindOf = (object: Object3D): Kind =>

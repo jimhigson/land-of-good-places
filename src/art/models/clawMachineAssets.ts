@@ -1,3 +1,4 @@
+import { modelBytes } from '../../core/modelFile';
 import {
   BackSide,
   Color,
@@ -17,10 +18,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { decal, inkTint, markShared, toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
-import { CLAW_MACHINE_GLB_BASE64 } from '../assets/clawMachineGlb';
+import clawMachineUrl from '../assets/clawMachine.glb?url';
 import { CLAW_MACHINE_STYLES, type ClawNodeStyle } from './clawMachineStyles';
 import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced } from './arcadeParts';
 import { canvasOf, finish, star, words } from './arcadeRoomAssets';
+import { notToon } from '../style/notToon';
 
 /**
  * **The claw machine's model (#825)** — the Artist's `clawMachine.glb`
@@ -146,7 +148,7 @@ const LID_ROWS = ['prize-pile-top-0', 'prize-pile-top-1', 'prize-pile-top-2', 'p
 
 let cachedParts: Map<string, GlbPart> | null = null;
 function parts(): Map<string, GlbPart> {
-  cachedParts ??= arcadeGlbParts(CLAW_MACHINE_GLB_BASE64, CLAW_MACHINE_STYLES, GLB);
+  cachedParts ??= arcadeGlbParts(modelBytes(clawMachineUrl), CLAW_MACHINE_STYLES, GLB);
   return cachedParts;
 }
 
@@ -177,7 +179,7 @@ function glassPane(name: string): Mesh {
   if (!material) {
     material = markShared(
       row.glow
-        ? new MeshBasicMaterial({ color: row.colour, transparent: true, opacity: row.opacity ?? 1, depthWrite: false })
+        ? toonMaterial(row.colour, { transparent: true, opacity: row.opacity ?? 1, glow: 0.9 })
         : toonMaterial(row.colour, { transparent: true, opacity: row.opacity ?? 1, depthWrite: false }),
     );
     glassMaterials.set(key, material);
@@ -237,7 +239,7 @@ function marqueePanel(): Mesh {
   }
   const glbPart = part('marquee-panel');
   // Lit by itself, as the arcade's cabinet marquees are: the canvas reads as painted.
-  const mesh = decal(new Mesh(glbPart.geometry, markShared(new MeshBasicMaterial({ map: marqueeTexture }))));
+  const mesh = decal(new Mesh(glbPart.geometry, markShared(toonMaterial(0xffffff, { map: marqueeTexture, glow: 0.9 }))));
   mesh.name = 'marquee-panel';
   return mesh;
 }
@@ -324,7 +326,7 @@ const poseInks = new Map<number, MeshBasicMaterial>();
 function poseInk(colour: number): MeshBasicMaterial {
   let ink = poseInks.get(colour);
   if (!ink) {
-    ink = markShared(new MeshBasicMaterial({ color: colour, side: BackSide }));
+    ink = markShared(notToon('ink', new MeshBasicMaterial({ color: colour, side: BackSide })));
     poseInks.set(colour, ink);
   }
   return ink;
@@ -350,7 +352,7 @@ function instancedHalf(name: string, count: number, white: boolean): InstancedHa
   if (!hull) return { body, ink: null, hull: null };
   const ink = new InstancedMesh(
     hull.geometry,
-    markShared(new MeshBasicMaterial({ color: white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex(), side: BackSide })),
+    markShared(notToon('ink', new MeshBasicMaterial({ color: white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex(), side: BackSide }))),
     count,
   );
   ink.name = `${name}s-ink`;

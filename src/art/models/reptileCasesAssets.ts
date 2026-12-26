@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import type { Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
-import { REPTILE_CASES_GLB_BASE64 } from '../assets/reptileCasesGlb';
+import reptileCasesUrl from '../assets/reptileCases.glb?url';
 import {
   REPTILE_CASE_HALF_DEPTH,
   REPTILE_CASE_PLINTH_HEIGHT,
@@ -67,7 +68,7 @@ export let REPTILE_NURSERY_GLASS_RADIUS = 0;
 
 function casesKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileCases.glb', REPTILE_CASES_GLB_BASE64, STYLES);
+  kit = loadReptileKit('reptileCases.glb', modelBytes(reptileCasesUrl), STYLES);
   const label = 'reptileCases.glb';
   const plinth = partBox(kit.part('rc-case-plinth'));
   assertMeasured(label, 'the case plinth length', plinth.maxX - plinth.minX, REPTILE_CASE_SEGMENT + 2 * REPTILE_CASE_HALF_DEPTH);

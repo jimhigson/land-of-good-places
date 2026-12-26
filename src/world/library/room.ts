@@ -41,7 +41,7 @@ import {
  *
  * It is a lazy chunk (`world/interiors.ts`'s `LIBRARY_ROOM`; Jim, 12 Nov 2026:
  * *"all interiors should be loaded on-demand on entering that room"*): the
- * reading room's piece of the Library kit (`libraryRoomGlb.ts`) and the den's
+ * reading room's piece of the Library kit (`libraryRoom.glb`) and the den's
  * kit are most of 700 KB, and a child who never goes in has no use for any of
  * it. `Library.ts` keeps the building in the park, its door, the children,
  * and the bubbles every label is registered with at boot; this builds the

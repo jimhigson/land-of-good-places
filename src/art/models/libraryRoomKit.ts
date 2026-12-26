@@ -1,5 +1,6 @@
-import { LIBRARY_ROOM_GLB_BASE64 } from '../assets/libraryRoomGlb';
-import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
+import { modelBytes } from '../../core/modelFile';
+import libraryRoomUrl from '../assets/libraryRoom.glb?url';
+import { readGlbParts } from '../style/glb';
 import { registerLibraryRoomParts } from './libraryKit';
 
 /**
@@ -14,7 +15,7 @@ import { registerLibraryRoomParts } from './libraryKit';
  * carries the module carries the bytes, and nothing in the boot can.
  */
 export const LIBRARY_ROOM_PART_NAMES: readonly string[] = (() => {
-  const parts = readGlbParts(base64ToArrayBuffer(LIBRARY_ROOM_GLB_BASE64));
+  const parts = readGlbParts(modelBytes(libraryRoomUrl));
   registerLibraryRoomParts(parts);
   return [...parts.keys()];
 })();

@@ -26,8 +26,7 @@
  *    inside the envelope the track's clearances are proved against, each seat
  *    cushion's top where a rider's hips are, the wheels clear of the rails and
  *    the ties. Any of these wrong and nothing is packed.
- * 4. **Pack** it into `src/art/assets/cruiserCarGlb.ts`, as every other
- *    authored asset is (see `scripts/pack-kid-asset.mts` for why).
+ * 4. **Hold** it to its budget (`lib/modelBudgets.mts`).
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -36,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { Box3, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { PALETTE } from '../src/core/palette.ts';
 import { KID_HIP_HEIGHT } from '../src/art/models/kid.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
+import { readGlbParts } from '../src/art/style/glb.ts';
 import {
   CART_BODY_HEIGHT,
   CART_BODY_LENGTH,
@@ -47,7 +46,7 @@ import {
   cartSeatTop,
 } from '../src/world/coaster/cart.ts';
 import { RAIL_GAUGE, RAIL_RADIUS, TIE_DROP, TIE_THICKNESS } from '../src/world/coaster/cruiserDimensions.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this car is built with. Jim approved exactly this package and version. */
 const SCULTA = 'sculta-3d@0.4.7';
@@ -57,7 +56,6 @@ const repo = resolve(here, '..');
 const constantsPath = resolve(repo, 'art/sculta/cruiser_car_constants.sculta');
 const scriptPath = resolve(repo, 'art/sculta/cruiser_car.sculta');
 const glbPath = resolve(repo, 'src/art/assets/cruiserCar.glb');
-const modulePath = resolve(repo, 'src/art/assets/cruiserCarGlb.ts');
 
 const renderAt = process.argv.indexOf('--render');
 const renderPath = renderAt >= 0 ? process.argv[renderAt + 1] : undefined;
@@ -112,7 +110,7 @@ if (sculta.status !== 0) {
 
 // --- 3. measure what was built -----------------------------------------------
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const MM = 0.001;
 
@@ -192,17 +190,4 @@ if (failures.length > 0) {
 
 // --- 4. pack --------------------------------------------------------------
 
-packGlbAsset({
-  glbPath,
-  modulePath,
-  constantName: 'CRUISER_CAR_GLB_BASE64',
-  label: 'build-cruiser-car',
-  budgetBytes: 150 * 1024,
-  docLines: [
-    "The Sky Cruiser's car, as authored geometry: tub, trim, seats and wheels.",
-    '',
-    '**Generated — do not edit.** `scripts/build-cruiser-car.mts` rebuilds it',
-    'from `cruiserCar.glb`, which it writes with Sculta from',
-    '`art/sculta/cruiser_car.sculta`, the authoring source.',
-  ],
-});
+holdToBudget(glbPath);

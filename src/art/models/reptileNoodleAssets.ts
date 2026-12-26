@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh, MeshToonMaterial } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { REPTILE_NOODLE_GLB_BASE64 } from '../assets/reptileNoodleGlb';
+import reptileNoodleUrl from '../assets/reptileNoodle.glb?url';
 import type { AssetHandle } from '../style/asset';
 import { showMap } from '../style/materials';
 import { visibleTop } from '../style/measure';
@@ -45,7 +46,7 @@ let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function noodleKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileNoodle.glb', REPTILE_NOODLE_GLB_BASE64, STYLES);
+  kit = loadReptileKit('reptileNoodle.glb', modelBytes(reptileNoodleUrl), STYLES);
   const label = 'reptileNoodle.glb';
   assertMeasured(label, "the mound's peak", partBox(kit.part('rn-mound')).maxY, REPTILE_NOODLE_MOUND_HEIGHT);
   const head = kit.part('rn-head');

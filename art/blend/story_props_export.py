@@ -52,7 +52,7 @@ def export() -> None:
         export_cameras=False,
         export_lights=False,
         # On, for exactly one thing: the faced nodes' measured face figures
-        # ride out as node extras, and `pack:story-props` copies them into
+        # ride out as node extras, and `pnpm run models` copies them into
         # `STORY_FACES`, so nobody types them. `main` asserts no other custom
         # property is in the scene to ride along with them.
         export_extras=True,

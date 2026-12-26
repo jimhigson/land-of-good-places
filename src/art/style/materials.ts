@@ -5,10 +5,11 @@ import {
   DataTexture,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  LinearFilter,
   MeshToonMaterial,
   NearestFilter,
   RedFormat,
+  ShaderChunk,
   UnsignedByteType,
   BufferAttribute,
   type Material,
@@ -16,15 +17,18 @@ import {
 } from 'three';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
+import { notToon } from './notToon';
 
 /**
  * The house material system for Land of Good Places.
  *
- * ONE decision underpins the whole look: **toy objects are toon-shaded, the
- * ground is not.** Characters, creatures, props, shop shells and ride parts use
- * {@link toonMaterial} — banded, flat, sticker-bright. Terrain, water and glass
- * keep `MeshStandardMaterial`, because banding a 140-metre lawn looks like a
- * rendering bug rather than a style.
+ * ONE decision underpins the whole look: **everything is cartoon-shaded.** Jim,
+ * 26 December 2026: *"everything should use cartoon shading with no exceptions."*
+ * Every surface is made by {@link toonMaterial}; the ground, water and glass by
+ * {@link groundMaterial}, the same shader with its steps blended, because a hard
+ * edge sweeping over a 140-metre lawn looks like a fault; and a lamp or a screen
+ * is a toon material with `glow`. What is no surface at all is in `notToon.ts`,
+ * and `check:all-toon` holds the lot.
  *
  * The ramp is deliberately gentle. Hard two-tone cel shading reads as "anime
  * action", not "soft plush toy": the lit side must stay the true palette colour
@@ -193,6 +197,73 @@ export function toonRamp(): DataTexture {
   return texture;
 }
 
+/** Steps between dark and fully lit on the ground, and how much of each step is blend. */
+const GROUND_STEPS = 4;
+const GROUND_BLEND = 0.7;
+
+let groundRampTexture: DataTexture | null = null;
+
+/**
+ * The ground's gradient map: the same idea as {@link toonRamp}, with each step
+ * melting into the next. It climbs as the light on the ground really does, so
+ * the lawn keeps the brightness of the hour, and no edge runs across it.
+ */
+function groundRamp(): DataTexture {
+  if (groundRampTexture) return groundRampTexture;
+  const data = new Uint8Array(128);
+  for (let i = 0; i < data.length; i += 1) {
+    const facing = Math.max(0, ((i + 0.5) / data.length) * 2 - 1) * GROUND_STEPS;
+    const step = Math.floor(facing);
+    const t = Math.min(1, Math.max(0, (facing - step - (1 - GROUND_BLEND) / 2) / GROUND_BLEND));
+    data[i] = Math.round(((step + t * t * (3 - 2 * t)) / GROUND_STEPS) * 255);
+  }
+  const texture = new DataTexture(data, data.length, 1, RedFormat, UnsignedByteType);
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  groundRampTexture = markShared(texture);
+  return texture;
+}
+
+/**
+ * How much of its colour a lamp, a bulb or a lit sign makes for itself: enough
+ * to read as lit after dark, with the rest left for the shading to shape.
+ */
+export const GLOW = 0.85;
+
+/**
+ * The two things three's toon shader cannot do, as switches in `defines`.
+ *
+ * `TOON_GLOW`: three adds one `emissive` colour to a whole material, which
+ * would wash out a string of bulbs coloured one by one or the picture on a
+ * screen. Here `emissive` is the **share** of whatever colour the surface has
+ * at that point (paint, picture, vertex and instance colours together) that it
+ * gives out, and the light falls on the rest.
+ *
+ * `TOON_OWN_SHADE`: a side turned from the sun has its own thing in the way,
+ * whatever the shadow map says. The map leaks a pale streak down such a side
+ * where the edge of another shadow crosses it.
+ */
+function teachShaders(): void {
+  if (ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) return;
+  ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
+  const asks = '? getShadow( directionalShadowMap';
+  if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('toonMaterial: three.js no longer asks for the sun’s shadow the same way');
+  ShaderChunk.lights_fragment_begin =
+    '#ifdef TOON_OWN_SHADE\n#define TOON_FACING step( 0.0, dot( geometryNormal, directLight.direction ) ) *\n#else\n#define TOON_FACING\n#endif\n' +
+    ShaderChunk.lights_fragment_begin.replace(asks, '? TOON_FACING getShadow( directionalShadowMap');
+}
+
+/** three's `copy`, and so its `clone`, leaves `defines` behind. */
+class ToonMaterial extends MeshToonMaterial {
+  override copy(source: this): this {
+    super.copy(source);
+    this.defines = { ...source.defines };
+    return this;
+  }
+}
+
 export interface ToonOptions {
   /** Optional canvas map (face patches, jumper decals, wall stone…). */
   map?: Texture;
@@ -220,6 +291,17 @@ export interface ToonOptions {
   normalScale?: readonly [number, number];
   /** Multiply the colour by the mesh's own `color` attribute (per-stone tone, say). */
   vertexColors?: boolean;
+  /**
+   * Lights itself: the share of its own colour it gives out ({@link GLOW}), for
+   * bulbs, lamps, screens and lit signs. Its colour may be changed while it
+   * runs, as any material's may. Not with `emissive`, which adds a light of
+   * another colour.
+   */
+  glow?: number;
+  /** For a long thick wall: the side turned from the sun is in its own shade, with no streaks. */
+  ownShade?: boolean;
+  /** For what lies flat on another surface: `polygonOffsetFactor` and `Units` both. */
+  polygonOffset?: number;
 }
 
 /**
@@ -229,10 +311,9 @@ export interface ToonOptions {
  * specular — a toy in this park is matte painted wood, not plastic.
  */
 export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
-  const material = new MeshToonMaterial({
-    color: colour,
-    gradientMap: toonRamp(),
-  });
+  const material = new ToonMaterial();
+  material.color.set(colour);
+  material.gradientMap = toonRamp();
   if (options.map) material.map = options.map;
   inkFace(material);
   if (options.normalMap) {
@@ -250,16 +331,24 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     material.emissive = new Color(options.emissive);
     material.emissiveIntensity = options.emissiveIntensity ?? 1;
   }
+  if (options.glow !== undefined || options.ownShade) {
+    teachShaders();
+    material.defines = { ...material.defines, ...(options.glow === undefined ? {} : { TOON_GLOW: '' }), ...(options.ownShade ? { TOON_OWN_SHADE: '' } : {}) };
+  }
+  if (options.glow !== undefined) material.emissive.setScalar(options.glow);
   if (options.side !== undefined) material.side = options.side;
+  if (options.polygonOffset !== undefined) {
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = material.polygonOffsetUnits = options.polygonOffset;
+  }
   return material;
 }
 
-/**
- * The ground/water/glass material — kept from the existing world code so the
- * terrain does not band. Matches `CharacterModel.softMaterial` exactly.
- */
-export function softMaterial(colour: number, roughness = 0.62): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color: colour, roughness, metalness: 0 });
+/** {@link toonMaterial} for lawns, paths, water, glass and wide floors: its steps are blended ({@link groundRamp}). */
+export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
+  const material = toonMaterial(colour, options);
+  material.gradientMap = groundRamp();
+  return material;
 }
 
 /**
@@ -289,7 +378,7 @@ export function outlineGeometry(geometry: BufferGeometry, _thickness?: number): 
 
 /** Once a dark shell round `mesh`; now a mesh hung on nothing, as {@link outlineGeometry}'s. */
 export function addOutline(mesh: Mesh, _thickness?: number, _colour?: number): Mesh {
-  return new Mesh(outlineGeometry(mesh.geometry), new MeshBasicMaterial({ side: BackSide }));
+  return new Mesh(outlineGeometry(mesh.geometry), notToon('ink', new MeshBasicMaterial({ side: BackSide })));
 }
 export const addSmoothOutline = addOutline;
 export const addOutlineOf = (mesh: Mesh, _whole: BufferGeometry, _thickness?: number, _colour?: number): Mesh => addOutline(mesh);
@@ -317,6 +406,8 @@ export function decal<T extends Mesh>(mesh: T): T {
 export function disposeMaterialCache(): void {
   rampTexture?.dispose();
   rampTexture = null;
+  groundRampTexture?.dispose();
+  groundRampTexture = null;
 }
 
 /** Frees `texture` unless a cache owns it, or this walk has already freed it. */

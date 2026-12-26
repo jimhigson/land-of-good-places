@@ -5,7 +5,7 @@ import {
   Group,
   Material,
   Mesh,
-  MeshBasicMaterial,
+  type MeshToonMaterial,
   Object3D,
   SphereGeometry,
   TorusGeometry,
@@ -14,7 +14,7 @@ import {
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
 import { createFacePatch, type FacePatch } from '../../art/style/faces';
-import { toonMaterial } from '../../art/style/materials';
+import { toonMaterial, GLOW } from '../../art/style/materials';
 import { RAIL_HEIGHT } from './trackDimensions';
 import { CAR_FLOOR_Y, CARRIAGE_BODY_HALF_WIDTH, LOCO_BODY_TOP_Y, SEAT_Y } from './trainDimensions';
 
@@ -132,7 +132,7 @@ export interface TrainCar {
    * a caller that only ever wants to change a colour should not have to prove
    * to the type system that this one is not.
    */
-  readonly lamps: MeshBasicMaterial[];
+  readonly lamps: MeshToonMaterial[];
 }
 
 export interface Locomotive extends TrainCar {
@@ -157,7 +157,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   const creamMaterial = paint(livery.cab);
 
   const wheels: Object3D[] = [];
-  const lamps: MeshBasicMaterial[] = [];
+  const lamps: MeshToonMaterial[] = [];
 
   // --- chassis -------------------------------------------------------------
   const chassis = solidMesh(
@@ -247,9 +247,8 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   beam.position.set(0, CAR_FLOOR_Y - 0.02, LOCO_LENGTH / 2 - 0.05);
   root.add(beam);
 
-  // Unlit, like the fairy-light bulbs: a lit material turns a lamp into a grey
-  // pebble in daylight and a black one after dark.
-  const lampMaterial = new MeshBasicMaterial({ color: ART.cream, fog: true });
+  // It glows, like the fairy-light bulbs, or it is a black pebble after dark.
+  const lampMaterial = toonMaterial(ART.cream, { glow: GLOW });
   const lamp = new Mesh(new SphereGeometry(0.15, 12, 9), lampMaterial);
   lamp.position.set(0, CAR_FLOOR_Y + 0.35, LOCO_LENGTH / 2 - 0.02);
   // Its colour follows the dusk (`ParkTrain`): a handle, so it stays live.
@@ -278,7 +277,7 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   const benchMaterial = paint(PALETTE.wood);
 
   const wheels: Object3D[] = [];
-  const lamps: MeshBasicMaterial[] = [];
+  const lamps: MeshToonMaterial[] = [];
   const seats: Vector3[] = [];
 
   const floor = solidMesh(
@@ -353,7 +352,7 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   );
   const lanternThing = thing(root, 'lantern', lanternPost);
 
-  const lanternMaterial = new MeshBasicMaterial({ color: PALETTE.fairyWarm, fog: true });
+  const lanternMaterial = toonMaterial(PALETTE.fairyWarm, { glow: GLOW });
   const lantern = new Mesh(new SphereGeometry(0.1, 10, 8), lanternMaterial);
   lantern.position.set(
     BODY_HALF_WIDTH - 0.1,

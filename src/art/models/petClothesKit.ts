@@ -1,10 +1,12 @@
+import { modelBytes } from '../../core/modelFile';
 import { BackSide, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PET_CLOTHES_GLB_Z85 } from '../assets/petClothesGlb';
-import { expandQuantizedPart, readGlbParts, z85ToArrayBuffer, type GlbPart } from '../style/glb';
+import petClothesUrl from '../assets/petClothes.glb?url';
+import { expandQuantizedPart, readGlbParts, type GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import { mirrorX, petEmpty } from './petAsset';
 import { PET_GARMENTS, SHAPE_SLOTS, registerGarmentMesh, type PetBodyShape, type PetFit, type PetGarment } from './petClothes';
+import { notToon } from '../style/notToon';
 
 /**
  * **The pets' clothes, as modelled** — the Artist's `art/blend/pet_clothes_build.py`,
@@ -48,7 +50,7 @@ const PLAN: Readonly<Partial<Record<PetBodyShape, 'critter' | 'puff' | 'ripika'>
 const INK = { critter: 0.009, puff: 0.009, ripika: 0.011, hat: 0.03 } as const;
 
 const parts: ReadonlyMap<string, GlbPart> = new Map(
-  [...readGlbParts(z85ToArrayBuffer(PET_CLOTHES_GLB_Z85))].map(([name, part]) => {
+  [...readGlbParts(modelBytes(petClothesUrl))].map(([name, part]) => {
     const expanded = expandQuantizedPart(part);
     expanded.geometry.computeVertexNormals();
     markShared(expanded.geometry);
@@ -123,7 +125,7 @@ const inks = new Map<number, MeshBasicMaterial>();
 function inkMaterial(colour: number): MeshBasicMaterial {
   let material = inks.get(colour);
   if (!material) {
-    material = markShared(new MeshBasicMaterial({ color: inkTint(colour), side: BackSide }));
+    material = markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(colour), side: BackSide })));
     inks.set(colour, material);
   }
   return material;
