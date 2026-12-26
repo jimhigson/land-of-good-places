@@ -625,8 +625,9 @@ export class ParachuteJump {
           nearestLanding(this.ask, px, pz, SEARCH_REACH, LANDING_ROOM, null, this.ground) ??
           kept ??
           nearestLanding(this.ask, px, pz, SEARCH_REACH * 4, LANDING_ROOM, null, this.ground);
-        this.guideTo = found;
-        if (found) this.guideFrom = Math.hypot(found.x - px, found.z - pz);
+        // With room for her line too, asked now: found out low down, she was lifted back over a ride to another.
+        this.guideTo = found && !low ? this.roomyNear(found).hers : found;
+        if (this.guideTo) this.guideFrom = Math.hypot(this.guideTo.x - px, this.guideTo.z - pz);
       }
     }
     if (!this.guideTo) return;
@@ -635,11 +636,11 @@ export class ParachuteJump {
   }
 
   /**
-   * Low enough to pick: her spot, and a spot near it for each of her line, none
-   * on another. A spot with no room round it for them — a gap under a slide —
-   * is passed over for the next nearest that has it.
+   * The nearest spot to this one with a spot near it for each of her line, none
+   * on another. One with no room round it for them — a gap under a slide — is
+   * passed over for the next nearest that has it.
    */
-  private commit(spot: { x: number; z: number }): void {
+  private roomyNear(spot: { x: number; z: number }): { hers: { x: number; z: number }; theirs: ({ x: number; z: number } | null)[] } {
     let hers = { x: spot.x, z: spot.z };
     let theirs = this.spotsRound(hers);
     const tight = [hers];
@@ -654,6 +655,12 @@ export class ParachuteJump {
       }
       tight.push(next);
     }
+    return { hers, theirs };
+  }
+
+  /** Low enough to pick: her spot, and one for each of her line. */
+  private commit(spot: { x: number; z: number }): void {
+    const { hers, theirs } = this.roomyNear(spot);
     this.spot = hers;
     this.guideTo = hers;
     const taken = [hers, ...theirs.filter((found) => found !== null)];
