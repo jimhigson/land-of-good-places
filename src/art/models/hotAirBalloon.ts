@@ -144,8 +144,8 @@ function lanternMap(): DataTexture {
   const data = new Uint8Array(steps * 4);
   for (let i = 0; i < steps; i += 1) {
     const up = i / (steps - 1);
-    const lit = Math.round(255 * (0.3 + 0.7 * Math.exp(-(((up - 0.3) / 0.3) ** 2))));
-    data.set([lit, Math.round(lit * (0.9 - 0.12 * up)), Math.round(lit * (0.72 - 0.25 * up)), 255], i * 4);
+    const lit = Math.round(255 * (0.1 + 0.9 * Math.exp(-(((up - 0.2) / 0.34) ** 2))));
+    data.set([lit, Math.round(lit * (0.86 - 0.2 * up)), Math.round(lit * (0.6 - 0.3 * up)), 255], i * 4);
   }
   const map = new DataTexture(data, 1, steps);
   map.magFilter = map.minFilter = LinearFilter;

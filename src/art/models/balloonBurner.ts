@@ -42,15 +42,15 @@ import { notToon } from '../style/notToon';
  */
 
 /** How far out and up each pole goes before it bends in, metres. */
-const SHOULDER = 2.42;
+const SHOULDER = 2.5;
 /** The frame the cans stand on: half its width, and how high it is. */
 const FRAME_HALF = 0.42;
-const FRAME_Y = 2.98;
+const FRAME_Y = 3.12;
 const POLE = 0.045;
 /** The cans: how far each is from the middle, how wide, how tall. */
 const CAN_OUT = 0.25;
 const CAN_RADIUS = 0.19;
-const CAN_HEIGHT = 0.5;
+const CAN_HEIGHT = 0.48;
 /** The mouths of the cans, where the flames start, metres above the basket's bottom. */
 export const BURNER_MOUTH_Y = FRAME_Y + CAN_HEIGHT;
 /** How far up a full blast reaches from there, metres: well inside the envelope. */
@@ -251,7 +251,7 @@ function flameMaterial(): ShaderMaterial {
       varying float up, core, facing;
       #include <fog_pars_fragment>
       void main() {
-        vec3 blue = vec3(0.10, 0.34, 1.0), gold = vec3(1.0, 0.72, 0.10), orange = vec3(1.0, 0.27, 0.03), pale = vec3(1.0, 0.95, 0.62);
+        vec3 blue = vec3(0.10, 0.34, 1.0), gold = vec3(1.0, 0.50, 0.03), orange = vec3(1.0, 0.16, 0.01), pale = vec3(1.0, 0.78, 0.16);
         float h = mix(0.0, up, smoothstep(0.0, 0.3, heat));
         vec3 colour = mix(blue, mix(gold, pale, core), smoothstep(0.05, 0.24, h));
         colour = mix(colour, mix(orange, gold, core), smoothstep(0.42, 0.92, h));

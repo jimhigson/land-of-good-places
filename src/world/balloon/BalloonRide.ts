@@ -351,7 +351,8 @@ export class BalloonRide implements GameSystem {
       standZ: z,
       selectRank: 1,
       selectableWhileRiding: true,
-      highlight: highlightObject(this.balloon.basket),
+      // Nothing to ring: she is in it.
+      highlight: highlightObject(this.eye),
       actions: () => (this.canJumpOut ? pressAction('Use parachute', () => this.jumpOut(), 'parachute') : []),
     };
   }

@@ -29,7 +29,7 @@ const BY_NIGHT = 5.2;
 const PILOT = 0.035;
 /** How brightly the envelope shows a full blast through its cloth, by day and by night. */
 const CLOTH_BY_DAY = 0.12;
-const CLOTH_BY_NIGHT = 1.05;
+const CLOTH_BY_NIGHT = 0.85;
 /** The light comes from inside the flame, this far over the mouths of the cans, metres. */
 const LIGHT_OVER_THE_MOUTH = 0.35;
 /** She hears it from this near, metres, when she is not in the basket. */
