@@ -58,7 +58,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
 
   // Tall enough to be seen. A kiosk counter top is at 1.02 m, so a keeper any
   // shorter than this is a hat floating behind a plank.
-  const torso = blob(0.35, toonMaterial(colour), [1, 1.15, 0.92], 20);
+  const torso = blob(0.35, toonMaterial(colour), [1, 1.15, 0.92]);
   torso.position.y = 0.52;
   body.add(torso);
   addOutline(torso, 0.016);
@@ -87,18 +87,18 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   body.add(head);
 
   const skullR = 0.32;
-  const skull = blob(skullR, skinMat, [1, 0.95, 0.97], 26);
+  const skull = blob(skullR, skinMat, [1, 0.95, 0.97]);
   head.add(skull);
   addOutline(skull, 0.016);
 
   // One asymmetric tuft, so the head is not a perfect circle in silhouette.
-  const tuft = blob(0.13, toonMaterial(hair), [1.5, 0.72, 1], 14);
+  const tuft = blob(0.13, toonMaterial(hair), [1.5, 0.72, 1]);
   tuft.position.set(0.05, 0.29, -0.03);
   tuft.rotation.z = -0.3;
   head.add(tuft);
 
   const cap = solid(
-    new Mesh(new CylinderGeometry(0.2, 0.22, 0.11, 16), toonMaterial(ART.cream)),
+    new Mesh(new CylinderGeometry(0.2, 0.22, 0.11, 10), toonMaterial(ART.cream)),
   );
   cap.position.set(-0.02, 0.3, 0.02);
   cap.rotation.z = 0.12;

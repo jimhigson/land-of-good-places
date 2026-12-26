@@ -98,7 +98,7 @@ function buildHairFlower(colour: FlowerColour): Group {
   stem.position.y = -0.045;
   root.add(stem);
 
-  const head = solid(new Mesh(new SphereGeometry(0.078, 12, 9), toonMaterial(FLOWER_HEX[colour])));
+  const head = solid(new Mesh(new SphereGeometry(0.078, 10, 5), toonMaterial(FLOWER_HEX[colour])));
   head.scale.set(1, 0.55, 1);
   head.position.y = 0.018;
   root.add(head);

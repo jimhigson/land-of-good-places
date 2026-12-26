@@ -107,7 +107,7 @@ export function createTvRemote(): TvRemoteHandle {
   const textures: CanvasTexture[] = [];
   const hitMaterial = notToon('unseen', new MeshBasicMaterial({ visible: false }));
 
-  const body = new Mesh(new RoundedBoxGeometry(TV_REMOTE_WIDTH, TV_REMOTE_THICK, TV_REMOTE_LENGTH, 4, 0.022), toonMaterial(PALETTE.remoteBlack));
+  const body = new Mesh(new RoundedBoxGeometry(TV_REMOTE_WIDTH, TV_REMOTE_THICK, TV_REMOTE_LENGTH, 1, 0.022), toonMaterial(PALETTE.remoteBlack));
   body.position.y = -TV_REMOTE_THICK / 2;
   addOutline(body, 0.007);
   root.add(body);
@@ -130,7 +130,7 @@ export function createTvRemote(): TvRemoteHandle {
     } else {
       // A box's groups run +X, −X, +Y, −Y, +Z, −Z: the picture goes on +Y, its top.
       const faces: Material[] = [side, side, top, side, side, side];
-      mesh = new Mesh(new RoundedBoxGeometry(KEY, KEY_HEIGHT, KEY, 3, 0.012), faces);
+      mesh = new Mesh(new RoundedBoxGeometry(KEY, KEY_HEIGHT, KEY, 1, 0.012), faces);
     }
     const restY = TV_REMOTE_KEY_PROUD - KEY_HEIGHT / 2;
     mesh.position.set(0, restY, centre);

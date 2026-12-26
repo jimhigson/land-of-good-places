@@ -13,6 +13,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { roundFrom, withLevels } from '../core/detail';
 import { PALETTE } from '../core/palette';
 import { Rng, TAU } from '../core/mathUtils';
 import { toonMaterial } from '../art/style/materials';
@@ -81,9 +82,19 @@ export interface InstanceItem {
  *   check in the invariant above meaningful. Rebuild it per caller and the
  *   guard has nothing left to compare.
  */
+/**
+ * A leafy ball with a level of detail for each icosahedron subdivision in
+ * `details`, finest first: 180, 80 and 20 triangles for 2, 1 and 0. A
+ * subdivision is as round as about `5 × (detail + 1)` sides.
+ */
+export function icosahedronLevels(make: (detail: number) => BufferGeometry, details: readonly number[]): BufferGeometry {
+  const [full, ...cheaper] = details;
+  return withLevels(make(full!), cheaper.map((detail) => ({ shape: make(detail), below: roundFrom(5 * (detail + 1)) })));
+}
+
 export const FOLIAGE_GEOMETRY = {
   trunk: new CylinderGeometry(0.19, 0.3, 1, 8),
-  round: new IcosahedronGeometry(1, 2),
+  round: icosahedronLevels((detail) => new IcosahedronGeometry(1, detail), [2, 1, 0]),
   cone: new ConeGeometry(1, 1, 10),
 };
 

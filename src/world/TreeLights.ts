@@ -7,12 +7,12 @@ import {
   Mesh,
   type MeshToonMaterial,
   Quaternion,
-  SphereGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
+import { bulb } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { BulbGlow } from './bulbGlow';
 import { clamp01, lerp, Rng } from '../core/mathUtils';
@@ -174,11 +174,10 @@ const TIE_HEIGHT = 0.62;
 const WIRE_RADIUS = 0.025;
 
 /**
- * Faces around the wire. Five, for the same reason the balloon string uses
- * five: at this thickness a pentagon reads as round, and a hexagon would just
- * be more vertices to say the same thing.
+ * Faces around the wire. Four: it is a wire five centimetres thick, and nothing
+ * nearer to her than a tree's top.
  */
-const WIRE_SIDES = 5;
+const WIRE_SIDES = 4;
 
 /** Roughly one bulb every this many metres. */
 const METRES_PER_BULB = 1.15;
@@ -354,7 +353,7 @@ export class TreeLights implements GameSystem {
     }
     this.bulbs = new TiledInstances({
       name: 'tree-light-bulbs',
-      geometry: new SphereGeometry(0.135, 8, 6),
+      geometry: bulb(0.135),
       material: this.bulbMaterial,
       matrices: bulbMatrices,
       colors: bulbColours,

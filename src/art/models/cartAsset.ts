@@ -1,4 +1,5 @@
 import { modelBytes } from '../../core/modelFile';
+import { farLevels } from '../../core/detail';
 import { Mesh, type BufferGeometry, type Material } from 'three';
 import cartUrl from '../assets/cart.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
@@ -28,7 +29,9 @@ import type { CartPart } from '../../world/railRace/cart';
  * `markShared` so `disposeTree` leaves them alone when any one cart is torn
  * down.
  */
-const parts: Map<string, GlbPart> = readGlbParts(modelBytes(cartUrl));
+const parts: Map<string, GlbPart> = new Map(
+  [...readGlbParts(modelBytes(cartUrl))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
+);
 
 for (const part of parts.values()) markShared(part.geometry);
 

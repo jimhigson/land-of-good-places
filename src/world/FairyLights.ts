@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   CatmullRomCurve3,
   Color,
   CylinderGeometry,
@@ -7,11 +8,11 @@ import {
   Mesh,
   type MeshToonMaterial,
   Quaternion,
-  SphereGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../core/palette';
+import { bulb, sphere } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { BulbGlow } from './bulbGlow';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
@@ -210,7 +211,7 @@ export function fairySpan(from: Vector3, to: Vector3): { cable: Vector3[]; bulbs
 export const CABLE_RADIUS = 0.025;
 
 /** Faces around the cable. See `TreeLights.WIRE_SIDES`. */
-const CABLE_SIDES = 5;
+const CABLE_SIDES = 4;
 
 export class FairyLights implements GameSystem {
   readonly name = 'fairyLights';
@@ -227,7 +228,7 @@ export class FairyLights implements GameSystem {
    */
   readonly bulbs: TiledInstances;
   private readonly glow: BulbGlow;
-  private readonly bulbGeometry: SphereGeometry;
+  private readonly bulbGeometry: BufferGeometry;
   private readonly bulbMaterial: MeshToonMaterial;
   private readonly bulbColours: Color[] = [];
   private readonly bulbBase: Color[] = [];
@@ -284,8 +285,8 @@ export class FairyLights implements GameSystem {
     // it (knob radius 0.22 against a 0.12 rise), and the bottom is at ground
     // level. ART_DIRECTION.md section 7 says to delete the hidden face rather
     // than hold surfaces apart, and that is exactly what this is.
-    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 8, 1, true);
-    const knobGeometry = new SphereGeometry(KNOB_RADIUS, 10, 8);
+    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 6, 1, true);
+    const knobGeometry = sphere(KNOB_RADIUS, { sides: 8, rings: 4 });
     const knobMaterial = toonMaterial(PALETTE.stonePink);
 
     const bulbColours = [
@@ -374,7 +375,7 @@ export class FairyLights implements GameSystem {
 
         const geometry = new TubeGeometry(
           new CatmullRomCurve3(points),
-          points.length,
+          Math.ceil(points.length / 2),
           CABLE_RADIUS,
           CABLE_SIDES,
           false,
@@ -395,7 +396,7 @@ export class FairyLights implements GameSystem {
     // daylight; solid beads that simply brighten after dark read far better,
     // and per-instance colour does all the work.
     this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
-    this.bulbGeometry = new SphereGeometry(0.145, 8, 6);
+    this.bulbGeometry = bulb(0.145);
 
     const quaternion = new Quaternion();
     // A bulb is a sphere stretched 1.25 along its own long axis, so that axis
