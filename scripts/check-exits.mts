@@ -795,9 +795,12 @@ function watchSteppingOff(dt: number): void {
   // putting her down — the very thing asked about — not this check.
   const leftNow = wasSeated && !seated;
   const jumped = leftNow ? 0 : Math.hypot(her.x - herLast.x, her.z - herLast.z);
+  const aboard = herLast.clone();
   herLast.copy(her);
   if (leftNow) steppingOff = { what: player.rideHolder?.holding ?? boarding?.holder.holding ?? 'a ride just left', left: STEP_OFF_SECONDS, far: 0, high: -Infinity, moved: false, watched: STEP_OFF_SECONDS };
-  if (leftNow) herWay.length = 0;
+  // Her way begins where she sat: the ride puts her down outside its door while
+  // her companion is still in the car beside where she was.
+  if (leftNow) herWay.splice(0, herWay.length, aboard);
   wasSeated = seated;
   if (!steppingOff) return;
   // This check moving her on (a walk-away, Next day, the next exit) ends the
