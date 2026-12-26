@@ -89,11 +89,6 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   ink: {
     'core/inkPass.ts': 3,
     'art/models/clawMachineAssets.ts': 2,
-    'art/models/glasses.ts': 1,
-    'art/models/petClothesKit.ts': 1,
-    'art/models/reptilePlantsAssets.ts': 1,
-    'art/models/santaHat.ts': 1,
-    'art/models/spookyGhosts.ts': 1,
     'art/style/bake.ts': 1,
     'art/style/materials.ts': 1,
     'ui/dexCubby.ts': 1,
