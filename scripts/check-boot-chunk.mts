@@ -196,6 +196,7 @@ const LAZY_MODELS = [
   'ferrisKiosk.glb',
   'glasses.glb',
   'hotelInside.glb',
+  'keebDinner.glb',
   'keebHouse.glb',
   'keebKerb.glb',
   'keebKerbLow.glb',

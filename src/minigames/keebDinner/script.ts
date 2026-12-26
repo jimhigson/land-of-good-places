@@ -34,13 +34,17 @@ export const AT = {
   cloth: 18.6,
   full: 20,
   burp: 21.2,
-  plate: 22.6,
-  oops: 25.2,
-  hidden: 27.4,
-  snap: 29.4,
-  share: 30,
-  munch: 31.2,
-  end: 34,
+  plate: 22.4,
+  oops: 24.3,
+  hidden: 26.5,
+  snap: 28.4,
+  share: 29,
+  /** Her half is in her hands: she has a look at it, lifts it, and bites. */
+  caught: 30.3,
+  lift: 31.3,
+  munch: 32,
+  cheer: 33.5,
+  end: 35,
 } as const;
 
 export interface Line {
@@ -58,7 +62,7 @@ export const LINES: readonly Line[] = [
   { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!' },
   { from: AT.oops, to: AT.hidden - 0.1, says: 'Oh no! I ate it all.' },
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
-  { from: AT.share + 0.1, to: AT.end - 0.6, says: 'Half for you!' },
+  { from: AT.share, to: AT.caught, says: 'Half for you!' },
 ];
 
 export interface Flight {
@@ -68,17 +72,17 @@ export interface Flight {
 
 /**
  * When each dish leaves the table and is swallowed: one small taste, and then
- * all the rest in one breath, faster and faster. In the order they go: round the
- * table, the middle, and hers last.
+ * all the rest in one breath, faster and faster. In the order they go: from the
+ * smallest to the biggest, and hers last.
  */
 export function flights(count: number): readonly Flight[] {
   const rest = count - 1;
   const breath = AT.cloth - AT.breathe - 0.5;
   return Array.from({ length: count }, (_, k): Flight => {
-    if (k === 0) return { from: AT.taste, to: AT.taste + 0.7 };
+    if (k === 0) return { from: AT.taste, to: AT.taste + 0.9 };
     const u = (k - 1) / rest;
     const from = AT.breathe + 0.5 + breath * (1 - (1 - u) * (1 - u));
-    return { from, to: from + 0.85 - 0.45 * u };
+    return { from, to: from + 0.95 - 0.35 * u };
   });
 }
 
@@ -91,4 +95,24 @@ export function through({ from, to }: Flight, at: number): number {
 /** 0 to 1 and back: up over `rise` from `from`, down over `fall` to `to`. */
 export function swell(at: number, from: number, to: number, rise = 0.3, fall = rise): number {
   return Math.max(0, Math.min(1, (at - from) / rise, (to - at) / fall));
+}
+
+/** The part of a flight that brings it in front of the mouth; the rest goes straight in. */
+export const LINED_UP = 0.62;
+
+/** How wide the mouth is for the `k`th of `count` to go in, 0 to 1: wider for each. */
+export function mouthFor(k: number, count: number): number {
+  return 0.72 + 0.28 * (k / (count - 1));
+}
+
+/** How wide his mouth is open: wide for each as it goes in, less between, and wider and wider. */
+export function mouthOpen(at: number, going: readonly Flight[]): number {
+  let open = 0;
+  const wide = (flight: Flight, size: number): void => {
+    const passing = flight.from + (flight.to - flight.from) * LINED_UP;
+    open = Math.max(open, size * swell(at, passing - 0.24, flight.to + 0.08, 0.2, 0.1), size * 0.55 * swell(at, flight.from - 0.2, flight.to + 0.3, 0.2));
+  };
+  going.forEach((flight, k) => wide(flight, mouthFor(k, going.length)));
+  wide(CLOTH_FLIGHT, 1);
+  return Math.max(open, 0.55 * swell(at, AT.burp, AT.burp + 0.55, 0.08, 0.2));
 }

@@ -43,9 +43,12 @@ shelf_yellow = jar(0.04, 0.17, 0.48)
 rug_pink = disc(2.75, 0, 0.03, 32)
 rug_cream = disc(2.45, 0.02, 0.045, 32)
 
-lamp_stem = cyl(0.03, 6.3, segs=6, z0=0.3)
-lamp_orange = revolve([(0, 0.36), (0.1, 0.36), (0.47, 0.04), (0.52, 0.04), (0.14, 0.42), (0, 0.42)], segs=16)
-lamp_glow = sphere(0.17, segs=10, rings=6) | move(0, 0, 0.12)
+# Its middle is where it hangs from the beam, so it swings from there.
+lamp_stem = cyl(0.03, 1, segs=6, z0=-1)
+lamp_orange = revolve([(0, 0.36), (0.1, 0.36), (0.47, 0.04), (0.52, 0.04), (0.14, 0.42), (0, 0.42)], segs=16) | move(0, 0, -1.35)
+lamp_glow = sphere(0.17, segs=10, rings=6) | move(0, 0, 0.12) | move(0, 0, -1.35)
+# Two boxes: a lone box would share the shelf's shape, and be drawn in its place.
+beam_wood = union([box(10.4, 0.3, 0.34, at=(0, 0, 0.17)), box(0.4, 0.4, 0.44, at=(0, 0, 0.17))])
 
 # ---- to eat: each on its own dish
 def dish(r) = revolve([(0, 0), (r * 0.6, 0), (r, 0.06), (r, 0.085), (r * 0.62, 0.035), (0, 0.035)], segs=16)
