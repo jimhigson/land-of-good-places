@@ -14,3 +14,7 @@ Branch `feat/balloon-burner`, off `feat/fairy-glow` (PR 1121). Try it at `/ballo
 - The jump (`ParachuteJump.ts`): hop onto the rim (held to the basket), leap, free fall with drag, chute at `CLEAR_OF_THE_BALLOON`, or sooner when only `heightToSlow` + `ROOM_TO_LAND` is left over what is under her.
 - Found and fixed on the way: `_frame.position` was never set, so she leant as at the park's middle; her height was read from the ground beside her.
 - `check:parachute` section 3ab: 100 jumps out of a flown balloon, with a control.
+
+## Third PR: `fix/balloon-landing-and-views` (#1175, after #1165)
+- `roomyNear`: a spot with room for her pets is picked while she is high, not at 3 m.
+- `LEANS` 4 in `views.ts`: it is how far SHORT of the balloon's cloth a sweep stops, so larger is more lenient.

@@ -92,6 +92,8 @@ export interface ShaderWarmupOptions {
   readonly variants?: readonly WarmVariant[];
   /** The shadow pass's depth programs, for every caster in the scene, seen or not. */
   readonly shadows?: boolean;
+  /** Casters of `shadows` that may not be in the scene yet, but will be drawn into the shadow map. */
+  readonly casters?: readonly Object3D[];
   /**
    * Not `ready` until the GPU says every program it made is linked, each has
    * had its first use, and every texture its materials sample is uploaded —
@@ -383,7 +385,7 @@ export class ShaderWarmup {
       this.jobs.push(() => {
         // Every caster in one walk — no GL calls, so cheap — then their depth
         // programs a slice at a time, like the materials'.
-        const proxies = depthProxies(this.scene, this.camera, this.renderer.shadowMap.type === VSMShadowMap);
+        const proxies = depthProxies(this.scene, this.camera, this.renderer.shadowMap.type === VSMShadowMap, this.options.casters);
         for (let i = 0; i < proxies.length; i += MAX_MESHES_PER_SLICE) {
           const chunk = proxies.slice(i, i + MAX_MESHES_PER_SLICE);
           this.jobs.push(() => this.underEachLighting(() => this.compileDepth(chunk)));
@@ -573,7 +575,7 @@ export class ShaderWarmup {
  * programs made here stop matching and `check:served-no-midwalk-links` goes
  * red on the first depth program made in play.
  */
-function depthProxies(scene: Object3D, camera: Camera, vsm: boolean): Object3D[] {
+function depthProxies(scene: Object3D, camera: Camera, vsm: boolean, casters: readonly Object3D[] = []): Object3D[] {
   const proxies: Object3D[] = [];
   const add = (object: Object3D, material: Material): void => {
     const custom = (object as Mesh).customDepthMaterial;
@@ -625,6 +627,7 @@ function depthProxies(scene: Object3D, camera: Camera, vsm: boolean): Object3D[]
     for (const child of object.children) visit(child);
   };
   visit(scene);
+  for (const caster of casters) if (caster.parent === null) visit(caster);
   return proxies;
 }
 

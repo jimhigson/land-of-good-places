@@ -600,8 +600,48 @@ export const LIBRARY_DEN_DOORWAY_STAND: StandSpot = { what: "inside the secret d
  */
 export const LIBRARY_DRAGON_STAND: StandSpot = { what: 'beside the baby dragon', x: -20.6, z: -6.3, facing: 270, den: true };
 
-/** The baby dragon's nest of books (#719): in the den's far corner, facing the doorway and the camera. */
-export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.6, z: -6.3, facing: 45 };
+/**
+ * The baby dragon's nest of books (#719): in the den's far corner, facing the
+ * doorway and the camera, a child's width clear of the long book, so a jump
+ * over the dragon never leaves her stuck behind it.
+ */
+export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.4, z: -6.65, facing: 45 };
+
+/** The dragon's long book on its stand (Jim, 26 Dec 2026): under the den's west lantern, its front to the south. */
+export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -22.98, z: -4.34, facing: 0 };
+
+/**
+ * In front of the long book, reading it: due south of it, so on the screen she
+ * stands to its left with the dragon to its right, and hides neither.
+ */
+export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -22.98, z: -2.904, facing: 180, den: true };
+
+/**
+ * Where the reading light shines from while she is in the den: out from the
+ * west lantern, over the space between her, the book and the dragon
+ * (`LibraryLighting.lightDen`).
+ */
+export const LIBRARY_DEN_READING_LIGHT: LocalPoint & { readonly y: number } = { x: -21.9, y: 2.9, z: -3.6 };
+
+/**
+ * Where the small thing from each chapter of the long book stands once she has
+ * finished it (`DragonsBook.ts`), in the book's order: along the den's north
+ * wall past the nest, then round the book. Every one is lower than a step, and
+ * none is behind the reading room's cases as the camera looks.
+ */
+export const LIBRARY_STORY_THINGS: readonly (LocalPoint & { readonly facing: number })[] = [
+  { x: -20.92, z: -7.45, facing: 20 },
+  { x: -20.45, z: -7.5, facing: 40 },
+  { x: -19.95, z: -7.4, facing: 0 },
+  { x: -21.37, z: -7.4, facing: 30 },
+  { x: -21.3, z: -6.9, facing: 60 },
+  { x: -22.05, z: -4.15, facing: 45 },
+  { x: -23.55, z: -2.3, facing: 60 },
+  { x: -22.35, z: -2.35, facing: 40 },
+  { x: -20.75, z: -7.05, facing: 25 },
+  { x: -19.55, z: -7.1, facing: 45 },
+  { x: -19.2, z: -6.55, facing: 20 },
+];
 
 /**
  * The secret shelf's pull book (#719): the second shelf up — inside her
@@ -613,7 +653,7 @@ export const LIBRARY_SECRET_BOOK: { readonly shelf: number; readonly along: numb
 // Typed spots, so they are held to the den's one owner as the module loads:
 // a stand or the nest moved outside the walls is a build failure, not a
 // child standing in the reading room's wall.
-for (const spot of [LIBRARY_DEN_DOORWAY_STAND, LIBRARY_DRAGON_STAND, { what: "the dragon's nest", ...LIBRARY_DRAGON_NEST }]) {
+for (const spot of [LIBRARY_DEN_DOORWAY_STAND, LIBRARY_DRAGON_STAND, LIBRARY_DRAGONS_BOOK_STAND, { what: 'the long book', ...LIBRARY_DRAGONS_BOOK }, { what: "the dragon's nest", ...LIBRARY_DRAGON_NEST }]) {
   if (!libraryDenContains(spot.x, spot.z)) throw new Error(`library layout: ${spot.what} at (${spot.x}, ${spot.z}) is not inside the secret den (libraryDenContains)`);
 }
 
@@ -936,6 +976,7 @@ export function libraryStandSpots(): StandSpot[] {
     LIBRARY_SECRET_STAND,
     LIBRARY_DEN_DOORWAY_STAND,
     LIBRARY_DRAGON_STAND,
+    LIBRARY_DRAGONS_BOOK_STAND,
     LIBRARY_CAT_STAND,
     { what: 'before the window seat', x: LIBRARY_OLDER_WINDOW_X, z: LIBRARY_OLDER_INNER.north + 1.9, facing: 180 },
   ];

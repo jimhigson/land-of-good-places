@@ -24,4 +24,5 @@ export const TRIANGLE_DEBTS: Readonly<Record<string, { triangles: number; why: s
   "hat.puff:fit > hat.puff:mount > hoodShell": { triangles: 2548, why: "A hood is two skins and a hem that must stay one curve round her face." },
   "hat.ripikaHat > hat.ripikaHat:fit > hoodShell": { triangles: 1968, why: "A hood is two skins and a hem that must stay one curve round her face." },
   "hotAirBalloon > prop.parachute > parachute:canopy": { triangles: 360, why: "One, in the balloon's basket." },
+  "the-planetarium-inside > planetarium-dome": { triangles: 1104, why: "Not a ball but the room's own roof, 17 m across: its edge stands against the sky and must read as round." },
 };

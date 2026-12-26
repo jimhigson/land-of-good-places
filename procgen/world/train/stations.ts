@@ -1,11 +1,11 @@
 import { type TrainRoute } from '../../../src/world/train/route';
 import { type Vec2 } from '../../../src/world/rail/segments';
 import { Vector3 } from 'three';
-import { STATION_SEARCH_STEP, STATION_SEARCH_WINDOW, chosenCrossingCorridor, stationCrossingConflict } from '../../../src/world/train/crossingKeepOut';
+import { chosenCrossingCorridor, stationCrossingConflict } from '../../../src/world/train/crossingKeepOut';
 import { clearOfPlots } from '../../../src/world/parkLayout';
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { terrainHeight } from '../../../src/world/terrain';
-import { PLATFORM_LENGTH, STATION_GAP } from '../../../src/world/train/clearance';
+import { stationSpread } from '../../../src/world/train/clearance';
 import { STATION_SEEDS, STATION_SEED_RADIUS } from '../../../src/world/train/stationSeeds';
 import { stationStand, type PlannedStation } from '../../../src/world/train/plan';
 import { registerPlanCache } from '../../../src/boot/planCaches';
@@ -18,164 +18,77 @@ registerPlanCache(() => {
   cruiserLowZs = null;
 });
 /**
- * **Where the railway's stations stand** — each slid along the loop until its
- * platform is clear. Moved verbatim from `src/world/train/plan.ts`; the game
- * reads the stations from the park file. Build-time only.
+ * **Where the railway's stations stand.** The game reads the stations from the
+ * park file; this is build-time only.
  */
 
-/**
- * Every admissible stand within `STATION_SEARCH_WINDOW` of `target`, best
- * first. A stand inside an already-placed station's fence window is not
- * admissible at all; everything else is scored (below) and ranked, so
- * {@link planStations} can take the best and backtrack to the next.
- */
-function rankedStationDistances(
-  route: TrainRoute,
-  target: number,
-  placed: readonly Vec2[],
-): number[] {
+/** How finely the loop is searched for a stand, metres. */
+const STATION_SEARCH_STEP = 2;
+
+/** Somewhere along the loop a platform could stand. */
+interface Stand {
+  readonly distance: number;
+  readonly x: number;
+  readonly z: number;
+  /** Clear of the plots and of the loop's own chosen crossing. */
+  readonly clear: boolean;
+  /** Clear of the crossing, whatever else is wrong with it. */
+  readonly sparesTheCrossing: boolean;
+  /** How poor a place it is, lowest best, before any station's own bearing is asked. */
+  readonly score: number;
+}
+
+/** Every stand round the whole loop, scored. */
+function standsRoundTheLoop(route: TrainRoute): readonly Stand[] {
   const tangent = new Vector3();
   const centre = new Vector3();
-
-  // **The loop's own chosen crossing** (issue #427) — the ground a station may
-  // not stand on, in either of the two senses `crossingKeepOut.ts` owns. Built
-  // once here and asked per candidate below; the module's header says why the
-  // rule lives there rather than being written out at each of its two callers.
+  // The loop was grown from a crossing where a bridge provably fits (#427), and
+  // a station on it takes the bridge away: `crossingKeepOut.ts` owns the test.
   const crossingWindow: Vec2 = { x: 0, z: 0 };
   const corridor = chosenCrossingCorridor(
     route.flatPointAt(0, { x: 0, z: 0 }),
     route.tangentAt(0, new Vector3()),
   );
-  const crossingConflictAt = (distance: number) =>
-    stationCrossingConflict(distance, route.length, corridor, (d) =>
-      route.flatPointAt(d, crossingWindow),
-    );
-
-  // Scored, not first-fit (issue #241). With the plots unpinned and the loop
-  // hugging a spline rim, the stretch nearest a seed bearing can be one
-  // where the track plunges RADIALLY between a dip and the rim — and a
-  // platform parallel to a radial run walls off its own approach: the spur
-  // has to run the fence line for its whole length, and Bluebell Halt's
-  // waypoints stranded in the pocket that made. So every candidate along a
-  // generous window is scored, and the score prefers exactly what Decision 4
-  // asked of stations in the first place:
-  //  - a TANGENTIAL stretch (platform across the park's view, approach open),
-  //  - an inward dip rather than the far rim (short spur, near the paths),
-  //  - open ground on the park side where the spur will actually arrive,
-  //  - and, mildly, nearness to the seed's bearing.
-  const ranked: { distance: number; score: number }[] = [];
-  for (
-    let offset = -STATION_SEARCH_WINDOW;
-    offset <= STATION_SEARCH_WINDOW;
-    offset += STATION_SEARCH_STEP
-  ) {
-    const distance = target + offset;
+  const stands: Stand[] = [];
+  for (let distance = 0; distance < route.length; distance += STATION_SEARCH_STEP) {
     const { standX, standZ } = stationStand(route, distance);
     route.tangentAt(distance, tangent);
     route.pointAt(distance, centre);
 
-    let blocked = false;
-    for (const along of [-2.6, 0, 2.6]) {
-      if (!clearOfPlots(standX + tangent.x * along, standZ + tangent.z * along, 1.7)) {
-        blocked = true;
-        break;
-      }
-    }
+    const blocked = [-2.6, 0, 2.6].some(
+      (along) => !clearOfPlots(standX + tangent.x * along, standZ + tangent.z * along, 1.7),
+    );
+    // Where a track runs straight at the middle of the park, a platform beside
+    // it walls off its own approach; along the rim it stands open to the park.
     const radius = Math.hypot(centre.x, centre.z) || 1;
     const radialDot = Math.abs((tangent.x * centre.x + tangent.z * centre.z) / radius);
     const off = Math.hypot(standX - centre.x, standZ - centre.z) || 1;
     const parkX = (standX - centre.x) / off;
     const parkZ = (standZ - centre.z) / off;
-    let approachBlocked = false;
-    for (const reach of [4, 7]) {
-      if (!clearOfPlots(standX + parkX * reach, standZ + parkZ * reach, 2)) {
-        approachBlocked = true;
-        break;
-      }
-    }
-
-    // Not under the Sky Cruiser's station flat or ramps either: the cruiser
-    // solves before the train, its low corridor is real geometry, and a
-    // platform under a 1-to-5 m coaster rail collides in plain sight
-    // (seed 11 built exactly that before this term existed).
+    const approachBlocked = [4, 7].some((reach) => !clearOfPlots(standX + parkX * reach, standZ + parkZ * reach, 2));
+    // Not under the Sky Cruiser's low run: real track over a platform (seed 11).
     const cruiserLow = nearCruiserLowCorridor(standX, standZ, 8);
-
-    // **Never on the loop's own chosen crossing** (issue #427), in either
-    // sense: not within `CROSSING_STATION_CLEARANCE` of it *along the loop*,
-    // and not within `CROSSING_STATION_STRUCTURE_CLEARANCE` of the corridor its
-    // deck and ramps occupy *in space*. The loop winds, so those are two rules
-    // and not one seen twice — a station a hundred metres away around the
-    // circuit can still stand a few metres from the crossing.
-    //
-    // The loop was grown from a pose where a bridge provably fits, and
-    // `crossingPlanSolve.ts` refuses to plan a crossing near a station either
-    // way, so a station placed here silently destroys the one thing the whole
-    // loop was grown to guarantee. Measured before these terms existed, seed 2:
-    // a station at d = -2.0 m, on the crossing, and a park with **no bridge at
-    // all**. Weighted above every other term put together, because a park with
-    // no bridge is invalid (Jim's ruling on #414) while a station a few metres
-    // off its ideal spot is merely not ideal — and `crossingKeepOut.ts`'s
-    // `crossingSurvivesStationAt` relies on that ordering holding.
-    const conflict = crossingConflictAt(distance);
-
-    // **Not on top of a station that is already there** (#472).
-    //
-    // Every station used to be planned in ignorance of the others — two
-    // independent searches, each sliding up to `STATION_SEARCH_WINDOW` along
-    // the loop from its own bearing. The two bearings are opposite, so that
-    // looks safe and mostly is; on seeds 3 and 23 it was not. Both searches
-    // converged on the same stretch and the park was built with **Sunny Side
-    // and Bluebell Halt inside each other** — two platforms, two canopies and
-    // two benches interpenetrating, 18 m² of deck and 9 m² of roof in one
-    // plane. The coplanar sweep is what found it; a child would have seen a
-    // single smeared station.
-    //
-    // CLAUDE.md's standing rule for every generator here: backtrack against
-    // the world as it stands, not against the two or three things this
-    // generator happens to know by name. So the stations are planned in turn
-    // and each one is scored against the stands already chosen.
-    //
-    // Proportional rather than a step, so a loop that genuinely cannot spread
-    // them still returns its least-bad answer instead of a coin toss between
-    // two equally-forbidden candidates.
-    // **A hard refusal, not a price** (seed 428: Sunny Side and Bluebell Halt
-    // 19.9 m apart against the 20.2 m two platforms need). Crowding used to be
-    // a proportional penalty, `crowding * 3000`; 0.3 m short cost about 44,
-    // less than a blocked approach (120) or the cruiser's low run (400), so a
-    // crowded stand simply won. A stand inside another station's fence window
-    // is not a worse station, it is half of one — so it is not a candidate,
-    // and when a station has none left `planStations` backtracks.
-    if (placed.some((other) => Math.hypot(standX - other.x, standZ - other.z) < STATION_SEPARATION)) {
-      continue;
-    }
-
-    const score =
-      (conflict.alongLoop ? 5000 : 0) +
-      (conflict.inSpace ? 5000 : 0) +
-      // Below the crossing terms, and deliberately: a park with no bridge is
-      // invalid (Jim's ruling on #414) while two stations closer together than
-      // we would like is merely bad. Above `blocked`, because a platform inside
-      // another platform is worse than a platform near a booth.
-      (blocked ? 1000 : 0) +
-      (approachBlocked ? 120 : 0) +
-      (cruiserLow ? 400 : 0) +
-      radialDot * 30 +
-      radius * 0.35 +
-      Math.abs(offset) * 0.2;
-    ranked.push({ distance, score });
+    const conflict = stationCrossingConflict(distance, route.length, corridor, (d) =>
+      route.flatPointAt(d, crossingWindow),
+    );
+    const sparesTheCrossing = !conflict.alongLoop && !conflict.inSpace;
+    stands.push({
+      distance,
+      x: standX,
+      z: standZ,
+      clear: sparesTheCrossing && !blocked,
+      sparesTheCrossing,
+      score: (approachBlocked ? 120 : 0) + (cruiserLow ? 400 : 0) + radialDot * 30 + radius * 0.35,
+    });
   }
-  // Stable, so equal scores keep window order — the first-minimum the old
-  // single-best loop returned is exactly `ranked[0]`.
-  ranked.sort((a, b) => a.score - b.score);
-  return ranked.map((entry) => entry.distance);
+  return stands;
 }
-
 
 /**
  * The Sky Cruiser's low-flying sample points, walked once and kept.
  *
- * {@link rankedStationDistances} asks {@link nearCruiserLowCorridor} for every
- * candidate offset of every station — 122 calls a solve — and each call used
+ * {@link standsRoundTheLoop} asks {@link nearCruiserLowCorridor} for every
+ * stand round the loop, and each call used
  * to re-walk the whole cruiser curve through `pointAt` (an arc-length lookup
  * per sample). The walk depends only on the cruiser's solved route, so it is
  * the same walk every time: same `d` sequence, same height test, same points
@@ -212,53 +125,86 @@ function nearCruiserLowCorridor(x: number, z: number, reach: number): boolean {
 }
 
 
+/** A stand for each station, and how well they are spread: 1 or more keeps the minimum. */
+interface Arrangement {
+  readonly stands: readonly Stand[];
+  readonly spread: number;
+}
+
 /**
- * **How far apart two station stands must be before neither is crowding the
- * other**, in metres.
+ * **One stand for every station, chosen together**: the best places that keep
+ * the stations the minimum apart (`clearance.ts`'s {@link stationSpread}), or
+ * where no places do, the ones furthest apart.
  *
- * Taken from the game rather than chosen: `fence.ts` opens the lineside fence
- * for `STATION_GAP` either side of a station, so two stations closer together
- * than two of those windows plus a platform's own length are sharing one
- * opening — which is the point past which they have stopped being two stations.
+ * Together, over the whole loop, because each station on its own bearing is
+ * not enough: a loop that does not go round the middle of the park has one
+ * stretch nearest to both bearings, and both stations went there (park 5: 19 m
+ * apart on a loop of 235 m; Jim, 26 December 2026).
  */
-const STATION_SEPARATION = PLATFORM_LENGTH + STATION_GAP * 2;
-
-
-export function planStations(route: TrainRoute): readonly PlannedStation[] {
-  // Sequential, not `map`: each station is scored against the stands already
-  // chosen, which is what stops two of them landing in the same place. See the
-  // hard refusal in `rankedStationDistances`.
-  //
-  // **Backtracking, CLAUDE.md's standing rule.** Each station takes its best
-  // admissible stand; if a later station then has none (every stand in its
-  // window is inside an earlier station's fence window), the earlier one moves
-  // to its next-best stand and the later one is asked again. A park whose
-  // stations fit first time is untouched — its choices are each `ranked[0]`.
+function arrange(route: TrainRoute, stands: readonly Stand[]): Arrangement | null {
   const targets = STATION_SEEDS.map((seed) =>
     route.distanceNear(seed.bearingX * STATION_SEED_RADIUS, seed.bearingZ * STATION_SEED_RADIUS),
   );
-  const chosen: number[] = [];
-  const place = (index: number, placed: readonly Vec2[]): boolean => {
-    if (index === targets.length) return true;
-    for (const distance of rankedStationDistances(route, targets[index] as number, placed)) {
-      const { standX, standZ } = stationStand(route, distance);
-      chosen[index] = distance;
-      if (place(index + 1, [...placed, { x: standX, z: standZ }])) return true;
+  let best: readonly Stand[] | null = null;
+  let bestSpread = 0;
+  let bestScore = Infinity;
+  const chosen: Stand[] = [];
+  const place = (index: number, spread: number, score: number): void => {
+    // Past the minimum, further apart is no better: then the places decide.
+    const kept = Math.min(1, spread);
+    if (kept < bestSpread || (kept === bestSpread && score >= bestScore)) return;
+    if (index === targets.length) {
+      best = [...chosen];
+      bestSpread = kept;
+      bestScore = score;
+      return;
     }
-    return false;
+    for (const stand of stands) {
+      let here = spread;
+      for (const other of chosen) here = Math.min(here, stationSpread(stand, other, route.length, targets.length));
+      if (here <= 0) continue;
+      chosen.push(stand);
+      const off = route.forwardGap(targets[index] as number, stand.distance);
+      place(index + 1, here, score + stand.score + Math.min(off, route.length - off) * 0.2);
+      chosen.pop();
+    }
   };
-  if (!place(0, [])) {
-    // No arrangement in any station's window keeps them apart. Say so — the
-    // invariant `stationsDoNotCrowdEachOther` will then fail the park — and
-    // fall back to each station's own target rather than inventing a stand.
+  place(0, Infinity, 0);
+  return best && { stands: best, spread: bestSpread };
+}
+
+/**
+ * **Has this loop room for its stations, the minimum apart, all on clear
+ * ground?** Asked of each loop as it closes (`route.ts`), so a loop without is
+ * passed over there and {@link planStations} is not left to make do.
+ */
+export function stationsHaveRoom(route: TrainRoute): boolean {
+  const found = arrange(route, standsRoundTheLoop(route).filter((stand) => stand.clear));
+  return found !== null && found.spread >= 1;
+}
+
+export function planStations(route: TrainRoute): readonly PlannedStation[] {
+  const all = standsRoundTheLoop(route);
+  // Clear ground first; failing that, anywhere but on the crossing, because a
+  // park with no bridge is no park (#414); failing that, anywhere.
+  const found =
+    arrange(route, all.filter((stand) => stand.clear)) ??
+    arrange(route, all.filter((stand) => stand.sparesTheCrossing)) ??
+    arrange(route, all);
+  if (!found) throw new Error(`planStations: a loop of ${route.length.toFixed(1)} m holds no ${STATION_SEEDS.length} stations`);
+  if (found.spread < 1) {
     // eslint-disable-next-line no-console
-    console.warn('planStations: no arrangement keeps the stations a fence window apart');
-    targets.forEach((target, index) => {
-      chosen[index] = target;
-    });
+    console.warn(
+      `planStations: no places keep the stations the minimum apart; took the furthest apart, ${(found.spread * 100).toFixed(0)}% of it`,
+    );
   }
+  return stationsAt(route, found.stands.map((stand) => stand.distance));
+}
+
+/** The stations as planned, standing at these distances along the loop. */
+export function stationsAt(route: TrainRoute, distances: readonly number[]): readonly PlannedStation[] {
   return STATION_SEEDS.map((seed, index) => {
-    const distance = chosen[index] as number;
+    const distance = distances[index] as number;
     const { standX, standZ } = stationStand(route, distance);
     const tangent = route.tangentAt(distance, new Vector3());
     // Away from the track, through the stand — the platform's park side.

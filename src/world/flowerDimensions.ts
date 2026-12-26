@@ -52,3 +52,8 @@ export const LARGE_HEAD_SCALE = 2.0;
  */
 export const TALLEST_FLOWER = 0.32 * LARGE_STEM_SCALE + 0.27 * LARGE_HEAD_SCALE * 1.18;
 export const WIDEST_FLOWER = 0.27 * LARGE_HEAD_SCALE * 1.18;
+
+/** How far this flower's bloom can ever reach from its stem, by size class. */
+export function flowerReach(large: boolean): number {
+  return large ? WIDEST_FLOWER : WIDEST_FLOWER / LARGE_HEAD_SCALE;
+}
