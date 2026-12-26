@@ -33,17 +33,19 @@ export const STRING_POINTS = 9;
 const LINKS = STRING_POINTS - 1;
 
 /** What the gas lifts it with over its own weight, m/s². Everything below is against this. */
-export const LIFT = 9;
-/** Air drag: with the speed through the air, and with its square. At a run (7.4 m/s) it streams at about 60 degrees. */
-const DRAG = 0.9;
-const DRAG_SQUARED = 0.12;
+export const LIFT = 20;
+/** Air drag: with the speed through the air, and with its square. At a run (7.4 m/s) it streams at about 40 degrees. */
+const DRAG = 1.8;
+const DRAG_SQUARED = 0.05;
 /** The most the air may pull, in lifts: on a fast ride it streams behind her but never lies flat among the people there. */
-const DRAG_MOST = 1.7;
+const DRAG_MOST = 1.15;
 /** The knot's share of a correction against the middle's: it is the light end. */
 const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
 const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
+/** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
+const UNFOLDED = 1.7;
 /** How hard two balloons that touch push apart, per second squared, and the air they like between them, metres. */
 const PUSH = 90;
 const PUSH_ROOM = 0.05;
@@ -61,6 +63,8 @@ export interface Wall {
   ny: number;
   nz: number;
 }
+/** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
+export const CAUGHT = 0.5;
 /** Solids one balloon can be up against at once. */
 export const WALLS = 3;
 
@@ -74,6 +78,8 @@ export interface BalloonSize {
   readonly string: number;
 }
 
+/** The angle that spreads any number of things evenly round a middle. */
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const _axis = new Vector3();
 const _Y = /* @__PURE__ */ new Vector3(0, 1, 0); // flat-ok: the balloon model's own axis, turned into the world by its string
 const _twist = new Quaternion();
@@ -83,6 +89,8 @@ export class TetheredBalloon {
   /** What it is up against this frame; the first {@link wallCount} of them. Whoever runs it fills these in. */
   readonly walls: readonly Wall[] = Array.from({ length: WALLS }, () => ({ x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 }));
   wallCount = 0;
+  /** Seconds there has been something solid between it and the hand; past {@link CAUGHT} it comes back through it. */
+  shutOff = 0;
 
   /** As drawn this frame: its knot, its turn (the model stands on its knot, up its own +Y), and the string's points from the hand. */
   readonly knot = new Vector3();
@@ -114,12 +122,12 @@ export class TetheredBalloon {
     return into.set(this.at[0]!, this.at[1]!, this.at[2]!);
   }
 
-  /** At rest, `rise` metres of string straight up from the hand (all of it unless there is a ceiling). */
-  place(hand: Vector3, up: Vector3, rise: number, facing: number): void {
+  /** At rest, the `which`th of its bunch, `rise` metres of string straight up from the hand (all of it unless there is a ceiling). */
+  place(hand: Vector3, up: Vector3, rise: number, facing: number, which: number): void {
     const { at, line, size } = this;
-    // A hair to one side each, or two in one place would never know which way to push.
-    const ox = Math.cos(this.seed) * 0.02;
-    const oz = Math.sin(this.seed) * 0.02;
+    // Each to its own side, or they would start inside one another and burst apart.
+    const ox = Math.cos(which * GOLDEN) * size.radius * Math.sqrt(which) * 1.3;
+    const oz = Math.sin(which * GOLDEN) * size.radius * Math.sqrt(which) * 1.3;
     const knot = Math.min(size.string, Math.max(0.05, rise - size.neck));
     at[0] = hand.x + up.x * (knot + size.neck) + ox;
     at[1] = hand.y + up.y * (knot + size.neck);
@@ -137,6 +145,8 @@ export class TetheredBalloon {
     this.yaw = this.rest;
     this.yawSpeed = 0;
     this.speed.fill(0);
+    this.shutOff = 0;
+    this.wallCount = 0;
     this.settle();
   }
 
@@ -196,6 +206,7 @@ export class TetheredBalloon {
     const { at, size } = this;
     for (let pass = 0; pass < 4; pass += 1) {
       this.offHead(head, headTop, headRadius + size.radius);
+      this.stringOffHead(handX, handY, handZ, head, headRadius);
       for (let i = 0; i < this.wallCount; i += 1) {
         const wall = this.walls[i]!;
         const out = (at[0]! - wall.x) * wall.nx + (at[1]! - wall.y) * wall.ny + (at[2]! - wall.z) * wall.nz - size.radius;
@@ -208,7 +219,7 @@ export class TetheredBalloon {
       this.onNeck(pass === 3 ? 0 : KNOT_GIVES);
     }
     for (let i = 0; i < 6; i += 1) this.speed[i] = (at[i]! - this.was[i]!) / STEP;
-    this.hang(handX, handY, handZ, up);
+    this.hang(handX, handY, handZ, head, headRadius, up);
   }
 
   /** The knot, no further from the hand than its string is long. */
@@ -270,8 +281,31 @@ export class TetheredBalloon {
     at[2]! += dz * push;
   }
 
+  /** A pulled string does not pass through her head: where it would, what is on the end of it swings round instead. */
+  private stringOffHead(handX: number, handY: number, handZ: number, head: Vector3, clear: number): void {
+    const { at } = this;
+    const sx = at[3]! - handX;
+    const sy = at[4]! - handY;
+    const sz = at[5]! - handZ;
+    const long = sx * sx + sy * sy + sz * sz;
+    if (long < 1e-6) return;
+    const t = ((head.x - handX) * sx + (head.y - handY) * sy + (head.z - handZ) * sz) / long;
+    if (t <= 0.05 || t >= 1) return;
+    const dx = handX + sx * t - head.x;
+    const dy = handY + sy * t - head.y;
+    const dz = handZ + sz * t - head.z;
+    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (far >= clear || far < 1e-6) return;
+    const push = Math.min(0.02, (clear - far) / t) / far;
+    for (let i = 0; i < 6; i += 3) {
+      at[i]! += dx * push;
+      at[i + 1]! += dy * push;
+      at[i + 2]! += dz * push;
+    }
+  }
+
   /** The string between the hand and the knot: its own weight, then every link the same length again. */
-  private hang(handX: number, handY: number, handZ: number, up: Vector3): void {
+  private hang(handX: number, handY: number, handZ: number, head: Vector3, headRadius: number, up: Vector3): void {
     const { line, lineWas, at, size } = this;
     const last = LINKS * 3;
     for (let i = 3; i < last; i += 3) {
@@ -283,14 +317,24 @@ export class TetheredBalloon {
       line[i + 2]! += vz - up.z * STRING_WEIGHT * STEP * STEP;
     }
     const link = size.string / LINKS;
-    for (let pass = 0; pass < 5; pass += 1) {
+    line[0] = handX;
+    line[1] = handY;
+    line[2] = handZ;
+    line[last] = at[3]!;
+    line[last + 1] = at[4]!;
+    line[last + 2] = at[5]!;
+    // Slack, it is a bow and not a zigzag: no two links fold flat on each other.
+    for (let pass = 0; pass < 6; pass += 1) {
+      for (let i = 0; i + 6 <= last; i += 3) apart(line, i, i + 6, last, link * UNFOLDED, true);
+      for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
+      for (let i = 3; i < last; i += 3) clearOf(line, i, head, headRadius);
+    }
+    // And exact: from the knot down, then from the hand up.
+    for (let pass = 0; pass < 3; pass += 1) {
       line[last] = at[3]!;
       line[last + 1] = at[4]!;
       line[last + 2] = at[5]!;
       for (let i = last - 3; i > 0; i -= 3) reach(line, i, i + 3, link);
-      line[0] = handX;
-      line[1] = handY;
-      line[2] = handZ;
       for (let i = 3; i <= last; i += 3) reach(line, i, i - 3, link);
     }
     this.sag.set(lineWas);
@@ -316,6 +360,27 @@ export class TetheredBalloon {
 const STRING_LEFT = Math.pow(STRING_KEEPS, STEP);
 const mix = (a: number, b: number, u: number): number => a + (b - a) * u;
 
+/** Points `i` and `j`, `far` from each other, or with `least` no nearer than it; the two ends of the string do not give. */
+function apart(line: Float64Array, i: number, j: number, last: number, far: number, least: boolean): void {
+  const dx = line[j]! - line[i]!;
+  const dy = line[j + 1]! - line[i + 1]!;
+  const dz = line[j + 2]! - line[i + 2]!;
+  const now = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (now < 1e-9 || (least && now >= far)) return;
+  const k = (now - far) / now;
+  const gives = i === 0 || j === last ? 1 : 0.5;
+  if (i > 0) {
+    line[i]! += dx * k * gives;
+    line[i + 1]! += dy * k * gives;
+    line[i + 2]! += dz * k * gives;
+  }
+  if (j < last) {
+    line[j]! -= dx * k * gives;
+    line[j + 1]! -= dy * k * gives;
+    line[j + 2]! -= dz * k * gives;
+  }
+}
+
 /** Point `i` brought to `link` from point `from`, along the line between them. */
 function reach(line: Float64Array, i: number, from: number, link: number): void {
   const dx = line[i]! - line[from]!;
@@ -327,6 +392,19 @@ function reach(line: Float64Array, i: number, from: number, link: number): void 
   line[i] = line[from]! + dx * k;
   line[i + 1] = line[from + 1]! + dy * k;
   line[i + 2] = line[from + 2]! + dz * k;
+}
+
+/** Point `i` out of the ball `clear` round about `head`. */
+function clearOf(line: Float64Array, i: number, head: Vector3, clear: number): void {
+  const dx = line[i]! - head.x;
+  const dy = line[i + 1]! - head.y;
+  const dz = line[i + 2]! - head.z;
+  const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (far >= clear || far < 1e-6) return;
+  const k = clear / far;
+  line[i] = head.x + dx * k;
+  line[i + 1] = head.y + dy * k;
+  line[i + 2] = head.z + dz * k;
 }
 
 /** What is round a bunch this frame. */
@@ -373,7 +451,7 @@ export class BalloonBunch {
     const { hand, up, wind } = air;
     if (!this.started || this.jumped(hand)) {
       const rise = riseOf();
-      for (const balloon of this.balloons) balloon.place(hand, up, rise, air.facing);
+      for (let i = 0; i < this.balloons.length; i += 1) this.balloons[i]!.place(hand, up, rise, air.facing, i);
       this.hand.copy(hand);
       this.handWas.copy(hand);
       this.owed = 0;

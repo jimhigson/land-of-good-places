@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { ASK_PAST_PEOPLE, type Collider, type Physics } from '../physics/Physics';
-import { WALLS, type TetheredBalloon } from './balloonBunch';
+import { CAUGHT, WALLS, type TetheredBalloon } from './balloonBunch';
 
 /**
  * **What a bunch of balloons is up against**: the park's own colliders, asked
@@ -26,7 +26,11 @@ const probe = { radius: 0, ball: null as InstanceType<Physics['R']['Ball']> | nu
 /** How far off each of a balloon's walls is, while they are sorted. */
 const gaps = new Float64Array(WALLS);
 
-export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]): void {
+/** Whose turn it is to be looked for from the hand. */
+let turn = 0;
+
+export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[], hand: Vector3, dt: number): void {
+  lookFor(physics, balloons, hand, dt);
   let reach = 0;
   middle.set(0, 0, 0);
   for (const balloon of balloons) {
@@ -45,6 +49,7 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
   if (near.length === 0) return;
 
   for (const balloon of balloons) {
+    if (balloon.shutOff > CAUGHT) continue;
     balloon.middle(each);
     for (const solid of near) {
       const on = solid.projectPoint(each, false);
@@ -79,4 +84,20 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
       balloon.wallCount = Math.min(WALLS, balloon.wallCount + 1);
     }
   }
+}
+
+/**
+ * One balloon a frame, in turn: can the hand see it? A string pulled hard
+ * takes its balloon through a thin wall sooner than stretch, and a surface
+ * only pushes outwards from whichever side it is on.
+ */
+function lookFor(physics: Physics, balloons: readonly TetheredBalloon[], hand: Vector3, dt: number): void {
+  turn = (turn + 1) % balloons.length;
+  const balloon = balloons[turn]!;
+  balloon.middle(each).sub(hand);
+  const far = each.length();
+  if (!(far > 0.05)) return;
+  each.multiplyScalar(1 / far);
+  const seen = physics.stillBelow(hand.x, hand.y, hand.z, each.x, each.y, each.z, far) === null;
+  balloon.shutOff = seen ? 0 : balloon.shutOff + dt * balloons.length;
 }

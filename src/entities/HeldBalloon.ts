@@ -34,8 +34,8 @@ export const MAX_HELD = 6;
 export const HELD_STRING = 1.75;
 /** Each a little longer or shorter than the next, so a bunch is not a tray. */
 const STRING_VARIES = 0.14;
-/** Nothing of a balloon's comes this near the middle of her head or hat, metres. */
-const HEAD_ROOM = 0.5;
+/** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
+const HEAD_ROOM = 0.7;
 /** How much of the park's wind there is down among the people. */
 const WIND_AT_HER = 0.55;
 
@@ -114,7 +114,7 @@ export class HeldBalloons {
       air.wind.addScaledVector(air.up, -air.wind.dot(air.up));
     }
 
-    if (dt > 0) findWalls(this.physics, this.bunch.balloons);
+    if (dt > 0) findWalls(this.physics, this.bunch.balloons, air.hand, dt);
     this.bunch.update(dt, air, this.roomOver);
     for (const { handle, body } of held) {
       handle.root.position.copy(body.knot);
