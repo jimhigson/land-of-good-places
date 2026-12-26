@@ -2019,7 +2019,7 @@ Two things the multiplier alone cannot fix, and one it must not touch:
   dispatch cadence while skipping** (the queue's ride dispatches every 1–2 s
   of game time instead of 8–12): the skip should resolve in ≤ ~5 s of real
   time from anywhere in the line, whatever the multiplier.
-- **The day/night clock will visibly spin.** A day is 150 s
+- **The day/night clock will visibly spin.** A day is 180 s
   (`DAY_LENGTH_SECONDS`), so a few seconds of 3.5× is a noticeable slice of
   sky. This is *already the established meaning* of fast-forward in this
   game — the stair ride does exactly this on purpose — so let it spin. If

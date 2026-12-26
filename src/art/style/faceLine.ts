@@ -1,5 +1,5 @@
 import { CanvasTexture, Color, DataTexture, LinearFilter, RedFormat, type Material, type Texture } from 'three';
-import { INK_LOOKS, INK_WIDTH_GLSL, LINE_MODE, LINES_DRAWN, inkView } from '../../core/inkLook';
+import { INK_COLOUR, INK_WIDTH_GLSL, inkView } from '../../core/inkLook';
 import { paintOnDemand } from '../../core/paintedTexture';
 import { ART } from './artPalette';
 
@@ -24,7 +24,7 @@ const STEPS = 12;
 const MOST = 2.5;
 
 /** What a face's own strokes (a smile, a brow, a shut eye) are painted in: the line's colour, as they are lines. Asked, not kept: this file is loaded before the palette. */
-export const faceStroke = (): number => (LINE_MODE === 'black' ? INK_LOOKS.black.colour : ART.ink);
+export const faceStroke = (): number => INK_COLOUR;
 
 export type FacePainter = (ctx: CanvasRenderingContext2D) => void;
 
@@ -69,7 +69,6 @@ function edgesOf(paint: FacePainter): Path2D {
 
 /** Gives a painted face the picture its line is drawn from. `paint` draws on a canvas `width` by `height`; painted when first shown, as the face is. */
 export function edgesFor<T extends Texture>(face: T, width: number, height: number, paint: FacePainter): T {
-  if (!LINES_DRAWN) return face;
   const field = paintOnDemand(new CanvasTexture(null as unknown as HTMLCanvasElement), () => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
@@ -110,15 +109,14 @@ NO_EDGES.needsUpdate = true;
  * already and its shader must be built again.
  */
 export function inkFace(material: Material & { map?: Texture | null }): boolean {
-  if (!LINES_DRAWN || material.map?.userData[EDGES] === undefined || material.customProgramCacheKey === faceKey) return false;
-  const look = INK_LOOKS[LINE_MODE === 'tinted' ? 'tinted' : 'black'];
+  if (material.map?.userData[EDGES] === undefined || material.customProgramCacheKey === faceKey) return false;
   material.onBeforeCompile = function (this: Material & { map?: Texture | null }, shader) {
     // Asked at every draw, so it changes with the expression.
     const shown = (): Texture => (this.map?.userData[EDGES] as Texture | undefined) ?? NO_EDGES;
     const edges = { get value() { return shown(); } };
-    Object.assign(shader.uniforms, { faceEdges: edges, faceInk: { value: inkColour(look.colour) }, faceKeep: { value: look.keep }, inkLens: inkView.lens, inkWeight: inkView.weight });
+    Object.assign(shader.uniforms, { faceEdges: edges, faceInk: { value: inkColour(INK_COLOUR) }, inkLens: inkView.lens, inkWeight: inkView.weight });
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D faceEdges; uniform vec3 faceInk, inkWeight; uniform vec2 inkLens; uniform float faceKeep;\n${INK_WIDTH_GLSL}\nvoid main() {`)
+      .replace('void main() {', `uniform sampler2D faceEdges; uniform vec3 faceInk, inkWeight; uniform vec2 inkLens;\n${INK_WIDTH_GLSL}\nvoid main() {`)
       // Before the alpha test, or a face on a patch would lose a line that lies outside the paint.
       .replace(
         '#include <alphatest_fragment>',
@@ -134,7 +132,7 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
           float each_ = max(length(vec2(dot(dFdx(vMapUv), down), dot(dFdy(vMapUv), down))) * ${SIZE}.0, 1e-4);
           vec2 wide = inkWidth(vViewPosition.z, inkLens.x, inkLens.y, inkWeight);
           float half_ = min(wide.x, ${MOST.toFixed(1)} / each_);
-          faceCover = wide.y * min(half_ / 0.7, 1.0) * (1.0 - faceKeep);
+          faceCover = wide.y * min(half_ / 0.7, 1.0);
           half_ = max(half_, 0.7);
           faceCover *= 1.0 - smoothstep(half_ - 0.6, half_ + 0.6, d / each_);
           faceCover *= 1.0 - step(${REACH}.0 - 0.2, d);

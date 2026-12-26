@@ -79,6 +79,10 @@ function createDropletField(): {
   mesh.frustumCulled = false;
   mesh.count = 0;
   mesh.renderOrder = 5;
+  // Its droplets' colours from the start, not from the first splash: an
+  // instanced mesh with them is drawn by another shader than one without, so
+  // the park's warm-up made the wrong one and the first splash waited for its own.
+  mesh.setColorAt(0, new Color());
   root.add(mesh);
 
   const droplets: Droplet[] = [];

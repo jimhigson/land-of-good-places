@@ -2,24 +2,11 @@ import { Vector2, Vector3, type Material } from 'three';
 
 /**
  * **How the ink line looks: the one setting.** A small leaf, so the materials
- * can ask it as they build and the crash report can name it.
- *
- * Jim, 26 Dec 2026: *"Medium black is my favourite if we can get all items
- * included"*. `?lines=off|tinted` and `?lineWeight=thin|bold` are here to
- * compare with it, and go when it is merged.
+ * can ask it as they build. Jim, 26 Dec 2026, from a sheet of three widths in
+ * two colours: *"Medium black is my favourite"*. Darker than the plum the rest
+ * of the art is inked in, or it would be a pale line on dark clothes.
  */
-export interface InkLook {
-  /** What the line is drawn in. */
-  readonly colour: number;
-  /** How much of the surface's own colour shows through: 0 is solid ink, and more is a darker shade of what it lies on. */
-  readonly keep: number;
-}
-
-export const INK_LOOKS = {
-  // Darker than the plum the rest of the art is inked in, or it would be a pale line on dark clothes.
-  black: { colour: 0x24152b, keep: 0 },
-  tinted: { colour: 0x2a1030, keep: 0.42 },
-} as const satisfies Record<string, InkLook>;
+export const INK_COLOUR = 0x24152b;
 
 /** Half a line's width in metres on the thing, held between a least and a most on the screen (shares of half its height). */
 export interface InkWeight {
@@ -27,34 +14,39 @@ export interface InkWeight {
   readonly least: number;
   readonly most: number;
 }
+export const INK_WEIGHT: InkWeight = { metres: 0.011, least: 0.0009, most: 0.0035 };
 
-export const INK_WEIGHTS = {
-  thin: { metres: 0.007, least: 0.0009, most: 0.00325 },
-  medium: { metres: 0.011, least: 0.0009, most: 0.0035 },
-  bold: { metres: 0.018, least: 0.0009, most: 0.0045 },
-} as const satisfies Record<string, InkWeight>;
+/**
+ * A ride's camera is close, with a wide lens, so at a set width in metres its
+ * lines would be faint a few metres off. Jim wants the same medium black
+ * everywhere, so the wider the lens the wider the line, up to this. `lens` is the
+ * projection matrix's height term: 7.5 on foot, about 2 or less on a ride.
+ */
+const RIDE_METRES = 0.035;
+/** 0 on foot, 1 on a ride. */
+const riding = (lens: number): number => Math.min(Math.max((5 - lens) / 2.5, 0), 1);
+export const inkMetres = (lens: number): number => INK_WEIGHT.metres + (RIDE_METRES - INK_WEIGHT.metres) * riding(lens);
 
-export type LineMode = 'off' | keyof typeof INK_LOOKS;
-
-const asked = (name: string): string | null => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
-
-/** `off` is the old line: a dark shell round each part. */
-export const LINE_MODE: LineMode = ((mode) => (mode === 'off' || mode === 'tinted' ? mode : 'black'))(asked('lines'));
-export const LINE_WEIGHT: keyof typeof INK_WEIGHTS = ((weight) => (weight === 'thin' || weight === 'bold' ? weight : 'medium'))(asked('lineWeight'));
-/** Whether the whole-screen line stands in for the shells. */
-export const LINES_DRAWN = LINE_MODE !== 'off';
+/**
+ * A thing with a radius under this share of half the screen's height has no line
+ * on a ride (16 pixels of a phone's 1748): too small to miss, and there are
+ * hundreds. On foot everything has one.
+ */
+export const inkSmallest = (lens: number): number => 0.018 * riding(lens);
 
 /**
  * **Why a solid thing may go without a line.** Everything opaque has one,
  * whatever it is made of, unless its material says which of these it is.
  */
-export const NO_INK_REASONS = {
-  ground: 'the ground, which runs on under everything',
-  floor: 'a pattern painted on a floor',
-  water: 'water, which has no edge of its own',
-  effect: 'drops, sparks and confetti: gone in a moment, and smaller than the line',
-} as const;
-export type NoInk = keyof typeof NO_INK_REASONS;
+export type NoInk =
+  /** The ground, which runs on under everything. */
+  | 'ground'
+  /** A pattern painted on a floor. */
+  | 'floor'
+  /** Water, which has no edge of its own. */
+  | 'water'
+  /** Drops, sparks and confetti: gone in a moment, and smaller than the line. */
+  | 'effect';
 
 /** Leaves everything in `material` without a line of its own. What stands before it still has one. */
 export function withoutInk<T extends Material>(material: T, reason: NoInk): T {

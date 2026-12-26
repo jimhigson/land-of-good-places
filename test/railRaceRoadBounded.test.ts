@@ -24,7 +24,7 @@ import { shippedPlan } from './shippedPlan';
  * The road's budget is tightened to two unwinds and one decision-zero redraw.
  * `parkSolveBounded.test.ts` proves the default budgets, without a park.
  */
-await shippedPlan(1);
+await shippedPlan();
 const { createPlanSolver, setParkPlanSeams, parkSolveStats, parkSolveTrace } = await import('../procgen/world/planSolver');
 const { ParkSolveExhausted } = await import('../procgen/boot/parkSolve');
 

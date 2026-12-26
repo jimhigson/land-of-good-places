@@ -1,10 +1,9 @@
-import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
 import { BulbGlow } from './bulbGlow';
-import { LINES_DRAWN } from '../core/inkLook';
-import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, upAt, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
@@ -242,15 +241,6 @@ export class LampPosts implements GameSystem {
     const curlLow = painted(upThePost(curlGeometry, curlLowY, CURL_QUATERNION), PALETTE.stonePink);
     const curlHigh = painted(upThePost(curlGeometry, curlHighY, CURL_QUATERNION), PALETTE.stonePink);
     const body = merged([base, shaft, curlLow, curlHigh, housing, cap, finial], 'body');
-    // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
-    // rule against outlining every little part.
-    const outline = merged(
-      [
-        painted(upThePost(outlineGeometry(shaftGeometry, 0.018), shaftY), inkTint(PALETTE.stonePinkDark)),
-        painted(upThePost(outlineGeometry(housingGeometry, 0.018), housingY), inkTint(PALETTE.stonePinkLight)),
-      ],
-      'outline',
-    );
 
     for (const foot of this.lampPositions) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(housingY).add(foot));
     const lamps = this.lampPositions.map((foot) => {
@@ -270,9 +260,6 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
-    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
-    for (const tile of outlines.tiles) tile.renderOrder = -1;
-    outlines.group.visible = !LINES_DRAWN;
     // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
     this.flare = new BulbGlow('lamp-flare', posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
     this.group.add(this.flare.mesh);

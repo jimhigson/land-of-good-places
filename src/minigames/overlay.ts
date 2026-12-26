@@ -16,7 +16,7 @@
 
 const STYLE_ID = 'lgp-minigame-styles';
 
-const STYLES = `
+const STYLES = /* css */ `
 /* While a mini-game is on, the park's own HUD fades away. Done from here with
    a data attribute and one rule rather than by reaching into ui/Hud.ts: the
    framework must be addable without the park's UI knowing it exists. */

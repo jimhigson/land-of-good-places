@@ -19,6 +19,7 @@ import {
   tangentTowards,
   unboundedConstant,
 } from '../../src/world/geo';
+import { PLANET_SCALE } from './planetScale';
 import { placeOnSphere, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain';
 
 /**
@@ -36,6 +37,9 @@ import { placeOnSphere, terrainHeight, unplaceFromSphere, upAt } from '../../src
  *
  * The paired controls are named `control:` so they can be read as a block.
  */
+
+/** Far out in the park: where the ground leans 45 degrees, whatever size the planet is. */
+const FAR_OUT = 157 * PLANET_SCALE;
 
 /** Places that exercise the real range: the origin, the garden, the park's reach. */
 const SAMPLE_COLUMNS: readonly (readonly [number, number])[] = [
@@ -89,7 +93,7 @@ describe('Geo: world space is a pure translation of planet-centred space', () =>
     // If this ever passes, the sphere has been flattened and every assertion
     // above is measuring nothing.
     const up = new Vector3();
-    Geo.fromWorld(157, terrainHeight(157, 0), 0).up(up);
+    Geo.fromWorld(FAR_OUT, terrainHeight(FAR_OUT, 0), 0).up(up);
     const lean = (Math.acos(up.y) * 180) / Math.PI;
     expect(lean).toBeGreaterThan(40);
     expect(lean).toBeLessThan(50);
@@ -169,11 +173,11 @@ describe('Chart: the curved chart is exact at any distance', () => {
     });
     const curvedAt = new Geo();
     const flatAt = new Geo();
-    const local = new Vector3(157, 0, 0);
+    const local = new Vector3(FAR_OUT, 0, 0);
     PARK_CHART.toGeo(local, curvedAt);
     flat.toGeo(local, flatAt);
     const gap = curvedAt.chordTo(flatAt);
-    process.stderr.write(`[geo] flat vs curved at 157 m: ${gap.toFixed(2)} m apart\n`);
+    process.stderr.write(`[geo] flat vs curved at ${FAR_OUT.toFixed(0)} m: ${gap.toFixed(2)} m apart\n`);
     expect(gap).toBeGreaterThan(50);
   });
 
@@ -193,14 +197,16 @@ describe('Chart: the curved chart is exact at any distance', () => {
 
 describe('Chart: flatness is declared, bounded, and priced', () => {
   it('the departure table is the one the design decided on', () => {
-    expect(flatRadiusFor(0.01)).toBeCloseTo(2.1, 1);
-    expect(flatRadiusFor(0.05)).toBeCloseTo(4.69, 2);
-    expect(flatRadiusFor(0.1)).toBeCloseTo(6.63, 2);
-    expect(flatRadiusFor(1)).toBeCloseTo(20.95, 2);
+    // The design's table is of a 220 m planet; both of its columns grow with the planet (`planetScale.ts`).
+    const S = PLANET_SCALE;
+    expect(flatRadiusFor(0.01 * S) / S).toBeCloseTo(2.1, 1);
+    expect(flatRadiusFor(0.05 * S) / S).toBeCloseTo(4.69, 2);
+    expect(flatRadiusFor(0.1 * S) / S).toBeCloseTo(6.63, 2);
+    expect(flatRadiusFor(1 * S) / S).toBeCloseTo(20.95, 2);
     // And the headline: a 60 m hall departs by 2.06 m; a castle floor plate
     // (42.4 m across) by 1.02 m. Both are Jim's declared interior exception.
-    expect(flatDeparture(30)).toBeCloseTo(2.06, 2);
-    expect(flatDeparture(21.2)).toBeCloseTo(1.02, 2);
+    expect(flatDeparture(30 * S) / S).toBeCloseTo(2.06, 2);
+    expect(flatDeparture(21.2 * S) / S).toBeCloseTo(1.02, 2);
   });
 
   it('reading outside a chart throws at the call site', () => {
@@ -227,13 +233,13 @@ describe('Chart: flatness is declared, bounded, and priced', () => {
       departure: flatDeparture(400),
       because: 'the control: measures the error the upAt guard now refuses to return',
     });
-    const local = new Vector3(157, 0, 0);
+    const local = new Vector3(FAR_OUT, 0, 0);
     const g = new Geo();
     PARK_CHART.toGeo(local, g);
     const honest = g.up(new Vector3());
     const flatUp = flat.upAt(local, new Vector3());
     const degrees = (Math.acos(Math.min(1, honest.dot(flatUp))) * 180) / Math.PI;
-    process.stderr.write(`[geo] a flat up at 157 m would be ${degrees.toFixed(1)}° off the real one\n`);
+    process.stderr.write(`[geo] a flat up at ${FAR_OUT.toFixed(0)} m would be ${degrees.toFixed(1)}° off the real one\n`);
     expect(degrees).toBeGreaterThan(40);
   });
 
@@ -253,7 +259,9 @@ describe('Chart: flatness is declared, bounded, and priced', () => {
         departure: flatDeparture(21.2), // signed off when the hall was smaller
         because: 'a castle floor plate',
       }),
-    ).toThrow(/accepts a departure of 1\.024 m .* really departs by 2\.055 m/);
+    ).toThrow(
+      new RegExp(`accepts a departure of ${flatDeparture(21.2).toFixed(3)} m .* really departs by ${flatDeparture(30).toFixed(3)} m`),
+    );
   });
 
   it('a constant Field cannot be carried past the chart it claims constancy over', () => {
@@ -551,7 +559,9 @@ describe('Anchor: the one translation to Cartesian', () => {
     anchor.setFrame(frame);
     const first = anchor.quaternion.clone();
     for (let i = 0; i < 500; i += 1) anchor.setFrame(frame);
-    expect(anchor.quaternion.angleTo(first)).toBeLessThan(1e-12);
+    // The very same numbers. An angle cannot say so: `angleTo` is an acos near
+    // 1, which reads two equal quaternions up to 3e-8 apart.
+    expect(anchor.quaternion.toArray()).toEqual(first.toArray());
   });
 });
 

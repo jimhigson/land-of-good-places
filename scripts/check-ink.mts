@@ -1,5 +1,5 @@
 import { InstancedMesh, Mesh, type Material, type Object3D } from 'three';
-import { LAID, laidOf, NO_INK_REASONS, noInkOf, type NoInk } from '../src/core/inkLook';
+import { LAID, laidOf, noInkOf, type NoInk } from '../src/core/inkLook';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 
 /**
@@ -78,7 +78,7 @@ park.scene.traverse((object) => {
     }
     left.set(`${reason}: ${object.name || '(no name)'}`, (left.get(`${reason}: ${object.name || '(no name)'}`) ?? 0) + 1);
     if (WITHOUT[object.name] !== reason && !within(object, reason)) {
-      complaints.push(`${object.name || `something in ${object.parent?.name}`} has no line ("${reason in NO_INK_REASONS ? NO_INK_REASONS[reason as NoInk] : reason}"), and is not on this check's list`);
+      complaints.push(`${object.name || `something in ${object.parent?.name}`} has no line ("${reason}"), and is not on this check's list`);
     }
   }
 });

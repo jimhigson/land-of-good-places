@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../world/reptileHouse/exteriorModel';
 import type { AssetHandle } from '../style/asset';
-import { showMap, withoutOutlineFloor } from '../style/materials';
+import { showMap } from '../style/materials';
 import { visibleTop } from '../style/measure';
 import {
   REPTILE_ARCH_HEIGHT,
@@ -290,7 +290,6 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   for (const name of ['rh-plinth', 'rh-coil', 'rh-coil-belly', 'rh-coil-spots', 'rh-house-wall']) {
     const mesh = parts.mesh(name);
     // The plinth stands in the ground: its outline's floor is underground or under it.
-    if (name === 'rh-plinth') withoutOutlineFloor(mesh);
     root.add(mesh);
   }
 
