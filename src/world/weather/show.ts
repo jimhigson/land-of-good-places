@@ -145,7 +145,7 @@ export class WeatherShow {
 
   /** What the sun does to wet grass and to spray. `middle` is where she is. */
   updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
-    const up = smoothstep(-0.02, 0.15, sun.y);
+    const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
     this.bows.update(dt, elapsed, up * Math.max(0, 1 - 1.6 * mix.cloud) * (1 - mix.rain), sun);
   }

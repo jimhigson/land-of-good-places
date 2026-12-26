@@ -163,12 +163,16 @@ const RAY_FRAGMENT = /* glsl */ `
   void main() {
     vec3 eye; vec3 ray; float far;
     vec3 end = seenAt(eye, ray, far);
-    float low = heightOf(end);
+    // The first stretch of it under RAY_TOP, the ground taken as flat over so
+    // short a way.
+    far = min(far, 110.0);
+    float low = heightOf(eye + ray * far);
     float high = heightOf(eye);
-    // The stretch of it under RAY_TOP, the ground taken as flat over so short a way.
-    float from = high > RAY_TOP ? far * clamp((high - RAY_TOP) / max(high - low, 0.01), 0.0, 1.0) : 0.0;
-    from = max(from, far - 45.0);
-    float stretch = (far - from) / RAY_STEPS;
+    float leaves = far * clamp((high - RAY_TOP) / (abs(high - low) < 0.01 ? 0.01 : high - low), 0.0, 1.0);
+    float from = high > RAY_TOP ? leaves : 0.0;
+    float to = high > RAY_TOP || low < RAY_TOP ? far : leaves;
+    to = low > RAY_TOP && high > RAY_TOP ? from : min(to, from + 45.0);
+    float stretch = (to - from) / RAY_STEPS;
     // Sixteen starts in every four by four, so the blur that size takes them out whole.
     vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
     vec2 half_ = floor(cell / 2.0);
@@ -183,7 +187,8 @@ const RAY_FRAGMENT = /* glsl */ `
       float shaft = smoothstep(0.6, 0.76, gap);
       if (shaft > 0.01) sum += shaft * lit(p) * (1.0 - smoothstep(0.55 * RAY_TOP, RAY_TOP, heightOf(p)));
     }
-    gl_FragColor = vec4(min(sum * stretch / 6.5, 1.0), 0.0, 0.0, 1.0);
+    // Along the ground it looks through far more of it than from above: no brighter for that.
+    gl_FragColor = vec4(min(sum * stretch / 6.5 * min(1.0, 22.0 / max(to - from, 0.1)), 1.0), 0.0, 0.0, 1.0);
   }
 `;
 
@@ -245,7 +250,8 @@ const MIST_FRAGMENT = /* glsl */ `
       vec2 e = 1.0 / uRaySize;
       float shaft = 0.0;
       for (float y = -1.5; y < 2.0; y += 1.0) for (float x = -1.5; x < 2.0; x += 1.0) shaft += texture2D(uRays, vUv + e * vec2(x, y)).r;
-      shaft /= 16.0;
+      // Seen against things and never against the sky, or every roof has a pale edge.
+      shaft *= (1.0 - smoothstep(100.0, 220.0, far)) / 16.0;
       outColour += uSunlight * shaft * uBeams * (0.38 + 0.5 * towards * towards);
     }
     gl_FragColor = vec4(outColour, cover);
