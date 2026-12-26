@@ -12618,9 +12618,10 @@ const RING_TIGHTEST_BEND = 20;
  *
  * It was 1 ("about 1m intervals"). 26 December 2026: *"The sleepers on the
  * racetrack could be spaced twice as far apart as they are no and still look
- * fine."*
+ * fine."* Then, seeing 2 m: *"we can decrease the sleeper count by another
+ * third"*.
  */
-const SLEEPER_GAP = 2;
+const SLEEPER_GAP = 3;
 
 /**
  * **Every one of the four tracks has a branch under it, and the tree really does
@@ -12957,7 +12958,7 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     // than an inner one. The spread is therefore `spacing * halfSpan / bendRadius`
     // by construction, and this ring's tightest bend is about 20 m (measured, and
     // documented in `raceCameraNeverRunsBackwards`, which exists because a 27.5 m
-    // camera stand-off inverts on it). Sleepers back at 1 m, or out at 3, are a
+    // camera stand-off inverts on it). Sleepers back at 2 m, or out at 4, are a
     // mile outside this.
     const spread = (SLEEPER_GAP * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
     const stepTolerance = spread + 0.05;

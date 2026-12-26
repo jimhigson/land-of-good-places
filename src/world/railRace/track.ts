@@ -427,7 +427,7 @@ export function buildRailRaceTrack(
   // Sky Cruiser once used a *minimal* rotation onto the tangent here and its
   // sleepers rolled off the rails on every climb (#112).
   // Far off, its top alone (2 triangles): the plank is under 2 pixels thick
-  // there, and there are 1,500 of them in the picture from across the park.
+  // there, and there are 1,000 of them in the picture from across the park.
   const plank = new BoxGeometry(1, 1, 1);
   const plankTop = plank.clone();
   plankTop.setIndex([...plank.index!.array.slice(12, 18)]);
