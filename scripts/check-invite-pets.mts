@@ -15,7 +15,11 @@
  *    front of each head, by rays), and the pet's head or body really goes down;
  * 4. **nothing pressed does anything**: she does not move, no book, map, menu or
  *    game opens, and nothing pressed happens afterwards either;
- * 5. it ends with that pet in her line, once, and her own zoom back.
+ * 5. it ends with that pet in her line, once, and her own zoom back;
+ * 6. the Cute-o-dex's button (or key) pressed **straight after** "Invite to join",
+ *    before the game has had another frame, does nothing either (#1145). That
+ *    frame is {@link LATE_FRAME_MS} late, to be sure of it. (A pad is only looked
+ *    at once a frame, so it has no such moment.)
  *
  * And one page is closed halfway through: the pet is hers when it opens again.
  *
@@ -29,6 +33,7 @@
  * - `PITCHES = [62]` in `shot.ts`: the camera is 3.3 m over her head;
  * - `OPEN` turned about, so both look away from it: 0 of 3 places on either face;
  * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;
+ * - `this.stage.holdButtons()` out of `PetInvites.ask`: the Cute-o-dex opens while it plays, and it never ends (27 Dec 2026, #1145);
  * - `this.nod(…)` out of `scene.ts`: the puff dips 0.009 m;
  * - the arriving pet left out of `savedGame()`: closed halfway, it is not hers.
  */
@@ -40,7 +45,12 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 const BASE = (process.env.CHECK_KEEB_KERB_URL ?? 'http://127.0.0.1:5841').replace(/\/$/, '');
 const SHOTS = process.env.CHECK_INVITE_PETS_SHOTS ?? '/tmp/check-invite-pets';
 const ONLY = process.env.CHECK_INVITE_PETS_ONLY?.split(',');
+const DEVICES = ['keys', 'pad', 'mouse', 'touch'] as const;
+/** Every case with this one device, in place of its own. */
+const WITH = DEVICES.find((one) => one === process.env.CHECK_INVITE_PETS_DEVICE);
 const BOOT_TIMEOUT_MS = 240_000;
+/** How late the game's next frame is made after she asks, for a second press to land before it. */
+const LATE_FRAME_MS = 400;
 /** The scene, press to card, in the park's own seconds. */
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
@@ -52,7 +62,7 @@ const LOW = 25;
 const OVER_HER = 0.8;
 const SEEN_AFLOAT = 0.45;
 
-type Device = 'keys' | 'pad' | 'mouse' | 'touch';
+type Device = (typeof DEVICES)[number];
 const SOURCES: readonly { readonly ask: string; readonly id: RegExp; readonly device: Device; readonly counter?: true; readonly chair?: true }[] = [
   { ask: 'bunny', id: /^pet\.bunny$/, device: 'keys' },
   { ask: 'kitten', id: /^pet\.kitten$/, device: 'pad' },
@@ -318,6 +328,19 @@ const state = (page: Page): Promise<{ line: string[]; owned: string[]; zoom: num
     };
   });
 
+/** A pad's Start, which opens the Cute-o-dex: its place in {@link hammer}'s list. */
+const PAD_BOOK = 7;
+
+/** The press of `device` that opens the Cute-o-dex, worked out now: there is no time to ask the page once she has pressed. */
+async function bookPress(page: Page, device: Device): Promise<() => Promise<void>> {
+  if (device === 'keys') return () => page.keyboard.press('KeyC');
+  if (device === 'pad') return () => hammer(page, 'pad', PAD_BOOK, 0, 0);
+  const box = await page.locator('.pill--dex').boundingBox();
+  if (!box) throw new Error('the Cute-o-dex has no button on the screen to press');
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  return () => (device === 'touch' ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+}
+
 /** To where she can ask one, and the press that does. */
 async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolean> {
   await page.goto(`${BASE}/invite?ask=${source.ask}&seed=${CANONICAL_PARK_SEED}${source.chair ? '&wheelchair=1' : ''}`);
@@ -325,6 +348,26 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
   const until = Date.now() + BOOT_TIMEOUT_MS;
   await page.waitForFunction((label) => (globalThis as any).game?.selection?.actions?.some((action: any) => action.label.includes(label)), label, { timeout: BOOT_TIMEOUT_MS });
   await watch(page);
+  // The game's next frame after she asks, late; and said, so the second press lands before it.
+  // The page itself is not kept busy: a finger's tap is only a press once the page has gone round again.
+  let asking = (): void => {};
+  const asked = new Promise<void>((done) => (asking = done));
+  page.on('console', (message) => message.text() === 'check:asking' && asking());
+  await page.evaluate((ms) => {
+    const { invites, loop } = (globalThis as any).game;
+    const was = invites.ask.bind(invites);
+    invites.ask = (guest: unknown): boolean => {
+      const answer = was(guest);
+      if (answer) {
+        loop.stop();
+        setTimeout(() => loop.start(), ms);
+        console.log('check:asking');
+      }
+      return answer;
+    };
+  }, LATE_FRAME_MS);
+  const openBook = await bookPress(page, source.device);
+  const second = asked.then(openBook);
   while (Date.now() < until && !(await state(page)).asking) {
     await press(page, source.device, label);
     if (source.counter) {
@@ -335,15 +378,18 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
     }
     await page.waitForTimeout(400);
   }
-  return (await state(page)).asking;
+  if (!(await state(page)).asking) return false;
+  await second;
+  return true;
 }
 
 // On a Mac with a GPU, `CHECK_INVITE_PETS_ANGLE=metal` is many times quicker than drawing in software.
 const ANGLE = process.env.CHECK_INVITE_PETS_ANGLE;
 const browser = await launchServedBrowser(chromium, ANGLE ? { headless: true, channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : { headless: true });
 try {
-  for (const source of SOURCES) {
-    if (ONLY && !ONLY.includes(source.ask)) continue;
+  for (const own of SOURCES) {
+    if (ONLY && !ONLY.includes(own.ask)) continue;
+    const source = WITH ? { ...own, device: WITH } : own;
     const { device } = source;
     const [width, height] = device === 'touch' ? [390, 844] : [960, 600];
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: device === 'touch', isMobile: device === 'touch' });
