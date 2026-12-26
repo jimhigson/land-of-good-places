@@ -92,6 +92,8 @@ const FLOOR_LAMP_FROM = 2.4;
 const DEN_AISLE = 1;
 /** What all the lamps together leave everywhere, falling straight down: no floor is dark between two of them. */
 const EVERYWHERE = 0.75;
+/** Away from the books, how much the light comes from overhead instead of from the nearest lamp: else the floor is in waves, bright and dark, as the nearest lamp changes. */
+const FROM_OVERHEAD = 0.8;
 /** No light in the picture is brighter than this, however many lamps meet. */
 const BRIGHTEST = 1.9;
 
@@ -176,14 +178,15 @@ export function shelfLightPicture(den: readonly DenLamp[]): BulbPicture {
       // Where lamps meet it is brighter, but not twice as bright.
       most = Math.min(BRIGHTEST, Math.sqrt(most));
       colour.copy(onFloor).lerp(onBooks, books);
+      const overhead = FROM_OVERHEAD * (1 - books);
       const o = (j * wide + i) * 4;
       const up = o + wide * deep * 4;
       data[o] = DataUtils.toHalfFloat(colour.r * most);
       data[o + 1] = DataUtils.toHalfFloat(colour.g * most);
       data[o + 2] = DataUtils.toHalfFloat(colour.b * most);
-      data[up] = DataUtils.toHalfFloat(fromX / all - midX);
-      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + fromY / all);
-      data[up + 2] = DataUtils.toHalfFloat(fromZ / all - midZ);
+      data[up] = DataUtils.toHalfFloat(lerp(fromX / all, x, overhead) - midX);
+      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + lerp(fromY / all, FLOOR_LAMP_FROM, overhead));
+      data[up + 2] = DataUtils.toHalfFloat(lerp(fromZ / all, z, overhead) - midZ);
       data[up + 3] = DataUtils.toHalfFloat(1);
     }
   }
