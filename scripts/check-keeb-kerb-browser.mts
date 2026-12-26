@@ -42,6 +42,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { withoutInk } from './lib/withoutInk.mts';
 import { ABILITIES, ABILITY } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
@@ -51,8 +52,12 @@ const SHOTS = process.env.CHECK_KEEB_KERB_SHOTS ?? '/tmp/check-keeb-kerb';
 const SEED = CANONICAL_PARK_SEED;
 /** A cold dev server builds the park on first visit; the other served checks allow the same. */
 const BOOT_TIMEOUT_MS = 240_000;
-/** Wall-clock seconds a scripted run gets per level (each takes ~25 s of game time). */
-const LEVEL_TIMEOUT_MS = 150_000;
+/**
+ * Wall-clock a scripted run gets per level (each takes ~25 s of game time). Only
+ * there to end a run that will never finish: 150 s was too near the 98-108 s a
+ * level took on CI with the outlines on (26 Dec 2026).
+ */
+const LEVEL_TIMEOUT_MS = 300_000;
 /** Smallest thumb button, CSS pixels, either side. */
 const MIN_BUTTON_PX = 56;
 
@@ -66,6 +71,8 @@ const ok = (line: string): void => console.log(`  ok   ${line}`);
 
 interface GameState {
   phase: string;
+  /** Seconds into the phase, by the game's clock. */
+  t: number;
   level: number;
   x: number;
   y: number;
@@ -101,6 +108,7 @@ async function state(page: Page): Promise<GameState> {
     const badge = document.querySelector<HTMLElement>('.kk-power');
     return {
       phase: k.phase,
+      t: k.phaseTime,
       level: k.levelIndex,
       x: hero.x,
       y: hero.y,
@@ -128,7 +136,7 @@ async function programs(page: Page): Promise<number> {
 }
 
 /** Opens a URL and waits for the game to be on screen with the curtain open. */
-async function openGame(page: Page, path: string): Promise<void> {
+async function openGame(page: Page, path: string, outlines: 'outlines' | 'no outlines' = 'no outlines'): Promise<void> {
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`);
   await page.waitForFunction(
     () => {
@@ -139,6 +147,7 @@ async function openGame(page: Page, path: string): Promise<void> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS, polling: 100 },
   );
+  if (outlines === 'no outlines') await withoutInk(page);
   // Let the curtain finish opening and a few frames draw.
   await page.waitForTimeout(1200);
 }
@@ -327,12 +336,21 @@ async function mashLikeAChild(page: Page, label: string, phase: 'clear' | 'final
   }
 }
 
+/**
+ * Waits `timeoutMs` **of the game's clock**. By the wall's, a slow machine gave
+ * her a second or two of an 8 s walk to the pit and called it a pit that never
+ * took her (26 Dec 2026). The wall only ends a wait on a game that is not running.
+ */
 async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs: number, every = 50): Promise<GameState> {
   const started = Date.now();
   let s = await state(page);
-  while (!predicate(s) && Date.now() - started < timeoutMs) {
+  let played = 0;
+  while (!predicate(s) && played * 1000 < timeoutMs && Date.now() - started < timeoutMs * 15) {
     await page.waitForTimeout(every);
+    const was = s;
     s = await state(page);
+    // A new phase starts its clock again.
+    played += s.phase === was.phase && s.t >= was.t ? s.t - was.t : s.t;
   }
   return s;
 }
@@ -425,7 +443,8 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
   console.log('keyboard, 1280×800: every level, the completion event, the programs');
   const page = await context.newPage();
   const log = watchConsole(page);
-  await openGame(page, '/keeb-kerb');
+  // With its outlines: their programs are counted here with everything else's.
+  await openGame(page, '/keeb-kerb', 'outlines');
   const before = await programs(page);
   let s = await state(page);
   if (s.phase !== 'title') fail(`/keeb-kerb opened on '${s.phase}', not the title card`);

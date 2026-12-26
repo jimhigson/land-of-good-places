@@ -147,6 +147,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { withoutInk } from './lib/withoutInk.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
@@ -431,6 +432,8 @@ async function openPark(first: boolean): Promise<Park> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS },
   );
+  // Nothing here looks at the park's drawing, only at the map's own canvas.
+  await withoutInk(page);
   // `spaceAt` — the one owner of which space a point is in — from the module
   // the game itself runs (the dev server serves it at this path).
   await page.evaluate(async () => {
