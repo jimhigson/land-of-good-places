@@ -405,11 +405,11 @@ export function createLibrarySideTable(): AssetHandle {
   const root = new Group();
   root.name = 'library.sideTable';
   const topY = 0.6;
-  const top = ownPart('table-top', new CylinderGeometry(0.4, 0.4, 0.07, 20), OWN.tableWood);
+  const top = ownPart('table-top', new CylinderGeometry(0.4, 0.4, 0.07, 16), OWN.tableWood);
   top.position.y = topY - 0.035;
   const leg = ownPart('table-leg', new CylinderGeometry(0.07, 0.09, topY - 0.07, 10), OWN.tableWood);
   leg.position.y = (topY - 0.07) / 2;
-  const foot = ownPart('table-foot', new CylinderGeometry(0.24, 0.26, 0.05, 16), OWN.tableWood);
+  const foot = ownPart('table-foot', new CylinderGeometry(0.24, 0.26, 0.05, 10), OWN.tableWood);
   foot.position.y = 0.025;
   root.add(top, leg, foot);
   return { root, height: visibleBounds(root).top };
@@ -432,9 +432,9 @@ export function createLibraryRug(width: number, depth: number, kind: 'story' | '
   const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : [OWN.doormatField, OWN.doormatBorder];
   // A border a quarter of a metre wide on the story rug, half that on a doormat.
   const rim = Math.min(0.25, Math.min(width, depth) / 8);
-  const border = decal(ownPart('rug-border', new RoundedBoxGeometry(width, 0.02, depth, 2, 0.009), borderStyle));
+  const border = decal(ownPart('rug-border', new RoundedBoxGeometry(width, 0.02, depth, 1, 0.009), borderStyle));
   border.position.y = 0.01;
-  const field = decal(ownPart('rug-field', new RoundedBoxGeometry(width - rim * 2, 0.02, depth - rim * 2, 2, 0.009), fieldStyle));
+  const field = decal(ownPart('rug-field', new RoundedBoxGeometry(width - rim * 2, 0.02, depth - rim * 2, 1, 0.009), fieldStyle));
   field.position.y = 0.03;
   root.add(border, field);
   return { root, height: visibleBounds(root).top };
@@ -448,7 +448,7 @@ export function createLibrarySconce(): LampHandle {
   const arm = ownPart('sconce-arm', new CylinderGeometry(0.04, 0.04, 0.3, 8), OWN.sconceMetal);
   arm.rotation.x = Math.PI / 2; // flat-ok: the sconce's arm laid along its own +Z, object-local in the unplaced model
   arm.position.set(0, 0, 0.2);
-  const cup = ownPart('sconce-shade', new CylinderGeometry(0.16, 0.1, 0.22, 14), OWN.sconceShade);
+  const cup = ownPart('sconce-shade', new CylinderGeometry(0.16, 0.1, 0.22, 10), OWN.sconceShade);
   cup.position.set(0, 0.06, 0.36);
   root.add(arm, cup);
   const shade = measurePlan(root, (name) => name === 'sconce-shade');

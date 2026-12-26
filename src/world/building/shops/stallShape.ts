@@ -442,7 +442,7 @@ function bouquetCanopy(accent: Material, ceiling: number): Canopy {
   };
 
   group.add(
-    colouredInstances(new SphereGeometry(radius, 14, 10), colours, (index, position, scale) => {
+    colouredInstances(new SphereGeometry(radius, 14, 8), colours, (index, position, scale) => {
       position.copy(spot(index));
       scale.set(1, 1.15, 1);
     }),
@@ -494,7 +494,7 @@ function parasolCanopy(accent: Material, trim: Material): Canopy {
   pole.position.set(0, apexY / 2, poleZ);
   group.add(pole);
 
-  const shade = fitting(new ConeGeometry(radius, apexY - rimY, 18), accent);
+  const shade = fitting(new ConeGeometry(radius, apexY - rimY, 16), accent);
   shade.position.set(0, (apexY + rimY) / 2, poleZ);
   shade.scale.set(spread.x, 1, spread.z);
   group.add(shade);
@@ -504,7 +504,7 @@ function parasolCanopy(accent: Material, trim: Material): Canopy {
   const scallops = 16;
   group.add(
     instanced(
-      new SphereGeometry(0.2, 10, 8),
+      new SphereGeometry(0.2, 10, 5),
       interiorMaterial(PALETTE.blossomWhite, 0.7),
       scallops,
       (index, position, scale) => {

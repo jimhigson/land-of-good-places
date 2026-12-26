@@ -219,7 +219,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
     // Two sides run the whole width and the other two butt between them, so
     // no two pieces of the rim share a face at the corners.
     const length = side % 2 === 0 ? 2 * half : 2 * (half - RIM_THICKNESS);
-    const rim = new RoundedBoxGeometry(length, RIM_THICKNESS, RIM_THICKNESS, 3, 0.06);
+    const rim = new RoundedBoxGeometry(length, RIM_THICKNESS, RIM_THICKNESS, 1, 0.06);
     rim.translate(0, BALLOON_RIM_TOP - RIM_THICKNESS / 2, half - RIM_THICKNESS / 2);
     frameParts.push(turned(rim, (side * Math.PI) / 2));
   }
@@ -245,7 +245,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   // The burner, hung under the throat, and its flame.
   const burnerMaterial = toonMaterial(PALETTE.stoneGreyMid);
   materials.push(burnerMaterial);
-  const burner = new Mesh(new CylinderGeometry(0.32, 0.26, 0.3, 12), burnerMaterial);
+  const burner = new Mesh(new CylinderGeometry(0.32, 0.26, 0.3, 10), burnerMaterial);
   burner.position.y = BALLOON_THROAT_Y - 0.55;
   burner.name = 'hotAirBalloon:burner';
   addOutline(burner, 0.016);

@@ -1,4 +1,5 @@
-import { CapsuleGeometry, Group, Mesh, SphereGeometry, type Material } from 'three';
+import { CapsuleGeometry, Group, Mesh, type Material } from 'three';
+import { roundFor, sphere, type RoundShape } from '../../core/detail';
 import { solid } from './materials';
 import type { Expression } from './faces';
 
@@ -40,6 +41,11 @@ export interface CreatureHandle extends AssetHandle {
  * Almost every part of every character here is one of these. Uniform spheres
  * look like beach balls; a sphere squashed 10–25% on one axis looks like it was
  * sewn and stuffed.
+ *
+ * How round it is comes from how big it is (`roundFor`, `core/detail.ts`): 80
+ * triangles for a hand, 224 for a head, never more. It used to be 816 for
+ * everything. Pass a `shape` only for something that is not a ball: `LUMP` for
+ * a pebble, more sides for a hill she stands on.
  */
 /** Whether an asset can be walked — a parade member, a pet trotting to its bowl. */
 export function hasWalk(handle: AssetHandle): handle is CreatureHandle {
@@ -50,16 +56,17 @@ export function blob(
   radius: number,
   material: Material,
   scale: [number, number, number] = [1, 1, 1],
-  segments = 24,
+  shape: RoundShape = roundFor(radius * Math.max(...scale)),
 ): Mesh {
-  const mesh = solid(new Mesh(new SphereGeometry(radius, segments, Math.round(segments * 0.75)), material));
+  const mesh = solid(new Mesh(sphere(radius, shape), material));
   mesh.scale.set(scale[0], scale[1], scale[2]);
   return mesh;
 }
 
-/** A rounded limb or torso. Radius is generous — thin limbs are never cute. */
+/** A rounded limb or torso. Radius is generous — thin limbs are never cute. Its sides come from its size, as a {@link blob}'s do. */
 export function stub(radius: number, length: number, material: Material): Mesh {
-  return solid(new Mesh(new CapsuleGeometry(radius, length, 6, 16), material));
+  const { sides } = roundFor(radius);
+  return solid(new Mesh(new CapsuleGeometry(radius, length, Math.ceil(sides / 4), sides), material));
 }
 
 /** Standard four-limb rig with pivots at shoulder and hip. */

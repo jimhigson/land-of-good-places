@@ -533,17 +533,17 @@ export class FacePaintStall implements GameSystem {
     const boardMaterial = toonMaterial(PALETTE.woodLight);
 
     // --- back wall + counter -------------------------------------------------
-    const back = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, FACE_PAINT_BACK_WALL_HEIGHT, FACE_PAINT_BACK_WALL_THICKNESS, 3, 0.06), creamMaterial));
+    const back = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, FACE_PAINT_BACK_WALL_HEIGHT, FACE_PAINT_BACK_WALL_THICKNESS, 1, 0.06), creamMaterial));
     back.position.set(0, FACE_PAINT_BACK_WALL_HEIGHT / 2, -0.85);
     this.group.add(back);
     addOutline(back, 0.016);
 
-    const counter = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 0.85, 0.55, 4, 0.08), woodMaterial));
+    const counter = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 0.85, 0.55, 1, 0.08), woodMaterial));
     counter.position.set(0, 0.42, 0.75);
     this.group.add(counter);
     addOutline(counter, 0.016);
 
-    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 3, 0.05), boardMaterial));
+    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 1, 0.05), boardMaterial));
     counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, 0.75);
     this.group.add(counterTop);
     this.drawnSolids.push({ parts: [back], shape: 'box', what: 'stall booth' }, { parts: [counter, counterTop], shape: 'box', what: 'stall booth' });
@@ -588,7 +588,7 @@ export class FacePaintStall implements GameSystem {
         this.group.add(ring);
       }
 
-      const knob = solid(new Mesh(new SphereGeometry(0.12, 12, 9), stripeAMaterial));
+      const knob = solid(new Mesh(new SphereGeometry(0.12, 10, 5), stripeAMaterial));
       knob.position.set(side * (halfWidth - 0.1), postHeight + 0.06, 0.9);
       this.group.add(knob);
       this.drawnSolids.push({ parts: [post, knob], shape: 'hull', what: 'stall booth' });
@@ -608,7 +608,7 @@ export class FacePaintStall implements GameSystem {
     for (let i = 0; i < stripes; i += 1) {
       const x = -halfWidth + (i + 0.5) * stripeWidth;
       const material = i % 2 === 0 ? stripeAMaterial : stripeBMaterial;
-      const cloth = solid(new Mesh(new RoundedBoxGeometry(stripeWidth, 0.09, awningDepth, 2, 0.03), material));
+      const cloth = solid(new Mesh(new RoundedBoxGeometry(stripeWidth, 0.09, awningDepth, 1, 0.03), material));
       cloth.position.set(x, 0, 0);
       awning.add(cloth);
 
@@ -628,11 +628,11 @@ export class FacePaintStall implements GameSystem {
     // read as a fairground booth; a blank board would only have read as a bug.
 
     // --- mirror on the back wall ---------------------------------------------
-    const mirrorFrame = solid(new Mesh(new TorusGeometry(0.36, 0.06, 10, 26), toonMaterial(ART.miniLilac)));
+    const mirrorFrame = solid(new Mesh(new TorusGeometry(0.36, 0.06, 6, 16), toonMaterial(ART.miniLilac)));
     mirrorFrame.position.set(halfWidth - 0.75, 1.55, -0.77);
     this.group.add(mirrorFrame);
     const mirrorGlass = decal(
-      new Mesh(new CylinderGeometry(0.34, 0.34, 0.02, 26), toonMaterial(PALETTE.buildingWindow, { emissive: PALETTE.buildingWindow, emissiveIntensity: 0.15 })),
+      new Mesh(new CylinderGeometry(0.34, 0.34, 0.02, 10), toonMaterial(PALETTE.buildingWindow, { emissive: PALETTE.buildingWindow, emissiveIntensity: 0.15 })),
     );
     mirrorGlass.rotation.x = Math.PI / 2;
     mirrorGlass.position.set(halfWidth - 0.75, 1.55, -0.75);
@@ -648,13 +648,13 @@ export class FacePaintStall implements GameSystem {
     // --- paint pots on the counter ---------------------------------------------
     const potColours = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerLilac];
     potColours.forEach((colour, index) => {
-      const pot = solid(new Mesh(new CylinderGeometry(0.1, 0.09, 0.16, 12), toonMaterial(PALETTE.buildingWall)));
+      const pot = solid(new Mesh(new CylinderGeometry(0.1, 0.09, 0.16, 10), toonMaterial(PALETTE.buildingWall)));
       const px = -halfWidth + 0.4 + index * ((STALL_WIDTH - 0.8) / (potColours.length - 1));
       pot.position.set(px, 0.99, 0.62);
       this.group.add(pot);
       addOutline(pot, 0.01);
 
-      const dab = solid(new Mesh(new SphereGeometry(0.075, 10, 8), toonMaterial(colour)));
+      const dab = solid(new Mesh(new SphereGeometry(0.075, 10, 5), toonMaterial(colour)));
       dab.scale.set(1, 0.6, 1);
       dab.position.set(px, 1.07, 0.62);
       this.group.add(dab);
@@ -666,7 +666,7 @@ export class FacePaintStall implements GameSystem {
     brushHandle.position.set(lastPotX + 0.06, 1.28, 0.6);
     brushHandle.rotation.z = 0.5;
     this.group.add(brushHandle);
-    const brushTip = solid(new Mesh(new SphereGeometry(0.035, 8, 6), toonMaterial(PALETTE.markerPink)));
+    const brushTip = solid(new Mesh(new SphereGeometry(0.035, 8, 5), toonMaterial(PALETTE.markerPink)));
     brushTip.scale.set(1, 1.6, 1);
     brushTip.position.set(lastPotX - 0.14, 1.08, 0.6);
     brushTip.rotation.z = 0.5;
@@ -689,12 +689,12 @@ export class FacePaintStall implements GameSystem {
     upper.userData.sways = true;
     this.group.add(upper);
 
-    const torso = blob(0.24, smockMat, [1, 1.15, 0.9], 20);
+    const torso = blob(0.24, smockMat, [1, 1.15, 0.9]);
     torso.position.y = 0.1;
     upper.add(torso);
     addOutline(torso, 0.014);
 
-    const head = blob(0.19, skinMat, [1, 0.98, 0.96], 22);
+    const head = blob(0.19, skinMat, [1, 0.98, 0.96]);
     head.position.y = 0.52;
     upper.add(head);
     addOutline(head, 0.014);
@@ -712,12 +712,12 @@ export class FacePaintStall implements GameSystem {
     face.mesh.position.y = 0.52;
     upper.add(face.mesh);
 
-    const beret = solid(new Mesh(new SphereGeometry(0.15, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), beretMat));
+    const beret = solid(new Mesh(new SphereGeometry(0.15, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), beretMat));
     beret.position.set(0.02, 0.66, -0.02);
     beret.scale.set(1.15, 0.7, 1.15);
     beret.rotation.z = 0.15;
     upper.add(beret);
-    const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 6), beretMat));
+    const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 5), beretMat));
     beretBobble.position.set(0.06, 0.74, -0.05);
     upper.add(beretBobble);
     if (isChristmas()) {

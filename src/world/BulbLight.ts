@@ -1,0 +1,251 @@
+import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Light, type Scene, type WebGLRenderer } from 'three';
+import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { clamp01, smoothstep } from '../core/mathUtils';
+import type { TiledInstances } from '../core/tiledInstances';
+import { upAt } from './terrain';
+
+/**
+ * **The fairy lights light what is near them, each in its own colour.**
+ *
+ * Jim, 26 Dec 2026: *"they should be colourful light sources in the game engine,
+ * so nearby items get extra shadows in various colours - not one per bulb"*.
+ *
+ * One bulb in {@link BULBS_PER_SOURCE} stands for its neighbours: five, and four
+ * colours, so the pools change colour along a string. The light of
+ * all of them is worked out once, into the picture `core/bulbLightShader.ts`
+ * explains. The nearest to her also cast shadows, {@link BULB_SHADOWS} at most and none
+ * further off than its own pool of light reaches (Jim: "only … the lights which
+ * are very close"), so away from the strings nothing is drawn for them: each looks
+ * straight down from its bulb and keeps a small soft shadow map, and has a
+ * soft colour of its own for its shadow.
+ *
+ * `?bulbLight=off|light|shadows` compares them.
+ */
+export type BulbLightMode = 'off' | 'light' | 'shadows';
+const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('bulbLight');
+export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : 'shadows';
+
+const BULBS_PER_SOURCE = 5;
+/** Metres from a bulb, height and all, past which it has no shadow for her: more than from the ground at the edge of its light. */
+const OVER_THE_STRING = 7.5;
+/** The most of a shadow that comes in a second. */
+const MELT = 6;
+/** Metres to a texel of the picture. */
+const TEXEL = 1;
+/** Half the angle a source looks down through: out to where its light on the ground ends. */
+const LOOK = (56 * Math.PI) / 180;
+
+/**
+ * The shadows' colours, one bulb after another: violet, blue, rose and teal. All
+ * about as strong, all pastel: worked out from the next bulb's own light instead,
+ * a gold bulb's was hard red paint and most of the rest were grey.
+ */
+const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Color(0.74, 0.28, 0.6), new Color(0.06, 0.58, 0.55)] as const;
+
+/** A street lamp's: they shine warm white, so all of theirs are one soft violet. */
+const LAMP_SHADOW = new Color(0.42, 0.3, 0.78);
+/** Metres its shadows reach: inside the pool of light it lays on the ground, and as far as it can look down to. */
+const LAMP_REACH = 5.6;
+const LAMP_LOOK = (60 * Math.PI) / 180;
+/** Metres over its lantern that a lamp's shadows are cast from: the lantern is hardly over her hat, and from there her shadow is three metres across. */
+const LAMP_OVER = 1.4;
+
+interface Source {
+  readonly at: Vector3;
+  readonly colour: Color;
+  /** Its shadow's: its own always, so it never changes as she walks. */
+  readonly shadow: Color;
+  /** Metres along the ground its light, and so its shadow, goes. */
+  readonly reach: number;
+  /** Down past its own housing, or a lamp is in its own shade. */
+  readonly from: number;
+  readonly look: number;
+  readonly lamp: boolean;
+}
+
+export class BulbLight {
+  mode: BulbLightMode = BULB_LIGHT_MODE;
+  private readonly sources: Source[] = [];
+  private readonly lights: SpotLight[] = [];
+  /** Those of {@link lights} near enough to her to cast now. */
+  private readonly casting: SpotLight[] = [];
+  private readonly nearest = new Int32Array(BULB_SHADOWS + 1);
+  private readonly distance = new Float64Array(BULB_SHADOWS + 1);
+  private night = 0;
+  /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
+  private shown = new Float32Array(0);
+
+  /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. */
+  constructor(strings: readonly TiledInstances[], lanterns: readonly Vector3[], below: number) {
+    const matrix = new Matrix4();
+    for (const bulbs of strings) {
+      for (let i = 1; i < bulbs.count; i += BULBS_PER_SOURCE) {
+        const { mesh, row } = bulbs.locate(i);
+        const colour = new Color();
+        mesh.getColorAt(row, colour);
+        // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
+        colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
+        colour.setRGB(Math.pow(colour.r, 2.2), Math.pow(colour.g, 2.2), Math.pow(colour.b, 2.2));
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false });
+      }
+    }
+    this.paint();
+    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true });
+    this.shown = new Float32Array(this.sources.length);
+    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
+  }
+
+  /** The bytes this keeps on the graphics card. */
+  get bytes(): number {
+    return bulbLight.field.image.width * bulbLight.field.image.height * 8 + BULB_SHADOWS * BULB_SHADOW_SIZE * BULB_SHADOW_SIZE * 12;
+  }
+
+  private paint(): void {
+    if (this.sources.length === 0) return;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const { at } of this.sources) {
+      x0 = Math.min(x0, at.x); x1 = Math.max(x1, at.x);
+      z0 = Math.min(z0, at.z); z1 = Math.max(z1, at.z);
+    }
+    const margin = BULB_REACH + 2 * TEXEL;
+    x0 -= margin; z0 -= margin;
+    const wide = Math.ceil((x1 + margin - x0) / TEXEL);
+    const deep = Math.ceil((z1 + margin - z0) / TEXEL);
+    const sum = new Float32Array(wide * deep * 8);
+    for (const { at, colour } of this.sources) {
+      const reach = Math.ceil(BULB_REACH / TEXEL) + 1;
+      const cx = Math.floor((at.x - x0) / TEXEL), cz = Math.floor((at.z - z0) / TEXEL);
+      for (let j = Math.max(0, cz - reach); j <= Math.min(deep - 1, cz + reach); j += 1) {
+        for (let i = Math.max(0, cx - reach); i <= Math.min(wide - 1, cx + reach); i += 1) {
+          const dx = x0 + (i + 0.5) * TEXEL - at.x, dz = z0 + (j + 0.5) * TEXEL - at.z;
+          // To the fourth, so the nearest bulb's colour wins: a plain sum is white wherever strings cross.
+          const w = Math.pow(bulbFalloff(dx * dx + dz * dz), 4);
+          if (w <= 0) continue;
+          const o = (j * wide + i) * 8;
+          sum[o]! += colour.r * w; sum[o + 1]! += colour.g * w; sum[o + 2]! += colour.b * w;
+          sum[o + 4]! += at.x * w; sum[o + 5]! += at.y * w; sum[o + 6]! += at.z * w; sum[o + 7]! += w;
+        }
+      }
+    }
+    const data = new Uint16Array(wide * deep * 2 * 4);
+    for (let n = 0; n < wide * deep; n += 1) {
+      const all = sum[n * 8 + 7]!;
+      // As much light as its nearest bulb gives, however many are by.
+      const much = all > 0 ? Math.min(1, Math.pow(all, 0.25)) / all : 0;
+      for (let c = 0; c < 4; c += 1) {
+        data[n * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + c]! * much);
+        data[(wide * deep + n) * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + 4 + c]! * much);
+      }
+    }
+    const field = bulbLight.field;
+    field.dispose();
+    field.image = { data, width: wide, height: deep * 2 };
+    field.needsUpdate = true;
+    bulbLight.ground.set(x0, z0, 1 / (wide * TEXEL), 1 / (deep * TEXEL));
+  }
+
+  /** A light that is in no scene: three is only asked to draw its shadow map. */
+  private shadowLight(k: number): SpotLight {
+    const light = new SpotLight(0xffffff, 1, 9, LOOK);
+    light.name = `bulb-shadow-${k}`;
+    const shadow = light.shadow;
+    shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
+    shadow.camera.near = 0.25;
+    shadow.radius = 4;
+    // The sun's own count: another would make three compile its blur again for every map.
+    shadow.blurSamples = 10;
+    shadow.map = bulbShadowTargets[k]!;
+    shadow.mapPass = new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
+    return light;
+  }
+
+  /** Draws the shadows with the park, and lights the park alone: a picture of a hat has no bulbs over it. */
+  install(renderer: WebGLRenderer, park: Scene): void {
+    const shadows = renderer.shadowMap;
+    const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
+    shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
+      own(lights, scene, camera);
+      if (scene !== park) return;
+      bulbLight.now.x = this.night;
+      if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) own(this.casting, scene, camera);
+    };
+    // Off once the park is drawn, not when something else is: the ink pass draws its backdrop in the middle of it.
+    const after = park.onAfterRender.bind(park);
+    park.onAfterRender = (...drawn): void => {
+      after(...drawn);
+      bulbLight.now.x = 0;
+    };
+  }
+
+  update(night: number, player: Vector3, elapsed: number): void {
+    const melt = MELT * clamp01(elapsed - bulbLight.now.z);
+    bulbLight.now.z = elapsed;
+    this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
+    this.casting.length = 0;
+    bulbLight.now.y = 0;
+    if (this.night === 0 || this.mode !== 'shadows' || this.sources.length <= BULB_SHADOWS) return;
+    this.findNearest(player);
+    // Gone by the end of its own pool of light, and by where the next one along would take its place, so none pops.
+    const edge = Math.min(this.distance[BULB_SHADOWS]!, 1e6);
+    if (edge < 1e6) this.shown[this.nearest[BULB_SHADOWS]!] = 0;
+    for (let k = 0; k < BULB_SHADOWS; k += 1) {
+      const distance = this.distance[k]!;
+      const near = bulbLight.near[k]!;
+      near.w = 0;
+      // Fewer than there is room for: whatever this place held before is not one of them.
+      if (distance >= 1) continue;
+      const i = this.nearest[k]!;
+      const source = this.sources[i]!;
+      const light = this.lights[k]!;
+      near.set(source.at.x, source.at.y, source.at.z, 0);
+      const want = smoothstep(edge, edge * 0.55, distance) * smoothstep(1, 0.75, distance);
+      near.w = this.shown[i] = Math.min(want, this.shown[i]! + melt);
+      if (near.w <= 0) continue;
+      this.casting.push(light);
+      if (!light.position.equals(source.at)) {
+        light.position.copy(source.at);
+        upAt(source.at.x, source.at.y, source.at.z, light.target.position).negate().add(source.at);
+        light.angle = source.look;
+        light.shadow.camera.near = source.from;
+        light.shadow.camera.updateProjectionMatrix();
+        light.updateMatrixWorld();
+        light.target.updateMatrixWorld();
+        light.shadow.updateMatrices(light);
+      }
+      bulbLight.shadowMatrix[k]!.copy(light.shadow.matrix);
+      bulbLight.nearColour[k]!.set(source.shadow.r, source.shadow.g, source.shadow.b, (source.lamp ? -1 : 1) / source.reach ** 2);
+    }
+    bulbLight.now.y = this.casting.length;
+  }
+
+  /** While she is indoors: the park is not drawn, so none of this may be either. {@link update} brings it back. */
+  rest(): void {
+    this.night = 0;
+    this.casting.length = 0;
+    bulbLight.now.y = 0;
+  }
+
+  /** The nearest sources to her for how far each reaches, so a lamp comes before a bulb as near: nearest first, each keeping its own light while it is among them. */
+  private findNearest(player: Vector3): void {
+    const { nearest, distance, sources } = this;
+    distance.fill(Infinity);
+    for (let i = 0; i < sources.length; i += 1) {
+      const { at, reach } = sources[i]!;
+      // None for her on a ride high over the string.
+      const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z) / reach;
+      let k = BULB_SHADOWS;
+      if (d >= distance[k]!) continue;
+      for (; k > 0 && distance[k - 1]! > d; k -= 1) {
+        distance[k] = distance[k - 1]!;
+        nearest[k] = nearest[k - 1]!;
+      }
+      distance[k] = d;
+      nearest[k] = i;
+    }
+  }
+
+  dispose(): void {
+    for (const light of this.lights) light.dispose();
+    bulbLight.field.dispose();
+  }
+}

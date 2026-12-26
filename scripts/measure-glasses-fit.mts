@@ -20,8 +20,7 @@
  *    middle is at the eyes' height.
  * 3. **Her eyes show through glass.** Every point round each painted eye,
  *    looked at straight on and from the game's camera, is seen through a lens
- *    and not hidden by the frame. (Not measured: the black line, drawn round
- *    the frame over the finished picture and so not a mesh, #1136.)
+ *    and not hidden by the frame.
  * 4. **The arms never poke out.** Behind the lenses, every vertex of the frame
  *    is either under the hair and hat (a ray out from the
  *    skull's middle meets their surface beyond it) or where neither is (the

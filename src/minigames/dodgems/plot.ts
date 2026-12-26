@@ -146,7 +146,7 @@ export function buildDodgemsPlot(
   const railMaterial = toonMaterial(PALETTE.buildingTrim);
   const woodMaterial = toonMaterial(PALETTE.woodLight);
 
-  const segmentGeometry = new RoundedBoxGeometry(2.05, 0.95, 0.5, 4, 0.18);
+  const segmentGeometry = new RoundedBoxGeometry(2.05, 0.95, 0.5, 2, 0.18);
   for (let i = 0; i < BARRIER_SEGMENTS; i += 1) {
     const angle = (i / BARRIER_SEGMENTS) * TAU;
     // Leave the doorway open.
@@ -168,7 +168,7 @@ export function buildDodgemsPlot(
   const bulbMaterials = BULB_COLOURS.map((colour) =>
     toonMaterial(colour, { emissive: colour, emissiveIntensity: 0.85 }),
   );
-  const bulbGeometry = new SphereGeometry(0.16, 10, 8);
+  const bulbGeometry = new SphereGeometry(0.16, 10, 5);
   const postGeometry = new CylinderGeometry(0.11, POST_FOOT_RADIUS, POST_HEIGHT, 8);
   const bulbs: Mesh[] = [];
 
@@ -218,7 +218,7 @@ export function buildDodgemsPlot(
   }
 
   const railRing = solid(
-    new Mesh(new TorusGeometry(RINK_RADIUS + 0.45, BARRIER_RAIL_TUBE, 8, 72), railMaterial),
+    new Mesh(new TorusGeometry(RINK_RADIUS + 0.45, BARRIER_RAIL_TUBE, 6, 72), railMaterial),
   );
   railRing.rotation.x = Math.PI / 2;
   railRing.position.y = deck + BARRIER_RAIL_Y;
@@ -332,7 +332,7 @@ function buildStaticTree(rng: Rng): { tree: Group; plinth: Mesh; trunk: Mesh } {
 
   for (let i = 0; i < 4; i += 1) {
     const angle = (i / 4) * TAU + 0.4;
-    const plank = decal(new Mesh(new RoundedBoxGeometry(0.16, 2.8, 0.1, 3, 0.04), barkDarkMaterial));
+    const plank = decal(new Mesh(new RoundedBoxGeometry(0.16, 2.8, 0.1, 1, 0.04), barkDarkMaterial));
     plank.position.set(Math.cos(angle) * 0.66, 1.9, Math.sin(angle) * 0.66);
     plank.lookAt(new Vector3(Math.cos(angle) * 4, 1.9, Math.sin(angle) * 4));
     tree.add(plank);
@@ -351,7 +351,7 @@ function buildStaticTree(rng: Rng): { tree: Group; plinth: Mesh; trunk: Mesh } {
   ];
   blobs.forEach(([x, y, z, radius], index) => {
     const blob = solid(
-      new Mesh(new SphereGeometry(radius, 16, 12), index % 2 === 0 ? leafMaterial : leafLightMaterial),
+      new Mesh(new SphereGeometry(radius, 16, 8), index % 2 === 0 ? leafMaterial : leafLightMaterial),
     );
     blob.position.set(x, y, z);
     blob.scale.y = 0.88;
@@ -359,7 +359,7 @@ function buildStaticTree(rng: Rng): { tree: Group; plinth: Mesh; trunk: Mesh } {
     if (index < 2) addOutline(blob, 0.03);
   });
 
-  const appleGeometry = new SphereGeometry(0.24, 12, 9);
+  const appleGeometry = new SphereGeometry(0.24, 10, 5);
   for (let i = 0; i < 6; i += 1) {
     const angle = (i / 6) * TAU + 0.4;
     const radius = rng.range(1.1, 1.6);

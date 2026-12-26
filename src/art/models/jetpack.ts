@@ -97,13 +97,13 @@ export function createJetpack(scale = 1): JetpackHandle {
   // --- the harness -----------------------------------------------------------
   // A soft plate against the back, so the tanks are strapped to something
   // rather than stuck to a jumper.
-  const plate = solid(new Mesh(new RoundedBoxGeometry(0.28, 0.3, 0.09, 4, 0.045), trimMaterial));
+  const plate = solid(new Mesh(new RoundedBoxGeometry(0.28, 0.3, 0.09, 1, 0.045), trimMaterial));
   plate.position.set(0, 0, -0.04);
   addOutline(plate, 0.016);
   fit.add(plate);
 
   for (const side of [-1, 1] as const) {
-    const strap = solid(new Mesh(new RoundedBoxGeometry(0.07, 0.36, 0.08, 3, 0.03), trimMaterial));
+    const strap = solid(new Mesh(new RoundedBoxGeometry(0.07, 0.36, 0.08, 1, 0.03), trimMaterial));
     strap.position.set(side * 0.17, STRAP_Y, STRAP_Z);
     strap.rotation.x = -0.12;
     fit.add(strap);
@@ -120,19 +120,19 @@ export function createJetpack(scale = 1): JetpackHandle {
 
     // The nose cone on top. Tilted a couple of degrees outwards — nothing in
     // this park is plumb (ART_DIRECTION §4).
-    const nose = solid(new Mesh(new ConeGeometry(0.085, 0.11, 14), tankDarkMaterial));
+    const nose = solid(new Mesh(new ConeGeometry(0.085, 0.11, 10), tankDarkMaterial));
     nose.position.set(side * TANK_X, 0.19, TANK_Z);
     nose.rotation.z = side * -0.06;
     fit.add(nose);
 
     // A stripe round the middle, standing proud of the tank so it reads as a
     // painted band rather than an intersection (ART_DIRECTION §5).
-    const band = decal(blob(0.089, trimMaterial, [1, 0.34, 1], 14));
+    const band = decal(blob(0.089, trimMaterial, [1, 0.34, 1], { sides: 16, rings: 5 }));
     band.position.set(side * TANK_X, 0.0, TANK_Z);
     fit.add(band);
 
     // The nozzle it fires out of, hanging below the harness.
-    const nozzle = solid(new Mesh(new ConeGeometry(0.08, 0.11, 14), nozzleMaterial));
+    const nozzle = solid(new Mesh(new ConeGeometry(0.08, 0.11, 10), nozzleMaterial));
     // Cones point +Y; this one points down.
     nozzle.rotation.x = Math.PI;
     nozzle.position.set(side * TANK_X, -0.2, TANK_Z);
@@ -142,7 +142,7 @@ export function createJetpack(scale = 1): JetpackHandle {
   // --- the fin ---------------------------------------------------------------
   // One, off to the left, because every silhouette in this park gets one
   // asymmetric feature (ART_DIRECTION §4).
-  const fin = solid(new Mesh(new RoundedBoxGeometry(0.05, 0.16, 0.13, 3, 0.024), toonMaterial(PALETTE.flowerYellow)));
+  const fin = solid(new Mesh(new RoundedBoxGeometry(0.05, 0.16, 0.13, 1, 0.024), toonMaterial(PALETTE.flowerYellow)));
   fin.position.set(-TANK_X - 0.08, 0.02, TANK_Z - 0.04);
   fin.rotation.z = -0.18;
   fit.add(fin);
@@ -154,7 +154,7 @@ export function createJetpack(scale = 1): JetpackHandle {
   // height below.
   const flames: Mesh[] = [];
   for (const side of [-1, 1] as const) {
-    const outer = decal(new Mesh(new ConeGeometry(0.075, 0.26, 12), toonMaterial(ART.jetpackFlame)));
+    const outer = decal(new Mesh(new ConeGeometry(0.075, 0.26, 10), toonMaterial(ART.jetpackFlame)));
     outer.rotation.x = Math.PI;
     outer.position.set(side * TANK_X, -0.34, TANK_Z);
     outer.visible = false;
