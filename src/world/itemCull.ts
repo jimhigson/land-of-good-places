@@ -846,6 +846,11 @@ class FiledInstances extends Filed {
     return range.start === 0 && range.count === Infinity;
   }
 
+  /** Whether its runs in the picture are packed: not one alone, nor something see-through with levels, which must keep its order. */
+  packs(runs: InstanceRuns, material: Material): boolean {
+    return runs.n > 1 && !(this.levels() && material.transparent);
+  }
+
   drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
     const mesh = this.instances;
     const total = mesh.count;
@@ -867,11 +872,10 @@ class FiledInstances extends Filed {
       // Otherwise three sets up and draws nothing (a count of 0), and each run
       // is drawn from its own first instance by moving the instanced
       // attributes' pointers along their buffers — then put back. In the
-      // picture all the runs at one level are packed into one first; not those
-      // of something see-through with levels, which must keep its order.
+      // picture all the runs at one level are packed into one first.
       mesh.count = 0;
       cull.drawWhole(camera, scene, geometry, material, object, null);
-      const packs = runs.n > 1 && camera === cull.mainCamera && !(levels && material.transparent);
+      const packs = camera === cull.mainCamera && this.packs(runs, material);
       if (packs) (this.pack ??= new InstancePack()).lay(runs);
       cull.drawInstanceRuns(mesh, geometry, material, packs ? this.pack!.runs : runs, levels, packs ? this.pack : null);
     } finally {
@@ -1753,12 +1757,13 @@ export class ItemCull {
    *
    * `corners`: how many corners of its shape each draw takes, where the shape
    * has levels of detail (`core/detail.ts`) — one number for a whole draw, one
-   * for each run of instances.
+   * for each run of instances. `draws`: how many draws the runs of instances
+   * are, packed ({@link InstancePack}).
    */
   plannedDraw(object: Object3D):
     | { readonly kind: 'whole'; readonly corners?: number }
     | { readonly kind: 'none' }
-    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
+    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly draws?: number; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
     if (record === undefined) return this.plannedAsOne(object);
@@ -1773,7 +1778,8 @@ export class ItemCull {
     if (record instanceof FiledInstances) {
       const levels = record.levels();
       const each = levels ? { corners: Array.from(runs.level.subarray(0, runs.n), (level) => levels.count[level]!) } : {};
-      return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
+      const draws = record.packs(runs, material) ? new Set(runs.level.subarray(0, runs.n)).size : runs.n;
+      return { kind: 'instances', draws, index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
     }
     return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
   }
