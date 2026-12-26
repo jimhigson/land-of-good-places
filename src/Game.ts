@@ -131,6 +131,7 @@ import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import type { ItemCull } from './world/itemCull';
+import { ShadowJoin } from './world/shadowJoin';
 import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { chooseFarScenery } from './world/farScenery';
@@ -341,6 +342,8 @@ export class Game {
    * frames, which are drawn whole, as `?itemCull=0` draws.
    */
   itemCull: ItemCull | null = null;
+  /** The culler's, made here so the warm-up has its shaders however late the culler's own chunk lands. */
+  private readonly shadowJoin = new ShadowJoin();
   readonly camera: IsoCamera;
   readonly input: InputSystem;
   readonly sky: Sky;
@@ -1174,6 +1177,7 @@ export class Game {
       lightings: this.world.parkLightings(),
       variants: [this.foliageFade.fadedVariant()],
       shadows: true,
+      casters: this.shadowJoin.casters,
       finish: true,
       draw: true,
     });
@@ -3813,6 +3817,7 @@ export class Game {
           undefined,
           () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }),
           this.checkClock !== null,
+          this.shadowJoin,
         );
         // The culler itself, for a harness to time in a loop on a held frame.
         if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
