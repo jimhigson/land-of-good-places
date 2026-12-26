@@ -280,6 +280,10 @@ export default defineConfig({
         // ("Math.sin ... are still the platform's own"). The dev server and Node
         // already follow source order, so this makes the build agree with them.
         strictExecutionOrder: true,
+        // Every model's URL in one small chunk. Each is a module of one string,
+        // imported by whoever reads the model and by whoever fetches it first,
+        // so left alone each became a request of its own at the start.
+        codeSplitting: { groups: [{ name: 'models', test: /\.glb\?/ }] },
       },
     },
   },

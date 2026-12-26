@@ -5,7 +5,7 @@
 
 ``pets_build.py`` writes ``art/blend/pets.blend``; this reads it back and writes
 ``src/art/assets/pets.glb`` — quantized (``glb_quantize.py``), because the pets
-ship in the boot set — which ``pnpm run pack:pets`` turns into the module
+ship in the boot set — which ``pnpm run models`` turns into the module
 the game imports. ``pnpm run blend:pets`` runs all three. Same split as the
 castle's and the reptile kits': the build is slow and assertive, the export
 fast and dumb.

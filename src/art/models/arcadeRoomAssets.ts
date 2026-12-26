@@ -1,9 +1,10 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3, type BufferGeometry, type CanvasTexture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { decal, markShared } from '../style/materials';
 import { planarUvCanvasTexture, type GlbPart } from '../style/glb';
 import { hexToCss, PALETTE } from '../../core/palette';
-import { ARCADE_ROOM_GLB_BASE64 } from '../assets/arcadeRoomGlb';
+import arcadeRoomUrl from '../assets/arcadeRoom.glb?url';
 import { ARCADE_CABINET_LIVERIES, ARCADE_CABINET_STYLES, ARCADE_ROOM_STYLES, type ArcadeNodeStyle } from './arcadeStyles';
 import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced, arcadeStyle } from './arcadeParts';
 import type { ArcadeCabinetModel } from '../../world/arcade/dimensions';
@@ -42,7 +43,7 @@ const ROOM_STYLES: Readonly<Record<string, ArcadeNodeStyle>> = { ...ARCADE_ROOM_
 
 let parts: Map<string, GlbPart> | null = null;
 function roomParts(): Map<string, GlbPart> {
-  parts ??= arcadeGlbParts(ARCADE_ROOM_GLB_BASE64, ROOM_STYLES, 'arcadeRoom.glb');
+  parts ??= arcadeGlbParts(modelBytes(arcadeRoomUrl), ROOM_STYLES, 'arcadeRoom.glb');
   return parts;
 }
 

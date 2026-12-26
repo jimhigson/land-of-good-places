@@ -1,3 +1,4 @@
+import { modelPart } from '../../core/modelFile';
 import { BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
@@ -14,9 +15,8 @@ import {
   STEPS_TREAD_RISE,
   STEPS_TREAD_THICK,
 } from '../../world/slide/stepsSize';
-import type * as SlideStepsGlbModule from '../assets/slideStepsGlb';
-import { chunkPart } from '../../world/lazyChunks';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import slideStepsUrl from '../assets/slideSteps.glb?later&url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { solid, toonMaterial } from '../style/materials';
 
 /**
@@ -37,11 +37,7 @@ let parts: Map<string, GlbPart> | null = null;
  * The kit's bytes: a chunk of their own, fetched with the game by `main.ts`'s
  * `loadGame()` (`check:boot-chunk`'s budget), as the picnic area's are.
  */
-export const SLIDE_STEPS_GLB = chunkPart<typeof SlideStepsGlbModule>(
-  "the slide's steps",
-  'src/art/assets/slideStepsGlb.ts',
-  () => import('../assets/slideStepsGlb'),
-);
+export const SLIDE_STEPS_GLB = modelPart("the slide's steps", slideStepsUrl);
 
 function stepsParts(): Map<string, GlbPart> {
   if (parts) return parts;
@@ -52,7 +48,7 @@ function stepsParts(): Map<string, GlbPart> {
         'check through scripts/lib/eagerInteriors.mts.',
     );
   }
-  return (parts = readGlbParts(base64ToArrayBuffer(glb.SLIDE_STEPS_GLB_BASE64)));
+  return (parts = readGlbParts(glb.bytes()));
 }
 
 /** A copy of a part, as positions and normals through `matrix`. */

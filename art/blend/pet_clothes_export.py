@@ -5,7 +5,7 @@
 
 ``pet_clothes_build.py`` writes ``art/blend/pet_clothes.blend``; this reads it
 back and writes ``src/art/assets/petClothes.glb``, quantized
-(``glb_quantize.py``), which ``pnpm run pack:pet-clothes`` turns into the module
+(``glb_quantize.py``), which ``pnpm run models`` turns into the module
 the game fetches once a pet has something on. ``pnpm run blend:pet-clothes``
 runs all three. Same split as the pets': the build is slow and assertive, the
 export fast and dumb.

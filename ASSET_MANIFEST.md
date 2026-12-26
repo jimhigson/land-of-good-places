@@ -144,9 +144,10 @@ interface CreatureHandle extends AssetHandle {
 Most of this game is built from primitives in TypeScript. A few things are not,
 because they are *architecture* rather than props: shapes with tracery, mitres,
 mouldings and coursed stone that a `BoxGeometry` cannot express and a reader
-cannot follow. Those are modelled in Blender, exported to glTF, and packed into
-a base64 module so the game imports geometry the same way it imports anything
-else.
+cannot follow. Those are modelled in Blender, exported to glTF. The game
+fetches the `.glb` itself (`src/core/modelFile.ts`); `pnpm run models` cuts the
+two big kits into the half the park needs and the half their rooms need, and
+holds every file to its budget (`scripts/lib/modelBudgets.mts`).
 
 **The Python is the authoring source. The `.blend` is a build artefact.** Edit
 `art/blend/<kit>_build.py` and re-run; never open the `.blend` and save over it,
@@ -291,7 +292,7 @@ logo: *"yeah it is fine to just be a texture for the design"*.
 
 `art/blend/gate_arch_build.py` → `art/blend/gateArch.blend` →
 `art/blend/gate_arch_export.py` → `src/art/assets/gateArch.glb` →
-`gateArchGlb.ts`. `createGateArch()` assembles all five nodes at one origin —
+`gateArch.glb`. `createGateArch()` assembles all five nodes at one origin —
 **the middle of the gateway, on the ground**, facing **+Z, which is out of the
 park at the arriving child**. Renders: `art/renders/gate-arch-{walk-up,
 walk-up-near,iso,three-quarter,logo,under,from-inside}.png`, by
@@ -351,7 +352,7 @@ building should be snake-themed too."*
 
 `art/blend/reptile_house_build.py` → `art/blend/reptile_house.blend` →
 `reptile_house_export.py` → `src/art/assets/reptileHouse.glb` →
-`reptileHouseGlb.ts`, by `pnpm run blend:reptile-house`. Renders:
+`reptileHouse.glb`, by `pnpm run blend:reptile-house`. Renders:
 `art/renders/reptile-house/{iso,door,head,back}.png`, by
 `pnpm run render:reptile-house`. 12 nodes, 10 424 triangles, 260 464 bytes.
 
@@ -420,7 +421,7 @@ Nodes: `rc-case-plinth`, `rc-case-rim`, `rc-case-backboard`,
 
 `art/blend/reptile_cases_build.py` → `art/blend/reptile_cases.blend` →
 `art/blend/reptile_cases_export.py` → `src/art/assets/reptileCases.glb` →
-`reptileCasesGlb.ts`. 16 nodes, 5 674 triangles, 154.2 KB (budget 180).
+`reptileCases.glb`. 16 nodes, 5 674 triangles, 154.2 KB (budget 180).
 Renders: `art/renders/reptile-cases/{case,case-front,enclosures,grotto,
 grotto-front}.png` by `pnpm run render:reptile-cases`.
 
@@ -457,7 +458,7 @@ Nodes: `rp-palm-trunk`, `rp-palm-frond`, `rp-banana-leaf`, `rp-monstera-stalk`,
 instancing units for the Reptile House's beds (spec §5):
 `art/blend/reptile_plants_build.py` → `reptile_plants.blend` →
 `reptile_plants_export.py` → `src/art/assets/reptilePlants.glb` →
-`reptilePlantsGlb.ts`. 23 nodes, 5 518 triangles, 171 KB. Shared numbers
+`reptilePlants.glb`. 23 nodes, 5 518 triangles, 171 KB. Shared numbers
 (`REPTILE_LOG_*`, `REPTILE_PALM_HEIGHT`, `REPTILE_BANYAN_HEIGHT`,
 `TALLEST_CHILD_HEIGHT`) are read from `src/world/reptileHouse/layout.ts` /
 `kid.ts` through `reptile_constants.py`, never typed, and the loader
@@ -491,7 +492,7 @@ organic parts primitives fight; every animal is otherwise TypeScript
 
 `art/blend/reptile_creatures_build.py` → `reptile_creatures.blend` →
 `reptile_creatures_export.py` → `src/art/assets/reptileCreatures.glb` →
-`reptileCreaturesGlb.ts`; `pnpm run blend:reptile-creatures` runs all three.
+`reptileCreatures.glb`; `pnpm run blend:reptile-creatures` runs all three.
 Renders: `art/renders/reptile-creatures/*.png`. **4 452 triangles, 124.2 KB**
 (budget 4 500 / 140 KB). No rig, no bones, no materials: shape only. One
 game-owned number, `REPTILE_SNAKE_HEAD_LENGTH` (`layout.ts`, 0.42 m), read
@@ -518,7 +519,7 @@ Parts: `rn-mound`, `rn-coil`, `rn-coil-belly`, `rn-coil-spots`, `rn-head`
 (PAINTED), `rn-tongue`, `rn-burrow`, `rn-tail-mound`.
 `art/blend/reptile_noodle_build.py` → `art/blend/reptile_noodle.blend` →
 `reptile_noodle_export.py` → `src/art/assets/reptileNoodle.glb` →
-`scripts/pack-reptile-noodle-asset.mts` → `reptileNoodleGlb.ts`. 8 nodes,
+`reptileNoodle.glb`. 8 nodes,
 4 982 triangles, 112 KB. Every shared number is read through
 `art/blend/reptile_constants.py` from `src/world/reptileHouse/layout.ts`
 (`REPTILE_NOODLE_BODY_RADIUS`, `REPTILE_NOODLE_MOUND_HEIGHT` — the mound peak
@@ -538,7 +539,7 @@ one small disc under it from that measurement. Renders:
 
 `art/blend/reptile_stall_build.py` → `art/blend/reptile_stall.blend` →
 `reptile_stall_export.py` → `src/art/assets/reptileStall.glb` →
-`reptileStallGlb.ts`. Two frames in one file, told apart by prefix. **Stall
+`reptileStall.glb`. Two frames in one file, told apart by prefix. **Stall
 dressing** (`rs-awning`, `rs-awning-posts`, `rs-awning-snake`, `rs-finial`,
 `rs-sign`, `rs-stall-snake-{face,shine,tongue,spots}`) is authored in
 **`kiosk.ts`'s own frame** — origin at the stall base, counter toward +Z — so
@@ -579,7 +580,7 @@ librarian), `dragon` and `dragonNest`, and `cat`. Node names are hyphenated —
 
 `art/blend/library_build.py` → `art/blend/library.blend` →
 `library_export.py` → `src/art/assets/library.glb` →
-`scripts/pack-library-asset.mts` → `libraryGlb.ts`; `pnpm run blend:library`
+`libraryBuilding.glb`; `pnpm run blend:library`
 runs all three, and `pnpm run render:library` writes
 `art/renders/library/*.png` (32 pictures: one per asset beside a child-height
 post, the secret shelf swung fully open seen from behind, the three faces with
@@ -588,7 +589,7 @@ corner of the reading room, the secret shelf swung open onto the den, and
 every interior asset in elevation against the rig's hip and reach lines). A
 run clears the folder first and writes each picture through a checked
 part-file, so the set on disk is always one run's. Budget 450 KB, a hard gate in the pack step; the size on
-the day is in `libraryGlb.ts`'s header. Shape only: no colour, no material.
+the day is in `libraryBuilding.glb`'s header. Shape only: no colour, no material.
 
 - **Every CONTRACT figure is asserted against the emitted vertices on every
   build** — sizes, the step rise, the door opening (found by rays), every shelf
@@ -610,7 +611,7 @@ the day is in `libraryGlb.ts`'s header. Shape only: no colour, no material.
   figures a painter needs **travel in the asset** as node extras —
   `face_eyes_uv`, `face_window_m`, and the owl's `face_rim_uv` (the room inside
   her glasses) — measured off the geometry by the build, and copied by the
-  packer into the typed `LIBRARY_FACES` in `libraryGlb.ts`, which is what the
+  packer into the typed `LIBRARY_FACES` in `libraryBuilding.glb`, which is what the
   game imports. Nobody types them.
 - **`pnpm run check:library-glb`** (in the gate) reads the shipped bytes: the
   module is the file, the export's rules hold, texcoords appear exactly where
@@ -650,7 +651,7 @@ just `<asset>`.
 
 `art/blend/story_props_build.py` → `art/blend/story_props.blend` →
 `story_props_export.py` → `src/art/assets/storyProps.glb` →
-`scripts/pack-story-props-asset.mts` → `storyPropsGlb.ts`; `pnpm run
+`storyProps.glb`; `pnpm run
 blend:story-props` runs all three, and `pnpm run render:story-props` writes
 `art/renders/story-props/*.png` (one per asset beside a child-height post, the
 two faces with eye dots at the shipped anchors, the picnic cross and saved, the
@@ -740,7 +741,7 @@ room of its own.
 
 `art/blend/library_den_build.py` → `art/blend/libraryDen.blend` →
 `library_den_export.py` → `src/art/assets/libraryDen.glb` →
-`scripts/pack-library-den-asset.mts` → `libraryDenGlb.ts`; `pnpm run
+`libraryDen.glb`; `pnpm run
 blend:library-den` runs all three, and `pnpm run render:library-den` writes
 `art/renders/library-den/*.png` (eight pictures: each asset beside a
 child-height post; the den as she finds it, 405 of the kit's books shelved in
@@ -805,7 +806,7 @@ keystone, and a crenellated gatehouse top with a pink shield).
 
 `art/blend/doorframes_build.py` → `art/blend/doorframes.blend` →
 `doorframes_export.py` → `src/art/assets/doorframes.glb` →
-`scripts/pack-doorframes-asset.mts` → `doorframesGlb.ts`; `pnpm run
+`doorframes.glb`; `pnpm run
 blend:doorframes` runs all three, `pnpm run render:doorframes` writes
 `art/renders/doorframes/<style>.png` (assembled as the game assembles it, a
 tallest-child post in the opening, colours read from the loader). Budget
@@ -855,8 +856,7 @@ crown tops) for the "coming soon" cabinets.
 
 `art/blend/arcade_build.py` → `arcade.blend` → `arcade_export.py` →
 `src/art/assets/arcade.glb` (exterior, with the park) and `arcadeRoom.glb`
-(room and cabinets, a lazy chunk) → `scripts/pack-arcade-asset.mts` →
-`arcadeGlb.ts`, `arcadeRoomGlb.ts`. `pnpm run blend:arcade` runs all three;
+(room and cabinets, a lazy chunk) → `arcade.glb`, `arcadeRoom.glb`. `pnpm run blend:arcade` runs all three;
 `pnpm run render:arcade` writes `art/renders/arcade/*.png` in the game's look
 (Eevee with the toon ramp read from `materials.ts`, glow, `inkTint` outlines).
 Budgets 240 KB and 340 KB.
@@ -952,7 +952,7 @@ The pipeline:
 
 - `art/blend/claw_machine_build.py` → `claw_machine.blend` →
   `claw_machine_export.py` → `src/art/assets/clawMachine.glb` →
-  `scripts/pack-claw-machine-asset.mts` → `clawMachineGlb.ts`.
+  `clawMachine.glb`.
 - `pnpm run blend:claw-machine` runs all three.
 - `pnpm run render:claw-machine` writes `art/renders/claw-machine/*.png` in
   the game's look, including the room camera, the zoom, and the capsule open.
@@ -1004,7 +1004,7 @@ regenerated.
   colours, no normals (each copy's smoothing fan rides in the colour's alpha,
   which is all the game read normals for) — 1099 KB as Blender writes it,
   567 KB shipped (417 KB the model up close, 149 KB the far level).
-  `pnpm run pack:bridge-shell` embeds it, under an 800 KB budget.
+  `pnpm run models` embeds it, under an 800 KB budget.
   `pnpm run blend:bridge-shell` runs all four.
 - **Triangles, cut without losing a stone** (7 Dec 2026, 25 590 → 14 850):
   rings are kept only where a section point would otherwise leave the
@@ -1084,7 +1084,7 @@ lemon box on its front.
 - `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs
   scripts/build-cruiser-car.mts [--render out.png]` writes the constants, runs
   Sculta `--strict` (a car that is not watertight is refused), **measures the
-  `.glb` it wrote** and only then packs `src/art/assets/cruiserCarGlb.ts`. The
+  `.glb` it wrote** and only then packs `src/art/assets/cruiserCar.glb`. The
   measurement: inside `CART_ENVELOPE` and `CART_BODY_LENGTH`; a ray dropped
   through each row's rider lands on the cushion at the seat top, to 5 mm; the
   wheels outboard of the rails and above the ties. The output is byte-for-byte
@@ -1107,7 +1107,7 @@ and also more fun"*, and on the first render: *"new sign also looking better"*.
 **Sculta, not Blender.** `art/sculta/welcome_sign.sculta` is the source. Its
 header gives the exact `pnpm dlx sculta-3d@0.4.7 eval --scene --strict …`
 line, which writes `src/art/assets/welcomeSign.glb`. After that,
-`pnpm run pack:welcome-sign` writes `welcomeSignGlb.ts`, with a 150 KB budget
+`pnpm run models` writes `welcomeSign.glb`, with a 150 KB budget
 (it ships at 130 KB). Sculta is run only through `pnpm dlx` at that pinned
 version: it is not a dependency in `package.json` and not an MCP server in
 any config. Studio renders, by the same tool:
@@ -1169,7 +1169,7 @@ a dependency.
   `-RAIL_DEPTH`; the sleeper's top at 0 and its size; the bed's shoulders,
   the stones between the sleepers at `BALLAST_TOP`, and nothing but its toes
   at or under the ground; the bent pieces one unit long; the stone centred)
-  and only then packs `src/art/assets/railwayTrackGlb.ts` — **positions and
+  and only then packs `src/art/assets/railwayTrackPieces.glb` — **positions and
   triangles only**: the normals, materials and Sculta's notes stay in the
   `.glb`, because the kit loads before the park does and the boot set is held
   to a budget (`check:boot-chunk`; the first cut, 20.7 KB of module, took it
@@ -1221,8 +1221,8 @@ one-way gate at their head (`cs-gate`). The decks' track-side railings are
 closed: riders hop over them, a cartoon hop.
 
 - `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
-  writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
-  embeds it (`cruiserStationGlb.ts`, 173.1 KB under a 200 KB budget — most of
+  writes `src/art/assets/cruiserStation.glb`; `pnpm run models`
+  embeds it (`cruiserStation.glb`, 173.1 KB under a 200 KB budget — most of
   it the three words). `pnpm run blend:cruiser-station` runs all three.
 - **Every number she stands on comes from the game**: `cruiser_station_constants.py`
   reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
@@ -1263,7 +1263,7 @@ ghost floating by the door.
 
 `art/blend/spooky_house_build.py` → `spooky_house.blend` →
 `spooky_house_export.py` → `src/art/assets/spookyHouse.glb` →
-`scripts/pack-spooky-house-asset.mts` → `spookyHouseGlb.ts`.
+`spookyHouse.glb`.
 `pnpm run blend:spooky-house` runs all three. Budget 200 KB.
 
 - **One owner for the shared numbers**: `src/world/spookyHouse/dimensions.ts`,
@@ -1299,7 +1299,7 @@ inside `PLAYER_RADIUS` and inside a Rail Race lane.
 - `art/sculta/wheelchair.sculta` is the source and owns every shape number. Its
   header has the build line: `pnpm dlx sculta-3d@0.4.7 eval --scene --strict
   --out src/art/assets/wheelchair.glb art/sculta/wheelchair.sculta`, then
-  `pnpm run pack:wheelchair` (budget 160 KB; ships at 136 KB). Render:
+  `pnpm run models` (budget 160 KB; ships at 136 KB). Render:
   `art/renders/wheelchair-iso.png`.
 - Nodes: `frame`, `footrest`, `grips`, `seat`, `back`, and `tyre_0/1`,
   `wheel_0/1`, `caster_0/1` — each pair one mesh, placed by its node, pivoted
@@ -1508,7 +1508,7 @@ none, as the primitive ears did.
   about 120 KB of headroom: as floats the module was 178 KB and took the set
   over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
   (`glb.ts`) turns it back into plain floats once, at load.
-- `scripts/pack-pets-asset.mts` packs `petsGlb.ts`.
+- `pnpm run models` packs `pets.glb`.
 - `pnpm run blend:pets` runs all three.
 - Every number lives in `art/blend/pets_constants.py`. The face canvas's guard
   band is read from `faces.ts` (`ts_const`).
@@ -1603,8 +1603,8 @@ wearing it.
 `pets_constants.py`) and asserts the node set, the fit and a 30 000-triangle
 budget. `pet_clothes_export.py` writes `src/art/assets/petClothes.glb`,
 quantized and stripped as #56's file is, with every normal derived at load.
-`scripts/pack-pet-clothes-asset.mts` spells it in Z85 into
-`petClothesGlb.ts`. `pnpm run blend:pet-clothes` runs all three, and a rerun
+`pnpm run models` spells it in Z85 into
+`petClothes.glb`. `pnpm run blend:pet-clothes` runs all three, and a rerun
 writes the same `.glb` byte for byte.
 
 **Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
@@ -1689,7 +1689,7 @@ arrives. `thingIcon` waits for it before drawing a picture of one.
 2. `glasses_build.py` builds `glasses.blend` and `glasses_arms.json`.
 3. `glasses_export.py` writes `src/art/assets/glasses.glb`, quantized, with no
    normals (they are derived at load) and with the lens UVs.
-4. `pack:glasses` writes `glassesGlb.ts`.
+4. `pnpm run models` writes `glasses.glb`.
 
 Totals: 19 812 triangles; 142 KB of GLB, 85 KB gzipped.
 
@@ -1721,7 +1721,7 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
 **basket**.
 
 - Source: `art/sculta/picnic_area.sculta`; build with `pnpm run sculpt:picnic-area`,
-  which writes `src/art/assets/picnicArea.glb`, `picnicAreaGlb.ts` and the render
+  which writes `src/art/assets/picnicArea.glb`, `picnicArea.glb` and the render
   `art/renders/picnic-area.png`. Colours by name in `picnicAreaStyles.ts`.
 - Every node is solid with a shape of its own (`PicnicArea.ts`' `SOLIDS`), but the
   rug: a rug is cloth on the grass, and she stands on it.
@@ -1739,7 +1739,7 @@ should all be wearing santa hats, and also the pets by default"*.
 `art/sculta/santa_hat_constants.sculta` is generated from the game's palette.
 `node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-santa-hat.mts`
 builds, checks and packs it into `src/art/assets/santaHat.glb` (21 KB) and
-`santaHatGlb.ts`. 1052 triangles, two nodes: `felt` and `fur`.
+`santaHat.glb`. 1052 triangles, two nodes: `felt` and `fur`.
 
 It is made for a head **one unit wide**, its origin in the middle of the band, so
 `createSantaHat(headWidth)` in `src/art/models/santaHat.ts` fits her, the crowd,
@@ -1756,7 +1756,7 @@ strings come from a pack on their back"*.
 `node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-parachute-pack.mts`
 builds it, measures that the risers clear her head and end where the strings
 are tied, and packs it into `src/art/assets/parachutePack.glb` and
-`parachutePackGlb.ts`. Nodes: `pack`, `flap`, `straps`, `buckle`, `risers`.
+`parachutePack.glb`. Nodes: `pack`, `flap`, `straps`, `buckle`, `risers`.
 
 `createParachutePack(scale, colour)` in `src/art/models/parachutePack.ts` puts it
 on her back at `jetpackAnchor`, and on each pet smaller in its own colour. The
@@ -1772,7 +1772,7 @@ tapered tail and fins.
   **generated** by `scripts/build-fast-car.mts` from
   `src/world/fastCoaster/dimensions.ts` and `PALETTE`.
 - The script measures the `.glb` it wrote (envelope, nose, both cushions)
-  and only then packs `src/art/assets/fastCarGlb.ts`.
+  and only then packs `src/art/assets/fastCar.glb`.
 - In the game each car is one mesh, its parts' colours on its corners.
 
 ### 62 — The log flume, modelled in Sculta (`src/world/flume/kit.ts`)
@@ -1783,7 +1783,7 @@ beaver with the post it is gnawing through.
 
 - `art/sculta/log_flume.sculta` is the source; `pnpm run sculpt:log-flume`
   hands it the sizes in `src/world/flume/dimensions.ts`, checks what it wrote
-  against the budget and packs `src/art/assets/logFlumeGlb.ts`.
+  against the budget and packs `src/art/assets/logFlume.glb`.
 - The `.glb` is shape only: `kitStyles.ts` gives each node its `PALETTE` colour,
   painted on its corners, so everything that stands still is one mesh.
 - The trestles, the pool, the water and the splash are built in code beside it.
@@ -1798,7 +1798,7 @@ did not stand up to that.
 **Sculta.** `art/sculta/baby_snake.sculta` is the source.
 `node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-baby-snake.mts`
 builds, checks and packs it into `src/art/assets/babySnake.glb` (63 KB) and
-`babySnakeGlb.ts`. 3028 triangles, four nodes: `coil`, `coil_bands`, `neck` and
+`babySnake.glb`. 3028 triangles, four nodes: `coil`, `coil_bands`, `neck` and
 `neck_bands`; the neck's origin is its foot, so the game folds it down into the
 coil and rears it up.
 
@@ -1813,7 +1813,7 @@ middle of the lake and be captured as your pet!"*
 **Sculta.** `art/sculta/axolotl_pet.sculta` is the source and
 `art/sculta/axolotl_pet_constants.sculta` is generated from the game's palette.
 `pnpm run sculpt:axolotl-pet` builds, checks and packs it into
-`src/art/assets/axolotlPet.glb` and `axolotlPetGlb.ts`.
+`src/art/assets/axolotlPet.glb` and `axolotlPet.glb`.
 
 `src/art/models/axolotlPet.ts` assembles it: the leg four times over, the gills
 mirrored, and the same painted face as the other pets baked into the head. There

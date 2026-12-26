@@ -1,5 +1,5 @@
-import { chunkPart } from '../lazyChunks';
-import type * as ArcadeGlbModule from '../../art/assets/arcadeGlb';
+import { modelPart } from '../../core/modelFile';
+import arcadeUrl from '../../art/assets/arcade.glb?later&url';
 
 /**
  * **The arcade's outside is fetched with the game**, not carried in the boot
@@ -19,8 +19,4 @@ import type * as ArcadeGlbModule from '../../art/assets/arcadeGlb';
  * Node builds the park synchronously, so every headless builder provides it
  * (`scripts/lib/eagerInteriors.mts`).
  */
-export const ARCADE_EXTERIOR_GLB = chunkPart<typeof ArcadeGlbModule>(
-  "the arcade's outside",
-  'src/art/assets/arcadeGlb.ts',
-  () => import('../../art/assets/arcadeGlb'),
-);
+export const ARCADE_EXTERIOR_GLB = modelPart("the arcade's outside", arcadeUrl);

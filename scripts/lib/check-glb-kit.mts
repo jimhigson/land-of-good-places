@@ -5,14 +5,13 @@
  *
  * A build script (`art/blend/<kit>_build.py`) asserts its whole CONTRACT
  * against the mesh it builds — but on the Artist's machine, at export time.
- * Nothing after that looked at the bytes: a hand-edited `<kit>Glb.ts`, a
- * `.glb` re-exported without re-packing, or a reader bug would all have passed
+ * Nothing after that looked at the bytes: a hand-edited table of figures, a
+ * `.glb` re-exported without being cut again, or a reader bug would all have passed
  * CI green and been found by whoever first loaded the kit. This reads the bytes
  * the game imports, every run, and asks four things of them:
  *
- * 1. **The module is the file.** The base64 constant decodes to exactly the
- *    committed `.glb`, byte for byte — the pack step was run on the export
- *    that is committed.
+ * 1. **What the game reads is the export**, byte for byte: the whole file, or
+ *    the piece of it `pnpm run models` cuts.
  * 2. **The export's own rules still hold in what shipped**: no material, no
  *    texture; every node named, and named without a full stop (`GLTFLoader`
  *    deletes them — ART-AGENT-NOTES §6a); every node at a pure translation
@@ -44,7 +43,7 @@
 import { readFileSync } from 'node:fs';
 import { Mesh, type BufferAttribute, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { base64ToArrayBuffer, readGlbParts } from '../../src/art/style/glb.ts';
+import { readGlbParts } from '../../src/art/style/glb.ts';
 
 export interface GlbKitCheck {
   /** The npm script, for the banner: `check:library-glb`. */
@@ -55,27 +54,23 @@ export interface GlbKitCheck {
   readonly glbPath: string;
   /** Its basename, for messages: `library.glb`. */
   readonly fileName: string;
-  /** The generated module's basename, for messages: `libraryGlb.ts`. */
-  readonly moduleName: string;
   /**
-   * The bytes the module must decode to, when it ships a piece of the file
-   * rather than the whole of it (`pack:library` cuts `library.glb` in two;
-   * `check-library-glb.mts` cuts it again with the same `splitGlb.mts` and
-   * passes each piece here). Omitted, the module must be the file itself.
+   * The bytes the game must be reading, when that is a piece of the file
+   * rather than the whole of it (`pnpm run models` cuts `library.glb` in two;
+   * `check-library-glb.mts` cuts it again with the same `splitGlb.mts`).
+   * Omitted, it is the file itself.
    */
   readonly expected?: Uint8Array;
-  /** The module's base64 constant. */
-  readonly base64: string;
+  /** The bytes the game reads (`modelBytes`). */
+  readonly bytes: ArrayBuffer;
   /**
-   * The module's typed face figures, keyed by node name — or `null` for a kit
+   * The typed face figures, keyed by node name — or `null` for a kit
    * that paints nothing (the den kit), which then has to prove that no node
    * carries texcoords or extras, rather than passing over an empty list.
    */
   readonly faces: Readonly<Record<string, unknown>> | null;
   /** That constant's name, for messages: `LIBRARY_FACES`. */
   readonly facesName: string;
-  /** The command that regenerates the module: `pnpm run pack:library`. */
-  readonly packScript: string;
   /** The closing line on a green run. */
   readonly closing: string;
 }
@@ -131,9 +126,9 @@ export async function checkGlbKit(kit: GlbKitCheck): Promise<void> {
     if (!ok) failures.push(message);
   };
 
-  // ----------------------------------------------- 1. the module is the file
+  // ----------------------------------------------- 1. the file is the export
 
-  const shipped = new Uint8Array(base64ToArrayBuffer(kit.base64));
+  const shipped = new Uint8Array(kit.bytes);
   const onDisk = kit.expected ?? new Uint8Array(readFileSync(kit.glbPath));
   let firstDifference = -1;
   for (let i = 0; i < Math.max(shipped.length, onDisk.length); i += 1) {
@@ -144,10 +139,10 @@ export async function checkGlbKit(kit: GlbKitCheck): Promise<void> {
   }
   check(
     firstDifference < 0,
-    `${kit.moduleName} (${shipped.length} B) is not ${kit.fileName} (${onDisk.length} B) — they differ ` +
-      `from byte ${firstDifference}. Run \`${kit.packScript}\` on the committed export.`,
+    `what the game reads (${shipped.length} B) is not ${kit.fileName}${kit.expected ? "'s piece" : ''} (${onDisk.length} B) — they differ ` +
+      `from byte ${firstDifference}. Run \`pnpm run models\` on the committed export.`,
   );
-  notes.push(`  ${kit.moduleName} decodes to ${kit.fileName}${kit.expected ? "'s piece" : ''} exactly (${shipped.length} bytes)`);
+  notes.push(`  the game reads ${kit.fileName}${kit.expected ? "'s piece" : ''} exactly (${shipped.length} bytes)`);
 
   // ------------------------------------------------- 2. the export's own rules
 
@@ -232,8 +227,8 @@ export async function checkGlbKit(kit: GlbKitCheck): Promise<void> {
   );
   check(
     canonical(kit.faces) === canonical(fileFaces),
-    `${kit.facesName} is not the .glb's face extras — run \`${kit.packScript}\`.\n` +
-      `      module: ${canonical(kit.faces)}\n      file:   ${canonical(fileFaces)}`,
+    `${kit.facesName} is not the .glb's face extras — run \`pnpm run models\`.\n` +
+      `      typed:  ${canonical(kit.faces)}\n      file:   ${canonical(fileFaces)}`,
   );
   notes.push(`  ${kit.facesName} equals the file's face extras for all ${Object.keys(kit.faces).length} heads`);
 

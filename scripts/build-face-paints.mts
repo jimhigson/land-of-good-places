@@ -39,7 +39,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Matrix4, Vector3 } from 'three';
 import { KID_FACE } from '../src/art/models/kid.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
+import { readGlbParts } from '../src/art/style/glb.ts';
 import {
   FACE_FILL_INSET,
   FACE_PAINT_AUTHORED,
@@ -255,7 +255,7 @@ for (const design of FACE_PAINT_DESIGNS) {
     else console.log(`  rendered ${png}`);
   }
 
-  const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+  const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
   const named = /^([A-Za-z]+)_(\d\d)_([A-Za-z]+)$/;
   const layers: { order: number; colour: string; loops: number[][] }[] = [];
   let base: string | null = null;

@@ -17,7 +17,8 @@
  *    boot set is every chunk the page loads before the park is playable: the
  *    HTML entry, the chunks it imports statically, and the chunks of the
  *    dynamic imports the boot always makes ({@link BOOT_DYNAMIC}), closed over
- *    their static imports. A static import added anywhere on that path that
+ *    their static imports — and the model files those modules read as they
+ *    start, which are downloaded before she can play as the code is. A static import added anywhere on that path that
  *    reaches an interior pulls it back in, and this names the module.
  * 2. **The boot set is within budget** — every boot chunk under
  *    {@link BOOT_CHUNK_BUDGET} and the whole set under {@link BOOT_SET_BUDGET},
@@ -37,21 +38,16 @@
  * `--report` prints the twenty-five biggest modules in the boot set, which is
  * where to look next when the budget bites.
  */
-import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { PRECACHE_FILE_LIMIT_BYTES } from '../src/boot/precacheLimit.ts';
+import { overBudget, MODEL_BUDGET_KB, MODEL_DIR } from './lib/modelBudgets.mts';
+import { modelsReachedBy } from './lib/modelClosure.mjs';
+import { BOOT_DYNAMIC, BOOT_ENTRY } from './lib/modelFilesPlugin.mjs';
 
 const root = process.cwd();
-
-/**
- * The dynamic imports the boot always makes before she can play: the game
- * itself (`bootstrap.ts` → `main.ts` → `Game.ts`) and the park's plan and path
- * graph (`boot/parkGeneration.ts`). Everything else behind an `import()` is
- * loaded on demand, and is what the budget below is protecting.
- */
-const BOOT_DYNAMIC = ['src/main.ts', 'src/Game.ts', 'src/world/parkPlan.ts', 'src/world/pathGraph.ts'];
 
 /**
  * Modules that belong to an interior, a reader or a mini-game, and must load
@@ -66,22 +62,16 @@ const LAZY_MODULES = [
   'src/selfie/Selfie.ts',
   // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
   'src/art/models/petClothesKit.ts',
-  'src/art/assets/petClothesGlb.ts',
   // The book reader and its pictures — on opening a book (`LazyBookReader`).
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/pagePictures.ts',
   'src/world/library/reader/storyProps.ts',
-  'src/art/assets/storyPropsGlb.ts',
   // The Reptile House's hall floor and the kits it alone is drawn from (`world/interiors.ts`).
   'src/world/reptileHouse/hall.ts',
   'src/world/reptileHouse/exhibits.ts',
   'src/world/reptileHouse/planting.ts',
   'src/world/reptileHouse/stall.ts',
   'src/world/reptileHouse/tortoiseRide.ts',
-  'src/art/assets/reptileCasesGlb.ts',
-  'src/art/assets/reptilePlantsGlb.ts',
-  'src/art/assets/reptileNoodleGlb.ts',
-  'src/art/assets/reptileStallGlb.ts',
   // The Library's reading room and secret den — the room's piece of the Library
   // kit, the den's kit, the furniture, the owl, the dragon and the cat
   // (`world/interiors.ts`'s `LIBRARY_ROOM`). The building stays in the boot.
@@ -98,8 +88,6 @@ const LAZY_MODULES = [
   'src/art/models/libraryFaces.ts',
   'src/art/models/libraryDenAssets.ts',
   'src/art/models/libraryDenKit.ts',
-  'src/art/assets/libraryRoomGlb.ts',
-  'src/art/assets/libraryDenGlb.ts',
   // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
   // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
   'src/minigames/keebKerb/KeebKerb.ts',
@@ -124,8 +112,6 @@ const LAZY_MODULES = [
   'src/minigames/keebKerb/figureKit.ts',
   'src/minigames/keebKerb/gameKit.ts',
   'src/art/assets/keebKerbPersonas.json',
-  'src/art/assets/keebKerbGlb.ts',
-  'src/art/assets/keebKerbLowGlb.ts',
   // The Space Ferris Wheel's sky show, built on boarding (`world/ferrisWheel/show.ts`).
   'src/world/ferrisWheel/show.ts',
   'src/minigames/ferrisWheel/space.ts',
@@ -143,15 +129,11 @@ const LAZY_MODULES = [
   'src/world/balloon/ParachuteJump.ts',
   'src/world/balloon/herPack.ts',
   'src/art/models/parachutePack.ts',
-  'src/art/assets/parachutePackGlb.ts',
-  // The slide's steps: their bytes only, fetched with the game (`art/models/slideSteps.ts`).
-  'src/art/assets/slideStepsGlb.ts',
   // The Land Hotel's inside, and the inside half of its kit (`world/interiors.ts`).
   'src/world/hotel/interior.ts',
   'src/world/hotel/dressing.ts',
   'src/world/hotel/cinematic.ts',
   'src/art/models/hotelInsideKit.ts',
-  'src/art/assets/hotelInsideGlb.ts',
   // The castle's interior and the kit it alone is drawn from (`world/interiors.ts`'s `CASTLE_INTERIOR`).
   'src/world/building/castleInterior.ts',
   'src/world/building/castleFurniture.ts',
@@ -159,13 +141,11 @@ const LAZY_MODULES = [
   'src/world/building/castleLighting.ts',
   'src/world/building/greatHallBanquet.ts',
   'src/art/models/castleAssets.ts',
-  'src/art/assets/castleGlb.ts',
   // The arcade's room, its cabinets and the kit they are drawn from
   // (`world/interiors.ts`'s `ARCADE_ROOM`). The building stays in the boot,
   // but for its `.glb`, fetched with the game (`world/arcade/exteriorModel.ts`).
   'src/world/arcade/room.ts',
   'src/art/models/arcadeRoomAssets.ts',
-  'src/art/assets/arcadeRoomGlb.ts',
   // The arcade's claw machine (#825): its model, its game, its close-up and its screen, built with the room.
   'src/world/arcade/clawMachine.ts',
   'src/world/arcade/clawGame.ts',
@@ -174,37 +154,18 @@ const LAZY_MODULES = [
   'src/world/arcade/clawPrize.ts',
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
-  'src/art/assets/clawMachineGlb.ts',
   // The Sky Cruiser's car model: fetched with the game, not in the boot set
   // (`world/coaster/cruiserCarModel.ts`).
   'src/art/models/cruiserCar.ts',
-  'src/art/assets/cruiserCarGlb.ts',
   // Its station's model, the same way (`world/coaster/cruiserStationModel.ts`).
   'src/art/models/cruiserStation.ts',
-  'src/art/assets/cruiserStationGlb.ts',
   // The ferris wheel's ticket kiosk model: fetched with the game, not in the boot
   // set (`minigames/ferrisWheel/kioskModel.ts`).
   'src/art/models/ferrisKiosk.ts',
-  'src/art/assets/ferrisKioskGlb.ts',
   // The spooky house's outside and the welcome sign, the same way
   // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
   'src/art/models/spookyHouse.ts',
-  'src/art/assets/spookyHouseGlb.ts',
   'src/art/models/welcomeSign.ts',
-  'src/art/assets/welcomeSignGlb.ts',
-  // The wheelchair's bytes: fetched with the game (the crowd has chairs in it
-  // from the first frame) and by the creator's preview when she picks one
-  // (`art/models/wheelchair.ts`'s `WHEELCHAIR_GLB`).
-  'src/art/assets/wheelchairGlb.ts',
-  // The arcade's outside: its bytes only, the code that reads them stays
-  // (`world/arcade/exteriorModel.ts`).
-  'src/art/assets/arcadeGlb.ts',
-  // The Reptile House's outside, the same way: its bytes only
-  // (`world/reptileHouse/exteriorModel.ts`).
-  'src/art/assets/reptileHouseGlb.ts',
-  // Her glasses' bytes: fetched with the game, and by the creator or an icon
-  // the first time a pair is drawn (`art/models/glasses.ts`' `GLASSES_GLB`).
-  'src/art/assets/glassesGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
@@ -218,10 +179,51 @@ const LAZY_MODULES = [
   'src/ui/dexShelfScroll.ts',
 ];
 
+/**
+ * Models that must not be in the starting download: what only a room, a ride
+ * or a mini-game draws, and what is fetched beside the game as a part of its
+ * own ({@link WITH_THE_GAME}).
+ */
+const LAZY_MODELS = [
+  'arcade.glb',
+  'arcadeRoom.glb',
+  'castle.glb',
+  'clawMachine.glb',
+  'cruiserCar.glb',
+  'cruiserStation.glb',
+  'ferrisKiosk.glb',
+  'glasses.glb',
+  'hotelInside.glb',
+  'keebKerb.glb',
+  'keebKerbLow.glb',
+  'libraryDen.glb',
+  'libraryRoom.glb',
+  'parachutePack.glb',
+  'petClothes.glb',
+  'reptileCases.glb',
+  'reptileHouse.glb',
+  'reptileNoodle.glb',
+  'reptilePlants.glb',
+  'reptileStall.glb',
+  'slideSteps.glb',
+  'spookyHouse.glb',
+  'storyProps.glb',
+  'welcomeSign.glb',
+  'wheelchair.glb',
+];
+
+/**
+ * Models that are parts of their own (`src/core/modelFile.ts`'s `modelPart`)
+ * and are fetched **while the game loads** (`main.ts`'s `loadGame`), beside the
+ * code and models counted in the boot set. Not in its budget, and printed with
+ * it on every run, so nobody takes the one figure for the whole download.
+ */
+const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'reptileHouse.glb', 'slideSteps.glb', 'wheelchair.glb'];
+
 const MiB = 1024 * 1024;
 /** No single boot chunk above this: three-fifths of the precache limit. */
 const BOOT_CHUNK_BUDGET = Math.round(PRECACHE_FILE_LIMIT_BYTES * 0.6);
-/** The whole boot set, every chunk together. */
+/** The whole boot set: every chunk, and every model file they read as they start. */
 const BOOT_SET_BUDGET = Math.round(5 * MiB);
 
 /**
@@ -262,6 +264,9 @@ interface ChunkFacts {
   readonly modules: ReadonlyMap<string, number>;
 }
 
+/** Model file (`pets.glb`) → what the build wrote for it. */
+const modelFiles = new Map<string, { readonly fileName: string; readonly bytes: number }>();
+
 function capture(into: Map<string, ChunkFacts>): Plugin {
   return {
     name: 'check-boot-chunk-capture',
@@ -269,7 +274,11 @@ function capture(into: Map<string, ChunkFacts>): Plugin {
     enforce: 'post',
     generateBundle(_options, bundle) {
       for (const [fileName, output] of Object.entries(bundle)) {
-        if (output.type !== 'chunk') continue;
+        if (output.type !== 'chunk') {
+          const source = output.originalFileNames.find((name) => name.endsWith('.glb'));
+          if (source) modelFiles.set(basename(source), { fileName, bytes: output.source.length });
+          continue;
+        }
         into.set(fileName, {
           fileName,
           bytes: Buffer.byteLength(output.code),
@@ -330,7 +339,26 @@ try {
     for (const [id, bytes] of chunk.modules) bootModules.set(id, { bytes, chunk: name });
   }
 
+  // The models those modules read as they start: downloaded before she can
+  // play exactly as the code is, so they are the boot set's as much as it is.
+  const bootModels: { readonly name: string; readonly bytes: number }[] = [];
+  for (const path of modelsReachedBy([BOOT_ENTRY, ...BOOT_DYNAMIC].map((entry) => join(root, entry)))) {
+    const name = basename(path);
+    const file = modelFiles.get(name);
+    if (!file) {
+      failures.push(`control: the boot reads ${name}, and the build wrote no file for it`);
+      continue;
+    }
+    bootModels.push({ name, bytes: file.bytes });
+    bootBytes += file.bytes;
+  }
+  if (bootModels.length === 0) failures.push('control: found no model in the boot set — this counts none of them');
+
   // ------------------------------------------------- 1. nothing lazy at boot
+  for (const lazy of LAZY_MODELS) {
+    if (!modelFiles.has(lazy)) failures.push(`control: the build wrote no ${lazy} — the list names a model that moved`);
+    if (bootModels.some((model) => model.name === lazy)) failures.push(`${lazy} is in the starting download — something on the boot path reads it as it starts`);
+  }
   const everyModule = new Set<string>();
   for (const chunk of chunks.values()) for (const id of chunk.modules.keys()) everyModule.add(id);
   for (const lazy of LAZY_MODULES) {
@@ -428,13 +456,29 @@ try {
     }
   }
 
+  const page = readFileSync(join(outDir, 'index.html'), 'utf8');
+  let lazyModelBytes = 0;
+  let withTheGame = 0;
+  for (const [name, file] of modelFiles) {
+    const inBoot = bootModels.some((model) => model.name === name);
+    if (WITH_THE_GAME.includes(name)) withTheGame += file.bytes;
+    else if (!inBoot) lazyModelBytes += file.bytes;
+    if (!sw.includes(`"${file.fileName}"`)) failures.push(`${file.fileName} is not in sw.js's precache manifest — it would not open offline`);
+    if (page.includes(file.fileName) !== inBoot) failures.push(`${name} is ${inBoot ? 'not ' : ''}preloaded by the page, and is ${inBoot ? '' : 'not '}in the boot set`);
+    const wrong = overBudget(name, statSync(join(root, MODEL_DIR, name)).size);
+    if (wrong) failures.push(wrong);
+  }
+  for (const name of [...Object.keys(MODEL_BUDGET_KB), ...WITH_THE_GAME]) if (!modelFiles.has(name)) failures.push(`control: ${name} is listed, and the build wrote no file for it`);
+
   process.stderr.write(
-    `check:boot-chunk: boot set ${boot.size} chunks, ${kb(bootBytes)} (budget ${kb(BOOT_SET_BUDGET)}); ` +
+    `check:boot-chunk: boot set ${boot.size} chunks and ${bootModels.length} models, ${kb(bootBytes)} (budget ${kb(BOOT_SET_BUDGET)}); ` +
       `largest ${bootList[0]?.fileName} ${kb(bootList[0]?.bytes ?? 0)} (budget ${kb(BOOT_CHUNK_BUDGET)}); ` +
-      `${chunks.size - boot.size} lazy chunks, ${kb(lazyBytes)}; ${LAZY_MODULES.length} lazy modules asserted; ` +
+      `fetched beside it while the game loads, and not in that budget: ${WITH_THE_GAME.length} models, ${kb(withTheGame)}; ` +
+      `${chunks.size - boot.size} lazy chunks, ${kb(lazyBytes)}, and the rest of the ${modelFiles.size} models, ${kb(lazyModelBytes)}; ${LAZY_MODULES.length} lazy modules asserted; ` +
       `${calls} chunkPart sources matched to the build's map; ${LAZY_KITS.length} lazy kit(s) each one chunk\n`,
   );
   for (const chunk of bootList) process.stderr.write(`  boot  ${kb(chunk.bytes).padStart(8)}  ${chunk.fileName}\n`);
+  for (const model of [...bootModels].sort((a, b) => b.bytes - a.bytes)) process.stderr.write(`  boot  ${kb(model.bytes).padStart(8)}  ${model.name}\n`);
   if (process.argv.includes('--report')) {
     const lazyList = [...chunks.values()].filter((c) => !boot.has(c.fileName)).sort((a, b) => b.bytes - a.bytes);
     for (const chunk of lazyList) process.stderr.write(`  lazy  ${kb(chunk.bytes).padStart(8)}  ${chunk.fileName}\n`);
