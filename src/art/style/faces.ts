@@ -13,7 +13,7 @@ import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 import type { IconName } from '../../core/icons';
-import { FACE_STROKE, edgesFor, type FacePainter } from './faceLine';
+import { edgesFor, faceStroke, type FacePainter } from './faceLine';
 
 /**
  * Faces are PAINTED, not built.
@@ -147,7 +147,7 @@ function drawEye(
   if (o.eyeStyle === 'closedHappy' || o.eyeStyle === 'archHappy') {
     // A happy closed eye is an upward arc — the "^_^" of the toy world.
     const up = o.eyeStyle === 'archHappy' ? 1 : 1;
-    ctx.strokeStyle = css(FACE_STROKE);
+    ctx.strokeStyle = css(faceStroke());
     ctx.lineWidth = s * 0.03;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -158,7 +158,7 @@ function drawEye(
   }
 
   if (o.eyeStyle === 'worried') {
-    ctx.strokeStyle = css(FACE_STROKE);
+    ctx.strokeStyle = css(faceStroke());
     ctx.lineWidth = s * 0.03;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -222,7 +222,7 @@ function drawMouth(
   if (style === 'none') return;
   const ink = css(ART.ink);
   const half = w * s;
-  ctx.strokeStyle = css(FACE_STROKE);
+  ctx.strokeStyle = css(faceStroke());
   ctx.fillStyle = ink;
   ctx.lineWidth = s * 0.026;
   ctx.lineCap = 'round';
@@ -357,7 +357,7 @@ export function drawFace(ctx: CanvasRenderingContext2D, options: FacePaintOption
   }
 
   if (o.brows && o.eyes) {
-    ctx.strokeStyle = css(FACE_STROKE);
+    ctx.strokeStyle = css(faceStroke());
     ctx.lineWidth = s * 0.022;
     ctx.lineCap = 'round';
     // `moveTo` is always the inner (nose-side) end of the brow, `lineTo` the
