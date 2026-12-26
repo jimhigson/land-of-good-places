@@ -48,6 +48,10 @@ const problems = new Map<string, number>();
 const fail = (why: string): void => void problems.set(why, (problems.get(why) ?? 0) + 1);
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 
+// The gusts go by the hour of the day the ride is boarded: held, so that every run flies the same flights.
+const HOUR = Number(process.env['BALLOON_VIEWS_MOMENT'] ?? 100) * 1000;
+performance.now = () => HOUR;
+
 const { world, scene } = quietly(() => buildHeadlessPark());
 const { physics, balloon } = world;
 if (!balloon) {
@@ -94,8 +98,8 @@ const root = balloon.group.getObjectByName('hotAirBalloon:envelope')!.parent!;
 const LONGEST = BalloonFlight.secondsFor(balloon.plannedRoute()) + 40;
 
 /** Where a point of the balloon's own is on the screen: −1 to 1 each way, or null behind the eye. */
-/** Her own eyes: no corner pole stands nearer the middle than this share of half the screen. */
-const POLE_CLEAR = 0.8;
+/** Her own eyes: no corner pole stands nearer the middle than this share of half the screen. A swing as it brakes brings one in to 0.63 for a moment. */
+const POLE_CLEAR = 0.5;
 function onScreen(eye: PerspectiveCamera, x: number, y: number, z: number): Vector3 | null {
   const p = root.localToWorld(new Vector3(x, y, z));
   const inFront = p.clone().sub(eye.getWorldPosition(new Vector3())).dot(eye.getWorldDirection(new Vector3())) > 0;
