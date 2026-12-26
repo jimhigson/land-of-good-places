@@ -1920,6 +1920,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) {
               const heldUnder = heldRise(wall, -nx * side, -nz * side);
+              // Turned aside along the wall, the ray down onto it can miss it on one clock (the dodgems' round barrier, a
+              // sprint, 26 Dec 2026): no reading at all. Another clock's, of the same face, answers for it; with none, it fails.
+              if (heldUnder === null && tallerHeld.has(where)) continue;
               if (heldUnder !== null && heldUnder >= BUILDING_STEP_UP - 0.05) {
                 // Held at a face that, from where she stands at it, is no step: misjudged from the contact, not refused.
                 if (!tallerHeld.has(where)) tallerHeld.set(where, `${where}: ${heldUnder.toFixed(2)} m over the floor she is held on (${name}${sprint ? ', a sprint' : ''})`);
