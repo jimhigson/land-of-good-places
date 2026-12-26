@@ -7,3 +7,4 @@ Branch `feat/balloon-burner`, off `feat/fairy-glow` (PR 1121). Try it at `/ballo
 - Gusts `src/world/wind.ts`: `windAt(x, z, seconds)`, for flags and trees later.
 - Views `balloon/views.ts`: eyes, close, wide (far, then near), above (at the two straightest stretches). "Change view" is `second: true` (F / pad X) so its key never becomes the parachute's.
 - Checks: `check:balloon-flight` (a hundred flights; `--csv file` for a graph), `check:balloon-views` (every frame of two flights, the press, the parachute from each view). Both print their controls.
+- The pilot: blasts of 1.5 to 3 s, about 8 to 16 s apart in the cruise; the balloon drifts 2 to 5 m over its height and may sag `SAG` (3 m) under its way, which the route allows for.
