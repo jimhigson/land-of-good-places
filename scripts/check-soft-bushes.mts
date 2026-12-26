@@ -136,11 +136,11 @@ const alone = bushes.filter(({ x, z, stem, near }) => {
   return others === 0;
 });
 if (MUTATE) {
-  for (const { x, z, stem } of bushes) {
-    if (!stem) continue;
-    const at = stem.translation();
+  // By stem, not by bush: two bushes planted on one spot are both matched to the nearer stem.
+  for (const stem of stems) {
+    const { x, y, z } = stem.translation();
     physics.remove(stem);
-    if (MUTATE === 'solid') physics.addStatic(physics.R.ColliderDesc.cylinder(0.6, 0.85).setTranslation(x, at.y, z), 'bush');
+    if (MUTATE === 'solid') physics.addStatic(physics.R.ColliderDesc.cylinder(0.6, 0.85).setTranslation(x, y, z), 'bush');
   }
   physics.stepWorld();
 }
@@ -215,7 +215,7 @@ for (const bush of walked) {
     for (let i = 0; i < 90; i += 1) step(p.x < bush.x ? 1 : 0, 0);
     settle();
     if (!player.isAirborne && altitudeAt(p.x, p.y, p.z) < 0.15) sank += 1;
-    if (process.argv.includes('--verbose')) console.log(`    (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}) stem ${bush.stem!.radius().toFixed(3)}, stems by ${stems.filter((c) => physics.world.getCollider(c.handle) && Math.hypot(c.translation().x - p.x, c.translation().z - p.z) < 1.2).map((c) => `${(c.translation().x - p.x).toFixed(2)},${(c.translation().z - p.z).toFixed(2)} r${c.radius().toFixed(3)}`)} jumped: ends (${(p.x-bush.x).toFixed(2)}, ${(p.z - bush.z).toFixed(2)}) ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, airborne ${player.isAirborne}`);
+    if (process.argv.includes('--verbose')) console.log(`    (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}) jumped: ends (${(p.x-bush.x).toFixed(2)}, ${(p.z - bush.z).toFixed(2)}) ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, airborne ${player.isAirborne}`);
     const x = p.x, z = p.z;
     for (let i = 0; i < 60; i += 1) step(-1, 0.3);
     if (Math.hypot(p.x - x, p.z - z) > 2.5) left += 1;

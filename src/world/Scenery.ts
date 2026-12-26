@@ -20,7 +20,7 @@ import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 const TREELINE_OUTSET_INNER = 11.5;
 import { PALETTE } from '../core/palette';
 import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../core/constants';
-import { TiledInstances } from '../core/tiledInstances';
+import { TiledInstances, type TileSlot } from '../core/tiledInstances';
 
 import { Rng, TAU } from '../core/mathUtils';
 import { pinkStoneTexture, woodTexture } from '../core/textures';
@@ -697,7 +697,7 @@ function buildFoliage(
     }
   });
   decisions.bushes.forEach((clump, i) => {
-    bushColliders[i] = { ...bushColliders[i]!, stem: bushStem(physics, clump) };
+    bushColliders[i] = { ...bushColliders[i]!, stem: bushStem(physics, clump, bushMesh.locate(bushColliders[i]!.instanceStart)) };
   });
   bushMesh.nudgeable(BUSH_GIVE);
 
@@ -721,8 +721,12 @@ const stemFlat = new Vector3();
 const stemCentre = new Vector3();
 const stemTurn = new Quaternion();
 
-/** **A bush's solid: its stem**, a post at the very middle of the clump, standing up off the planet there. */
-function bushStem(physics: Physics, clump: BushDecision): Collider | null {
+/**
+ * **A bush's solid: its stem**, a post at the very middle of the clump, standing
+ * up off the planet there. `ball` is the ball of leaves it stands in: what
+ * `check:collider-fit` holds it to the middle of.
+ */
+function bushStem(physics: Physics, clump: BushDecision, ball: TileSlot): Collider | null {
   const radius = bushStemRadius(clump.blobs);
   if (radius === 0) return null;
   stemFlat.set(clump.x, terrainHeight(clump.x, clump.z) + (BUSH_STEM_TOP - BUSH_STEM_SINK) / 2, clump.z);
@@ -730,7 +734,7 @@ function bushStem(physics: Physics, clump: BushDecision): Collider | null {
   const desc = physics.R.ColliderDesc.cylinder((BUSH_STEM_TOP + BUSH_STEM_SINK) / 2, radius)
     .setTranslation(stemCentre.x, stemCentre.y, stemCentre.z)
     .setRotation(stemTurn);
-  return physics.addStatic(desc, 'bush');
+  return physics.addStatic(desc, 'bush', { drawn: [{ object: ball.mesh, instance: ball.row }] });
 }
 
 /**
