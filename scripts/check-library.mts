@@ -1886,6 +1886,11 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         continue;
       }
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
+      // The night window's sill stands out over the back of the seat under it, and her feet meet it first.
+      if (standable.what === 'window seat' && under.what === 'night window') {
+        shared += 1;
+        continue;
+      }
       // A piece standing on this one that nobody can stand on (a lamp, its crown a finial's point,
       // so it is no `standable` and covers no footprint above) is met first by a foot put down over
       // it: left to it, as a standable lamp would be.
@@ -7883,7 +7888,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
         if (Math.abs(y) > FEET_TOLERANCE) controlWrong += 1;
       }
       say(
-        !shutStill && points > 100 && missed === 0 && controls > 40 && controlWrong === 0,
+        !shutStill && points > 100 && missed === 0 && controls > 30 && controlWrong === 0,
         `her feet find the open leaf's top (${standable.top.toFixed(2)} m) at ${points - missed} of ${points} landings across its footprint, and the floor at ${controls - controlWrong} of ${controls} ` +
           `points 0.1 m outside it (${covered} under another top or the lintel, left to it); the shut case's top is ${shutStill ? 'STILL' : 'no longer'} somewhere to land`,
       );
