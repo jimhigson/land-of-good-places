@@ -14,3 +14,5 @@ After the mist and ray samples (Jim, 26 Dec): steam off wet grass (grass only, s
 First of those three: a big rainbow in the sky after rain, opposite the sun at the true angle (42 degrees), behind everything in the park, no outline, fading out as the ground dries. Check whether the play camera (looks down) ever sees it; if not, show where it can be seen.
 
 Mist and ray samples: `src/world/weather/mist.ts` (`flow` or `noise`; takes its depth from whoever has it, `InkPass.depth` in the outlines branch, at `WEATHER_ORDER`). Not wired into the game yet.
+Rules since: test browsers silent (`quiet.mjs` in the scratchpad); frame and memory timings under `lockf /tmp/lgp-measure.lock`; outline style F, smoothed, is chosen, so a depth picture will come from it: never build one.
+Sky rainbow: in `Sky.ts` (`uBow`, `uAntiSun`), strength `sunOnWet(mix)`. Never in the play camera (0 of 222 views); it is in the selfie camera and on rides.

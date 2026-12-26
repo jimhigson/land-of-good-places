@@ -33,7 +33,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
-import type { WeatherMix } from './weather/weather';
+import { sunOnWet, type WeatherMix } from './weather/weather';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -641,7 +641,7 @@ export class DayNight implements GameSystem {
     this.weather = mix;
   }
 
-  private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0 };
+  private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 };
 
   /**
    * Told once a frame by `World`, from `Hotel.isNapping`.
@@ -1162,6 +1162,10 @@ export class DayNight implements GameSystem {
     // after riding it: "the stars need to be all around in every direction,
     // not just upwards."
     this.sky.setSpace(this.spaceFactorValue);
+    // The big rainbow, while there is sun on wet ground and the sun is up.
+    (uniforms.uAntiSun as { value: Vector3 }).value.copy(sunDirection).negate();
+    (uniforms.uBow as { value: number }).value =
+      sunOnWet(this.weather) * (1 - this.spaceFactorValue) * smoothstep(-0.02, 0.12, sunDirection.y);
 
     // --- place sun and moon on screen ------------------------------------
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on

@@ -22,6 +22,8 @@ import { PARK_SEED } from '../parkManifest';
  * the season: what a check measures may not depend on when it looks.
  */
 export type WeatherKind = 'clear' | 'sunny' | 'cloudy' | 'misty' | 'rainy';
+/** What a link may hold it at: any of them, or the sun just out on wet ground. */
+type Held = WeatherKind | 'after-rain';
 
 /** How much of each there is, 0..1. All nought is the park's ordinary clear day. */
 export interface WeatherMix {
@@ -31,14 +33,22 @@ export interface WeatherMix {
   cloud: number;
   mist: number;
   rain: number;
+  /** How wet the ground is: up with the rain, and then {@link DRIES_DAYS} drying. */
+  wet: number;
 }
 
-const KINDS: Readonly<Record<WeatherKind, Readonly<WeatherMix>>> = {
-  clear: { sun: 0, cloud: 0, mist: 0, rain: 0 },
-  sunny: { sun: 1, cloud: 0, mist: 0, rain: 0 },
-  cloudy: { sun: 0, cloud: 0.85, mist: 0, rain: 0 },
-  misty: { sun: 0, cloud: 0.4, mist: 1, rain: 0 },
-  rainy: { sun: 0, cloud: 1, mist: 0.15, rain: 1 },
+/** The sun back out over wet ground, 0..1: what the big rainbow, the steam and the small rainbows all go by. */
+export function sunOnWet(mix: Readonly<WeatherMix>): number {
+  return mix.wet * clamp01(1 - mix.cloud * 1.6) * (1 - mix.rain);
+}
+
+const KINDS: Readonly<Record<Held, Readonly<WeatherMix>>> = {
+  clear: { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 },
+  sunny: { sun: 1, cloud: 0, mist: 0, rain: 0, wet: 0 },
+  cloudy: { sun: 0, cloud: 0.85, mist: 0, rain: 0, wet: 0 },
+  misty: { sun: 0, cloud: 0.4, mist: 1, rain: 0, wet: 0 },
+  rainy: { sun: 0, cloud: 1, mist: 0.15, rain: 1, wet: 1 },
+  'after-rain': { sun: 0.7, cloud: 0, mist: 0, rain: 0, wet: 1 },
 };
 
 /** How often each comes, out of the sum. */
@@ -54,10 +64,12 @@ const OFTEN: readonly (readonly [WeatherKind, number])[] = [
 const SPELL_DAYS = 0.9;
 /** The end of a spell spent turning into the next: about half a minute. */
 const TURN_DAYS = 0.2;
+/** How long the ground takes to dry once the rain has gone: about a minute. */
+const DRIES_DAYS = 0.42;
 /** The fastest it may change, whatever the clock does ("Next day" jumps it): the whole way in this many seconds. */
 const CHANGES_IN = 8;
 
-const ASKED: Readonly<Record<string, WeatherKind>> = {
+const ASKED: Readonly<Record<string, Held>> = {
   clear: 'clear',
   sunny: 'sunny',
   sun: 'sunny',
@@ -67,10 +79,11 @@ const ASKED: Readonly<Record<string, WeatherKind>> = {
   mist: 'misty',
   rainy: 'rainy',
   rain: 'rainy',
+  'after-rain': 'after-rain',
 };
 
 /** The `?weather=` in `search`, or `null` where there is none that means anything. */
-export function weatherAsked(search: string): WeatherKind | null {
+export function weatherAsked(search: string): Held | null {
   return ASKED[new URLSearchParams(search).get('weather') ?? ''] ?? null;
 }
 
@@ -99,12 +112,13 @@ export class Weather {
   /** The weather now, eased. Read it live; never write it. */
   readonly mix: WeatherMix = { ...KINDS.clear };
 
-  private readonly held: WeatherKind | null =
+  private readonly held: Held | null =
     weatherAsked(typeof location === 'undefined' ? '' : (location.search ?? '')) ?? (underTest() ? 'clear' : null);
   private readonly wanted: WeatherMix = { ...KINDS.clear };
   private spell = -1;
-  private now: WeatherKind = 'clear';
-  private next: WeatherKind = 'clear';
+  private before: WeatherKind = 'clear';
+  private now: Held = 'clear';
+  private next: Held = 'clear';
   private begun = false;
 
   /**
@@ -115,15 +129,18 @@ export class Weather {
   update(dt: number, clock: number, quiet: number, unseen: boolean): void {
     if (this.held) {
       this.now = this.next = this.held;
-      this.aim(0, quiet);
+      this.aim(0, 0, quiet);
     } else {
       const spell = Math.floor(clock / SPELL_DAYS);
       if (spell !== this.spell) {
         this.spell = spell;
+        this.before = spell > 0 ? weatherOfSpell(spell - 1) : 'clear';
         this.now = weatherOfSpell(spell);
         this.next = weatherOfSpell(spell + 1);
       }
-      this.aim(smoothstep(SPELL_DAYS - TURN_DAYS, SPELL_DAYS, clock - spell * SPELL_DAYS), quiet);
+      const into = clock - spell * SPELL_DAYS;
+      const damp = this.before === 'rainy' && !isChristmas() ? 1 - smoothstep(0, DRIES_DAYS, into) : 0;
+      this.aim(smoothstep(SPELL_DAYS - TURN_DAYS, SPELL_DAYS, into), damp, quiet);
     }
     const most = this.begun && !unseen ? dt / CHANGES_IN : 1;
     this.begun = true;
@@ -132,9 +149,11 @@ export class Weather {
     mix.cloud = towards(mix.cloud, wanted.cloud, most);
     mix.mist = towards(mix.mist, wanted.mist, most);
     mix.rain = towards(mix.rain, wanted.rain, most);
+    mix.wet = towards(mix.wet, wanted.wet, most);
   }
 
-  private aim(turned: number, quiet: number): void {
+  /** `damp` is how wet the last spell's rain has left the ground. */
+  private aim(turned: number, damp: number, quiet: number): void {
     const from = KINDS[this.now];
     const to = KINDS[this.next];
     const there = 1 - clamp01(quiet);
@@ -142,6 +161,8 @@ export class Weather {
     this.wanted.cloud = lerp(from.cloud, to.cloud, turned) * there;
     this.wanted.mist = lerp(from.mist, to.mist, turned) * there;
     this.wanted.rain = isChristmas() ? 0 : lerp(from.rain, to.rain, turned) * there;
+    // Still as wet as ever while the rain is going off: it dries from when it has gone.
+    this.wanted.wet = isChristmas() ? 0 : Math.max(damp, from.wet, to.wet * turned);
   }
 }
 

@@ -1,4 +1,4 @@
-import type { Object3D } from 'three';
+import type { Color, Object3D, Vector3 } from 'three';
 import type { Physics } from '../../physics/Physics';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
@@ -7,7 +7,10 @@ import { isOutdoors } from '../up';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
-import type { WeatherMix } from './weather';
+import { smoothstep } from '../../core/mathUtils';
+import { SprayBows, type Spray } from './sprayBow';
+import { Steam } from './steam';
+import { sunOnWet, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
 
@@ -62,18 +65,22 @@ export class WeatherShow {
   private readonly roof: RoofMap;
   private readonly rain: Rain;
   private readonly umbrellas: Umbrellas;
+  private readonly steam: Steam;
+  private readonly bows: SprayBows;
   private readonly holders: Holder[] = [];
   private out = false;
   private anyUp = false;
 
   private readonly crowd: readonly NpcCharacter[];
 
-  constructor(physics: Physics, crowd: readonly NpcCharacter[]) {
+  constructor(physics: Physics, crowd: readonly NpcCharacter[], sprays: readonly Spray[]) {
     this.crowd = crowd;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
     this.umbrellas = new Umbrellas(crowd.length + 1);
-    this.groups = [this.rain.group, this.umbrellas.group];
+    this.steam = new Steam(physics);
+    this.bows = new SprayBows(sprays);
+    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group];
   }
 
   attachPlayer(player: Player): void {
@@ -93,6 +100,13 @@ export class WeatherShow {
       const sizes = { top, brim: 0 };
       this.holders.push(new Holder(child, () => rig, () => sizes));
     }
+  }
+
+  /** What the sun does to wet grass and to spray. `middle` is where she is. */
+  updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
+    const up = smoothstep(-0.02, 0.15, sun.y);
+    this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
+    this.bows.update(dt, elapsed, up * Math.max(0, 1 - 1.6 * mix.cloud) * (1 - mix.rain), sun);
   }
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
@@ -122,5 +136,7 @@ export class WeatherShow {
     this.roof.dispose();
     this.rain.dispose();
     this.umbrellas.dispose();
+    this.steam.dispose();
+    this.bows.dispose();
   }
 }
