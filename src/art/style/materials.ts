@@ -18,6 +18,7 @@ import {
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
 import { LINES_DRAWN } from '../../core/inkLook';
+import { inkFace } from './faceLine';
 
 /**
  * The house material system for Land of Good Places.
@@ -119,6 +120,13 @@ export function ownTextures(material: Material, textures: Iterable<Texture>): vo
   (material as unknown as HasUserData).userData[OWNED_TEXTURES] = [...textures];
 }
 
+/** three's clone drops the shader's own additions: a face keeps its line (`faceLine.ts`). */
+function inkedClone<T extends Material>(material: T): T {
+  const clone = material.clone();
+  inkFace(clone);
+  return clone;
+}
+
 /**
  * **`material.clone()`, without serialising the textures it owns.**
  *
@@ -139,11 +147,11 @@ export function ownTextures(material: Material, textures: Iterable<Texture>): vo
  */
 export function cloneMaterial<T extends Material>(material: T): T {
   const data = (material as unknown as HasUserData).userData;
-  if (!(OWNED_TEXTURES in data)) return material.clone();
+  if (!(OWNED_TEXTURES in data)) return inkedClone(material);
   const owned = data[OWNED_TEXTURES];
   delete data[OWNED_TEXTURES];
   try {
-    return material.clone();
+    return inkedClone(material);
   } finally {
     data[OWNED_TEXTURES] = owned;
   }
@@ -171,6 +179,7 @@ export function showMap(material: Material & { map: Texture | null }, texture: T
   const was = material.map;
   if (was === texture) return;
   material.map = texture;
+  if (inkFace(material)) material.needsUpdate = true;
   if (
     was === null ||
     texture === null ||
@@ -245,6 +254,7 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     gradientMap: toonRamp(),
   });
   if (options.map) material.map = options.map;
+  inkFace(material);
   if (options.normalMap) {
     material.normalMap = options.normalMap;
     if (options.normalScale) material.normalScale.set(options.normalScale[0], options.normalScale[1]);

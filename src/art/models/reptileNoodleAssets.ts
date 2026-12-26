@@ -94,8 +94,7 @@ export function createNoodleRock(): NoodleRock {
   headMesh.position.set(0, 0, 0);
   const faces = snakeFaceTextures();
   const material = headMesh.material as MeshToonMaterial;
-  material.map = faces.neutral;
-  material.needsUpdate = true;
+  showMap(material, faces.neutral);
   head.add(headMesh);
   const tongue = parts.mesh('rn-tongue');
   tongue.position.sub(head.position);

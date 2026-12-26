@@ -13,6 +13,7 @@ import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 import type { IconName } from '../../core/icons';
+import { FACE_STROKE, edgesFor, type FacePainter } from './faceLine';
 
 /**
  * Faces are PAINTED, not built.
@@ -119,7 +120,7 @@ function newCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRender
 }
 
 /** A face as a texture: painted when it is first shown, and again only if asked (`core/paintedTexture.ts`). */
-function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void): CanvasTexture {
+function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void, edges: FacePainter = draw): CanvasTexture {
   const texture = paintedTexture(() => {
     const { canvas, ctx } = newCanvas(size);
     draw(ctx);
@@ -127,7 +128,7 @@ function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void): C
   });
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
-  return texture;
+  return edgesFor(texture, size, size, edges);
 }
 
 /** One filled eye, drawn at canvas coordinates. `side` is -1 (left) or +1. */
@@ -146,7 +147,7 @@ function drawEye(
   if (o.eyeStyle === 'closedHappy' || o.eyeStyle === 'archHappy') {
     // A happy closed eye is an upward arc — the "^_^" of the toy world.
     const up = o.eyeStyle === 'archHappy' ? 1 : 1;
-    ctx.strokeStyle = ink;
+    ctx.strokeStyle = css(FACE_STROKE);
     ctx.lineWidth = s * 0.03;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -157,7 +158,7 @@ function drawEye(
   }
 
   if (o.eyeStyle === 'worried') {
-    ctx.strokeStyle = ink;
+    ctx.strokeStyle = css(FACE_STROKE);
     ctx.lineWidth = s * 0.03;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -221,7 +222,7 @@ function drawMouth(
   if (style === 'none') return;
   const ink = css(ART.ink);
   const half = w * s;
-  ctx.strokeStyle = ink;
+  ctx.strokeStyle = css(FACE_STROKE);
   ctx.fillStyle = ink;
   ctx.lineWidth = s * 0.026;
   ctx.lineCap = 'round';
@@ -340,7 +341,7 @@ export function paintFace(options: FacePaintOptions = {}): CanvasTexture {
 }
 
 /** Draws one face onto a clear canvas of `options.size`. */
-function drawFace(ctx: CanvasRenderingContext2D, options: FacePaintOptions): void {
+export function drawFace(ctx: CanvasRenderingContext2D, options: FacePaintOptions): void {
   const o = { ...DEFAULTS, ...options };
   const s = o.size;
 
@@ -356,7 +357,7 @@ function drawFace(ctx: CanvasRenderingContext2D, options: FacePaintOptions): voi
   }
 
   if (o.brows && o.eyes) {
-    ctx.strokeStyle = css(ART.ink);
+    ctx.strokeStyle = css(FACE_STROKE);
     ctx.lineWidth = s * 0.022;
     ctx.lineCap = 'round';
     // `moveTo` is always the inner (nose-side) end of the brow, `lineTo` the
@@ -513,6 +514,13 @@ function drawFaceOnFill(
   if (layers.over) inWindow(layers.over);
 }
 
+/** The face's own edges as {@link drawFaceOnFill} places them, for its line (`faceLine.ts`): the paint under and over it has none. */
+function faceOnFillEdges(ctx: CanvasRenderingContext2D, size: number, options: FacePaintOptions): void {
+  const at = Math.round(size * FACE_FILL_INSET);
+  ctx.translate(at, at);
+  drawFace(ctx, { ...options, size: Math.round(size * (1 - 2 * FACE_FILL_INSET)) });
+}
+
 /**
  * A face painted onto an **opaque** background, for baking into the UV map of
  * the thing that wears it.
@@ -532,6 +540,7 @@ export function paintFaceOnFill(
       ...(under ? { under } : {}),
       ...(over ? { over } : {}),
     }),
+    (ctx) => faceOnFillEdges(ctx, s, options),
   );
 }
 
@@ -798,7 +807,7 @@ export function createBakedFace(options: BakedFaceOptions): BakedFace {
   };
 
   const expressions = {} as Record<Expression, CanvasTexture>;
-  for (const name of EXPRESSIONS) expressions[name] = painted(size, (ctx) => draw(ctx, name));
+  for (const name of EXPRESSIONS) expressions[name] = painted(size, (ctx) => draw(ctx, name), (ctx) => faceOnFillEdges(ctx, size, paints[name]));
 
   /**
    * Has all of `EXPRESSIONS` painted again, each when it is next shown.

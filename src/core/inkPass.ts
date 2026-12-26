@@ -1,9 +1,9 @@
 import {
   BufferGeometry, Color, CustomBlending, DepthTexture, Fog, Float32BufferAttribute, Group, Mesh, NearestFilter, NoBlending, OneFactor, ShaderMaterial, Sphere,
-  SrcAlphaFactor, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, ZeroFactor, AddEquation,
+  OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_LOOKS, INK_WEIGHTS, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, noInkOf, type InkLook, type InkWeight } from './inkLook';
+import { INK_FAINTEST, INK_LOOKS, INK_WEIGHTS, INK_WIDTH_GLSL, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, inkView, noInkOf, type InkLook, type InkWeight } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -26,23 +26,6 @@ import { CULLS_ITSELF } from '../world/cullSquares';
 const INK_ORDER = -1e9;
 /** The `renderOrder` for the `Group` of a full-screen effect that lies over the lines and under glass and labels. */
 export const WEATHER_ORDER = -1e8;
-
-/**
- * A line that ought to be this share of the thinnest that can be drawn is not
- * drawn at all, and fades in from there: so it is also where the hidden picture
- * may stop, and nothing pops.
- */
-const FAINTEST = 0.15;
-
-/** GLSL: half a line's width in pixels at `away` metres, and how strongly it is drawn once it can get no thinner. `weight` is an {@link InkWeight}. */
-export const INK_WIDTH_GLSL = /* glsl */ `
-  vec2 inkWidth(float away, float lens, float halfHeight, vec3 weight) {
-    float wide = weight.x * lens / away;
-    return vec2(clamp(wide, weight.y, weight.z) * halfHeight, clamp((wide / weight.y - ${FAINTEST}) / ${1 - FAINTEST}, 0.0, 1.0));
-  }`;
-
-/** What the face shader (`art/style/faceLine.ts`) needs to draw a line of the same width: lens, half the screen's height in pixels, and the weight. */
-export const inkView = { lens: { value: new Vector2(1, 1) }, weight: { value: new Vector3() } };
 
 /** What a drawn thing is, as far as the hidden picture's program cares. */
 const Kind = { Plain: 0, Instanced: 1, Batched: 2, Skinned: 3 } as const;
@@ -119,7 +102,7 @@ export class InkPass {
     const lens = camera as PerspectiveCamera;
     const fog = scene.fog instanceof Fog ? scene.fog : null;
     // Where the last of a line has faded, through this lens and this haze.
-    const reach = Math.min((this.weight.metres * lens.projectionMatrix.elements[5]!) / (this.weight.least * FAINTEST), fog?.far ?? 1e9);
+    const reach = Math.min((this.weight.metres * lens.projectionMatrix.elements[5]!) / (this.weight.least * INK_FAINTEST), fog?.far ?? 1e9);
     const before = renderer.getRenderTarget();
     if (before) _size.set(before.width, before.height);
     else renderer.getDrawingBufferSize(_size);
@@ -252,7 +235,7 @@ function hiddenMaterial(side: Side): ShaderMaterial {
 function inkMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
-    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
       hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
       lens: inkView.lens, weight: inkView.weight, ink: { value: new Color() }, keep: { value: 0 },
@@ -327,7 +310,7 @@ function inkMaterial(): ShaderMaterial {
         cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest)) * (1.0 - keep);
         gl_FragColor = vec4(ink, 1.0);
         #include <colorspace_fragment>
-        gl_FragColor = vec4(gl_FragColor.rgb * cover, 1.0 - cover);
+        gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
       }`,
   });
 }

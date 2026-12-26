@@ -1,4 +1,4 @@
-import type { Material } from 'three';
+import { Vector2, Vector3, type Material } from 'three';
 
 /**
  * **How the ink line looks: the one setting.** A small leaf, so the materials
@@ -63,3 +63,20 @@ export function withoutInk<T extends Material>(material: T, reason: NoInk): T {
 
 /** Why this is drawn without a line, or null: it has one. */
 export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
+
+/**
+ * A line that ought to be this share of the thinnest that can be drawn is not
+ * drawn at all, and fades in from there: so it is also where the hidden picture
+ * may stop, and nothing pops.
+ */
+export const INK_FAINTEST = 0.15;
+
+/** GLSL: half a line's width in pixels at `away` metres, and how strongly it is drawn once it can get no thinner. `weight` is an {@link InkWeight}. */
+export const INK_WIDTH_GLSL = /* glsl */ `
+  vec2 inkWidth(float away, float lens, float halfHeight, vec3 weight) {
+    float wide = weight.x * lens / away;
+    return vec2(clamp(wide, weight.y, weight.z) * halfHeight, clamp((wide / weight.y - ${INK_FAINTEST}) / ${1 - INK_FAINTEST}, 0.0, 1.0));
+  }`;
+
+/** What the face shader (`art/style/faceLine.ts`) needs to draw a line of the same width: lens, half the screen's height in pixels, and the weight. */
+export const inkView = { lens: { value: new Vector2(1, 1) }, weight: { value: new Vector3() } };
