@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   Box3,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -8,13 +9,14 @@ import {
   type BufferAttribute,
   type BufferGeometry,
   type Camera,
+  type Color,
   type InstancedMesh,
   type Material,
   type Mesh,
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
+import { LEVEL_SLACK, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -79,6 +81,13 @@ import type { World } from './World';
  * anything else (a sweep, a roamer, a thing left to three) as one, by its own
  * bound. A shadow is cast from the level the shape names for it, always.
  *
+ * ## Specks
+ *
+ * A thing whose whole bound is a speck on the screen ({@link SPECK_PX}) is
+ * drawn in no pass at all: the picture, the lines round things, the sun's
+ * shadow ({@link ItemCull.isSpeck}). Always by its size to the eye, never by
+ * whether it is in view, so what is behind her still throws its shadow.
+ *
  * ## Shadows still fall from what is off the screen
  *
  * The sun's shadow pass draws through the same wrap, with the shadow camera's
@@ -121,6 +130,20 @@ const FILE_BUDGET_MS = 1;
 
 /** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
 const REFILES_BEFORE_DEMOTION = 3;
+
+/**
+ * A thing with a radius of fewer pixels than this in the reference picture
+ * ({@link REFERENCE_HEIGHT_PX}: Jim's phone) is not drawn: three across. It
+ * comes back once {@link LEVEL_SLACK} bigger, so nothing blinks as she walks.
+ */
+export const SPECK_PX = 1.5;
+
+/**
+ * The same for what shows when smaller: one pixel across. A light seen against
+ * the night, and the parts of a child, who is made of nothing but small parts
+ * and would go all at once.
+ */
+export const SPECK_LEAST_PX = 0.5;
 
 /** Whether the URL asks for item culling (on unless `?itemCull=0`). */
 export function itemCullRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
@@ -313,6 +336,21 @@ class Cells {
 
 const RECORD = Symbol.for('lgp.itemCull');
 type Recorded = Object3D & { [RECORD]?: Drawn };
+
+/** What {@link ItemCull.isSpeck} last found of a mesh. */
+interface Speck {
+  frame: number;
+  is: boolean;
+  /** Part of a child ({@link SPECK_LEAST_PX}). */
+  readonly child: boolean;
+}
+
+/** Whether a mesh gives light of its own, by day or night. */
+function shines(material: Material): boolean {
+  const m = material as Material & { isMeshBasicMaterial?: boolean; emissive?: Color; emissiveIntensity?: number };
+  if (m.isMeshBasicMaterial === true || m.blending === AdditiveBlending) return true;
+  return m.emissive !== undefined && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0;
+}
 
 /** Something the wrap decides for when three draws it. */
 interface Drawn {
@@ -1382,8 +1420,51 @@ export class ItemCull {
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
+      if (this.isSpeck(object as Mesh)) return;
       record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
     };
+  }
+
+  private readonly specks = new WeakMap<Object3D, Speck>();
+
+  /**
+   * Whether a thing is too small on the screen to draw ({@link SPECK_PX}): its
+   * whole bound, every instance together, once a frame, for every pass. Never
+   * one whose bound three itself does not trust (`frustumCulled` off).
+   */
+  isSpeck(object: Mesh): boolean {
+    let speck = this.specks.get(object);
+    if (speck === undefined) {
+      let child = false;
+      for (let at: Object3D | null = object; at && !child; at = at.parent) child = at.name === 'kid';
+      speck = { frame: -1, is: false, child };
+      this.specks.set(object, speck);
+    }
+    if (speck.frame === this.frame) return speck.is;
+    speck.frame = this.frame;
+    if (!object.frustumCulled) return (speck.is = false);
+    const instances = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh) : null;
+    let bound: Sphere | null;
+    if (instances) bound = instances.boundingSphere;
+    else {
+      if (object.geometry.boundingSphere === null) object.geometry.computeBoundingSphere();
+      bound = object.geometry.boundingSphere;
+    }
+    // Nothing in it, or not measured yet: three's own question, not this one.
+    if (bound === null || !(bound.radius > 0)) return (speck.is = false);
+    const { x, y, z } = bound.center;
+    const e = object.matrixWorld.elements;
+    const w = this.mainView.w;
+    const depth =
+      w[0]! * (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) +
+      w[1]! * (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) +
+      w[2]! * (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) +
+      w[3]!;
+    // Behind the eye it has no size on the screen, but its shadow may: its size as far in front.
+    const pixels = (bound.radius * maxScaleOf(e) * this.mainView.lens * HALF_HEIGHT_PX) / Math.max(1e-6, Math.abs(depth));
+    const slack = speck.is ? LEVEL_SLACK : 1;
+    const small = pixels < SPECK_PX * slack && !speck.child && ![object.material].flat().some(shines);
+    return (speck.is = small || pixels < SPECK_LEAST_PX * slack);
   }
 
   /**
@@ -1747,6 +1828,7 @@ export class ItemCull {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
     if (record === undefined) return this.plannedAsOne(object);
+    if (this.isSpeck(object as Mesh)) return { kind: 'none' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
     if (record instanceof Unfiled) return record.seenIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
