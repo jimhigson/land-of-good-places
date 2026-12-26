@@ -75,6 +75,14 @@ const ESCORT_SPEED = 3;
 
 /** How far from where she is let go a floor she fits on is looked for, metres. */
 const BACK_REACH = 2;
+/**
+ * How far from her spot a child new to the park is looked a standing place for,
+ * metres. Wide enough to get her out from under a bridge: on park 5 one's spot
+ * is under the low end of the railway bridge's ramp, with the nearest place she
+ * fits 1.75 m off, and with 1.5 m to look in she was stood in its underside and
+ * never moved again.
+ */
+const BORN_REACH = 5;
 
 /** How far over a rider's feet the carriage floor under her is looked for from, metres. */
 const RIDER_LOOK_UP = 0.6;
@@ -218,7 +226,7 @@ export class NpcCharacter {
     // Stood on the floor she fits on nearest her spot in the park, the terrain
     // there as the guess; a space other than the park says where its floor is
     // (`settle`).
-    this.position.copy(this.body.putDown(x, terrainHeight(x, z), z));
+    this.position.copy(this.body.putDown(x, terrainHeight(x, z), z, BORN_REACH));
     this.previousPosition.copy(this.position);
     avatar.rig.root.position.copy(this.position);
     faceOnGround(avatar.rig.root, facing);
