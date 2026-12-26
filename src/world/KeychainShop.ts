@@ -4,8 +4,6 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
-  OctahedronGeometry,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -21,36 +19,26 @@ import {
   KEYCHAIN_STALL_DEPTH,
   KEYCHAIN_STALL_WIDTH,
 } from '../minigames/boothFootprint';
-import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, PLAYER_RADIUS } from '../core/constants';
-import {
-  boxCorners,
-  contentFrame,
-  focusForFrame,
-  halfExtentsAbout,
-  screenDistance,
-  type ContentFrame,
-  type FramedSubject,
-} from '../core/contentFrame';
-import { TAP_FINGER_PIXELS } from './tapSpacing';
+import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
+import type { ContentFrame, FramedSubject } from '../core/contentFrame';
 import { TALLEST_CHILD_HEIGHT } from '../art/models/kid';
-import { DEG, Rng, turnTowards } from '../core/mathUtils';
+import { DEG } from '../core/mathUtils';
 import { ART } from '../art/style/artPalette';
-import { addOutline, decal, solid, toonMaterial } from '../art/style/materials';
+import { addOutline, solid, toonMaterial } from '../art/style/materials';
 import { KEYCHAIN_KINDS, createKeychain, type KeychainKind } from '../art/models/keychains';
 import { pressAction, type InteractZone, type ZoneAction } from './interact';
 import type { IconThing } from '../ui/thingIcon';
 import { highlightObject } from './highlight';
+import { StallView, type StallThing, type ViewCamera } from './StallView';
 import { standOnSphere, terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
 import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { Player, RideHolder } from '../entities/Player';
+import type { Player } from '../entities/Player';
 import { gameStore, discoverSecret, type InventoryItem } from '../state';
 import { shopWords } from '../state/wording';
 import { playOpenChime, playSurpriseChime } from '../ui/chime';
-import { setDataFlag } from '../ui/dataFlag';
 import { keychainItems, type ShopItem } from './building/shops/catalogue';
-import { notToon } from '../art/style/notToon';
 
 /**
  * The keychain stall — a little cart in the garden where the player collects
@@ -62,182 +50,32 @@ import { notToon } from '../art/style/notToon';
  * `minigames/stallPlacement.ts` but not one line of code from `minigames/`
  * itself — importing `minigames/` into `world/` would be backwards layering.
  *
- * ## The rack IS the picker (23 August 2026) — now entered, not walked (23 August 2026)
+ * ## The rack is the picker
  *
- * This used to build the display rack purely as set-dressing and open a
- * separate 2D list panel (`ui/KeychainPanel.ts`) for the actual picking —
- * two presentations of the same six keyrings. Jim, having seen a screenshot of
- * the real rack: *"I like this much better than the menu style - let's keep
- * it this way for the shop."* So the rack is the only picker, and there is
- * no modal to open: tapping a keyring equips it immediately and
- * `WornKeychain.ts` draws it on her actual back on the very next frame —
- * better confirmation than the old panel's stylised preview ever gave,
- * because it is the real thing.
+ * No list and no panel: pressing the cart moves the camera in on the rack and
+ * each keyring is pressed itself. Jim's rulings, 23-24 August 2026:
  *
- * **The first cut made every keyring its own walk-up `InteractZone`.** Jim,
- * having tried it live: *"Interesting take. You should still be able to
- * 'enter' the shop, but the menu is the camera zooming in on the wares and
- * select by clicking or tapping the one you want."* Six keyrings 0.32 m apart
- * meant six almost-identical stand points to shuffle between — workable, but
- * fiddlier than every other shop in the park, which is entered once. So the
- * cart is now **one** `InteractZone` ({@link shopEntryZone}, `stall:keychain`
- * — the same walk-up-and-press-E/tap-it convention `FacePaintStall` and every
- * mini-game stall use, `MiniGameHost.enter`'s own doc comment is the
- * canonical statement of it), and pressing it calls {@link openView} instead
- * of opening a panel: the park camera itself glides in on the rack
- * (`Game.tick`, reading {@link viewOpen}/{@link viewFocus} and driving
- * `IsoCamera.setFocusOverride`/`setZoomTarget`), and **only then** do the six
- * keyrings become their own tappable things ({@link keyringZone}) — the exact
- * same `InteractZone`s, rainbow-outlined on their own real silhouette
- * (`highlightObject`) with the live "Wear the Star!"/"Collect the
- * Heart!"/"Take off the RiPika!" chip {@link keyringActions} always built, now
- * simply reachable from one spot instead of six. Closing the view
- * ({@link closeView} — the on-screen ✕, Esc/cancel, or simply walking away,
- * `update`'s own job) swaps them back out for the one entry zone and hands
- * the camera back to the ordinary follow.
+ * - *"I like this much better than the menu style - let's keep it this way."*
+ * - *"You should still be able to 'enter' the shop, but the menu is the camera
+ *   zooming in on the wares and select by clicking or tapping the one you
+ *   want."* So the cart is **one** zone ({@link shopEntryZone}) until it is
+ *   opened, and six after: never both at once, as they stand on one small cart
+ *   (`check:tap-spacing` opens the view to see the six).
+ * - *"the player is now non-controllable, but they can turn around to show you
+ *   the new charm on their bag when you choose one. So, in view: only the
+ *   charms, and the player's model."* Hence the screen behind the cart
+ *   ({@link buildViewBackdrop}), and `World.update` puts the crowd and the lamp
+ *   posts away meanwhile.
+ * - *"make Eleri stand next to the short edge of the table, looking at the
+ *   table"*, *"on the far side of the stall, not the near side"*
+ *   ({@link VIEW_STAND_SIDE}).
  *
- * **Why the two zone shapes never coexist.** `interactZones()` returns
- * *either* the one entry zone *or* the six keyring zones, never both: they sit
- * on the very same small cart, so a snapshot holding both would fail
- * `check:tap-spacing`'s "different actions must sit a finger apart" rule
- * outright — a tap anywhere near the rack would be within a finger of a zone
- * offering a completely different action. That check (and the procgen
- * reachability invariant, `keychainStallStandIsUsable`) exercise both real
- * states of this object explicitly — `scripts/check-tap-spacing.mts` opens
- * the view for one snapshot the same way it moves the probe player between
- * hotel rooms; `test/procgen/parkFacts.ts`'s `keychainKeyringEntrances` does
- * the same for the invariant — rather than the checks accidentally seeing
- * only whichever state happens to be default.
+ * **How it is worked — the shot, the lit keyring, her turn, the ways out — is
+ * `StallView.ts`'s**, which the castle's mall stalls use too. Here is what is
+ * on this cart, and what each chip does.
  *
- * Within the six-open state, the same tap-spacing problem the previous cut
- * solved still applies and is solved the same way: every keyring zone declares
- * the same **static** `verb: 'Wear'`, so the check classifies them as
- * same-action (a harmless-ambiguity warning) even though the live chip label
- * — built fresh per zone, per frame, in {@link keyringActions} — says something
- * different for each.
- *
- * Collected, not chosen for the moment (`HANDOFF-keychain-shop.md`'s
- * decisions 2 and 3, unchanged by any of the above): tapping an unowned keyring
- * both collects it (`gameStore.buy`, price 0 — see `shops/catalogue.ts`'s
- * `keychainStall` entries) and wears it in the same motion; tapping an owned
- * one just wears it; tapping the one already worn takes it off.
- *
- * ## Locked, isolated, and turning to show you (24 August 2026)
- *
- * Jim, having seen the zoomed picker live: *"enter the shop, and then the
- * camera zooms in on the charms on the table, and you click or tap to choose
- * each one, not that the player moves around like normal outside gameplay
- * … the player is now non-controllable, but they can turn around to show you
- * the new charm on their bag when you choose one. So, in view: only the
- * charms, and the player's model."* Three real gaps against the
- * just-verified zoom, each fixed the way this codebase already fixes it
- * elsewhere rather than by inventing a fresh mechanism:
- *
- * - **Non-controllable.** {@link openView} hands the character to
- *   `Player.beginRide()` — the exact same "input, collision and gravity stop
- *   applying" switch every ride and the cat-bus arrival already use
- *   (`MiniGameHost.riding`'s own doc comment states the convention), not a
- *   bespoke input lock. `ridePosture = 'walking'` at zero scripted speed
- *   ({@link Player.setScriptedWalk}) rather than the default `'seated'`
- *   posture, because `'seated'` poses her as "holding on, delighted" (arms
- *   thrown back) — the pose a ride wears, not the pose a girl standing at a
- *   counter wears. The six keyring zones need `selectableWhileRiding: true`
- *   (see {@link keyringZone}) or `Selection.ts`'s own riding gate would block
- *   the very taps this view exists for. {@link closeView} hands her back
- *   with `endRide()`. This also retires the third way out the previous round
- *   documented ("simply walking away") — she cannot wander any more, so the
- *   ✕ and Esc/cancel are the only two now.
- * - **Only the keyrings and her, in shot.** Measured against the real zoomed
- *   frame: a lamp post, a hedge, a nearby stall and a wandering NPC all sat
- *   inside it. {@link buildViewBackdrop} pops a screen up round the back of
- *   the cart — see that method's own doc comment for why a real wall beats
- *   hiding the world's own systems by hand for everything *behind* the
- *   subject. It cannot reach a crowd member loitering on the same,
- *   camera-facing side as the player, so `World.update` also folds the one
- *   system whose whole job is roaming loose around the park
- *   (`npcs.group.visible`) away for the same beat — a single, named
- *   exception, not the fragile "hide everything" this method's own doc
- *   comment argues against.
- * - **Turns to show you.** {@link pickKeychain}'s {@link showBack} points
- *   {@link viewFacingTarget} at the far side of {@link facingCamera}, and
- *   {@link updateTurn} — run every frame from {@link update} — eases
- *   {@link viewFacing} towards it with `turnTowards` and writes it onto the
- *   player via `setRidePose`, the same "the ride drives the pose from
- *   outside, every frame" contract `ArrivalSequence.ts` already follows for
- *   its own scripted walk. Deliberately a real turn, not a snap — see
- *   `KEYCHAIN_TURN_RATE`'s own comment — and deliberately eases back to
- *   facing the rack after a beat ({@link SHOW_BACK_SECONDS}) rather than
- *   staying turned, so she is ready-looking for the next keyring.
- *
- * ## Composed for the shot (24 August 2026)
- *
- * The zoom above got the right *things* into frame; Jim's next note was
- * about *where*: *"make Eleri stand next to the short edge of the table,
- * looking at the table, and the camera straight-on to the table from a 45º
- * angle looking down/forward onto it, and the camera at the right distance
- * so the character and the stall both fit into the view with only a very
- * small gap around the edge of the screen."* The 45° angle needed no new
- * work — the park's one camera never turns (`CAMERA_YAW_DEGREES`,
- * `CAMERA_PITCH_DEGREES`, ARCHITECTURE.md's "One camera angle, forever"), so
- * this view was always shot at exactly that angle; "straight-on to the
- * table" is a framing question, not an angle one. What did need work:
- *
- * - **The short edge, not the long one.** She used to end up wherever she
- *   pressed the entry chip from — the long display side, since that is
- *   where {@link standX}/{@link standZ} (the path network's own walk-up
- *   point) sits. {@link openView} now teleports her to a second, dedicated
- *   point ({@link viewStandX}/{@link viewStandZ}, see
- *   {@link VIEW_STAND_CLEARANCE}'s own doc comment) beside the cart's short
- *   end every time the view opens, so the composition is the same whether
- *   she walked up or arrived by deep link (`requestOpen`) — collision does
- *   not apply while riding, so this is a plain teleport, not a walk.
- * - **Facing the table, not the camera.** The resting pose used to be a
- *   fixed "face the camera" angle, with the turn ({@link showBack}) as the
- *   only moment she faced away. Jim's new framing wants her looking at the
- *   table instead; {@link facingTable} (solved once, from the new stand
- *   point towards {@link rackFocus}'s own centre) is the resting target now,
- *   and {@link updateTurn} eases back to *it* rather than to
- *   {@link facingCamera}. The turn itself is untouched: it still eases to
- *   {@link facingCamera} `+ π` — the direction that puts her back, and the
- *   keyring on it, towards the viewer — because that has nothing to do with
- *   which way she rests.
- * - **A tighter, two-subject focus and zoom.** {@link rackFocus} used to be
- *   the rack's own centre alone; it is now pulled part-way towards
- *   {@link viewStandX}/{@link viewStandZ} ({@link VIEW_FOCUS_PLAYER_WEIGHT}),
- *   so the shot centres between her and the rack rather than on the rack
- *   with her off to one side. The zoom moved off the general pinch-zoom
- *   ceiling (`CAMERA_ZOOM_MAX`) onto its own constant, {@link KEYCHAIN_VIEW_ZOOM}
- *   — see that constant's own doc comment for why the ceiling itself had to
- *   move to make room for it.
- *
- * ## Which side of the table (24 August 2026)
- *
- * Jim, on the shot the previous round composed: *"the keyring stall in the
- * last shot looks basically good, but position the camera so Eleri is on the
- * far side of the stall, not the near side."* The angle, zoom and tightness
- * that round tuned were already right and stayed untouched; only
- * {@link VIEW_STAND_SIDE} flipped, from the local `+X` short edge to the
- * local `-X` one — see that constant's own doc comment for why one sign is
- * the whole *intended* fix. Everything downstream of {@link viewStandX}/
- * {@link viewStandZ} ({@link facingTable}, {@link rackFocus}) is solved
- * generically off wherever that stand point actually is, so flipping the
- * side moved the camera to the table's opposite edge without a second
- * formula to keep in step.
- *
- * **Flipping it live turned up a real bug the flag itself never exercised
- * before.** {@link viewStandX}/{@link viewStandZ}'s own `toWorld` call had
- * only ever mirrored `STALL_WIDTH / 2` through {@link VIEW_STAND_SIDE},
- * adding {@link VIEW_STAND_CLEARANCE} unmirrored — invisible while the flag
- * held `1` (the clearance still pushed further out), but on `-1` it pulled
- * the *opposite* way, landing her a bare 0.5 m from the rack's centre
- * (`1.05 − 0.55`) instead of the intended 1.6 m (`1.05 + 0.55`) — close
- * enough that her own head, now turned to face the camera instead of away
- * from it (the far side's own facing, `atan2` pointing the other way), stood
- * in front of four of the six keyrings on the very first render. See that
- * call's own doc comment for the fix (mirror the whole sum, not just the
- * half-width) — confirmed against a real screenshot with all six keyrings
- * clear, not just against the maths, per this repo's own "a check can pass
- * without checking anything" rule.
+ * Collected, not chosen for the moment: pressing one she has not got collects
+ * it (price 0) and wears it; one she has is worn; the one on her comes off.
  */
 
 // ---------------------------------------------------------------- placement
@@ -257,23 +95,6 @@ const STALL_WIDTH = KEYCHAIN_STALL_WIDTH;
 const STALL_DEPTH = KEYCHAIN_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
 const REACH = 3.1;
-
-/**
- * How fast she turns to show (or stop showing) the keyring on her back, in
- * radians/second — deliberately much slower than the ordinary walking turn
- * (`PLAYER_TURN_SPEED`, ~13 rad/s, close enough to a snap that it reads as
- * instant): Jim asked for a real "turn around to show you" beat, not a flip.
- * A full 180° turn takes a touch over 0.8 s at this rate.
- */
-const KEYCHAIN_TURN_RATE = Math.PI / 0.85;
-
-/**
- * How long she holds facing away — showing the keyring — before turning back
- * to face the rack, ready for the next pick. Comfortably longer than the
- * sparkle burst ({@link SPARKLE_DURATION}) so the "got one!" sparkle and the
- * turn are never fighting for the same beat.
- */
-const SHOW_BACK_SECONDS = 1.6;
 
 /**
  * How far behind the counter the pop-up screen stands, in metres along the
@@ -323,10 +144,6 @@ const BACKDROP_THICKNESS = 0.4;
  * circle `check:tap-spacing` measures separation with.
  */
 const KEYRING_PICK_RADIUS = 0.16;
-
-const SPARKLE_COUNT = 6;
-/** How long the little "got one!" sparkle burst lasts. */
-const SPARKLE_DURATION = 1.1;
 
 // -------------------------------------------------------- rack composition
 
@@ -500,85 +317,12 @@ const VIEW_MARGIN = 0.08;
  */
 const VIEW_CHILD_HEIGHT = TALLEST_CHILD_HEIGHT;
 
-/**
- * How much more than a bare fingertip the view aims to leave between two
- * keyrings, as a multiple.
- *
- * `TAP_FINGER_PIXELS` is a **minimum**, and framing a shot to land exactly on a
- * minimum leaves nothing: the smallest change to a model, the counter or the
- * lean tips it under, and `check:keyring-view` goes red for a rounding error
- * rather than for a regression. Aiming 15% clear means the check is measuring
- * real headroom — the difference between "this passes" and "this passes by
- * 0.04 m" is the difference between a check that reports and one that merely
- * agrees.
- *
- * The check asserts the bare rule, never this. Raising this number cannot make
- * a failing rack pass; it only decides how much daylight the view aims for.
- */
-const TAP_HEADROOM = 1.15;
-
-
-/**
- * The two things {@link KeychainShop.viewZoom} needs of a camera. `IsoCamera`
- * satisfies this structurally; naming only the two methods keeps the shop from
- * depending on the whole rig, and lets `check:keyring-view` drive the real
- * decision at whatever viewport it is testing.
- */
-export interface ViewCamera {
-  zoomToFit(halfWidth: number, halfHeight: number, margin: number): number;
-  zoomForPixelSize(worldMetres: number, pixels: number): number;
-}
-
-/** One keyring on the rack: its kind, its catalogue id, the model itself, and where it is in the world. */
-interface RackKeyring {
+/** One keyring on the rack (`StallView.ts`'s `StallThing`, and whose keyring it is). */
+interface RackKeyring extends StallThing {
   readonly kind: KeychainKind;
-  /** `shops/catalogue.ts`'s id for this keyring — `keychain.${kind}`. */
+  /** `shops/catalogue.ts`'s id for it: `keychain.${kind}`. */
   readonly id: string;
-  /**
-   * The rack's own unscaled wrapper `Group`, added to {@link KeychainShop.group}
-   * and carrying the position/rotation this keyring sits at on the counter —
-   * **not** `AssetHandle.root` (the keychain model itself, which is the
-   * wrapper's one child and carries {@link RACK_KEYRING_SCALE} instead). Kept
-   * unscaled and passed to `highlightObject` so the highlight system's own
-   * `root.scale`-is-never-touched invariant (`rainbowOutline.ts`'s "nothing is
-   * ever scaled") holds for the rack the same way it does for everything else:
-   * scaling the model directly, as this used to, made `Highlights.ts`'s cached
-   * outline shell get built off the keyring's tiny unscaled geometry and then
-   * displayed through a matrix that includes the 3.75x rack scale, ballooning
-   * the rim into a blob (Jim, 25 August 2026). `position`/`y`/`z` below read
-   * off this wrapper, so it is still "where the keyring is" for every other
-   * purpose (sparkles, the tap zone, `rackFocus`).
-   */
-  readonly root: Group;
-  /**
-   * The keyring's own bounding box **in {@link root}'s frame** — measured before
-   * any lean, facing or sphere tilt is applied, so its shape is the model's and
-   * nothing else's. The framing carries its eight corners through `root`'s
-   * world matrix; see where {@link KeychainShop.framedSubjects} is filled.
-   */
-  readonly ownBox: Box3;
-  /**
-   * Where the tap has to land — the keyring's **drawn** world position, read
-   * off {@link root} after the cart has been leaned onto the sphere. See
-   * {@link KeychainShop.buildCart}.
-   */
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  /**
-   * Where a child's feet actually go to reach this keyring — out in front of
-   * the cart, same as every stall's stand point, **not** {@link x}/{@link z}:
-   * those sit on the counter, inside `buildCollision`'s own walls, and a
-   * zone whose stand point is somewhere solid is a zone `check:park` rightly
-   * refuses to certify as reachable. Offset sideways per keyring (see
-   * {@link KeychainShop.buildCart}) so proximity naturally favours whichever
-   * one she's actually stood in front of, at the same depth the stall's own
-   * `STALL_STANDS_BY_ID` point already proved clear.
-   */
-  readonly standX: number;
-  readonly standZ: number;
 }
-
 
 /**
  * **The rack's chip is a picture of a keyring on it** (`ui/thingIcon.ts`; Jim,
@@ -618,43 +362,6 @@ export class KeychainShop implements GameSystem {
    */
   private readonly drawnSolids: { readonly parts: readonly Mesh[]; readonly shape: SolidShape; readonly what: string }[] = [];
 
-  private readonly sparkles: Mesh[] = [];
-  private readonly sparkleBase: { angle: number; radius: number; rise: number }[] = [];
-  private readonly sparkleRng = new Rng(0x1eec4a1);
-  private sparkleStartedAt: number | null = null;
-  /** Local (to `this.group`) centre the current sparkle burst radiates from — the keyring just picked. */
-  private sparkleOrigin = { x: 0, y: 1.05, z: 0 };
-
-  /** `FrameContext.elapsed` as of the last frame — DOM handlers fire between frames. */
-  private frameElapsed = 0;
-
-  private player: Player | null = null;
-
-  /**
-   * True while the zoomed rack picker owns the camera — `Game.tick` reads
-   * this (and {@link viewFocus}) to drive `IsoCamera.setFocusOverride`/
-   * `setZoomTarget`, and {@link interactZones} reads it to decide which zone
-   * shape to offer. See this file's own header for why the two never
-   * coexist.
-   */
-  private open = false;
-
-  /**
-   * World point the camera orbits while {@link viewOpen} — the rack's own
-   * centre, averaged across the six keyrings once in {@link buildCart} (they
-   * do not move afterwards, so this is solved once rather than every frame).
-   */
-  private readonly rackFocus = new Vector3();
-
-  /**
-   * Everything that must be inside the locked view — the six keyrings' own
-   * world bounding boxes, and the box the child sweeps where she stands. Built
-   * once in {@link buildCart} from the real meshes; `check:keyring-view` reads
-   * this same list, so the check and the camera can never be framing different
-   * things.
-   */
-  private readonly framedSubjects: FramedSubject[] = [];
-
   /**
    * **The screen axes this view frames against — the rig's, over this stall.**
    *
@@ -675,64 +382,13 @@ export class KeychainShop implements GameSystem {
     CAMERA_PITCH_DEGREES * DEG,
   );
 
-  /**
-   * {@link framedSubjects} projected onto {@link viewBasis} — the screen-space
-   * box the shot has to hold. See {@link viewContent}.
-   */
-  private content: ContentFrame = contentFrame(this.viewBasis, []);
-
-  /**
-   * {@link content}, but the six keyrings alone — the part of the shot that may
-   * not be cropped, whatever the viewport. See {@link viewZoom}.
-   */
-  private requiredContent: ContentFrame = contentFrame(this.viewBasis, []);
-
-  private closeButton: HTMLElement | null = null;
-
   /** The pop-up privacy screen round the back of the cart — see {@link buildViewBackdrop}. */
   private readonly backdrop = new Group();
 
-  /**
-   * The facing (radians, `Player.facing`'s own convention) driven onto the
-   * player every frame while {@link open} — see {@link updateTurn}. Eased
-   * towards {@link viewFacingTarget}, never assigned outright, so the turn
-   * Jim asked for is a real turn and not a snap.
-   */
-  private viewFacing = 0;
+  private player: Player | null = null;
 
-  /** Where {@link viewFacing} is currently headed: {@link facingTable}, or {@link facingCamera} plus π. */
-  private viewFacingTarget = 0;
-
-  /**
-   * Facing away from the camera — not a resting pose any more (see
-   * {@link facingTable} for that), only the turn target {@link showBack} eases
-   * towards: turning to exactly this angle is what puts her *back* — and the
-   * keyring just worn on it — towards the viewer. A plain constant, not solved
-   * from her position, for the same reason `Player.ts`'s own default spawn
-   * facing is: the camera's direction is fixed for the life of the app
-   * (ARCHITECTURE.md), so "facing the camera" never depends on where anyone
-   * is standing.
-   */
-  private readonly facingCamera = CAMERA_YAW_DEGREES * DEG;
-
-  /**
-   * Facing the rack — the resting pose while browsing. Jim, 24 August 2026,
-   * on this exact view's composition: *"looking at the table."* Solved once,
-   * in {@link buildCart}, from {@link viewStandX}/{@link viewStandZ} towards
-   * {@link rackFocus}'s own local centre, so it stays correct however either
-   * point is retuned later rather than a second hand-picked angle drifting
-   * out of step with them.
-   */
-  private facingTable = 0;
-
-  /**
-   * Elapsed time the current "facing away, showing the keyring" beat began, or
-   * `null` when not mid-beat. Read against {@link SHOW_BACK_SECONDS} in
-   * {@link updateTurn} to know when to turn back. Set from
-   * {@link frameElapsed}, not a fresh clock read — same reason
-   * {@link spawnSparkles} does: DOM handlers fire between frames.
-   */
-  private turnedAt: number | null = null;
+  /** The rack looked into: the shot, the lit keyring, her turn, the way out (`StallView.ts`). */
+  private readonly view: StallView<RackKeyring>;
 
   constructor(physics: Physics) {
     this.group.name = 'keychainShop';
@@ -774,151 +430,73 @@ export class KeychainShop implements GameSystem {
       RACK_CENTRE_LOCAL_Z,
     );
 
+    this.view = new StallView<RackKeyring>({
+      group: this.group,
+      basis: this.viewBasis,
+      margin: VIEW_MARGIN,
+      pickRadius: KEYRING_PICK_RADIUS,
+      holding: 'the keychain rack',
+      closeLabel: 'Close the keyring rack',
+      verb: 'Wear',
+      // Her back to the camera, and the keyring on it.
+      showFacing: CAMERA_YAW_DEGREES * DEG + Math.PI,
+      backdrop: this.backdrop,
+      actions: (keyring) => this.keyringActions(keyring),
+    });
     this.buildCart();
     this.buildCollision(physics);
-    this.buildSparklePool();
     this.buildViewBackdrop();
   }
 
-  /** True while a ride owns the character — matches every other stall's own gate on its zones. */
   attachPlayer(player: Player): void {
     this.player = player;
+    this.view.attachPlayer(player);
   }
 
-  /**
-   * Builds the on-screen ✕, one of the zoomed view's three ways out (the
-   * other two are Esc/cancel and simply walking away — see `update`). Called
-   * by `World.mountUi`, after the HUD exists — see `FacePaintStall.mountUi`'s
-   * own doc comment for why this cannot happen from the constructor.
-   */
+  /** Called by `World.mountUi`, after the HUD exists. */
   mountUi(uiRoot: HTMLElement): void {
-    if (this.closeButton) return;
-    this.closeButton = buildCloseButton(uiRoot, () => this.closeView());
+    this.view.mountUi(uiRoot);
   }
 
-  /** True while the zoomed rack picker owns the camera. `Game.tick` reads this. */
+  /** The rack, looked into: what the camera and the controls ask. */
+  get stallView(): StallView<RackKeyring> {
+    return this.view;
+  }
+
   get viewOpen(): boolean {
-    return this.open;
+    return this.view.isOpen;
   }
 
-  /** {@link rackFocus}, for `Game.tick` to hand to `IsoCamera.setFocusOverride`. */
   get viewFocus(): Readonly<Vector3> {
-    return this.rackFocus;
+    return this.view.viewFocus;
   }
 
-  /**
-   * The screen-space box holding **everything** the shot would like — the six
-   * keyrings and the child beside the table — about {@link viewFocus}.
-   */
   get viewContent(): ContentFrame {
-    return this.content;
+    return this.view.viewContent;
   }
 
-  /**
-   * The screen-space box holding the six keyrings alone: what the shot must
-   * contain whatever else has to give. See {@link viewZoom}.
-   */
   get viewRequiredContent(): ContentFrame {
-    return this.requiredContent;
+    return this.view.viewRequiredContent;
   }
 
-  /** The margin the view frames with — one owner, read by the check too. */
   get viewMargin(): number {
-    return VIEW_MARGIN;
+    return this.view.viewMargin;
   }
 
-  /** What must be in shot, for `check:keyring-view` to measure against the real frame. */
   get viewSubjects(): readonly FramedSubject[] {
-    return this.framedSubjects;
+    return this.view.viewSubjects;
   }
 
-  /** The keyring subjects alone — the ones a check may not find outside the frame. */
   get viewRequiredSubjects(): readonly FramedSubject[] {
-    return this.framedSubjects.slice(0, this.rack.length);
+    return this.view.requiredSubjects;
   }
 
-  /**
-   * How far apart the two closest keyrings look, in world metres on screen,
-   * once each one's own tap area is allowed for.
-   *
-   * Screen distance, not world distance, and that distinction is #418's second
-   * fault: the camera is pitched 38°, so a metre of table depth reads as only
-   * `sin(38°) = 0.616` m of screen. `check:tap-spacing` measures the world and
-   * sees the six keyrings as comfortably spread; a finger sees them at
-   * five-eighths of that across the rows and the front one covering the back.
-   *
-   * Shaped like `tapSpacing.ts`'s own `zoneSeparation` — centres apart, less
-   * the pick radius — so the two rules are read the same way, and only the
-   * space they are measured in differs.
-   */
   get viewClosestKeyringGap(): number {
-    let closest = Infinity;
-    for (let a = 0; a < this.rack.length; a += 1) {
-      for (let b = a + 1; b < this.rack.length; b += 1) {
-        const gap = screenDistance(this.viewBasis, this.rack[a]!, this.rack[b]!) - KEYRING_PICK_RADIUS;
-        if (gap < closest) closest = gap;
-      }
-    }
-    return closest;
+    return this.view.closestGap;
   }
 
-  /**
-   * **The zoom this view holds, on the viewport it is actually being shown at.**
-   *
-   * Three demands, and they do not all fit on a phone. Stated here in priority
-   * order rather than settled by a constant, because #418 is what happens when
-   * a shot's framing is decided once on a desktop and never asked again:
-   *
-   * 1. **Every keyring is in frame.** Jim, 31 August: *"the keyring stand when
-   *    zoomed in doesn't show all the keyrings."* A child cannot choose what
-   *    she cannot see, so this is the ceiling — the view never zooms in past
-   *    the point where all six fit.
-   * 2. **No two keyrings are within a finger of each other on screen.** Also
-   *    #418: *"the keyrings at the front overlap those at the back."* This is
-   *    the *floor*, and it is why the other two cannot simply be traded off
-   *    against each other: pulling the camera back shrinks the whole rack
-   *    towards the size of a fingertip, and the counter is only 1.44 m deep, so
-   *    there is a distance past which no layout on that table is tappable.
-   * 3. **The child is in shot too.** Jim, 24 August: *"the character and the
-   *    stall both fit into the view."* Wanted, but the first thing to give:
-   *    she stands beside the short edge with her arms out, 1.77 m across the
-   *    widest point, and framing all of her on a 390 × 844 portrait phone costs
-   *    enough zoom to push the rack below (2). So she is included exactly as
-   *    far as the frame allows — which on any landscape viewport is completely,
-   *    leaving the composition approved in August unchanged where it was
-   *    approved, and on a phone in portrait crops her to a tighter shop
-   *    close-up of the thing being chosen.
-   *
-   * Takes the camera rather than reading one, so `check:keyring-view` drives
-   * this exact function at each viewport it tests — a check that re-implemented
-   * the decision would only prove the check agrees with itself.
-   */
   viewZoom(camera: ViewCamera): number {
-    // The tightest shot that still holds all six keyrings. `viewFocus` is their
-    // own centre, so their half-extents are measured about it directly.
-    const ceiling = camera.zoomToFit(
-      this.requiredContent.halfWidth,
-      this.requiredContent.halfHeight,
-      VIEW_MARGIN,
-    );
-    // How far back the shot would go to get the child in as well — measured
-    // about the same focus, so her being off to one side costs what it really
-    // costs rather than being averaged away.
-    const withChild = halfExtentsAbout(
-      this.content,
-      this.requiredContent.centreRight,
-      this.requiredContent.centreUp,
-    );
-    const wanted = camera.zoomToFit(withChild.halfWidth, withChild.halfHeight, VIEW_MARGIN);
-    const floor = camera.zoomForPixelSize(
-      this.viewClosestKeyringGap,
-      TAP_FINGER_PIXELS * TAP_HEADROOM,
-    );
-    // `max` first, then `min`: pull back for the child, but never past the point
-    // where the rack stops being tappable, and never closer than every keyring
-    // fitting. The ceiling wins ties because a keyring off-screen cannot be
-    // chosen at all, where one that is merely close to its neighbour still can.
-    return Math.min(Math.max(wanted, floor), ceiling);
+    return this.view.viewZoom(camera);
   }
 
   /**
@@ -928,120 +506,19 @@ export class KeychainShop implements GameSystem {
    * a single snapshot only ever shows one.
    */
   interactZones(): InteractZone[] {
-    return this.open ? this.rack.map((keyring) => this.keyringZone(keyring)) : [this.shopEntryZone()];
+    return this.view.isOpen ? this.view.zones() : [this.shopEntryZone()];
   }
 
   update(context: FrameContext): void {
-    this.frameElapsed = context.elapsed;
-    this.updateSparkles(context.elapsed);
-    setCloseButtonVisible(this.closeButton, this.open);
-
-    if (!this.open) return;
-    this.updateTurn(context);
+    this.view.update(context);
   }
 
-  /**
-   * Opens the zoomed rack picker — the run body of {@link shopEntryZone}'s
-   * chip. The camera move itself lives in `Game.tick`, which re-derives it
-   * every frame from {@link viewOpen}/{@link viewFocus} exactly the way the
-   * cat-bus arrival re-derives its own zoom (see `IsoCamera.setFocusOverride`'s
-   * doc comment); this method's own job is everything else the view needs the
-   * instant it opens — see this file's own header, "Locked, isolated, and
-   * turning to show you".
-   *
-   * Guarded on {@link player}, and safe to call with none attached
-   * (`scripts/check-tap-spacing.mts`, `test/procgen/parkFacts.ts` both open
-   * the view headless to read {@link interactZones} back): everything past
-   * the backdrop toggle is about the real character, and there isn't one
-   * there.
-   */
   openView(): void {
-    this.open = true;
-    // Attached here, not merely shown: real procgen geometry checks
-    // (`test/procgen/invariants.ts`'s Sky Cruiser flight-clearance sweep)
-    // traverse the actual scene graph regardless of `visible`, and a screen
-    // 24 m tall left permanently parented under the cart failed that check
-    // outright — a real mesh a ride can hit, sitting there all the time
-    // whether a child ever opens the picker or not. Parenting it in only
-    // while the view is genuinely open is the fix, not a `visible` flag:
-    // nothing that isn't part of the scene graph can be flown through.
-    this.group.add(this.backdrop);
-
-    const player = this.player;
-    if (!player || player.riding) return;
-
-    // Hands the character over exactly the way every ride and the cat-bus
-    // arrival already do (`MiniGameHost.riding`'s own doc comment states the
-    // convention) — GAME_DESIGN.md's CONTROL rule is about never steering
-    // her like a tank, not about a deliberate "you are in a menu, not
-    // walking around" state, which this codebase already has a mechanism
-    // for. `'walking'`, not the default `'seated'`: `'seated'` poses her as
-    // "holding on, delighted" (arms thrown back), which is a ride's pose,
-    // not a girl standing at a counter's. At zero scripted speed
-    // (`setScriptedWalk`) that posture is simply her ordinary standing idle.
-    player.beginRide(this.viewHolder);
-    player.ridePosture = 'walking';
-    player.setScriptedWalk(0);
-
-    // Composes the shot the same way every time, regardless of which side
-    // of the cart she walked up from to press the chip (or whether a deep
-    // link dropped her at the ordinary `standX`/`standZ` instead) — see
-    // {@link viewStandX}'s own doc comment. Collision does not apply while
-    // riding (`Player.beginRide`'s own doc comment), so this is a plain
-    // teleport, not a walk.
-    player.teleport(this.viewStandX, this.viewStandZ);
-
-    this.viewFacing = this.facingTable;
-    this.viewFacingTarget = this.facingTable;
-    this.turnedAt = null;
-    player.setRidePose(player.position.x, player.position.y, player.position.z, this.viewFacing);
+    this.view.open();
   }
 
-  /**
-   * Leaves the zoomed picker, folds the backdrop away and hands the
-   * character back. Two ways in now: the on-screen ✕ and Esc/cancel — a
-   * previous round's third way, walking away, is gone along with the free
-   * walking itself (see this file's own header).
-   */
   closeView(): void {
-    this.open = false;
-    this.backdrop.removeFromParent();
-
-    const player = this.player;
-    // Off where she stands — the view's own stand spot, which `openView` put
-    // her on — through `endRide`'s put-down rule.
-    if (player && player.rideHolder === this.viewHolder) {
-      player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.viewFacing });
-    }
-    this.turnedAt = null;
-  }
-
-  /** She stands at the rack held by this while it is zoomed — let go by closing it. */
-  private readonly viewHolder: RideHolder = {
-    holding: 'the keychain rack',
-    letGo: () => this.closeView(),
-    // A look at the rack, not a ride: her line stays at her heels.
-    companion: 'not a ride',
-  };
-
-  /**
-   * Eases {@link viewFacing} towards {@link viewFacingTarget} and writes it
-   * onto the player every frame — the same "the ride drives the pose from
-   * outside, every frame" contract `ArrivalSequence.ts` follows for its own
-   * scripted walk (`Player.setRidePose`'s own doc comment). Also owns the
-   * "hold, then turn back" timing on top of a pick — see {@link turnedAt}.
-   */
-  private updateTurn(context: FrameContext): void {
-    const player = this.player;
-    if (!player) return;
-
-    if (this.turnedAt !== null && context.elapsed - this.turnedAt > SHOW_BACK_SECONDS) {
-      this.viewFacingTarget = this.facingTable;
-      this.turnedAt = null;
-    }
-
-    this.viewFacing = turnTowards(this.viewFacing, this.viewFacingTarget, KEYCHAIN_TURN_RATE * context.dt);
-    player.setRidePose(player.position.x, player.position.y, player.position.z, this.viewFacing);
+    this.view.close();
   }
 
   /**
@@ -1058,7 +535,7 @@ export class KeychainShop implements GameSystem {
   }
 
   dispose(): void {
-    this.closeButton?.remove();
+    this.view.dispose();
     disposeGroup(this.group);
   }
 
@@ -1097,44 +574,6 @@ export class KeychainShop implements GameSystem {
 
   // -------------------------------------------------------------- internals
 
-  private keyringZone(keyring: RackKeyring): InteractZone {
-    return {
-      // `stall:` prefixed, not `keychain:`, so `parkFacts.ts`'s `entrances`
-      // (which filters on that prefix — every other stall's zone id starts
-      // this way) picks all six up automatically, the same way
-      // `keychainStallStandIsUsable` in `test/procgen/invariants.ts` now
-      // reads them back. A bare `keychain:${kind}` id silently fell outside
-      // that filter and made the whole rack invisible to the reachability
-      // invariant — caught by CI, not locally.
-      id: `stall:keychain:${keyring.kind}`,
-      label: keyring.kind,
-      x: keyring.x,
-      y: keyring.y,
-      z: keyring.z,
-      pickRadius: KEYRING_PICK_RADIUS,
-      standX: keyring.standX,
-      standZ: keyring.standZ,
-      standRadius: REACH,
-      // A single static classification, the same for every keyring regardless
-      // of what its live chip actually says — see this file's own header.
-      verb: 'Wear',
-      // The character is riding for the whole life of this view (see this
-      // file's own header, "Non-controllable") — without this,
-      // `Selection.ts`'s own riding gate would block every one of these taps,
-      // the one thing this view exists for. `standX`/`standZ` above sit on
-      // the counter's ordinary long-side walk-up point (3.2-3.9 m from where
-      // she is actually locked, on the short edge — see {@link viewStandX}'s
-      // own doc comment), well outside `standRadius`; that is deliberately
-      // fine, because `Selection.commitZone` treats any `selectableWhileRiding`
-      // zone as already "in reach" while riding, rather than trying to queue
-      // a walk `TapNavigator` would refuse anyway (see that method's own doc
-      // comment).
-      selectableWhileRiding: true,
-      highlight: highlightObject(keyring.root),
-      actions: () => this.keyringActions(keyring),
-    };
-  }
-
   /**
    * "Wear the Star!" / "Collect the Heart!" / "Take off the RiPika!" — one
    * chip, evaluated live off the real inventory, exactly the way the train's
@@ -1167,7 +606,7 @@ export class KeychainShop implements GameSystem {
     const existing = state.inventory.find((item) => item.id === keyring.id);
     if (existing) {
       gameStore.setWornKeychain(existing.uid);
-      this.showBack();
+      this.view.show();
       return;
     }
 
@@ -1179,95 +618,15 @@ export class KeychainShop implements GameSystem {
 
     gameStore.setWornKeychain(acquisition.item.uid);
     if (firstEver) discoverSecret('secret.keychain');
-    this.spawnSparkles(keyring);
+    const { x, y, z } = keyring.root.position;
+    this.view.sparkle({ x, y: y + 0.16, z });
     playSurpriseChime();
-    this.showBack();
+    this.view.show();
   }
 
   private takeOff(): void {
     gameStore.setWornKeychain(null);
     playOpenChime();
-  }
-
-  /**
-   * Jim, 24 August 2026: *"the player is now non-controllable, but they can
-   * turn around to show you the new charm on their bag when you choose
-   * one."* Starts (or refreshes) the "facing away" beat {@link updateTurn}
-   * drives every frame. Refreshing rather than only starting matters for a
-   * quick second pick mid-turn: {@link turnedAt} simply moves to now, so the
-   * hold restarts instead of the turn-back cutting in mid-way through
-   * showing the new keyring.
-   */
-  private showBack(): void {
-    this.viewFacingTarget = this.facingCamera + Math.PI;
-    this.turnedAt = this.frameElapsed;
-  }
-
-  private spawnSparkles(keyring: RackKeyring): void {
-    this.sparkleStartedAt = this.frameElapsed;
-    // Bursts from the keyring actually picked, not the cart's centre, so a
-    // child can see which one it was — `keyring.root.position` is already the
-    // local (to `this.group`) point the sparkle pool's own children share.
-    this.sparkleOrigin = {
-      x: keyring.root.position.x,
-      y: keyring.root.position.y + 0.16,
-      z: keyring.root.position.z,
-    };
-    for (let i = 0; i < this.sparkleBase.length; i += 1) {
-      this.sparkleBase[i] = {
-        angle: this.sparkleRng.range(0, Math.PI * 2),
-        radius: this.sparkleRng.range(0.14, 0.34),
-        rise: this.sparkleRng.range(0.3, 0.55),
-      };
-    }
-  }
-
-  /** Same rise-and-fade beat `FacePaintStall.updatePaintingCutscene` draws, over the keyring just picked. */
-  private updateSparkles(elapsed: number): void {
-    const startedAt = this.sparkleStartedAt;
-    if (startedAt === null) return;
-    const t = (elapsed - startedAt) / SPARKLE_DURATION;
-    if (t >= 1) {
-      this.sparkleStartedAt = null;
-      for (const sparkle of this.sparkles) sparkle.visible = false;
-      return;
-    }
-    const origin = this.sparkleOrigin;
-    for (let i = 0; i < this.sparkles.length; i += 1) {
-      const sparkle = this.sparkles[i];
-      const base = this.sparkleBase[i];
-      if (!sparkle || !base) continue;
-      const phase = Math.min(1, t + i * 0.06);
-      const rise = phase * base.rise;
-      const fade = Math.sin(phase * Math.PI);
-      sparkle.visible = fade > 0.02;
-      sparkle.position.set(
-        origin.x + Math.cos(base.angle) * base.radius,
-        origin.y + rise,
-        origin.z + Math.sin(base.angle) * base.radius,
-      );
-      sparkle.scale.setScalar(0.35 + fade * 0.8);
-      sparkle.rotation.y = elapsed * 3 + base.angle;
-      const material = sparkle.material as MeshBasicMaterial;
-      material.opacity = fade;
-    }
-  }
-
-  private buildSparklePool(): void {
-    const material = notToon('spark', new MeshBasicMaterial({
-      color: PALETTE.markerLemon,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    }));
-    for (let i = 0; i < SPARKLE_COUNT; i += 1) {
-      const sparkle = decal(new Mesh(new OctahedronGeometry(0.06, 0), material.clone()));
-      sparkle.visible = false;
-      sparkle.renderOrder = 5;
-      this.group.add(sparkle);
-      this.sparkles.push(sparkle);
-      this.sparkleBase.push({ angle: 0, radius: 0.24, rise: 0.4 });
-    }
   }
 
   /**
@@ -1455,6 +814,9 @@ export class KeychainShop implements GameSystem {
       this.rack.push({
         kind,
         id: `keychain.${kind}`,
+        // `stall:` prefixed, so `parkFacts.ts`'s `entrances` finds all six.
+        zoneId: `stall:keychain:${kind}`,
+        what: kind,
         root: wrapper,
         ownBox,
         x: drawn.x,
@@ -1465,86 +827,9 @@ export class KeychainShop implements GameSystem {
       });
     });
 
-    // Everything that has to be in shot, as real geometry — see
-    // {@link VIEW_MARGIN}'s own comment for why the two constants that used to
-    // do this job by eye are gone. Solved once here rather than every frame:
-    // neither the keyrings nor her composed stand point ever move afterwards.
+    // Neither the keyrings nor her stand point ever move, so once is enough.
     this.group.updateMatrixWorld(true);
-    // Each keyring as **its own box carried through its own world matrix** —
-    // eight corners that turn with the charm — not `Box3.setFromObject`, which
-    // is a box squared to the *world* axes. A charm turned by the stall's
-    // facing and leaned by the sphere fills far more of a world-axis box than
-    // of its own, and by an amount that changes with the seed: 18% too wide
-    // and 37% too tall on a stall facing 45°. That phantom bulk is what pushed
-    // the framing back until a keyring "touched the edge of the screen" that
-    // nothing drawn was touching.
-    for (const keyring of this.rack) {
-      const toWorld = keyring.root.matrixWorld;
-      this.framedSubjects.push({
-        what: keyring.kind,
-        points: boxCorners(keyring.ownBox.min, keyring.ownBox.max).map((corner) =>
-          new Vector3(corner.x, corner.y, corner.z).applyMatrix4(toWorld),
-        ),
-      });
-    }
-    // Her, as the box her worst-case height and radius sweep where she stands
-    // for the composition. A box rather than the built model: which child is in
-    // the park is not known when the cart is built, and the frame has to hold
-    // the tallest one the park can make either way.
-    this.framedSubjects.push({
-      what: 'the child',
-      points: boxCorners(
-        { x: this.viewStandX - PLAYER_RADIUS, y: this.groundY, z: this.viewStandZ - PLAYER_RADIUS },
-        {
-          x: this.viewStandX + PLAYER_RADIUS,
-          y: this.groundY + VIEW_CHILD_HEIGHT,
-          z: this.viewStandZ + PLAYER_RADIUS,
-        },
-      ),
-    });
-
-    this.requiredContent = contentFrame(this.viewBasis, this.viewRequiredSubjects);
-    this.content = contentFrame(this.viewBasis, this.framedSubjects);
-
-    // {@link rackFocus}: the world point that centres **the six keyrings** in
-    // the frame.
-    //
-    // Not the centre of everything-including-the-child, which was the first cut
-    // of this fix and was wrong in an instructive way. The child is croppable
-    // and the keyrings are not ({@link viewZoom}), so a focus placed between
-    // them means that zooming in to keep the rack tappable pushes keyrings off
-    // the far edge — the shot has no room to tighten without breaking the one
-    // thing it may not break. Centred on the rack, tightening is always safe:
-    // it crops her, symmetrically, from a shot whose subject stays put. It is
-    // also simply the right composition for a picker — the things being chosen
-    // are in the middle.
-    //
-    // Corrected from the rack's own world centre, which keeps the focus at a
-    // sensible depth for anything else reading `IsoCamera.focusPoint`.
-    let sumX = 0;
-    let sumY = 0;
-    let sumZ = 0;
-    for (const keyring of this.rack) {
-      sumX += keyring.x;
-      sumY += keyring.y;
-      sumZ += keyring.z;
-    }
-    const rackCentreX = sumX / this.rack.length;
-    const rackCentreY = sumY / this.rack.length;
-    const rackCentreZ = sumZ / this.rack.length;
-    focusForFrame(
-      this.viewBasis,
-      this.requiredContent,
-      { x: rackCentreX, y: rackCentreY, z: rackCentreZ },
-      this.rackFocus,
-    );
-
-    // {@link facingTable}: the bearing from her composed stand point to the
-    // rack's own centre — `Player.facing`'s `atan2(x, z)` convention (see
-    // `buildViewBackdrop`'s own doc comment, which uses the same one) — so
-    // "looking at the table" stays correct however either point is retuned,
-    // rather than a hand-picked angle that could drift out of step with them.
-    this.facingTable = Math.atan2(rackCentreX - this.viewStandX, rackCentreZ - this.viewStandZ);
+    this.view.compose(this.rack, { x: this.viewStandX, y: this.groundY, z: this.viewStandZ }, VIEW_CHILD_HEIGHT);
   }
 
   /** The cart's solids. */
@@ -1654,36 +939,4 @@ function disposeGroup(root: Group): void {
     const mesh = object as Partial<Mesh>;
     mesh.geometry?.dispose();
   });
-}
-
-/**
- * The zoomed view's on-screen ✕ — `.shop-close`, the same class `Shopping`'s
- * own panel and `ParkMap` already use for "leave this view", so it reads as
- * the same button a child has met elsewhere rather than a new one to learn.
- * Hidden (not removed) when the view is shut, via {@link setCloseButtonVisible}.
- */
-function buildCloseButton(uiRoot: HTMLElement, onClose: () => void): HTMLElement {
-  const wrap = document.createElement('div');
-  wrap.className = 'keychain-view-close';
-  wrap.dataset.show = 'false';
-
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'shop-close';
-  button.setAttribute('aria-label', 'Close the keyring rack');
-  button.textContent = '✕';
-  button.addEventListener('click', () => {
-    button.blur();
-    onClose();
-  });
-
-  wrap.append(button);
-  uiRoot.append(wrap);
-  return wrap;
-}
-
-function setCloseButtonVisible(button: HTMLElement | null, visible: boolean): void {
-  if (!button) return;
-  // Called every frame: written only when it changes (`ui/dataFlag.ts`).
-  setDataFlag(button, 'show', visible ? 'true' : 'false');
 }

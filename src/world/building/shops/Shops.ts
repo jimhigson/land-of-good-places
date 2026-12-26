@@ -18,6 +18,10 @@ import {
 import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
+import { MallStall, type StallServer } from './MallStall';
+import { isDrawn } from '../../../core/drawn';
+import type { Player } from '../../../entities/Player';
+import type { InteractZone } from '../../interact';
 import { rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
 import type { IconName } from '../../../core/icons';
 
@@ -31,12 +35,13 @@ import type { IconName } from '../../../core/icons';
  * chip, which names those goods ("Toys", "Pets"), does the rest (see
  * `building/interactZones.ts` and `sells` in `layout.ts`).
  *
- * **Two visibility tiers, and the reason is the draw-call budget.** The shell
- * lives with the floor and is hidden by the cutaway along with it. The *detail*
- * — the stock, the pets, the shopkeeper — is shown only while the player is on
- * that shop's deck. Standing in the garden the whole tower is drawn, and seven
- * fully-modelled shop interiors nobody can see would cost more than the rest of
- * the park put together. Walk in and the shop you are in is complete.
+ * **Drawn with the floor they stand on, and not moved while it is not drawn**
+ * (`isDrawn`). A `setVisibleDeck` used to show each deck's stock as she came to
+ * it; when the floors were split apart nothing called it any more, and all
+ * seven counters stood bare. What it costs is kept down by joining each good
+ * into a mesh or two (`goods.ts`).
+ *
+ * The goods themselves, and how she is served, are `MallStall.ts`'s.
  */
 
 /**
@@ -90,6 +95,7 @@ interface FittedShop {
   readonly unit: ShopUnitDefinition;
   readonly detail: Group;
   readonly fitout: Fitout;
+  readonly stall: MallStall;
   readonly keeper: KeeperHandle;
   readonly seed: number;
 }
@@ -184,7 +190,7 @@ export class Shops {
   readonly stands: readonly ShopStand[];
 
   private readonly shops: FittedShop[] = [];
-  private visibleDeck: number | null = null;
+  private server: StallServer | null = null;
   private rainbowOn = false;
 
   constructor(units: ShopUnits) {
@@ -202,13 +208,13 @@ export class Shops {
       const fitout = buildFitout(unit.id);
       const detail = fitout.detail;
       detail.name = `shop-detail:${unit.id}`;
-      detail.visible = false;
 
       // Behind the counter and off to one side, so the stock stays in view.
       const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin });
       keeper.root.position.set(-1.3, KEEPER_LIFT, 0.5);
       detail.add(keeper.root);
 
+      const stall = new MallStall(unit, detail, () => this.server);
       leaveTheShadowPass(detail);
       anchor.add(detail);
       // Gone, not hidden: this unit has a real shop in it now and the empty-unit
@@ -217,7 +223,7 @@ export class Shops {
       // units of dead geometry.
       units.discardPlaceholder(unit.id);
 
-      this.shops.push({ unit, detail, fitout, keeper, seed: stands.length * 1.7 });
+      this.shops.push({ unit, detail, fitout, stall, keeper, seed: stands.length * 1.7 });
 
       const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
       stands.push({
@@ -239,21 +245,46 @@ export class Shops {
     this.stands = stands;
   }
 
-  /**
-   * Shows the detail of the shops on `deck` and hides the rest. `null` (the
-   * player is outside the building) hides all of it.
-   */
-  setVisibleDeck(deck: number | null): void {
-    if (deck === this.visibleDeck) return;
-    this.visibleDeck = deck;
-    for (const shop of this.shops) shop.detail.visible = deck !== null && shop.unit.deck === deck;
+  /** Who serves: `Shopping`, which owns what taking a thing does. */
+  serveWith(server: StallServer): void {
+    this.server = server;
+    for (const { stall } of this.shops) stall.refresh();
+  }
+
+  attachPlayer(player: Player): void {
+    for (const { stall } of this.shops) stall.attachPlayer(player);
+  }
+
+  mountUi(uiRoot: HTMLElement): void {
+    for (const { stall } of this.shops) stall.view.mountUi(uiRoot);
+  }
+
+  stall(id: string): MallStall | null {
+    return this.shops.find(({ unit }) => unit.id === id)?.stall ?? null;
+  }
+
+  get stalls(): readonly MallStall[] {
+    return this.shops.map(({ stall }) => stall);
+  }
+
+  /** The one she is looking into. */
+  get openStall(): MallStall | null {
+    for (const { stall } of this.shops) if (stall.view.isOpen) return stall;
+    return null;
+  }
+
+  /** The goods of {@link openStall}. */
+  interactZones(): InteractZone[] {
+    return this.openStall?.view.zones() ?? [];
   }
 
   update(dt: number, elapsed: number): void {
     this.updateRainbowFloss();
+    // Whatever is drawn: the way out of one must always answer.
+    for (const { stall } of this.shops) stall.update({ dt, elapsed });
+    if (!this.shops[0] || !isDrawn(this.shops[0].detail)) return;
 
     for (const shop of this.shops) {
-      if (!shop.detail.visible) continue;
       shop.fitout.update(dt, elapsed);
       // The keeper sways, looks about and bobs — a shopkeeper standing perfectly
       // still reads as a mannequin, which is the opposite of what a shop wants.
@@ -291,6 +322,6 @@ export class Shops {
     const on = rainbowFlossAvailable(world.dayCount, world.timeOfDay);
     if (on === this.rainbowOn) return;
     this.rainbowOn = on;
-    for (const shop of this.shops) shop.fitout.setRainbowVisible?.(on);
+    for (const { stall } of this.shops) stall.refresh();
   }
 }

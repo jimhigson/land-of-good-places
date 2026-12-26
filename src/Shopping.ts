@@ -7,6 +7,9 @@ import type { Player } from './entities/Player';
 import type { World } from './world';
 import type { PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
+import type { MallStall } from './world/building/shops/MallStall';
+import { pressAction, type ZoneAction } from './world/interact';
+import { petWords, shopWords } from './state/wording';
 import {
   eggPrize,
   itemsForShop,
@@ -21,38 +24,18 @@ import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } 
 /**
  * Buying things.
  *
- * This is the join between three layers that otherwise do not know about each
- * other: the shop geometry in `world/building/shops`, the purchase panel in
- * `ui/`, and the store that remembers what you own. It lives
- * at the top level next to {@link Game} for the same reason `Game` does —
- * everything below it stays one-directional.
+ * The join between the shops in `world/building/shops`, the store that
+ * remembers what she owns, and what is in her hand. Two ways a shop is used:
  *
- * How a purchase happens, both ways round:
+ * - **the castle's mall**: she looks into the stall itself and presses the
+ *   thing (`world/building/shops/MallStall.ts`). What each press does is
+ *   {@link stallActions}; the park goes on round her.
+ * - **the Reptile House's stall and nursery**: the panel (`ui/ShopPanel.ts`),
+ *   a list with a button on every row, under which the park is paused
+ *   ({@link syncPaused}).
  *
- * - **Walking up.** Stand at a counter and the HUD says so; press E and the
- *   panel opens.
- * - **Tapping.** Every shop registers an interact zone
- *   (`world/building/interactZones.ts`), so a tap walks the character to the
- *   serving spot and fires the same `interact` action on arrival. There is one
- *   opening path, not two.
- *
- * Once it is open, **one press buys**: every item in the list has its own Buy
- * button beside its description, and there is no chosen item to get wrong (see
- * `ui/ShopPanel.ts`). Whatever is bought goes wherever that kind of thing goes
- * — the hands, the parade behind you, or her shelf — and that routing is
- * `gameStore.buy`'s job, not this panel's; nothing about the one-click change
- * touched it.
- *
- * While a panel is open the game is paused and the panel has the controls
- * (`core/input/Screens.ts`): a direction moves between the Buy buttons, the use
- * button presses the one she is on, Esc or B closes.
- *
- * Pausing is re-derived from {@link uiOpen} every frame ({@link syncPaused}),
- * rather than toggled at each individual open/close call site. A close
- * affordance that forgets to tell `Shopping` about it — the old backpack
- * drawer's ✕ button used to close it directly and leave the park paused
- * forever — can no longer desync the pause state: whatever the panel's
- * `isOpen` says, the next frame's `update()` puts the park back in step.
+ * Both are opened by the counter's own chip, through {@link openShopById}.
+ * Where a bought thing goes is `gameStore.buy`'s to say, not this class's.
  */
 export class Shopping implements GameSystem {
   readonly name = 'shopping';
@@ -86,6 +69,11 @@ export class Shopping implements GameSystem {
     // The same hand: a treat is eaten out of it, and whatever she was already
     // holding steps aside for a couple of seconds — see `CarriedItem.setVisible`.
     this.eating = new EatenTreat(() => player.model.holdAnchor);
+    world.building.shops.serveWith({
+      actions: (stall, item) => this.stallActions(stall, item),
+      onSale: (item) => onSale(item),
+      owns: (item) => gameStore.get().inventory.some((owned) => owned.id === item.id),
+    });
   }
 
   /** True while a shop panel owns the screen. */
@@ -99,7 +87,7 @@ export class Shopping implements GameSystem {
    * covering (the munch would freeze under its pause).
    */
   get busy(): boolean {
-    return (this.uiOpen && this.panel.isRevealing) || this.eating.active;
+    return this.world.building.shops.openStall?.busy || (this.uiOpen && this.panel.isRevealing) || this.eating.active;
   }
 
   /**
@@ -136,7 +124,7 @@ export class Shopping implements GameSystem {
   }
 
   /**
-   * Open shop unit `unitId`'s panel — the run body of its counter's chip,
+   * Open shop unit `unitId` — the run body of its counter's chip,
    * wired through `InteriorControls.openShop`.
    *
    * Named rather than searched: the chip says which counter it is over, so
@@ -144,6 +132,12 @@ export class Shopping implements GameSystem {
    */
   openShopById(unitId: string): void {
     if (this.uiOpen || this.player.riding) return;
+    const stall = this.world.building.shops.stall(unitId);
+    if (stall) {
+      playOpenChime();
+      stall.view.open();
+      return;
+    }
     // Every stand in the game — the castle's and the Reptile House's — so a
     // chip wired through `InteriorControls.openShop` in either building opens
     // its panel rather than silently finding nothing.
@@ -160,7 +154,6 @@ export class Shopping implements GameSystem {
   // -------------------------------------------------------------- internals
 
   private openShop(stand: ShopStand): void {
-    const world = gameStore.get().world;
     const items = itemsForShop(stand.id).map((item): ShopPanelItem => ({
       id: item.id,
       displayName: item.displayName,
@@ -168,8 +161,7 @@ export class Shopping implements GameSystem {
       icon: item.icon,
       price: item.price,
       pet: item.kind === 'pet',
-      // The rainbow candy floss is the only thing that comes and goes.
-      available: !item.rare || rainbowFlossAvailable(world.dayCount, world.timeOfDay),
+      available: onSale(item),
     }));
 
     const zone = this.world.interactZones().find((one) => Math.hypot(one.standX - stand.x, one.standZ - stand.z) < 0.05);
@@ -182,6 +174,84 @@ export class Shopping implements GameSystem {
       items,
     });
     playOpenChime();
+  }
+
+  /**
+   * **What pressing a thing on a mall stall does**, in the words the key ring
+   * stand uses. A thing she wears is put on and taken off here; anything else
+   * may be had again and again, as the family have always been able to.
+   */
+  private stallActions(stall: MallStall, item: ShopItem): readonly ZoneAction[] {
+    if (!onSale(item)) return [];
+    const name = item.displayName;
+    const press = (label: string, run: () => void, glyph = item.icon): readonly ZoneAction[] => pressAction(label, run, glyph, { kind: 'item', item });
+    if (item.kind === 'hat' || item.kind === 'jetpack') {
+      const state = gameStore.get();
+      const wornUid = item.kind === 'hat' ? state.wornHatUid : state.wornJetpackUid;
+      const mine = state.inventory.filter((owned) => owned.id === item.id);
+      if (mine.some((owned) => owned.uid === wornUid)) return press(`Take off the ${name}!`, () => this.wear(stall, item, null), 'bag');
+      const last = mine.at(-1);
+      if (last) return press(`Wear the ${name}!`, () => this.wear(stall, item, last.uid));
+    }
+    const words = item.kind === 'pet' ? petWords() : shopWords();
+    const price = words.showPrice ? ` ${item.price}` : '';
+    return press(`${words.verb} ${item.kind === 'pet' ? '' : 'the '}${name}!${price}`, () => this.takeFromStall(stall, item));
+  }
+
+  private wear(stall: MallStall, item: ShopItem, uid: string | null): void {
+    if (item.kind === 'hat') gameStore.setWornHat(uid);
+    else gameStore.setWornJetpack(uid);
+    playOpenChime();
+    if (uid !== null) stall.view.show(item.kind === 'jetpack');
+  }
+
+  /**
+   * **From the counter to her.** What it costs is asked first, and she has it
+   * when it reaches her — or at once, if she leaves before it does
+   * (`MallStall.finish`).
+   */
+  private takeFromStall(stall: MallStall, item: ShopItem): void {
+    const state = gameStore.get();
+    if (state.moneyIsFinite && state.money < item.price) {
+      stall.shake(item);
+      return;
+    }
+    if (item.kind === 'pet') {
+      // It is asked, as every pet is, by the two of them beside the counter:
+      // she must be let go of first.
+      const from = stall.whereIs(item, new Vector3());
+      stall.view.close();
+      this.askToCome(item, from);
+      return;
+    }
+    if (item.kind === 'egg') {
+      // Paid for as it is pressed; what is in it is hers when it reaches her.
+      gameStore.buy(specFor(item));
+      const prize = eggPrize(state.inventory.length, item.shopId);
+      stall.hatch(
+        item,
+        () => prize,
+        () => {
+          gameStore.buy(specFor(prize));
+          stall.view.show();
+        },
+        () => playSurpriseChime(),
+      );
+      return;
+    }
+    stall.handOver(item, () => {
+      const bought = gameStore.buy(specFor(item));
+      if (bought.outcome === 'refused') return;
+      if (bought.outcome === 'eaten') {
+        this.eating.start(bought.id);
+        playEatingSound();
+      } else {
+        // On her head at once: she can see it, and it is what a hat is for.
+        if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
+        playPurchaseChime();
+      }
+      stall.view.show(item.kind === 'jetpack');
+    });
   }
 
   private closeUi(): void {
@@ -248,14 +318,16 @@ export class Shopping implements GameSystem {
    * panel comes down, and the one she chose hops out over the counter to her.
    */
   private inviteOne(item: ShopItem): void {
-    const handle = item.model() as CreatureHandle;
     const { x, y, z } = this.player.position;
     const from = this.counter ?? { x: x + Math.sin(this.player.facing) * 1.4, z: z + Math.cos(this.player.facing) * 1.4 };
-    if (this.invite({ spec: specFor(item), price: item.price, handle, from: new Vector3(from.x, y + 0.6, from.z) })) {
-      this.closeUi();
-      return;
-    }
+    if (this.askToCome(item, new Vector3(from.x, y + 0.6, from.z))) this.closeUi();
+  }
+
+  private askToCome(item: ShopItem, from: Vector3): boolean {
+    const handle = item.model() as CreatureHandle;
+    if (this.invite({ spec: specFor(item), price: item.price, handle, from })) return true;
     handle.dispose?.();
+    return false;
   }
 
   /**
@@ -283,6 +355,12 @@ export class Shopping implements GameSystem {
       gameStore.setPaused(false);
     }
   }
+}
+
+/** The rainbow candy floss is the only thing that comes and goes. */
+function onSale(item: ShopItem): boolean {
+  const { dayCount, timeOfDay } = gameStore.get().world;
+  return !item.rare || rainbowFlossAvailable(dayCount, timeOfDay);
 }
 
 function specFor(item: ShopItem): PurchaseSpec {

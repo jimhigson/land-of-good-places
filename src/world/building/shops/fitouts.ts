@@ -1,5 +1,4 @@
 import {
-  Box3,
   BoxGeometry,
   Color,
   CylinderGeometry,
@@ -11,68 +10,28 @@ import {
   SphereGeometry,
   TorusGeometry,
   Vector3,
-  type Object3D,
 } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { TAU } from '../../../core/mathUtils';
 import { interiorMaterial } from '../parts';
 import { toonMaterial } from '../../../art/style/materials';
-import { createRipika } from '../../../art/models/ripika';
-import { createBiscuit } from '../../../art/models/biscuit';
-import { createBalloon, type BalloonHandle } from '../../../art/models/balloons';
-import { createHat, hatDisplayScale, HAT_KINDS, HAT_STAND_SPACING } from '../../../art/models/hats';
-import { createJetpack } from '../../../art/models/jetpack';
-import { createPet, type PetHandle } from '../../../art/models/pets';
-import {
-  createCandyFloss,
-  createIceCream,
-  createStarToy,
-  createStickerSheet,
-  createSurpriseEgg,
-} from '../../../art/models/shopItems';
-import { COUNTER_TOP_Y, COUNTER_Z, SHELF_Z } from './kiosk';
-import { COUNTER_DEPTH, PICKET_INSIDE_Z } from './stallShape';
-import { itemsForShop, petKindsForShop, type ShopId } from './catalogue';
+import { COUNTER_TOP_Y } from './kiosk';
+import type { ShopId } from './catalogue';
 
 /**
- * What each of the seven shops actually *sells*, standing on its shelves.
- *
- * Everything in here is the shop's **detail** group, which is shown only while
- * the player is on that shop's deck (see `Shops.setVisibleDeck`). That is what
- * pays for a fully-modelled RiPika on the toy-shop shelf: from the garden you
- * are looking at the outside of a building, and none of this is rendered.
+ * What stands on each shop's counter that is **not** for sale: the candy floss
+ * machine, the freezer, the nest. The goods are `MallStall.ts`'s, from the
+ * catalogue, so nothing here can advertise what the counter does not sell.
  *
  * Unit-local space throughout: +Z into the room, y = 0 on the deck, the counter
  * front at z ≈ 1.15 and the shelves at z ≈ −0.05.
  */
-
 export interface Fitout {
   readonly detail: Group;
   readonly update: (dt: number, elapsed: number) => void;
-  /** Only the candy floss stand has one — the rare rainbow floss. */
-  readonly setRainbowVisible: ((visible: boolean) => void) | null;
 }
 
 const NO_UPDATE = (): void => {};
-
-/**
- * Top of the shelf board. There is one, and nothing on it may be taller than
- * about 0.55 m — see the note on `SHELF_Y` in `kiosk.ts` for why.
- *
- * The counter top (`COUNTER_TOP_Y`) is the other place to stand things, and the
- * better one: it is in front of the name board rather than behind it, so
- * anything there is never occluded however tall it is.
- */
-const SHELF_TOP = 0.765;
-/** Front lip of the counter — for things that need to be in front of everything. */
-const COUNTER_FRONT_Z = 1.45;
-
-function place(object: Object3D, x: number, y: number, z: number, scale = 1, yaw = 0): Object3D {
-  object.position.set(x, y, z);
-  object.scale.setScalar(scale);
-  object.rotation.y = yaw;
-  return object;
-}
 
 /** A plain instanced-mesh helper: same geometry, per-instance colour. */
 function colouredInstances(
@@ -109,81 +68,15 @@ function fitting(geometry: BoxGeometry | SphereGeometry | CylinderGeometry | Tor
   return mesh;
 }
 
-// --------------------------------------------------------------------- toys
-
-function toyShop(): Fitout {
-  const detail = new Group();
-
-  // The two named toys from the design document, at toy size on the shelf.
-  const ripika = createRipika();
-  detail.add(place(ripika.root, -0.6, SHELF_TOP, SHELF_Z, 0.4, 0.35));
-
-  const biscuit = createBiscuit();
-  detail.add(place(biscuit.root, 0.95, SHELF_TOP, SHELF_Z, 0.4, -0.4));
-
-  // On the counter, where nothing can hide it: the impulse buy.
-  const star = createStarToy(PALETTE.flowerYellow);
-  detail.add(place(star.root, 1.25, COUNTER_TOP_Y, 1.1, 0.7, 0.2));
-
-  // The jet pack, on the counter front and turned three-quarters on, so a child
-  // walking up sees the tanks and the nozzles rather than a flat back plate.
-  // Its origin is the point that straps to a back (`art/models/jetpack.ts`), so
-  // it is lifted by its own `height` to stand the nozzles on the counter rather
-  // than sinking half of it through the wood.
-  const jetpack = createJetpack();
-  detail.add(place(jetpack.root, -1.25, COUNTER_TOP_Y + jetpack.height, 1.1, 1, 0.7));
-  // Firing gently on the stand: it is the one thing in the shop that *does*
-  // something, and a rocket with no flame is a rucksack.
-  jetpack.setThrust(0.55);
-
-  return {
-    detail,
-    // Toys on a shelf breathe very slightly, which is the difference between a
-    // toy shop and a display of ornaments.
-    update: (dt, elapsed) => {
-      ripika.body.rotation.z = Math.sin(elapsed * 1.1) * 0.05;
-      biscuit.body.rotation.z = Math.sin(elapsed * 0.9 + 1) * 0.05;
-      star.root.rotation.y = 0.2 + Math.sin(elapsed * 0.7) * 0.25;
-      jetpack.root.rotation.y = 0.7 + Math.sin(elapsed * 0.5) * 0.3;
-      jetpack.update?.(dt, elapsed);
-    },
-    setRainbowVisible: null,
-  };
-}
-
-// ----------------------------------------------------------------- balloons
+// --------------------------------------------------------------- balloons
 
 function balloonShop(): Fitout {
   const detail = new Group();
-
-  // Their origin is the bottom of the string — the hand-hold point — so they
-  // are tied to the counter top exactly where a hand would be.
-  const balloons: BalloonHandle[] = [
-    createBalloon('dalmatian'),
-    createBalloon('corgi'),
-    createBalloon('chicken'),
-  ];
-  // Tied to the *front* lip of the counter, not the back of it: a balloon on a
-  // 95 cm string floats up to head height, and behind the counter that is
-  // exactly where the shop's own name board is.
-  balloons.forEach((balloon, index) => {
-    detail.add(
-      place(balloon.root, -0.7 + index * 0.7, COUNTER_TOP_Y + 0.06, COUNTER_FRONT_Z, 1, (index - 1) * 0.4),
-    );
-  });
-
   // The weight that stops three balloons walking off with the counter.
   const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
-  weight.position.set(0, COUNTER_TOP_Y + 0.07, COUNTER_FRONT_Z);
+  weight.position.set(0, COUNTER_TOP_Y + 0.07, 0.95);
   detail.add(weight);
-
-  return {
-    detail,
-    update: (dt, elapsed) => {
-      for (const balloon of balloons) balloon.update?.(dt, elapsed);
-    },
-    setRainbowVisible: null,
-  };
+  return { detail, update: NO_UPDATE };
 }
 
 // -------------------------------------------------------------- candy floss
@@ -215,32 +108,12 @@ function candyFlossShop(): Fitout {
   fluff.scale.set(1, 0.6, 1);
   detail.add(fluff);
 
-  // Made-up flosses standing in a holder, plus the rare rainbow one.
-  const pink = createCandyFloss('pink');
-  detail.add(place(pink.root, 0.62, COUNTER_TOP_Y, 0.95, 1, 0.2));
-  const blue = createCandyFloss('blue');
-  detail.add(place(blue.root, 0.95, COUNTER_TOP_Y, 1.05, 1, -0.3));
-  const rainbow = createCandyFloss('rainbow');
-  detail.add(place(rainbow.root, 1.3, COUNTER_TOP_Y, 0.95, 1, 0.1));
-  rainbow.root.visible = false;
-
-  // Shelf stock: three more flosses in a row, so the shop looks stocked.
-  const spare = [createCandyFloss('pink'), createCandyFloss('blue'), createCandyFloss('pink')];
-  spare.forEach((floss, index) => {
-    detail.add(place(floss.root, -0.8 + index * 0.8, SHELF_TOP, SHELF_Z, 0.85, index * 0.4));
-  });
-
   return {
     detail,
     update: (_dt, elapsed) => {
       spinner.rotation.y = elapsed * 3.4;
       fluff.rotation.y = -elapsed * 1.4;
       fluff.scale.set(1 + Math.sin(elapsed * 2.6) * 0.06, 0.6, 1 + Math.cos(elapsed * 2.6) * 0.06);
-      // The rainbow one shimmers while it lasts, so a child notices it is there.
-      rainbow.root.rotation.y = Math.sin(elapsed * 1.8) * 0.5;
-    },
-    setRainbowVisible: (visible: boolean) => {
-      rainbow.root.visible = visible;
     },
   };
 }
@@ -274,194 +147,7 @@ function iceCreamShop(): Fitout {
     }),
   );
 
-  // The famous triple-decker rainbow cone, on a little plinth at the end.
-  const plinth = fitting(new CylinderGeometry(0.16, 0.2, 0.16, 10), PALETTE.markerMint);
-  plinth.position.set(1.4, COUNTER_TOP_Y + 0.08, 1.0);
-  detail.add(plinth);
-
-  const triple = createIceCream([PALETTE.markerPink, PALETTE.flowerYellow, PALETTE.markerSky]);
-  detail.add(place(triple.root, 1.4, COUNTER_TOP_Y + 0.16, 1.0, 1.25));
-
-  // Two single cones on the shelf behind.
-  const shelfCones = [
-    createIceCream([PALETTE.markerLilac]),
-    createIceCream([PALETTE.markerMint]),
-  ];
-  shelfCones.forEach((cone, index) => {
-    detail.add(place(cone.root, -0.8 + index * 1.4, SHELF_TOP, SHELF_Z, 1, index * 0.6));
-  });
-
-  return {
-    detail,
-    update: (_dt, elapsed) => {
-      // A slow turn on the plinth, like a cake in a bakery window.
-      triple.root.rotation.y = elapsed * 0.6;
-    },
-    setRainbowVisible: null,
-  };
-}
-
-// --------------------------------------------------------------------- hats
-
-function hatShop(): Fitout {
-  const detail = new Group();
-
-  // **What this counter sells, not what `hats.ts` can build** — the pet
-  // shop's rule below. The Snake Hat is a `HatKind` sold only at the Reptile
-  // House's Scales & Tails; iterating `HAT_KINDS` put it on a stand here,
-  // advertising stock this counter does not carry. In `HAT_KINDS` order.
-  const sold = new Set(itemsForShop('hat').map((item) => item.id));
-  const stocked = HAT_KINDS.filter((kind) => sold.has(`hat.${kind}`));
-
-  // One stand per hat: posts and bases instanced, hats parented on top of each.
-  const positions = stocked.map((_, index) => {
-    const onCounter = index < 3;
-    return {
-      x: onCounter
-        ? -0.1 + index * HAT_STAND_SPACING
-        : -1.1 + (index - 3) * HAT_STAND_SPACING,
-      y: onCounter ? COUNTER_TOP_Y : SHELF_TOP,
-      z: onCounter ? 1.05 : SHELF_Z,
-      height: onCounter ? 0.3 : 0.16,
-    };
-  });
-
-  const posts = colouredInstances(
-    new CylinderGeometry(0.035, 0.035, 1, 8),
-    positions.map(() => PALETTE.woodDark),
-    (index, position, scale) => {
-      const slot = positions[index];
-      if (!slot) return;
-      position.set(slot.x, slot.y + slot.height / 2, slot.z);
-      scale.set(1, slot.height, 1);
-    },
-  );
-  detail.add(posts);
-
-  const bases = colouredInstances(
-    new CylinderGeometry(0.13, 0.15, 0.05, 10),
-    positions.map(() => PALETTE.markerLilac),
-    (index, position) => {
-      const slot = positions[index];
-      if (!slot) return;
-      position.set(slot.x, slot.y + 0.025, slot.z);
-    },
-  );
-  detail.add(bases);
-
-  const hats = stocked.map((kind, index) => {
-    const slot = positions[index];
-    const hat = createHat(kind);
-    // Shown well under life size — the stands are `HAT_STAND_SPACING` apart and
-    // a real sun hat is 2.1 m across, so at life size each brim would saw
-    // through its neighbours. `hatDisplayScale` divides out how big the family
-    // want hats *worn*, so the shop keeps the size it has always shown however
-    // that changes; see `art/models/hats.ts`.
-    if (slot) {
-      const scale = hatDisplayScale(kind);
-      place(hat.root, slot.x, slot.y + slot.height + 0.06, slot.z, scale, index * 0.5);
-    }
-    detail.add(hat.root);
-    return hat;
-  });
-
-  return {
-    detail,
-    update: (_dt, elapsed) => {
-      // Each hat turns slowly on its stand, out of step with its neighbours.
-      hats.forEach((hat, index) => {
-        hat.root.rotation.y = index * 0.5 + Math.sin(elapsed * 0.5 + index) * 0.6;
-      });
-    },
-    setRainbowVisible: null,
-  };
-}
-
-// ------------------------------------------------------------ stickers/pets
-
-/** The sticker shop's pets on the counter: the most they are scaled, and how far apart. */
-const PEN_PET_SCALE = 0.55;
-const PEN_PET_GAP = 0.06;
-/** Clear air between a pet's drawn box and the grass's edge, and the grass's edge and the picket. */
-const PEN_CLEAR = 0.012;
-
-function stickerPetShop(): Fitout {
-  const detail = new Group();
-
-  // A rack of sticker sheets on the shelf.
-  const rack = fitting(new CylinderGeometry(0.05, 0.05, 0.9, 8), PALETTE.woodDark);
-  rack.rotation.z = Math.PI / 2;
-  rack.position.set(-0.85, SHELF_TOP + 0.36, SHELF_Z - 0.1);
-  detail.add(rack);
-
-  const sheets = [
-    createStickerSheet(PALETTE.blossomWhite, PALETTE.flowerYellow),
-    createStickerSheet(PALETTE.stonePinkLight, PALETTE.markerPink),
-    createStickerSheet(PALETTE.buildingWall, PALETTE.markerSky),
-  ];
-  sheets.forEach((sheet, index) => {
-    detail.add(place(sheet.root, -1.2 + index * 0.36, SHELF_TOP, SHELF_Z, 1, (index - 1) * 0.12));
-  });
-
-  // The pen: a strip of grass down the counter behind the stall's own picket
-  // (`STALL_STYLES.stickerPet`'s `'picket'` skirt, which *is* the pen's
-  // fence), the pets in a row on it, each facing the customer.
-  //
-  // **It used to be a ring, and the pets stood inside each other.** Four pets
-  // at 0.62 scale on a ring 0.52 m across, when the narrowest of them is
-  // 0.41 m wide at that size: every pair overlapped, by up to 0.41 m. Nobody
-  // saw it until the kitten's new ears (#988) put a face of hers 4 mm off a
-  // face of the mouse's and `check:coplanar` went red. An ellipse cannot hold
-  // a row of pets this deep, so the grass is a strip from the counter's back
-  // to the picket, and the pets are scaled to the depth it has.
-  //
-  // **What this shop sells, not what `pets.ts` can build.** Those were the same
-  // list until RiPika became a `PetKind` while still being sold as `pet.ripika`
-  // in the toy shop — at which point iterating `PET_KINDS` here put a fifth pet
-  // in a pen sized for four, advertising stock this counter does not carry.
-  const stocked = petKindsForShop('stickerPet');
-  const pets: PetHandle[] = stocked.map((kind) => createPet(kind));
-  // Each spaced by its own drawn box, measured unposed at full size, so a pet
-  // that changes shape again moves its neighbours rather than into them.
-  const boxes = pets.map((pet) => new Box3().setFromObject(pet.root, true));
-  const back = COUNTER_Z - COUNTER_DEPTH / 2;
-  const front = PICKET_INSIDE_Z - PEN_CLEAR;
-  const deepest = Math.max(...boxes.map((box) => box.max.z - box.min.z));
-  const scale = Math.min(PEN_PET_SCALE, (front - back - 2 * PEN_CLEAR) / deepest);
-  const middleZ = (back + front) / 2;
-  const widths = boxes.map((box) => (box.max.x - box.min.x) * scale);
-  const row = widths.reduce((sum, width) => sum + width, 0) + PEN_PET_GAP * (pets.length - 1);
-  let edge = -row / 2;
-  pets.forEach((pet, index) => {
-    const box = boxes[index]!;
-    place(
-      pet.root,
-      edge - box.min.x * scale,
-      COUNTER_TOP_Y + 0.04,
-      middleZ - ((box.min.z + box.max.z) / 2) * scale,
-      scale,
-    );
-    edge += widths[index]! + PEN_PET_GAP;
-    detail.add(pet.root);
-  });
-
-  const bedding = fitting(new BoxGeometry(row + 2 * (PEN_PET_GAP + PEN_CLEAR), 0.05, front - back), PALETTE.grassLight);
-  bedding.position.set(0, COUNTER_TOP_Y + 0.02, middleZ);
-  detail.add(bedding);
-
-  return {
-    detail,
-    update: (_dt, elapsed) => {
-      // Each pet hops on its own beat, and looks about between hops.
-      pets.forEach((pet, index) => {
-        const beat = elapsed * 0.9 + index * 1.7;
-        const hop = Math.pow(Math.max(0, Math.sin(beat * 2)), 3);
-        pet.setWalkPhase((beat * 0.5) % 1, hop);
-        pet.head.rotation.y = Math.sin(beat * 0.7) * 0.5;
-      });
-    },
-    setRainbowVisible: null,
-  };
+  return { detail, update: NO_UPDATE };
 }
 
 // ------------------------------------------------------------ surprise eggs
@@ -512,39 +198,18 @@ function surpriseEggShop(): Fitout {
   });
   detail.add(spots);
 
-  // One big display egg on the shelf, with the shop's own spots.
-  const display = createSurpriseEgg(PALETTE.stonePinkLight, PALETTE.markerLilac);
-  detail.add(place(display.root, -0.9, SHELF_TOP, SHELF_Z, 1.3, 0.3));
-
-  // A prize peeking out of a half-shell, so it is obvious what eggs are for.
-  const star = createStarToy(PALETTE.markerLemon);
-  detail.add(place(star.root, 0.5, SHELF_TOP, SHELF_Z, 0.6, -0.4));
-
-  return {
-    detail,
-    update: (_dt, elapsed) => {
-      // The display egg wobbles like something inside it is waking up.
-      display.root.rotation.z = Math.sin(elapsed * 2.2) * 0.08;
-      display.root.rotation.y = 0.3 + Math.sin(elapsed * 0.6) * 0.3;
-      star.root.rotation.y = -0.4 + Math.sin(elapsed * 0.8) * 0.4;
-    },
-    setRainbowVisible: null,
-  };
+  return { detail, update: NO_UPDATE };
 }
 
-const BUILDERS: Readonly<Record<ShopId, () => Fitout>> = {
-  toy: toyShop,
+/** The shops with something on the counter that is not for sale. */
+const BUILDERS: Readonly<Partial<Record<ShopId, () => Fitout>>> = {
   balloon: balloonShop,
   candyFloss: candyFlossShop,
   iceCream: iceCreamShop,
-  hat: hatShop,
-  stickerPet: stickerPetShop,
   surpriseEgg: surpriseEggShop,
 };
 
-/** Builds the stock and displays for one shop. Falls back to an empty group. */
+/** One shop's {@link Fitout}: an empty group for one with nothing but its goods. */
 export function buildFitout(shopId: string): Fitout {
-  const builder = BUILDERS[shopId as ShopId];
-  if (!builder) return { detail: new Group(), update: NO_UPDATE, setRainbowVisible: null };
-  return builder();
+  return BUILDERS[shopId as ShopId]?.() ?? { detail: new Group(), update: NO_UPDATE };
 }
