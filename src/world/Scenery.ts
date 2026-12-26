@@ -39,7 +39,7 @@ import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
-import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
+import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, icosahedronLevels, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { distanceToFarRoad } from './farRoadRoute';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { ROAD_HALF_WIDTH } from './entrance/road';
@@ -676,7 +676,10 @@ function buildFoliage(
     bushClumps.push({ x: clump.x, z: clump.z, radius: BUSH_COLLIDER });
   }
 
-  const bushGeometry = facetted(new IcosahedronGeometry(1, 2));
+  // Flat facets sit inside the ball they are cut from, so an 80-triangle blob
+  // drawn at radius 1 is a smaller bush than the 180-triangle one the park was
+  // laid out with. 1.025 gives it that blob's volume back (3.94 m³ a unit ball).
+  const bushGeometry = icosahedronLevels((detail) => facetted(new IcosahedronGeometry(1.025, detail)), [1, 0]);
   // Perf step 10 (frustum culling): each of these was ONE mesh over the whole
   // park, so every tree and bush was submitted whenever one was on screen.
   // `TiledInstances` re-groups the very same instances into ground tiles that
@@ -1384,7 +1387,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   const postMaterial = toonMaterial(PALETTE.woodDark);
   const capMaterial = toonMaterial(PALETTE.woodLight);
   const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8);
-  const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 8);
+  const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 5);
 
   /**
    * **One post per corner, however many runs end there.**
@@ -1672,10 +1675,10 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     built.push({ ...run, halfWidth: WALL_HALF_WIDTH[run.kind] });
   }
 
-  const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 14, 11), finialMaterial, finials, true));
+  const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 10, 5), finialMaterial, finials, true));
   group.add(
     // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
-    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 12, 9), copingMaterial, collars, false)).group,
+    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2), copingMaterial, collars, false)).group,
     finialTiles.group,
   );
   // The ball at each end of the coping is solid too; its collar sits inside it and the coping.

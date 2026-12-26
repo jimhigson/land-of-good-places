@@ -37,6 +37,7 @@ import {
 } from '../src/art/models/hats.ts';
 import {
   CHEERY_HOOD,
+  HOOD_PLAIN,
   hoodShellSampler,
   RIPIKA_HOOD,
   TRILLA_HOOD,
@@ -245,7 +246,8 @@ function checkPlainHood(label: string, kind: HatKind, segments: number, rings: n
   );
   // Two poles plus one outer and one inner vertex per ring per column, with the
   // seam column NOT duplicated — i.e. exactly the shell it has always been.
-  const expected = 2 + segments * rings * 2;
+  // Both cuts of it are in the one buffer: close up, and at every other size.
+  const expected = [{ segments, rings }, HOOD_PLAIN].reduce((all, cut) => all + 2 + cut.segments * cut.rings * 2, 0);
   const actual = shell.geometry.getAttribute('position')?.count ?? 0;
   check(
     actual === expected,

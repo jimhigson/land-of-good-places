@@ -329,7 +329,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   // and a glass floor that receives nothing looks like a hole rather than a
   // pane.
   const floor = solid(
-    new Mesh(new RoundedBoxGeometry(CAR_WIDTH, 0.14, CAR_DEPTH, 3, 0.06), floorGlass),
+    new Mesh(new RoundedBoxGeometry(CAR_WIDTH, 0.14, CAR_DEPTH, 1, 0.06), floorGlass),
   );
   floor.position.y = -0.07;
   car.add(floor);
@@ -355,7 +355,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   // a flat ink colour, and on a pane you are looking through that is an opaque
   // ceiling with extra steps.
   const roof = solid(
-    new Mesh(new RoundedBoxGeometry(CAR_WIDTH + 0.16, 0.13, CAR_DEPTH + 0.16, 3, 0.06), floorGlass),
+    new Mesh(new RoundedBoxGeometry(CAR_WIDTH + 0.16, 0.13, CAR_DEPTH + 0.16, 1, 0.06), floorGlass),
   );
   roof.position.y = CAR_HEIGHT;
   car.add(roof);
@@ -384,7 +384,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   const railBar = (length: number, x: number, z: number, alongX: boolean): void => {
     const bar = solid(
       new Mesh(
-        new RoundedBoxGeometry(alongX ? length : 0.05, 0.05, alongX ? 0.05 : length, 2, 0.02),
+        new RoundedBoxGeometry(alongX ? length : 0.05, 0.05, alongX ? 0.05 : length, 1, 0.02),
         cream,
       ),
     );
@@ -417,7 +417,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   ): void => {
     const bar = solid(
       new Mesh(
-        new RoundedBoxGeometry(alongX ? length : 0.14, height, alongX ? 0.14 : length, 3, 0.05),
+        new RoundedBoxGeometry(alongX ? length : 0.14, height, alongX ? 0.14 : length, 1, 0.05),
         cream,
       ),
     );
@@ -489,7 +489,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   // The cream ring stays. It is what a child's eye actually reads as "look up
   // here", it frames the hub and the spokes sweeping past, and without it a
   // fully glazed roof is just an absence.
-  const skylightRing = solid(new Mesh(new TorusGeometry(0.95, 0.08, 8, 24), cream));
+  const skylightRing = solid(new Mesh(new TorusGeometry(0.95, 0.08, 6, 24), cream));
   skylightRing.rotation.x = Math.PI / 2;
   skylightRing.position.set(0, CAR_HEIGHT + 0.04, -0.15);
   skylightRing.scale.set(1, 0.78, 1);
@@ -503,14 +503,14 @@ export function createGondola(companionUid: string | null = null): Gondola {
   // is the tell — a seat with a bar to swing your feet against is obviously a
   // high one.
   const playerSeat = solid(
-    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.7, 0.2, 0.68, 3, 0.08), cushion),
+    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.7, 0.2, 0.68, 1, 0.08), cushion),
   );
   playerSeat.position.set(0, PLAYER_SEAT_Y - 0.1, 0.95);
   car.add(playerSeat);
   addOutline(playerSeat, 0.016);
 
   const playerBack = solid(
-    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.7, 0.62, 0.16, 3, 0.07), cushion),
+    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.7, 0.62, 0.16, 1, 0.07), cushion),
   );
   playerBack.position.set(0, PLAYER_SEAT_Y + 0.31, 1.23);
   car.add(playerBack);
@@ -525,7 +525,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   }
 
   const footrest = solid(
-    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.9, 0.07, 0.07, 2, 0.03), cream),
+    new Mesh(new RoundedBoxGeometry(CAR_WIDTH - 0.9, 0.07, 0.07, 1, 0.03), cream),
   );
   footrest.position.set(0, 0.3, 0.5);
   car.add(footrest);
@@ -542,14 +542,14 @@ export function createGondola(companionUid: string | null = null): Gondola {
     const chair = new Group();
     chair.name = 'petChair';
 
-    const pad = solid(new Mesh(new RoundedBoxGeometry(0.72, 0.11, 0.64, 3, 0.05), chairCushion));
+    const pad = solid(new Mesh(new RoundedBoxGeometry(0.72, 0.11, 0.64, 1, 0.05), chairCushion));
     pad.position.y = PET_CHAIR_SEAT_Y - 0.055;
     chair.add(pad);
     addOutline(pad, 0.014);
 
     // A low back, so it is a chair and not a step — and no higher, because a
     // tall back would hide the very thing sitting in it.
-    const back = solid(new Mesh(new RoundedBoxGeometry(0.72, 0.34, 0.1, 3, 0.045), woodMaterial));
+    const back = solid(new Mesh(new RoundedBoxGeometry(0.72, 0.34, 0.1, 1, 0.045), woodMaterial));
     back.position.set(0, PET_CHAIR_SEAT_Y + 0.17, -0.3);
     chair.add(back);
     addOutline(back, 0.014);
@@ -578,7 +578,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
 
   // --- lamp --------------------------------------------------------------------
   const lampShade = decal(
-    new Mesh(new SphereGeometry(0.16, 14, 10), toonMaterial(PALETTE.fairyWarm, { glow: GLOW })),
+    new Mesh(new SphereGeometry(0.16, 10, 5), toonMaterial(PALETTE.fairyWarm, { glow: GLOW })),
   );
   lampShade.position.set(0, CAR_HEIGHT - 0.22, 0.5);
   car.add(lampShade);
@@ -728,12 +728,12 @@ export function createGondola(companionUid: string | null = null): Gondola {
   const rimMaterial = toonMaterial(PALETTE.stonePinkDark);
 
   for (const side of [-1, 1] as const) {
-    const rim = solid(new Mesh(new TorusGeometry(RIDE_RIM_R, RIM_TUBE_R, 8, 48), rimMaterial));
+    const rim = solid(new Mesh(new TorusGeometry(RIDE_RIM_R, RIM_TUBE_R, 6, 48), rimMaterial));
     rim.position.z = side * RIM_HALF_GAP;
     rig.add(rim);
   }
 
-  const hub = solid(new Mesh(new CylinderGeometry(0.7, 0.7, RIM_HALF_GAP * 2, 18), frameMaterial));
+  const hub = solid(new Mesh(new CylinderGeometry(0.7, 0.7, RIM_HALF_GAP * 2, 16), frameMaterial));
   hub.rotation.x = Math.PI / 2;
   rig.add(hub);
 
@@ -796,7 +796,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   hanger.position.set(0, -(RIDE_RIM_R + 0.55), 0);
   rig.add(hanger);
 
-  const pivot = solid(new Mesh(new SphereGeometry(0.19, 12, 9), frameMaterial));
+  const pivot = solid(new Mesh(new SphereGeometry(0.19, 10, 5), frameMaterial));
   pivot.position.set(0, -RIDE_RIM_R, 0);
   rig.add(pivot);
 
@@ -828,7 +828,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
     // the colour is the frame, everything between it is glass.
     for (const y of [0, NEIGHBOUR_HEIGHT] as const) {
       const slab = solid(
-        new Mesh(new RoundedBoxGeometry(NEIGHBOUR_WIDTH, 0.12, NEIGHBOUR_DEPTH, 3, 0.05), shell),
+        new Mesh(new RoundedBoxGeometry(NEIGHBOUR_WIDTH, 0.12, NEIGHBOUR_DEPTH, 1, 0.05), shell),
       );
       slab.position.y = y - NEIGHBOUR_HEIGHT / 2;
       car.add(slab);
@@ -884,12 +884,12 @@ export function createGondola(companionUid: string | null = null): Gondola {
     const cushion = toonMaterial(PALETTE.markerLilac);
     for (const seatX of [-NEIGHBOUR_SEAT_X, NEIGHBOUR_SEAT_X] as const) {
       const pad = solid(
-        new Mesh(new RoundedBoxGeometry(0.52, 0.1, 0.42, 2, 0.04), cushion),
+        new Mesh(new RoundedBoxGeometry(0.52, 0.1, 0.42, 1, 0.04), cushion),
       );
       pad.position.set(seatX, floorY + NEIGHBOUR_SEAT_Y, 0.16);
       car.add(pad);
       const back = solid(
-        new Mesh(new RoundedBoxGeometry(0.52, 0.34, 0.08, 2, 0.03), cushion),
+        new Mesh(new RoundedBoxGeometry(0.52, 0.34, 0.08, 1, 0.03), cushion),
       );
       back.position.set(seatX, floorY + NEIGHBOUR_SEAT_Y + 0.2, 0.37);
       car.add(back);

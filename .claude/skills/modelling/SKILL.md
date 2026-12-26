@@ -6,43 +6,50 @@ description: Use BEFORE making or changing anything that is drawn in the game - 
 # Modelling for this game: only the triangles you can see
 
 Jim, 26 December 2026: *"we currently have more polys than pixels on the screen
-in many cases!"* One frame of the Rail Race drew 1.64 million triangles on a
-phone screen of 1.4 million pixels. No single model was the cause. Small things
-were made with the detail of big ones, then copied hundreds of times, and drawn
-in full however far off they were:
+in many cases!"* One frame of the Rail Race drew
+1.68 million triangles at worst, on a phone screen of 1.4 million pixels. No
+single model was the cause. Small things were made with the detail of big ones,
+then copied hundreds of times, and drawn in full however far off they were:
 
-| Thing | Triangles each | Copies |
-|---|---|---|
-| Ball in the ball pit | 192 | 1,100 |
-| Fairy-light bulb | 80 | 1,179 |
-| Bush | 180 | 1,495 |
-| Lamp post | 528 | 149 |
-| Head of a child far away | 1,752 | the crowd |
+| Thing | Copies | Triangles each, before | Now |
+|---|---|---|---|
+| Ball in the ball pit | 1,100 | 192 | 224 close, 80 from there on |
+| Fairy-light bulb | 1,179 | 80 | 20 |
+| Bush | 1,495 | 180 | 80 |
+| Lamp post | 149 | 528 | 316, and fewer far off |
+| Her head | 1 | 2,128 | 960 filling the screen, 224 at every other size |
+| Library book | thousands | 28 | 8 |
 
-## 1. Work out the size on screen first
+With the rest of that work, a Rail Race lap went from 1,150,114 triangles a
+frame to 516,438.
 
-Before choosing a segment count, find **how many pixels the part covers at the
-closest view a child can really get** (walking, a ride, photo mode, the
-character creator, the Cute-o-dex), on an 804 x 1748 screen.
+## 1. How round is round
 
-A circle of `N` sides is wrong by `r * (1 - cos(PI / N))` pixels at its worst,
-where `r` is its radius on screen. Keep that under about one pixel:
+Work out **how many pixels the part covers at the closest view a child can
+really get** (walking, a ride, a selfie, the character creator), on an 804 x
+1748 screen: about 150 pixels a metre walking, 450 in the creator. Then use
+Jim's limits. He chose them on 26 December 2026 from pictures of every size.
 
-| Radius on screen | Sides round |
+| Shape | Triangles |
 |---|---|
-| 100 px | 23 |
-| 50 px | 16 |
-| 20 px | 10 |
-| 10 px | 7 |
-| 5 px | 5 |
-| 2 px or less | 3, or do not draw it |
+| A **ball**: round by definition | **80 at least** (10 sides x 5 rings), **224 at most** (16 x 8) |
+| Only roughly round: bulb, knob, berry, pebble, bush | down to **20** (5 x 3) if it still reads as itself |
+| A tube or post that should look round | 10 to 16 sides |
+| A ride's support | may be square |
+| Too small to notice | not drawn |
 
-A sphere needs about half as many rings, top to bottom, as it has sides round.
-It costs `2 * sides * (rings - 1)` triangles: 24 x 18 is 816, 10 x 6 is 100 and
-6 x 4 is 36.
+*"Yes 224 is a good maximum."* *"I mean 80 is the minimum for a ball."* *"A ball
+by definition is round, but a bulb not so."*
 
-**Never take the default.** `blob()` gives every ball 24 x 18 whatever its size,
-and three.js's own defaults are higher still. Pass the count, every time.
+**The one exception is a child's head filling most of the screen.** *"Child's
+head needs more polys when up close. Ie when full screen or almost full
+screen."* It is 960 triangles there (`HEAD_CLOSE`), her hair's edge and bunches
+are finer with it, and all go back to the plain shapes once her head is under
+180 pixels across. Use `closeUp(fine, plain)` for anything on her head.
+
+A sphere costs `2 * sides * (rings - 1)` triangles. `blob()` and `stub()` choose
+their sides from their size, so do not pass a count. For a sphere of your own,
+`sphere(radius, BALL_LEAST)`. **Never take three.js's own defaults.**
 
 ## 2. Multiply by the copies
 
@@ -55,15 +62,23 @@ and three.js's own defaults are higher still. Pass the count, every time.
 
 ## 3. Far away is a different shape, or nothing
 
-- If a cheap shape will not do close up, it needs a cheaper one for when it is
-  small. Choose by **size on screen, not metres**: the walking camera is about
-  90 m off with a narrow lens, and ride cameras are near with a wide one.
-- Leave some slack between the two sizes at which it changes, so it does not
-  flicker, and compare pictures at the change. It must not pop.
+- If a cheap shape will not do close up, give it a cheaper one for when it is
+  small. There is **one mechanism, `src/core/detail.ts`**. The shape carries its
+  own cheaper drawings, and the culler picks one by **size on screen, not
+  metres**, with some slack so it does not flicker. You then draw it as any other
+  mesh, instanced or not:
+
+  | Call | For |
+  |---|---|
+  | `ballLevels(radius)` | a ball |
+  | `withLevels(full, [{ shape, below }])` | anything; `below` is its radius in pixels, and `shape: null` is not drawn |
+  | `farLevels(geometry)` | a model: works out its cheaper shapes from it |
+  | `closeUp(fine, plain)` | part of a child's head |
+  | `tubeLevels`, `plainTubeLevels`, `mergedTubes` | a rail or cable: changes along its own length, with no crack |
+
+- Compare pictures at the size where it changes. It must not pop.
 - Small scatter (flowers, pebbles, sparks) is not drawn at all once it is too
   small to notice. Fade or shrink it out.
-- Long things (rails, tubes, tracks, fences) need fine steps only near the
-  camera. Joins must not show a crack, or a line in the outline.
 - Everything static is filed with `src/world/itemCull.ts`, which skips what is
   off screen or below the horizon. Do not opt out of it, and do not write a
   second one.
@@ -82,6 +97,10 @@ and three.js's own defaults are higher still. Pass the count, every time.
 
 - Cast the shadow from the simplest shape that gives the same shadow. Tiny
   things cast none.
+- **`castShadow = false` is not enough.** three.js also draws whatever
+  *receives* shadow into the shadow map. Mark a small thing, or one lying on the
+  ground, `userData[NOT_IN_SHADOW_MAP] = true`. Leave the ground by the camera
+  in: without it every shadow's edge goes hard.
 - No UVs on a part with no texture, and no vertex colours on a part of one
   colour. Use 16-bit indices below 65,536 points. Copies share one geometry.
 - One flat colour is a material, not a texture. A texture needs about one texel
@@ -99,6 +118,15 @@ The drawn outline (ART_DIRECTION.md, Outlines) follows the real silhouette and
 sharp inside edges, so check every simplified shape **with the outline on**. A
 low count is fine if the shape is meant to look faceted, and bad if a circle
 looks like a mistake. Colliders follow the drawn mesh, so check those too.
+
+## The check
+
+`pnpm run check:triangle-budget` builds the park and fails on anything with more
+triangles than its size on screen and its number of copies are worth. What was
+over when it was written is in `scripts/triangle-budget-debts.mts`, each with a
+reason. That list may only get shorter. If a model was built too fine,
+`pnpm run simplify:glb <file> <metres>` takes out what does nothing for its
+shape. It took the glasses from 19,812 triangles to 9,247.
 
 ## Before you call it done
 

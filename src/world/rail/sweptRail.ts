@@ -1,3 +1,4 @@
+import { plainTubeLevels } from '../../core/detail';
 import {
   CatmullRomCurve3,
   Matrix4,
@@ -380,11 +381,11 @@ export function sweptRail(
   }
 
   const curve = new CatmullRomCurve3(points, closed, 'catmullrom', 0.5);
-  return new TubeGeometry(
+  return plainTubeLevels(new TubeGeometry(
     curve,
     Math.ceil(sampler.length * (options.tubularPerMetre ?? 2)),
     options.radius,
     options.radialSegments ?? 6,
     closed,
-  );
+  ));
 }

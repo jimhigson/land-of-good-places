@@ -75,7 +75,7 @@ export class Trampoline {
 
     const rim = receiveOnly(
       new Mesh(
-        new TorusGeometry(TRAMPOLINE_RADIUS + 0.06, 0.22, 10, 30),
+        new TorusGeometry(TRAMPOLINE_RADIUS + 0.06, 0.22, 8, 30),
         interiorMaterial(PALETTE.trampolineRim, 0.55),
       ),
     );
@@ -86,7 +86,7 @@ export class Trampoline {
 
     const skirt = receiveOnly(
       new Mesh(
-        new CylinderGeometry(TRAMPOLINE_RADIUS + 0.06, TRAMPOLINE_RADIUS + 0.3, 0.3, 24),
+        new CylinderGeometry(TRAMPOLINE_RADIUS + 0.06, TRAMPOLINE_RADIUS + 0.3, 0.3, 16),
         interiorMaterial(PALETTE.buildingTrimDeep, 0.75),
       ),
     );

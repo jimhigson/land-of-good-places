@@ -117,11 +117,11 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
   const torso = blob(0.34, skin, [0.82, 0.7, 1.45]);
   body.add(torso);
   addOutline(torso, LINE);
-  const tummy = decal(blob(0.3, pale, [0.74, 0.44, 1.3], 16));
+  const tummy = decal(blob(0.3, pale, [0.74, 0.44, 1.3]));
   tummy.position.set(0, -0.1, 0.04);
   body.add(tummy);
   // A soft ridge down the back that runs on into the tail's fin.
-  const ridge = decal(blob(0.22, pale, [0.12, 0.55, 2.0], 14));
+  const ridge = decal(blob(0.22, pale, [0.12, 0.55, 2.0]));
   ridge.position.set(0, 0.2, -0.18);
   body.add(ridge);
   // The wild one's speckles: little dots half sunk in the top of the torso,
@@ -132,7 +132,7 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       const along = (i + 0.5) / SPECKLES;
       const tilt = Math.acos(1 - along * 1.1);
       const turn = i * 2.39996;
-      const dot = decal(blob(0.028, spot, [1, 0.5, 1], 8));
+      const dot = decal(blob(0.028, spot, [1, 0.5, 1]));
       dot.position.set(
         semi[0] * Math.sin(tilt) * Math.cos(turn),
         semi[1] * Math.cos(tilt),
@@ -193,7 +193,7 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       for (let f = 0; f < 5; f += 1) {
         const along = 0.08 + (f / 4) * (length - 0.04);
         const size = 0.055 + Math.sin((f / 4) * Math.PI) * 0.025;
-        const frond = decal(blob(size, frill, [0.7, 1.5, 0.55], 10));
+        const frond = decal(blob(size, frill, [0.7, 1.5, 0.55]));
         frond.position.set(side * along, 0.05, -0.03);
         frond.rotation.z = side * -0.35;
         pivot.add(frond);
@@ -214,7 +214,7 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       leg.rotation.z = side * 1.1;
       leg.position.set(side * 0.08, -0.04, 0);
       pivot.add(leg);
-      const hand = blob(0.065, skin, [1.2, 0.55, 1.1], 10);
+      const hand = blob(0.065, skin, [1.2, 0.55, 1.1]);
       hand.position.set(side * 0.17, -0.1, 0.02);
       pivot.add(hand);
       legs.push({ pivot, side, front });
@@ -245,7 +245,7 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
     [tailBase, -0.3, 1.6],
     [tailTip, -0.3, 2.1],
   ] as const) {
-    const fin = decal(blob(0.2, pale, [0.1, 1.45, length], 14));
+    const fin = decal(blob(0.2, pale, [0.1, 1.45, length]));
     fin.position.set(0, 0.02, z);
     parent.add(fin);
   }

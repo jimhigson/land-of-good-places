@@ -288,7 +288,7 @@ function buildPlanterRing(deck: number): Group {
     ring.length,
   );
   const bushes = new InstancedMesh(
-    new SphereGeometry(0.55, 12, 9),
+    new SphereGeometry(0.55, 12, 8),
     softMaterial(PALETTE.leafMid, 0.7),
     ring.length,
   );
