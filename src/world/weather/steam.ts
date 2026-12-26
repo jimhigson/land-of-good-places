@@ -9,7 +9,7 @@ import { isOutdoors } from '../up';
 
 /**
  * **Steam off the wet grass** when the sun comes out after rain (Jim, 26 Dec
- * 2026): soft wisps that come up out of the lawn, sway, and are gone.
+ * 2026): soft round puffs that come up out of the lawn, curl, spread and are gone.
  *
  * One instanced draw of {@link WISPS} quads, stood up along the way out from
  * the planet and turned to the eye by their shader. A wisp that has finished is
@@ -17,11 +17,13 @@ import { isOutdoors } from '../up';
  * paving, on water, on a roof or on anything else built is left out until its
  * next turn. It writes no depth, so it never has an ink line round it.
  */
-const WISPS = 220;
+const WISPS = 110;
+/** Round puffs in each. */
+const PUFFS = 6;
 /** How far round the middle of the view, metres. */
 const ROUND = 19;
 /** Seconds one lasts, at least and at most. */
-const LASTS = [4.5, 7.5] as const;
+const LASTS = [6, 10] as const;
 /** Something solid this far over the lawn is not the lawn. */
 const ON_GRASS = 0.35;
 /** Seconds before one with nowhere to rise from looks again. */
@@ -42,17 +44,15 @@ const VERTEX = /* glsl */ `
     float age = (uTime - aFoot.w) / aOwn.x;
     vOwn = aOwn.y;
     vAt = vec2(position.x * 2.0, position.y + 0.5);
-    vAlpha = aOwn.z * smoothstep(0.0, 0.25, age) * smoothstep(1.0, 0.45, age);
+    vAlpha = aOwn.z * smoothstep(0.0, 0.3, age) * smoothstep(1.0, 0.4, age);
     // As the ground dries, fewer of them rather than fainter ones.
     if (age < 0.0 || age > 1.0 || aOwn.y > uAmount || aOwn.z < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vec3 out_ = normalize(aFoot.xyz + vec3(0.0, PLANET, 0.0));
-    float tall = 1.7 + 2.6 * age + 1.2 * aOwn.y;
-    float wide = 1.5 + 1.9 * age;
-    vec3 foot = aFoot.xyz + out_ * (age * age * 1.3 - 0.1);
+    float tall = 3.0 + 1.6 * aOwn.y;
+    float wide = 3.0 + 1.4 * age;
+    vec3 foot = aFoot.xyz + out_ * (age * 0.9 - 0.45);
     vec3 side = normalize(cross(out_, cameraPosition - foot));
-    // It leans and curls more the higher up it is.
-    float sway = sin(uTime * 0.9 + aOwn.y * 40.0 + vAt.y * 2.6) * 0.45 * vAt.y;
-    vec3 p = foot + out_ * vAt.y * tall + side * (position.x * wide * (0.45 + 0.65 * vAt.y) + sway);
+    vec3 p = foot + out_ * vAt.y * tall + side * position.x * wide;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `;
@@ -66,13 +66,21 @@ const FRAGMENT = /* glsl */ `
   varying float vOwn;
 
   void main() {
-    // Two strands that wind about each other, soft at every edge.
-    float turn = vOwn * 37.0 + uTime * 0.7;
-    float a = abs(vAt.x - 0.34 * sin(vAt.y * 4.2 + turn));
-    float b = abs(vAt.x + 0.30 * sin(vAt.y * 3.4 + turn * 0.8 + 1.7));
-    float strands = 0.75 * exp(-a * a * 11.0) + 0.6 * exp(-b * b * 16.0);
-    float ends = smoothstep(0.0, 0.22, vAt.y) * smoothstep(1.0, 0.45, vAt.y);
-    float alpha = strands * ends * smoothstep(1.0, 0.7, abs(vAt.x)) * vAlpha * uStrength;
+    // Round puffs, one over another, that climb a line which curls either way,
+    // and swell and thin out as they go up.
+    float hand = vOwn * 97.0;
+    float bend = fract(hand) < 0.5 ? -1.0 : 1.0;
+    float clear_ = 1.0;
+    for (int i = 0; i < PUFFS; i += 1) {
+      float k = float(i);
+      float up = fract(k / float(PUFFS) + uTime * 0.075 + vOwn * 7.0);
+      float big = 0.13 + 0.20 * up + 0.05 * sin(hand + k * 2.4);
+      vec2 at = vec2(bend * (0.34 * sin(up * 4.4 + uTime * 0.22 + hand) * up) + 0.10 * sin(k * 4.1 + hand), 0.14 + 0.66 * up);
+      vec2 d = (vAt - at) / vec2(big * 1.35, big);
+      clear_ *= 1.0 - 0.62 * exp(-dot(d, d) * 2.2) * smoothstep(0.0, 0.2, up) * smoothstep(1.0, 0.35, up);
+    }
+    float edge = smoothstep(1.0, 0.6, abs(vAt.x)) * smoothstep(0.0, 0.2, vAt.y) * smoothstep(1.0, 0.75, vAt.y);
+    float alpha = (1.0 - clear_) * edge * vAlpha * uStrength;
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(uColour, alpha);
     #include <tonemapping_fragment>
@@ -89,7 +97,7 @@ export class Steam {
   private readonly owns: InstancedBufferAttribute;
   private readonly rng = new Rng(0x57ea);
   private readonly physics: Physics;
-  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.4 }, uColour: { value: new Color() } };
+  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.34 }, uColour: { value: new Color() } };
 
   constructor(physics: Physics) {
     this.physics = physics;
@@ -104,7 +112,7 @@ export class Steam {
     geometry.instanceCount = WISPS;
     this.mesh = new Mesh(geometry, new ShaderMaterial({
       name: 'steam', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms,
-      defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3) }, transparent: true, depthWrite: false,
+      defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3), PUFFS }, transparent: true, depthWrite: false,
     }));
     this.mesh.name = 'steam';
     this.mesh.frustumCulled = false;
