@@ -17,13 +17,17 @@ import { isOutdoors } from '../up';
  * paving, on water, on a roof or on anything else built is left out until its
  * next turn. It writes no depth, so it never has an ink line round it.
  */
-const WISPS = 150;
+const WISPS = 220;
 /** How far round the middle of the view, metres. */
-const ROUND = 26;
+const ROUND = 19;
 /** Seconds one lasts, at least and at most. */
 const LASTS = [4.5, 7.5] as const;
 /** Something solid this far over the lawn is not the lawn. */
 const ON_GRASS = 0.35;
+/** Seconds before one with nowhere to rise from looks again. */
+const LOOKS_AGAIN = 0.7;
+/** Where a wisp's foot is looked at, metres from its middle. */
+const FOOT = [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]] as const;
 
 const VERTEX = /* glsl */ `
   uniform float uTime;
@@ -42,13 +46,13 @@ const VERTEX = /* glsl */ `
     // As the ground dries, fewer of them rather than fainter ones.
     if (age < 0.0 || age > 1.0 || aOwn.y > uAmount || aOwn.z < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vec3 out_ = normalize(aFoot.xyz + vec3(0.0, PLANET, 0.0));
-    float tall = 1.1 + 2.0 * age + 0.8 * aOwn.y;
-    float wide = 0.8 + 0.9 * age;
+    float tall = 1.7 + 2.6 * age + 1.2 * aOwn.y;
+    float wide = 1.5 + 1.9 * age;
     vec3 foot = aFoot.xyz + out_ * (age * age * 1.3 - 0.1);
     vec3 side = normalize(cross(out_, cameraPosition - foot));
     // It leans and curls more the higher up it is.
-    float sway = sin(uTime * 0.9 + aOwn.y * 40.0 + vAt.y * 2.6) * 0.3 * vAt.y;
-    vec3 p = foot + out_ * vAt.y * tall + side * (position.x * wide * (0.6 + 0.5 * vAt.y) + sway);
+    float sway = sin(uTime * 0.9 + aOwn.y * 40.0 + vAt.y * 2.6) * 0.45 * vAt.y;
+    vec3 p = foot + out_ * vAt.y * tall + side * (position.x * wide * (0.45 + 0.65 * vAt.y) + sway);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `;
@@ -85,7 +89,7 @@ export class Steam {
   private readonly owns: InstancedBufferAttribute;
   private readonly rng = new Rng(0x57ea);
   private readonly physics: Physics;
-  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.3 }, uColour: { value: new Color() } };
+  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.4 }, uColour: { value: new Color() } };
 
   constructor(physics: Physics) {
     this.physics = physics;
@@ -136,7 +140,9 @@ export class Steam {
       own[i * 3] = rng.range(LASTS[0], LASTS[1]);
       foot[i * 4 + 3] = Math.max(0, elapsed - (never ? rng.unit() * own[i * 3]! * 0.6 : 0));
       own[i * 3 + 1] = rng.unit();
-      own[i * 3 + 2] = this.isGrass(x, foot[i * 4 + 1]!, z) ? 1 : 0;
+      const grass = this.isGrass(x, foot[i * 4 + 1]!, z);
+      own[i * 3 + 2] = grass ? 1 : 0;
+      if (!grass) own[i * 3] = LOOKS_AGAIN;
     }
     if (!moved) return;
     this.feet.needsUpdate = true;
@@ -144,7 +150,11 @@ export class Steam {
   }
 
   private isGrass(x: number, y: number, z: number): boolean {
-    if (!isOutdoors(x, z) || pointIsOnDrawnPath(x, z, 'kerb') !== false || pointIsOnDrawnPath(x, z, 'surface') !== false) return false;
+    if (!isOutdoors(x, z)) return false;
+    // Lawn under its middle and all round it, so none of it stands on paving.
+    for (const [dx, dz] of FOOT) {
+      if (pointIsOnDrawnPath(x + dx, z + dz, 'kerb') !== false || pointIsOnDrawnPath(x + dx, z + dz, 'surface') !== false) return false;
+    }
     const from = 60;
     const long = Math.hypot(x, y + GROUND_SPHERE_RADIUS, z);
     const [ux, uy, uz] = [x / long, (y + GROUND_SPHERE_RADIUS) / long, z / long];

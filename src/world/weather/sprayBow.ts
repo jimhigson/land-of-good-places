@@ -36,9 +36,9 @@ const VERTEX = /* glsl */ `
     vec3 eye = cameraPosition - uAt;
     vec3 near = normalize(eye - out_ * dot(eye, out_));
     vec3 side = cross(out_, near);
-    // How far she has the sun behind her, on the level.
+    // How far she has the sun behind her, on the level: none once it is off to one side.
     vec3 away = uAntiSun - out_ * dot(uAntiSun, out_);
-    vSunny = smoothstep(0.25, 0.8, dot(-near, normalize(away + vec3(1e-5))));
+    vSunny = smoothstep(0.0, 0.4, dot(-near, normalize(away + vec3(1e-5))));
     vAt = vec2(position.x * 2.0, position.y + 0.5);
     vec3 p = uAt + near * uAhead + side * vAt.x * uRadius + out_ * vAt.y * uRadius;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -58,7 +58,7 @@ const FRAGMENT = /* glsl */ `
     // Drops drift through it: some of it is always a little fainter.
     float along = atan(vAt.y, vAt.x);
     float drift = 0.72 + 0.28 * sin(along * 5.0 + uTime * 0.9) * sin(along * 3.0 - uTime * 0.6);
-    float alpha = lies * smoothstep(0.02, 0.35, vAt.y) * drift * uAmount * vSunny * 0.42;
+    float alpha = lies * smoothstep(0.02, 0.35, vAt.y) * drift * uAmount * vSunny * 0.55;
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(bowColour(t), alpha);
     #include <tonemapping_fragment>
