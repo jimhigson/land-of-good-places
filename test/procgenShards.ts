@@ -70,6 +70,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
     'test/input/text-entry-guard.test.ts',
+    'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
     'test/adaptiveResolution.test.ts',
     'test/lazy/lazyRooms.test.ts',
