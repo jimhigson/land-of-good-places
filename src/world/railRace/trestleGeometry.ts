@@ -227,10 +227,15 @@ export const SLEEPER_SPACING = 2;
  * `OVERHANG` is how far it sticks out past the rail it carries on each side —
  * the detail that makes it read as a sleeper the rails are bolted to rather than
  * as a rung between them.
+ *
+ * Thickness and depth were 0.14 and 0.42. Jim, 26 December 2026: *"The rail race
+ * sleepers should also be thicker in height and depth by about double now there
+ * are less of them."* It hangs from the rails (`track.ts`'s `sleeperDrop`), so
+ * all of the extra thickness is below.
  */
 export const SLEEPER_OVERHANG = 0.5;
-export const SLEEPER_THICKNESS = 0.14;
-export const SLEEPER_ALONG_TRACK = 0.42;
+export const SLEEPER_THICKNESS = 0.28;
+export const SLEEPER_ALONG_TRACK = 0.84;
 
 /**
  * Rail centre-to-centre within one lane, **at park scale**. Narrow: it is a
