@@ -300,7 +300,9 @@ async function putTheRevealAway(page: Page): Promise<string | null> {
   // The phase goes in as an argument: the function runs in the page, where
   // nothing it closes over here exists.
   const phase = (want: string) =>
-    page.waitForFunction((w) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === w, want, { timeout: 30_000 });
+    // The card comes after the whole scene of asking, some 7 s of the game's
+    // time, which CI draws several times slower than the clock.
+    page.waitForFunction((w) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === w, want, { timeout: 90_000 });
   const shown = await phase('big').then(
     () => true,
     (error: unknown) => {
@@ -442,6 +444,11 @@ try {
       let taps = 0;
       let chips = 0;
       let walks = 0;
+      // Asked, it is hers at once, but it joins her line only when the scene is
+      // over, and the scene waits for the Cute-o-dex's card to be put away
+      // (`petInvite/scene.ts`): so the chase ends at the asking, and the line is
+      // looked at after the card. Waiting for the line first waited for ever.
+      const asked = (): Promise<boolean> => page.evaluate(() => (globalThis as { game?: any }).game.invites.active === true);
       const lunge = async (): Promise<void> => {
         // Let her go, the way a child waits; look at it all the while.
         const until = Date.now() + LUNGE_MS;
@@ -465,6 +472,7 @@ try {
         }
         if (await pressCatchIt(page, 0)) {
           chips += 1;
+          if (await asked()) break;
           await lunge();
           continue;
         }
@@ -475,6 +483,7 @@ try {
           taps += 1;
           if (await pressCatchIt(page, 1000)) {
             chips += 1;
+            if (await asked()) break;
             await lunge();
             continue;
           }
@@ -487,6 +496,10 @@ try {
         }
         await lunge();
       }
+      const shownOff = (await asked()) ? await putTheRevealAway(page) : null;
+      await page
+        .waitForFunction((id) => (globalThis as { game?: any }).game.parade.members.some((member: any) => member.itemId === id), PET_ID, { timeout: 30_000 })
+        .catch(() => {}); // said below, off the line itself
       r = await room(page);
       const held = Object.entries(await withheld(page));
       process.stderr.write(
@@ -501,7 +514,6 @@ try {
         ok(`asked: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Invite to join" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
         await shot(page, '2-caught');
-        const shownOff = await putTheRevealAway(page);
         if (shownOff === null) fail('asked, but the Cute-o-dex never opened to show it off');
         else ok(`the Cute-o-dex showed "${shownOff}" off, and was put away`);
       }

@@ -3740,6 +3740,7 @@ export class Game {
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
+    if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.

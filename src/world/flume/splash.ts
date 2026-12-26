@@ -377,7 +377,7 @@ function waveGeometry(): BufferGeometry {
       const t = i / long;
       const z = FLUME_LOG_HALF_LENGTH + 0.45 - t * 4.6;
       // Up fast at the nose, highest beside her, and down to nothing astern, its crest in rounded tongues.
-      const swell = Math.sin(Math.PI * t ** 0.62) ** 0.55;
+      const swell = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.62)), 0.55);
       const tongue = Math.abs(Math.sin(t * Math.PI * 5));
       const out = FLUME_LOG_HALF_WIDTH * Math.min(1, 0.35 + t * 2.6) + t * 1.5;
       for (let j = 0; j <= tall; j += 1) {
