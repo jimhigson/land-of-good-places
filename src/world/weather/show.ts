@@ -11,7 +11,6 @@ import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
 import { smoothstep } from '../../core/mathUtils';
-import { isChristmas } from '../../core/season';
 import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
 import { sunOnWet, type WeatherMix } from './weather';
@@ -154,11 +153,11 @@ export class WeatherShow {
     this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
   }
 
-  /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
-  update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number): void {
+  /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`); `snowing`, 0..1, is how much snow falls. */
+  update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number, snowing: number): void {
     const here = 1 - Math.min(1, space * 2.5);
-    // On clear nights and misty ones. Never with the snow, which it must not be taken for.
-    this.pollen.update(elapsed, isChristmas() ? 0 : night * here * (1 - Math.min(1, mix.rain * 3)) * (1 - smoothstep(0.5, 0.8, mix.cloud)));
+    // On clear nights and misty ones. None while snow is falling, which it would be taken for.
+    this.pollen.update(elapsed, (1 - snowing) * night * here * (1 - Math.min(1, mix.rain * 3)) * (1 - smoothstep(0.5, 0.8, mix.cloud)));
     const falling = mix.rain * here;
     this.rain.update(elapsed, falling, night);
     if (falling > 0) this.roof.update(this.rain.middle);
