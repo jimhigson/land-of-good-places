@@ -34,7 +34,7 @@ import { iconSvg } from '../../core/icons';
 
 const STYLE_ID = 'lgp-dodgems-styles';
 
-const STYLES = `
+const STYLES = /* css */ `
 .dg-stick {
   position: absolute;
   left: 0;

@@ -14,7 +14,6 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ON_THE_GROUND,
-  PLANET_RADIUS,
   altitude,
   altitudeOf,
   altitudeOfMetres,
@@ -26,11 +25,12 @@ import {
   Geo,
   type Up,
 } from '../../src/world/geo';
+import { PLANET_SCALE } from './planetScale';
 
 /** A height that is genuinely one, and a coordinate that is genuinely not. */
 const high = altitudeOfMetres(3);
 const low = altitudeOfMetres(1);
-const somewhere = Geo.fromWorld(157, 4, 0);
+const somewhere = Geo.fromWorld(157 * PLANET_SCALE, 4 * PLANET_SCALE, 0);
 
 describe('an altitude cannot be confused with a coordinate', () => {
   it('refuses the comparison that used to compile and mean nothing', () => {
@@ -100,21 +100,21 @@ describe('an up can only come from the planet', () => {
     // is the lean of the GROUND at 157 m, where the terrain is at y = -65.7;
     // a point 4 m in the air over the same column is 35.0deg, because it is
     // nearer the planet's axis. Both are measured here so neither number can
-    // be cited for the other situation later.
+    // be cited for the other situation later. Those metres are a 220 m
+    // planet's; every one grows with the planet, so the angles stand.
     const inTheAir = somewhere.up(new Vector3());
     // flat-ok: world +Y is the datum the lean is being measured AGAINST here
     const overhead = new Vector3(0, 1, 0);
     const airDegrees = (Math.acos(inTheAir.dot(overhead)) * 180) / Math.PI;
 
-    const onTheGround = Geo.fromWorld(157, -65.68, 0).up(new Vector3());
+    const onTheGround = Geo.fromWorld(157 * PLANET_SCALE, -65.68 * PLANET_SCALE, 0).up(new Vector3());
     const groundDegrees = (Math.acos(onTheGround.dot(overhead)) * 180) / Math.PI;
 
     process.stderr.write(
-      `[geo] up at 157 m: ${groundDegrees.toFixed(1)}deg off world +Y on the ground, ` +
-        `${airDegrees.toFixed(1)}deg at 4 m up\n`,
+      `[geo] up at ${(157 * PLANET_SCALE).toFixed(0)} m: ${groundDegrees.toFixed(1)}deg off world +Y on the ground, ` +
+        `${airDegrees.toFixed(1)}deg over it\n`,
     );
     expect(groundDegrees).toBeCloseTo(45.5, 1);
     expect(airDegrees).toBeCloseTo(35.0, 1);
-    expect(PLANET_RADIUS).toBe(220);
   });
 });

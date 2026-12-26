@@ -151,6 +151,9 @@ import { roomFor, standsAt, Walker, HER } from './lib/bodyProbe.mts';
 import { colliderBounds } from './lib/hotelProbe.mts';
 import type { DoorFramePartRange } from '../src/art/models/doorFrames.ts';
 
+/** A frame's input with nothing pressed: the hotel reads it every frame it is drawn. */
+const NOTHING_PRESSED = { anyPress: false, pointerPress: null, justPressed: () => false, isDown: () => false };
+
 /**
  * **How far BELOW the surface that supports her counts as falling.**
  *
@@ -4186,7 +4189,7 @@ for (const room of ROOMS) {
     }
     const tick = (seconds: number): void => {
       for (let i = 0; i < Math.ceil(seconds * 60); i += 1) {
-        hotel.update({ dt: 1 / 60, elapsed: i / 60 } as never);
+        hotel.update({ dt: 1 / 60, elapsed: i / 60, input: NOTHING_PRESSED } as never);
       }
     };
     tick(1.2);
@@ -4327,7 +4330,7 @@ for (const room of ROOMS) {
   /** Frames with nobody moving — how a change of space's cooldown runs off. */
   const settle = (frames: number): void => {
     for (let frame = 0; frame < frames; frame += 1) {
-      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12 } as never);
+      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12, input: NOTHING_PRESSED } as never);
     }
   };
 
@@ -4405,7 +4408,7 @@ for (const room of ROOMS) {
     for (let frame = 0; frame < 60; frame += 1) {
       if (spaceAt(walker.position.x, walker.position.z) === SPACE_GARDEN) break;
       stride(0, PLAYER_LONGEST_STEP / 2);
-      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12 } as never);
+      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12, input: NOTHING_PRESSED } as never);
     }
   };
 
@@ -4424,7 +4427,7 @@ for (const room of ROOMS) {
     const frames = Math.ceil((portal.reach * 2 + offset) / step) + 4;
     for (let frame = 0; frame < frames; frame += 1) {
       stride(portal.dirX * step, portal.dirZ * step);
-      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12 } as never);
+      hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12, input: NOTHING_PRESSED } as never);
       if (spaceAt(walker.position.x, walker.position.z) === portal.arrive) return frame;
     }
     return -1;
@@ -4470,7 +4473,7 @@ for (const room of ROOMS) {
       let entered = false;
       for (let frame = 0; frame < 40 && !entered; frame += 1) {
         stride(-alongZ * PLAYER_LONGEST_STEP * direction, alongX * PLAYER_LONGEST_STEP * direction);
-        hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12 } as never);
+        hotel.update({ dt: MAX_FRAME_DELTA, elapsed: frame / 12, input: NOTHING_PRESSED } as never);
         entered = spaceAt(walker.position.x, walker.position.z) === LOBBY.space;
       }
       if (entered) {

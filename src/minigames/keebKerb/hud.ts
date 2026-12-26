@@ -16,7 +16,7 @@ import { BERRY_THING } from './props';
 
 const STYLE_ID = 'kk-styles';
 
-const STYLES = `
+const STYLES = /* css */ `
 /* The framework's "HOLD to go" pad means nothing here: this game has its own buttons. */
 .mg-layer:has(.kk-hud) .mg-hold { display: none; }
 

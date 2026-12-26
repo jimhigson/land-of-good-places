@@ -1,5 +1,4 @@
 import {
-  BackSide,
   type Bone,
   BufferAttribute,
   type BufferGeometry,
@@ -9,7 +8,6 @@ import {
   type Material,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshToonMaterial,
   type Object3D,
   Quaternion,
@@ -19,8 +17,7 @@ import {
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
-import { LINES_DRAWN } from '../../core/inkLook';
-import { inkTint, outlineGeometry, toonRamp } from '../../art/style/materials';
+import { toonRamp } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
@@ -101,8 +98,6 @@ function positive(value: number | undefined, name: string): number {
   return value;
 }
 /** Ink thickness, body widths: round the body and ears, and round the smaller rigid parts. */
-const INK_BODY = 0.03;
-const INK_PART = 0.022;
 /** How much bigger she gets puffed up, and how far she rises. */
 const PUFF_RISE = 0.12;
 
@@ -232,41 +227,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
     }
   }
 
-  // ---- ink: an inverted hull for every part, skinned and morphed with a skinned one
-  const inked = (options.outlines ?? true) && !LINES_DRAWN;
-  const bodyInk: Mesh[] = [];
-  const bootInk: Mesh[] = [];
-  const inkOf = new Map<Mesh, Mesh>();
-  if (inked) {
-    for (const mesh of meshes) {
-      // The film is see-through, and the eyes and mouth are drawn on her face.
-      if (mesh.material === film || mesh.material === eyesMaterial || mesh.material === mouthMaterial) continue;
-      const thickness = mesh instanceof SkinnedMesh ? INK_BODY : INK_PART;
-      const hull = outlineGeometry(mesh.geometry, thickness);
-      geometries.push(hull);
-      const ink = own(new MeshBasicMaterial({ color: inkTint(LOOK.bodyShade), side: BackSide }));
-      let line: Mesh;
-      if (mesh instanceof SkinnedMesh) {
-        const skinnedLine = new SkinnedMesh(hull, ink);
-        skinnedLine.bind(mesh.skeleton, mesh.bindMatrix);
-        skinnedLine.morphTargetInfluences = mesh.morphTargetInfluences;
-        skinnedLine.frustumCulled = false;
-        mesh.parent?.add(skinnedLine);
-        line = skinnedLine;
-      } else {
-        line = new Mesh(hull, ink);
-        mesh.add(line);
-      }
-      line.renderOrder = -1;
-      inkOf.set(mesh, line);
-      (mesh.name.includes('boot') ? bootInk : bodyInk).push(line);
-    }
-  }
   const show = (mesh: Object3D | null, visible: boolean): void => {
     if (!mesh) return;
     mesh.visible = visible;
-    const line = mesh instanceof Mesh ? inkOf.get(mesh) : undefined;
-    if (line && line.parent !== mesh) line.visible = visible;
   };
 
   // ---- morphs: cheekPuff and inhale, on every skinned mesh, found by name
@@ -424,8 +387,6 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       }
       colours.needsUpdate = true;
     }
-    for (const line of bodyInk) (line.material as MeshBasicMaterial).color.setHex(inkTint(with_.ear));
-    for (const line of bootInk) (line.material as MeshBasicMaterial).color.setHex(inkTint(with_.boot));
   };
   const quaternion = (name: string, out: Quaternion): Quaternion => {
     const q = persona.quaternions[name];
@@ -569,8 +530,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       repaint();
     },
     ink(colourOrNull: number | null): void {
-      const with_ = palette ?? approved;
-      for (const line of bodyInk) (line.material as MeshBasicMaterial).color.setHex(colourOrNull ?? inkTint(with_.ear));
+      void colourOrNull;
     },
   };
 
