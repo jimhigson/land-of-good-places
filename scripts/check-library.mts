@@ -39,6 +39,7 @@
  * LIBRARY_CHECK_MUTATE=story-breath-off pnpm run check:library     # the camera held dead still (`IsoCamera.breath` still): STORY CAMERA's breathing floor must go red
  * LIBRARY_CHECK_MUTATE=story-breath-wild pnpm run check:library    # the breath ten times over: STORY CAMERA's breathing ceiling must go red
  * LIBRARY_CHECK_MUTATE=owl-no-fade pnpm run check:library          # the owl never fades at the lens (before 11 Nov): STORY CAMERA's "never over the screen" must go red
+ * LIBRARY_CHECK_MUTATE=owl-book-late pnpm run check:library       # her book a line behind her: THE OWL'S BOOK must go red
  * LIBRARY_CHECK_MUTATE=nav-whole-rebuilds pnpm run check:library  # every collider change rebuilds the lattice whole (before step 1 of the 120 fps plan): NAV REBUILDS must go red
  * LIBRARY_CHECK_MUTATE=nav-short-patch pnpm run check:library     # patches cut to the change's bare footprint: NAV REBUILDS' whole-vs-patched proof must go red
  * LIBRARY_CHECK_MUTATE=story-stage-as-it-was pnpm run check:library  # the stand-ins as they happened to be (before 26 Oct): STORY CAMERA's "the same stage at every sit" must go red
@@ -177,6 +178,10 @@
  * 20. THE DEN AT STORY TIME (#719, the join) — a story called with her in the
  *     den is read to its end and the clock counts there; a jump and a sprint
  *     in the den never get a "Shhh!" (CONTROL: the same jump in the room does).
+ * 21. THE OWL'S BOOK — she holds it open while she reads, at the page she is on;
+ *     the camera comes in to it now and then, all of it on screen on a laptop and
+ *     a phone, and lets go when she gets up. Its painting needs a screen, so the
+ *     book here is a stand-in of the same size.
  *
  * **One seed, and why that is the whole of it.** The reading room stands at its
  * own origin, built from `layout.ts`'s tables and the kit's meshes, and nothing
@@ -189,7 +194,7 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -258,6 +263,10 @@ import {
   SHUSH_WING_X,
   type LibraryOwl,
 } from '../src/world/library/LibraryOwl.ts';
+import { bookFaces } from '../src/world/library/reader/pageFaces.ts';
+import { spreadOfLine } from '../src/world/library/reader/owlBookPages.ts';
+import { READER_BLOCK_THICKNESS, READER_PAGE_HEIGHT, READER_PAGE_WIDTH } from '../src/world/library/reader/readerAssets.ts';
+import type { OwlBook } from '../src/world/library/reader/owlBook.ts';
 import { GATHER_TIMEOUT, STORY_EVERY, STORY_FIRST_AFTER, STORY_LISTENER_SECRET_ID, STORY_SIT_SECONDS, StoryTime, type StoryPhase } from '../src/world/library/storyTime.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { STEP_ASIDE } from '../src/entities/parade/ParadeMember.ts';
@@ -443,6 +452,7 @@ const MUTATIONS = [
   'story-breath-wild',
   'story-stage-as-it-was',
   'owl-no-fade',
+  'owl-book-late',
   'nav-whole-rebuilds',
   'nav-short-patch',
   'chair-mesh-slips',
@@ -8860,6 +8870,103 @@ console.log('\nTHE DEN AT STORY TIME — a story read to its end while she is in
   child.enter();
   child.run(0.5);
 }
+
+console.log("\nTHE OWL'S BOOK — she holds it open while she reads, at the page she is on, and the camera comes in to it now and then:");
+for (const [label, wide, tall] of [['laptop', 16, 9], ['phone upright', 390, 844]] as const) {
+  const aspectWas = camera.camera.aspect;
+  camera.camera.aspect = wide / tall;
+  camera.camera.updateProjectionMatrix();
+  const lines: number[] = [];
+  let disposed = 0;
+  let asked: LibraryBook | null = null;
+  library.attachBookReader({
+    open: () => false,
+    isOpen: () => false,
+    owlBook: (book) => {
+      asked = book;
+      const root = new Group();
+      const slab = new Mesh(new BoxGeometry(READER_PAGE_WIDTH * 2, READER_PAGE_HEIGHT, READER_BLOCK_THICKNESS));
+      slab.position.set(0, READER_PAGE_HEIGHT / 2, READER_BLOCK_THICKNESS / 2);
+      root.add(slab);
+      const stand = { root, ready: true, update: (_dt: number, line: number) => void lines.push(line), dispose: () => { disposed += 1; root.removeFromParent(); } };
+      return Promise.resolve(stand as unknown as OwlBook);
+    },
+  });
+  child.enter();
+  child.step();
+  untilQuiet(10);
+  for (let i = 0; i < Math.round(30 / CHILD_DT) && !owl.atDesk; i += 1) child.step();
+  const seat = LIBRARY_PLAYER_SEATS[0]!;
+  library.requestStoryTime();
+  child.step();
+  await Promise.resolve();
+  quietly(() => library.requestEnter(undefined, seat));
+  camera.snapTo(child.player.position);
+  for (let i = 0; i < Math.round(120 / CHILD_DT) && library.storyPhase !== 'reading'; i += 1) child.step();
+  const book = asked as LibraryBook | null;
+  if (!book) throw new Error("THE OWL'S BOOK: no book was ever asked for");
+  const faces = bookFaces(book);
+  const corner = new Vector3();
+  let wrongPage = 0;
+  let pagesRead = 0;
+  let comings = 0;
+  let wasClose = false;
+  let closeFrames = 0;
+  let furthest = 0;
+  let across = 0;
+  let missing = 0;
+  let letGo = Number.NaN;
+  for (let i = 0; i < Math.round(60 / CHILD_DT) && library.storyPhase === 'reading'; i += 1) {
+    child.step();
+    const held = library.storyBook;
+    if (!held?.showing) {
+      if (library.storyPhase === 'reading') missing += 1;
+      continue;
+    }
+    const line = lines.at(-1)! - (mutating('owl-book-late') ? 1 : 0);
+    const reading = owl.scriptLine;
+    if (reading >= 1 && reading <= book.pages.length) {
+      pagesRead += 1;
+      const first = spreadOfLine(book.pages.length, line) * 2;
+      if (![faces[first], faces[first + 1]].some((face) => face?.kind === 'story' && face.page === reading - 1)) wrongPage += 1;
+    }
+    const close = held.close >= 1;
+    if (close && !wasClose) comings += 1;
+    wasClose = close;
+    if (close) {
+      closeFrames += 1;
+      camera.camera.updateMatrixWorld(true);
+      let left = Infinity;
+      let right = -Infinity;
+      for (const x of [-READER_PAGE_WIDTH, READER_PAGE_WIDTH]) {
+        for (const y of [0, READER_PAGE_HEIGHT]) {
+          held.drawn.localToWorld(corner.set(x, y, READER_BLOCK_THICKNESS)).project(camera.camera);
+          furthest = Math.max(furthest, Math.abs(corner.x), Math.abs(corner.y));
+          left = Math.min(left, corner.x);
+          right = Math.max(right, corner.x);
+        }
+      }
+      across = (right - left) / 2;
+      // The second time in, she gets up in the middle of it.
+      if (comings === 2 && Number.isNaN(letGo)) {
+        library.standUp();
+        for (let n = 1; n <= Math.round((HOME_WITHIN_CANCEL + 1) / CHILD_DT); n += 1) {
+          child.step();
+          if (storyClaimed) letGo = n * CHILD_DT;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < Math.round(60 / CHILD_DT) && library.storyPhase !== 'idle'; i += 1) child.step();
+  say(missing === 0 && pagesRead > 0 && wrongPage === 0, `${label}: her book ('${book.id}') is open in her hands all the reading (${missing} frames without it), at the page she is on (${wrongPage} of ${pagesRead} frames at another)`);
+  say(comings === 2 && furthest < 1 && across >= 0.35, `${label}: the camera came in to the pages ${comings} times (2 looked for), ${(closeFrames * CHILD_DT).toFixed(1)} s in all, every corner of them on screen (the furthest at ${furthest.toFixed(2)} of the way to its edge), ${(across * 100).toFixed(0)}% of its width (35% at least)`);
+  say(letGo <= HOME_WITHIN_CANCEL, `${label}: she got up with the camera at the pages, and it let go of her ${letGo.toFixed(2)} s after (within ${HOME_WITHIN_CANCEL.toFixed(2)} s)`);
+  say(disposed === 1 && library.storyBook === null, `${label}: and the book is put away at the end (${disposed} thrown away, in her hands: ${library.storyBook !== null})`);
+  camera.camera.aspect = aspectWas;
+  camera.camera.updateProjectionMatrix();
+}
+child.enter();
+child.run(0.5);
 
 console.log('\nHOUSEKEEPING:');
 {

@@ -8,6 +8,11 @@ import { LIBRARY_ROOM } from '../../interiors';
 /** The reader's chunk — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
 const READER = chunkPart<typeof BookReaderModule>('the book reader', 'src/world/library/reader/BookReader.ts', () => import('./BookReader'));
 import type { PaintedFace } from './pageFaces';
+import type { OwlBook } from './owlBook';
+import type * as OwlBookModule from './owlBook';
+
+/** The book the owl holds at story time, which draws its pages with the reader's own painting. */
+const OWL_BOOK = chunkPart<typeof OwlBookModule>("the owl's book", 'src/world/library/reader/owlBook.ts', () => import('./owlBook'));
 
 /**
  * **The book reader, fetched the first time a book is opened** — never at boot.
@@ -138,6 +143,12 @@ export class LazyBookReader {
     this.pendingBook = book;
     void this.load();
     return true;
+  }
+
+  /** `book`, for the owl to hold open and turn the pages of — once the reader, whose painting it is, is in. */
+  async owlBook(book: LibraryBook): Promise<OwlBook> {
+    const [{ OwlBook }, reader] = await Promise.all([OWL_BOOK.load(), this.load()]);
+    return new OwlBook(this.options.renderer, book, () => reader.warmStep());
   }
 
   close(): void {

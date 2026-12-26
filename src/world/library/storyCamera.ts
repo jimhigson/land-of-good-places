@@ -2,13 +2,16 @@ import { Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { STILL_BREATH } from '../../core/cameraBreath';
 import type { Physics } from '../../physics/Physics';
-import { ExhibitCamera, asWhole, type ExhibitShot, type ShotInput, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
+import { ExhibitCamera, EXHIBIT_SHOT_EASE_CANCEL, asWhole, blendPose, type ExhibitShot, type Pose, type ShotInput, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
 import type { CharacterModel } from '../../entities/CharacterModel';
 import { applyListeningPose } from '../../entities/ridePose';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { LIBRARY_FLOOR_Y, LIBRARY_FURNITURE, LIBRARY_INNER_X, LIBRARY_INNER_Z, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_STORY_CHAIR, LIBRARY_STORY_RUG, LIBRARY_WALL_HEIGHT } from './layout';
 import type { LibraryOwl } from './LibraryOwl';
 import type { StoryPhase } from './storyTime';
+import { STORY_BOOK_HEIGHT, STORY_BOOK_LEAN, STORY_BOOK_WIDTH, type StoryBook } from './storyBook';
+import { cameraViewHalfHeight } from '../../core/constants';
+import { clamp01, smoothstep } from '../../core/mathUtils';
 
 /**
  * **Story time, seen from her cushion** — Jim, 24 October 2026: *"during story
@@ -248,6 +251,15 @@ export interface StoryListener {
   readonly headHeight: number;
 }
 
+/** Seconds the camera takes to come in to the owl's open book, and to go back. */
+const PAGES_EASE = 1.3;
+/** How far off the pages it looks from: between the front two listeners, and short of them. */
+const PAGES_DISTANCE = 1.6;
+/** How much of the screen the open book fills, at most, each way; and how far up from its middle the camera looks, a share of half the screen, which is room for her bubble. */
+const PAGES_FILL_HEIGHT = 0.62;
+const PAGES_FILL_WIDTH = 0.94;
+const PAGES_RAISE = 0.08;
+
 const UP = new Vector3(0, 1, 0); // flat-ok: the reading room is its own flat space at (-600, -600), off the sphere
 
 /**
@@ -378,6 +390,8 @@ export interface StoryCameraLibrary {
   readonly playerIsInside: boolean;
   readonly playerIsSeated: boolean;
   readonly storyPhase: StoryPhase;
+  /** The owl's open book, while she reads from it. */
+  readonly storyBook?: StoryBook | null;
   readonly owl: Pick<LibraryOwl, 'perched' | 'handle' | 'bubble' | 'perch' | 'bubbleOverHead'>;
   readonly children: readonly {
     readonly model: CharacterModel;
@@ -410,6 +424,10 @@ export class StoryCamera {
   private storyEnded = false;
   /** The stage the shot was last solved against — for the checks. */
   private lastStage: StoryStage | null = null;
+  /** How far in to the owl's open book the camera has gone, 0 to 1 ({@link lookAtPages}). */
+  private near = 0;
+  private readonly pagesAt = new Vector3();
+  private readonly blended = { focus: new Vector3() };
   /**
    * Her, as the director asks for her. **`riding: false`** while she sits: a
    * story cushion is a seat, not a ride (`Library`'s cushion holder: `'not a
@@ -497,7 +515,43 @@ export class StoryCamera {
     this.seated = seated;
     this.story = story;
     this.director.update(dt, SEATED, her, inside, seated && !this.storyEnded ? Infinity : 0);
-    return this.director.apply(camera);
+    return this.lookAtPages(camera, this.director.apply(camera), dt, seated);
+  }
+
+  /**
+   * **Now and then, in to the pages** (Jim, 26 December 2026: *"the camera
+   * should sometimes pan to show the pages of the book with the right page
+   * open"*): laid on top of the shot over her shoulder, which goes on holding
+   * underneath, so going back is only letting go. Where it looks from is asked
+   * again every frame, of the screen as it is, so a phone turned round in the
+   * middle of it is framed for the new way up; and her getting up takes it away
+   * as quickly as the shot itself goes home.
+   */
+  private lookAtPages(camera: IsoCamera, claim: Readonly<Vector3> | null, dt: number, seated: boolean): Readonly<Vector3> | null {
+    const book = this.library.storyBook ?? null;
+    const shown = this.director.shown;
+    if (!claim || !shown || !book) {
+      this.near = 0;
+      return claim;
+    }
+    const wanted = seated && this.director.state === 'hold' && book.wantsLook;
+    this.near = clamp01(this.near + (wanted ? dt / PAGES_EASE : -dt / (seated ? PAGES_EASE : EXHIBIT_SHOT_EASE_CANCEL)));
+    const t = smoothstep(0, 1, this.near);
+    book.close = t;
+    if (t === 0) return claim;
+    const pose = blendPose(shown, this.pagesPose(book, camera.camera.aspect), t, this.blended);
+    camera.snapShotOverride(pose.yawDegrees, pose.pitchDegrees, pose.distance);
+    camera.snapShotZoom(pose.zoom);
+    camera.snapTo(pose.focus);
+    return pose.focus;
+  }
+
+  /** Square on to the open pages, as big as the screen takes them with her bubble over them and the "Get up" chip under. */
+  private pagesPose(book: StoryBook, aspect: number): Pose {
+    const half = Math.max(STORY_BOOK_HEIGHT / 2 / PAGES_FILL_HEIGHT, STORY_BOOK_WIDTH / 2 / PAGES_FILL_WIDTH / aspect);
+    this.pagesAt.copy(book.middle);
+    this.pagesAt.y += half * PAGES_RAISE; // flat-ok: the reading room is its own flat space, off the sphere
+    return { focus: this.pagesAt, yawDegrees: book.facing, pitchDegrees: (STORY_BOOK_LEAN * 180) / Math.PI, distance: PAGES_DISTANCE, zoom: cameraViewHalfHeight(aspect) / half };
   }
 
   /** The shot of the stage from where she sits — solved over the next few frames against its stand-ins, her own among them. */
@@ -518,7 +572,8 @@ export class StoryCamera {
       breath: STILL_BREATH,
     };
     // The real owl and children, wherever they are this frame, hide nothing: the stage is solved for where they will be.
-    const cast = [...storySeats(this.library), owl.handle.root, ...children.map((child) => child.model.root)];
+    const book = this.library.storyBook;
+    const cast = [...storySeats(this.library), ...(book ? [book.drawn] : []), owl.handle.root, ...children.map((child) => child.model.root)];
     // Her body, to the solve, is her stand-in: the real one sways (`herStandIn`).
     const her = { ...this.her, group: stage.her };
     this.director.start(storyShotName(stage.her, camera.camera.aspect), subjects, cast, her, rules);

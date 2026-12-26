@@ -1688,7 +1688,7 @@ const FINE_APPROACH_SAMPLES_PER_STEP = 1;
 // ---------------------------------------------------------------- director
 
 /** One camera pose, in the terms `IsoCamera`'s shot override takes. */
-interface Pose {
+export interface Pose {
   readonly focus: Vector3;
   readonly yawDegrees: number;
   readonly pitchDegrees: number;
@@ -1721,7 +1721,7 @@ const smoothstep = (t: number): number => {
  * eye closes in (and lifts first on the way out), so the path comes down over
  * the open top of the hall rather than through a wall.
  */
-function blendPose(from: Pose, to: Pose, t: number, out: { focus: Vector3 }): Pose {
+export function blendPose(from: Pose, to: Pose, t: number, out: { focus: Vector3 }): Pose {
   const focus = out.focus.copy(from.focus).lerp(to.focus, t);
   const turn = wrapDegrees(to.yawDegrees - from.yawDegrees);
   // Coming in, the tilt flattens late; going out, it lifts early — either way
@@ -2182,6 +2182,11 @@ export class ExhibitCamera {
       if (this.held >= (this.timing?.hold ?? EXHIBIT_SHOT_HOLD) && bubbleLeft <= 0) this.beginOut(this.timing?.out ?? EXHIBIT_SHOT_EASE_OUT);
     }
     if (this.phase === 'out' && this.t >= this.duration) this.phase = 'idle';
+  }
+
+  /** The pose {@link apply} last wrote, or null when the shot is over — for a shot laid on top of this one (`storyCamera.ts`'s owl's book). */
+  get shown(): Pose | null {
+    return this.current;
   }
 
   /**

@@ -41,6 +41,9 @@ import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, OWL_ZONE_ID } from '.
 import { hasLibraryCard, LIBRARY_CARD } from './libraryCard';
 import { gameStore } from '../../state';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
+import { StoryBook } from './storyBook';
+import type { LibraryBook } from './books';
+import type { OwlBook } from './reader/owlBook';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
 import type { LibraryKidDriver } from './libraryKidDriver';
 import type { SecretLeaf } from './secretShelf';
@@ -186,6 +189,8 @@ export interface LibraryBookOpener {
   /** Opens a book at its title page; false for an id that is not a book. */
   open(bookId: string): boolean;
   isOpen(): boolean;
+  /** `book` for the owl to hold open at story time, as soon as its chunk is in ({@link StoryBook}). */
+  owlBook?(book: LibraryBook): Promise<OwlBook>;
 }
 
 /**
@@ -194,6 +199,8 @@ export interface LibraryBookOpener {
  */
 interface FurnishedRoom extends LibraryRoomContent {
   readonly storyTime: StoryTime;
+  /** The open book she reads it from (`storyBook.ts`). */
+  readonly storyBook: StoryBook;
   /** The owl's Talk zone, built once: offered only while she is at her desk (`Selection` caches her box there). */
   readonly owlZone: InteractZone;
   /** One "Read it!" zone per readable book, built once: the books never move. */
@@ -566,6 +573,7 @@ export class Library implements GameSystem {
     this.room = {
       ...content,
       storyTime,
+      storyBook: new StoryBook(this.roomRoot, content.owl, this.physics),
       owlZone: this.buildOwlZone(content),
       bookZones: content.shelfBooks.map((placed) => this.shelfBookZone(content, placed)),
       pullZone: this.secretBookZone(content),
@@ -1058,6 +1066,7 @@ export class Library implements GameSystem {
       // a story begun this frame flies this frame; then the owl (her words, her
       // shush, her life and the recommended book's glow), then the seat.
       room.storyTime.update(dt, this.inside);
+      room.storyBook.update(dt, room.storyTime, this.bookOpener);
       // In the den the owl cannot see her, so no "Shhh!" there (plan item 8);
       // story time goes on regardless — its clock counts in the room or the den.
       if (this.inside) room.owl.update(dt, context.elapsed, player, this.spaces.isChanging, this.deps.camera, this.playerInDen(player));
@@ -1426,6 +1435,12 @@ export class Library implements GameSystem {
     return true;
   }
 
+  /** The owl's open book, for story time's camera, or null when she is not reading (`storyBook.ts`). */
+  get storyBook(): StoryBook | null {
+    const book = this.room?.storyBook ?? null;
+    return book?.showing ? book : null;
+  }
+
   /**
    * The room as she leaves it: story time over, the owl back at her desk,
    * every visit starting with the leaf shut (a restore into the den opens it
@@ -1435,6 +1450,7 @@ export class Library implements GameSystem {
     const room = this.room;
     if (room) {
       room.storyTime.abort();
+      room.storyBook.putAway();
       room.owl.leave();
       room.secretShelf.closeInstantly();
       this.syncDen(room, null);

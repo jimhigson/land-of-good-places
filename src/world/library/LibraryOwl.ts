@@ -1,4 +1,4 @@
-import { Vector3, type Group } from 'three';
+import { Vector3, type Group, type Object3D } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { BUILDING_STEP_UP } from '../../core/constants';
@@ -290,6 +290,17 @@ export function owlPerch(): Readonly<RoomPoint> & { readonly facing: number } {
   return { x: at.x, y: size.seat, z: at.z, facing: LIBRARY_STORY_CHAIR.facing };
 }
 
+/** How far she bows her head to look down at the book she is reading from, radians. Less with the camera close on the pages, where a deep bow puts her glasses over them. */
+const OWL_READING_NOD = 0.3;
+
+/** The open book in her hands, as she and her bubble need it: `storyBook.ts`'s. */
+export interface OpenBookInHand {
+  /** Where her bubble hangs while the camera is close on the pages, room-local. */
+  readonly bubbleAt: Readonly<Vector3>;
+  /** How close on the pages the camera is, 0 to 1. */
+  readonly close: number;
+}
+
 /** Breathing: `body.scale` sways by this share, at this rate (radians a second). */
 export const BREATH_DEPTH = 0.02;
 const BREATH_RATE = 1.7;
@@ -579,6 +590,9 @@ export class LibraryOwl {
   private readonly breathPhase: number;
   private readonly scratch = new Vector3();
 
+  private readonly heldBook: Object3D[] = [];
+  private openBook: OpenBookInHand | null = null;
+
   private speech: Speech | null = null;
   private lastLine: string | null = null;
   /** The book she last recommended, until it is read; the glow's target. */
@@ -621,6 +635,7 @@ export class LibraryOwl {
     this.bystanders = bystanders;
 
     this.handle = createLibraryOwl();
+    this.handle.wingR.traverse((part) => part.name.includes('heldBook') && this.heldBook.push(part));
     // Measured before she is moved: her reach about her own origin, in her own frame.
     this.radius = standingReach(this.handle);
     this.top = owlTop(this.handle);
@@ -682,6 +697,21 @@ export class LibraryOwl {
   /** On the story chair (plan Step 9). */
   get perched(): boolean {
     return this.perchedFlag;
+  }
+
+  /** Which line of her script she is on (`tell`'s, from 0), or −1 when she is not in one. */
+  get scriptLine(): number {
+    return this.speech && !this.speech.interruptible ? this.speech.index : -1;
+  }
+
+  /**
+   * **Her open book, in both hands** (`storyBook.ts`), or `null` when she puts
+   * it away. She looks down at its pages, and the red one under her wing is
+   * out of sight meanwhile: it is the one she has open.
+   */
+  holdOpenBook(open: OpenBookInHand | null): void {
+    this.openBook = open;
+    for (const mesh of this.heldBook) mesh.visible = open === null;
   }
 
   /** On the wing, between her desk and the story chair. */
@@ -1027,6 +1057,8 @@ export class LibraryOwl {
     }
     head.rotation.y = damp(head.rotation.y, target, HEAD_TURN_HALF_LIFE, dt);
 
+    head.rotation.x = damp(head.rotation.x, this.openBook && this.perchedFlag ? OWL_READING_NOD * (1 - 0.8 * this.openBook.close) : 0, HEAD_TURN_HALF_LIFE, dt);
+
     // The shush wing goes up only at her desk, over the desk; on the story chair a shush is her face alone (`perchShape`).
     wingL.rotation.x = damp(wingL.rotation.x, this.shushFor > 0 && this.atDeskFlag ? SHUSH_WING_X : 0, WING_HALF_LIFE, dt);
     // On the wing they beat (`updateFlight` writes them); landed, they fold back.
@@ -1196,6 +1228,9 @@ export class LibraryOwl {
   /** The bubble's tail over the top of her head, wherever she is. */
   private anchorBubble(): void {
     const at = this.handle.root.position;
-    this.bubble.anchorAt(at.x, at.y + this.handle.height + OWL_BUBBLE_OVER_HEAD, at.z);
+    const over = this.scratch.set(at.x, at.y + this.handle.height + OWL_BUBBLE_OVER_HEAD, at.z);
+    // With the camera close on her open book, over the book: her head is out of the picture.
+    if (this.openBook) over.lerp(this.openBook.bubbleAt, this.openBook.close);
+    this.bubble.anchorAt(over.x, over.y, over.z);
   }
 }

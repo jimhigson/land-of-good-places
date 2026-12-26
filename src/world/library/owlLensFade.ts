@@ -61,6 +61,7 @@ export class OwlLensFade {
 
   /** How whole she is drawn from an eye at `eye`: 1 whole, 0 gone. */
   alphaFor(eye: Readonly<Vector3>): number {
+    if (this.owl.perched) return 1; // reading: the camera comes close to look at her book, and her face over it (`storyCamera.ts`)
     return smoothstep(OWL_FADE_GONE, OWL_FADE_FULL, this.clearance(eye));
   }
 
@@ -119,6 +120,7 @@ export interface OwlLensFadeOwl {
   readonly handle: { readonly root: Object3D };
   readonly top: number;
   readonly flightRadius: number;
+  readonly perched?: boolean;
 }
 
 /** Metres from the eye to the sphere round her at which she is wholly drawn — further than any wingtip can reach the lens from. */
