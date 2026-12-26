@@ -218,7 +218,7 @@ export class BalloonFlight {
     const k = smoothstep(0, 1, down);
     liftFromGround(this.deckX, this.deckZ, last.height + k * (this.deckHeight - last.height), pose.at);
     pose.heading = Number.NaN;
-    pose.burning = down < 0.15;
+    pose.burning = false;
     return pose;
   }
 

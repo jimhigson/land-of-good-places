@@ -1,23 +1,23 @@
 import {
   BufferGeometry,
-  ConeGeometry,
-  CylinderGeometry,
+  DataTexture,
   ExtrudeGeometry,
   Group,
   DoubleSide,
   LatheGeometry,
+  LinearFilter,
   Mesh,
+  type MeshToonMaterial,
   Path,
-  Quaternion,
   Shape,
   Vector2,
-  Vector3,
   type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../style/bridge';
-import { addOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, solid, toonMaterial } from '../style/materials';
+import { createBalloonBurner } from './balloonBurner';
 import type { AssetHandle } from '../style/asset';
 
 /**
@@ -28,8 +28,9 @@ import type { AssetHandle } from '../style/asset';
  * sides — Jim, 21 Dec 2026: *"make the sides more open, and only the woven
  * latice on the floor"* — so a light frame of four corner posts and a padded
  * top rail to lean on, with the park in the open air between them, and a
- * woven lattice floor she looks down through at the park going by; four ropes
- * up to a striped envelope; a burner with a flame that whooshes.
+ * woven lattice floor she looks down through at the park going by; a burner
+ * on four poles over her head (`balloonBurner.ts`), its flame going up into a
+ * striped envelope, which glows from inside like a lantern when it burns.
  *
  * Open, but never a way out: the basket's collider is the hull of all of it
  * (`BalloonRide`), the same box the posts and rail stand at, so nobody walks
@@ -91,15 +92,16 @@ const FLOOR_FRAME_INSET = 0.012;
 const POST_HALF = 0.09;
 const RIM_THICKNESS = 0.16;
 const GORES = 12;
-const ROPE_RADIUS = 0.035;
 
 export interface HotAirBalloonHandle extends AssetHandle {
   /** The basket and everything in it — what she stands in, and what is solid at her height. */
   readonly basket: Group;
   /** The striped envelope, solid on its own. */
   readonly envelope: Mesh;
-  /** Turns the burner's flame on or off; `elapsed` makes it flicker. */
-  setBurning(on: boolean, elapsed: number): void;
+  /** The burner's poles, cans, bottles and lines, solid on their own. */
+  readonly burnerRig: Mesh;
+  /** The burner at `heat`, 0 to 1 (at 0 its pilot flame), and how brightly the envelope shows it, 0 to 1. */
+  burn(heat: number, glow: number, elapsed: number): void;
   dispose(): void;
 }
 
@@ -125,18 +127,6 @@ function envelopeProfile(): Vector2[] {
   return points;
 }
 
-/** A stave or a rope: a cylinder from `a` to `b`. */
-function rod(a: Vector3, b: Vector3, radius: number, segments = 6): BufferGeometry {
-  const length = a.distanceTo(b);
-  const geometry = new CylinderGeometry(radius, radius, length, segments, 1);
-  // flat-ok: model-local, a cylinder's own axis turned onto the rod
-  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3().subVectors(b, a).normalize());
-  geometry.applyQuaternion(turn);
-  const middle = new Vector3().addVectors(a, b).multiplyScalar(0.5);
-  geometry.translate(middle.x, middle.y, middle.z);
-  return geometry;
-}
-
 /**
  * The parts as one geometry, `groups` keeping each part's own material slot.
  * Every part is taken unindexed first: the rounded boxes are, the cylinders
@@ -146,6 +136,21 @@ function merged(parts: readonly BufferGeometry[], groups = false): BufferGeometr
   const geometry = mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part)), groups);
   if (!geometry) throw new Error('hotAirBalloon: parts that will not merge (their attributes differ)');
   return geometry;
+}
+
+/** How the light in the envelope falls off up its cloth, throat to crown: brightest a little over the flame. */
+function lanternMap(): DataTexture {
+  const steps = 32;
+  const data = new Uint8Array(steps * 4);
+  for (let i = 0; i < steps; i += 1) {
+    const up = i / (steps - 1);
+    const lit = Math.round(255 * (0.3 + 0.7 * Math.exp(-(((up - 0.3) / 0.3) ** 2))));
+    data.set([lit, Math.round(lit * (0.9 - 0.12 * up)), Math.round(lit * (0.72 - 0.25 * up)), 255], i * 4);
+  }
+  const map = new DataTexture(data, 1, steps);
+  map.magFilter = map.minFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
 }
 
 function turned(geometry: BufferGeometry, angle: number): BufferGeometry {
@@ -228,41 +233,26 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   addOutline(frameMesh, 0.02);
   basket.add(solid(frameMesh));
 
-  // Four ropes from the rim's corners up to the envelope's throat.
-  const throatRadius = envelopeProfile()[0]!.x;
-  const ropeParts: BufferGeometry[] = [];
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const corner = new Vector3(sx * (half - POST_HALF), BALLOON_RIM_TOP - 0.02, sz * (half - POST_HALF));
-    const top = new Vector3(sx, 0, sz).normalize().multiplyScalar(throatRadius * 0.92).setY(BALLOON_THROAT_Y + 0.05);
-    ropeParts.push(rod(corner, top, ROPE_RADIUS));
-  }
-  const rope = toonMaterial(PALETTE.signBoard);
-  materials.push(rope);
-  const ropes = new Mesh(merged(ropeParts), rope);
-  ropes.name = 'hotAirBalloon:ropes';
-  root.add(decal(ropes));
-
-  // The burner, hung under the throat, and its flame.
-  const burnerMaterial = toonMaterial(PALETTE.stoneGreyMid);
-  materials.push(burnerMaterial);
-  const burner = new Mesh(new CylinderGeometry(0.32, 0.26, 0.3, 12), burnerMaterial);
-  burner.position.y = BALLOON_THROAT_Y - 0.55;
-  burner.name = 'hotAirBalloon:burner';
-  addOutline(burner, 0.016);
-  root.add(solid(burner));
-  const flameMaterial = toonMaterial(PALETTE.flowerYellow, { emissive: PALETTE.slideChute, emissiveIntensity: 1.4 });
-  materials.push(flameMaterial);
-  const flame = new Mesh(new ConeGeometry(0.2, 0.9, 10), flameMaterial);
-  flame.position.y = BALLOON_THROAT_Y - 0.4 + 0.45;
-  flame.name = 'hotAirBalloon:flame';
-  flame.visible = false;
-  root.add(decal(flame));
+  // The burner: its poles stand on the corner posts, and its lines hold the envelope.
+  const profile = envelopeProfile();
+  const burner = createBalloonBurner({
+    postOut: half - POST_HALF,
+    rimTop: BALLOON_RIM_TOP,
+    floorTop: BALLOON_FLOOR_TOP,
+    throatY: BALLOON_THROAT_Y,
+    throatRadius: profile[0]!.x,
+  });
+  root.add(burner.root);
 
   // The envelope: twelve gores in three colours, one mesh, outlined whole.
-  const profile = envelopeProfile();
   const colours = [PALETTE.slideRail, PALETTE.flowerYellow, PALETTE.buildingRoof] as const;
   // Both sides: from the basket she looks up through the open throat at the inside of it.
-  const goreMaterials = colours.map((colour) => toonMaterial(colour, { side: DoubleSide }));
+  const lantern = lanternMap();
+  const goreMaterials: MeshToonMaterial[] = colours.map((colour) => {
+    const cloth = toonMaterial(colour, { side: DoubleSide, emissive: colour, emissiveIntensity: 0 });
+    cloth.emissiveMap = lantern;
+    return cloth;
+  });
   materials.push(...goreMaterials);
   const byColour: BufferGeometry[][] = colours.map(() => []);
   const step = (2 * Math.PI) / GORES;
@@ -281,7 +271,9 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
 
   const geometries = new Set<BufferGeometry>();
   root.traverse((object) => {
-    if (object instanceof Mesh) geometries.add(object.geometry as BufferGeometry);
+    if (!(object instanceof Mesh)) return;
+    geometries.add(object.geometry as BufferGeometry);
+    if (object.parent === burner.root) materials.push(object.material as Material);
   });
 
   return {
@@ -289,15 +281,15 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
     height: BALLOON_HEIGHT,
     basket,
     envelope,
-    setBurning(on: boolean, elapsed: number): void {
-      flame.visible = on;
-      if (!on) return;
-      const flicker = 1 + 0.18 * Math.sin(elapsed * 31) + 0.1 * Math.sin(elapsed * 17.3);
-      flame.scale.set(1 / Math.sqrt(flicker), flicker, 1 / Math.sqrt(flicker));
+    burnerRig: burner.rig,
+    burn(heat, glow, elapsed): void {
+      burner.burn(heat, elapsed);
+      for (const cloth of goreMaterials) cloth.emissiveIntensity = glow;
     },
     dispose(): void {
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();
+      lantern.dispose();
     },
   };
 }

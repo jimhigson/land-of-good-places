@@ -25,6 +25,7 @@ import { altitudeAt, liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
 import { BalloonFlight, CRUISE_HEIGHT, type ObstacleTops } from './flight';
+import { BurnerFire, HEARD_WITHIN } from './BurnerFire';
 import { Chute, HER_CHUTE } from './Chute';
 import type { HerPack } from './herPack';
 import type { FallenChute, ParachuteJump, PetChuteLink } from './ParachuteJump';
@@ -132,6 +133,12 @@ export class BalloonRide implements GameSystem {
   onJumpOut: (() => void) | null = null;
 
   private readonly balloon: HotAirBalloonHandle;
+  /** The burner's flame, light and roar. */
+  private readonly fire: BurnerFire;
+  /** Is its gas on. */
+  private burning = false;
+  /** How far into the evening it is, 0 to 1: `World` says, every frame. */
+  nightFactor = 0;
   /** What a tap picks the balloon by: the basket and the envelope, each by its own box — not the air between and beside them. */
   private readonly pickParts: readonly HighlightTarget[];
   private readonly physics: Physics;
@@ -191,6 +198,7 @@ export class BalloonRide implements GameSystem {
     this.group.add(this.chute.root);
     this.balloon = createHotAirBalloon();
     this.group.add(this.balloon.root);
+    this.fire = new BurnerFire(this.balloon);
     this.pickParts = [highlightObject(this.balloon.basket), highlightObject(this.balloon.envelope)];
     this.eye.rotation.y = BALLOON_EYE_YAW;
     this.eye.position.set(BALLOON_EYE.x, BALLOON_EYE.y, BALLOON_EYE.z);
@@ -200,6 +208,7 @@ export class BalloonRide implements GameSystem {
     this.balloon.root.updateMatrixWorld(true);
     this.movers.push(physics.movingSolid(this.balloon.basket, 'hull', 'balloon basket'));
     this.movers.push(physics.movingSolid(this.balloon.envelope, 'hull', 'balloon envelope'));
+    this.movers.push(physics.movingSolid(this.balloon.burnerRig, 'hull', 'balloon burner'));
   }
 
   attachPlayer(player: Player): void {
@@ -388,6 +397,18 @@ export class BalloonRide implements GameSystem {
   }
 
   update(context: FrameContext): void {
+    this.advance(context);
+    const { x, y, z } = this.balloon.root.position;
+    const near = this.player && !this.empty && this.isRiding ? 1 : clamp01(1 - (this.player?.position.distanceTo(_tmp.set(x, y, z)) ?? Infinity) / HEARD_WITHIN);
+    this.fire.update(context.dt, context.elapsed, this.burning, this.nightFactor, near);
+  }
+
+  /** How strong the burner's light is now (`BulbLight.flame`). */
+  get flameLight(): number {
+    return this.fire.light;
+  }
+
+  private advance(context: FrameContext): void {
     const { dt, elapsed } = context;
     if (this.jump) {
       this.jump.update(context);
@@ -411,10 +432,11 @@ export class BalloonRide implements GameSystem {
     switch (this.phase) {
       case 'parked':
         // A little whoosh now and then, so it reads as ready to go.
-        this.balloon.setBurning(elapsed % 9 < 0.7, elapsed);
+        this.burning = elapsed % 9 < 0.7;
         return;
       case 'in':
-        this.balloon.setBurning(true, elapsed);
+        // Lit just before it lifts.
+        this.burning = this.boardingNow.intoEyes > 0.15;
         this.stepIn(dt);
         return;
       case 'flying':
@@ -422,7 +444,7 @@ export class BalloonRide implements GameSystem {
         if (this.wantsToJump(context)) this.jumpOut();
         return;
       case 'out':
-        this.balloon.setBurning(false, elapsed);
+        this.burning = false;
         this.stepOut(dt);
         return;
     }
@@ -461,6 +483,7 @@ export class BalloonRide implements GameSystem {
 
   /** She has gone indoors, where the park is not drawn: the canopies are gone and her own bag is back. */
   passUnseen(): void {
+    this.fire.quiet();
     for (const fallen of this.falling) this.clearChute(fallen);
     this.falling.length = 0;
   }
@@ -512,7 +535,7 @@ export class BalloonRide implements GameSystem {
     this.yaw += angleDelta(this.yaw, wanted) * Math.min(1, TURN_RATE * dt);
     const lifted = smoothstep(0, 3, this.clock) * smoothstep(0, 3, flight.seconds - this.clock);
     this.placeBalloon(pose.at, this.yaw, Math.sin(elapsed * BOB_RATE) * BOB * lifted, elapsed);
-    this.balloon.setBurning(pose.burning, elapsed);
+    this.burning = pose.burning;
     if (!this.empty) {
       this.standHerIn();
       this.rideView?.update(dt, elapsed);
@@ -684,6 +707,7 @@ export class BalloonRide implements GameSystem {
     this.rideView?.dispose();
     this.rideView = null;
     for (const mover of this.movers) this.physics.removeMover(mover);
+    this.fire.dispose();
     this.balloon.dispose();
     this.group.traverse((object) => {
       if (object instanceof Mesh && object.parent === this.group) {
