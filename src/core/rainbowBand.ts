@@ -63,6 +63,13 @@ export function lightUp(owner: string, targets: readonly HighlightTarget[], swel
   }
 }
 
+/** Whether the rainbow is round `object`, or round something it is part of. */
+export function isLit(object: Object3D): boolean {
+  if (lit.size === 0) return false;
+  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets } of lit.values()) for (const target of targets) if (target.object === at) return true;
+  return false;
+}
+
 /** Where the colours have got to, in rainbows, and how strongly they are drawn. One for everything lit. */
 export const rainbowSweep = { offset: 0, opacity: 1 };
 

@@ -14,7 +14,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { heapedBallLevels, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { heapedBallLevels, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
 import { FarHeap } from './ballPitFar';
@@ -402,7 +402,7 @@ export class BallPit {
     const lens = camera.projectionMatrix.elements;
     // Clip-space w: the depth through a lens, 1 through a flat one.
     const w = lens[11]! * (at.z + BALL_PIT_RIM_RING) + lens[15]!;
-    const px = w > 1e-6 ? (BALL_RADIUS * lens[5]! * REFERENCE_HEIGHT_PX) / 2 / w : Infinity;
+    const px = w > 1e-6 ? (BALL_RADIUS * lens[5]! * pictureShare() * REFERENCE_HEIGHT_PX) / 2 / w : Infinity;
     const share = Math.min(1, Math.max(0, (FAR_FADE_FROM_PX - px) / (FAR_FADE_FROM_PX - FAR_ALONE_BELOW_PX)));
     if (share === this.farShare) return;
     if (this.farShare === 0 && this.farStale) {

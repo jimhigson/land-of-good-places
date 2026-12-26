@@ -1,4 +1,5 @@
 import {
+  Box3,
   Color,
   Frustum,
   type BufferGeometry,
@@ -25,7 +26,8 @@ import {
   projectedShare,
   triangleCount,
 } from '../../core/instancedLod';
-import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { tooSmall } from '../../core/tooSmall';
 import { HorizonEye } from '../../world/horizon';
 
 /**
@@ -196,7 +198,7 @@ const cullMatrix = new Matrix4();
 export interface CrowdLodView {
   /** `projection × view` of the camera about to draw. */
   readonly viewProjection: Matrix4;
-  /** `projection.elements[5]` of that camera. */
+  /** `projection.elements[5]` of that camera, times `pictureShare` (`core/detail.ts`). */
   lensScale: number;
 }
 /** The one view {@link cullCrowdsFor} fills in per draw; shares {@link cullMatrix}. */
@@ -263,6 +265,10 @@ export class InstancedCrowd {
    * has hysteresis. Full until a camera says otherwise.
    */
   private readonly level: Uint8Array;
+  /** Whether each member is too small on the screen to draw (`core/tooSmall.ts`), as {@link cullTo} last found. */
+  private readonly small: Uint8Array;
+  /** Half the prototype's longest side, metres: how big a child is, before her own scale. */
+  private readonly size: number;
 
   constructor(prototype: Object3D, capacity: number, options: CrowdOptions) {
     this.capacity = capacity;
@@ -350,6 +356,11 @@ export class InstancedCrowd {
     this.keep = new Uint8Array(capacity);
     this.shadowOnly = new Int32Array(capacity);
     this.level = new Uint8Array(capacity).fill(LOD_FULL);
+    this.small = new Uint8Array(capacity);
+    const whole = new Box3();
+    for (const source of sources) if (source.visible) whole.expandByObject(source);
+    const side = whole.getSize(cullEyePosition);
+    this.size = Math.max(side.x, side.y, side.z) / 2 / Math.max(1e-6, prototype.matrixWorld.getMaxScaleOnAxis());
     LIVE_CROWDS.add(this);
     this.partCount = parts.reduce((total, part) => total + part.variants.length, 0);
   }
@@ -498,7 +509,10 @@ export class InstancedCrowd {
    * per part. Her committed box decides the clear cases; one whose box straddles
    * the frustum is decided part by part, against each part's exact sphere.
    *
-   * **Shadows are not trimmed.** A child just off the screen still throws her
+   * **A child too small on the screen to be worth drawing**
+   * (`core/tooSmall.ts`) is left out whole, and so is her shadow.
+   *
+   * **Shadows are otherwise not trimmed.** A child just off the screen still throws her
    * shadow onto it; the shadow camera is not the view camera and there is more
    * than one shadow light (the sun, the castle's key). So a casting part's
    * far-level mesh carries every member past its main-pass ones, its sphere
@@ -532,6 +546,15 @@ export class InstancedCrowd {
         const share = inside === -1 ? 0 : projectedShare(view.viewProjection, view.lensScale, c.x, c.y, c.z, cullSphere.radius);
         const pxPerMetre = (share * REFERENCE_HEIGHT_PX) / (2 * cullSphere.radius);
         this.level[m] = nextLodLevelWithFar(this.level[m]!, share, pxPerMetre, LEVEL_SLACK);
+        // Behind the eye she has no size on the screen, but her shadow may: her size as far in front.
+        const w = view.viewProjection.elements;
+        const away = Math.abs(w[3]! * c.x + w[7]! * c.y + w[11]! * c.z + w[15]!);
+        const radius = this.size * scale * this.members[m]!.root.matrixWorld.getMaxScaleOnAxis();
+        this.small[m] = tooSmall((radius * view.lensScale * REFERENCE_HEIGHT_PX) / 2 / Math.max(1e-6, away), this.small[m] === 1) ? 1 : 0;
+      }
+      if (this.small[m] === 1) {
+        this.keep[m] = 0;
+        continue;
       }
       // Wholly in or wholly out is decided by the child's own sphere; one
       // straddling the frustum asks her parts, so a child whose union sphere
@@ -543,6 +566,11 @@ export class InstancedCrowd {
       if (!part) continue;
       for (let v = 0; v < part.variants.length; v += 1) this.pack(p, v, this.keep);
     }
+  }
+
+  /** Whether a member is too small on the screen to draw, as of the last draw. She is then in no pass, and need not be posed. */
+  isTooSmall(member: CrowdMember): boolean {
+    return this.small[member.index] === 1;
   }
 
   /** Whether member `m` showed anything at her last commit. */
@@ -610,7 +638,7 @@ export class InstancedCrowd {
       if (this.committedChoice[m * partTotal + p] !== v) continue;
       const into = !keep || keep[m] ? this.drawAt(this.level[m]!, full, low, farUsed) : null;
       if (into) this.packMember(into, m, p);
-      if (castFrom && into !== castFrom) this.shadowOnly[shadowOnly++] = m;
+      if (castFrom && into !== castFrom && !(keep && this.small[m] === 1)) this.shadowOnly[shadowOnly++] = m;
     }
     full.main = full.written;
     if (low) low.main = low.written;
@@ -735,7 +763,7 @@ export function cullCrowdsFor(scene: Object3D, camera: Camera): void {
   camera.updateWorldMatrix(true, false);
   cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   cullFrustum.setFromProjectionMatrix(cullMatrix, camera.coordinateSystem, camera.reversedDepth);
-  lodView.lensScale = camera.projectionMatrix.elements[5]!;
+  lodView.lensScale = camera.projectionMatrix.elements[5]! * pictureShare();
   cullEye.set(cullEyePosition.setFromMatrixPosition(camera.matrixWorld));
   for (const crowd of LIVE_CROWDS) {
     // Not in this scene, or switched off (an interior she is not in): not drawn

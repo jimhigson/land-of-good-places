@@ -18,7 +18,9 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches, LEVEL_SLACK } from '../core/detail';
+import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
+import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
+import { isLit } from '../core/rainbowBand';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -100,12 +102,12 @@ import type { World } from './World';
  * too, on each group with its shadow: it left out nothing the light's view had
  * not, at noon or late in the day.)
  *
- * ## Specks
+ * ## Too small to draw
  *
- * A thing whose whole bound is a speck on the screen ({@link SPECK_PX}) is
- * drawn in no pass at all: the picture, the lines round things, the sun's
- * shadow ({@link ItemCull.isSpeck}). Always by its size to the eye, never by
- * whether it is in view, so what is behind her still throws its shadow.
+ * One rule for everything (`core/tooSmall.ts`), asked of a thing by its whole
+ * bound ({@link ItemCull.isTooSmall}), and of each instance of a mesh of many.
+ * Always by its size to the eye, never by whether it is in view, so what is
+ * behind her still throws its shadow.
  *
  * ## Shadows still fall from what is off the screen
  *
@@ -149,20 +151,6 @@ const FILE_BUDGET_MS = 1;
 /** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
 const REFILES_BEFORE_DEMOTION = 3;
 
-/**
- * A thing with a radius of fewer pixels than this in the reference picture
- * ({@link REFERENCE_HEIGHT_PX}: Jim's phone) is not drawn: three across. It
- * comes back once {@link LEVEL_SLACK} bigger, so nothing blinks as she walks.
- */
-export const SPECK_PX = 1.5;
-
-/**
- * The same for what shows when smaller: one pixel across. A light seen against
- * the night, and the parts of a child, who is made of nothing but small parts
- * and would go all at once.
- */
-export const SPECK_LEAST_PX = 0.5;
-
 /** Whether the URL asks for item culling (on unless `?itemCull=0`). */
 export function itemCullRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
   return new URLSearchParams(search).get('itemCull') !== '0';
@@ -185,11 +173,9 @@ export interface CullRoots {
   /**
    * Small things that change too often to file (flowers): each instance is
    * asked on its own, and only what can be seen is sent to the card
-   * ({@link LivePack}). `gone` and `whole` are radii on screen, in the
-   * reference picture's pixels: smaller than the first it is not drawn, bigger
-   * than the second it is drawn as it is, and between them it shrinks away.
+   * ({@link LivePack}).
    */
-  readonly packed: readonly { readonly name: string; readonly root: Object3D; readonly gone: number; readonly whole: number }[];
+  readonly packed: readonly { readonly name: string; readonly root: Object3D }[];
 }
 
 const NO_ROOTS: CullRoots = { sweeps: [], roamers: [], leftToThree: [], packed: [] };
@@ -393,19 +379,33 @@ class Cells {
 const RECORD = Symbol.for('lgp.itemCull');
 type Recorded = Object3D & { [RECORD]?: Drawn };
 
-/** What {@link ItemCull.isSpeck} last found of a mesh. */
-interface Speck {
-  frame: number;
-  is: boolean;
-  /** Part of a child ({@link SPECK_LEAST_PX}). */
-  readonly child: boolean;
-}
-
 /** Whether a mesh gives light of its own, by day or night. */
 function shines(material: Material): boolean {
   const m = material as Material & { isMeshBasicMaterial?: boolean; emissive?: Color; emissiveIntensity?: number };
   if (m.isMeshBasicMaterial === true || m.blending === AdditiveBlending) return true;
   return m.emissive !== undefined && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0;
+}
+
+/** The size on the screen under which a thing is not drawn: smaller for what shines. */
+function leastFor(object: Mesh): number {
+  return [object.material].flat().some(shines) ? UNSEEN_PX : TOO_SMALL_PX;
+}
+
+/** A cell's level when it is too small to draw at any. */
+const NOT_DRAWN = 255;
+
+/** The roamers that are never too small to draw: her, her pets, and the race's riders. */
+const NEVER_HIDDEN: ReadonlySet<string> = new Set(['her', 'parade', 'rail race cart']);
+
+/** What {@link ItemCull.isTooSmall} remembers of a thing. */
+interface Sized {
+  frame: number;
+  is: boolean;
+  readonly least: number;
+  readonly crowd: boolean;
+  /** The child it is part of, who is hidden whole. */
+  readonly child: Object3D | null;
+  childSmall: boolean;
 }
 
 /** Something the wrap decides for when three draws it. */
@@ -489,6 +489,8 @@ abstract class Filed implements Drawn {
   protected readonly runs: Runs[] = [];
   refiles = 0;
   dead = false;
+  /** Under what size on the screen a cell is not drawn (`core/tooSmall.ts`); 0 where a cell is a piece of a thing and not a thing. */
+  protected least = 0;
   /** Bumped each time this record's cells are rebuilt. */
   content = 0;
 
@@ -553,16 +555,23 @@ abstract class Filed implements Drawn {
     let count = runs.count;
     let runLevel = runs.level;
     const levels = this.levels();
-    if (levels && runs.cellLevel.length < cells.n) runs.cellLevel = grow(runs.cellLevel, cells.n, (k) => new Uint8Array(k));
+    const least = this.least;
+    if ((levels || least > 0) && runs.cellLevel.length < cells.n) runs.cellLevel = grow(runs.cellLevel, cells.n, (k) => new Uint8Array(k));
     for (let c = 0; c < cells.n; c += 1) {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
       if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6, view.end) === OUT) continue;
       let level = 0;
-      if (levels) {
-        level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixelsAtNearest(view, cells.box, c * 6, cells.radius[c]!)) : levels.shadow;
+      if (levels || least > 0) {
+        // To the eye, in every pass: what the picture leaves out throws no shadow either.
+        const pixels = pixelsAtNearest(cull.mainView, cells.box, c * 6, cells.radius[c]!);
+        if (least > 0 && tooSmall(pixels, runs.cellLevel[c] === NOT_DRAWN, least)) {
+          runs.cellLevel[c] = NOT_DRAWN;
+          continue;
+        }
+        if (levels) level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixels) : levels.shadow;
         runs.cellLevel[c] = level;
-        if (levels.count[level] === 0) continue;
+        if (levels?.count[level] === 0) continue;
       }
       const s = this.startAt(c, level);
       const e = s + this.countAt(c, level);
@@ -859,6 +868,7 @@ class FiledInstances extends Filed {
   constructor(mesh: InstancedMesh) {
     super(mesh);
     this.instances = mesh;
+    this.least = leastFor(mesh);
   }
 
   /** In the picture its runs are packed, so nothing out of sight need be drawn to join two of them. */
@@ -927,7 +937,8 @@ class FiledInstances extends Filed {
         box.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
       }
       if (i >= mesh.count) break;
-      if (r > biggest) biggest = r;
+      // Its size is its own; only the box makes room for where it is pushed.
+      if (r - reach > biggest) biggest = r - reach;
       if (wx - r < box[0]!) box[0] = wx - r;
       if (wy - r < box[1]!) box[1] = wy - r;
       if (wz - r < box[2]!) box[2] = wz - r;
@@ -1185,14 +1196,15 @@ class Unfiled implements Drawn {
  * the mesh when the draw is done, so a tap or a highlight still finds instance
  * `i` at `i`.
  *
- * A thing off the screen, below the horizon or too small to matter is left
- * out, and one nearly too small is drawn smaller, so nothing blinks out. For
- * things that neither cast a shadow nor take one: there is one picture.
+ * A thing off the screen, below the horizon or too small (`core/tooSmall.ts`)
+ * is left out. For things that neither cast a shadow nor take one: there is one
+ * picture.
  */
 class LivePack extends Left {
   private readonly mesh: InstancedMesh;
-  private readonly gone: number;
-  private readonly whole: number;
+  /** Which instances were too small at the last pack, for the slack. */
+  private readonly small: Uint8Array;
+  private readonly least: number;
   private readonly matrix: InstancedBufferAttribute;
   private readonly color: InstancedBufferAttribute | null;
   private count = 0;
@@ -1201,11 +1213,11 @@ class LivePack extends Left {
   private colorVersion = -1;
   private worn: { matrix: InstancedBufferAttribute; color: InstancedBufferAttribute | null; count: number } | null = null;
 
-  constructor(cls: CullClass, mesh: InstancedMesh, gone: number, whole: number) {
+  constructor(cls: CullClass, mesh: InstancedMesh) {
     super(cls);
     this.mesh = mesh;
-    this.gone = gone;
-    this.whole = whole;
+    this.small = new Uint8Array(mesh.instanceMatrix.count);
+    this.least = leastFor(mesh);
     const of = (size: number): InstancedBufferAttribute => {
       const attribute = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * size), size);
       attribute.setUsage(DynamicDrawUsage);
@@ -1265,14 +1277,12 @@ class LivePack extends Left {
       const r = radius * maxScaleOf(a, o) * meshScale;
       const depth = w[0]! * x + w[1]! * y + w[2]! * z + w[3]!;
       const pixels = depth > 1e-6 ? (r * view.lens * HALF_HEIGHT_PX) / depth : Infinity;
-      if (pixels <= this.gone) continue;
+      if ((this.small[i] = tooSmall(pixels, this.small[i] === 1, this.least) ? 1 : 0)) continue;
       let inside = true;
       for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;
-      const size = pixels >= this.whole ? 1 : (pixels - this.gone) / (this.whole - this.gone);
       const t = n * 16;
-      for (let k = 0; k < 12; k += 1) out[t + k] = a[o + k]! * size;
-      for (let k = 12; k < 16; k += 1) out[t + k] = a[o + k]!;
+      for (let k = 0; k < 16; k += 1) out[t + k] = a[o + k]!;
       if (c && outColour) for (let k = 0; k < 3; k += 1) outColour[n * 3 + k] = c[i * 3 + k]!;
       n += 1;
     }
@@ -1586,7 +1596,7 @@ export class ItemCull {
       view.eyeStamp = this.mainView.stamp;
     }
     view.w.set([pvScratch[3]!, pvScratch[7]!, pvScratch[11]!, pvScratch[15]!]);
-    view.lens = camera.projectionMatrix.elements[5]!;
+    view.lens = camera.projectionMatrix.elements[5]! * pictureShare();
     view.horizon = horizon;
     if (horizon) view.eye.set(roamerScratch.setFromMatrixPosition(camera.matrixWorld));
     view.stamp = this.stampCounter++;
@@ -1648,7 +1658,7 @@ export class ItemCull {
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
-      if (this.isSpeck(object as Mesh)) return;
+      if (this.isTooSmall(object as Mesh)) return;
       record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
     };
     // Outermost: a light that has its shadows drawn beside the scene's asks through the renderer too (`BulbLight`).
@@ -1662,24 +1672,50 @@ export class ItemCull {
     };
   }
 
-  private readonly specks = new WeakMap<Object3D, Speck>();
+  private readonly sizes = new WeakMap<Object3D, Sized>();
+  /** Every child built of parts, and the radius of the whole of her, metres. */
+  private readonly children = new WeakMap<Object3D, number>();
 
   /**
-   * Whether a thing is too small on the screen to draw ({@link SPECK_PX}): its
-   * whole bound, every instance together, once a frame, for every pass. Never
-   * one whose bound three itself does not trust (`frustumCulled` off).
+   * Whether a thing is too small on the screen to draw (`core/tooSmall.ts`):
+   * its whole bound, every instance together, once a frame, for every pass.
+   * Part of a child, it goes when she does. Never one whose bound three itself
+   * does not trust (`frustumCulled` off).
    */
-  isSpeck(object: Mesh): boolean {
-    let speck = this.specks.get(object);
-    if (speck === undefined) {
-      let child = false;
-      for (let at: Object3D | null = object; at && !child; at = at.parent) child = at.name === 'kid';
-      speck = { frame: -1, is: false, child };
-      this.specks.set(object, speck);
+  isTooSmall(object: Mesh): boolean {
+    let size = this.sizes.get(object);
+    if (size === undefined) this.sizes.set(object, (size = this.sizeOf(object)));
+    if (size.frame === this.frame) return size.is;
+    size.frame = this.frame;
+    return (size.is = this.smallNow(object, size) && !isLit(object));
+  }
+
+  private sizeOf(object: Mesh): Sized {
+    let child: Object3D | null = null;
+    let never = false;
+    for (let at: Object3D | null = object; at; at = at.parent) {
+      if (at.name === 'kid') child = at;
+      if (NEVER_HIDDEN.has(this.roamers.get(at)?.name ?? '')) never = true;
     }
-    if (speck.frame === this.frame) return speck.is;
-    speck.frame = this.frame;
-    if (!object.frustumCulled) return (speck.is = false);
+    if (child && !never && !this.children.has(child)) {
+      const box = new Box3();
+      child.traverseVisible((part) => {
+        if ((part as Mesh).isMesh) box.expandByObject(part);
+      });
+      this.children.set(child, box.isEmpty() ? Infinity : Math.max(...box.getSize(boundScratch).toArray()) / 2);
+    }
+    // The crowd leaves out its own children, each whole.
+    const crowd = object.name.startsWith('crowd:');
+    return { frame: -1, is: false, least: child || never || crowd ? UNSEEN_PX : leastFor(object), crowd, child: never ? null : child, childSmall: false };
+  }
+
+  private smallNow(object: Mesh, size: Sized): boolean {
+    if (!object.frustumCulled) return false;
+    if (size.child) {
+      const e = size.child.matrixWorld.elements;
+      size.childSmall = tooSmall(this.pixelsAcross(this.children.get(size.child)!, e[12]!, e[13]!, e[14]!), size.childSmall);
+      if (size.childSmall) return true;
+    }
     const instances = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh) : null;
     let bound: Sphere | null;
     if (instances) bound = instances.boundingSphere;
@@ -1688,20 +1724,33 @@ export class ItemCull {
       bound = object.geometry.boundingSphere;
     }
     // Nothing in it, or not measured yet: three's own question, not this one.
-    if (bound === null || !(bound.radius > 0)) return (speck.is = false);
+    if (bound === null || !(bound.radius > 0)) return false;
     const { x, y, z } = bound.center;
     const e = object.matrixWorld.elements;
+    // Many of a thing that nobody asks one by one: the biggest there is, as near as any could be.
+    if (instances && !size.crowd && !((object as Recorded)[RECORD] instanceof Filed)) {
+      if (instances.geometry.boundingSphere === null) instances.geometry.computeBoundingSphere();
+      let scale = 0;
+      for (let i = 0; i < instances.count; i += 1) scale = Math.max(scale, maxScaleOf(instances.instanceMatrix.array, i * 16));
+      const each = instances.geometry.boundingSphere!.radius * scale * maxScaleOf(e);
+      const at = levelSphere.copy(bound).applyMatrix4(object.matrixWorld);
+      const w = this.mainView.w;
+      const away = Math.abs(w[0]! * at.center.x + w[1]! * at.center.y + w[2]! * at.center.z + w[3]!) - Math.max(0, at.radius - each) * Math.hypot(w[0]!, w[1]!, w[2]!);
+      return each > 0 && away > 1e-6 && tooSmall((each * this.mainView.lens * HALF_HEIGHT_PX) / away, size.is, size.least);
+    }
+    const pixels = this.pixelsAcross(
+      bound.radius * maxScaleOf(e),
+      e[0]! * x + e[4]! * y + e[8]! * z + e[12]!,
+      e[1]! * x + e[5]! * y + e[9]! * z + e[13]!,
+      e[2]! * x + e[6]! * y + e[10]! * z + e[14]!,
+    );
+    return tooSmall(pixels, size.is, size.least);
+  }
+
+  /** How big a sphere is to the eye, in radius. Behind it, it has no size on the screen, but its shadow may: its size as far in front. */
+  private pixelsAcross(radius: number, x: number, y: number, z: number): number {
     const w = this.mainView.w;
-    const depth =
-      w[0]! * (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) +
-      w[1]! * (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) +
-      w[2]! * (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) +
-      w[3]!;
-    // Behind the eye it has no size on the screen, but its shadow may: its size as far in front.
-    const pixels = (bound.radius * maxScaleOf(e) * this.mainView.lens * HALF_HEIGHT_PX) / Math.max(1e-6, Math.abs(depth));
-    const slack = speck.is ? LEVEL_SLACK : 1;
-    const small = pixels < SPECK_PX * slack && !speck.child && ![object.material].flat().some(shines);
-    return (speck.is = small || pixels < SPECK_LEAST_PX * slack);
+    return (radius * this.mainView.lens * HALF_HEIGHT_PX) / Math.max(1e-6, Math.abs(w[0]! * x + w[1]! * y + w[2]! * z + w[3]!));
   }
 
   /** Whether a thing's shadow cannot reach the picture. One three never culls is always drawn. */
@@ -1957,7 +2006,7 @@ export class ItemCull {
         const cls = `three:${packed.name}` as const;
         const instances = node as InstancedMesh;
         if (!instances.isInstancedMesh || instances.castShadow || instances.receiveShadow) return new Left(cls);
-        const pack = new LivePack(cls, instances, packed.gone, packed.whole);
+        const pack = new LivePack(cls, instances);
         this.packs.add(pack);
         return pack;
       }
@@ -2117,7 +2166,7 @@ export class ItemCull {
     if (!this.armed) return { kind: 'whole' };
     for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
     if (record === undefined) return this.plannedAsOne(object);
-    if (this.isSpeck(object as Mesh)) return { kind: 'none' };
+    if (this.isTooSmall(object as Mesh)) return { kind: 'none' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
     if (record instanceof Unfiled) return record.seenIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
@@ -2222,7 +2271,6 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   leftToThree.push({ name: 'fountain axolotl', root: world.fountainAxolotl.root });
   // The fireworks' children cull and pack themselves, and their sparks are one draw flown in the shader.
   if (world.fireworks) leftToThree.push({ name: 'fireworks', root: world.fireworks.stage });
-  // A flower is as big as her hand: past a few pixels it is gone.
-  const packed = [{ name: 'flowers grow and move', root: world.flowers.group, gone: 2, whole: 5 }];
+  const packed = [{ name: 'flowers grow and move', root: world.flowers.group }];
   return { sweeps, roamers, leftToThree, packed };
 }

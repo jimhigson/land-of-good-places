@@ -16,7 +16,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * const ball = ballLevels(0.28);
  * const lamp = withLevels(lampAt('near'), [   // anything else
  *   { shape: lampAt('far'), below: 110 },
- *   { shape: null, below: 1 },               // too small to see: not drawn
  * ]);
  * ```
  *
@@ -26,9 +25,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * `below` is **the radius of the shape's bounding sphere in pixels** on the
  * phone the budgets are written for ({@link REFERENCE_HEIGHT_PX} tall), under
  * which that level is drawn. Never metres: the walking camera is 90 m off with
- * a narrow lens, a ride's is near with a wide one. Being a share of the
- * picture, it is the same choice on every screen and at every step of
- * `core/adaptiveResolution.ts`.
+ * a narrow lens, a ride's is near with a wide one. It is the same choice at
+ * every step of `core/adaptiveResolution.ts`, and a coarser one where the
+ * picture itself is smaller: that phone on its side ({@link pictureShare}).
  *
  * A rail, a cable, anything long: `tubeLevels(tube)`. It is near at one place
  * and far at another, so it is chosen stretch by stretch along it.
@@ -56,6 +55,24 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** The height of the picture every size here is written for, pixels: Jim's phone. */
 export const REFERENCE_HEIGHT_PX = 1748;
+/** The same phone's height as the page has it, two of the pixels above to each. */
+const REFERENCE_PAGE_HEIGHT = REFERENCE_HEIGHT_PX / 2;
+let share = 1;
+
+/**
+ * How tall the picture is beside the one every size here is written for: 0.45
+ * on that phone held sideways, as she holds it for a race, so what is drawn
+ * there is chosen by how big it really is. Never over 1: on a bigger screen
+ * nothing is drawn finer than on the phone.
+ */
+export function pictureShare(): number {
+  return share;
+}
+
+/** Told by `Engine` whenever the picture changes size; `height` is in the page's own pixels. */
+export function setPictureHeight(height: number): void {
+  share = Math.min(1, height / REFERENCE_PAGE_HEIGHT);
+}
 
 /** A thing at a cheaper level goes back to a finer one only when it is this much bigger than where it left. */
 export const LEVEL_SLACK = 1.18;
@@ -249,7 +266,7 @@ export function sphere(radius: number, shape: RoundShape): SphereGeometry {
 /**
  * **A bulb on a string of lights.** 20 triangles is enough for the bulb, but the
  * drawn line round it then reads as a pentagon: beside her it is a circle, 80,
- * and 20 once it is 10 pixels across. Under a pixel across it is not drawn.
+ * and 20 once it is 10 pixels across.
  */
 export function bulb(radius: number): BufferGeometry {
   return withLevels(
@@ -258,7 +275,6 @@ export function bulb(radius: number): BufferGeometry {
       { shape: sphere(radius, { sides: 8, rings: 4 }), below: 10 },
       { shape: sphere(radius, LUMP), below: 5 },
       { shape: new OctahedronGeometry(radius), below: 2 },
-      { shape: null, below: 0.6 },
     ],
     2,
   );

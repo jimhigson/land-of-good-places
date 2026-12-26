@@ -10,6 +10,7 @@ import {
 import { FOG_FAR, FOG_NEAR } from './constants';
 import { AdaptiveResolution, adaptiveResolutionRequested } from './adaptiveResolution';
 import { pixelRatioCap } from './device';
+import { setPictureHeight } from './detail';
 import { PALETTE } from './palette';
 import { teachBulbLight } from './bulbLightShader';
 
@@ -188,6 +189,7 @@ export class Engine {
     this.adaptiveResolution.setCap(pixelRatioCap());
     this.renderer.setPixelRatio(this.adaptiveResolution.pixelRatio);
     this.renderer.setSize(width, height, false);
+    setPictureHeight(height);
     for (const callback of this.resizeCallbacks) callback(width, height);
   };
 }
