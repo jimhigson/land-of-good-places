@@ -8,13 +8,13 @@ import {
   PlaneGeometry,
   Shape,
   ShapeGeometry,
-  SphereGeometry,
   Sprite,
   SpriteMaterial,
   Vector3,
   type Object3D,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { BALL_LEAST, sphere } from '../../core/detail';
 import { glowTexture } from '../../core/textures';
 import { ART } from '../../art/style/artPalette';
 import { decal, markShared, solid, toonMaterial } from '../../art/style/materials';
@@ -165,7 +165,7 @@ const BLURB_BUBBLE_Y = 3.1;
 
 const GLASS = glassMaterial(0.24);
 GLASS.side = DoubleSide;
-const SMALL_SPHERE = markShared(new SphereGeometry(1, 10, 8));
+const SMALL_SPHERE = markShared(sphere(1, BALL_LEAST));
 
 interface Exhibit {
   readonly id: string;

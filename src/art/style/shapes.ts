@@ -22,8 +22,9 @@ export function heartGeometry(size = 0.2, depth = 0.035): BufferGeometry {
     bevelEnabled: true,
     bevelThickness: depth * 0.9,
     bevelSize: 0.09,
-    bevelSegments: 4,
-    curveSegments: 26,
+    // 14 sides to each half while it is a badge, more for one as big as a bag.
+    bevelSegments: size > 0.3 ? 3 : 2,
+    curveSegments: size > 0.3 ? 20 : 7,
   });
   geometry.scale(size * 0.5, size * 0.5, 1);
   geometry.center();
@@ -99,11 +100,11 @@ export function starGeometry(
     bevelEnabled: true,
     bevelThickness: depth * 0.8,
     bevelSize: 0.12,
-    bevelSegments: 3,
+    bevelSegments: 2,
     // The rounded-tip curves need more subdivision than a plain straight-
     // edged star to look smooth rather than faceted; unrounded stars (every
     // existing caller) keep the original, cheaper 4.
-    curveSegments: pointRadius > 0 ? 10 : 4,
+    curveSegments: pointRadius > 0 ? 5 : 4,
   });
   geometry.scale(size * 0.5, size * 0.5, 1);
   geometry.center();

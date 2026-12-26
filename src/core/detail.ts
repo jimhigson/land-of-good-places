@@ -220,7 +220,16 @@ const CLOSE_UP_PX_PER_METRE = 136;
 /** Part of a child's head: `close` when her head fills much of the screen, `plain` at every other size. */
 export function closeUp(close: BufferGeometry, plain: BufferGeometry): BufferGeometry {
   close.computeBoundingSphere();
-  return withLevels(close, [{ shape: plain, below: CLOSE_UP_PX_PER_METRE * close.boundingSphere!.radius }]);
+  const out = withLevels(close, [{ shape: plain, below: CLOSE_UP_PX_PER_METRE * close.boundingSphere!.radius }]);
+  out.userData[CLOSE_UP] = true;
+  return out;
+}
+
+const CLOSE_UP = 'closeUp';
+
+/** Whether {@link closeUp} made it. */
+export function isCloseUp(geometry: BufferGeometry): boolean {
+  return geometry.userData[CLOSE_UP] === true;
 }
 
 /**

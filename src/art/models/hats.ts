@@ -35,7 +35,7 @@ import {
   hoodPanelSeamsGeometry,
   hoodPeakGeometry,
   hoodPeakLiningGeometry,
-  hoodShellGeometry,
+  hoodShellLevels,
   mirrorEar,
   plushEarGeometry,
   RIPIKA_HOOD,
@@ -596,7 +596,7 @@ function createCap(): AssetHandle {
   const { root, fit } = hatGroups('hat.cap');
   fit.rotation.y = CAP_JAUNT;
 
-  const shell = hoodPart(hoodShellGeometry(CHEERY_HOOD), PALETTE.markerMint);
+  const shell = hoodPart(hoodShellLevels(CHEERY_HOOD), PALETTE.markerMint);
   shell.name = 'hoodShell';
   fit.add(shell);
   addOutline(shell, 0.013);
@@ -732,7 +732,7 @@ function facedHoodShell(
   // White, because the map carries the colour — including the hood's own base
   // colour, which is the texture's background fill. The outline would otherwise
   // be tinted from white and come out grey, so it is given the real colour.
-  const mesh = solid(new Mesh(hoodShellGeometry(spec, window), toonMaterial(0xffffff, { map: texture })));
+  const mesh = solid(new Mesh(hoodShellLevels(spec, window), toonMaterial(0xffffff, { map: texture })));
   mesh.name = 'hoodShell';
   addOutline(mesh, 0.013, inkTint(colour));
   return mesh;

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { TAU } from '../style/bridge';
+import { closeUp } from '../../core/detail';
 import { FACE_FILL_INSET } from '../style/faces';
 
 /**
@@ -135,7 +136,7 @@ export const HOOD_SHELL_DEFAULTS = {
   seamR: 0.018,
   seamSharp: 1,
   segments: 48,
-  rings: 18,
+  rings: 14,
 } as const satisfies Omit<HoodShellSpec, 'hem'>;
 
 /**
@@ -264,6 +265,17 @@ export function hoodFaceUv(win: HoodFaceWindow, phi: number, y: number): [number
   return [FACE_FILL_INSET + span * u, FACE_FILL_INSET + span * v];
 }
 
+/** How far down from the button the hood's inner skin starts being drawn, as a share of its rings. */
+const INNER_FROM = 0.45;
+
+/** What a hood is cut to at every size but close up (`closeUp`, `core/detail.ts`). */
+const PLAIN = { segments: 24, rings: 9 } as const;
+
+/** {@link hoodShellGeometry}, with a cheaper cut of the same surface for when her head does not fill the screen. */
+export function hoodShellLevels(spec: HoodShellSpec, face?: HoodFaceWindow): BufferGeometry {
+  return closeUp(hoodShellGeometry(spec, face), hoodShellGeometry({ ...spec, ...PLAIN }, face));
+}
+
 /**
  * One hood's shell. Origin is the hat anchor; head units throughout.
  *
@@ -302,7 +314,6 @@ export function hoodShellGeometry(spec: HoodShellSpec, face?: HoodFaceWindow): B
     uvs.push(...hoodFaceUv(face, Math.PI, spec.semiY));
   }
   const OUTER_POLE = 0;
-  const INNER_POLE = 1;
   const FIRST = 2;
 
   for (let i = 0; i < columns; i += 1) {
@@ -350,13 +361,14 @@ export function hoodShellGeometry(spec: HoodShellSpec, face?: HoodFaceWindow): B
   for (let i = 0; i < segments; i += 1) {
     const k = face ? i + 1 : (i + 1) % segments;
     indices.push(OUTER_POLE, vertex(k, 1, false), vertex(i, 1, false));
-    indices.push(INNER_POLE, vertex(i, 1, true), vertex(k, 1, true));
     for (let j = 1; j < rings; j += 1) {
       const a = vertex(i, j, false);
       const b = vertex(i, j + 1, false);
       const c = vertex(k, j + 1, false);
       const d = vertex(k, j, false);
       indices.push(a, c, b, a, d, c);
+      // The inner skin is seen only from under the hem.
+      if (j < rings * INNER_FROM) continue;
       const e = vertex(i, j, true);
       const f = vertex(i, j + 1, true);
       const g = vertex(k, j + 1, true);
@@ -839,7 +851,7 @@ export const RIPIKA_HOOD: HoodShellSpec = {
   panels: 6,
   seamR: 0.02,
   segments: 48,
-  rings: 16,
+  rings: 13,
   hem: [
     -0.2, -0.2, -0.198, -0.196, -0.193, -0.19, -0.186, -0.18, -0.172, -0.163, -0.155, -0.149,
     -0.147,
@@ -863,7 +875,7 @@ export const TRILLA_HOOD: HoodShellSpec = {
   panels: 8,
   seamR: 0.01,
   segments: 52,
-  rings: 22,
+  rings: 16,
   hem: [
     -0.222, -0.23, -0.248, -0.276, -0.318, -0.352, -0.362, -0.33, -0.262, -0.2, -0.166, -0.146,
     -0.14,
@@ -905,7 +917,7 @@ export const CHEERY_HOOD: HoodShellSpec = {
   seamR: 0.045,
   seamSharp: 6,
   segments: 64,
-  rings: 18,
+  rings: 14,
   hem: [
     -0.205, -0.205, -0.204, -0.202, -0.2, -0.197, -0.193, -0.188, -0.182, -0.177, -0.172, -0.169,
     -0.168,

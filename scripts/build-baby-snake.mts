@@ -40,6 +40,14 @@ if (sculta.status !== 0) {
   process.exit(1);
 }
 
+// Sculta's mesh is finer than a snake this size shows: 4 mm of it is a pixel and a half at her nose.
+const simplify = spawnSync('pnpm', ['run', 'simplify:glb', glbPath, '0.004'], { cwd: repo, encoding: 'utf8' });
+process.stdout.write(simplify.stdout);
+if (simplify.status !== 0) {
+  console.error(`\n✗ simplify:glb exited ${simplify.status}: ${simplify.stderr}`);
+  process.exit(1);
+}
+
 // --- measure what was built, in the snake's own frame ------------------------
 
 const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
@@ -55,7 +63,7 @@ for (const part of parts.values()) {
 }
 const { min, max } = whole;
 console.log(`  the snake as built: x ${min.x.toFixed(3)}..${max.x.toFixed(3)}, up ${min.y.toFixed(3)}..${max.y.toFixed(3)}, ${triangles} triangles`); // flat-ok: the snake's own frame in the .glb, before it is stood anywhere
-if (triangles > 5000) failures.push(`${triangles} triangles; a baby snake may have 5000`);
+if (triangles > 2500) failures.push(`${triangles} triangles; a baby snake may have 2500`);
 if (Math.max(-min.x, max.x) > 0.16) failures.push('the coil is wider than the hiding places it sits in');
 if (min.y < -0.01 || min.y > 0.02) failures.push('the coil does not sit on the ground'); // flat-ok: the snake's own frame
 if (failures.length > 0) {
