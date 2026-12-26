@@ -38,7 +38,7 @@ import { CULLS_ITSELF } from '../cullSquares';
  *
  * - **How it moves** is a small square of the ground, {@link CELLS}² over
  *   {@link ACROSS} metres, laid edge to edge over the park. Either `flow`, a
- *   fluid stepped once a frame that curls and parts round her as she walks, or
+ *   fluid stepped thirty times a second that curls and parts round her as she walks, or
  *   `noise`, two still patterns sliding over each other.
  * - **How it is lit**: brighter on the side of each bank the sun is on, and
  *   brighter still looking towards the sun.
@@ -48,6 +48,8 @@ import { CULLS_ITSELF } from '../cullSquares';
 export type MistKind = 'flow' | 'noise';
 
 const CELLS = 128;
+/** The flow is stepped by this many seconds, however fast the screen is: every step blurs it a little, so more of them is less mist. */
+const FLOW_STEP = 1 / 30;
 const ACROSS = 96;
 /** How deep it lies, metres: a third as thick at this height as on the ground. */
 const DEEP = 1.7;
@@ -119,12 +121,12 @@ const FLOW_FRAGMENT = /* glsl */ `
 
     // She parts it, and it is carried along behind her.
     vec2 off = (fract(vUv - uHer.xy + 0.5) - 0.5) * ACROSS;
-    float near = exp(-dot(off, off) / 2.6);
-    speed += near * uHer.zw * uDt * 5.0;
+    float near = exp(-dot(off, off) / 1.5);
+    speed += near * uHer.zw * uDt * 1.1;
 
     float bank = smoothstep(0.42, 0.68, texture2D(uNoise, vUv * 2.0 + vec2(uTime * 0.0016, uTime * 0.0009)).r);
     float mist = mix(was.w, bank, clamp(uDt * 0.24, 0.0, 1.0));
-    mist *= 1.0 - clamp(near * length(uHer.zw) * uDt * 0.9, 0.0, 0.6);
+    mist *= 1.0 - clamp(near * length(uHer.zw) * uDt * 1.1, 0.0, 0.6);
     gl_FragColor = vec4(clamp(speed, -14.0, 14.0), squash, mist);
   }
 `;
@@ -331,7 +333,7 @@ export class Mist {
     (u['uShade']!.value as Color).copy(haze).multiplyScalar(0.86);
     (u['uLit']!.value as Color).copy(haze).lerp(_white, 0.35).lerp(light.color, 0.5);
     (u['uSunlight']!.value as Color).copy(light.color);
-    this.owed = Math.min(this.owed + dt, 0.05);
+    this.owed = Math.min(this.owed + dt, 3 * FLOW_STEP);
     const at = this.step.uniforms['uHer']!.value as Float32Array;
     const scale = GROUND_SPHERE_RADIUS / Math.hypot(her.x, her.y + GROUND_SPHERE_RADIUS, her.z);
     at[0] = (her.x * scale) / ACROSS;
@@ -351,11 +353,10 @@ export class Mist {
 
     if (this.kind === 'flow' && uniforms['uMist']!.value > 0.003) {
       // Its first look: a minute of it gone by, so it never starts out as plain blobs.
-      const times = this.settled ? 1 : 180;
-      const dt = this.settled ? this.owed : 1 / 30;
-      if (dt > 0) for (let i = 0; i < times; i += 1) this.flow(renderer, dt);
+      const times = this.settled ? Math.floor(this.owed / FLOW_STEP) : 180;
+      for (let i = 0; i < times; i += 1) this.flow(renderer, FLOW_STEP);
+      this.owed = this.settled ? this.owed - times * FLOW_STEP : 0;
       this.settled = true;
-      this.owed = 0;
     }
     const map = light.shadow.map?.texture;
     if (uniforms['uBeams']!.value > 0.003 && map) {
