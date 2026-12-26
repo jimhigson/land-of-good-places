@@ -279,7 +279,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
 import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
 import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
-import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH } from '../src/art/models/displayBookPlan.ts';
+import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH, DISPLAY_STAND_BOARD } from '../src/art/models/displayBookPlan.ts';
 import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
 import { Selection } from '../src/world/Selection.ts';
@@ -2554,7 +2554,7 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
         if (outsideBox(box, spot.x, spot.z) > 1e-6) bare = Math.max(bare, -depthInSolid(solid, spot));
       }
     }
-    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base - shelfTop) <= 0.02 && top < size.height && top - base > DISPLAY_BOOK_HEIGHT * 0.95 && bare <= 0.01 && solid !== undefined && painted;
+    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base + DISPLAY_STAND_BOARD - shelfTop) <= 0.02 && top < size.height && top - base > DISPLAY_BOOK_HEIGHT * 0.95 && bare <= 0.01 && solid !== undefined && painted;
     if (ok) {
       placedOk += 1;
       continue;
@@ -2562,14 +2562,14 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     say(
       false,
       `${where} should hold '${book.id}': its mesh stands ${inside < 0 ? `${(-inside).toFixed(3)} m inside` : `${inside.toFixed(3)} m OUTSIDE`} ${slot.bookcase}'s drawn box, ` +
-        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its base at ${base.toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the case's: ${size.height.toFixed(3)}); ` +
+        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its foot on its stand at ${(base + DISPLAY_STAND_BOARD).toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the case's: ${size.height.toFixed(3)}); ` +
         `${solid ? `what stands past the case is ${bare.toFixed(3)} m past its own solid` : 'it has NO solid of its own'}; painted ${painted ? 'its cover' : 'NOT its cover'}`,
     );
   }
   say(
     placedOk === BOOKS.length,
     `${placedOk} of ${BOOKS.length} readable books stand in their own slots: backed onto their case, what stands out of it inside their own solid, ` +
-      'at their slot\'s place along the shelf, the base within 0.02 m of the board, under the case\'s top, in their cover\'s paint',
+      'at their slot\'s place along the shelf, their foot on its stand within 0.02 m of the board\'s height, under the case\'s top, in their cover\'s paint',
   );
   note(`the readable books are ${DISPLAY_BOOK_WIDTH} m wide and ${DISPLAY_BOOK_HEIGHT} m tall; the furthest any stands past its case's front: ${worstOut.by.toFixed(3)} m ('${worstOut.what}')`);
   say(COVER_SHEET_STAMP === coverStamp(), `the covers' pictures were painted from the books as they are now (${String(COVER_SHEET_STAMP)}; now ${coverStamp()}) — if not, run pnpm run sculpt:display-book`);
@@ -5353,13 +5353,15 @@ console.log("\nSHELF WALK — the real child walks the older readers' shelves st
 
   // 5. A tap on a neighbour's book, standing on a stand: it selects that book, and E opens it.
   camera.camera.updateMatrixWorld(true);
+  const caseOf = (id: string): string | undefined => LIBRARY_READABLE_SLOTS[BOOKS.findIndex((book) => book.id === id)]?.bookcase;
   let tapsOk = 0;
   let taps = 0;
   for (let i = 0; i < shelf.length; i += 1) {
     for (const j of [i - 1, i + 1]) {
       const target = shelf[j];
-      if (!target) continue;
       const here = shelf[i]!;
+      // A neighbour stands in the same case: the next case's first book is out of her reach.
+      if (!target || caseOf(target.id) !== caseOf(here.id)) continue;
       child.stand(here.x, here.z, here.facing);
       // A fresh pick where she stands (a book opened and closed clears the selection, as the reader
       // does), so this measures the tap alone and never the hysteresis — that is 1-4's question.
@@ -5384,7 +5386,7 @@ console.log("\nSHELF WALK — the real child walks the older readers' shelves st
       );
     }
   }
-  say(taps === 10 && tapsOk === taps, `${tapsOk} of ${taps} taps on a neighbour's book selected that book, and E opened it`);
+  say(taps === 8 && tapsOk === taps, `${tapsOk} of ${taps} taps on a neighbour's book selected that book, and E opened it`);
 
   // 6. Midway between two stands, swaying a hand's breadth either side: the selection holds still.
   const north = shelf[1]!;

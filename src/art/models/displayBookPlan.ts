@@ -10,6 +10,8 @@
 
 /** The cover's width, across the case, metres. */
 export const DISPLAY_BOOK_WIDTH = 1.1;
+/** How far its rounded spine stands out past the cover on its left, metres. */
+export const DISPLAY_BOOK_SPINE = 0.02;
 /** The cover's height, metres. */
 export const DISPLAY_BOOK_HEIGHT = 1.35;
 /** Cover board to cover board, metres. */
