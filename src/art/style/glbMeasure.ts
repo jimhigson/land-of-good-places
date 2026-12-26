@@ -1,5 +1,6 @@
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3, type BufferAttribute, type BufferGeometry } from 'three';
 import type { GlbPart } from './glb';
+import { notToon } from './notToon';
 
 /**
  * **Measuring a kit's bare geometry**: the three questions every authored kit
@@ -120,7 +121,7 @@ export function glbTreads(part: GlbPart): GlbTread[] {
  */
 export function glbFirstHit(parts: readonly GlbPart[], origin: Vector3, direction: Vector3): number | null {
   const ray = new Raycaster(origin, direction.clone().normalize());
-  const material = new MeshBasicMaterial();
+  const material = notToon('unseen', new MeshBasicMaterial());
   let best: number | null = null;
   for (const part of parts) {
     const mesh = new Mesh(part.geometry, material);

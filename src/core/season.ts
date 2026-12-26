@@ -28,7 +28,7 @@ export function seasonAsked(search: string): Season | null {
 }
 
 /** True where a check is running the game rather than somebody playing it. */
-function underTest(): boolean {
+export function underTest(): boolean {
   const runtime = globalThis as { process?: { versions?: { node?: string } } };
   if (runtime.process?.versions?.node !== undefined) return true;
   return typeof navigator !== 'undefined' && navigator.webdriver === true;

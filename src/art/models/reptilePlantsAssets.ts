@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { BackSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { REPTILE_PLANTS_GLB_BASE64 } from '../assets/reptilePlantsGlb';
+import reptilePlantsUrl from '../assets/reptilePlants.glb?url';
 import type { GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, toonMaterial } from '../style/materials';
 import {
@@ -10,6 +11,7 @@ import {
   REPTILE_PALM_HEIGHT,
 } from '../../world/reptileHouse/layout';
 import { assertMeasured, loadReptileKit, partBox, partRadiusXZ, type PartStyle } from './reptileKit';
+import { notToon } from '../style/notToon';
 
 /**
  * **The Reptile House's plant kit** (spec ASSET GROUPS 3) — instancing units
@@ -58,7 +60,7 @@ let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function plantsKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptilePlants.glb', REPTILE_PLANTS_GLB_BASE64, STYLES);
+  kit = loadReptileKit('reptilePlants.glb', modelBytes(reptilePlantsUrl), STYLES);
   const label = 'reptilePlants.glb';
   assertMeasured(label, 'the palm trunk', partBox(kit.part('rp-palm-trunk')).maxY, REPTILE_PALM_HEIGHT);
   assertMeasured(label, 'the banyan canopy', partBox(kit.part('rp-banyan-canopy')).maxY, REPTILE_BANYAN_HEIGHT, 0.25);
@@ -155,7 +157,7 @@ export function instancedPlant(name: string, items: readonly PlantInstance[]): I
     const hull = markShared(outlineGeometry(part.geometry, style.outline));
     const outline = new InstancedMesh(
       hull,
-      new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide }),
+      notToon('ink', new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide })),
       count,
     );
     outline.name = `${name}:outline`;

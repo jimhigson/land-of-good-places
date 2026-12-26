@@ -6,7 +6,7 @@
  * a plastic toy, it belongs in this game.
  *
  * Values are plain hex numbers so they can be handed straight to three.js
- * materials (`new MeshStandardMaterial({ color: PALETTE.grass })`).
+ * materials (`toonMaterial(PALETTE.grass)`).
  */
 export const PALETTE = {
   // ground

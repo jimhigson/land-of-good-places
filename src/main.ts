@@ -1,6 +1,7 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
 import { LOG_FLUME_PART } from './world/flume/part';
+import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
@@ -744,6 +745,8 @@ interface DebugSpawnParams {
   readonly y?: number;
   /** Radians, already converted from the URL's degrees. Omitted faces the park's middle. */
   readonly facing?: number;
+  /** Fraction of a day the clock starts at. It goes on running, unlike `/view`'s. */
+  readonly timeOfDay?: number;
 }
 
 /**
@@ -768,6 +771,7 @@ interface DebugSpawnParams {
  *   along +Z, `90` along +X, and so on round. Optional; omitted turns her to
  *   look at the middle of the park, so a URL with no bearing in it still opens
  *   on something.
+ * - **`timeOfDay`** is `HH:MM`, the hour it opens at. Optional.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by
@@ -797,12 +801,14 @@ function parseDebugSpawn(search: string): DebugSpawnParams | null {
   // Assigned rather than spread, so an absent param stays *absent* — under
   // `exactOptionalPropertyTypes` an optional property may be missing but never
   // explicitly `undefined`. Same shape as `parseDebugView` above.
-  const spawn: { x: number; z: number; y?: number; facing?: number } = {
+  const spawn: { x: number; z: number; y?: number; facing?: number; timeOfDay?: number } = {
     x: point.x,
     z: point.z,
   };
   if (point.y !== undefined) spawn.y = point.y;
   if (facing !== undefined) spawn.facing = facing;
+  const timeOfDay = parseClockFraction(params.get('timeOfDay'));
+  if (timeOfDay !== undefined) spawn.timeOfDay = timeOfDay;
   return spawn;
 }
 
@@ -1051,6 +1057,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
+    WEATHER_PART.load(),
     SLIDE_STEPS_GLB.load(),
   ]);
   return module.Game;
@@ -1863,12 +1870,13 @@ async function finishLaunch(
             deepLink.spawn.z,
             deepLink.spawn.y,
             deepLink.spawn.facing,
+            deepLink.spawn.timeOfDay,
           );
         }
         break;
       case 'map':
         if (deepLink.spawn) {
-          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing);
+          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing, deepLink.spawn.timeOfDay);
         }
         // Loud, like `/bridge`: a `/map` that opens no map is a link that
         // silently shows an ordinary park.
@@ -1882,7 +1890,7 @@ async function finishLaunch(
         break;
       case 'selfie':
         if (deepLink.spawn) {
-          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing);
+          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing, deepLink.spawn.timeOfDay);
         }
         // Once the park is on screen: the camera's move to her is the start of it.
         void firstFramesWarm.then(() => {

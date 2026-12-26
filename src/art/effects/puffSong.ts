@@ -2,6 +2,7 @@ import { CanvasTexture, Color, Group, SRGBColorSpace, Sprite, SpriteMaterial } f
 import { audioContext } from '../../core/audio';
 import { ART } from '../style/artPalette';
 import { hexToCss, PALETTE, Rng } from '../style/bridge';
+import { notToon } from '../style/notToon';
 
 /**
  * Everything the singing puff needs to actually sing: a quiet WebAudio melody,
@@ -181,13 +182,13 @@ export function createPuffNotes(seed: number): PuffNotes {
   let next = 0;
 
   for (let i = 0; i < POOL_SIZE; i += 1) {
-    const material = new SpriteMaterial({
+    const material = notToon('picture', new SpriteMaterial({
       map: texture,
       color: new Color(NOTE_COLOURS[0]),
       transparent: true,
       depthWrite: false,
       toneMapped: false,
-    });
+    }));
     const sprite = new Sprite(material);
     sprite.scale.setScalar(0.001);
     sprite.visible = false;

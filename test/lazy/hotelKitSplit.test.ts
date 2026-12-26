@@ -1,11 +1,12 @@
+import { modelBytes } from '../../src/core/modelFile';
 import { describe, expect, it } from 'vitest';
-import { readGlbParts, base64ToArrayBuffer } from '../../src/art/style/glb';
-import { HOTEL_GLB_BASE64 } from '../../src/art/assets/hotelGlb';
-import { HOTEL_INSIDE_GLB_BASE64 } from '../../src/art/assets/hotelInsideGlb';
+import { readGlbParts } from '../../src/art/style/glb';
+import hotelOutsideUrl from '../../src/art/assets/hotelOutside.glb?url';
+import hotelInsideUrl from '../../src/art/assets/hotelInside.glb?url';
 import { isHotelBootPart } from '../../src/art/models/hotelKitSplit';
 
 /**
- * `pack:hotel` cuts `hotel.glb` into a boot kit and an inside kit. The two
+ * `pnpm run models` cuts `hotel.glb` into a boot kit and an inside kit. The two
  * together must be the authored file, part for part and byte for byte — a part
  * lost, duplicated or garbled by the cut would be furniture missing, doubled or
  * wrong in the hotel, and nothing else reads the cut against its source.
@@ -17,8 +18,8 @@ const fs = (await import(/* @vite-ignore */ FS)) as { readFileSync(path: string)
 
 describe('the hotel kit split', () => {
   const whole = readGlbParts(new Uint8Array(fs.readFileSync('src/art/assets/hotel.glb')).buffer);
-  const boot = readGlbParts(base64ToArrayBuffer(HOTEL_GLB_BASE64));
-  const inside = readGlbParts(base64ToArrayBuffer(HOTEL_INSIDE_GLB_BASE64));
+  const boot = readGlbParts(modelBytes(hotelOutsideUrl));
+  const inside = readGlbParts(modelBytes(hotelInsideUrl));
 
   it('puts every authored part in exactly one kit, the one hotelKitSplit names', () => {
     expect(whole.size).toBeGreaterThan(80);

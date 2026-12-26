@@ -1,94 +1,67 @@
-import {
-  Color,
-  Euler,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  Quaternion,
-  Vector3,
-} from 'three';
-import { CAMERA_PITCH_DEGREES } from '../core/constants';
-import { PALETTE } from '../core/palette';
+import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, Matrix4, Sphere, Vector3 } from 'three';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
-import { glowTexture } from '../core/textures';
-import { placeOnSphere, terrainHeight } from './terrain';
-import { ANCHORS } from './anchors';
-import { PARK_EXTENT_SCALE } from './parkSize';
+import { PALETTE } from '../core/palette';
+import type { TiledInstances } from '../core/tiledInstances';
 import type { FrameContext, GameSystem } from '../core/types';
+import { BulbGlow } from './bulbGlow';
+import { distanceToPath, pathCentreline } from './pathGraph';
+import type { Scenery } from './Scenery';
+import { upAt } from './terrain';
 
 /**
- * Fireflies: a few small swarms drifting over the lawn after dark.
+ * Fireflies: a few going round the bushes after dark. Jim, 26 Dec 2026: *"put a
+ * small number of fireflies in the game, flying around the bushes at night"*.
  *
- * The family asked for "fireflies flying around at night", and the brief that
- * came with it was *charming, not swarm-like or creepy*. Three things do that
- * work, and they are the only things that matter here:
+ * - **Each knot has a bush**, one that is drawn, by a path, where she will see
+ *   it. They go round it and just over it, outside its leaves.
+ * - **They never go out.** Each breathes between {@link DIM} and full. Real ones
+ *   do blink off, and it looks unsettling: something moving in the dark.
+ * - **They are gone by morning**, and light nothing: a spark, not a lantern.
  *
- * - **Clusters, not a cloud.** {@link SWARM_COUNT} loose knots of
- *   {@link PER_SWARM} each, rather than the same number of flies spread evenly
- *   across the park. A handful of them dancing together over one bush is a
- *   lovely thing to walk up to; the same flies scattered over a hundred metres
- *   is a screen of noise.
- * - **They never go out.** Each one breathes between {@link DIM} and full
- *   rather than blinking off. Real fireflies do blink off, and it looks
- *   unsettling — the eye reads the gaps as something moving in the dark.
- * - **They are gone by morning.** Brightness scales with `nightFactor` and the
- *   whole group is switched off in daylight, so there is never a translucent
- *   grey speck hanging over the grass at noon.
- *
- * ## Cost
- *
- * One `InstancedMesh`, one draw call, no lights, and **nothing allocated after
- * construction**. Every fly's flight path is a closed-form function of
- * `elapsed` — three sines with mutually incommensurate frequencies, so the
- * path wanders quasi-periodically and never visibly repeats — which means
- * there is no per-fly state to keep and no per-frame object to make. `update`
- * composes into one reused `Matrix4` and writes floats into instance buffers
- * that already exist. This is deliberate: GC pauses are a live complaint from
- * the family (see ARCHITECTURE-REVIEW), and a drifting particle system is
- * exactly the kind of thing that lands on that list.
+ * One draw call, the strings' flare in small (`bulbGlow.ts`), and nothing
+ * allocated once built: where a fly is, is a sum of sines of `elapsed`.
  */
 
-/** Loose knots of fireflies. */
-const SWARM_COUNT = 12;
-/** Flies in each knot. */
-const PER_SWARM = 7;
-/** How far a knot's members are scattered from its centre, in metres. */
-const SWARM_SPREAD = 2.4;
+/** Bushes with fireflies, at most, and how many go round each. */
+const KNOTS = 16;
+const PER_KNOT = 5;
+/** Metres between two such bushes, so that they are met one at a time. */
+const APART = 12;
+/** How far from the paving a bush may be. */
+const BY_A_PATH = 6;
+/** The stretch of path a bush is for: how near it she passes when she sees its flies. */
+const SEEN_FROM = 14;
 
-/** Fireflies live in this ring of lawn — outside the plaza, inside the park. */
-const MIN_RADIUS = 13;
-const MAX_RADIUS = 40.32 * PARK_EXTENT_SCALE;
-/** Clear of every reserved ride plot by this much, so none hovers inside a ride. */
-const ANCHOR_MARGIN = 2;
+/** Metres clear of the leaves: the least, and how much further some go. */
+const CLEAR = 0.25;
+const FURTHER = 0.3;
+/** How far up the ball round the bush they go, in radians: over its top half, where a camera looking down never loses one behind it. */
+const RISE = 0.92;
+const RISE_SWING = 0.27;
+/** Metres a second. */
+const SPEED = 0.6;
+const DIM = 0.5;
+/** Metres above a fly's highest that a bulb must hang: the strings' own flares would hide them. */
+const UNDER_BULBS = 0.8;
+/** Within this of a bulb a knot is mostly green: gold flies among gold bulbs are lost. */
+const BY_THE_STRINGS = 6;
 
-/**
- * Height band above the ground a knot's centre sits in.
- *
- * The floor is not arbitrary: a fly's home is scattered ±0.35 m inside its
- * knot and then drifts a further ±{@link DRIFT_VERTICAL}, so the lowest a fly
- * can ever get is `MIN_HEIGHT − 0.9`. Anything under about 1.3 here and one
- * of them eventually sinks through the lawn.
- */
-const MIN_HEIGHT = 1.4;
-const MAX_HEIGHT = 2.8;
-
-/** How far a fly drifts from its home point, per axis. */
-const DRIFT_HORIZONTAL = 1.5;
-const DRIFT_VERTICAL = 0.55;
-
-/** The dimmest a fly ever gets — it breathes, it does not blink out. See above. */
-const DIM = 0.32;
-
-/** Width of a fly's glow, in metres. Small: it is a spark, not a lantern. */
-const SIZE = 0.3;
-
-/** Warm gold with the occasional green one, both straight out of the palette. */
-const FLY_COLOURS = [PALETTE.fairyWarm, PALETTE.fairyWarm, PALETTE.fairyMint];
-
-/** Stride of {@link Fireflies.flight}: home xyz, three drift frequencies, three phases, blink rate. */
-const STRIDE = 10;
+interface Fly {
+  /** The middle of its bush. */
+  readonly at: Vector3;
+  /** Two directions across the bush, and the ground's own up there. */
+  readonly across: Vector3;
+  readonly along: Vector3;
+  readonly up: Vector3;
+  /** Its distance from the middle, always outside the leaves. */
+  readonly orbit: number;
+  /** Radians a second; half go the other way. */
+  readonly turn: number;
+  readonly phase: number;
+  readonly breath: number;
+  readonly stagger: number;
+  readonly colour: Color;
+}
 
 export class Fireflies implements GameSystem {
   readonly name = 'fireflies';
@@ -97,204 +70,131 @@ export class Fireflies implements GameSystem {
   /** 0 = off (daytime), 1 = fully out. Set by World from DayNight. */
   nightFactor = 0;
 
-  /** How many fireflies there are. Fixed at construction; see the class doc. */
-  readonly count: number;
+  private readonly flies: Fly[] = [];
+  private readonly places: InstancedBufferAttribute;
+  private readonly colours: InstancedBufferAttribute;
+  private readonly glow: BulbGlow;
 
-  private readonly mesh: InstancedMesh;
-  private readonly material: MeshBasicMaterial;
-  /** Flight parameters, {@link STRIDE} floats per fly. Read-only after construction. */
-  private readonly flight: Float32Array;
-  /** Each fly's unlit colour, three floats per fly, in the instance buffer's colour space. */
-  private readonly base: Float32Array;
-
-  private readonly matrix = new Matrix4();
-  private readonly position = new Vector3();
-  private readonly facing = new Quaternion();
-  private readonly facingEuler = new Euler(0, 0, 0, 'YXZ');
-  private readonly size = new Vector3(1, 1, 1);
-
-  constructor() {
+  constructor(scenery: Scenery, strings: readonly TiledInstances[]) {
     this.group.name = 'fireflies';
     const rng = new Rng(0xf1efa1);
 
-    const homes: number[] = [];
-    // A fly's home is authored as "so many metres above the ground at its own
-    // (x, z)", and {@link placeOnSphere} is what re-measures that along the
-    // local up, so a swarm out at `MAX_RADIUS` hangs over the lawn rather than
-    // over where the lawn would have been if the park were flat.
-    //
-    // **The drift stays in world axes on purpose.** A firefly is not a rigid
-    // thing bolted to a post: its wander is a ±1.5 m box round the home point,
-    // and leaning that box by six degrees would move nothing a child could
-    // see while costing three trigonometric calls per fly per frame, in the
-    // one system in this file's docs that allocates nothing after construction.
-    const flatHome = new Vector3();
-    const leanedHome = new Vector3();
-    const homeLean = new Quaternion();
-    for (let swarm = 0; swarm < SWARM_COUNT; swarm += 1) {
-      const centre = pickSwarmCentre(rng);
-      if (!centre) continue;
-      const [cx, cz] = centre;
-      const height = rng.range(MIN_HEIGHT, MAX_HEIGHT);
-      for (let i = 0; i < PER_SWARM; i += 1) {
-        const angle = rng.range(0, TAU);
-        const spread = Math.sqrt(rng.unit()) * SWARM_SPREAD;
-        const x = cx + Math.cos(angle) * spread;
-        const z = cz + Math.sin(angle) * spread;
-        flatHome.set(x, terrainHeight(x, z) + height + rng.range(-0.35, 0.35), z);
-        placeOnSphere(flatHome, 0, leanedHome, homeLean);
-        homes.push(leanedHome.x, leanedHome.y, leanedHome.z);
+    for (const { center: at, radius, byStrings } of bushesByPaths(scenery, strings)) {
+      const breath = rng.range(1.3, 1.9);
+      const greens = byStrings ? 3 : 1;
+      const up = upAt(at.x, at.y, at.z);
+      const across = new Vector3(1, 0, 0).addScaledVector(up, -up.x).normalize();
+      const along = new Vector3().crossVectors(up, across);
+      for (let i = 0; i < PER_KNOT; i += 1) {
+        const orbit = radius + CLEAR + rng.range(0, FURTHER);
+        this.flies.push({
+          at, across, along, up, orbit,
+          turn: ((i % 2 === 0 ? 1 : -1) * SPEED * rng.range(0.7, 1.2)) / (orbit * Math.cos(RISE)),
+          phase: ((i + rng.range(0, 0.6)) / PER_KNOT) * TAU,
+          // One pace for the whole knot, each a fifth of a breath after the last: they never dim together.
+          breath,
+          stagger: ((i * 2) / PER_KNOT) * TAU,
+          colour: new Color(i < greens ? PALETTE.fairyMint : PALETTE.fairyWarm),
+        });
       }
     }
 
-    this.count = homes.length / 3;
-    this.flight = new Float32Array(this.count * STRIDE);
-    this.base = new Float32Array(this.count * 3);
-
-    const colour = new Color();
-    for (let i = 0; i < this.count; i += 1) {
-      const f = i * STRIDE;
-      this.flight[f] = homes[i * 3] as number;
-      this.flight[f + 1] = homes[i * 3 + 1] as number;
-      this.flight[f + 2] = homes[i * 3 + 2] as number;
-      // Three frequencies that share no simple ratio, so x, y and z come back
-      // into phase with each other only after a very long time — the fly never
-      // visibly retraces a loop.
-      this.flight[f + 3] = rng.range(0.26, 0.42);
-      this.flight[f + 4] = rng.range(0.55, 0.78);
-      this.flight[f + 5] = rng.range(0.31, 0.49);
-      this.flight[f + 6] = rng.range(0, TAU);
-      this.flight[f + 7] = rng.range(0, TAU);
-      this.flight[f + 8] = rng.range(0, TAU);
-      this.flight[f + 9] = rng.range(1.1, 2.0);
-
-      colour.setHex(rng.pick(FLY_COLOURS));
-      this.base[i * 3] = colour.r;
-      this.base[i * 3 + 1] = colour.g;
-      this.base[i * 3 + 2] = colour.b;
-    }
-
-    // A soft white blob; the per-instance colour does all the tinting, so the
-    // texture cache holds one glow for every firefly in the park.
-    //
-    // Normal blending, not additive: ART_DIRECTION is explicit that an effect
-    // in this park is pigment. Additive sparks would blow out to flat white
-    // the moment one drifted over a pale sand path at dusk, which is exactly
-    // the bug the rainbow hop ring was written to avoid.
-    this.material = new MeshBasicMaterial({
-      map: glowTexture(0xffffff),
-      transparent: true,
-      depthWrite: false,
-      opacity: 0,
-    });
-
-    this.mesh = new InstancedMesh(
-      new PlaneGeometry(SIZE, SIZE),
-      this.material,
-      Math.max(1, this.count),
-    );
-    this.mesh.name = 'firefly-sparks';
-    this.mesh.count = this.count;
-    this.mesh.castShadow = false;
-    this.mesh.receiveShadow = false;
-    this.mesh.renderOrder = 2;
-    // The flies move every frame anyway, so there is nothing to gain from a
-    // bounding sphere that would have to be recomputed to stay true.
-    this.mesh.frustumCulled = false;
-
-    for (let i = 0; i < this.count; i += 1) {
-      this.mesh.setColorAt(i, colour.setRGB(
-        this.base[i * 3] as number,
-        this.base[i * 3 + 1] as number,
-        this.base[i * 3 + 2] as number,
-      ));
-    }
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.group.add(this.mesh);
+    const count = this.flies.length;
+    this.places = new InstancedBufferAttribute(new Float32Array(count * 16), 16);
+    this.colours = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    this.places.setUsage(DynamicDrawUsage);
+    this.colours.setUsage(DynamicDrawUsage);
+    // Upright and full size: only where it is changes.
+    for (let i = 0; i < count; i += 1) for (const d of [0, 5, 10, 15]) this.places.array[i * 16 + d] = 1;
+    this.fly(0);
+    this.glow = new BulbGlow('firefly-sparks', { instanceMatrix: this.places, instanceColor: this.colours, count }, { reach: 0.85, middle: 0.13, front: 0, up: 0, strength: 1 });
+    // All over the park: some are always in view.
+    this.glow.mesh.frustumCulled = false;
+    this.group.add(this.glow.mesh);
     this.group.visible = false;
   }
 
-  update({ elapsed, cameraForward }: FrameContext): void {
+  update({ elapsed }: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-    this.group.visible = lit > 0.02;
+    this.group.visible = lit > 0.02 && this.flies.length > 0;
     if (!this.group.visible) return;
+    this.glow.update(lit);
+    this.fly(elapsed);
+    this.places.needsUpdate = true;
+    this.colours.needsUpdate = true;
+  }
 
-    // Material opacity carries the night fade; per-instance colour carries the
-    // individual breathing. `InstancedMesh` has no per-instance opacity, so the
-    // two have to be split like this.
-    this.material.opacity = lit;
-
-    // Every spark faces the camera. One quaternion for the lot: the camera has
-    // exactly one pitch, forever (ARCHITECTURE.md), and only its yaw ever
-    // changes, so turning the ground-plane `cameraForward` into a facing is a
-    // single `atan2` per frame rather than per fly.
-    this.facingEuler.set(-CAMERA_PITCH, Math.atan2(-cameraForward.x, -cameraForward.z), 0);
-    this.facing.setFromEuler(this.facingEuler);
-
-    const instanceColor = this.mesh.instanceColor;
-    const colours = instanceColor ? (instanceColor.array as Float32Array) : null;
-
-    for (let i = 0; i < this.count; i += 1) {
-      const f = i * STRIDE;
-      const driftX = Math.sin(elapsed * (this.flight[f + 3] as number) + (this.flight[f + 6] as number));
-      const driftY = Math.sin(elapsed * (this.flight[f + 4] as number) + (this.flight[f + 7] as number));
-      const driftZ = Math.sin(elapsed * (this.flight[f + 5] as number) + (this.flight[f + 8] as number));
-
-      this.position.set(
-        (this.flight[f] as number) + driftX * DRIFT_HORIZONTAL,
-        (this.flight[f + 1] as number) + driftY * DRIFT_VERTICAL,
-        (this.flight[f + 2] as number) + driftZ * DRIFT_HORIZONTAL,
-      );
-      this.matrix.compose(this.position, this.facing, this.size);
-      this.mesh.setMatrixAt(i, this.matrix);
-
-      if (colours) {
-        // A slow breathe, never all the way out — see the class doc.
-        const pulse = 0.5 + 0.5 * Math.sin(elapsed * (this.flight[f + 9] as number) + (this.flight[f + 6] as number));
-        const brightness = DIM + (1 - DIM) * pulse * pulse;
-        const c = i * 3;
-        colours[c] = (this.base[c] as number) * brightness;
-        colours[c + 1] = (this.base[c + 1] as number) * brightness;
-        colours[c + 2] = (this.base[c + 2] as number) * brightness;
-      }
+  private fly(elapsed: number): void {
+    const places = this.places.array;
+    const colours = this.colours.array;
+    for (let i = 0; i < this.flies.length; i += 1) {
+      const { at, across, along, up, orbit, turn, phase, breath, stagger, colour } = this.flies[i]!;
+      const round = phase + turn * elapsed;
+      const rise = RISE + RISE_SWING * Math.sin(elapsed * 0.53 * breath + phase * 3);
+      const a = Math.cos(round) * Math.cos(rise) * orbit;
+      const b = Math.sin(round) * Math.cos(rise) * orbit;
+      const c = Math.sin(rise) * orbit;
+      places[i * 16 + 12] = at.x + across.x * a + along.x * b + up.x * c;
+      places[i * 16 + 13] = at.y + across.y * a + along.y * b + up.y * c;
+      places[i * 16 + 14] = at.z + across.z * a + along.z * b + up.z * c;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * breath + stagger);
+      const bright = DIM + (1 - DIM) * pulse * pulse;
+      colours[i * 3] = colour.r * bright;
+      colours[i * 3 + 1] = colour.g * bright;
+      colours[i * 3 + 2] = colour.b * bright;
     }
-
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (instanceColor) instanceColor.needsUpdate = true;
   }
 
   dispose(): void {
-    this.material.dispose();
-    this.mesh.geometry.dispose();
+    this.glow.dispose();
   }
 }
 
-const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
+interface Home {
+  readonly center: Vector3;
+  readonly radius: number;
+  readonly byStrings: boolean;
+}
 
 /**
- * Somewhere on the lawn to hang a swarm.
- *
- * Fireflies are not bothered by paving — one drifting over a path is a nice
- * thing to walk under — but a knot of them hovering *inside* the ferris wheel
- * is not, so the reserved plots are the one thing avoided. Gives up after a
- * few tries rather than looping forever; one swarm fewer is not worth a
- * pathological seed.
+ * The bushes that between them are passed from the most of the paths: each in
+ * turn is the one seen from the longest stretch that none before it is. None
+ * whose flies would go through the leaves of another bush or a tree, or up among
+ * the bulbs of a string.
  */
-function pickSwarmCentre(rng: Rng): readonly [number, number] | null {
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const angle = rng.range(0, TAU);
-    const distance = Math.sqrt(rng.range((MIN_RADIUS / MAX_RADIUS) ** 2, 1)) * MAX_RADIUS;
-    const x = Math.cos(angle) * distance;
-    const z = Math.sin(angle) * distance;
-    let clear = true;
-    for (const anchor of ANCHORS) {
-      const [ax, az] = anchor.position;
-      if (Math.hypot(x - ax, z - az) < anchor.boundingRadius + ANCHOR_MARGIN) {
-        clear = false;
-        break;
-      }
+function bushesByPaths(scenery: Scenery, strings: readonly TiledInstances[]): Home[] {
+  const leaves = scenery.bushes.map((_, i) => scenery.bushBounds(i, new Sphere()));
+  const bushes = [...leaves];
+  for (const { footX, footZ, centreY, radius } of scenery.foliageOccluders) leaves.push(new Sphere(new Vector3(footX, centreY, footZ), radius));
+  const bulbs = strings.flatMap((string) => Array.from({ length: string.count }, (_, i) => new Vector3().setFromMatrixPosition(string.getMatrixAt(i, new Matrix4()))));
+
+  const flown = new Sphere();
+  const homes = bushes.filter((bush) => {
+    if (distanceToPath(bush.center.x, bush.center.z) > BY_A_PATH) return false;
+    // The ball that holds everywhere they go: a cap over the bush.
+    const orbit = bush.radius + CLEAR + FURTHER;
+    const low = RISE - RISE_SWING;
+    upAt(bush.center.x, bush.center.y, bush.center.z, flown.center).multiplyScalar(orbit * Math.sin(low)).add(bush.center);
+    flown.radius = orbit * Math.cos(low);
+    return !leaves.some((other) => other !== bush && other.intersectsSphere(flown) && other.center.distanceTo(bush.center) > 0.01)
+      && !bulbs.some((bulb) => bulb.distanceTo(flown.center) < flown.radius + UNDER_BULBS);
+  });
+
+  const paths = pathCentreline().map((at) => ({ at, seen: false }));
+  const chosen: Home[] = [];
+  while (chosen.length < KNOTS) {
+    let best: Sphere | undefined;
+    let most = 0;
+    for (const home of homes) {
+      if (chosen.some(({ center }) => center.distanceTo(home.center) < APART)) continue;
+      let gained = 0;
+      for (const { at, seen } of paths) if (!seen && Math.hypot(at.x - home.center.x, at.z - home.center.z) < SEEN_FROM) gained += 1;
+      if (gained > most) { most = gained; best = home; }
     }
-    if (clear) return [x, z];
+    if (!best) break;
+    const { center, radius } = best;
+    for (const path of paths) path.seen ||= Math.hypot(path.at.x - center.x, path.at.z - center.z) < SEEN_FROM;
+    chosen.push({ center, radius, byStrings: bulbs.some((bulb) => bulb.distanceTo(center) < BY_THE_STRINGS) });
   }
-  return null;
+  return chosen;
 }

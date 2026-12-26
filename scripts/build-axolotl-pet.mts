@@ -8,7 +8,7 @@
  *
  * The pattern is `build-santa-hat.mts`: write the constants from the game's own
  * palette, run the pinned Sculta, measure the `.glb` it wrote, and only then
- * pack it into `src/art/assets/axolotlPetGlb.ts`.
+ * pack it into `src/art/assets/axolotlPet.glb`.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,8 +16,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Box3, type BufferAttribute } from 'three';
 import { PALETTE } from '../src/core/palette.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { readGlbParts } from '../src/art/style/glb.ts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this project uses. */
 const SCULTA = 'sculta-3d@0.4.7';
@@ -28,7 +28,6 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const constantsPath = resolve(repo, 'art/sculta/axolotl_pet_constants.sculta');
 const scriptPath = resolve(repo, 'art/sculta/axolotl_pet.sculta');
 const glbPath = resolve(repo, 'src/art/assets/axolotlPet.glb');
-const modulePath = resolve(repo, 'src/art/assets/axolotlPetGlb.ts');
 
 const renderAt = process.argv.indexOf('--render');
 const renderPath = renderAt >= 0 ? process.argv[renderAt + 1] : undefined;
@@ -62,7 +61,7 @@ if (sculta.status !== 0) {
 
 // --- measure what was built, in the axolotl's own frame -----------------------
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const names = [...parts.keys()].sort().join();
 if (names !== PARTS.join()) failures.push(`the .glb holds [${names}], the game asks for [${PARTS.join()}]`);
@@ -86,17 +85,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-packGlbAsset({
-  glbPath,
-  modulePath,
-  constantName: 'AXOLOTL_PET_GLB_Z85',
-  label: 'build-axolotl-pet',
-  budgetBytes: 150 * 1024,
-  encoding: 'z85',
-  docLines: [
-    'The pet axolotl, as authored geometry: body and tail, tummy, fin, a leg, head, gills.',
-    '',
-    '**Generated — do not edit.** `scripts/build-axolotl-pet.mts` rebuilds it from',
-    '`axolotlPet.glb`, which it writes with Sculta from `art/sculta/axolotl_pet.sculta`.',
-  ],
-});
+holdToBudget(glbPath);

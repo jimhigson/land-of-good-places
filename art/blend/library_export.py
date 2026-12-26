@@ -51,7 +51,7 @@ def export() -> None:
         export_lights=False,
         # On, for exactly one thing: the faced heads' measured face figures
         # (`face_eyes_uv`, `face_window_m`, the owl's `face_rim_uv`) ride out
-        # as node extras, and `pack:library` copies them into `LIBRARY_FACES`,
+        # as node extras, and `pnpm run models` copies them into `LIBRARY_FACES`,
         # so nobody types them. `main` asserts no other custom property is in
         # the scene to ride along with them.
         export_extras=True,

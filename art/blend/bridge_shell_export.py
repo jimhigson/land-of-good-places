@@ -5,7 +5,7 @@
 
 Reads ``art/blend/bridge_shell/bridge.blend`` (built by
 ``bridge_shell_build.py``) and writes ``src/art/assets/bridgeShell.glb``, the
-file the game packs (``pnpm run pack:bridge-shell``) and bends onto every
+file the game packs (``pnpm run models``) and bends onto every
 crossing: one mesh, ``bridge``, its stone material with the grain albedo and
 normal map (the game reads both images out of this file), per-stone tone in
 ``COLOR_0``, and the ``skeletonSha256`` and ``geometrySha256`` in its node's

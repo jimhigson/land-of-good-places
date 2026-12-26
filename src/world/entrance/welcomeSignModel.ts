@@ -4,7 +4,7 @@ import type * as WelcomeSignModule from '../../art/models/welcomeSign';
 /**
  * **The welcome sign's model is a chunk of its own**, fetched with the game
  * rather than carried in the boot set (`check:boot-chunk`'s budget: its `.glb`
- * is 173 KB of base64, and the boot set was 373 KB over once the spooky house
+ * is 173 KB as it was packed then, and the boot set was 373 KB over once the spooky house
  * and the Rail Race station came in).
  *
  * The entrance builds it, and measures its footprint to place it, in

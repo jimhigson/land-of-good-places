@@ -5,7 +5,7 @@
 
 ``glasses_build.py`` writes ``art/blend/glasses.blend``; this reads it back
 and writes ``src/art/assets/glasses.glb``, quantized (``glb_quantize.py``),
-which ``pnpm run pack:glasses`` turns into the module the game fetches.
+which ``pnpm run models`` holds to its budget.
 ``pnpm run blend:glasses`` runs every step. The build is slow and assertive,
 the export fast and dumb — the pets' split.
 

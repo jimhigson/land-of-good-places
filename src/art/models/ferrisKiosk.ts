@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
-import { FERRIS_KIOSK_GLB_BASE64 } from '../assets/ferrisKioskGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import ferrisKioskUrl from '../assets/ferrisKiosk.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { visibleBounds } from '../style/measure';
 import {
@@ -19,7 +20,7 @@ import { FERRIS_KIOSK_STYLES } from './ferrisKioskStyles';
  * Origin at the middle of its foot, window facing `+Z`. The caller stands it
  * against the wheel's deck (`minigames/ferrisWheel/kioskProp.ts`).
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(FERRIS_KIOSK_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisKioskUrl));
 
 function part(name: string): GlbPart {
   const found = parts.get(name);

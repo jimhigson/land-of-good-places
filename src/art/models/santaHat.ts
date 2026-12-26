@@ -1,8 +1,10 @@
+import { modelBytes } from '../../core/modelFile';
 import { BackSide, Group, Mesh, MeshBasicMaterial, type BufferGeometry, type MeshToonMaterial } from 'three';
-import { SANTA_HAT_GLB_Z85 } from '../assets/santaHatGlb';
+import santaHatUrl from '../assets/santaHat.glb?url';
 import { ART } from '../style/artPalette';
-import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
+import { readGlbParts } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
+import { notToon } from '../style/notToon';
 
 /**
  * **The Santa hat**, modelled in Sculta (`art/sculta/santa_hat.sculta`, built
@@ -16,7 +18,7 @@ import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../st
  *
  * It asks `kid.ts` for nothing, because `kid.ts` builds one.
  */
-const parts = readGlbParts(z85ToArrayBuffer(SANTA_HAT_GLB_Z85));
+const parts = readGlbParts(modelBytes(santaHatUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 /** The ink line round the felt, on a head one unit wide. */
@@ -46,7 +48,7 @@ export function createSantaHat(headWidth: number): Group {
   const cloth = piece('felt', felt);
   // `addOutline`'s line, made once: there is a hat on nearly everybody.
   hull ??= markShared(outlineGeometry(cloth.geometry, INK));
-  ink ??= markShared(new MeshBasicMaterial({ color: inkTint(ART.jumperRedDark), side: BackSide }));
+  ink ??= markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(ART.jumperRedDark), side: BackSide })));
   const line = new Mesh(hull, ink);
   line.castShadow = false;
   line.receiveShadow = false;

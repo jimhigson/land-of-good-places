@@ -276,8 +276,10 @@ console.log('the sun and the moon change places in the shadow with nothing to be
   const was = new Vector3();
   let swaps = 0;
   let mostShown = 0;
-  let mostStep = 0;
-  let lit = -1;
+  // Where they change places the light goes on as it was going: the sun may set as fast as the golden hour likes.
+  let mostJump = 0;
+  let lit = 0;
+  let step = 0;
   const MINUTES = 24 * 60;
   for (let minute = 0; minute <= MINUTES; minute += 1) {
     dayNight.setTimeOfDay((minute % MINUTES) / MINUTES);
@@ -287,9 +289,11 @@ console.log('the sun and the moon change places in the shadow with nothing to be
     if (minute > 0) {
       if (from.dot(was) < 0.9) {
         swaps += 1;
+        mostJump = Math.max(mostJump, Math.abs(total - lit - step));
+        console.log(`  they change places at ${dayNight.formatClock()}`);
         mostShown = Math.max(mostShown, dayNight.keyLight.shadow.intensity);
       }
-      mostStep = Math.max(mostStep, Math.abs(total - lit));
+      step = total - lit;
     }
     lit = total;
     was.copy(from);
@@ -297,11 +301,11 @@ console.log('the sun and the moon change places in the shadow with nothing to be
   }
   check(swaps === 2, `the shadow's light changes sides at dusk and at dawn: expected 2, got ${swaps}`);
   check(mostShown === 0, `a shadow swung across the park with ${mostShown.toFixed(3)} of it showing`);
-  check(mostStep < 0.1, `the light jumped by ${mostStep.toFixed(3)} in a minute of the park's clock`);
+  check(mostJump < 0.03, `the light jumped by ${mostJump.toFixed(3)} as the sun and the moon changed places`);
   dayNight.setTimeOfDay(0);
   dayNight.update(FRAME);
   check(dayNight.moonLight === dayNight.keyLight && dayNight.keyLight.shadow.intensity === 1, 'at midnight the moon casts the shadows');
-  console.log(`  ${swaps} changes, ${mostShown.toFixed(3)} of a shadow showing at the most; biggest step of light ${mostStep.toFixed(3)} a minute`);
+  console.log(`  ${swaps} changes, ${mostShown.toFixed(3)} of a shadow showing at the most; biggest jump of light ${mostJump.toFixed(3)}`);
 }
 
 // ---------------------------------------------------------------------------

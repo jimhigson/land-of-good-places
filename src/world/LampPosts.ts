@@ -11,6 +11,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
+import { notToon } from '../art/style/notToon';
 
 /**
  * Cute curly cast-iron-style lamp posts, standing just off the paths.
@@ -261,7 +262,7 @@ export class LampPosts implements GameSystem {
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
     // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
-    this.flare = new BulbGlow('lamp-flare', posts, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
+    this.flare = new BulbGlow('lamp-flare', posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
     this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
@@ -274,12 +275,12 @@ export class LampPosts implements GameSystem {
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
     // invisible all day rather than a faint disc sitting on the daylit grass. -
-    this.groundGlowMaterial = new MeshBasicMaterial({
+    this.groundGlowMaterial = notToon('light', new MeshBasicMaterial({
       map: glowTexture(PALETTE.fairyWarm),
       transparent: true,
       opacity: 0,
       depthWrite: false,
-    });
+    }));
     // A pool 12.6 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.

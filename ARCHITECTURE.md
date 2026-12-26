@@ -323,7 +323,7 @@ satisfies it, it drops in.
 | **Up** | +Y. |
 | **Ground** | Never bake in a height. Call `terrainHeight(x, z)` from `world/terrain.ts` and set `position.y` from it. |
 | **Shadows** | Set `castShadow` and `receiveShadow` on meshes; nothing does it for you. |
-| **Materials** | Toy objects — characters, props, walls, trees, the building fabric — use `toonMaterial()` from `src/art/style/materials.ts`. Ground, paths, water and glass keep `MeshStandardMaterial` with `metalness: 0`. Unlit elements (bulbs, signs, plot markers) use `MeshBasicMaterial` so they read correctly at every time of day. The park has no metal. See ART_DIRECTION.md §2. |
+| **Materials** | Everything light falls on uses `toonMaterial()` from `src/art/style/materials.ts`, or `groundMaterial()` for lawns, paths, water and glass. What lights itself (bulbs, signs, plot markers) is `toonMaterial(colour, { glow: GLOW })`. The few things that are no surface go through `notToon()`, and `check:all-toon` holds the list. See ART_DIRECTION.md §2. |
 | **Colours** | From `core/palette.ts` where one fits. |
 
 ### The contract is checked
