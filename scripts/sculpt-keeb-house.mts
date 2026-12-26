@@ -1,5 +1,5 @@
 /**
- * **Sculpts Keeb-Kerb's house**, in Sculta (never Blender): `pnpm run sculpt:keeb-house`.
+ * **Sculpts Keeb-Kerb's house and the dinner inside it**, in Sculta (never Blender): `pnpm run sculpt:keeb-house`.
  *
  * `art/sculta/keeb_house.sculta` with its sizes from
  * `src/world/keebHouse/dimensions.ts`, to `src/art/assets/keebHouse.glb`, and a
@@ -12,6 +12,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from '../src/world/keebHouse/dimensions.ts';
 import { KEEB_HOUSE_COLOURS } from '../src/art/models/keebHouseStyles.ts';
+import { DINNER_COLOURS } from '../src/minigames/keebDinner/colours.ts';
+import * as S from '../src/minigames/keebDinner/sizes.ts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +47,15 @@ writeFileSync(shapePath, source);
 const glbPath = resolve(repo, 'src/art/assets/keebHouse.glb');
 sculta(['eval', '--scene', '--smooth', '40', '--out', glbPath, shapePath]);
 
+// What is inside: his room and the dinner.
+const dinnerSizes = { TABLE_R: S.TABLE_RADIUS, TABLE_H: S.TABLE_HEIGHT, SEAT_H: S.SEAT_HEIGHT, STOOL_H: S.STOOL_HEIGHT };
+const dinnerSource = `${Object.entries(dinnerSizes).map(([name, value]) => `${name} = ${value}`).join('\n')}\n\n${readFileSync(resolve(repo, 'art/sculta/keeb_dinner.sculta'), 'utf8')}`;
+const dinnerPath = join(scratch, 'dinner.sculta');
+writeFileSync(dinnerPath, dinnerSource);
+const dinnerGlb = resolve(repo, 'src/art/assets/keebDinner.glb');
+sculta(['eval', '--scene', '--smooth', '40', '--out', dinnerGlb, dinnerPath]);
+holdToBudget(dinnerGlb);
+
 const channel = (colour: number, shift: number): string => (((colour >> shift) & 0xff) / 255).toFixed(4);
 const paint = Object.entries(KEEB_HOUSE_COLOURS)
   .map(([part, colour]) => {
@@ -58,3 +69,20 @@ writeFileSync(renderPath, `${source}\n\n# Review render only: colours from keebH
 sculta(['render', '--scene', '--view', process.argv[2] ?? 'iso', '--size', '1000', '--out', resolve(repo, 'art/renders/keeb-house.png'), renderPath]);
 
 holdToBudget(glbPath);
+
+// Everything on the table and in the room, set out in rows.
+const parts = [...dinnerSource.matchAll(/^([a-z]+)_([a-z]+) = /gm)].map(([, thing, colour]) => ({ thing: thing!, colour: colour! }));
+const things = [...new Set(parts.map(({ thing }) => thing))];
+const rows = parts
+  .map(({ thing, colour }) => {
+    const value = DINNER_COLOURS[colour as keyof typeof DINNER_COLOURS];
+    if (value === undefined) throw new Error(`keeb_dinner.sculta: '${thing}_${colour}' names no colour in keebDinner/colours.ts`);
+    const at = things.indexOf(thing);
+    const food = at >= things.indexOf('plate');
+    const place = food ? [(at % 6) * 1.1 - 2.7, -4.5 - Math.floor((at - things.indexOf('plate')) / 6) * 1.2] : [(at - 4) * 3.2, 3 + (at % 2) * 4];
+    return `${thing}_${colour} = ${thing}_${colour} | move(${place[0]}, ${place[1]}, 0) | color(${channel(value, 16)}, ${channel(value, 8)}, ${channel(value, 0)})`;
+  })
+  .join('\n');
+const rowsPath = join(scratch, 'dinner-render.sculta');
+writeFileSync(rowsPath, `${dinnerSource}\n\n# Review render only\n${rows}\n`);
+sculta(['render', '--scene', '--view', 'iso', '--size', '1400', '--out', resolve(repo, 'art/renders/keeb-dinner.png'), rowsPath]);

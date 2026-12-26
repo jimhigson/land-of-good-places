@@ -28,6 +28,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'cruiserCar.glb': 150,
   'cruiserStation.glb': 200,
   'doorframes.glb': 400,
+  'keebDinner.glb': 260,
   'keebHouse.glb': 100,
   'duckbar.glb': 150,
   'fastCar.glb': 150,
