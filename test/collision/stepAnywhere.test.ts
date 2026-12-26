@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_STEP_UP } from '../../src/core/constants';
+import { SKIN } from '../../src/physics/Physics';
 import { altitudeOver, bench, depthInto, herBody, plantBox, stand, walk, groundAt } from './physicsBench';
 
 /**
@@ -55,7 +56,12 @@ function walkAtKerb(x: number, height: number): AtKerb {
   const kerb = plantBox(physics, x, 0, { halfX: KERB_LONG / 2, halfZ: 3, height }, 'kerb');
   const her = herBody(physics);
   const startX = x + KERB_LONG / 2 + 2;
-  stand(physics, her, startX, groundAt(startX, 0), 0);
+  // Two skins over the ground, as `hopBeside` puts her down and the game does
+  // (clear of it). Put exactly on the bench's planet, one ball 273 m round, she
+  // starts touching it, and 1 of 150 places along it read as already inside:
+  // she sank a skin into it and could not walk. A skin clear, 0 of 150. The
+  // park's own ground is a mesh, not a ball.
+  stand(physics, her, startX, groundAt(startX, 0) + 2 * SKIN, 0);
   let inside = 0;
   walk(physics, her, -1, 0, SPEED, WALK_SECONDS, () => {
     inside = Math.max(inside, depthInto(physics, her));

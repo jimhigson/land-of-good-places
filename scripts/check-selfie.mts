@@ -169,7 +169,7 @@ try {
       const { ALL_CATALOGUE_ITEMS } = await import(catalogue!);
       gameStore.quietly(() => {
         const kinds = ALL_CATALOGUE_ITEMS.filter((item: { id: string }) => item.id.startsWith('pet.'));
-        for (const kind of kinds.slice(1, count)) gameStore.catchWildPetOnce(kind);
+        for (const kind of kinds.slice(1, count)) gameStore.givePetOnce(kind);
       });
     }, pets);
     await page.waitForFunction((count) => (window as unknown as { game: any }).game.parade.companions.length >= count, pets, { timeout: WAIT_MS });

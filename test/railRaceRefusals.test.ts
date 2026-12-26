@@ -11,7 +11,7 @@ import { shippedPlan } from './shippedPlan';
  * (`shippedPlan.ts` says why it is not searched for). Every clause asks only a
  * solved plan — its booth, its rings, its road — so any shipped park will do.
  */
-await shippedPlan(1);
+await shippedPlan();
 const { archStation, planExit } = await import('../procgen/world/railRace/plan');
 const { RAIL_RACE_PLAN } = await import('../src/world/railRace/plan');
 const { barSlotWithNoSupportRoom, TrestleRefusal } = await import('../procgen/world/railRace/trestleSearch');
