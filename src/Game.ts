@@ -3739,6 +3739,8 @@ export class Game {
     return camera;
   }
 
+  private footTaken = 0;
+
   private updateHud(tick: LoopTick): void {
     this.hud.setFps(tick.fps);
     this.hud.setGamepadConnected(this.input.gamepadConnected);
@@ -3759,6 +3761,12 @@ export class Game {
     mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
+    // Words at the foot of the screen stand over the buttons there, never under them.
+    const footTaken = Math.round(Math.max(this.actionChips.footTaken, this.screenControls.footTaken));
+    if (footTaken !== this.footTaken) {
+      this.footTaken = footTaken;
+      this.uiRoot.style.setProperty('--foot-taken', `${footTaken}px`);
+    }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&
