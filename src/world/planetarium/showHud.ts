@@ -25,13 +25,17 @@ export class ShowHud {
   private readonly unlisten: () => void;
   private open = false;
   private card: ShowCard | null = null;
+  private readonly words = document.createElement('div');
+  private measured = '';
+  /** How much of the screen's width the words take, when they stand at its side; 0 when they are along the bottom. */
+  aside = 0;
 
   constructor(uiRoot: HTMLElement, actions: ShowHudActions) {
     this.root.className = 'star-show';
     this.root.dataset.show = 'false';
     const close = button('shop-close star-show-close', '✕');
     close.setAttribute('aria-label', 'Leave the show');
-    const words = document.createElement('div');
+    const { words } = this;
     words.className = 'star-show-card';
     words.setAttribute('aria-live', 'polite');
     const row = document.createElement('div');
@@ -60,6 +64,12 @@ export class ShowHud {
   }
 
   say(card: ShowCard, first: boolean, last: boolean): void {
+    const size = `${window.innerWidth} ${window.innerHeight}`;
+    if (size !== this.measured) {
+      this.measured = size;
+      const right = (this.words.offsetLeft + this.words.offsetWidth) / Math.max(1, this.root.offsetWidth);
+      this.aside = right < 0.6 ? right : 0;
+    }
     if (card === this.card) return;
     this.card = card;
     this.title.textContent = card.title;

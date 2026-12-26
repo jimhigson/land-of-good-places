@@ -25,8 +25,23 @@ export class Sketch {
   private readonly marks: ((ctx: CanvasRenderingContext2D, grow: number, colour: string | null) => void)[] = [];
   private readonly details: ((ctx: CanvasRenderingContext2D) => void)[] = [];
 
+  /** Places on the outside of every shape, each with how far it reaches past there. */
+  private readonly edges: { readonly at: Spot; readonly past: number }[] = [];
+
+  /** How far the drawing reaches from `middle`, and to which place. */
+  farthest(middle: Spot): { readonly at: Spot; readonly reach: number } {
+    let at = middle;
+    let reach = 0;
+    for (const edge of this.edges) {
+      const away = Math.hypot(edge.at[0] - middle[0], edge.at[1] - middle[1]) + edge.past;
+      if (away > reach) [at, reach] = [edge.at, away];
+    }
+    return { at, reach };
+  }
+
   /** An arm, a leg, a tail: a round-ended stroke `width` wide. */
   limb(through: readonly Spot[], width: number, colour: string): void {
+    this.edges.push(...through.map((at) => ({ at, past: width / 2 })));
     this.marks.push((ctx, grow, line) => {
       ctx.strokeStyle = line ?? colour;
       ctx.lineWidth = width + grow * 2;
@@ -38,16 +53,22 @@ export class Sketch {
 
   /** An egg, `long` to its end towards `towards` and `wide` to its side. */
   blob(at: Spot, long: number, wide: number, towards: Spot, colour: string): void {
+    const lean = Math.atan2(towards[1] - at[1], towards[0] - at[0]);
+    for (let i = 0; i < 12; i += 1) {
+      const [x, y] = [long * Math.cos((i * Math.PI) / 6), wide * Math.sin((i * Math.PI) / 6)];
+      this.edges.push({ at: [at[0] + x * Math.cos(lean) - y * Math.sin(lean), at[1] + x * Math.sin(lean) + y * Math.cos(lean)], past: 0 });
+    }
     this.marks.push((ctx, grow, line) => {
       ctx.fillStyle = line ?? colour;
       ctx.beginPath();
-      ctx.ellipse(at[0], at[1], long + grow, wide + grow, Math.atan2(towards[1] - at[1], towards[0] - at[0]), 0, Math.PI * 2);
+      ctx.ellipse(at[0], at[1], long + grow, wide + grow, lean, 0, Math.PI * 2);
       ctx.fill();
     });
   }
 
   /** A filled shape through these places, its corners rounded by `round`. */
   shape(through: readonly Spot[], colour: string, round = 0.8): void {
+    this.edges.push(...through.map((at) => ({ at, past: round / 2 })));
     this.marks.push((ctx, grow, line) => {
       ctx.fillStyle = line ?? colour;
       ctx.strokeStyle = line ?? colour;

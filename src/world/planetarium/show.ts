@@ -1,4 +1,6 @@
 import {
+  BackSide,
+  SphereGeometry,
   AdditiveBlending,
   BufferGeometry,
   CanvasTexture,
@@ -21,6 +23,7 @@ import {
   Vector2,
 } from 'three';
 import { notToon } from '../../art/style/notToon';
+import { toonMaterial } from '../../art/style/materials';
 import { STAR_GLSL, STAR_SPOT_GLSL, starGeometry } from '../stars/StarPoints';
 import { starCatalogue, STAR_DATA, type StarCatalogue } from '../stars/catalogue';
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO } from '../stars/starPack';
@@ -59,8 +62,13 @@ const WIDE = { up: 38, fov: 72 };
 
 interface Shown {
   readonly figure: Figure;
-  /** Its middle on the sky, in the star list's own axes, and how far its stars reach from it, degrees. */
+  /** The middle of its stars on the sky, in the star list's own axes, and the picture's right-to-left and up there. */
   readonly middle: Vector3;
+  readonly east: Vector3;
+  readonly north: Vector3;
+  readonly sketch: Sketch;
+  /** The middle of its picture, and how far that reaches, degrees. */
+  readonly aim: Vector3;
   readonly reach: number;
   built: Built | null;
   /** How much of it is showing, 0 to 1. */
@@ -99,7 +107,7 @@ function starMaterial(clock: IUniform<number>): ShaderMaterial {
         float mag = mix(${MAG_FROM.toFixed(2)}, ${MAG_TO.toFixed(2)}, look.x);
         vec4 world = modelMatrix * vec4(normalize(position) * ${SPHERE.star.toFixed(2)}, 1.0);
         gl_Position = projectionMatrix * viewMatrix * world;
-        gl_PointSize = max(2.0, starWidth(mag) * uPixels * 0.0012 * uBig);
+        gl_PointSize = max(2.0, starWidth(mag) * uPixels * 0.0015 * uBig);
         // Nothing below the dome's edge.
         float high = smoothstep(0.0, 0.7, world.y - ${PLANETARIUM_WALL_HEIGHT.toFixed(2)});
         float twinkle = 0.88 + 0.12 * sin(uTime * 2.0 + fract(sin(dot(position.xy, vec2(127.1, 311.7))) * 437.585) * 40.0);
@@ -115,6 +123,16 @@ function starMaterial(clock: IUniform<number>): ShaderMaterial {
       }
     `,
   }));
+}
+
+/** The dark under the dome's edge: the room's lit side is not part of the show. */
+function darkBelow(): Mesh {
+  const bowl = new Mesh(
+    new SphereGeometry(1, 24, 6, 0, Math.PI * 2, Math.PI / 2 - 0.04, Math.PI / 2 + 0.04),
+    toonMaterial(0x02030a, { side: BackSide }),
+  );
+  bowl.name = 'planetarium-dark';
+  return bowl;
 }
 
 function lineMaterial(): ShaderMaterial {
@@ -197,12 +215,14 @@ export class StarShow {
   private readonly toLook = new Quaternion();
   private fromFov = WIDE.fov;
   private aspect = 1;
+  /** How much of the screen the words take from its left edge, or 0: they are along the bottom. */
+  aside = 0;
 
   constructor() {
     this.root.name = 'planetarium-show';
     this.root.position.y = PLANETARIUM_WALL_HEIGHT;
     this.root.visible = false;
-    this.root.add(this.sky, this.camera);
+    this.root.add(this.sky, this.camera, darkBelow());
     const list = starCatalogue();
     if (!list) throw new Error('planetarium: the stars have not loaded; the room asks for them first');
     starsToWorld(meridianRa(SKY_DATE, SHOW_CLOCK), this.turn);
@@ -334,19 +354,26 @@ export class StarShow {
   private fovFor(): number {
     const now = this.shown[this.part - 1];
     if (!now) return this.aspect < 1 ? 84 : WIDE.fov;
-    const half = Math.tan((now.reach + 4) * DEG2RAD);
-    // Clear of the words along the bottom, and inside the sides.
-    return clamp(2 * Math.atan(Math.max(half / 0.68, half / 0.92 / this.aspect)) * RAD2DEG, 26, 92);
+    const half = Math.tan((now.reach + 1.5) * DEG2RAD);
+    // Clear of the words, and inside the edges.
+    const [across, up] = this.aside ? [0.92 * (1 - this.aside), 0.9] : [0.92, 0.68];
+    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, 26, 92);
   }
 
   private lookFor(into: Quaternion): void {
     const now = this.shown[this.part - 1];
-    if (now) _to.copy(now.middle).applyMatrix3(this.turn);
+    if (now) _to.copy(now.aim).applyMatrix3(this.turn);
     else _to.set(0, Math.sin(WIDE.up * DEG2RAD), Math.cos(WIDE.up * DEG2RAD));
     // three's cameras look down their own -Z.
     into.setFromRotationMatrix(_m.lookAt(ORIGIN, _to, UP));
-    // A little down, so what she is shown stands above the words.
-    if (now) into.multiply(_tip.setFromAxisAngle(RIGHT, -Math.atan(0.24 * Math.tan((this.fovFor() / 2) * DEG2RAD))));
+    if (!now) return;
+    // Turned so what she is shown stands in the middle of the part clear of the words.
+    const edge = Math.tan((this.fovFor() / 2) * DEG2RAD);
+    into.multiply(
+      this.aside
+        ? _tip.setFromAxisAngle(UP, Math.atan(this.aside * edge * this.aspect))
+        : _tip.setFromAxisAngle(RIGHT, -Math.atan(0.24 * edge)),
+    );
   }
 
   // ------------------------------------------------------ the constellations
@@ -359,7 +386,28 @@ export class StarShow {
       const far = stars.reduce((a, b) => (a.angleTo(middle) > b.angleTo(middle) ? a : b));
       middle.lerp(far, 0.2 / (i + 2)).normalize();
     }
-    return { figure, middle, reach: Math.max(...stars.map((star) => star.angleTo(middle))) * RAD2DEG, built: null, level: 0 };
+    // Its picture, drawn flat about there.
+    const east = new Vector3(0, 0, 1).cross(middle).normalize();
+    const north = new Vector3().crossVectors(middle, east);
+    const data = lookUp(figure.id);
+    const sketch = new Sketch();
+    figure.draw(sketch, (name) => {
+      const i = data.stars[name];
+      if (i === undefined) throw new Error(`planetarium: ${figure.name} has no star called ${name}`);
+      const star = list.place(i);
+      const d = star.dot(middle);
+      // From inside, east is on the left of north.
+      return [(-star.dot(east) / d) * RAD2DEG, (star.dot(north) / d) * RAD2DEG];
+    });
+    // The view is on the middle of the picture, which covers its stars.
+    let look: Spot = [0, 0];
+    for (let i = 0; i < 60; i += 1) {
+      const { at } = sketch.farthest(look);
+      const k = 0.4 / (i + 2);
+      look = [look[0] + (at[0] - look[0]) * k, look[1] + (at[1] - look[1]) * k];
+    }
+    const aim = middle.clone().addScaledVector(east, -look[0] * DEG2RAD).addScaledVector(north, look[1] * DEG2RAD).normalize();
+    return { figure, middle, east, north, sketch, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
   }
 
   private build(index: number): void {
@@ -393,21 +441,9 @@ export class StarShow {
     drawn.renderOrder = 2;
     drawn.frustumCulled = false;
 
-    // The picture: flat, about the middle of the stars, then laid on the dome.
-    const east = new Vector3(0, 0, 1).cross(middle).normalize();
-    const north = new Vector3().crossVectors(middle, east);
-    const flat = (place_: Vector3): Spot => {
-      const d = place_.dot(middle);
-      // From inside, east is on the left of north.
-      return [(-place_.dot(east) / d) * RAD2DEG, (place_.dot(north) / d) * RAD2DEG];
-    };
-    const half = one.reach + 16;
-    const sketch = new Sketch();
-    figure.draw(sketch, (name) => {
-      const i = data.stars[name];
-      if (i === undefined) throw new Error(`planetarium: ${figure.name} has no star called ${name}`);
-      return flat(list.place(i));
-    });
+    // The picture, laid on the dome.
+    const { sketch, east, north } = one;
+    const half = sketch.farthest([0, 0]).reach * 1.05;
     const map = new CanvasTexture(sketch.paint(half, 768));
     map.colorSpace = SRGBColorSpace;
     const picture = pictureMaterial(map);

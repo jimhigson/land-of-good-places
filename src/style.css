@@ -1493,6 +1493,8 @@ kbd {
 .star-show {
   position: absolute;
   inset: 0;
+  /* Over the put-away Hop button, which still takes a tap (and the HUD's own, 6). */
+  z-index: 7;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1558,6 +1560,25 @@ kbd {
 
 .star-show-btn:disabled {
   opacity: 0.4;
+}
+
+/* A phone on its side has no height to spare: the words stand at the left. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .star-show {
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 0 0 calc(1rem + env(safe-area-inset-left));
+  }
+
+  .star-show-card {
+    width: 38%;
+    padding: 0.75rem;
+  }
+
+  .star-show-btn {
+    min-width: 0;
+    flex: 1;
+  }
 }
 
 .star-show-close {

@@ -329,6 +329,7 @@ export class Planetarium implements GameSystem {
       return;
     }
     const aspect = typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
+    if (hud) show.aside = hud.aside;
     if (!show.update(dt, this.arrived, aspect)) {
       this.standUp();
       return;
