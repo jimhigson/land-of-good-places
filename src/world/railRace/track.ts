@@ -1357,9 +1357,12 @@ function buildRailZoneVertexRanges(
     let runStart = -1;
     for (let ring = 0; ring <= tubularSegments; ring += 1) {
       const distance = ((ring % tubularSegments) / tubularSegments) * route.length;
-      const inZone = [distance - route.length, distance, distance + route.length].some(
-        (d) => d >= rawFrom && d <= rawTo,
-      );
+      // This lap's distance, the last's or the next's.
+      let inZone = false;
+      for (let lap = -1; lap <= 1 && !inZone; lap += 1) {
+        const d = distance + lap * route.length;
+        inZone = d >= rawFrom && d <= rawTo;
+      }
       if (inZone) {
         if (runStart === -1) runStart = ring;
       } else if (runStart !== -1) {
