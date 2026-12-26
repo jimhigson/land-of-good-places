@@ -2019,6 +2019,11 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
+  /** How far her hat reaches from the middle of her head, metres; nought for none. */
+  get hatBrim(): number {
+    return this.wornHat?.brim ?? 0;
+  }
+
   /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
   private applyKick(dt: number): void {
     if (this.kickTime < 0) return;

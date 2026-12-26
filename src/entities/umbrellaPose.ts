@@ -4,14 +4,15 @@ import { lerp } from '../core/mathUtils';
 /**
  * **Her arm while she holds an umbrella**: the left one, because everything
  * else she can hold — a toy, an ice cream, a balloon's string — is in the
- * right, and the right is the arm that waves. Out to the side and up, so the
- * stick clears her hair. Laid over whatever the walk wrote, `held` 0..1.
+ * right, and the right is the arm that waves. Straight out to the side, to the
+ * crook of a stick that stands clear of her hair and hat. Laid over whatever
+ * the walk wrote, `held` 0..1.
  */
 export function holdUmbrella(rig: { readonly leftArm: { readonly rotation: { x: number; z: number } } }, held: number): void {
   if (held <= 0) return;
   const arm = rig.leftArm.rotation;
   arm.x = lerp(arm.x, -1.5, held);
-  arm.z = lerp(arm.z, -0.9, held);
+  arm.z = lerp(arm.z, -1.35, held);
 }
 
 /** How much taller she is with one up, for whatever floats over her head, metres. */

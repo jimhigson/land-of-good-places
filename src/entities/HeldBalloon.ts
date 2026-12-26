@@ -49,7 +49,7 @@ const BEHIND_OFFSET = -0.22;
 
 /** How far above the model's own height the knot floats at rest. */
 /** How far to her right they float while she has an umbrella up. */
-const UMBRELLA_ROOM = 0.95;
+const UMBRELLA_ROOM = 1.5;
 
 const HEAD_CLEARANCE = 0.3;
 

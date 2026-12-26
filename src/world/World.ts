@@ -21,7 +21,7 @@ import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { Footprints } from './Footprints';
-import { Snowfall } from './Snowfall';
+import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
 import { Weather } from './weather/weather';
@@ -115,6 +115,12 @@ function ferrisSphere(wheel: Object3D): Sphere {
   return sphere;
 }
 
+/** The weather's own chunk, which `main.ts`'s `loadGame()` fetches with the game. */
+function weatherKit(): typeof import('./weather/show') {
+  if (!WEATHER_PART.loaded) throw new Error('World: the weather is not loaded');
+  return WEATHER_PART.loaded;
+}
+
 /**
  * The park itself: ground, scenery, fountain, lights, reserved plots and the
  * clock.
@@ -175,7 +181,7 @@ export class World implements GameSystem {
   readonly weather = new Weather();
   readonly weatherShow: WeatherShow;
   /** The Christmas snow, or `null` for the rest of the year. */
-  readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
+  readonly snowfall: Snowfall | null = isChristmas() ? new (weatherKit().Snowfall)() : null;
   /** Her footprints in it, and her pets'. */
   readonly footprints: Footprints | null = isChristmas() ? new Footprints() : null;
   readonly anchorPlots: AnchorPlots;
@@ -751,8 +757,7 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
-    if (!WEATHER_PART.loaded) throw new Error("World: the weather is not loaded — main.ts's loadGame() fetches it with the game");
-    this.weatherShow = new WEATHER_PART.loaded.WeatherShow(this.physics, this.npcs.children);
+    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children);
     this.dayNight.setWeather(this.weather.mix);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a

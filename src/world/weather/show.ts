@@ -2,11 +2,14 @@ import type { Object3D } from 'three';
 import type { Physics } from '../../physics/Physics';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
+import { visibleTop } from '../../art/style/measure';
 import { isOutdoors } from '../up';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
 import type { WeatherMix } from './weather';
+
+export { Snowfall } from '../Snowfall';
 
 /**
  * **What the weather puts in the park**: the rain, and an umbrella over
@@ -30,12 +33,12 @@ class Holder implements UmbrellaHolder {
   readonly body: Body;
   /** Read live: her model is rebuilt when she changes how she looks. */
   private readonly rig: () => { readonly root: Object3D; readonly leftArm: Object3D };
-  private readonly topOf: () => number;
+  private readonly sizes: () => { readonly top: number; readonly brim: number };
 
-  constructor(body: Body, rig: Holder['rig'], topOf: () => number) {
+  constructor(body: Body, rig: Holder['rig'], sizes: Holder['sizes']) {
     this.body = body;
     this.rig = rig;
-    this.topOf = topOf;
+    this.sizes = sizes;
   }
   get root(): Object3D {
     return this.rig().root;
@@ -44,7 +47,10 @@ class Holder implements UmbrellaHolder {
     return this.rig().leftArm;
   }
   get top(): number {
-    return this.topOf();
+    return this.sizes().top;
+  }
+  get brim(): number {
+    return this.sizes().brim;
   }
   get inChair(): boolean {
     return this.body.usesWheelchair;
@@ -72,10 +78,20 @@ export class WeatherShow {
 
   attachPlayer(player: Player): void {
     this.holders.length = 0;
-    this.holders.push(new Holder(player, () => player.model, () => player.topHeight));
+    const hers = { top: 0, brim: 0 };
+    const herSizes = (): typeof hers => {
+      hers.top = player.topHeight;
+      hers.brim = player.hatBrim;
+      return hers;
+    };
+    this.holders.push(new Holder(player, () => player.model, herSizes));
     for (const child of this.crowd) {
       const { rig, height } = child.avatar;
-      this.holders.push(new Holder(child, () => rig, () => height));
+      // The crowd wears no hats, and says how tall it is; a child with a model of
+      // her own (`NpcSystem.buildIndividualAvatar`) may have one on.
+      const top = child.avatar.member ? height : Math.max(height, visibleTop(rig.root));
+      const sizes = { top, brim: 0 };
+      this.holders.push(new Holder(child, () => rig, () => sizes));
     }
   }
 

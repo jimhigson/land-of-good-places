@@ -9,7 +9,6 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
   type Material,
@@ -38,7 +37,9 @@ export interface UmbrellaHolder {
   readonly leftArm: Object3D;
   /** The top of her, hat and all, metres over her feet. */
   readonly top: number;
-  /** In a wheelchair, with both hands on the wheels: it stands in the chair's back instead. */
+  /** How wide her hat is, from its middle to its brim, metres; nought for none. */
+  readonly brim: number;
+  /** In a wheelchair, with both hands on the wheels: it is hooked on the chair's side instead. */
   readonly inChair: boolean;
   /** 0 put away, 1 up. */
   readonly up: number;
@@ -47,14 +48,28 @@ export interface UmbrellaHolder {
 const RIBS = 8;
 const RINGS = 4;
 /** The cloth: how far out it reaches, and how deep it is from its tip to its rim. */
-const REACH = 1.3;
+const REACH = 1.38;
+/** How curved the cloth is: the angle it turns through from tip to rim. */
+const CURVE = 1.2;
 const DEPTH = 0.5;
-/** How far over her head the rim is. */
-const OVER_HER = 0.3;
-/** How far the stick leans in over her, radians. */
-const LEAN = 0.24;
-/** Behind a wheelchair's seat, at its left, metres from her feet. */
-const CHAIR_GRIP = new Vector3(-0.4, 0.62, -0.3);
+/** The lowest the rim hangs, metres over her feet, so her face shows from the park's camera; and how far over a tall hat's tip. */
+const RIM = 2.4;
+const OVER_HAT = 0.05;
+/**
+ * **The stick stands clear of her head**, which is wider than her arm is long:
+ * straight up this far to her side, her hand on the far end of its crook. Clear
+ * of the widest hair there is (0.91 m, the messy one) as her head rolls, and of
+ * a wider brim by {@link PAST_BRIM}. The cloth is hung off its middle, so it is
+ * still over her.
+ */
+const STICK_OUT = 1.05;
+const PAST_BRIM = 0.12;
+const CLOTH_OUT = 0.36;
+/** On the side of a wheelchair, metres from her feet. */
+const CHAIR_GRIP = new Vector3(-0.66, 0.6, 0);
+/** How far out the crook is drawn, and the stick's length its curve is drawn round for. */
+const CROOK = 0.36;
+const STICK_LONG = 1.9;
 
 /** The crowd's colours, all light enough to look cheerful under a grey sky. */
 const COLOURS = [0xf2607d, 0xf7a83b, 0xf6d447, 0x63c26b, 0x4fb4dd, 0x9b7be0, 0xf08cc0, 0x43bfae] as const;
@@ -63,12 +78,13 @@ const RAINBOW = [0xf25a5a, 0xf98f3c, 0xf9d648, 0x6fcf5f, 0x46c5c0, 0x4f9df0, 0x9
 const WHITE = new Color(1, 1, 1);
 const colour = new Color();
 const rootTurn = new Matrix4();
-const lean = new Matrix4();
 const place = new Matrix4();
 const hand = new Vector3();
 const feet = new Vector3();
 const up = new Vector3();
-const along = new Vector3();
+const right = new Vector3();
+const on = new Vector3();
+const grip = new Vector3();
 const size = new Vector3();
 
 export class Umbrellas {
@@ -143,27 +159,42 @@ export class Umbrellas {
     else hand.set(0, -UMBRELLA_GRIP, 0).applyMatrix4(leftArm.matrixWorld);
     const scale = root.matrixWorld.getMaxScaleOnAxis();
 
-    // Stood as she stands and faced as she faces, leaning in over her head.
+    // Stood as she stands and faced as she faces.
     rootTurn.extractRotation(root.matrixWorld);
+    right.setFromMatrixColumn(rootTurn, 0);
     up.setFromMatrixColumn(rootTurn, 1);
-    lean.makeRotationZ(-LEAN);
-    rootTurn.multiply(lean);
-    along.setFromMatrixColumn(rootTurn, 1);
+    on.setFromMatrixColumn(rootTurn, 2);
+    grip.subVectors(hand, feet);
+    const gripUp = up.dot(grip);
+    const gripOut = -right.dot(grip);
+    const gripOn = on.dot(grip);
 
     // Opened: the cloth springs out from the stick, a little past full and back.
     const out = smoothstep(0.25, 0.85, holder.up);
     const spread = 0.14 + 0.86 * out + 0.1 * Math.sin(clamp01((holder.up - 0.6) / 0.4) * Math.PI);
-    const whole = scale * clamp01(holder.up * 5);
-    const over = up.dot(hand.sub(feet));
-    hand.add(feet);
-    const tall = ((holder.top + (OVER_HER + DEPTH) * scale - over) / Math.cos(LEAN)) * clamp01(holder.up * 5);
+    const grown = clamp01(holder.up * 5);
+    const stickOut = Math.max(STICK_OUT * scale, holder.brim + PAST_BRIM);
+    // Shut it is furled round its stick; open, it is over her.
+    const clothOut = stickOut + (CLOTH_OUT * scale - stickOut) * out;
+    const tip = Math.max(RIM * scale, holder.top + OVER_HAT) + DEPTH * scale;
+    const stickTop = tip - drop((stickOut - clothOut) / scale) * scale - 0.03;
 
-    place.copy(rootTurn).scale(size.set(whole, tall, whole)).setPosition(hand);
+    // The stick, its crook reaching in to her hand.
+    this.at(gripUp, stickOut, gripOn);
+    const reach = ((stickOut - gripOut) / CROOK) * grown;
+    place.copy(rootTurn).scale(size.set(reach, (stickTop - gripUp) * grown, grown)).setPosition(hand);
     this.sticks.setMatrixAt(stick, place);
-    hand.addScaledVector(along, tall);
-    place.copy(rootTurn).scale(size.set(whole * spread, whole * (1.5 - 0.5 * out), whole * spread)).setPosition(hand);
+
+    this.at(gripUp + (tip - gripUp) * grown, clothOut, gripOn * (1 - out));
+    const wide = scale * grown * spread;
+    place.copy(rootTurn).scale(size.set(wide, scale * grown * (1.5 - 0.5 * out), wide)).setPosition(hand);
     cloth.setMatrixAt(slot, place);
     this.ink.setMatrixAt(stick, place);
+  }
+
+  /** Puts {@link hand} this far up from her feet, out to the umbrella's side and forward. */
+  private at(high: number, outwards: number, forward: number): void {
+    hand.copy(feet).addScaledVector(up, high).addScaledVector(right, -outwards).addScaledVector(on, forward);
   }
 
   private build(name: string, geometry: BufferGeometry, material: Material, capacity: number): InstancedMesh {
@@ -181,12 +212,17 @@ export class Umbrellas {
   }
 }
 
+/** How far under its tip the cloth is, `r` metres out from it. */
+function drop(r: number): number {
+  const turned = Math.asin(Math.min(1, (Math.abs(r) / REACH) * Math.sin(CURVE)));
+  return (DEPTH * (1 - Math.cos(turned))) / (1 - Math.cos(CURVE));
+}
+
 /** Eight panels, each scooped at its rim, tip at the origin and hanging down −Y. */
 function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
   const at: number[] = [];
   const paint: number[] = [];
   const index: number[] = [];
-  const curve = 1.2;
   const across = 2;
   for (let rib = 0; rib < RIBS; rib += 1) {
     const shade = panel(rib);
@@ -197,8 +233,8 @@ function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
         const angle = ((rib + step / across) / RIBS) * Math.PI * 2;
         // Between ribs the cloth is pulled in and up, most at the rim.
         const slack = step === 1 ? t * t : 0;
-        const r = (REACH * Math.sin(t * curve)) / Math.sin(curve) * (1 - 0.09 * slack);
-        const y = (-DEPTH * (1 - Math.cos(t * curve))) / (1 - Math.cos(curve)) + 0.05 * slack;
+        const r = (REACH * Math.sin(t * CURVE)) / Math.sin(CURVE) * (1 - 0.09 * slack);
+        const y = (-DEPTH * (1 - Math.cos(t * CURVE))) / (1 - Math.cos(CURVE)) + 0.05 * slack;
         at.push(Math.cos(angle) * r, y, Math.sin(angle) * r);
         paint.push(shade.r, shade.g, shade.b);
       }
@@ -219,16 +255,19 @@ function clothGeometry(panel: (rib: number) => Color): BufferGeometry {
   return geometry;
 }
 
-/** One metre of stick up +Y from the hand, a knob on its tip and a hook under it. Stretched to fit. */
+/**
+ * One metre of stick up +Y, stretched to fit, and under it the crook: a half
+ * ring that comes up in her hand, {@link CROOK} in from the stick.
+ */
 function stickGeometry(): BufferGeometry {
-  const stick = new CylinderGeometry(0.024, 0.024, 1.08, 7);
+  // Wide enough across that the crook's own stretch does not show in it.
+  const stick = new CylinderGeometry(0.026, 0.026, 1, 7);
   stick.translate(0, 0.5, 0);
-  const knob = new SphereGeometry(0.05, 8, 6);
-  knob.translate(0, 1.04, 0);
-  const hook = new TorusGeometry(0.075, 0.032, 6, 10, Math.PI);
-  hook.rotateZ(Math.PI);
-  hook.translate(0.075, -0.08, 0);
-  const parts = [paintAll(stick, 0xffffff), paintAll(knob, 0xffffff), paintAll(hook, 0xc98a5a)];
+  const crook = new TorusGeometry(CROOK / 2, 0.036, 6, 12, Math.PI);
+  crook.rotateZ(Math.PI);
+  crook.translate(CROOK / 2, 0, 0);
+  crook.scale(1, 1 / STICK_LONG, 1);
+  const parts = [paintAll(stick, 0xffffff), paintAll(crook, 0xc98a5a)];
   const merged = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   return merged;
