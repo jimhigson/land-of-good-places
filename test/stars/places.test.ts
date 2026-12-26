@@ -27,7 +27,7 @@ beforeAll(async () => {
 
 describe('the sky from other places', () => {
   it('has the Pole Star as high as the place is north, and never up in the south', () => {
-    for (const [place, degrees] of [['egypt', 30], ['japan', 35], ['newYork', 41], ['northPole', 90]] as const) {
+    for (const [place, degrees] of [['egypt', 30], ['japan', 35], ['newYork', 41], ['sanFrancisco', 38], ['northPole', 90]] as const) {
       const [least, most] = range('Polaris', SKY_PLACES[place].latitude);
       expect(Math.abs(least - degrees), place).toBeLessThan(1);
       expect(Math.abs(most - degrees), place).toBeLessThan(1);
