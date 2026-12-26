@@ -48,7 +48,7 @@ describe("the planetarium's show", () => {
         for (let i = 0; i < 120; i += 1) show.update(1 / 30, true, aspect);
         expect(show.card.title).toBe(figure.name);
         show.root.updateMatrixWorld(true);
-        expect(new Vector3(0, 1, 0).applyQuaternion(show.camera.quaternion).y, figure.name).toBeGreaterThan(0);
+        expect(new Vector3(0, 1, 0).applyQuaternion(show.camera.quaternion).y, figure.name).toBeGreaterThan(0); // flat-ok: up in the show's own dome, not the park
         const eye = show.camera.getWorldPosition(new Vector3());
         for (const i of Object.values(figures[figure.id].stars)) {
           const way = list.place(i).applyMatrix3(turn);

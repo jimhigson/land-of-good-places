@@ -19,6 +19,7 @@ import { cloneMaterial, toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import type { Expression } from '../../art/style/faces';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
+import { LOD_LOW_TOLERANCE_M } from '../../core/instancedLod';
 import type { NpcAvatar, NpcWheelchair } from './npcAvatar';
 
 /**
@@ -430,7 +431,7 @@ export class KidCrowd {
         source === faceMesh && faceMaterials.length > 0 ? faceMaterials : [bodyMaterial],
       castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
-      ...(far ? { farToleranceFor: (source: Mesh) => (inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
+      ...(far ? { farToleranceFor: (source: Mesh) => (chairMeshes.has(source) ? LOD_LOW_TOLERANCE_M : inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
     });
 
     const sources = this.crowd.partSources;

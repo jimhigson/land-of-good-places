@@ -3,6 +3,7 @@ import { CROWD_HAIR_STYLES } from '../../art/models/hair';
 import { KID_HIP_HEIGHT, KID_SKIN_TONES } from '../../art/models/kid';
 import { HAIR_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS } from '../../art/models/kidLooks';
 import { createPet } from '../../art/models/pets';
+import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 import { NPC_RADIUS } from '../../core/constants';
 import { Rng, angleDelta } from '../../core/mathUtils';
 import { CrowdBody } from '../../entities/npc/crowdBody';
@@ -15,7 +16,6 @@ import {
   PLANETARIUM_LOBBY,
   PLANETARIUM_ORIGIN_X,
   PLANETARIUM_ORIGIN_Z,
-  PLANETARIUM_SEATS,
   PLANETARIUM_TAKEN,
   type PlanetariumSeat,
 } from './layout';
@@ -81,11 +81,10 @@ export class Audience {
   constructor(physics: Physics) {
     this.root.name = 'planetarium-audience';
     const { rng } = this;
-    const taken = PLANETARIUM_TAKEN.map(({ seat, by }) => ({ seat: PLANETARIUM_SEATS[seat] as PlanetariumSeat, index: seat, by }));
-    const children = taken.filter(({ by }) => by !== 'pet');
-    this.kids = new KidCrowd(children.length, { backpacks: false, shadows: false, far: FAR });
+    const children = PLANETARIUM_TAKEN.filter(({ by }) => by !== 'pet');
+    this.kids = new KidCrowd(children.length, { wheelchairs: true, backpacks: false, shadows: false, far: FAR });
     this.root.add(this.kids.crowd.group);
-    for (const { seat, index, by } of children) {
+    for (const { seat, by } of children) {
       const avatar = this.kids.spawn(
         { skin: rng.pick(KID_SKIN_TONES).colour, hair: rng.pick(HAIR_COLOURS), outfit: rng.pick(OUTFIT_COLOURS), shoe: rng.pick(SHOE_COLOURS), bag: 0xffffff },
         rng.pick(HAIR),
@@ -93,8 +92,10 @@ export class Audience {
         1,
         rng.int(0, EYE_VARIANT_COUNT - 1),
         undefined,
+        undefined,
+        seat.kind === 'space',
       );
-      const sitter: Sitter = { avatar, seat, phase: rng.range(0, 100), beside: besideOf(index), mood: -1 };
+      const sitter: Sitter = { avatar, seat, phase: rng.range(0, 100), beside: besideOf(seat), mood: -1 };
       sit(avatar.rig, seat);
       if (by === 'comer') {
         this.comers.push({
@@ -112,10 +113,10 @@ export class Audience {
         this.sitters.push(sitter);
         // Under her, on the seat, where nobody sees them.
         for (const [part, source] of this.kids.crowd.partSources.entries()) if (source.name === 'hem') avatar.member.shown[part] = 0;
-        solidAt(physics, seat, avatar.height, 'child: planetarium');
+        solidAt(physics, seat, avatar.height, 'child: planetarium', seat.kind === 'space' ? NPC_RADIUS : 0.3);
       }
     }
-    for (const { seat, by } of taken) if (by === 'pet') this.seatPet(physics, seat);
+    for (const { seat, by } of PLANETARIUM_TAKEN) if (by === 'pet') this.seatPet(physics, seat);
     this.settle();
   }
 
@@ -191,6 +192,7 @@ export class Audience {
       avatar.setExpression(chatting || pointing || roll > 0.4 ? 'happy' : 'neutral');
     }
     applyFireworksPose(rig, t, pointing ? 'pointing' : 'gazing');
+    if (avatar.wheelchair) sitLegsInWheelchair(rig);
     const eased = Math.min(1, Math.min(into, 1 - into) * MOOD_SECONDS * 1.6);
     if (chatting) {
       rig.head.rotation.x += 0.24 * eased + Math.sin(t * 5.2) * 0.05 * eased;
@@ -287,15 +289,13 @@ function stroll(rig: KidRig, phase: number, gait: number): void {
 }
 
 /** Which way the head turns to a child in the next seat of the row: 1 to her left, -1 to her right, 0 for nobody. */
-function besideOf(index: number): number {
-  const seat = PLANETARIUM_SEATS[index] as PlanetariumSeat;
+function besideOf(seat: PlanetariumSeat): number {
   let best = 0;
   let near = 1.7;
-  for (const { seat: other, by } of PLANETARIUM_TAKEN) {
-    const there = PLANETARIUM_SEATS[other] as PlanetariumSeat;
+  for (const { seat: there, by } of PLANETARIUM_TAKEN) {
     const [dx, dz] = [there.x - seat.x, there.z - seat.z];
     const away = Math.hypot(dx, dz);
-    if (other === index || by === 'comer' || away >= near) continue;
+    if (there === seat || by === 'comer' || away >= near) continue;
     near = away;
     // `facing` turns anticlockwise seen from above, +Z towards +X.
     best = Math.sign(dx * Math.cos(seat.yaw) - dz * Math.sin(seat.yaw));
@@ -315,8 +315,7 @@ function wayOut(seat: PlanetariumSeat): { readonly x: number; readonly z: number
   return [...round, PLANETARIUM_LOBBY];
 }
 
-function solidAt(physics: Physics, seat: PlanetariumSeat, height: number, what: string): void {
-  const radius = 0.3;
+function solidAt(physics: Physics, seat: PlanetariumSeat, height: number, what: string, radius = 0.3): void {
   physics.addCharacterCollider(
     physics.R.ColliderDesc.capsule(height / 2 - radius, radius).setTranslation(PLANETARIUM_ORIGIN_X + seat.x, PLANETARIUM_FLOOR_Y + height / 2, PLANETARIUM_ORIGIN_Z + seat.z),
     what,

@@ -93,7 +93,7 @@ const PLACE_LINES: Readonly<Record<string, readonly string[]>> = {
   waterFight: ['Splash! The water fight!', "Don't worry, you'll dry off."],
   ballPit: ['The ball pit! Dive right in!'],
   arcade: ['The arcade has games to play.', 'What will you win in the claw machine?'],
-  planetarium: ['The planetarium is full of stars.', 'Sit down and look up!'],
+  planetarium: ['The planetarium is full of stars.', 'Come in and look up!'],
   'stall.spookyHouse': ['The Spooky House. Oooooh!', "Don't worry, it's only a little bit spooky."],
   cruiserStation: ['Fly over the whole park on the Skyride!'],
   railRaceStation: ['Zoom round the track in the Rail Race!'],

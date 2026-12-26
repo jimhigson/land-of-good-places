@@ -1,6 +1,7 @@
 import { Group, Vector3, type PerspectiveCamera } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
+import { angleDelta, lerp, smoothstep } from '../../core/mathUtils';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createPlanetariumExterior } from '../../art/models/planetariumAssets';
@@ -12,7 +13,7 @@ import { groundUnder } from '../building/ground';
 import { BuildingFrame } from '../buildingFrame';
 import type { OpenAreaPoint } from '../dismount';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
-import { highlightInstance } from '../highlight';
+import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
 import { PLANETARIUM_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
@@ -21,15 +22,15 @@ import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { STAR_DATA } from '../stars/catalogue';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { terrainHeight } from '../terrain';
+import type { LiftWalker } from '../lift/RideLifts';
 import type { WayOut } from '../wayOut';
-import { PLANETARIUM_DRUM_Z, PLANETARIUM_TOP_Y } from './dimensions';
+import { PLANETARIUM_DRUM_Z, PLANETARIUM_ROOM_RADIUS, PLANETARIUM_TOP_Y } from './dimensions';
 import {
   PLANETARIUM_ARRIVAL,
   PLANETARIUM_FLOOR_Y,
   PLANETARIUM_ORIGIN_X,
   PLANETARIUM_ORIGIN_Z,
-  PLANETARIUM_SEATS,
-  PLANETARIUM_TAKEN,
+  freePlaceNear,
   planetariumStandSpots,
   type PlanetariumSeat,
 } from './layout';
@@ -61,17 +62,20 @@ export interface PlanetariumPlace {
 const PREFETCH_RADIUS = 18;
 const DOOR_STEP_AWAY = 1.5;
 const DOORMAT_LOOK = 1.5;
-/** The seats nobody is in: the ones she is offered. */
-const FREE_SEATS = PLANETARIUM_SEATS.map((seat, i) => ({ seat, i })).filter(({ i }) => !PLANETARIUM_TAKEN.some((taken) => taken.seat === i));
-/** How near a seat's middle a tap means that seat. */
-const SEAT_PICK_RADIUS = 0.72;
+/** How near the projector's middle a tap means it. */
+const PROJECTOR_PICK_RADIUS = 1.1;
+/** How near her place her walk must have ended for her to have got there: a walk's own arrival, and a bit. */
+const THERE = 0.8;
+/** Seconds to turn round in a space, wheels and all. */
+const TURN_SECONDS = 0.7;
 /** Seconds for the house lights to go down, or come up. */
 const LIGHTS_SECONDS = 1.4;
 
 /**
  * **The planetarium** (Jim, 26 December 2026): a domed building whose door leads
- * to a round dark room, its own space, where she sits down and watches a show of
- * the real constellations (`show.ts`). The arcade's shape throughout
+ * to a round dark room, its own space, where one press on the star
+ * projector takes her to a place in the rows, and a show begins of the real
+ * constellations (`show.ts`). The arcade's shape throughout
  * (`arcade/Arcade.ts`): the outside in its plot, the inside a lazy chunk built
  * behind the door's iris.
  */
@@ -89,14 +93,21 @@ export class Planetarium implements GameSystem {
   private readonly spaces: SpaceManager;
   private readonly nameLabel: NameLabel;
   private readonly from = new Vector3();
-  private readonly seatHolder: RideHolder = { holding: 'a planetarium seat', letGo: () => this.standUp(), companion: 'not a ride' };
+  private readonly seatHolder: RideHolder = { holding: 'the star show', letGo: () => this.leaveShow(), companion: 'not a ride' };
   private player: Player | null = null;
   private uiRoot: HTMLElement | null = null;
   private room: { readonly content: PlanetariumRoomContent; readonly show: StarShow; readonly audience: Audience; readonly hud: { readonly words: ShowHud; readonly from: WhereFrom } | null } | null = null;
   private inside = false;
   private doorRefused = false;
   private restoreInto: PlanetariumPlace | null = null;
+  /** The place she is in, watching: a chair, or the space her wheelchair is in. */
   private seat: PlanetariumSeat | null = null;
+  /** The place she is on her way to, having asked for the show. */
+  private going: PlanetariumSeat | null = null;
+  /** Turning round in her space, before the show: 0 to 1, from where she stopped. */
+  private turn: { readonly x: number; readonly z: number; readonly yaw: number; done: number } | null = null;
+  /** Who walks her to her place: `Game`'s tap navigator. Without one (a check) she is there at once. */
+  walker: LiftWalker | null = null;
   /** The view has reached the dome, so the show runs. */
   private arrived = false;
   /** She is choosing whose sky to see, so the show waits. */
@@ -159,12 +170,12 @@ export class Planetarium implements GameSystem {
   private makeHud(module: PlanetariumRoomModule, uiRoot: HTMLElement): { readonly words: ShowHud; readonly from: WhereFrom } {
     const words = new module.ShowHud(uiRoot, {
       next: () => {
-        if (!this.room?.show.next()) this.standUp();
+        if (!this.room?.show.next()) this.leaveShow();
       },
       back: () => {
         if (!this.room?.show.back()) this.askWhereFrom();
       },
-      leave: () => this.standUp(),
+      leave: () => this.leaveShow(),
     });
     const from = new module.WhereFrom(uiRoot, {
       here: () => this.showWhereSheIs(module),
@@ -172,7 +183,7 @@ export class Planetarium implements GameSystem {
         this.room?.show.seenFrom(module.SKY_PLACES[id]);
         this.begin();
       },
-      leave: () => this.standUp(),
+      leave: () => this.leaveShow(),
     });
     return { words, from };
   }
@@ -210,7 +221,7 @@ export class Planetarium implements GameSystem {
     return this.spaces.isChanging;
   }
 
-  /** She is in a seat, watching. */
+  /** She is in her place, watching. */
   get watching(): boolean {
     return this.seat !== null;
   }
@@ -240,14 +251,14 @@ export class Planetarium implements GameSystem {
 
   // --------------------------------------------------------------- doors
 
-  /** `/planetarium`, and `?at=x,z&facing=deg` in the room's own metres; with `seat`, sat down and asked whose sky to see, or shown `from`'s. */
+  /** `/planetarium`, and `?at=x,z&facing=deg` in the room's own metres; with `seat`, in her place and asked whose sky to see, or shown `from`'s. */
   requestEnter(at?: PlanetariumPlace, seat = false, from?: string): boolean {
     const player = this.player;
     if (!player || player.riding || this.spaces.isChanging) return false;
     this.changeToRoom(() => {
       this.enterRoom(at);
       if (!seat) return;
-      this.sitIn(PLANETARIUM_SEATS[0] as PlanetariumSeat);
+      this.watchFromPlace(this.placeForHer(), true);
       if (from) this.watchFrom(from);
     });
     return true;
@@ -280,20 +291,25 @@ export class Planetarium implements GameSystem {
   interactZones(): InteractZone[] {
     const room = this.room;
     if (!this.inside || !room) return [this.entranceZone()];
-    return FREE_SEATS.map(({ seat, i }): InteractZone => ({
-      id: `planetarium-seat:${seat.id}`,
-      label: 'a planetarium seat',
-      x: PLANETARIUM_ORIGIN_X + seat.x,
-      y: PLANETARIUM_FLOOR_Y + 0.6,
-      z: PLANETARIUM_ORIGIN_Z + seat.z,
-      pickRadius: SEAT_PICK_RADIUS,
-      standX: PLANETARIUM_ORIGIN_X + seat.standX,
-      standZ: PLANETARIUM_ORIGIN_Z + seat.standZ,
-      standRadius: 0.8,
-      verb: 'Sit',
-      highlight: highlightInstance(room.content.seats, i),
-      actions: () => (this.player?.riding ? [] : pressAction('Watch', () => this.sit(seat), 'seat')),
-    }));
+    // One press for everybody, from anywhere in the room. It stands where she
+    // is to watch from, so her pets keep that place clear.
+    const place = this.going ?? this.placeForHer();
+    return [{
+      id: 'planetarium-projector',
+      label: 'the star projector',
+      x: PLANETARIUM_ORIGIN_X,
+      y: PLANETARIUM_FLOOR_Y + 1,
+      z: PLANETARIUM_ORIGIN_Z,
+      pickRadius: PROJECTOR_PICK_RADIUS,
+      standX: PLANETARIUM_ORIGIN_X + place.standX,
+      standZ: PLANETARIUM_ORIGIN_Z + place.standZ,
+      reachX: PLANETARIUM_ORIGIN_X,
+      reachZ: PLANETARIUM_ORIGIN_Z,
+      standRadius: PLANETARIUM_ROOM_RADIUS,
+      verb: 'Watch',
+      highlight: highlightObject(room.content.projector),
+      actions: () => (this.player?.riding || this.going ? [] : pressAction('Watch the stars!', () => this.goAndWatch(), 'star')),
+    }];
   }
 
   openArea(): OpenAreaPoint[] {
@@ -304,24 +320,76 @@ export class Planetarium implements GameSystem {
   releasePlayer(): void {
     if (!this.inside) return;
     this.inside = false;
+    this.going = null;
     this.roomRoot.visible = false;
   }
 
-  // ---------------------------------------------------------- sitting down
+  // ------------------------------------------------------ taking her place
 
-  private sit(seat: PlanetariumSeat): void {
-    if (!this.inside || this.player?.riding || this.spaces.isChanging) return;
-    this.sitIn(seat);
+  /** The nearest free chair, or for her in her wheelchair the free space. */
+  private placeForHer(): PlanetariumSeat {
+    const { player } = this;
+    const at = player?.position ?? { x: PLANETARIUM_ORIGIN_X, z: PLANETARIUM_ORIGIN_Z };
+    return freePlaceNear(player?.usesWheelchair ? 'space' : 'chair', at.x - PLANETARIUM_ORIGIN_X, at.z - PLANETARIUM_ORIGIN_Z);
   }
 
-  private sitIn(seat: PlanetariumSeat): void {
+  /** The projector pressed: off to her place, and the show begins when she is there. */
+  private goAndWatch(): void {
+    if (!this.inside || this.player?.riding || this.spaces.isChanging) return;
+    const place = this.placeForHer();
+    if (!this.walker) {
+      this.watchFromPlace(place, true);
+      return;
+    }
+    this.going = place;
+    this.walker.walkTo(PLANETARIUM_ORIGIN_X + place.standX, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.standZ);
+  }
+
+  /** On her way: there, or gone off somewhere else of her own accord. */
+  private updateGoing(player: Player): void {
+    const place = this.going;
+    if (!place || this.walker?.walking()) return;
+    this.going = null;
+    const off = Math.hypot(player.position.x - PLANETARIUM_ORIGIN_X - place.standX, player.position.z - PLANETARIUM_ORIGIN_Z - place.standZ);
+    if (!player.riding && !this.spaces.isChanging && off < THERE) this.watchFromPlace(place);
+  }
+
+  private watchFromPlace(place: PlanetariumSeat, atOnce = false): void {
     const { player, room } = this;
     if (!player || !room) return;
+    const from = { x: player.position.x, z: player.position.z, yaw: player.facing };
     player.beginRide(this.seatHolder);
-    player.setRidePose(PLANETARIUM_ORIGIN_X + seat.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + seat.z, seat.yaw);
+    player.ridesInChair = place.kind === 'space';
     player.ridePosture = 'listening';
-    this.seat = seat;
+    this.seat = place;
     this.arrived = false;
+    if (place.kind === 'space' && !atOnce) {
+      this.turn = { ...from, done: 0 };
+      this.updateTurn(player, place, 0);
+      return;
+    }
+    player.setRidePose(PLANETARIUM_ORIGIN_X + place.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.z, place.yaw);
+    this.raiseCurtain(room);
+  }
+
+  /** Round to face the projector, square in her space, and then the show. */
+  private updateTurn(player: Player, place: PlanetariumSeat, dt: number): void {
+    const { turn, room } = this;
+    if (!turn || !room) return;
+    turn.done = Math.min(1, turn.done + dt / TURN_SECONDS);
+    const eased = smoothstep(0, 1, turn.done);
+    player.setRidePose(
+      lerp(turn.x, PLANETARIUM_ORIGIN_X + place.x, eased),
+      PLANETARIUM_FLOOR_Y,
+      lerp(turn.z, PLANETARIUM_ORIGIN_Z + place.z, eased),
+      turn.yaw + angleDelta(turn.yaw, place.yaw) * eased,
+    );
+    if (turn.done < 1) return;
+    this.turn = null;
+    this.raiseCurtain(room);
+  }
+
+  private raiseCurtain(room: NonNullable<Planetarium['room']>): void {
     this.askWhereFrom();
     this.onWatch(room.show.camera);
   }
@@ -348,7 +416,7 @@ export class Planetarium implements GameSystem {
     const { seat } = this;
     this.room?.hud?.from.ask('finding');
     void module.whereSheIs().then((place) => {
-      // She may have got up and gone meanwhile.
+      // She may have left and gone meanwhile.
       if (!seat || this.seat !== seat || !this.asking) return;
       this.room?.show.seenFrom(place);
       this.begin();
@@ -363,11 +431,12 @@ export class Planetarium implements GameSystem {
     this.begin();
   }
 
-  /** The show is over, or she has had enough: up, in front of her seat, with the lights coming back. */
-  standUp(): void {
+  /** The show is over, or she has had enough: out of her place, free to go, with the lights coming back. */
+  leaveShow(): void {
     const { seat, player } = this;
     if (!seat) return;
     this.seat = null;
+    this.turn = null;
     this.asking = false;
     this.room?.hud?.words.show(false);
     this.room?.hud?.from.ask(null);
@@ -383,8 +452,9 @@ export class Planetarium implements GameSystem {
   private updateShow(room: NonNullable<Planetarium['room']>, dt: number): void {
     const { seat, player } = this;
     // Something else ended the ride.
-    if (seat && !player?.riding) this.standUp();
-    const on = this.seat !== null;
+    if (seat && !player?.riding) this.leaveShow();
+    if (player && this.seat) this.updateTurn(player, this.seat, dt);
+    const on = this.seat !== null && !this.turn;
     this.lights = Math.min(1, Math.max(0, this.lights + (on ? -dt : dt) / LIGHTS_SECONDS));
     room.content.setLights(this.lights);
     const { show, hud } = room;
@@ -397,7 +467,7 @@ export class Planetarium implements GameSystem {
     const aspect = typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
     if (hud) show.aside = hud.words.aside;
     if (!show.update(dt, this.arrived && !this.asking, aspect)) {
-      this.standUp();
+      this.leaveShow();
       return;
     }
     room.content.raiseSkyline(show.level);
@@ -433,6 +503,7 @@ export class Planetarium implements GameSystem {
       });
     }
     if (this.inside && this.room) {
+      this.updateGoing(player);
       this.updateShow(this.room, context.dt);
       this.updateAudience(this.room.audience, player, context.dt);
     }
@@ -487,6 +558,7 @@ export class Planetarium implements GameSystem {
     const player = this.player;
     if (!player) return;
     this.inside = false;
+    this.going = null;
     this.roomRoot.visible = false;
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, facing);
