@@ -1,9 +1,11 @@
 import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
+import { rayMeets } from '../../core/rayMeets';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 import { castleQuaternionAt, castleToWorld, castleTowerSolids } from '../building/layout';
 import { upFor } from '../up';
 import { SLIDE_LANDING_RUN } from './landing';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -743,7 +745,7 @@ function chuteBlocksView(sight: Raycaster, eye: Vector3, at: Vector3, chute: Obj
   sight.set(eye, toRider.divideScalar(reach));
   sight.far = reach - RIDER_RAY_BACKOFF;
   if (sight.far <= 0) return false;
-  return sight.intersectObject(chute, true).length > 0;
+  return rayMeets(sight, chute);
 }
 
 /**
@@ -828,7 +830,7 @@ export interface TracksideReading {
 export function castleTowersAsDrawn(): Group {
   const towers = new Group();
   towers.name = 'castle-towers-as-drawn';
-  const material = new MeshBasicMaterial();
+  const material = notToon('unseen', new MeshBasicMaterial());
   const centre = new Vector3();
   const turn = new Quaternion();
   for (const tower of castleTowerSolids()) {

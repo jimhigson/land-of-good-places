@@ -241,7 +241,7 @@ export function createPinkWall(options: WallOptions = {}): AssetHandle {
     root.add(collar);
   }
 
-  return { root, height: 1.62 };
+  return { root, height: 1.58 };
 }
 
 /** The wooden hide-and-seek walls. Three heights, per GAME_DESIGN. */

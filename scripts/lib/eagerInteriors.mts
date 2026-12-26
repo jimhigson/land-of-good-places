@@ -45,6 +45,8 @@ import * as logFlume from '../../src/world/flume/LogFlume.ts';
 import { LOG_FLUME_PART } from '../../src/world/flume/part.ts';
 import * as fastCoaster from '../../src/world/fastCoaster/FastCoaster.ts';
 import { FAST_COASTER_PART } from '../../src/world/fastCoaster/part.ts';
+import * as weatherShow from '../../src/world/weather/show.ts';
+import { WEATHER_PART } from '../../src/world/weather/part.ts';
 import { PICNIC_AREA_GLB } from '../../src/art/models/picnicArea.ts';
 import { SLIDE_STEPS_GLB } from '../../src/art/models/slideSteps.ts';
 import * as parachuteKit from '../../src/world/balloon/parachuteKit.ts';
@@ -68,12 +70,13 @@ WELCOME_SIGN_MODEL.provide(welcomeSign);
 // The rollercoaster and the log flume, which `new World` stands on their plots.
 LOG_FLUME_PART.provide(logFlume);
 FAST_COASTER_PART.provide(fastCoaster);
+WEATHER_PART.provide(weatherShow);
 // The balloon's parachute jump and its pack.
 PARACHUTE.provide(parachuteKit);
 
 // The model files (`GLASSES_GLB` and its like) are read from the disk, so they
 // are always here (`src/core/modelFile.ts`); asked below all the same.
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

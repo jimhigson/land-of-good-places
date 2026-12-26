@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../world/reptileHouse/exteriorModel';
 import type { AssetHandle } from '../style/asset';
-import { showMap, withoutOutlineFloor } from '../style/materials';
+import { showMap } from '../style/materials';
 import { visibleTop } from '../style/measure';
 import {
   REPTILE_ARCH_HEIGHT,
@@ -16,6 +16,7 @@ import { TALLEST_CHILD_HEIGHT } from './kid';
 import type { BufferAttribute } from 'three';
 import { sunnyFaceTextures, type SnakeExpression } from './snakeFace';
 import { keepRigidOnSphere } from '../../world/geo/warp';
+import { notToon } from '../style/notToon';
 
 /**
  * **"Sunny, the snake who is the building"** — the Reptile House's exterior
@@ -209,7 +210,7 @@ export function reptileHouseDrawnTopAt(x: number, z: number): number {
   const kit = houseKit();
   const from = 100;
   const ray = new Raycaster(new Vector3(x, from, z), new Vector3(0, -1, 0)); // flat-ok: house-local metres, where the kit's own up is +Y
-  const material = new MeshBasicMaterial();
+  const material = notToon('unseen', new MeshBasicMaterial());
   let top = 0;
   for (const name of kit.names) {
     const part = kit.part(name);
@@ -290,7 +291,6 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   for (const name of ['rh-plinth', 'rh-coil', 'rh-coil-belly', 'rh-coil-spots', 'rh-house-wall']) {
     const mesh = parts.mesh(name);
     // The plinth stands in the ground: its outline's floor is underground or under it.
-    if (name === 'rh-plinth') withoutOutlineFloor(mesh);
     root.add(mesh);
   }
 
@@ -308,8 +308,7 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   headMesh.position.set(-centre.x, -centre.y, -centre.z);
   const faces = sunnyFaceTextures();
   const headMaterial = headMesh.material as MeshToonMaterial;
-  headMaterial.map = faces.neutral;
-  headMaterial.needsUpdate = true;
+  showMap(headMaterial, faces.neutral);
   head.add(headMesh);
   // The mouth's lining tilts with the head — it is the head's own flesh.
   const mouth = parts.mesh('rh-mouth');

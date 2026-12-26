@@ -14,11 +14,12 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU, clamp01, damp } from '../../core/mathUtils';
-import { addOutline, decal, disposeTree, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { createFacePatch } from '../../art/style/faces';
 import { blob, stub } from '../../art/style/asset';
 import { createRipika } from '../../art/models/ripika';
 import { createSpaceTurtle } from '../../art/models/spaceTurtle';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The friends who share the sky with you: the alien in their flying saucer,
@@ -77,7 +78,7 @@ export interface SpaceFriend {
 function hitSphere(radius: number): Mesh {
   const mesh = new Mesh(
     new SphereGeometry(radius, 8, 6),
-    new MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+    notToon('unseen', new MeshBasicMaterial({ colorWrite: false, depthWrite: false })),
   );
   mesh.name = 'hit';
   mesh.renderOrder = -10;
@@ -108,8 +109,8 @@ export function createAlienSaucer(): SpaceFriend {
   underside.position.y = -0.5;
   root.add(underside);
 
-  // Lamps around the rim — unlit, like every bulb in this park.
-  const lampMaterial = new MeshBasicMaterial({ color: PALETTE.markerLemon, toneMapped: false });
+  // Lamps around the rim, glowing like every bulb in this park.
+  const lampMaterial = toonMaterial(PALETTE.markerLemon, { glow: GLOW });
   const lamps: Mesh[] = [];
   for (let i = 0; i < 8; i += 1) {
     const angle = (i / 8) * TAU;
@@ -409,7 +410,7 @@ const NEBULA_RADIUS = 9;
  * "coin" the star field uses, just bigger and in candy colours, scattered
  * along a golden-angle spiral so the cloud reads as swirling rather than
  * scattered at random. It brightens like a star (instance-colour twinkle) —
- * unlit `MeshBasicMaterial`, never additive: ART_DIRECTION §5 tried additive
+ * glowing paint, never additive: ART_DIRECTION §5 tried additive
  * on an effect once and it blew out to a flat white halo, and a nebula that
  * blows out to a white halo is just a light bulb.
  *
@@ -424,7 +425,7 @@ export function createSweetieNebula(): SpaceFriend {
 
   const rng = new Rng(0xcedec9);
   const geometry = new SphereGeometry(1, 10, 8);
-  const material = new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false });
+  const material = toonMaterial(0xffffff, { transparent: true, glow: GLOW });
   const sweets = new InstancedMesh(geometry, material, NEBULA_COUNT);
   sweets.frustumCulled = false;
   root.add(sweets);

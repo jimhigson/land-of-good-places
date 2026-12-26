@@ -4,7 +4,6 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
   RingGeometry,
   SphereGeometry,
   TorusGeometry,
@@ -13,7 +12,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
-import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, groundMaterial, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { revolvedSolid } from '../../art/style/shapes';
 import { bendOntoSphere, keepRigidOnSphere, SPHERE_WARP_MAX_SEGMENT } from '../../world/geo/warp';
 import { ANCHORS_BY_ID } from '../../world/anchors';
@@ -99,7 +98,7 @@ export function buildDodgemsPlot(
   const deck = 0.16;
   const kerbTop = deck + 0.08;
   const kerbFoot = deck - 0.58;
-  const floorMaterial = softMaterial(PALETTE.trampolinePad, 0.42);
+  const floorMaterial = groundMaterial(PALETTE.trampolinePad);
   const rink = solid(
     new Mesh(
       revolvedSolid(
@@ -124,13 +123,7 @@ export function buildDodgemsPlot(
   // the grass 16 cm under it.
   physics.solid(rink, 'mesh', 'dodgems rink');
 
-  const glitterMaterial = new MeshBasicMaterial({
-    color: PALETTE.blossomWhite,
-    transparent: true,
-    opacity: 0.75,
-    depthWrite: false,
-    toneMapped: false,
-  });
+  const glitterMaterial = toonMaterial(PALETTE.blossomWhite, { transparent: true, opacity: 0.75, glow: GLOW });
   const glitterGeometry = new CircleGeometry(0.11, 6);
   for (let i = 0; i < 54; i += 1) {
     const radius = Math.sqrt(rng.unit()) * (RINK_RADIUS - 0.5);
@@ -141,12 +134,7 @@ export function buildDodgemsPlot(
     root.add(fleck);
   }
 
-  const ringMaterial = new MeshBasicMaterial({
-    color: PALETTE.buildingFloorAlt,
-    transparent: true,
-    opacity: 0.3,
-    depthWrite: false,
-  });
+  const ringMaterial = toonMaterial(PALETTE.buildingFloorAlt, { transparent: true, opacity: 0.3, glow: GLOW });
   const ring = decal(new Mesh(new RingGeometry(RINK_RADIUS * 0.56, RINK_RADIUS * 0.62, 56), ringMaterial));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = deck + 0.012;
@@ -202,7 +190,7 @@ export function buildDodgemsPlot(
   }
 
   const wire = decal(
-    new Mesh(new TorusGeometry(RINK_RADIUS + 0.9, 0.035, 5, 72), new MeshBasicMaterial({ color: PALETTE.woodDark })),
+    new Mesh(new TorusGeometry(RINK_RADIUS + 0.9, 0.035, 5, 72), toonMaterial(PALETTE.woodDark)),
   );
   wire.rotation.x = Math.PI / 2;
   wire.position.y = 3.3;

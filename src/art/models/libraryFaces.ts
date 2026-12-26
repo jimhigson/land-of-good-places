@@ -2,7 +2,8 @@ import type { CanvasTexture } from 'three';
 import { ART } from '../style/artPalette';
 import { planarUvCanvasTexture } from '../style/glb';
 import { markShared } from '../style/materials';
-import { paintFace, type FacePaintOptions } from '../style/faces';
+import { edgesFor } from '../style/faceLine';
+import { drawFace, paintFace, type FacePaintOptions } from '../style/faces';
 import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryFaceFigures';
 
 /**
@@ -197,7 +198,11 @@ export const LIBRARY_FACE_ROWS = {
  * certain.
  */
 function paintHead(head: LibraryFacedHead, options: FacePaintOptions): CanvasTexture {
-  return planarUvCanvasTexture(() => paintHeadCanvas(head, options));
+  const { width, height } = libraryFaceCanvasSize(head);
+  return edgesFor(planarUvCanvasTexture(() => paintHeadCanvas(head, options)), width, height, (ctx) => {
+    ctx.translate(Math.round((width - height) / 2), 0);
+    drawFace(ctx, { ...options, size: height });
+  });
 }
 
 function paintHeadCanvas(head: LibraryFacedHead, options: FacePaintOptions): HTMLCanvasElement {

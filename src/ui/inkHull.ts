@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { isOutlineMesh, markShared } from '../art/style/materials';
 import { PALETTE } from '../core/palette';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **The icons' ink line round a live model** — the Cute-o-dex's things, which
@@ -34,7 +35,7 @@ export const BEHIND_HULLS = -3;
 /** The hulls' one material for a view. {@link setHullLine} sizes its line. */
 export function inkHullMaterial(): ShaderMaterial {
   return markShared(
-    new ShaderMaterial({
+    notToon('ink', new ShaderMaterial({
       uniforms: { ink: { value: new Color(PALETTE.ink) }, line: { value: 0 } },
       vertexShader: /* glsl */ `
         uniform float line;
@@ -66,7 +67,7 @@ export function inkHullMaterial(): ShaderMaterial {
       side: DoubleSide,
       depthWrite: false,
       toneMapped: false,
-    }),
+    })),
   );
 }
 
