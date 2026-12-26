@@ -52,6 +52,8 @@ const AFTER_LOOKING = 5;
 const BLOCKED = 0.3;
 /** Her eyes are given back this many seconds before the landing. */
 const EYES_TO_LAND = 9;
+/** …but a view just come to is seen for this long first, seconds. */
+const A_LOOK = 3.5;
 
 /** Turned this far from where she was lately looking, radians, she is looking round: by hand, and by tilting (no arm is still). */
 const LOOKED = 0.035;
@@ -208,7 +210,7 @@ export class BalloonViews {
       return;
     }
     if (flying.secondsLeft < EYES_TO_LAND && this.view !== 'eyes') {
-      if (this.shown > 1) this.toEyes();
+      if (this.shown > A_LOOK) this.toEyes();
     } else if (this.view !== 'above' && this.shown > (this.least === FIRST ? FIRST : ABOVE_AFTER) && this.atAStraight(flying) && this.goTo('above', flying)) {
       return;
     } else if (this.isOver(flying)) this.next(flying);
