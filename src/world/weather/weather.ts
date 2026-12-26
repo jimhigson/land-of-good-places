@@ -38,9 +38,14 @@ export interface WeatherMix {
   wet: number;
 }
 
-/** The sun back out over wet ground, 0..1: what the big rainbow, the steam and the small rainbows all go by. */
+/** The sun shining, with no cloud or rain in the way, 0..1: what the small rainbows in the spray go by. */
+export function sunShines(mix: Readonly<WeatherMix>): number {
+  return clamp01(1 - mix.cloud * 1.6) * (1 - mix.rain);
+}
+
+/** The sun back out over wet ground, 0..1: what the big rainbow and the steam go by. */
 export function sunOnWet(mix: Readonly<WeatherMix>): number {
-  return mix.wet * clamp01(1 - mix.cloud * 1.6) * (1 - mix.rain);
+  return mix.wet * sunShines(mix);
 }
 
 const KINDS: Readonly<Record<Held, Readonly<WeatherMix>>> = {

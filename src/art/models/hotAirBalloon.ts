@@ -279,6 +279,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   const crown = profile[profile.length - 1]!.y;
   // As steep as the cloth it lies on, a hair above it.
   const shoulder = profile[profile.length - 2]!;
+  // flat-ok: model-local, two points on the envelope's own outline
   const lidHeight = (VENT_RADIUS * (crown - shoulder.y)) / shoulder.x;
   const lidCloth = toonMaterial(PALETTE.flowerYellow, { side: DoubleSide });
   materials.push(lidCloth);

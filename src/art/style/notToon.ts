@@ -13,7 +13,7 @@ export const NOT_TOON = {
   /** Approved: Jim, 26 December 2026, *"yes the sky is a known exception and fine."* The rest are his to rule on. */
   sky: 'the sky, with its sun, moon and stars',
   light: 'light itself, with no surface: the glow round a lamp, a pool of light on the ground, a sunbeam, a firefly, a rainbow, a planet’s haze',
-  air: 'the air and the water in it: mist, rain, steam',
+  air: 'the air and the water in it: mist, rain, steam, pollen',
   spark: 'sparks, sparkles, fireworks and snowflakes in the air',
   picture: 'a flat drawing turned to face the camera: labels, speech bubbles, music notes, a droplet, the finished picture on the telly',
   marker: 'a sign from the game, not a thing in the park: the rainbow highlight, a tap marker, the ring round who you aim at',
