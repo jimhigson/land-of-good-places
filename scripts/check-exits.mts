@@ -897,7 +897,7 @@ function companionsBack(what: string, before: number): void {
     upFor(at.x, at.y, at.z, _insideUp);
     const lift = 2 * SKIN;
     const inside = !physics.standsClear(COMPANION_INSIDE, at.x + _insideUp.x * lift, at.y + _insideUp.y * lift, at.z + _insideUp.z * lift, { people: false });
-    if (inside) fail(`${what}: ${member.displayName} came back out inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})`);
+    if (inside) fail(`${what}: ${member.displayName} came back out inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})${member.waiting ? ', waiting in her backpack' : ''}, she at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}); round it (within 5 cm): ${around(world.physics, at, 0.05)}`);
     if (world.train.onTheLine(at.x, at.y, at.z, PARADE_MEMBER_RADIUS)) fail(`${what}: ${member.displayName} came back out on the railway, at (${at.x.toFixed(2)}, ${at.z.toFixed(2)})`);
   }
 }

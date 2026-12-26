@@ -369,7 +369,7 @@ export async function npcDispersal(
    * castle's shops not counted.
    *
    * `destinationsIn` takes the castle's shops away while the castle is full, so
-   * asked on whatever the last frame was this read 13 or 20, and the bar 5 or 8:
+   * asked on whatever the last frame was this read 14 or 21, and the bar 5 or 8:
    * main passed on a mean of 7.3 and a branch failed on 7.7 (26 Dec 2026). What
    * is always open is the same on every frame.
    */
