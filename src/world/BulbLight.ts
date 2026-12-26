@@ -26,6 +26,8 @@ const asked = typeof location === 'undefined' ? null : new URLSearchParams(locat
 export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : 'shadows';
 
 const BULBS_PER_SOURCE = 5;
+/** Metres from a bulb, height and all, past which it has no shadow for her: more than from the ground at the edge of its light. */
+const OVER_THE_STRING = 7;
 /** The most of a shadow that comes in a second. */
 const MELT = 6;
 /** Metres to a texel of the picture. */
@@ -169,7 +171,7 @@ export class BulbLight {
     this.findNearest(player);
     // Gone by the end of its own pool of light, and by where the next one along would take its place, so none pops.
     const edge = Math.min(this.distance[BULB_SHADOWS]!, 1e6);
-    this.shown[this.nearest[BULB_SHADOWS]!] = 0;
+    if (edge < 1e6) this.shown[this.nearest[BULB_SHADOWS]!] = 0;
     for (let k = 0; k < BULB_SHADOWS; k += 1) {
       const i = this.nearest[k]!;
       const source = this.sources[i]!;
@@ -200,8 +202,8 @@ export class BulbLight {
     distance.fill(Infinity);
     for (let i = 0; i < sources.length; i += 1) {
       const at = sources[i]!.at;
-      // Up or down as far as its light goes: none for her on a ride high over the string.
-      const d = Math.abs(at.y - player.y) > 6 ? Infinity : Math.hypot(at.x - player.x, at.z - player.z);
+      // None for her on a ride high over the string.
+      const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z);
       let k = BULB_SHADOWS;
       if (d >= distance[k]!) continue;
       for (; k > 0 && distance[k - 1]! > d; k -= 1) {
