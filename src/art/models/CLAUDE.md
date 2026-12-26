@@ -1,3 +1,7 @@
+**Before making or changing any mesh, use the `modelling` skill**
+(`.claude/skills/modelling/SKILL.md`): segment counts come from the size on
+screen, never from a default.
+
 # Art models: hoods, hats and other worn items
 
 
