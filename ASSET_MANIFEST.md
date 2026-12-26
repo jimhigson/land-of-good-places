@@ -194,6 +194,8 @@ question asked is whether the bytes still match.
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
+| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
@@ -1722,6 +1724,23 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
   (`userData.smoothShell`).
 
 ---
+
+## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebDinner/`)
+
+Jim, 26 December 2026: *"A new building please - Keeb-Kirb's house"*, a round
+white house after a picture he sent, in our own shapes and colours, and *"this
+house scene should be a non-interactive scripted event that happens inside"*.
+
+- **Outside**: `art/sculta/keeb_house.sculta`, sizes in
+  `src/world/keebHouse/dimensions.ts`, colours in `keebHouseStyles.ts`. The dome
+  is cut away behind the arch and the ring behind the hall's back, so that no two
+  faces lie on one plane.
+- **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
+  `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
+  in the castle's chunk, which dinner does not otherwise need.
+- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
+  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+  every dish goes in through it, and that her biscuit is in her palms.
 
 ## Santa hat (#1042)
 

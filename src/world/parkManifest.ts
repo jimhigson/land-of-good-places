@@ -1,5 +1,5 @@
 import type { AnchorFootprint } from './anchors';
-import { KEEB_HOUSE_DOOR_Z, KEEB_HOUSE_FOOTPRINT_RADIUS } from './keebHouse/dimensions';
+import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_FOOTPRINT_RADIUS } from './keebHouse/dimensions';
 import { KEEB_HOUSE_DOOR_REACH } from './keebHouse/layout';
 import { CASTLE_DOORMAT_LOCAL } from './building/frontDoor';
 import { TOWER_DOORMAT_REACH, TOWER_DRAWN_DOOR_ALONG } from './hotel/towerDimensions';
@@ -510,7 +510,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
   },
   // Keeb-Kerb's house (Jim, 26 Dec 2026), a house like the Spooky House: the
-  // paving runs in under its arch to the door.
+  // paving runs up to its arch, and its own overlap in under it.
   {
     id: 'stall.keebHouse',
     cameraFacing: true,
@@ -520,7 +520,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // After every other plot: each draws from its own stream, so the others
     // stand where a park without this house would have them.
     solveOrder: 99,
-    door: { reach: KEEB_HOUSE_DOOR_REACH, pavedTo: KEEB_HOUSE_DOOR_Z, apronWalked: true },
+    door: { reach: KEEB_HOUSE_DOOR_REACH, pavedTo: KEEB_HOUSE_ARCH_FRONT_Z, apronWalked: true },
   },
   {
     id: 'stall.waterFight',

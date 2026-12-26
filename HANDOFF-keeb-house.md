@@ -5,3 +5,6 @@
 - `src/world/keebHouse/host.ts`: Keeb-Kerb comes to the door and asks. If hers is in her line, hers asks instead.
 - Site: (28, -85), behind the hotel. A held edit of `parks/5.json` by `scripts/add-keeb-house.mts`, run on main's park file. The planetarium and the train stations edit the same file: on a merge, take theirs and run the script again, then `validate:parks`, then `LGP_SEEDS=5 pnpm run build:parks`.
 - Links: `/keeb-house` (doormat), `/keeb-dinner` (the dinner).
+- Dinner: `script.ts` is the timetable, `shots.ts` the cameras (upright and sideways), `stage.ts` all that is drawn, `bigMouth.ts` his mouth, `hands.ts` her biscuit. The dev server must be started again after a new `.glb`.
+- The held edit also claims the house's ground (the `stalls` section of `claims`); without it `validate:parks` refuses the park.
+- Red on main too, not from here: `check:park-map` (`image.painted is not iterable`), `check:flat-primitives` (`hotAirBalloon.ts`), `check:coplanar`'s flowers and loose lift lines.
