@@ -1,10 +1,12 @@
 import { PerspectiveCamera, Vector3, type Object3D } from 'three';
 import { BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT, BALLOON_THROAT_Y } from '../../art/models/hotAirBalloon';
 import type { LookReading } from '../../core/input/rideLook';
-import { angleDelta, damp } from '../../core/mathUtils';
+import { angleDelta } from '../../core/mathUtils';
 import type { RideCamera } from '../../core/RideCamera';
 import type { Physics } from '../../physics/Physics';
-import { planetRadiusAt } from '../terrain';
+import { groundRadiusAt, liftFromGround, planetRadiusAt } from '../terrain';
+import { CRUISE_SPEED } from './BalloonFlight';
+import { bendOver, placeAlong, type BalloonRoute } from './route';
 import { upFor } from '../up';
 
 /**
@@ -21,7 +23,8 @@ import { upFor } from '../up';
  * - **`close`** — just off the basket's front and going along with it: her
  *   face, the basket and the burner. Cut to as a blast begins.
  * - **`wide`** — far off on the side away from the park's middle, going along
- *   slowly: the whole balloon, small, with the park under it.
+ *   slowly: the whole balloon, small, with the park under it; and every other
+ *   time nearer and lower, near enough to make her out in the basket.
  * - **`above`** — still in the air over a point the balloon is coming to,
  *   looking straight down. It neither turns nor moves; the balloon crosses the
  *   middle along the screen's longer side.
@@ -33,8 +36,8 @@ import { upFor } from '../up';
  */
 export type BalloonView = 'eyes' | 'close' | 'wide' | 'above';
 
-/** What she sees by herself, over and over. */
-const ROTA: readonly BalloonView[] = ['eyes', 'close', 'wide', 'above', 'eyes', 'close', 'above', 'wide'];
+/** What she sees by herself, over and over — and `above` at the straightest places on the way ({@link BalloonViews.straights}). */
+const ROTA: readonly BalloonView[] = ['eyes', 'close', 'wide'];
 /** What a press goes through. */
 const BY_PRESS: readonly BalloonView[] = ['eyes', 'close', 'wide', 'above'];
 
@@ -65,13 +68,19 @@ const CLOSE_ACROSS = 3.7;
 const CLOSE_ROUND = 0.42;
 const CLOSE_DRIFT = 0.028;
 
-/** The wide view: how far off, how far over the balloon, how much of the balloon's own pace it goes along at, and how tall a frame it holds there. */
-const WIDE_OFF = 78;
-const WIDE_OVER = 14;
+/** The balloon's middle over its bottom, basket and all, metres. */
+const MIDDLE_UP = BALLOON_HEIGHT * 0.52;
+/** The wide view: it goes along at this share of the balloon's own pace. */
 const WIDE_PACE = 0.55;
-const WIDE_TALL = 46;
-/** How far under the balloon's middle it looks, so there is park and not sky. */
-const WIDE_AIM_UNDER = 9;
+/**
+ * …and, one after the other: how far off, how far over the balloon's middle, how
+ * tall a frame it holds there, and how far under the middle it looks, so that
+ * there is park and not sky, metres.
+ */
+const WIDE_SHOTS = [
+  { off: 78, over: 14, tall: 46, under: 9, pace: WIDE_PACE },
+  { off: 34, over: -3, tall: 24, under: 4.5, pace: 0.8 },
+] as const;
 /** Bearings tried for it from straight away from the park's middle, radians. */
 const WIDE_ROUND = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9] as const;
 /** The balloon is this high over the ground before the wide view shows it, metres. */
@@ -82,13 +91,18 @@ export const ABOVE_SECONDS_TO_THE_MIDDLE = 4.5;
 const ABOVE_OVER = 48;
 /** It is left once the balloon is this far past the middle, as a share of the way to the edge. */
 const ABOVE_LEFT_AT = 0.85;
-/** For it the balloon must fly this fast at least, metres a second, rise and fall no faster than this, and turn no faster than this, radians a second. */
+/** For it the balloon must fly this fast at least, metres a second, and rise and fall no faster than this. */
 const ABOVE_LEAST_PACE = 3.5;
-const ABOVE_MOST_CLIMB = 1.3;
-const ABOVE_MOST_TURN = 0.05;
+const ABOVE_MOST_CLIMB = 1.6;
+/** The stretch it shows, metres; at most how many times on a flight by itself; how far apart; and the most the way may bend over it, by itself and at a press, metres. */
+const ABOVE_LONG = 2 * ABOVE_SECONDS_TO_THE_MIDDLE * CRUISE_SPEED;
+const ABOVE_TIMES = 2;
+const ABOVE_APART = 150;
+const ABOVE_BEND = 5;
+const ABOVE_BEND_AT_A_PRESS = 9;
+/** …and the view before it has had this long, seconds. */
+const ABOVE_AFTER = 4;
 
-/** The middle of the balloon, basket and all, over its bottom, metres. */
-const MIDDLE_UP = BALLOON_HEIGHT * 0.52;
 const ENVELOPE_UP = BALLOON_THROAT_Y + BALLOON_ENVELOPE_RADIUS * 1.25;
 /** The ball swept for what is in the way, metres. */
 const SWEPT = 0.4;
@@ -105,6 +119,8 @@ export interface Flying {
   readonly blast: boolean;
   /** Seconds until it is down, about. */
   readonly secondsLeft: number;
+  /** Metres along its way. */
+  readonly along: number;
 }
 
 export class BalloonViews {
@@ -122,9 +138,11 @@ export class BalloonViews {
   private width = 1;
   private height = 1;
   private close = 1;
-  /** Where the balloon was heading last frame, and how fast that turns. */
-  private course = Number.NaN;
-  private turning = 0;
+  /** Which of {@link WIDE_SHOTS} was last. */
+  private wide = 1;
+  private route: BalloonRoute | null = null;
+  /** The straightest stretches of the way, where the view from above belongs: metres along to where each begins. */
+  straights: readonly number[] = [];
   /** The view from above: the point the balloon crosses, and the way it goes there. */
   private readonly crossing = new Vector3();
   private readonly along = new Vector3();
@@ -146,14 +164,17 @@ export class BalloonViews {
   }
 
   /** She is in, and it lifts: from her eyes. */
-  begin(eyes: RideCamera): void {
+  begin(eyes: RideCamera, route: BalloonRoute): void {
+    if (this.route !== route) {
+      this.route = route;
+      this.straights = straightest(route);
+    }
     this.view = 'eyes';
     this.rota = 0;
     this.shown = 0;
     this.least = FIRST;
     this.close = 1;
-    this.course = Number.NaN;
-    this.turning = 0;
+    this.wide = 1;
     this.looking.begin(eyes);
   }
 
@@ -171,7 +192,6 @@ export class BalloonViews {
   update(dt: number, flying: Flying, eyes: RideCamera, look: LookReading | null): void {
     if (dt <= 0) return;
     this.shown += dt;
-    this.follow(dt, flying.velocity);
     if (this.looking.update(dt, eyes, look)) {
       this.toEyes();
       this.shown = 0;
@@ -180,6 +200,8 @@ export class BalloonViews {
     }
     if (flying.secondsLeft < EYES_TO_LAND && this.view !== 'eyes') {
       if (this.shown > 1) this.toEyes();
+    } else if (this.view !== 'above' && this.shown > (this.least === FIRST ? FIRST : ABOVE_AFTER) && this.atAStraight(flying) && this.goTo('above', flying)) {
+      return;
     } else if (this.isOver(flying)) this.next(flying);
     if (this.view === 'eyes') return;
     this.pose(dt, flying);
@@ -187,10 +209,9 @@ export class BalloonViews {
     if (this.blocked > BLOCKED) this.toEyes();
   }
 
-  private follow(dt: number, velocity: Vector3): void {
-    const course = Math.atan2(velocity.x, velocity.z);
-    if (!Number.isNaN(this.course)) this.turning = damp(this.turning, Math.abs(angleDelta(this.course, course)) / dt, 0.4, dt);
-    this.course = course;
+  /** Is it just coming onto one of the straightest stretches? */
+  private atAStraight(flying: Flying): boolean {
+    return this.straights.some((from) => flying.along >= from && flying.along < from + 6);
   }
 
   /** Has this view had its time? The one from above is over when the balloon has gone by, and not before. */
@@ -263,34 +284,50 @@ export class BalloonViews {
     if (out.length() < 12) out.copy(flying.velocity).negate();
     out.addScaledVector(this.up, -out.dot(this.up)).normalize();
     const pace = flying.velocity;
-    for (const round of WIDE_ROUND) {
-      const from = this.aim.copy(out).applyAxisAngle(this.up, round).multiplyScalar(WIDE_OFF).add(this.middle).addScaledVector(this.up, WIDE_OVER);
-      // Now, and as far as it will have gone when the view is over.
-      const clear = [0, 0.5, 1].every((share) => {
-        const t = share * MOST;
-        return this.clearTo(from.clone().addScaledVector(pace, t * WIDE_PACE), this.middle.clone().addScaledVector(pace, t));
-      });
-      if (!clear) continue;
-      this.camera.position.copy(from);
-      return true;
+    this.wide = 1 - this.wide;
+    for (const which of [this.wide, 1 - this.wide]) {
+      const shot = WIDE_SHOTS[which]!;
+      for (const round of WIDE_ROUND) {
+        const from = this.aim.copy(out).applyAxisAngle(this.up, round).multiplyScalar(shot.off).add(this.middle).addScaledVector(this.up, shot.over);
+        // Now, and as far as it will have gone when the view is over.
+        const clear = [0, 0.5, 1].every((share) => {
+          const t = share * MOST;
+          return this.clearTo(from.clone().addScaledVector(pace, t * shot.pace), this.middle.clone().addScaledVector(pace, t));
+        });
+        if (!clear) continue;
+        this.wide = which;
+        this.camera.position.copy(from);
+        return true;
+      }
     }
     return false;
   }
 
   private findAbove(flying: Flying): boolean {
-    const { root, velocity } = flying;
+    const { velocity } = flying;
+    const { route } = this;
     this.middleOf(flying);
     const climb = velocity.dot(this.up);
-    const along = this.along.copy(velocity).addScaledVector(this.up, -climb);
-    const pace = along.length();
-    if (pace < ABOVE_LEAST_PACE || Math.abs(climb) > ABOVE_MOST_CLIMB || this.turning > ABOVE_MOST_TURN || flying.height < WIDE_FROM_HEIGHT) return false;
-    if (flying.secondsLeft < 3 * ABOVE_SECONDS_TO_THE_MIDDLE + EYES_TO_LAND) return false;
-    // Where it will be, as high as it is now: the way ahead bends with the ground.
-    const crossing = this.crossing.copy(root.position).addScaledVector(along, ABOVE_SECONDS_TO_THE_MIDDLE);
+    const pace = Math.sqrt(Math.max(0, velocity.lengthSq() - climb * climb));
+    if (!route || pace < ABOVE_LEAST_PACE || Math.abs(climb) > ABOVE_MOST_CLIMB || flying.height < WIDE_FROM_HEIGHT) return false;
+    if (flying.secondsLeft < 2 * ABOVE_SECONDS_TO_THE_MIDDLE + EYES_TO_LAND) return false;
+    if (bendOver(route, flying.along, ABOVE_LONG) > ABOVE_BEND_AT_A_PRESS) return false;
+    // Over the way as it is laid out, as high as the balloon is now: from here to as far past the middle again.
+    const half = ABOVE_LONG / 2;
+    const on = (metres: number, into: Vector3): Vector3 => {
+      const { x, z } = placeAlong(route, flying.along + metres);
+      return liftFromGround(x, z, flying.height, into);
+    };
+    const from = on(0, new Vector3());
+    const to = on(ABOVE_LONG, new Vector3());
+    // Through the middle of the stretch, half the bend to each side of it.
+    const crossing = this.crossing.copy(on(half, this.at)).addScaledVector(from.clone().add(to).multiplyScalar(0.5).sub(this.at), 0.5);
+    liftFromGround(crossing.x * footOf(crossing), crossing.z * footOf(crossing), flying.height, crossing);
     const there = upFor(crossing.x, crossing.y, crossing.z, this.up);
-    crossing.addScaledVector(there, planetRadiusAt(root.position.x, root.position.y, root.position.z) - planetRadiusAt(crossing.x, crossing.y, crossing.z));
+    const along = this.along.subVectors(to, from);
     along.addScaledVector(there, -along.dot(there)).normalize();
-    this.halfLong = pace * ABOVE_SECONDS_TO_THE_MIDDLE;
+    this.halfLong = this.tmp.subVectors(crossing, flying.root.position).dot(along);
+    if (this.halfLong < 15) return false;
     this.layAbove();
     const crown = this.at.copy(crossing).addScaledVector(there, BALLOON_HEIGHT + 1);
     for (const share of [-0.9, 0, 0.9]) {
@@ -343,10 +380,11 @@ export class BalloonViews {
   private poseWide(dt: number, flying: Flying): void {
     const { camera } = this;
     this.middleOf(flying);
-    camera.position.addScaledVector(flying.velocity, dt * WIDE_PACE);
+    const shot = WIDE_SHOTS[this.wide]!;
+    camera.position.addScaledVector(flying.velocity, dt * shot.pace);
     upFor(camera.position.x, camera.position.y, camera.position.z, camera.up);
-    camera.lookAt(this.aim.copy(this.middle).addScaledVector(this.up, -WIDE_AIM_UNDER));
-    this.lens(WIDE_TALL, WIDE_TALL * 0.6, camera.position.distanceTo(this.middle), false);
+    camera.lookAt(this.aim.copy(this.middle).addScaledVector(this.up, -shot.under));
+    this.lens(shot.tall, shot.tall * 0.6, camera.position.distanceTo(this.middle), false);
   }
 
   /** A lens that holds so many metres up and across at `away`; `long`: `tall` is for the screen's longer side, whichever that is. */
@@ -382,6 +420,25 @@ export class BalloonViews {
   private clear(from: Vector3, to: Vector3): boolean {
     return this.physics.sweepClear(SWEPT, from.x, from.y, from.z, to.x, to.y, to.z, { people: false });
   }
+}
+
+/** From a point in the air to the ground under it, as a share of the way out from the planet's axis. */
+function footOf(point: Vector3): number {
+  return groundRadiusAt(point.x, point.z) / planetRadiusAt(point.x, point.y, point.z);
+}
+
+/** Where the way bends least over {@link ABOVE_LONG}: straightest first, well apart, and none that bends too much. */
+function straightest(route: BalloonRoute): number[] {
+  const places: { from: number; bend: number }[] = [];
+  // Not before it is up and she has had her own eyes, nor as it comes home.
+  for (let from = 12 * CRUISE_SPEED; from < route.length - ABOVE_LONG - 60; from += 3) places.push({ from, bend: bendOver(route, from, ABOVE_LONG) });
+  places.sort((a, b) => a.bend - b.bend);
+  const kept: { from: number; bend: number }[] = [];
+  for (const place of places) {
+    if (kept.length >= ABOVE_TIMES || place.bend > ABOVE_BEND) break;
+    if (kept.every((other) => Math.abs(other.from - place.from) > ABOVE_APART)) kept.push(place);
+  }
+  return kept.map(({ from }) => from);
 }
 
 /** **Is she looking round?** By a finger, a mouse, a stick or the keys at once; by tilting the phone, once she has turned it further than a hand wanders. */

@@ -1,7 +1,7 @@
 import type { Physics } from '../../physics/Physics';
 import { PARK_BOUNDARY } from '../boundary';
 import { groundRadiusAt } from '../terrain';
-import type { ObstacleTops } from './flight';
+import type { ObstacleTops } from './route';
 
 /**
  * **Where a parachute may come down — the one owner.** Her own landing, each
