@@ -32,13 +32,15 @@ import { CULLS_ITSELF } from './cullSquares';
  * does not fit, or is not a plain solid, is drawn on its own as before.
  */
 
-/** Room for the copied shapes: 2.5 MB. The most measured in one picture is some 150,000 corners. */
+/** Room for the copied shapes: 2.5 MB, enough for walking. */
 const VERTICES = 131_072;
 const CORNERS = 262_144;
+/** Doubled the first time it fills, which only the views from high up do. */
+const MOST_ROOM = 2;
 /** A shape with more corners than this is one worthwhile draw already (the ground, the paths), and would fill the room. */
 const BIGGEST = 12_288;
 /** How many ranges one draw can hold. */
-const RANGES = 576;
+const RANGES = 1024;
 /** An instanced mesh showing more instances than this is one worthwhile draw already. */
 const MOST_INSTANCES = 64;
 /** Once full, the buffer starts again, but not more often than this many frames. */
@@ -70,6 +72,10 @@ class JoinedShadow extends BatchedMesh {
     this.matrixWorldAutoUpdate = false;
     this.visible = false;
     this.userData[CULLS_ITSELF] = 'the shadow map in one draw';
+    // Three never sends a texture that was not once marked, and the card then
+    // refuses the whole draw; numbers that are all nought never are, below.
+    this._matricesTexture.needsUpdate = true;
+    this._indirectTexture.needsUpdate = true;
   }
 
   // The ranges are written as they are handed in; there is nothing to work out.
@@ -151,8 +157,10 @@ const instance = new Matrix4();
 
 export class ShadowJoin {
   private readonly geometry = new BufferGeometry();
-  private readonly position = new BufferAttribute(new Float32Array(VERTICES * 3), 3);
-  private readonly index = new BufferAttribute(new Uint32Array(CORNERS), 1);
+  private position!: BufferAttribute;
+  private index!: BufferAttribute;
+  /** How many times the first size it is. */
+  private room = 0;
   private readonly front: JoinedShadow;
   private readonly both: JoinedShadow;
   /** By the list of corners (or the vertices of a shape that has none) and where in it the stretch begins. */
@@ -170,16 +178,27 @@ export class ShadowJoin {
   private filledAt = -REFILL_FRAMES;
 
   constructor() {
-    this.geometry.setAttribute('position', this.position);
-    this.geometry.setIndex(this.index);
+    this.makeRoom(1);
     this.front = new JoinedShadow(this.geometry, FrontSide);
     this.both = new JoinedShadow(this.geometry, DoubleSide);
+  }
+
+  private makeRoom(room: number): void {
+    // Frees the old buffers; three makes the new ones when it next draws it.
+    if (this.room > 0) this.geometry.dispose();
+    this.room = room;
+    this.position = new BufferAttribute(new Float32Array(VERTICES * room * 3), 3);
+    this.index = new BufferAttribute(new Uint32Array(CORNERS * room), 1);
+    this.geometry.setAttribute('position', this.position);
+    this.geometry.setIndex(this.index);
   }
 
   /** Before each frame: nothing handed in yet, and both meshes last in the scene. */
   begin(scene: Scene): void {
     this.frame += 1;
-    if (this.full && this.frame - this.filledAt >= REFILL_FRAMES) {
+    const grows = this.room < MOST_ROOM;
+    if (this.full && (grows || this.frame - this.filledAt >= REFILL_FRAMES)) {
+      if (grows) this.makeRoom(this.room * 2);
       this.copied = new WeakMap();
       this.vertices = 0;
       this.corners = 0;
@@ -277,7 +296,7 @@ export class ShadowJoin {
     }
     if (this.full || count > BIGGEST || this.restless.has(position)) return NEVER;
     if (position.itemSize !== 3 || (position as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return NEVER;
-    if (this.corners + count > CORNERS || this.vertices + Math.min(count, position.count) > VERTICES) {
+    if (this.corners + count > CORNERS * this.room || this.vertices + Math.min(count, position.count) > VERTICES * this.room) {
       this.full = true;
       return NEVER;
     }

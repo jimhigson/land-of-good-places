@@ -116,6 +116,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/arcade/clawGame.test.ts',
     'test/viewWarmup.test.ts',
     'test/shadowBox.test.ts',
+    'test/shadowJoin.test.ts',
     // Keeb-Kerb's card moments on browser-shaped frames (#855): milliseconds.
     'test/arcade/keebKerbCards.test.ts',
     'test/store/live-look.test.ts',
