@@ -27,7 +27,7 @@ import { laidOf, noInkOf } from './inkLook';
  */
 
 /** The band's width, as a share of half the screen's height. */
-const BAND = 0.01;
+const BAND = 0.014;
 /** The widest it can be, in pixels: what the shaders look across. */
 const WIDEST = 24;
 /** Squares along the longer side of the grid that says what is outside the thing. */
