@@ -47,21 +47,20 @@ and the shadow side must obviously be the same colour, only cosier.
 
 ### Outlines
 
-Inverted-hull, via `addOutline(mesh, thickness)`. Vertices are pushed along
-their own normals **in local metres** and drawn back-face-only, so the line
-stays an even width on squashed and stretched parts — which matters, because
-almost every part of every character here is a squashed sphere.
+**One black line round everything solid, drawn over the whole picture**
+(`src/core/inkPass.ts`; Jim, 26 December 2026: *"Medium black is my favourite
+if we can get all items included"*). It goes round each thing, along each hard
+fold and where two parts or two colours meet. Its colour and width are one
+setting, `src/core/inkLook.ts`.
 
-- Thickness: **0.010–0.014** on small creatures, **0.016–0.022** on the kid and
-  on props. Scale with the object, not with the camera.
-- Colour: `inkTint(baseColour)` — the part's own colour mixed 62% toward the
-  plum ink and darkened. **Never black.** A black line around a pastel yellow
-  mouse looks like clip-art; a dark-plum-yellow line looks hand-painted.
-- Apply **only to silhouette parts**: head, body, ears, limbs, big props.
-  Outlining every little sphere fills the character with internal lines and it
-  stops reading as one creature.
-
----
+- **You do nothing to get it.** Anything opaque has it. The ground, water and
+  passing effects say why not with `withoutInk(material, reason)`, and
+  `check:ink` holds the whole list.
+- **A painted face has it too** (`src/art/style/faceLine.ts`): round eyes,
+  nose, mouth and hard cheeks, from the face's own painter.
+- **Draw a new scene or picture with `renderInked`**, never `renderer.render`.
+- Icons and the Cute-o-dex keep their own thicker line round the outside.
+- `addOutline` draws nothing while this line is on. Do not add new calls.
 
 ## 3. Faces — painted, not built
 
@@ -399,7 +398,7 @@ An authored asset gets **no exemption from anything else in this contract**.
 It must still look like it came off this pipeline, not visited from another
 game: chunky and rounded per §1, the four-band toon ramp or the §2 material
 table (no realistic shading, no surface micro-detail), the house palette
-only, outlines ink-tinted per §4's rules — never black, never photoreal. And
+only, never photoreal; its line is drawn for it (Outlines, §2). And
 it is wrapped in the exact same `AssetHandle` factory function as everything
 above: origin at the base, `height` to the true top, seeded randomness if
 any is needed. The only thing that changed is where the vertices came from.
@@ -569,7 +568,7 @@ consulting collision.
       you touched the head, or the name label will sit in the character's hair
 - [ ] Head scale expressed as a single `HEAD` constant, ratio checked against §4
 - [ ] Eyes at least 0.10 of the face patch, two catchlights, blush present
-- [ ] Outlines on silhouette parts only, ink-tinted, never black
+- [ ] Has its line (`check:ink`), and no small part is filled in by it
 - [ ] Every sphere squashed; one asymmetric feature on the head
 - [ ] Markings protrude past the surface
 - [ ] No two faces share a plane — the hidden one is deleted, not offset.

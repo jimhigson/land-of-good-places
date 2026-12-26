@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, Group, Matrix4, Mesh, Vector3, type BufferGeometry } from 'three';
-import { RAIL_RACE_STATION_GLB_BASE64 } from '../assets/railRaceStationGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import railRaceStationUrl from '../assets/railRaceStation.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { STATION_EDGE_REACH, STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD } from '../../world/railRace/stationDimensions';
@@ -25,7 +26,7 @@ import { STATION_EDGE_REACH, STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD 
  * the bridge along `-Z`, the first flight on `+X`.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(RAIL_RACE_STATION_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(railRaceStationUrl));
 
 interface PartStyle {
   readonly colour: number;

@@ -35,6 +35,7 @@ import {
 } from '../../../art/models/axolotl';
 import { seaweed } from '../dressing';
 import { CueMarks, SubtitleRun, type CueMark, type TvCue, type TvShow } from './shows';
+import { renderInked } from '../../../core/inkPass';
 
 /**
  * **"Axolotls!" — the nature documentary** (Jim, 20 Dec 2026: *"a documentary
@@ -463,7 +464,7 @@ export function createAxolotlShow(): TvShow {
       renderer.setRenderTarget(target);
       renderer.setClearColor(WATER, 1);
       renderer.clear(true, true, true);
-      renderer.render(scene, camera);
+      renderInked(renderer, scene, camera);
     },
     warm(renderer: WebGLRenderer, target: WebGLRenderTarget): Promise<void> {
       pose();

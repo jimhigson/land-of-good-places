@@ -8,6 +8,7 @@ import { lazyChunkMapFile } from './src/world/lazyChunks';
 import { SUPPORTED_PARK_SEEDS, parkFileName } from './src/world/prebuilt/parkFileName';
 import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
+import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
 // No `@types/node` in this project (a browser game has no business seeing
@@ -125,7 +126,7 @@ function lazyChunksPlugin(version: string): Plugin {
  * **Scripts with no character past `ÿ` in them.** A browser holds a script's
  * text for as long as the page lives, at one byte a character, or at two for
  * the whole file if a single character needs it. One dash in a message did that
- * to 8.4 of the 14.5 MB the park ships (its models are packed in its scripts).
+ * to 8.4 of the 14.5 MB the park ships (its models were packed in its scripts then).
  * Each is written as its escape instead, which is the same string: after
  * minifying, only strings, templates and patterns hold any.
  */
@@ -140,6 +141,36 @@ function narrowScriptsPlugin(): Plugin {
         if (/String\.raw`[^`]*[^\0-\xff]/.test(file.code)) this.error(`${file.fileName}: a String.raw with a character past ÿ would change if it were escaped`);
         file.code = file.code.replace(/[^\0-\xff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
       }
+    },
+  };
+}
+
+/**
+ * **A shader or a style sheet travels without its comments and its indentation.**
+ * The bundler makes our own code small but leaves what is inside a string alone,
+ * so every note in one was downloaded to a phone. Only a template marked `glsl`
+ * or `css`, and only what each ignores: a line stays a line, as `#include` needs.
+ */
+function smallStringsPlugin(): Plugin {
+  return {
+    name: 'small-strings',
+    enforce: 'pre',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.includes('/src/') || !/\/\* (glsl|css) \*\//.test(code)) return null;
+      return {
+        code: code.replace(/(\/\* css \*\/\s*`)([^`]*)`/g, (_, open: string, sheet: string) =>
+          `${open}${sheet.replace(/\/\*[^]*?\*\//g, '').replace(/\n\s+/g, '\n')}\``,
+        ).replace(/(\/\* glsl \*\/\s*`)([^`]*)`/g, (_, open: string, shader: string) =>
+          `${open}${shader
+            .replace(/[ \t]*\/\/[^\n]*/g, '')
+            .replace(/\n\s+/g, '\n')
+            .split('\n')
+            // A `#` line keeps its spaces, and so do plus and minus: `a - -b` is not `a--b`.
+            .map((line) => (line.startsWith('#') || line.includes('${') ? line : line.replace(/ *([=,;{}()*?:<>&|]) */g, '$1')))
+            .join('\n')}\``),
+        map: null,
+      };
     },
   };
 }
@@ -265,6 +296,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1200,
+    // A model is always a file, never text inside a script, however small.
+    assetsInlineLimit: (file: string) => (/\.glb$/.test(file) ? false : undefined),
     // `rolldownOptions`, not the `rollupOptions` alias Vite 8 deprecates.
     rolldownOptions: {
       output: {
@@ -277,6 +310,10 @@ export default defineConfig({
         // ("Math.sin ... are still the platform's own"). The dev server and Node
         // already follow source order, so this makes the build agree with them.
         strictExecutionOrder: true,
+        // Every model's URL in one small chunk. Each is a module of one string,
+        // imported by whoever reads the model and by whoever fetches it first,
+        // so left alone each became a request of its own at the start.
+        codeSplitting: { groups: [{ name: 'models', test: /\.glb\?/ }] },
       },
     },
   },
@@ -291,8 +328,10 @@ export default defineConfig({
   },
   plugins: [
     versionFilePlugin(APP_VERSION),
+    modelFilesPlugin(),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
+    smallStringsPlugin(),
     narrowScriptsPlugin(),
     prebuiltParksPlugin(APP_VERSION),
     devParksPlugin(APP_VERSION),
@@ -334,8 +373,9 @@ export default defineConfig({
         // …and the prebuilt parks (`prebuiltParksPlugin` above): ~10 KB each
         // compressed, and precaching them is what lets a new game start
         // offline without solving.
-        // …and Rapier's engine (`rapierWasmAsFilePlugin`).
-        globPatterns: ['**/*.{js,css,html,svg,ico,wasm}', 'parks/*.json'],
+        // …and Rapier's engine (`rapierWasmAsFilePlugin`), and every model
+        // (`modelFilesPlugin`).
+        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json'],
         // Raised from workbox's 2 MiB default so that a future asset cannot
         // silently drop out of the precache and break offline play. Owned by
         // `src/boot/precacheLimit.ts`, which says why it must not be raised

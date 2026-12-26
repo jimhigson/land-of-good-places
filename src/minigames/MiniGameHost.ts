@@ -1,4 +1,5 @@
 import type { WebGLRenderer } from 'three';
+import { renderInked } from '../core/inkPass';
 import type { Engine } from '../core/Engine';
 import type { ViewWarmup } from '../core/viewWarmup';
 import type { InputSystem } from '../core/input';
@@ -293,7 +294,7 @@ export class MiniGameHost {
     if (this.hidesPark && this.game) {
       renderer.clearDepth();
       if (this.game.render) this.game.render(renderer);
-      else renderer.render(this.game.scene, this.game.camera);
+      else renderInked(renderer, this.game.scene, this.game.camera);
     }
     this.transition.render(renderer);
   }

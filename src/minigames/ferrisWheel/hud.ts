@@ -18,7 +18,7 @@
 
 const STYLE_ID = 'lgp-ferris-styles';
 
-const STYLES = `
+const STYLES = /* css */ `
 /* The framework's hold prompt means "go faster" everywhere else in the park.
    On this ride it would mean "go home", so it is taken off the screen. */
 .mg-content:has(.fw-root) ~ .mg-hold { display: none; }

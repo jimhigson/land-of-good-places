@@ -1,4 +1,6 @@
 import { Frustum, Matrix4, Object3D, Sphere, type Camera, type Material, type Scene, type Sprite, type Texture, type Vector3, type WebGLRenderer } from 'three';
+import { edgesOfFace } from '../art/style/faceLine';
+import { inkPassOf } from './inkPass';
 
 /**
  * **Nothing new is drawn on a frame a child can see** (120 fps plan, steps 8
@@ -270,6 +272,8 @@ export function texturesOf(material: Material, into: Set<Texture>): void {
   for (const value of Object.values(material)) {
     if (isUploadable(value)) into.add(value);
   }
+  const edges = edgesOfFace(material);
+  if (edges) into.add(edges);
   const uniforms = (material as { uniforms?: Record<string, { value?: unknown } | undefined> }).uniforms;
   if (!uniforms) return;
   for (const uniform of Object.values(uniforms)) {
@@ -364,6 +368,7 @@ export class ViewWarmup {
     const compileMs = performance.now() - started;
     const materials = new Set(this.materials);
     for (const material of compiled) materials.add(material);
+    for (const material of inkPassOf(this.renderer)?.warm(this.renderer, objects, scene, camera) ?? []) materials.add(material);
     this.materials = [...materials];
     // New materials, so new programs to wait for and use.
     this.programs = null;

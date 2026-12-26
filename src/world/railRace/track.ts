@@ -54,6 +54,7 @@ import { UNDULATION_REACH, type RailRaceRoute } from './route';
 // dead zone, and the leaf cannot. See `dimensions.ts` for why a re-export does
 // not escape a cycle and a direct leaf import does.
 import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * How many sides a trestle branch is drawn with.
@@ -561,7 +562,7 @@ export function buildRailRaceTrack(
   // the duck-bar sleeves' per-instance colour below) is what lets that one draw
   // call still light up just the zone×lane actually sparking, rather than
   // needing a material — and therefore a draw call — per stretch.
-  const sparkMaterial = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const sparkMaterial = withoutInk(new MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 'effect');
   keep(sparkMaterial);
   const { geometry: sparkGeometry, segments: sparkSegments } = buildSparkRibbons(route, layout);
   keep(sparkGeometry);

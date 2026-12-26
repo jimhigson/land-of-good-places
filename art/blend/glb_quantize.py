@@ -1,7 +1,7 @@
 """Rewrite an exported ``.glb`` tight, with ``KHR_mesh_quantization``.
 
 For a kit that ships in the boot set (``check:boot-chunk``), where every byte
-of base64 counts. Pure Python — no ``bpy`` — so it runs after the export in the
+counts. Pure Python — no ``bpy`` — so it runs after the export in the
 same Blender process or on its own.
 
 - ``POSITION`` as 16-bit integers, dequantized by the **node's scale** alone,

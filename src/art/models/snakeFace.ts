@@ -2,7 +2,8 @@ import type { CanvasTexture } from 'three';
 import { ART } from '../style/artPalette';
 import { planarUvCanvasTexture } from '../style/glb';
 import { markShared } from '../style/materials';
-import { paintFace, type FacePaintOptions } from '../style/faces';
+import { edgesFor } from '../style/faceLine';
+import { drawFace, paintFace, type FacePaintOptions } from '../style/faces';
 
 /**
  * **One face for every snake in the park.**
@@ -139,7 +140,8 @@ export function snakeFaceTextures(): Record<SnakeExpression, CanvasTexture> {
  * on a snout.
  */
 function paintOnFill(options: FacePaintOptions, width = WIDTH, height = HEIGHT): CanvasTexture {
-  return planarUvCanvasTexture(() => paintCanvas(options, width, height));
+  const size = options.size ?? 512;
+  return edgesFor(planarUvCanvasTexture(() => paintCanvas(options, width, height)), size, size, (ctx) => drawFace(ctx, options));
 }
 
 function paintCanvas(options: FacePaintOptions, width: number, height: number): HTMLCanvasElement {

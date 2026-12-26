@@ -26,6 +26,7 @@ import {
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
+import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import {
   ENTRANCE_ANGLE,
@@ -81,6 +82,7 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
+import { inkPassOf, renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -521,7 +523,7 @@ export class Game {
     const canvas = engine.canvas;
     this.camera = new IsoCamera();
     this.input = new InputSystem();
-    this.sky = new Sky();
+    this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
 
     // The building needs a way to move the camera, the clock and the screen
     // wipe when a child walks through its front door into its own space. It is
@@ -1669,7 +1671,7 @@ export class Game {
         renderer.clear(true, true, true);
         this.sky.render(renderer);
         renderer.clearDepth();
-        renderer.render(scene, camera);
+        renderInked(renderer, scene, camera);
         const own = this.cameraOverride ?? this.camera.camera;
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
@@ -2873,7 +2875,8 @@ export class Game {
    * catch up — the exact opening-pan bug `world/entrance/arrivalSpawn.ts`
    * records, arrived at from the other direction.
    */
-  enterDebugSpawn(x: number, z: number, y?: number, facing?: number): void {
+  enterDebugSpawn(x: number, z: number, y?: number, facing?: number, timeOfDay?: number): void {
+    if (timeOfDay !== undefined) this.world.dayNight.setTimeOfDay(timeOfDay);
     // A `rotation.y` of `t` sends local +Z to world `(sin t, cos t)`, so
     // looking at the origin from `(x, z)` is the bearing of `(-x, -z)`. At the
     // origin itself that degenerates (`atan2(0, 0)` is 0, i.e. an arbitrary
@@ -4401,12 +4404,24 @@ export class Game {
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
     // The sky is a full-screen backdrop drawn first with depth testing off; the
     // depth buffer is then cleared so the world composites cleanly on top.
-    renderer.clear(true, true, true);
+    // With the ink line on, both wait until its hidden picture is taken
+    // (`InkPass.render`): nothing touches the screen before then.
+    const inked = !this.miniGames.hidesPark;
+    if (!inked) renderer.clear(true, true, true);
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
-      this.sky.render(renderer);
-      renderer.clearDepth();
+      // Mist and rays go over the lines, from the same picture of how far
+      // everything is; what they draw for themselves goes in before the screen.
+      const pass = inkPassOf(renderer);
+      const air = pass !== null && this.world.layAir(true);
+      if (pass) pass.keepFar = air;
+      const backdrop = (): void => {
+        if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
+        if (inked) renderer.clear(true, true, true);
+        this.sky.render(renderer);
+        renderer.clearDepth();
+      };
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
       const itemCull = this.itemCull?.enabled ? this.itemCull : null;
@@ -4417,8 +4432,9 @@ export class Game {
       if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
-        renderer.render(this.engine.scene, camera);
+        renderInked(renderer, this.engine.scene, camera, backdrop);
       } finally {
+        this.world.layAir(false);
         itemCull?.restore();
       }
       // The ferris wheel's car, drawn a second time over the finished frame.
@@ -4431,7 +4447,7 @@ export class Game {
       if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
         renderer.clearDepth();
         this.cameraOverride.layers.set(VIEWMODEL_LAYER);
-        renderer.render(this.engine.scene, this.cameraOverride);
+        renderInked(renderer, this.engine.scene, this.cameraOverride);
         this.cameraOverride.layers.set(0);
       }
     }

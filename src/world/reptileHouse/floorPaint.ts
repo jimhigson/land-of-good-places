@@ -4,6 +4,7 @@ import { ART } from '../../art/style/artPalette';
 import { decal, markShared, toonMaterial } from '../../art/style/materials';
 import type { HallContext } from './context';
 import { PATHS, REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, type LocalPoint } from './layout';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * **The paths are painted as one long smiling snake to follow.**
@@ -58,7 +59,7 @@ function crescent(): ShapeGeometry {
 function flat(shape: Shape, colour: number, y: number, curveSegments = 24): Mesh {
   const geometry = new ShapeGeometry(shape, curveSegments);
   geometry.rotateX(-Math.PI / 2); // flat-ok: a decal laid on the reptile hall floor, a flat space at x 600, floor y 0, off the sphere
-  const mesh = decal(new Mesh(geometry, toonMaterial(colour)));
+  const mesh = decal(new Mesh(geometry, withoutInk(toonMaterial(colour), 'floor')));
   mesh.position.y = y;
   return mesh;
 }
@@ -94,7 +95,7 @@ export function paintPaths(ctx: HallContext): void {
       }
     }
   }
-  const scales = new InstancedMesh(markShared(crescent()), toonMaterial(PALETTE.pathSandDark), Math.max(1, stations.length));
+  const scales = new InstancedMesh(markShared(crescent()), withoutInk(toonMaterial(PALETTE.pathSandDark), 'floor'), Math.max(1, stations.length));
   scales.name = 'reptile-path-scales';
   scales.count = stations.length;
   decal(scales);

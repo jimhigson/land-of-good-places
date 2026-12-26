@@ -2,8 +2,9 @@ import type { CanvasTexture } from 'three';
 import { ART } from '../style/artPalette';
 import { planarUvCanvasTexture } from '../style/glb';
 import { markShared } from '../style/materials';
-import { paintFace, type FacePaintOptions } from '../style/faces';
-import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryRoomGlb';
+import { edgesFor } from '../style/faceLine';
+import { drawFace, paintFace, type FacePaintOptions } from '../style/faces';
+import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryFaceFigures';
 
 /**
  * **The library creatures' faces** — the owl librarian's, the baby dragon's and
@@ -28,7 +29,7 @@ import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryRoomGlb
  *
  * ## Every figure from the art, none typed
  *
- * `LIBRARY_FACES` (`libraryGlb.ts`, packed from the glb's own extras and
+ * `LIBRARY_FACES` (`libraryBuilding.glb`, packed from the glb's own extras and
  * asserted by `check:library-glb`) carries, per head, the eye centres as canvas
  * fractions, the window's size in metres and — the owl's — her glasses rims.
  * From them:
@@ -197,7 +198,11 @@ export const LIBRARY_FACE_ROWS = {
  * certain.
  */
 function paintHead(head: LibraryFacedHead, options: FacePaintOptions): CanvasTexture {
-  return planarUvCanvasTexture(() => paintHeadCanvas(head, options));
+  const { width, height } = libraryFaceCanvasSize(head);
+  return edgesFor(planarUvCanvasTexture(() => paintHeadCanvas(head, options)), width, height, (ctx) => {
+    ctx.translate(Math.round((width - height) / 2), 0);
+    drawFace(ctx, { ...options, size: height });
+  });
 }
 
 function paintHeadCanvas(head: LibraryFacedHead, options: FacePaintOptions): HTMLCanvasElement {

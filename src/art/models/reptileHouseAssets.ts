@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../world/reptileHouse/exteriorModel';
 import type { AssetHandle } from '../style/asset';
-import { showMap, withoutOutlineFloor } from '../style/materials';
+import { showMap } from '../style/materials';
 import { visibleTop } from '../style/measure';
 import {
   REPTILE_ARCH_HEIGHT,
@@ -66,7 +66,7 @@ function houseKit(): ReturnType<typeof loadReptileKit> {
           'and a Node check through scripts/lib/eagerInteriors.mts.',
       );
     }
-    kit = loadReptileKit('reptileHouse.glb', glb.REPTILE_HOUSE_GLB_BASE64, STYLES);
+    kit = loadReptileKit('reptileHouse.glb', glb.bytes(), STYLES);
     // **The shipped mesh is held to the game's own numbers at load**, the way
     // `gateArch.ts` holds the arch to its gateway: the collision ring is a
     // 16-gon at `REPTILE_SHELL_RADIUS`, and a plinth built to anything else
@@ -290,7 +290,6 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   for (const name of ['rh-plinth', 'rh-coil', 'rh-coil-belly', 'rh-coil-spots', 'rh-house-wall']) {
     const mesh = parts.mesh(name);
     // The plinth stands in the ground: its outline's floor is underground or under it.
-    if (name === 'rh-plinth') withoutOutlineFloor(mesh);
     root.add(mesh);
   }
 
@@ -308,8 +307,7 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   headMesh.position.set(-centre.x, -centre.y, -centre.z);
   const faces = sunnyFaceTextures();
   const headMaterial = headMesh.material as MeshToonMaterial;
-  headMaterial.map = faces.neutral;
-  headMaterial.needsUpdate = true;
+  showMap(headMaterial, faces.neutral);
   head.add(headMesh);
   // The mouth's lining tilts with the head — it is the head's own flesh.
   const mouth = parts.mesh('rh-mouth');

@@ -1,4 +1,5 @@
 import {
+  type Camera,
   DoubleSide,
   Group,
   InstancedBufferAttribute,
@@ -217,6 +218,15 @@ const BIG_FRAGMENT = /* glsl */ `
 const defined = (metres: number): string => metres.toFixed(3);
 const fraction = (n: number): number => n - Math.floor(n);
 
+/** **The middle of a camera's view**, which what falls is centred on: see {@link AHEAD}. */
+export function middleOfView(camera: Camera, target: Vector3): Vector3 {
+  camera.getWorldDirection(target).multiplyScalar(Math.min(100, AHEAD * camera.projectionMatrix.elements[5]!));
+  target.x += camera.matrixWorld.elements[12]!;
+  target.y += camera.matrixWorld.elements[13]!;
+  target.z += camera.matrixWorld.elements[14]!;
+  return target;
+}
+
 export class Snowfall {
   readonly group = new Group();
 
@@ -263,10 +273,7 @@ export class Snowfall {
     // The view's own middle, from whichever camera is drawing: the follow
     // camera, a ride's, or `/view`'s.
     mesh.onBeforeRender = (_renderer, _scene, camera) => {
-      camera.getWorldDirection(this.middle).multiplyScalar(Math.min(100, AHEAD * camera.projectionMatrix.elements[5]!));
-      this.middle.x += camera.matrixWorld.elements[12]!;
-      this.middle.y += camera.matrixWorld.elements[13]!;
-      this.middle.z += camera.matrixWorld.elements[14]!;
+      middleOfView(camera, this.middle);
     };
     // After the park's other see-through things: it is in front of nearly all of them.
     mesh.renderOrder = 5;

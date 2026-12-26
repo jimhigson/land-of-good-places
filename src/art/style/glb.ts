@@ -411,44 +411,6 @@ export function readGlbNodeExtras(data: ArrayBuffer, name: string): Record<strin
   return node.extras ?? {};
 }
 
-/** Decodes a base64 asset module back into the bytes {@link readGlbParts} wants. */
-export function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  // `atob` in the browser, `Buffer` in Node — both are always present in their
-  // own environment, and neither needs a polyfill or a bundler plugin.
-  const binary =
-    typeof atob === 'function'
-      ? atob(base64)
-      : (globalThis as { Buffer?: { from(s: string, e: string): { toString(e: string): string } } })
-          .Buffer!.from(base64, 'base64')
-          .toString('binary');
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
-}
-
-/**
- * **Z85** (ZeroMQ's base-85): five characters for every four bytes, where
- * base64 spends four for every three — so a packed asset is 6% smaller as a
- * module. The pets ship in the boot set, where that is about 7 KB
- * (`pack-glb-asset.mts`' `encoding: 'z85'`). Its 85 characters include no
- * quote and no backslash, so the text sits in a string literal as it is.
- * Length a multiple of five; a `.glb` is always a multiple of four bytes long.
- */
-export const Z85_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#';
-
-/** The bytes a {@link Z85_ALPHABET} text spells, four for every five characters. */
-export function z85ToArrayBuffer(text: string): ArrayBuffer {
-  const digit = new Uint8Array(128);
-  for (let i = 0; i < 85; i += 1) digit[Z85_ALPHABET.charCodeAt(i)] = i;
-  const view = new DataView(new ArrayBuffer((text.length / 5) * 4));
-  for (let c = 0; c < text.length; c += 5) {
-    let value = 0;
-    for (let k = 0; k < 5; k += 1) value = value * 85 + digit[text.charCodeAt(c + k)]!;
-    view.setUint32((c / 5) * 4, value);
-  }
-  return view.buffer;
-}
-
 /**
  * A canvas texture for a mesh whose UVs came out of a **glTF file**. Given the
  * canvas, or the painter of one that need not be kept (`core/paintedTexture.ts`).

@@ -1719,7 +1719,7 @@ export class NpcSystem implements GameSystem {
 
       label.sprite.position.set(
         character.position.x,
-        character.position.y + character.avatar.height + LABEL_HEIGHT_OFFSET,
+        character.position.y + character.drawnTop + LABEL_HEIGHT_OFFSET,
         character.position.z,
       );
       label.updateScreenSize(camera.worldUnitsPerPixel, this.labelDistances[i] ?? 0);
@@ -1997,7 +1997,7 @@ export class NpcSystem implements GameSystem {
       bubble.setText(this.speechTextOf(i));
       bubble.anchorAt(
         character.position.x,
-        character.position.y + character.avatar.height + BUBBLE_HEIGHT_OFFSET,
+        character.position.y + character.drawnTop + BUBBLE_HEIGHT_OFFSET,
         character.position.z,
       );
       bubble.updateScreenSize(camera);

@@ -14,6 +14,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { renderInked } from '../core/inkPass';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
@@ -1177,7 +1178,7 @@ export class CharacterPreview {
     this.lastTime = time;
     this.stage.tick(dt);
     this.stage.aimCamera(this.camera, dt);
-    this.renderer.render(this.scene, this.camera);
+    renderInked(this.renderer, this.scene, this.camera);
     this.rafHandle = requestAnimationFrame(this.frame);
   };
 }

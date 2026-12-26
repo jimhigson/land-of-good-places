@@ -41,13 +41,14 @@
  * width, asked of the kit — and the post's outer face meets the wall's end
  * face back to back (opposite normals never fight).
  */
-import { BackSide, BufferAttribute, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type BufferGeometry, type Material } from 'three';
+import { modelBytes } from '../../core/modelFile';
+import { BufferAttribute, Color, Group, Matrix4, Mesh, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
+import doorframesUrl from '../assets/doorframes.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
+import { markShared, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
 
 /** The four interiors with a way out to the park, one style each. */
@@ -65,35 +66,35 @@ const DOORFRAME_NODE_STYLES: Readonly<Record<string, { readonly colour: number; 
   // capital; long and short quoins): a hull round one block lies within
   // millimetres of its neighbour's face, which `check:coplanar` reports.
   'doorframe-hotel-post': { colour: ART.cream },
-  'doorframe-hotel-lintel': { colour: ART.cream, outline: 0.018 },
-  'doorframe-hotel-crest': { colour: PALETTE.markerPink, outline: 0.018 },
+  'doorframe-hotel-lintel': { colour: ART.cream },
+  'doorframe-hotel-crest': { colour: PALETTE.markerPink },
   'doorframe-hotel-crest-star': { colour: PALETTE.flowerYellow },
   // The library: books in the reading room's own jolly spine colours.
-  'doorframe-library-post-a': { colour: PALETTE.markerSky, outline: 0.016 },
-  'doorframe-library-post-b': { colour: ART.jumperRed, outline: 0.016 },
-  'doorframe-library-post-c': { colour: PALETTE.markerMint, outline: 0.016 },
-  'doorframe-library-lintel-a': { colour: PALETTE.markerLemon, outline: 0.016 },
-  'doorframe-library-lintel-b': { colour: PALETTE.markerLilac, outline: 0.016 },
-  'doorframe-library-lintel-c': { colour: PALETTE.markerPink, outline: 0.016 },
-  'doorframe-library-crest-cover': { colour: ART.jumperRed, outline: 0.016 },
+  'doorframe-library-post-a': { colour: PALETTE.markerSky },
+  'doorframe-library-post-b': { colour: ART.jumperRed },
+  'doorframe-library-post-c': { colour: PALETTE.markerMint },
+  'doorframe-library-lintel-a': { colour: PALETTE.markerLemon },
+  'doorframe-library-lintel-b': { colour: PALETTE.markerLilac },
+  'doorframe-library-lintel-c': { colour: PALETTE.markerPink },
+  'doorframe-library-crest-cover': { colour: ART.jumperRed },
   'doorframe-library-crest-pages': { colour: ART.cream },
   // The Reptile House: warm sandstone with moss, and a green snake.
-  'doorframe-reptile-post': { colour: PALETTE.stonePinkLight, outline: 0.018 },
+  'doorframe-reptile-post': { colour: PALETTE.stonePinkLight },
   'doorframe-reptile-post-moss': { colour: PALETTE.leafLight },
-  'doorframe-reptile-lintel': { colour: PALETTE.leafMid, outline: 0.016 },
+  'doorframe-reptile-lintel': { colour: PALETTE.leafMid },
   'doorframe-reptile-lintel-spots': { colour: PALETTE.flowerYellow },
-  'doorframe-reptile-crest': { colour: PALETTE.leafMid, outline: 0.016 },
+  'doorframe-reptile-crest': { colour: PALETTE.leafMid },
   'doorframe-reptile-crest-eyes': { colour: PALETTE.eyeWhite },
   'doorframe-reptile-crest-pupils': { colour: PALETTE.ink },
   'doorframe-reptile-crest-tongue': { colour: PALETTE.flowerRed },
   // The castle: pale grey stone, a darker keystone.
   'doorframe-castle-post': { colour: PALETTE.stoneGreyLight },
-  'doorframe-castle-lintel': { colour: PALETTE.stoneGreyLight, outline: 0.018 },
-  'doorframe-castle-crest': { colour: PALETTE.stoneGreyMid, outline: 0.018 },
+  'doorframe-castle-lintel': { colour: PALETTE.stoneGreyLight },
+  'doorframe-castle-crest': { colour: PALETTE.stoneGreyMid },
   // The gatehouse top over the door, above the porch roof: the castle's own
   // pink on a pale stone block, so it reads from across the hall.
   'doorframe-castle-crest-parapet': { colour: PALETTE.stoneGreyLight },
-  'doorframe-castle-crest-shield': { colour: PALETTE.markerPink, outline: 0.016 },
+  'doorframe-castle-crest-shield': { colour: PALETTE.markerPink },
 };
 
 /** Dressing on a post — drawn and solid, but not what the lintel sits on. */
@@ -136,7 +137,7 @@ function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY
 /** The kit, decoded once and measured — every figure below is read off it. */
 function kit(style: DoorFrameStyle): KitStyle {
   if (!decoded) {
-    const parts = readGlbParts(base64ToArrayBuffer(DOORFRAMES_GLB_BASE64));
+    const parts = readGlbParts(modelBytes(doorframesUrl));
     decoded = new Map();
     for (const name of DOOR_FRAME_STYLES) {
       const prefix = `doorframe-${name}-`;
@@ -241,7 +242,6 @@ export interface DoorFramePartRange {
 }
 
 let bodyMaterial: Material | null = null;
-let outlineMaterial: Material | null = null;
 
 /** A copy of `geometry` with every vertex coloured `hex` (in the working colour space). */
 function coloured(geometry: BufferGeometry, hex: number): BufferGeometry {
@@ -266,16 +266,13 @@ function trimmed(geometry: BufferGeometry): BufferGeometry {
 }
 
 /**
- * **Bakes a frame's parts into two meshes**: the body, every part's own colour
- * carried per vertex under one toon material, and the ink outline, every
- * outlined part's hull in its own ink tint under one back-faced basic
- * material — the very hull `addOutline` makes, part by part, only merged.
+ * **Bakes a frame's parts into one mesh**, every part's own colour carried per
+ * vertex under one toon material.
  * PR #743's first cut drew each part as its own mesh with its own outline,
  * which cost the library ~40 draw calls for one doorway (`check:render-budget`).
  */
-function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; outline: Mesh | null; ranges: DoorFramePartRange[] } {
+function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ranges: DoorFramePartRange[] } {
   const bodies: BufferGeometry[] = [];
-  const hulls: BufferGeometry[] = [];
   const ranges: DoorFramePartRange[] = [];
   let start = 0;
   for (const { part, matrix, side } of parts) {
@@ -286,9 +283,6 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
     ranges.push(side === undefined ? { name: part.name, start, count } : { name: part.name, side, start, count });
     start += count;
     bodies.push(body);
-    if (style.outline !== undefined) {
-      hulls.push(coloured(trimmed(outlineGeometry(part.geometry, style.outline)).applyMatrix4(matrix), inkTint(style.colour)));
-    }
   }
   const merged = mergeGeometries(bodies, false);
   if (!merged) throw new Error(`doorFrames: the ${name} frame's parts would not merge`);
@@ -301,20 +295,7 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
   const body = solid(new Mesh(merged, bodyMaterial));
   body.name = `doorframe-${name}`;
   body.userData['doorFrameParts'] = ranges;
-  let outline: Mesh | null = null;
-  if (hulls.length > 0) {
-    const hull = mergeGeometries(hulls, false);
-    for (const g of hulls) g.dispose();
-    if (hull) {
-      if (!outlineMaterial) outlineMaterial = markShared(new MeshBasicMaterial({ vertexColors: true, side: BackSide }));
-      outline = new Mesh(hull, outlineMaterial);
-      outline.name = `doorframe-${name}-outline`;
-      outline.castShadow = false;
-      outline.receiveShadow = false;
-      outline.renderOrder = -1;
-    }
-  }
-  return { body, outline, ranges };
+  return { body, ranges };
 }
 
 /**
@@ -352,7 +333,6 @@ export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): Doo
   for (const part of k.crests) placed.push({ part, matrix: at(middle, opening.floorY + seat, opening.z) });
   const baked = bakeFrame(placed, style);
   group.add(baked.body);
-  if (baked.outline) group.add(baked.outline);
   const c = boundsOf(k.crests);
   const crest = {
     minX: middle + c.minX,
