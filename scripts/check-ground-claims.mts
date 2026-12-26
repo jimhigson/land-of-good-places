@@ -176,6 +176,9 @@ const EXPECTED_FEATURES = [
   // station's stairs as soon as the coaster is built — before the world phase
   // plants anything, so the scenery keeps off it as off any walkable claim.
   CRUISER_WALK_FEATURE,
+  // `World` claims the rollercoaster's and the log flume's plots (#1073) just
+  // before the world phase, so nothing is planted on them.
+  'thrillRides',
   // world/worldPhase.ts's builders, in order.
   //
   // **`stalls` is first, and it is new.** Until the stalls feature builder
