@@ -48,5 +48,12 @@ export const PLOT_RADII = {
 /** Every plot in the park. A manifest entry must be one of these. */
 export type PlotId = keyof typeof PLOT_RADII;
 
-/** All the ground the attractions claim, m². */
-export const CLAIMED_GROUND = Object.values(PLOT_RADII).reduce((sum, r) => sum + Math.PI * r * r, 0);
+/**
+ * All the ground the attractions claim, m² — but for the planetarium's, which
+ * was added to the park already solved (`scripts/add-planetarium.mts`).
+ * Counting it would make the park and the planet bigger, and nothing in that
+ * park would stand where it was put.
+ */
+export const CLAIMED_GROUND = Object.entries(PLOT_RADII)
+  .filter(([id]) => id !== 'planetarium')
+  .reduce((sum, [, r]) => sum + Math.PI * r * r, 0);
