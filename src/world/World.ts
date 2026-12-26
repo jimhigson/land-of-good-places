@@ -1114,6 +1114,7 @@ export class World implements GameSystem {
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
+      this.bulbLight.rest();
     }
     this.building.update(context);
     this.hotel.update(context);
