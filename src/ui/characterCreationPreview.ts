@@ -508,7 +508,7 @@ export class PreviewStage {
     if (options.plinth ?? true) {
       // Gallery staging colours (`ART.stageFloor` etc.) exist for exactly this:
       // presenting one character on a plinth, never used in the game world.
-      const plinth = new Mesh(new CylinderGeometry(1.05, 1.15, 0.22, 28), toonMaterial(ART.stageFloor));
+      const plinth = new Mesh(new CylinderGeometry(1.05, 1.15, 0.22, 16), toonMaterial(ART.stageFloor));
       plinth.position.y = -0.11;
       this.group.add(plinth);
     }

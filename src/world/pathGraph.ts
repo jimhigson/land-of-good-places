@@ -273,7 +273,13 @@ export function distanceToDrawnPaving(drawn: readonly PathSample[], x: number, z
   const plazaDistance = Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.radius;
   let best = plazaDistance;
   for (const sample of drawn) {
-    const d = Math.hypot(x - sample.x, z - sample.z) - sample.halfWidth;
+    const dx = x - sample.x;
+    const dz = z - sample.z;
+    // Too far off to be nearer, whatever the rounding: no root is taken of it.
+    // Asked tens of thousands of times as a park is built, over every sample.
+    const reach = best + sample.halfWidth + 1e-9;
+    if (reach < 0 || dx * dx + dz * dz > reach * reach) continue;
+    const d = Math.hypot(dx, dz) - sample.halfWidth;
     if (d < best) best = d;
   }
   return best;
@@ -454,7 +460,12 @@ export function buildPaths(): Mesh[] {
       const a = samples[i - 1] as PathSample;
       const b = samples[i] as PathSample;
       if (a.run !== b.run) continue;
-      if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < a.halfWidth + overhang) return true;
+      const reach = a.halfWidth + overhang;
+      // Beside the segment's own box by more than it reaches: most of them are.
+      const near = reach + 1e-9;
+      if ((x > a.x + near && x > b.x + near) || (x < a.x - near && x < b.x - near)) continue;
+      if ((z > a.z + near && z > b.z + near) || (z < a.z - near && z < b.z - near)) continue;
+      if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
     }
     return false;
   });
@@ -541,6 +552,15 @@ export function drapePathsOverBridges(
   // The drape moves paving and kerb apart in height, so what is buried has to
   // be asked again of the heights as they now stand.
   kerbCover?.apply();
+}
+
+/**
+ * **The paths are drawn as they will stay**: decide which kerb the paving
+ * hides. `World` draws the network up to three times as streets are added to
+ * it, and this is most of the work of drawing it, so it waits for the last.
+ */
+export function settlePaths(): void {
+  kerbCover?.settle();
 }
 
 // ---------------------------------------------------------------- internals
@@ -1193,7 +1213,8 @@ interface KerbCandidate {
  * overlap polygon, which bounds it everywhere between (both are linear there).
  * Only paving that passes the height test counts towards the cover.
  *
- * The plan half is decided once, when the paths are drawn — plan never moves.
+ * The plan half is decided once, by {@link settlePaths}, when the paths have been
+ * drawn for the last time — plan never moves.
  * The height half is decided by {@link apply}, which reads the meshes' current
  * vertices, so it is asked again after `drapePathsOverBridges` has moved them:
  * before a drape every route lies on the ground and 25 mm is 25 mm everywhere.
@@ -1209,10 +1230,12 @@ interface KerbCandidate {
  * the whole triangle had hidden (0.755 m² of `path-kerb|terrain` on seed 11).
  */
 class KerbCover {
-  private readonly all: number[];
+  private all: number[] = [];
   private readonly candidates: KerbCandidate[] = [];
   private readonly kerbMesh: Mesh;
   private readonly surfaceMesh: Mesh;
+  /** What {@link settle} has yet to read; null once it has. */
+  private laid: { surface: GeometryBuilder; surfaceOwners: readonly number[]; kerb: GeometryBuilder; kerbOwners: readonly number[] } | null;
 
   constructor(
     surface: GeometryBuilder,
@@ -1224,11 +1247,19 @@ class KerbCover {
   ) {
     this.kerbMesh = kerbMesh;
     this.surfaceMesh = surfaceMesh;
-    this.all = Array.from(kerbMesh.geometry.index?.array ?? []);
+    this.laid = { surface, surfaceOwners, kerb, kerbOwners };
+  }
+
+  /** The plan half, and the first {@link apply}: once, when the paths are drawn for the last time. */
+  settle(): void {
+    if (!this.laid) return;
+    const { surface, surfaceOwners, kerb, kerbOwners } = this.laid;
+    this.laid = null;
+    this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
 
     // The paving, in a plan grid.
     const paving: { owner: number; corners: [number, number, number]; plan: PlanPolygon; box: Box }[] = [];
-    const grid = new Map<string, number[]>();
+    const grid = new Map<number, number[]>();
     for (let t = 0; t < surface.triangleCount; t += 1) {
       const corners = surface.triangleAt(t);
       const plan = corners.map((i) => surface.planAt(i));
@@ -1248,25 +1279,30 @@ class KerbCover {
       }
     }
 
+    // Which kerb triangle last looked at each piece of paving, plus one.
+    const seen = new Int32Array(paving.length);
     // Every kerb triangle that the union of other routes' paving covers in plan.
     for (let t = 0; t < kerb.triangleCount; t += 1) {
       const corners = kerb.triangleAt(t);
       const plan = corners.map((i) => kerb.planAt(i));
+      const owner = kerbOwners[t] as number;
+      const box = shadowBox(plan, KERB_HIDE_MAX);
+      const cells = cellsOf(box);
+      // Most kerb has no other route's paving anywhere near it, and is drawn:
+      // asked first, before any shape is made for it.
+      if (!cells.some((key) => (grid.get(key) ?? []).some((id) => paving[id]!.owner !== owner && boxesOverlap(paving[id]!.box, box)))) continue;
       const sight = sightShadow(plan, KERB_BURY_MAX);
       // Contains `sight`: both are the triangle swept towards the camera, this one further.
       const deep = sightShadow(plan, KERB_HIDE_MAX);
-      const box = boxOf(deep);
-      const owner = kerbOwners[t] as number;
-      const seen = new Set<number>();
       const covers: KerbCandidate['covers'][number][] = [];
       let uncovered: [number, number][][] = [sight];
       let deepUncovered: [number, number][][] = [deep];
-      for (const key of cellsOf(box)) {
+      for (const key of cells) {
         for (const id of grid.get(key) ?? []) {
-          if (seen.has(id)) continue;
-          seen.add(id);
+          if (seen[id] === t + 1) continue;
+          seen[id] = t + 1;
           const cover = paving[id]!;
-          if (cover.owner === owner || !boxesOverlap(cover.box, box)) continue;
+          if (cover.owner === owner || !boxesOverlap(cover.box, box) || whollyOutside(deep, cover.plan)) continue;
           const deepOverlap = intersectConvex(deep, cover.plan);
           if (deepOverlap.length < 3 || Math.abs(signedArea(deepOverlap)) < KERB_SLIVER_AREA) continue;
           deepUncovered = deepUncovered.flatMap((piece) => subtractConvex(piece, cover.plan) ?? [piece]);
@@ -1283,10 +1319,12 @@ class KerbCover {
         this.candidates.push({ triangle: t, corners, plan, sight, deepSight, covers });
       }
     }
+    this.apply();
   }
 
-  /** Re-decide which candidates are buried, from the meshes' current heights, and rewrite the kerb's index. */
+  /** Re-decide which candidates are buried, from the meshes' current heights, and rewrite the kerb's index. Nothing until {@link settle}. */
   apply(): void {
+    if (this.laid) return;
     const kerbY = this.kerbMesh.geometry.getAttribute('position');
     const surfaceY = this.surfaceMesh.geometry.getAttribute('position');
     const kerbAt = (corners: readonly [number, number, number], plan: PlanPolygon) =>
@@ -1360,6 +1398,19 @@ function sightShadow(plan: readonly [number, number][], height: number): [number
   return convexHull([...plan, ...shifted]);
 }
 
+/** The box round {@link sightShadow}, without making it: the triangle's own, stretched by the sweep. */
+function shadowBox(plan: readonly [number, number][], height: number): Box {
+  const reach = height / EYE.y;
+  const box = boxOf(plan);
+  const shifted = boxOf(plan.map(([x, z]) => [x + EYE.x * reach, z + EYE.z * reach]));
+  return {
+    minX: Math.min(box.minX, shifted.minX),
+    maxX: Math.max(box.maxX, shifted.maxX),
+    minZ: Math.min(box.minZ, shifted.minZ),
+    maxZ: Math.max(box.maxZ, shifted.maxZ),
+  };
+}
+
 /** Andrew's monotone chain; anticlockwise in (x, z). */
 function convexHull(points: readonly [number, number][]): [number, number][] {
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -1385,9 +1436,18 @@ interface Box {
 }
 
 function boxOf(plan: readonly (readonly [number, number])[]): Box {
-  const xs = plan.map((p) => p[0]);
-  const zs = plan.map((p) => p[1]);
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < plan.length; i += 1) {
+    const p = plan[i]!;
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minZ = Math.min(minZ, p[1]);
+    maxZ = Math.max(maxZ, p[1]);
+  }
+  return { minX, maxX, minZ, maxZ };
 }
 
 function boxesOverlap(a: Box, b: Box): boolean {
@@ -1427,7 +1487,7 @@ function intersectConvex(piece: readonly [number, number][], cover: PlanPolygon)
   for (let k = 0; k < cover.length && rest.length >= 3; k += 1) {
     const [ax, az] = cover[k]!;
     const [bx, bz] = cover[(k + 1) % cover.length]!;
-    rest = clipToSide(rest, ([x, z]) => orientation * ((bx - ax) * (z - az) - (bz - az) * (x - ax)));
+    rest = clipToSide(rest, ax, az, bx, bz, orientation);
   }
   return rest;
 }
@@ -1435,11 +1495,11 @@ function intersectConvex(piece: readonly [number, number][], cover: PlanPolygon)
 /** Grid cell side for {@link KerbCover}'s lookup, metres. */
 const KERB_COVER_CELL = 4;
 
-function cellsOf(box: Box): string[] {
-  const keys: string[] = [];
+function cellsOf(box: Box): number[] {
+  const keys: number[] = [];
   for (let i = Math.floor(box.minX / KERB_COVER_CELL); i <= Math.floor(box.maxX / KERB_COVER_CELL); i += 1) {
     for (let j = Math.floor(box.minZ / KERB_COVER_CELL); j <= Math.floor(box.maxZ / KERB_COVER_CELL); j += 1) {
-      keys.push(`${i},${j}`);
+      keys.push((i + 32768) * 65536 + j + 32768);
     }
   }
   return keys;
@@ -1474,28 +1534,33 @@ function subtractConvex(
   for (let k = 0; k < cover.length && rest.length >= 3; k += 1) {
     const [ax, az] = cover[k]!;
     const [bx, bz] = cover[(k + 1) % cover.length]!;
-    // > 0 inside this edge's half-plane, for either winding of the cover.
-    const side = ([x, z]: [number, number]): number =>
-      orientation * ((bx - ax) * (z - az) - (bz - az) * (x - ax));
-    const outside = clipToSide(rest, (p) => -side(p));
+    const outside = clipToSide(rest, ax, az, bx, bz, -orientation);
     if (outside.length >= 3 && Math.abs(signedArea(outside)) >= KERB_SLIVER_AREA) out.push(outside);
-    rest = clipToSide(rest, side);
+    rest = clipToSide(rest, ax, az, bx, bz, orientation);
   }
   if (rest.length < 3 || Math.abs(signedArea(rest)) < KERB_SLIVER_AREA) return null;
   return out;
 }
 
-/** Sutherland–Hodgman against one half-plane: keeps where `side(p) >= 0`. */
+/**
+ * Sutherland–Hodgman against one half-plane, the edge from a to b's: keeps
+ * where `sideOf` is not negative. `sense` is the sign of the winding whose
+ * inside is kept.
+ */
 function clipToSide(
   polygon: readonly [number, number][],
-  side: (p: [number, number]) => number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  sense: number,
 ): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < polygon.length; i += 1) {
     const p = polygon[i]!;
     const q = polygon[(i + 1) % polygon.length]!;
-    const sp = side(p);
-    const sq = side(q);
+    const sp = sideOf(p, ax, az, bx, bz, sense);
+    const sq = sideOf(q, ax, az, bx, bz, sense);
     if (sp >= 0) out.push(p);
     if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
       const t = sp / (sp - sq);
@@ -1503,6 +1568,30 @@ function clipToSide(
     }
   }
   return out;
+}
+
+/** Positive where `p` is inside the edge from a to b, wound the way `sense` says. */
+function sideOf(p: readonly [number, number], ax: number, az: number, bx: number, bz: number, sense: number): number {
+  return sense * ((bx - ax) * (p[1] - az) - (bz - az) * (p[0] - ax));
+}
+
+/**
+ * Is the whole of `piece` outside one edge of the convex `cover`, so that they
+ * meet nowhere? Most pairs {@link KerbCover} finds in one another's boxes are,
+ * and this makes nothing to say so.
+ */
+function whollyOutside(piece: readonly (readonly [number, number])[], cover: PlanPolygon): boolean {
+  const orientation = Math.sign(signedArea(cover));
+  for (let k = 0; k < cover.length; k += 1) {
+    const a = cover[k]!;
+    const b = cover[(k + 1) % cover.length]!;
+    let outside = true;
+    for (let i = 0; outside && i < piece.length; i += 1) {
+      outside = sideOf(piece[i] as [number, number], a[0], a[1], b[0], b[1], orientation) < -1e-9;
+    }
+    if (outside) return true;
+  }
+  return false;
 }
 
 // Derived from a decision the park's driver may unwind: forgotten with it.

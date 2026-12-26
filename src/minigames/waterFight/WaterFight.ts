@@ -308,7 +308,7 @@ class WaterFight implements MiniGame {
       depthWrite: false,
       toneMapped: false,
     }));
-    this.aimRing = new Mesh(new TorusGeometry(0.62, 0.075, 8, 26), this.aimRingMaterial);
+    this.aimRing = new Mesh(new TorusGeometry(0.62, 0.075, 6, 16), this.aimRingMaterial);
     this.aimRing.rotation.x = -Math.PI / 2;
     this.aimRing.position.y = 0.05;
     this.aimRing.visible = false;

@@ -249,7 +249,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   // the chosen colour on the two creature heads, which keep their own.
   for (const side of [-1, 1] as const) {
     add(BACKPACK_KINDS, () => {
-      const strap = solid(new Mesh(new RoundedBoxGeometry(0.07, 0.36, 0.08, 3, 0.03), bagDark));
+      const strap = solid(new Mesh(new RoundedBoxGeometry(0.07, 0.36, 0.08, 1, 0.03), bagDark));
       strap.position.set(side * 0.17, 0.64, -0.16);
       strap.rotation.x = -0.12;
       return strap;
@@ -260,7 +260,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   add(['satchel'], () => {
     // Dropped and pushed back so it still clears the underside of the skull —
     // the head overhangs to z = -0.65, and a bag tucked under it vanishes.
-    const box = solid(new Mesh(new RoundedBoxGeometry(0.36, 0.32, 0.2, 5, 0.09), bag));
+    const box = solid(new Mesh(new RoundedBoxGeometry(0.36, 0.32, 0.2, 2, 0.09), bag));
     // Named so `check:hair` can find the thing a fall of hair has to clear
     // without a second copy of these numbers living in a script.
     box.name = 'backpack';
@@ -269,14 +269,14 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
     return box;
   });
   add(['satchel'], () => {
-    const flap = solid(new Mesh(new RoundedBoxGeometry(0.32, 0.14, 0.17, 4, 0.06), bagDark));
+    const flap = solid(new Mesh(new RoundedBoxGeometry(0.32, 0.14, 0.17, 1, 0.06), bagDark));
     flap.position.set(0, 0.69, -0.34);
     return flap;
   });
 
   // --- bubble: a soft round rucksack -----------------------------------------
   add(['bubble'], () => {
-    const ball = solid(blob(0.2, bag, [1, 0.94, 0.86], 20));
+    const ball = solid(blob(0.2, bag, [1, 0.94, 0.86]));
     ball.position.set(0, BAG_Y + 0.02, BAG_Z - 0.02);
     addOutline(ball, 0.016);
     return ball;
@@ -284,7 +284,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   add(['bubble'], () => {
     // The front pocket, pushed proud of the ball's own surface — a marking that
     // sits flush reads as an intersection, not a pocket (ART_DIRECTION.md §5).
-    const pocket = decal(blob(0.11, bagDark, [1, 0.9, 0.55], 14));
+    const pocket = decal(blob(0.11, bagDark, [1, 0.9, 0.55]));
     pocket.position.set(0, 0.52, -0.47);
     return pocket;
   });
@@ -300,7 +300,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
     return shape;
   });
   add(['heart'], () => {
-    const clasp = decal(blob(0.055, bagDark, [1, 0.85, 0.7], 12));
+    const clasp = decal(blob(0.055, bagDark, [1, 0.85, 0.7]));
     clasp.position.set(0, 0.5, -0.44);
     return clasp;
   });
@@ -417,7 +417,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
  * collar it is strapped into — takes the colour, and the creature stays herself.
  */
 function collar(material: Material): Mesh {
-  const ring = solid(blob(0.16, material, [1, 0.42, 0.72], 16));
+  const ring = solid(blob(0.16, material, [1, 0.42, 0.72]));
   ring.position.set(0, BAG_Y - 0.1, BAG_Z + 0.02);
   addOutline(ring, 0.014);
   return ring;

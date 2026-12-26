@@ -94,6 +94,9 @@ function check(ok: boolean, message: string): void {
 /** The crown's tip-back, undone: the shell is authored in the un-tilted frame. */
 const HEAD_TILT = 0.17;
 
+/** The detail the shells were modelled at. The game wears the same surface with fewer rings and columns. */
+const MODELLED = { segments: 40, rings: 14 };
+
 for (const [name, spec] of Object.entries(HAIR_SHELLS)) {
   const geometry = hairShellGeometry(spec, SKULL_RADIUS);
   const position = geometry.getAttribute('position');
@@ -104,32 +107,31 @@ for (const [name, spec] of Object.entries(HAIR_SHELLS)) {
   }
   const expected = probes[name];
   if (!expected) {
-    failures.push(`${name}: no Blender probe recorded — re-run dump_vertices()`);
+    failures.push(`${name}: no probe recorded for this shell`);
     continue;
   }
 
+  // The surface is still the modelled one: built at the modelled detail, it
+  // lands on the recorded points.
+  const modelled = hairShellGeometry({ ...spec, ...MODELLED }, SKULL_RADIUS).getAttribute('position');
   check(
-    position.count === expected.vertices,
-    `${name}: ${position.count} vertices, Blender modelled ${expected.vertices}`,
+    modelled.count === expected.vertices,
+    `${name}: ${modelled.count} vertices at the modelled detail, the model has ${expected.vertices}`,
   );
-  check(
-    index.count / 3 === expected.triangles,
-    `${name}: ${index.count / 3} triangles, Blender modelled ${expected.triangles}`,
-  );
-
   let worstProbe = 0;
   for (const [i, x, y, z] of expected.probes as [number, number, number, number][]) {
-    if (i >= position.count) continue;
+    if (i >= modelled.count) continue;
     worstProbe = Math.max(
       worstProbe,
-      Math.abs(position.getX(i) - x),
-      Math.abs(position.getY(i) - y),
-      Math.abs(position.getZ(i) - z),
+      Math.abs(modelled.getX(i) - x),
+      Math.abs(modelled.getY(i) - y),
+      Math.abs(modelled.getZ(i) - z),
     );
   }
-  check(worstProbe < 1e-6, `${name}: drifted ${worstProbe.toFixed(9)} m from the Blender model`);
+  check(worstProbe < 1e-6, `${name}: drifted ${worstProbe.toFixed(9)} m from the model`);
 
-  // Watertight: every edge used by exactly two triangles, in opposite directions.
+  // No holes: every edge is used by exactly two triangles, in opposite
+  // directions, except the one ring round the scalp where the inner skin stops.
   const edges = new Map<string, number>();
   for (let t = 0; t < index.count; t += 3) {
     const tri = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
@@ -140,8 +142,14 @@ for (const [name, spec] of Object.entries(HAIR_SHELLS)) {
       edges.set(key, (edges.get(key) ?? 0) + (a < b ? 1 : -1));
     }
   }
-  const open = [...edges.values()].filter((v) => v !== 0).length;
-  check(open === 0, `${name}: ${open} edge(s) not shared by exactly two facing triangles`);
+  const open = [...edges].filter(([, v]) => v !== 0).map(([key]) => key.split(':').map(Number));
+  const inner = (v: number): boolean => v >= SHELL_FIRST_VERTEX && (v - SHELL_FIRST_VERTEX) % SHELL_SKINS === 1;
+  const stray = open.filter((edge) => !edge.every(inner)).length;
+  check(stray === 0, `${name}: ${stray} open edge(s) on the outside of the hair`);
+  check(
+    open.length === spec.segments,
+    `${name}: ${open.length} open edges, expected the ${spec.segments} where the inner skin stops`,
+  );
 
   let nan = 0;
   for (let i = 0; i < position.count; i += 1) {

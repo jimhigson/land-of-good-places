@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   CatmullRomCurve3,
   Color,
   CylinderGeometry,
@@ -6,19 +7,19 @@ import {
   Matrix4,
   Mesh,
   type MeshToonMaterial,
-  PointLight,
   Quaternion,
-  SphereGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../core/palette';
+import { bulb, sphere } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
+import { BulbGlow } from './bulbGlow';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
-import { PARK_LIGHTS_ON_ABOVE, WALKABLE_GAP } from '../core/constants';
+import { WALKABLE_GAP } from '../core/constants';
 import { toonMaterial, GLOW } from '../art/style/materials';
 
 /** One pole slot: where it stands, or `null` where it was left out. */
@@ -189,46 +190,12 @@ export function fairySpan(from: Vector3, to: Vector3): { cable: Vector3[]; bulbs
  * Strings of fairy lights slung between wooden poles around the plaza.
  *
  * The bulbs are emissive spheres — cheap, and they read beautifully against a
- * dusk sky. Only a handful of real {@link PointLight}s are used (WebGL gets
- * unhappy with dozens), placed at the middle of each string so the ground
- * actually catches a warm pool of light.
+ * dusk sky. The colour they throw on what is near them is `BulbLight.ts`'s: no
+ * real light is made here.
  *
  * The whole rig fades in and out with {@link nightFactor}, which the DayNight
  * system sets each frame.
  */
-
-/**
- * The plaza ring's share of "make the lit area three times bigger in radius".
- *
- * Same reasoning as the lamp posts, and the same trap — tripling `distance`
- * alone would have changed nothing visible, because three.js's `1/d^decay`
- * term had already taken the light to nothing well inside the old cut-off.
- * Decay 1.6 → 1.0, intensity solved (11 → 5.69) to hold the brightness
- * directly under a string exactly where it was. Ground pool 13.8 m → 39.8 m,
- * and the ratio holds between 2.9× and 3.0× across every visibility threshold
- * tested.
- */
-const LIGHT_INTENSITY = 5.69;
-const LIGHT_DECAY = 1.0;
-const LIGHT_DISTANCE = 63;
-
-/**
- * How many real {@link PointLight}s the **whole park's** fairy lights carry —
- * three, spread across every string there is, not three per run.
- *
- * It was three of the plaza ring's ten, which paid for `LampPosts` going
- * 3 → 5 without moving the park's total light count. Now that the lights
- * follow two thirds of the paths there are ninety-odd strings, and the
- * ration is the same three: a point light costs every lit fragment in the
- * scene, so one per chain would have multiplied the park's light count by
- * the number of runs.
- *
- * What carries the look instead is the bulbs, which are unlit emissive
- * geometry and cost nothing per-fragment — the real lights exist only so the
- * ground catches a warm pool somewhere, and three pools across the park is
- * what the frame budget buys.
- */
-const REAL_LIGHTS = 3;
 
 /**
  * Radius of the cable, in metres — a cord about 5 cm thick, matching the
@@ -244,7 +211,7 @@ const REAL_LIGHTS = 3;
 export const CABLE_RADIUS = 0.025;
 
 /** Faces around the cable. See `TreeLights.WIRE_SIDES`. */
-const CABLE_SIDES = 5;
+const CABLE_SIDES = 4;
 
 export class FairyLights implements GameSystem {
   readonly name = 'fairyLights';
@@ -259,15 +226,14 @@ export class FairyLights implements GameSystem {
    * above the horizon are drawn. Bulb `i` here is still bulb `i` of
    * `bulbColours` / `bulbBase`.
    */
-  private readonly bulbs: TiledInstances;
-  private readonly bulbGeometry: SphereGeometry;
+  readonly bulbs: TiledInstances;
+  private readonly glow: BulbGlow;
+  private readonly bulbGeometry: BufferGeometry;
   private readonly bulbMaterial: MeshToonMaterial;
   private readonly bulbColours: Color[] = [];
   private readonly bulbBase: Color[] = [];
-  private readonly lights: PointLight[] = [];
   private readonly strings: Mesh[] = [];
   private readonly scratchColour = new Color();
-  private readonly litCandidates: { at: Vector3; index: number }[] = [];
 
   /** Draws the chains the world phase decided ({@link fairyPoleBuilder}). */
   constructor(
@@ -277,8 +243,6 @@ export class FairyLights implements GameSystem {
     inTheWay: (point: Vector3) => boolean = () => false,
   ) {
     this.group.name = 'fairy-lights';
-    const rng = new Rng(0x11a17);
-
     const poleHeight = POLE_HEIGHT;
     /**
      * **Each post is turned to its own bearing.**
@@ -321,8 +285,8 @@ export class FairyLights implements GameSystem {
     // it (knob radius 0.22 against a 0.12 rise), and the bottom is at ground
     // level. ART_DIRECTION.md section 7 says to delete the hidden face rather
     // than hold surfaces apart, and that is exactly what this is.
-    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 8, 1, true);
-    const knobGeometry = new SphereGeometry(KNOB_RADIUS, 10, 8);
+    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 6, 1, true);
+    const knobGeometry = sphere(KNOB_RADIUS, { sides: 8, rings: 4 });
     const knobMaterial = toonMaterial(PALETTE.stonePink);
 
     const bulbColours = [
@@ -331,7 +295,8 @@ export class FairyLights implements GameSystem {
       PALETTE.fairyMint,
       PALETTE.fairyBlue,
     ];
-    const cableMaterial = toonMaterial(0x6b5a4a, { transparent: true, opacity: 0.75, depthWrite: true });
+    // Never hiding what is behind it, or it would cut a dark dash through the flare of every bulb it hangs before.
+    const cableMaterial = toonMaterial(0x6b5a4a, { transparent: true, opacity: 0.75, depthWrite: false });
 
     const bulbPositions: Vector3[] = [];
     let poleNumber = 0;
@@ -410,7 +375,7 @@ export class FairyLights implements GameSystem {
 
         const geometry = new TubeGeometry(
           new CatmullRomCurve3(points),
-          points.length,
+          Math.ceil(points.length / 2),
           CABLE_RADIUS,
           CABLE_SIDES,
           false,
@@ -422,25 +387,8 @@ export class FairyLights implements GameSystem {
         this.group.add(cable);
         this.strings.push(cable);
 
-        // **Real lights are rationed, and now shared across the whole park.**
-        // Each costs every lit fragment in the scene, so `REAL_LIGHTS` of them
-        // are spread evenly over however many strings the park ended up with
-        // rather than `REAL_LIGHTS` per chain — otherwise lighting the paths
-        // would multiply the park's point-light count by the number of runs.
-        this.litCandidates.push({ at: points[Math.floor(points.length / 2)] as Vector3, index: stringNumber });
         stringNumber += 1;
       }
-    }
-
-    for (let k = 0; k < Math.min(REAL_LIGHTS, this.litCandidates.length); k += 1) {
-      const pick = this.litCandidates[
-        Math.floor((k * this.litCandidates.length) / Math.max(1, Math.min(REAL_LIGHTS, this.litCandidates.length)))
-      ];
-      if (!pick) continue;
-      const light = new PointLight(rng.pick(bulbColours), 0, LIGHT_DISTANCE, LIGHT_DECAY);
-      light.position.copy(pick.at);
-      this.group.add(light);
-      this.lights.push(light);
     }
 
     // --- bulbs as one instanced mesh ---------------------------------------
@@ -448,7 +396,7 @@ export class FairyLights implements GameSystem {
     // daylight; solid beads that simply brighten after dark read far better,
     // and per-instance colour does all the work.
     this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
-    this.bulbGeometry = new SphereGeometry(0.145, 8, 6);
+    this.bulbGeometry = bulb(0.145);
 
     const quaternion = new Quaternion();
     // A bulb is a sphere stretched 1.25 along its own long axis, so that axis
@@ -473,6 +421,8 @@ export class FairyLights implements GameSystem {
       colors: this.bulbColours,
     });
     this.group.add(this.bulbs.group);
+    this.glow = new BulbGlow('fairy-bulb-glow', this.bulbs.tiles[0]!);
+    this.group.add(this.glow.mesh);
   }
 
   update({ elapsed }: FrameContext): void {
@@ -495,16 +445,7 @@ export class FairyLights implements GameSystem {
       // into the buffer it draws from.
       this.bulbs.commit();
     }
-
-    for (let i = 0; i < this.lights.length; i += 1) {
-      const light = this.lights[i];
-      if (!light) continue;
-      const flicker = 0.85 + 0.15 * Math.sin(elapsed * 1.7 + i * 2.3);
-      light.intensity = lit * LIGHT_INTENSITY * flicker;
-      // The park's one switch: see `PARK_LIGHTS_ON_ABOVE` for why the count
-      // of lights must only ever change here.
-      light.visible = lit > PARK_LIGHTS_ON_ABOVE;
-    }
+    this.glow.update(lit);
 
     const cableOpacity = 0.35 + lit * 0.4;
     for (const cable of this.strings) {
@@ -512,16 +453,8 @@ export class FairyLights implements GameSystem {
     }
   }
 
-  /**
-   * The real lights this switches with the night — for the shader warm-up,
-   * which compiles the park with them on and with them off
-   * (`World.parkLightings`).
-   */
-  get switchedLights(): readonly PointLight[] {
-    return this.lights;
-  }
-
   dispose(): void {
+    this.glow.dispose();
     this.bulbMaterial.dispose();
     this.bulbGeometry.dispose();
     for (const tile of this.bulbs.tiles) tile.dispose();

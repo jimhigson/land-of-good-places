@@ -558,6 +558,7 @@ export class Game {
     // The sun's shadow map is drawn only when something in it changed
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
+    this.world.bulbLight.install(this.engine.renderer, this.engine.scene);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`), or, for a room this build
@@ -1517,6 +1518,10 @@ export class Game {
     const balloon = this.world.balloon;
     if (balloon) {
       balloon.onJumpOut = () => this.balloonJumped();
+      balloon.onViewCut = () => {
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
+      };
       balloon.onRideChange = (riding, home) => {
         if (riding) {
           this.balloonZoom = this.camera.targetZoom;
@@ -3596,7 +3601,8 @@ export class Game {
     // Everything has moved: the physics world catches up, carrying riders and
     // moving anybody something walked into (`physics/Physics.ts`). A
     // fast-forwarded frame is sliced so no free body takes a step longer than
-    // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
+    // the physics' own `MAX_STEP`; a real-time frame is one step, but for a long
+    // one with somebody in the slide's chute (`Physics.stepFinelyFor`).
     const physicsDt = this.frameContext.dt;
     this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
@@ -3743,6 +3749,7 @@ export class Game {
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
+    this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
@@ -4223,7 +4230,10 @@ export class Game {
    */
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
-    if (!balloon || this.balloonShot === null) return;
+    if (!balloon) return;
+    // Toy balloons float where the basket's burner is: put away while she rides.
+    this.heldBalloons.group.visible = !balloon.isRiding;
+    if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;
     if (this.balloonShot === 'in') {
@@ -4234,8 +4244,8 @@ export class Game {
       }
       if (!shot) {
         this.balloonShot = null;
-        this.cameraOverride = eye;
-        this.player.group.visible = false;
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
         return;
       }
       if (shot.intoEyes <= 0) {

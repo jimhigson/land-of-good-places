@@ -1,4 +1,5 @@
 import { modelBytes } from '../../core/modelFile';
+import { farLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { Group, Mesh } from 'three';
 import cruiserCarUrl from '../assets/cruiserCar.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
@@ -22,7 +23,9 @@ import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart
  * by every car on the ride, so `disposeTree` must leave the module's buffers
  * alone. Each car has its own materials, so each can be its own colour.
  */
-const parts: Map<string, GlbPart> = readGlbParts(modelBytes(cruiserCarUrl));
+const parts: Map<string, GlbPart> = new Map(
+  [...readGlbParts(modelBytes(cruiserCarUrl))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
+);
 for (const part of parts.values()) markShared(part.geometry);
 
 /** A car's colours, part by part: what {@link createCruiserCar} paints over the drawn car. */
@@ -64,7 +67,10 @@ export function createCruiserCar(paint: CruiserCarPaint = {}): Group {
     // Only the tub casts, as only the old body did: it is the car's whole
     // silhouette from above, and each caster is one more draw in the shadow pass.
     if (name === 'tub') solid(mesh);
-    else mesh.receiveShadow = true;
+    else {
+      mesh.receiveShadow = true;
+      mesh.userData[NOT_IN_SHADOW_MAP] = true;
+    }
     const outline = OUTLINES[name];
     if (outline !== undefined) addSmoothOutline(mesh, outline);
     root.add(mesh);

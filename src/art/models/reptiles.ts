@@ -5,11 +5,11 @@ import {
   Mesh,
   MeshToonMaterial,
   Raycaster,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { BALL_LEAST, LUMP, sphere } from '../../core/detail';
 import { Rng } from '../../core/mathUtils';
 import { ART } from '../style/artPalette';
 import type { AssetHandle } from '../style/asset';
@@ -37,9 +37,9 @@ export interface ReptileHandle extends AssetHandle {
 }
 
 const SCRATCH_COLOUR = new Color();
-const EYE = markShared(new SphereGeometry(1, 10, 8));
-const SHINE = markShared(new SphereGeometry(1, 6, 5));
-const BLUSH = markShared(new SphereGeometry(1, 8, 6));
+const EYE = markShared(sphere(1, BALL_LEAST));
+const SHINE = markShared(sphere(1, LUMP));
+const BLUSH = markShared(sphere(1, BALL_LEAST));
 
 /**
  * The house face in four primitives per side: an ink eye taller than wide,

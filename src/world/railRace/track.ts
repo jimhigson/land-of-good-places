@@ -65,7 +65,7 @@ import { withoutInk } from '../../core/inkLook';
  * copy of the number is exactly the "two definitions kept in step by hand"
  * CLAUDE.md warns about.
  */
-const BRANCH_RADIAL_SEGMENTS = 8;
+const BRANCH_RADIAL_SEGMENTS = 6;
 
 /**
  * **Everything the Rail Race runs through**: four rails, the trestles holding
@@ -1357,9 +1357,12 @@ function buildRailZoneVertexRanges(
     let runStart = -1;
     for (let ring = 0; ring <= tubularSegments; ring += 1) {
       const distance = ((ring % tubularSegments) / tubularSegments) * route.length;
-      const inZone = [distance - route.length, distance, distance + route.length].some(
-        (d) => d >= rawFrom && d <= rawTo,
-      );
+      // This lap's distance, the last's or the next's.
+      let inZone = false;
+      for (let lap = -1; lap <= 1 && !inZone; lap += 1) {
+        const d = distance + lap * route.length;
+        inZone = d >= rawFrom && d <= rawTo;
+      }
       if (inZone) {
         if (runStart === -1) runStart = ring;
       } else if (runStart !== -1) {
@@ -1768,7 +1771,7 @@ function buildArch(
     const radius = innerRadius + i * band;
     // A half torus: `TorusGeometry` sweeps from +X anticlockwise, so an arc of
     // π is exactly the upper half, with its feet on the ground either side.
-    const geometry = new TorusGeometry(radius, tube, 8, 96, Math.PI);
+    const geometry = new TorusGeometry(radius, tube, 6, 96, Math.PI);
     keep(geometry);
     const arc = solid(new Mesh(geometry, material));
     arc.position.set(centre.x, footY, centre.z);

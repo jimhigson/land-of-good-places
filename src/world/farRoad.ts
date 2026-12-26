@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Frustum, Matrix4, Mesh, Sphere, Vector3, type Camera, type Material } from 'three';
 import { ROAD_HALF_WIDTH, ROAD_TILE_METRES } from './entrance/road';
 import { entranceRoadRibbonVertex, ROAD_COLUMNS, ROAD_LIFT } from './entrance/Entrance';
 import { entranceRoadStations } from './entrance/roadRoute';
@@ -6,7 +6,14 @@ import type { FarGround } from './farGround';
 import { CULLS_ITSELF_KEY } from './farGround';
 import type { FarRoadRoute } from './farRoadRoute';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
+import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { groundRadiusAt, terrainHeight } from './terrain';
+
+/** How many metres of road are looked for in the picture at a time. */
+const LOOKED_AT_EACH = 8;
+const frustum = new Frustum();
+const toClip = new Matrix4();
+const piece = new Sphere();
 
 /**
  * **The road past the tails, drawn** — the ribbon along `farRoadRoute()`, out
@@ -43,6 +50,8 @@ export class FarRoad {
   private readonly index: BufferAttribute;
   private readonly stretches: number;
   private drawnStretches: number;
+  /** Which stretch is at each place in the index, front first. */
+  private readonly drawn: Uint16Array;
 
   constructor(route: FarRoadRoute, ground: FarGround, material: Material) {
     const across = ROAD_COLUMNS;
@@ -134,12 +143,16 @@ export class FarRoad {
     const mesh = new Mesh(geometry, material);
     mesh.name = 'far-road';
     mesh.receiveShadow = true;
+    mesh.userData[NOT_IN_SHADOW_MAP] = true;
     mesh.castShadow = false;
     mesh.matrixAutoUpdate = false;
     mesh.userData[CULLS_ITSELF_KEY] = 'far road: drawn inside the far ground\'s cap';
     // Whichever of the road and the ground is drawn first brings the cap up to
     // date for this camera; the other then finds it current.
-    mesh.onBeforeRender = (_renderer, _scene, camera) => ground.follow(camera);
+    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      ground.follow(camera);
+      this.drawInView(camera);
+    };
 
     this.mesh = mesh;
     this.stretchDirections = stretchDirections;
@@ -148,6 +161,7 @@ export class FarRoad {
     this.index = geometry.getIndex() as BufferAttribute;
     this.stretches = stretches;
     this.drawnStretches = stretches;
+    this.drawn = Uint16Array.from({ length: stretches }, (_, s) => s);
     ground.onCap((middle, angle) => this.select(middle, angle));
   }
 
@@ -166,6 +180,7 @@ export class FarRoad {
       const off = Math.acos(Math.min(1, Math.max(-1, dot)));
       if (off - (this.stretchRadii[s] as number) > angle) continue;
       indices.set(this.allIndices.subarray(s * perStretch, (s + 1) * perStretch), written * perStretch);
+      this.drawn[written] = s;
       written += 1;
     }
     this.drawnStretches = written;
@@ -173,6 +188,33 @@ export class FarRoad {
     this.index.clearUpdateRanges();
     this.index.addUpdateRange(0, written * perStretch);
     this.index.needsUpdate = true;
+  }
+
+  /**
+   * Draws the stretches from the first this camera has in view to the last.
+   * They are in order along the road, so when it leaves only one way out of the
+   * picture the other way is not drawn.
+   */
+  private drawInView(camera: Camera): void {
+    frustum.setFromProjectionMatrix(toClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const positions = this.mesh.geometry.getAttribute('position').array as Float32Array;
+    const row = (ROAD_COLUMNS + 1) * 3;
+    let first = -1;
+    let last = -1;
+    for (let k = 0; k < this.drawnStretches; k += LOOKED_AT_EACH) {
+      const end = Math.min(k + LOOKED_AT_EACH, this.drawnStretches);
+      // The middle of the piece's middle row, and room for all of it.
+      const at = (this.drawn[(k + end) >> 1]! * row) + (ROAD_COLUMNS >> 1) * 3;
+      piece.center.set(positions[at]!, positions[at + 1]!, positions[at + 2]!);
+      piece.radius = LOOKED_AT_EACH + ROAD_HALF_WIDTH + 1;
+      // A piece with the gap between the road's two ends in it is always drawn.
+      const whole = this.drawn[end - 1]! - this.drawn[k]! < LOOKED_AT_EACH;
+      if (whole && !frustum.intersectsSphere(piece)) continue;
+      if (first < 0) first = k;
+      last = end;
+    }
+    const perStretch = ROAD_COLUMNS * 6;
+    this.mesh.geometry.setDrawRange(Math.max(0, first) * perStretch, first < 0 ? 0 : (last - first) * perStretch);
   }
 
   /** Stretches (a metre of road each) drawn under the current cap, and in all. */

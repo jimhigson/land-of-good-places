@@ -161,7 +161,7 @@ export function createSpookyRoom(): SpookyRoom {
   rug.position.y = 0.02;
   rug.scale.set(1, 1, 0.72);
   root.add(rug);
-  const rugRing = decal(new Mesh(new TorusGeometry(3.6, 0.14, 8, 28), trimMaterial));
+  const rugRing = decal(new Mesh(new TorusGeometry(3.6, 0.14, 6, 28), trimMaterial));
   rugRing.rotation.x = Math.PI / 2;
   rugRing.position.y = 0.03;
   rugRing.scale.set(1, 0.72, 1);
@@ -175,7 +175,7 @@ export function createSpookyRoom(): SpookyRoom {
 
   // A soft picture-frame moulding around where the face sits, so the face reads
   // as "the thing on the wall" rather than melting into it.
-  const frame = decal(new Mesh(new TorusGeometry(3.05, 0.22, 10, 6, Math.PI * 1.98), wallDarkMaterial));
+  const frame = decal(new Mesh(new TorusGeometry(3.05, 0.22, 8, 6, Math.PI * 1.98), wallDarkMaterial));
   frame.position.set(0, 4.1, -5.55);
   root.add(frame);
 
@@ -232,7 +232,7 @@ export function createSpookyRoom(): SpookyRoom {
   lanternGroup.add(hood);
 
   const glassMaterial = toonMaterial(PALETTE.markerLemon, { emissive: PALETTE.markerLemon, emissiveIntensity: 0.9 });
-  const glass = solid(new Mesh(new SphereGeometry(0.34, 14, 10), glassMaterial));
+  const glass = solid(new Mesh(new SphereGeometry(0.34, 12, 6), glassMaterial));
   glass.position.y = -0.22;
   lanternGroup.add(glass);
 
@@ -262,7 +262,7 @@ export function createSpookyRoom(): SpookyRoom {
     root.add(pumpkin);
 
     const body = solid(
-      new Mesh(new SphereGeometry(0.42, 16, 12), toonMaterial(PALETTE.markerLemon)),
+      new Mesh(new SphereGeometry(0.42, 12, 6), toonMaterial(PALETTE.markerLemon)),
     );
     body.scale.set(1, 0.86, 1);
     pumpkin.add(body);

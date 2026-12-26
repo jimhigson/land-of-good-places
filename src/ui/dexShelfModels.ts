@@ -69,7 +69,7 @@ function createShelfFlower(colour: number): AssetHandle {
   addOutline(stem, 0.012);
 
   for (const side of [-1, 1]) {
-    const leaf = solid(new Mesh(new SphereGeometry(0.1, 12, 9), toonMaterial(PALETTE.leafDeep)));
+    const leaf = solid(new Mesh(new SphereGeometry(0.1, 10, 5), toonMaterial(PALETTE.leafDeep)));
     leaf.scale.set(1, 0.32, 0.55);
     leaf.position.set(side * 0.1, 0.2 + (side > 0 ? 0.08 : 0), 0);
     leaf.rotation.z = side * 0.5;
@@ -86,13 +86,13 @@ function createShelfFlower(colour: number): AssetHandle {
   const petal = toonMaterial(colour);
   for (let i = 0; i < 6; i += 1) {
     const angle = (i / 6) * Math.PI * 2;
-    const mesh = solid(new Mesh(new SphereGeometry(0.085, 12, 9), petal));
+    const mesh = solid(new Mesh(new SphereGeometry(0.085, 10, 5), petal));
     mesh.scale.set(1, 1, 0.45);
     mesh.position.set(Math.cos(angle) * 0.1, Math.sin(angle) * 0.1, 0);
     bloom.add(mesh);
     addOutline(mesh, 0.01);
   }
-  const middle = solid(new Mesh(new SphereGeometry(0.07, 12, 9), toonMaterial(PALETTE.flowerYellow)));
+  const middle = solid(new Mesh(new SphereGeometry(0.07, 10, 5), toonMaterial(PALETTE.flowerYellow)));
   middle.scale.set(1, 1, 0.6);
   middle.position.z = 0.03;
   bloom.add(middle);
@@ -109,21 +109,21 @@ function createShelfBook(colour: number): AssetHandle {
   const height = 0.62;
   const depth = 0.13;
 
-  const cover = solid(new Mesh(new RoundedBoxGeometry(width, height, depth, 3, 0.03), toonMaterial(colour)));
+  const cover = solid(new Mesh(new RoundedBoxGeometry(width, height, depth, 1, 0.03), toonMaterial(colour)));
   cover.position.y = height / 2;
   root.add(cover);
   addOutline(cover, 0.012);
 
   // The page block, peeking out of the three open edges.
   const pages = solid(
-    new Mesh(new RoundedBoxGeometry(width - 0.03, height - 0.05, depth - 0.035, 2, 0.01), toonMaterial(ART.cream)),
+    new Mesh(new RoundedBoxGeometry(width - 0.03, height - 0.05, depth - 0.035, 1, 0.01), toonMaterial(ART.cream)),
   );
   pages.position.set(0.02, height / 2, 0);
   root.add(pages);
 
   // A cream title plate on the front cover.
   const plate = solid(
-    new Mesh(new RoundedBoxGeometry(width * 0.62, height * 0.22, 0.012, 2, 0.008), toonMaterial(ART.cream)),
+    new Mesh(new RoundedBoxGeometry(width * 0.62, height * 0.22, 0.012, 1, 0.008), toonMaterial(ART.cream)),
   );
   plate.position.set(0.02, height * 0.64, depth / 2 + 0.004);
   root.add(plate);
@@ -138,20 +138,20 @@ function createLibraryCardModel(): AssetHandle {
   const width = 0.62;
   const height = 0.42;
 
-  const card = solid(new Mesh(new RoundedBoxGeometry(width, height, 0.03, 3, 0.04), toonMaterial(ART.cream)));
+  const card = solid(new Mesh(new RoundedBoxGeometry(width, height, 0.03, 1, 0.04), toonMaterial(ART.cream)));
   card.position.y = height / 2 + 0.06;
   card.rotation.x = -0.12;
   root.add(card);
   addOutline(card, 0.01);
 
   const stripe = solid(
-    new Mesh(new RoundedBoxGeometry(width - 0.02, 0.09, 0.034, 2, 0.02), toonMaterial(PALETTE.leafDeep)),
+    new Mesh(new RoundedBoxGeometry(width - 0.02, 0.09, 0.034, 1, 0.02), toonMaterial(PALETTE.leafDeep)),
   );
   stripe.position.set(0, height - 0.07, 0);
   card.add(stripe);
   stripe.position.y = height / 2 - 0.08;
 
-  const photo = solid(new Mesh(new RoundedBoxGeometry(0.14, 0.16, 0.034, 2, 0.02), toonMaterial(PALETTE.markerSky)));
+  const photo = solid(new Mesh(new RoundedBoxGeometry(0.14, 0.16, 0.034, 1, 0.02), toonMaterial(PALETTE.markerSky)));
   photo.position.set(-width / 2 + 0.13, -0.04, 0);
   card.add(photo);
 
@@ -163,7 +163,7 @@ function createLibraryCardModel(): AssetHandle {
     card.add(bar);
   }
 
-  const stand = solid(new Mesh(new RoundedBoxGeometry(0.3, 0.06, 0.16, 2, 0.02), toonMaterial(PALETTE.wood)));
+  const stand = solid(new Mesh(new RoundedBoxGeometry(0.3, 0.06, 0.16, 1, 0.02), toonMaterial(PALETTE.wood)));
   stand.position.y = 0.03;
   root.add(stand);
   addOutline(stand, 0.01);
