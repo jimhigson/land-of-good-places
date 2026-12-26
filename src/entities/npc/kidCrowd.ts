@@ -157,6 +157,10 @@ export interface KidCrowdOptions {
   readonly wheelchairs?: boolean;
   /** `false`: nobody wears a bag, and none is drawn. For a crowd sat in chairs with backs. */
   readonly backpacks?: false;
+  /** Coarser far shapes than the park's children (metres, `CrowdOptions.farToleranceFor`): the head and hair, and everything else (ears too: coarser, they sink in under the hair and cannot show through it). */
+  readonly far?: { readonly head: number; readonly body: number };
+  /** `false`: nobody casts a shadow. */
+  readonly shadows?: false;
 }
 
 /** The joints a walk cycle needs, resolved once per child. */
@@ -418,11 +422,15 @@ export class KidCrowd {
       ),
     );
 
+    const { far } = options;
+    const inHead = new Set<Object3D>();
+    handle.head.traverse((part) => inHead.add(part));
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
       materialsFor: (source) =>
         source === faceMesh && faceMaterials.length > 0 ? faceMaterials : [bodyMaterial],
-      castShadowFor: (source) => casters.has(source),
+      castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
+      ...(far ? { farToleranceFor: (source: Mesh) => (inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
     });
 
     const sources = this.crowd.partSources;

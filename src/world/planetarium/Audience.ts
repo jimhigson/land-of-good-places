@@ -3,7 +3,6 @@ import { CROWD_HAIR_STYLES } from '../../art/models/hair';
 import { KID_HIP_HEIGHT, KID_SKIN_TONES } from '../../art/models/kid';
 import { HAIR_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS } from '../../art/models/kidLooks';
 import { createPet } from '../../art/models/pets';
-import { CROWD_SHOE_KINDS } from '../../art/models/shoes';
 import { NPC_RADIUS } from '../../core/constants';
 import { Rng, angleDelta } from '../../core/mathUtils';
 import { CrowdBody } from '../../entities/npc/crowdBody';
@@ -32,6 +31,10 @@ import {
  * Moved and drawn only while she is in the room and not watching the dome.
  */
 
+/** Sat still in the dark: a coarser far shape than the park's children (Jim: fewer triangles). */
+const FAR = { head: 0.05, body: 0.12 };
+/** ...and nobody in spikes or tufts: one such head is three others. */
+const HAIR = CROWD_HAIR_STYLES.filter((style) => style !== 'spiky' && style !== 'messy');
 /** Seconds between one thing a sitting child does and the next. */
 const MOOD_SECONDS = 7;
 const WALK_SPEED = 1.5;
@@ -80,17 +83,16 @@ export class Audience {
     const { rng } = this;
     const taken = PLANETARIUM_TAKEN.map(({ seat, by }) => ({ seat: PLANETARIUM_SEATS[seat] as PlanetariumSeat, index: seat, by }));
     const children = taken.filter(({ by }) => by !== 'pet');
-    this.kids = new KidCrowd(children.length, { backpacks: false });
+    this.kids = new KidCrowd(children.length, { backpacks: false, shadows: false, far: FAR });
     this.root.add(this.kids.crowd.group);
     for (const { seat, index, by } of children) {
       const avatar = this.kids.spawn(
         { skin: rng.pick(KID_SKIN_TONES).colour, hair: rng.pick(HAIR_COLOURS), outfit: rng.pick(OUTFIT_COLOURS), shoe: rng.pick(SHOE_COLOURS), bag: 0xffffff },
-        rng.pick(CROWD_HAIR_STYLES),
+        rng.pick(HAIR),
         // The seat's own size of child, as at the banquet (`greatHallBanquet.ts`).
         1,
         rng.int(0, EYE_VARIANT_COUNT - 1),
         undefined,
-        rng.pick(CROWD_SHOE_KINDS),
       );
       const sitter: Sitter = { avatar, seat, phase: rng.range(0, 100), beside: besideOf(index), mood: -1 };
       sit(avatar.rig, seat);
@@ -108,6 +110,8 @@ export class Audience {
         });
       } else {
         this.sitters.push(sitter);
+        // Under her, on the seat, where nobody sees them.
+        for (const [part, source] of this.kids.crowd.partSources.entries()) if (source.name === 'hem') avatar.member.shown[part] = 0;
         solidAt(physics, seat, avatar.height, 'child: planetarium');
       }
     }
@@ -162,7 +166,7 @@ export class Audience {
     const kind = (['kitten', 'bunny', 'mouse'] as const)[this.pets.length % 3] ?? 'kitten';
     const pet = createPet(kind);
     pet.head.name = 'planetarium.pet.head';
-    const crowd = new InstancedCrowd(pet.root, 1, { materialsFor: (source) => (Array.isArray(source.material) ? source.material : [source.material]) });
+    const crowd = new InstancedCrowd(pet.root, 1, { materialsFor: (source) => (Array.isArray(source.material) ? source.material : [source.material]), farToleranceFor: () => FAR.head });
     const member = crowd.spawn();
     member.root.position.set(seat.x, KID_HIP_HEIGHT, seat.z);
     member.root.rotation.y = seat.yaw;

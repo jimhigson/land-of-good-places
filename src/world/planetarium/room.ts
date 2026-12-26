@@ -89,11 +89,11 @@ function joined(pieces: BufferGeometry[], what: string, material = toonMaterial(
 /** One seat, its back to -Z, its cushion's top at a child's hips. */
 function seatShape(): BufferGeometry {
   const cushion = 0.2;
-  const back = piece(new RoundedBoxGeometry(SEAT_HALF_WIDTH * 2, SEAT_BACK_TOP - KID_HIP_HEIGHT + 0.1, 0.2, 2, 0.08), PALETTE.markerPink);
+  const back = piece(new RoundedBoxGeometry(SEAT_HALF_WIDTH * 2, SEAT_BACK_TOP - KID_HIP_HEIGHT + 0.1, 0.2, 1, 0.08), PALETTE.markerPink);
   back.rotateX(-0.24).translate(0, (SEAT_BACK_TOP + KID_HIP_HEIGHT) / 2 - 0.04, -SEAT_HALF_DEPTH + 0.16);
   const whole = mergeGeometries([
-    piece(new CylinderGeometry(0.2, 0.3, KID_HIP_HEIGHT - cushion + 0.02, 10), PALETTE.stoneGrey, 0, (KID_HIP_HEIGHT - cushion) / 2, 0.02),
-    piece(new RoundedBoxGeometry(SEAT_HALF_WIDTH * 2, cushion, SEAT_HALF_DEPTH * 2 - 0.1, 2, 0.07), PALETTE.markerPink, 0, KID_HIP_HEIGHT - cushion / 2, 0.05),
+    piece(new CylinderGeometry(0.2, 0.3, KID_HIP_HEIGHT - cushion + 0.02, 8, 1, true), PALETTE.stoneGrey, 0, (KID_HIP_HEIGHT - cushion) / 2, 0.02),
+    piece(new RoundedBoxGeometry(SEAT_HALF_WIDTH * 2, cushion, SEAT_HALF_DEPTH * 2 - 0.1, 1, 0.07), PALETTE.markerPink, 0, KID_HIP_HEIGHT - cushion / 2, 0.05),
     back,
   ]);
   if (!whole) throw new Error('planetarium: a seat would not merge');
