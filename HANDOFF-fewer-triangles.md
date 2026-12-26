@@ -20,6 +20,11 @@ drawn; tubes 10 to 16 sides where they should look round.
 - The .glb models are already lean: 4 mm of tolerance saves under 15% of most.
 - Hiding buried pit balls would save only about a fifth of them (228 of 1100).
 
-## Left
-- Checks, the triangle budget check, the modelling skill's numbers, frame
-  times, memory, a look with the drawn outlines on. Not seen on a real phone.
+- A solid made from a drawn shape moves when the shape gets fewer sides: the
+  bush is drawn at 1.025 so it keeps its old volume (`check:collider-fit`).
+
+## Left (second PR)
+Rail Race is at 45% of the old count, not 25%. What is left in it, triangles a
+frame: crowd up to 91k at its peak, pit balls 47k (1,100 at the ruled least of
+80), bushes 36k, entrance 26k, dodgems 22k, treeline 18k, far road 8k.
+Not measured: memory, any real phone.
