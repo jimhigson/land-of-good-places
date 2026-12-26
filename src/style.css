@@ -1678,10 +1678,18 @@ kbd {
   font-size: 4.5rem;
 }
 
-/* All ten on every screen with no scrolling: two columns upright, two rows on its side. */
+/* All eleven on every screen with no scrolling, the last row in the middle: six and five, or upright three rows of three and two. */
 [data-asks='places'] .star-from-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 7rem));
+  grid-template-columns: repeat(12, minmax(0, 3.25rem));
+}
+
+.star-show-btn.star-from-place {
+  grid-column: span 2;
+}
+
+.star-show-btn.star-from-place:nth-child(7) {
+  grid-column: 2 / span 2;
 }
 
 @media (orientation: portrait) {
@@ -1698,14 +1706,22 @@ kbd {
   }
 
   [data-asks='places'] .star-from-row {
-    grid-template-columns: repeat(2, minmax(0, 9rem));
+    grid-template-columns: repeat(6, minmax(0, 4rem));
+  }
+
+  .star-show-btn.star-from-place:nth-child(7) {
+    grid-column: span 2;
+  }
+
+  .star-show-btn.star-from-place:nth-child(10) {
+    grid-column: 2 / span 2;
   }
 
   .star-show-btn.star-from-place {
     width: auto;
     gap: min(0.375rem, 0.4vh);
     padding: min(0.625rem, 0.7vh) 0.25rem;
-    font-size: min(var(--lgp-text-md), 2.6vh);
+    font-size: min(var(--lgp-text-md), 2.6vh, 4.3vw);
   }
 
   .star-from-place .star-from-picture {
@@ -1740,11 +1756,30 @@ kbd {
   .star-show-btn.star-from-place {
     width: auto;
     padding: 0.375rem 0.125rem;
-    font-size: min(var(--lgp-text-md), 2.4vw);
+    font-size: min(var(--lgp-text-md), 2.1vw);
   }
 
   .star-from-place .star-from-picture {
     font-size: min(3rem, 12vh);
+  }
+}
+
+/* A small phone on its side: six across want the room to the left of the panel too. */
+@media (orientation: landscape) and (max-height: 30rem) and (max-width: 42rem) {
+  .star-from[data-asking='places'] {
+    padding-left: calc(0.5rem + env(safe-area-inset-left));
+  }
+
+  [data-asks='places'].star-from-panel {
+    padding-inline: 0.5rem;
+  }
+
+  [data-asks='places'] .star-from-row {
+    column-gap: 0.25rem;
+  }
+
+  .star-show-btn.star-from-place {
+    font-size: 2.4vw;
   }
 }
 

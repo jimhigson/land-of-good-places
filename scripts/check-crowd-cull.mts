@@ -147,6 +147,8 @@ interface CrowdPartInsides {
   readonly variants: readonly InstancedMesh[];
   /** The far level of each variant, or null where the part has none (step 16). */
   readonly low: readonly (InstancedMesh | null)[];
+  /** How far this crowd asked its far level to stand from the model, metres. */
+  readonly farTolerance: number;
   /** Whether the part throws a shadow. */
   readonly casts: boolean;
 }
@@ -764,14 +766,26 @@ let partsWithFarLevel = 0;
 let partTotal = 0;
 let worstDeviation = 0;
 let worstPart = '';
+/**
+ * The one crowd that may stand coarser than `LOD_LOW_TOLERANCE_M`: the children
+ * and pets sat still in the dark of the planetarium, held to what they asked for.
+ * Any other crowd asking for more is held to the park's bound, and fails.
+ */
+const COARSE_CROWD = 'planetarium-audience';
+let coarseParts = 0;
+let worstCoarse = 0;
 const measuredGeometry = new WeakSet<BufferGeometry>();
+const measuredCoarse = new WeakSet<BufferGeometry>();
 const triangle = new Triangle();
 const ta = new Vector3(), tb = new Vector3(), tc = new Vector3(), tp = new Vector3(), tq = new Vector3();
 const toPrototype = new Matrix4();
 for (const crowd of crowds) {
   const prototype = insides(crowd).prototype;
   prototype.updateWorldMatrix(true, true);
+  const coarse = crowd.group.parent?.name === COARSE_CROWD;
+  const measured = coarse ? measuredCoarse : measuredGeometry;
   for (const part of insides(crowd).parts) {
+    const bound = coarse ? part.farTolerance : LOD_LOW_TOLERANCE_M;
     partTotal += 1;
     const source = part.source.geometry;
     const lowMesh = part.low[0];
@@ -782,8 +796,8 @@ for (const crowd of crowds) {
     if (!lowMesh) continue;
     partsWithFarLevel += 1;
     if (!(low < full) || low < 4) failures.push(`${crowd.group.name}: ${lowMesh.name} has ${low} triangles for a ${full}-triangle part`);
-    if (measuredGeometry.has(source)) continue;
-    measuredGeometry.add(source);
+    if (measured.has(source)) continue;
+    measured.add(source);
     const scale = toPrototype.copy(prototype.matrixWorld).invert().multiply(part.source.matrixWorld).getMaxScaleOnAxis();
     // A part made with a cheaper level of its own (the head) is worked out from that.
     const from = levelShape(source, 1);
@@ -810,20 +824,25 @@ for (const crowd of crowds) {
       if (best > worst) worst = best;
     }
     const metres = Math.sqrt(worst) * scale;
-    if (metres > worstDeviation) {
+    if (coarse) {
+      coarseParts += 1;
+      worstCoarse = Math.max(worstCoarse, metres);
+    } else if (metres > worstDeviation) {
       worstDeviation = metres;
       worstPart = lowMesh.name;
     }
-    if (!(metres <= LOD_LOW_TOLERANCE_M)) {
-      failures.push(`${crowd.group.name}: ${lowMesh.name} leaves a source vertex ${(metres * 1000).toFixed(2)} mm from its surface, bound ${LOD_LOW_TOLERANCE_M * 1000} mm`);
+    if (!(metres <= bound)) {
+      failures.push(`${crowd.group.name}: ${lowMesh.name} leaves a source vertex ${(metres * 1000).toFixed(2)} mm from its surface, bound ${bound * 1000} mm`);
     }
   }
 }
+if (coarseParts === 0) failures.push(`no part of ${COARSE_CROWD} was measured — its allowance covers nothing`);
 const cssRange = (r: { min: number; max: number }): string => (r.max > 0 ? `${r.min.toFixed(0)}–${r.max.toFixed(0)}` : 'none');
 process.stderr.write(
   `check:crowd-cull: level of detail — ${partsWithFarLevel} of ${partTotal} parts have a far level; every part of every crowd ` +
     `${fmt(fullTris)} triangles at full detail, ${fmt(lowTris)} at the far level; worst source vertex ${(worstDeviation * 1000).toFixed(2)} mm ` +
     `from its far level (${worstPart || '—'}), bound ${LOD_LOW_TOLERANCE_M * 1000} mm.\n` +
+    `  Held to its own bounds instead: ${COARSE_CROWD}, ${coarseParts} parts, worst ${(worstCoarse * 1000).toFixed(2)} mm.\n` +
     `  ${partsWithLevels} on-screen parts with two levels checked for one level each.\n` +
     `  Ordinary camera (park poses at zoom 1, 1440×900 and 390×844 CSS px): children ${cssRange(tallCss.ordinary)} CSS px tall; ` +
     `${partsFarExpected} parts required at the far level, ${partsAtFullDetail} at full detail (must be 0).\n` +
