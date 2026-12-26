@@ -1282,7 +1282,8 @@ function weathered(look: SkyKey, weather: Readonly<WeatherMix>): SkyKey {
     horizon: cloudy(look.horizon, grey, 0),
     horizonStrength: look.horizonStrength * (1 - 0.75 * cloud),
     sun: cloudy(look.sun, grey * 0.7, 0),
-    sunIntensity: look.sunIntensity * (1 + 0.16 * sun - 0.5 * cloud - 0.1 * mist),
+    // No stronger still in a golden hour, whose light is all the paths can take already.
+    sunIntensity: look.sunIntensity * (1 + 0.16 * sun * (1 - smoothstep(1.9, 2.6, look.sunIntensity)) - 0.5 * cloud - 0.1 * mist),
     ambientSky: cloudy(look.ambientSky, grey * 0.6, 0),
     ambientGround: cloudy(look.ambientGround, grey * 0.4, 0),
     ambientIntensity: look.ambientIntensity * (1 - 0.06 * sun + 0.5 * cloud + 0.12 * mist),
