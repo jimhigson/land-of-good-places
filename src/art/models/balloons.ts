@@ -7,7 +7,7 @@ import { bakedBodyMaterial, bakeModel } from '../style/bake';
 import { createFacePatch, type Expression } from '../style/faces';
 import { readGlbParts } from '../style/glb';
 import { decal, markShared, solid, toonMaterial } from '../style/materials';
-import { BALLOON_PARTS, BALLOON_SHAPE } from './balloonShape';
+import { BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE } from './balloonShape';
 
 /**
  * The three balloons from the balloon shop: animal-shaped, blown up into a
@@ -106,6 +106,7 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
 
   const balloon = new Group();
   balloon.position.y = foot;
+  balloon.scale.setScalar(BALLOON_SCALE);
   root.add(balloon);
   const skin = solid(new Mesh(skinOf(animal), balloonPaint()));
   skin.name = `balloon.${kind}.skin`;
@@ -120,7 +121,7 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   return {
     root,
     balloon,
-    height: foot + BALLOON_SHAPE.top[animal],
+    height: foot + BALLOON_SHAPE.top[animal] * BALLOON_SCALE,
     setExpression: (name) => face.setExpression(name),
   };
 }

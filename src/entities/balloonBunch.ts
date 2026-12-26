@@ -44,6 +44,8 @@ const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
 const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
+/** Hand and knot this much of its length apart, it is a straight line. */
+const TAUT = 0.99;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
 /** The most a pulled string is eased round her head at a time, metres: four times a step. */
@@ -369,13 +371,27 @@ export class TetheredBalloon {
       for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
       for (let i = 3; i < last; i += 3) clearOf(line, i, head, headRadius);
     }
-    // And exact: from the knot down, then from the hand up.
-    for (let pass = 0; pass < 3; pass += 1) {
-      line[last] = at[3]!;
-      line[last + 1] = at[4]!;
-      line[last + 2] = at[5]!;
-      for (let i = last - 3; i > 0; i -= 3) reach(line, i, i + 3, link);
-      for (let i = 3; i <= last; i += 3) reach(line, i, i - 3, link);
+    // And exact. Taut, it is the straight line; else from the knot down, then
+    // from the hand up, until its end is at the knot.
+    const dx = at[3]! - handX;
+    const dy = at[4]! - handY;
+    const dz = at[5]! - handZ;
+    if (dx * dx + dy * dy + dz * dz > (size.string * TAUT) ** 2) {
+      for (let i = 1; i <= LINKS; i += 1) {
+        line[i * 3] = handX + (dx * i) / LINKS;
+        line[i * 3 + 1] = handY + (dy * i) / LINKS;
+        line[i * 3 + 2] = handZ + (dz * i) / LINKS;
+      }
+    } else {
+      for (let pass = 0; pass < 12; pass += 1) {
+        const off = Math.abs(line[last]! - at[3]!) + Math.abs(line[last + 1]! - at[4]!) + Math.abs(line[last + 2]! - at[5]!);
+        if (pass > 0 && off < 0.002) break;
+        line[last] = at[3]!;
+        line[last + 1] = at[4]!;
+        line[last + 2] = at[5]!;
+        for (let i = last - 3; i > 0; i -= 3) reach(line, i, i + 3, link);
+        for (let i = 3; i <= last; i += 3) reach(line, i, i - 3, link);
+      }
     }
     this.sag.set(lineWas);
   }

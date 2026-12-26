@@ -1,6 +1,6 @@
-import { Group, Vector3, type Object3D } from 'three';
+import { Group, Vector3, type Camera, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
-import { BALLOON_SHAPE, SNAKE_BALLOON } from '../art/models/balloonShape';
+import { ANIMAL_BALLOON, SNAKE_BALLOON } from '../art/models/balloonShape';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
 import { createSnakeBalloon } from '../art/models/snakeToys';
 import type { AssetHandle } from '../art/style/asset';
@@ -12,6 +12,7 @@ import { isOutdoors, upFor } from '../world/up';
 import { windAt, type Wind } from '../world/wind';
 import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
+import { holdStrings } from './balloonPose';
 import { findWalls } from './balloonWalls';
 import type { Player } from './Player';
 
@@ -55,6 +56,7 @@ const air = {
   headRadius: HEAD_ROOM,
   facing: 0,
 };
+const eye = new Vector3();
 const wind: Wind = { x: 0, z: 0 };
 
 export class HeldBalloons {
@@ -69,8 +71,6 @@ export class HeldBalloons {
   private readonly strings = new BalloonStrings(MAX_HELD);
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
-  /** How big a dot of the screen is where she stands, metres: a string is never thinner than one can be drawn. */
-  dot = 0;
 
   constructor(player: Player, physics: Physics) {
     this.player = player;
@@ -94,7 +94,8 @@ export class HeldBalloons {
     return arm.localToWorld(into.set(0, -KID_HAND_DROP, 0));
   }
 
-  update({ dt, elapsed, cameraForward }: FrameContext): void {
+  /** `seenBy`: the camera of the frame about to be drawn. */
+  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera): void {
     const { player, held } = this;
     player.stringHand = held.length === 0 ? 0 : this.freeHand();
     // Put away with her, they start afresh when she is next seen.
@@ -103,6 +104,9 @@ export class HeldBalloons {
       return;
     }
 
+    // A ride's own pose has both hands in her lap, and strings from there go up
+    // across her face: the hand that has them is held out here as on foot.
+    if (player.riding) holdStrings(player.model, player.stringHand < 0 ? -1 : 1, 1);
     this.palm(air.hand);
     upFor(air.hand.x, air.hand.y, air.hand.z, air.up);
     const head = player.model.head;
@@ -124,7 +128,9 @@ export class HeldBalloons {
       handle.root.quaternion.copy(body.turn);
       handle.update?.(dt, elapsed);
     }
-    this.strings.draw(this.bunch.balloons, this.dot);
+    // How big a dot of the screen is at her hand, metres: a string is never thinner than one can be drawn.
+    const away = eye.setFromMatrixPosition(seenBy.matrixWorld).distanceTo(air.hand);
+    this.strings.draw(this.bunch.balloons, (2 * away) / (seenBy.projectionMatrix.elements[5]! * window.innerHeight));
   }
 
   dispose(): void {
@@ -146,11 +152,12 @@ export class HeldBalloons {
   /**
    * The hand the strings are in: her right; the left while the right has a toy
    * or a treat in it; and with an umbrella up in the left as well, round the
-   * right wrist, as a child's balloon is tied.
+   * right wrist, as a child's balloon is tied. On a ride a pet may sit at her
+   * right, so it is the left there.
    */
   private freeHand(): 1 | -1 {
-    const { model, umbrella } = this.player;
-    return umbrella < 0.05 && model.holdAnchor.children.some(isShown) ? -1 : 1;
+    const { model, umbrella, riding } = this.player;
+    return umbrella < 0.05 && (riding || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
   private sync(state: GameState): void {
@@ -199,7 +206,7 @@ function disposeHeld({ handle }: Held): void {
 function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
   if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: SNAKE_BALLOON };
   const kind = balloonKindFromItemId(id);
-  return kind && { handle: createBalloon(kind, { includeString: false }), size: { radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle } };
+  return kind && { handle: createBalloon(kind, { includeString: false }), size: ANIMAL_BALLOON };
 }
 
 /** Owned, not tucked away, and actually a balloon. */

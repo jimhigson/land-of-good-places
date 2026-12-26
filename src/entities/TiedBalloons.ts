@@ -1,5 +1,5 @@
 import { Group, Vector3 } from 'three';
-import { BALLOON_SHAPE } from '../art/models/balloonShape';
+import { ANIMAL_BALLOON } from '../art/models/balloonShape';
 import { STRING_LENGTH } from '../art/models/balloons';
 import type { AssetHandle } from '../art/style/asset';
 import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from './balloonBunch';
@@ -7,7 +7,7 @@ import { BalloonStrings } from './balloonString';
 
 /** The draught from an open shop front, metres a second. */
 const DRAUGHT = 0.5;
-const SIZE: BalloonSize = { radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle, string: STRING_LENGTH };
+const SIZE: BalloonSize = { ...ANIMAL_BALLOON, string: STRING_LENGTH };
 
 /**
  * **Balloons tied to something that stands still**, each by its own string: the

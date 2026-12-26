@@ -2372,9 +2372,9 @@ export class Player implements GameSystem {
     model.update(dt);
 
     // The name label counter-rotates so it never tips with the character.
-    // Over her umbrella, or over her balloons.
+    // Over her umbrella, or over her balloons, which are never quite straight up.
     const nameTop = this.labelTopHeight();
-    this.nameUp = damp(this.nameUp, this.stringHand === 0 ? 0 : Math.max(0, HAND_UP + this.stringTop - nameTop), 0.12, dt);
+    this.nameUp = damp(this.nameUp, this.stringHand === 0 ? 0 : Math.max(0, HAND_UP + this.stringTop - 0.5 - nameTop), 0.12, dt);
     this.label.sprite.position.y = nameTop + Math.max(this.umbrella * UMBRELLA_TOPS, this.nameUp) + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.

@@ -163,7 +163,7 @@ function balloonShop(): Fitout {
   const tied = new TiedBalloons(
     (['dalmatian', 'corgi', 'chicken'] as const).map((kind, index) => ({
       handle: createBalloon(kind, { includeString: false }),
-      at: new Vector3(-0.7 + index * 0.7, COUNTER_TOP_Y + 0.06, COUNTER_FRONT_Z),
+      at: new Vector3(-1 + index, COUNTER_TOP_Y + 0.06, COUNTER_FRONT_Z),
       facing: (index - 1) * 0.4,
     })),
   );

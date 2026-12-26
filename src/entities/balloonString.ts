@@ -15,8 +15,8 @@ import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
 const SIDES = 3;
 const RINGS = (STRING_POINTS - 1) * 2 + 1;
 /** Half its thickness close to, metres; and never less than this many dots of the screen. */
-const RADIUS = 0.006;
-const RADIUS_DOTS = 0.75;
+const RADIUS = 0.0115;
+const RADIUS_DOTS = 1.9;
 /** Triangles one string costs. */
 export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 

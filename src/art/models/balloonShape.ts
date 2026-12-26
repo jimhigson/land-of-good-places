@@ -4,7 +4,8 @@ import { ART } from '../style/artPalette';
  * **How big a toy balloon is and what colour each part of it is**: the one
  * owner, read by the game (`balloons.ts`), by the physics (`HeldBalloon.ts`)
  * and by the script that models them (`scripts/build-toy-balloons.mts`).
- * Metres, from the tie of its knot.
+ * Metres, from the tie of its knot, as modelled: the game draws it
+ * {@link BALLOON_SCALE} times that.
  */
 export const BALLOON_SHAPE = {
   /** The middle of the skin, over the knot. */
@@ -17,6 +18,15 @@ export const BALLOON_SHAPE = {
   /** The top of each animal, as modelled (the build script measures it). */
   top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 0.085 },
 } as const;
+
+/**
+ * Jim, 26 Dec 2026, of the first ones: *"The balloons themselves should also be
+ * about 50% larger"*. In her hand, on the shop's counter and in the shop alike.
+ */
+export const BALLOON_SCALE = 1.5;
+
+/** One of the three as the physics has it. */
+export const ANIMAL_BALLOON = { radius: BALLOON_SHAPE.bump * BALLOON_SCALE, neck: BALLOON_SHAPE.middle * BALLOON_SCALE } as const;
 
 /** The snake balloon's: a long one, held by the middle of its wriggle. */
 export const SNAKE_BALLOON = { radius: 0.3, neck: 0.85 } as const;
