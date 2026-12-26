@@ -21,7 +21,8 @@ ring = _ring | cut(box(2 * ARCH_X - 0.2, 4, 3, at=(0, -(HALL_Z + 1.95), 0))) | a
 _dome = revolve([(0, 0.1)] + [(DOME_R * cos(pi / 2 * i / 9), 0.1 + (DOME_H - 0.1) * sin(pi / 2 * i / 9)) for i in range(9)] + [(0, DOME_H)], segs=32)
 _way_in = stood(extrude2d(arched(DOOR_X, DOOR_H, -1, 10), HALL_Z, ARCH_Z + 1), 0)
 # ...and nothing of the dome behind the arch, whose own walls line the hall there.
-dome = _dome | cut(_way_in) | cut(stood(extrude2d(arched(ARCH_X - 0.15, ARCH_H - 0.3, -1, 14), HALL_Z + 0.35, ARCH_Z + 1), 0))
+# The hall in the dome is a hand wider than the arch's, so the two linings do not lie on one plane.
+dome = _dome | cut(stood(extrude2d(arched(DOOR_X + 0.04, DOOR_H + 0.04, -1, 10), HALL_Z, ARCH_Z + 1), 0)) | cut(stood(extrude2d(arched(ARCH_X - 0.15, ARCH_H - 0.3, -1, 14), HALL_Z + 0.35, ARCH_Z + 1), 0))
 # The hall's lit back wall and its floor.
 _back = stood(extrude2d(arched(DOOR_X + 0.06, DOOR_H + 0.06, 0, 10), HALL_Z - 0.1, HALL_Z + 0.02), 0)
 hall = _back
