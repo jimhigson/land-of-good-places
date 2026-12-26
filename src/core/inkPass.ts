@@ -126,7 +126,7 @@ export class InkPass {
     // Compiled as they are drawn: into a target, which is another program from the screen's.
     renderer.setRenderTarget(this.target ?? this.sized(1, 1));
     try {
-      compile([this.rainbow.spread]);
+      compile(this.rainbow.passes);
       for (const [mesh, hidden] of wanted.values()) {
         const own = mesh.material;
         mesh.material = hidden;

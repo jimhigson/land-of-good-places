@@ -17,7 +17,9 @@ import { laidOf, noInkOf } from './inkLook';
  * it is, and nothing else), before anything touches the screen. The band is
  * every pixel within {@link BAND} of that shape and not in it, so it goes round
  * the outside of the whole thing and nowhere else, as wide far away as close
- * to. It is drawn after the solid things and under the ink, whose own black
+ * to. A gap in the thing that is closed all round (between a basket's ropes) is
+ * part of it: which gaps are not is found on a small grid, {@link GRID} squares
+ * the long way. It is drawn after the solid things and under the ink, whose own black
  * line round the thing lies over its inner edge.
  *
  * Where something stands in front of the thing, it hides the band as it hides
@@ -28,6 +30,8 @@ import { laidOf, noInkOf } from './inkLook';
 const BAND = 0.01;
 /** The widest it can be, in pixels: what the shaders look across. */
 const WIDEST = 24;
+/** Squares along the longer side of the grid that says what is outside the thing. */
+const GRID = 128;
 /** Frames with nothing lit before the pictures are let go. */
 const KEEP_FRAMES = 120;
 
@@ -57,10 +61,14 @@ export class RainbowBand {
   drawn = 0;
   triangles = 0;
   private readonly quad = new PlaneGeometry(1, 1);
-  private readonly material = bandMaterial();
+  private readonly shared = { box: { value: new Vector4() }, size: { value: new Vector2(1, 1) }, width: { value: 1 }, square: { value: 4 }, shape: { value: null as Texture | null }, before: { value: null as Texture | null } };
+  private readonly material = bandMaterial(this.shared);
   readonly mesh = new Mesh(this.quad, this.material);
   /** The shape's neighbourhood: how far along the row the nearest of it is. */
   readonly spread = new Mesh(this.quad, spreadMaterial());
+  /** The grid's three goes: which squares have some of the shape in them, which see the outside, and which see one of those. */
+  readonly grids: readonly Mesh[] = [filledMaterial(), openMaterial(true), openMaterial(false)].map((material) => new Mesh(this.quad, material));
+  private squares: readonly [WebGLRenderTarget, WebGLRenderTarget] | null = null;
   /** One of an instanced mesh, by itself. */
   private readonly single = new Mesh();
   /** What static batching draws for the thing (`world/staticBatch.ts`), whole. In the scene so that it is uploaded; the scene never draws it. */
@@ -76,7 +84,7 @@ export class RainbowBand {
   constructor(root: Group) {
     this.root = root;
     this.mesh.name = 'rainbowBand';
-    for (const mesh of [this.mesh, this.spread]) {
+    for (const mesh of [this.mesh, ...this.passes]) {
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       mesh.raycast = () => undefined;
@@ -85,9 +93,11 @@ export class RainbowBand {
     this.mesh.visible = false;
     this.mesh.onBeforeRender = this.colour;
     this.root.add(this.mesh);
-    const s = (this.spread.material as ShaderMaterial).uniforms;
-    for (const name of ['box', 'size', 'width'] as const) s[name] = this.material.uniforms[name]!;
+    for (const pass of this.passes) Object.assign((pass.material as ShaderMaterial).uniforms, this.shared);
   }
+
+  /** What is drawn into a picture of its own, in order: to be compiled as such. */
+  get passes(): readonly Mesh[] { return [this.spread, ...this.grids]; }
 
   /** Before the scene is walked: whether anything in it is lit. */
   prepare(scene: Scene): void {
@@ -143,7 +153,7 @@ export class RainbowBand {
     from = Math.max(from, lens.near);
     const width = Math.min(BAND * (size.y / 2) * swell, WIDEST - 2);
     const u = this.material.uniforms;
-    const box = u['box']!.value as Vector4;
+    const box = this.shared.box.value;
     const pad = Math.ceil(width) + 2;
     box.set(
       Math.max(0, Math.floor(((left + 1) / 2) * size.x) - pad), Math.max(0, Math.floor(((bottom + 1) / 2) * size.y) - pad),
@@ -179,14 +189,18 @@ export class RainbowBand {
       this.triangles += (count / 3) * ((object as unknown as InstancedMesh).isInstancedMesh ? (object as unknown as InstancedMesh).count : 1);
     }
 
-    u['size']!.value.copy(size);
-    u['width']!.value = width;
-    const s = (this.spread.material as ShaderMaterial).uniforms;
-    s['shape']!.value = shape.texture;
-    renderer.setRenderTarget(near);
-    (this.spread.material as ShaderMaterial).uniformsNeedUpdate = true;
-    renderer.renderBufferDirect(camera, scene, this.quad, this.spread.material as Material, this.spread, null as never);
+    const { shared } = this;
+    shared.size.value.copy(size);
+    shared.width.value = width;
+    shared.shape.value = shape.texture;
+    shared.square.value = Math.max(4, Math.ceil(Math.max(box.z - box.x, box.w - box.y) / GRID));
+    this.pass(renderer, scene, camera, this.spread, near, null);
+    const [one, two] = this.squares!;
+    this.pass(renderer, scene, camera, this.grids[0]!, one, null);
+    this.pass(renderer, scene, camera, this.grids[1]!, two, one);
+    this.pass(renderer, scene, camera, this.grids[2]!, one, two);
 
+    u['open']!.value = one.texture;
     u['near']!.value = near.texture;
     u['deep']!.value = deep;
     (u['range']!.value as Vector2).set(lens.near, lens.far);
@@ -204,6 +218,14 @@ export class RainbowBand {
     (u['run']!.value as Vector3).set((way.x * depth) / (across * period), (way.y * depth) / (tall * period), -(way.x * mx + way.y * my) / period);
     // Metres across the band there, as far in front of the thing as the floor it stands on may be.
     u['slack']!.value = Math.max(0.35, (3 * width * depth) / ((size.y / 2) * tall));
+  }
+
+  private pass(renderer: WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, into: WebGLRenderTarget, before: WebGLRenderTarget | null): void {
+    const material = mesh.material as ShaderMaterial;
+    this.shared.before.value = before?.texture ?? null;
+    renderer.setRenderTarget(into);
+    material.uniformsNeedUpdate = true;
+    renderer.renderBufferDirect(camera, scene, this.quad, material, mesh, null as never);
   }
 
   /** The colours as they are now. Just before the band is drawn. */
@@ -268,13 +290,15 @@ export class RainbowBand {
     this.shape ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RedFormat });
     this.near ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RGFormat });
     for (const target of [this.shape, this.near]) if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
+    this.squares ??= [0, 1].map(() => new WebGLRenderTarget(GRID, GRID, { ...plain, minFilter: NearestFilter, format: RGFormat })) as [WebGLRenderTarget, WebGLRenderTarget];
     return [this.shape, this.near];
   }
 
   letGo(): void {
     this.shape?.dispose();
     this.near?.dispose();
-    this.shape = this.near = null;
+    for (const target of this.squares ?? []) target.dispose();
+    this.shape = this.near = this.squares = null;
     this.showing = null;
   }
 
@@ -285,7 +309,7 @@ export class RainbowBand {
     this.quad.dispose();
     this.material.dispose();
     this.unseen.dispose();
-    (this.spread.material as Material).dispose();
+    for (const pass of this.passes) (pass.material as Material).dispose();
   }
 }
 
@@ -359,48 +383,117 @@ const QUAD_VERTEX = /* glsl */ `
 function spreadMaterial(): ShaderMaterial {
   return notToon('marker', new ShaderMaterial({
     depthTest: false, depthWrite: false, blending: NoBlending,
-    uniforms: { shape: { value: null }, box: { value: null }, size: { value: null }, width: { value: null } },
     vertexShader: QUAD_VERTEX,
     fragmentShader: /* glsl */ `
       uniform sampler2D shape;
+      uniform vec4 box;
       uniform float width;
       varying vec2 at;
       void main() {
         ivec2 here = ivec2(at);
-        ivec2 last = textureSize(shape, 0) - 1;
+        ivec2 reach = ivec2(box.xz) - ivec2(0, 1);
         gl_FragColor = vec4(1.0);
         for (int k = 0; k < ${WIDEST}; k++) {
           if (float(k) > width + 1.0) break;
-          float near = min(texelFetch(shape, ivec2(max(here.x - k, 0), here.y), 0).x, texelFetch(shape, ivec2(min(here.x + k, last.x), here.y), 0).x);
+          float near = min(texelFetch(shape, ivec2(max(here.x - k, reach.x), here.y), 0).x, texelFetch(shape, ivec2(min(here.x + k, reach.y), here.y), 0).x);
           if (near < 1.0) { gl_FragColor = vec4(float(k) / 255.0, near, 0.0, 1.0); break; }
         }
       }`,
   }));
 }
 
-function bandMaterial(): ShaderMaterial {
+const GRID_VERTEX = 'void main() { gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }';
+
+/** Which squares have any of the shape in them: red. */
+function filledMaterial(): ShaderMaterial {
+  return notToon('marker', new ShaderMaterial({
+    depthTest: false, depthWrite: false, blending: NoBlending,
+    vertexShader: GRID_VERTEX,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D shape;
+      uniform vec4 box;
+      uniform float square;
+      void main() {
+        float least = 1.0;
+        for (int k = 0; k < 16; k++) {
+          vec2 p = box.xy + (floor(gl_FragCoord.xy) + (vec2(k & 3, k >> 2) + 0.5) / 4.0) * square;
+          if (all(lessThan(p, box.zw))) least = min(least, texelFetch(shape, ivec2(p), 0).x);
+        }
+        gl_FragColor = vec4(least < 1.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+      }`,
+  }));
+}
+
+/** Which empty squares see out, some way of eight: green. First to the edge, then to a square that does: past one corner. */
+function openMaterial(edge: boolean): ShaderMaterial {
+  return notToon('marker', new ShaderMaterial({
+    depthTest: false, depthWrite: false, blending: NoBlending,
+    vertexShader: GRID_VERTEX,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D before;
+      uniform vec4 box;
+      uniform float square;
+      void main() {
+        ivec2 here = ivec2(gl_FragCoord.xy);
+        ivec2 grid = min(ivec2(ceil((box.zw - box.xy) / square)), ivec2(${GRID}));
+        if (any(greaterThanEqual(here, grid))) discard;
+        vec2 now = texelFetch(before, here, 0).xy;
+        for (int way = 0; way < 8 && now.x == 0.0 && now.y == 0.0; way++) {
+          ivec2 go = ivec2(way < 3 ? 1 : way < 5 ? 0 : -1, way == 0 || way == 3 || way == 5 ? 1 : way == 1 || way == 6 ? 0 : -1);
+          ivec2 p = here;
+          for (int k = 0; k < ${GRID}; k++) {
+            p += go;
+            if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, grid))) { ${edge ? 'now.y = 1.0; ' : ''}break; }
+            vec2 there = texelFetch(before, p, 0).xy;
+            if (there.x > 0.0) break;
+            if (there.y > 0.0) { now.y = 1.0; break; }
+          }
+        }
+        gl_FragColor = vec4(now, 0.0, 1.0);
+      }`,
+  }));
+}
+
+function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMaterial {
   return notToon('marker', new ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
-      near: { value: null }, deep: { value: null }, strip: { value: null }, box: { value: new Vector4() }, size: { value: new Vector2(1, 1) }, width: { value: 1 },
+      ...shared, near: { value: null }, deep: { value: null }, open: { value: null }, strip: { value: null },
       range: { value: new Vector2() }, span: { value: new Vector2() }, mist: { value: new Vector2() }, run: { value: new Vector3() }, slack: { value: 0 },
       offset: { value: 0 }, opacity: { value: 1 },
     },
     vertexShader: QUAD_VERTEX,
     fragmentShader: /* glsl */ `
       varying vec2 at;
-      uniform sampler2D near, deep, strip;
+      uniform sampler2D near, deep, strip, shape, open;
+      uniform vec4 box;
+      uniform float square;
       uniform vec2 size, range, span, mist;
       uniform vec3 run;
       uniform float width, slack, offset, opacity;
+      // Whether this empty place is outside the thing: whether the first wholly empty square met from it is.
+      bool outside() {
+        for (int k = 0; k < 10; k++) for (int way = 0; way < 8; way++) {
+          vec2 go = vec2(way < 3 ? 1 : way < 5 ? 0 : -1, way == 0 || way == 3 || way == 5 ? 1 : way == 1 || way == 6 ? 0 : -1);
+          vec2 p = at;
+          bool clear = true;
+          for (int j = 1; j <= k && clear; j++) {
+            p += go * square * 0.25;
+            clear = all(greaterThan(p, box.xy)) && all(lessThan(p, box.zw)) && texelFetch(shape, ivec2(p), 0).x == 1.0;
+          }
+          if (!clear) continue;
+          vec2 there = texelFetch(open, ivec2((p - box.xy) / square), 0).xy;
+          if (there.x == 0.0) return there.y > 0.0;
+        }
+        return false;
+      }
       void main() {
         ivec2 here = ivec2(at);
-        int last = textureSize(near, 0).y - 1;
         float best = 1e6, far = 1.0;
         for (int k = -${WIDEST}; k <= ${WIDEST}; k++) {
           if (abs(float(k)) > width + 1.0) continue;
-          vec2 n = texelFetch(near, ivec2(here.x, clamp(here.y + k, 0, last)), 0).xy;
+          vec2 n = texelFetch(near, ivec2(here.x, clamp(here.y + k, int(box.y), int(box.w) - 1)), 0).xy;
           if (n.y == 1.0) continue;
           float d = n.x * 255.0;
           d = d * d + float(k * k);
@@ -414,7 +507,7 @@ function bandMaterial(): ShaderMaterial {
         float d = texelFetch(deep, here, 0).x;
         if (range.x * range.y / (range.y - d * (range.y - range.x)) < thing - slack - span.y / 255.0) discard;
         cover *= 1.0 - smoothstep(mist.x, mist.y, thing);
-        if (cover <= 0.0) discard;
+        if (cover <= 0.0 || !outside()) discard;
         vec2 ndc = at / size * 2.0 - 1.0;
         gl_FragColor = vec4(texture2D(strip, vec2(dot(ndc, run.xy) + run.z + offset, 0.5)).rgb, 1.0);
         #include <tonemapping_fragment>
