@@ -81,9 +81,8 @@ import { laidOf, noInkOf } from '../core/inkLook';
  *   pass and `updateMatrixWorld` no longer walk it at all — measured at 0.2 ms
  *   a frame for the first 543 sources, on top of the draw calls.
  * - **Off layer 0**, onto {@link BATCHED_AWAY_LAYER}, which no camera draws —
- *   for a mesh inside something a child can select. The rainbow outline builds
- *   its shell by walking the selected object (`art/effects/rainbowOutline.ts`
- *   tests `visible`, not layers) and `Selection` picks it by
+ *   for a mesh inside something a child can select. The rainbow outline finds
+ *   its shape by walking the selected object (`core/rainbowBand.ts`) and `Selection` picks it by
  *   `Box3.setFromObject`, which reads every descendant; both must keep finding
  *   exactly the meshes they always found, so those stay where they were.
  *
@@ -120,7 +119,7 @@ const BATCH_GROUP = Symbol.for('lgp.staticBatchGroup');
 /**
  * **Is this something static batching made** — a batch mesh, or the group of
  * them? For code that measures a selectable thing by walking it: the rainbow
- * outline's shell (`art/effects/rainbowOutline.ts`) and the pick box
+ * outline's shape (`core/rainbowBand.ts`) and the pick box
  * (`world/pickBox.ts`). A batch draws on behalf of sources that are still there to be measured
  * (moved off layer 0, never out of the graph, when they are inside something
  * selectable), so a walk that skips batches measures exactly what it always
