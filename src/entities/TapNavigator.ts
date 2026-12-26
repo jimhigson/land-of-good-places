@@ -702,7 +702,7 @@ export class TapNavigator implements GameSystem {
     // The stall clock runs on: a way past somebody is the same walk.
     if (!this.request.pending && !this.player.isAirborne && !this.hopLeg()) {
       const { x, y, z } = this.player.position;
-      const length = this.passing.step(dt, this.navGrid, this.routes, x, y, z, PLAYER_MAX_SPEED * this.player.speedMultiplier, this.followed, this.routeLength, this.routeIndex);
+      const length = this.passing.step(dt, this.navGrid, this.routes, x, y, z, PLAYER_MAX_SPEED * this.player.speedMultiplier * this.player.leafDrag, this.followed, this.routeLength, this.routeIndex);
       if (length >= 0) {
         this.routeLength = length;
         this.routeIndex = 0;
