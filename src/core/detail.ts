@@ -211,8 +211,8 @@ export const BALL_LEAST_BELOW_PX = 50;
  */
 export const HEAD_CLOSE: RoundShape = { sides: 32, rings: 16 };
 
-/** A child's head is {@link HEAD_CLOSE} until its radius on screen is under this many pixels: 260 across, a third of the phone's width. Walking, it is about 200. */
-export const HEAD_CLOSE_ABOVE_PX = 130;
+/** A child's head is {@link HEAD_CLOSE} until its radius on screen is under this many pixels: 180 across, where the two are out by a pixel and a half. Walking, it is about 110 across. */
+export const HEAD_CLOSE_ABOVE_PX = 90;
 
 /**
  * Something only roughly round — a bulb, a knob, a berry, a pebble: 20
