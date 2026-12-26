@@ -286,6 +286,16 @@ const MOON_INTENSITY = 0.62;
  */
 const MOON_FILL_BOOST = 1.7;
 
+/**
+ * How much of the night's even light, the hemisphere's and the fill's, is left
+ * once it is dark: the lamps and the strings are what light it. Jim, 26 Dec 2026:
+ * *"the ambient light at night might still be a bit much, reduce it by 50%"*.
+ * It goes as the sun sinks from the horizon to {@link DARK_BELOW}, so sunset keeps
+ * all of its own; and in space there are no lamps, so it all stays.
+ */
+const NIGHT_EVEN_LIGHT = 0.5;
+const DARK_BELOW = -0.28;
+
 /** What the fireworks make of the sky while they last ({@link DayNight.setShowLook}). */
 export interface ShowLook {
   /** The time of day drawn, 0..1 as the park's clock. */
@@ -1026,13 +1036,14 @@ export class DayNight implements GameSystem {
       .set(-keyDirection.x, 0.55, -keyDirection.z)
       .normalize()
       .multiplyScalar(60);
+    const even = lerp(1, NIGHT_EVEN_LIGHT, smoothstep(0, DARK_BELOW, this.sunDirection.y) * (1 - this.spaceFactorValue));
     this.fillLight.color.setHex(look.ambientSky);
     this.fillLight.intensity =
-      (sunStrength + moonStrength * MOON_FILL_BOOST) * FILL_LIGHT_RATIO;
+      (sunStrength + moonStrength * MOON_FILL_BOOST) * FILL_LIGHT_RATIO * even;
 
     this.ambientLight.color.setHex(look.ambientSky);
     this.ambientLight.groundColor.setHex(look.ambientGround);
-    this.ambientLight.intensity = look.ambientIntensity;
+    this.ambientLight.intensity = look.ambientIntensity * even;
 
     this.fogColour.setHex(look.fog);
     const fog = this.scene.fog;
