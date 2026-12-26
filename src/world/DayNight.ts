@@ -900,14 +900,14 @@ export class DayNight implements GameSystem {
       fitShadowBox(camera, box);
       half = lerp(SHADOW_AREA, box.half, aloft);
       centre.lerp(box.centre, aloft);
-      // Under a low sun the box lies far along the ground, and what is tall
-      // reaches far into it: deeper, as far as the map's own precision, which
-      // grows no worse for its depth than for its width.
-      const most = (SHADOW_DEPTH * half) / SHADOW_AREA;
+      // Deep enough for the ground in the picture, which is no further from
+      // the middle than the box is wide, and for what stands tall between it
+      // and a low sun. No deeper: the deeper it is, the less near things are
+      // told apart, and the shade of her own hat is lost from her face.
       const rise = Math.max(Math.abs(sun.y), 0.05);
-      const slope = (half * Math.sqrt(1 - rise * rise)) / rise;
-      towards = MathUtils.clamp(slope + SHADOW_TALLEST / rise, SHADOW_DEPTH, most);
-      beyond = MathUtils.clamp(slope, SHADOW_DEPTH, most);
+      const across = half * Math.sqrt(1 - rise * rise);
+      towards = MathUtils.clamp(across + SHADOW_TALLEST / rise, SHADOW_DEPTH, (SHADOW_DEPTH * half) / SHADOW_AREA);
+      beyond = Math.max(across, SHADOW_DEPTH);
       // In whole texels across the light, and in whole steps of what the map can
       // tell apart along it, so nothing crawls as the view turns.
       shadowAxisX.set(sun.z, 0, -sun.x);
