@@ -1,5 +1,7 @@
 import {
   Box3,
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
   Object3D,
   Sphere,
   Vector3,
@@ -139,9 +141,17 @@ export interface CullRoots {
    * where their instances' matrices put them, never ones a shader moves.
    */
   readonly leftToThree: readonly { readonly name: string; readonly root: Object3D; readonly eachWithin?: number }[];
+  /**
+   * Small things that change too often to file (flowers): each instance is
+   * asked on its own, and only what can be seen is sent to the card
+   * ({@link LivePack}). `gone` and `whole` are radii on screen, in the
+   * reference picture's pixels: smaller than the first it is not drawn, bigger
+   * than the second it is drawn as it is, and between them it shrinks away.
+   */
+  readonly packed: readonly { readonly name: string; readonly root: Object3D; readonly gone: number; readonly whole: number }[];
 }
 
-const NO_ROOTS: CullRoots = { sweeps: [], roamers: [], leftToThree: [] };
+const NO_ROOTS: CullRoots = { sweeps: [], roamers: [], leftToThree: [], packed: [] };
 
 /** What a drawn mesh is to the culler: {@link ItemCull.census}. */
 export type CullClass =
@@ -965,6 +975,117 @@ class Unfiled implements Drawn {
   }
 }
 
+/**
+ * **An instanced mesh of small things that change too often to file**: just
+ * before the picture is drawn, the instances that can be seen are copied, one
+ * after another, into a buffer of the pack's own, and the mesh wears that
+ * buffer for the length of the draw. Its owner's buffer, with every instance
+ * at the index the owner knows it by, is never sent to the card and is back on
+ * the mesh when the draw is done, so a tap or a highlight still finds instance
+ * `i` at `i`.
+ *
+ * A thing off the screen, below the horizon or too small to matter is left
+ * out, and one nearly too small is drawn smaller, so nothing blinks out. For
+ * things that neither cast a shadow nor take one: there is one picture.
+ */
+class LivePack extends Left {
+  private readonly mesh: InstancedMesh;
+  private readonly gone: number;
+  private readonly whole: number;
+  private readonly matrix: InstancedBufferAttribute;
+  private readonly color: InstancedBufferAttribute | null;
+  private count = 0;
+  private stamp = -1;
+  private matrixVersion = -1;
+  private colorVersion = -1;
+  private worn: { matrix: InstancedBufferAttribute; color: InstancedBufferAttribute | null; count: number } | null = null;
+
+  constructor(cls: CullClass, mesh: InstancedMesh, gone: number, whole: number) {
+    super(cls);
+    this.mesh = mesh;
+    this.gone = gone;
+    this.whole = whole;
+    const of = (size: number): InstancedBufferAttribute => {
+      const attribute = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * size), size);
+      attribute.setUsage(DynamicDrawUsage);
+      return attribute;
+    };
+    this.matrix = of(16);
+    this.color = mesh.instanceColor ? of(3) : null;
+  }
+
+  wear(view: View): void {
+    const mesh = this.mesh;
+    const source = mesh.instanceMatrix;
+    const colour = mesh.instanceColor;
+    if (this.stamp !== view.stamp || this.matrixVersion !== source.version || this.colorVersion !== (colour?.version ?? -1)) {
+      this.pack(view);
+      this.stamp = view.stamp;
+      this.matrixVersion = source.version;
+      this.colorVersion = colour?.version ?? -1;
+    }
+    this.worn = { matrix: source, color: colour, count: mesh.count };
+    mesh.instanceMatrix = this.matrix;
+    if (this.color) mesh.instanceColor = this.color;
+    mesh.count = this.count;
+  }
+
+  takeOff(): void {
+    if (!this.worn) return;
+    this.mesh.instanceMatrix = this.worn.matrix;
+    this.mesh.instanceColor = this.worn.color;
+    this.mesh.count = this.worn.count;
+    this.worn = null;
+  }
+
+  private pack(view: View): void {
+    const mesh = this.mesh;
+    const geometry = mesh.geometry;
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    const { center, radius } = geometry.boundingSphere!;
+    const me = mesh.matrixWorld.elements;
+    const meshScale = maxScaleOf(me);
+    const a = mesh.instanceMatrix.array;
+    const out = this.matrix.array as Float32Array;
+    const c = mesh.instanceColor?.array;
+    const outColour = this.color?.array as Float32Array | undefined;
+    const planes = view.planes;
+    const w = view.w;
+    let n = 0;
+    for (let i = 0; i < mesh.count; i += 1) {
+      const o = i * 16;
+      if (drawsNothing(a, o)) continue;
+      const lx = a[o]! * center.x + a[o + 4]! * center.y + a[o + 8]! * center.z + a[o + 12]!;
+      const ly = a[o + 1]! * center.x + a[o + 5]! * center.y + a[o + 9]! * center.z + a[o + 13]!;
+      const lz = a[o + 2]! * center.x + a[o + 6]! * center.y + a[o + 10]! * center.z + a[o + 14]!;
+      const x = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
+      const y = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
+      const z = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
+      const r = radius * maxScaleOf(a, o) * meshScale;
+      const depth = w[0]! * x + w[1]! * y + w[2]! * z + w[3]!;
+      const pixels = depth > 1e-6 ? (r * view.lens * HALF_HEIGHT_PX) / depth : Infinity;
+      if (pixels <= this.gone) continue;
+      let inside = true;
+      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;
+      const size = pixels >= this.whole ? 1 : (pixels - this.gone) / (this.whole - this.gone);
+      const t = n * 16;
+      for (let k = 0; k < 12; k += 1) out[t + k] = a[o + k]! * size;
+      for (let k = 12; k < 16; k += 1) out[t + k] = a[o + k]!;
+      if (c && outColour) for (let k = 0; k < 3; k += 1) outColour[n * 3 + k] = c[i * 3 + k]!;
+      n += 1;
+    }
+    this.count = n;
+    if (n === 0) return;
+    for (const attribute of [this.matrix, this.color]) {
+      if (!attribute) continue;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, n * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
+  }
+}
+
 /** The lowest node above a mesh (or the mesh) whose world matrix three recomposes each frame; null if constant. */
 function hingeOf(mesh: Object3D): Object3D | null {
   for (let node: Object3D | null = mesh; node; node = node.parent) {
@@ -1116,6 +1237,7 @@ export class ItemCull {
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
     this.setView(this.mainView, camera, true);
+    for (const pack of this.packs) pack.wear(this.mainView);
     this.armed = true;
     this.last.ms = performance.now() - t0 - this.last.fileMs;
   }
@@ -1124,6 +1246,7 @@ export class ItemCull {
   restore(): void {
     if (!this.enabled) return;
     this.armed = false;
+    for (const pack of this.packs) pack.takeOff();
     if (this.scene) this.scene.matrixWorldAutoUpdate = this.sceneAutoUpdate;
     this.last.ms += this.planMs;
     this.last.queued = this.queue.length + this.refileQueue.size;
@@ -1196,6 +1319,7 @@ export class ItemCull {
     const original = renderer.renderBufferDirect;
     this.original = original;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      if ((globalThis as any).__noRecv && this.armed && camera !== this.mainCamera && !(object as Object3D).castShadow) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
         if (this.armed && levelsOf(geometry) !== undefined) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
@@ -1333,6 +1457,7 @@ export class ItemCull {
     }
     for (const roamer of roots.roamers) if (!this.roamers.has(roamer.root)) this.roamers.set(roamer.root, new Roamer(roamer.name, roamer.root, roamer.radius));
     for (const left of roots.leftToThree) this.lefts.set(left.root, left);
+    for (const pack of roots.packed) this.packedRoots.set(pack.root, pack);
   }
 
   /** Listens on `root` and everything under it, and queues its meshes. */
@@ -1399,6 +1524,9 @@ export class ItemCull {
     return top === this.scene;
   }
 
+  private readonly packs = new Set<LivePack>();
+  private readonly packedRoots = new Map<Object3D, CullRoots['packed'][number]>();
+
   /** The nearest declared root above a node, and what it was declared as. */
   private declaredFor(node: Object3D): Drawn | null {
     for (let at: Object3D | null = node; at; at = at.parent) {
@@ -1406,6 +1534,15 @@ export class ItemCull {
       if (sweep) return new SweepMember(sweep);
       const roamer = this.roamers.get(at);
       if (roamer) return new RoamerMember(roamer);
+      const packed = this.packedRoots.get(at);
+      if (packed) {
+        const cls = `three:${packed.name}` as const;
+        const instances = node as InstancedMesh;
+        if (!instances.isInstancedMesh || instances.castShadow || instances.receiveShadow) return new Left(cls);
+        const pack = new LivePack(cls, instances, packed.gone, packed.whole);
+        this.packs.add(pack);
+        return pack;
+      }
       const left = this.lefts.get(at);
       if (left !== undefined) {
         const cls = `three:${left.name}` as const;
@@ -1494,6 +1631,7 @@ export class ItemCull {
     const record = (node as Recorded)[RECORD];
     if (record === undefined) return;
     delete (node as Recorded)[RECORD];
+    if (record instanceof LivePack) this.packs.delete(record);
     if (record instanceof Filed) {
       record.dead = true;
       this.forget(record);
@@ -1625,7 +1763,6 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   // the rainbow outlines round whatever she is near. The ferris ride flies a
   // whole sky show of its own round her, built when she boards.
   leftToThree.push({ name: 'crowd', root: world.npcs.group, eachWithin: CROWD_BOUNDS_MARGIN });
-  leftToThree.push({ name: 'flowers grow and move', root: world.flowers.group });
   for (const smoke of named(world.train.group, 'train-smoke')) leftToThree.push({ name: 'particles', root: smoke });
   for (const confetti of named(world.railRace.group, 'railracer:confetti')) leftToThree.push({ name: 'particles', root: confetti });
   leftToThree.push({ name: 'highlights', root: game.highlights });
@@ -1634,5 +1771,7 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   leftToThree.push({ name: 'fountain axolotl', root: world.fountainAxolotl.root });
   // The fireworks' children cull and pack themselves, and their sparks are one draw flown in the shader.
   if (world.fireworks) leftToThree.push({ name: 'fireworks', root: world.fireworks.stage });
-  return { sweeps, roamers, leftToThree };
+  // A flower is as big as her hand: past a few pixels it is gone.
+  const packed = [{ name: 'flowers grow and move', root: world.flowers.group, gone: 2, whole: 5 }];
+  return { sweeps, roamers, leftToThree, packed };
 }

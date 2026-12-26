@@ -1404,7 +1404,7 @@ export function createCatBus(): CatBusHandle {
   // now the surface the face is *printed on* rather than a blank the face hangs
   // in front of — the UV remap below is exact at every vertex, so how finely the
   // sphere is divided is how finely the eyes are drawn.
-  const faceSphere = blob(FACE_RADIUS, bodyMaterial, [...FACE_SQUASH], 38);
+  const faceSphere = blob(FACE_RADIUS, bodyMaterial, [...FACE_SQUASH]);
   faceSphere.name = 'cat-bus-face';
   faceSphere.position.set(0, faceY, faceZ);
   chassis.add(faceSphere);

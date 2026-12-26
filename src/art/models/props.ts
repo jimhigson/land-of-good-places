@@ -114,7 +114,7 @@ export function createLollipopTree(options: TreeOptions = {}): AssetHandle {
 
   // Root flare — a squashed ball where the trunk meets the grass. Without it a
   // cylinder looks like a pole stuck in a lawn.
-  const flare = solid(blob(0.27, barkMat, [1, 0.5, 1], 14));
+  const flare = solid(blob(0.27, barkMat, [1, 0.5, 1]));
   root.add(flare);
 
   const canopy = new Group();
@@ -231,12 +231,12 @@ export function createPinkWall(options: WallOptions = {}): AssetHandle {
   for (const side of [-1, 1] as const) {
     const endX = (side * (length * 2.4)) / 2 + side * -0.05;
 
-    const finial = solid(blob(0.19, finialMat, [1, 1.15, 1], 18));
+    const finial = solid(blob(0.19, finialMat, [1, 1.15, 1]));
     finial.position.set(endX, 1.36, 0);
     root.add(finial);
     addOutline(finial, 0.014);
 
-    const collar = solid(blob(0.13, copingMat, [1.45, 0.55, 1.45], 14));
+    const collar = solid(blob(0.13, copingMat, [1.45, 0.55, 1.45]));
     collar.position.set(endX, 1.3, 0);
     root.add(collar);
   }
@@ -274,7 +274,7 @@ export function createWoodWall(options: WallOptions & { height?: 'low' | 'mid' |
     root.add(post);
     addOutline(post, 0.016);
 
-    const capBall = solid(blob(0.14, postMat, [1, 0.85, 1], 14));
+    const capBall = solid(blob(0.14, postMat, [1, 0.85, 1]));
     capBall.position.set((i - length / 2) * 2.4, 0.28 + rows * 0.36, 0);
     root.add(capBall);
   }

@@ -608,6 +608,13 @@ export function paintExpressionsOnFill(
 }
 
 /**
+ * How finely the patch bends round the skull. It stands 1.2 % proud of it, and
+ * the middle of one of these squares dips 0.8 %, so it never sinks in.
+ */
+const FACE_PATCH_COLUMNS = 10;
+const FACE_PATCH_ROWS = 9;
+
+/**
  * The curved shell the face is painted on.
  *
  * A spherical patch centred on +Z (the character's forward direction), built at
@@ -624,8 +631,8 @@ export function facePatchGeometry(
 ): SphereGeometry {
   return new SphereGeometry(
     radius,
-    40,
-    32,
+    FACE_PATCH_COLUMNS,
+    FACE_PATCH_ROWS,
     Math.PI / 2 - spreadX / 2,
     spreadX,
     Math.PI / 2 - spreadY / 2 + tilt,

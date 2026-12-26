@@ -688,12 +688,12 @@ export class FacePaintStall implements GameSystem {
     upper.userData.sways = true;
     this.group.add(upper);
 
-    const torso = blob(0.24, smockMat, [1, 1.15, 0.9], 20);
+    const torso = blob(0.24, smockMat, [1, 1.15, 0.9]);
     torso.position.y = 0.1;
     upper.add(torso);
     addOutline(torso, 0.014);
 
-    const head = blob(0.19, skinMat, [1, 0.98, 0.96], 22);
+    const head = blob(0.19, skinMat, [1, 0.98, 0.96]);
     head.position.y = 0.52;
     upper.add(head);
     addOutline(head, 0.014);

@@ -16,6 +16,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { BALL_LEAST, sphere } from '../../core/detail';
 import { PALETTE, Rng, TAU } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visiblePoints, visibleTop } from '../style/measure';
@@ -323,7 +324,7 @@ function finish(root: Group, fit: Group, kind: HatKind): AssetHandle {
 }
 
 function ring(radius: number, tube: number, colour: number): Mesh {
-  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 8, 20), toonMaterial(colour)));
+  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 6, 16), toonMaterial(colour)));
   mesh.rotation.x = Math.PI / 2;
   return mesh;
 }
@@ -340,7 +341,7 @@ function createPartyHat(): AssetHandle {
   stripe.position.y = SIT + 0.13;
   fit.add(stripe);
 
-  const pom = blob(0.075, toonMaterial(ART.cream), [1, 0.9, 1], 14);
+  const pom = blob(0.075, toonMaterial(ART.cream), [1, 0.9, 1]);
   pom.position.y = SIT + 0.44;
   fit.add(pom);
 
@@ -479,7 +480,7 @@ function createBobbleHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.28, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new SphereGeometry(0.28, 16, 5, 0, Math.PI * 2, 0, Math.PI * 0.58),
       toonMaterial(PALETTE.markerSky),
     ),
   );
@@ -499,7 +500,7 @@ function createBobbleHat(): AssetHandle {
   brim.position.y = SIT + 0.01;
   fit.add(brim);
 
-  const pom = blob(0.1, toonMaterial(PALETTE.blossomWhite), [1, 0.92, 1], 16);
+  const pom = blob(0.1, toonMaterial(PALETTE.blossomWhite), [1, 0.92, 1]);
   pom.position.y = SIT + 0.33;
   fit.add(pom);
 
@@ -533,7 +534,7 @@ function createSunHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.24, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new SphereGeometry(0.24, 16, 5, 0, Math.PI * 2, 0, Math.PI * 0.55),
       toonMaterial(PALETTE.flowerYellow),
     ),
   );
@@ -621,7 +622,7 @@ function createCap(): AssetHandle {
   const band = hoodPart(hoodHemRollGeometry(CHEERY_HOOD, 0.03), PALETTE.markerMint);
   fit.add(band);
 
-  const button = blob(0.044, toonMaterial(PALETTE.leafMid), [1, 0.72, 1], 14);
+  const button = blob(0.044, toonMaterial(PALETTE.leafMid), [1, 0.72, 1]);
   button.position.y = CHEERY_HOOD.semiY + 0.013;
   fit.add(button);
 
@@ -639,7 +640,7 @@ function createFlowerCrown(): AssetHandle {
   // Six blooms round the band as one instanced mesh — the same geometry six
   // times over is exactly what instancing is for, even at this small a count.
   const blooms = new InstancedMesh(
-    new SphereGeometry(0.075, 12, 9),
+    sphere(0.075, BALL_LEAST),
     toonMaterial(PALETTE.blossomPink),
     6,
   );
@@ -658,7 +659,7 @@ function createFlowerCrown(): AssetHandle {
   blooms.instanceMatrix.needsUpdate = true;
   fit.add(blooms);
 
-  const heart = blob(0.045, toonMaterial(PALETTE.flowerYellow), [1, 0.7, 1], 10);
+  const heart = blob(0.045, toonMaterial(PALETTE.flowerYellow), [1, 0.7, 1]);
   heart.position.set(0, SIT + 0.09, 0.27);
   fit.add(heart);
 
@@ -829,7 +830,7 @@ function createRipikaHat(): AssetHandle {
   const band = hoodPart(hoodHemRollGeometry(RIPIKA_HOOD, 0.04), ART.ripikaBelly);
   fit.add(band);
 
-  const button = blob(0.044, toonMaterial(ART.ripikaYellowDeep), [1, 0.72, 1], 14);
+  const button = blob(0.044, toonMaterial(ART.ripikaYellowDeep), [1, 0.72, 1]);
   button.position.y = RIPIKA_HOOD.semiY + 0.013;
   fit.add(button);
 

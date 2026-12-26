@@ -53,7 +53,7 @@ export function createMini(): MiniHandle {
   // Must PROTRUDE past the torso surface (z ≈ 0.1225 here). A belly patch whose
   // front sits inside the body only shows where it happens to poke through, and
   // the intersection curve reads as a jagged starburst.
-  const tummy = decal(blob(0.075, belly, [1, 1, 0.55], 24));
+  const tummy = decal(blob(0.075, belly, [1, 1, 0.55]));
   tummy.position.set(0, 0.13, 0.1);
   body.add(tummy);
 
@@ -63,7 +63,7 @@ export function createMini(): MiniHandle {
     pivot.position.set(side * 0.07, 0.08, 0);
     body.add(pivot);
 
-    const foot = blob(0.075, lilacDark, [1.05, 0.6, 1.4], 16);
+    const foot = blob(0.075, lilacDark, [1.05, 0.6, 1.4]);
     foot.position.set(0, -0.05, 0.03);
     pivot.add(foot);
     addOutline(foot, 0.009);
@@ -80,13 +80,13 @@ export function createMini(): MiniHandle {
     arm.position.y = -0.055;
     pivot.add(arm);
 
-    const hand = blob(0.05, lilacDark, [1, 1, 1], 12);
+    const hand = blob(0.05, lilacDark, [1, 1, 1]);
     hand.position.y = -0.115;
     pivot.add(hand);
   }
 
   // --- tail: one cheeky nub -------------------------------------------------------
-  const tail = blob(0.05, lilacDark, [0.8, 0.8, 1.5], 12);
+  const tail = blob(0.05, lilacDark, [0.8, 0.8, 1.5]);
   tail.position.set(0, 0.13, -0.15);
   tail.rotation.x = 0.5;
   body.add(tail);
@@ -97,7 +97,7 @@ export function createMini(): MiniHandle {
   body.add(head);
 
   const skullR = 0.185 * HEAD;
-  const skull = blob(skullR, lilac, [1.1, 0.98, 1], 28);
+  const skull = blob(skullR, lilac, [1.1, 0.98, 1]);
   head.add(skull);
   addOutline(skull, 0.012);
 
@@ -112,7 +112,7 @@ export function createMini(): MiniHandle {
 
   // Big pointy ears sticking out sideways.
   for (const side of [-1, 1] as const) {
-    const ear = blob(0.075 * HEAD, lilacDark, [0.42, 1.05, 1.15], 14);
+    const ear = blob(0.075 * HEAD, lilacDark, [0.42, 1.05, 1.15]);
     ear.position.set(side * 0.2 * HEAD, 0.02 * HEAD, -0.02 * HEAD);
     ear.rotation.z = side * 0.35;
     ear.rotation.y = side * -0.3;

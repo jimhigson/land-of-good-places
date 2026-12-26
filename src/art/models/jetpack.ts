@@ -127,7 +127,7 @@ export function createJetpack(scale = 1): JetpackHandle {
 
     // A stripe round the middle, standing proud of the tank so it reads as a
     // painted band rather than an intersection (ART_DIRECTION §5).
-    const band = decal(blob(0.089, trimMaterial, [1, 0.34, 1], 14));
+    const band = decal(blob(0.089, trimMaterial, [1, 0.34, 1]));
     band.position.set(side * TANK_X, 0.0, TANK_Z);
     fit.add(band);
 

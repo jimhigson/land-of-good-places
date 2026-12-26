@@ -123,7 +123,7 @@ function balloonBase(
   knot.rotation.x = Math.PI;
   balloon.add(knot);
 
-  const bodyMesh = blob(0.27, toonMaterial(colour), [1, 1.16, 1], 30);
+  const bodyMesh = blob(0.27, toonMaterial(colour), [1, 1.16, 1]);
   bodyMesh.position.y = 0.33;
   balloon.add(bodyMesh);
   addOutline(bodyMesh, 0.014);
@@ -162,14 +162,14 @@ export function createDalmatianBalloon(options: BalloonOptions = {}): BalloonHan
     [3.1, 0.05, 0.052],
   ];
   for (const [lon, lat, r] of spots) {
-    const s = decal(blob(r, spot, [1, 1, 0.34], 12));
+    const s = decal(blob(r, spot, [1, 1, 0.34]));
     stickOnEllipsoid(s, 0.27, 0.313, 0.27, lon, lat);
     head.add(s);
   }
 
   // Floppy ears.
   for (const side of [-1, 1] as const) {
-    const ear = blob(0.1, earMat, [0.62, 1.5, 0.75], 16);
+    const ear = blob(0.1, earMat, [0.62, 1.5, 0.75]);
     ear.position.set(side * 0.25, 0.02, -0.02);
     ear.rotation.z = side * 0.24;
     head.add(ear);
@@ -177,10 +177,10 @@ export function createDalmatianBalloon(options: BalloonOptions = {}): BalloonHan
   }
 
   // Muzzle + nose.
-  const muzzle = blob(0.11, white, [1.2, 0.82, 0.8], 18);
+  const muzzle = blob(0.11, white, [1.2, 0.82, 0.8]);
   muzzle.position.set(0, -0.11, 0.21);
   head.add(muzzle);
-  const nose = solid(blob(0.045, toonMaterial(ART.dalmatianSpot), [1.2, 0.9, 0.85], 14));
+  const nose = solid(blob(0.045, toonMaterial(ART.dalmatianSpot), [1.2, 0.9, 0.85]));
   nose.position.set(0, 0.03, 0.098);
   muzzle.add(nose);
 
@@ -190,7 +190,7 @@ export function createDalmatianBalloon(options: BalloonOptions = {}): BalloonHan
   helmet.rotation.x = -0.12;
   head.add(helmet);
 
-  const dome = blob(0.235, red, [1, 0.78, 1.02], 24);
+  const dome = blob(0.235, red, [1, 0.78, 1.02]);
   helmet.add(dome);
   addOutline(dome, 0.013);
 
@@ -249,7 +249,7 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
   balloon.add(head);
 
   // Cream chest blaze and brow flashes — the corgi's signature markings.
-  const blaze = decal(blob(0.13, cream, [1.05, 1.35, 0.35], 18));
+  const blaze = decal(blob(0.13, cream, [1.05, 1.35, 0.35]));
   blaze.position.set(0, -0.17, 0.23);
   head.add(blaze);
 
@@ -270,7 +270,7 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
     ear.add(inner);
 
     // Little wings, because it flies.
-    const w = blob(0.1, wing, [0.5, 1.05, 1.5], 16);
+    const w = blob(0.1, wing, [0.5, 1.05, 1.5]);
     w.position.set(side * 0.27, -0.02, -0.14);
     w.rotation.z = side * 0.6;
     w.rotation.y = side * 0.5;
@@ -278,10 +278,10 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
     addOutline(w, 0.01);
   }
 
-  const muzzle = blob(0.105, cream, [1.2, 0.8, 0.82], 18);
+  const muzzle = blob(0.105, cream, [1.2, 0.8, 0.82]);
   muzzle.position.set(0, -0.11, 0.215);
   head.add(muzzle);
-  const nose = solid(blob(0.042, toonMaterial(ART.biscuitNose), [1.2, 0.9, 0.85], 14));
+  const nose = solid(blob(0.042, toonMaterial(ART.biscuitNose), [1.2, 0.9, 0.85]));
   nose.position.set(0, 0.035, 0.095);
   muzzle.add(nose);
 
@@ -299,7 +299,7 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
     head.add(rim);
     addOutline(rim, 0.008);
 
-    const lens = decal(blob(0.076, glass, [1, 1, 0.28], 16));
+    const lens = decal(blob(0.076, glass, [1, 1, 0.28]));
     lens.position.set(side * 0.1, 0.14, 0.212);
     head.add(lens);
   }
@@ -345,7 +345,7 @@ export function createChickenBalloon(options: BalloonOptions = {}): BalloonHandl
 
   // Comb: three blobs in a row along the crown.
   for (let i = 0; i < 3; i += 1) {
-    const c = solid(blob(0.062 - Math.abs(i - 1) * 0.012, red, [0.6, 1.25, 1], 14));
+    const c = solid(blob(0.062 - Math.abs(i - 1) * 0.012, red, [0.6, 1.25, 1]));
     c.position.set(0, 0.29 - Math.abs(i - 1) * 0.02, (i - 1) * 0.085);
     head.add(c);
     addOutline(c, 0.009);
@@ -365,14 +365,14 @@ export function createChickenBalloon(options: BalloonOptions = {}): BalloonHandl
 
   // Wattles under the beak.
   for (const side of [-1, 1] as const) {
-    const w = solid(blob(0.035, red, [0.8, 1.3, 0.8], 12));
+    const w = solid(blob(0.035, red, [0.8, 1.3, 0.8]));
     w.position.set(side * 0.045, -0.16, 0.21);
     head.add(w);
   }
 
   // Tail feathers.
   for (let i = -1; i <= 1; i += 1) {
-    const f = solid(blob(0.09, shade, [0.32, 1.15, 0.75], 14));
+    const f = solid(blob(0.09, shade, [0.32, 1.15, 0.75]));
     f.position.set(i * 0.075, 0.06 + Math.abs(i) * -0.03, -0.26);
     f.rotation.x = -0.7;
     f.rotation.z = i * 0.3;
@@ -382,14 +382,14 @@ export function createChickenBalloon(options: BalloonOptions = {}): BalloonHandl
 
   // Little wings.
   for (const side of [-1, 1] as const) {
-    const w = blob(0.1, shade, [0.3, 1, 1.25], 14);
+    const w = blob(0.1, shade, [0.3, 1, 1.25]);
     w.position.set(side * 0.255, -0.05, 0);
     w.rotation.z = side * 0.2;
     head.add(w);
   }
 
   // The loot: a small swag sack clutched underneath.
-  const sack = solid(blob(0.11, sackMat, [1, 1.1, 1], 16));
+  const sack = solid(blob(0.11, sackMat, [1, 1.1, 1]));
   sack.position.set(0.16, -0.28, 0.06);
   head.add(sack);
   addOutline(sack, 0.01);

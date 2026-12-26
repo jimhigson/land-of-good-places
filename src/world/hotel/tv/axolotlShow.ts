@@ -144,7 +144,7 @@ export function createAxolotlShow(): TvShow {
   const mossBalls: Vector3[] = [];
   for (let i = 0; i < 5; i += 1) {
     const r = rng.range(0.35, 0.55);
-    const ball = blob(r, toonMaterial(i % 2 === 0 ? PALETTE.leafDeep : PALETTE.leafMid), [1, 0.92, 1], 16);
+    const ball = blob(r, toonMaterial(i % 2 === 0 ? PALETTE.leafDeep : PALETTE.leafMid), [1, 0.92, 1]);
     const angle = rng.range(0, Math.PI * 2);
     const radius = rng.range(2.2, 4.6);
     ball.position.set(Math.cos(angle) * radius, r * 0.9, Math.sin(angle) * radius);
@@ -156,7 +156,7 @@ export function createAxolotlShow(): TvShow {
   const pebbleColours = [PALETTE.stoneGreyLight, PALETTE.stonePinkLight, PALETTE.stoneGrey, PALETTE.flowerViolet];
   for (let i = 0; i < 12; i += 1) {
     const r = rng.range(0.18, 0.42);
-    const pebble = decal(blob(r, toonMaterial(rng.pick(pebbleColours)), [1.2, 0.5, 1], 12));
+    const pebble = decal(blob(r, toonMaterial(rng.pick(pebbleColours)), [1.2, 0.5, 1]));
     const angle = rng.range(0, Math.PI * 2);
     const radius = rng.range(1.5, 9);
     pebble.position.set(Math.cos(angle) * radius, r * 0.25, Math.sin(angle) * radius);

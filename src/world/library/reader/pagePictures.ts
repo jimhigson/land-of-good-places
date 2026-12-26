@@ -14,6 +14,7 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
+import type { RoundShape } from '../../../core/detail';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { blob, type AssetHandle, type CreatureHandle } from '../../../art/style/asset';
@@ -273,6 +274,9 @@ function strapJetpack(handle: AssetHandle, firing: boolean): void {
 }
 
 /** A pet's jet pack against the reader's — Trilla's in *Catch That Chicken!*. */
+/** A hill the picture stands on: its brow runs right across the page, so it needs more sides than a ball. */
+const HILL: RoundShape = { sides: 32, rings: 8 };
+
 const PET_JETPACK_SCALE = 0.6;
 
 /** The seed of the tortoise in a picture, so Grandpa Tock is the same tortoise on every page. */
@@ -708,7 +712,7 @@ export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, pins
     });
   }
   // The hill under every grounded picture: a plain toon dome.
-  steps.push(() => built.push(blob(6, toonMaterial(PALETTE.grass), [1, 0.15, 1], 64)));
+  steps.push(() => built.push(blob(6, toonMaterial(PALETTE.grass), [1, 0.15, 1], HILL)));
   for (let index = 0; index <= actors.size; index += 1) {
     for (const rig of rigs) {
       steps.push(() => {
@@ -824,7 +828,7 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
   if (picture.ground) {
     const radius = Math.max(6, framed.distance * 1.1);
     const rise = 0.9;
-    const hill = blob(radius, toonMaterial(PALETTE[picture.ground]), [1, rise / radius, 1], 64);
+    const hill = blob(radius, toonMaterial(PALETTE[picture.ground]), [1, rise / radius, 1], HILL);
     hill.position.set(framed.target.x, -rise, 0);
     scene.add(hill);
     camera.far = Math.max(camera.far, framed.distance + radius * 2);

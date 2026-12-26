@@ -159,14 +159,20 @@ export function roundFrom(sides: number, error = 1): number {
   return error / (1 - Math.cos(Math.PI / sides));
 }
 
+/** How many sides round and rings top to bottom: `2 × sides × (rings - 1)` triangles. */
+export interface RoundShape {
+  readonly sides: number;
+  readonly rings: number;
+}
+
 /**
  * **A ball is 80 triangles to 224**, never fewer and never more. Jim, 26
  * December 2026, looking at wireframes of every size: *"yes 224 is a good
  * maximum"*, then *"80 is the minimum for a ball"*. One too small to be worth
  * 80 is not drawn at all.
  */
-export const BALL_MOST = { sides: 16, rings: 8 } as const;
-export const BALL_LEAST = { sides: 10, rings: 5 } as const;
+export const BALL_MOST: RoundShape = { sides: 16, rings: 8 };
+export const BALL_LEAST: RoundShape = { sides: 10, rings: 5 };
 
 /** A ball is drawn at {@link BALL_LEAST} once its radius on screen is under this many pixels (100 across). */
 export const BALL_LEAST_BELOW_PX = 50;
@@ -175,11 +181,30 @@ export const BALL_LEAST_BELOW_PX = 50;
  * Something only roughly round — a bulb, a knob, a berry, a pebble: 20
  * triangles. Jim: *"a ball by definition is round, but a bulb not so."*
  */
-export const LUMP = { sides: 5, rings: 3 } as const;
+export const LUMP: RoundShape = { sides: 5, rings: 3 };
 
 /** A sphere of `2 × sides × (rings - 1)` triangles: {@link BALL_MOST}, {@link BALL_LEAST} or {@link LUMP}. */
-export function sphere(radius: number, shape: { readonly sides: number; readonly rings: number }): SphereGeometry {
+export function sphere(radius: number, shape: RoundShape): SphereGeometry {
   return new SphereGeometry(radius, shape.sides, shape.rings);
+}
+
+/**
+ * The nearest anything her own size is ever seen, pixels a metre: the character
+ * creator, where her head is about 540 pixels across. Everything a `blob` makes
+ * is a creature or a thing she holds, so it is what they are all sized for.
+ */
+const CLOSEST_PX_PER_METRE = 450;
+
+/**
+ * How round something `radius` metres big needs to be with no cheaper level:
+ * {@link BALL_LEAST} up to 100 pixels across at the closest she ever sees it,
+ * {@link BALL_MOST} from 200, and evenly between.
+ */
+export function roundFor(radius: number): RoundShape {
+  const across = 2 * radius * CLOSEST_PX_PER_METRE;
+  const share = Math.max(0, Math.min(1, (across - 100) / 100));
+  const half = Math.round(BALL_LEAST.rings + share * (BALL_MOST.rings - BALL_LEAST.rings));
+  return { sides: half * 2, rings: half };
 }
 
 /** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} from there on. */

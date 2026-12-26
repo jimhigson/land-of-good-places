@@ -133,7 +133,7 @@ export function createAlienSaucer(): SpaceFriend {
   pilot.position.y = 0.1;
   root.add(pilot);
 
-  const body = blob(0.44, skin, [1, 1.05, 0.92], 20);
+  const body = blob(0.44, skin, [1, 1.05, 0.92]);
   body.position.y = 0.34;
   pilot.add(body);
   addOutline(body, 0.014);
@@ -145,7 +145,7 @@ export function createAlienSaucer(): SpaceFriend {
   // Big skull, small chin: the head is 60% of the pilot, which is where all the
   // cuteness in this park comes from (ART_DIRECTION §4).
   const skullRadius = 0.46;
-  const skull = blob(skullRadius, skin, [1.12, 0.94, 1], 26);
+  const skull = blob(skullRadius, skin, [1.12, 0.94, 1]);
   head.add(skull);
   addOutline(skull, 0.014);
 
@@ -198,7 +198,7 @@ export function createAlienSaucer(): SpaceFriend {
     limb.position.y = -0.14;
     arm.add(limb);
 
-    const hand = blob(0.11, skinDeep, [1, 0.95, 1], 14);
+    const hand = blob(0.11, skinDeep, [1, 0.95, 1]);
     hand.position.y = -0.3;
     arm.add(hand);
     arms.push(arm);

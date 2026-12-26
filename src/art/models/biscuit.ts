@@ -96,12 +96,12 @@ export function createBiscuit(): BiscuitHandle {
     arm.rotation.z = side * 0.34;
     pivot.add(arm);
 
-    const paw = blob(0.083, fur, [1, 0.95, 1], 16);
+    const paw = blob(0.083, fur, [1, 0.95, 1]);
     paw.position.set(side * 0.055, -0.17, 0.01);
     pivot.add(paw);
     addOutline(paw, 0.011);
 
-    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42], 12));
+    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42]));
     pad.position.set(0, -0.01, 0.062);
     paw.add(pad);
   }
@@ -116,12 +116,12 @@ export function createBiscuit(): BiscuitHandle {
     leg.position.y = -0.05;
     pivot.add(leg);
 
-    const foot = blob(0.108, fur, [1, 0.74, 1.3], 18);
+    const foot = blob(0.108, fur, [1, 0.74, 1.3]);
     foot.position.set(0, -0.12, 0.04);
     pivot.add(foot);
     addOutline(foot, 0.011);
 
-    const sole = decal(blob(0.062, muzzleMat, [1, 0.62, 0.9], 14));
+    const sole = decal(blob(0.062, muzzleMat, [1, 0.62, 0.9]));
     sole.position.set(0, -0.005, 0.075);
     foot.add(sole);
   }
@@ -132,7 +132,7 @@ export function createBiscuit(): BiscuitHandle {
   body.add(head);
 
   const skullR = 0.29 * HEAD;
-  const skull = blob(skullR, fur, [1.06, 0.98, 1], 32);
+  const skull = blob(skullR, fur, [1.06, 0.98, 1]);
   head.add(skull);
   addOutline(skull, 0.014);
 
@@ -143,22 +143,22 @@ export function createBiscuit(): BiscuitHandle {
     ear.rotation.z = side * 0.22;
     head.add(ear);
 
-    const shell = blob(0.098 * HEAD, fur, [1, 1, 0.62], 18);
+    const shell = blob(0.098 * HEAD, fur, [1, 1, 0.62]);
     ear.add(shell);
     addOutline(shell, 0.012);
 
-    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5], 14));
+    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5]));
     inner.position.z = 0.035 * HEAD;
     ear.add(inner);
   }
 
   // Muzzle: sticks out a good way. It is what makes a bear a bear.
-  const muzzle = blob(0.135 * HEAD, muzzleMat, [1.18, 0.86, 0.86], 22);
+  const muzzle = blob(0.135 * HEAD, muzzleMat, [1.18, 0.86, 0.86]);
   muzzle.position.set(0, -0.09 * HEAD, 0.235 * HEAD);
   head.add(muzzle);
   addOutline(muzzle, 0.011);
 
-  const nose = solid(blob(0.05 * HEAD, noseMat, [1.25, 0.9, 0.85], 16));
+  const nose = solid(blob(0.05 * HEAD, noseMat, [1.25, 0.9, 0.85]));
   nose.position.set(0, 0.035 * HEAD, 0.115 * HEAD);
   muzzle.add(nose);
   addOutline(nose, 0.008);

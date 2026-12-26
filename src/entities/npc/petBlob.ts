@@ -50,19 +50,19 @@ export function createPetBlob(): PetBlobHandle {
   const collarMat = toonMaterial(PALETTE.markerLemon);
 
   // --- body: one big squashed sphere sitting low, because low is cute --------
-  const belly = blob(0.26, furMat, [1.16, 0.86, 1.02], 20);
+  const belly = blob(0.26, furMat, [1.16, 0.86, 1.02]);
   belly.position.y = 0.23;
   body.add(belly);
 
   // The tummy patch protrudes past the surface — a patch that sits inside the
   // body shows only where it happens to poke through, as a jagged starburst.
-  const tummy = blob(0.2, tummyMat, [0.86, 0.66, 0.6], 16);
+  const tummy = blob(0.2, tummyMat, [0.86, 0.66, 0.6]);
   tummy.position.set(0, 0.19, 0.16);
   body.add(tummy);
 
   // Two stubby feet, just enough to keep it from reading as a floating ball.
   for (const side of [-1, 1] as const) {
-    const foot = blob(0.1, furDarkMat, [1, 0.66, 1.25], 12);
+    const foot = blob(0.1, furDarkMat, [1, 0.66, 1.25]);
     foot.position.set(side * 0.13, 0.06, 0.05);
     body.add(foot);
   }
@@ -74,17 +74,17 @@ export function createPetBlob(): PetBlobHandle {
   body.add(head);
 
   const skullR = 0.21;
-  const skull = blob(skullR, furMat, [1, 0.94, 0.97], 22);
+  const skull = blob(skullR, furMat, [1, 0.94, 0.97]);
   head.add(skull);
 
   // One ear up, one ear flopped: the asymmetric feature every character here
   // gets, and the cheapest personality in the game.
-  const earUp = blob(0.09, furMat, [0.6, 1.35, 0.5], 12);
+  const earUp = blob(0.09, furMat, [0.6, 1.35, 0.5]);
   earUp.position.set(-0.13, 0.19, -0.02);
   earUp.rotation.z = 0.28;
   head.add(earUp);
 
-  const earFlop = blob(0.09, furMat, [0.62, 1.2, 0.5], 12);
+  const earFlop = blob(0.09, furMat, [0.62, 1.2, 0.5]);
   earFlop.position.set(0.14, 0.12, -0.02);
   earFlop.rotation.z = 1.15;
   head.add(earFlop);

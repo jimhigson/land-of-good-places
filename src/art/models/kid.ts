@@ -976,7 +976,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // Neckline. Sits just *below* the bottom of the skull — any higher and the
   // head swallows it whole and the jumper appears to have no opening.
   const collar = part('collar', outfitDarkMat, solid, () => {
-    const mesh = new Mesh(new TorusGeometry(0.26, 0.055, 8, 22), outfitDarkMat);
+    const mesh = new Mesh(new TorusGeometry(0.26, 0.055, 6, 16), outfitDarkMat);
     mesh.rotation.x = Math.PI / 2;
     mesh.position.y = 0.71;
     return mesh;
@@ -985,7 +985,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   // Skirt hem — a flared ring that stops the torso reading as a plain pill.
   const hem = part('hem', outfitDarkMat, solid, () => {
-    const mesh = new Mesh(new TorusGeometry(0.3, 0.075, 8, 24), outfitDarkMat);
+    const mesh = new Mesh(new TorusGeometry(0.3, 0.075, 6, 16), outfitDarkMat);
     mesh.rotation.x = Math.PI / 2;
     mesh.position.y = 0.4;
     mesh.scale.set(1.06, 1.06, 0.7);
@@ -1019,7 +1019,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // `check:hair` sweeps both, so it looks them up through `KID_BODY_PARTS`
     // rather than by a bare `'hand'` that used to match two meshes at once.
     const hand = part(`hand-${sideTag(side)}`, skinMat, solid, () => {
-      const mesh = blob(KID_HAND_RADIUS, skinMat, [1, 1, 1], 18);
+      const mesh = blob(KID_HAND_RADIUS, skinMat, [1, 1, 1]);
       mesh.position.y = -KID_HAND_DROP;
       return mesh;
     });
@@ -1049,7 +1049,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // Big round shoes. Oversized feet read as "toy" from the iso camera — and
     // they carry even more weight now, because they are most of the body.
     const foot = part(`foot-${sideTag(side)}`, shoeMat, solid, () => {
-      const mesh = blob(0.175, shoeMat, [1, 0.78, 1.28], 18);
+      const mesh = blob(0.175, shoeMat, [1, 0.78, 1.28]);
       mesh.position.set(0, -0.22, 0.045);
       return mesh;
     });
@@ -1134,7 +1134,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
   head.add(crown);
 
   const skullR = SKULL_RADIUS;
-  const skull = part('skull', skinMat, solid, () => blob(skullR, skinMat, [1, 0.95, 0.98], 38));
+  const skull = part('skull', skinMat, solid, () => blob(skullR, skinMat, [1, 0.95, 0.98]));
   crown.add(skull);
   addOutline(skull, 0.02);
 
@@ -1185,7 +1185,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   for (const side of [-1, 1] as const) {
     const ear = part(`ear-${sideTag(side)}`, skinMat, decal, () => {
-      const mesh = blob(0.085 * HEAD, skinMat, [0.55, 1, 0.85], 12);
+      const mesh = blob(0.085 * HEAD, skinMat, [0.55, 1, 0.85]);
       mesh.position.set(side * 0.42 * HEAD, -0.04 * HEAD, 0.02 * HEAD);
       return mesh;
     });

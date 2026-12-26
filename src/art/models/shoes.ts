@@ -607,7 +607,7 @@ export function createShoe(kind: ShoeKind, colour: number = ART.kidShoe): AssetH
 
   const footColour = FOOT_COLOUR[kind] ?? colour;
   const footMaterial = toonMaterial(footColour);
-  const foot = blob(0.175, footMaterial, [1, 0.78, 1.28], 18);
+  const foot = blob(0.175, footMaterial, [1, 0.78, 1.28]);
   foot.position.set(FOOT_AT.x, FOOT_AT.y, FOOT_AT.z);
   fit.add(foot);
   addOutline(foot, 0.014);

@@ -175,7 +175,7 @@ export function createStoryDragon(): CreatureHandle {
   body.add(torso);
   addOutline(torso, 0.012);
 
-  const tummy = decal(blob(0.1, tummyMat, [1, 1.1, 0.5], 24));
+  const tummy = decal(blob(0.1, tummyMat, [1, 1.1, 0.5]));
   tummy.position.set(0, 0.19, 0.12);
   body.add(tummy);
 
@@ -183,7 +183,7 @@ export function createStoryDragon(): CreatureHandle {
     const leg = side < 0 ? limbs.leftLeg : limbs.rightLeg;
     leg.position.set(side * 0.085, 0.1, 0);
     body.add(leg);
-    const foot = blob(0.07, scalesDark, [1, 0.62, 1.3], 16);
+    const foot = blob(0.07, scalesDark, [1, 0.62, 1.3]);
     foot.position.set(0, -0.06, 0.03);
     leg.add(foot);
     addOutline(foot, 0.009);
@@ -195,12 +195,12 @@ export function createStoryDragon(): CreatureHandle {
     const limb = stub(0.035, 0.07, scales);
     limb.position.y = -0.05;
     arm.add(limb);
-    const paw = blob(0.045, scalesDark, [1, 1, 1], 12);
+    const paw = blob(0.045, scalesDark, [1, 1, 1]);
     paw.position.y = -0.105;
     arm.add(paw);
 
     // A wing: a flattened blob, tipped back, far too small to fly with.
-    const wing = blob(0.11, wingMat, [0.25, 0.85, 1.15], 16);
+    const wing = blob(0.11, wingMat, [0.25, 0.85, 1.15]);
     wing.position.set(side * 0.13, 0.3, -0.12);
     wing.rotation.set(0.5, side * 0.6, side * -0.55);
     body.add(wing);
@@ -214,7 +214,7 @@ export function createStoryDragon(): CreatureHandle {
     [0, 0.15, -0.37, 0.045],
   ];
   for (const [x, y, z, r] of tailBits) {
-    const bit = blob(r, scales, [1, 0.9, 1.2], 14);
+    const bit = blob(r, scales, [1, 0.9, 1.2]);
     bit.position.set(x, y, z);
     body.add(bit);
     addOutline(bit, 0.008);
@@ -223,7 +223,7 @@ export function createStoryDragon(): CreatureHandle {
   const head = new Group();
   head.position.y = 0.48;
   body.add(head);
-  const skull = blob(0.16 * DRAGON_HEAD, scales, [1.12, 0.98, 1], 28);
+  const skull = blob(0.16 * DRAGON_HEAD, scales, [1.12, 0.98, 1]);
   head.add(skull);
   addOutline(skull, 0.012);
 
@@ -232,7 +232,7 @@ export function createStoryDragon(): CreatureHandle {
     horn.position.set(side * 0.09 * DRAGON_HEAD, 0.15 * DRAGON_HEAD, -0.02);
     horn.rotation.z = side * -0.35;
     head.add(horn);
-    const tip = blob(0.014, hornMat, [1, 1, 1], 8);
+    const tip = blob(0.014, hornMat, [1, 1, 1]);
     tip.position.set(side * 0.105 * DRAGON_HEAD, 0.185 * DRAGON_HEAD, -0.02);
     head.add(tip);
   }
