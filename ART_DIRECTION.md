@@ -583,5 +583,7 @@ consulting collision.
       circumradius if the mesh is faceted. **Marched at, not asserted**: a
       probe from many bearings at more than one stride, with a control at each
       end (`scripts/check-castle-towers.mts` is the pattern)
+- [ ] If it moves because of weight, wind, water or a push, the physics engine
+      moves it: CLAUDE.md, "Use real physics where possible"
 - [ ] No `Math.random()`, no inline hex, no `MeshBasicMaterial` on a solid
 - [ ] Looked at it in `/art-samples.html` at gameplay distance, not just close up
