@@ -232,6 +232,9 @@ function groundRamp(): DataTexture {
  */
 export const GLOW = 0.85;
 
+/** How much of the way from the middle of the shadow map to its edge the shadows are whole. */
+const SHADOW_FADES_FROM = 0.9;
+
 /**
  * The two things three's toon shader cannot do, as switches in `defines`.
  *
@@ -253,6 +256,18 @@ function teachShaders(): void {
   ShaderChunk.lights_fragment_begin =
     '#ifdef TOON_OWN_SHADE\n#define TOON_FACING step( 0.0, dot( geometryNormal, directLight.direction ) ) *\n#else\n#define TOON_FACING\n#endif\n' +
     ShaderChunk.lights_fragment_begin.replace(asks, '? TOON_FACING getShadow( directionalShadowMap');
+  // The shadows end where the map does: over its last stretch, not on a line.
+  // (Not a lamp's own, whose map is all round it.)
+  const answer = 'return mix( 1.0, shadow, shadowIntensity );';
+  const [flat, round] = ShaderChunk.shadowmap_pars_fragment.split(/(?=float getPointShadow)/, 2) as [string, string?];
+  if (!flat.includes(answer) || round === undefined) throw new Error('toonMaterial: three.js no longer answers for a shadow the same way');
+  ShaderChunk.shadowmap_pars_fragment =
+    flat.replaceAll(
+      answer,
+      `vec3 fromMiddle = abs( shadowCoord.xyz * 2.0 - 1.0 );
+\t\t\tfloat faded = smoothstep( ${SHADOW_FADES_FROM.toFixed(2)}, 1.0, max( fromMiddle.x, max( fromMiddle.y, fromMiddle.z ) ) );
+\t\t\treturn mix( 1.0, shadow, shadowIntensity * ( 1.0 - faded ) );`,
+    ) + ShaderChunk.shadowmap_pars_fragment.slice(flat.length);
 }
 
 /** three's `copy`, and so its `clone`, leaves `defines` behind. */
@@ -311,6 +326,7 @@ export interface ToonOptions {
  * specular — a toy in this park is matte painted wood, not plastic.
  */
 export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
+  teachShaders();
   const material = new ToonMaterial();
   material.color.set(colour);
   material.gradientMap = toonRamp();
@@ -332,7 +348,6 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     material.emissiveIntensity = options.emissiveIntensity ?? 1;
   }
   if (options.glow !== undefined || options.ownShade) {
-    teachShaders();
     material.defines = { ...material.defines, ...(options.glow === undefined ? {} : { TOON_GLOW: '' }), ...(options.ownShade ? { TOON_OWN_SHADE: '' } : {}) };
   }
   if (options.glow !== undefined) material.emissive.setScalar(options.glow);
