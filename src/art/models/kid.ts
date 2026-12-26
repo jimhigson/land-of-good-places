@@ -4,13 +4,13 @@ import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
-  createFacePatch,
   type BakedFace,
   type Expression,
   type FacePaintControl,
   type FacePaintDesign,
   type FacePatch,
 } from '../style/faces';
+import { sharedFacePatch } from '../style/sharedFace';
 import {
   applyWalk,
   blob,
@@ -1214,7 +1214,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   let bakedFace: BakedFace | null = null;
   let patchFace: FacePatch | null = null;
   if (options.facePatch) {
-    patchFace = createFacePatch({ radius: skullR, ...facePaint });
+    // Every crowd wears the same few faces: painted once, shared by all of them.
+    patchFace = sharedFacePatch(`kid:${skullR}:${eyeColour}`, { radius: skullR, ...facePaint });
     patchFace.mesh.scale.set(...FACE_SQUASH);
     crown.add(patchFace.mesh);
   } else {
