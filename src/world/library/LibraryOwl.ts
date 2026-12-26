@@ -1,4 +1,5 @@
 import { Vector3, type Group } from 'three';
+import { SHELF_LAMP_TOP } from '../../art/models/shelfLampPlan';
 import { angleDelta, clamp, clamp01, damp, lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { BUILDING_STEP_UP } from '../../core/constants';
@@ -167,7 +168,7 @@ const BEACON_POOL = 6;
 
 /** How long one flight takes, desk to story chair or back (seconds) — the plan's 3.2. */
 export const OWL_FLIGHT_SECONDS = 3.2;
-/** How far over the stacks' measured top her feet cruise (metres). */
+/** How far over the lamps on the stacks' tops her feet cruise (metres). */
 export const OWL_CRUISE_OVER_STACKS = 0.6;
 /** She rises straight up to her cruise by this share of a flight … */
 export const OWL_CLIMBED_BY = 0.2;
@@ -226,9 +227,9 @@ export function cardHandOver(): Readonly<RoomPoint> {
   return { x: at.x, y: size.top, z: at.z };
 }
 
-/** Her cruise height over the room's floor: the stacks' measured top and {@link OWL_CRUISE_OVER_STACKS} — never typed. */
+/** Her cruise height over the room's floor: the stacks' measured top, the lamp along it and {@link OWL_CRUISE_OVER_STACKS} — never typed. */
 export function owlCruiseHeight(): number {
-  return libraryBookcaseSize('stack').height + OWL_CRUISE_OVER_STACKS;
+  return libraryBookcaseSize('stack').height + SHELF_LAMP_TOP + OWL_CRUISE_OVER_STACKS;
 }
 
 /** A point of the reading room's own frame: metres east, up from its floor, and toward the camera. */

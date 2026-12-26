@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, type BufferAttribute, type MeshToonMaterial } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, type BufferAttribute, type MeshToonMaterial } from 'three';
 import { PALETTE } from '../../core/palette';
 import { welcomeSignTexture } from '../../core/textures';
 import type { Physics, Solid } from '../../physics/Physics';
@@ -6,7 +6,7 @@ import { solid, toonMaterial } from '../../art/style/materials';
 import { buildDoorFrame, doorFrameSolid, type DoorFrame } from '../../art/models/doorFrames';
 import { createLibraryRug } from '../../art/models/libraryRoomAssets';
 import { createGlobe, createNightWindow, createWindowSeat } from '../../art/models/olderRoom';
-import { GLOBE_MIDDLE, GLOBE_RADIUS, WINDOW_SEAT_DEPTH, WINDOW_SEAT_TOP, WINDOW_SEAT_WIDTH } from '../../art/models/olderRoomPlan';
+import { GLOBE_MIDDLE, GLOBE_RADIUS, WINDOW_SEAT_DEPTH, WINDOW_SEAT_WIDTH } from '../../art/models/olderRoomPlan';
 import {
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
@@ -131,7 +131,7 @@ export function buildOlderReadersRoom(root: Group, props: LibraryProps, physics:
   windowFrame.position.copy(seat.position);
   sky.position.copy(seat.position);
   group.add(seat, windowFrame, sky);
-  props.box('window seat', { x: LIBRARY_OLDER_WINDOW_X, z: north + WINDOW_SEAT_DEPTH / 2, facing: 0, halfLength: WINDOW_SEAT_WIDTH / 2, halfDepth: WINDOW_SEAT_DEPTH / 2 }, WINDOW_SEAT_TOP);
+  props.box('window seat', { x: LIBRARY_OLDER_WINDOW_X, z: north + WINDOW_SEAT_DEPTH / 2, facing: 0, halfLength: WINDOW_SEAT_WIDTH / 2, halfDepth: WINDOW_SEAT_DEPTH / 2 }, new Box3().setFromObject(seat).max.y); // flat-ok: measured before the seat is hung in the room, over its own floor
   props.drawn('window seat', seat, 'mesh');
   props.drawn('night window', windowFrame, 'mesh');
 

@@ -279,6 +279,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
 import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
 import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
+import { SHELF_LAMP_LENGTH, SHELF_LAMP_TOP } from '../src/art/models/shelfLampPlan.ts';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH, DISPLAY_STAND_BOARD } from '../src/art/models/displayBookPlan.ts';
 import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
@@ -1723,12 +1724,12 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   const atLintel = -LIBRARY_INNER_X + PLAYER_RADIUS - RESOLVER_SLACK;
   /** Where the shut shelf's front stops a walker, less the slack: a flier ending west of this cleared the shelf. */
   const atShelf = LIBRARY_SECRET_BOOKCASE.at.x + bookcaseFrontOut(LIBRARY_SECRET_BOOKCASE) + PLAYER_RADIUS - RESOLVER_SLACK;
-  const flier = caseTop + 0.8;
+  const flier = caseTop + SHELF_LAMP_TOP + 0.8;
   for (const step of [0.05, PLAYER_LONGEST_STEP]) {
     const end = westAt(flier, step);
     say(
       end >= atLintel && end < atShelf,
-      `a flier at ${flier.toFixed(2)} m (the shut shelf's top + 0.8), marched west at ${step.toFixed(2)} m a step from x −16, stops at x ${end.toFixed(2)}: ` +
+      `a flier at ${flier.toFixed(2)} m (0.8 over the lamp on the shut shelf's top), marched west at ${step.toFixed(2)} m a step from x −16, stops at x ${end.toFixed(2)}: ` +
         `at the lintel (at least ${atLintel.toFixed(2)}), and past where the shut shelf stops a walker (${atShelf.toFixed(2)}) — so she cleared the shelf and met the lintel`,
     );
   }
@@ -1841,6 +1842,18 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
   const firstMiss: string[] = [];
   const firstControl: string[] = [];
   const standables = library.standables;
+  /** Where a bookcase's own lamp is, along its top and out over its books: a foot put down there meets the lamp first. */
+  const atItsLamp = (what: string, u: number, v: number): boolean => {
+    const spec = LIBRARY_BOOKCASES.find((candidate) => what === `bookcase ${candidate.id}`);
+    if (!spec) return false;
+    const yaw = (spec.facing * Math.PI) / 180;
+    const along = Math.abs((u - spec.at.x) * Math.cos(yaw) - (v - spec.at.z) * Math.sin(yaw));
+    const out = (u - spec.at.x) * Math.sin(yaw) + (v - spec.at.z) * Math.cos(yaw) - bookcaseFrontOut(spec);
+    const reach = (at: number): boolean => at > -0.16 && at < 0.56;
+    // A stack has books, and a lamp, on both its faces.
+    return along < SHELF_LAMP_LENGTH / 2 + 0.01 && (reach(out) || (spec.kind === 'stack' && reach(-out - 2 * bookcaseFrontOut(spec))));
+  };
+  let lamps = 0;
   /**
    * **Where the DRAWING is over a point**: the height of the highest drawn triangle of `what`'s body mesh straight
    * over room-local `(u, v)`, or `null` with none — a rolled chair's footprint is its plan box, and the box's edges and
@@ -1868,6 +1881,10 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         shared += 1;
         continue;
       }
+      if (atItsLamp(standable.what, u, v)) {
+        lamps += 1;
+        continue;
+      }
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
       // A piece standing on this one that nobody can stand on (a lamp, its crown a finial's point,
       // so it is no `standable` and covers no footprint above) is met first by a foot put down over
@@ -1893,7 +1910,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     }
     // The control: a ring just outside the drawn footprint is not the piece's own solid.
     for (const [u, v] of grid(standable.footprint, 0.1)) {
-      if (coveredByAnother(u, v, standable)) continue;
+      if (coveredByAnother(u, v, standable) || atItsLamp(standable.what, u, v)) continue;
       controls += 1;
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
       // On the piece's own solid over its own drawing (another part of the same chair: its arm, its back) is right.
@@ -1918,7 +1935,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     shutTop && !openTop && openRegistered,
     `the secret shelf's shut top is in the world and its open one (registered: ${openRegistered}) is not — only the state the leaf is in is somewhere to land`,
   );
-  note(`${undrawn} point(s) over a chair's plan box where nothing is drawn (its rounded edges), left to the floor; ${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
+  note(`${undrawn} point(s) over a chair's plan box where nothing is drawn (its rounded edges), left to the floor; ${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; ${lamps} point(s) at a bookcase's own lamp, left to it; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
 }
 
 /**
@@ -7855,9 +7872,9 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
           covered += 1;
           continue;
         }
-        // The lintel over the doorway (3.20 m, a solid of its own that nobody stands on) is met first by a foot put down in its span.
+        // The lintel over the doorway (3.20 m, a solid of its own that nobody stands on) or the leaf's own lamp is met first by a foot put down in its span.
         const metFirst = physics.groundBelow(OX + u, LIBRARY_FLOOR_Y + standable.top + 0.1, OZ + v, standable.top + 2);
-        if (metFirst && physics.infoOf(metFirst.collider)?.what === 'library lintel') {
+        if (metFirst && ['library lintel', "the secret shelf's lamp"].includes(physics.infoOf(metFirst.collider)?.what ?? '')) {
           covered += 1;
           continue;
         }
