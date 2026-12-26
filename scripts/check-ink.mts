@@ -1,0 +1,82 @@
+import { InstancedMesh, Mesh, type Material, type Object3D } from 'three';
+import { NO_INK_REASONS, noInkOf, type NoInk } from '../src/core/inkLook';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+
+/**
+ * **Everything solid in the park has its ink line, but for a short list by name.**
+ *
+ * Jim, 26 December 2026: *"Medium black is my favourite if we can get all items
+ * included ie the fairy lights and their poles."* The line is drawn round every
+ * opaque thing whose material does not say why it has none (`withoutInk`,
+ * `core/inkLook.ts`), so a thing can only go missing by saying so. This holds
+ * the whole list to what is written here, both ways: something new going
+ * without a line fails, and so does the ground getting one.
+ *
+ * ```
+ * pnpm run check:ink
+ * MUTATE=poles pnpm run check:ink     # control: the fairy lights' poles are left out
+ * MUTATE=ground pnpm run check:ink    # control: the ground is inked
+ * ```
+ */
+
+/** What goes without, by name, and why. */
+const WITHOUT: Readonly<Record<string, NoInk>> = {
+  terrain: 'ground',
+  'far-ground': 'ground',
+  'path-surface': 'ground',
+  'path-kerb': 'ground',
+  'track-ballast': 'ground',
+};
+/** Whatever goes without inside one of these, too: their grounds, waters and effects are parts with no names of their own. */
+const WITHOUT_WITHIN: Readonly<Record<string, readonly NoInk[]>> = {
+  entrance: ['ground'],
+  'far-scenery': ['ground'],
+  'waterfight:plot': ['ground', 'water'],
+  'logFlume:splash': ['effect', 'water'],
+  railRace: ['effect'],
+  'the-reptile-house-inside': ['ground'],
+};
+/** Asked for by name: these must be there, solid, and have a line. */
+const WITH = ['fairy-pole-', 'fairy-knob-', 'fairy-bulbs', 'lamp-post'];
+
+const park = quietly(() => buildHeadlessPark());
+const complaints: string[] = [];
+const left = new Map<string, number>();
+const seen = new Set<string>();
+let lined = 0;
+
+const within = (object: Object3D, reason: NoInk): boolean => {
+  for (let at: Object3D | null = object; at; at = at.parent) if (WITHOUT_WITHIN[at.name]?.includes(reason)) return true;
+  return false;
+};
+
+park.scene.traverse((object) => {
+  if (!(object instanceof Mesh)) return;
+  const asked = WITH.find((name) => object.name.startsWith(name));
+  for (const material of [object.material].flat() as Material[]) {
+    if (process.env['MUTATE'] === 'poles' && asked === 'fairy-pole-') material.userData['noInk'] = 'effect';
+    if (process.env['MUTATE'] === 'ground' && object.name === 'terrain') delete material.userData['noInk'];
+    if (material.transparent) continue;
+    const reason = noInkOf(material);
+    if (WITHOUT[object.name] !== undefined) seen.add(object.name);
+    if (reason === null) {
+      if (WITHOUT[object.name] !== undefined) complaints.push(`${object.name} would be drawn with lines across it: it is ${WITHOUT[object.name]}`);
+      if (asked && material.depthWrite) seen.add(asked);
+      lined += object instanceof InstancedMesh ? object.count : 1;
+      continue;
+    }
+    left.set(`${reason}: ${object.name || '(no name)'}`, (left.get(`${reason}: ${object.name || '(no name)'}`) ?? 0) + 1);
+    if (WITHOUT[object.name] !== reason && !within(object, reason)) {
+      complaints.push(`${object.name || `something in ${object.parent?.name}`} has no line ("${NO_INK_REASONS[reason]}"), and is not on this check's list`);
+    }
+  }
+});
+for (const name of [...WITH, ...Object.keys(WITHOUT)]) if (!seen.has(name)) complaints.push(`no ${name} was found ${WITH.includes(name) ? 'with a line' : 'to look at'}`);
+
+console.log(`check:ink: ${lined} solid things have a line. Without one, ${left.size}:`);
+for (const [what, count] of [...left].sort()) console.log(`  ${what}${count > 1 ? ` x${count}` : ''}`);
+if (complaints.length > 0) {
+  console.error('check:ink: FAILED');
+  for (const complaint of new Set(complaints)) console.error(`  - ${complaint}`);
+  process.exitCode = 1;
+}
