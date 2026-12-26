@@ -12,3 +12,5 @@ park's own stars Earth-accurate.
 - **Links:** `/planetarium`, `/planetarium?at=x,z`, `/star-show`, `/planetarium-door`.
 - **Park:** the planetarium was added to the shipped park 5 with nothing else moved (`scripts/add-planetarium.mts`, then `LGP_SEEDS=5 pnpm run build:parks`), and its plot is left out of the park's size (`plotRadii.ts`). A new solve would still move every building; one such park is on the branch `park/planetarium-reshuffled`.
 - **PR:** #1141, draft, goes in after `integrate/looks`.
+- **Red on `integrate/looks` too, not from here:** `check:nav-frame` (1), `check:map-indoors` (the hotel's 4), `check:exits` (46 there).
+- **Still to do:** the rest of `check`, the stars' frame cost, the first download's size, breaking the new checks on purpose, children and pets watching.
