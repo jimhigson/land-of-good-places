@@ -11,13 +11,10 @@ import {
   RedFormat,
   UnsignedByteType,
   BufferAttribute,
-  Vector3,
   type Material,
   type Texture,
 } from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
-import { LINES_DRAWN } from '../../core/inkLook';
 import { inkFace } from './faceLine';
 
 /**
@@ -89,23 +86,6 @@ export function markShared<T extends HasUserData>(resource: T): T {
 /** True if `resource` belongs to a module-level cache — see {@link markShared}. */
 export function isShared(resource: Partial<HasUserData> | null | undefined): boolean {
   return resource?.userData?.[SHARED_FLAG] === true;
-}
-
-/**
- * A copy of `geometry` that belongs to whoever asked for it.
- *
- * `BufferGeometry.clone` copies `userData`, so a clone of a *cached* geometry
- * came out marked shared as well — and {@link disposeTree} then left it on the
- * GPU for ever. That was every outline drawn round a cached part: the kid's
- * head, hands and feet are cached, so each `createKid` stranded six outline
- * hulls, found by `check:book-reader` counting the renderer's live geometries
- * across a picture book that has the girl in it. A clone is a new resource; a
- * caller that does cache it marks it shared itself (`snake.ts` does).
- */
-function ownedClone(geometry: BufferGeometry): BufferGeometry {
-  const clone = geometry.clone();
-  delete clone.userData[SHARED_FLAG];
-  return clone;
 }
 
 /**
@@ -293,8 +273,13 @@ export function inkTint(colour: number, amount = 0.62): number {
   return new Color(colour).lerp(new Color(ART.ink), amount).multiplyScalar(0.86).getHex();
 }
 
-/** Three corners in one place, carrying whatever `geometry` carries, and never drawn: the shell of a thing whose line is drawn over the picture. */
-function husk(geometry: BufferGeometry): BufferGeometry {
+/**
+ * What once made the dark shell round a part. The line is drawn over the whole
+ * picture now (`core/inkPass.ts`), so this is three corners in one place,
+ * carrying whatever `geometry` carries, and never drawn. It and `addOutline`
+ * stay only until those who ask for them have been changed.
+ */
+export function outlineGeometry(geometry: BufferGeometry, _thickness?: number): BufferGeometry {
   const made = new BufferGeometry();
   for (const [name, { itemSize }] of Object.entries(geometry.attributes)) made.setAttribute(name, new BufferAttribute(new Float32Array(3 * itemSize), itemSize));
   if (geometry.index) made.setIndex([0, 1, 2]);
@@ -302,156 +287,16 @@ function husk(geometry: BufferGeometry): BufferGeometry {
   return made;
 }
 
-/**
- * Builds the inverted-hull outline shell for a geometry.
- *
- * Vertices are pushed along their own normals by `thickness` **in local metres**,
- * then drawn back-face-only. Because the push is baked into the geometry rather
- * than done with `mesh.scale`, the line stays an even width on squashed and
- * stretched parts — which matters, since almost every part of every character
- * here is a squashed sphere.
- */
-export function outlineGeometry(geometry: BufferGeometry, thickness: number): BufferGeometry {
-  if (LINES_DRAWN) return husk(geometry);
-  const clone = ownedClone(geometry);
-  const position = clone.getAttribute('position') as BufferAttribute | undefined;
-  const normal = clone.getAttribute('normal') as BufferAttribute | undefined;
-  if (!position || !normal) return clone;
-  for (let i = 0; i < position.count; i += 1) {
-    position.setXYZ(
-      i,
-      position.getX(i) + normal.getX(i) * thickness,
-      position.getY(i) + normal.getY(i) * thickness,
-      position.getZ(i) + normal.getZ(i) * thickness,
-    );
-  }
-  position.needsUpdate = true;
-  // For the outline sample page (`art/samples/outlineLab.ts`), which draws the same line other ways.
-  clone.userData['inkWidth'] = thickness;
-  clone.computeBoundingSphere();
-  return clone;
+/** Once a dark shell round `mesh`; now a mesh hung on nothing, as {@link outlineGeometry}'s. */
+export function addOutline(mesh: Mesh, _thickness?: number, _colour?: number): Mesh {
+  return new Mesh(outlineGeometry(mesh.geometry), new MeshBasicMaterial({ side: BackSide }));
 }
-
-/**
- * Gives a mesh a hand-painted outline and returns the outline mesh.
- *
- * Only apply this to parts that define the **silhouette** — head, body, ears,
- * limbs, big props. Outlining every little sphere fills the character with
- * internal lines and it stops reading as one creature.
- */
-export function addOutline(mesh: Mesh, thickness = 0.016, colour?: number): Mesh {
-  return addOutlineFromGeometry(mesh, mesh.geometry, thickness, colour);
-}
-
-/**
- * {@link addOutline} for a mesh whose geometry has **hard edges or an apex** —
- * a cone, an extrusion, anything with duplicated vertices carrying per-face
- * normals.
- *
- * The plain inverted hull pushes every vertex along its *own* normal, so a
- * cone's apex — one point stored as a ring of duplicates, each with a
- * different normal — is blown apart into a fan of dark flaps with gaps
- * between them. Invisible at a few centimetres; at the keychains' 2.5x worn
- * scale it read as a broken outline hanging off the strawberry's tip (Jim's
- * screenshot, 23 August 2026). Welding the duplicates and re-deriving
- * smooth (averaged) normals first gives the push one direction per *point*,
- * so the hull stays closed and hugs the silhouette. Only the outline copy is
- * welded — the visible mesh keeps its own crisp shading normals.
- */
-export function addSmoothOutline(mesh: Mesh, thickness = 0.016, colour?: number): Mesh {
-  const source = ownedClone(mesh.geometry);
-  // `mergeVertices` only welds bit-identical vertices, and the duplicates at
-  // a hard edge differ in exactly the attribute being fixed — the normal. An
-  // outline never reads normals-as-shading or UVs, so drop both and weld on
-  // position alone.
-  source.deleteAttribute('normal');
-  source.deleteAttribute('uv');
-  const welded = mergeVertices(source);
-  welded.computeVertexNormals();
-  return addOutlineFromGeometry(mesh, welded, thickness, colour);
-}
-
-/**
- * {@link addOutline} with the hull taken from **another geometry** than the
- * mesh draws — for a surface cut into several meshes edge to edge (a pet's fur
- * and its belly, `pets.ts`), whose outline must be the hull of the *whole*
- * surface. Outlining one piece alone leaves the cut's edge of its hull
- * standing proud of the other piece, drawn as a ragged ink line across her.
- */
-export function addOutlineOf(mesh: Mesh, geometry: BufferGeometry, thickness = 0.016, colour?: number): Mesh {
-  return addOutlineFromGeometry(mesh, geometry, thickness, colour);
-}
-
-/** The shared tail of {@link addOutline}/{@link addSmoothOutline}. */
-function addOutlineFromGeometry(
-  mesh: Mesh,
-  geometry: BufferGeometry,
-  thickness: number,
-  colour?: number,
-): Mesh {
-  // The whole-screen line stands in for every shell (`core/inkPass.ts`): what is handed back is hung on nothing.
-  if (LINES_DRAWN) return new Mesh(husk(geometry), new MeshBasicMaterial({ side: BackSide }));
-  const base = (mesh.material as { color?: Color }).color;
-  const tint = colour ?? inkTint(base ? base.getHex() : ART.ink);
-  const outline = new Mesh(
-    outlineGeometry(geometry, thickness),
-    new MeshBasicMaterial({ color: tint, side: BackSide }),
-  );
-  outline.castShadow = false;
-  outline.receiveShadow = false;
-  outline.renderOrder = -1;
-  mesh.add(outline);
-  return outline;
-}
+export const addSmoothOutline = addOutline;
+export const addOutlineOf = (mesh: Mesh, _whole: BufferGeometry, _thickness?: number, _colour?: number): Mesh => addOutline(mesh);
 
 /** Is this mesh an ink outline — an inverted hull, drawn back-faced in a basic material ({@link addOutline})? */
 export function isOutlineMesh(mesh: Mesh): boolean {
   return mesh.material instanceof MeshBasicMaterial && mesh.material.side === BackSide;
-}
-
-/**
- * **Takes the floor out of a ground slab's ink outline** — the inverted hull's
- * faces that point straight down.
- *
- * Under a slab standing in the ground (a plinth), the hull's floor lies an
- * outline's thickness under the slab's base and reaches that far past its
- * footprint: underground, or under the slab itself, where nobody sees it
- * (`ART_DIRECTION.md` §7, delete the hidden face). It is not harmless there:
- * drawn back-faced it counts as facing up, and once the slab is bent onto the
- * planet (`world/geo/warp.ts`) it runs parallel to the rolling ground, so
- * wherever a roll of the ground comes up to the slab's base the two share a
- * plane (`check:coplanar`: the reptile house's and the Library's plinths). The
- * hull's walls, which draw the slab's silhouette, are kept.
- */
-export function withoutOutlineFloor(slab: Mesh): void {
-  if (LINES_DRAWN) return;
-  const outline = slab.children.find((child): child is Mesh => (child as Mesh).isMesh === true && isOutlineMesh(child as Mesh));
-  if (!outline) throw new Error(`withoutOutlineFloor: '${slab.name}' has no ink outline`);
-  const source = outline.geometry.index ? outline.geometry.toNonIndexed() : outline.geometry;
-  const position = source.getAttribute('position');
-  const keep: number[] = [];
-  const a = new Vector3();
-  const b = new Vector3();
-  const c = new Vector3();
-  for (let t = 0; t < position.count / 3; t += 1) {
-    a.fromBufferAttribute(position, 3 * t);
-    b.fromBufferAttribute(position, 3 * t + 1);
-    c.fromBufferAttribute(position, 3 * t + 2);
-    const normalY = b.sub(a).cross(c.sub(a)).normalize().y;
-    // flat-ok: the slab's own geometry, before it is stood or bent — -Y is its own underside here
-    if (normalY > -0.999) keep.push(t);
-  }
-  const floorless = new BufferGeometry();
-  for (const name of Object.keys(source.attributes)) {
-    const attribute = source.getAttribute(name);
-    const values = new Float32Array(keep.length * 3 * attribute.itemSize);
-    keep.forEach((t, i) => {
-      for (let k = 0; k < 3 * attribute.itemSize; k += 1) values[i * 3 * attribute.itemSize + k] = attribute.array[t * 3 * attribute.itemSize + k]!;
-    });
-    floorless.setAttribute(name, new BufferAttribute(values, attribute.itemSize, attribute.normalized));
-  }
-  floorless.computeBoundingSphere();
-  outline.geometry = floorless;
 }
 
 /** Marks a mesh as a solid, shadow-casting part of the world. */

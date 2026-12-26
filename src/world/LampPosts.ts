@@ -1,9 +1,8 @@
-import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
-import { LINES_DRAWN } from '../core/inkLook';
-import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
@@ -237,15 +236,6 @@ export class LampPosts implements GameSystem {
     const curlLow = painted(upThePost(curlGeometry, curlLowY, CURL_QUATERNION), PALETTE.stonePink);
     const curlHigh = painted(upThePost(curlGeometry, curlHighY, CURL_QUATERNION), PALETTE.stonePink);
     const body = merged([base, shaft, curlLow, curlHigh, housing, cap, finial], 'body');
-    // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
-    // rule against outlining every little part.
-    const outline = merged(
-      [
-        painted(upThePost(outlineGeometry(shaftGeometry, 0.018), shaftY), inkTint(PALETTE.stonePinkDark)),
-        painted(upThePost(outlineGeometry(housingGeometry, 0.018), housingY), inkTint(PALETTE.stonePinkLight)),
-      ],
-      'outline',
-    );
 
     const lamps = this.lampPositions.map((foot) => {
       placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
@@ -264,9 +254,6 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
-    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
-    for (const tile of outlines.tiles) tile.renderOrder = -1;
-    outlines.group.visible = !LINES_DRAWN;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.

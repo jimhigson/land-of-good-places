@@ -3,7 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_FAINTEST, INK_LOOKS, LAID, laidOf, INK_WEIGHTS, INK_WIDTH_GLSL, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, inkView, noInkOf, type InkLook, type InkWeight } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkView, laidOf, noInkOf, type InkWeight } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -38,8 +38,7 @@ const _clear = /* @__PURE__ */ new Color();
 export class InkPass {
   /** How many things the last hidden picture drew. */
   drawn = 0;
-  look: InkLook = INK_LOOKS[LINE_MODE === 'tinted' ? 'tinted' : 'black'];
-  weight: InkWeight = INK_WEIGHTS[LINE_WEIGHT];
+  weight: InkWeight = INK_WEIGHT;
   /** Set by an effect that reads {@link depth}: far things are then kept in it, though their lines have faded. */
   keepFar = false;
   private target: WebGLRenderTarget | null = null;
@@ -188,8 +187,6 @@ export class InkPass {
     inkView.weight.value.set(this.weight.metres, this.weight.least, this.weight.most);
     (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
     u['reach']!.value = reach;
-    (u['ink']!.value as Color).setHex(this.look.colour);
-    u['keep']!.value = this.look.keep;
   }
 
   private sized(width: number, height: number): WebGLRenderTarget {
@@ -278,7 +275,7 @@ function inkMaterial(): ShaderMaterial {
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
       hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
-      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color() }, keep: { value: 0 },
+      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color(INK_COLOUR) },
     },
     vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
@@ -286,7 +283,7 @@ function inkMaterial(): ShaderMaterial {
       uniform sampler2D hidden, deep;
       uniform vec2 size, range, mist, lens;
       uniform vec3 weight, ink;
-      uniform float reach, keep;
+      uniform float reach;
       ${INK_WIDTH_GLSL}
       float away(vec2 p) { float d = texture2D(deep, p).x; return range.x * range.y / (range.y - d * (range.y - range.x)); }
       vec3 facing(vec2 e) {
@@ -349,7 +346,7 @@ function inkMaterial(): ShaderMaterial {
           cover *= mix(0.25, 1.0, room);
         }
         // It goes into the haze as the thing it is on does.
-        cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest)) * (1.0 - keep);
+        cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest));
         gl_FragColor = vec4(ink, 1.0);
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);
@@ -363,9 +360,8 @@ const kindOf = (object: Object3D): Kind =>
 /** One for the screen and one for each picture drawn into a target, so that a telly's never resizes the screen's. */
 const passes = new WeakMap<WebGLRenderer | WebGLRenderTarget, InkPass>();
 
-/** The pass `renderer`'s picture is drawn with — the screen's, or the one for the target it is drawing into — or null while the lines are off (`inkLook.ts`). */
-export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
-  if (!LINES_DRAWN) return null;
+/** The pass `renderer`'s picture is drawn with — the screen's, or the one for the target it is drawing into . */
+export function inkPassOf(renderer: WebGLRenderer): InkPass {
   const into = renderer.getRenderTarget() as WebGLRenderTarget | null;
   const found = passes.get(into ?? renderer);
   if (found) return found;
@@ -380,10 +376,5 @@ export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
 
 /** `renderer.render`, with the ink line: how every picture of the toy world is drawn. `backdrop` as {@link InkPass.render}. */
 export function renderInked(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop?: () => void): void {
-  const pass = inkPassOf(renderer);
-  if (pass) pass.render(renderer, scene, camera, backdrop);
-  else {
-    backdrop?.();
-    renderer.render(scene, camera);
-  }
+  inkPassOf(renderer).render(renderer, scene, camera, backdrop);
 }
