@@ -13,6 +13,7 @@ import {
   type Object3D,
   type Scene,
 } from 'three';
+import { notToon } from '../art/style/notToon';
 import { CULLS_ITSELF } from './cullSquares';
 
 /**
@@ -61,7 +62,7 @@ class JoinedShadow extends BatchedMesh {
   declare private _indirectTexture: DataTexture;
 
   constructor(geometry: BufferGeometry, side: typeof FrontSide | typeof DoubleSide) {
-    const material = new MeshDepthMaterial({ side });
+    const material = notToon('unseen', new MeshDepthMaterial({ side }));
     super(RANGES, 0, 0, material);
     this.name = side === DoubleSide ? 'shadow-join-both-sides' : 'shadow-join';
     this.geometry = geometry;
