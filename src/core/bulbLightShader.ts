@@ -72,7 +72,7 @@ export const bulbFalloff = (d2: number): number => {
  */
 const STRENGTH = 'mix(1.2, 2.6, bulbFlat)';
 /** How much of all other light a bulb's shadow takes with it, or its own colour alone goes and it hardly shows. */
-const SHADE = '0.45';
+const SHADE = 'mix(0.4, 0.75, bulbFlat)';
 const ROOM = 'mix(0.25, 0.6, bulbFlat)';
 const TINT = 'mix(0.12, 0.6, bulbFlat)';
 
@@ -103,7 +103,7 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
   if (behind <= 0.0) return 0.0;
   float spread = max(depth.y * depth.y, 1e-6);
   float open = clamp((spread / (spread + behind * behind) - 0.3) / 0.65, 0.0, 1.0);
-  return left * left * source.w * (1.0 - open);
+  return smoothstep(0.0, 0.45, left) * source.w * (1.0 - open);
 }
 `;
 
@@ -117,29 +117,34 @@ if (bulbNow.x > 0.0) {
     if (bulbFrom.w > 0.004) {
       vec3 bulbWay = bulbFrom.xyz / bulbFrom.w - bulbAt;
       vec3 bulbColour = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
+      float bulbFlat = smoothstep(0.6, 0.95, (geometryNormal * mat3(viewMatrix)).y);
       if (bulbNow.y > 0.0) {
         vec3 bulbOff = bulbAt + (geometryNormal * mat3(viewMatrix)) * 0.06;
         float bulbDark = 0.0, bulbDeep = 0.0;
 ${Array.from({ length: BULB_SHADOWS }, (_, k) => `        bulbDark = bulbShade(bulbShadowMap[${k}], bulbShadowMatrix[${k}], bulbNear[${k}], bulbOff);
         bulbDeep = max(bulbDeep, bulbDark);
         // One bulb's shadow is lit by the next bulb along: that is what colours it.
-        bulbColour = max(bulbColour - bulbNearColour[${k}].rgb * bulbDark, 0.0) + bulbNearColour[${(k + 1) % BULB_SHADOWS}].rgb * bulbDark * 0.3;`).join('\n')}
+        bulbColour = max(bulbColour - bulbNearColour[${k}].rgb * bulbDark, 0.0) + bulbNearColour[${(k + 1) % BULB_SHADOWS}].rgb * bulbDark * 0.45;`).join('\n')}
         reflectedLight.directDiffuse *= 1.0 - ${SHADE} * bulbDeep * bulbNow.x;
       }
       // A slow shimmer that differs from pool to pool, as the bulbs' own does from bulb to bulb.
       float bulbWave = 0.86 + 0.14 * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
       bulbColour = max(bulbColour, vec3(0.0)) * bulbNow.x * bulbWave * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y)));
-      float bulbFlat = smoothstep(0.6, 0.95, (geometryNormal * mat3(viewMatrix)).y);
       // The lamps' warm light makes room, or pink and blue on top of it are only a paler sand.
       float bulbRoom = max(bulbColour.r, max(bulbColour.g, bulbColour.b));
+      const vec3 bulbEye = vec3(0.3, 0.55, 0.15);
+      float bulbWas = dot(reflectedLight.directDiffuse, bulbEye) * (1.0 + 0.55 * bulbRoom * bulbFlat);
       reflectedLight.directDiffuse *= 1.0 - ${ROOM} * bulbRoom;
-      // A little of the light's own colour whatever it falls on: true pink light on green grass is black.
+      // A little of the light's own colour whatever it falls on: true pink light on green grass is black,
+      // and grass is so dark a green that no light on it is bright.
       vec3 bulbOn = material.BULB_ALBEDO;
-      material.BULB_ALBEDO = mix(bulbOn, vec3(max(bulbOn.r, max(bulbOn.g, bulbOn.b))), ${TINT});
+      material.BULB_ALBEDO = mix(bulbOn, vec3(max(max(bulbOn.r, 0.62 * bulbFlat), max(bulbOn.g, bulbOn.b))), ${TINT});
       directLight.color = bulbColour * ${STRENGTH};
       directLight.direction = normalize((viewMatrix * vec4(bulbWay, 0.0)).xyz);
       RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
       material.BULB_ALBEDO = bulbOn;
+      // A pool brightens whatever it falls on: blue or pink on green grass came out murky, and darker than no light.
+      reflectedLight.directDiffuse *= clamp(bulbWas / max(dot(reflectedLight.directDiffuse, bulbEye), 1e-4), 1.0, 3.0);
     }
   }
 }

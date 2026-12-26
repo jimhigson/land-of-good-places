@@ -160,7 +160,7 @@ export class BulbLight {
         light.shadow.updateMatrices(light);
       }
       bulbLight.shadowMatrix[k]!.copy(light.shadow.matrix);
-      bulbLight.near[k]!.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.7, this.distance[k]!));
+      bulbLight.near[k]!.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.85, this.distance[k]!));
       bulbLight.nearColour[k]!.set(source.colour.r, source.colour.g, source.colour.b, 0);
     }
   }
