@@ -171,9 +171,9 @@ function stairStyles(): Record<string, PartStyle> {
 const STYLES: Record<string, PartStyle> = {
   // --- the tower ------------------------------------------------------------
   'tower-main': { colour: PALETTE.glassTint, outline: 0.022 },
-  'tower-spire-a': { colour: PALETTE.flowerViolet, outline: 0.022 },
-  'tower-spire-b': { colour: PALETTE.bubbleSkin, outline: 0.022 },
-  'tower-spire-c': { colour: PALETTE.stonePink, outline: 0.022 },
+  'tower-spire-a': { colour: PALETTE.flowerViolet, outline: 0.022, material: { ownShade: true } },
+  'tower-spire-b': { colour: PALETTE.bubbleSkin, outline: 0.022, material: { ownShade: true } },
+  'tower-spire-c': { colour: PALETTE.stonePink, outline: 0.022, material: { ownShade: true } },
   // No outline and no shadow on 640-odd flat quads sitting 3 cm off the wall:
   // an inverted hull round each would draw a box round every window, and
   // shadow-casting geometry that close to its own surface is what acne is.
@@ -190,7 +190,7 @@ const STYLES: Record<string, PartStyle> = {
   },
   'tower-porch': { colour: PALETTE.buildingTrim, outline: 0.022 },
   'tower-signboard': { colour: PALETTE.signBoard, outline: 0.018 },
-  'tower-crystals': { colour: PALETTE.markerLilac, outline: 0.02 },
+  'tower-crystals': { colour: PALETTE.markerLilac, outline: 0.02, material: { ownShade: true } },
 
   // --- the bed --------------------------------------------------------------
   'bed-frame': { colour: PALETTE.buildingTrim, outline: 0.018 },
