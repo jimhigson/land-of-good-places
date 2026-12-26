@@ -206,7 +206,7 @@ export function createBiscuit(): BiscuitHandle {
     body,
     head,
     limbs,
-    height: 1.15,
+    height: 1.12,
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(limbs, body, phase, speed, 0.6, 0.05),
     setJumperColour: (colour: number) => {

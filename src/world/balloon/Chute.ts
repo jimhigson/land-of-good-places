@@ -1,5 +1,4 @@
 import {
-  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -10,7 +9,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   Quaternion,
   Vector3,
   type Material,
@@ -18,7 +16,7 @@ import {
 } from 'three';
 import { PATH_SURFACE_LIFT } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
-import { inkTint, solid, toonMaterial } from '../../art/style/materials';
+import { solid, toonMaterial } from '../../art/style/materials';
 import { clamp01 } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import { altitudeAt } from '../terrain';
@@ -36,8 +34,7 @@ import { KNEE_HIGH } from './landing';
  * it is nobody's: she walks off out from under it, and it lies where it fell.
  *
  * The pixels are the shader's own: the cloth is ruled into squares, and each
- * goes at its own moment, shrinking as it does. The canopy and its ink outline
- * read the same squares.
+ * goes at its own moment, shrinking as it does.
  */
 
 export interface ChuteLook {
@@ -91,8 +88,6 @@ export const VANISHES_IN = 1.1;
 /** The squares it breaks into, metres across on her canopy. */
 const SQUARE = 0.3;
 
-const OUTLINE = 0.02;
-
 const PIXELS_VERTEX = '#include <common>\nattribute vec2 cloth;\nvarying vec2 vCloth;';
 /** Each square's own moment from its place, and how much of it is left. */
 const PIXELS_FRAGMENT = `#include <common>
@@ -137,12 +132,9 @@ export class Chute {
   readonly cloth: ChuteCloth;
   private readonly look: ChuteLook;
   private readonly canopy: Mesh;
-  private readonly outline: Mesh;
   private readonly strings: InstancedMesh;
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
-  /** The outline's points: the cloth's, {@link OUTLINE} out along its normals. */
-  private readonly hull: BufferAttribute;
   /** Which grid point each drawn corner is. */
   private readonly corner: Uint16Array;
   private readonly vanished = { value: 0 };
@@ -204,18 +196,8 @@ export class Chute {
 
     this.canopy = solid(new Mesh(geometry, pixelled(toonMaterial(0xffffff, { vertexColors: true, side: DoubleSide }), this.vanished)));
     this.canopy.name = 'parachute:canopy';
-    // The ink hull's own points, a little out from the cloth's, as every outline's are (`addOutline`).
-    this.hull = new BufferAttribute(new Float32Array(corner.length * 3), 3).setUsage(DynamicDrawUsage);
-    const hull = new BufferGeometry();
-    hull.setAttribute('position', this.hull);
-    hull.setAttribute('cloth', geometry.getAttribute('cloth'));
-    hull.setIndex(geometry.getIndex());
-    this.outline = new Mesh(hull, pixelled(new MeshBasicMaterial({ color: inkTint(colours[0]!), side: BackSide }), this.vanished));
-    this.outline.name = 'parachute:canopy-outline';
-    this.outline.renderOrder = -1;
     // Its points move about under it: never culled by where they once were.
     this.canopy.frustumCulled = false;
-    this.outline.frustumCulled = false;
 
     const string = new CylinderGeometry(1, 1, 1, 5, 1, true);
     string.translate(0, 0.5, 0); // flat-ok: the string's own axis
@@ -225,7 +207,7 @@ export class Chute {
     this.strings.frustumCulled = false;
 
     this.root.name = 'prop.parachute';
-    this.root.add(this.canopy, this.outline, this.strings);
+    this.root.add(this.canopy, this.strings);
     this.root.visible = false;
     this.write();
   }
@@ -345,26 +327,21 @@ export class Chute {
     const { at, facing } = this.cloth;
     const position = this.position.array as Float32Array;
     const normal = this.normal.array as Float32Array;
-    const hull = this.hull.array as Float32Array;
     for (let c = 0; c < this.corner.length; c += 1) {
       const i = this.corner[c]! * 3;
       for (let axis = 0; axis < 3; axis += 1) {
         position[c * 3 + axis] = at[i + axis]!;
         normal[c * 3 + axis] = facing[i + axis]!;
-        hull[c * 3 + axis] = at[i + axis]! + facing[i + axis]! * OUTLINE;
       }
     }
     this.position.needsUpdate = true;
     this.normal.needsUpdate = true;
-    this.hull.needsUpdate = true;
   }
 
   dispose(): void {
     this.root.removeFromParent();
     this.canopy.geometry.dispose();
-    this.outline.geometry.dispose();
     (this.canopy.material as Material).dispose();
-    (this.outline.material as Material).dispose();
     this.strings.geometry.dispose();
     (this.strings.material as Material).dispose();
     this.strings.dispose();

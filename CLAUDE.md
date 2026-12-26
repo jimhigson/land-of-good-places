@@ -1338,6 +1338,25 @@ number.
   `docs/perf/FRAME-DROPS-2026-11.md` (#746) was written against 60 fps and
   should be read against this target.
 
+### Fewer polygons is worth having in itself
+
+Jim, 26 December 2026, on being told that halving the Rail Race's triangles had
+not made it faster here: *"this is a very powerful computer, way above the
+average, so really I don't think it is a good indication if reducing polygon
+count doesn't fix things here. Not drawing a huge number of polygons is valuable
+in and of itself."*
+
+The Mac this is built on is an M4 MacBook Pro with 48 GB of memory. Hardly
+anybody who plays the game has that.
+
+- **"No faster on this Mac" is never a reason to drop or put off a saving** in
+  triangles, draws, pixels or memory. Report the count saved as a result of its
+  own, beside the frame time.
+- **"Fast enough on this Mac" does not mean fast enough.** Say which machine a
+  frame time came from, and leave plenty of room under 8.3 ms.
+- Do not draw a great many polygons that nobody can see: choose them by size on
+  screen (the `modelling` skill), and go simpler with distance.
+
 ## QA means looking at it, once, then shipping
 
 QA is one look at the thing playing, not a gate that holds a release (see

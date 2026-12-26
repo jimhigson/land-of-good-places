@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * Sparks on every bump, and confetti at the end.
@@ -73,7 +74,7 @@ export function createSparks(): Sparks {
   root.name = 'dodgems:sparks';
 
   const geometry = new PlaneGeometry(0.16, 0.22);
-  const material = new MeshBasicMaterial({ toneMapped: false, side: DoubleSide });
+  const material = notToon('spark', new MeshBasicMaterial({ toneMapped: false, side: DoubleSide }));
   const mesh = new InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;
   mesh.count = 0;

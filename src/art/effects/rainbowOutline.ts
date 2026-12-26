@@ -17,6 +17,7 @@ import {
 import { ART } from '../style/artPalette';
 import { hexToCss } from '../style/bridge';
 import { isStaticBatch } from '../../world/staticBatch';
+import { notToon } from '../style/notToon';
 
 /**
  * The rainbow interaction outline — the drawing half of GAME_DESIGN.md's
@@ -125,7 +126,7 @@ export function rainbowStripTexture(): CanvasTexture {
  * pulsing out of phase would look like a fault rather than a system.
  */
 export function createRainbowOutlineMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({
+  return notToon('marker', new MeshBasicMaterial({
     map: rainbowStripTexture(),
     side: BackSide,
     transparent: true,
@@ -133,7 +134,7 @@ export function createRainbowOutlineMaterial(): MeshBasicMaterial {
     // over the pale sand path when the hop ring tried it (ART_DIRECTION §5).
     depthWrite: false,
     opacity: 1,
-  });
+  }));
 }
 
 /** A shell that has been built for a target, plus what the renderer needs to place it. */

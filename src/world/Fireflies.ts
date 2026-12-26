@@ -17,6 +17,7 @@ import { placeOnSphere, terrainHeight } from './terrain';
 import { ANCHORS } from './anchors';
 import { PARK_EXTENT_SCALE } from './parkSize';
 import type { FrameContext, GameSystem } from '../core/types';
+import { notToon } from '../art/style/notToon';
 
 /**
  * Fireflies: a few small swarms drifting over the lawn after dark.
@@ -181,12 +182,12 @@ export class Fireflies implements GameSystem {
     // in this park is pigment. Additive sparks would blow out to flat white
     // the moment one drifted over a pale sand path at dusk, which is exactly
     // the bug the rainbow hop ring was written to avoid.
-    this.material = new MeshBasicMaterial({
+    this.material = notToon('light', new MeshBasicMaterial({
       map: glowTexture(0xffffff),
       transparent: true,
       depthWrite: false,
       opacity: 0,
-    });
+    }));
 
     this.mesh = new InstancedMesh(
       new PlaneGeometry(SIZE, SIZE),

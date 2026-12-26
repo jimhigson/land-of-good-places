@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshToonMaterial, type Object3D } from 'three';
+import { Group, Mesh, type CanvasTexture, type Object3D } from 'three';
 import {
   createLiftCar,
   createLiftDial,
@@ -8,7 +8,7 @@ import {
   type LiftDialHandle,
   type SlidingDoorsHandle,
 } from '../../art/models/hotelAssets';
-import { disposeTree } from '../../art/style/materials';
+import { disposeTree, markShared, toonMaterial } from '../../art/style/materials';
 import { glbCanvasTexture } from '../../art/style/glb';
 import type { ModelThing } from '../../ui/thingIcon';
 import { iconImage, type IconName } from '../../core/icons';
@@ -252,12 +252,27 @@ function paintDialFace(
   labels: readonly LiftDialLabel[],
   topOfScale: number,
 ): void {
+  const key = JSON.stringify([labels, topOfScale]);
+  let texture = dialFaces.get(key);
+  if (!texture) {
+    const painted = dialFaceTexture(labels, topOfScale);
+    if (!painted) return;
+    texture = markShared(painted);
+    dialFaces.set(key, texture);
+  }
+  face.material = toonMaterial(0xffffff, { map: texture });
+}
+
+/** Every floor of a building has the same dial: painted once for all of them. */
+const dialFaces = new Map<string, CanvasTexture>();
+
+function dialFaceTexture(labels: readonly LiftDialLabel[], topOfScale: number): CanvasTexture | null {
   const SIZE = 512;
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return null;
 
   ctx.fillStyle = '#fff3c9';
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -300,5 +315,5 @@ function paintDialFace(
   };
   const texture = glbCanvasTexture(canvas);
   paint();
-  face.material = new MeshToonMaterial({ map: texture });
+  return texture;
 }

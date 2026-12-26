@@ -1,0 +1,184 @@
+import type { Color, DirectionalLight, Object3D, PerspectiveCamera, Texture, Vector3, WebGLRenderer } from 'three';
+import type { Physics } from '../../physics/Physics';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
+import type { Player } from '../../entities/Player';
+import { visiblePoints } from '../../art/style/measure';
+import { isOutdoors } from '../up';
+import { Mist } from './mist';
+import { Parting } from './parting';
+import { Rain } from './rain';
+import { RoofMap } from './roofMap';
+import { PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom } from './umbrellas';
+import { smoothstep } from '../../core/mathUtils';
+import { SprayBows, type Spray } from './sprayBow';
+import { Steam } from './steam';
+import { sunOnWet, type WeatherMix } from './weather';
+
+export { Snowfall } from '../Snowfall';
+export { Weather } from './weather';
+export { SKY_BOW } from './skyBow';
+
+/**
+ * **What the weather puts in the park**: the rain, an umbrella over everybody
+ * it would fall on, mist and rays of sun, steam and small rainbows. What the weather *is* comes from `weather.ts`;
+ * what it does to the light is `DayNight`'s.
+ */
+
+/** It has to be raining this hard before umbrellas go up, and drop under the second before they come down. */
+const UP_ABOVE = 0.3;
+const DOWN_BELOW = 0.12;
+/** Seconds one takes to go up or be put away. */
+const UP_IN = 0.7;
+/** The tip of a child's umbrella over the top of her, hat and all, metres. */
+const OVER_CROWD = 0.65;
+/** Something solid this far over her feet is a roof over her. */
+const ROOF_OVER = 1.6;
+/** How wide a gap a person, a pet and a train's car leave in the mist, metres squared. */
+const PARTS = { person: 1.5, pet: 0.7, car: 3.5 } as const;
+
+/** Whoever holds one, as both she and the crowd's children are. */
+type Body = Player | NpcCharacter;
+
+class Holder implements UmbrellaHolder {
+  up = 0;
+  readonly body: Body;
+  /** Read live: her model is rebuilt when she changes how she looks. */
+  private readonly arm: () => Object3D;
+  private readonly past: () => UmbrellaRoom;
+
+  constructor(body: Body, arm: Holder['arm'], past: Holder['past']) {
+    this.body = body;
+    this.arm = arm;
+    this.past = past;
+  }
+  get leftArm(): Object3D {
+    return this.arm();
+  }
+  get room(): UmbrellaRoom {
+    return this.past();
+  }
+}
+
+export class WeatherShow {
+  readonly groups: readonly Object3D[];
+  private readonly roof: RoofMap;
+  private readonly rain: Rain;
+  private readonly umbrellas: Umbrellas;
+  private readonly steam: Steam;
+  private readonly bows: SprayBows;
+  private readonly mist = new Mist();
+  private readonly parting = new Parting();
+  private readonly train: readonly Object3D[];
+  private readonly holders: Holder[] = [];
+  private out = false;
+  private anyUp = false;
+
+  private readonly crowd: readonly NpcCharacter[];
+
+  constructor(physics: Physics, crowd: readonly NpcCharacter[], sprays: readonly Spray[], train: readonly Object3D[]) {
+    this.train = train;
+    this.crowd = crowd;
+    this.roof = new RoofMap(physics);
+    this.rain = new Rain(this.roof.texture);
+    this.umbrellas = new Umbrellas(crowd.length + 1);
+    this.steam = new Steam(physics);
+    this.bows = new SprayBows(sprays);
+    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group];
+  }
+
+  attachPlayer(player: Player): void {
+    this.holders.length = 0;
+    let hat: Object3D | null = null;
+    let room = PAST_HAIR;
+    const herRoom = (): UmbrellaRoom => {
+      // Measured once for each hat, at its full size.
+      const on = player.hatShape;
+      if (on !== hat) {
+        hat = on;
+        room = on ? roomPast((visit) => visiblePoints(on, (at) => visit(at.setY(at.y + player.model.hatAnchorHeight)))) : PAST_HAIR;
+      }
+      return room;
+    };
+    this.holders.push(new Holder(player, () => player.model.leftArm, herRoom));
+    this.parting.add([player.group], PARTS.person);
+    for (const child of this.crowd) {
+      const { rig, height } = child.avatar;
+      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
+      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
+      const its = child.avatar.member
+        ? { ...PAST_HAIR, tip: Math.max(PAST_HAIR.tip, height / rig.root.scale.y + OVER_CROWD) }
+        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
+      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
+    }
+  }
+
+  /** `pets` is read live. */
+  attachPets(pets: readonly Object3D[]): void {
+    this.parting.add(pets, PARTS.pet);
+    this.parting.add(this.train, PARTS.car);
+    this.parting.add(this.crowd.map((child) => child.avatar.rig.root), PARTS.person);
+  }
+
+  /** The mist and the rays of sun; `space` is the sky's own (`DayNight`). True while there are any, so everything's distance is wanted however far off. */
+  updateAir(dt: number, elapsed: number, mix: Readonly<WeatherMix>, space: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color, middle: Vector3): void {
+    const up = smoothstep(0.03, 0.2, sun.y);
+    const here = 1 - Math.min(1, space * 2.5);
+    const beams = up * (0.9 * mix.sun + 0.5 * mix.mist) * (1 - mix.rain) * (1 - 0.6 * mix.cloud);
+    this.mist.update(dt, elapsed, mix.mist * here, beams * here, sun, light, haze);
+    if (mix.mist > 0.003) this.parting.update(dt, this.mist, middle);
+  }
+
+  get inTheAir(): boolean {
+    return this.mist.about;
+  }
+
+  /** Lays the mist over the pictures drawn from now on, or no longer: only the game's own view has it, not the suite's telly. */
+  layAir(on: boolean): void {
+    this.mist.mesh.visible = on && this.mist.about;
+  }
+
+  /** `depth` is how far everything in the picture is; nothing has touched the screen yet. */
+  beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture, light: DirectionalLight): void {
+    this.mist.before(renderer, camera, depth, light);
+  }
+
+  /** What the sun does to wet grass and to spray. `middle` is where she is. */
+  updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
+    const up = smoothstep(0.03, 0.2, sun.y);
+    this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
+    // Only after rain, as the big one.
+    this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
+  }
+
+  /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
+  update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number): void {
+    const falling = mix.rain * (1 - Math.min(1, space * 2.5));
+    this.rain.update(elapsed, falling, night);
+    if (falling > 0) this.roof.update(this.rain.middle);
+    if (falling > UP_ABOVE) this.out = true;
+    else if (falling < DOWN_BELOW) this.out = false;
+    if (!this.out && !this.anyUp) return;
+
+    this.anyUp = false;
+    for (const holder of this.holders) {
+      const { body } = holder;
+      const { x, y, z } = body.position;
+      const wants = this.out && body.onOwnFeet && isOutdoors(x, z) && !this.roof.covers(x, y, z, ROOF_OVER);
+      holder.up = Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN));
+      // On a ride, or through a door, it is simply not there.
+      if (!body.onOwnFeet || !isOutdoors(x, z)) holder.up = 0;
+      body.umbrella = holder.up;
+      if (holder.up > 0) this.anyUp = true;
+    }
+    this.umbrellas.update(this.holders);
+  }
+
+  dispose(): void {
+    this.roof.dispose();
+    this.rain.dispose();
+    this.umbrellas.dispose();
+    this.steam.dispose();
+    this.bows.dispose();
+    this.mist.dispose();
+  }
+}

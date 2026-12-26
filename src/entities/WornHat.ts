@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Group, Object3D } from 'three';
 import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -108,6 +108,11 @@ export class WornHat implements GameSystem {
    */
   get hatHeight(): number | null {
     return this.currentHeight;
+  }
+
+  /** The worn hat as drawn, its middle where her head's is; `null` bare-headed. It pops up to size as it goes on. */
+  get shape(): Object3D | null {
+    return this.mesh;
   }
 
   update({ dt }: FrameContext): void {

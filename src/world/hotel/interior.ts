@@ -3903,16 +3903,8 @@ export class HotelInterior {
     if (height <= 0) return;
     const centreY = (plan.sill + plan.head) / 2;
 
-    const glassMaterial = new MeshToonMaterial({
-      color: PALETTE.glassTint,
-      emissive: PALETTE.glassTint,
-      emissiveIntensity: 0.92,
-    });
-    const glowMaterial = new MeshToonMaterial({
-      color: PALETTE.blossomWhite,
-      emissive: room.theme.glow,
-      emissiveIntensity: 0.42,
-    });
+    const glassMaterial = toonMaterial(PALETTE.glassTint, { emissive: PALETTE.glassTint, emissiveIntensity: 0.92 });
+    const glowMaterial = toonMaterial(PALETTE.blossomWhite, { emissive: room.theme.glow, emissiveIntensity: 0.42 });
 
     for (const glazed of glazedSpans(room, side)) {
       for (const [from, to] of spans) {
@@ -6626,11 +6618,7 @@ function paintGameBoyScreen(screen: Mesh): void {
     ctx.fillRect(x * PIXEL, y * PIXEL, PIXEL, PIXEL);
   }
 
-  screen.material = new MeshToonMaterial({
-    map: glbCanvasTexture(canvas),
-    emissive: PALETTE.markerMint,
-    emissiveIntensity: 0.5,
-  });
+  screen.material = toonMaterial(0xffffff, { map: glbCanvasTexture(canvas), emissive: PALETTE.markerMint, emissiveIntensity: 0.5 });
 }
 
 /**
@@ -6716,5 +6704,5 @@ function paintYours(plaque: Mesh): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('yours', 128, 66);
-  plaque.material = new MeshToonMaterial({ map: glbCanvasTexture(canvas) });
+  plaque.material = toonMaterial(0xffffff, { map: glbCanvasTexture(canvas) });
 }

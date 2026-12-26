@@ -140,13 +140,12 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
   const ghostFace = parts.get(GHOST_FACE);
   const bodyStyle = STYLES[GHOST_BODY];
   const faceStyle = STYLES[GHOST_FACE];
-  if (!ghostBody || !ghostFace || !bodyStyle || !faceStyle || bodyStyle.outline === undefined) {
-    throw new Error("spookyHouse: the ghost's body, face or outline is missing");
+  if (!ghostBody || !ghostFace || !bodyStyle || !faceStyle) {
+    throw new Error("spookyHouse: the ghost's body or face is missing");
   }
   const ghosts = createSpookyGhosts(ghostBody.geometry, ghostFace.geometry, {
     bodyColour: bodyStyle.colour,
     faceColour: faceStyle.colour,
-    outline: bodyStyle.outline,
   });
   for (const ghostMesh of ghosts.meshes) root.add(ghostMesh);
 

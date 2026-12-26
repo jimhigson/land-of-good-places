@@ -48,6 +48,7 @@ import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
 import type { ParkView, TvCue, TvShow, TvShowId } from './shows';
 import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_OUTLINE, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
+import { notToon } from '../../../art/style/notToon';
 
 /**
  * **Sitting down to watch telly in the suite** — Jim, 20 Dec 2026: *"In the
@@ -1218,7 +1219,7 @@ function screenTarget(width: number, height: number): WebGLRenderTarget {
  * picture was made finished (see {@link screenTarget}).
  */
 function screenMaterial(): ShaderMaterial {
-  return new ShaderMaterial({
+  return notToon('picture', new ShaderMaterial({
     name: 'hotel.bigTv.glass',
     uniforms: {
       picture: { value: null },
@@ -1245,5 +1246,5 @@ function screenMaterial(): ShaderMaterial {
     `,
     toneMapped: false,
     fog: false,
-  });
+  }));
 }
