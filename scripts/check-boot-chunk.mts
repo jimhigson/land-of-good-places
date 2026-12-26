@@ -165,11 +165,13 @@ const LAZY_MODULES = [
   // The spooky house's outside and the welcome sign, the same way
   // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
   'src/art/models/spookyHouse.ts',
+  'src/art/models/keebHouse.ts',
   'src/art/models/welcomeSign.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
+  'src/minigames/keebDinner/KeebDinner.ts',
   // The Cute-o-dex's 3D shelf, fetched the first time the book opens
   // (`CuteODex.ensureShelf`): its scene, its layout, its painting and its
   // scrolling. The book itself — the pill, the count, the reveal — stays.
@@ -194,6 +196,7 @@ const LAZY_MODELS = [
   'ferrisKiosk.glb',
   'glasses.glb',
   'hotelInside.glb',
+  'keebHouse.glb',
   'keebKerb.glb',
   'keebKerbLow.glb',
   'libraryDen.glb',

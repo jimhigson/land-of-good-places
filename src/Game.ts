@@ -96,6 +96,7 @@ import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
+import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import { PerfProbe, perfRequested } from './core/perfProbe';
@@ -782,6 +783,11 @@ export class Game {
     });
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
+    // With her own Keeb-Kerb out behind her, that one asks her in for dinner.
+    this.world.keebHouse.hers = () => {
+      const pet = this.parade.companions.find((one) => one.itemId === KEEB_KERB_PET.id && one.placed && !one.waiting);
+      return pet ? pet.root.position : null;
+    };
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {

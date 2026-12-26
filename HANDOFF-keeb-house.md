@@ -1,0 +1,7 @@
+# Keeb-Kerb's house
+
+- The house is a **stall** (`keebHouse`, layout id `stall.keebHouse`), like the Spooky House but with no door band: she presses the chip to go in. The dinner is a `MiniGame` with `watched: true` (`src/minigames/keebDinner/`), so the curtain, the close button and B/Escape come from `MiniGameHost`.
+- Shape: `art/sculta/keeb_house.sculta`, `pnpm run sculpt:keeb-house`; sizes `src/world/keebHouse/dimensions.ts`; colours `src/art/models/keebHouseStyles.ts`.
+- `src/world/keebHouse/host.ts`: Keeb-Kerb comes to the door and asks. If hers is in her line, hers asks instead.
+- Site: (28, -85), behind the hotel. A held edit of `parks/5.json` by `scripts/add-keeb-house.mts`, run on main's park file. The planetarium and the train stations edit the same file: on a merge, take theirs and run the script again, then `validate:parks`, then `LGP_SEEDS=5 pnpm run build:parks`.
+- Links: `/keeb-house` (doormat), `/keeb-dinner` (the dinner).
