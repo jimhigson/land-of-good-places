@@ -43,7 +43,9 @@ const read = new Set<string>();
 const RETRY_AFTER_MS = 500;
 
 async function fetchModel(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url);
+  // Without the `?later` its import carries: the worker keeps the file under
+  // its plain name, so asked for with a query it is not there offline.
+  const response = await fetch(url.replace(/\?.*$/, ''));
   if (!response.ok) throw new Error(`model ${url}: HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
   // A server that answers a missing file with the page itself says 200.
