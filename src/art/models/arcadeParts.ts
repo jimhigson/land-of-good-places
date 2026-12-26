@@ -1,5 +1,5 @@
 import { Group, Mesh, type Material, type Object3D } from 'three';
-import { addOutline, addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
 import type { ArcadeNodeStyle } from './arcadeStyles';
@@ -77,7 +77,7 @@ export function arcadePlaced(
   else solid(mesh);
   if (style.outline !== undefined) {
     if (hull === 'plain') addOutline(mesh, style.outline);
-    else addSmoothOutline(mesh, style.outline);
+    else addOutline(mesh, style.outline);
   }
   return mesh;
 }

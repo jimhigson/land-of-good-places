@@ -14,6 +14,7 @@ import {
   type Color,
   type Material,
 } from 'three';
+import { placeInk } from '../art/style/inkLine';
 import { isLeftLive } from './staticFreeze';
 
 /**
@@ -463,7 +464,10 @@ function mergeInto(
   let vertexBase = 0;
   let indexAt = 0;
   sources.forEach((source, sourceAt) => {
-    const geometry = source.geometry;
+    // Ink keeps its line's width through a scale (`inkLine.ts`): carried by its own owner, then copied as it is.
+    const inked = source.geometry.getAttribute('ink') !== undefined;
+    scratchMatrix.multiplyMatrices(frameInverse, source.matrixWorld);
+    const geometry = inked ? placeInk(source.geometry.clone(), scratchMatrix) : source.geometry;
     const position = geometry.getAttribute('position') as BufferAttribute;
     const count = position.count;
     if (colourArray && colours) {
@@ -476,7 +480,6 @@ function mergeInto(
         colourArray[(vertexBase + i) * 3 + 2] = b;
       }
     }
-    scratchMatrix.multiplyMatrices(frameInverse, source.matrixWorld);
     scratchNormal.getNormalMatrix(scratchMatrix);
     const mirrored = scratchMatrix.determinant() < 0;
 
@@ -485,14 +488,14 @@ function mergeInto(
       const target = arrays[slot] as BufferAttribute['array'];
       const size = attribute.itemSize;
       const offset = vertexBase * size;
-      if (name === 'position') {
+      if (name === 'position' && !inked) {
         for (let i = 0; i < count; i += 1) {
           scratchVector.fromBufferAttribute(attribute, i).applyMatrix4(scratchMatrix);
           target[offset + i * 3] = scratchVector.x;
           target[offset + i * 3 + 1] = scratchVector.y;
           target[offset + i * 3 + 2] = scratchVector.z;
         }
-      } else if (name === 'normal') {
+      } else if (name === 'normal' && !inked) {
         for (let i = 0; i < count; i += 1) {
           scratchVector.fromBufferAttribute(attribute, i).applyMatrix3(scratchNormal).normalize();
           target[offset + i * 3] = scratchVector.x;

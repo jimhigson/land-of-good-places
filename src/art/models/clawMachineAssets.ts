@@ -1,5 +1,4 @@
 import {
-  BackSide,
   Color,
   Group,
   type BufferGeometry,
@@ -14,6 +13,7 @@ import {
   type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { InkMaterial } from '../style/inkLine';
 import { decal, inkTint, markShared, toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
@@ -324,7 +324,7 @@ const poseInks = new Map<number, MeshBasicMaterial>();
 function poseInk(colour: number): MeshBasicMaterial {
   let ink = poseInks.get(colour);
   if (!ink) {
-    ink = markShared(new MeshBasicMaterial({ color: colour, side: BackSide }));
+    ink = markShared(new InkMaterial(colour));
     poseInks.set(colour, ink);
   }
   return ink;
@@ -350,7 +350,7 @@ function instancedHalf(name: string, count: number, white: boolean): InstancedHa
   if (!hull) return { body, ink: null, hull: null };
   const ink = new InstancedMesh(
     hull.geometry,
-    markShared(new MeshBasicMaterial({ color: white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex(), side: BackSide })),
+    markShared(new InkMaterial(white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex())),
     count,
   );
   ink.name = `${name}s-ink`;

@@ -75,8 +75,7 @@ interface Underside {
  * along one edge. Its copy also goes **if another part's face that still has
  * its copy lies in the same plane and overlaps it in plan** (the earlier part
  * in `root`'s order keeps its own). A face over nothing, alone in its plane,
- * keeps its line. A welded smooth outline (`addSmoothOutline`) does not match
- * its part vertex for vertex, so it is left whole.
+ * keeps its line.
  *
  * Call it on the model as built, at rest — before anything animates it.
  */
@@ -116,29 +115,32 @@ export function dropHiddenOutlineFaces(root: Object3D, toward: Vector3, restingA
   for (const { part, outline } of outlined) {
     const source = part.geometry.getAttribute('position') as BufferAttribute | undefined;
     const hull = outline.geometry.getAttribute('position') as BufferAttribute | undefined;
-    if (!source || !hull || source.count !== hull.count) continue;
+    if (!source || !hull) continue;
     const index = part.geometry.getIndex();
     const hullIndex = outline.geometry.getIndex();
-    if ((index === null) !== (hullIndex === null) || (index && hullIndex && index.count !== hullIndex.count)) continue;
+    const corners = index ? index.count : source.count;
+    // The ink's shell comes first, a triangle for each of the part's and in their order; its ribbons after.
+    if (!hullIndex || hullIndex.count < corners) continue;
     const toPartRoot = new Matrix4().multiplyMatrices(toRoot, part.matrixWorld);
     const others = parts.filter((other) => other !== part);
-    const triangles = (index ? index.count : source.count) / 3;
+    const triangles = corners / 3;
     const keep: number[] = [];
     const mine: Underside[] = [];
     for (let t = 0; t < triangles; t += 1) {
       const i0 = index ? index.getX(t * 3) : t * 3;
       const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
       const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      const copy = [hullIndex.getX(t * 3), hullIndex.getX(t * 3 + 1), hullIndex.getX(t * 3 + 2)] as const;
       a.fromBufferAttribute(source, i0).applyMatrix4(toPartRoot);
       b.fromBufferAttribute(source, i1).applyMatrix4(toPartRoot);
       c.fromBufferAttribute(source, i2).applyMatrix4(toPartRoot);
       normal.subVectors(b, a).cross(edge.subVectors(c, a));
       if (normal.lengthSq() <= 1e-18 || normal.normalize().dot(down) < RESTING_FACE_COS) {
-        keep.push(i0, i1, i2);
+        keep.push(...copy);
         continue;
       }
       // The line's width here: how far the hull's copy of this corner stands off it.
-      const width = pushed.fromBufferAttribute(hull, i0).applyMatrix4(toPartRoot).distanceTo(a);
+      const width = pushed.fromBufferAttribute(hull, copy[0]).applyMatrix4(toPartRoot).distanceTo(a);
       let rests = false;
       for (const [wa, wb, wc] of RESTING_SAMPLES) {
         sample.set(0, 0, 0).addScaledVector(a, wa).addScaledVector(b, wb).addScaledVector(c, wc);
@@ -163,10 +165,11 @@ export function dropHiddenOutlineFaces(root: Object3D, toward: Vector3, restingA
         continue;
       }
       mine.push(face);
-      keep.push(i0, i1, i2);
+      keep.push(...copy);
     }
     kept.push(...mine);
-    if (keep.length < triangles * 3) {
+    if (keep.length < corners) {
+      for (let i = corners; i < hullIndex.count; i += 1) keep.push(hullIndex.getX(i));
       const trimmed = outline.geometry.clone();
       trimmed.setIndex(keep);
       outline.geometry.dispose();

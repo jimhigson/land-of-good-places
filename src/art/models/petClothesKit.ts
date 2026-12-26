@@ -1,7 +1,8 @@
-import { BackSide, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PET_CLOTHES_GLB_Z85 } from '../assets/petClothesGlb';
 import { expandQuantizedPart, readGlbParts, z85ToArrayBuffer, type GlbPart } from '../style/glb';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import { mirrorX, petEmpty } from './petAsset';
 import { PET_GARMENTS, SHAPE_SLOTS, registerGarmentMesh, type PetBodyShape, type PetFit, type PetGarment } from './petClothes';
@@ -123,7 +124,7 @@ const inks = new Map<number, MeshBasicMaterial>();
 function inkMaterial(colour: number): MeshBasicMaterial {
   let material = inks.get(colour);
   if (!material) {
-    material = markShared(new MeshBasicMaterial({ color: inkTint(colour), side: BackSide }));
+    material = markShared(new InkMaterial(inkTint(colour)));
     inks.set(colour, material);
   }
   return material;

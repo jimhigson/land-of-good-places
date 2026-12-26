@@ -1,7 +1,8 @@
-import { BackSide, Group, Mesh, MeshBasicMaterial, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { Group, Mesh, MeshBasicMaterial, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { SANTA_HAT_GLB_Z85 } from '../assets/santaHatGlb';
 import { ART } from '../style/artPalette';
 import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 
 /**
@@ -46,7 +47,7 @@ export function createSantaHat(headWidth: number): Group {
   const cloth = piece('felt', felt);
   // `addOutline`'s line, made once: there is a hat on nearly everybody.
   hull ??= markShared(outlineGeometry(cloth.geometry, INK));
-  ink ??= markShared(new MeshBasicMaterial({ color: inkTint(ART.jumperRedDark), side: BackSide }));
+  ink ??= markShared(new InkMaterial(inkTint(ART.jumperRedDark)));
   const line = new Mesh(hull, ink);
   line.castShadow = false;
   line.receiveShadow = false;

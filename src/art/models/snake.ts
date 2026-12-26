@@ -1,11 +1,9 @@
 import {
-  BackSide,
   CatmullRomCurve3,
   Color,
   Group,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   MeshToonMaterial,
   Object3D,
   Quaternion,
@@ -21,6 +19,7 @@ import type { AssetHandle, CreatureHandle } from '../style/asset';
 import type { Expression } from '../style/faces';
 import { createFaceLife, type FaceLife } from '../style/faceLife';
 import { visibleBounds } from '../style/measure';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, showMap, toonMaterial } from '../style/materials';
 import { reptileCreatureMesh } from './reptileCreaturesAssets';
 import { PET_RENDER_HEIGHT } from './pets';
@@ -141,7 +140,7 @@ export class SnakeSegmentPool {
     this.body.castShadow = false;
     this.body.receiveShadow = false;
     this.body.count = 0;
-    this.outline = new InstancedMesh(UNIT_OUTLINE, new MeshBasicMaterial({ color: 0xffffff, side: BackSide }), capacity);
+    this.outline = new InstancedMesh(UNIT_OUTLINE, new InkMaterial(0xffffff), capacity);
     this.outline.name = `${label}:outline`;
     this.outline.instanceMatrix = this.body.instanceMatrix;
     this.outline.renderOrder = -1;

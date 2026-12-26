@@ -2,7 +2,7 @@ import { CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Mater
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { kitBounds, kitTop, libraryPart, libraryPartNames } from './libraryKit';
@@ -225,13 +225,13 @@ const SHELF_BOOK_OUTLINE = 0.012;
  * its own whose emissive is its own colour at intensity 0 — so the owl's
  * recommendation can make exactly this book glow (#718, Step 6) and a stack can
  * fade it with itself — and with an ink outline. The outline is
- * `addSmoothOutline`'s: the kit's book has a hard edge at every corner (14 of
+ * `addOutline`'s: the kit's book has a hard edge at every corner (14 of
  * its 16 corners carry more than one normal, measured), and a plain inverted
  * hull pushed along split normals comes apart into separate flaps there.
  */
 export function createShelfBook(colour: number): Mesh {
   const mesh = solid(new Mesh(libraryShelfBookShape().geometry, toonMaterial(colour, { emissive: colour, emissiveIntensity: 0 })));
-  addSmoothOutline(mesh, SHELF_BOOK_OUTLINE);
+  addOutline(mesh, SHELF_BOOK_OUTLINE);
   return mesh;
 }
 

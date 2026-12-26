@@ -1,7 +1,7 @@
 import { Group, Mesh } from 'three';
 import { CRUISER_CAR_GLB_BASE64 } from '../assets/cruiserCarGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart';
 
@@ -65,7 +65,7 @@ export function createCruiserCar(paint: CruiserCarPaint = {}): Group {
     if (name === 'tub') solid(mesh);
     else mesh.receiveShadow = true;
     const outline = OUTLINES[name];
-    if (outline !== undefined) addSmoothOutline(mesh, outline);
+    if (outline !== undefined) addOutline(mesh, outline);
     root.add(mesh);
   }
   return root;

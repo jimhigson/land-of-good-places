@@ -1,5 +1,4 @@
 import {
-  BackSide,
   type Bone,
   BufferAttribute,
   type BufferGeometry,
@@ -19,7 +18,8 @@ import {
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
-import { inkTint, outlineGeometry, toonRamp } from '../../art/style/materials';
+import { InkMaterial } from '../../art/style/inkLine';
+import { inkTint, outlineGeometryInPlace, toonRamp } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
@@ -241,9 +241,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       // The film is see-through, and the eyes and mouth are drawn on her face.
       if (mesh.material === film || mesh.material === eyesMaterial || mesh.material === mouthMaterial) continue;
       const thickness = mesh instanceof SkinnedMesh ? INK_BODY : INK_PART;
-      const hull = outlineGeometry(mesh.geometry, thickness);
+      const hull = outlineGeometryInPlace(mesh.geometry, thickness);
       geometries.push(hull);
-      const ink = own(new MeshBasicMaterial({ color: inkTint(LOOK.bodyShade), side: BackSide }));
+      const ink = own(new InkMaterial(inkTint(LOOK.bodyShade)));
       let line: Mesh;
       if (mesh instanceof SkinnedMesh) {
         const skinnedLine = new SkinnedMesh(hull, ink);

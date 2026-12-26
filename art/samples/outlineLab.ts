@@ -4,8 +4,9 @@ import {
   VSMShadowMap, WebGLRenderTarget, WebGLRenderer, type Material,
 } from 'three';
 import { PALETTE } from '../../src/art/style/bridge';
-import { addOutlineOf, addSmoothOutline, inkTint, isOutlineMesh } from '../../src/art/style/materials';
-import { InkMaterial, inkScale, inkShape, joinLines } from '../../src/art/style/inkLine';
+import { isOutlineMesh } from '../../src/art/style/materials';
+import { inkModel } from '../../src/art/style/inkJoins';
+import { inkScale } from '../../src/art/style/inkLine';
 import { createKid } from '../../src/art/models/kid';
 import { createPet } from '../../src/art/models/pets';
 import { createHat } from '../../src/art/models/hats';
@@ -61,13 +62,13 @@ void createKeychain; void createSnakeBalloon; void modelReady; void STALLS;
 
 const q = new URLSearchParams(location.search);
 const names = (q.get('items') ?? Object.keys(ITEMS).join(',')).split(',');
-const techs = (q.get('techs') ?? 'now,weld,screen,crease,full,join,post').split(',');
+const techs = (q.get('techs') ?? 'now,join').split(',');
 const SIZE = Number(q.get('size') ?? 460);
 const far = Number(q.get('far') ?? 0); // px tall at play distance; 0 = close-up
 const yaw = (Number(q.get('yaw') ?? 32) * Math.PI) / 180;
 const pitch = (Number(q.get('pitch') ?? 24) * Math.PI) / 180;
 
-inkScale.value = far ? 1748 / SIZE : Number(q.get('ink') ?? 2);
+inkScale.value = far ? 1748 / SIZE : Number(q.get('ink') ?? 1);
 const canvas = document.createElement('canvas');
 const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.outputColorSpace = SRGBColorSpace;
@@ -89,59 +90,20 @@ function lit(): Scene {
   return scene;
 }
 
-/** Thickness an existing hull was built with: its first vertex off its part's. */
-function widthOf(part: Mesh, hull: Mesh): number {
-  const a = new Vector3().fromBufferAttribute(any(part.geometry.attributes.position), 0);
-  const b = new Vector3().fromBufferAttribute(any(hull.geometry.attributes.position), 0);
-  const d = a.distanceTo(b);
-  return d > 0 && d < 0.08 ? d : 0.016;
-}
-
 const stats: Record<string, unknown> = {};
 function restyle(root: Object3D, tech: string): void {
-  const pairs: [Mesh, Mesh][] = [];
-  let parts = 0;
+  let [parts, outlined, points] = [0, 0, 0];
+  const t0 = performance.now();
+  if (tech === 'join') inkModel(root);
+  const ms = performance.now() - t0;
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
-    if (isOutlineMesh(o)) { if (o.parent instanceof Mesh) pairs.push([o.parent, o]); }
-    else if (![o.material].flat().some((m: Material) => m.transparent)) parts += 1;
+    if (!isOutlineMesh(o)) parts += 1;
+    else { outlined += 1; points += o.geometry.getAttribute('position').count; if (tech === 'post' || tech === 'none') o.visible = false; }
   });
-  if (tech === 'full' || tech === 'join') {
-    root.updateMatrixWorld(true);
-    const all: Mesh[] = [];
-    let widest = 0.012;
-    for (const [part, hull] of pairs) { widest = Math.max(widest, widthOf(part, hull)); hull.visible = false; }
-    root.traverse((o) => { if (o instanceof Mesh && o.visible && !isOutlineMesh(o) && ![o.material].flat().some((m: Material) => m.transparent || m.type !== 'MeshToonMaterial')) all.push(o); });
-    const t0 = performance.now();
-    let segments = 0;
-    all.forEach((part, i) => {
-      const joins = tech === 'join' ? all.slice(i + 1).flatMap((other) => joinLines(part, other, part)) : [];
-      segments += joins.length;
-      const own = pairs.find(([p]) => p === part);
-      const scale = Math.cbrt(Math.abs(part.matrixWorld.determinant()));
-      const shape = inkShape(part.geometry, own ? widthOf(...own) : widest / scale, { creases: true, joins });
-      if (!shape) return;
-      const colour = own ? any(own[1].material).color.getHex() : inkTint(any([part.material].flat()[0]).color.getHex());
-      const mesh = new Mesh(shape, new InkMaterial(colour));
-      part.add(mesh);
-    });
-    stats[`${root.name}:${tech}`] = { parts, outlined: all.length, segments, ms: performance.now() - t0 };
-    return;
-  }
-  for (const [part, hull] of pairs) {
-    if (tech === 'now') continue;
-    if (tech === 'post' || tech === 'none') { hull.visible = false; continue; }
-    const colour = any(hull.material).color.getHex();
-    const width = widthOf(part, hull);
-    if (tech === 'weld') { const s = addSmoothOutline(part, width, colour); s.visible = true; hull.visible = false; continue; }
-    const shape = inkShape(hull.geometry.index?.count === part.geometry.index?.count ? part.geometry : part.geometry, width, { creases: tech !== 'screen' });
-    if (!shape) continue;
-    hull.geometry = shape;
-    hull.material = new InkMaterial(colour);
-  }
-  stats[`${root.name}:${tech}`] = { parts, outlined: pairs.length };
+  stats[`${root.name}:${tech}`] = { parts, outlined, points, ms };
 }
-void addOutlineOf;
+
 
 const target = new WebGLRenderTarget(SIZE, SIZE, { minFilter: NearestFilter, magFilter: NearestFilter });
 target.depthTexture = new DepthTexture(SIZE, SIZE);
@@ -209,9 +171,7 @@ function cell(name: string, tech: string): void {
   if (tech === 'post') post(scene, camera, root);
 }
 
-const LABELS: Record<string, string> = {
-  now: 'Now', weld: 'A: joined-up shell', screen: 'B: A + steady width on screen', crease: 'C: B + sharp inside edges', full: 'D: C on every part', join: 'E: D + where parts meet', post: 'F: whole-screen pass',
-};
+const LABELS: Record<string, string> = { none: 'No ink', now: 'As built', join: 'inkModel', post: 'Whole-screen pass' };
 function main(): void {
   loadHotelInsideKit();
   const crop = far ? Math.round(far * 0.62) : SIZE;

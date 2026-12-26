@@ -1,7 +1,8 @@
-import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
+import { InkMaterial } from '../art/style/inkLine';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
@@ -263,7 +264,7 @@ export class LampPosts implements GameSystem {
       return tiles;
     };
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
-    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
+    const outlines = tiled('lamp-outline', outline, new InkMaterial(0xffffff, { vertexColors: true }), false);
     for (const tile of outlines.tiles) tile.renderOrder = -1;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its

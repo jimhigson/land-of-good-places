@@ -147,7 +147,7 @@ export interface HighlightShell {
  * One direction per *point* rather than per face, for a model whose hard edges
  * keep a normal for each side (`mesh.userData.smoothShell`): pushed along its
  * own normals such a shell comes apart at every edge, as `addOutline`'s does
- * (`addSmoothOutline`).
+ * (`addOutline`).
  */
 function smoothNormals(geometry: BufferGeometry): BufferAttribute {
   const position = geometry.getAttribute('position');

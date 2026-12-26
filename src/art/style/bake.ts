@@ -1,6 +1,7 @@
 import { BackSide, Color, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, type BufferGeometry, type Material, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
+import { InkMaterial, placeInk } from './inkLine';
 import { toonMaterial } from './materials';
 
 /**
@@ -18,8 +19,8 @@ export interface BakedModel {
 }
 
 function coloured(geometry: BufferGeometry, transform: Matrix4, colour: Color): BufferGeometry {
-  const flat = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(transform);
-  for (const name of Object.keys(flat.attributes)) if (name !== 'position' && name !== 'normal') flat.deleteAttribute(name);
+  const flat = placeInk(geometry.index ? geometry.toNonIndexed() : geometry.clone(), transform);
+  for (const name of Object.keys(flat.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'ink') flat.deleteAttribute(name);
   const count = flat.getAttribute('position').count;
   const colours = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
@@ -81,7 +82,7 @@ export function bakedBodyMaterial(): MeshToonMaterial {
   return material;
 }
 
-export function bakedOutlineMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide });
+export function bakedOutlineMaterial(): InkMaterial {
+  return new InkMaterial(0xffffff, { vertexColors: true });
 }
 

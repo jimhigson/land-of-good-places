@@ -2,7 +2,7 @@ import { Group, Mesh, type MeshToonMaterial } from 'three';
 import type * as PicnicAreaGlbModule from '../assets/picnicAreaGlb';
 import { chunkPart } from '../../world/lazyChunks';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PICNIC_AREA_STYLES } from './picnicAreaStyles';
 
 /**
@@ -63,7 +63,7 @@ export function createPicnicPiece(piece: PicnicPiece): Group {
     mesh.position.copy(part.position);
     mesh.quaternion.copy(part.quaternion);
     mesh.scale.copy(part.scale);
-    if (style.outline !== undefined) addSmoothOutline(mesh, style.outline);
+    if (style.outline !== undefined) addOutline(mesh, style.outline);
     root.add(mesh);
   }
   return root;

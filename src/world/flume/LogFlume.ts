@@ -1,7 +1,7 @@
 import { Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { FrameContext } from '../../core/types';
 import { PALETTE } from '../../core/palette';
-import { addSmoothOutline, inkTint, solid } from '../../art/style/materials';
+import { addOutline, inkTint, solid } from '../../art/style/materials';
 import type { Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { RidePlace } from '../thrillRide/frame';
@@ -63,7 +63,7 @@ function createLog(index: number): Mesh {
   if (index === DUCKS_LOG) pieces.push(flumePiece('duck').translate(0, FLUME_FEET + 0.34, -0.1));
   const log = solid(new Mesh(joined(pieces, 'log'), paintedMaterial()));
   log.name = `logFlume:log-${index}`;
-  addSmoothOutline(log, 0.018, inkTint(PALETTE.bark));
+  addOutline(log, 0.018, inkTint(PALETTE.bark));
   return log;
 }
 
@@ -193,7 +193,7 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
     stand.rotation.y = beaverYaw;
     stand.add(beaver);
     const animal = solid(new Mesh(flumePiece('beaver'), paintedMaterial()));
-    addSmoothOutline(animal, 0.012, inkTint(PALETTE.barkDark));
+    addOutline(animal, 0.012, inkTint(PALETTE.barkDark));
     // Its teeth on the post, which stands where it is put.
     animal.position.z = -0.62;
     beaver.add(animal);

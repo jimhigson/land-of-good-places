@@ -41,12 +41,13 @@
  * width, asked of the kit — and the post's outer face meets the wall's end
  * face back to back (opposite normals never fight).
  */
-import { BackSide, BufferAttribute, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type BufferGeometry, type Material } from 'three';
+import { BufferAttribute, Color, Group, Matrix4, Mesh, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { InkMaterial, placeInk } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
 
@@ -260,7 +261,7 @@ function coloured(geometry: BufferGeometry, hex: number): BufferGeometry {
 /** Only the attributes every part shares, so the merge never refuses a part. */
 function trimmed(geometry: BufferGeometry): BufferGeometry {
   for (const name of Object.keys(geometry.attributes)) {
-    if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
+    if (name !== 'position' && name !== 'normal' && name !== 'ink') geometry.deleteAttribute(name);
   }
   return geometry.index ? geometry.toNonIndexed() : geometry;
 }
@@ -287,7 +288,7 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
     start += count;
     bodies.push(body);
     if (style.outline !== undefined) {
-      hulls.push(coloured(trimmed(outlineGeometry(part.geometry, style.outline)).applyMatrix4(matrix), inkTint(style.colour)));
+      hulls.push(coloured(placeInk(trimmed(outlineGeometry(part.geometry, style.outline)), matrix), inkTint(style.colour)));
     }
   }
   const merged = mergeGeometries(bodies, false);
@@ -306,7 +307,7 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
     const hull = mergeGeometries(hulls, false);
     for (const g of hulls) g.dispose();
     if (hull) {
-      if (!outlineMaterial) outlineMaterial = markShared(new MeshBasicMaterial({ vertexColors: true, side: BackSide }));
+      if (!outlineMaterial) outlineMaterial = markShared(new InkMaterial(0xffffff, { vertexColors: true }));
       outline = new Mesh(hull, outlineMaterial);
       outline.name = `doorframe-${name}-outline`;
       outline.castShadow = false;

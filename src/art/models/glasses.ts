@@ -1,5 +1,4 @@
 import {
-  BackSide,
   CanvasTexture,
   Color,
   DoubleSide,
@@ -14,6 +13,7 @@ import type * as GlassesGlbModule from '../assets/glassesGlb';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { expandQuantizedPart, glbCanvasTexture, readGlbParts, z85ToArrayBuffer, type GlbPart } from '../style/glb';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
@@ -236,7 +236,7 @@ const inks = new Map<number, MeshBasicMaterial>();
 function inkMaterial(colour: number): MeshBasicMaterial {
   let material = inks.get(colour);
   if (!material) {
-    material = markShared(new MeshBasicMaterial({ color: inkTint(colour), side: BackSide }));
+    material = markShared(new InkMaterial(inkTint(colour)));
     inks.set(colour, material);
   }
   return material;

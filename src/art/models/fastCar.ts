@@ -4,7 +4,7 @@ import { PALETTE } from '../../core/palette';
 import { FAST_CARS, type FastCarPart } from '../../world/fastCoaster/dimensions';
 import { FAST_CAR_GLB_BASE64 } from '../assets/fastCarGlb';
 import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
-import { addSmoothOutline, inkTint, solid, toonMaterial } from '../style/materials';
+import { addOutline, inkTint, solid, toonMaterial } from '../style/materials';
 
 /**
  * **The fast rollercoaster's streamlined train**, modelled in Sculta
@@ -53,7 +53,7 @@ export function createFastTrain(): Mesh[] {
   return Array.from({ length: FAST_CARS }, (_, i) => {
     const names = [...EVERY_CAR, ...(i === 0 ? FIRST_CAR : []), ...(i === FAST_CARS - 1 ? LAST_CAR : [])];
     const car = solid(new Mesh(mergeGeometries(names.map(painted)), material));
-    addSmoothOutline(car, 0.018, inkTint(PALETTE.markerSky));
+    addOutline(car, 0.018, inkTint(PALETTE.markerSky));
     return car;
   });
 }

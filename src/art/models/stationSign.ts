@@ -2,7 +2,7 @@ import { BoxGeometry, BufferAttribute, type BufferGeometry, ExtrudeGeometry, Gro
 import { PALETTE } from '../../core/palette';
 import { stationBadgeExtent, stationBadgeTexture, type StationBadgeLayout } from '../../core/textures';
 import type { SolidShape } from '../../physics/solids';
-import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 
 /**
  * **A station's sign: the park railway's own roundel, up on its canopy.**
@@ -194,7 +194,7 @@ export function createStationSign(name: string, accent: number, postSink: number
   const badge = solid(new Mesh(BADGE_GEOMETRY, face));
   badge.name = 'station-sign-badge';
   badge.position.set(0, STATION_SIGN_BADGE_HEIGHT, 0);
-  addSmoothOutline(badge, 0.02);
+  addOutline(badge, 0.02);
   root.add(badge);
 
   const postHeight = postSink + STATION_SIGN_BADGE_HEIGHT - POST_TOP_BELOW_MIDDLE;

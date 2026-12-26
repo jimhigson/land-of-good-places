@@ -5,7 +5,7 @@ import { AXOLOTL_PET_GLB_Z85 } from '../assets/axolotlPetGlb';
 import { applyWalk, type CreatureHandle } from '../style/asset';
 import { FACE_FILL_INSET, type Expression, type FacePaintOptions } from '../style/faces';
 import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
-import { addOutlineOf, disposeTree, inkTint, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutlineInPlace, addOutlineOf, disposeTree, inkTint, markShared, solid, toonMaterial } from '../style/materials';
 import { sharedBakedFace } from '../style/sharedFace';
 import { mirrorX } from './petAsset';
 
@@ -243,6 +243,8 @@ function ownBuffers(mesh: Mesh, bend: Bend, lit: boolean): Bent {
   const ownNormal = normal ? new BufferAttribute(Float32Array.from(normal.array), 3) : null;
   geometry.setAttribute('position', own);
   geometry.setAttribute('normal', ownNormal ?? source.getAttribute('normal'));
+  const ink = source.getAttribute('ink');
+  if (ink) geometry.setAttribute('ink', ink);
   geometry.setIndex(source.getIndex());
   geometry.computeBoundingSphere();
   // Room for the tail to wave in, so it is never culled mid-beat.
@@ -285,7 +287,7 @@ export function createAxolotlFigure(size: (sizer: Group, body: Group) => number)
     mesh.name = `pet.axolotl.${name}`;
     parent.add(mesh);
     if (ink) {
-      const hull = addOutlineOf(mesh, ink.bend.geometry, ink.width);
+      const hull = addOutlineInPlace(mesh, ink.bend.geometry, ink.width);
       const grown = hull.geometry;
       bents.push(ownBuffers(hull, ink.bend, false));
       grown.dispose();

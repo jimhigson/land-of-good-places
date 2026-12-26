@@ -15,8 +15,8 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
+import { InkMaterial, inkGeometry } from './inkLine';
 
 /**
  * The house material system for Land of Good Places.
@@ -283,19 +283,27 @@ export function inkTint(colour: number, amount = 0.62): number {
 }
 
 /**
- * Builds the inverted-hull outline shell for a geometry.
- *
- * Vertices are pushed along their own normals by `thickness` **in local metres**,
- * then drawn back-face-only. Because the push is baked into the geometry rather
- * than done with `mesh.scale`, the line stays an even width on squashed and
- * stretched parts — which matters, since almost every part of every character
- * here is a squashed sphere.
+ * The ink of a geometry, its line `thickness` metres wide: a joined-up shell,
+ * and a ribbon along every sharp edge (`inkLine.ts`, which owns how a line is
+ * made and drawn). Draw it in an {@link InkMaterial}.
  */
 export function outlineGeometry(geometry: BufferGeometry, thickness: number): BufferGeometry {
+  return inkGeometry(geometry, thickness);
+}
+
+/**
+ * A plain shell, **vertex for vertex** the geometry it goes round, for a shape
+ * whose own buffers are rewritten as it moves (a bending pet, a morphed face,
+ * the parachute's canopy). It has no ribbons, and it comes apart where the
+ * geometry's normals are split, so weld those first; anything rigid wants
+ * {@link outlineGeometry}.
+ */
+export function outlineGeometryInPlace(geometry: BufferGeometry, thickness: number): BufferGeometry {
   const clone = ownedClone(geometry);
   const position = clone.getAttribute('position') as BufferAttribute | undefined;
   const normal = clone.getAttribute('normal') as BufferAttribute | undefined;
   if (!position || !normal) return clone;
+  const ink = new Float32Array(position.count * 2);
   for (let i = 0; i < position.count; i += 1) {
     position.setXYZ(
       i,
@@ -303,75 +311,40 @@ export function outlineGeometry(geometry: BufferGeometry, thickness: number): Bu
       position.getY(i) + normal.getY(i) * thickness,
       position.getZ(i) + normal.getZ(i) * thickness,
     );
+    ink[i * 2] = thickness;
+    ink[i * 2 + 1] = 1;
   }
   position.needsUpdate = true;
+  clone.setAttribute('ink', new BufferAttribute(ink, 2));
   clone.computeBoundingSphere();
   return clone;
 }
 
-/**
- * Gives a mesh a hand-painted outline and returns the outline mesh.
- *
- * Only apply this to parts that define the **silhouette** — head, body, ears,
- * limbs, big props. Outlining every little sphere fills the character with
- * internal lines and it stops reading as one creature.
- */
+/** Gives a mesh its ink line, and returns the mesh that draws it, a child of `mesh`. */
 export function addOutline(mesh: Mesh, thickness = 0.016, colour?: number): Mesh {
-  return addOutlineFromGeometry(mesh, mesh.geometry, thickness, colour);
+  return hangOutline(mesh, outlineGeometry(mesh.geometry, thickness), colour);
 }
 
 /**
- * {@link addOutline} for a mesh whose geometry has **hard edges or an apex** —
- * a cone, an extrusion, anything with duplicated vertices carrying per-face
- * normals.
- *
- * The plain inverted hull pushes every vertex along its *own* normal, so a
- * cone's apex — one point stored as a ring of duplicates, each with a
- * different normal — is blown apart into a fan of dark flaps with gaps
- * between them. Invisible at a few centimetres; at the keychains' 2.5x worn
- * scale it read as a broken outline hanging off the strawberry's tip (Jim's
- * screenshot, 23 August 2026). Welding the duplicates and re-deriving
- * smooth (averaged) normals first gives the push one direction per *point*,
- * so the hull stays closed and hugs the silhouette. Only the outline copy is
- * welded — the visible mesh keeps its own crisp shading normals.
- */
-export function addSmoothOutline(mesh: Mesh, thickness = 0.016, colour?: number): Mesh {
-  const source = ownedClone(mesh.geometry);
-  // `mergeVertices` only welds bit-identical vertices, and the duplicates at
-  // a hard edge differ in exactly the attribute being fixed — the normal. An
-  // outline never reads normals-as-shading or UVs, so drop both and weld on
-  // position alone.
-  source.deleteAttribute('normal');
-  source.deleteAttribute('uv');
-  const welded = mergeVertices(source);
-  welded.computeVertexNormals();
-  return addOutlineFromGeometry(mesh, welded, thickness, colour);
-}
-
-/**
- * {@link addOutline} with the hull taken from **another geometry** than the
+ * {@link addOutline} with the line taken from **another geometry** than the
  * mesh draws — for a surface cut into several meshes edge to edge (a pet's fur
- * and its belly, `pets.ts`), whose outline must be the hull of the *whole*
- * surface. Outlining one piece alone leaves the cut's edge of its hull
+ * and its belly, `pets.ts`), whose outline must be the shell of the *whole*
+ * surface. Outlining one piece alone leaves the cut's edge of its shell
  * standing proud of the other piece, drawn as a ragged ink line across her.
  */
 export function addOutlineOf(mesh: Mesh, geometry: BufferGeometry, thickness = 0.016, colour?: number): Mesh {
-  return addOutlineFromGeometry(mesh, geometry, thickness, colour);
+  return hangOutline(mesh, outlineGeometry(geometry, thickness), colour);
 }
 
-/** The shared tail of {@link addOutline}/{@link addSmoothOutline}. */
-function addOutlineFromGeometry(
-  mesh: Mesh,
-  geometry: BufferGeometry,
-  thickness: number,
-  colour?: number,
-): Mesh {
+/** {@link addOutlineOf}, vertex for vertex ({@link outlineGeometryInPlace}). */
+export function addOutlineInPlace(mesh: Mesh, geometry: BufferGeometry, thickness = 0.016, colour?: number): Mesh {
+  return hangOutline(mesh, outlineGeometryInPlace(geometry, thickness), colour);
+}
+
+/** Hangs ink on the mesh it is the line of, in that mesh's own colour darkened, or in `colour`. */
+export function hangOutline(mesh: Mesh, ink: BufferGeometry, colour?: number): Mesh {
   const base = (mesh.material as { color?: Color }).color;
-  const tint = colour ?? inkTint(base ? base.getHex() : ART.ink);
-  const outline = new Mesh(
-    outlineGeometry(geometry, thickness),
-    new MeshBasicMaterial({ color: tint, side: BackSide }),
-  );
+  const outline = new Mesh(ink, new InkMaterial(colour ?? inkTint(base ? base.getHex() : ART.ink)));
   outline.castShadow = false;
   outline.receiveShadow = false;
   outline.renderOrder = -1;

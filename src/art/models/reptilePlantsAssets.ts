@@ -1,7 +1,8 @@
-import { BackSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { REPTILE_PLANTS_GLB_BASE64 } from '../assets/reptilePlantsGlb';
 import type { GlbPart } from '../style/glb';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, markShared, outlineGeometry, toonMaterial } from '../style/materials';
 import {
   REPTILE_BANYAN_HEIGHT,
@@ -155,7 +156,7 @@ export function instancedPlant(name: string, items: readonly PlantInstance[]): I
     const hull = markShared(outlineGeometry(part.geometry, style.outline));
     const outline = new InstancedMesh(
       hull,
-      new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide }),
+      new InkMaterial(inkTint(style.colour)),
       count,
     );
     outline.name = `${name}:outline`;

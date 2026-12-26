@@ -1,7 +1,7 @@
 import { BufferAttribute, type BufferGeometry, Group, Mesh, type MeshToonMaterial, Vector3 } from 'three';
 import { WELCOME_SIGN_GLB_BASE64 } from '../assets/welcomeSignGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { WELCOME_SIGN_WOOD_MARGIN, welcomeSignTexture } from '../../core/textures';
 import type { SolidShape } from '../../physics/solids';
@@ -265,14 +265,14 @@ export function createWelcomeSign(text: string): WelcomeSign {
   face.emissiveMap = faceTexture;
   const board = solid(placed(new Mesh(BOARD_GEOMETRY, face), part(BOARD)));
   board.name = 'welcome-sign-board';
-  addSmoothOutline(board, 0.02);
+  addOutline(board, 0.02);
   root.add(board);
 
   const meshes = new Map<string, Mesh>();
   for (const [name, style] of Object.entries(STYLES)) {
     const mesh = solid(placed(new Mesh(part(name).geometry, toonMaterial(style.colour)), part(name)));
     mesh.name = `welcome-sign-${name}`;
-    if (style.outline !== undefined) addSmoothOutline(mesh, style.outline);
+    if (style.outline !== undefined) addOutline(mesh, style.outline);
     root.add(mesh);
     meshes.set(name, mesh);
   }

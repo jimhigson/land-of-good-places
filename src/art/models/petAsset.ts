@@ -205,7 +205,7 @@ const hulls = new Map<string, BufferGeometry>();
  * piece's hull stands proud along the cut and is drawn as a ragged line
  * across her. And a thin part with a hard rim (an ear) needs welded normals,
  * or its hull, pushed out along split ones, pokes through its own front as
- * hairlines. Welding here rather than per pet (`addSmoothOutline`) keeps one
+ * hairlines. Welding here rather than per pet (`addOutline`) keeps one
  * copy for the whole park.
  */
 export function petOutlineGeometry(...names: string[]): BufferGeometry {

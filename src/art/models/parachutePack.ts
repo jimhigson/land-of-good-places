@@ -1,7 +1,7 @@
 import { Group, Mesh, Object3D } from 'three';
 import { PARACHUTE_PACK_GLB_BASE64 } from '../assets/parachutePackGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { addSmoothOutline, disposeTree, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, disposeTree, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { PACK_ANCHOR, PACK_PARTS, PACK_STRINGS_AT } from './parachutePackDimensions';
 
@@ -58,10 +58,10 @@ export function createParachutePack(scale = 1, colour: number = COLOURS.pack): P
     mesh.scale.copy(part.scale);
     if (name === 'pack') {
       solid(mesh);
-      addSmoothOutline(mesh, 0.018);
+      addOutline(mesh, 0.018);
     } else {
       mesh.receiveShadow = true;
-      if (name === 'flap') addSmoothOutline(mesh, 0.014);
+      if (name === 'flap') addOutline(mesh, 0.014);
     }
     if (name === 'risers') risers.push(mesh);
     fit.add(mesh);

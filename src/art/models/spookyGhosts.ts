@@ -1,16 +1,15 @@
 import {
-  BackSide,
   Box3,
   DynamicDrawUsage,
   Euler,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   Quaternion,
   Sphere,
   Vector3,
   type BufferGeometry,
 } from 'three';
+import { InkMaterial } from '../style/inkLine';
 import { inkTint, outlineGeometry, toonMaterial } from '../style/materials';
 
 /**
@@ -162,7 +161,7 @@ export function createSpookyGhosts(bodyGeometry: BufferGeometry, faceGeometry: B
   faceMesh.name = 'spooky-ghosts-face';
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = true;
-  const outlineMesh = new InstancedMesh(outline, new MeshBasicMaterial({ color: inkTint(look.bodyColour), side: BackSide }), count);
+  const outlineMesh = new InstancedMesh(outline, new InkMaterial(inkTint(look.bodyColour)), count);
   outlineMesh.name = 'spooky-ghosts-outline';
   outlineMesh.castShadow = false;
   outlineMesh.receiveShadow = false;

@@ -1,228 +1,341 @@
-import { BackSide, Box3, BufferAttribute, BufferGeometry, Color, Matrix4, type Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BackSide, BufferAttribute, BufferGeometry, Matrix3, MeshBasicMaterial, Vector3, type ColorRepresentation, type Matrix4 } from 'three';
 
-/** EXPERIMENT. See HANDOFF-outlines.md. */
+/**
+ * **The ink line**: the one owner of how a model is outlined (ART_DIRECTION.md §2).
+ *
+ * A part's ink is one mesh, drawn once, holding two things:
+ *
+ * - **a shell**: the part's shape with one direction for each *point*, so it
+ *   does not come apart at a hard edge as one pushed along split normals does.
+ *   Drawn back-faced, it shows as the line round the outside;
+ * - **ribbons**: a strip along every sharp edge of the part, and along every
+ *   line where it passes through a neighbour (`inkJoins.ts`). These are the
+ *   lines *inside* the model, which a shell cannot draw.
+ *
+ * The line's width is settled in the shader, between a least and a most size on
+ * the screen, so it neither vanishes far away nor swells close up. Nothing here
+ * needs a second pass or a screen-sized buffer.
+ *
+ * The shell's own points are stored already pushed out by the line, so what
+ * measures a hull on the CPU (`check:coplanar`, `outlineHiddenFaces.ts`) and
+ * what draws it in a plain material still see one; a ribbon is stored flat,
+ * with no area, until the shader opens it.
+ *
+ * The `ink` attribute: `x` is the line's width in the part's own metres; `y` is
+ * how far a shell's point goes for one width (1, or more at a corner), or
+ * {@link RIBBON_LEFT} / {@link RIBBON_RIGHT} for the two sides of a ribbon,
+ * whose `normal` is the way along it.
+ */
+const RIBBON_LEFT = -1;
+const RIBBON_RIGHT = -2;
 
-export function inkShape(source: BufferGeometry, width: number, options: { hull?: boolean; creases?: boolean; joins?: readonly (readonly [Vector3, Vector3])[] } = {}): BufferGeometry | null {
+/** Two sides meeting at more than this turn make a sharp edge: cos 35°. */
+const SHARP = 0.819;
+/** How far a corner may be pushed, in widths: past this it would be a spike. */
+const LONGEST_CORNER = 2;
+/** Points this close are one point, in metres. */
+const WELD = 1e-4;
+
+/** The narrowest and widest a line is drawn, in half-heights of the view. */
+const NARROWEST = 0.0018;
+const WIDEST = 0.0065;
+/** A far-off line is held up to the narrowest, but never past this many times its own width. */
+const MOST_SWELL = 3;
+
+/** Ribbons to add to a part's ink: the two ends of each, in the part's own frame, six numbers a ribbon. */
+export type InkRibbons = readonly number[];
+
+/** The ink of `source`, `width` metres wide. */
+export function inkGeometry(source: BufferGeometry, width: number): BufferGeometry {
   const position = source.getAttribute('position');
   const normal = source.getAttribute('normal');
-  if (!position || !normal) return null;
-  const { pointOf, points, sides } = weld(source);
+  if (!position || !normal) return source.clone();
   const index = source.index;
   const corners = index ? index.count : position.count;
-  const corner = (i: number): number => (index ? index.getX(i) : i);
-  // Every edge, by its two points: the triangles' corners on each side of it.
-  const edges = new Map<number, [number, number, number][]>();
+  const { pointOf, first } = weld(source);
+  const points = first.length;
+
+  // Every way a side faces at each point, as a list a point: `next` chains them.
+  const facing: number[] = [];
+  const next: number[] = [];
+  const head = new Int32Array(points).fill(-1);
+  const addSide = (point: number, x: number, y: number, z: number): void => {
+    const length = Math.hypot(x, y, z);
+    if (length < 1e-9) return;
+    const [nx, ny, nz] = [x / length, y / length, z / length]; // flat-ok: a mesh normal's own components
+    for (let at = head[point]!; at >= 0; at = next[at]!) {
+      if (facing[at * 3]! * nx + facing[at * 3 + 1]! * ny + facing[at * 3 + 2]! * nz > 0.999) return;
+    }
+    facing.push(nx, ny, nz);
+    next.push(head[point]!);
+    head[point] = next.length - 1;
+  };
+  for (let i = 0; i < position.count; i += 1) addSide(pointOf[i]!, normal.getX(i), normal.getY(i), normal.getZ(i));
+
+  // Every edge, by its two points: sharp if the sides on it face apart, a rim if it has only one.
+  const met = new Map<number, number>();
+  const ribbons: number[] = [];
+  const at = (i: number): number => (index ? index.getX(i) : i);
+  const apart = (a: number, b: number): boolean =>
+    normal.getX(a) * normal.getX(b) + normal.getY(a) * normal.getY(b) + normal.getZ(a) * normal.getZ(b) < SHARP;
+  const shell: number[] = [];
   for (let t = 0; t + 2 < corners; t += 3) {
-    const tri = [corner(t), corner(t + 1), corner(t + 2)] as const;
+    shell.push(pointOf[at(t)]!, pointOf[at(t + 1)]!, pointOf[at(t + 2)]!);
     for (let k = 0; k < 3; k += 1) {
-      const [a, b, c] = [tri[k]!, tri[(k + 1) % 3]!, tri[(k + 2) % 3]!];
+      const [a, b] = [at(t + k), at(t + ((k + 1) % 3))];
       const [p, q] = [pointOf[a]!, pointOf[b]!];
       if (p === q) continue;
-      const key = Math.min(p, q) * points.length + Math.max(p, q);
-      const at = edges.get(key);
-      if (at) at.push([a, b, c]);
-      else edges.set(key, [[a, b, c]]);
-    }
-  }
-  const n = (i: number, into: Vector3): Vector3 => into.fromBufferAttribute(normal, i).normalize();
-  const [u, v, w] = [new Vector3(), new Vector3(), new Vector3()];
-  const lines: [number, number][] = [];
-  for (const met of edges.values()) {
-    if (met.length === 1) {
-      const [a, b, c] = met[0]!;
-      u.copy(points[pointOf[a]!]!);
-      v.copy(points[pointOf[b]!]!).sub(u);
-      w.copy(points[pointOf[c]!]!).sub(u);
-      const out = w.addScaledVector(v, -w.dot(v) / Math.max(v.lengthSq(), 1e-12)).negate();
-      if (out.lengthSq() < 1e-14) continue;
-      out.normalize();
-      sides[pointOf[a]!]!.push(out.clone());
-      sides[pointOf[b]!]!.push(out.clone());
-      continue;
-    }
-    const [one, two] = met as [[number, number, number], [number, number, number]];
-    const p = pointOf[one[0]]!;
-    const twoP = pointOf[two[0]] === p ? two[0] : two[1];
-    const twoQ = pointOf[two[0]] === p ? two[1] : two[0];
-    if (n(one[0], u).dot(n(twoP, v)) < CREASE && n(one[1], u).dot(n(twoQ, v)) < CREASE) lines.push([p, pointOf[one[1]]!]);
-  }
-  const pos: number[] = [];
-  const dir: number[] = [];
-  const ink: number[] = [];
-  const out: number[] = [];
-  if (options.hull !== false) {
-    points.forEach((point, id) => {
-      const reach = reachOf(sides[id]!);
-      const length = reach.length();
-      pos.push(point.x, point.y, point.z);
-      dir.push(reach.x / length, reach.y / length, reach.z / length);
-      ink.push(width * length, 0);
-    });
-    for (let t = 0; t + 2 < corners; t += 3) out.push(pointOf[corner(t)]!, pointOf[corner(t + 1)]!, pointOf[corner(t + 2)]!);
-  }
-  if (options.creases) {
-    const drawn: (readonly [Vector3, Vector3])[] = [...lines.map(([p, q]) => [points[p]!, points[q]!] as const), ...(options.joins ?? [])];
-    for (const [a, b] of drawn) {
-      const at = pos.length / 3;
-      u.copy(b).sub(a).normalize();
-      for (const [point, way, side] of [[a, 1, 1], [a, 1, -1], [b, -1, -1], [b, -1, 1]] as const) {
-        pos.push(point.x, point.y, point.z);
-        dir.push(u.x * way, u.y * way, u.z * way);
-        ink.push(width, side);
+      const key = Math.min(p, q) * points + Math.max(p, q);
+      const other = met.get(key);
+      if (other === undefined) {
+        met.set(key, t * 3 + k);
+        continue;
       }
-      out.push(at, at + 2, at + 1, at + 2, at + 3, at + 1);
+      if (other < 0) continue;
+      met.set(key, -1);
+      const [ot, ok] = [Math.floor(other / 9) * 3, other % 3];
+      const [c, d] = [at(ot + ok), at(ot + ((ok + 1) % 3))];
+      const [atP, atQ] = pointOf[c] === p ? [c, d] : [d, c];
+      if (apart(a, atP) && apart(b, atQ)) {
+        const [i, j] = [first[p]!, first[q]!];
+        ribbons.push(position.getX(i), position.getY(i), position.getZ(i), position.getX(j), position.getY(j), position.getZ(j));
+      }
     }
   }
-  const shape = new BufferGeometry();
-  shape.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  shape.setAttribute('normal', new BufferAttribute(new Float32Array(dir), 3));
-  shape.setAttribute('ink', new BufferAttribute(new Float32Array(ink), 2));
-  shape.setIndex(out);
-  return shape;
-}
-
-const CREASE = Math.cos((35 * Math.PI) / 180);
-const LONGEST_CORNER = 2;
-
-function weld(source: BufferGeometry): { pointOf: Uint32Array; points: Vector3[]; sides: Vector3[][] } {
-  const position = source.getAttribute('position');
-  const normal = source.getAttribute('normal');
-  const ids = new Map<string, number>();
-  const pointOf = new Uint32Array(position.count);
-  const points: Vector3[] = [];
-  const sides: Vector3[][] = [];
-  const side = new Vector3();
-  for (let i = 0; i < position.count; i += 1) {
-    const key = `${Math.round(position.getX(i) * 1e4)},${Math.round(position.getY(i) * 1e4)},${Math.round(position.getZ(i) * 1e4)}`;
-    let id = ids.get(key);
-    if (id === undefined) {
-      id = points.length;
-      ids.set(key, id);
-      points.push(new Vector3().fromBufferAttribute(position, i));
-      sides.push([]);
-    }
-    pointOf[i] = id;
-    side.fromBufferAttribute(normal, i).normalize();
-    if (!sides[id]!.some((one) => one.dot(side) > 0.999)) sides[id]!.push(side.clone());
+  // Where a surface just stops (the bottom of a hat), its rim faces outwards too.
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  for (const only of met.values()) {
+    if (only < 0) continue;
+    const [t, k] = [Math.floor(only / 9) * 3, only % 3];
+    const [i, j] = [at(t + k), at(t + ((k + 1) % 3))];
+    a.fromBufferAttribute(position, i);
+    b.fromBufferAttribute(position, j).sub(a);
+    c.fromBufferAttribute(position, at(t + ((k + 2) % 3))).sub(a);
+    c.addScaledVector(b, -c.dot(b) / Math.max(b.lengthSq(), 1e-12));
+    addSide(pointOf[i]!, -c.x, -c.y, -c.z); // flat-ok: away from the triangle, in the mesh's own frame
+    addSide(pointOf[j]!, -c.x, -c.y, -c.z); // flat-ok: as above
   }
-  return { pointOf, points, sides };
+
+  const positions = new Float32Array(points * 3);
+  const normals = new Float32Array(points * 3);
+  const ink = new Float32Array(points * 2);
+  for (let point = 0; point < points; point += 1) {
+    const reach = outward(facing, next, head[point]!, a);
+    const i = first[point]!;
+    positions[point * 3] = position.getX(i) + a.x * reach * width;
+    positions[point * 3 + 1] = position.getY(i) + a.y * reach * width;
+    positions[point * 3 + 2] = position.getZ(i) + a.z * reach * width;
+    a.toArray(normals, point * 3);
+    ink[point * 2] = width;
+    ink[point * 2 + 1] = reach;
+  }
+  return withRibbons({ position: positions, normal: normals, ink, index: shell }, ribbons, width);
 }
 
-function reachOf(at: readonly Vector3[]): Vector3 {
-  const sum = new Vector3();
-  for (const side of at) sum.add(side);
-  if (sum.lengthSq() < 1e-6) sum.copy(at[0]!);
-  sum.normalize();
+/** `geometry`'s ink with a ribbon more for each line in `joins`, as a new geometry. */
+export function inkWithRibbons(geometry: BufferGeometry, joins: InkRibbons, width: number): BufferGeometry {
+  const array = (name: string): ArrayLike<number> => geometry.getAttribute(name).array;
+  return withRibbons({ position: array('position'), normal: array('normal'), ink: array('ink'), index: geometry.index!.array }, joins, width);
+}
+
+function withRibbons(
+  has: { readonly position: ArrayLike<number>; readonly normal: ArrayLike<number>; readonly ink: ArrayLike<number>; readonly index: ArrayLike<number> },
+  ribbons: InkRibbons,
+  width: number,
+): BufferGeometry {
+  const strips = ribbons.length / 6;
+  const points = has.position.length / 3;
+  const count = points + strips * 4;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const ink = new Float32Array(count * 2);
+  const triangles = new (count > 65535 ? Uint32Array : Uint16Array)(has.index.length + strips * 6);
+  positions.set(has.position);
+  normals.set(has.normal);
+  ink.set(has.ink);
+  triangles.set(has.index);
+  const way = new Vector3();
+  for (let strip = 0; strip < strips; strip += 1) {
+    const o = strip * 6;
+    way.set(ribbons[o + 3]! - ribbons[o]!, ribbons[o + 4]! - ribbons[o + 1]!, ribbons[o + 5]! - ribbons[o + 2]!).normalize();
+    const v = points + strip * 4;
+    for (let k = 0; k < 4; k += 1) {
+      const far = k > 1;
+      for (let axis = 0; axis < 3; axis += 1) positions[(v + k) * 3 + axis] = ribbons[o + axis + (far ? 3 : 0)]!;
+      // Each end's own way is towards the other, so left at one end is right at the other.
+      way.toArray(normals, (v + k) * 3);
+      if (far) for (let axis = 0; axis < 3; axis += 1) normals[(v + k) * 3 + axis]! *= -1;
+      ink[(v + k) * 2] = width;
+      ink[(v + k) * 2 + 1] = k === 0 || k === 3 ? RIBBON_LEFT : RIBBON_RIGHT;
+    }
+    triangles.set([v, v + 2, v + 1, v + 2, v + 3, v + 1], has.index.length + strip * 6);
+  }
+  const made = new BufferGeometry();
+  made.setAttribute('position', new BufferAttribute(positions, 3));
+  made.setAttribute('normal', new BufferAttribute(normals, 3));
+  made.setAttribute('ink', new BufferAttribute(ink, 2));
+  made.setIndex(new BufferAttribute(triangles, 1));
+  made.computeBoundingSphere();
+  return made;
+}
+
+/** Which way a point goes, into `out`, for the sides in its list to clear by one width; returns how many widths. */
+function outward(facing: readonly number[], next: readonly number[], head: number, out: Vector3): number {
+  out.set(0, 0, 0);
+  for (let at = head; at >= 0; at = next[at]!) {
+    out.x += facing[at * 3]!;
+    out.y += facing[at * 3 + 1]!; // flat-ok: a mesh normal's own component
+    out.z += facing[at * 3 + 2]!;
+  }
+  if (out.lengthSq() < 1e-6) {
+    if (head < 0) return 1;
+    out.fromArray(facing, head * 3);
+  }
+  out.normalize();
   let least = 1;
-  for (const side of at) least = Math.min(least, side.dot(sum));
-  if (least > 0.95) return sum;
-  return sum.multiplyScalar(Math.min(LONGEST_CORNER, 1 / Math.max(least, 1e-3)));
+  for (let at = head; at >= 0; at = next[at]!) {
+    least = Math.min(least, facing[at * 3]! * out.x + facing[at * 3 + 1]! * out.y + facing[at * 3 + 2]! * out.z);
+  }
+  return least > 0.95 ? 1 : Math.min(LONGEST_CORNER, 1 / Math.max(least, 1e-3));
 }
 
-/** Lab only: the line's size against a view that is not the whole screen. */
+/** Which point each vertex is at, and the first vertex at each. */
+function weld(source: BufferGeometry): { pointOf: Uint32Array; first: number[] } {
+  const position = source.getAttribute('position');
+  let size = 16;
+  while (size < position.count * 2) size *= 2;
+  const table = new Int32Array(size).fill(-1);
+  const cells = new Int32Array(position.count * 3);
+  const pointOf = new Uint32Array(position.count);
+  const first: number[] = [];
+  for (let i = 0; i < position.count; i += 1) {
+    const x = Math.round(position.getX(i) / WELD);
+    const y = Math.round(position.getY(i) / WELD);
+    const z = Math.round(position.getZ(i) / WELD);
+    let slot = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & (size - 1);
+    for (;;) {
+      const point = table[slot]!;
+      if (point < 0) {
+        table[slot] = first.length;
+        cells.set([x, y, z], first.length * 3);
+        pointOf[i] = first.length;
+        first.push(i);
+        break;
+      }
+      if (cells[point * 3] === x && cells[point * 3 + 1] === y && cells[point * 3 + 2] === z) {
+        pointOf[i] = point;
+        break;
+      }
+      slot = (slot + 1) & (size - 1);
+    }
+  }
+  return { pointOf, first };
+}
+
+const _point = new Vector3();
+const _way = new Vector3();
+const _turn = new Matrix3();
+
+/**
+ * Carries ink through `matrix`, in place, and returns it. `applyMatrix4` alone
+ * would leave the line's width in the old metres and squash the shell's push
+ * along with the shape.
+ */
+export function placeInk(geometry: BufferGeometry, matrix: Matrix4): BufferGeometry {
+  const ink = geometry.getAttribute('ink') as BufferAttribute | undefined;
+  if (!ink) return geometry.applyMatrix4(matrix);
+  const position = geometry.getAttribute('position') as BufferAttribute;
+  const normal = geometry.getAttribute('normal') as BufferAttribute;
+  const volume = matrix.determinant();
+  const scale = Math.cbrt(Math.abs(volume));
+  _turn.getNormalMatrix(matrix);
+  for (let i = 0; i < position.count; i += 1) {
+    const width = ink.getX(i);
+    const reach = ink.getY(i);
+    _point.fromBufferAttribute(position, i);
+    _way.fromBufferAttribute(normal, i);
+    if (reach > 0) {
+      _point.addScaledVector(_way, -width * reach).applyMatrix4(matrix);
+      _way.applyMatrix3(_turn).normalize();
+      _point.addScaledVector(_way, width * scale * reach);
+    } else {
+      _point.applyMatrix4(matrix);
+      _way.transformDirection(matrix);
+      // A caller that turns a mirrored shape's triangles back the right way round turns the ribbons' too.
+      if (volume < 0) ink.setY(i, reach === RIBBON_LEFT ? RIBBON_RIGHT : RIBBON_LEFT);
+    }
+    position.setXYZ(i, _point.x, _point.y, _point.z);
+    normal.setXYZ(i, _way.x, _way.y, _way.z);
+    ink.setX(i, width * scale);
+  }
+  position.needsUpdate = normal.needsUpdate = ink.needsUpdate = true;
+  geometry.boundingBox = null;
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** The line's size, for a view that is not the whole screen (the sample pages). */
 export const inkScale = { value: 1 };
 
-/** Where two drawn shapes pass through each other, as segments in `into`'s frame. */
-export function joinLines(a: Mesh, b: Mesh, into: Mesh): [Vector3, Vector3][] {
-  const toInto = new Matrix4().copy(into.matrixWorld).invert();
-  const [ta, tb] = [trianglesOf(a, toInto), trianglesOf(b, toInto)];
-  const [ba, bb] = [new Box3(), new Box3()];
-  ta.forEach((t) => t.forEach((p) => ba.expandByPoint(p)));
-  tb.forEach((t) => t.forEach((p) => bb.expandByPoint(p)));
-  const both = ba.clone().intersect(bb);
-  if (both.isEmpty()) return [];
-  const box = new Box3();
-  const near = (t: Triangle3): boolean => both.intersectsBox(box.setFromPoints(t as unknown as Vector3[]));
-  const [na, nb] = [ta.filter(near), tb.filter(near)];
-  const boxes = nb.map((t) => new Box3().setFromPoints(t as unknown as Vector3[]));
-  const found: [Vector3, Vector3][] = [];
-  const one = new Box3();
-  for (const t of na) {
-    one.setFromPoints(t as unknown as Vector3[]);
-    const facing = facingOf(t);
-    nb.forEach((s, i) => {
-      if (!one.intersectsBox(boxes[i]!)) return;
-      if (Math.abs(facing.dot(facingOf(s))) > 0.93) return;
-      const hits: Vector3[] = [];
-      for (const [x, y] of [[t, s], [s, t]] as const) for (let k = 0; k < 3; k += 1) {
-        const hit = crossing(x[k]!, x[(k + 1) % 3]!, y);
-        if (hit) hits.push(hit);
-      }
-      if (hits.length < 2) return;
-      let [far, p, q] = [0, hits[0]!, hits[1]!];
-      for (const h of hits) for (const g of hits) if (h.distanceTo(g) > far) [far, p, q] = [h.distanceTo(g), h, g];
-      if (far > 1e-5) found.push([p, q]);
-    });
-  }
-  return found;
-}
-const facingOf = (t: Triangle3): Vector3 => new Vector3().subVectors(t[1], t[0]).cross(new Vector3().subVectors(t[2], t[0])).normalize();
-type Triangle3 = readonly [Vector3, Vector3, Vector3];
-function trianglesOf(mesh: Mesh, toInto: Matrix4): Triangle3[] {
-  const m = new Matrix4().multiplyMatrices(toInto, mesh.matrixWorld);
-  const position = mesh.geometry.getAttribute('position');
-  const index = mesh.geometry.index;
-  const at = Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i).applyMatrix4(m));
-  const list: Triangle3[] = [];
-  const count = index ? index.count : position.count;
-  const c = (i: number): Vector3 => at[index ? index.getX(i) : i]!;
-  for (let t = 0; t + 2 < count; t += 3) list.push([c(t), c(t + 1), c(t + 2)]);
-  return list;
-}
-function crossing(p: Vector3, q: Vector3, t: Triangle3): Vector3 | null {
-  const e1 = new Vector3().subVectors(t[1], t[0]);
-  const e2 = new Vector3().subVectors(t[2], t[0]);
-  const d = new Vector3().subVectors(q, p);
-  const h = new Vector3().crossVectors(d, e2);
-  const det = e1.dot(h);
-  if (Math.abs(det) < 1e-14) return null;
-  const s = new Vector3().subVectors(p, t[0]);
-  const u = s.dot(h) / det;
-  if (u < 0 || u > 1) return null;
-  const k = s.cross(e1);
-  const v = d.dot(k) / det;
-  if (v < 0 || u + v > 1) return null;
-  const w = e2.dot(k) / det;
-  return w < 0 || w > 1 ? null : new Vector3().copy(p).addScaledVector(d, w);
-}
-
+/**
+ * What ink is drawn in. A `MeshBasicMaterial` in everything but where its
+ * points go, so fog, instancing, skinning and vertex colours work as they do
+ * there; a geometry with no `ink` is drawn as it is.
+ */
 export class InkMaterial extends MeshBasicMaterial {
-  readonly mode: string;
-  constructor(colour: number | Color, mode = "screen") {
-    super({ color: colour, side: BackSide });
-    this.mode = mode;
+  constructor(colour: ColorRepresentation = 0xffffff, options: { vertexColors?: boolean } = {}) {
+    super({ color: colour, side: BackSide, vertexColors: options.vertexColors ?? false });
   }
+
   override customProgramCacheKey(): string {
-    return `ink-${this.mode}`;
+    return 'ink';
   }
+
   override onBeforeCompile(shader: { vertexShader: string; uniforms: Record<string, unknown> }): void {
     shader.uniforms['inkScale'] = inkScale;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec3 normalInk;\nattribute vec2 ink;\nuniform float inkScale;`.replace('attribute vec3 normalInk;\n', ''))
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        {
-          mat3 inkModel = mat3(modelViewMatrix);
-          float wide = ink.x * pow(abs(determinant(inkModel)), 1.0 / 3.0);
-          float unit = inkScale * gl_Position.w / projectionMatrix[1][1];
-          ${this.mode === 'screen' ? 'wide = clamp(wide, min(3.0 * wide, INK_MIN * unit), INK_MAX * unit);' : ''}
-          if (ink.y == 0.0) {
-            vec3 out3 = normalize(normalMatrix * normal);
-            vec2 out2 = out3.xy / max(length(out3.xy), 1e-4);
-            mvPosition.xy += out2 * wide * smoothstep(0.0, 0.25, length(out3.xy));
+      .replace('#include <common>', '#include <common>\nattribute vec2 ink;\nuniform float inkScale;')
+      // Skinned or instanced, MeshBasicMaterial leaves the normal behind: the line needs it.
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 inkWay = normal;
+        if (ink.y > 0.0) transformed -= normal * ink.x * ink.y;`)
+      .replace('#include <project_vertex>', `
+        mat3 inkTurn = mat3(1.0);
+        #ifdef USE_SKINNING
+          mat4 inkBones = mat4(0.0);
+          inkBones += skinWeight.x * boneMatX;
+          inkBones += skinWeight.y * boneMatY;
+          inkBones += skinWeight.z * boneMatZ;
+          inkBones += skinWeight.w * boneMatW;
+          inkWay = (bindMatrixInverse * inkBones * bindMatrix * vec4(inkWay, 0.0)).xyz;
+        #endif
+        #ifdef USE_INSTANCING
+          inkTurn = mat3(instanceMatrix);
+        #endif
+        #include <project_vertex>
+        if (ink.x > 0.0) {
+          mat3 inkModel = mat3(modelViewMatrix) * inkTurn;
+          float inkVolume = determinant(inkModel);
+          float inkWide = ink.x * pow(abs(inkVolume), 1.0 / 3.0);
+          float inkUnit = inkScale * gl_Position.w / projectionMatrix[1][1];
+          inkWide = clamp(inkWide, min(${MOST_SWELL.toFixed(1)} * inkWide, ${NARROWEST} * inkUnit), ${WIDEST} * inkUnit);
+          if (ink.y > 0.0) {
+            // The normal matrix, up to a scale: the cofactors, signed for a mirrored part.
+            vec3 inkOut = normalize(sign(inkVolume) * (cross(inkModel[1], inkModel[2]) * inkWay.x + cross(inkModel[2], inkModel[0]) * inkWay.y + cross(inkModel[0], inkModel[1]) * inkWay.z));
+            // Across the view only, and never less than one width where the edge leans towards the eye.
+            float inkFlat = length(inkOut.xy);
+            mvPosition.xy += inkOut.xy / max(inkFlat, 1e-4) * inkWide * max(ink.y * inkFlat, 1.0) * smoothstep(0.0, 0.25, inkFlat);
           } else {
-            vec3 along = normalize(inkModel * normal);
-            vec2 seen = along.xy * -mvPosition.z + mvPosition.xy * along.z;
-            seen /= max(length(seen), 1e-6);
-            float half_ = wide * 0.5;
-            mvPosition.xyz *= 1.0 - (wide * 0.6) / max(-mvPosition.z, 1e-3);
-            mvPosition.xy += vec2(-seen.y, seen.x) * ink.y * half_ - seen * half_;
+            vec3 inkAlong = normalize(inkModel * inkWay);
+            vec2 inkSeen = isPerspectiveMatrix(projectionMatrix) ? inkAlong.xy * -mvPosition.z + mvPosition.xy * inkAlong.z : inkAlong.xy;
+            inkSeen /= max(length(inkSeen), 1e-6);
+            float inkSide = (ink.y > -1.5 ? 0.5 : -0.5) * sign(inkVolume);
+            // Towards the eye a little, or the two faces it lies between would each hide half of it.
+            if (isPerspectiveMatrix(projectionMatrix)) mvPosition.xyz *= 1.0 - inkWide / max(-mvPosition.z, inkWide * 2.0);
+            else mvPosition.z += inkWide;
+            mvPosition.xy += (vec2(-inkSeen.y, inkSeen.x) * inkSide - inkSeen * 0.35) * inkWide;
           }
           gl_Position = projectionMatrix * mvPosition;
-        }`,
-      )
-      .replace(/INK_MIN/g, (0.0018).toFixed(5))
-      .replace(/INK_MAX/g, (0.0065).toFixed(5));
+        }`);
   }
 }
