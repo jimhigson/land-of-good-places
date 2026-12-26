@@ -16,5 +16,5 @@ Branch `fix/main-green-2`, PR #1135, on top of #1126. Every red on main's CI has
 | solids-park garden wall, gun rack | #1169, real, small | not changed |
 | pet-slide | #1130, real, small | not changed |
 
-Broken on purpose and seen red: ground-claims, selfie, Keeb-Kerb pet, walking, park-map, dispersal, tap-dash.
+Broken on purpose and seen red: ground-claims (once its hole was mended), hotel, walking, selfie, map-indoors, Keeb-Kerb pet, park-map, dispersal, tap-dash.
 Shards: 24. The cap is in `checks.yml`; the timings behind it are in the comment there.

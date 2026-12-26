@@ -1,4 +1,5 @@
 import {
+  BatchedMesh,
   BackSide,
   DoubleSide,
   FrontSide,
@@ -625,6 +626,17 @@ function depthProxies(scene: Object3D, camera: Camera, vsm: boolean): Object3D[]
     for (const child of object.children) visit(child);
   };
   visit(scene);
+  // **And the shadows drawn joined** (`world/shadowJoin.ts`, #1163): two batched
+  // meshes, one a side, which the culler puts in the scene on its first drawn
+  // frame, after this. Stand-ins of the same kind make the same programs,
+  // whether or not the culler's own chunk has landed yet.
+  for (const side of [FrontSide, DoubleSide] as const) {
+    const joined = new BatchedMesh(1, 1, 1, DEPTH_MATERIAL);
+    joined.customDepthMaterial = DEPTH_MATERIAL;
+    const material = DEPTH_MATERIAL.clone();
+    material.side = side;
+    add(joined, material);
+  }
   return proxies;
 }
 
