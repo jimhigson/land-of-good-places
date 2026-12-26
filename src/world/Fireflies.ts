@@ -4,7 +4,7 @@ import { PALETTE } from '../core/palette';
 import type { TiledInstances } from '../core/tiledInstances';
 import type { FrameContext, GameSystem } from '../core/types';
 import { BulbGlow } from './bulbGlow';
-import { distanceToPath } from './pathGraph';
+import { distanceToPath, pathCentreline } from './pathGraph';
 import type { Scenery } from './Scenery';
 import { upAt } from './terrain';
 
@@ -25,24 +25,26 @@ import { upAt } from './terrain';
 /** Bushes with fireflies, at most, and how many go round each. */
 const KNOTS = 16;
 const PER_KNOT = 5;
-/** Metres between two such bushes, so that they are met one at a time along the paths. */
-const APART = 9;
+/** Metres between two such bushes, so that they are met one at a time. */
+const APART = 12;
 /** How far from the paving a bush may be. */
-const BY_A_PATH = 8;
-/** And how far from a string of lights: gold flies among gold bulbs are lost. */
-const OFF_THE_STRINGS = 5;
-/** The widest clump a knot goes round, in metres from its middle. */
-const WIDEST = 3.4;
+const BY_A_PATH = 6;
+/** The stretch of path a bush is for: how near it she passes when she sees its flies. */
+const SEEN_FROM = 14;
 
 /** Metres clear of the leaves: the least, and how much further some go. */
-const CLEAR = 0.3;
-const FURTHER = 0.45;
+const CLEAR = 0.25;
+const FURTHER = 0.3;
+/** How far up the ball round the bush they go, in radians: over its top half, where a camera looking down never loses one behind it. */
+const RISE = 0.92;
+const RISE_SWING = 0.27;
 /** Metres a second. */
-const SPEED = 0.75;
+const SPEED = 0.6;
 const DIM = 0.5;
-
-/** Warm gold with the odd green one. */
-const FLY_COLOURS = [PALETTE.fairyWarm, PALETTE.fairyWarm, PALETTE.fairyWarm, PALETTE.fairyMint];
+/** Metres above a fly's highest that a bulb must hang: the strings' own flares would hide them. */
+const UNDER_BULBS = 0.8;
+/** Within this of a bulb a knot is mostly green: gold flies among gold bulbs are lost. */
+const BY_THE_STRINGS = 6;
 
 interface Fly {
   /** The middle of its bush. */
@@ -57,6 +59,7 @@ interface Fly {
   readonly turn: number;
   readonly phase: number;
   readonly breath: number;
+  readonly stagger: number;
   readonly colour: Color;
 }
 
@@ -76,8 +79,9 @@ export class Fireflies implements GameSystem {
     this.group.name = 'fireflies';
     const rng = new Rng(0xf1efa1);
 
-    for (const bush of bushesByPaths(scenery, strings)) {
-      const { center: at, radius } = bush;
+    for (const { center: at, radius, byStrings } of bushesByPaths(scenery, strings)) {
+      const breath = rng.range(1.3, 1.9);
+      const greens = byStrings ? 3 : 1;
       const up = upAt(at.x, at.y, at.z);
       const across = new Vector3(1, 0, 0).addScaledVector(up, -up.x).normalize();
       const along = new Vector3().crossVectors(up, across);
@@ -85,10 +89,12 @@ export class Fireflies implements GameSystem {
         const orbit = radius + CLEAR + rng.range(0, FURTHER);
         this.flies.push({
           at, across, along, up, orbit,
-          turn: ((i % 2 === 0 ? 1 : -1) * SPEED * rng.range(0.7, 1.2)) / orbit,
+          turn: ((i % 2 === 0 ? 1 : -1) * SPEED * rng.range(0.7, 1.2)) / (orbit * Math.cos(RISE)),
           phase: ((i + rng.range(0, 0.6)) / PER_KNOT) * TAU,
-          breath: rng.range(1.3, 2.2),
-          colour: new Color(rng.pick(FLY_COLOURS)),
+          // One pace for the whole knot, each a fifth of a breath after the last: they never dim together.
+          breath,
+          stagger: ((i * 2) / PER_KNOT) * TAU,
+          colour: new Color(i < greens ? PALETTE.fairyMint : PALETTE.fairyWarm),
         });
       }
     }
@@ -122,18 +128,16 @@ export class Fireflies implements GameSystem {
     const places = this.places.array;
     const colours = this.colours.array;
     for (let i = 0; i < this.flies.length; i += 1) {
-      const { at, across, along, up, orbit, turn, phase, breath, colour } = this.flies[i]!;
+      const { at, across, along, up, orbit, turn, phase, breath, stagger, colour } = this.flies[i]!;
       const round = phase + turn * elapsed;
-      // Between a little over the bush's middle and nearly its top, on the ball round it:
-      // so never in the leaves, and never near the ground.
-      const rise = 0.62 + 0.4 * Math.sin(elapsed * 0.53 * breath + phase * 3);
+      const rise = RISE + RISE_SWING * Math.sin(elapsed * 0.53 * breath + phase * 3);
       const a = Math.cos(round) * Math.cos(rise) * orbit;
       const b = Math.sin(round) * Math.cos(rise) * orbit;
       const c = Math.sin(rise) * orbit;
       places[i * 16 + 12] = at.x + across.x * a + along.x * b + up.x * c;
       places[i * 16 + 13] = at.y + across.y * a + along.y * b + up.y * c;
       places[i * 16 + 14] = at.z + across.z * a + along.z * b + up.z * c;
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * breath + phase);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * breath + stagger);
       const bright = DIM + (1 - DIM) * pulse * pulse;
       colours[i * 3] = colour.r * bright;
       colours[i * 3 + 1] = colour.g * bright;
@@ -146,39 +150,51 @@ export class Fireflies implements GameSystem {
   }
 }
 
+interface Home {
+  readonly center: Vector3;
+  readonly radius: number;
+  readonly byStrings: boolean;
+}
+
 /**
- * The balls round the bushes nearest the paving, {@link APART} from one another.
- * Bushes that touch are one bush here; and each stands clear of every other
- * thing with leaves, so a fly round one is never in the leaves of another.
+ * The bushes that between them are passed from the most of the paths: each in
+ * turn is the one seen from the longest stretch that none before it is. None
+ * whose flies would go through the leaves of another bush or a tree, or up among
+ * the bulbs of a string.
  */
-function bushesByPaths(scenery: Scenery, strings: readonly TiledInstances[]): Sphere[] {
-  const bushes = scenery.bushes.map((_, i) => scenery.bushBounds(i, new Sphere()));
-  const trees = scenery.foliageOccluders;
+function bushesByPaths(scenery: Scenery, strings: readonly TiledInstances[]): Home[] {
+  const leaves = scenery.bushes.map((_, i) => scenery.bushBounds(i, new Sphere()));
+  const bushes = [...leaves];
+  for (const { footX, footZ, centreY, radius } of scenery.foliageOccluders) leaves.push(new Sphere(new Vector3(footX, centreY, footZ), radius));
   const bulbs = strings.flatMap((string) => Array.from({ length: string.count }, (_, i) => new Vector3().setFromMatrixPosition(string.getMatrixAt(i, new Matrix4()))));
-  const room = CLEAR + FURTHER;
-  const near = scenery.bushes
-    .map(({ x, z }, i) => ({ i, off: distanceToPath(x, z) }))
-    .filter(({ off }) => off < BY_A_PATH)
-    .sort((a, b) => a.off - b.off || a.i - b.i);
-  const chosen: Sphere[] = [];
-  for (const { i } of near) {
-    if (chosen.length === KNOTS) break;
-    const clump = bushes[i]!.clone();
-    for (let grown = true; grown && clump.radius <= WIDEST;) {
-      grown = false;
-      for (const bush of bushes) {
-        // Not one already inside it, and none it would not come near.
-        const apart = clump.center.distanceTo(bush.center);
-        if (apart + bush.radius <= clump.radius + 1e-3 || apart > clump.radius + bush.radius + room) continue;
-        clump.union(bush);
-        grown = true;
-      }
+
+  const flown = new Sphere();
+  const homes = bushes.filter((bush) => {
+    if (distanceToPath(bush.center.x, bush.center.z) > BY_A_PATH) return false;
+    // The ball that holds everywhere they go: a cap over the bush.
+    const orbit = bush.radius + CLEAR + FURTHER;
+    const low = RISE - RISE_SWING;
+    upAt(bush.center.x, bush.center.y, bush.center.z, flown.center).multiplyScalar(orbit * Math.sin(low)).add(bush.center);
+    flown.radius = orbit * Math.cos(low);
+    return !leaves.some((other) => other !== bush && other.intersectsSphere(flown) && other.center.distanceTo(bush.center) > 0.01)
+      && !bulbs.some((bulb) => bulb.distanceTo(flown.center) < flown.radius + UNDER_BULBS);
+  });
+
+  const paths = pathCentreline().map((at) => ({ at, seen: false }));
+  const chosen: Home[] = [];
+  while (chosen.length < KNOTS) {
+    let best: Sphere | undefined;
+    let most = 0;
+    for (const home of homes) {
+      if (chosen.some(({ center }) => center.distanceTo(home.center) < APART)) continue;
+      let gained = 0;
+      for (const { at, seen } of paths) if (!seen && Math.hypot(at.x - home.center.x, at.z - home.center.z) < SEEN_FROM) gained += 1;
+      if (gained > most) { most = gained; best = home; }
     }
-    if (clump.radius > WIDEST) continue;
-    if (chosen.some((other) => other.center.distanceTo(clump.center) < APART)) continue;
-    if (bulbs.some((bulb) => bulb.distanceTo(clump.center) < clump.radius + OFF_THE_STRINGS)) continue;
-    if (trees.some(({ footX, footZ, centreY, radius }) => Math.hypot(footX - clump.center.x, centreY - clump.center.y, footZ - clump.center.z) < clump.radius + radius + room)) continue;
-    chosen.push(clump);
+    if (!best) break;
+    const { center, radius } = best;
+    for (const path of paths) path.seen ||= Math.hypot(path.at.x - center.x, path.at.z - center.z) < SEEN_FROM;
+    chosen.push({ center, radius, byStrings: bulbs.some((bulb) => bulb.distanceTo(center) < BY_THE_STRINGS) });
   }
   return chosen;
 }
