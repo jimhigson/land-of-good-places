@@ -7,7 +7,7 @@
  * metres. Saved places and links to a spot are coordinates, so this adds the
  * building to the park that already ships instead: a plot on free ground, one
  * new path from its door to the Log Flume's, and only the trees and bushes
- * standing on those two are taken away. `plotRadii.ts` leaves the plot out of
+ * in the way of those two are taken away. `plotRadii.ts` leaves the plot out of
  * the park's size for the same reason.
  *
  * The result is judged like any park: `validate:parks` measures it whole.
@@ -42,6 +42,12 @@ const PATH_MARGIN = 0.35;
 /** The ground a trunk and a bush stand on, metres. */
 const TREE_FOOT = 0.6;
 const BUSH_FOOT = 0.85;
+/**
+ * One more tree goes, clear of the plot but beside it: she can climb it, and a
+ * tap on the edge of the planetarium's picture on the map sent her up the tree
+ * instead of to the door (`check:map-indoors`).
+ */
+const CLIMBING_TREE = { x: 30.128738791602856, z: -20.549812143383022 };
 
 interface Entry { id: string; x: number; z: number; footprint: unknown; boundingRadius: number; entranceX: number; entranceZ: number; signYaw: number }
 interface Park {
@@ -99,7 +105,7 @@ const inTheWay = (x: number, z: number, foot: number): boolean =>
   Math.hypot(x - AT.x, z - AT.z) < plot.boundingRadius + PLOT_MARGIN + foot || // flat-ok: as above
   points.slice(1).some((b, i) => toSegment(x, z, points[i] as readonly [number, number], b) < PATH_WIDTH / 2 + PATH_MARGIN + foot);
 const before = { trees: world.trees.length, bushes: world.bushes.length };
-world.trees = world.trees.filter(([x, z]) => !inTheWay(x, z, TREE_FOOT));
+world.trees = world.trees.filter(([x, z]) => !inTheWay(x, z, TREE_FOOT) && !(x === CLIMBING_TREE.x && z === CLIMBING_TREE.z));
 world.bushes = world.bushes.filter(([x, z]) => !inTheWay(x, z, BUSH_FOOT));
 
 const root = process.cwd();

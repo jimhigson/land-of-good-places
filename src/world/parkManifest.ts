@@ -458,6 +458,9 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     footprint: { kind: 'circle', radius: PLANETARIUM_FOOTPRINT_RADIUS },
     boundingRadius: PLOT_RADII.planetarium,
     band: { min: 24, max: 90 },
+    // Placed after every other plot: each draws from its own stream, so the
+    // others stand where a park without a planetarium would have them.
+    solveOrder: 99,
     door: { reach: PLANETARIUM_PORCH_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: PLANETARIUM_LEAVES_Z },
     cameraFacing: true,
   },

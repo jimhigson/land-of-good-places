@@ -10,5 +10,5 @@ park's own stars Earth-accurate.
 - **Building:** `src/world/planetarium/`, on the arcade's pattern (`Planetarium.ts`); model `art/sculta/planetarium.sculta` (`pnpm run sculpt:planetarium`); sizes in `dimensions.ts`. Room at (-600, -1200), code-built (`room.ts`).
 - **Show:** `show.ts` (time, camera, dome), `figures.ts` (names, facts, pictures), `sketch.ts` (drawing), `showHud.ts` (words and buttons, one `Screens` entry), `skyline.ts` (round the dome's edge). `Game` takes the view there through `onWatch`.
 - **Links:** `/planetarium`, `/planetarium?at=x,z`, `/star-show`, `/planetarium-door`.
-- **Park:** only seed 5 is solved (`LGP_SEEDS=5 pnpm run build:parks`). A bigger park makes a bigger planet, which is why the ball pit's underside now bends with its wall.
+- **Park:** the planetarium was added to the shipped park 5 with nothing else moved (`scripts/add-planetarium.mts`, then `LGP_SEEDS=5 pnpm run build:parks`), and its plot is left out of the park's size (`plotRadii.ts`). A new solve would still move every building; one such park is on the branch `park/planetarium-reshuffled`.
 - **PR:** #1141, draft, goes in after `integrate/looks`.
