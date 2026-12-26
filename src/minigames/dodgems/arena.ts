@@ -16,8 +16,9 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
-import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, groundMaterial, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { ARENA_RADIUS } from './layout';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The dodgems rink: a sparkly floor, a striped barrier all the way round and a
@@ -58,7 +59,7 @@ export function createArena(): Arena {
   // --- the floor ------------------------------------------------------------
   // Not toon-shaded: this is a 25-metre slab and the four-band ramp turns big
   // flat surfaces into visible steps. Same call the park's terrain makes.
-  const floorMaterial = softMaterial(PALETTE.trampolinePad, 0.42);
+  const floorMaterial = groundMaterial(PALETTE.trampolinePad);
   const floor = new Mesh(new CircleGeometry(ARENA_RADIUS + 0.5, 64), floorMaterial);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -66,12 +67,7 @@ export function createArena(): Arena {
 
   // Two pale rings so the floor has somewhere for the eye to rest and the cars
   // have something to read their speed against.
-  const ringMaterial = new MeshBasicMaterial({
-    color: PALETTE.buildingFloorAlt,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-  });
+  const ringMaterial = toonMaterial(PALETTE.buildingFloorAlt, { transparent: true, opacity: 0.28, glow: GLOW });
   for (const radius of [ARENA_RADIUS * 0.42, ARENA_RADIUS * 0.78]) {
     const ring = decal(new Mesh(new RingGeometry(radius - 0.16, radius + 0.16, 72), ringMaterial));
     ring.rotation.x = -Math.PI / 2;
@@ -81,13 +77,13 @@ export function createArena(): Arena {
 
   // --- sparkles -------------------------------------------------------------
   const sparkleGeometry = new CircleGeometry(0.13, 6);
-  const sparkleMaterial = new MeshBasicMaterial({
+  const sparkleMaterial = notToon('spark', new MeshBasicMaterial({
     color: PALETTE.blossomWhite,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
   const sparkles = new InstancedMesh(sparkleGeometry, sparkleMaterial, SPARKLE_COUNT);
   sparkles.frustumCulled = false;
   root.add(sparkles);
@@ -167,7 +163,7 @@ export function createArena(): Arena {
   const postGeometry = new CylinderGeometry(0.09, 0.12, 3.2, 8);
   const wireGeometry = new TorusGeometry(ARENA_RADIUS + 1.05, 0.035, 5, 96);
 
-  const wire = decal(new Mesh(wireGeometry, new MeshBasicMaterial({ color: PALETTE.woodDark })));
+  const wire = decal(new Mesh(wireGeometry, toonMaterial(PALETTE.woodDark)));
   wire.rotation.x = Math.PI / 2;
   wire.position.y = 3.05;
   root.add(wire);
@@ -212,7 +208,7 @@ export function createArena(): Arena {
   // the void, and a low fence of bunting poles to close the picture off.
   const surround = new Mesh(
     new CircleGeometry(ARENA_RADIUS + 26, 48),
-    softMaterial(PALETTE.grass, 0.85),
+    groundMaterial(PALETTE.grass),
   );
   surround.rotation.x = -Math.PI / 2;
   surround.position.y = -0.06;

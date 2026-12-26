@@ -25,6 +25,7 @@ import { inkTint, markShared, outlineGeometry, showMap, toonMaterial } from '../
 import { reptileCreatureMesh } from './reptileCreaturesAssets';
 import { PET_RENDER_HEIGHT } from './pets';
 import { snakeFaceTextures, type SnakeExpression } from './snakeFace';
+import { notToon } from '../style/notToon';
 
 /**
  * **The snake rig** — every snake in the Reptile House, and the one you adopt.
@@ -141,7 +142,7 @@ export class SnakeSegmentPool {
     this.body.castShadow = false;
     this.body.receiveShadow = false;
     this.body.count = 0;
-    this.outline = new InstancedMesh(UNIT_OUTLINE, new MeshBasicMaterial({ color: 0xffffff, side: BackSide }), capacity);
+    this.outline = new InstancedMesh(UNIT_OUTLINE, notToon('ink', new MeshBasicMaterial({ color: 0xffffff, side: BackSide })), capacity);
     this.outline.name = `${label}:outline`;
     this.outline.instanceMatrix = this.body.instanceMatrix;
     this.outline.renderOrder = -1;

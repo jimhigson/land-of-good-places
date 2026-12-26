@@ -10,6 +10,7 @@ import {
 import { ART } from '../style/artPalette';
 import { decal } from '../style/materials';
 import { starGeometry } from '../style/shapes';
+import { notToon } from '../style/notToon';
 
 /**
  * The rainbow hop ring.
@@ -126,7 +127,7 @@ export function createRainbowRings(): RainbowRings {
   let alive = 0;
 
   for (let i = 0; i < POOL_SIZE; i += 1) {
-    const material = new MeshBasicMaterial({
+    const material = notToon('marker', new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
       opacity: 0,
@@ -135,7 +136,7 @@ export function createRainbowRings(): RainbowRings {
       // the rainbow only survived over grass. In a park made of painted things a
       // rainbow is pigment, not light, so it is drawn as paint.
       depthWrite: false,
-    });
+    }));
     const mesh = decal(new Mesh(geometry, material));
     mesh.rotation.x = -Math.PI / 2;
     mesh.visible = false;
@@ -255,12 +256,12 @@ export function createRainbowSparks(): RainbowSparks {
   for (let i = 0; i < SPARK_POOL_SIZE; i += 1) {
     // One material per star: the pool is small, and per-star opacity is what
     // makes "fade and shrink" a single line rather than a shared-material dance.
-    const material = new MeshBasicMaterial({
+    const material = notToon('spark', new MeshBasicMaterial({
       color: ART.rainbow[i % ART.rainbow.length] ?? 0xffffff,
       transparent: true,
       opacity: 0,
       depthWrite: false,
-    });
+    }));
     const mesh = decal(new Mesh(geometry, material));
     mesh.visible = false;
     mesh.renderOrder = 5;

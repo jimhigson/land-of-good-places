@@ -12,6 +12,7 @@ import {
 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import type { Shell } from './programme';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **Every spark of the show, in one draw.** Each is an instance written once,
@@ -278,7 +279,7 @@ export function buildSparks(shells: readonly Shell[]): Sparks {
   geometry.boundingSphere = new Sphere(new Vector3(), 500);
 
   const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 } };
-  const material = new ShaderMaterial({
+  const material = notToon('spark', new ShaderMaterial({
     uniforms,
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
@@ -286,7 +287,7 @@ export function buildSparks(shells: readonly Shell[]): Sparks {
     depthWrite: false,
     blending: AdditiveBlending,
     side: DoubleSide,
-  });
+  }));
   const mesh = new Mesh(geometry, material);
   mesh.name = 'fireworks:sparks';
   mesh.frustumCulled = false;

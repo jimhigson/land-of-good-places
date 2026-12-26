@@ -1,7 +1,7 @@
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
+import { Group, Mesh, type MeshToonMaterial, SphereGeometry } from 'three';
 import { PALETTE } from '../../core/palette';
 import { clamp01, smoothstep } from '../../core/mathUtils';
-import { decal } from '../style/materials';
+import { decal, toonMaterial } from '../style/materials';
 
 /**
  * Little puffs of dust off the player's heels while she runs.
@@ -75,7 +75,7 @@ export interface DustPuffs {
 
 interface Puff {
   readonly mesh: Mesh;
-  readonly material: MeshBasicMaterial;
+  readonly material: MeshToonMaterial;
   /** Where it was dropped, and which way it drifts. Reused, never replaced. */
   originX: number;
   originY: number;
@@ -99,12 +99,7 @@ export function createDustPuffs(): DustPuffs {
     // One material per slot rather than a shared one: per-puff opacity is the
     // whole animation, and a pool of twelve is far too small for the draw-call
     // saving of sharing to be worth losing that.
-    const material = new MeshBasicMaterial({
-      color: PALETTE.pathSand,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
+    const material = toonMaterial(PALETTE.pathSand, { transparent: true, opacity: 0, glow: 0.5 });
     const mesh = decal(new Mesh(geometry, material));
     mesh.visible = false;
     // Above the ground and the path decals, below the hop rainbow.

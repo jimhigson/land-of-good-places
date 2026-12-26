@@ -8,6 +8,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  type MeshToonMaterial,
   PlaneGeometry,
   Quaternion,
   SphereGeometry,
@@ -28,6 +29,8 @@ import { CART_ENVELOPE } from './coaster/cart';
 import type { FoliageOccluder } from './Scenery';
 import type { TrainRoute } from './train';
 import type { FrameContext, GameSystem } from '../core/types';
+import { toonMaterial, GLOW } from '../art/style/materials';
+import { notToon } from '../art/style/notToon';
 
 /**
  * Strings of fairy lights slung from tree to tree across the park.
@@ -277,9 +280,9 @@ export class TreeLights implements GameSystem {
   private readonly bulbs: TiledInstances;
   /** Each bulb's colour this frame, written to its instance by {@link update}. */
   private readonly bulbColour = new Color();
-  private readonly bulbMaterial: MeshBasicMaterial;
+  private readonly bulbMaterial: MeshToonMaterial;
   private readonly wires: Mesh;
-  private readonly wireMaterial: MeshBasicMaterial;
+  private readonly wireMaterial: MeshToonMaterial;
   /** The soft halo around each bulb. See {@link HALO_SIZE}. */
   private readonly halos: InstancedMesh;
   private readonly haloMaterial: MeshBasicMaterial;
@@ -368,12 +371,7 @@ export class TreeLights implements GameSystem {
     // --- the wires: one merged Mesh for the whole park ------------------------
     // Still a single draw call, as the `LineSegments` this replaced was — the
     // per-span tubes are merged rather than added to the group one by one.
-    this.wireMaterial = new MeshBasicMaterial({
-      color: PALETTE.barkDark,
-      transparent: true,
-      opacity: 0.7,
-      fog: true,
-    });
+    this.wireMaterial = toonMaterial(PALETTE.barkDark, { transparent: true, opacity: 0.7, depthWrite: true });
     const merged = wireTubes.length > 0 ? mergeGeometries(wireTubes, false) : null;
     for (const tube of wireTubes) tube.dispose();
     this.wires = new Mesh(merged ?? new BufferGeometry(), this.wireMaterial);
@@ -391,7 +389,7 @@ export class TreeLights implements GameSystem {
     // screen every bulb in the park was drawn — on the slide 147 of 183 off the
     // screen (`check:cull-audit`, #946).
     const bulbCount = bulbPoints.length / 3;
-    this.bulbMaterial = new MeshBasicMaterial({ color: 0xffffff, fog: true });
+    this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
     const bulbMatrices: Matrix4[] = [];
     const bulbColours: Color[] = [];
 
@@ -455,13 +453,13 @@ export class TreeLights implements GameSystem {
     // lit ground and wrong again if the park is later darkened back down. A
     // painted halo looks the same whatever it is in front of. Both were built
     // and compared on screen before this was settled — see the PR.
-    this.haloMaterial = new MeshBasicMaterial({
+    this.haloMaterial = notToon('light', new MeshBasicMaterial({
       map: glowTexture(0xffffff),
       transparent: true,
       depthWrite: false,
       opacity: 0,
       fog: true,
-    });
+    }));
     this.halos = new InstancedMesh(
       new PlaneGeometry(HALO_SIZE, HALO_SIZE),
       this.haloMaterial,

@@ -7,7 +7,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   PointLight,
   Quaternion,
   RingGeometry,
@@ -19,7 +18,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { TAU, angleDelta, clamp, clamp01 } from '../../core/mathUtils';
-import { addOutline, decal, disposeTree, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import type { CreatureHandle } from '../../art/style/asset';
 import type { AssetHandle } from '../../art/style/asset';
 import { gameStore } from '../../state';
@@ -449,12 +448,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
 
   // A pair of diagonal highlight streaks on the front glass — enough to tell
   // the eye there is glass there at all, without doing it on all four panes.
-  const streakMaterial = new MeshBasicMaterial({
-    color: PALETTE.blossomWhite,
-    transparent: true,
-    opacity: 0.08,
-    depthWrite: false,
-  });
+  const streakMaterial = toonMaterial(PALETTE.blossomWhite, { transparent: true, opacity: 0.08, glow: GLOW });
   for (const [offset, width] of [
     [-0.55, 0.16],
     [-0.2, 0.07],
@@ -584,7 +578,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
 
   // --- lamp --------------------------------------------------------------------
   const lampShade = decal(
-    new Mesh(new SphereGeometry(0.16, 14, 10), new MeshBasicMaterial({ color: PALETTE.fairyWarm, toneMapped: false })),
+    new Mesh(new SphereGeometry(0.16, 14, 10), toonMaterial(PALETTE.fairyWarm, { glow: GLOW })),
   );
   lampShade.position.set(0, CAR_HEIGHT - 0.22, 0.5);
   car.add(lampShade);
@@ -768,7 +762,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
   rig.add(spokes);
 
   // Bulbs on the rim, seen through the skylight once it gets dark.
-  const bulbMaterial = new MeshBasicMaterial({ color: PALETTE.fairyWarm, toneMapped: false });
+  const bulbMaterial = toonMaterial(PALETTE.fairyWarm, { glow: GLOW });
   // **On the rims, not between them.** They used to sit at z = 0 — dead centre
   // in the gap the car hangs in — and the bulb circle passes exactly through
   // the point the car hangs from, so every one of them sailed 30 cm over the

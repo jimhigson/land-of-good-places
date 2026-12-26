@@ -12,6 +12,7 @@ import { LIBRARY_SECRET_BOOK, LIBRARY_SECRET_BOOKCASE, type LocalPoint } from '.
 import { libraryDenGap } from './shell';
 import type { Mover } from '../../physics/Physics';
 import type { BoxFootprint, LibraryProps, LibraryStandable } from './props';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The secret shelf's leaf** (#719, plan Step 12) — the bookcase a child
@@ -195,7 +196,7 @@ export class SecretLeaf {
 
     // The twinkle: one warm wink in front of the star on its spine, shut only.
     const star = denKitBounds(['secretBook-star']);
-    this.twinkleMaterial = new SpriteMaterial({ map: glowTexture(PALETTE.fairyWarm), transparent: true, depthWrite: false, opacity: 0 });
+    this.twinkleMaterial = notToon('light', new SpriteMaterial({ map: glowTexture(PALETTE.fairyWarm), transparent: true, depthWrite: false, opacity: 0 }));
     this.twinkle = new Sprite(this.twinkleMaterial);
     this.twinkle.name = 'library.secretBook.twinkle';
     this.twinkle.scale.setScalar(TWINKLE_SIZE);

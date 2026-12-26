@@ -3,7 +3,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  MeshStandardMaterial,
+  type MeshToonMaterial,
   PointLight,
   Quaternion,
   RingGeometry,
@@ -12,7 +12,7 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { pinkStoneTexture } from '../core/textures';
-import { toonMaterial } from '../art/style/materials';
+import { toonMaterial, groundMaterial } from '../art/style/materials';
 import { revolvedSolid } from '../art/style/shapes';
 import { createRipikaStatue, type RipikaStatueHandle } from '../art/models/ripikaStatue';
 import type { SightlineOccluder } from './FoliageFade';
@@ -145,7 +145,7 @@ export class Fountain implements GameSystem {
 
   private readonly waterGeometry: RingGeometry;
   private readonly waterBase: Float32Array;
-  private readonly waterMaterial: MeshStandardMaterial;
+  private readonly waterMaterial: MeshToonMaterial;
   private readonly jets: Mesh[] = [];
   private readonly glow: PointLight;
   /** The grey-stone RiPika standing on the upper bowl — issue #121. */
@@ -235,17 +235,7 @@ export class Fountain implements GameSystem {
     const positions = this.waterGeometry.getAttribute('position') as BufferAttribute;
     this.waterBase = Float32Array.from(positions.array);
 
-    // Water stays MeshStandardMaterial on purpose: banding a transparent
-    // rippling surface looks broken, and the faint specular is what sells it.
-    this.waterMaterial = new MeshStandardMaterial({
-      color: PALETTE.waterTop,
-      roughness: 0.08,
-      metalness: 0.3,
-      transparent: true,
-      opacity: 0.86,
-      emissive: PALETTE.waterDeep,
-      emissiveIntensity: 0.12,
-    });
+    this.waterMaterial = groundMaterial(PALETTE.waterTop, { transparent: true, depthWrite: true, opacity: 0.86, emissive: PALETTE.waterDeep, emissiveIntensity: 0.12 });
     const water = new Mesh(this.waterGeometry, this.waterMaterial);
     water.name = 'fountain-water';
     water.position.y = WATER_HEIGHT;
@@ -337,15 +327,7 @@ export class Fountain implements GameSystem {
 
     // --- falling water ----------------------------------------------------
     // Four thin tapered streams arcing from the upper bowl into the basin.
-    const jetMaterial = new MeshStandardMaterial({
-      color: PALETTE.waterFoam,
-      transparent: true,
-      opacity: 0.55,
-      roughness: 0.1,
-      metalness: 0.1,
-      emissive: PALETTE.waterTop,
-      emissiveIntensity: 0.25,
-    });
+    const jetMaterial = toonMaterial(PALETTE.waterFoam, { transparent: true, depthWrite: true, opacity: 0.55, emissive: PALETTE.waterTop, emissiveIntensity: 0.25 });
     for (let i = 0; i < 6; i += 1) {
       const angle = (i / 6) * Math.PI * 2;
       const jet = new Mesh(new CylinderGeometry(0.05, 0.12, 1.3, 7, 1, true), jetMaterial);
@@ -461,7 +443,7 @@ export class Fountain implements GameSystem {
       if (!jet) continue;
       const phase = elapsed * 5 + i * 1.1;
       jet.scale.y = 1 + Math.sin(phase) * 0.07;
-      const material = jet.material as MeshStandardMaterial;
+      const material = jet.material as MeshToonMaterial;
       material.opacity = 0.48 + Math.sin(phase * 1.3) * 0.08;
     }
 

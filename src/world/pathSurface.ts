@@ -1,8 +1,9 @@
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMaterial, Vector3 } from 'three';
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
 import { terrainHeight, terrainNormal } from './terrain';
+import { groundMaterial } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -26,27 +27,13 @@ import { terrainHeight, terrainNormal } from './terrain';
  */
 
 /** The sandy walking surface. */
-export function pathSurfaceMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    map: pathTexture(1),
-    roughness: 0.95,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+export function pathSurfaceMaterial(): MeshToonMaterial {
+  return groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 });
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. */
-export function pathKerbMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    color: PALETTE.pathEdge,
-    roughness: 0.9,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+export function pathKerbMaterial(): MeshToonMaterial {
+  return groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 });
 }
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */

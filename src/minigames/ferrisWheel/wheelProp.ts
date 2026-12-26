@@ -5,7 +5,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   PointLight,
   Quaternion,
   Sphere,
@@ -16,7 +15,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { TAU, clamp01 } from '../../core/mathUtils';
-import { addOutline, disposeTree, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { gameStore } from '../../state';
 import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
@@ -357,12 +356,10 @@ export function createFerrisWheelProp(
   wheel.add(pods, canopies, hangers);
 
   // --- bulbs ------------------------------------------------------------------
-  // Unlit spheres, one instanced mesh, and one real light at the hub. Bulbs are
-  // `MeshBasicMaterial` for the same reason the plot markers are: they have to
-  // read as *light* at every hour of the day, and a lit material at dusk reads
-  // as a dark bead.
+  // Glowing spheres, one instanced mesh, and one real light at the hub: they
+  // have to read as *light* at every hour of the day.
   const bulbCount = CARS * 2;
-  const bulbMaterial = new MeshBasicMaterial({ toneMapped: false });
+  const bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
   const bulbs = new InstancedMesh(new SphereGeometry(0.17, 10, 8), bulbMaterial, bulbCount);
   bulbs.name = 'wheel-bulbs';
   // Fixed on the rim, which turns as one: culled by the sphere three takes once.

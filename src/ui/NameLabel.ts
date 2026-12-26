@@ -14,6 +14,7 @@ import {
   type ManagedLabel,
   type ScreenRect,
 } from './LabelManager';
+import { notToon } from '../art/style/notToon';
 
 /**
  * How tall the whole pill has to read on screen, in CSS pixels, for the name
@@ -86,13 +87,13 @@ export class NameLabel implements ManagedLabel {
     this.accent = accent;
     this.sizeScale = Math.max(1, sizeScale);
     this.texture = nameLabelTexture(name, accent);
-    this.material = new SpriteMaterial({
+    this.material = notToon('picture', new SpriteMaterial({
       map: this.texture,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
       fog: false,
-    });
+    }));
     this.sprite = new Sprite(this.material);
     this.sprite.name = 'name-label';
     // Real size is set every frame by `updateScreenSize`; this is just a

@@ -3,6 +3,7 @@ import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng, clamp01 } from '../../core/mathUtils';
 import { minTextPx } from '../../core/uiScale';
 import { SpriteLabel, type ManagedLabel } from '../../ui/LabelManager';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * "hee hee!" — the little giggle bubbles that pop over a car when it is bumped.
@@ -67,13 +68,13 @@ export function createGiggles(): Giggles {
 
   const bubbles: Bubble[] = [];
   for (let i = 0; i < POOL; i += 1) {
-    const material = new SpriteMaterial({
+    const material = notToon('picture', new SpriteMaterial({
       map: textures[0] ?? null,
       transparent: true,
       depthWrite: false,
       depthTest: false,
       toneMapped: false,
-    });
+    }));
     const sprite = new Sprite(material);
     sprite.scale.set(1.7, 0.95, 1);
     sprite.renderOrder = 4;

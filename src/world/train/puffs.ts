@@ -4,11 +4,12 @@ import {
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
+  type MeshToonMaterial,
   Quaternion,
   Vector3,
 } from 'three';
 import { LiveInstanceBounds } from '../../core/tiledInstances';
+import { toonMaterial } from '../../art/style/materials';
 
 /**
  * Chuff-chuff: the little clouds out of the funnel.
@@ -17,7 +18,7 @@ import { LiveInstanceBounds } from '../../core/tiledInstances';
  * call however hard the engine is working. Each puff grows, drifts up and
  * backwards, and shrinks away to nothing.
  *
- * It fades by **shrinking**, not by going transparent. One `MeshBasicMaterial`
+ * It fades by **shrinking**, not by going transparent. One material
  * is shared by every instance, so per-puff opacity is not available without a
  * custom shader — and a puff that shrinks out reads as smoke thinning far
  * better than a fixed-size ball popping out of existence would. The colour is
@@ -56,7 +57,7 @@ export class SmokePuffs {
     this.mesh = new InstancedMesh(
       // Subdivision 1: faceted enough to be hand-made, cheap enough to be free.
       new IcosahedronGeometry(1, 1),
-      new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false, fog: true }),
+      toonMaterial(0xffffff, { glow: 0.5, transparent: true, opacity: 0.78 }),
       MAX_PUFFS,
     );
     this.mesh.name = 'smoke-puffs';
@@ -149,7 +150,7 @@ export class SmokePuffs {
 
   dispose(): void {
     this.mesh.geometry.dispose();
-    (this.mesh.material as MeshBasicMaterial).dispose();
+    (this.mesh.material as MeshToonMaterial).dispose();
   }
 
   /** Parked at exactly zero: it draws nothing, and no bound counts it. */

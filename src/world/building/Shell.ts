@@ -7,7 +7,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
   Path,
   Quaternion,
   Shape,
@@ -99,6 +98,7 @@ import { SlideRide } from './SlideRide';
 import { markSolid, markSolidInstances } from './solidMarks';
 import { TRAMPOLINE_SURFACE_HEIGHT } from './Trampoline';
 import type { Physics } from '../../physics/Physics';
+import { groundMaterial, toonMaterial } from '../../art/style/materials';
 
 /** Decoration that takes light but is not worth a slot in the shadow pass. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -1204,11 +1204,7 @@ function buildInteriorPlaza(): Group {
   group.name = 'interior-plaza';
   group.position.y = -INTERIOR_PLAZA_DROP;
 
-  const ground = new MeshStandardMaterial({
-    color: PALETTE.grassLight,
-    metalness: 0,
-    roughness: 1,
-  });
+  const ground = groundMaterial(PALETTE.grassLight);
 
   const disc = new Mesh(new CircleGeometry(INTERIOR_PLAZA_RADIUS, 56), ground);
   disc.rotation.x = -Math.PI / 2;
@@ -1220,7 +1216,7 @@ function buildInteriorPlaza(): Group {
   // The cut edge, dropped far enough that the 38° camera never sees its bottom.
   const skirt = new Mesh(
     new CylinderGeometry(INTERIOR_PLAZA_RADIUS, INTERIOR_PLAZA_RADIUS, 22, 56, 1, true),
-    new MeshStandardMaterial({ color: PALETTE.grassDark, metalness: 0, roughness: 1 }),
+    toonMaterial(PALETTE.grassDark),
   );
   skirt.position.y = -11;
   group.add(skirt);

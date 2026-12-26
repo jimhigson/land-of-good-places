@@ -15,6 +15,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { ObjectList, texturesOf } from '../core/viewWarmup';
+import { notToon } from '../art/style/notToon';
 
 /**
  * How many milliseconds of shader warm-up may run in one frame of the ride.
@@ -628,7 +629,7 @@ function depthProxies(scene: Object3D, camera: Camera, vsm: boolean): Object3D[]
 }
 
 /** `WebGLShadowMap`'s own `_depthMaterial`, as three r185 makes it. */
-const DEPTH_MATERIAL = new MeshDepthMaterial();
+const DEPTH_MATERIAL = notToon('unseen', new MeshDepthMaterial());
 
 /** `WebGLShadowMap`'s side flip for a shadow map that is not VSM. */
 const SHADOW_SIDE: Record<Side, Side> = { [FrontSide]: BackSide, [BackSide]: FrontSide, [DoubleSide]: DoubleSide };

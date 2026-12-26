@@ -57,6 +57,7 @@ import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type Layout
 import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
 import type { IconName } from '../core/icons';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **The Cute-o-dex's shelf, all of it in 3D** (Jim, 16 Dec 2026: *"a 3d display
@@ -235,7 +236,7 @@ export class DexShelfView {
   /** The wood: frames, bookcases and the cubbies' insides, coloured per vertex. */
   private readonly woodMaterial: MeshToonMaterial;
   /** One flat shadow colour for every silhouette; shared, so `disposeTree` leaves it. */
-  private readonly shadow = markShared(new MeshBasicMaterial({ color: SHADOW_COLOUR }));
+  private readonly shadow = markShared(notToon('shadow', new MeshBasicMaterial({ color: SHADOW_COLOUR })));
   private readonly disguise = (root: Object3D): void => silhouette(root, this.shadow);
   /** The ink line round everything she has found, in place of its own edges. */
   private readonly ink = inkHullMaterial();
@@ -319,8 +320,8 @@ export class DexShelfView {
     // its sweep can run while the park's is held still behind the book.
     this.highlightMaterial = createRainbowOutlineMaterial();
     this.highlightMaterial.map = rainbowStripTexture().clone();
-    this.ringMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false });
-    this.rimMaterial = new MeshBasicMaterial({ map: this.highlightMaterial.map, toneMapped: false });
+    this.ringMaterial = notToon('marker', new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }));
+    this.rimMaterial = notToon('marker', new MeshBasicMaterial({ map: this.highlightMaterial.map, toneMapped: false }));
     for (let i = 0; i < 2; i += 1) {
       const shell = decal(new Mesh(new BufferGeometry(), this.highlightMaterial));
       shell.geometry.setAttribute('position', new BufferAttribute(new Float32Array(0), 3));
@@ -918,7 +919,7 @@ export class DexShelfView {
     texture.magFilter = LinearFilter;
     const words = new Mesh(
       quads(painted),
-      new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false, depthWrite: false }),
+      notToon('picture', new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false, depthWrite: false })),
     );
     words.renderOrder = 1;
     group.add(faceMesh, insideMesh, words);
@@ -938,7 +939,7 @@ export class DexShelfView {
     // The painted square is 1.3 times the glyph, centred in the space.
     const mesh = new Mesh(
       new PlaneGeometry(SECRET_EMOJI_SIZE * 1.3, SECRET_EMOJI_SIZE * 1.3),
-      new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false, depthWrite: false }),
+      notToon('picture', new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false, depthWrite: false })),
     );
     mesh.position.set(0, 0.5, -0.04);
     mesh.renderOrder = 2;
@@ -1082,8 +1083,8 @@ export class DexShelfView {
     this.instrument = on
       ? {
           offset,
-          magenta: new MeshBasicMaterial({ color: 0xff00ff, toneMapped: false }),
-          flat: new MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+          magenta: notToon('unseen', new MeshBasicMaterial({ color: 0xff00ff, toneMapped: false })),
+          flat: notToon('unseen', new MeshBasicMaterial({ vertexColors: true, toneMapped: false })),
         }
       : null;
     this.applyInstrument();

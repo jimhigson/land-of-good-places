@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { addOutline, disposeTree, toonMaterial } from '../style/materials';
+import { notToon } from '../style/notToon';
 
 /**
  * **The hotel telly's remote, in her hand** — Jim, 20 Dec 2026: *"the
@@ -104,7 +105,7 @@ export function createTvRemote(): TvRemoteHandle {
   const root = new Group();
   root.name = 'tv-remote';
   const textures: CanvasTexture[] = [];
-  const hitMaterial = new MeshBasicMaterial({ visible: false });
+  const hitMaterial = notToon('unseen', new MeshBasicMaterial({ visible: false }));
 
   const body = new Mesh(new RoundedBoxGeometry(TV_REMOTE_WIDTH, TV_REMOTE_THICK, TV_REMOTE_LENGTH, 4, 0.022), toonMaterial(PALETTE.remoteBlack));
   body.position.y = -TV_REMOTE_THICK / 2;

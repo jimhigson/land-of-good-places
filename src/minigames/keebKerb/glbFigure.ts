@@ -19,13 +19,14 @@ import {
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
-import { inkTint, outlineGeometry, toonRamp } from '../../art/style/materials';
+import { inkTint, outlineGeometry, toonMaterial } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
 import { KEEB_KERB_MOTION as MOTION, type KeebKerbExpression, type KeebKerbFigure, type KeebKerbPalette, type KeebKerbPose, type KeebKerbRig } from './figure';
 import type { KeebKerbAsset } from './glbAsset';
 import { KEEB_KERB_LOOK as LOOK } from './look';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **Keeb-Kerb as the 3D Artist made her**: the figure built from
@@ -176,7 +177,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   /** Each painted mesh: its slot per vertex, decoded once, and the colours it is painted. */
   const painted: { readonly slot: Uint8Array; readonly colours: BufferAttribute; readonly mesh: Mesh }[] = [];
   const toon = (map: Texture | null): MeshToonMaterial => {
-    const made = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }));
+    const made = own(toonMaterial(0xffffff, { vertexColors: true }));
     if (map) made.map = map;
     return made;
   };
@@ -191,7 +192,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const plainMaterial = toon(null);
   const eyesMaterial = toon(eyeMap);
   const mouthMaterial = toon(mouthMap);
-  const film = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false }));
+  const film = own(toonMaterial(0xffffff, { vertexColors: true, transparent: true, opacity: 0.45 }));
   // Named as the file names them, so a check (or a developer) can find them.
   plainMaterial.name = 'keebKerb-toon';
   eyesMaterial.name = 'keebKerb-eyes';
@@ -243,7 +244,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       const thickness = mesh instanceof SkinnedMesh ? INK_BODY : INK_PART;
       const hull = outlineGeometry(mesh.geometry, thickness);
       geometries.push(hull);
-      const ink = own(new MeshBasicMaterial({ color: inkTint(LOOK.bodyShade), side: BackSide }));
+      const ink = own(notToon('ink', new MeshBasicMaterial({ color: inkTint(LOOK.bodyShade), side: BackSide })));
       let line: Mesh;
       if (mesh instanceof SkinnedMesh) {
         const skinnedLine = new SkinnedMesh(hull, ink);

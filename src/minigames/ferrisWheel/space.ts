@@ -9,6 +9,7 @@ import {
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU, clamp01 } from '../../core/mathUtils';
 import { decal, disposeTree, toonMaterial } from '../../art/style/materials';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The space show: stars, the Moon, planets, and the whole Earth below.
@@ -177,12 +178,12 @@ export function createSpaceShow(): SpaceShow {
   const halo = decal(
     new Mesh(
       new SphereGeometry(EARTH_RADIUS * 1.045, 40, 28),
-      new MeshBasicMaterial({
+      notToon('sky', new MeshBasicMaterial({
         color: PALETTE.skyDayBottom,
         transparent: true,
         opacity: 0.3,
         depthWrite: false,
-      }),
+      })),
     ),
   );
   earth.add(halo);
@@ -206,13 +207,7 @@ export function createSpaceShow(): SpaceShow {
       const ring = decal(
         new Mesh(
           new RingGeometry(radius * 1.4, radius * 2.1, 40),
-          new MeshBasicMaterial({
-            color: PALETTE.markerPink,
-            transparent: true,
-            opacity: 0.85,
-            depthWrite: false,
-            side: 2,
-          }),
+          toonMaterial(PALETTE.markerPink, { transparent: true, opacity: 0.85, side: 2, glow: 0.5 }),
         ),
       );
       ring.rotation.set(Math.PI / 2 - 0.42, 0, 0.2);

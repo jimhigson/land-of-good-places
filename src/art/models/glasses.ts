@@ -25,6 +25,7 @@ import {
   type GlassesKind,
   type GlassesLensColour,
 } from '../../state/types';
+import { notToon } from '../style/notToon';
 
 /**
  * **Her glasses** — sunglasses, star glasses and heart glasses, modelled in
@@ -236,7 +237,7 @@ const inks = new Map<number, MeshBasicMaterial>();
 function inkMaterial(colour: number): MeshBasicMaterial {
   let material = inks.get(colour);
   if (!material) {
-    material = markShared(new MeshBasicMaterial({ color: inkTint(colour), side: BackSide }));
+    material = markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(colour), side: BackSide })));
     inks.set(colour, material);
   }
   return material;

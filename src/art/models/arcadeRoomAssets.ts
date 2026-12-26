@@ -1,6 +1,6 @@
-import { Group, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3, type BufferGeometry, type CanvasTexture } from 'three';
+import { Group, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type CanvasTexture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { decal, markShared } from '../style/materials';
+import { decal, markShared, toonMaterial } from '../style/materials';
 import { planarUvCanvasTexture, type GlbPart } from '../style/glb';
 import { hexToCss, PALETTE } from '../../core/palette';
 import { ARCADE_ROOM_GLB_BASE64 } from '../assets/arcadeRoomGlb';
@@ -96,8 +96,8 @@ function paintedGeometry(name: string, placement: Matrix4): BufferGeometry {
 }
 
 function paintedMesh(geometry: BufferGeometry, texture: CanvasTexture, name: string): Mesh {
-  // A screen and a sign light themselves: unlit, so the canvas reads as painted.
-  const mesh = decal(new Mesh(geometry, markShared(new MeshBasicMaterial({ map: texture }))));
+  // A screen and a sign light themselves, so the canvas reads as painted.
+  const mesh = decal(new Mesh(geometry, markShared(toonMaterial(0xffffff, { map: texture, glow: 0.9 }))));
   mesh.name = name;
   return mesh;
 }

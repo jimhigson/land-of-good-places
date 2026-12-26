@@ -8,7 +8,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   PlaneGeometry,
   Quaternion,
   SRGBColorSpace,
@@ -26,6 +25,7 @@ import { CAR_RADIUS } from './layout';
 import { minTextPx } from '../../core/uiScale';
 import { SpriteLabel, type ManagedLabel } from '../../ui/LabelManager';
 import type { ModelThing } from '../../ui/thingIcon';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The refresh rate the apples' rolling friction and the leaves' drag were tuned
@@ -284,7 +284,7 @@ export function createWobblyTree(): WobblyTree {
   }
 
   const leafGeometry = new PlaneGeometry(0.26, 0.34);
-  const leafParticleMaterial = new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
+  const leafParticleMaterial = toonMaterial(0xffffff, { side: DoubleSide, glow: 0.5 });
   const leafMesh = new InstancedMesh(leafGeometry, leafParticleMaterial, LEAF_CAPACITY);
   leafMesh.frustumCulled = false;
   leafMesh.count = 0;
@@ -307,12 +307,12 @@ export function createWobblyTree(): WobblyTree {
   bird.root.visible = false;
 
   const bubbleTexture = tweetTexture();
-  const bubbleMaterial = new SpriteMaterial({
+  const bubbleMaterial = notToon('picture', new SpriteMaterial({
     map: bubbleTexture,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
   const bubble = new Sprite(bubbleMaterial);
   bubble.scale.set(2.5, 1.6, 1);
   // Up and to the side, clear of the bird itself: the first pass put the bubble

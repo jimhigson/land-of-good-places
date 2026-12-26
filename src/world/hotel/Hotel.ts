@@ -1,6 +1,6 @@
 import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_DOOR_BAND_OUTER } from './towerDimensions';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { Group, type Mesh, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -33,6 +33,7 @@ import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
 import type { TvWatch } from './tv/SuiteTv';
 import type { ParkView } from './tv/shows';
+import { toonMaterial } from '../../art/style/materials';
 
 export type { HotelDeps, PetBedSpot, PetParadeLink } from './interior';
 
@@ -937,7 +938,7 @@ function paintSign(signboard: Mesh): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('The Land Hotel', 256, 68);
-  signboard.material = new MeshToonMaterial({ map: glbCanvasTexture(canvas) });
+  signboard.material = toonMaterial(0xffffff, { map: glbCanvasTexture(canvas) });
 }
 
 // The tower's shell radius, back wall and facade plane live in a leaf module so

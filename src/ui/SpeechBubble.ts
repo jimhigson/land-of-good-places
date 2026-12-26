@@ -10,6 +10,7 @@ import {
   type ManagedLabel,
   type ScreenRect,
 } from './LabelManager';
+import { notToon } from '../art/style/notToon';
 
 /**
  * The little speech bubble a chatting child gets over their head (see
@@ -127,13 +128,13 @@ export class SpeechBubble implements ManagedLabel {
   constructor(identity: LabelIdentity, accent: number = PALETTE.markerSky, options: SpeechBubbleOptions = {}) {
     this.identity = identity;
     this.accent = accent;
-    this.material = new SpriteMaterial({
+    this.material = notToon('picture', new SpriteMaterial({
       transparent: true,
       depthWrite: false,
       depthTest: options.overScenery !== true,
       toneMapped: false,
       fog: false,
-    });
+    }));
     this.sprite = new Sprite(this.material);
     this.sprite.name = 'speech-bubble';
     this.sprite.renderOrder = 11;

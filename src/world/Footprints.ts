@@ -1,9 +1,10 @@
-import { CircleGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from 'three';
+import { CircleGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
 import { CULLS_ITSELF } from './cullSquares';
 import { pointIsOnDrawnPath } from './paving';
 import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
+import { groundMaterial } from '../art/style/materials';
 
 /**
  * **Footprints in the Christmas snow**, behind her and behind her pets (Jim,
@@ -57,14 +58,7 @@ export class Footprints {
   constructor() {
     // Lying in its own x/z plane, a metre long and wide, facing +y.
     const print = new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2); // flat-ok: the print's own frame, laid along the ground's normal by `press`
-    const material = new MeshStandardMaterial({
-      color: PALETTE.snowPrint,
-      roughness: 1,
-      metalness: 0,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    const material = groundMaterial(PALETTE.snowPrint, { polygonOffset: -2 });
     this.mesh = new InstancedMesh(print, material, MAX_PRINTS);
     this.mesh.name = 'footprints';
     this.mesh.userData[CULLS_ITSELF] = 'footprints: rewritten as she walks';
@@ -123,7 +117,7 @@ export class Footprints {
 
   dispose(): void {
     this.mesh.geometry.dispose();
-    (this.mesh.material as MeshStandardMaterial).dispose();
+    (this.mesh.material as MeshToonMaterial).dispose();
     this.mesh.dispose();
   }
 }

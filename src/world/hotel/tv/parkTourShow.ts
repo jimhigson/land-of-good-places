@@ -18,6 +18,7 @@ import { ART } from '../../../art/style/artPalette';
 import { gameStore, SECRETS } from '../../../state';
 import { PARK_LAYOUT, type PlacedEntry } from '../../parkLayout';
 import { CueMarks, SubtitleRun, type CueMark, type ParkView, type TvShow } from './shows';
+import { notToon } from '../../../art/style/notToon';
 
 /**
  * **"A show featuring all the things in the park, showing previews and hints
@@ -161,7 +162,7 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
   // park in screen space.
   const overlay = new Scene();
   const overlayCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  const veil = new ShaderMaterial({
+  const veil = notToon('screen', new ShaderMaterial({
     name: 'tv.parkTour.veil',
     uniforms: {
       plum: { value: displayRgb(ART.ink) },
@@ -195,30 +196,30 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
     transparent: true,
     depthTest: false,
     depthWrite: false,
-  });
+  }));
   overlay.add(new Mesh(new PlaneGeometry(2, 2), veil));
 
   const mark = questionMark();
-  const markMaterial = new MeshBasicMaterial({
+  const markMaterial = notToon('picture', new MeshBasicMaterial({
     map: mark,
     transparent: true,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
   const markQuad = new Mesh(new PlaneGeometry(1, 1), markMaterial);
   markQuad.renderOrder = 1;
   overlay.add(markQuad);
 
   // Sunny, presenting from the top corner: her mouth closed, and open.
   const sunny = [sunnyFace(false), sunnyFace(true)] as const;
-  const hostMaterial = new MeshBasicMaterial({
+  const hostMaterial = notToon('picture', new MeshBasicMaterial({
     map: sunny[0],
     transparent: true,
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
   const hostQuad = new Mesh(new PlaneGeometry(1, 1), hostMaterial);
   hostQuad.renderOrder = 2;
   overlay.add(hostQuad);

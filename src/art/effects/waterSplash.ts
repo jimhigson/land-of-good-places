@@ -8,6 +8,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  type MeshToonMaterial,
   PlaneGeometry,
   Quaternion,
   RingGeometry,
@@ -15,7 +16,8 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { glowTexture } from '../../core/textures';
-import { decal } from '../style/materials';
+import { decal, toonMaterial } from '../style/materials';
+import { notToon } from '../style/notToon';
 
 /**
  * Splashing in the wishing fountain: droplets + a ring wave, plus the two
@@ -61,7 +63,7 @@ function createDropletField(): {
   // A soft round fleck rather than a hard-edged square — glowTexture is
   // already cached per colour, so reusing it here costs nothing extra.
   const geometry = new PlaneGeometry(0.16, 0.16);
-  const material = new MeshBasicMaterial({
+  const material = notToon('picture', new MeshBasicMaterial({
     map: glowTexture(PALETTE.waterFoam),
     transparent: true,
     depthWrite: false,
@@ -74,7 +76,7 @@ function createDropletField(): {
     // nothing to see.
     forceSinglePass: true,
     toneMapped: false,
-  });
+  }));
   const mesh = decal(new InstancedMesh(geometry, material, DROPLET_CAPACITY));
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -207,8 +209,8 @@ function createRingWaves(): {
   root.name = 'effect.waterRings';
 
   const geometry = splashRingGeometry();
-  const meshes: Mesh<RingGeometry, MeshBasicMaterial>[] = [];
-  const materials: MeshBasicMaterial[] = [];
+  const meshes: Mesh<RingGeometry, MeshToonMaterial>[] = [];
+  const materials: MeshToonMaterial[] = [];
   const ages: number[] = [];
   const startRadii: number[] = [];
   const endRadii: number[] = [];
@@ -217,12 +219,7 @@ function createRingWaves(): {
   let next = 0;
 
   for (let i = 0; i < RING_POOL_SIZE; i += 1) {
-    const material = new MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
+    const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, opacity: 0, glow: 0.5 });
     const mesh = decal(new Mesh(geometry, material));
     mesh.rotation.x = -Math.PI / 2;
     mesh.visible = false;

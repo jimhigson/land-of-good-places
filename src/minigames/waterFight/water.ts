@@ -13,6 +13,8 @@ import {
 } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng, clamp01 } from '../../core/mathUtils';
+import { toonMaterial } from '../../art/style/materials';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * All the water in the water fight: flying droplets, ground splashes, and the
@@ -115,12 +117,12 @@ export function createWaterSystem(): WaterSystem {
 
   // --- the droplet pool -----------------------------------------------------
   const dropletTexture = paintDroplet();
-  const dropletMaterial = new MeshBasicMaterial({
+  const dropletMaterial = notToon('picture', new MeshBasicMaterial({
     map: dropletTexture,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
   const dropletGeometry = new PlaneGeometry(1, 1);
   const droplets = new InstancedMesh(dropletGeometry, dropletMaterial, DROPLET_CAPACITY);
   droplets.frustumCulled = false;
@@ -130,13 +132,7 @@ export function createWaterSystem(): WaterSystem {
 
   // --- the ground rings -----------------------------------------------------
   const ringGeometry = new RingGeometry(0.45, 1, 26, 1);
-  const ringMaterial = new MeshBasicMaterial({
-    color: PALETTE.waterFoam,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    toneMapped: false,
-  });
+  const ringMaterial = toonMaterial(PALETTE.waterFoam, { transparent: true, opacity: 0, glow: 0.5 });
   const rings = new InstancedMesh(ringGeometry, ringMaterial, RING_CAPACITY);
   rings.frustumCulled = false;
   rings.count = RING_CAPACITY;

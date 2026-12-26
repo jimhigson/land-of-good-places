@@ -4,6 +4,7 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
 import { castleQuaternionAt, castleToWorld, castleTowerSolids } from '../building/layout';
 import { upFor } from '../up';
 import { SLIDE_LANDING_RUN } from './landing';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -828,7 +829,7 @@ export interface TracksideReading {
 export function castleTowersAsDrawn(): Group {
   const towers = new Group();
   towers.name = 'castle-towers-as-drawn';
-  const material = new MeshBasicMaterial();
+  const material = notToon('unseen', new MeshBasicMaterial());
   const centre = new Vector3();
   const turn = new Quaternion();
   for (const tower of castleTowerSolids()) {

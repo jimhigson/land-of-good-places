@@ -2,6 +2,7 @@ import { BufferAttribute, Color, Group, Mesh, MeshBasicMaterial, RingGeometry } 
 import { ART } from '../../art/style/artPalette';
 import { clamp01 } from '../../core/mathUtils';
 import { decal } from '../../art/style/materials';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The little rainbow over the water-fight garden.
@@ -134,7 +135,7 @@ export function createRainbow(): Rainbow {
   }
   geometry.setAttribute('color', new BufferAttribute(colours, 3));
 
-  const material = new MeshBasicMaterial({
+  const material = notToon('sky', new MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 0,
@@ -145,7 +146,7 @@ export function createRainbow(): Rainbow {
     // painted things, a rainbow is pigment.
     depthTest: false,
     fog: false,
-  });
+  }));
 
   const arch = decal(new Mesh(geometry, material));
   arch.position.set(0, OFFSET_Y, OFFSET_Z);

@@ -5,6 +5,7 @@ import { expandQuantizedPart, readGlbParts, z85ToArrayBuffer, type GlbPart } fro
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import { mirrorX, petEmpty } from './petAsset';
 import { PET_GARMENTS, SHAPE_SLOTS, registerGarmentMesh, type PetBodyShape, type PetFit, type PetGarment } from './petClothes';
+import { notToon } from '../style/notToon';
 
 /**
  * **The pets' clothes, as modelled** — the Artist's `art/blend/pet_clothes_build.py`,
@@ -123,7 +124,7 @@ const inks = new Map<number, MeshBasicMaterial>();
 function inkMaterial(colour: number): MeshBasicMaterial {
   let material = inks.get(colour);
   if (!material) {
-    material = markShared(new MeshBasicMaterial({ color: inkTint(colour), side: BackSide }));
+    material = markShared(notToon('ink', new MeshBasicMaterial({ color: inkTint(colour), side: BackSide })));
     inks.set(colour, material);
   }
   return material;

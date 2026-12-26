@@ -4,14 +4,14 @@ import {
   Group,
   type Matrix4,
   Mesh,
-  MeshBasicMaterial,
+  type MeshToonMaterial,
   type Object3D,
   SphereGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { woodTexture } from '../../core/textures';
-import { toonMaterial } from '../../art/style/materials';
+import { toonMaterial, GLOW } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { CHILD_FOOTPRINT, TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { createStationSign } from '../../art/models/stationSign';
@@ -195,7 +195,7 @@ export class Station {
   readonly waits: readonly { readonly x: number; readonly z: number }[];
 
   /** Lamp materials, brightened after dark. */
-  readonly lamps: MeshBasicMaterial[] = [];
+  readonly lamps: MeshToonMaterial[] = [];
 
   /**
    * **The station's badge on its canopy**, posts and all — what `Game` fades
@@ -473,7 +473,7 @@ export class Station {
 
     // --- lamps ---------------------------------------------------------------
     for (const along of [-2.6, -0.2] as const) {
-      const lampMaterial = new MeshBasicMaterial({ color: PALETTE.fairyWarm, fog: true });
+      const lampMaterial = toonMaterial(PALETTE.fairyWarm, { glow: GLOW });
       const lamp = new Mesh(new SphereGeometry(0.15, 12, 9), lampMaterial);
       lamp.position.set(postX, PLATFORM_HEIGHT + CANOPY_HEIGHT - 0.32, along);
       // Its colour follows the dusk (`ParkTrain`): a handle, so the browser's

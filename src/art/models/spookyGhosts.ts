@@ -12,6 +12,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import { inkTint, outlineGeometry, toonMaterial } from '../style/materials';
+import { notToon } from '../style/notToon';
 
 /**
  * **The Spooky House's ghosts, flying round it.**
@@ -162,7 +163,7 @@ export function createSpookyGhosts(bodyGeometry: BufferGeometry, faceGeometry: B
   faceMesh.name = 'spooky-ghosts-face';
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = true;
-  const outlineMesh = new InstancedMesh(outline, new MeshBasicMaterial({ color: inkTint(look.bodyColour), side: BackSide }), count);
+  const outlineMesh = new InstancedMesh(outline, notToon('ink', new MeshBasicMaterial({ color: inkTint(look.bodyColour), side: BackSide })), count);
   outlineMesh.name = 'spooky-ghosts-outline';
   outlineMesh.castShadow = false;
   outlineMesh.receiveShadow = false;

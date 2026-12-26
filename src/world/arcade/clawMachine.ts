@@ -37,6 +37,7 @@ import {
 } from './clawMachineDimensions';
 import { ARCADE_CLAW_MACHINE, ARCADE_CLAW_STAND, ARCADE_CLAW_YAW, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './layout';
 import { iconImage, type IconName } from '../../core/icons';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The claw machine in the arcade (#825)** — Jim, 2 December 2026: *"a claw
@@ -775,7 +776,7 @@ function prizeSprite(): Sprite {
   canvas.width = 256;
   canvas.height = 256;
   const texture = new CanvasTexture(canvas);
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  const sprite = new Sprite(notToon('picture', new SpriteMaterial({ map: texture, transparent: true, depthWrite: false })));
   sprite.name = 'claw-prize';
   sprite.renderOrder = 10;
   sprite.userData['clawMachine'] = 'moves';

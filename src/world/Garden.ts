@@ -14,7 +14,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
+  type MeshToonMaterial,
   Quaternion,
   SphereGeometry,
   Vector3,
@@ -39,6 +39,7 @@ import { parkEdgeLeash } from './parkEdgeLeash';
 import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
+import { groundMaterial, toonMaterial } from '../art/style/materials';
 
 /**
  * The ground itself: grassy terrain, the winding paths and the pink stone
@@ -92,7 +93,7 @@ export class Garden {
     this.farGround = new FarGround({
       radius: terrainEdgeRadius(),
       normals: rimNormals,
-      material: terrain.material as MeshStandardMaterial,
+      material: terrain.material as MeshToonMaterial,
       uvMetres: GRASS_TILE_METRES,
       colour: grassColour,
     });
@@ -207,12 +208,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
     rimNormals[segment * 3 + 2] = normal.getZ(vertex);
   }
 
-  const material = new MeshStandardMaterial({
-    map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1),
-    vertexColors: true,
-    roughness: 1,
-    metalness: 0,
-  });
+  const material = groundMaterial(0xffffff, { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1), vertexColors: true });
 
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
@@ -288,22 +284,14 @@ function buildBoundaryWall(physics: Physics): Group {
 
   const pillarCount = pillarStations.length;
   const pillarGeometry = pillarBox();
-  const pillarMaterial = new MeshStandardMaterial({
-    map: pinkStoneTexture(1, 1),
-    roughness: 0.85,
-    metalness: 0,
-  });
+  const pillarMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1) });
   const pillars = new InstancedMesh(pillarGeometry, pillarMaterial, pillarCount);
   pillars.name = 'boundary-pillars';
   pillars.castShadow = true;
   pillars.receiveShadow = true;
 
   const capGeometry = capBall();
-  const capMaterial = new MeshStandardMaterial({
-    color: PALETTE.stonePinkLight,
-    roughness: 0.6,
-    metalness: 0,
-  });
+  const capMaterial = toonMaterial(PALETTE.stonePinkLight);
   const caps = new InstancedMesh(capGeometry, capMaterial, pillarCount);
   caps.name = 'boundary-pillar-caps';
   caps.castShadow = true;
@@ -688,12 +676,7 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   geometry.computeBoundingSphere();
   geometry.userData[STONE_SOLID_PIECES] = pieces;
 
-  const material = new MeshStandardMaterial({
-    map: pinkStoneTexture(1, 1),
-    color: 0xffffff,
-    roughness: 0.85,
-    metalness: 0,
-  });
+  const material = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1) });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'boundary-stone';
   // A wall round the park, not the ground it stands on (see NOT_GROUND).

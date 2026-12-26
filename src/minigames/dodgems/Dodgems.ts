@@ -34,6 +34,7 @@ import {
   WALL_BOUNCE,
 } from './layout';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The Dodgems** — bump the cars, bonk the tree.
@@ -321,13 +322,13 @@ class Dodgems implements MiniGame {
     // anything above a car ends up over somebody else's.
     this.youMarker = new Mesh(
       new RingGeometry(1.15, 1.4, 32),
-      new MeshBasicMaterial({
+      notToon('marker', new MeshBasicMaterial({
         color: PALETTE.blossomWhite,
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
         toneMapped: false,
-      }),
+      })),
     );
     this.youMarker.rotation.x = -Math.PI / 2;
     this.youMarker.renderOrder = 1;

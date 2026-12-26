@@ -26,6 +26,7 @@ import {
 import { decal } from '../art/style/materials';
 import type { InteractZone } from './interact';
 import { highlightKey, type HighlightTarget } from './highlight';
+import { notToon } from '../art/style/notToon';
 
 /**
  * The HIGHLIGHT RULE, as one system — and, since 28 July 2026, the SELECTION
@@ -125,11 +126,11 @@ export class Highlights implements GameSystem {
     this.group.name = 'highlights';
     this.material = createRainbowOutlineMaterial();
     this.ringGeometry = rainbowRingGeometry(RING_INNER, 1);
-    this.ringMaterial = new MeshBasicMaterial({
+    this.ringMaterial = notToon('marker', new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
       depthWrite: false,
-    });
+    }));
 
     this.rings = createRainbowRings();
     this.sparks = createRainbowSparks();

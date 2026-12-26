@@ -4,7 +4,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  type MeshStandardMaterial,
+  type MeshToonMaterial,
   PlaneGeometry,
   Vector3,
 } from 'three';
@@ -841,7 +841,7 @@ function buildGatewayPath(
     lift: number,
     ballastMargin: number,
     layer: DrawnPathLayer,
-    material: MeshStandardMaterial,
+    material: MeshToonMaterial,
   ): Mesh | null => {
     const road = densify(
       entranceRoadInnerEdgeAcross((fromX + toX) / 2, Math.abs(toX - fromX) / 2),

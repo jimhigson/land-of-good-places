@@ -15,6 +15,7 @@ import { decal } from '../style/materials';
 import { starGeometry } from '../style/shapes';
 import { rainbowRingGeometry } from '../effects/rainbowRing';
 import { faceOnGround } from '../../world/up';
+import { notToon } from '../style/notToon';
 
 /**
  * **Where she is going** — the rainbow beacon that stands on a tapped (or
@@ -243,14 +244,14 @@ export class TapMarker {
 }
 
 function markerMaterial(colour: number): MeshBasicMaterial {
-  return new MeshBasicMaterial({
+  return notToon('marker', new MeshBasicMaterial({
     color: colour,
     transparent: true,
     // Off, so the overlapping pieces never carve each other up as they fade,
     // and so the marker reads on top of whatever it is lying on.
     depthWrite: false,
     toneMapped: false,
-  });
+  }));
 }
 
 /**

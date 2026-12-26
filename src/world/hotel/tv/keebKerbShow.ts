@@ -32,9 +32,10 @@ import { ART } from '../../../art/style/artPalette';
 import { Rng } from '../../../core/mathUtils';
 import { blob } from '../../../art/style/asset';
 import type { Expression } from '../../../art/style/faces';
-import { addOutline, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
+import { addOutline, disposeTree, groundMaterial, toonMaterial } from '../../../art/style/materials';
 import { createPet, type PetHandle } from '../../../art/models/pets';
 import { CueMarks, readingSeconds, SUBTITLE_GAP, type CueMark, type TvCue, type TvShow } from './shows';
+import { notToon } from '../../../art/style/notToon';
 
 /**
  * **"Keeb-Kerb!" — a gag cartoon** (Jim, 20 Dec 2026: *"a keeb-kirb
@@ -204,7 +205,7 @@ export function createKeebKerbShow(): TvShow {
   const scenery = new Group();
   scene.add(scenery);
   const rng = new Rng(0x6b6b);
-  const grass = new Mesh(new PlaneGeometry(90, 50), softMaterial(PALETTE.keebLeafLight));
+  const grass = new Mesh(new PlaneGeometry(90, 50), groundMaterial(PALETTE.keebLeafLight));
   grass.rotation.x = -Math.PI / 2; // flat-ok: the cartoon's own flat scene, rendered into the TV's picture, never in the park
   scenery.add(grass);
   const path = new Mesh(new PlaneGeometry(26, 1.5), toonMaterial(PALETTE.pathSand));
@@ -217,7 +218,7 @@ export function createKeebKerbShow(): TvShow {
     profile.push(new Vector2(r, groundY(HILL_X + r) + 0.015));
   }
   profile.reverse();
-  const hill = new Mesh(new LatheGeometry(profile, 40), softMaterial(PALETTE.keebLeaf));
+  const hill = new Mesh(new LatheGeometry(profile, 40), groundMaterial(PALETTE.keebLeaf));
   hill.position.set(HILL_X, 0, -6);
   scenery.add(hill);
   // Candy trees behind the path (every camera stands in front of it), and a few far in front.
@@ -236,7 +237,7 @@ export function createKeebKerbShow(): TvShow {
     tree.position.set(x, 0, z);
     scenery.add(tree);
   }
-  const cloudMaterial = softMaterial(PALETTE.blossomWhite);
+  const cloudMaterial = toonMaterial(PALETTE.blossomWhite);
   for (let i = 0; i < 7; i += 1) {
     const cloud = new Group();
     for (let j = 0; j < 3; j += 1) cloud.add(blob(1.2 + j * 0.3, cloudMaterial, [1.4, 0.7, 1]).translateX(j * 1.4 - 1.4));
@@ -420,7 +421,7 @@ export function createKeebKerbShow(): TvShow {
   // ---------------------------------------------------------- the reactions, over the picture
   const overlay = new Scene();
   const overlayCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  const focusLines = new ShaderMaterial({
+  const focusLines = notToon('screen', new ShaderMaterial({
     name: 'tv.keebKerb.focusLines',
     uniforms: {
       ink: { value: displayRgb(ART.ink) },
@@ -462,11 +463,11 @@ export function createKeebKerbShow(): TvShow {
     transparent: true,
     depthTest: false,
     depthWrite: false,
-  });
+  }));
   const focusQuad = new Mesh(new PlaneGeometry(2, 2), focusLines);
   overlay.add(focusQuad);
   const stamp = (texture: CanvasTexture, order: number): { mesh: Mesh; material: MeshBasicMaterial; texture: CanvasTexture } => {
-    const material = new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    const material = notToon('picture', new MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
     const mesh = new Mesh(new PlaneGeometry(1, 1), material);
     mesh.renderOrder = order;
     overlay.add(mesh);

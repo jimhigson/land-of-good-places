@@ -35,6 +35,7 @@ import { RAINBOW_SCREEN_TOP, createRainbow, type Rainbow } from './rainbow';
 import { bestSplashPoints, recordSplashPoints } from './score';
 import { createWaterSystem, type WaterSystem } from './water';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The water fight** — the garden behind the fourth anchor plot.
@@ -300,13 +301,13 @@ class WaterFight implements MiniGame {
     // The ring under whoever you are about to squirt. One mesh, moved about —
     // it is the only piece of UI that lives in the world rather than in the DOM,
     // because it has to say *that* child, and only a thing in the garden can.
-    this.aimRingMaterial = new MeshBasicMaterial({
+    this.aimRingMaterial = notToon('marker', new MeshBasicMaterial({
       color: PALETTE.markerPink,
       transparent: true,
       opacity: 0,
       depthWrite: false,
       toneMapped: false,
-    });
+    }));
     this.aimRing = new Mesh(new TorusGeometry(0.62, 0.075, 8, 26), this.aimRingMaterial);
     this.aimRing.rotation.x = -Math.PI / 2;
     this.aimRing.position.y = 0.05;

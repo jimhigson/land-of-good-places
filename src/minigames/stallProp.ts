@@ -6,14 +6,13 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
   SphereGeometry,
   TorusGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
-import { addOutline, decal, solid, toonMaterial } from '../art/style/materials';
+import { addOutline, decal, solid, toonMaterial, GLOW } from '../art/style/materials';
 // The stand distance lives with the coordinates rather than with the geometry:
 // the NPC waypoint seeds need it and must not import anything that builds a
 // mesh. See `stallPlacement.ts`.
@@ -105,20 +104,12 @@ export function createStallProp(definition: StallDefinition): StallProp {
   const halfWidth = STALL_WIDTH / 2;
 
   // --- floor pad ------------------------------------------------------------
-  // Unlit like the anchor plots: a lit material turns the pad into a dark slab
+  // It glows like the anchor plots: lit by the park alone the pad is a dark slab
   // at dusk, exactly when it most needs to say "stand here".
   const pad = decal(
     new Mesh(
       new CylinderGeometry(2.1, 2.1, 0.02, 34),
-      new MeshBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.2,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-        polygonOffsetUnits: -3,
-      }),
+      toonMaterial(accent, { transparent: true, opacity: 0.2, glow: GLOW, polygonOffset: -3 }),
     ),
   );
   pad.position.set(0, 0.06, STALL_STAND_DISTANCE * 0.55);

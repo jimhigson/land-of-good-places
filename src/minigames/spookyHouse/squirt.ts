@@ -3,13 +3,13 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   Quaternion,
   SphereGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng, clamp01 } from '../../core/mathUtils';
+import { toonMaterial } from '../../art/style/materials';
 
 /**
  * "Tap the mouth → water squirts out AT YOU" — a spray of droplets flying
@@ -52,7 +52,7 @@ export function createSquirt(): Squirt {
   root.name = 'spookyHouse:squirt';
 
   const geometry = new SphereGeometry(0.09, 8, 6);
-  const material = new MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.92 });
+  const material = toonMaterial(0xffffff, { transparent: true, depthWrite: true, opacity: 0.92, glow: 0.5 });
   const mesh = new InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;
   mesh.count = 0;

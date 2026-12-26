@@ -5,8 +5,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
   Quaternion,
   RingGeometry,
   TorusGeometry,
@@ -21,6 +19,7 @@ import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from '
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
+import { toonMaterial, GLOW } from '../art/style/materials';
 
 /**
  * The reserved building plots.
@@ -243,17 +242,9 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
   const ground = terrainHeight(cx, cz);
 
   // --- marked-out ground ---------------------------------------------------
-  // Unlit on purpose: a lit material turned the plot into a dark slab at dusk,
+  // It glows: lit by the park alone the plot is a dark slab at dusk,
   // when it most needs to read as "something is coming here".
-  const patchMaterial = new MeshBasicMaterial({
-    color: anchor.accent,
-    transparent: true,
-    opacity: 0.17,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
+  const patchMaterial = toonMaterial(anchor.accent, { transparent: true, opacity: 0.17, glow: GLOW, polygonOffset: -3 });
 
   const patch =
     anchor.footprint.kind === 'circle'
@@ -272,7 +263,7 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
   const outline = outlinePoints(anchor);
   const pegs = new InstancedMesh(
     new ConeGeometry(0.16, 0.55, 7),
-    new MeshStandardMaterial({ color: anchor.accent, roughness: 0.6, metalness: 0 }),
+    toonMaterial(anchor.accent),
     outline.length,
   );
   pegs.name = 'plot-pegs';
@@ -313,12 +304,7 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
   // from right across the park.
   const hoop = new Mesh(
     new TorusGeometry(1.6, 0.09, 8, 30),
-    new MeshStandardMaterial({
-      color: anchor.accent,
-      roughness: 0.5,
-      emissive: anchor.accent,
-      emissiveIntensity: 0.15,
-    }),
+    toonMaterial(anchor.accent, { emissive: anchor.accent, emissiveIntensity: 0.15 }),
   );
   hoop.rotation.x = Math.PI / 2;
   hoop.position.y = 0.5;

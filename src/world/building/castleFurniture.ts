@@ -1,7 +1,7 @@
 import { HALL_DECK } from './layout';
 import { BoxGeometry, Group, Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../art/style/bridge';
-import { addOutline, softMaterial, solid } from '../../art/style/materials';
+import { addOutline, toonMaterial, solid } from '../../art/style/materials';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PARADE_MEMBER_RADIUS } from '../../core/constants';
 import { createPetBowl } from '../../art/models/hotelAssets';
 import {
@@ -1067,7 +1067,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
 
   const top = new BoxGeometry(PET_TABLE_HALF_X * 2, PET_TABLE_PLANK, PET_TABLE_HALF_Z * 2);
   top.translate(0, GREAT_HALL_PET_TABLE_TOP - PET_TABLE_PLANK / 2, 0);
-  const plank = solid(new Mesh(top, softMaterial(PALETTE.woodLight, 0.78)));
+  const plank = solid(new Mesh(top, toonMaterial(PALETTE.woodLight)));
   plank.name = 'castle-pet-table-top';
   markSolid(plank, 'box', "the pets' table");
   plank.position.set(x, 0, z);
@@ -1080,7 +1080,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
     for (const dz of [-1, 1]) {
       const geometry = new BoxGeometry(0.12, legHeight, 0.12);
       geometry.translate(0, legHeight / 2, 0);
-      const leg = solid(new Mesh(geometry, softMaterial(PALETTE.woodDark, 0.78)));
+      const leg = solid(new Mesh(geometry, toonMaterial(PALETTE.woodDark)));
       leg.name = 'castle-pet-table-leg';
       markSolid(leg, 'box', "the pets' table");
       leg.position.set(x + dx * (PET_TABLE_HALF_X - 0.18), 0, z + dz * (PET_TABLE_HALF_Z - 0.18));

@@ -80,6 +80,7 @@ import {
   type StandSpot,
 } from './layout';
 import type { IconName } from '../../core/icons';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **The fifteen exhibits, and what each one says and does.**
@@ -484,7 +485,7 @@ export class Exhibits {
       group.add(end);
       shell.push(end);
     }
-    const lamp = new Sprite(new SpriteMaterial({ map: glowTexture(PALETTE.fairyWarm), transparent: true, depthWrite: false }));
+    const lamp = new Sprite(notToon('light', new SpriteMaterial({ map: glowTexture(PALETTE.fairyWarm), transparent: true, depthWrite: false })));
     lamp.scale.setScalar(0.9);
     lamp.position.set(0, REPTILE_GLASS_TOP + 0.25, half - 0.3);
     group.add(lamp);
@@ -1131,7 +1132,7 @@ export class Exhibits {
     const shade = solid(new Mesh(new CylinderGeometry(0.16, 0.26, 0.22, 12, 1, true), toonMaterial(ART.hothouseClay)));
     shade.position.set(1.8, postTop - 0.05, -1.4);
     group.add(shade);
-    const lampGlow = new Sprite(new SpriteMaterial({ map: glowTexture(PALETTE.fairyPink), transparent: true, depthWrite: false }));
+    const lampGlow = new Sprite(notToon('light', new SpriteMaterial({ map: glowTexture(PALETTE.fairyPink), transparent: true, depthWrite: false })));
     lampGlow.scale.setScalar(0.8);
     lampGlow.position.set(1.8, 1.45, -1.4);
     group.add(lampGlow);
