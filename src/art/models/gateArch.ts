@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { CanvasTexture, Group, Mesh, Vector3 } from 'three';
 import { planarUvCanvasTexture } from '../style/glb';
-import { GATE_ARCH_GLB_BASE64 } from '../assets/gateArchGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import gateArchUrl from '../assets/gateArch.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, markShared, solid, toonMaterial } from '../style/materials';
 import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
@@ -60,7 +61,7 @@ import { TALLEST_CHILD_HEIGHT } from './kid';
  * with a clear silhouette. No gradients doing shading's job.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(GATE_ARCH_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(gateArchUrl));
 
 // ---------------------------------------------------------------------------
 // Colour.

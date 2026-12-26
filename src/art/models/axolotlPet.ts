@@ -1,10 +1,11 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, type Material, type Object3D } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
-import { AXOLOTL_PET_GLB_Z85 } from '../assets/axolotlPetGlb';
+import axolotlPetUrl from '../assets/axolotlPet.glb?url';
 import { applyWalk, type CreatureHandle } from '../style/asset';
 import { FACE_FILL_INSET, type Expression, type FacePaintOptions } from '../style/faces';
-import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
+import { readGlbParts } from '../style/glb';
 import { addOutlineOf, disposeTree, inkTint, markShared, solid, toonMaterial } from '../style/materials';
 import { sharedBakedFace } from '../style/sharedFace';
 import { mirrorX } from './petAsset';
@@ -201,7 +202,7 @@ let kit: Kit | null = null;
 
 function axolotlKit(): Kit {
   if (kit) return kit;
-  const parts = readGlbParts(z85ToArrayBuffer(AXOLOTL_PET_GLB_Z85));
+  const parts = readGlbParts(modelBytes(axolotlPetUrl));
   const body = shape('skin', parts);
   const leg = shape('leg', parts);
   const rightLeg = mirrorX(leg);

@@ -59,7 +59,7 @@ function exteriorParts(): Map<string, GlbPart> {
         'and a Node check through scripts/lib/eagerInteriors.mts.',
     );
   }
-  parts = arcadeGlbParts(glb.ARCADE_GLB_BASE64, ARCADE_EXTERIOR_STYLES, 'arcade.glb');
+  parts = arcadeGlbParts(glb.bytes(), ARCADE_EXTERIOR_STYLES, 'arcade.glb');
   return parts;
 }
 

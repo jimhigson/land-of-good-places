@@ -19,8 +19,8 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { PALETTE } from '../src/core/palette.ts';
 import { createKid } from '../src/art/models/kid.ts';
 import { PACK_ANCHOR, PACK_PARTS, PACK_RISER, PACK_STRINGS_AT } from '../src/art/models/parachutePackDimensions.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { readGlbParts } from '../src/art/style/glb.ts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const SCULTA = 'sculta-3d@0.4.7';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -56,7 +56,7 @@ if (run.status !== 0) {
 }
 
 const failures: string[] = [];
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 if ([...parts.keys()].sort().join() !== [...PACK_PARTS].sort().join()) {
   failures.push(`the .glb holds [${[...parts.keys()].join(', ')}], the game asks for [${PACK_PARTS.join(', ')}]`);
 }
@@ -93,17 +93,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/parachutePackGlb.ts'),
-  constantName: 'PARACHUTE_PACK_GLB_BASE64',
-  label: 'build-parachute-pack',
-  budgetBytes: 200 * 1024,
-  docLines: [
-    'The parachute pack: container, flap, straps, buckle and risers.',
-    '',
-    '**Generated — do not edit.** `scripts/build-parachute-pack.mts` rebuilds it',
-    'from `parachutePack.glb`, which it writes with Sculta from',
-    '`art/sculta/parachute_pack.sculta`, the authoring source.',
-  ],
-});
+holdToBudget(glbPath);

@@ -561,8 +561,8 @@ function blend(from: Pose, to: Pose, t: number, focus: Vector3): Pose {
     focus: focus.lerpVectors(from.focus, to.focus, t),
     yawDegrees: from.yawDegrees + ((round * 180) / Math.PI) * t,
     pitchDegrees: from.pitchDegrees + (to.pitchDegrees - from.pitchDegrees) * tilt,
-    distance: from.distance * (to.distance / from.distance) ** t,
-    zoom: from.zoom * (to.zoom / from.zoom) ** t,
+    distance: from.distance * Math.pow(to.distance / from.distance, t),
+    zoom: from.zoom * Math.pow(to.zoom / from.zoom, t),
   };
 }
 

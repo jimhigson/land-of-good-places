@@ -76,6 +76,9 @@ export function installHeadlessCanvas() {
     // Rapier's wasm reads its clock through `window.performance.now()`
     // whenever a `window` exists; without one every world step traps.
     performance,
+    // An address with nothing asked in it: the telly reads its test link off it
+    // the moment she sits down (`SuiteTv.seekForTesting`).
+    location: { pathname: '/', search: '', hash: '' },
     addEventListener() {},
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),

@@ -15,9 +15,9 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
+import { readGlbParts } from '../src/art/style/glb.ts';
 import * as size from '../src/world/slide/stepsSize.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const SCULTA = 'sculta-3d@0.4.7';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +53,7 @@ if (sculta.status !== 0) {
   process.exit(1);
 }
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const names = [...parts.keys()].sort().join();
 const wanted = ['baluster', 'platform', 'pole', 'pole_foot', 'rails', 'stringers', 'tread'].join();
@@ -73,16 +73,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/slideStepsGlb.ts'),
-  constantName: 'SLIDE_STEPS_GLB_BASE64',
-  label: 'sculpt:slide-steps',
-  budgetBytes: 60 * 1024,
-  docLines: [
-    'The steps up to the top of the ginormous slide, as kit pieces (Sculta).',
-    '',
-    '**Generated — do not edit.** `pnpm run sculpt:slide-steps` rebuilds it from',
-    '`art/sculta/slide_steps.sculta` and `src/world/slide/stepsSize.ts`.',
-  ],
-});
+holdToBudget(glbPath);

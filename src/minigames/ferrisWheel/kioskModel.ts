@@ -4,7 +4,7 @@ import type * as FerrisKioskModule from '../../art/models/ferrisKiosk';
 /**
  * **The ticket kiosk's model is a chunk of its own**, fetched with the game
  * rather than carried in the boot set (`check:boot-chunk`'s budget: its `.glb`
- * alone was 43 KB of base64, and the boot had 14 KB to spare).
+ * alone was 43 KB as it was packed then, and the boot had 14 KB to spare).
  *
  * It is in the park from the first frame, so nothing waits for a door:
  * `main.ts`'s `loadGame()` fetches it alongside the game itself and Rapier,
