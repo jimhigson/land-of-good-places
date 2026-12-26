@@ -4,7 +4,6 @@ import {
   Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
-  InstancedMesh,
   LinearFilter,
   Matrix4,
   Mesh,
@@ -12,10 +11,10 @@ import {
   RGBAFormat,
   ShaderMaterial,
   Vector3,
-  type Object3D,
 } from 'three';
 import { notToon } from '../../art/style/notToon';
 import { Rng } from '../../core/mathUtils';
+import type { TiledInstances } from '../../core/tiledInstances';
 import { WIND_ALONG } from '../bowColour';
 import { CULLS_ITSELF } from '../cullSquares';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
@@ -151,22 +150,22 @@ export class Pollen {
     this.uniforms.uAmount.value = amount;
   }
 
-  /** Where the park's lights are and what colour: the lamps, and every bulb drawn under `strings`. Once, when they all stand. */
-  lightsFrom(lamps: readonly Readonly<Vector3>[], lampColour: number, strings: readonly Object3D[]): void {
+  /** Where the park's lights are and what colour: the lamps, and every bulb of `strings`. Once, when they all stand. */
+  lightsFrom(lamps: readonly Readonly<Vector3>[], lampColour: number, strings: readonly TiledInstances[]): void {
     const sum = new Float32Array(LIT_CELLS * LIT_CELLS * 4);
     const colour = new Color(lampColour);
     for (const { x, y, z } of lamps) shine(sum, x, y, z, colour, 1);
     const place = new Matrix4();
-    for (const root of strings) root.traverse((child) => {
-      if (!(child instanceof InstancedMesh) || !child.instanceColor || child.name.includes('halo')) return;
-      for (let i = 0; i < child.count; i += 1) {
-        child.getMatrixAt(i, place);
-        child.getColorAt(i, colour);
+    for (const bulbs of strings) {
+      for (let i = 0; i < bulbs.count; i += 1) {
+        const { mesh, row } = bulbs.locate(i);
+        bulbs.getMatrixAt(i, place);
+        mesh.getColorAt(row, colour);
         const most = Math.max(colour.r, colour.g, colour.b);
         // By day a bulb is dark, but never quite black: its colour is still there.
         if (most > 1e-4) shine(sum, place.elements[12]!, place.elements[13]!, place.elements[14]!, colour.multiplyScalar(1 / most), 0.45);
       }
-    });
+    }
     const data = this.lit.image.data!;
     for (let i = 0; i < sum.length; i += 4) {
       const much = sum[i + 3]!;
