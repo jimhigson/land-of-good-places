@@ -947,7 +947,7 @@ export class World implements GameSystem {
   }
 
   parkLightings(): WarmLighting[] {
-    const switched = [...this.fairyLights.switchedLights, ...this.lampPosts.switchedLights];
+    const switched = this.lampPosts.switchedLights;
     const lighting = (name: string, on: boolean): WarmLighting => ({
       name,
       during: (fn) => {
@@ -1073,7 +1073,7 @@ export class World implements GameSystem {
       this.fairyLights.update(context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
-      this.bulbLight.update(eveningGlow, context.playerPosition);
+      this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
       this.fireflies.update(context);
       this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
       this.footprints?.update(context.playerPosition);

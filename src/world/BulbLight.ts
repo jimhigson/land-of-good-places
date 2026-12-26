@@ -10,7 +10,8 @@ import { upAt } from './terrain';
  * Jim, 26 Dec 2026: *"they should be colourful light sources in the game engine,
  * so nearby items get extra shadows in various colours - not one per bulb"*.
  *
- * One bulb in {@link BULBS_PER_SOURCE} stands for its neighbours. The light of
+ * One bulb in {@link BULBS_PER_SOURCE} stands for its neighbours: five, and four
+ * colours, so the pools change colour along a string. The light of
  * all of them is worked out once, into the picture `core/bulbLightShader.ts`
  * explains. The {@link BULB_SHADOWS} nearest her also cast shadows: each looks
  * straight down from its bulb and keeps a small soft shadow map, and a shadow
@@ -22,10 +23,9 @@ export type BulbLightMode = 'off' | 'light' | 'shadows';
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('bulbLight');
 export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : 'shadows';
 
-const BULBS_PER_SOURCE = 3;
+const BULBS_PER_SOURCE = 5;
 /** Metres to a texel of the picture. */
 const TEXEL = 1;
-const STRENGTH = 5;
 /** Half the angle a source looks down through: out to where its light on the ground ends. */
 const LOOK = (56 * Math.PI) / 180;
 
@@ -82,7 +82,8 @@ export class BulbLight {
       for (let j = Math.max(0, cz - reach); j <= Math.min(deep - 1, cz + reach); j += 1) {
         for (let i = Math.max(0, cx - reach); i <= Math.min(wide - 1, cx + reach); i += 1) {
           const dx = x0 + (i + 0.5) * TEXEL - at.x, dz = z0 + (j + 0.5) * TEXEL - at.z;
-          const w = bulbFalloff(dx * dx + dz * dz);
+          // To the fourth, so the nearest bulb's colour wins: a plain sum is white wherever strings cross.
+          const w = bulbFalloff(dx * dx + dz * dz) ** 4;
           if (w <= 0) continue;
           const o = (j * wide + i) * 8;
           sum[o]! += colour.r * w; sum[o + 1]! += colour.g * w; sum[o + 2]! += colour.b * w;
@@ -92,9 +93,12 @@ export class BulbLight {
     }
     const data = new Uint16Array(wide * deep * 2 * 4);
     for (let n = 0; n < wide * deep; n += 1) {
+      const all = sum[n * 8 + 7]!;
+      // As much light as its nearest bulb gives, however many are by.
+      const much = all > 0 ? Math.min(1, all ** 0.25) / all : 0;
       for (let c = 0; c < 4; c += 1) {
-        data[n * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + c]!);
-        data[(wide * deep + n) * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + 4 + c]!);
+        data[n * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + c]! * much);
+        data[(wide * deep + n) * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + 4 + c]! * much);
       }
     }
     const field = bulbLight.field;
@@ -125,13 +129,20 @@ export class BulbLight {
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
       own(lights, scene, camera);
-      const lit = scene === park ? this.night : 0;
-      bulbLight.now.x = lit * STRENGTH;
-      if (lit > 0 && bulbLight.now.y > 0 && (camera.layers.mask & 1) !== 0) own(this.lights, scene, camera);
+      if (scene !== park) return;
+      bulbLight.now.x = this.night;
+      if (this.night > 0 && bulbLight.now.y > 0 && (camera.layers.mask & 1) !== 0) own(this.lights, scene, camera);
+    };
+    // Off once the park is drawn, not when something else is: the ink pass draws its backdrop in the middle of it.
+    const after = park.onAfterRender.bind(park);
+    park.onAfterRender = (...drawn): void => {
+      after(...drawn);
+      bulbLight.now.x = 0;
     };
   }
 
-  update(night: number, player: Vector3): void {
+  update(night: number, player: Vector3, elapsed: number): void {
+    bulbLight.now.z = elapsed;
     this.night = this.mode === 'off' || this.sources.length === 0 ? 0 : clamp01(night);
     bulbLight.now.y = this.mode === 'shadows' && this.sources.length > BULB_SHADOWS ? 1 : 0;
     if (this.night === 0 || bulbLight.now.y === 0) return;
