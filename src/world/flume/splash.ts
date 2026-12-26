@@ -23,6 +23,7 @@ import { Rng } from '../../core/mathUtils';
 import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
 import { inPool } from './pool';
 import type { ShotView } from '../thrillRide/types';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * **The splash at the foot of the drop** (#1073): a wave curling away on each
@@ -112,7 +113,7 @@ export class FlumeSplash {
 
   constructor() {
     this.root.name = 'logFlume:splash';
-    this.drops = new InstancedMesh(dropGeometry(), new MeshBasicMaterial({ vertexColors: true }), DROPS);
+    this.drops = new InstancedMesh(dropGeometry(), withoutInk(new MeshBasicMaterial({ vertexColors: true }), 'effect'), DROPS);
     const clear = new IcosahedronGeometry(1, 2);
     clear.deleteAttribute('uv');
     clear.deleteAttribute('normal');
@@ -122,8 +123,8 @@ export class FlumeSplash {
     this.nearDrops = new InstancedMesh(clear, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), DROPS);
     this.nearDrops.renderOrder = 80;
     // flat-ok: a ring under 5 m across, on the pool, in the ride's frame
-    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: PALETTE.waterFoam }), RINGS);
-    this.waves = new Mesh(waveGeometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), withoutInk(new MeshBasicMaterial({ color: PALETTE.waterFoam }), 'effect'), RINGS);
+    this.waves = new Mesh(waveGeometry(), withoutInk(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), 'water'));
     this.lens = new Mesh(lensGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
     this.lens.renderOrder = 90;
     this.lens.matrixAutoUpdate = false;

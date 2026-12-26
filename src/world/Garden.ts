@@ -39,6 +39,7 @@ import { parkEdgeLeash } from './parkEdgeLeash';
 import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
+import { withoutInk } from '../core/inkLook';
 
 /**
  * The ground itself: grassy terrain, the winding paths and the pink stone
@@ -207,12 +208,12 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
     rimNormals[segment * 3 + 2] = normal.getZ(vertex);
   }
 
-  const material = new MeshStandardMaterial({
+  const material = withoutInk(new MeshStandardMaterial({
     map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1),
     vertexColors: true,
     roughness: 1,
     metalness: 0,
-  });
+  }), 'ground');
 
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';

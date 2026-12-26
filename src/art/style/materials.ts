@@ -17,6 +17,7 @@ import {
 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ART } from './artPalette';
+import { LINES_DRAWN } from '../../core/inkLook';
 
 /**
  * The house material system for Land of Good Places.
@@ -282,6 +283,15 @@ export function inkTint(colour: number, amount = 0.62): number {
   return new Color(colour).lerp(new Color(ART.ink), amount).multiplyScalar(0.86).getHex();
 }
 
+/** Three corners in one place, carrying whatever `geometry` carries, and never drawn: the shell of a thing whose line is drawn over the picture. */
+function husk(geometry: BufferGeometry): BufferGeometry {
+  const made = new BufferGeometry();
+  for (const [name, { itemSize }] of Object.entries(geometry.attributes)) made.setAttribute(name, new BufferAttribute(new Float32Array(3 * itemSize), itemSize));
+  if (geometry.index) made.setIndex([0, 1, 2]);
+  made.setDrawRange(0, 0);
+  return made;
+}
+
 /**
  * Builds the inverted-hull outline shell for a geometry.
  *
@@ -292,6 +302,7 @@ export function inkTint(colour: number, amount = 0.62): number {
  * here is a squashed sphere.
  */
 export function outlineGeometry(geometry: BufferGeometry, thickness: number): BufferGeometry {
+  if (LINES_DRAWN) return husk(geometry);
   const clone = ownedClone(geometry);
   const position = clone.getAttribute('position') as BufferAttribute | undefined;
   const normal = clone.getAttribute('normal') as BufferAttribute | undefined;
@@ -305,6 +316,8 @@ export function outlineGeometry(geometry: BufferGeometry, thickness: number): Bu
     );
   }
   position.needsUpdate = true;
+  // For the outline sample page (`art/samples/outlineLab.ts`), which draws the same line other ways.
+  clone.userData['inkWidth'] = thickness;
   clone.computeBoundingSphere();
   return clone;
 }
@@ -366,6 +379,8 @@ function addOutlineFromGeometry(
   thickness: number,
   colour?: number,
 ): Mesh {
+  // The whole-screen line stands in for every shell (`core/inkPass.ts`): what is handed back is hung on nothing.
+  if (LINES_DRAWN) return new Mesh(husk(geometry), new MeshBasicMaterial({ side: BackSide }));
   const base = (mesh.material as { color?: Color }).color;
   const tint = colour ?? inkTint(base ? base.getHex() : ART.ink);
   const outline = new Mesh(
@@ -399,6 +414,7 @@ export function isOutlineMesh(mesh: Mesh): boolean {
  * hull's walls, which draw the slab's silhouette, are kept.
  */
 export function withoutOutlineFloor(slab: Mesh): void {
+  if (LINES_DRAWN) return;
   const outline = slab.children.find((child): child is Mesh => (child as Mesh).isMesh === true && isOutlineMesh(child as Mesh));
   if (!outline) throw new Error(`withoutOutlineFloor: '${slab.name}' has no ink outline`);
   const source = outline.geometry.index ? outline.geometry.toNonIndexed() : outline.geometry;

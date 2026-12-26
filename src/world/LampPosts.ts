@@ -2,6 +2,7 @@ import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, Cy
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
+import { LINES_DRAWN } from '../core/inkLook';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
@@ -265,6 +266,7 @@ export class LampPosts implements GameSystem {
     const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
     const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
     for (const tile of outlines.tiles) tile.renderOrder = -1;
+    outlines.group.visible = !LINES_DRAWN;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.

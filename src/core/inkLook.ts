@@ -1,0 +1,65 @@
+import type { Material } from 'three';
+
+/**
+ * **How the ink line looks: the one setting.** A small leaf, so the materials
+ * can ask it as they build and the crash report can name it.
+ *
+ * Jim, 26 Dec 2026: *"Medium black is my favourite if we can get all items
+ * included"*. `?lines=off|tinted` and `?lineWeight=thin|bold` are here to
+ * compare with it, and go when it is merged.
+ */
+export interface InkLook {
+  /** What the line is drawn in. */
+  readonly colour: number;
+  /** How much of the surface's own colour shows through: 0 is solid ink, and more is a darker shade of what it lies on. */
+  readonly keep: number;
+}
+
+export const INK_LOOKS = {
+  // Darker than the plum the rest of the art is inked in, or it would be a pale line on dark clothes.
+  black: { colour: 0x24152b, keep: 0 },
+  tinted: { colour: 0x2a1030, keep: 0.42 },
+} as const satisfies Record<string, InkLook>;
+
+/** Half a line's width in metres on the thing, held between a least and a most on the screen (shares of half its height). */
+export interface InkWeight {
+  readonly metres: number;
+  readonly least: number;
+  readonly most: number;
+}
+
+export const INK_WEIGHTS = {
+  thin: { metres: 0.007, least: 0.0009, most: 0.00325 },
+  medium: { metres: 0.011, least: 0.0009, most: 0.0035 },
+  bold: { metres: 0.018, least: 0.0009, most: 0.0045 },
+} as const satisfies Record<string, InkWeight>;
+
+export type LineMode = 'off' | keyof typeof INK_LOOKS;
+
+const asked = (name: string): string | null => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
+
+/** `off` is the old line: a dark shell round each part. */
+export const LINE_MODE: LineMode = ((mode) => (mode === 'off' || mode === 'tinted' ? mode : 'black'))(asked('lines'));
+export const LINE_WEIGHT: keyof typeof INK_WEIGHTS = ((weight) => (weight === 'thin' || weight === 'bold' ? weight : 'medium'))(asked('lineWeight'));
+/** Whether the whole-screen line stands in for the shells. */
+export const LINES_DRAWN = LINE_MODE !== 'off';
+
+/**
+ * **Why a solid thing may go without a line.** Everything opaque has one,
+ * whatever it is made of, unless its material says which of these it is.
+ */
+export const NO_INK_REASONS = {
+  ground: 'the ground and what is laid flat on it, which run on under everything',
+  water: 'water, which has no edge of its own',
+  effect: 'drops, sparks and confetti: gone in a moment, and smaller than the line',
+} as const;
+export type NoInk = keyof typeof NO_INK_REASONS;
+
+/** Leaves everything in `material` without a line of its own. What stands before it still has one. */
+export function withoutInk<T extends Material>(material: T, reason: NoInk): T {
+  material.userData['noInk'] = reason;
+  return material;
+}
+
+/** Why this is drawn without a line, or null: it has one. */
+export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;

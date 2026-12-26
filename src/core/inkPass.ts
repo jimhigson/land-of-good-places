@@ -1,0 +1,353 @@
+import {
+  BufferGeometry, Color, CustomBlending, DepthTexture, Fog, Float32BufferAttribute, Group, Mesh, NearestFilter, NoBlending, OneFactor, ShaderMaterial, Sphere,
+  SrcAlphaFactor, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, ZeroFactor, AddEquation,
+  type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
+} from 'three';
+import { INK_LOOKS, INK_WEIGHTS, LINE_MODE, LINE_WEIGHT, LINES_DRAWN, noInkOf, type InkLook, type InkWeight } from './inkLook';
+import { CULLS_ITSELF } from '../world/cullSquares';
+
+/**
+ * **The ink line: one owner, for the whole screen.**
+ *
+ * Nothing in the park carries an outline of its own. Just before a view's first
+ * solid thing is drawn, everything solid in it is drawn once more into a hidden
+ * picture — which way each surface faces, which part it belongs to, and how far
+ * away it is. After the solid things and before the see-through ones, a line is
+ * drawn wherever that picture changes from one pixel to the next: round every
+ * thing, along every fold, and where two parts meet.
+ *
+ * The order in a frame is: hidden picture, solid scene, lines, **weather**
+ * ({@link WEATHER_ORDER}), then glass, water and labels. {@link InkPass.depth}
+ * is how far everything is, and any later full-screen effect may read it:
+ * no second drawing of the scene is needed.
+ */
+
+/** Where in the see-through queue the lines go: before everything. */
+const INK_ORDER = -1e9;
+/** The `renderOrder` for the `Group` of a full-screen effect that lies over the lines and under glass and labels. */
+export const WEATHER_ORDER = -1e8;
+
+/**
+ * A line that ought to be this share of the thinnest that can be drawn is not
+ * drawn at all, and fades in from there: so it is also where the hidden picture
+ * may stop, and nothing pops.
+ */
+const FAINTEST = 0.15;
+
+/** GLSL: half a line's width in pixels at `away` metres, and how strongly it is drawn once it can get no thinner. `weight` is an {@link InkWeight}. */
+export const INK_WIDTH_GLSL = /* glsl */ `
+  vec2 inkWidth(float away, float lens, float halfHeight, vec3 weight) {
+    float wide = weight.x * lens / away;
+    return vec2(clamp(wide, weight.y, weight.z) * halfHeight, clamp((wide / weight.y - ${FAINTEST}) / ${1 - FAINTEST}, 0.0, 1.0));
+  }`;
+
+/** What the face shader (`art/style/faceLine.ts`) needs to draw a line of the same width: lens, half the screen's height in pixels, and the weight. */
+export const inkView = { lens: { value: new Vector2(1, 1) }, weight: { value: new Vector3() } };
+
+/** What a drawn thing is, as far as the hidden picture's program cares. */
+const Kind = { Plain: 0, Instanced: 1, Batched: 2, Skinned: 3 } as const;
+type Kind = (typeof Kind)[keyof typeof Kind];
+
+const _sphere = /* @__PURE__ */ new Sphere();
+const _size = /* @__PURE__ */ new Vector2();
+const _clear = /* @__PURE__ */ new Color();
+
+export class InkPass {
+  /** How many things the last hidden picture drew. */
+  drawn = 0;
+  look: InkLook = INK_LOOKS[LINE_MODE === 'tinted' ? 'tinted' : 'black'];
+  weight: InkWeight = INK_WEIGHTS[LINE_WEIGHT];
+  /** Set by an effect that reads {@link depth}: far things are then kept in it, though their lines have faded. */
+  keepFar = false;
+  private target: WebGLRenderTarget | null = null;
+  private readonly hidden = new Map<number, ShaderMaterial>();
+  private readonly first: Mesh;
+  private readonly lines: Mesh;
+  private readonly composite = inkMaterial();
+  readonly root = new Group();
+  private armed: Camera | null = null;
+  private backdrop: () => void = () => undefined;
+
+  constructor() {
+    const screen = new BufferGeometry();
+    screen.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    const nothing = new BufferGeometry();
+    nothing.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
+    nothing.setDrawRange(0, 0);
+    // Solid, so it is in the solid queue; first of all, so the hidden picture is taken before anything is on the screen.
+    const cue = new ShaderMaterial({ depthTest: false, depthWrite: false, colorWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }' });
+    this.first = new Mesh(nothing, cue);
+    this.lines = new Mesh(screen, this.composite);
+    this.first.name = 'inkPassCue';
+    this.lines.name = 'inkPassLines';
+    this.root.name = 'inkPass';
+    this.root.renderOrder = INK_ORDER;
+    for (const mesh of [this.first, this.lines]) {
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.raycast = () => undefined;
+      // The ferris car's second view draws a layer of its own.
+      mesh.layers.enableAll();
+      this.root.add(mesh);
+    }
+    this.root.userData[CULLS_ITSELF] = 'ink lines: the whole screen, always';
+    this.root.visible = false;
+    this.first.onBeforeRender = (renderer, view, camera) => { if (camera !== this.armed) return; this.picture(renderer, view as Scene, camera); this.backdrop(); };
+  }
+
+  /** How far away every solid thing is, as the hidden picture has it: a depth buffer, `1` where there is only sky. Null before the first frame. */
+  get depth(): DepthTexture | null { return this.target?.depthTexture ?? null; }
+
+  /** The bytes the hidden picture holds. */
+  get bytes(): number { return this.target ? this.target.width * this.target.height * 8 : 0; }
+
+  /**
+   * Draws `scene` with its lines. `backdrop` paints whatever lies behind it, sky
+   * and clearing and all, once the hidden picture is taken: nothing may touch
+   * the screen before that, or a phone must put its half-drawn screen away and
+   * fetch it back.
+   */
+  render(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop: () => void = () => undefined): void {
+    this.armed = camera;
+    this.backdrop = backdrop;
+    if (this.root.parent !== scene) scene.add(this.root);
+    this.root.visible = true;
+    try { renderer.render(scene, camera); } finally { this.armed = null; this.root.visible = false; }
+  }
+
+  private picture(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+    const lens = camera as PerspectiveCamera;
+    const fog = scene.fog instanceof Fog ? scene.fog : null;
+    // Where the last of a line has faded, through this lens and this haze.
+    const reach = Math.min((this.weight.metres * lens.projectionMatrix.elements[5]!) / (this.weight.least * FAINTEST), fog?.far ?? 1e9);
+    const before = renderer.getRenderTarget();
+    if (before) _size.set(before.width, before.height);
+    else renderer.getDrawingBufferSize(_size);
+    const target = this.sized(_size.x, _size.y);
+    renderer.getClearColor(_clear);
+    const alpha = renderer.getClearAlpha();
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0, 0);
+    renderer.clear(true, true, false);
+    const list = renderer.renderLists.get(scene, 0).opaque;
+    let drawn = 0;
+    for (const item of list) {
+      const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
+      if (object === this.first || !(object as Mesh).isMesh || !material.depthWrite || !material.depthTest || !material.colorWrite) continue;
+      object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+      const kind: Kind = (object as SkinnedMesh).isSkinnedMesh ? Kind.Skinned : (object as BatchedMesh).isBatchedMesh ? Kind.Batched : (object as InstancedMesh).isInstancedMesh ? Kind.Instanced : Kind.Plain;
+      if (!this.keepFar) {
+        const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
+        if (sphere && -_sphere.copy(sphere).applyMatrix4(object.modelViewMatrix).center.z - _sphere.radius > reach) continue;
+      }
+      object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
+      if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
+      const inked = noInkOf(material) === null;
+      const draw = this.material(kind, material.side);
+      // A part made of several colours is several parts: a merged mesh carries its parts' colours.
+      draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
+      const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
+      (draw.uniforms['part']!.value as Vector2).set((mixed & 255) / 255, inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
+      draw.uniformsNeedUpdate = true;
+      renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
+      drawn += 1;
+    }
+    this.drawn = drawn;
+    renderer.setClearColor(_clear, alpha);
+    renderer.setRenderTarget(before);
+
+    const u = this.composite.uniforms;
+    u['hidden']!.value = target.texture;
+    u['deep']!.value = target.depthTexture;
+    (u['size']!.value as Vector2).copy(_size);
+    (u['range']!.value as Vector2).set(lens.near, lens.far);
+    inkView.lens.value.set(lens.projectionMatrix.elements[5]!, _size.y / 2);
+    inkView.weight.value.set(this.weight.metres, this.weight.least, this.weight.most);
+    (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
+    u['reach']!.value = reach;
+    (u['ink']!.value as Color).setHex(this.look.colour);
+    u['keep']!.value = this.look.keep;
+  }
+
+  private sized(width: number, height: number): WebGLRenderTarget {
+    if (!this.target) {
+      this.target = new WebGLRenderTarget(width, height, { minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false });
+      this.target.depthTexture = new DepthTexture(width, height, UnsignedIntType);
+    } else if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height);
+    return this.target;
+  }
+
+  private material(kind: Kind, side: Side): ShaderMaterial {
+    const key = kind * 4 + side;
+    let material = this.hidden.get(key);
+    if (!material) this.hidden.set(key, (material = hiddenMaterial(side)));
+    return material;
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.target?.depthTexture?.dispose();
+    this.target?.dispose();
+    for (const material of this.hidden.values()) material.dispose();
+    this.composite.dispose();
+    this.lines.geometry.dispose();
+    this.first.geometry.dispose();
+    (this.first.material as Material).dispose();
+  }
+}
+
+/** Which way a surface faces, in two bytes, and which part it is, in two more. */
+function hiddenMaterial(side: Side): ShaderMaterial {
+  return new ShaderMaterial({
+    side,
+    blending: NoBlending,
+    uniforms: { part: { value: new Vector2() }, byColour: { value: 0 } },
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <batching_pars_vertex>
+      #include <morphtarget_pars_vertex>
+      #include <skinning_pars_vertex>
+      attribute vec3 color;
+      uniform vec2 part;
+      uniform float byColour;
+      varying vec3 vFacing;
+      flat varying vec2 vPart;
+      void main() {
+        #include <morphinstance_vertex>
+        #include <batching_vertex>
+        #include <beginnormal_vertex>
+        #include <morphnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <defaultnormal_vertex>
+        #include <begin_vertex>
+        #include <morphtarget_vertex>
+        #include <skinning_vertex>
+        #include <project_vertex>
+        vFacing = transformedNormal;
+        vec2 own = byColour * vec2(dot(color, vec3(3.1, 7.7, 5.3)), dot(color, vec3(11.9, 2.3, 17.1)));
+        #ifdef USE_INSTANCING
+          own += vec2(dot(instanceMatrix[3].xyz, vec3(0.618, 0.414, 0.732)), dot(instanceMatrix[3].xyz, vec3(0.324, 0.755, 0.570)));
+        #endif
+        #ifdef USE_BATCHING
+          own += vec2(dot(batchingMatrix[3].xyz, vec3(0.618, 0.414, 0.732)), dot(batchingMatrix[3].xyz, vec3(0.324, 0.755, 0.570)));
+        #endif
+        vPart = part.y > 0.0 ? vec2(fract(part.x + own.x), 0.01 + 0.98 * fract(part.y + own.y)) : part;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vFacing;
+      flat varying vec2 vPart;
+      void main() {
+        vec3 n = normalize(vFacing);
+        #ifdef DOUBLE_SIDED
+          if (!gl_FrontFacing) n = -n;
+        #endif
+        n /= abs(n.x) + abs(n.y) + abs(n.z);
+        vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+        gl_FragColor = vec4(folded * 0.5 + 0.5, vPart);
+      }`,
+  });
+}
+
+function inkMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+    uniforms: {
+      hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
+      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color() }, keep: { value: 0 },
+    },
+    vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      varying vec2 at;
+      uniform sampler2D hidden, deep;
+      uniform vec2 size, range, mist, lens;
+      uniform vec3 weight, ink;
+      uniform float reach, keep;
+      ${INK_WIDTH_GLSL}
+      float away(vec2 p) { float d = texture2D(deep, p).x; return range.x * range.y / (range.y - d * (range.y - range.x)); }
+      vec3 facing(vec2 e) {
+        e = e * 2.0 - 1.0;
+        vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+        if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+        return normalize(n);
+      }
+      vec4 h0; vec3 n0; float z0;
+      // Whether a line lies between here and there: another part, a fold of 35 degrees or a step in distance.
+      bool parted(vec2 p, float z) {
+        vec4 h = texture2D(hidden, p);
+        bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
+        return (other || dot(facing(h.xy), n0) < 0.819 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+      }
+      bool parted(vec2 p) { return parted(p, away(p)); }
+      // The share of a disc cut off by a straight edge this far from its middle, in radii.
+      float slice(float x) { return (acos(x) - x * sqrt(1.0 - x * x)) * 0.31831; }
+      void main() {
+        z0 = away(at);
+        vec2 spots[8]; float zs[8];
+        float nearest = z0;
+        float most = weight.z * lens.y + 1.0;
+        for (int k = 0; k < 8; k++) {
+          float t = float(k) * 0.7854;
+          spots[k] = at + vec2(cos(t), sin(t)) * most / size;
+          zs[k] = away(spots[k]);
+          nearest = min(nearest, zs[k]);
+        }
+        if (nearest >= reach) discard;
+        h0 = texture2D(hidden, at);
+        n0 = facing(h0.xy);
+        bool any_ = false;
+        for (int k = 0; k < 8; k++) if (parted(spots[k], zs[k])) { any_ = true; break; }
+        if (!any_) discard;
+        vec2 wide = inkWidth(nearest, lens.x, lens.y, weight);
+        // The share of a small disc that lies across an edge, as cover: smooth
+        // along a slanted edge, though each look is at one whole pixel.
+        int looks = wide.x > 1.5 ? 24 : 16;
+        float across = 0.0;
+        for (int k = 0; k < looks; k++) {
+          float r = sqrt((float(k) + 0.5) / float(looks));
+          float t = float(k) * 2.39996;
+          if (parted(at + vec2(cos(t), sin(t)) * r * (wide.x + 1.0) / size)) across += 1.0;
+        }
+        float cover = smoothstep(slice((wide.x + 0.6) / (wide.x + 1.0)), slice(max(wide.x - 0.6, 0.0) / (wide.x + 1.0)), across / float(looks));
+        if (cover <= 0.0) discard;
+        // Inside a part hardly wider than its own lines (a foot, an ear's tip,
+        // a finger) the ink keeps to the outside, or it would fill the part in.
+        if (h0.w > 0.0) {
+          float room = 1.0;
+          for (int k = 0; k < 4; k++) {
+            float t = float(k) * 0.7854;
+            vec2 way = vec2(cos(t), sin(t)) * wide.x / size;
+            if (parted(at + way * 2.5) && parted(at - way * 2.5)) room = min(room, 0.0);
+            else if (parted(at + way * 4.0) && parted(at - way * 4.0)) room = min(room, 0.5);
+          }
+          cover *= mix(0.25, 1.0, room);
+        }
+        // It goes into the haze as the thing it is on does.
+        cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest)) * (1.0 - keep);
+        gl_FragColor = vec4(ink, 1.0);
+        #include <colorspace_fragment>
+        gl_FragColor = vec4(gl_FragColor.rgb * cover, 1.0 - cover);
+      }`,
+  });
+}
+
+const passes = new WeakMap<WebGLRenderer, InkPass>();
+
+/** The one pass a renderer's pictures share, or null while the lines are off (`inkLook.ts`). */
+export function inkPassOf(renderer: WebGLRenderer): InkPass | null {
+  if (!LINES_DRAWN) return null;
+  let pass = passes.get(renderer);
+  if (!pass) passes.set(renderer, (pass = new InkPass()));
+  return pass;
+}
+
+/** `renderer.render`, with the ink line: how every picture of the toy world is drawn. `backdrop` as {@link InkPass.render}. */
+export function renderInked(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop?: () => void): void {
+  const pass = inkPassOf(renderer);
+  if (pass) pass.render(renderer, scene, camera, backdrop);
+  else {
+    backdrop?.();
+    renderer.render(scene, camera);
+  }
+}

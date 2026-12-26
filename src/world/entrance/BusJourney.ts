@@ -17,6 +17,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { renderInked } from '../../core/inkPass';
 import { PALETTE } from '../../core/palette';
 import { isChristmas } from '../../core/season';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../../core/constants';
@@ -69,6 +70,7 @@ import {
   ENTRANCE_GATE_HALF_WIDTH as GATE_HALF_WIDTH,
 } from './layout';
 import { buildGateArch } from './gateArch';
+import { withoutInk } from '../../core/inkLook';
 
 /**
  * **The ride to the park — the twenty seconds before the gate.**
@@ -1226,7 +1228,7 @@ export class BusJourney {
     position.needsUpdate = true;
     geometry.computeVertexNormals();
 
-    const ground = new Mesh(geometry, toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass));
+    const ground = new Mesh(geometry, withoutInk(toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass), 'ground'));
     ground.name = 'journey-ground';
     ground.receiveShadow = true;
     this.lane.add(ground);
@@ -1768,7 +1770,7 @@ export class BusJourney {
       // decide here beyond the lens — the pan down the aisle is what makes a
       // tall frame work, and it is the same pan a wide one gets.
     }
-    renderer.render(this.scene, this.camera);
+    renderInked(renderer, this.scene, this.camera);
   }
 
   dispose(): void {
