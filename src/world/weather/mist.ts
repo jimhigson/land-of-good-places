@@ -362,7 +362,7 @@ export class Mist {
     const u = this.uniforms;
     u['uMist']!.value = mist;
     // Fainter in a light that is strong already: they are more of the same.
-    u['uBeams']!.value = beams * Math.min(1, (NOON_LIGHT / light.intensity) ** 1.5);
+    u['uBeams']!.value = beams * Math.min(1, Math.pow(NOON_LIGHT / light.intensity, 1.5));
     if (!this.about) return;
     this.shared.uTime.value = elapsed;
     this.shared.uSun.value.copy(sun);

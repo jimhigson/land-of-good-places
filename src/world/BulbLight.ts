@@ -98,7 +98,7 @@ export class BulbLight {
         mesh.getColorAt(row, colour);
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
-        colour.setRGB(colour.r ** 2.2, colour.g ** 2.2, colour.b ** 2.2);
+        colour.setRGB(Math.pow(colour.r, 2.2), Math.pow(colour.g, 2.2), Math.pow(colour.b, 2.2));
         this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false });
       }
     }
@@ -132,7 +132,7 @@ export class BulbLight {
         for (let i = Math.max(0, cx - reach); i <= Math.min(wide - 1, cx + reach); i += 1) {
           const dx = x0 + (i + 0.5) * TEXEL - at.x, dz = z0 + (j + 0.5) * TEXEL - at.z;
           // To the fourth, so the nearest bulb's colour wins: a plain sum is white wherever strings cross.
-          const w = bulbFalloff(dx * dx + dz * dz) ** 4;
+          const w = Math.pow(bulbFalloff(dx * dx + dz * dz), 4);
           if (w <= 0) continue;
           const o = (j * wide + i) * 8;
           sum[o]! += colour.r * w; sum[o + 1]! += colour.g * w; sum[o + 2]! += colour.b * w;
@@ -144,7 +144,7 @@ export class BulbLight {
     for (let n = 0; n < wide * deep; n += 1) {
       const all = sum[n * 8 + 7]!;
       // As much light as its nearest bulb gives, however many are by.
-      const much = all > 0 ? Math.min(1, all ** 0.25) / all : 0;
+      const much = all > 0 ? Math.min(1, Math.pow(all, 0.25)) / all : 0;
       for (let c = 0; c < 4; c += 1) {
         data[n * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + c]! * much);
         data[(wide * deep + n) * 4 + c] = DataUtils.toHalfFloat(sum[n * 8 + 4 + c]! * much);
