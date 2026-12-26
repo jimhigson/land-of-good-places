@@ -1,4 +1,4 @@
-import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Light, type Scene, type WebGLRenderer } from 'three';
+import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, Sphere, SpotLight, Vector3, WebGLRenderTarget, type Camera, type Frustum, type InstancedMesh, type Light, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { TiledInstances } from '../core/tiledInstances';
@@ -61,6 +61,30 @@ interface Source {
   readonly from: number;
   readonly look: number;
   readonly lamp: boolean;
+}
+
+const ball = new Sphere();
+const place = new Matrix4();
+
+/**
+ * Has this frustum pass over a batch none of whose instances is in it. Three only
+ * asks after the batch as a whole, so all the park's trees went into a map a few
+ * metres wide: the maps come out the same, for a fraction of the triangles.
+ */
+function seeEachInstance(frustum: Frustum): void {
+  const whole = frustum.intersectsObject.bind(frustum);
+  frustum.intersectsObject = (object: Object3D): boolean => {
+    if (!whole(object)) return false;
+    const batch = object as InstancedMesh;
+    if (!batch.isInstancedMesh) return true;
+    if (batch.geometry.boundingSphere === null) batch.geometry.computeBoundingSphere();
+    for (let i = 0; i < batch.count; i += 1) {
+      batch.getMatrixAt(i, place);
+      place.premultiply(batch.matrixWorld);
+      if (frustum.intersectsSphere(ball.copy(batch.geometry.boundingSphere!).applyMatrix4(place))) return true;
+    }
+    return false;
+  };
 }
 
 export class BulbLight {
@@ -149,6 +173,7 @@ export class BulbLight {
     const light = new SpotLight(0xffffff, 1, 9, LOOK);
     light.name = `bulb-shadow-${k}`;
     const shadow = light.shadow;
+    seeEachInstance(shadow.getFrustum());
     shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
     shadow.camera.near = 0.25;
     shadow.radius = 4;
