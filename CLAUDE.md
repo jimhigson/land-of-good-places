@@ -59,6 +59,15 @@ Two things to get right, both learned the hard way:
   on the banquet. Either the inside is
   genuinely enterable *and leavable*, or it must be unreachable.
 
+**Bushes are the stated exception.** Jim, 26 December 2026: *"I think bushes
+shouldn't be completely blocking - it should be possible to push through them,
+with only a little collider at the very centre of each bush."* So a bush's only
+solid is a thin stem (`Scenery.ts`'s `bushStem`; the smallest have none), and
+its leaves slow her a little and give way (`world/SoftBushes.ts`).
+`check:soft-bushes` holds it to that. Only the park's bushes: trees, hedges,
+topiary, planters and the park's edge are as solid as ever, and nothing may
+count on a bush to keep a child off something. The thing itself must be solid.
+
 And the thing solidity must never cost: `keepOutsFor` is the single owner of
 where a child has to be able to stand. A new collider must not block a doorway,
 a ride's stand spot, or a seat she is invited to sit in. **Prove that with a
