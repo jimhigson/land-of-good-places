@@ -712,6 +712,10 @@ const NOT_RIDES: ReadonlySet<string> = new Set([
   // A show, watched from a bench: her pets sit on the grass in front of it.
   'the fireworks',
   'the keychain rack',
+  // Stood at, in the arcade: her line waits round her.
+  'the claw machine',
+  // Her pets watch it with her, in a row in front of it (#1006).
+  'the telly sofa',
 ]);
 /** How long into a ride her line is asked: past the poof into her backpack, and the companion's first frame in its seat. */
 const COMPANIONS_ASKED_AFTER = 0.3;
