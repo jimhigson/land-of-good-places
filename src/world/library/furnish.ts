@@ -43,7 +43,7 @@ import {
   type LampHandle,
 } from '../../art/models/libraryRoomAssets';
 import { createDisplayBook } from '../../art/models/displayBook';
-import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
+import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_SPINE, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
 import type { LibraryDenNiche } from '../../art/models/libraryDenKit';
 import { KID_REACH_HEIGHT } from '../../art/models/kid';
 import type { LibraryProps } from './props';
@@ -584,7 +584,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       const top = mesh.position.y + DISPLAY_BOOK_HEIGHT * Math.cos(DISPLAY_BOOK_LEAN);
       props.box(
         shelfBookSolid(entry.book.id),
-        { x: at.x + out.x / 2, z: at.z + out.z / 2, facing: spec.facing, halfLength: DISPLAY_BOOK_WIDTH / 2, halfDepth: DISPLAY_BOOK_REACH / 2 },
+        { x: at.x + out.x / 2, z: at.z + out.z / 2, facing: spec.facing, halfLength: DISPLAY_BOOK_WIDTH / 2 + DISPLAY_BOOK_SPINE, halfDepth: DISPLAY_BOOK_REACH / 2 },
         top,
         DISPLAY_BOOK_THICKNESS / 2,
       );
