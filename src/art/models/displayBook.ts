@@ -47,16 +47,18 @@ function coverSheet(): Texture | null {
 }
 let sheetTexture: Texture | null | undefined;
 
-/** A cover's picture is painted this much brighter than it is on the sheet while the book is unread, so it shows in the aisles' dark; read, less so. */
-const UNREAD_PICTURE = new Color(1.6, 1.6, 1.6);
-const READ_PICTURE = new Color(1.3, 1.3, 1.3);
+/** An unread cover's picture is painted this much brighter than it is on the sheet; a read one as it is, so it stays grey and its star gold. */
+const UNREAD_PICTURE = new Color(1.4, 1.4, 1.4);
+const READ_PICTURE = new Color(1, 1, 1);
+/** The share of its own colour a book makes for itself, read or not, so it shows away from the lamps too. */
+export const BOOK_REST_GLOW = 0.4;
 
 /** A read book's boards: its own colour gone to paper grey, still a little lighter or darker than the next. */
 export function readBookGrey(cover: number): Color {
   const colour = new Color(cover);
   const { r, g, b } = colour;
   const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return colour.setScalar(0.16 + 0.34 * grey);
+  return colour.setScalar(0.34 + 0.36 * grey);
 }
 
 /** One readable book, drawn. */
@@ -65,6 +67,8 @@ export interface DisplayBook {
   readonly mesh: Mesh<BufferGeometry, MeshToonMaterial>;
   /** Grey with its ribbon, or bright. */
   setRead(read: boolean): void;
+  /** Lights it up by this much more than the others: the owl's pick. */
+  setGlow(more: number): void;
 }
 
 function partOf(name: string): GlbPart {
@@ -145,6 +149,8 @@ export function createDisplayBook(cover: number, tile: number): DisplayBook {
   setRead(false);
 
   sheetTexture ??= coverSheet();
-  const material = toonMaterial(0xffffff, { vertexColors: true, emissive: cover, emissiveIntensity: 0, ...(sheetTexture ? { map: sheetTexture } : {}) });
-  return { mesh: solid(new Mesh(geometry, material)), setRead };
+  const material = toonMaterial(0xffffff, { vertexColors: true, glow: 1, ...(sheetTexture ? { map: sheetTexture } : {}) });
+  const setGlow = (more: number): void => void (material.emissiveIntensity = Math.min(1, BOOK_REST_GLOW + more));
+  setGlow(0);
+  return { mesh: solid(new Mesh(geometry, material)), setRead, setGlow };
 }

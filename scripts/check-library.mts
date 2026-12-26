@@ -278,7 +278,7 @@ import { SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
 import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
-import { COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
+import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH } from '../src/art/models/displayBookPlan.ts';
 import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
@@ -3699,13 +3699,13 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
   if (!first) throw new Error('RECOMMEND: every book is already read on this store, so there is nothing to recommend and nothing to measure');
   const onceId = recommendFor(gameStore.get())?.id;
   const twiceId = recommendFor(gameStore.get())?.id;
-  const emissiveOf = (id: string): number => library.shelfBooks.find((placed) => placed.book.id === id)?.material.emissiveIntensity ?? Number.NaN;
+  const emissiveOf = (id: string): number => (library.shelfBooks.find((placed) => placed.book.id === id)?.material.emissiveIntensity ?? Number.NaN) - BOOK_REST_GLOW;
   const chipFor = (id: string): string | undefined =>
     library
       .interactZones()
       .find((zone) => zone.id === shelfBookZoneId(id))
       ?.actions?.()[0]?.label;
-  const glowing = (): string[] => library.shelfBooks.filter((placed) => placed.material.emissiveIntensity > 0.2).map((placed) => placed.book.id);
+  const glowing = (): string[] => library.shelfBooks.filter((placed) => placed.material.emissiveIntensity - BOOK_REST_GLOW > 0.2).map((placed) => placed.book.id);
   say(glowing().length === 0 && owl.recommendedBookId === null, `before the press no book glows (${glowing().length} over 0.2) and nothing is recommended`);
   // She presses at the desk's front, standing still, listening — where the glance is measured from.
   child.stand(LIBRARY_DESK_STAND.x, LIBRARY_DESK_STAND.z, LIBRARY_DESK_STAND.facing);
@@ -3720,7 +3720,7 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
     }
   }
   const others = library.shelfBooks.filter((placed) => placed.book.id !== first.id);
-  const dark = others.filter((placed) => placed.material.emissiveIntensity === 0).length;
+  const dark = others.filter((placed) => placed.material.emissiveIntensity === BOOK_REST_GLOW).length;
   say(lit > 0, `within 1 s of the press '${first.id}' glows: emissive ${emissiveOf(first.id).toFixed(3)} after ${lit} frame(s) (over 0.2 wanted; recommended: '${owl.recommendedBookId ?? 'none'}')`);
   say(dark === others.length && others.length === BOOKS.length - 1, `the other ${others.length} read exactly 0 (${dark} do; BOOKS.length − 1 = ${BOOKS.length - 1} wanted)`);
   const otherId = others[0]?.book.id ?? '';
@@ -3817,7 +3817,7 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
   markBookRead(first);
   child.step();
   child.step();
-  const stillLit = library.shelfBooks.filter((placed) => placed.material.emissiveIntensity !== 0).map((placed) => placed.book.id);
+  const stillLit = library.shelfBooks.filter((placed) => placed.material.emissiveIntensity !== BOOK_REST_GLOW).map((placed) => placed.book.id);
   say(
     isBookRead(gameStore.get(), first.id) && stillLit.length === 0 && owl.recommendedBookId === null && chipFor(first.id) === LIBRARY_CHIPS.read,
     `read to the end (markBookRead) and two frames on, every book reads 0 (${stillLit.length === 0 ? 'none lit' : `still lit: ${stillLit.join(', ')}`}), ` +

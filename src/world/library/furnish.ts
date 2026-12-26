@@ -297,7 +297,7 @@ export function shelveDenNiches(niches: readonly LibraryDenNiche[], floorTop: nu
  * it, the book leaning on the boards' front edge (`displayBook.ts`). The build
  * throws if it would stand past the case's side or over its top.
  */
-function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Pick<FurnishedShelfBook, 'mesh' | 'setRead'> {
+function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Pick<FurnishedShelfBook, 'mesh' | 'setRead' | 'setGlow'> {
   const size = libraryBookcaseSize(spec.kind);
   const shelfY = size.shelfTops[entry.slot.shelf];
   const where = `'${entry.book.id}' (readable slot ${entry.slot.index + 1}, ${spec.id} shelf ${entry.slot.shelf})`;
@@ -306,10 +306,10 @@ function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Pick<FurnishedShel
   if (Math.abs(entry.slot.along) + DISPLAY_BOOK_WIDTH / 2 > size.length / 2) {
     throw new Error(`Library: ${where} is ${entry.slot.along} m along, past the case's side (${(size.length / 2).toFixed(3)} m from its middle)`);
   }
-  const { mesh, setRead } = createDisplayBook(PALETTE[entry.book.cover], entry.slot.index);
+  const { mesh, setRead, setGlow } = createDisplayBook(PALETTE[entry.book.cover], entry.slot.index);
   mesh.name = `library.book.${entry.book.id}`;
   mesh.position.set(entry.slot.along, shelfY, size.boardFront + BOOK_CLEAR);
-  return { mesh, setRead };
+  return { mesh, setRead, setGlow };
 }
 
 /**
@@ -464,6 +464,8 @@ export interface FurnishedShelfBook extends ShelfBook {
   readonly local: LocalPoint;
   /** Grey with its ribbon once she has read it, or bright (`displayBook.ts`). */
   readonly setRead: (read: boolean) => void;
+  /** Lit up by this much more than it is at rest: the owl's pick, and nobody else's. */
+  readonly setGlow: (more: number) => void;
 }
 
 /**
@@ -572,9 +574,9 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     // The readable books standing in this case's gaps (#718), each in its own
     // case-local place; where each goes in the scene is the case kind's own.
     const readable = SHELF_BOOKS.filter((entry) => entry.slot.bookcase === spec.id).map((entry) => {
-      const { mesh, setRead } = shelfBookMesh(entry, spec);
+      const { mesh, setRead, setGlow } = shelfBookMesh(entry, spec);
       const at = mesh.position.clone().applyMatrix4(transform);
-      const placed: FurnishedShelfBook = { ...entry, mesh, setRead, material: mesh.material as MeshToonMaterial, local: { x: at.x, z: at.z } };
+      const placed: FurnishedShelfBook = { ...entry, mesh, setRead, setGlow, material: mesh.material as MeshToonMaterial, local: { x: at.x, z: at.z } };
       shelved.set(entry.slot.index, placed);
       // It stands out past its case, so it is solid itself: held clear of her stands here, and made solid as drawn below.
       const yaw = (spec.facing * Math.PI) / 180;

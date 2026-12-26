@@ -77,7 +77,7 @@ function paintRead(bright: HTMLCanvasElement): HTMLCanvasElement {
   const image = ctx.getImageData(0, 0, TW, TH);
   for (let i = 0; i < image.data.length; i += 4) {
     const grey = 0.3 * image.data[i]! + 0.59 * image.data[i + 1]! + 0.11 * image.data[i + 2]!;
-    image.data[i] = image.data[i + 1] = image.data[i + 2] = 70 + grey * 0.5;
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = 130 + grey * 0.42;
   }
   ctx.putImageData(image, 0, 0);
   // The ribbon down from the top, and the star on it.
