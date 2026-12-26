@@ -115,7 +115,7 @@ function balloonBase(
   if (includeString) makeString(root);
 
   const balloon = new Group();
-  balloon.position.y = STRING_LENGTH;
+  balloon.position.y = includeString ? STRING_LENGTH : 0;
   root.add(balloon);
 
   const knot = solid(new Mesh(new ConeGeometry(0.05, 0.09, 10), toonMaterial(colour)));
@@ -132,6 +132,8 @@ function balloonBase(
 }
 
 function bobber(balloon: Group, seed: number): (dt: number, elapsed: number) => void {
+  // On a string of its own (`entities/balloonBunch.ts`) what moves it is the air.
+  if (balloon.position.y === 0) return () => undefined;
   return (_dt, elapsed) => {
     const t = elapsed + seed;
     balloon.position.y = STRING_LENGTH + Math.sin(t * 1.3) * 0.04;

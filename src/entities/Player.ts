@@ -16,6 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
+import { holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
@@ -1072,6 +1073,12 @@ export class Player implements GameSystem {
 
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
   umbrella = 0;
+
+  /** Which hand has balloon strings in it: 1 her right, -1 her left, 0 neither (`HeldBalloon.ts` says, every frame). */
+  stringHand: 1 | 0 | -1 = 0;
+  /** How far up that arm is, 0..1, and which it was: an arm lets go as gently as it took hold. */
+  private stringArm = 0;
+  private stringArmSide: 1 | -1 = 1;
 
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
@@ -2276,6 +2283,10 @@ export class Player implements GameSystem {
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
     holdUmbrella(model, this.umbrella);
+    const raised = this.stringHand !== 0 && !(model.wheelchair?.out ?? false);
+    if (raised) this.stringArmSide = this.stringHand < 0 ? -1 : 1;
+    this.stringArm = damp(this.stringArm, raised ? 1 : 0, 0.08, dt);
+    holdStrings(model, this.stringArmSide, this.stringArm);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.

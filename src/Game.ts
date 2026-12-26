@@ -679,15 +679,13 @@ export class Game {
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
 
-    // Every balloon the player owns and has out with her, held above them on a
-    // bending string — see `entities/HeldBalloon.ts`'s doc comment for why
-    // this is not simply parented to the hand, and `entities/parade/Parade.ts`
+    // Every balloon the player owns and has out with her, on its string — see
+    // `entities/HeldBalloon.ts` for why it is not one of the systems, and `entities/parade/Parade.ts`
     // for the other half of the fix (balloons no longer join the walking
     // line). Built after the parade for no reason but reading order; the two
     // do not interact.
-    this.heldBalloons = new HeldBalloons(this.player);
+    this.heldBalloons = new HeldBalloons(this.player, this.world.physics);
     this.engine.scene.add(this.heldBalloons.group);
-    this.addSystem(this.heldBalloons);
 
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
     // `World`, because it bakes the *finished* park — everything solid is
@@ -3164,6 +3162,7 @@ export class Game {
     this.perfOverlay?.dispose();
     this.saveSystem.dispose();
     for (const system of this.systems) system.dispose?.();
+    this.heldBalloons.dispose();
     this.miniGames.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
@@ -3616,6 +3615,11 @@ export class Game {
       this.selfie.update(tick.dt);
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
+    // And after everything that poses her: the strings end in her hand as drawn.
+    // No hand to be seen (her own eyes), no balloons; nor up in the basket, where
+    // they would float in the burner. The telly's fade has its own say.
+    if (!this.tvWatchFade?.active) this.heldBalloons.group.visible = this.player.group.visible && !(this.world.balloon?.isRiding ?? false);
+    this.heldBalloons.update(this.frameContext);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -4242,8 +4246,6 @@ export class Game {
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
     if (!balloon) return;
-    // Toy balloons float where the basket's burner is: put away while she rides.
-    this.heldBalloons.group.visible = !balloon.isRiding;
     if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;

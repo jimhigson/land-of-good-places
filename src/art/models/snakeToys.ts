@@ -4,7 +4,7 @@ import { ART } from '../style/artPalette';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
-import { STRING_LENGTH } from './balloons';
+import { STRING_LENGTH, type BalloonOptions } from './balloons';
 import { createSnake } from './snake';
 
 /**
@@ -18,15 +18,16 @@ import { createSnake } from './snake';
 const BEAD = markShared(new SphereGeometry(1, 10, 8));
 
 /** A long wobbly snake balloon on a string, 1.8 m of snake above the knot. */
-export function createSnakeBalloon(): AssetHandle {
+export function createSnakeBalloon({ includeString = true }: BalloonOptions = {}): AssetHandle {
   const root = new Group();
   root.name = 'balloon.snake';
   const string = decal(new Mesh(new CylinderGeometry(0.008, 0.008, STRING_LENGTH, 6), toonMaterial(ART.balloonString)));
   string.position.y = STRING_LENGTH / 2;
-  root.add(string);
+  if (includeString) root.add(string);
+  const foot = includeString ? STRING_LENGTH : 0;
   const knot = solid(new Mesh(BEAD, toonMaterial(ART.snakeCoral)));
   knot.scale.setScalar(0.04);
-  knot.position.y = STRING_LENGTH;
+  knot.position.y = foot;
   root.add(knot);
   // The snake stands on its tail, wavering upward, head looking at the child.
   const path = [
@@ -37,7 +38,7 @@ export function createSnakeBalloon(): AssetHandle {
     new Vector3(0, 1.65, 0.1),
   ];
   const snake = createSnake({ length: 1.8, radius: 0.13, colourway: 'coral', seed: 0xba110, path, headLookAt: new Vector3(0, 1.4, 2) });
-  snake.root.position.y = STRING_LENGTH;
+  snake.root.position.y = foot;
   root.add(snake.root);
   return { root, height: visibleTop(root), update: snake.update };
 }
