@@ -2318,6 +2318,13 @@ if (inPart('line')) {
   const parade = new Parade(player, world, camera);
   park.scene.add(parade.group);
   world.attachParade(parade);
+  // **Her waiting on a platform is off until the ride case**, which asks it
+  // (as clause 13 has it off, and why). Stood on Sunny Side's platform to see
+  // the red train leave, she was still there when the blue-and-yellow one came
+  // in and took her, and every case after was asked of a child in her seat: the
+  // red train "-117.95 m short of her", half the 235 m loop (main's CI, 26 Dec 2026).
+  const waitsForTheRide = train.platformWait;
+  train.platformWait = null;
   /** Her body, as her `Player` moves it. */
   const herBody = (player as unknown as { body: CharacterBody }).body;
   const trainSet = new Set<Collider>(trainColliders);
@@ -2818,6 +2825,7 @@ if (inPart('line')) {
   // **The ride** — the blocker this replaced: with a pet out, the train once
   // never left the platform with her aboard, and she could not get off.
   {
+    train.platformWait = waitsForTheRide;
     const before = parade.lineNow().out;
     // She steps onto a platform and the train takes her when it comes in
     // (`PlatformWait`): there is no chip to press any more.
