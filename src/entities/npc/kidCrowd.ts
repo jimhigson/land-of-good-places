@@ -19,7 +19,7 @@ import { cloneMaterial, toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import type { Expression } from '../../art/style/faces';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
-import { LOD_LOW_TOLERANCE_M } from '../../core/instancedLod';
+import { LOD_LOW_TOLERANCE_M, lowDetailGeometry } from '../../core/instancedLod';
 import type { NpcAvatar, NpcWheelchair } from './npcAvatar';
 
 /**
@@ -424,6 +424,8 @@ export class KidCrowd {
     );
 
     const { far } = options;
+    // Never near enough to be worth the chair's finest shape: its cheaper one at every distance.
+    if (far) for (const mesh of chairMeshes) mesh.geometry = lowDetailGeometry(mesh.geometry, LOD_LOW_TOLERANCE_M, false);
     const inHead = new Set<Object3D>();
     handle.head.traverse((part) => inHead.add(part));
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
