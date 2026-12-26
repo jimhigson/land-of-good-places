@@ -8908,6 +8908,7 @@ for (const [label, wide, tall] of [['laptop', 16, 9], ['phone upright', 390, 844
   const faces = bookFaces(book);
   const corner = new Vector3();
   let wrongPage = 0;
+  let lastReading = -1;
   let pagesRead = 0;
   let comings = 0;
   let wasClose = false;
@@ -8924,7 +8925,9 @@ for (const [label, wide, tall] of [['laptop', 16, 9], ['phone upright', 390, 844
       continue;
     }
     const line = lines.at(-1)! - (mutating('owl-book-late') ? 1 : 0);
-    const reading = owl.scriptLine;
+    // The book follows her within a frame: she goes on to her next line after it is asked.
+    const reading = lastReading;
+    lastReading = owl.scriptLine;
     if (reading >= 1 && reading <= book.pages.length) {
       pagesRead += 1;
       const first = spreadOfLine(book.pages.length, line) * 2;
