@@ -1,0 +1,77 @@
+# The dragon's long book on its stand, and the small things from its story that
+# gather round the nest, one for each chapter she finishes.
+#
+# Run `pnpm run sculpt:dragons-book`, never sculta by hand.
+#
+# Z-up, exported as (x, z, -y): -y here is the reader's side. Every piece has
+# its own origin on the floor. Shape only: `dragonsBook.ts` owns the colours.
+# No two faces share a plane (`check:coplanar`): what sits on a thing is sunk
+# a little into it.
+
+# ---- the stand: a stout turned post with a sloping desk and a lip
+TILT = 34
+DESK = 0.8
+def onto_desk(shape) = shape | rot(TILT, 0, 0) | move(0, 0, DESK)
+stand_post = union([cyl(0.36, 0.1, segs=20, z0=0) | bevel(top_rim, 0.03), cyl(0.17, 0.66, segs=16, z0=0.07), cyl(0.235, 0.08, segs=16, z0=0.36) | bevel(top_rim, 0.02)])
+stand_desk = onto_desk(union([box(0.98, 0.98, 0.09, z0=-0.09) | bevel(top_rim, 0.02), box(1.02, 0.09, 0.17, at=(0, -0.51, 0), z0=-0.1) | bevel(top_rim, 0.02)]))
+
+# ---- the book, shut: two boards, a round back, a block of pages, gold corners
+W = 0.8
+H = 0.86
+T = 0.2
+book_cover = onto_desk(union([box(W, H, 0.04, at=(0.02, 0.01, 0), z0=0.004) | bevel(top_rim, 0.012), box(W, H, 0.045, at=(0.02, 0.01, 0), z0=T - 0.03) | bevel(top_rim, 0.014), cyl(T / 2 + 0.006, H - 0.008, segs=16, axis=y, at=(-W / 2 + 0.03, 0.01, T / 2 + 0.008))]))
+book_pages = onto_desk(box(W - 0.09, H - 0.08, T - 0.05, at=(0.015, 0.01, 0), z0=0.03))
+_corner = [box(0.178, 0.178, 0.073, at=(sx * (W / 2 - 0.075) + 0.02, sy * (H / 2 - 0.075) + 0.01, 0), z0=T - 0.045) | cut(box(0.3, 0.3, 0.4, z0=-0.2) | rot(0, 0, 45) | move(sx * (W / 2 - 0.23) + 0.02, sy * (H / 2 - 0.23) + 0.01, T)) for (sx, sy) in [(1, -1), (1, 1)]]
+# A round boss with a ring to lift, as on a trapdoor.
+_boss = cyl(0.13, 0.05, segs=22, at=(0.03, 0.09, 0), z0=T - 0.01) | bevel(top_rim, 0.015)
+_ring = torus(0.105, 0.021, segs=22, rings=8) | rot(14, 0, 0) | move(0.03, 0.0, T + 0.062)
+_bands = [box(W - 0.06, 0.05, 0.03, at=(0.0, y, 0), z0=T - 0.005) for y in [-0.24, 0.36]]
+book_gold = onto_desk(union(_corner + [_boss, _ring] + _bands))
+book_ribbon = onto_desk(union([box(0.075, 0.2, 0.016, at=(0.2, -H / 2 - 0.035, 0), z0=0.1), box(0.075, 0.016, 0.16, at=(0.2, -H / 2 - 0.128, 0), z0=-0.045)]))
+
+# ---- 1: the sign that said not to
+sign_wood = union([box(0.05, 0.045, 0.4, z0=0), box(0.4, 0.04, 0.22, at=(0, -0.03, 0), z0=0.17) | rot(0, 4, 0)])
+sign_words = union([box(w, 0.02, 0.028, at=(x, -0.048, 0), z0=z) | rot(0, 4, 0) for (w, x, z) in [(0.24, 0, 0.32), (0.3, 0, 0.265), (0.2, 0.01, 0.21)]])
+
+# ---- 2: the ham and cheese roll the troll could murder
+roll_bun = union([sphere(1, segs=16, rings=8) | scale(0.16, 0.11, 0.075) | move(0, 0, 0.125) | intersect(box(1, 1, 1, z0=0.118)), sphere(1, segs=16, rings=8) | scale(0.155, 0.105, 0.075) | move(0, 0, 0.075) | intersect(box(1, 1, 0.076, z0=0))])
+roll_ham = cyl(1, 0.02, segs=16, z0=0) | scale(0.165, 0.118, 1) | move(0, 0, 0.071)
+roll_cheese = box(0.24, 0.2, 0.028, z0=0.088) | rot(0, 0, 12)
+
+# ---- 3: the ball of blue wool, and its loose end
+wool_ball = union([sphere(0.14, segs=14, rings=8, at=(0, 0, 0.135))] + [torus(0.135, 0.017, segs=16, rings=5) | rot(a, b, 0) | move(0, 0, 0.137) for (a, b) in [(20, 0), (75, 25), (50, 80), (110, 55)]] + [tube([(0.09, -0.09, 0.03), (0.2, -0.12, 0.018), (0.27, -0.03, 0.018), (0.34, -0.09, 0.018)], r=0.017)])
+
+# ---- 4: the lunch he ate alone
+lunch_box = union([box(0.3, 0.17, 0.2, z0=0) | bevel(top_rim, 0.03), torus(0.062, 0.016, segs=16, rings=8) | rot(90, 0, 0) | move(0, 0, 0.2)])
+lunch_clasp = union([box(0.31, 0.18, 0.022, z0=0.118), box(0.06, 0.03, 0.06, at=(0, -0.085, 0), z0=0.1)])
+
+# ---- 5: half a tin of beans
+beans_tin = cyl(0.09, 0.2, segs=18, z0=0) | cut(cyl(0.076, 0.1, segs=18, z0=0.13)) | rot(0, 90, 20) | move(-0.06, 0, 0.09)
+beans_label = cyl(0.094, 0.12, segs=18, z0=0.035) | cut(cyl(0.085, 0.3, segs=18, z0=-0.05)) | rot(0, 90, 20) | move(-0.06, 0, 0.09)
+beans_spill = union([sphere(1, segs=16, rings=8) | scale(0.12, 0.09, 0.03) | move(0.2, 0.07, 0.012)] + [sphere(1, segs=7, rings=4) | scale(0.032, 0.021, 0.02) | rot(0, 0, a) | move(x, y, 0.04) for (x, y, a) in [(0.17, 0.05, 10), (0.23, 0.09, 80), (0.21, 0.03, 40), (0.26, 0.05, 120), (0.16, 0.1, 150)]])
+
+# ---- 6: the telephone the message came on, propped up
+phone_case = box(0.15, 0.03, 0.27, z0=0) | rot(-16, 0, 0) | move(0, 0.0, 0.006) | add(box(0.05, 0.1, 0.03, at=(0, 0.06, 0), z0=0))
+phone_screen = box(0.124, 0.02, 0.2, at=(0, -0.014, 0), z0=0.04) | rot(-16, 0, 0) | move(0, 0.0, 0.006)
+
+# ---- 7: a bale from the city farm
+bale_hay = box(0.36, 0.22, 0.2, z0=0) | bevel(top_rim, 0.035)
+bale_string = union([box(0.022, 0.232, 0.206, at=(x, 0, 0), z0=0) for x in [-0.1, 0.1]])
+
+# ---- 8: the toy hang-glider with a motor in a yoghurt tub
+glider_tub = union([cyl(0.075, 0.12, segs=16, z0=0), cyl(0.085, 0.022, segs=16, z0=0.105), cyl(0.012, 0.16, segs=8, z0=0.11), cyl(0.012, 0.2, segs=8, axis=y, at=(0, 0, 0.225))])
+glider_sail = extrude2d([(0, 0.17), (-0.3, -0.13), (-0.1, -0.07), (0, -0.15), (0.1, -0.07), (0.3, -0.13)], 0, 0.02) | rot(10, 0, 0) | move(0, 0, 0.24)
+
+# ---- 9: the plan, drawn on a sheet that will not lie flat
+plan_paper = union([box(0.36, 0.26, 0.012, z0=0), cyl(0.03, 0.26, segs=12, axis=y, at=(-0.18, 0, 0.029)), cyl(0.022, 0.26, segs=12, axis=y, at=(0.18, 0, 0.021))])
+plan_marks = union([box(w, 0.016, 0.008, at=(x, y, 0), z0=0.008) | rot(0, 0, a) for (w, x, y, a) in [(0.14, -0.04, 0.05, 0), (0.1, 0.05, -0.02, 90), (0.12, 0.0, -0.07, 0), (0.07, -0.09, 0.0, 90), (0.06, 0.09, 0.07, 45), (0.06, 0.09, 0.07, 135)]])
+
+# ---- 10: a tray of chips with gravy
+chips_tray = loft([(0, [(-0.1, -0.07), (0.1, -0.07), (0.1, 0.07), (-0.1, 0.07)]), (0.09, [(-0.14, -0.1), (0.14, -0.1), (0.14, 0.1), (-0.14, 0.1)])])
+chips_chips = union([box(0.032, 0.03, 0.17) | rot(rx, ry, rz) | move(x, y, 0.13) for (x, y, rx, ry, rz) in [(-0.08, 0.02, 12, -28, 10), (-0.035, -0.04, -20, 14, 30), (0.0, 0.03, 24, 6, 70), (0.045, -0.03, -14, 30, 15), (0.085, 0.03, 16, 24, 50), (0.03, 0.05, 60, 12, 20), (-0.05, 0.055, 50, -40, 80)]])
+chips_gravy = sphere(1, segs=16, rings=8) | scale(0.1, 0.07, 0.035) | move(0, 0, 0.115)
+
+# ---- 11: the ship that went just past Saturn
+ship_hull = union([sphere(1, segs=18, rings=12) | scale(0.1, 0.1, 0.17) | move(0, 0, 0.21)] + [box(0.025, 0.1, 0.13, at=(0, 0.1, 0), z0=0) | rot(0, 0, a) for a in [0, 120, 240]])
+ship_trim = union([torus(0.05, 0.014, segs=16, rings=8) | rot(90, 0, 0) | move(0, -0.085, 0.24), sphere(1, segs=12, rings=8) | scale(0.034, 0.034, 0.05) | move(0, 0, 0.375)])
+ship_window = sphere(1, segs=12, rings=8) | scale(0.045, 0.02, 0.045) | move(0, -0.082, 0.24)

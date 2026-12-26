@@ -143,7 +143,7 @@ export const HEAD_TURN_HALF_LIFE = 0.09;
 /** The wings' ease, up and back down. */
 const WING_HALF_LIFE = 0.08;
 
-/** The recommended book's glow: `GLOW_BASE + GLOW_SWING · (½ + ½ sin(GLOW_RATE · t))` on its cover's emissive. */
+/** The recommended book's glow: `GLOW_BASE + GLOW_SWING · (½ + ½ sin(GLOW_RATE · t))` on top of what every book gives out (`BOOK_REST_GLOW`). */
 export const GLOW_BASE = 0.25;
 export const GLOW_SWING = 0.35;
 export const GLOW_RATE = 2.4;
@@ -1045,13 +1045,12 @@ export class LibraryOwl {
   }
 
   /**
-   * **The recommended book glows until it is read.** Its own cover material's
-   * emissive (`createShelfBook` sets the emissive to the cover's colour at
-   * intensity 0) breathes between {@link GLOW_BASE} and `GLOW_BASE +
+   * **The recommended book glows until it is read.** What it gives out of
+   * its own colour (`displayBook.ts`'s `setGlow`) breathes between {@link GLOW_BASE} and `GLOW_BASE +
    * GLOW_SWING`, a pair of warm twinkles rises off it every
    * {@link TWINKLE_EVERY} seconds, and a sky-blue sparkle rises off the top of
    * its case right over it every {@link BEACON_EVERY}, where it can be seen
-   * across the room. Every other book reads 0 — written only on
+   * across the room. Every other book is at rest — written only on
    * the frame a book stops glowing, never every frame. The recommendation
    * clears on the frame `isBookRead` turns true. **Never the rainbow**, which
    * means "selected" and nothing else.
@@ -1061,7 +1060,7 @@ export class LibraryOwl {
     const wanted = this.recommendedId;
     if (this.glowingId !== wanted) {
       const was = this.shelfBooks.find((placed) => placed.book.id === this.glowingId);
-      if (was) was.material.emissiveIntensity = 0;
+      was?.setGlow(0);
       this.glowingId = wanted;
       this.twinkleIn = 0;
       this.beaconIn = 0;
@@ -1069,7 +1068,7 @@ export class LibraryOwl {
     if (wanted === null) return;
     const placed = this.shelfBooks.find((candidate) => candidate.book.id === wanted);
     if (!placed) return;
-    placed.material.emissiveIntensity = GLOW_BASE + GLOW_SWING * (0.5 + 0.5 * Math.sin(elapsed * GLOW_RATE));
+    placed.setGlow(GLOW_BASE + GLOW_SWING * (0.5 + 0.5 * Math.sin(elapsed * GLOW_RATE)));
     // The book's spot in the room's frame: a stack's book rides its stack's group, a wall case's the room.
     const at = placed.mesh.getWorldPosition(this.scratch);
     this.roomRoot.worldToLocal(at);

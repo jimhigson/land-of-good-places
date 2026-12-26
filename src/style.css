@@ -6378,6 +6378,129 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   transform: translateY(0.125rem);
 }
 
+/* The dragon's long book: its chapters button, the ✕'s mirror image, and the
+   chapters page, a card with one row to a chapter (`LongBookContents.ts`). */
+.book-contents-open {
+  appearance: none;
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: calc(0.75rem + env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 0.25rem solid #fff;
+  background: var(--lgp-cream);
+  box-shadow: var(--lgp-shadow);
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.book-reader:not([data-long='true']) .book-contents-open {
+  display: none;
+}
+
+.book-contents {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(74, 58, 82, 0.4);
+}
+
+.book-contents[hidden] {
+  display: none;
+}
+
+.book-contents-card {
+  display: flex;
+  flex-direction: column;
+  width: min(27.5rem, 94vw);
+  max-height: 92vh;
+  max-height: 92dvh;
+  border: 0.375rem solid #fff;
+  border-radius: 1.625rem;
+  background: var(--lgp-cream);
+  color: var(--lgp-ink);
+  overflow: hidden;
+}
+
+.book-contents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.625rem 0.25rem 1.1rem;
+}
+
+.book-contents-head h2 {
+  margin: 0;
+  font-size: var(--lgp-text-lg);
+}
+
+.book-contents-shut {
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 0.1875rem solid #fff;
+  border-radius: 999px;
+  background: var(--lgp-pink);
+  color: var(--lgp-ink);
+  font: inherit;
+  font-weight: 800;
+}
+
+.book-contents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem 0.75rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.book-contents-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.35rem 0.75rem;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
+  border-radius: 1.125rem;
+  background: #fff;
+  color: var(--lgp-ink);
+  font: inherit;
+  text-align: left;
+}
+
+.book-contents-row strong {
+  min-width: 1.6rem;
+}
+
+.book-contents-row[aria-current='true'],
+.book-contents-bookmark {
+  background: #fff3b8;
+}
+
+.book-contents-bookmark {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.book-contents-words {
+  flex: 1;
+}
+
+.book-contents-bookmark .book-contents-words {
+  display: none;
+}
+
+.book-contents-mark {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
 /* A chapter book on a screen too short for its paragraphs — a phone held on
    its side (`BookReader`'s "A chapter book on a short screen"): the book dims
    under a card asking her to turn the phone upright, instead of words drawn

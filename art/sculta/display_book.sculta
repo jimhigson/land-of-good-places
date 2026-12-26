@@ -1,0 +1,29 @@
+# A big book on a little wooden stand, its cover facing out: the books she can
+# read in the Library. The authoring source.
+#
+# Run `pnpm run sculpt:display-book`, never sculta by hand: the script puts the
+# sizes in front of this file, read from src/art/models/displayBookPlan.ts:
+#   W  cover's width   H  its height   T  board to board
+#   REACH  how far book and stand reach out from the shelf   BOARD  stand's board
+#
+# Z-up, exported as (x, z, -y): the cover faces -y here, +Z in the game. The
+# book's origin is the middle of the foot of its BACK board, the edge it leans
+# on; the stand's is the same point of the shelf, its top at z = 0. Shape only:
+# art/models/displayBook.ts owns every colour and the picture.
+
+B = 0.028      # a cover board
+R = 0.07       # the cover's round corners
+IN = 0.045     # the pages, in from the cover's edge
+
+def corner(cx, cz, a) = [(cx + R * cos((a + 45 * i) * pi / 180), cz + R * sin((a + 45 * i) * pi / 180)) for i in range(3)]
+# A cover board: square at the spine (-x), round at its two outer corners.
+_board = extrude2d([(-W / 2 + 0.03, 0)] + corner(W / 2 - R, R, -90) + corner(W / 2 - R, H - R, 0) + [(-W / 2 + 0.03, H)], 0, B) | rot(90, 0, 0)
+
+book_front = _board | move(0, -T + B, 0)
+book_back = _board
+# The spine: a fat round back, a little proud of both boards.
+book_spine = loft([(0, [(-W / 2 + 0.05, -T - 0.004), (-W / 2 - 0.005, -T + 0.02), (-W / 2 - 0.02, -T / 2), (-W / 2 - 0.005, -0.02), (-W / 2 + 0.05, 0.004)]), (H, [(-W / 2 + 0.05, -T - 0.004), (-W / 2 - 0.005, -T + 0.02), (-W / 2 - 0.02, -T / 2), (-W / 2 - 0.005, -0.02), (-W / 2 + 0.05, 0.004)])])
+book_pages = box(W - IN - 0.05, T - 2 * B + 0.004, H - 2 * IN, at=(0.025 - IN / 2, -T / 2, 0), z0=IN)
+
+# The stand: a board out from the shelf with a lip the book's foot rests behind.
+stand_wood = union([box(W * 0.8, REACH, BOARD, at=(0, -REACH / 2, 0), z0=-BOARD), box(W * 0.8, 0.032, 0.1, at=(0, -REACH + 0.016, 0), z0=-BOARD + 0.01)])
