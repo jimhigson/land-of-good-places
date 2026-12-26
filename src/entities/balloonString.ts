@@ -5,15 +5,13 @@ import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
 
 /**
  * **The strings of a bunch, drawn**: one mesh for all of them, a thin
- * three-sided tube through each string's points (`balloonBunch.ts`) with one
- * more between every two on the curve through them, so a slack string bends
- * rather than folds. Written over in place each frame; nothing is made.
+ * three-sided tube through each string's points (`balloonBunch.ts`). Written over in place each frame; nothing is made.
  *
  * It carries no transform: the points are in the space the bunch is simulated
  * in, and so must whatever it is added to be.
  */
 const SIDES = 3;
-const RINGS = (STRING_POINTS - 1) * 2 + 1;
+const RINGS = STRING_POINTS;
 /** Half its thickness close to, metres; and never less than this many dots of the screen. */
 const RADIUS = 0.0115;
 const RADIUS_DOTS = 1.9;
@@ -22,7 +20,6 @@ export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 
 const COS = Array.from({ length: SIDES }, (_, i) => Math.cos((i / SIDES) * Math.PI * 2));
 const SIN = Array.from({ length: SIDES }, (_, i) => Math.sin((i / SIDES) * Math.PI * 2));
-const curve = new Float64Array(RINGS * 3);
 
 export class BalloonStrings {
   readonly mesh: Mesh;
@@ -72,19 +69,7 @@ export class BalloonStrings {
     this.material.dispose();
   }
 
-  private write(which: number, points: Float64Array): void {
-    const last = STRING_POINTS - 1;
-    for (let i = 0; i <= last; i += 1) {
-      for (let c = 0; c < 3; c += 1) {
-        const here = points[i * 3 + c]!;
-        curve[i * 6 + c] = here;
-        if (i === last) continue;
-        const next = points[i * 3 + 3 + c]!;
-        const before = i > 0 ? points[i * 3 - 3 + c]! : 2 * here - next;
-        const after = i < last - 1 ? points[i * 3 + 6 + c]! : 2 * next - here;
-        curve[i * 6 + 3 + c] = (9 * (here + next) - before - after) / 16;
-      }
-    }
+  private write(which: number, curve: Float64Array): void {
     // A side of the tube carried along the string, so it never twists.
     let sx = 1;
     let sy = 0;

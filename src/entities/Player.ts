@@ -2316,7 +2316,7 @@ export class Player implements GameSystem {
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
     holdUmbrella(model, this.umbrella);
-    const raised = this.stringHand !== 0 && !(model.wheelchair?.out ?? false);
+    const raised = this.stringHand !== 0;
     if (raised) this.stringArmSide = this.stringHand < 0 ? -1 : 1;
     this.stringArm = damp(this.stringArm, raised ? 1 : 0, 0.08, dt);
     holdStrings(model, this.stringArmSide, this.stringArm);

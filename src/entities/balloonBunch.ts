@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp } from '../core/mathUtils';
+import type { Solid } from './kidShape';
 
 /**
  * **Balloons on strings, as they really move.** Jim, 26 Dec 2026: *"baloon
@@ -9,8 +10,8 @@ import { clamp } from '../core/mathUtils';
  * Each balloon is two weights, its middle and its knot, held a neck apart: air
  * lifts the middle and drags on it, the string holds the knot. So it leans the
  * way it is pulled without being told to. The string is a chain of points of
- * fixed length: it can go slack and hang, and it can go taut, and it never
- * stretches. Nothing here knows where a balloon "should" be.
+ * fixed length: it can go slack and hang, and it can go taut and bend round her
+ * ({@link Solid}), and it never stretches or goes into her. Nothing here knows where a balloon "should" be.
  *
  * **Not in the Rapier world** with everything else that has weight: that world
  * steps by whatever the frame was, and a tether pulled about by a hand has to
@@ -29,7 +30,7 @@ const LONGEST_FRAME = 0.1;
 export const CARRIED_OVER = 2.5;
 
 /** Points along a string, its two ends among them. */
-export const STRING_POINTS = 9;
+export const STRING_POINTS = 17;
 const LINKS = STRING_POINTS - 1;
 
 /** What the gas lifts it with over its own weight, m/s². Everything below is against this. */
@@ -44,13 +45,14 @@ const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
 const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
-/** Hand and knot more than this much of its length apart, it is a single shallow bow. */
+/** More than this much of its length used up between hand and knot, it is pulled straight wherever nothing is in its way, but for one shallow bow. */
 const BOWED = 0.9;
-const BOW = Array.from({ length: LINKS + 1 }, (_, i) => (i === LINKS ? 0 : Math.sin((i / LINKS) * Math.PI)));
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
-/** The most a pulled string is eased round her head at a time, metres: four times a step. */
-const OFF_HEAD = 0.005;
+/** How much further than half way between its neighbours a point of a pulled string goes each time: it gets there sooner. */
+const EAGER = 1.5;
+/** The most speed a string bent round her gives its balloon in a step, m/s: twice what the lift does, so it is brought in, not thrown. */
+const BENT_PULL = (2 * LIFT) / 120;
 /** How hard two balloons that touch push apart, per second squared, and the air they like between them, metres. */
 const PUSH = 220;
 const PUSH_ROOM = 0.05;
@@ -115,6 +117,10 @@ export class TetheredBalloon {
   private readonly lineWas = new Float64Array(STRING_POINTS * 3);
   /** The string a step before `lineWas`: what its points were doing. */
   private readonly sag = new Float64Array(STRING_POINTS * 3);
+  /** The points that lie against her, and how much of the string there is from the hand past them all to the knot. */
+  private readonly against = new Uint8Array(STRING_POINTS);
+  private lastAgainst = 0;
+  private used = 0;
   /** The way it hangs round its string, radians, and how it is turning. */
   private rest = 0;
   private yaw = 0;
@@ -155,17 +161,26 @@ export class TetheredBalloon {
     const ox = Math.cos(which * GOLDEN) * size.radius * Math.sqrt(which) * 1.3;
     const oz = Math.sin(which * GOLDEN) * size.radius * Math.sqrt(which) * 1.3;
     const knot = Math.min(size.string, Math.max(0.05, rise - size.neck));
-    at[0] = hand.x + up.x * (knot + size.neck) + ox;
-    at[1] = hand.y + up.y * (knot + size.neck);
-    at[2] = hand.z + up.z * (knot + size.neck) + oz;
-    at[3] = hand.x + up.x * knot;
-    at[4] = hand.y + up.y * knot;
-    at[5] = hand.z + up.z * knot;
+    // Straight out from the hand to there, string and all.
+    const tall = knot + size.neck;
+    let wx = up.x * tall + ox;
+    let wy = up.y * tall;
+    let wz = up.z * tall + oz;
+    const long = Math.sqrt(wx * wx + wy * wy + wz * wz);
+    wx /= long;
+    wy /= long;
+    wz /= long;
+    at[0] = hand.x + wx * tall;
+    at[1] = hand.y + wy * tall;
+    at[2] = hand.z + wz * tall;
+    at[3] = hand.x + wx * knot;
+    at[4] = hand.y + wy * knot;
+    at[5] = hand.z + wz * knot;
     for (let i = 0; i < STRING_POINTS; i += 1) {
       const along = (knot * i) / LINKS;
-      line[i * 3] = hand.x + up.x * along;
-      line[i * 3 + 1] = hand.y + up.y * along;
-      line[i * 3 + 2] = hand.z + up.z * along;
+      line[i * 3] = hand.x + wx * along;
+      line[i * 3 + 1] = hand.y + wy * along;
+      line[i * 3 + 2] = hand.z + wz * along;
     }
     this.rest = facing + Math.sin(this.seed * 3) * 0.5;
     this.yaw = this.rest;
@@ -177,6 +192,9 @@ export class TetheredBalloon {
   }
 
   private settle(): void {
+    this.against.fill(0);
+    this.lastAgainst = 0;
+    this.used = this.size.string;
     this.was.set(this.at);
     this.lineWas.set(this.line);
     this.sag.set(this.line);
@@ -228,11 +246,13 @@ export class TetheredBalloon {
   }
 
   /** @internal What holds it: her head, whatever is solid, its neck, and last of all its string. */
-  hold(handX: number, handY: number, handZ: number, head: Vector3, headTop: Vector3, headRadius: number, up: Vector3): void {
-    const { at, was, size } = this;
+  hold(handX: number, handY: number, handZ: number, head: Vector3, headTop: Vector3, headRadius: number, up: Vector3, her: Solid | null): void {
+    const { at, was, speed, size } = this;
+    const taut = this.used > size.string * BOWED;
+    if (taut) this.follow(handX, handY, handZ);
+    else this.hang(handX, handY, handZ, up, her);
     for (let pass = 0; pass < 4; pass += 1) {
       this.offHead(head, headTop, headRadius + size.radius);
-      this.stringOffHead(handX, handY, handZ, head, headRadius, up);
       for (let i = 0; i < this.wallCount; i += 1) {
         const wall = this.walls[i]!;
         const out = (at[0]! - wall.x) * wall.nx + (at[1]! - wall.y) * wall.ny + (at[2]! - wall.z) * wall.nz - size.radius;
@@ -247,25 +267,133 @@ export class TetheredBalloon {
         was[1]! += wall.ny * off;
         was[2]! += wall.nz * off;
       }
-      this.onString(handX, handY, handZ);
+      if (taut) this.pull(her);
+      this.onString();
       this.onNeck(pass === 3 ? 0 : KNOT_GIVES);
     }
-    for (let i = 0; i < 6; i += 1) this.speed[i] = (at[i]! - this.was[i]!) / STEP;
-    this.hang(handX, handY, handZ, head, headRadius, up);
+    for (let i = 0; i < 6; i += 3) {
+      const dx = (at[i]! - was[i]!) / STEP - speed[i]!;
+      const dy = (at[i + 1]! - was[i + 1]!) / STEP - speed[i + 1]!;
+      const dz = (at[i + 2]! - was[i + 2]!) / STEP - speed[i + 2]!;
+      const much = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const k = this.lastAgainst > 0 && much > BENT_PULL ? BENT_PULL / much : 1;
+      speed[i]! += dx * k;
+      speed[i + 1]! += dy * k;
+      speed[i + 2]! += dz * k;
+    }
+    if (taut) this.lay(head);
+    this.sag.set(this.lineWas);
   }
 
-  /** The knot, no further from the hand than its string is long. */
-  private onString(handX: number, handY: number, handZ: number): void {
-    const { at, size } = this;
-    const dx = at[3]! - handX;
-    const dy = at[4]! - handY;
-    const dz = at[5]! - handZ;
+  /** The string goes with what is on its two ends, each point its share. */
+  private follow(handX: number, handY: number, handZ: number): void {
+    const { line, at } = this;
+    const last = LINKS * 3;
+    const hx = handX - line[0]!;
+    const hy = handY - line[1]!;
+    const hz = handZ - line[2]!;
+    const kx = at[3]! - line[last]!;
+    const ky = at[4]! - line[last + 1]!;
+    const kz = at[5]! - line[last + 2]!;
+    for (let i = 0; i <= LINKS; i += 1) {
+      const u = i / LINKS;
+      line[i * 3]! += hx + (kx - hx) * u;
+      line[i * 3 + 1]! += hy + (ky - hy) * u;
+      line[i * 3 + 2]! += hz + (kz - hz) * u;
+    }
+  }
+
+  /** Pulled at both ends it is as short as it can be: every point half way between its neighbours, or against her. */
+  private pull(her: Solid | null): void {
+    const { line, at, against } = this;
+    const last = LINKS * 3;
+    line[last] = at[3]!;
+    line[last + 1] = at[4]!;
+    line[last + 2] = at[5]!;
+    for (let sweep = 0; sweep < 2; sweep += 1) {
+      for (let n = 1; n < LINKS; n += 1) {
+        const which = sweep === 0 ? n : LINKS - n;
+        const i = which * 3;
+        for (let c = i; c < i + 3; c += 1) line[c]! += ((line[c - 3]! + line[c + 3]!) / 2 - line[c]!) * EAGER;
+        against[which] = her?.clear(line, i, which) ? 1 : 0;
+      }
+    }
+  }
+
+  /** The knot, no further off than its string reaches, past whatever of her that lies against. */
+  private onString(): void {
+    const { at, line, against, size } = this;
+    let from = 0;
+    let used = 0;
+    for (let i = 1; i < LINKS; i += 1) {
+      if (!against[i]) continue;
+      used += between(line, from * 3, line, i * 3);
+      from = i;
+    }
+    const bend = from * 3;
+    const far = between(line, bend, at, 3);
+    this.lastAgainst = from;
+    this.used = used + far;
+    const over = this.used - size.string;
+    if (over <= 0 || far < 1e-6) return;
+    this.used = size.string;
+    const k = Math.min(1, over / far);
+    const dx = (line[bend]! - at[3]!) * k;
+    const dy = (line[bend + 1]! - at[4]!) * k;
+    const dz = (line[bend + 2]! - at[5]!) * k;
+    at[3]! += dx;
+    at[4]! += dy;
+    at[5]! += dz;
+  }
+
+  /** As it lies when it is pulled: straight from one place it touches her to the next, and what little is spare one shallow bow at the far end. */
+  private lay(head: Vector3): void {
+    const { line, at, against, size, lastAgainst } = this;
+    const last = LINKS * 3;
+    const bend = lastAgainst * 3;
+    const dx = at[3]! - line[bend]!;
+    const dy = at[4]! - line[bend + 1]!;
+    const dz = at[5]! - line[bend + 2]!;
     const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (far <= size.string) return;
-    const k = size.string / far;
-    at[3] = handX + dx * k;
-    at[4] = handY + dy * k;
-    at[5] = handZ + dz * k;
+    if (far < 1e-6) return;
+    // To the side it has swung to, or away from her.
+    const mid = Math.round((lastAgainst + LINKS) / 2) * 3;
+    const t = lastAgainst === LINKS ? 0 : (mid / 3 - lastAgainst) / (LINKS - lastAgainst);
+    let bx = lastAgainst > 0 ? line[mid]! - head.x : line[mid]! - line[bend]! - dx * t;
+    let by = lastAgainst > 0 ? line[mid + 1]! - head.y : line[mid + 1]! - line[bend + 1]! - dy * t;
+    let bz = lastAgainst > 0 ? line[mid + 2]! - head.z : line[mid + 2]! - line[bend + 2]! - dz * t;
+    const along = (bx * dx + by * dy + bz * dz) / (far * far);
+    bx -= dx * along;
+    by -= dy * along;
+    bz -= dz * along;
+    const aside = Math.sqrt(bx * bx + by * by + bz * bz);
+
+    let from = 0;
+    let used = 0;
+    for (let i = 1; i <= lastAgainst; i += 1) {
+      if (!against[i]) continue;
+      used += between(line, from * 3, line, i * 3);
+      for (let k = from + 1; k < i; k += 1) {
+        const u = (k - from) / (i - from);
+        for (let c = 0; c < 3; c += 1) line[k * 3 + c] = mix(line[from * 3 + c]!, line[i * 3 + c]!, u);
+      }
+      from = i;
+    }
+    // Half a sine wave over the gap, as deep as uses up the length.
+    const deep = aside > 1e-6 ? ((2 * far) / Math.PI) * Math.sqrt(Math.max(0, (size.string - used) / far - 1)) / aside : 0;
+    const fx = line[bend]!;
+    const fy = line[bend + 1]!;
+    const fz = line[bend + 2]!;
+    for (let i = lastAgainst + 1; i < LINKS; i += 1) {
+      const u = (i - lastAgainst) / (LINKS - lastAgainst);
+      const bow = Math.sin(u * Math.PI) * deep;
+      line[i * 3] = fx + dx * u + bx * bow;
+      line[i * 3 + 1] = fy + dy * u + by * bow;
+      line[i * 3 + 2] = fz + dz * u + bz * bow;
+    }
+    line[last] = at[3]!;
+    line[last + 1] = at[4]!;
+    line[last + 2] = at[5]!;
   }
 
   /** Knot and middle, a neck apart; `knotGives` of the correction is the knot's. */
@@ -313,43 +441,9 @@ export class TetheredBalloon {
     at[2]! += dz * push;
   }
 
-  /** A pulled string does not pass through her head: where it would, what is on the end of it swings round instead. */
-  private stringOffHead(handX: number, handY: number, handZ: number, head: Vector3, clear: number, up: Vector3): void {
-    const { at, was } = this;
-    const sx = at[3]! - handX;
-    const sy = at[4]! - handY;
-    const sz = at[5]! - handZ;
-    const long = sx * sx + sy * sy + sz * sz;
-    if (long < 1e-6) return;
-    const t = ((head.x - handX) * sx + (head.y - handY) * sy + (head.z - handZ) * sz) / long;
-    if (t <= 0.05 || t >= 1) return;
-    let dx = handX + sx * t - head.x;
-    let dy = handY + sy * t - head.y;
-    let dz = handZ + sz * t - head.z;
-    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (far >= clear) return;
-    // To the side and never down: down is where a run would keep it.
-    const rise = dx * up.x + dy * up.y + dz * up.z;
-    dx -= up.x * rise;
-    dy -= up.y * rise;
-    dz -= up.z * rise;
-    const aside = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (aside < 1e-6) return;
-    const push = Math.min(OFF_HEAD, (clear - far) / t) / aside;
-    for (let i = 0; i < 6; i += 3) {
-      at[i]! += dx * push;
-      at[i + 1]! += dy * push;
-      at[i + 2]! += dz * push;
-      // Moved over, not thrown.
-      was[i]! += dx * push;
-      was[i + 1]! += dy * push;
-      was[i + 2]! += dz * push;
-    }
-  }
-
-  /** The string between the hand and the knot: its own weight, then every link the same length again. */
-  private hang(handX: number, handY: number, handZ: number, head: Vector3, headRadius: number, up: Vector3): void {
-    const { line, lineWas, at, size } = this;
+  /** Slack: its own weight, then every link the same length again, from the knot down and from the hand up until its end is at the knot. */
+  private hang(handX: number, handY: number, handZ: number, up: Vector3, her: Solid | null): void {
+    const { line, at, size, against } = this;
     const last = LINKS * 3;
     for (let i = 3; i < last; i += 3) {
       const vx = (line[i]! - this.sag[i]!) * STRING_LEFT;
@@ -366,53 +460,25 @@ export class TetheredBalloon {
     line[last] = at[3]!;
     line[last + 1] = at[4]!;
     line[last + 2] = at[5]!;
-    // Slack, it is a bow and not a zigzag: no two links fold flat on each other.
+    // It is a curve and not a zigzag: no two links fold flat on each other.
     for (let pass = 0; pass < 6; pass += 1) {
       for (let i = 0; i + 6 <= last; i += 3) apart(line, i, i + 6, last, link * UNFOLDED, true);
       for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
-      for (let i = 3; i < last; i += 3) clearOf(line, i, head, headRadius);
+      for (let i = 1; i < LINKS; i += 1) against[i] = her?.clear(line, i * 3, i) ? 1 : 0;
     }
-    // And exact. Nearly taut, the little that is spare is one shallow bow, to the
-    // side the string has swung to; else from the knot down, then from the hand
-    // up, until its end is at the knot.
-    const dx = at[3]! - handX;
-    const dy = at[4]! - handY;
-    const dz = at[5]! - handZ;
-    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (far > size.string * BOWED) {
-      const mid = (LINKS / 2) * 3;
-      let bx = line[mid]! - handX - dx / 2;
-      let by = line[mid + 1]! - handY - dy / 2;
-      let bz = line[mid + 2]! - handZ - dz / 2;
-      const along = (bx * dx + by * dy + bz * dz) / (far * far);
-      bx -= dx * along;
-      by -= dy * along;
-      bz -= dz * along;
-      const aside = Math.sqrt(bx * bx + by * by + bz * bz);
-      // Half a sine wave over the gap, as deep as uses up the length.
-      const deep = aside > 1e-6 ? ((2 * far) / Math.PI) * Math.sqrt(Math.max(0, size.string / far - 1)) / aside : 0;
-      for (let i = 1; i <= LINKS; i += 1) {
-        const bow = BOW[i]! * deep;
-        line[i * 3] = handX + (dx * i) / LINKS + bx * bow;
-        line[i * 3 + 1] = handY + (dy * i) / LINKS + by * bow;
-        line[i * 3 + 2] = handZ + (dz * i) / LINKS + bz * bow;
-      }
-    } else {
-      for (let pass = 0; pass < 12; pass += 1) {
-        const off = Math.abs(line[last]! - at[3]!) + Math.abs(line[last + 1]! - at[4]!) + Math.abs(line[last + 2]! - at[5]!);
-        if (pass > 0 && off < 0.002) break;
-        line[last] = at[3]!;
-        line[last + 1] = at[4]!;
-        line[last + 2] = at[5]!;
-        for (let i = last - 3; i > 0; i -= 3) reach(line, i, i + 3, link);
-        for (let i = 3; i <= last; i += 3) reach(line, i, i - 3, link);
-      }
+    for (let pass = 0; pass < 12; pass += 1) {
+      const off = Math.abs(line[last]! - at[3]!) + Math.abs(line[last + 1]! - at[4]!) + Math.abs(line[last + 2]! - at[5]!);
+      if (pass > 0 && off < 0.002) break;
+      line[last] = at[3]!;
+      line[last + 1] = at[4]!;
+      line[last + 2] = at[5]!;
+      for (let i = last - 3; i > 0; i -= 3) reach(line, i, i + 3, link);
+      for (let i = 3; i <= last; i += 3) reach(line, i, i - 3, link);
     }
-    this.sag.set(lineWas);
   }
 
   /** @internal Where it is drawn: `u` of the way from the last step to this one, and as far from the hand now as it was from the hand then. */
-  draw(u: number, dx: number, dy: number, dz: number): void {
+  draw(u: number, dx: number, dy: number, dz: number, her: Solid | null): void {
     const { at, was, line, lineWas, string } = this;
     this.knot.set(mix(was[3]!, at[3]!, u) + dx, mix(was[4]!, at[4]!, u) + dy, mix(was[5]!, at[5]!, u) + dz);
     _axis
@@ -425,9 +491,31 @@ export class TetheredBalloon {
       string[i + 1] = mix(lineWas[i + 1]!, line[i + 1]!, u) + dy;
       string[i + 2] = mix(lineWas[i + 2]!, line[i + 2]!, u) + dz;
     }
+    // Between two steps she may have turned into it.
+    if (!her) return;
+    for (let pass = 0; pass < 3; pass += 1) {
+      let hit = false;
+      for (let i = 1; i < LINKS; i += 1) if (her.clear(string, i * 3, i)) hit = true;
+      // And along each link, which is straight where she is round.
+      for (let i = 1; i < LINKS - 1; i += 1) {
+        for (let u = 0.25; u < 1; u += 0.25) {
+          for (let c = 0; c < 3; c += 1) part[c] = partWas[c] = mix(string[i * 3 + c]!, string[i * 3 + 3 + c]!, u);
+          if (!her.clear(part, 0, i)) continue;
+          hit = true;
+          for (let c = 0; c < 3; c += 1) {
+            const off = part[c]! - partWas[c]!;
+            string[i * 3 + c]! += off;
+            string[i * 3 + 3 + c]! += off;
+          }
+        }
+      }
+      if (!hit) break;
+    }
   }
 }
 
+const part = new Float64Array(3);
+const partWas = new Float64Array(3);
 const STRING_LEFT = Math.pow(STRING_KEEPS, STEP);
 const mix = (a: number, b: number, u: number): number => a + (b - a) * u;
 
@@ -465,17 +553,12 @@ function reach(line: Float64Array, i: number, from: number, link: number): void 
   line[i + 2] = line[from + 2]! + dz * k;
 }
 
-/** Point `i` out of the ball `clear` round about `head`. */
-function clearOf(line: Float64Array, i: number, head: Vector3, clear: number): void {
-  const dx = line[i]! - head.x;
-  const dy = line[i + 1]! - head.y;
-  const dz = line[i + 2]! - head.z;
-  const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  if (far >= clear || far < 1e-6) return;
-  const k = clear / far;
-  line[i] = head.x + dx * k;
-  line[i + 1] = head.y + dy * k;
-  line[i + 2] = head.z + dz * k;
+/** From point `i` of one to point `j` of the other. */
+function between(a: Float64Array, i: number, b: Float64Array, j: number): number {
+  const dx = b[j]! - a[i]!;
+  const dy = b[j + 1]! - a[i + 1]!;
+  const dz = b[j + 2]! - a[i + 2]!;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /** What is round a bunch this frame. */
@@ -489,6 +572,8 @@ export interface BunchAir {
   readonly head: Vector3;
   readonly headTop: Vector3;
   readonly headRadius: number;
+  /** All of her as drawn, for the strings to lie against; `null` for nobody. */
+  readonly her: Solid | null;
   /** Which way a balloon newly in the bunch faces, radians. */
   readonly facing: number;
 }
@@ -544,8 +629,9 @@ export class BalloonBunch {
           this.hand.set(mix(sx, hand.x, u), mix(sy, hand.y, u), mix(sz, hand.z, u));
           _head.addVectors(this.hand, this.headOff);
           _top.addVectors(this.hand, this.topOff);
+          air.her?.shift(this.hand.x - hand.x, this.hand.y - hand.y, this.hand.z - hand.z);
           for (const balloon of this.balloons) balloon.drift(up, wind.x, wind.y, wind.z, this.balloons);
-          for (const balloon of this.balloons) balloon.hold(this.hand.x, this.hand.y, this.hand.z, _head, _top, air.headRadius, up);
+          for (const balloon of this.balloons) balloon.hold(this.hand.x, this.hand.y, this.hand.z, _head, _top, air.headRadius, up, air.her);
         }
         this.owed = Math.max(0, this.owed - steps * STEP);
       }
@@ -555,7 +641,8 @@ export class BalloonBunch {
     const dx = hand.x - mix(this.handWas.x, this.hand.x, u);
     const dy = hand.y - mix(this.handWas.y, this.hand.y, u);
     const dz = hand.z - mix(this.handWas.z, this.hand.z, u);
-    for (const balloon of this.balloons) balloon.draw(u, dx, dy, dz);
+    air.her?.shift(0, 0, 0);
+    for (const balloon of this.balloons) balloon.draw(u, dx, dy, dz, air.her);
   }
 }
 

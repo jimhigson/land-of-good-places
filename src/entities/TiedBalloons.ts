@@ -30,7 +30,7 @@ export class TiedBalloons {
       bunch.balloons.push(body);
       this.bodies.push(body);
       const up = new Vector3(0, 1, 0); // flat-ok: the shop's own frame, which stands upright
-      this.tied.push({ handle, body, bunch, air: { hand: at, up, wind: new Vector3(), head: at, headTop: at, headRadius: 0, facing } });
+      this.tied.push({ handle, body, bunch, air: { hand: at, up, wind: new Vector3(), head: at, headTop: at, headRadius: 0, her: null, facing } });
       this.group.add(handle.root);
     }
     this.update(0, 0);

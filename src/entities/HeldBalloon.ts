@@ -13,6 +13,7 @@ import { windAt, type Wind } from '../world/wind';
 import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 import { holdStrings } from './balloonPose';
+import { KidShape } from './kidShape';
 import { findWalls } from './balloonWalls';
 import type { Player } from './Player';
 
@@ -54,6 +55,7 @@ const air = {
   head: new Vector3(),
   headTop: new Vector3(),
   headRadius: HEAD_ROOM,
+  her: new KidShape(),
   facing: 0,
 };
 const eye = new Vector3();
@@ -109,8 +111,8 @@ export class HeldBalloons {
     if (player.riding) holdStrings(player.model, player.stringHand < 0 ? -1 : 1, 1);
     this.palm(air.hand);
     upFor(air.hand.x, air.hand.y, air.hand.z, air.up);
+    air.her.pose(player.model, player.stringHand < 0 ? -1 : 1, KID_HAND_DROP);
     const head = player.model.head;
-    head.updateWorldMatrix(true, false);
     head.getWorldPosition(air.head);
     air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
     air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
