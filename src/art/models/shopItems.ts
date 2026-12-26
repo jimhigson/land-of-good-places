@@ -12,7 +12,7 @@ import {
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
-import { starGeometry } from '../style/shapes';
+import { frontOf, starGeometry } from '../style/shapes';
 import { blob, type AssetHandle } from '../style/asset';
 
 /**
@@ -180,21 +180,25 @@ export function createStarToy(colour: number): AssetHandle {
   const root = new Group();
   root.name = 'toy.star';
 
-  const star = solid(new Mesh(starGeometry(0.34, 0.12), toonMaterial(colour)));
+  const shape = starGeometry(0.34, 0.12);
+  const star = solid(new Mesh(shape, toonMaterial(colour)));
   star.position.y = 0.19;
   root.add(star);
   addOutline(star, 0.012);
+  // Asked of the shape, whose bevel makes it deeper than its `depth`: the face
+  // was once placed by that number, and sat inside the star unseen.
+  const front = frontOf(shape);
 
   // A face patch would be a whole canvas for a 30 cm prop; two ink dots and a
   // blush do the same job at this size.
   for (const side of [-1, 1] as const) {
     const eye = decal(new Mesh(new SphereGeometry(0.022, 8, 6), toonMaterial(ART.ink)));
-    eye.position.set(side * 0.05, 0.21, 0.062);
+    eye.position.set(side * 0.05, 0.21, front);
     eye.scale.set(0.8, 1.2, 0.5);
     root.add(eye);
 
     const cheek = decal(new Mesh(new SphereGeometry(0.026, 8, 6), toonMaterial(ART.blush)));
-    cheek.position.set(side * 0.095, 0.175, 0.058);
+    cheek.position.set(side * 0.095, 0.175, front);
     cheek.scale.set(1, 0.7, 0.3);
     root.add(cheek);
   }
