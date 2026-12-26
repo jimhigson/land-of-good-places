@@ -1,5 +1,3 @@
-import { ART } from '../art/style/artPalette';
-
 /**
  * **How the ink line looks: the one setting.** A small leaf, so the materials
  * can ask it as they build and the crash report can name it.
@@ -15,7 +13,8 @@ export interface InkLook {
 }
 
 export const INK_LOOKS = {
-  black: { colour: ART.ink, keep: 0 },
+  // Darker than the plum the rest of the art is inked in, or it would be a pale line on dark clothes.
+  black: { colour: 0x24152b, keep: 0 },
   tinted: { colour: 0x2a1030, keep: 0.42 },
 } as const satisfies Record<string, InkLook>;
 

@@ -281,7 +281,7 @@ function inkMaterial(): ShaderMaterial {
       }
       bool parted(vec2 p) { return parted(p, away(p)); }
       // The share of a disc cut off by a straight edge this far from its middle, in radii.
-      float slice(float x) { return (acos(x) - x * sqrt(1.0 - x * x)) / PI; }
+      float slice(float x) { return (acos(x) - x * sqrt(1.0 - x * x)) * 0.31831; }
       void main() {
         z0 = away(at);
         vec2 spots[8]; float zs[8];
