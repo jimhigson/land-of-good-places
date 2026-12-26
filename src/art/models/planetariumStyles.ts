@@ -12,7 +12,8 @@ export const PLANETARIUM_COLOURS = {
   ext_neck: PALETTE.markerLilac,
   ext_planet: PALETTE.fairyWarm,
   ext_ring: PALETTE.markerPink,
-  ext_porch: PALETTE.stonePinkLight,
+  // Not the wall's: one colour is one part to the ink line, and it drew none between them.
+  ext_porch: PALETTE.stonePink,
   ext_door: PALETTE.skyNightBottom,
   ext_moon: PALETTE.markerLemon,
   ext_board: PALETTE.skyNightTop,

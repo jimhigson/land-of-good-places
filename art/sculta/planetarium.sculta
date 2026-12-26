@@ -12,7 +12,9 @@ def at_drum(m) = m | move(0, -DRUM_Z, 0)
 def round_at(m, a, r, z) = m | rot(0, 0, a) | move(r * sin(a * pi / 180), -r * cos(a * pi / 180), z)
 
 # ---- the round part: a plinth, the drum, a cornice
-_foot = revolve([(0, -SKIRT), (DRUM_R + 0.22, -SKIRT), (DRUM_R + 0.22, 0.3), (DRUM_R + 0.14, 0.42), (0, 0.42)], segs=48)
+# The foot stands out over a narrower one that goes on into the ground: its under
+# edge is then a step, which has a drawn line, where a wall on grass has none.
+_foot = revolve([(0, -SKIRT), (DRUM_R + 0.08, -SKIRT), (DRUM_R + 0.08, 0.1), (DRUM_R + 0.22, 0.1), (DRUM_R + 0.22, 0.3), (DRUM_R + 0.14, 0.42), (0, 0.42)], segs=48)
 # Cut away where the porch's own ground is.
 ext_plinth = at_drum(_foot) | cut(box(2 * PORCH_X - 0.1, 3, 3, at=(0, -LEAVES_Z - 1.42, 0)))
 _drum = at_drum(cyl(DRUM_R, DRUM_H + 0.2, segs=48, z0=-0.2))
@@ -42,8 +44,12 @@ ext_ring = at_drum(_band | rot(-10, 16, 0) | move(0, 0, PZ))
 
 # ---- the porch: a deep arched doorway, its inner doors, and the board its name is painted on
 DEEP = PORCH_Z + DRUM_Z - DRUM_R * 0.62
-_porch = box(2 * PORCH_X, DEEP, PORCH_H, at=(0, -(PORCH_Z - DEEP / 2), PORCH_H / 2)) | bevel(top_rim, 0.16, segs=2)
-_hole = [(-DOOR, -0.3), (DOOR, -0.3)] + [(DOOR - 0.8 + 0.8 * cos(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * sin(pi / 2 * i / 6)) for i in range(7)] + [(-DOOR + 0.8 - 0.8 * sin(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * cos(pi / 2 * i / 6)) for i in range(7)]
+_porch_top = box(2 * PORCH_X, DEEP, PORCH_H, at=(0, -(PORCH_Z - DEEP / 2), PORCH_H / 2)) | bevel(top_rim, 0.16, segs=2)
+_porch_foot = box(2 * PORCH_X - 0.5, DEEP - 0.25, SKIRT + 0.2, at=(0, -(PORCH_Z - 0.25 - (DEEP - 0.25) / 2), (0.2 - SKIRT) / 2))
+# Its two sides go back into the drum, under the cornice, so no gap shows between them.
+_porch_sides = union([box(PORCH_X - DOOR - 0.1, 2.4, DRUM_H - 0.2, at=(s * (PORCH_X + DOOR + 0.1) / 2, -(PORCH_Z - DEEP - 1.1), (DRUM_H - 0.2) / 2)) for s in [-1, 1]])
+_porch = union([_porch_top, _porch_foot, _porch_sides])
+_hole = [(-DOOR, -SKIRT - 0.2), (DOOR, -SKIRT - 0.2)] + [(DOOR - 0.8 + 0.8 * cos(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * sin(pi / 2 * i / 6)) for i in range(7)] + [(-DOOR + 0.8 - 0.8 * sin(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * cos(pi / 2 * i / 6)) for i in range(7)]
 _cutter = extrude2d(_hole, LEAVES_Z, PORCH_Z + 0.5) | rot(90, 0, 0)
 ext_porch = _porch | cut(_cutter)
 ext_door = box(2 * DOOR + 0.2, 0.16, DOOR_H, at=(0, -(LEAVES_Z - 0.06), DOOR_H / 2)) | cut(box(0.06, 0.4, DOOR_H + 1, at=(0, -LEAVES_Z - 0.12, DOOR_H / 2)))
