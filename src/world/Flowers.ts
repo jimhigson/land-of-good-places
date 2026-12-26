@@ -904,6 +904,9 @@ export class Flowers implements GameSystem {
 /** Growth fraction at which a large flower's petals start to unfold. */
 const PETAL_OPEN_START = 0.72;
 
+/** How far the petal ring is turned from the bud's own facets: a quarter of the gap between petals. */
+const PETAL_TURN = TAU / 20;
+
 /**
  * The large flower's bloom: five plump petals in a ring, merged into one
  * geometry so the whole thing is a single instance.
@@ -942,6 +945,9 @@ function petalRingGeometry(): BufferGeometry {
   const geometry = merged ?? sphere(1, LUMP);
   const normalise = 1 / (REACH + PETAL_LENGTH);
   geometry.scale(normalise, normalise, normalise);
+  // Turned against the bud, which is the same faceted ball: in line with it, a
+  // petal lay flush along the bud's own faces at 87% grown (`check:coplanar`).
+  geometry.rotateY(PETAL_TURN);
   geometry.computeVertexNormals();
   return geometry;
 }
