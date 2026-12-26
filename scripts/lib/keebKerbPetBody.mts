@@ -14,15 +14,15 @@
  * throws, naming this file, if it has not run. `eagerInteriors.mts` imports
  * it, so every headless park has it.
  */
+import { modelBytes } from '../../src/core/modelFile.ts';
 import * as axolotlPet from '../../src/art/models/axolotlPet.ts';
 import { AXOLOTL_PET_BODY, KEEB_KERB_PET_BODY, keebKerbPetFigures } from '../../src/art/models/pets.ts';
 import * as figureKit from '../../src/minigames/keebKerb/figureKit.ts';
 import { readKeebKerbAsset } from '../../src/minigames/keebKerb/glbAsset.ts';
-import { KEEB_KERB_LOW_GLB_BASE64 } from '../../src/art/assets/keebKerbLowGlb.ts';
-import { base64ToArrayBuffer } from '../../src/art/style/glb.ts';
+import keebKerbLowUrl from '../../src/art/assets/keebKerbLow.glb?later&url';
 
 if (!KEEB_KERB_PET_BODY.loaded) {
-  const asset = await readKeebKerbAsset('pet', base64ToArrayBuffer(KEEB_KERB_LOW_GLB_BASE64), { images: false });
+  const asset = await readKeebKerbAsset('pet', modelBytes(keebKerbLowUrl), { images: false });
   KEEB_KERB_PET_BODY.provide(keebKerbPetFigures(figureKit, asset));
 }
 if (!AXOLOTL_PET_BODY.loaded) AXOLOTL_PET_BODY.provide(axolotlPet);

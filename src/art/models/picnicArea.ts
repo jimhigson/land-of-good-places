@@ -1,7 +1,7 @@
+import { modelPart } from '../../core/modelFile';
 import { Group, Mesh, type MeshToonMaterial } from 'three';
-import type * as PicnicAreaGlbModule from '../assets/picnicAreaGlb';
-import { chunkPart } from '../../world/lazyChunks';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import picnicAreaUrl from '../assets/picnicArea.glb?later&url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PICNIC_AREA_STYLES } from './picnicAreaStyles';
 
@@ -17,11 +17,7 @@ import { PICNIC_AREA_STYLES } from './picnicAreaStyles';
  * Its bytes are a chunk of their own, fetched with the game by `main.ts`'s
  * `loadGame()` (`check:boot-chunk`'s budget), as the wheelchair's are.
  */
-export const PICNIC_AREA_GLB = chunkPart<typeof PicnicAreaGlbModule>(
-  'the picnic area',
-  'src/art/assets/picnicAreaGlb.ts',
-  () => import('../assets/picnicAreaGlb'),
-);
+export const PICNIC_AREA_GLB = modelPart('the picnic area', picnicAreaUrl);
 
 export type PicnicPiece = 'table' | 'food' | 'lantern' | 'sign' | 'rockets' | 'rug' | 'basket';
 
@@ -36,7 +32,7 @@ function picnicParts(): Map<string, GlbPart> {
         'check through scripts/lib/eagerInteriors.mts.',
     );
   }
-  const parts = readGlbParts(base64ToArrayBuffer(glb.PICNIC_AREA_GLB_BASE64));
+  const parts = readGlbParts(glb.bytes());
   for (const [name, part] of parts) {
     if (!PICNIC_AREA_STYLES[name]) throw new Error(`picnicArea: node '${name}' has no entry in PICNIC_AREA_STYLES`);
     markShared(part.geometry);

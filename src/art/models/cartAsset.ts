@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { farLevels } from '../../core/detail';
 import { Mesh, type BufferGeometry, type Material } from 'three';
-import { CART_GLB_BASE64 } from '../assets/cartGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import cartUrl from '../assets/cart.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 import type { CartPart } from '../../world/railRace/cart';
 
@@ -29,7 +30,7 @@ import type { CartPart } from '../../world/railRace/cart';
  * down.
  */
 const parts: Map<string, GlbPart> = new Map(
-  [...readGlbParts(base64ToArrayBuffer(CART_GLB_BASE64))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
+  [...readGlbParts(modelBytes(cartUrl))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
 );
 
 for (const part of parts.values()) markShared(part.geometry);

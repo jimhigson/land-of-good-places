@@ -555,7 +555,7 @@ export function buildPan(x: number, z: number): PanParts {
   group.add(bowl);
 
   const rim = new Mesh(
-    new TorusGeometry(PAN_RIM_RADIUS, PAN_RIM_TUBE, 6, 18),
+    new TorusGeometry(PAN_RIM_RADIUS, PAN_RIM_TUBE, 8, 18),
     interiorMaterial(PALETTE.markerPink, 0.5),
   );
   rim.rotation.x = Math.PI / 2;

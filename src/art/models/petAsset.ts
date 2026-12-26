@@ -1,8 +1,9 @@
+import { modelBytes } from '../../core/modelFile';
 import { farLevels } from '../../core/detail';
 import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PETS_GLB_Z85 } from '../assets/petsGlb';
-import { expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, z85ToArrayBuffer, type GlbEmpty, type GlbPart } from '../style/glb';
+import petsUrl from '../assets/pets.glb?url';
+import { expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -26,7 +27,7 @@ import { markShared } from '../style/materials';
  * creature's `head` group at the origin and takes the group's position from
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
-const file = z85ToArrayBuffer(PETS_GLB_Z85);
+const file = modelBytes(petsUrl);
 const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withLevels(withNormals(expandQuantizedPart(part)))]));
 const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
 

@@ -1,0 +1,95 @@
+/**
+ * **How big each model file may be**, in KB: every `.glb` in `src/art/assets/`
+ * the game fetches (`src/core/modelFile.ts`). The one list; `check:boot-chunk`
+ * holds the build to it, and each script that writes a model asks it as it
+ * finishes ({@link holdToBudget}).
+ *
+ * The usual figure is 150 KB, Jim's ruling of 31 July 2026 for one character.
+ * A budget is there to catch a slip — a finer subdivision, a second atlas —
+ * and not to be grown into: whoever raises one says here what it buys.
+ */
+import { statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+
+export const MODEL_DIR = 'src/art/assets';
+
+export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
+  'arcade.glb': 240,
+  'arcadeRoom.glb': 340,
+  'axolotlPet.glb': 150,
+  'babySnake.glb': 110,
+  // One model for every crossing of every park: 14,850 triangles with its two
+  // tiling maps, and a far level of 1,316 under a baked atlas.
+  'bridgeShell.glb': 800,
+  'cart.glb': 150,
+  'castle.glb': 200,
+  // Half of it the 36-capsule pile the zoom comes in close on.
+  'clawMachine.glb': 560,
+  'cruiserCar.glb': 150,
+  'cruiserStation.glb': 200,
+  'doorframes.glb': 400,
+  'duckbar.glb': 150,
+  'fastCar.glb': 150,
+  'ferrisKiosk.glb': 60,
+  'gateArch.glb': 120,
+  'glasses.glb': 160,
+  // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,
+  // and the furniture, stairs and chandelier of the rooms. About 36 bytes a
+  // triangle, because nearly every edge is sharp and splits its vertices.
+  'hotelOutside.glb': 300,
+  'hotelInside.glb': 450,
+  // The hero with all five looks and a 2048 x 1024 face atlas.
+  'keebKerb.glb': 1200,
+  'keebKerbLow.glb': 300,
+  'kid.glb': 150,
+  // The library's two halves (`src/art/models/libraryKitSplit.ts`): the
+  // building, its six turned columns a third of it; and the reading room's
+  // furniture, books, owl, dragon and cat.
+  'libraryBuilding.glb': 150,
+  'libraryRoom.glb': 330,
+  'libraryDen.glb': 100,
+  'logFlume.glb': 260,
+  'parachutePack.glb': 200,
+  'petClothes.glb': 224,
+  // In the starting download, and quantized (`art/blend/glb_quantize.py`).
+  'pets.glb': 112,
+  'picnicArea.glb': 220,
+  'railRaceStation.glb': 170,
+  'railwayTrackPieces.glb': 40,
+  'reptileCases.glb': 180,
+  'reptileCreatures.glb': 140,
+  // One 19 m building with a continuous swept body, which cannot be instanced
+  // (`docs/design/REPTILE-HOUSE.md`, "ASSET GROUPS").
+  'reptileHouse.glb': 360,
+  'reptileNoodle.glb': 160,
+  'reptilePlants.glb': 180,
+  'reptileStall.glb': 80,
+  'santaHat.glb': 40,
+  'slideSteps.glb': 60,
+  'spookyHouse.glb': 200,
+  // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
+  // wheel are the heavy ones.
+  'storyProps.glb': 480,
+  'welcomeSign.glb': 150,
+  // Sculta writes 32-bit positions and normals; each wheel is one mesh, placed twice.
+  'wheelchair.glb': 160,
+};
+
+/** What is wrong with a model file's size, or null. */
+export function overBudget(name: string, bytes: number): string | null {
+  const budget = MODEL_BUDGET_KB[name];
+  if (budget === undefined) return `${name} has no budget in scripts/lib/modelBudgets.mts`;
+  return bytes <= budget * 1024 ? null : `${name} is ${(bytes / 1024).toFixed(1)} KB, over its ${budget} KB budget (scripts/lib/modelBudgets.mts)`;
+}
+
+/** The last line of a script that writes a model: prints its size, and fails the script if it is too big. */
+export function holdToBudget(path: string): void {
+  const name = basename(path);
+  const bytes = statSync(resolve(path)).size;
+  const wrong = overBudget(name, bytes);
+  if (wrong) {
+    console.error(`\n✗ ${wrong}\n`);
+    process.exit(1);
+  }
+  console.log(`\n${name}: ${(bytes / 1024).toFixed(1)} KB, within its ${MODEL_BUDGET_KB[name]} KB budget\n`);
+}

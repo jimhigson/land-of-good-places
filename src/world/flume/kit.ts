@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, Color, Matrix4, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LOG_FLUME_GLB_BASE64 } from '../../art/assets/logFlumeGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../../art/style/glb';
+import logFlumeUrl from '../../art/assets/logFlume.glb?url';
+import { readGlbParts, type GlbPart } from '../../art/style/glb';
 import { toonMaterial } from '../../art/style/materials';
 import { FLUME_COLOURS, type FlumeNode } from './kitStyles';
 
@@ -26,7 +27,7 @@ export function painted(geometry: BufferGeometry, colour: number): BufferGeometr
 
 /** One node of the kit, painted, in its piece's own frame: +z forward, +y up. A new copy each time. */
 export function flumeNode(name: FlumeNode): BufferGeometry {
-  parts ??= readGlbParts(base64ToArrayBuffer(LOG_FLUME_GLB_BASE64));
+  parts ??= readGlbParts(modelBytes(logFlumeUrl));
   const part = parts.get(name);
   if (!part) throw new Error(`log flume: the asset has no part named '${name}'. Re-run pnpm run sculpt:log-flume.`);
   const geometry = part.geometry.clone();

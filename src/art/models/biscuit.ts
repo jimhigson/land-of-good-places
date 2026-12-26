@@ -38,6 +38,9 @@ export interface BiscuitHandle extends CreatureHandle {
   setJumperColour(colour: number): void;
 }
 
+/** A ball set into a bigger ball: other sides than its, so no flat of one lies along a flat of the other. */
+const INSET = { sides: 12, rings: 6 } as const;
+
 export function createBiscuit(): BiscuitHandle {
   const root = new Group();
   root.name = 'biscuit';
@@ -81,7 +84,8 @@ export function createBiscuit(): BiscuitHandle {
     heart.rotation.z = side * -0.16;
     body.add(heart);
 
-    const rim = decal(new Mesh(heartGeometry(0.142, 0.018), heartEdge));
+    // 8 sides to the front heart's 7, so their edges are not flat against each other.
+    const rim = decal(new Mesh(heartGeometry(0.142, 0.018, 8), heartEdge));
     rim.position.z = -0.014;
     heart.add(rim);
   }
@@ -102,7 +106,7 @@ export function createBiscuit(): BiscuitHandle {
     pivot.add(paw);
     addOutline(paw, 0.011);
 
-    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42]));
+    const pad = decal(blob(0.05, muzzleMat, [1, 0.9, 0.42], INSET));
     pad.position.set(0, -0.01, 0.062);
     paw.add(pad);
   }
@@ -148,7 +152,7 @@ export function createBiscuit(): BiscuitHandle {
     ear.add(shell);
     addOutline(shell, 0.012);
 
-    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5]));
+    const inner = decal(blob(0.06 * HEAD, innerEar, [1, 1, 0.5], INSET));
     inner.position.z = 0.035 * HEAD;
     ear.add(inner);
   }

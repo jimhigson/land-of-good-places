@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { BackSide, Group, Mesh, MeshBasicMaterial, type BufferGeometry, type MeshToonMaterial } from 'three';
-import { SANTA_HAT_GLB_Z85 } from '../assets/santaHatGlb';
+import santaHatUrl from '../assets/santaHat.glb?url';
 import { ART } from '../style/artPalette';
-import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
+import { readGlbParts } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 
 /**
@@ -16,7 +17,7 @@ import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../st
  *
  * It asks `kid.ts` for nothing, because `kid.ts` builds one.
  */
-const parts = readGlbParts(z85ToArrayBuffer(SANTA_HAT_GLB_Z85));
+const parts = readGlbParts(modelBytes(santaHatUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 /** The ink line round the felt, on a head one unit wide. */

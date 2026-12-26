@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import type { BufferGeometry } from 'three';
-import { DUCKBAR_GLB_BASE64 } from '../assets/duckbarGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import duckbarUrl from '../assets/duckbar.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 import type { DuckBarPart } from '../../world/railRace/track';
 
@@ -27,7 +28,7 @@ import type { DuckBarPart } from '../../world/railRace/track';
  * part for the whole game, `markShared` so nothing frees it out from under
  * an `InstancedMesh` still pointing at it.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(DUCKBAR_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(duckbarUrl));
 
 for (const part of parts.values()) markShared(part.geometry);
 

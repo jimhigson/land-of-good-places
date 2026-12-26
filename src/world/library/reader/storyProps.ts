@@ -1,8 +1,10 @@
+import { modelBytes } from '../../../core/modelFile';
 import { Box3, Group, Mesh, Vector3, type BufferAttribute, type Material, type MeshToonMaterial } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
-import { STORY_FACES, STORY_PROPS_GLB_BASE64, type StoryFaceFigures } from '../../../art/assets/storyPropsGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../../../art/style/glb';
+import { STORY_FACES, type StoryFaceFigures } from '../../../art/assets/storyFaceFigures';
+import storyPropsUrl from '../../../art/assets/storyProps.glb?url';
+import { readGlbParts, type GlbPart } from '../../../art/style/glb';
 import { addOutline, decal, markShared, solid, toonMaterial, type ToonOptions } from '../../../art/style/materials';
 import { visibleBounds } from '../../../art/style/measure';
 import type { AssetHandle, CreatureHandle } from '../../../art/style/asset';
@@ -63,7 +65,7 @@ let decoded: Map<string, GlbPart> | null = null;
 /** Every node of the kit, decoded on the first call and checked against the table. */
 function parts(): Map<string, GlbPart> {
   if (decoded) return decoded;
-  decoded = readGlbParts(base64ToArrayBuffer(STORY_PROPS_GLB_BASE64));
+  decoded = readGlbParts(modelBytes(storyPropsUrl));
   const names = [...decoded.keys()];
   const undressed = names.filter((name) => !STORY_PROPS_STYLES[name]);
   const stale = Object.keys(STORY_PROPS_STYLES).filter((name) => !decoded?.has(name));

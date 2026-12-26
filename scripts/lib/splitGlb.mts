@@ -1,8 +1,8 @@
 /**
  * **A `.glb` cut down to some of its nodes** — for a kit that ships in two
- * pieces (`pack:library`: the building with the park, the reading room when she
+ * pieces (`pnpm run models`: the building with the park, the reading room when she
  * goes in; `src/art/models/libraryKitSplit.ts` owns which node goes where —
- * and `pack:hotel`: the tower with the park, the furniture when she walks in;
+ * and `pnpm run models`: the tower with the park, the furniture when she walks in;
  * `src/art/models/hotelKitSplit.ts`). **The one cutter**: two were written the
  * same day (#760 and #762) and this is the one kept.
  *
