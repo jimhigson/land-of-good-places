@@ -1518,6 +1518,10 @@ export class Game {
     const balloon = this.world.balloon;
     if (balloon) {
       balloon.onJumpOut = () => this.balloonJumped();
+      balloon.onViewCut = () => {
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
+      };
       balloon.onRideChange = (riding, home) => {
         if (riding) {
           this.balloonZoom = this.camera.targetZoom;
@@ -4235,8 +4239,8 @@ export class Game {
       }
       if (!shot) {
         this.balloonShot = null;
-        this.cameraOverride = eye;
-        this.player.group.visible = false;
+        this.cameraOverride = balloon.viewCamera;
+        this.player.group.visible = balloon.showsHer;
         return;
       }
       if (shot.intoEyes <= 0) {

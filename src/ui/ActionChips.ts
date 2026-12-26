@@ -328,6 +328,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private keyFor(action: ZoneAction, index: number): string {
     if (isTouchDevice()) return '';
     if (!this.selection.inReach) return '';
+    if (action.second) return ACTION_KEYS[1];
     if (action.id === PRIMARY_ACTION || index === 0) return ACTION_KEYS[0];
     return ACTION_KEYS[Math.min(index, ACTION_KEYS.length - 1)] ?? '';
   }

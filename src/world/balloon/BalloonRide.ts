@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, Mesh, Quaternion, Vector3 } from 'three';
+import { CylinderGeometry, Group, Mesh, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import {
   BALLOON_BASKET_HALF_WIDTH,
   BALLOON_COMPANION_SPOT,
@@ -30,6 +30,7 @@ import { Chute, HER_CHUTE } from './Chute';
 import type { HerPack } from './herPack';
 import type { FallenChute, ParachuteJump, PetChuteLink } from './ParachuteJump';
 import { PARACHUTE } from './parachutePart';
+import { BalloonViews, type BalloonView } from './views';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 
 /**
@@ -129,6 +130,8 @@ export class BalloonRide implements GameSystem {
    * glides out of her eyes); not when she is let go.
    */
   onRideChange: ((riding: boolean, home: boolean) => void) | null = null;
+  /** The view has been cut to another ({@link BalloonViews}): from her eyes, to them, or between two from outside. */
+  onViewCut: (() => void) | null = null;
   /** She has jumped out ({@link jumpOut}): `Game` takes the view out of her eyes onto her, floating down. */
   onJumpOut: (() => void) | null = null;
 
@@ -142,6 +145,9 @@ export class BalloonRide implements GameSystem {
   /** What a tap picks the balloon by: the basket and the envelope, each by its own box — not the air between and beside them. */
   private readonly pickParts: readonly HighlightTarget[];
   private readonly physics: Physics;
+  private readonly views: BalloonViews;
+  /** How it is flying, for {@link views}. */
+  private readonly flying: { root: Group; velocity: Vector3; height: number; blast: boolean; secondsLeft: number };
   private readonly movers: Mover[] = [];
   private readonly obstacles: ObstacleTops;
   /** The eye in the basket (`eye.ts`: above the rim and leant out), turned to face the camera's convention (the Skyride's `buildCar`). */
@@ -176,6 +182,8 @@ export class BalloonRide implements GameSystem {
 
   constructor(physics: Physics, site: BalloonSite, obstacles: ObstacleTops) {
     this.physics = physics;
+    this.views = new BalloonViews(physics);
+    this.views.onCut = () => this.onViewCut?.();
     this.site = site;
     this.obstacles = obstacles;
     this.yaw = site.facing;
@@ -199,6 +207,7 @@ export class BalloonRide implements GameSystem {
     this.balloon = createHotAirBalloon();
     this.group.add(this.balloon.root);
     this.fire = new BurnerFire(this.balloon);
+    this.flying = { root: this.balloon.root, velocity: new Vector3(), height: 0, blast: false, secondsLeft: 0 };
     this.pickParts = [highlightObject(this.balloon.basket), highlightObject(this.balloon.envelope)];
     this.eye.rotation.y = BALLOON_EYE_YAW;
     this.eye.position.set(BALLOON_EYE.x, BALLOON_EYE.y, BALLOON_EYE.z);
@@ -224,6 +233,7 @@ export class BalloonRide implements GameSystem {
   resize(width: number, height: number): void {
     this.viewSize = { width, height };
     this.rideView?.resize(width, height);
+    this.views.resize(width, height);
   }
 
   /** True from the moment she starts to get in until she is out — or has jumped out. */
@@ -238,6 +248,21 @@ export class BalloonRide implements GameSystem {
    * from `ScreenControls`, every frame.
    */
   jumpButtonOnScreen = false;
+
+  /** The camera the ride is seen through while it flies: her eyes, or one from outside. */
+  get viewCamera(): PerspectiveCamera | null {
+    return this.views.view === 'eyes' ? (this.rideView?.camera ?? null) : this.views.camera;
+  }
+
+  /** Is she to be drawn: in every view but her own eyes. */
+  get showsHer(): boolean {
+    return this.views.view !== 'eyes';
+  }
+
+  /** Which view it is, for an instrument. */
+  get view(): BalloonView {
+    return this.views.view;
+  }
 
   /** May she jump out now? In the basket, flying, high enough up for the chute, and the chute here ({@link PARACHUTE}). */
   get canJumpOut(): boolean {
@@ -307,7 +332,7 @@ export class BalloonRide implements GameSystem {
    * the envelope's overhang ({@link InteractZone.pickParts}).
    */
   interactZones(): InteractZone[] {
-    if (this.canJumpOut) return this.jumpButtonOnScreen ? [] : [this.jumpZone()];
+    if (this.canJumpOut) return [this.flyingZone()];
     if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
     const stand = this.besideTheBasket(_tmp);
     return [
@@ -331,17 +356,18 @@ export class BalloonRide implements GameSystem {
   }
 
   /**
-   * **"Use parachute"**, up in the basket, exactly while she can jump — Jim,
-   * 25 Dec 2026: *"show a hint like 'e' to use parachute (or buttons etc) when
-   * in the hot-air balloon"*. A chip like every other: it names E on a
-   * keyboard and Y on a controller (`ui/useKey.ts`). Only where the jump
-   * button is not on the screen ({@link jumpButtonOnScreen}): never both.
+   * **"Use parachute"** and **"Change view"**, up in the basket, exactly while
+   * she can jump — Jim, 25 Dec 2026: *"show a hint like 'e' to use parachute (or
+   * buttons etc) when in the hot-air balloon"*, and 26 Dec, the views. Chips
+   * like every other, so a finger, a mouse, the keys and a controller each have
+   * both. The parachute's is only where the jump button is not on the screen
+   * ({@link jumpButtonOnScreen}): never both.
    */
-  private jumpZone(): InteractZone {
+  private flyingZone(): InteractZone {
     const { x, y, z } = this.player!.position;
     return {
       id: 'hotAirBalloon-jump',
-      label: 'Parachute',
+      label: 'Balloon',
       x,
       y,
       z,
@@ -351,9 +377,12 @@ export class BalloonRide implements GameSystem {
       standZ: z,
       selectRank: 1,
       selectableWhileRiding: true,
-      // Nothing to ring: she is in it.
-      highlight: highlightObject(this.eye),
-      actions: () => (this.canJumpOut ? pressAction('Use parachute', () => this.jumpOut(), 'parachute') : []),
+      unringed: true,
+      actions: () => {
+        if (!this.canJumpOut) return [];
+        const change = { id: 'view', label: 'Change view', glyph: 'eye' as const, second: true as const, run: () => this.views.press(this.flying) };
+        return this.jumpButtonOnScreen ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
+      },
     };
   }
 
@@ -502,6 +531,8 @@ export class BalloonRide implements GameSystem {
       if (this.boardingNow.intoEyes >= 1) {
         this.phase = 'flying';
         this.clock = 0;
+        this.wasAt.copy(this.balloon.root.position);
+        if (this.rideView) this.views.begin(this.rideView);
       }
       return;
     }
@@ -527,6 +558,8 @@ export class BalloonRide implements GameSystem {
     this.hop(move.edge, move.to, (move.t - move.walk) / HOP_SECONDS, this.yaw);
   }
 
+  private readonly wasAt = new Vector3();
+
   /** A frame of the flight, her in the basket and the view in her eyes. */
   private fly(dt: number, elapsed: number): void {
     const flight = this.plannedFlight();
@@ -536,10 +569,18 @@ export class BalloonRide implements GameSystem {
     this.yaw += angleDelta(this.yaw, wanted) * Math.min(1, TURN_RATE * dt);
     const lifted = smoothstep(0, 3, this.clock) * smoothstep(0, 3, flight.seconds - this.clock);
     this.placeBalloon(pose.at, this.yaw, Math.sin(elapsed * BOB_RATE) * BOB * lifted, elapsed);
+    const { flying } = this;
+    flying.blast = pose.burning && !this.burning;
     this.burning = pose.burning;
-    if (!this.empty) {
+    const { x, y, z } = this.balloon.root.position;
+    if (dt > 0) flying.velocity.set(x, y, z).sub(this.wasAt).divideScalar(dt);
+    this.wasAt.set(x, y, z);
+    flying.height = altitudeAt(x, y, z);
+    flying.secondsLeft = flight.seconds - this.clock;
+    if (!this.empty && this.rideView) {
       this.standHerIn();
-      this.rideView?.update(dt, elapsed);
+      const look = this.rideView.update(dt, elapsed);
+      this.views.update(dt, flying, this.rideView, look);
     }
     if (this.clock >= flight.seconds) this.homeHer();
   }
