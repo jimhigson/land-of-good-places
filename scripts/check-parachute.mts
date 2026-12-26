@@ -51,8 +51,10 @@ import { gameStore } from '../src/state/index.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { Chute, HER_CHUTE } from '../src/world/balloon/Chute.ts';
 import { ChuteCloth, type ClothBall } from '../src/world/balloon/chuteCloth.ts';
+import { JUMP_FROM_HEIGHT } from '../src/world/balloon/BalloonRide.ts';
+import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_FLOOR_TOP, BALLOON_HEIGHT, BALLOON_HER_SPOT, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
 import { HerPack } from '../src/world/balloon/herPack.ts';
-import { ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
+import { CLEAR_OF_THE_BALLOON, ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
 import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts';
 import { PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
 import { BalloonFlight } from '../src/world/balloon/BalloonFlight.ts';
@@ -784,6 +786,170 @@ function liesOn(x: number, z: number): { sunk: number; points: number; onPath: n
   for (const end of ends) for (let i = 0; i < end.length; i += 1) apart = Math.max(apart, Math.abs(end[i]! - ends[0]![i]!));
   say(`  ${apart < 1e-3 ? 'ok  ' : 'FAIL'} the canopy falls the same at 30, 60 and 120 fps: ${(apart * 1000).toFixed(3)} mm apart`);
   if (!(apart < 1e-3)) fail(`the canopy falls differently at different frame rates: ${apart.toFixed(3)} m apart`);
+}
+
+// ------------------------------------------------------------------ 3ab. the free fall, and clear of the balloon
+
+/** From this high over whatever is under her she must be clear of the balloon by {@link CLEAR_OF_THE_BALLOON} when her chute opens, metres; from lower, a soft landing comes first. */
+const ROOM_FOR_BOTH = 28;
+/** Her feet may touch the ground no faster than this, metres a second: a hop off a kerb. */
+const SOFT = 1.6;
+/** Nothing of her, her canopy or a pet may come nearer the balloon than this, metres. */
+const NEVER_NEARER = 0.25;
+/** The middle of her head, metres over her feet, and how near that may come to the cloth or the burner: a little over half her head across. */
+const HEAD = 1.35;
+const HEAD_ROOM = 0.55;
+/** …once she is this long out, seconds: she hops up through the basket and off its rim. */
+const OUT_BY = 0.8;
+
+/** Every corner of the balloon's drawn parts, in its own frame. */
+const corners: Vector3[] = [];
+const cells = new Set<string>();
+{
+  const { root } = (balloon as unknown as { readonly balloon: { readonly root: Object3D } }).balloon;
+  root.updateMatrixWorld(true);
+  const back = root.matrixWorld.clone().invert();
+  root.traverse((node) => {
+    if (!(node instanceof Mesh) || /flame/i.test(node.name)) return;
+    const at = node.geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i += 1) {
+      const p = new Vector3().fromBufferAttribute(at as never, i).applyMatrix4(node.matrixWorld).applyMatrix4(back);
+      // One of any that lie within a hand of each other.
+      const cell = `${Math.round(p.x * 8)},${Math.round(p.y * 8)},${Math.round(p.z * 8)}`; // flat-ok: the balloon's own frame
+      if (!cells.has(cell)) corners.push(p);
+      cells.add(cell);
+    }
+  });
+}
+const ENVELOPE_MIDDLE = (BALLOON_THROAT_Y + BALLOON_HEIGHT) / 2;
+/** How far a world point is from the balloon hung at `at`, turned `turn`: nothing, inside the envelope or the basket. */
+function fromTheBalloon(point: Vector3, at: Vector3, turn: Quaternion): number {
+  const p = point.clone().sub(at).applyQuaternion(turn.clone().invert());
+  // flat-ok: in the balloon's own frame
+  if (Math.hypot(p.x, (p.y - ENVELOPE_MIDDLE) * 0.85, p.z) < BALLOON_ENVELOPE_RADIUS * 0.9) return 0;
+  if (Math.abs(p.x) < BALLOON_BASKET_HALF_WIDTH && Math.abs(p.z) < BALLOON_BASKET_HALF_WIDTH && p.y > 0 && p.y < BALLOON_RIM_TOP) return 0;
+  let nearest = Infinity;
+  for (const corner of corners) nearest = Math.min(nearest, corner.distanceToSquared(p));
+  return Math.sqrt(nearest);
+}
+
+interface Fall { readonly from: number; readonly room: number; readonly gap: number; readonly openedAt: number; readonly after: number; readonly fastest: number; readonly touch: number; readonly nearest: number; readonly overhead: number; readonly seconds: number; readonly faults: string[] }
+/** Out of a balloon flown for this one jump: `share` of the way round, in the wind of `moment`, at `fps`. `gap` false opens the chute as if there were no balloon — the control. */
+function freeFall(share: number, moment: number, fps: number, asked = true): Fall | null {
+  settle();
+  const { site } = balloon!;
+  const route = balloon!.plannedRoute();
+  const flight = new BalloonFlight(physics.R, { x: site.x, z: site.z, height: 0.4 }, site.facing, moment);
+  const dt = 1 / fps;
+  // Somebody is in: warmed until it will all but lift.
+  flight.ready = true;
+  for (let t = 0; t < 2; t += dt) flight.advance(dt);
+  flight.castOff(route);
+  const until = 6 + share * (BalloonFlight.secondsFor(route) - 20);
+  let flown = 0;
+  while (flown < until || flight.height < JUMP_FROM_HEIGHT) {
+    flight.advance(dt);
+    flown += dt;
+    if (flown > until + 30) {
+      flight.dispose();
+      return null;
+    }
+  }
+  const feet = new Vector3(BALLOON_HER_SPOT.x, BALLOON_FLOOR_TOP, BALLOON_HER_SPOT.z).applyQuaternion(flight.turn).add(flight.at); // flat-ok: the basket's own frame
+  const front = new Vector3(0, 0, 1).applyQuaternion(flight.turn);
+  const jump = new ParachuteJump({ physics, drawn: obstacles }, player as never, herChute, herPack, null, {
+    feet,
+    facing: Math.atan2(front.x, front.z),
+    carried: flight.velocity,
+    basket: { velocity: flight.velocity, toWorld: (point: Vector3) => point.applyQuaternion(flight.turn).add(flight.at) },
+    ...(asked ? { gap: (at: Vector3) => fromTheBalloon(at, flight.at, flight.turn) } : {}),
+  });
+  scene.add(jump.group);
+  player.beginRide(jump.holder);
+  const from = jump.heightNow;
+  let nearest = Infinity;
+  let fastest = 0;
+  let touch = 0;
+  let seconds = 0;
+  let was = from;
+  let frame = 0;
+  let overRim = Infinity;
+  let crossed = false;
+  let overhead = Infinity;
+  let nearestWhen = '';
+  const p = new Vector3();
+  while (jump.active && seconds < LONGEST_DESCENT) {
+    seconds += dt;
+    elapsed += dt;
+    flight.advance(dt);
+    jump.update({ dt, elapsed, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward } as never);
+    const speed = (was - jump.heightNow) / dt;
+    if (jump.heightNow > 0.02) touch = speed;
+    was = jump.heightNow;
+    fastest = Math.max(fastest, speed);
+    if (seconds > 6) continue;
+    player.group.updateMatrixWorld(true);
+    // Over the rim, not through it: her feet, as she crosses it.
+    const feetIn = player.group.localToWorld(p.set(0, 0, 0)).sub(flight.at).applyQuaternion(flight.turn.clone().invert());
+    const crossing = feetIn.z > BALLOON_BASKET_HALF_WIDTH + 0.1;
+    if (!crossed && Math.abs(feetIn.z - BALLOON_BASKET_HALF_WIDTH) < 0.12) overRim = Math.min(overRim, feetIn.y - BALLOON_RIM_TOP);
+    crossed ||= crossing;
+    // Her head, from her very first frame: under the cloth and past the burner's frame, not into them.
+    player.group.localToWorld(p.set(0, HEAD, 0)).sub(flight.at).applyQuaternion(flight.turn.clone().invert());
+    for (const corner of corners) if (corner.y > BALLOON_THROAT_Y - 0.3) overhead = Math.min(overhead, corner.distanceTo(p));
+    if (seconds < OUT_BY) continue;
+    const near = (gap: number, what: string): void => {
+      if (gap >= nearest) return;
+      nearest = gap;
+      nearestWhen = `${what}, ${seconds.toFixed(2)} s out`;
+    };
+    for (const y of [0.1, 1, 2]) near(fromTheBalloon(player.group.localToWorld(p.set(0, y, 0)), flight.at, flight.turn), `she, ${y} m up her`); // flat-ok: up her own body
+    frame += 1;
+    if (jump.opened && frame % 3 === 0) {
+      herChute.root.updateMatrixWorld(true);
+      const { cloth } = herChute;
+      for (let k = 0; k < cloth.count; k += 9) near(fromTheBalloon(herChute.root.localToWorld(p.set(cloth.at[k * 3]!, cloth.at[k * 3 + 1]!, cloth.at[k * 3 + 2]!)), flight.at, flight.turn), 'her canopy');
+    }
+  }
+  const faults: string[] = [];
+  if (jump.active) faults.push('never landed');
+  jump.group.removeFromParent();
+  herPack.wearPack('off');
+  flight.dispose();
+  const opened = jump.opened;
+  if (!opened) faults.push('her chute never opened');
+  const gap = opened?.gap === Infinity ? 0 : (opened?.gap ?? 0);
+  const room = from - (opened?.over ?? 0);
+  if (room >= ROOM_FOR_BOTH && gap < CLEAR_OF_THE_BALLOON) faults.push(`her chute opened ${gap.toFixed(1)} m from the balloon, with ${room.toFixed(0)} m under her as she leapt`);
+  if (overRim < 0) faults.push(`went out through the rim, ${(-overRim).toFixed(2)} m under its top`);
+  if (overhead < HEAD_ROOM) faults.push(`her head came within ${overhead.toFixed(2)} m of the balloon over her`);
+  if (touch > SOFT) faults.push(`came down at ${touch.toFixed(1)} m/s`);
+  if (nearest < NEVER_NEARER) faults.push(`came within ${nearest.toFixed(2)} m of the balloon (${nearestWhen})`);
+  return { from, room, gap, openedAt: opened?.height ?? 0, after: opened?.after ?? 0, fastest, touch, nearest, overhead, seconds, faults };
+}
+{
+  const control = freeFall(0.4, 50, 60, false);
+  say(`  control: a chute that opens as if there were no balloon: ${control?.faults.join('; ') || 'ACCEPTED'}`);
+  if (!control?.faults.some((fault) => fault.includes('from the balloon'))) fail('control: a chute opened beside the balloon was not caught — the falls below mean nothing');
+  const falls: Fall[] = [];
+  const rates = [120, 60, 30, 20] as const;
+  for (let k = 0; k < 100; k += 1) {
+    const fall = freeFall(((k * 37) % 100) / 100, k * 7.3, rates[k % rates.length]!);
+    if (!fall) {
+      fail(`fall ${k}: the balloon was never high enough to jump from`);
+      continue;
+    }
+    falls.push(fall);
+    for (const fault of fall.faults) fail(`fall ${k + 1} (${(((k * 37) % 100)).toFixed(0)}% round, moment ${(k * 7.3).toFixed(0)}, ${rates[k % rates.length]} fps): ${fault}`);
+  }
+  const range = (of: (fall: Fall) => number, among: readonly Fall[]): string => (among.length ? `${Math.min(...among.map(of)).toFixed(1)}–${Math.max(...among.map(of)).toFixed(1)}` : 'none');
+  for (const [name, among] of [['room for both', falls.filter((f) => f.room >= ROOM_FOR_BOTH)], ['less room', falls.filter((f) => f.room < ROOM_FOR_BOTH)]] as const) {
+    say(
+      `  ${among.length} falls with ${name}, ${range((f) => f.from, among)} m up and ${range((f) => f.room, among)} m over what was under her: chute opened after ${range((f) => f.after, among)} s, ${range((f) => f.gap, among)} m from the balloon and ${range((f) => f.openedAt, among)} m up; ` +
+        `fastest ${range((f) => f.fastest, among)} m/s; touched down at ${range((f) => f.touch, among)} m/s after ${range((f) => f.seconds, among)} s; never nearer the balloon than ${range((f) => f.nearest, among)} m, her head never nearer the cloth than ${range((f) => f.overhead, among)} m`,
+    );
+    if (among.length === 0) process.stderr.write(`check:parachute — seed ${PARK_SEED}: no fall with ${name}: that half is NOT checked\n`);
+  }
 }
 
 // ------------------------------------------------------------------ 3b. out of the balloon

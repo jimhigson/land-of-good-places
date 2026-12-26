@@ -63,6 +63,8 @@ export interface InviteStage {
   readonly player: Player;
   readonly physics: Physics;
   readonly labels: LabelManager;
+  /** The screen's buttons are off from this moment, not from the next frame (#1145). The game gives them back. */
+  holdButtons(): void;
   walk(x: number, y: number, z: number, done: () => void): boolean;
   stopWalk(): void;
   /** Keeps her pets and the other children off `floor`; `null` gives it back. */
@@ -132,6 +134,8 @@ export class PetInvites {
     if (!item) return false;
     this.stage.save();
     this.asked = true;
+    // Another press can land before the next frame: the Cute-o-dex opened by one paused the park, and this with it.
+    this.stage.holdButtons();
     // Wherever a tap was still taking her, she is here now.
     this.stage.stopWalk();
     const begin = (): void => {
