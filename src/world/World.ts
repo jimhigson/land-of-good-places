@@ -18,6 +18,7 @@ import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
+import { Headlights } from './fastCoaster/headlights';
 import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
@@ -253,6 +254,7 @@ export class World implements GameSystem {
   readonly coaster: Coaster;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  private readonly headlights: Headlights;
   readonly railRace: RailRace;
   /**
    * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
@@ -465,6 +467,7 @@ export class World implements GameSystem {
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
+    this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
@@ -1191,9 +1194,11 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
+      this.bulbLight.beams.fill(0);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1707,6 +1712,7 @@ export class World implements GameSystem {
     this.ferrisWheel.dispose();
     this.balloon?.dispose();
     this.fireworks?.dispose();
+    this.headlights.dispose();
     for (const ride of this.thrillRides) ride.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();

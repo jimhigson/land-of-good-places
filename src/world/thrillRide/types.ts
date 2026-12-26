@@ -71,6 +71,8 @@ export interface ThrillRideSystem extends GameSystem {
   readonly vehicle: Object3D;
   /** All that goes round the track. */
   readonly cars: readonly Object3D[];
+  /** The first car of every train. */
+  readonly frontCars: readonly Object3D[];
   attachPlayer(player: Player): void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;

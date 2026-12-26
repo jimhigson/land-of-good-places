@@ -33,7 +33,7 @@ _shell = _hull | cut(_cockpit)
 _stations = [(0, 0.0, BOT, FRONT_TOP, 0.3), (0.18, 0.02, 0.13, FRONT_TOP - 0.005, 0.28), (0.4, 0.12, 0.18, FRONT_TOP - 0.04, 0.2), (0.62, 0.3, 0.25, FRONT_TOP - 0.09, 0.15), (0.8, 0.54, 0.31, FRONT_TOP - 0.15, 0.08), (0.9, 0.78, 0.35, FRONT_TOP - 0.21, 0.03)]
 _nose = loft([(END + z, slice(W - n, b, t, r)) for (z, n, b, t, r) in _stations])
 _stripe = loft([(END + z, [(-0.17 * (W - n), t - 0.05), (0.17 * (W - n), t - 0.05), (0.17 * (W - n), t + 0.014), (-0.17 * (W - n), t + 0.014)]) for (z, n, b, t, r) in _stations])
-_lamps = [sphere(1, segs=16, rings=8) | scale(0.13, 0.075, 0.12) | move(s * 0.5, FRONT_TOP - 0.13, END + 0.63) for s in [1, -1]]
+_lamps = [sphere(1, segs=16, rings=8) | scale(0.13, 0.075, 0.12) | move(s * LAMP_X, LAMP_Y, LAMP_Z) for s in [1, -1]]
 _screen = loft([(COCK_FRONT - 0.1, [(-W + 0.2, FRONT_TOP - 0.05), (W - 0.2, FRONT_TOP - 0.05), (W - 0.3, FRONT_TOP + 0.16), (-W + 0.3, FRONT_TOP + 0.16)]), (END + 0.12, [(-W + 0.24, FRONT_TOP - 0.05), (W - 0.24, FRONT_TOP - 0.05), (W - 0.32, FRONT_TOP + 0.02), (-W + 0.32, FRONT_TOP + 0.02)])])
 
 # ---- the tail: tapered away, with a fin -------------------------------------

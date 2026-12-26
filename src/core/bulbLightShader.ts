@@ -22,6 +22,9 @@ export const BULB_SHADOWS = 3;
 /** How far a source's light reaches, in metres along the ground. */
 export const BULB_REACH = 4.4;
 
+/** How many trains' headlights light what is before them at once: the nearest to her (`fastCoaster/headlights.ts`). */
+export const BEAMS = 2;
+
 const emptyField = (): DataTexture => {
   const texture = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
   texture.minFilter = texture.magFilter = LinearFilter;
@@ -63,6 +66,10 @@ export const bulbLight = {
   flame: shared(new Vector4()),
   /** Its colour, and one over how far it reaches in metres. */
   flameLook: shared(new Vector4(1, 0.56, 0.2, 1 / 15)),
+  /** Each headlight beam: where it comes from, and how strong; 0 costs a material only the question. */
+  beam: Array.from({ length: BEAMS }, () => shared(new Vector4())),
+  /** Which way each points, and one over how far it reaches in metres. */
+  beamWay: Array.from({ length: BEAMS }, () => shared(new Vector4(0, 0, 1, 1))),
 } as const;
 
 /** GLSL and TypeScript both: how much of a source's light is left, `d2` being the ground distance squared. */
@@ -86,6 +93,7 @@ const TINT = 'mix(0.12, 0.6, bulbFlat)';
 /** `bulbShade` is how deep in one source's shadow a point is, 0 to 1. */
 const DECLARE = /* glsl */ `
 #define BULB_SHADOWS ${BULB_SHADOWS}
+#define BULB_BEAMS ${BEAMS}
 #ifdef STANDARD
 #define BULB_ALBEDO diffuseContribution
 #else
@@ -100,6 +108,8 @@ uniform mat4 bulbShadowMatrix[BULB_SHADOWS];
 uniform highp sampler2D bulbShadowMap[BULB_SHADOWS];
 uniform vec4 bulbFlame;
 uniform vec4 bulbFlameLook;
+uniform vec4 bulbBeam[BULB_BEAMS];
+uniform vec4 bulbBeamWay[BULB_BEAMS];
 float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, const in float reach, const in vec3 at) {
   vec2 d = source.xz - at.xz;
   float left = max(0.0, 1.0 - dot(d, d) * abs(reach));
@@ -126,6 +136,8 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
  *   green grass is black, and grass is so dark a green that no light on it is bright.
  * - Nothing is left darker than it was, but by a shadow.
  * - The balloon's flame, in the round and not from the picture, as it flies: on what faces it and no more, or the toon ramp lights backs too.
+ * - The headlights, a cone each. What faces one at all is lit whole, as if square on: the toon ramp would leave
+ *   the track and the ground it only grazes in the dark, and that is what a headlight is for.
  */
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct )
@@ -178,6 +190,19 @@ if (bulbFlame.w > 0.0) {
     RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
 }
+for (int i = 0; i < BULB_BEAMS; i ++) {
+  if (bulbBeam[i].w > 0.0) {
+    vec3 beamWay = bulbBeam[i].xyz - cameraPosition - geometryPosition * mat3(viewMatrix);
+    float beamFar = length(beamWay);
+    float beamLeft = max(0.0, 1.0 - beamFar * bulbBeamWay[i].w) * smoothstep(0.87, 0.97, -dot(beamWay, bulbBeamWay[i].xyz) / beamFar) * smoothstep(0.6, 2.0, beamFar);
+    if (beamLeft > 0.0) {
+      float beamOn = smoothstep(-0.02, 0.12, dot(geometryNormal, (viewMatrix * vec4(beamWay, 0.0)).xyz) / beamFar);
+      directLight.direction = geometryNormal;
+      directLight.color = vec3(1.0, 0.86, 0.56) * bulbBeam[i].w * beamLeft * beamOn;
+      RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+  }
+}
 #endif
 `;
 
@@ -197,6 +222,8 @@ export function teachBulbLight(): void {
       bulbShadowMap: { value: bulbLight.shadowMap },
       bulbFlame: { value: bulbLight.flame },
       bulbFlameLook: { value: bulbLight.flameLook },
+      bulbBeam: { value: bulbLight.beam },
+      bulbBeamWay: { value: bulbLight.beamWay },
     });
   }
 }

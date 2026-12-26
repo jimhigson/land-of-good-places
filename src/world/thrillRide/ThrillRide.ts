@@ -166,6 +166,10 @@ export class ThrillRide implements ThrillRideSystem {
     return this.options.cars[0]!;
   }
 
+  get frontCars(): readonly Object3D[] {
+    return [this.options.cars[0]!];
+  }
+
   /** All that moves round the track: the culler follows each. */
   get cars(): readonly Object3D[] {
     return this.options.cars;

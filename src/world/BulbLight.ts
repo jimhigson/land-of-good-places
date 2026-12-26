@@ -1,5 +1,5 @@
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
-import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { BEAMS, BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
@@ -89,6 +89,8 @@ export class BulbLight {
   private changed = false;
   /** How strong the balloon's flame shines now (`balloon/BurnerFire.ts`); where it is goes straight into {@link bulbLight}. */
   flame = 0;
+  /** How strong each headlight beam is now (`fastCoaster/headlights.ts`). */
+  readonly beams = new Float32Array(BEAMS);
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
@@ -191,6 +193,7 @@ export class BulbLight {
       if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
       bulbLight.now.x = this.night;
       bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
+      for (let i = 0; i < BEAMS; i += 1) bulbLight.beam[i]!.w = this.mode === 'off' ? 0 : this.beams[i]!;
       if (!casting || !(this.myTurn || this.changed)) return;
       // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
       shadows.render(this.casting, scene, camera);
@@ -203,6 +206,7 @@ export class BulbLight {
       after(...drawn);
       bulbLight.now.x = 0;
       bulbLight.flame.w = 0;
+      for (const beam of bulbLight.beam) beam.w = 0;
     };
   }
 
