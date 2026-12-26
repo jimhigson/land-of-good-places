@@ -149,7 +149,7 @@ import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
@@ -208,7 +208,8 @@ type Entry =
   | { readonly kind: 'adopt'; readonly originX: number; readonly originZ: number }
   | { readonly kind: 'library' }
   | { readonly kind: 'reptileHouse' }
-  | { readonly kind: 'arcade' };
+  | { readonly kind: 'arcade' }
+  | { readonly kind: 'planetarium' };
 
 /**
  * What she picks on the map: open ground (the gate's arrival), an attraction
@@ -267,6 +268,7 @@ const CASES: Case[] = [
   { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' }, chipUp: true, part: 'rest' },
   // The arcade's room (#791), by its own link's way in (`/arcade`), just in from its door.
   { name: 'the arcade', space: SPACE_ARCADE, stem: 'arcade', entry: { kind: 'arcade' }, part: 'rest' },
+  { name: 'the planetarium', space: SPACE_PLANETARIUM, stem: 'planetarium', entry: { kind: 'planetarium' }, part: 'rest' },
   // A tap on the castle itself, from its own roof, inside its door zone's
   // reach. Before #794's review the castle's door zone was still offered from
   // inside, so this took her out, walked her to the door and in again onto the
@@ -723,7 +725,7 @@ async function openPark(first: boolean): Promise<Park> {
 /** The cases this run measures: its part's, or all of them. */
 const inThisRun = CASES.filter((each) => runsPart(each.part));
 
-const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse', arcade: 'arcade' };
+const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse', arcade: 'arcade', planetarium: 'planetarium' };
 let ownTapsRefused = 0;
 let ownPictureTapsRefused = 0;
 
@@ -968,6 +970,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (entry.kind === 'library') return g.enterLibrarySpawn();
     if (entry.kind === 'reptileHouse') return g.enterReptileSpawn();
     if (entry.kind === 'arcade') return g.enterArcadeSpawn();
+    if (entry.kind === 'planetarium') return g.enterPlanetariumSpawn();
     // The hotel's restore-a-save adoption, in `Game`'s own order — the one
     // way into a room with no door from the park and no link.
     const door = g.world.openAreaAt(entry.originX, entry.originZ)[0];
@@ -1418,7 +1421,7 @@ try {
 
   // Every space a building owns was visited — read from the owners, so a
   // space added later without a case here fails rather than going unmeasured.
-  const owned = [...CASTLE_FLOORS.map((floor) => floor.space), ...HOTEL_ROOM_Z.map(([space]) => space), SPACE_LIBRARY, SPACE_REPTILE_HOUSE, SPACE_ARCADE];
+  const owned = [...CASTLE_FLOORS.map((floor) => floor.space), ...HOTEL_ROOM_Z.map(([space]) => space), SPACE_LIBRARY, SPACE_REPTILE_HOUSE, SPACE_ARCADE, SPACE_PLANETARIUM];
   const visited = new Set(CASES.map((visit) => visit.space));
   for (const space of owned) if (!visited.has(space)) fail(`no case visits ${space} — a building's space this check does not measure`);
 

@@ -95,10 +95,10 @@ export const SHOW_FIGURES: readonly Figure[] = [
     draw: (sketch, star) => {
       const neck = between(star('Capella'), star('Menkalinan'), 0.52);
       const hips = between(star('Theta Aurigae'), star('Hassaleh'), 0.5);
-      const top = between(hips, neck, 1.62);
+      const top = between(hips, neck, 1.42);
       sketch.limb([hips, star('Elnath')], 2.6, '#5f7fc4');
       sketch.limb([hips, star('Hassaleh')], 2.6, '#5f7fc4');
-      sketch.limb([between(neck, hips, 0.2), between(neck, hips, 0.9)], 5.4, '#69b8a0');
+      sketch.limb([neck, between(neck, hips, 0.9)], 5.4, '#69b8a0');
       sketch.limb([star('Menkalinan'), star('Theta Aurigae')], 1.8, SKIN);
       sketch.limb([star('Capella'), star('Haedus'), between(star('Haedus'), star('Almaaz'), 0.7)], 1.8, SKIN);
       const goat = along(star('Haedus'), star('Almaaz'), star('Hassaleh'));
@@ -116,16 +116,20 @@ export const SHOW_FIGURES: readonly Figure[] = [
     fact: 'His red eye is Aldebaran, a giant star much bigger than our Sun. Seven little sisters sit on his back.',
     draw: (sketch, star) => {
       const nose = star('Prima Hyadum');
-      const brow = between(star('Ain'), star('Aldebaran'), 0.45);
-      const back = star('Alcyone');
+      const brow = between(star('Ain'), star('Aldebaran'), 0.5);
       const HIDE = '#b77f62';
-      sketch.limb([between(nose, star('Lambda Tauri'), 0.5), star('Lambda Tauri'), star('Omicron Tauri')], 2.4, HIDE);
-      sketch.limb([between(back, nose, 0.8), [back[0] + 2, back[1] - 9], [back[0] + 5.5, back[1] - 12]], 2.4, HIDE);
-      sketch.blob(between(back, star('Lambda Tauri'), 0.42), 7.6, 5.2, back, HIDE);
-      sketch.limb([star('Ain'), between(star('Ain'), star('Elnath'), 0.5), star('Elnath')], 1.2, PALE);
-      sketch.limb([star('Aldebaran'), between(star('Aldebaran'), star('Tianguan'), 0.5), star('Tianguan')], 1.2, PALE);
-      sketch.blob(between(nose, brow, 0.5), 4.4, 3.2, brow, HIDE);
-      sketch.blob(nose, 1.7, 2, brow, PALE);
+      const p = (u: number, v: number): Spot => [nose[0] + u, nose[1] + v];
+      sketch.limb([p(5, 0), star('Lambda Tauri'), star('Omicron Tauri')], 2.6, HIDE);
+      sketch.limb([p(3, 0), p(2.6, -6), p(5.6, -9.6)], 2.6, HIDE);
+      sketch.limb([p(15, 2), p(16, -6)], 2.6, HIDE);
+      sketch.limb([p(17.5, 5), p(20.5, 1), p(20, -3)], 0.8, HIDE);
+      // His back comes up to the Seven Sisters.
+      sketch.blob(p(9.6, 2.2), 8.8, 6.4, p(20, 2.6), HIDE);
+      sketch.limb([star('Ain'), star('Elnath')], 1.2, PALE);
+      sketch.limb([star('Aldebaran'), star('Tianguan')], 1.2, PALE);
+      sketch.blob(between(nose, brow, 0.75), 4.6, 3.7, brow, '#c9957a');
+      sketch.blob(between(nose, brow, 0.12), 1.7, 2.3, brow, PALE);
+      sketch.eye(star('Aldebaran'), 0.5);
       sketch.eye(star('Ain'), 0.45);
     },
   },
