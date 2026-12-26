@@ -1404,7 +1404,11 @@ export class World implements GameSystem {
   private sprays(): readonly Spray[] {
     const { centre } = this.fountain;
     const waves = this.thrillRides.map((ride) => ride.group.getObjectByName('logFlume:waves')).find((found) => found !== undefined);
-    const fountain: Spray = { at: new Vector3(centre.x, this.fountain.waterLevel, centre.z), radius: 3.4, ahead: 2.6, amount: () => 1 };
+    const fountain: Spray = {
+      at: new Vector3(centre.x, this.fountain.waterLevel, centre.z),
+      ...(weatherKit().SMALL_BOWS_ALL_DAY ? { radius: 1.9, ahead: 1.4, aside: 2.5 } : { radius: 3.4, ahead: 2.6 }),
+      amount: () => 1,
+    };
     if (!waves) return [fountain];
     const at = waves.getWorldPosition(new Vector3());
     return [

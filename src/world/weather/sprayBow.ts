@@ -19,14 +19,24 @@ export interface Spray {
   readonly radius: number;
   /** How far in front of the middle it stands, towards whoever looks. */
   readonly ahead: number;
+  /** How far to their left of the middle. */
+  readonly aside?: number;
   /** How much spray is in the air now, 0..1. */
   amount(): number;
 }
+
+/**
+ * `?smallBows=all-day`, for Jim to choose by: they show whenever the sun is
+ * out, whichever way it stands, and the fountain's is clear of its statue.
+ */
+export const SMALL_BOWS_ALL_DAY = typeof location !== 'undefined' && new URLSearchParams(location.search).get('smallBows') === 'all-day';
 
 const VERTEX = /* glsl */ `
   uniform vec3 uAt;
   uniform float uRadius;
   uniform float uAhead;
+  uniform float uAside;
+  uniform float uAllDay;
   uniform vec3 uAntiSun;
   varying vec2 vAt;
   varying float vSunny;
@@ -38,9 +48,9 @@ const VERTEX = /* glsl */ `
     vec3 side = cross(out_, near);
     // How far she has the sun behind her, on the level: none once it is off to one side.
     vec3 away = uAntiSun - out_ * dot(uAntiSun, out_);
-    vSunny = smoothstep(0.0, 0.4, dot(-near, normalize(away + vec3(1e-5))));
+    vSunny = max(uAllDay, smoothstep(0.0, 0.4, dot(-near, normalize(away + vec3(1e-5)))));
     vAt = vec2(position.x * 2.0, position.y + 0.5);
-    vec3 p = uAt + near * uAhead + side * vAt.x * uRadius + out_ * vAt.y * uRadius;
+    vec3 p = uAt + near * uAhead + side * (vAt.x * uRadius - uAside) + out_ * vAt.y * uRadius;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `;
@@ -82,7 +92,7 @@ export class SprayBows {
         name: 'spray-bow', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
         defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3) },
         uniforms: {
-          uAt: { value: spray.at }, uRadius: { value: spray.radius }, uAhead: { value: spray.ahead }, uAmount: { value: 0 },
+          uAt: { value: spray.at }, uRadius: { value: spray.radius }, uAhead: { value: spray.ahead }, uAside: { value: spray.aside ?? 0 }, uAllDay: { value: SMALL_BOWS_ALL_DAY ? 1 : 0 }, uAmount: { value: 0 },
           uTime: this.time, uAntiSun: this.antiSun,
         },
       }));
