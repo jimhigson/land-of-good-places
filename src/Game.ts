@@ -2459,10 +2459,10 @@ export class Game {
         // the controller points at. See `BookReader`'s "every way to turn a page".
         name: 'bookReader',
         control: (input) => {
-          if (!this.bookReader.isOpen) return false;
+          if (!this.bookReader.isOpen || this.bookReader.showingChapters) return false;
           if (leaves(input)) this.bookReader.close();
           else {
-            this.bookReader.steer(input.moveX);
+            this.bookReader.steer(input.moveX, input.moveY);
             if (input.justPressed('jump')) this.bookReader.pressFocused();
           }
           return true;

@@ -76,8 +76,9 @@ import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts
 import { ANCHORS } from '../src/world/anchors.ts';
 import { EXHIBITS } from '../src/world/reptileHouse/exhibits.ts';
 import { BOOKS, type LibraryBook } from '../src/world/library/books.ts';
+import { DRAGONS_BOOK } from '../src/world/library/longBooks/index.ts';
 import { libraryCopyForBrevity } from '../src/world/library/libraryLines.ts';
-import { READER_WORDS } from '../src/world/library/reader/readerWords.ts';
+import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS, READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { FLOWER_HINT } from '../src/state/store.ts';
 
@@ -147,7 +148,8 @@ const KNOWN_LONG: Readonly<Record<string, Recorded>> = {
   },
 };
 
-type Shape = 'title' | 'line' | 'chapterPage';
+/** `credit`: what we owe an author, written in his book: one sentence, no longer than a chapter page's. */
+type Shape = 'title' | 'line' | 'chapterPage' | 'credit';
 
 interface Copy {
   /** Stable key, and the {@link KNOWN_LONG} key: `<field>:<id>`. */
@@ -247,6 +249,16 @@ function collect(): Copy[] {
   // chapter book on a screen too short for it.
   copy.push({ key: 'readerWords:theEnd', where: 'src/world/library/reader/readerWords.ts', shape: 'title', text: READER_WORDS.theEnd });
   copy.push({ key: 'readerWords:turnUpright', where: 'src/world/library/reader/readerWords.ts', shape: 'line', text: READER_WORDS.turnUpright });
+
+  // The dragon's long book: our title for it, our chips, and its credits. Its
+  // words are its author's own novel, not this game's copy, so no limit of
+  // ours is theirs; `test/library/long-book.test.ts` holds them to his file.
+  const longBook = 'src/world/library/reader/readerWords.ts';
+  copy.push({ key: `bookTitle:${DRAGONS_BOOK.id}`, where: 'src/world/library/longBooks/index.ts', shape: 'title', text: DRAGONS_BOOK.title });
+  for (const [name, text] of Object.entries(LONG_BOOK_CHIPS)) copy.push({ key: `longBookChip:${name}`, where: longBook, shape: 'title', text });
+  [LONG_BOOK_WORDS.by, LONG_BOOK_WORDS.drawingsBy, ...LONG_BOOK_WORDS.credits].forEach((text, index) =>
+    copy.push({ key: `longBookCredit#${index + 1}`, where: longBook, shape: 'credit', text }),
+  );
 
   // The Library's own words (#718, #719): every line the owl, the story, the
   // dragon and the cat say, every template rendered with every book's title,
@@ -388,10 +400,10 @@ function problemsOf(copy: Copy): string[] {
     }
     return problems;
   }
-  const limit = shape === 'title' ? TITLE_LIMIT : LINE_LIMIT;
+  const limit = shape === 'title' ? TITLE_LIMIT : shape === 'credit' ? CHAPTER_SENTENCE_LIMIT : LINE_LIMIT;
   const length = characters(text);
   if (length > limit) problems.push(`${length} characters, ${length - limit} over the ${shape} limit of ${limit}`);
-  if (shape === 'line' && sentences(text) > SENTENCE_LIMIT) problems.push(`${sentences(text)} sentences; a line is one`);
+  if (shape !== 'title' && sentences(text) > SENTENCE_LIMIT) problems.push(`${sentences(text)} sentences; a line is one`);
   return problems;
 }
 
@@ -411,13 +423,13 @@ function check(copy: Copy): void {
   const recorded = KNOWN_LONG[key];
   if (recorded) seenRecords.add(key);
 
-  if (shape === 'chapterPage') {
+  if (shape === 'chapterPage' || shape === 'credit') {
     // A chapter page has no recorded allowance to apply: it is held to its
     // own limits, whole.
     const problems = problemsOf(copy);
     for (const problem of problems) failures.push({ key, where, problem });
     rows.push(
-      [key.padEnd(38), 'chap.', String(words(text)).padStart(3) + 'w', String(sentences(text)).padStart(2), problems.length > 0 ? 'CHAPTER' : ''].join('  '),
+      [key.padEnd(38), shape === 'credit' ? 'cred.' : 'chap.', String(words(text)).padStart(3) + 'w', String(sentences(text)).padStart(2), problems.length > 0 ? 'CHAPTER' : ''].join('  '),
     );
     return;
   }
