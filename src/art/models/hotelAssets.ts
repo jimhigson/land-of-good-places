@@ -1,8 +1,9 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, Group, Mesh, Vector3 } from 'three';
-import { HOTEL_GLB_BASE64 } from '../assets/hotelGlb';
+import hotelOutsideUrl from '../assets/hotelOutside.glb?url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { isHotelBootPart } from './hotelKitSplit';
 import {
   addOutline,
@@ -69,7 +70,7 @@ import { RIDER_HEADROOM } from '../../world/train/clearance';
 /**
  * Every authored part loaded so far, by node name.
  *
- * **Two kits, one table.** `pack:hotel` cuts `hotel.glb` in two
+ * **Two kits, one table.** `pnpm run models` cuts `hotel.glb` in two
  * (`hotelKitSplit.ts` owns the cut): the boot kit, read here, is the tower in
  * the park and the parts other places borrow; the inside kit arrives with the
  * hotel's interior when she walks in (`world/hotel/interior.ts`), and
@@ -89,7 +90,7 @@ export function registerHotelParts(kit: ReadonlyMap<string, GlbPart>): void {
   }
 }
 
-registerHotelParts(readGlbParts(base64ToArrayBuffer(HOTEL_GLB_BASE64)));
+registerHotelParts(readGlbParts(modelBytes(hotelOutsideUrl)));
 
 /** How a part is dressed. Colour and shading only — never shape. */
 interface PartStyle {

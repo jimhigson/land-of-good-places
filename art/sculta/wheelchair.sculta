@@ -9,7 +9,7 @@
 #
 #   pnpm dlx sculta-3d@0.4.7 eval --scene --strict \
 #     --out src/art/assets/wheelchair.glb art/sculta/wheelchair.sculta
-#   pnpm run pack:wheelchair
+#   pnpm run models
 #
 # Studio preview, as committed in art/renders/:
 #

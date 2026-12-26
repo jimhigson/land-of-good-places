@@ -73,6 +73,30 @@ deck. That exemption is dead: since #377/#380 the floors are disjoint spaces
 measured, 0 of 21250 swept points. If you meet a comment still claiming
 otherwise, it is stale; correct it where you find it.
 
+## Use real physics where possible
+
+Jim, 26 December 2026: *"add to our style guide to use real physics where
+possible"*, just after finding that the hot air balloon slid along a path worked
+out in advance, with its bob drawn on by a sine and its flame on a timer.
+
+**If a thing moves because of weight, lift, wind, water, a push or a bump, let
+the physics engine move it** (`src/physics/`, Rapier): forces and momentum on a
+body, not a curve it is placed along. Then what is drawn shows the real state:
+the burner is lit because the air is being heated, never because a clock says so.
+
+- **Something has to steer it? Steer it as the real thing is steered.** The
+  balloon's shape is the pattern: waypoints to aim for, and a very basic pilot
+  that only turns the burner on and off.
+- **It still has to work every time.** A ride always comes home, and nobody is
+  left stuck. Prove that by running it many times, not by scripting the path.
+- **Scripted is for where physics cannot do the job**: a camera move, a cartwheel,
+  a menu. If you script something that has weight, say why in a comment beside it.
+- It lives inside the frame budget like everything else (see "The frame-rate
+  target is 120 fps"), and runs at the physics world's own fixed step.
+
+This is for new work and for things already being changed. It is not a licence to
+go round rebuilding rides nobody asked about.
+
 ## Don't spoil fun or exploration
 
 Jim, 12 December 2026: *"not to spoil fun or exploration — if somewhere is

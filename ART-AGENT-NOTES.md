@@ -257,14 +257,14 @@ running.** The Overseer has been fooled twice by a screenshot that looked right.
 ## 6a. Authored assets: the `.glb` pipeline
 
 Since 31 July 2026 the player kid's **body and head** are an asset, not code:
-`art/blend/kid.blend` → `src/art/assets/kid.glb` → `src/art/assets/kidGlb.ts` →
+`art/blend/kid.blend` → `src/art/assets/kid.glb` →
 `art/models/kidAsset.ts` → `createKid`. Three commands:
 
 | | |
 | --- | --- |
 | `npm run blend:kid` | Blender authors the `.glb`. **This is the normal one.** |
 | `npm run export:kid` | writes the `.glb` from the *procedural* build. A Stage A bootstrap; you will probably never need it again. |
-| `npm run pack:kid` | `.glb` → the module the game imports. Both of the above end by running it. |
+| `pnpm run models` | cuts the kits that ship in two halves, and holds every `.glb` to its budget. Both of the above end by running it. |
 
 **What the asset owns:** each part's shape, its UVs, and its own local
 transform. **What stays in code:** materials, textures, the rig (`body`,

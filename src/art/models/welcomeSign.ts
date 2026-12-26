@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { BufferAttribute, type BufferGeometry, Group, Mesh, type MeshToonMaterial, Vector3 } from 'three';
-import { WELCOME_SIGN_GLB_BASE64 } from '../assets/welcomeSignGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import welcomeSignUrl from '../assets/welcomeSign.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { WELCOME_SIGN_WOOD_MARGIN, welcomeSignTexture } from '../../core/textures';
@@ -27,7 +28,7 @@ import type { SolidShape } from '../../physics/solids';
  *   a node cannot be drawn without somebody having decided its collider.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(WELCOME_SIGN_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(welcomeSignUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 interface PartStyle {

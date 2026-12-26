@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Vector3 } from 'three';
-import { LIBRARY_DEN_GLB_BASE64 } from '../assets/libraryDenGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import libraryDenUrl from '../assets/libraryDen.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { eachGlbTriangle, eachGlbVertex, glbBounds, glbFirstHit, type KitBounds } from '../style/glbMeasure';
 import { LIBRARY_SHELF_FOOTPRINT } from './libraryKit';
 
@@ -25,7 +26,7 @@ import { LIBRARY_SHELF_FOOTPRINT } from './libraryKit';
  * `den-wallWest`, …, `denLantern-glow`, `secretBook-star`.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(LIBRARY_DEN_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(libraryDenUrl));
 
 /** One node of `libraryDen.glb`, or a throw naming every node the file has. */
 export function libraryDenPart(name: string): GlbPart {

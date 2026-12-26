@@ -8,7 +8,7 @@
  *
  * As `build-cruiser-car.mts` does for the Skyride's: the game's own numbers
  * written out for Sculta, the `.glb` it makes measured against them, and only
- * then packed into `src/art/assets/fastCarGlb.ts`.
+ * then held to its budget (`lib/modelBudgets.mts`).
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { Box3, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { PALETTE } from '../src/core/palette.ts';
 import { KID_HIP_HEIGHT } from '../src/art/models/kid.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
+import { readGlbParts } from '../src/art/style/glb.ts';
 import {
   FAST_CAR_HALF_WIDTH,
   FAST_CAR_LENGTH,
@@ -31,7 +31,7 @@ import {
   FAST_SEAT_X,
   FAST_SEAT_Z,
 } from '../src/world/fastCoaster/dimensions.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const SCULTA = 'sculta-3d@0.4.7';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,7 +74,7 @@ if (sculta.status !== 0) {
   process.exit(1);
 }
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const names = [...parts.keys()].sort().join();
 const wanted = [...FAST_CAR_PARTS].sort().join();
@@ -121,16 +121,4 @@ if (failures.length > 0) {
   console.error(`\n✗ build-fast-car: not packed:\n  - ${failures.join('\n  - ')}`);
   process.exit(1);
 }
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/fastCarGlb.ts'),
-  constantName: 'FAST_CAR_GLB_BASE64',
-  label: 'build-fast-car',
-  budgetBytes: 150 * 1024,
-  docLines: [
-    "The fast rollercoaster's train: one car's parts, the first car's nose and the last car's tail.",
-    '',
-    '**Generated — do not edit.** `scripts/build-fast-car.mts` rebuilds it with',
-    'Sculta from `art/sculta/fast_car.sculta`, the authoring source.',
-  ],
-});
+holdToBudget(glbPath);
