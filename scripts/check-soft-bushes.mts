@@ -179,7 +179,8 @@ for (const bush of walked) {
       step(1, 0);
       moving = Math.max(moving, softBushes.movingNow);
       deepest = Math.max(deepest, softBushes.herDepth);
-      if (softBushes.herDepth > 0.2) slow = Math.min(slow, Math.hypot(player.velocity.x, player.velocity.z) / PLAYER_MAX_SPEED);
+      // Once she is up to speed: she may have set off in another bush's leaves.
+      if (softBushes.herDepth > 0.2 && p.x > bush.x - 1.5) slow = Math.min(slow, Math.hypot(player.velocity.x, player.velocity.z) / PLAYER_MAX_SPEED);
     }
     if (p.x >= bush.x + 2.6) through += 1;
     if (process.argv.includes('--verbose')) console.log(`    (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}) ends ${(p.x-bush.x).toFixed(2)} aside ${(p.z - bush.z).toFixed(2)} after ${frames}, slowest ${slow.toFixed(2)}, deepest ${deepest.toFixed(2)}`);
@@ -214,7 +215,7 @@ for (const bush of walked) {
     for (let i = 0; i < 90; i += 1) step(p.x < bush.x ? 1 : 0, 0);
     settle();
     if (!player.isAirborne && altitudeAt(p.x, p.y, p.z) < 0.15) sank += 1;
-    if (process.argv.includes('--verbose')) console.log(`    jumped: ends (${(p.x-bush.x).toFixed(2)}, ${(p.z - bush.z).toFixed(2)}) ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, airborne ${player.isAirborne}`);
+    if (process.argv.includes('--verbose')) console.log(`    (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}) stem ${bush.stem!.radius().toFixed(3)}, stems by ${stems.filter((c) => physics.world.getCollider(c.handle) && Math.hypot(c.translation().x - p.x, c.translation().z - p.z) < 1.2).map((c) => `${(c.translation().x - p.x).toFixed(2)},${(c.translation().z - p.z).toFixed(2)} r${c.radius().toFixed(3)}`)} jumped: ends (${(p.x-bush.x).toFixed(2)}, ${(p.z - bush.z).toFixed(2)}) ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, airborne ${player.isAirborne}`);
     const x = p.x, z = p.z;
     for (let i = 0; i < 60; i += 1) step(-1, 0.3);
     if (Math.hypot(p.x - x, p.z - z) > 2.5) left += 1;
@@ -228,6 +229,49 @@ say(gave === n && back === n, `the leaves gave way at ${gave} of ${n} and came b
 say(stopped === n && rounded === n, `dead centre: the stem stopped her at ${stopped} of ${n}, and pushed on she went round ${rounded}, held for ${(longest * DT).toFixed(2)} s at most`);
 say(longest * DT <= 1, `held at a stem for ${(longest * DT).toFixed(2)} s, 1 s allowed`);
 say(sank === n && left === n, `jumped onto: she sank to the ground at ${sank} of ${n} and walked out of ${left}`);
+
+/** What is within a hand of her body, for a failure to say. */
+const touching = (): string => {
+  const found: string[] = [];
+  physics.world.intersectionsWithShape(
+    { x: p.x, y: p.y + 1, z: p.z }, { x: 0, y: 0, z: 0, w: 1 }, new physics.R.Cylinder(1, PLAYER_RADIUS + 0.1),
+    (c) => {
+      const at = c.translation();
+      found.push(`${physics.infoOf(c)?.what} (${(at.x - p.x).toFixed(2)}, ${(at.z - p.z).toFixed(2)})`);
+      return true;
+    },
+  );
+  return found.join(', ');
+};
+// Dropped beside the middle of every stem in the park, from the top of a jump,
+// thickets and walls and all: on the ground, or on something that is not a bush.
+{
+  let stuck = 0;
+  let worst = '';
+  let dropped = 0;
+  for (const [k, bush] of bushes.entries()) {
+    if (!bush.stem) continue;
+    const bearing = k * 2.4;
+    const off = 0.1 + (k % 5) * 0.12;
+    const x = bush.x + Math.cos(bearing) * off, z = bush.z + Math.sin(bearing) * off;
+    player.teleport(x, z, 0);
+    player.position.set(x, terrainHeight(x, z) + 1.4, z);
+    // Down, and as long as 4 s to hop off whatever she came down on.
+    let under = physics.groundBelow(p.x, p.y + 0.05, p.z, 0.4);
+    for (let i = 0; i < 240; i += 1) {
+      step(0, 0);
+      if (i < 40 || i % 10) continue;
+      under = physics.groundBelow(p.x, p.y + 0.05, p.z, 0.4);
+      if (!player.isAirborne && under && physics.infoOf(under.collider)?.what !== 'bush') break;
+    }
+    dropped += 1;
+    if (player.isAirborne || !under || physics.infoOf(under.collider)?.what === 'bush') {
+      stuck += 1;
+      worst = ` — first (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}), ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, over ${under ? physics.infoOf(under.collider)?.what : 'nothing'}, airborne ${player.isAirborne}, touching ${touching()}`;
+    }
+  }
+  say(dropped > 400 && stuck === 0, `dropped onto ${dropped} stems, she was left up on one at ${stuck}, must be 0${worst}`);
+}
 
 // ------------------------------------------------------------ 5. the routes
 {

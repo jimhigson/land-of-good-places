@@ -1100,6 +1100,9 @@ export class CharacterBody {
     if (v.lengthSq() - along * along > 1e-18) return false;
     const ground = this.groundHit();
     if (ground === null || !this.settled(ground)) return false;
+    // At rest on a top narrower than her foot (a bush's stem) is no floor to
+    // stay on: the move goes ahead, and ends by hopping her off ({@link leavePerch}).
+    if (narrowTopped(ground.collider, up)) return false;
     const n = ground.normal1;
     if (n.x * up.x + n.y * up.y + n.z * up.z < Math.cos((this.rules.maxClimbDeg * Math.PI) / 180)) return false;
     this.vUp = 0;

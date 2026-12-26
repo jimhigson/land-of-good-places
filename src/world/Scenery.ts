@@ -588,12 +588,13 @@ export const BUSH_STEM_SHARE = 0.075;
 /** A stem thinner than this is none at all, metres: the smallest sixth of the bushes. */
 export const BUSH_STEM_LEAST = 0.06;
 /**
- * How tall every stem stands, metres: over what she steps up onto
- * (`BUILDING_STEP_UP`, 0.62), so it stops her; well under her jump (1.23 m), so
- * no ring of stems is somewhere she cannot get out of; and inside the leaves of
- * the smallest bush that has one (1.15 m).
+ * How tall every stem stands, metres: a hair over what she steps up onto
+ * (`BUILDING_STEP_UP`, 0.62), so to a planned walk it is something to go round,
+ * not a floor. And no taller: come down on, it is a rail end she is never left
+ * on, and her body only hops off one with the ground within a step below it
+ * (`CharacterBody`'s `leavePerch`). At 0.9 she stayed up there for good.
  */
-export const BUSH_STEM_TOP = 0.9;
+export const BUSH_STEM_TOP = 0.64;
 /** How far a stem goes on into the ground, metres. */
 const BUSH_STEM_SINK = 0.3;
 
