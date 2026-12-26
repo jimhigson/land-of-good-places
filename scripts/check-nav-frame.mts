@@ -467,7 +467,7 @@ if (sliced) world.npcs.useRouteScheduler(routes);
 
 /**
  * The input surface the navigator and her body use, with no devices behind
- * it — as `check:tap-dash` builds it, `pressVirtual('jump')` (the navigator
+ * it — as `check:tap-dash` builds it, `hopForNavigation()` (the navigator
  * hopping her onto its map) included: an edge from the next frame's start.
  */
 const input = {
@@ -477,8 +477,8 @@ const input = {
   sprint: false,
   jumpAsked: false,
   jumpNow: false,
-  pressVirtual(action: string): void {
-    if (action === 'jump') this.jumpAsked = true;
+  hopForNavigation(): void {
+    this.jumpAsked = true;
   },
   /** A frame's start: `InputSystem.update`. */
   beginFrame(): void {

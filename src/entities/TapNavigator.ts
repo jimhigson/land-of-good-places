@@ -735,7 +735,7 @@ export class TapNavigator implements GameSystem {
       !this.player.isAirborne &&
       (this.player.blocked || this.nearTakeoff())
     ) {
-      this.input.pressVirtual('jump');
+      this.input.hopForNavigation();
       this.hopWait = HOP_AGAIN_SECONDS;
       this.hopTries += 1;
     }
@@ -970,8 +970,8 @@ export class TapNavigator implements GameSystem {
 
   /**
    * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
-   * somewhere her map does not let her stand or no route passes through, she presses jump — her own
-   * jump, through the same door an on-screen button uses — and the seek
+   * somewhere her map does not let her stand or no route passes through, she hops —
+   * her own jump — and the seek
    * carries her over whatever she was pressed into.
    */
   private hopOntoTheMap(): void {
@@ -979,7 +979,7 @@ export class TapNavigator implements GameSystem {
     if (this.routeLength === 0 || this.routeIndex !== 0) return;
     const { x, y, z } = this.player.position;
     if (this.navGrid.isOpenAt(x, z, y)) return;
-    this.input.pressVirtual('jump');
+    this.input.hopForNavigation();
   }
 
   /** True while the waypoint she is walking to is reached by a hop from the one before. */

@@ -6,7 +6,7 @@
  *
  * ```
  * pnpm run check:served-map-walk-anywhere                      # starts its own server
- * MUTATE=refuse pnpm run check:served-map-walk-anywhere        # a tap that is not open ground is refused: must go red
+ * MUTATE=refuse pnpm run check:served-map-walk-anywhere        # the fault it had, floors asked for at her own height: must go red
  * MUTATE=no-walk pnpm run check:served-map-walk-anywhere       # nobody sets off: must go red
  * ```
  *
@@ -62,8 +62,9 @@ try {
     const seen = await page.evaluate(async ({ grid, mutate, walks }) => {
       const w = window as any;
       const g = w.game;
-      const at = '/src/world/boundary.ts';
-      const { PARK_BOUNDARY: edge } = await import(at);
+      const paths = ['/src/world/boundary.ts', '/src/world/terrain.ts'] as const;
+      const { PARK_BOUNDARY: edge } = await import(paths[0]);
+      const { terrainHeight } = await import(paths[1]);
       const { map, nav, her, commit } = { map: g.parkMap, nav: g.tapNavigator, her: g.player.position, commit: g.selection.commitZone };
       map.openMap();
       const { walkOn } = nav;
@@ -100,7 +101,9 @@ try {
           else if (went.kind === 'refused') out.refused += 1;
           else if (went.kind === 'used') out.used += 1;
           else {
-            if (!nav.navGrid.canReach(her.x, her.z, her.y, went.x, went.z, went.y)) out.noWay += 1;
+            // A door's height is its building's, metres off its step on a slope; the route takes the ground there.
+            const way = (y: number): boolean => nav.navGrid.canReach(her.x, her.z, her.y, went.x, went.z, y);
+            if (!way(went.y) && !way(terrainHeight(went.x, went.z))) out.noWay += 1;
             const [px, py] = map.planeToCanvas(x, z);
             // On a picture she is sent to its door, however far.
             if (map.buildingTapped(px, py, x, z) || map.pictures.some((each: any) => each.silhouette.contains(px, py, 12))) continue;
