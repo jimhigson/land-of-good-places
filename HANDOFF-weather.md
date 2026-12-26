@@ -1,18 +1,12 @@
-# Weather (branch `feat/weather`)
+# Weather (branch `feat/weather`, issue #1114, draft PR #1115)
 
-Spec: the GitHub issue "Weather: mist, rain with umbrellas, soft and hard shadows, sun rays".
-Look at it: `?weather=clear|sunny|cloudy|misty|rain` on any link (`/spawn?pos=..&weather=rain`, `/view?..&weather=misty`).
+**Owner**: `src/world/weather/weather.ts` (`Weather.mix`: sun, cloud, mist, rain, wet; a function of the park clock and seed). `?weather=clear|sunny|cloudy|misty|rainy|after-rain` holds one, on any link; `/spawn` and `/selfie` take `timeOfDay=HH:MM`. Always clear under a check. Christmas: snow instead of rain.
+`DayNight.setWeather` does sky, light, haze and shadow softness (uniforms only, no new shader).
+All else is the lazy chunk `weather/show.ts`: `rain`, `roofMap` (what rain stops at), `umbrellas`, `steam`, `sprayBow`; `Snowfall` lives in it too, for the boot budget (5115 of 5120 KB). Hide meshes, never a group: a hidden park group leaves the scene and misses the boot's shader warm-up.
+The big rainbow is in `Sky.ts` (`uBow`). Never in the play camera (0 of 222 views); it is on rides and in selfies.
 
-- `src/world/weather/weather.ts`: the one owner. Spells drawn from the park seed and the park clock. Always clear under a check. Christmas week: rain becomes cloud, the snow stays.
-- `src/world/DayNight.ts`: sky, light, haze and shadow softness/strength follow `Weather.mix` (uniforms only).
-- `src/world/weather/show.ts` (own chunk, loaded with the game): rain, splashes, roof map (64x64 floats, physics rays down), umbrellas.
-- Draw order wanted by Jim: scene, outlines, then weather on top. The outlines branch leaves the place for it.
+**Mist and sun rays**: `weather/mist.ts`, written, NOT wired in. Waiting for Jim to pick `flow` (A) or `noise` (B), and for the outline pass (style F, smoothed): give `Mist.before()` its depth picture, put the mesh at `WEATHER_ORDER`. Never build a second depth picture. When wired: take `MIST_HAZE` out of `DayNight` (the plain haze hides it), call `before()` from the draw, add it to the warm-up, move rain over the lines too.
 
-Next: slice 3 checks, then mist and rays samples.
+**Rules**: test browsers silent; frame and memory timings under `lockf /tmp/lgp-measure.lock`; other heavy checks under the scratchpad's `check.lock`. Draft only: Jim decides.
 
-After the mist and ray samples (Jim, 26 Dec): steam off wet grass (grass only, strongest when sun follows rain, fades as it dries; owner remembers wetness; link `weather=after-rain`), and faint rainbows in the spray of the fountain and the log flume, only in sun and seen from the sunny side. PR #1110 is changing the fountain: only place the rainbow.
-First of those three: a big rainbow in the sky after rain, opposite the sun at the true angle (42 degrees), behind everything in the park, no outline, fading out as the ground dries. Check whether the play camera (looks down) ever sees it; if not, show where it can be seen.
-
-Mist and ray samples: `src/world/weather/mist.ts` (`flow` or `noise`; takes its depth from whoever has it, `InkPass.depth` in the outlines branch, at `WEATHER_ORDER`). Not wired into the game yet.
-Rules since: test browsers silent (`quiet.mjs` in the scratchpad); frame and memory timings under `lockf /tmp/lgp-measure.lock`; outline style F, smoothed, is chosen, so a depth picture will come from it: never build one.
-Sky rainbow: in `Sky.ts` (`uBow`, `uAntiSun`), strength `sunOnWet(mix)`. Never in the play camera (0 of 222 views); it is in the selfie camera and on rides.
+**Not done**: `check:no-midwalk-links`, `test:procgen` and a real phone; umbrellas have their own ink hull until style F lands.
