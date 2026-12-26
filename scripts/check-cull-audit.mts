@@ -759,6 +759,9 @@ function auditInPage(oversizedRadius: number): Audit[] {
             drawnTris += items.tris;
           }
         } else if (object.isMesh || object.isLine || object.isPoints) {
+          // The joined shadows (`world/shadowJoin.ts`) draw into the shadow map only: nothing in the picture.
+          // CONTROL below would be out by their draws if that stopped being so.
+          if (cull?.shadowJoin.owns(object)) return;
           if (object.isBatchedMesh) throw new Error(`BatchedMesh ${nameOf(object)} — the audit does not model it yet`);
           let drawn = !object.frustumCulled;
           if (!drawn) {
