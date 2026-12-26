@@ -2,7 +2,6 @@ import {
   BufferGeometry,
   ExtrudeGeometry,
   Mesh,
-  MeshStandardMaterial,
   MeshToonMaterial,
   Path,
   Shape,
@@ -10,7 +9,7 @@ import {
   type Texture,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { toonMaterial } from '../../art/style/materials';
+import { toonMaterial, groundMaterial } from '../../art/style/materials';
 import type { Region } from './layout';
 import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 
@@ -67,19 +66,10 @@ const INTERIOR_LIFT = 0.16;
 /**
  * Glass: barely there, never casts a shadow, always lets the park through.
  *
- * Stays `MeshStandardMaterial` on purpose. Glass is on the ground/water/glass
- * side of the material rule — banding a transparent pane looks like a rendering
- * fault, and the faint specular is the only thing that says "window".
+ * `groundMaterial`, so no hard step runs across a pane.
  */
-export function glassMaterial(opacity = 0.24): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    color: PALETTE.glassTint,
-    roughness: 0.12,
-    metalness: 0,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-  });
+export function glassMaterial(opacity = 0.24): MeshToonMaterial {
+  return groundMaterial(PALETTE.glassTint, { transparent: true, opacity });
 }
 
 export function castAndReceive(mesh: Mesh): Mesh {

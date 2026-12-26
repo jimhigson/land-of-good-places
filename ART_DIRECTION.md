@@ -23,14 +23,18 @@ character has eyes far bigger than anatomy allows, and a blush.
 
 ## 2. Materials — the decision
 
+**Everything is cartoon-shaded.** Jim, 26 December 2026: *"everything should use
+cartoon shading with no exceptions."*
+
 | Thing | Material | Why |
 | --- | --- | --- |
-| Characters, creatures, props, shop shells, ride parts, walls, trees | `toonMaterial()` — `MeshToonMaterial` + shared 4-band ramp | Flat, sticker-bright, holds its colour at distance |
-| Terrain, paths, water, glass, sky | `softMaterial()` — `MeshStandardMaterial`, roughness ~0.62, metalness 0 | Banding a 140-metre lawn looks like a rendering bug, not a style |
-| Outlines, eye catchlights, effects | `MeshBasicMaterial` | Must not shade |
+| Characters, creatures, props, buildings, rides, walls, trees, wires | `toonMaterial()`: `MeshToonMaterial` and the shared 4-band ramp | Flat, sticker-bright, holds its colour at distance |
+| Lawns, paths, ballast, wide floors, water, glass | `groundMaterial()`: the same shader, its steps blended into each other | A hard band edge sweeping over a 140-metre lawn looks like a fault |
+| Anything that lights itself: bulbs, lamps, screens, lit signs, painted floor rings | `toonMaterial(colour, { glow: GLOW })` | Gives out that share of its own colour, picture or instance colour, so it reads as lit after dark, and is shaded for the rest |
+| No surface light falls on: sky, glow round a lamp, sparks, labels, rainbow highlight, ink lines, screen fades | `notToon('<why>', …)` in `art/style/notToon.ts` | Must not shade. The sky is approved; each file that uses one is listed in `check:all-toon` |
 
-**Never** use `MeshBasicMaterial` for anything solid, and never set `metalness`
-above 0. A toy in this park is matte painted wood, not plastic.
+`check:all-toon` fails on a three.js material made any other way. No roughness,
+no metalness: a toy in this park is matte painted wood, not plastic.
 
 ### The toon ramp
 
@@ -47,21 +51,20 @@ and the shadow side must obviously be the same colour, only cosier.
 
 ### Outlines
 
-Inverted-hull, via `addOutline(mesh, thickness)`. Vertices are pushed along
-their own normals **in local metres** and drawn back-face-only, so the line
-stays an even width on squashed and stretched parts — which matters, because
-almost every part of every character here is a squashed sphere.
+**One black line round everything solid, drawn over the whole picture**
+(`src/core/inkPass.ts`; Jim, 26 December 2026: *"Medium black is my favourite
+if we can get all items included"*). It goes round each thing, along each hard
+fold and where two parts or two colours meet. Its colour and width are one
+setting, `src/core/inkLook.ts`.
 
-- Thickness: **0.010–0.014** on small creatures, **0.016–0.022** on the kid and
-  on props. Scale with the object, not with the camera.
-- Colour: `inkTint(baseColour)` — the part's own colour mixed 62% toward the
-  plum ink and darkened. **Never black.** A black line around a pastel yellow
-  mouse looks like clip-art; a dark-plum-yellow line looks hand-painted.
-- Apply **only to silhouette parts**: head, body, ears, limbs, big props.
-  Outlining every little sphere fills the character with internal lines and it
-  stops reading as one creature.
-
----
+- **You do nothing to get it.** Anything opaque has it. The ground, water and
+  passing effects say why not with `withoutInk(material, reason)`, and
+  `check:ink` holds the whole list.
+- **A painted face has it too** (`src/art/style/faceLine.ts`): round eyes,
+  nose, mouth and hard cheeks, from the face's own painter.
+- **Draw a new scene or picture with `renderInked`**, never `renderer.render`.
+- Icons and the Cute-o-dex keep their own thicker line round the outside.
+- `addOutline` draws nothing while this line is on. Do not add new calls.
 
 ## 3. Faces — painted, not built
 
@@ -399,7 +402,7 @@ An authored asset gets **no exemption from anything else in this contract**.
 It must still look like it came off this pipeline, not visited from another
 game: chunky and rounded per §1, the four-band toon ramp or the §2 material
 table (no realistic shading, no surface micro-detail), the house palette
-only, outlines ink-tinted per §4's rules — never black, never photoreal. And
+only, never photoreal; its line is drawn for it (Outlines, §2). And
 it is wrapped in the exact same `AssetHandle` factory function as everything
 above: origin at the base, `height` to the true top, seeded randomness if
 any is needed. The only thing that changed is where the vertices came from.
@@ -569,7 +572,7 @@ consulting collision.
       you touched the head, or the name label will sit in the character's hair
 - [ ] Head scale expressed as a single `HEAD` constant, ratio checked against §4
 - [ ] Eyes at least 0.10 of the face patch, two catchlights, blush present
-- [ ] Outlines on silhouette parts only, ink-tinted, never black
+- [ ] Has its line (`check:ink`), and no small part is filled in by it
 - [ ] Every sphere squashed; one asymmetric feature on the head
 - [ ] Markings protrude past the surface
 - [ ] No two faces share a plane — the hidden one is deleted, not offset.
@@ -580,5 +583,7 @@ consulting collision.
       circumradius if the mesh is faceted. **Marched at, not asserted**: a
       probe from many bearings at more than one stride, with a control at each
       end (`scripts/check-castle-towers.mts` is the pattern)
+- [ ] If it moves because of weight, wind, water or a push, the physics engine
+      moves it: CLAUDE.md, "Use real physics where possible"
 - [ ] No `Math.random()`, no inline hex, no `MeshBasicMaterial` on a solid
 - [ ] Looked at it in `/art-samples.html` at gameplay distance, not just close up

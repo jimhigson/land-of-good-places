@@ -20,7 +20,7 @@ import {
   addOutline,
   decal,
   disposeTree,
-  softMaterial,
+  groundMaterial,
   solid,
   toonMaterial,
 } from '../../art/style/materials';
@@ -31,10 +31,9 @@ import { ARENA_HALF_X, ARENA_HALF_Z, HEDGES, POOLS, SPRINKLERS } from './arena';
  * sprinklers.
  *
  * A sunny back garden on the best afternoon of the summer, built to the park's
- * own rules (ART_DIRECTION §2): **the toys are toon-shaded and the ground is
- * not.** Hedges, fence, pool rims and sprinklers get `toonMaterial`; the lawn
- * and the water in the pools keep `softMaterial`, because banding a lawn looks
- * like a rendering fault rather than a style.
+ * own rules (ART_DIRECTION §2): hedges, fence, pool rims and sprinklers
+ * get `toonMaterial`; the lawn and the water in the pools get `groundMaterial`,
+ * whose steps are blended.
  *
  * Everything here is decoration with two exceptions that are also gameplay:
  * the **hedges** are the things you duck behind and bump into (their boxes come
@@ -58,10 +57,10 @@ export function createGarden(): Garden {
   const rng = new Rng(0x9a7e12);
   const disposables: { dispose(): void }[] = [];
   const materials = {
-    lawn: softMaterial(PALETTE.grass, 0.78),
-    lawnMown: softMaterial(PALETTE.grassLight, 0.8),
-    water: softMaterial(PALETTE.waterTop, 0.24),
-    waterDeep: softMaterial(PALETTE.waterDeep, 0.3),
+    lawn: groundMaterial(PALETTE.grass),
+    lawnMown: groundMaterial(PALETTE.grassLight),
+    water: groundMaterial(PALETTE.waterTop),
+    waterDeep: groundMaterial(PALETTE.waterDeep),
     wood: toonMaterial(PALETTE.wood),
     woodDark: toonMaterial(PALETTE.woodDark),
     leaf: toonMaterial(PALETTE.leafMid),

@@ -9,6 +9,7 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { clamp01 } from '../core/mathUtils';
+import { notToon } from '../art/style/notToon';
 
 /**
  * The iris wipe between the park and a mini-game.
@@ -78,7 +79,7 @@ export class Transition {
   private timer = WIPE_SECONDS;
 
   constructor(colour: number = PALETTE.markerPink) {
-    this.material = new ShaderMaterial({
+    this.material = notToon('screen', new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       uniforms: {
@@ -89,7 +90,7 @@ export class Transition {
       transparent: true,
       depthTest: false,
       depthWrite: false,
-    });
+    }));
     this.mesh = new Mesh(new PlaneGeometry(2, 2), this.material);
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);

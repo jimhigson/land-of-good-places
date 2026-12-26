@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshToonMaterial, type CanvasTexture, type Object3D } from 'three';
+import { Group, Mesh, type CanvasTexture, type Object3D } from 'three';
 import {
   createLiftCar,
   createLiftDial,
@@ -8,7 +8,7 @@ import {
   type LiftDialHandle,
   type SlidingDoorsHandle,
 } from '../../art/models/hotelAssets';
-import { disposeTree, markShared } from '../../art/style/materials';
+import { disposeTree, markShared, toonMaterial } from '../../art/style/materials';
 import { glbCanvasTexture } from '../../art/style/glb';
 import type { ModelThing } from '../../ui/thingIcon';
 import { iconImage, type IconName } from '../../core/icons';
@@ -260,7 +260,7 @@ function paintDialFace(
     texture = markShared(painted);
     dialFaces.set(key, texture);
   }
-  face.material = new MeshToonMaterial({ map: texture });
+  face.material = toonMaterial(0xffffff, { map: texture });
 }
 
 /** Every floor of a building has the same dial: painted once for all of them. */

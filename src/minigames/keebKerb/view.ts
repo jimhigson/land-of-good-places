@@ -56,6 +56,7 @@ import {
 import type { KeebKerbExpression } from './figure';
 import { ABILITIES, ABILITY, type Ability } from './abilities';
 import { TrinketKit } from './trinkets';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **What the game looks like** — a side-on diorama, read from the sim every
@@ -146,7 +147,7 @@ export class KeebView {
   private readonly trinketKit = new TrinketKit();
   private readonly levelMaterial = toonMaterial(0xffffff);
   private readonly farMaterial = toonMaterial(0xffffff);
-  private readonly skyMaterial = new MeshBasicMaterial({ vertexColors: true, depthWrite: false });
+  private readonly skyMaterial = notToon('sky', new MeshBasicMaterial({ vertexColors: true, depthWrite: false }));
   private readonly sky: Mesh;
   private readonly skyColours: BufferAttribute;
   private readonly hemisphere = new HemisphereLight(0xffffff, 0xb8d8a8, 1.5);
@@ -240,7 +241,7 @@ export class KeebView {
 
     // Wind streaks for the inhale.
     const streakGeometry = this.kit.geometry(new BoxGeometry(0.5, 0.06, 0.06));
-    const streakMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    const streakMaterial = toonMaterial(0xffffff, { glow: 0.5 });
     this.kit.own(streakMaterial);
     for (let i = 0; i < 7; i++) {
       const streak = new Mesh(streakGeometry, streakMaterial);
@@ -311,7 +312,7 @@ export class KeebView {
     // first burst mid-level does not switch on per-instance colour (a new
     // program) on the frame it happens.
     const sparkleGeometry = this.kit.geometry(new OctahedronGeometry(0.14, 0));
-    const sparkleMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    const sparkleMaterial = notToon('spark', new MeshBasicMaterial({ color: 0xffffff }));
     this.kit.own(sparkleMaterial);
     this.sparkleMesh = new InstancedMesh(sparkleGeometry, sparkleMaterial, SPARKLE_CAPACITY);
     const colour = new Color();

@@ -1,8 +1,10 @@
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, MeshStandardMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMaterial, Vector3 } from 'three';
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
 import { terrainHeight, terrainNormal } from './terrain';
+import { laidOnGround } from '../core/inkLook';
+import { groundMaterial } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -26,27 +28,13 @@ import { terrainHeight, terrainNormal } from './terrain';
  */
 
 /** The sandy walking surface. */
-export function pathSurfaceMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    map: pathTexture(1),
-    roughness: 0.95,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+export function pathSurfaceMaterial(): MeshToonMaterial {
+  return laidOnGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 }), 'path');
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. */
-export function pathKerbMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    color: PALETTE.pathEdge,
-    roughness: 0.9,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+export function pathKerbMaterial(): MeshToonMaterial {
+  return laidOnGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), 'kerb');
 }
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
@@ -665,13 +653,14 @@ export function addRibbonStrip(
   high: readonly (readonly [number, number])[],
   lift: number,
   vAt: (travelled: number) => number,
+  highLift = lift,
 ): void {
   for (let i = 0; i < stations.length; i += 1) {
     const v = vAt((stations[i] as RibbonStation).travelled);
     const [ax, az] = low[i] as readonly [number, number];
     const [bx, bz] = high[i] as readonly [number, number];
     builder.vertex(ax, terrainHeight(ax, az) + lift, az, 0, v);
-    builder.vertex(bx, terrainHeight(bx, bz) + lift, bz, 1, v);
+    builder.vertex(bx, terrainHeight(bx, bz) + highLift, bz, 1, v);
     if (i > 0) {
       const base = builder.vertexCount - 4;
       builder.triangle(base, base + 1, base + 2);
@@ -727,7 +716,7 @@ export function addPathQuilt(
   from: readonly PathEdgePoint[],
   to: readonly PathEdgePoint[],
   rows: number,
-  lift: number,
+  lift: number | ((x: number) => number),
 ): void {
   if (from.length !== to.length || from.length < 2 || rows < 1) return;
   const columns = from.length;
@@ -751,7 +740,7 @@ export function addPathQuilt(
       const given = row === 0 ? a.y : row === rows ? b.y : undefined;
       builder.vertex(
         x,
-        given ?? terrainHeight(x, z) + lift,
+        given ?? terrainHeight(x, z) + (typeof lift === 'number' ? lift : lift(x)),
         z,
         columns === 1 ? 0 : column / (columns - 1),
         pathRibbonV(travelled, width),
