@@ -81,6 +81,7 @@ import { poseRailRaceRider, riderLegsShow, SEATED, setRiderLegsVisible } from '.
 import { DUCK_CLEARANCE_AT_PARK_SCALE } from '../../railRace/hazards';
 import { BOOKS, PICTURE_MODELS, type PagePicture, type PictureActor } from '../books';
 import { PICTURE_HEIGHT, PICTURE_WIDTH } from './pageGeometry';
+import { renderInked } from '../../../core/inkPass';
 
 /**
  * **A page's picture: the park's own models, rendered to a texture** (#717).
@@ -844,7 +845,7 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
-    renderer.render(scene, camera);
+    renderInked(renderer, scene, camera);
     renderer.readRenderTargetPixels(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
   } finally {
     renderer.setRenderTarget(previousTarget);

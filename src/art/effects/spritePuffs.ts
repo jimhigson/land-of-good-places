@@ -2,6 +2,7 @@ import { Sprite, SpriteMaterial, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import type { Rng } from '../../core/mathUtils';
 import { glowTexture } from '../../core/textures';
+import { notToon } from '../style/notToon';
 
 /**
  * **A fixed pool of glowing sprites that puff up and fade** — hearts over a
@@ -44,7 +45,7 @@ export class SpritePuffs {
   constructor(parent: Object3D, count: number, colour: number = PALETTE.markerPink, scale = 0.35) {
     this.scale = scale;
     for (let i = 0; i < count; i += 1) {
-      const sprite = new Sprite(new SpriteMaterial({ map: glowTexture(colour), transparent: true, depthWrite: false }));
+      const sprite = new Sprite(notToon('light', new SpriteMaterial({ map: glowTexture(colour), transparent: true, depthWrite: false })));
       sprite.visible = false;
       sprite.scale.setScalar(scale);
       parent.add(sprite);

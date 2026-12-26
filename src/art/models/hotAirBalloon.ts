@@ -4,6 +4,7 @@ import {
   CylinderGeometry,
   ExtrudeGeometry,
   Group,
+  DoubleSide,
   LatheGeometry,
   Mesh,
   Path,
@@ -260,7 +261,8 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   // The envelope: twelve gores in three colours, one mesh, outlined whole.
   const profile = envelopeProfile();
   const colours = [PALETTE.slideRail, PALETTE.flowerYellow, PALETTE.buildingRoof] as const;
-  const goreMaterials = colours.map((colour) => toonMaterial(colour));
+  // Both sides: from the basket she looks up through the open throat at the inside of it.
+  const goreMaterials = colours.map((colour) => toonMaterial(colour, { side: DoubleSide }));
   materials.push(...goreMaterials);
   const byColour: BufferGeometry[][] = colours.map(() => []);
   const step = (2 * Math.PI) / GORES;

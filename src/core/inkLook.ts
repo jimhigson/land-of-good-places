@@ -1,0 +1,94 @@
+import { Vector2, Vector3, type Material } from 'three';
+
+/**
+ * **How the ink line looks: the one setting.** A small leaf, so the materials
+ * can ask it as they build. Jim, 26 Dec 2026, from a sheet of three widths in
+ * two colours: *"Medium black is my favourite"*. Darker than the plum the rest
+ * of the art is inked in, or it would be a pale line on dark clothes.
+ */
+export const INK_COLOUR = 0x24152b;
+
+/** Half a line's width in metres on the thing, held between a least and a most on the screen (shares of half its height). */
+export interface InkWeight {
+  readonly metres: number;
+  readonly least: number;
+  readonly most: number;
+}
+export const INK_WEIGHT: InkWeight = { metres: 0.011, least: 0.0009, most: 0.0035 };
+
+/**
+ * A ride's camera is close, with a wide lens, so at a set width in metres its
+ * lines would be faint a few metres off. Jim wants the same medium black
+ * everywhere, so the wider the lens the wider the line, up to this. `lens` is the
+ * projection matrix's height term: 7.5 on foot, about 2 or less on a ride.
+ */
+const RIDE_METRES = 0.035;
+/** 0 on foot, 1 on a ride. */
+const riding = (lens: number): number => Math.min(Math.max((5 - lens) / 2.5, 0), 1);
+export const inkMetres = (lens: number): number => INK_WEIGHT.metres + (RIDE_METRES - INK_WEIGHT.metres) * riding(lens);
+
+/**
+ * A thing with a radius under this share of half the screen's height has no line
+ * on a ride (16 pixels of a phone's 1748): too small to miss, and there are
+ * hundreds. On foot everything has one.
+ */
+export const inkSmallest = (lens: number): number => 0.018 * riding(lens);
+
+/**
+ * **Why a solid thing may go without a line.** Everything opaque has one,
+ * whatever it is made of, unless its material says which of these it is.
+ */
+export type NoInk =
+  /** The ground, which runs on under everything. */
+  | 'ground'
+  /** A pattern painted on a floor. */
+  | 'floor'
+  /** Water, which has no edge of its own. */
+  | 'water'
+  /** Drops, sparks and confetti: gone in a moment, and smaller than the line. */
+  | 'effect';
+
+/** Leaves everything in `material` without a line of its own. What stands before it still has one. */
+export function withoutInk<T extends Material>(material: T, reason: NoInk): T {
+  material.userData['noInk'] = reason;
+  return material;
+}
+
+/**
+ * **What is laid flat on the ground has a line round its outside and nowhere
+ * else** (Jim, 26 Dec 2026: *"paths should have an outline too"*). It lies in
+ * the ground, so it is not nearer than the grass or folded away from it: the
+ * line comes from which of these it is. Two with one number have no line where
+ * they meet, so a path has none at its border, a join or a crossing. Nought has
+ * none at all.
+ */
+export const LAID = { path: 0.4, kerb: 0.4, road: 0, gravel: 0 };
+export type Laid = keyof typeof LAID;
+
+/** Says `material` is laid flat on the ground. */
+export function laidOnGround<T extends Material>(material: T, as: Laid): T {
+  material.userData['laid'] = as;
+  return material;
+}
+
+export const laidOf = (material: Material): Laid | null => (material.userData['laid'] as Laid | undefined) ?? null;
+
+/** Why this is drawn without a line, or null: it has one. */
+export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
+
+/**
+ * A line that ought to be this share of the thinnest that can be drawn is not
+ * drawn at all, and fades in from there: so it is also where the hidden picture
+ * may stop, and nothing pops.
+ */
+export const INK_FAINTEST = 0.15;
+
+/** GLSL: half a line's width in pixels at `away` metres, and how strongly it is drawn once it can get no thinner. `weight` is an {@link InkWeight}. */
+export const INK_WIDTH_GLSL = /* glsl */ `
+  vec2 inkWidth(float away, float lens, float halfHeight, vec3 weight) {
+    float wide = weight.x * lens / away;
+    return vec2(clamp(wide, weight.y, weight.z) * halfHeight, clamp((wide / weight.y - ${INK_FAINTEST}) / ${1 - INK_FAINTEST}, 0.0, 1.0));
+  }`;
+
+/** What the face shader (`art/style/faceLine.ts`) needs to draw a line of the same width: lens, half the screen's height in pixels, and the weight. */
+export const inkView = { lens: { value: new Vector2(1, 1) }, weight: { value: new Vector3() } };

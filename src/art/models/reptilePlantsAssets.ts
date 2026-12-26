@@ -1,9 +1,9 @@
 import { modelBytes } from '../../core/modelFile';
-import { BackSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import reptilePlantsUrl from '../assets/reptilePlants.glb?url';
 import type { GlbPart } from '../style/glb';
-import { inkTint, markShared, outlineGeometry, toonMaterial } from '../style/materials';
+import { toonMaterial } from '../style/materials';
 import {
   REPTILE_BANYAN_HEIGHT,
   REPTILE_LOG_INNER_RADIUS,
@@ -24,35 +24,34 @@ import { assertMeasured, loadReptileKit, partBox, partRadiusXZ, type PartStyle }
  * `GlbPart.position` by {@link reptilePlantAnchor} rather than copied.
  *
  * Nothing in here is one mesh per plant. {@link instancedPlant} makes one
- * `InstancedMesh` per part (plus one for its ink outline, sharing the same
- * matrices), so seventy ferns are two draw calls — ART_DIRECTION's rule for
+ * `InstancedMesh` per part, so seventy ferns are one draw call — ART_DIRECTION's rule for
  * anything repeated.
  */
 const STYLES: Readonly<Record<string, PartStyle>> = {
-  'rp-palm-trunk': { colour: PALETTE.bark, outline: 0.02 },
-  'rp-palm-frond': { colour: PALETTE.leafMid, outline: 0.014 },
-  'rp-banana-leaf': { colour: PALETTE.leafLight, outline: 0.014 },
+  'rp-palm-trunk': { colour: PALETTE.bark },
+  'rp-palm-frond': { colour: PALETTE.leafMid },
+  'rp-banana-leaf': { colour: PALETTE.leafLight },
   'rp-monstera-stalk': { colour: PALETTE.leafDeep },
-  'rp-monstera-leaf': { colour: PALETTE.leafDeep, outline: 0.014 },
+  'rp-monstera-leaf': { colour: PALETTE.leafDeep },
   'rp-fern-frond': { colour: PALETTE.leafLight },
   'rp-heliconia-stalk': { colour: PALETTE.leafMid },
-  'rp-heliconia': { colour: PALETTE.flowerRed, outline: 0.012 },
+  'rp-heliconia': { colour: PALETTE.flowerRed },
   'rp-vine-strand': { colour: PALETTE.barkDark },
   'rp-vine-leaves': { colour: PALETTE.leafLight },
   'rp-lily-pad': { colour: PALETTE.leafLight },
-  'rp-rock-a': { colour: PALETTE.grassDark, outline: 0.02 },
-  'rp-rock-b': { colour: PALETTE.grassDark, outline: 0.02 },
-  'rp-rock-c': { colour: PALETTE.grassDark, outline: 0.02 },
-  'rp-log-small': { colour: PALETTE.bark, outline: 0.02 },
-  'rp-log-hollow': { colour: PALETTE.bark, outline: 0.022 },
+  'rp-rock-a': { colour: PALETTE.grassDark },
+  'rp-rock-b': { colour: PALETTE.grassDark },
+  'rp-rock-c': { colour: PALETTE.grassDark },
+  'rp-log-small': { colour: PALETTE.bark },
+  'rp-log-hollow': { colour: PALETTE.bark },
   'rp-log-knothole': { colour: PALETTE.barkDark },
-  'rp-banyan': { colour: PALETTE.barkDark, outline: 0.022 },
-  'rp-banyan-canopy': { colour: PALETTE.leafDeep, outline: 0.02 },
+  'rp-banyan': { colour: PALETTE.barkDark },
+  'rp-banyan-canopy': { colour: PALETTE.leafDeep },
   // Never drawn — hang points for the grove's snakes. See `reptilePlantAnchor`.
   'rp-banyan-anchor-a': { colour: PALETTE.markerPink },
   'rp-banyan-anchor-b': { colour: PALETTE.markerPink },
   'rp-banyan-anchor-c': { colour: PALETTE.markerPink },
-  'rp-branch': { colour: PALETTE.woodDark, outline: 0.016 },
+  'rp-branch': { colour: PALETTE.woodDark },
 };
 
 let kit: ReturnType<typeof loadReptileKit> | null = null;
@@ -116,10 +115,7 @@ export interface PlantInstance {
 }
 
 /**
- * One part, instanced `items.length` times, with its ink outline as a second
- * `InstancedMesh` **sharing the first one's `instanceMatrix`** — so the two
- * can never disagree about where a frond is, and the outline costs no matrix
- * writes of its own. Returns both; add both to the scene. No shadows: every
+ * One part, instanced `items.length` times, as a list to add to the scene. No shadows: every
  * one of these is an interior fitting (ARCHITECTURE.md's shadow-pass rule).
  */
 export function instancedPlant(name: string, items: readonly PlantInstance[]): InstancedMesh[] {
@@ -151,21 +147,5 @@ export function instancedPlant(name: string, items: readonly PlantInstance[]): I
   });
   mesh.instanceMatrix.needsUpdate = true;
 
-  const out: InstancedMesh[] = [mesh];
-  if (style.outline !== undefined) {
-    const hull = markShared(outlineGeometry(part.geometry, style.outline));
-    const outline = new InstancedMesh(
-      hull,
-      new MeshBasicMaterial({ color: inkTint(style.colour), side: BackSide }),
-      count,
-    );
-    outline.name = `${name}:outline`;
-    outline.count = items.length;
-    outline.instanceMatrix = mesh.instanceMatrix;
-    outline.renderOrder = -1;
-    outline.castShadow = false;
-    outline.receiveShadow = false;
-    out.push(outline);
-  }
-  return out;
+  return [mesh];
 }

@@ -52,6 +52,7 @@ import { setDataFlag } from '../ui/dataFlag';
 import { thingIcon, type IconThing } from '../ui/thingIcon';
 import { FacePaintPanel, type FacePaintLook } from '../ui/FacePaintPanel';
 import { paintedNpcFaces, registerFacePaintStall } from '../entities/npc/wanderDriver';
+import { notToon } from '../art/style/notToon';
 
 /**
  * The face-painting stall — a striped booth in the garden where the player
@@ -501,12 +502,12 @@ export class FacePaintStall implements GameSystem {
   }
 
   private buildSparklePool(): void {
-    const material = new MeshBasicMaterial({
+    const material = notToon('spark', new MeshBasicMaterial({
       color: PALETTE.markerLemon,
       transparent: true,
       opacity: 0,
       depthWrite: false,
-    });
+    }));
     for (let i = 0; i < SPARKLE_COUNT; i += 1) {
       const sparkle = decal(new Mesh(new OctahedronGeometry(0.07, 0), material.clone()));
       sparkle.visible = false;

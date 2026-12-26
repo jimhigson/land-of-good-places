@@ -146,6 +146,36 @@ function narrowScriptsPlugin(): Plugin {
 }
 
 /**
+ * **A shader or a style sheet travels without its comments and its indentation.**
+ * The bundler makes our own code small but leaves what is inside a string alone,
+ * so every note in one was downloaded to a phone. Only a template marked `glsl`
+ * or `css`, and only what each ignores: a line stays a line, as `#include` needs.
+ */
+function smallStringsPlugin(): Plugin {
+  return {
+    name: 'small-strings',
+    enforce: 'pre',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.includes('/src/') || !/\/\* (glsl|css) \*\//.test(code)) return null;
+      return {
+        code: code.replace(/(\/\* css \*\/\s*`)([^`]*)`/g, (_, open: string, sheet: string) =>
+          `${open}${sheet.replace(/\/\*[^]*?\*\//g, '').replace(/\n\s+/g, '\n')}\``,
+        ).replace(/(\/\* glsl \*\/\s*`)([^`]*)`/g, (_, open: string, shader: string) =>
+          `${open}${shader
+            .replace(/[ \t]*\/\/[^\n]*/g, '')
+            .replace(/\n\s+/g, '\n')
+            .split('\n')
+            // A `#` line keeps its spaces, and so do plus and minus: `a - -b` is not `a--b`.
+            .map((line) => (line.startsWith('#') || line.includes('${') ? line : line.replace(/ *([=,;{}()*?:<>&|]) */g, '$1')))
+            .join('\n')}\``),
+        map: null,
+      };
+    },
+  };
+}
+
+/**
  * **Rapier's engine as a file of its own**, in the built game.
  *
  * `@dimforge/rapier3d-compat` carries its WebAssembly as one 4.1 MB base64
@@ -301,6 +331,7 @@ export default defineConfig({
     modelFilesPlugin(),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
+    smallStringsPlugin(),
     narrowScriptsPlugin(),
     prebuiltParksPlugin(APP_VERSION),
     devParksPlugin(APP_VERSION),

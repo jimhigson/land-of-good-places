@@ -9307,11 +9307,12 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
   const bridges = facts.world.train.bridges;
   if (bridges.length === 0) return complaints;
 
-  const layers: { name: string; mesh: Mesh; lift: number }[] = [];
+  const layers: { name: string; mesh: Mesh; lifts: readonly number[] }[] = [];
   facts.world.garden.group.traverse((object) => {
     if (!(object instanceof Mesh)) return;
-    if (object.name === 'path-surface') layers.push({ name: object.name, mesh: object, lift: PATH_SURFACE_LIFT });
-    if (object.name === 'path-kerb') layers.push({ name: object.name, mesh: object, lift: PATH_KERB_LIFT });
+    if (object.name === 'path-surface') layers.push({ name: object.name, mesh: object, lifts: [PATH_SURFACE_LIFT] });
+    // The kerb's inner edge is on the surface's edge, its outer edge at its own lift.
+    if (object.name === 'path-kerb') layers.push({ name: object.name, mesh: object, lifts: [PATH_KERB_LIFT, PATH_SURFACE_LIFT] });
   });
   if (layers.length !== 2) {
     complaints.push(
@@ -9323,7 +9324,7 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
   }
 
   const carried: Record<string, number> = {};
-  for (const { name, mesh, lift } of layers) {
+  for (const { name, mesh, lifts } of layers) {
     const position = mesh.geometry.getAttribute('position');
     let count = 0;
     let worstOff = 0;
@@ -9339,7 +9340,8 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
       }
       if (surface === null) continue;
       count += 1;
-      const off = Math.abs(y - (surface + lift));
+      const above = y - surface;
+      const off = Math.min(...lifts.map((lift) => Math.abs(above - lift)));
       if (off > worstOff) {
         worstOff = off;
         worstAt = [x, z];

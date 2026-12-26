@@ -148,7 +148,7 @@ export function createMini(): MiniHandle {
     body,
     head,
     limbs,
-    height: 0.72,
+    height: 0.69,
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(limbs, body, phase, speed, 0.5, 0.1),
     setGrab: (amount: number) => {

@@ -13,6 +13,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
+import { holdUmbrella, UMBRELLA_TOPS } from '../umbrellaPose';
 import { poseInWheelchair } from '../../art/models/wheelchair';
 import { CrowdBody } from './crowdBody';
 
@@ -74,6 +75,14 @@ const ESCORT_SPEED = 3;
 
 /** How far from where she is let go a floor she fits on is looked for, metres. */
 const BACK_REACH = 2;
+/**
+ * How far from her spot a child new to the park is looked a standing place for,
+ * metres. Wide enough to get her out from under a bridge: on park 5 one's spot
+ * is under the low end of the railway bridge's ramp, with the nearest place she
+ * fits 1.75 m off, and with 1.5 m to look in she was stood in its underside and
+ * never moved again.
+ */
+const BORN_REACH = 5;
 
 /** How far over a rider's feet the carriage floor under her is looked for from, metres. */
 const RIDER_LOOK_UP = 0.6;
@@ -217,7 +226,7 @@ export class NpcCharacter {
     // Stood on the floor she fits on nearest her spot in the park, the terrain
     // there as the guess; a space other than the park says where its floor is
     // (`settle`).
-    this.position.copy(this.body.putDown(x, terrainHeight(x, z), z));
+    this.position.copy(this.body.putDown(x, terrainHeight(x, z), z, BORN_REACH));
     this.previousPosition.copy(this.position);
     avatar.rig.root.position.copy(this.position);
     faceOnGround(avatar.rig.root, facing);
@@ -685,6 +694,19 @@ export class NpcCharacter {
     return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting || this.holdsGround;
   }
 
+  /** Is she getting about by herself, rather than carried, sat, up a tree or in a script's hands? */
+  get onOwnFeet(): boolean {
+    return !(this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting);
+  }
+
+  /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
+  umbrella = 0;
+
+  /** The top of her and of any umbrella over her, metres over her feet: where her name goes. */
+  get drawnTop(): number {
+    return this.avatar.height + this.umbrella * UMBRELLA_TOPS;
+  }
+
   /**
    * One frame of a hop onto her seat or off it: eased along the floor, lifted
    * a little at its middle ({@link SEAT_HOP_LIFT}), standing up at the end of
@@ -932,6 +954,8 @@ export class NpcCharacter {
     const waggle = Math.sin(elapsed * 11) * 0.42;
     rig.rightArm.rotation.x = lerp(-swing + armLift, -2.45, wave);
     rig.rightArm.rotation.z = lerp(-0.12 - gait * 0.08, -0.75 + waggle, wave);
+
+    holdUmbrella(rig, this.umbrella);
 
     const legSwing = Math.sin(phase) * (0.85 * gait);
     rig.leftLeg.rotation.x = -legSwing;

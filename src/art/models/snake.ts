@@ -1,11 +1,9 @@
 import {
-  BackSide,
   CatmullRomCurve3,
   Color,
   Group,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   MeshToonMaterial,
   Object3D,
   Quaternion,
@@ -21,7 +19,7 @@ import type { AssetHandle, CreatureHandle } from '../style/asset';
 import type { Expression } from '../style/faces';
 import { createFaceLife, type FaceLife } from '../style/faceLife';
 import { visibleBounds } from '../style/measure';
-import { inkTint, markShared, outlineGeometry, showMap, toonMaterial } from '../style/materials';
+import { markShared, showMap, toonMaterial } from '../style/materials';
 import { reptileCreatureMesh } from './reptileCreaturesAssets';
 import { PET_RENDER_HEIGHT } from './pets';
 import { snakeFaceTextures, type SnakeExpression } from './snakeFace';
@@ -41,8 +39,7 @@ import { snakeFaceTextures, type SnakeExpression } from './snakeFace';
  * segment is a `Mesh`, and 450 draw calls is the whole indoor budget. So the
  * segments are instances of one unit sphere in a {@link SnakeSegmentPool}: the
  * house hands every adult the same pool and every baby another, two draw
- * calls (plus two for their ink outlines, which **share the body's own
- * `instanceMatrix`** so they cannot drift). `instanceColor` is what gives
+ * calls. `instanceColor` is what gives
  * Ribbon her rainbow and the corn snakes their saddles for free. A snake
  * built without a pool — the pet, the plush — makes a private one of its own
  * size, so it is one draw call and travels in the parade like any toy.
@@ -80,7 +77,6 @@ const COLOURWAYS: Readonly<Record<SnakeColourway, ColourwaySpec>> = {
 const HEAD_NATIVE_RADIUS = 0.19;
 
 const UNIT_SPHERE = markShared(new SphereGeometry(1, 11, 6));
-const UNIT_OUTLINE = markShared(outlineGeometry(UNIT_SPHERE, 0.08));
 
 /**
  * **The wave, in numbers a bound can be built from.** A segment is thrown
@@ -104,11 +100,11 @@ function reachOf(geometry: BufferGeometry): number {
 }
 
 /**
- * How far a segment's drawn sphere — body or ink outline, as three bounds it
+ * How far a segment's drawn sphere — as three bounds it
  * (the geometry's sphere through the instance matrix, scaled by its largest
  * axis) — reaches from the segment's centre, per metre of segment radius.
  */
-const SEGMENT_REACH = SEGMENT_STRETCH * Math.max(reachOf(UNIT_SPHERE), reachOf(UNIT_OUTLINE));
+const SEGMENT_REACH = SEGMENT_STRETCH * reachOf(UNIT_SPHERE);
 
 /**
  * A fixed pool of instanced segments shared by many snakes. Add {@link meshes}
@@ -120,13 +116,12 @@ const SEGMENT_REACH = SEGMENT_STRETCH * Math.max(reachOf(UNIT_SPHERE), reachOf(U
  * again, and every snake rewrites its segments every frame — so the bound it
  * cached went stale as they slithered, and a stale bound is a snake three may
  * cull while it is on screen (`check:cull-audit` found ten: the hall's two
- * pools, the plush, the hat and the balloon, body and outline each). A
+ * pools, the plush, the hat and the balloon). A
  * shared pool's owner knows where its snakes live and says so; a snake with a
  * private pool works out everywhere its own wave can take it.
  */
 export class SnakeSegmentPool {
   readonly body: InstancedMesh;
-  readonly outline: InstancedMesh;
   readonly meshes: readonly Object3D[];
   /** The object the pool's meshes are parented to; snakes write matrices in its space. */
   readonly parent: Object3D;
@@ -141,15 +136,8 @@ export class SnakeSegmentPool {
     this.body.castShadow = false;
     this.body.receiveShadow = false;
     this.body.count = 0;
-    this.outline = new InstancedMesh(UNIT_OUTLINE, new MeshBasicMaterial({ color: 0xffffff, side: BackSide }), capacity);
-    this.outline.name = `${label}:outline`;
-    this.outline.instanceMatrix = this.body.instanceMatrix;
-    this.outline.renderOrder = -1;
-    this.outline.castShadow = false;
-    this.outline.receiveShadow = false;
-    this.outline.count = 0;
-    this.meshes = [this.body, this.outline];
-    parent.add(this.body, this.outline);
+    this.meshes = [this.body];
+    parent.add(this.body);
   }
 
   /**
@@ -161,7 +149,6 @@ export class SnakeSegmentPool {
    */
   holdWithin(bound: Sphere): void {
     this.body.boundingSphere = bound.clone();
-    this.outline.boundingSphere = bound.clone();
   }
 
   /** Reserves `count` slots; returns the first. Throws rather than silently drawing nothing. */
@@ -172,17 +159,13 @@ export class SnakeSegmentPool {
     const start = this.used;
     this.used += count;
     this.body.count = this.used;
-    this.outline.count = this.used;
     return start;
   }
 
   setColour(index: number, colour: number): void {
     SCRATCH_COLOUR.setHex(colour);
     this.body.setColorAt(index, SCRATCH_COLOUR);
-    SCRATCH_COLOUR.setHex(inkTint(colour));
-    this.outline.setColorAt(index, SCRATCH_COLOUR);
     if (this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
-    if (this.outline.instanceColor) this.outline.instanceColor.needsUpdate = true;
   }
 
   setMatrix(index: number, matrix: Matrix4): void {
