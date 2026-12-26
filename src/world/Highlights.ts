@@ -200,7 +200,7 @@ export class Highlights implements GameSystem {
   private showZone(index: number, zone: InteractZone | null): void {
     const slot = this.slots[index];
     if (!slot) return;
-    if (!zone) {
+    if (!zone || zone.unringed) {
       slot.hide();
       return;
     }
