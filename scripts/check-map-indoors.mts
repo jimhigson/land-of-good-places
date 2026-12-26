@@ -152,6 +152,7 @@ import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { dashCruiseSpeed } from '../src/entities/tapDash.ts';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 
 const BASE = (process.env.CHECK_MAP_INDOORS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -175,13 +176,14 @@ const FAR_METRES = 20;
 /** World seconds between samples of her walk. */
 const WALK_SAMPLE_SECONDS = 0.5;
 /**
- * The most a half second of walking may cover: a dash's top speed
- * (`tapDash.ts` — `PLAYER_MAX_SPEED` × sprint × the cadence's 1.35, boosted
- * so any route takes at most `DASH_MAX_SECONDS`) is a route of the whole park
- * in four seconds; 200 m across in 4 s is 25 m in half of one. Anything over
- * that is a jump, not a walk.
+ * The most a half second of a walk of `metres` may cover: the game's own dash
+ * speed for a route that long (`tapDash.ts`, which runs the faster the further
+ * she has to go), and a fifth over: the sixteen walks of a run measured 0.99 to
+ * 1.10 of it. Anything over that is a jump, not a walk. It was a flat 25 m, worked out for a park 200 m across;
+ * the hotel's 143 m walk to the gate runs at 24.7 to 25.0 m (main's CI, 26 Dec
+ * 2026), so on the bigger planet it was a coin toss.
  */
-const MAX_HALF_SECOND = 25;
+const mostInHalfSecond = (metres: number): number => dashCruiseSpeed(metres) * WALK_SAMPLE_SECONDS * 1.2;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
 /** Which part runs — see "Two parts" above. Empty: both. */
@@ -1343,8 +1345,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     state = next;
     if (!state.navigating) break;
   }
-  if (longestHalfSecond > MAX_HALF_SECOND) {
-    fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second — faster than any dash, so not a walk`);
+  if (longestHalfSecond > mostInHalfSecond(travelled)) {
+    fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second of a ${travelled.toFixed(0)} m walk — faster than its dash (${mostInHalfSecond(travelled).toFixed(1)} m), so not a walk`);
   }
   const short = Math.hypot(state.x - destination.x, state.z - destination.z);
   const programsAfter = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
