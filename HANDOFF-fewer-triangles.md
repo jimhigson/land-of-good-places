@@ -27,6 +27,10 @@ drawn; tubes 10 to 16 sides where they should look round.
 - Rail Race on an M4 Mac with the lines: no measurable gain in time from fewer triangles; the time follows the number of draws (about 880 a frame).
 - Red and the same on main: slide-launch, dom-churn (one run in two), render-budget's draw calls. pet-personality is #1139.
 
+- `ItemCull.plannedDraw` now says how many corners each draw takes, so check:cull-audit counts the level drawn.
+- The pets missing in the morning (check:exits): main's bug in `Parade.ts`, fixed here (`lineOutAheadOf`).
+- The big slide throws her out of its last bend on main too: #1142, not this branch's.
+
 ## Second branch (feat/fewer-triangles-2, on top of #1123)
 - From the Rail Race a metre is about 4 pixels, so a child is 5 pixels tall.
   Children have a third level (`LOD_FAR`), sleepers are a top alone, bushes and
