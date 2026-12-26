@@ -1,0 +1,261 @@
+/**
+ * **`check:soft-bushes` — she pushes through a bush, and only its stem stops
+ * her.** Jim, 26 December 2026: *"I think bushes shouldn't be completely
+ * blocking - it should be possible to push through them, with only a little
+ * collider at the very centre of each bush."*
+ *
+ * ```
+ * pnpm run check:soft-bushes
+ * MUTATE=solid pnpm run check:soft-bushes   # every stem as wide as its leaves, as bushes were: must go red
+ * MUTATE=ghost pnpm run check:soft-bushes   # no stems at all: must go red
+ * ```
+ *
+ * The game's own `Player`, driven frame by frame through the built park and
+ * its `SoftBushes`, at bushes standing clear of everything else:
+ *
+ * 1. **Off-centre, she walks right through**, in a straight line, slower in the
+ *    leaves than out of them but never at a crawl, and the leaves give way and
+ *    come back to exactly where they were.
+ * 2. **Dead centre, the stem stops her**, and pushed on she slides round it and
+ *    out of the far side: never held.
+ * 3. **Jumping onto one, she sinks in** to the ground and walks out.
+ * 4. **Every stem** is at its bush's middle, thinner than her foot and inside
+ *    its leaves; a bush with none is one too small for one.
+ * 5. **Nobody planning a walk goes through leaves** when there is grass beside
+ *    them.
+ */
+import './headless-canvas.mjs';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { Player } from '../src/entities/Player.ts';
+import { BUSH_STEM_LEAST, BUSH_STEM_SHARE, BUSH_STEM_TOP } from '../src/world/Scenery.ts';
+import { MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
+import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
+import { playerNavGrid } from '../src/world/playerLattice.ts';
+import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
+import type { Collider } from '../src/physics/Physics.ts';
+
+const MUTATE = process.env['MUTATE'] ?? '';
+if (!['', 'solid', 'ghost'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE}: the mutations are 'solid' and 'ghost'`);
+if (MUTATE) console.log(`  note: MUTATED on purpose (${MUTATE}) — this run must go red`);
+
+let failures = 0;
+const say = (ok: boolean, line: string): void => {
+  if (!ok) failures += 1;
+  console.log(`  ${ok ? '✓' : '✗'} ${line}`);
+};
+
+const { world } = quietly(() => buildHeadlessPark());
+const { physics, scenery, softBushes } = world;
+physics.flush();
+physics.stepWorld();
+
+const stems: Collider[] = [];
+physics.world.forEachCollider((c) => {
+  if (physics.infoOf(c)?.what === 'bush') stems.push(c);
+});
+
+/** Every bush, its balls of leaves (the first is the middle one) and its stem, if it has one. */
+const balls: { x: number; z: number; r: number; i: number }[] = [];
+scenery.forEachBushBall((x, z, r, i) => balls.push({ x, z, r, i }));
+const matrix = new Matrix4();
+const bushes = scenery.bushes.map((bush) => {
+  const near = balls.filter((ball) => Math.hypot(ball.x - bush.x, ball.z - bush.z) < 3);
+  const stem = stems.find((c) => Math.hypot(c.translation().x - bush.x, c.translation().z - bush.z) < 0.45) ?? null;
+  return { ...bush, near, stem };
+});
+
+// ------------------------------------------------------------- 4. the stems
+{
+  let wide = 0;
+  let out = 0;
+  for (const { stem, near } of bushes) {
+    if (!stem) continue;
+    if (stem.shapeType() !== physics.R.ShapeType.Cylinder || stem.radius() >= FOOT_HALF_WIDTH) wide += 1;
+    const at = stem.translation();
+    const up = new Vector3(0, stem.halfHeight(), 0).applyQuaternion(new Quaternion().copy(stem.rotation() as Quaternion));
+    const top = new Vector3(at.x + up.x, at.y + up.y, at.z + up.z);
+    const inside = near.some(({ i }) => top.clone().applyMatrix4(scenery.bushMesh.getMatrixAt(i, matrix).clone().invert()).length() < 1);
+    if (!inside) out += 1;
+  }
+  const bare = bushes.filter((b) => !b.stem);
+  const smallest = BUSH_STEM_LEAST / BUSH_STEM_SHARE;
+  const wronglyBare = bare.filter((b) => !b.near.some((ball) => ball.r < smallest + 1e-6)).length;
+  say(bushes.length > 100 && stems.length > bushes.length / 2, `${bushes.length} bushes, ${stems.length} with a stem, ${bare.length} too small for one`);
+  say(wide === 0, `${wide} stems as wide as her foot (${2 * FOOT_HALF_WIDTH} m across) or not a post, must be 0`);
+  say(out === 0, `${out} stems whose top is out of the leaves, must be 0`);
+  say(wronglyBare === 0, `${wronglyBare} bushes with no stem though none of their balls is under ${smallest.toFixed(2)} m, must be 0`);
+}
+
+// ---------------------------------------------------------------- her walks
+const camera = new IsoCamera();
+const input = {
+  moveX: 0, moveY: 0, manualMoveActive: true, jump: false, jumpPressed: false,
+  isDown(a: string) { return a === 'jump' && this.jump; },
+  justPressed(a: string) { return a === 'jump' && this.jumpPressed; },
+  setNavigationMove() {}, setNavigationSprint() {},
+};
+const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
+const DT = 1 / 60;
+let elapsed = 0;
+let frame = 0;
+function step(dirX: number, dirZ: number, jump = false): void {
+  const length = Math.hypot(dirX, dirZ);
+  input.moveX = 0;
+  input.moveY = 0;
+  if (length > 1e-9) {
+    const r = camera.right, f = camera.forward;
+    const ux = dirX / length, uz = dirZ / length;
+    const det = r.x * f.z - f.x * r.z;
+    input.moveX = (ux * f.z - f.x * uz) / det;
+    input.moveY = (r.x * uz - ux * r.z) / det;
+  }
+  input.jump = jump;
+  input.jumpPressed = jump;
+  elapsed += DT;
+  frame += 1;
+  player.update({ dt: DT, elapsed, input, playerPosition: player.position, cameraForward: camera.forward, frame } as never);
+  physics.step();
+  softBushes.update(DT, player, []);
+}
+const p = player.position;
+
+/** Bushes with a stem of a fair size and, along the whole of her walk at them and a body's width to either side of it, nothing else solid. */
+const alone = bushes.filter(({ x, z, stem, near }) => {
+  if (!stem || near[0]!.r < 0.9) return false;
+  let others = 0;
+  physics.world.intersectionsWithShape(
+    { x, y: terrainHeight(x, z), z }, { x: 0, y: 0, z: 0, w: 1 }, new physics.R.Cuboid(4.4, 3, 2 * PLAYER_RADIUS + 0.6),
+    (c) => {
+      if (physics.infoOf(c)?.what !== 'ground' && !c.isSensor() && Math.hypot(c.translation().x - x, c.translation().z - z) > 0.45) others += 1;
+      return others === 0;
+    },
+  );
+  return others === 0;
+});
+if (MUTATE) {
+  for (const { x, z, stem } of bushes) {
+    if (!stem) continue;
+    const at = stem.translation();
+    physics.remove(stem);
+    if (MUTATE === 'solid') physics.addStatic(physics.R.ColliderDesc.cylinder(0.6, 0.85).setTranslation(x, at.y, z), 'bush');
+  }
+  physics.stepWorld();
+}
+say(alone.length >= 5, `${alone.length} bushes stand clear enough to walk at, at least 5 wanted`);
+const walked = alone.slice(0, 12);
+
+let through = 0;
+let slowest = 1;
+let wandered = 0;
+let gave = 0;
+let back = 0;
+let rounded = 0;
+let stopped = 0;
+let longest = 0;
+let sank = 0;
+let left = 0;
+const settle = (): void => {
+  for (let i = 0; i < 240; i += 1) step(0, 0);
+};
+for (const bush of walked) {
+  const before = bush.near.map(({ i }) => scenery.bushMesh.getMatrixAt(i, new Matrix4()));
+  /** From `start` metres west, `aside` metres off its middle line, walking east. */
+  const from = (aside: number, start = 3.4): void => {
+    player.teleport(bush.x - start, bush.z + aside, Math.PI / 2);
+    for (let i = 0; i < 20; i += 1) step(0, 0);
+  };
+  // 1. off-centre: past the stem by a hand's width.
+  {
+    const aside = PLAYER_RADIUS + 0.2;
+    from(aside);
+    let deepest = 0;
+    let slow = Infinity;
+    let moving = 0;
+    let frames = 0;
+    for (; frames < 180 && p.x < bush.x + 2.6; frames += 1) {
+      step(1, 0);
+      moving = Math.max(moving, softBushes.movingNow);
+      deepest = Math.max(deepest, softBushes.herDepth);
+      if (softBushes.herDepth > 0.2) slow = Math.min(slow, Math.hypot(player.velocity.x, player.velocity.z) / PLAYER_MAX_SPEED);
+    }
+    if (p.x >= bush.x + 2.6) through += 1;
+    if (process.argv.includes('--verbose')) console.log(`    (${bush.x.toFixed(1)}, ${bush.z.toFixed(1)}) ends ${(p.x-bush.x).toFixed(2)} aside ${(p.z - bush.z).toFixed(2)} after ${frames}, slowest ${slow.toFixed(2)}, deepest ${deepest.toFixed(2)}`);
+    wandered = Math.max(wandered, Math.abs(p.z - bush.z - aside));
+    if (moving > 0 && deepest > 0.2) gave += 1;
+    slowest = Math.min(slowest, slow);
+    settle();
+    if (before.every((m, k) => m.equals(scenery.bushMesh.getMatrixAt(bush.near[k]!.i, matrix)))) back += 1;
+  }
+  // 2. dead centre.
+  {
+    from(0);
+    let held = 0;
+    let frames = 0;
+    for (; frames < 300 && p.x < bush.x + 2.6; frames += 1) {
+      // Up to it along the line through its stem, then straight on.
+      step(1, p.x < bush.x - 0.9 ? (bush.z - p.z) * 3 : 0);
+      if (Math.hypot(player.velocity.x, player.velocity.z) < PLAYER_MAX_SPEED * 0.4 && p.x > bush.x - 1.2) held += 1;
+    }
+    if (held > 0) stopped += 1;
+    if (p.x >= bush.x + 2.6) {
+      rounded += 1;
+      longest = Math.max(longest, held);
+    }
+    settle();
+  }
+  // 3. a running jump, down onto its middle.
+  {
+    from(0, 3.4);
+    for (let i = 0; i < 200 && p.x < bush.x - 2.2; i += 1) step(1, 0);
+    step(1, 0, true);
+    for (let i = 0; i < 90; i += 1) step(p.x < bush.x ? 1 : 0, 0);
+    settle();
+    if (!player.isAirborne && altitudeAt(p.x, p.y, p.z) < 0.15) sank += 1;
+    if (process.argv.includes('--verbose')) console.log(`    jumped: ends (${(p.x-bush.x).toFixed(2)}, ${(p.z - bush.z).toFixed(2)}) ${altitudeAt(p.x, p.y, p.z).toFixed(2)} m up, airborne ${player.isAirborne}`);
+    const x = p.x, z = p.z;
+    for (let i = 0; i < 60; i += 1) step(-1, 0.3);
+    if (Math.hypot(p.x - x, p.z - z) > 2.5) left += 1;
+    settle();
+  }
+}
+const n = walked.length;
+say(through === n && wandered < 0.5, `off-centre: ${through} of ${n} walked right through, ${wandered.toFixed(2)} m off a straight line at worst (0.5 allowed: the planet's lean turns a 6 m walk by that)`);
+say(slowest > 0.6 && slowest < 0.98, `in the leaves her walk is ${(slowest * 100).toFixed(0)}% of itself at the slowest, 60 to 98 wanted`);
+say(gave === n && back === n, `the leaves gave way at ${gave} of ${n} and came back exactly at ${back}`);
+say(stopped === n && rounded === n, `dead centre: the stem stopped her at ${stopped} of ${n}, and pushed on she went round ${rounded}, held for ${(longest * DT).toFixed(2)} s at most`);
+say(longest * DT <= 1, `held at a stem for ${(longest * DT).toFixed(2)} s, 1 s allowed`);
+say(sank === n && left === n, `jumped onto: she sank to the ground at ${sank} of ${n} and walked out of ${left}`);
+
+// ------------------------------------------------------------ 5. the routes
+{
+  const grid = playerNavGrid(world);
+  let asked = 0;
+  let throughLeaves = 0;
+  let closest = Infinity;
+  const out = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
+  for (const bush of alone) {
+    const y = (x: number): number => terrainHeight(x, bush.z);
+    const count = grid.findRoute(bush.x - 3.5, bush.z, y(bush.x - 3.5), bush.x + 3.5, bush.z, y(bush.x + 3.5), out, true);
+    if (count === 0) continue;
+    asked += 1;
+    let ax = bush.x - 3.5;
+    let az = bush.z;
+    let nearest = Infinity;
+    for (let i = 0; i < count; i += 1) {
+      const bx = out[i * 2]!, bz = out[i * 2 + 1]!;
+      const t = Math.max(0, Math.min(1, ((bush.x - ax) * (bx - ax) + (bush.z - az) * (bz - az)) / Math.max(1e-9, (bx - ax) ** 2 + (bz - az) ** 2)));
+      nearest = Math.min(nearest, Math.hypot(ax + (bx - ax) * t - bush.x, az + (bz - az) * t - bush.z));
+      ax = bx;
+      az = bz;
+    }
+    closest = Math.min(closest, nearest);
+    if (nearest < bush.near[0]!.r) throughLeaves += 1;
+  }
+  say(asked >= 5 && throughLeaves === 0, `${throughLeaves} of ${asked} planned walks past a bush go through its leaves, must be 0 (the closest to a middle, ${closest.toFixed(2)} m)`);
+}
+
+console.log(failures === 0 ? 'check:soft-bushes: ok' : `check:soft-bushes: ${failures} FAILED`);
+process.exit(failures === 0 ? 0 : 1);

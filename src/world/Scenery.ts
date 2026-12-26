@@ -29,7 +29,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
+import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
@@ -41,6 +41,7 @@ import type { Collider, Physics, Solid } from '../physics/Physics';
 import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { distanceToFarRoad } from './farRoadRoute';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
+import { BALL_PLANTED_AT, BUSH_GIVE, LEAVES_MARGIN, publishLeaves } from './leaves';
 import { ROAD_HALF_WIDTH } from './entrance/road';
 import { type Claim } from '../boot/groundClaims';
 
@@ -188,8 +189,8 @@ interface TreeCollider {
  * one has to hide a contiguous run rather than one index.
  */
 interface BushCollider {
-  /** Its solid in the physics world: its drawn blobs up to its dense heart's top ({@link bushHeart}). */
-  readonly heart: Collider | null;
+  /** Its solid in the physics world: its stem ({@link bushStem}). `null` for a bush too small to have one. */
+  readonly stem: Collider | null;
   /** First instance index in the shared `bushes` mesh this clump's blobs occupy. */
   readonly instanceStart: number;
   /** How many consecutive instances, starting there, belong to this clump. */
@@ -198,6 +199,8 @@ interface BushCollider {
 
 /** Degenerate matrix that renders an instance as nothing — cheaper than touching instance count. */
 const HIDDEN_MATRIX = new Matrix4().makeScale(0, 0, 0);
+
+const ballMatrix = new Matrix4();
 
 /** Scratch for leaning a tree's sightline sphere onto the sphere. */
 const occluderFlat = new Vector3();
@@ -281,7 +284,8 @@ export class Scenery {
   private readonly hideableInstances: HideableInstance[][];
   private readonly treeColliders: TreeCollider[];
   private readonly bushColliders: BushCollider[];
-  private readonly bushMesh: TiledInstances;
+  /** What draws every bush: `world/SoftBushes.ts` leans the ones being pushed through. */
+  readonly bushMesh: TiledInstances;
   private readonly physics: Physics;
 
   /**
@@ -301,12 +305,26 @@ export class Scenery {
     this.treeColliders = foliage.treeColliders;
     this.bushColliders = foliage.bushColliders;
     this.bushMesh = foliage.bushMesh;
+    publishLeaves((sink) => this.forEachBushBall((x, z, radius) => sink(x, z, radius + LEAVES_MARGIN)));
     this.group.add(buildTreeline());
     const built: PlacedWallRun[] = [];
     const runs = decisions.walls.filter((run): run is WallRun => run !== null);
     this.group.add(buildWoodenWalls(physics, built, runs.filter((run) => run.kind === 'wood')));
     this.group.add(buildStoneWalls(physics, built, runs.filter((run) => run.kind === 'stone')));
     this.wallRuns = built;
+  }
+
+  /**
+   * Every ball of leaves of every bush standing: where its middle is in plan,
+   * its radius, and which instance of {@link bushMesh} draws it.
+   */
+  forEachBushBall(visit: (x: number, z: number, radius: number, instance: number) => void): void {
+    for (const { instanceStart, instanceCount } of this.bushColliders) {
+      for (let i = instanceStart; i < instanceStart + instanceCount; i += 1) {
+        const e = this.bushMesh.getMatrixAt(i, ballMatrix).elements;
+        visit(e[12]!, e[14]!, Math.hypot(e[0]!, e[1]!, e[2]!), i);
+      }
+    }
   }
 
   /**
@@ -433,7 +451,7 @@ export class Scenery {
         this.bushMesh.setMatrixAt(clump.instanceStart + b, HIDDEN_MATRIX);
       }
       this.bushMesh.commit();
-      if (clump.heart) this.physics.remove(clump.heart);
+      if (clump.stem) this.physics.remove(clump.stem);
       this.bushesMutable.splice(i, 1);
       this.bushColliders.splice(i, 1);
       felled += 1;
@@ -514,7 +532,7 @@ export function rollBush(rng: Rng, x: number, z: number): InstanceItem[] {
     const offset = rng.range(0, TAU);
     const spread = i === 0 ? 0 : rng.range(0.4, 0.85);
     items.push({
-      position: new Vector3(x + Math.cos(offset) * spread, y + radius * 0.72, z + Math.sin(offset) * spread),
+      position: new Vector3(x + Math.cos(offset) * spread, y + radius * BALL_PLANTED_AT, z + Math.sin(offset) * spread),
       scale: new Vector3(radius, radius * rng.range(0.72, 0.9), radius),
       rotationY: rng.range(0, TAU),
       colour,
@@ -522,22 +540,6 @@ export function rollBush(rng: Rng, x: number, z: number): InstanceItem[] {
     });
   }
   return items;
-}
-
-/**
- * **A clump's crown over its own middle** — the highest blob surface above
- * `(x, z)`, as a `y` in the frame {@link rollBush} rolled it in. Each blob is a
- * unit ball scaled by its own `scale` (`Scenery`'s bush geometry), so its top
- * `d` metres off its centre is `y + scale.y · √(1 − (d / scale.x)²)`.
- */
-export function bushCrownY(blobs: readonly InstanceItem[], x: number, z: number): number {
-  let crown = -Infinity;
-  for (const blob of blobs) {
-    const off = Math.hypot(blob.position.x - x, blob.position.z - z) / blob.scale.x;
-    if (off >= 1) continue;
-    crown = Math.max(crown, blob.position.y + blob.scale.y * Math.sqrt(1 - off * off));
-  }
-  return crown;
 }
 
 /** One bush clump the world phase decided: its blobs, rolled once, drawn later. */
@@ -571,11 +573,35 @@ export const TREE_TRUNK_CLAIM = 0.6;
 /** Radius of the ground a bush clump occupies: about its drawn blobs, as planned. */
 export const BUSH_COLLIDER = 0.85;
 /**
- * The highest a bush's solid stands: within her jump from flat ground (1.23 m
- * apex, 0.15 m grace) wherever she is in the park, so every bush is
- * somewhere she can climb onto — and out of a thicket by. Above it, leaves.
+ * **A bush's solid is its stem and nothing else** — Jim, 26 December 2026: *"I
+ * think bushes shouldn't be completely blocking - it should be possible to
+ * push through them, with only a little collider at the very centre of each
+ * bush."* The leaves are `world/SoftBushes.ts`'s: they slow her a little and
+ * give way.
+ *
+ * The stem's radius, as a share of the middle ball of leaves'. That ball is
+ * 0.7 to 1.3 m, so a stem is up to 0.0975 m: always thinner than
+ * `FOOT_HALF_WIDTH`, so nobody can come to rest standing on one
+ * (`narrowTopped`, `physics/CharacterBody.ts`).
  */
-export const BUSH_CORE_TOP = 1.2;
+export const BUSH_STEM_SHARE = 0.075;
+/** A stem thinner than this is none at all, metres: the smallest sixth of the bushes. */
+export const BUSH_STEM_LEAST = 0.06;
+/**
+ * How tall every stem stands, metres: over what she steps up onto
+ * (`BUILDING_STEP_UP`, 0.62), so it stops her; well under her jump (1.23 m), so
+ * no ring of stems is somewhere she cannot get out of; and inside the leaves of
+ * the smallest bush that has one (1.15 m).
+ */
+export const BUSH_STEM_TOP = 0.9;
+/** How far a stem goes on into the ground, metres. */
+const BUSH_STEM_SINK = 0.3;
+
+/** How thick a bush's stem is: its radius, metres, or 0 for a bush with none. */
+export function bushStemRadius(blobs: readonly InstanceItem[]): number {
+  const radius = BUSH_STEM_SHARE * (blobs[0]?.scale.x ?? 0);
+  return radius < BUSH_STEM_LEAST ? 0 : radius;
+}
 
 /** The ground a tree claims — its trunk. One owner for the builder and a prebuilt park. */
 export function treeClaim(x: number, z: number): Claim {
@@ -641,23 +667,10 @@ function buildFoliage(
 
   const bushClumps: PlacedBush[] = [];
   const bushColliders: BushCollider[] = [];
-  /** Each clump's solid top above its ground: its dense heart's top. */
-  const bushHeartTops: number[] = [];
   for (const clump of decisions.bushes) {
     const instanceStart = bushes.length;
     for (const blob of clump.blobs) bushes.push(blob);
-    // **Solid to its dense heart, never higher than she can climb** — its
-    // crown over the clump's middle, or `BUSH_CORE_TOP`, whichever is lower —
-    // and above that she stands *in* its leaves (the planters ruling: leaves
-    // are what she brushes through). A bush is 1.7 m across, too wide to
-    // jump clean over, and the park plants them in thickets: solid to a 2 m
-    // crown, the low bush she climbed in by was the only way out, and five
-    // thickets on seed 5 were pens she could not leave (check:solids, 17 Oct
-    // 2026). Every bush a step she can always get up onto, a thicket is a
-    // place she walks out of across its tops.
-    const crown = Math.min(BUSH_CORE_TOP, bushCrownY(clump.blobs, clump.x, clump.z) - terrainHeight(clump.x, clump.z));
-    bushHeartTops.push(crown);
-    bushColliders.push({ heart: null, instanceStart, instanceCount: clump.blobs.length });
+    bushColliders.push({ stem: null, instanceStart, instanceCount: clump.blobs.length });
     bushClumps.push({ x: clump.x, z: clump.z, radius: BUSH_COLLIDER });
   }
 
@@ -674,9 +687,7 @@ function buildFoliage(
   group.add(trunkMesh.group, canopyMesh.group, coneMesh.group, bushMesh.group);
 
   // **Solid as drawn.** A tree is its trunk (a hull of the drawn trunk): the
-  // canopy is leaves. A bush is its drawn blobs up to its dense heart's top
-  // (`crown` above), so every bush stays something she can climb onto and out
-  // of a thicket by.
+  // canopy is leaves. A bush is leaves too, round its stem ({@link bushStem}).
   occluderRefs.forEach((refs, tree) => {
     for (const { kind, index } of refs) {
       if (kind !== 'trunk') continue;
@@ -685,11 +696,9 @@ function buildFoliage(
     }
   });
   decisions.bushes.forEach((clump, i) => {
-    const collider = bushColliders[i]!;
-    const blobs = Array.from({ length: collider.instanceCount }, (_, b) => bushMesh.locate(collider.instanceStart + b));
-    const top = groundRadiusAt(clump.x, clump.z) + bushHeartTops[i]!;
-    bushColliders[i] = { ...collider, heart: bushHeart(physics, blobs, top) };
+    bushColliders[i] = { ...bushColliders[i]!, stem: bushStem(physics, clump) };
   });
+  bushMesh.nudgeable(BUSH_GIVE);
 
   const scratchMatrix = new Matrix4();
   const hideableInstances: HideableInstance[][] = occluderRefs.map((refs) =>
@@ -707,55 +716,20 @@ function buildFoliage(
   return { group, climbableTrees, occluders, bushes: bushClumps, hideableInstances, treeColliders, bushColliders, bushMesh };
 }
 
-const heartA = new Vector3();
-const heartB = new Vector3();
-const heartC = new Vector3();
-const heartMatrix = new Matrix4();
-const heartInstance = new Matrix4();
+const stemFlat = new Vector3();
+const stemCentre = new Vector3();
+const stemTurn = new Quaternion();
 
-/**
- * **A bush's solid: its drawn blobs, cut off at its dense heart's top.**
- *
- * The hull of every blob triangle's corners below `top` (a radius from the
- * planet's centre) and of every point where one of its edges crosses it: the
- * drawn bush with its crown sliced away, so it is solid where it is drawn and
- * never taller than she can climb. Above that she stands in its leaves.
- *
- * Built here rather than by `Physics.solid` because a hull there is the whole
- * drawing; a bush is the one open-park solid that is only part of one.
- */
-function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedMesh; readonly row: number }[], top: number): Collider | null {
-  const points: number[] = [];
-  const keep = (p: Vector3): void => {
-    points.push(p.x, p.y, p.z);
-  };
-  const cross = (p: Vector3, q: Vector3, rp: number, rq: number): void => {
-    if (rp <= top === rq <= top) return;
-    const t = (top - rp) / (rq - rp);
-    // flat-ok: a point part way along a 3-D edge, cut at a planet radius
-    points.push(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
-  };
-  for (const { mesh, row } of blobs) {
-    mesh.updateWorldMatrix(true, false);
-    mesh.getMatrixAt(row, heartInstance);
-    heartMatrix.multiplyMatrices(mesh.matrixWorld, heartInstance);
-    const position = mesh.geometry.getAttribute('position');
-    const index = mesh.geometry.getIndex();
-    const count = index ? index.count : position.count;
-    for (let i = 0; i + 2 < count; i += 3) {
-      const corners = [heartA, heartB, heartC] as const;
-      corners.forEach((corner, k) => corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(heartMatrix));
-      const radii = corners.map((corner) => planetRadiusAt(corner.x, corner.y, corner.z));
-      corners.forEach((corner, k) => {
-        if (radii[k]! <= top) keep(corner);
-        const next = (k + 1) % 3;
-        cross(corner, corners[next]!, radii[k]!, radii[next]!);
-      });
-    }
-  }
-  if (points.length < 12) return null;
-  const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
-  return desc ? physics.addStatic(desc, 'bush', { drawn: blobs.map(({ mesh, row }) => ({ object: mesh, instance: row })) }) : null;
+/** **A bush's solid: its stem**, a post at the very middle of the clump, standing up off the planet there. */
+function bushStem(physics: Physics, clump: BushDecision): Collider | null {
+  const radius = bushStemRadius(clump.blobs);
+  if (radius === 0) return null;
+  stemFlat.set(clump.x, terrainHeight(clump.x, clump.z) + (BUSH_STEM_TOP - BUSH_STEM_SINK) / 2, clump.z);
+  placeOnSphere(stemFlat, 0, stemCentre, stemTurn);
+  const desc = physics.R.ColliderDesc.cylinder((BUSH_STEM_TOP + BUSH_STEM_SINK) / 2, radius)
+    .setTranslation(stemCentre.x, stemCentre.y, stemCentre.z)
+    .setRotation(stemTurn);
+  return physics.addStatic(desc, 'bush');
 }
 
 /**

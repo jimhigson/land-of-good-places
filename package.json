@@ -197,6 +197,7 @@
     "check:boundary-wall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-boundary-wall.mts",
     "check:far-ground": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-far-ground.mts",
     "check:bridge-shell": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-bridge-shell.mts",
+    "check:soft-bushes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-soft-bushes.mts",
     "check:solids": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=core",
     "check:solids-park": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=park",
     "check:solids-line": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=line",
