@@ -30,7 +30,7 @@ export const STRIP_LET_IN = 0.01;
 export interface StripFrame {
   /** The middle of the strip: on the sleepers' tops, less {@link STRIP_LET_IN}. */
   readonly point: Vector3;
-  /** Across the track and up from it, a metre long each. */
+  /** Across the track and up from it, a metre long each: `side` × `up` is the way `along` counts. */
   readonly side: Vector3;
   readonly up: Vector3;
   /** Metres along the track, by the same measure the sleepers are laid by. */
@@ -57,7 +57,7 @@ const TEXTURE_LENGTH = 64;
  * in dots, and its colour before the strip's own tints it. Inside the sleeper,
  * so near by nothing but the real one's outline shows.
  */
-const EDGE_DOTS = 2;
+const EDGE_DOTS = 3;
 const EDGE = 0x33223c;
 
 const materials = new Map<number, Material>();
@@ -120,7 +120,7 @@ export function sleeperStrip(frames: readonly StripFrame[], options: SleeperStri
     }
     if (k === 0) return;
     const a = (k - 1) * 2;
-    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); // facing up
   });
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(position, 3));
