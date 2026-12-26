@@ -74,9 +74,14 @@ const FALL_STEP = 1 / 120;
 const LIES_FORWARD = 1.25;
 const LIES_DOWN_IN = 3.2;
 const HER_MIDDLE = 1;
-/** Her leap: up off the basket's floor, metres a second, and out over the front. */
-const LEAP_UP = 3.2;
-const LEAP_OUT = 3.4;
+/** Her line comes out of her backpack this long after she leaps, seconds: over the rim with her, not through it. */
+const PETS_OUT_AT = 0.6;
+/** How fast she turns head-up on the screen as she falls, and her line from in front of her to behind her under the chutes, a second. */
+const TURNS_FALLING = 3.5;
+const LINE_TURNS = 0.8;
+/** Her leap: up off the basket's floor, metres a second, and out over the front, clear of its rim. */
+const LEAP_UP = 5.3;
+const LEAP_OUT = 2.5;
 /** The pull of the fall before the chute fills, metres a second squared. */
 const FALL = 9.8;
 /** Her float down under a full chute, metres a second: gentle. */
@@ -229,6 +234,8 @@ export class ParachuteJump {
   /** The speed over the ground of the air she falls through: the balloon's own. */
   private readonly air: { readonly x: number; readonly z: number };
   private readonly gap: ((at: Vector3) => number) | null;
+  /** Which way her line is from her, radians: out from the balloon as she falls, behind her after. */
+  private lineFrom: number;
   /** How far onto her front she lies, 0 upright to 1. */
   private lying = 0;
   /** How far from the balloon she was when the chute began to open, metres, how fast she was falling and how high she was — for an instrument. */
@@ -268,6 +275,7 @@ export class ParachuteJump {
     this.player = player;
     this.pets = pets;
     this.facing = start.facing;
+    this.lineFrom = start.facing;
     // Her ground point: down the up from her feet, by her height.
     this.height = Math.max(0, altitudeAt(start.feet.x, start.feet.y, start.feet.z));
     upAt(start.feet.x, start.feet.y, start.feet.z, _up);
@@ -514,7 +522,10 @@ export class ParachuteJump {
       this.floorNow = nextFloor;
     }
     // She turns to face the way she is drifting, unhurried.
-    if (Math.hypot(vx, vz) > 0.5) this.facing += angleDelta(this.facing, Math.atan2(vx, vz)) * Math.min(1, 2 * dt);
+    if (this.openedAt === null) {
+      // …but falling, she turns her back to whoever is watching, and all of the star she makes is seen.
+      if (this.t > PETS_OUT_AT) this.facing += angleDelta(this.facing, Math.atan2(f.x, f.z)) * Math.min(1, TURNS_FALLING * dt);
+    } else if (Math.hypot(vx, vz) > 0.5) this.facing += angleDelta(this.facing, Math.atan2(vx, vz)) * Math.min(1, 2 * dt);
   }
 
   /**
@@ -613,15 +624,23 @@ export class ParachuteJump {
 
   /** Each of her line: towards its place round her, or its own spot once she has picked hers, and down. */
   private moveDrops(dt: number): void {
-    const k = 1 - Math.exp(-3 * dt);
+    const out = this.t > PETS_OUT_AT;
+    const k = out ? 1 - Math.exp(-3 * dt) : 1;
+    if (this.stage === 'float') this.lineFrom += angleDelta(this.lineFrom, this.facing + Math.PI) * Math.min(1, LINE_TURNS * dt);
     for (let slot = 0; slot < this.drops.length; slot += 1) {
       const drop = this.drops[slot]!;
-      const goal = drop.spot ?? this.slotGround(slot, this.ground.x, this.ground.z);
+      const goal = !out ? this.ground : drop.spot ?? this.slotGround(slot, this.ground.x, this.ground.z);
       drop.ground.x += (goal.x - drop.ground.x) * k;
       drop.ground.z += (goal.z - drop.ground.z) * k;
       const floor = this.floorUnder(drop.ground.x, drop.ground.z, PET_LANDING_ROOM);
       // Falling, it falls as she does.
       if (this.stage === 'leap') drop.height += this.rise * dt;
+      if (!out) {
+        drop.ground.x = goal.x;
+        drop.ground.z = goal.z;
+        drop.height = this.height;
+        continue;
+      }
       const settled = drop.spot !== null && Math.hypot(drop.spot.x - drop.ground.x, drop.spot.z - drop.ground.z) < 0.15;
       const wanted = drop.spot && settled ? Math.min(this.height, Math.max(0, this.height - PETS_BELOW)) : Math.max(0.6, this.height - PETS_BELOW);
       drop.height = Math.max(floor > 0 ? floor + OVER_THINGS : 0, drop.height + (wanted - drop.height) * k);
@@ -635,7 +654,7 @@ export class ParachuteJump {
     for (const ring of SLOT_RINGS) {
       if (index < ring.count) {
         const side = index === 0 ? 0 : Math.ceil(index / 2) * (index % 2 === 1 ? 1 : -1);
-        const bearing = this.facing + Math.PI + side * ring.spread;
+        const bearing = this.lineFrom + side * ring.spread;
         return { x: x + Math.sin(bearing) * ring.distance, z: z + Math.cos(bearing) * ring.distance };
       }
       index -= ring.count;
