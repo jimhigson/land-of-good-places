@@ -463,7 +463,7 @@ export class BallPit {
     if (isBentOntoSphere(this.wall.geometry as BufferGeometry)) {
       const toBowl = new Matrix4().copy(this.group.matrixWorld).invert().multiply(this.wall.matrixWorld);
       underside.applyMatrix4(toBowl);
-      const bent = bendGeometryOntoSphere(underside);
+      const bent = bendGeometryOntoSphere(underside, true);
       if (!isBentOntoSphere(bent)) throw new Error('BallPit: the wall is bent onto the planet and its underside is not');
       underside = bent.applyMatrix4(toBowl.invert());
     }

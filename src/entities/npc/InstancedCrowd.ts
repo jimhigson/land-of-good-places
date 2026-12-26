@@ -128,6 +128,8 @@ interface CrowdPart {
    * draws her. It never casts.
    */
   readonly far: readonly (InstancedMesh | null)[];
+  /** How far the far level may stand from the model, metres (`CrowdOptions.farToleranceFor`). */
+  readonly farTolerance: number;
   /** Whether this part throws a shadow (`CrowdOptions.castShadowFor`). */
   readonly casts: boolean;
 }
@@ -183,6 +185,8 @@ export interface CrowdOptions {
    */
   castShadowFor?(source: Mesh): boolean;
   receiveShadow?: boolean;
+  /** How far a part's far level may stand from the model, metres. `LOD_LOW_TOLERANCE_M` unless this crowd can stand coarser. */
+  farToleranceFor?(source: Mesh): number;
 }
 
 const ZERO_MATRIX = new Matrix4().makeScale(0, 0, 0);
@@ -291,7 +295,8 @@ export class InstancedCrowd {
       const textured = materials.some((material) => (material as Material & { map?: unknown }).map != null);
       // A part with a cheaper level of its own (the head, `core/detail.ts`) starts from that.
       const own = levelShape(source.geometry, 1);
-      const lowGeometry = scale > 0 ? lowDetailGeometry(own, LOD_LOW_TOLERANCE_M / scale, textured) : own;
+      const farTolerance = options.farToleranceFor?.(source) ?? LOD_LOW_TOLERANCE_M;
+      const lowGeometry = scale > 0 ? lowDetailGeometry(own, farTolerance / scale, textured) : own;
       const build = (material: Material, geometry: BufferGeometry, suffix: string): InstancedMesh => {
         const mesh = new InstancedMesh(geometry, material, capacity);
         mesh.name = `crowd:${source.name || source.geometry.type}${suffix}`;
@@ -341,7 +346,7 @@ export class InstancedCrowd {
       const far = materials.map((material) =>
         farGeometry === own || triangleCount(farGeometry) >= triangleCount(lowGeometry) ? null : build(material, farGeometry, ':far'),
       );
-      parts.push({ source, variants, low, far, casts });
+      parts.push({ source, variants, low, far, farTolerance, casts });
     }
 
     this.parts = parts;

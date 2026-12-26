@@ -59,19 +59,19 @@ const IRIS = hex(PALETTE.iris);
 // --- the little vocabulary every drawing is spoken in -------------------------
 
 /** A closed shape: filled, outlined. */
-const shape = (d: string, fill: string): string => `<path d="${d}" fill="${fill}"/>`;
+export const shape = (d: string, fill: string): string => `<path d="${d}" fill="${fill}"/>`;
 /** A line: no fill, in `stroke` (the ink by default). */
-const line = (d: string, stroke: string = INK, width = LINE): string =>
+export const line = (d: string, stroke: string = INK, width = LINE): string =>
   `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
-const disc = (cx: number, cy: number, r: number, fill: string): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`;
-const box = (x: number, y: number, w: number, h: number, r: number, fill: string): string =>
+export const disc = (cx: number, cy: number, r: number, fill: string): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`;
+export const box = (x: number, y: number, w: number, h: number, r: number, fill: string): string =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
 /** A dot of ink with no outline: an eye, a nostril, a seed. */
-const dot = (cx: number, cy: number, r = 1): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${INK}" stroke="none"/>`;
+export const dot = (cx: number, cy: number, r = 1): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${INK}" stroke="none"/>`;
 /** A fat stroke with an outline round it: a tail, a rainbow band, a snake. */
-const tube = (d: string, width: number, fill: string): string =>
+export const tube = (d: string, width: number, fill: string): string =>
   `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${width + LINE * 2}"/><path d="${d}" fill="none" stroke="${fill}" stroke-width="${width}"/>`;
-const oval = (cx: number, cy: number, rx: number, ry: number, fill: string): string =>
+export const oval = (cx: number, cy: number, rx: number, ry: number, fill: string): string =>
   `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}"/>`;
 
 const STAR_PATH = 'M12 2.6l2.8 5.9 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z';
@@ -163,6 +163,7 @@ const DRAWINGS = {
     box(9.500, 3.500, 5.500, 17.500, 1.500, YELLOW) +
     box(15.500, 7.500, 5.500, 13.500, 1.500, SKY) +
     line('M3.500 10h5.500M9.500 8h5.500M15.500 11.500H21', INK, 1.200),
+  ribbon: shape('M7 2.500h10v19l-5-4.500-5 4.500z', RED),
   key:
     disc(7.500, 12, 4.800, YELLOW) +
     disc(7.500, 12, 1.600, SHINE) +
@@ -438,6 +439,11 @@ export function iconNameOr(value: unknown): IconName {
 /** The size a drawing is decoded at for a canvas (the Cute-o-dex shelf): a heading or a cubby, at a phone's pixel ratio. */
 export const CANVAS_ICON_PX = 128;
 
+/** A drawing in the family's own line, sized by the `font-size` round it: {@link iconSvg}'s, and a set kept with the room that uses it (`world/planetarium/placePictures.ts`). */
+export const drawingSvg = (drawing: string): string =>
+  `<svg class="lgp-icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" ` +
+  `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`;
+
 const svgCache = new Map<IconName, string>();
 
 /**
@@ -448,9 +454,7 @@ const svgCache = new Map<IconName, string>();
 export function iconSvg(name: IconName): string {
   let svg = svgCache.get(name);
   if (svg === undefined) {
-    svg =
-      `<svg class="lgp-icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" ` +
-      `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
+    svg = drawingSvg(DRAWINGS[name]);
     svgCache.set(name, svg);
   }
   return svg;

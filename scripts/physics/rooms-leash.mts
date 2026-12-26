@@ -47,6 +47,7 @@ import { playBoundsAt } from '../../src/world/spaceBounds.ts';
 import { spaceAt } from '../../src/world/spaces.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../../src/world/reptileHouse/layout.ts';
 import { LIBRARY_ARRIVAL } from '../../src/world/library/layout.ts';
+import { PLANETARIUM_ARRIVAL, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z } from '../../src/world/planetarium/layout.ts';
 import { ARCADE_ARRIVAL, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../../src/world/arcade/layout.ts';
 import { ROOMS, hotelDoorBands } from '../../src/world/hotel/layout.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
@@ -76,6 +77,7 @@ const bands: PortalBand[] = [
   ...w.reptileHouse.doorBands(),
   ...w.library.doorBands(),
   ...w.arcade.doorBands(),
+  ...w.planetarium.doorBands(),
   ...w.building.doorBands(),
   ...ROOMS.flatMap((room) => hotelDoorBands(room)),
 ];
@@ -100,6 +102,7 @@ const spaces: Space[] = [
     },
   },
   { name: 'arcade', start: { x: ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, y: ARCADE_FLOOR_Y, z: ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z } },
+  { name: 'planetarium', start: { x: PLANETARIUM_ORIGIN_X + PLANETARIUM_ARRIVAL.x, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + PLANETARIUM_ARRIVAL.z } },
   ...ROOMS.map((room) => ({ name: `hotel ${room.space}`, start: { x: room.originX, y: 0, z: room.originZ } })),
   ...CASTLE_FLOORS.map((floor) => ({ name: `castle ${floor.name}`, start: { x: floor.originX, y: 0, z: floor.originZ } })),
 ].filter((s) => !ONLY || s.name.startsWith(ONLY));

@@ -7,6 +7,7 @@ import type { FlossFlavour } from '../../art/models/shopItems';
 import type { TreeVariant } from '../../art/models/props';
 import type { BookKind } from './bookKinds';
 import { CHAPTER_BOOKS } from './chapterBooks';
+import { LONG_BOOKS } from './longBooks';
 
 export type { BookKind } from './bookKinds';
 
@@ -347,6 +348,8 @@ export interface LibraryBook {
   readonly titlePicture: PagePicture;
   /** Within its kind's {@link BOOK_PAGE_COUNTS} — `check:book-reader` holds every book to it. */
   readonly pages: readonly BookPage[];
+  /** A whole novel, with its words in files of its own and `pages` empty (`longBooks/`). */
+  readonly long?: true;
 }
 
 /**
@@ -1228,7 +1231,7 @@ export function bookCollectionId(bookId: string): string {
   return `book.${bookId}`;
 }
 
-/** The book with this id, or `undefined` for an id nothing in {@link BOOKS} answers to. */
+/** The book with this id, on a shelf or guarded by the dragon, or `undefined`. */
 export function bookById(id: string): LibraryBook | undefined {
-  return BOOKS.find((book) => book.id === id);
+  return BOOKS.find((book) => book.id === id) ?? LONG_BOOKS.find((book) => book.id === id);
 }

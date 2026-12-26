@@ -57,6 +57,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/core/instancePack.test.ts',
     'test/modelFile.test.ts',
     'test/geo/claimSurface.test.ts',
+    'test/stars/stars.test.ts',
+    'test/stars/show.test.ts',
+    'test/stars/places.test.ts',
     'test/input/held-zoom.test.ts',
     'test/parade/personality.test.ts',
     'test/parade/trail.test.ts',
@@ -149,6 +152,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',
+    'test/library/long-book.test.ts',
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',
     'test/library/faces-on-heads.test.ts',

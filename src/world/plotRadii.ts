@@ -6,6 +6,7 @@ import { STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS } from 
 import { FAST_BOUNDING_RADIUS } from './fastCoaster/plot';
 import { FLUME_BOUNDING_RADIUS } from './flume/plot';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
+import { PLANETARIUM_BOUNDING_RADIUS } from './planetarium/dimensions';
 import { REPTILE_BOUNDING_RADIUS } from './reptileHouse/layout';
 import { SPOOKY_HOUSE_BOUNDING_RADIUS } from './spookyHouse/layout';
 
@@ -32,6 +33,7 @@ export const PLOT_RADII = {
   reptileHouse: REPTILE_BOUNDING_RADIUS,
   library: LIBRARY_BOUNDING_RADIUS,
   arcade: ARCADE_BOUNDING_RADIUS,
+  planetarium: PLANETARIUM_BOUNDING_RADIUS,
   railRaceStation: RAIL_RACE_STATION_TOWER_REACH + 1,
   'stall.spookyHouse': SPOOKY_HOUSE_BOUNDING_RADIUS,
   'stall.waterFight': 3.4,
@@ -46,5 +48,12 @@ export const PLOT_RADII = {
 /** Every plot in the park. A manifest entry must be one of these. */
 export type PlotId = keyof typeof PLOT_RADII;
 
-/** All the ground the attractions claim, m². */
-export const CLAIMED_GROUND = Object.values(PLOT_RADII).reduce((sum, r) => sum + Math.PI * r * r, 0);
+/**
+ * All the ground the attractions claim, m² — but for the planetarium's, which
+ * was added to the park already solved (`scripts/add-planetarium.mts`).
+ * Counting it would make the park and the planet bigger, and nothing in that
+ * park would stand where it was put.
+ */
+export const CLAIMED_GROUND = Object.entries(PLOT_RADII)
+  .filter(([id]) => id !== 'planetarium')
+  .reduce((sum, [, r]) => sum + Math.PI * r * r, 0);

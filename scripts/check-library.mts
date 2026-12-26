@@ -189,7 +189,7 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -277,7 +277,10 @@ import { bandCrossed } from '../src/world/tapSpacing.ts';
 import { SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
-import { bookcaseCentre, READABLE_LEAN, READABLE_PROUD } from '../src/world/library/furnish.ts';
+import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
+import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
+import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH, DISPLAY_STAND_BOARD } from '../src/art/models/displayBookPlan.ts';
+import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
 import { Selection } from '../src/world/Selection.ts';
 import { InteractRouter } from '../src/world/InteractRouter.ts';
@@ -419,6 +422,7 @@ const MUTATIONS = [
   '',
   'faces-upside-down',
   'shift-books',
+  'read-stays-bright',
   'card-twice',
   'block-route',
   'block-cushion',
@@ -844,6 +848,12 @@ function drawnBoxes(): DrawnBox[] {
       const centre = turned(piece, chair.centreX, chair.centreZ);
       boxes.push({ what: piece.id, x: centre.x, z: centre.z, facing: piece.facing, halfLength: chair.width / 2, halfDepth: chair.depth / 2, top: chair.seat, overall: chair.height });
     }
+  }
+  for (const solid of library.footprints) {
+    if (!BOOKS.some((book) => solid.what === shelfBookSolid(book.id))) continue;
+    const [a, b, c] = solid.points as [LocalPoint, LocalPoint, LocalPoint];
+    const facing = LIBRARY_BOOKCASES.find((spec) => spec.id === LIBRARY_READABLE_SLOTS[BOOKS.findIndex((book) => solid.what === shelfBookSolid(book.id))]!.bookcase)!.facing;
+    boxes.push({ what: solid.what, x: (a.x + c.x) / 2, z: (a.z + c.z) / 2, facing, halfLength: Math.hypot(b.x - a.x, b.z - a.z) / 2, halfDepth: Math.hypot(c.x - b.x, c.z - b.z) / 2, top: solid.top as number });
   }
   return boxes;
 }
@@ -1302,10 +1312,10 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
   let escaped = 0;
   const deepest = headings.map(() => -Infinity);
   // The baby dragon on its nest (#719, plan Step 13) fills the den's far
-  // corner: a grid spot whose body would stand in one of those two solids is
+  // corner: and its long book stands by it: a grid spot whose body would stand in one of those three solids is
   // set apart by name, never by a rectangle of this clause's own — and only
   // those; a body that cannot stand anywhere else still fails.
-  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID);
+  const creatureSolids = library.footprints.filter((solid) => solid.what === DRAGON_SOLID || solid.what === DRAGON_NEST_SOLID || solid.what === "the dragon's long book");
   const underCreatures: string[] = [];
   for (const body of bodies) {
     if (libraryDenContains(body.x, body.z) && creatureSolids.some((solid) => depthInSolid(solid, body) > -PLAYER_RADIUS)) {
@@ -1333,8 +1343,8 @@ console.log("\nDEN WALLS — bodies in the secret den, marched at its three wall
     }
   }
   say(
-    placed === bodies.length - underCreatures.length && underCreatures.length <= 2 && creatureSolids.length === 2 && escaped === 0,
-    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon and its nest set apart, at most 2: ${underCreatures.join(' ') || 'none'}), ` +
+    placed === bodies.length - underCreatures.length && underCreatures.length <= 3 && creatureSolids.length === 3 && escaped === 0,
+    `${placed} of ${bodies.length} bodies stood in the den (${underCreatures.length} spot(s) under the baby dragon, its nest and its long book set apart, at most 3: ${underCreatures.join(' ') || 'none'}), ` +
       `${marches} marches (${headings.length} headings, 5 cm and the sprint stride): ${escaped} ended outside the den and the room`,
   );
   // Against each wall's drawn inner face: no deeper than the resolver's slack,
@@ -2446,7 +2456,8 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   );
 
   // Each in its slot: inside its case's drawn box, at its place along the
-  // shelf, its base on its board, under the board above, in its cover's paint.
+  // shelf, its base on its board, standing out past the
+  // front no further than its own solid, big, in its cover's paint.
   const boxes = new Map(drawnBoxes().map((box) => [box.what, box]));
   const vertex = new Vector3();
   const at = new Vector3();
@@ -2463,7 +2474,6 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     }
     const size = libraryBookcaseSize(spec.kind);
     const shelfTop = size.shelfTops[slot.shelf] ?? Number.NaN;
-    const boardAbove = shelfTop + (size.shelfClear[slot.shelf] ?? Number.NaN);
     mesh.getWorldPosition(at);
     const lx = at.x - OX;
     const lz = at.z - OZ;
@@ -2484,8 +2494,19 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
       out = Math.max(out, outsideBox(box, vertex.x - OX, vertex.z - OZ));
     }
     if (out > worstOut.by) worstOut = { what: book.id, by: out };
-    const painted = (mesh.material as MeshToonMaterial).color.equals(new Color(PALETTE[book.cover]));
-    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base - shelfTop) <= 0.02 && top < boardAbove && out <= 1e-6 && painted;
+    const colours = mesh.geometry.getAttribute('color') as BufferAttribute;
+    const cover = new Color(PALETTE[book.cover]);
+    const painted = Array.from({ length: colours.count }, (_, i) => new Color().fromBufferAttribute(colours, i)).some((colour) => Math.abs(colour.r - cover.r) + Math.abs(colour.g - cover.g) + Math.abs(colour.b - cover.b) < 1e-4);
+    const solid = library.footprints.find((candidate) => candidate.what === shelfBookSolid(book.id));
+    let bare = -Infinity;
+    if (solid) {
+      for (let i = 0; i < position.count; i += 1) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        const spot = { x: vertex.x - OX, z: vertex.z - OZ };
+        if (outsideBox(box, spot.x, spot.z) > 1e-6) bare = Math.max(bare, -depthInSolid(solid, spot));
+      }
+    }
+    const ok = inside < 0 && Math.abs(along - slot.along) < 0.005 && Math.abs(base + DISPLAY_STAND_BOARD - shelfTop) <= 0.02 && top < size.height && top - base > DISPLAY_BOOK_HEIGHT * 0.95 && bare <= 0.01 && solid !== undefined && painted;
     if (ok) {
       placedOk += 1;
       continue;
@@ -2493,20 +2514,17 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
     say(
       false,
       `${where} should hold '${book.id}': its mesh stands ${inside < 0 ? `${(-inside).toFixed(3)} m inside` : `${inside.toFixed(3)} m OUTSIDE`} ${slot.bookcase}'s drawn box, ` +
-        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its base at ${base.toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the board above: ${boardAbove.toFixed(3)}); ` +
-        `its furthest drawn point ${out <= 1e-6 ? 'inside' : `${out.toFixed(3)} m PAST`} the case's drawn box; painted ${painted ? 'its cover' : 'NOT its cover'}`,
+        `${along.toFixed(3)} m along it (the slot: ${slot.along}); its foot on its stand at ${(base + DISPLAY_STAND_BOARD).toFixed(3)} m (the shelf: ${shelfTop.toFixed(3)}), its top at ${top.toFixed(3)} m (the case's: ${size.height.toFixed(3)}); ` +
+        `${solid ? `what stands past the case is ${bare.toFixed(3)} m past its own solid` : 'it has NO solid of its own'}; painted ${painted ? 'its cover' : 'NOT its cover'}`,
     );
   }
   say(
     placedOk === BOOKS.length,
-    `${placedOk} of ${BOOKS.length} readable books stand in their own slots: inside their case's drawn box, every drawn point of them (drawn implies solid — ` +
-      'the case\'s capsules cover it), at their slot\'s place along the shelf, the base within 0.02 m of the board, under the board above, in their cover\'s paint',
+    `${placedOk} of ${BOOKS.length} readable books stand in their own slots: backed onto their case, what stands out of it inside their own solid, ` +
+      'at their slot\'s place along the shelf, their foot on its stand within 0.02 m of the board\'s height, under the case\'s top, in their cover\'s paint',
   );
-  const nearest = Math.abs(worstOut.by) <= 1e-6 ? 'flush with it' : worstOut.by < 0 ? `${(-worstOut.by).toFixed(4)} m inside it` : `${worstOut.by.toFixed(4)} m PAST it`;
-  note(
-    `the readable books lean ${READABLE_LEAN} rad and stand up to ${READABLE_PROUD} m proud of their rows, as far as their case's front allows; ` +
-      `the nearest any drawn point of one comes to leaving its case's drawn box: ${nearest} ('${worstOut.what}')`,
-  );
+  note(`the readable books are ${DISPLAY_BOOK_WIDTH} m wide and ${DISPLAY_BOOK_HEIGHT} m tall; the furthest any stands past its case's front: ${worstOut.by.toFixed(3)} m ('${worstOut.what}')`);
+  say(COVER_SHEET_STAMP === coverStamp(), `the covers' pictures were painted from the books as they are now (${String(COVER_SHEET_STAMP)}; now ${coverStamp()}) — if not, run pnpm run sculpt:display-book`);
 
   // The Read zones, with a probe standing in the room the way DOORS stood one.
   const probe = {
@@ -2545,6 +2563,30 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   say(!library.playerIsInside && outside === 0, `outside on the doormat: ${outside} Read zones (inside: ${library.playerIsInside})`);
   library.requestEnter();
   settle();
+
+  // A book read to its end goes grey at once, and only that book; forgotten, it is bright again.
+  {
+    const has = (id: string, colour: Color): boolean => {
+      const colours = named.get(id)![0]!.geometry.getAttribute('color') as BufferAttribute;
+      const each = new Color();
+      for (let i = 0; i < colours.count; i += 1) {
+        each.fromBufferAttribute(colours, i);
+        if (Math.abs(each.r - colour.r) + Math.abs(each.g - colour.g) + Math.abs(each.b - colour.b) < 1e-4) return true;
+      }
+      return false;
+    };
+    const isGrey = (book: (typeof BOOKS)[number]): boolean => has(book.id, readBookGrey(PALETTE[book.cover])) && !has(book.id, new Color(PALETTE[book.cover]));
+    const before = BOOKS.filter(isGrey).map((book) => book.id);
+    const one = BOOKS[1]!;
+    if (!mutating('read-stays-bright')) markBookRead(one);
+    library.update(context);
+    const after = BOOKS.filter(isGrey).map((book) => book.id);
+    say(before.length === 0 && after.join() === one.id, `reading '${one.title}' to its end turned grey: ${after.join(', ') || 'nothing'} (grey before: ${before.join(', ') || 'none'})`);
+    delete (gameStore.get().collection as Record<string, CuteThing>)[bookCollectionId(one.id)];
+    library.update(context);
+    const left = BOOKS.filter(isGrey).map((book) => book.id);
+    say(left.length === 0, `CONTROL: its bookmark taken out, it is bright again (still grey: ${left.join(', ') || 'none'})`);
+  }
 
   // Each zone in its slot, read against the expected pairing.
   let zonesOk = 0;
@@ -3657,13 +3699,13 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
   if (!first) throw new Error('RECOMMEND: every book is already read on this store, so there is nothing to recommend and nothing to measure');
   const onceId = recommendFor(gameStore.get())?.id;
   const twiceId = recommendFor(gameStore.get())?.id;
-  const emissiveOf = (id: string): number => library.shelfBooks.find((placed) => placed.book.id === id)?.material.emissiveIntensity ?? Number.NaN;
+  const emissiveOf = (id: string): number => (library.shelfBooks.find((placed) => placed.book.id === id)?.material.emissiveIntensity ?? Number.NaN) - BOOK_REST_GLOW;
   const chipFor = (id: string): string | undefined =>
     library
       .interactZones()
       .find((zone) => zone.id === shelfBookZoneId(id))
       ?.actions?.()[0]?.label;
-  const glowing = (): string[] => library.shelfBooks.filter((placed) => placed.material.emissiveIntensity > 0.2).map((placed) => placed.book.id);
+  const glowing = (): string[] => library.shelfBooks.filter((placed) => placed.material.emissiveIntensity - BOOK_REST_GLOW > 0.2).map((placed) => placed.book.id);
   say(glowing().length === 0 && owl.recommendedBookId === null, `before the press no book glows (${glowing().length} over 0.2) and nothing is recommended`);
   // She presses at the desk's front, standing still, listening — where the glance is measured from.
   child.stand(LIBRARY_DESK_STAND.x, LIBRARY_DESK_STAND.z, LIBRARY_DESK_STAND.facing);
@@ -3678,7 +3720,7 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
     }
   }
   const others = library.shelfBooks.filter((placed) => placed.book.id !== first.id);
-  const dark = others.filter((placed) => placed.material.emissiveIntensity === 0).length;
+  const dark = others.filter((placed) => placed.material.emissiveIntensity === BOOK_REST_GLOW).length;
   say(lit > 0, `within 1 s of the press '${first.id}' glows: emissive ${emissiveOf(first.id).toFixed(3)} after ${lit} frame(s) (over 0.2 wanted; recommended: '${owl.recommendedBookId ?? 'none'}')`);
   say(dark === others.length && others.length === BOOKS.length - 1, `the other ${others.length} read exactly 0 (${dark} do; BOOKS.length − 1 = ${BOOKS.length - 1} wanted)`);
   const otherId = others[0]?.book.id ?? '';
@@ -3775,7 +3817,7 @@ console.log("\nRECOMMEND — 'Say hello!' names the first unread book of the owl
   markBookRead(first);
   child.step();
   child.step();
-  const stillLit = library.shelfBooks.filter((placed) => placed.material.emissiveIntensity !== 0).map((placed) => placed.book.id);
+  const stillLit = library.shelfBooks.filter((placed) => placed.material.emissiveIntensity !== BOOK_REST_GLOW).map((placed) => placed.book.id);
   say(
     isBookRead(gameStore.get(), first.id) && stillLit.length === 0 && owl.recommendedBookId === null && chipFor(first.id) === LIBRARY_CHIPS.read,
     `read to the end (markBookRead) and two frames on, every book reads 0 (${stillLit.length === 0 ? 'none lit' : `still lit: ${stillLit.join(', ')}`}), ` +
@@ -5249,13 +5291,15 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
 
   // 5. A tap on a neighbour's book, standing on a stand: it selects that book, and E opens it.
   camera.camera.updateMatrixWorld(true);
+  const caseOf = (id: string): string | undefined => LIBRARY_READABLE_SLOTS[BOOKS.findIndex((book) => book.id === id)]?.bookcase;
   let tapsOk = 0;
   let taps = 0;
   for (let i = 0; i < shelf.length; i += 1) {
     for (const j of [i - 1, i + 1]) {
       const target = shelf[j];
-      if (!target) continue;
       const here = shelf[i]!;
+      // A neighbour stands in the same case: the next case's first book is out of her reach.
+      if (!target || caseOf(target.id) !== caseOf(here.id)) continue;
       child.stand(here.x, here.z, here.facing);
       // A fresh pick where she stands (a book opened and closed clears the selection, as the reader
       // does), so this measures the tap alone and never the hysteresis — that is 1-4's question.
@@ -5280,7 +5324,7 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
       );
     }
   }
-  say(taps === 10 && tapsOk === taps, `${tapsOk} of ${taps} taps on a neighbour's book selected that book, and E opened it`);
+  say(taps === 8 && tapsOk === taps, `${tapsOk} of ${taps} taps on a neighbour's book selected that book, and E opened it`);
 
   // 6. Midway between two stands, swaying a hand's breadth either side: the selection holds still.
   const north = shelf[2]!;
@@ -7910,22 +7954,35 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     );
   }
 
-  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf go translucent; in the central aisle, nothing does.
+  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf are not drawn at all, only their feet are, and the reading light is lit; in the central aisle, nothing does.
   child.stand(LIBRARY_DEN_DOORWAY_STAND.x, LIBRARY_DEN_DOORWAY_STAND.z, LIBRARY_DEN_DOORWAY_STAND.facing);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(library.westMaterial.opacity < 0.5, `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall fades to ${library.westMaterial.opacity.toFixed(2)} within 60 frames`);
+  const drawn = (object: Object3D): boolean => {
+    for (let at: Object3D | null = object; at && at !== library.roomRoot; at = at.parent) if (!at.visible) return false;
+    return true;
+  };
+  const stumpsDrawn = (): number => {
+    let count = 0;
+    library.roomRoot.traverse((object) => {
+      if (object.name === 'library.stump' && drawn(object)) count += 1;
+    });
+    return count;
+  };
+  const poolAt = (): string => library.lighting.lights.filter((light) => light instanceof PointLight && libraryDenContains(light.position.x, light.position.z)).length.toString();
+  say(!drawn(library.westWall), `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall is not drawn within 60 frames (opacity ${library.westMaterial.opacity.toFixed(2)})`);
+  say(poolAt() === '1', `and ${poolAt()} of the room's ${LIBRARY_LIGHT_BUDGET} pools of light shines in the den`);
   const behindLeaf = { x: open.x, z: open.z - open.halfDepth - PLAYER_RADIUS - 0.3 };
   child.stand(behindLeaf.x, behindLeaf.z, 0);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(leaf.fader.alpha < 0.5, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf hides her and fades to ${leaf.fader.alpha.toFixed(2)}`);
+  say(!drawn(leaf.leaf) && stumpsDrawn() === 3, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf is not drawn (${leaf.fader.alpha.toFixed(2)}), and ${stumpsDrawn()} feet are: the wall's two spans' and the leaf's`);
   child.stand(0.6, 1.2, 180);
   camera.snapTo(player.position);
   for (let i = 0; i < 90; i += 1) child.step();
   const fadedStacks = library.stacks.filter((stack) => stack.alpha < 0.999).map((stack) => stack.id);
   say(
-    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0,
+    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0 && drawn(library.westWall) && drawn(leaf.leaf) && stumpsDrawn() === 0 && poolAt() === '0',
     `CONTROL: in the open central aisle the west wall (${library.westMaterial.opacity.toFixed(2)}) and the leaf (${leaf.fader.alpha.toFixed(2)}) are solid again and no stack fades (${fadedStacks.join(', ') || 'none'})`,
   );
   note(
@@ -8242,8 +8299,9 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
     const approaches: string[] = [];
     const missed: string[] = [];
     let skipped = 0;
-    for (let k = 0; k < 16; k += 1) {
-      const angle = (k / 16) * 2 * Math.PI;
+    const bearings = 32;
+    for (let k = 0; k < bearings; k += 1) {
+      const angle = (k / bearings) * 2 * Math.PI;
       // The farthest clear start on this bearing, from startOut in towards the nest.
       let from: LocalPoint | null = null;
       for (let out = startOut; out >= 1.6 && !from; out -= 0.2) {
@@ -8263,13 +8321,13 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
       for (let i = 0; i < 10; i += 1) child.step();
       const at = child.room();
       const off = Math.hypot(at.x - nest.x, at.z - nest.z);
-      const label = `${Math.round((k * 360) / 16)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
+      const label = `${Math.round((k * 360) / bearings)}° (stopped ${off.toFixed(2)} m from the nest's middle)`;
       approaches.push(label);
       if (!sayHiUp() || !den.metThisVisit) missed.push(`${label}: chip ${sayHiUp() ? 'up' : 'NOT up'}, met ${den.metThisVisit}`);
     }
     say(
       approaches.length >= 5 && missed.length === 0,
-      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
+      `walked up to the dragon on the keys from ${approaches.length} bearings (${skipped} had no clear start in the den — the nest is in its corner, the long book beside it; at least 5 wanted), each until pressed against it, ${approaches.join(", ")}: ` +
         `"Say hi!" up and the dragon met at ${approaches.length - missed.length} of them${missed.length ? ` — NOT at ${missed.join('; ')}` : ''}`,
     );
     child.stand(LIBRARY_DRAGON_STAND.x, LIBRARY_DRAGON_STAND.z, LIBRARY_DRAGON_STAND.facing);
