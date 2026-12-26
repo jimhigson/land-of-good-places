@@ -1,7 +1,7 @@
 /**
  * **Where the sun is on its arc, for a time on the park's clock.** The same
  * thing until noon. Then it comes down sooner, **hangs low for the golden hour**
- * (23° to 15° up from 0.65 to 0.755, 16 s of the 150 s day), sets, and by
+ * (23° to 15° up from 0.65 to 0.755, a tenth of the day), sets, and by
  * {@link CAUGHT_UP} is where the clock says again. The clock never changes speed.
  */
 const PLACES: readonly (readonly [clock: number, arc: number])[] = [
