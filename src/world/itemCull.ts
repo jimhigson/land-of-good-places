@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   Box3,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -9,6 +10,7 @@ import {
   type BufferGeometry,
   type Camera,
   type DirectionalLight,
+  type Color,
   type InstancedMesh,
   type Light,
   type Material,
@@ -16,10 +18,11 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
+import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches, LEVEL_SLACK } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
+import { InstancePack, type InstanceRuns } from './instancePack';
 import { drawsNothing, ShadowJoin } from './shadowJoin';
 import type { World } from './World';
 
@@ -69,9 +72,11 @@ import type { World } from './World';
  * {@link GAP_TRIANGLES} hidden triangles between two is drawn rather than
  * split (a draw costs more than that many triangles). A mesh's runs are drawn
  * with `WEBGL_multi_draw` where the browser has it (iPhone Safari 15+, Chrome),
- * as one call per run where it does not; an instanced mesh's runs, one
- * instanced call each, starting from their own instance by moving the attribute
- * pointers along the buffer already on the card (WebGL 2 has no base instance).
+ * as one call per run where it does not. An instanced mesh's runs in the
+ * picture are packed into one a level of detail ({@link InstancePack}); in a
+ * shadow map they are one instanced call each, starting from their own instance
+ * by moving the attribute pointers along the buffer already on the card (WebGL 2
+ * has no base instance).
  * A square's verdict and a mesh's runs are kept until the camera moves.
  *
  * ## Levels of detail
@@ -94,6 +99,13 @@ import type { World } from './World';
  * of the light's own view for a shadow. (The horizon was tried for the shadows
  * too, on each group with its shadow: it left out nothing the light's view had
  * not, at noon or late in the day.)
+ *
+ * ## Specks
+ *
+ * A thing whose whole bound is a speck on the screen ({@link SPECK_PX}) is
+ * drawn in no pass at all: the picture, the lines round things, the sun's
+ * shadow ({@link ItemCull.isSpeck}). Always by its size to the eye, never by
+ * whether it is in view, so what is behind her still throws its shadow.
  *
  * ## Shadows still fall from what is off the screen
  *
@@ -131,14 +143,25 @@ import type { World } from './World';
  * `?itemCull=0` turns it off, for a before-and-after.
  */
 
-/** A gap of fewer hidden triangles than this between two visible runs is drawn rather than split. */
-export const GAP_TRIANGLES = 500;
-
 /** Milliseconds of filing a frame may spend once the first build is done (lazy chunks, stalls appearing). */
 const FILE_BUDGET_MS = 1;
 
 /** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
 const REFILES_BEFORE_DEMOTION = 3;
+
+/**
+ * A thing with a radius of fewer pixels than this in the reference picture
+ * ({@link REFERENCE_HEIGHT_PX}: Jim's phone) is not drawn: three across. It
+ * comes back once {@link LEVEL_SLACK} bigger, so nothing blinks as she walks.
+ */
+export const SPECK_PX = 1.5;
+
+/**
+ * The same for what shows when smaller: one pixel across. A light seen against
+ * the night, and the parts of a child, who is made of nothing but small parts
+ * and would go all at once.
+ */
+export const SPECK_LEAST_PX = 0.5;
 
 /** Whether the URL asks for item culling (on unless `?itemCull=0`). */
 export function itemCullRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
@@ -370,6 +393,21 @@ class Cells {
 const RECORD = Symbol.for('lgp.itemCull');
 type Recorded = Object3D & { [RECORD]?: Drawn };
 
+/** What {@link ItemCull.isSpeck} last found of a mesh. */
+interface Speck {
+  frame: number;
+  is: boolean;
+  /** Part of a child ({@link SPECK_LEAST_PX}). */
+  readonly child: boolean;
+}
+
+/** Whether a mesh gives light of its own, by day or night. */
+function shines(material: Material): boolean {
+  const m = material as Material & { isMeshBasicMaterial?: boolean; emissive?: Color; emissiveIntensity?: number };
+  if (m.isMeshBasicMaterial === true || m.blending === AdditiveBlending) return true;
+  return m.emissive !== undefined && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0;
+}
+
 /** Something the wrap decides for when three draws it. */
 interface Drawn {
   readonly cls: CullClass;
@@ -466,7 +504,7 @@ abstract class Filed implements Drawn {
     for (let i = 0; i < this.cells.n * 6; i += 3) box.expandByPoint(boundScratch.set(b[i]!, b[i + 1]!, b[i + 2]!));
   }
   /** Gap allowed inside a run, in this record's units. */
-  abstract gap(): number;
+  abstract gap(view: View): number;
   /** Where cell `c` starts at a level, and how much of it there is: the same at every level unless the levels are separate stretches of index. */
   startAt(c: number, _level: number): number {
     return this.cells.start[c]!;
@@ -507,7 +545,7 @@ abstract class Filed implements Drawn {
     if (runs.stamp === view.stamp && runs.content === this.content) return runs;
     const t0 = performance.now();
     const cells = this.cells;
-    const gap = this.gap();
+    const gap = this.gap(view);
     const planes = view.planes;
     let n = 0;
     let end = 0;
@@ -815,14 +853,17 @@ class FiledInstances extends Filed {
   private matrixVersion = -1;
   private filedCount = -1;
   private trianglesEach = 1;
+  /** What is in the picture, for as long as that is more than one run. */
+  pack: InstancePack | null = null;
 
   constructor(mesh: InstancedMesh) {
     super(mesh);
     this.instances = mesh;
   }
 
-  gap(): number {
-    return Math.floor(GAP_TRIANGLES / this.trianglesEach);
+  /** In the picture its runs are packed, so nothing out of sight need be drawn to join two of them. */
+  gap(view: View): number {
+    return view.horizon ? 0 : Math.floor(GAP_TRIANGLES / this.trianglesEach);
   }
 
   override levels(): Levels | undefined {
@@ -910,6 +951,11 @@ class FiledInstances extends Filed {
     return range.start === 0 && range.count === Infinity;
   }
 
+  /** Whether its runs in the picture are packed: not one alone, nor something see-through with levels, which must keep its order. */
+  packs(runs: InstanceRuns, material: Material): boolean {
+    return runs.n > 1 && !(this.levels() && material.transparent);
+  }
+
   drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
     const mesh = this.instances;
     const total = mesh.count;
@@ -936,10 +982,13 @@ class FiledInstances extends Filed {
       }
       // Otherwise three sets up and draws nothing (a count of 0), and each run
       // is drawn from its own first instance by moving the instanced
-      // attributes' pointers along their buffers — then put back.
+      // attributes' pointers along their buffers — then put back. In the
+      // picture all the runs at one level are packed into one first.
       mesh.count = 0;
       cull.drawWhole(camera, scene, geometry, material, object, null);
-      cull.drawInstanceRuns(mesh, geometry, material, runs, levels);
+      const packs = camera === cull.mainCamera && this.packs(runs, material);
+      if (packs) (this.pack ??= new InstancePack()).lay(runs);
+      cull.drawInstanceRuns(mesh, geometry, material, packs ? this.pack!.runs : runs, levels, packs ? this.pack : null);
     } finally {
       mesh.count = total;
       geometry.index = index;
@@ -1355,9 +1404,10 @@ export class ItemCull {
   private readonly fileAllAtOnce: boolean;
 
   /** Draws what casts a shadow together. */
-  readonly shadowJoin = new ShadowJoin();
+  readonly shadowJoin: ShadowJoin;
 
-  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
+  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false, shadowJoin = new ShadowJoin()) {
+    this.shadowJoin = shadowJoin;
     this.enabled = enabled;
     this.roots = roots;
     this.fileAllAtOnce = fileAllAtOnce;
@@ -1598,6 +1648,7 @@ export class ItemCull {
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
+      if (this.isSpeck(object as Mesh)) return;
       record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
     };
     // Outermost: a light that has its shadows drawn beside the scene's asks through the renderer too (`BulbLight`).
@@ -1609,6 +1660,48 @@ export class ItemCull {
       // The same scene may be drawn for the same eye again before it is put back.
       if (this.armed) this.leaveOut([this.mainView]);
     };
+  }
+
+  private readonly specks = new WeakMap<Object3D, Speck>();
+
+  /**
+   * Whether a thing is too small on the screen to draw ({@link SPECK_PX}): its
+   * whole bound, every instance together, once a frame, for every pass. Never
+   * one whose bound three itself does not trust (`frustumCulled` off).
+   */
+  isSpeck(object: Mesh): boolean {
+    let speck = this.specks.get(object);
+    if (speck === undefined) {
+      let child = false;
+      for (let at: Object3D | null = object; at && !child; at = at.parent) child = at.name === 'kid';
+      speck = { frame: -1, is: false, child };
+      this.specks.set(object, speck);
+    }
+    if (speck.frame === this.frame) return speck.is;
+    speck.frame = this.frame;
+    if (!object.frustumCulled) return (speck.is = false);
+    const instances = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh) : null;
+    let bound: Sphere | null;
+    if (instances) bound = instances.boundingSphere;
+    else {
+      if (object.geometry.boundingSphere === null) object.geometry.computeBoundingSphere();
+      bound = object.geometry.boundingSphere;
+    }
+    // Nothing in it, or not measured yet: three's own question, not this one.
+    if (bound === null || !(bound.radius > 0)) return (speck.is = false);
+    const { x, y, z } = bound.center;
+    const e = object.matrixWorld.elements;
+    const w = this.mainView.w;
+    const depth =
+      w[0]! * (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) +
+      w[1]! * (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) +
+      w[2]! * (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) +
+      w[3]!;
+    // Behind the eye it has no size on the screen, but its shadow may: its size as far in front.
+    const pixels = (bound.radius * maxScaleOf(e) * this.mainView.lens * HALF_HEIGHT_PX) / Math.max(1e-6, Math.abs(depth));
+    const slack = speck.is ? LEVEL_SLACK : 1;
+    const small = pixels < SPECK_PX * slack && !speck.child && ![object.material].flat().some(shines);
+    return (speck.is = small || pixels < SPECK_LEAST_PX * slack);
   }
 
   /** Whether a thing's shadow cannot reach the picture. One three never culls is always drawn. */
@@ -1708,14 +1801,14 @@ export class ItemCull {
     (this.original as RenderBufferDirect).call(this.renderer, camera, scene, geometry, material, object, group as never);
   }
 
-  /** Draws an instanced mesh's runs after three has set it up with a count of 0. */
-  drawInstanceRuns(mesh: InstancedMesh, geometry: BufferGeometry, material: Material, runs: Runs, levels: Levels | undefined): void {
+  /** Draws an instanced mesh's runs, or its `pack`'s, after three has set it up with a count of 0. */
+  drawInstanceRuns(mesh: InstancedMesh, geometry: BufferGeometry, material: Material, runs: InstanceRuns, levels: Levels | undefined, pack: InstancePack | null): void {
     const gl = this.gl!;
     const program = this.properties!.get(material).currentProgram;
     if (!program) return;
     const attributes = program.getAttributes();
     // The instanced attributes this program reads, and where.
-    const bound: { location: number; slots: number; size: number; buffer: WebGLBuffer | null; normalized: boolean }[] = [];
+    const bound: { location: number; slots: number; size: number; buffer: WebGLBuffer | null; packed: WebGLBuffer | null; normalized: boolean }[] = [];
     for (const name in attributes) {
       const a = attributes[name]!;
       if (a.location < 0) continue;
@@ -1728,6 +1821,7 @@ export class ItemCull {
         slots: a.locationSize,
         size: attribute.itemSize,
         buffer: gl.getVertexAttrib(a.location, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) as WebGLBuffer | null,
+        packed: pack ? pack.buffer(gl, attribute as InstancedBufferAttribute) : null,
         normalized: attribute.normalized,
       });
     }
@@ -1736,15 +1830,15 @@ export class ItemCull {
     const indexBytes = index ? (index.array as Uint16Array).BYTES_PER_ELEMENT : 0;
     const type = indexBytes === 4 ? gl.UNSIGNED_INT : indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE;
     const corners = index ? index.count : position.count;
-    const point = (first: number): void => {
+    const point = (first: number, packed: boolean): void => {
       for (const b of bound) {
-        gl.bindBuffer(GL_ARRAY_BUFFER, b.buffer);
+        gl.bindBuffer(GL_ARRAY_BUFFER, packed ? b.packed : b.buffer);
         const per = b.size / b.slots;
         for (let i = 0; i < b.slots; i += 1) gl.vertexAttribPointer(b.location + i, per, GL_FLOAT, b.normalized, b.size * 4, (first * b.size + per * i) * 4);
       }
     };
     for (let r = 0; r < runs.n; r += 1) {
-      point(runs.start[r]!);
+      point(runs.start[r]!, pack !== null);
       const level = runs.level[r]!;
       const first = levels ? levels.start[level]! : 0;
       const many = levels ? levels.count[level]! : corners;
@@ -1753,7 +1847,7 @@ export class ItemCull {
       this.info!.update(many, GL_TRIANGLES, runs.count[r]!);
     }
     // three believes they point at the start: put them back.
-    point(0);
+    point(0, false);
   }
 
   // --- the registry --------------------------------------------------------
@@ -1945,6 +2039,10 @@ export class ItemCull {
     this.last.cells -= record.cells.n;
     this.refileQueue.delete(record);
     this.instancedRecords.delete(record as FiledInstances);
+    if (record instanceof FiledInstances) {
+      record.pack?.dispose(this.gl);
+      record.pack = null;
+    }
     const hinge = this.hingeOfRecord.get(record);
     if (hinge) {
       hinge.records.delete(record);
@@ -2008,16 +2106,18 @@ export class ItemCull {
    *
    * `corners`: how many corners of its shape each draw takes, where the shape
    * has levels of detail (`core/detail.ts`) — one number for a whole draw, one
-   * for each run of instances.
+   * for each run of instances. `draws`: how many draws the runs of instances
+   * are, packed ({@link InstancePack}).
    */
   plannedDraw(object: Object3D):
     | { readonly kind: 'whole'; readonly corners?: number }
     | { readonly kind: 'none' }
-    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
+    | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly draws?: number; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
     for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
     if (record === undefined) return this.plannedAsOne(object);
+    if (this.isSpeck(object as Mesh)) return { kind: 'none' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
     if (record instanceof Unfiled) return record.seenIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
@@ -2029,7 +2129,8 @@ export class ItemCull {
     if (record instanceof FiledInstances) {
       const levels = record.levels();
       const each = levels ? { corners: Array.from(runs.level.subarray(0, runs.n), (level) => levels.count[level]!) } : {};
-      return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
+      const draws = record.packs(runs, material) ? new Set(runs.level.subarray(0, runs.n)).size : runs.n;
+      return { kind: 'instances', draws, index: null, start: runs.start, count: runs.count, n: runs.n, ...each };
     }
     return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
   }

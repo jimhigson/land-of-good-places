@@ -328,14 +328,18 @@ export function bendOntoSphere(root: Object3D): void {
  * warped copy, or `geometry` itself if it reaches less than
  * {@link SPHERE_WARP_MIN_REACH} from its own vertical — the same rule as
  * {@link bendOntoSphere}. The builder segments it first.
+ *
+ * `partOfABentThing`: a piece of something already bent, which is bent with it
+ * however little it reaches by itself (the ball pit's underside, under a
+ * wall that leans out past it).
  */
-export function bendGeometryOntoSphere(geometry: BufferGeometry): BufferGeometry {
+export function bendGeometryOntoSphere(geometry: BufferGeometry, partOfABentThing = false): BufferGeometry {
   if (isBentOntoSphere(geometry)) return geometry;
   const position = geometry.getAttribute('position');
   if (!position) return geometry;
   let reach = 0;
   for (let i = 0; i < position.count; i += 1) reach = Math.max(reach, Math.hypot(position.getX(i), position.getZ(i)));
-  if (reach < SPHERE_WARP_MIN_REACH) return geometry;
+  if (reach < SPHERE_WARP_MIN_REACH && !partOfABentThing) return geometry;
   return warpedGeometry(geometry, new Matrix4());
 }
 

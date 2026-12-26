@@ -36,6 +36,7 @@
  * on the sphere).
  */
 
+import { PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_SPACE_RADIUS } from './planetarium/layout';
 import {
   HOTEL_BREAKFAST_Z,
   HOTEL_CORRIDOR_Z,
@@ -134,6 +135,9 @@ export const SPACE_LIBRARY: SpaceId = 'library';
  */
 export const SPACE_ARCADE: SpaceId = 'arcade';
 
+/** The planetarium's room: a flat floor under a dome, at an origin of its own (`planetarium/layout.ts`). */
+export const SPACE_PLANETARIUM: SpaceId = 'planetarium';
+
 /**
  * Every reptile-house space's origin, written once — read by {@link spaceAt}
  * here and by `spaceOrigins.ts` for saves, for the same reason
@@ -180,6 +184,7 @@ const GARDEN_CERTAIN_SQ = (() => {
   let nearest = Math.min(
     Math.hypot(LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z) - LIBRARY_SPACE_RADIUS,
     Math.hypot(ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z) - ARCADE_SPACE_RADIUS,
+    Math.hypot(PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z) - PLANETARIUM_SPACE_RADIUS,
   );
   for (const floor of CASTLE_FLOORS) nearest = Math.min(nearest, Math.hypot(floor.originX, floor.originZ) - CASTLE_FLOOR_RADIUS);
   for (const [, roomZ] of HOTEL_ROOM_Z) nearest = Math.min(nearest, Math.hypot(HOTEL_ORIGIN_X, roomZ) - HOTEL_ROOM_RADIUS);
@@ -224,6 +229,11 @@ export function spaceAt(x: number, z: number): SpaceId {
     const ax = x - ARCADE_ORIGIN_X;
     const az = z - ARCADE_ORIGIN_Z;
     if (ax * ax + az * az <= ARCADE_SPACE_RADIUS * ARCADE_SPACE_RADIUS) return SPACE_ARCADE;
+  }
+  {
+    const px = x - PLANETARIUM_ORIGIN_X;
+    const pz = z - PLANETARIUM_ORIGIN_Z;
+    if (px * px + pz * pz <= PLANETARIUM_SPACE_RADIUS * PLANETARIUM_SPACE_RADIUS) return SPACE_PLANETARIUM;
   }
   return SPACE_GARDEN;
 }

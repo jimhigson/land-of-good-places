@@ -59,6 +59,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'railRaceStation.glb': 170,
   'railwayTrackPieces.glb': 40,
   'reptileCases.glb': 180,
+  // A round building in many smooth sides, and eleven letters.
+  'planetarium.glb': 220,
   'reptileCreatures.glb': 140,
   // One 19 m building with a continuous swept body, which cannot be instanced
   // (`docs/design/REPTILE-HOUSE.md`, "ASSET GROUPS").

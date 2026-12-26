@@ -29,6 +29,7 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
@@ -49,6 +50,7 @@ import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
 import { Arcade } from './arcade/Arcade';
 import { arcadeHabitat, askForWildKeebKerb } from './arcade/wildKeebKerb';
+import { Planetarium } from './planetarium/Planetarium';
 import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
@@ -72,6 +74,7 @@ import {
   SPACE_GARDEN,
   SPACE_LIBRARY,
   SPACE_ARCADE,
+  SPACE_PLANETARIUM,
   SPACE_REPTILE_FORECOURT,
   SPACE_REPTILE_HOUSE,
   spaceAt,
@@ -200,6 +203,8 @@ export class World implements GameSystem {
   readonly library: Library;
   /** The video game arcade (#791): a giant walk-in arcade cabinet whose door leads to a room of cabinets. */
   readonly arcade: Arcade;
+  /** The planetarium: a dome whose door leads to a show of the real constellations. */
+  readonly planetarium: Planetarium;
   /**
    * **The Keeb-Kerb wandering the arcade's room** (#799): the roof
    * garden's `WildPets`, in the arcade's habitat (`arcade/wildKeebKerb.ts`).
@@ -387,6 +392,12 @@ export class World implements GameSystem {
       camera,
     }));
     tapZones.push(...this.arcade.interactZones());
+    this.planetarium = this.physics.ownedBy('planetarium', () => new Planetarium(this.physics, interiorControls, {
+      plot: placedEntry('planetarium'),
+      anchorPlots: this.anchorPlots,
+      camera,
+    }));
+    tapZones.push(...this.planetarium.interactZones());
     // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
@@ -769,6 +780,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.bulbs, this.treeLights.bulbs]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -855,6 +867,7 @@ export class World implements GameSystem {
     // the room, so they come and go with it here too.
     this.drawnSpaces.register('library', this.library.roomRoot, this.library.kidsRoot);
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
+    this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
     // batches (`batchParkStatics`), which takes each one out of the group it
@@ -1038,7 +1051,8 @@ export class World implements GameSystem {
       this.hotel.playerIsInside ||
       this.reptileHouse.playerIsInside ||
       this.library.playerIsInside ||
-      this.arcade.playerIsInside
+      this.arcade.playerIsInside ||
+      this.planetarium.playerIsInside
     );
   }
 
@@ -1140,6 +1154,7 @@ export class World implements GameSystem {
     this.reptileHouse.update(context);
     this.library.update(context);
     this.arcade.update(context);
+    this.planetarium.update(context);
     // The Keeb-Kerb's body is a lazy file: asked for once the arcade's
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
@@ -1184,7 +1199,7 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
-      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor);
+      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall?.falling ?? 0);
       const { sunDirectionVector: sun, keyLight } = this.dayNight;
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, keyLight.color, context.playerPosition);
       this.weatherShow.updateAir(
@@ -1298,7 +1313,7 @@ export class World implements GameSystem {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
       // Each building's own doormat, through its one owner (`wayOut`), rather
       // than the plot's numbers read again by hand here.
-      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade]) {
+      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade, this.planetarium]) {
         const out = building.wayOut();
         if (out) points.push({ x: out.x, z: out.z });
       }
@@ -1311,6 +1326,7 @@ export class World implements GameSystem {
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse.openArea(space);
     if (space === SPACE_LIBRARY) return this.library.openArea();
     if (space === SPACE_ARCADE) return this.arcade.openArea();
+    if (space === SPACE_PLANETARIUM) return this.planetarium.openArea();
     return [];
   }
 
@@ -1330,6 +1346,7 @@ export class World implements GameSystem {
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
     if (space === SPACE_LIBRARY) return this.library;
     if (space === SPACE_ARCADE) return this.arcade;
+    if (space === SPACE_PLANETARIUM) return this.planetarium;
     return null;
   }
 
@@ -1357,7 +1374,9 @@ export class World implements GameSystem {
               ? this.library
               : stem === 'arcade'
                 ? this.arcade
-                : null;
+                : stem === 'planetarium'
+                  ? this.planetarium
+                  : null;
     return building?.wayOut() ?? null;
   }
 
@@ -1375,6 +1394,7 @@ export class World implements GameSystem {
       { anchor: 'library', building: this.library },
       { anchor: 'reptileHouse', building: this.reptileHouse },
       { anchor: 'arcade', building: this.arcade },
+      { anchor: 'planetarium', building: this.planetarium },
     ];
   }
 
@@ -1497,6 +1517,7 @@ export class World implements GameSystem {
       this.reptileHouse.releasePlayer();
       this.library.releasePlayer();
       this.arcade.releasePlayer();
+      this.planetarium.releasePlayer();
     });
   }
 
@@ -1513,6 +1534,7 @@ export class World implements GameSystem {
       ...this.reptileHouse.interactZones(),
       ...this.library.interactZones(),
       ...this.arcade.interactZones(),
+      ...this.planetarium.interactZones(),
       ...(this.arcade.playerIsInside ? this.arcadeWildlife.interactZones() : []),
       ...this.stalls.interactZones(),
       ...this.railRace.interactZones(),
@@ -1551,6 +1573,7 @@ export class World implements GameSystem {
     this.keychainShop.mountUi(uiRoot);
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
+    this.planetarium.mountUi(uiRoot);
   }
 
   /**
@@ -1572,6 +1595,7 @@ export class World implements GameSystem {
     this.reptileHouse.attachPlayer(player);
     this.library.attachPlayer(player);
     this.arcade.attachPlayer(player);
+    this.planetarium.attachPlayer(player);
     // So she can walk into the Spooky House's door — see `MiniGameStalls.checkDoors`.
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
@@ -1648,6 +1672,7 @@ export class World implements GameSystem {
     this.reptileHouse.dispose();
     this.library.dispose();
     this.arcade.dispose();
+    this.planetarium.dispose();
     this.arcadeWildlife.dispose();
     this.fountainAxolotl.dispose();
     this.fountain.dispose();

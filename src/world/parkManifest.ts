@@ -1,4 +1,5 @@
 import type { AnchorFootprint } from './anchors';
+import { PLANETARIUM_FOOTPRINT_RADIUS, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z } from './planetarium/dimensions';
 import { CASTLE_DOORMAT_LOCAL } from './building/frontDoor';
 import { TOWER_DOORMAT_REACH, TOWER_DRAWN_DOOR_ALONG } from './hotel/towerDimensions';
 import {
@@ -447,6 +448,20 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     door: { reach: ARCADE_FRAME_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: ARCADE_DOOR_LEAVES_Z },
     // ALL assets face the camera (Jim, 7 Aug): the coin-door, the canopy and
     // the doormat all derive from this one flag, as the hotel's door does.
+    cameraFacing: true,
+  },
+  // The planetarium (Jim, 26 Dec 2026): a dome whose porch is the way into a
+  // room that is its own space (`world/planetarium/`). The paving runs in
+  // through the porch to the inner doors, as the arcade's does.
+  {
+    id: 'planetarium',
+    footprint: { kind: 'circle', radius: PLANETARIUM_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII.planetarium,
+    band: { min: 24, max: 90 },
+    // Placed after every other plot: each draws from its own stream, so the
+    // others stand where a park without a planetarium would have them.
+    solveOrder: 99,
+    door: { reach: PLANETARIUM_PORCH_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: PLANETARIUM_LEAVES_Z },
     cameraFacing: true,
   },
   // The fast rollercoaster and the log flume (Jim, 25 Dec 2026, #1073). Each
