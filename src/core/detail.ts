@@ -267,8 +267,25 @@ export function ballLevels(radius: number, below = BALL_LEAST_BELOW_PX): BufferG
   return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below }]);
 }
 
+/**
+ * A ball lying among others, seen from above and never turned: a ball at every
+ * size she sees one at, and past that only the part of it that shows. Under 10
+ * pixels across the radius its underside is behind its neighbours, so it is not
+ * drawn (30 triangles); under 3 it is a speck of its own colour (6). From a
+ * ride across the park a pit's ball is 2 pixels across, and there are a
+ * thousand of them.
+ */
+export function heapedBallLevels(radius: number): BufferGeometry {
+  const top = (sides: number, rings: number): SphereGeometry => new SphereGeometry(radius, sides, rings, 0, Math.PI * 2, 0, (Math.PI * 100) / 180);
+  return withLevels(sphere(radius, BALL_MOST), [
+    { shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX },
+    { shape: top(10, 2), below: 10 },
+    { shape: top(6, 1), below: 3 },
+  ]);
+}
+
 /** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
-const FAR_TOLERANCES = [0.01, 0.035] as const;
+const FAR_TOLERANCES = [0.01, 0.035, 0.12] as const;
 
 /**
  * A modelled thing — a pet's head, a ride's car — with cheaper drawings of
