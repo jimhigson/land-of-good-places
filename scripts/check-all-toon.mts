@@ -114,6 +114,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'core/rainbowBand.ts': 1,
     'minigames/ferrisWheel/friends.ts': 1,
     'ui/DexShelfView.ts': 2,
+    'world/shadowJoin.ts': 1,
     'world/slide/cameras.ts': 1,
     'world/sunShadowCache.ts': 4,
   },
