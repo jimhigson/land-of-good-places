@@ -10,13 +10,14 @@ import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
 import { smoothstep } from '../../core/mathUtils';
-import { SprayBows, type Spray } from './sprayBow';
+import { SMALL_BOWS_ALL_DAY, SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
 import { sunOnWet, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
 export { Weather } from './weather';
 export { SKY_BOW } from './skyBow';
+export { SMALL_BOWS_ALL_DAY };
 
 /**
  * **What the weather puts in the park**: the rain, an umbrella over everybody

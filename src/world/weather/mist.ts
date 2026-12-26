@@ -258,6 +258,9 @@ const MIST_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** As strong as the sun gets at noon on a sunny day (`DayNight`). */
+const NOON_LIGHT = 2.05;
+
 const _size = /* @__PURE__ */ new Vector2();
 const _white = /* @__PURE__ */ new Color(1, 1, 1);
 
@@ -357,7 +360,8 @@ export class Mist {
   update(dt: number, elapsed: number, mist: number, beams: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color): void {
     const u = this.uniforms;
     u['uMist']!.value = mist;
-    u['uBeams']!.value = beams;
+    // Fainter in a light that is strong already: they are more of the same.
+    u['uBeams']!.value = beams * Math.min(1, (NOON_LIGHT / light.intensity) ** 1.5);
     if (!this.about) return;
     this.shared.uTime.value = elapsed;
     this.shared.uSun.value.copy(sun);

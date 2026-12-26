@@ -17,7 +17,7 @@ import { isOutdoors } from '../up';
  * paving, on water, on a roof or on anything else built is left out until its
  * next turn. It writes no depth, so it never has an ink line round it.
  */
-const WISPS = 110;
+const WISPS = 130;
 /** Round puffs in each. */
 const PUFFS = 6;
 /** How far round the middle of the view, metres. */
@@ -97,7 +97,7 @@ export class Steam {
   private readonly owns: InstancedBufferAttribute;
   private readonly rng = new Rng(0x57ea);
   private readonly physics: Physics;
-  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.34 }, uColour: { value: new Color() } };
+  private readonly uniforms = { uTime: { value: 0 }, uAmount: { value: 0 }, uStrength: { value: 0.5 }, uColour: { value: new Color() } };
 
   constructor(physics: Physics) {
     this.physics = physics;
