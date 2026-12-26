@@ -15,14 +15,17 @@ import {
 } from 'three';
 import {
   LOD_FULL,
+  LOD_FAR,
+  LOD_FAR_TOLERANCE_M,
   LOD_LOW,
   LOD_LOW_TOLERANCE_M,
   getLodMode,
   lowDetailGeometry,
-  nextLodLevel,
+  nextLodLevelWithFar,
   projectedShare,
+  triangleCount,
 } from '../../core/instancedLod';
-import { levelShape, NOT_IN_SHADOW_MAP } from '../../core/detail';
+import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { HorizonEye } from '../../world/horizon';
 
 /**
@@ -117,6 +120,12 @@ interface CrowdPart {
    * to have one, and then `variants[v]` draws every child at both levels.
    */
   readonly low: readonly (InstancedMesh | null)[];
+  /**
+   * The farthest level of each variant (`LOD_FAR`), same order: a child a few
+   * pixels tall. `null` where it would save nothing over `low`, which then
+   * draws her. It never casts.
+   */
+  readonly far: readonly (InstancedMesh | null)[];
   /** Whether this part throws a shadow (`CrowdOptions.castShadowFor`). */
   readonly casts: boolean;
 }
@@ -251,7 +260,7 @@ export class InstancedCrowd {
   /** Scratch for {@link cullTo}: whether each member is kept for this draw. */
   private readonly keep: Uint8Array;
   /**
-   * Each member's level of detail (`LOD_FULL` / `LOD_LOW`), as the last
+   * Each member's level of detail (`LOD_FULL` / `LOD_LOW` / `LOD_FAR`), as the last
    * {@link cullTo} with a view left it — kept between draws because the choice
    * has hysteresis. Full until a camera says otherwise.
    */
@@ -324,7 +333,11 @@ export class InstancedCrowd {
       const low = materials.map((material) =>
         lowGeometry === source.geometry ? null : build(material, lowGeometry, ':low'),
       );
-      parts.push({ source, variants, low, casts });
+      const farGeometry = scale > 0 ? lowDetailGeometry(own, LOD_FAR_TOLERANCE_M / scale, textured) : own;
+      const far = materials.map((material) =>
+        farGeometry === own || triangleCount(farGeometry) >= triangleCount(lowGeometry) ? null : build(material, farGeometry, ':far'),
+      );
+      parts.push({ source, variants, low, far, casts });
     }
 
     this.parts = parts;
@@ -518,10 +531,9 @@ export class InstancedCrowd {
       if (view) {
         const c = cullSphere.center;
         // Off screen she is drawn only into shadows: no pixels at all.
-        this.level[m] = nextLodLevel(
-          this.level[m]!,
-          inside === -1 ? 0 : projectedShare(view.viewProjection, view.lensScale, c.x, c.y, c.z, cullSphere.radius),
-        );
+        const share = inside === -1 ? 0 : projectedShare(view.viewProjection, view.lensScale, c.x, c.y, c.z, cullSphere.radius);
+        const pxPerMetre = (share * REFERENCE_HEIGHT_PX) / (2 * cullSphere.radius);
+        this.level[m] = nextLodLevelWithFar(this.level[m]!, share, pxPerMetre, LEVEL_SLACK);
       }
       // Wholly in or wholly out is decided by the child's own sphere; one
       // straddling the frustum asks her parts, so a child whose union sphere
@@ -581,27 +593,51 @@ export class InstancedCrowd {
     const lowMesh = part.low[v] ?? null;
     const full = this.draws.get(fullMesh);
     const low = lowMesh ? (this.draws.get(lowMesh) ?? null) : null;
+    const farMesh = part.far[v] ?? null;
+    const far = farMesh ? (this.draws.get(farMesh) ?? null) : null;
+    const farUsed = far && low && this.farIsWorthADraw(p, v, triangleCount(low.mesh.geometry) - triangleCount(far.mesh.geometry), keep) ? far : null;
     if (!full) return;
+    if (farMesh) farMesh.castShadow = false;
     const castFrom = !part.casts ? null : low && getLodMode() !== 'off' ? low : full;
     fullMesh.castShadow = castFrom === full;
     if (lowMesh) lowMesh.castShadow = castFrom === low;
 
     this.beginPack(full);
     if (low) this.beginPack(low);
+    if (far) this.beginPack(far);
     const partTotal = this.parts.length;
     const memberTotal = this.members.length;
     let shadowOnly = 0;
     for (let m = 0; m < memberTotal; m += 1) {
       if (this.committedChoice[m * partTotal + p] !== v) continue;
-      const into = !keep || keep[m] ? (low && this.level[m] === LOD_LOW ? low : full) : null;
+      const into = !keep || keep[m] ? this.drawAt(this.level[m]!, full, low, farUsed) : null;
       if (into) this.packMember(into, m, p);
       if (castFrom && into !== castFrom) this.shadowOnly[shadowOnly++] = m;
     }
     full.main = full.written;
     if (low) low.main = low.written;
+    if (far) far.main = far.written;
     for (let i = 0; i < shadowOnly; i += 1) this.packMember(castFrom!, this.shadowOnly[i]!, p);
     this.endPack(full);
     if (low) this.endPack(low);
+    if (far) this.endPack(far);
+  }
+
+  /** Whether the far shape of a part saves more than the draw of its own it costs, for the children now that far off; else the low one draws them. */
+  private farIsWorthADraw(p: number, v: number, saved: number, keep: Uint8Array | null): boolean {
+    let far = 0, low = 0;
+    for (let m = 0; m < this.members.length; m += 1) {
+      if ((keep && !keep[m]) || this.committedChoice[m * this.parts.length + p] !== v) continue;
+      if (this.level[m] === LOD_FAR) far += 1;
+      else if (this.level[m] === LOD_LOW) low += 1;
+    }
+    return far > 0 && (low === 0 || far * saved > GAP_TRIANGLES);
+  }
+
+  /** Which of a part's meshes draws a child at `level`: its own, or the nearest finer one the part has. */
+  private drawAt(level: number, full: MeshDraw, low: MeshDraw | null, far: MeshDraw | null): MeshDraw {
+    if (level === LOD_FAR && far) return far;
+    return level >= LOD_LOW && low ? low : full;
   }
 
   private beginPack(draw: MeshDraw): void {
@@ -668,6 +704,7 @@ export class InstancedCrowd {
     for (const part of this.parts) {
       for (const variant of part.variants) variant.dispose();
       for (const variant of part.low) variant?.dispose();
+      for (const variant of part.far) variant?.dispose();
     }
   }
 }

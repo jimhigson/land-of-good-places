@@ -15,6 +15,7 @@ import {
   type Material,
 } from 'three';
 import { isLeftLive } from './staticFreeze';
+import { carryLevels, NOT_IN_SHADOW_MAP } from '../core/detail';
 import { laidOf, noInkOf } from '../core/inkLook';
 
 /**
@@ -199,6 +200,12 @@ export interface BatchAreaOptions {
    * them ({@link isStaticBatch}, {@link boxWithoutBatches}).
    */
   readonly measuredWhole: ReadonlySet<Object3D>;
+  /**
+   * Draw a batch cheaper from far off, where its meshes would have been
+   * (`core/detail.ts`). For a batch that is always drawn whole: one filed by
+   * the triangle (`itemCull.ts`) is not.
+   */
+  readonly keepLevels?: boolean;
   /**
    * Merge meshes whose materials differ **only in colour**: each mesh's colour
    * goes into a per-vertex `color` attribute, and the batch draws with a copy
@@ -686,6 +693,7 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
           values ?? material.uuid,
           mesh.castShadow ? 1 : 0,
           mesh.receiveShadow ? 1 : 0,
+          mesh.userData[NOT_IN_SHADOW_MAP] === true ? 1 : 0,
           mesh.renderOrder,
           layoutOf(mesh.geometry),
         ].join('|');
@@ -738,6 +746,9 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     const folding = (bucket[0] as Candidate).fold && sources.some((source) => !(source.material as Coloured).color.equals(firstMaterial.color));
     const colours = folding ? sources.map((source) => { const c = (source.material as Coloured).color; return [c.r, c.g, c.b] as const; }) : null;
     const { geometry, triangles } = mergeInto(sources, frameInverse, attributeNames, colours);
+    if (options.keepLevels === true) {
+      carryLevels(geometry, sources.map((source) => ({ geometry: source.geometry, turned: scratchMatrix.multiplyMatrices(frameInverse, source.matrixWorld).determinant() < 0 })));
+    }
     let batchMaterial: Material = firstMaterial;
     if (folding) {
       const white = firstMaterial.clone() as Coloured;
@@ -751,6 +762,7 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     batch.position.copy(centre);
     batch.castShadow = first.castShadow;
     batch.receiveShadow = first.receiveShadow;
+    if (first.userData[NOT_IN_SHADOW_MAP] === true) batch.userData[NOT_IN_SHADOW_MAP] = true;
     batch.renderOrder = first.renderOrder;
     batch.updateMatrix();
     batch.matrixAutoUpdate = false;

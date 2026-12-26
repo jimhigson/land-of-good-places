@@ -85,11 +85,12 @@ export interface InstanceItem {
 /**
  * A leafy ball with a level of detail for each icosahedron subdivision in
  * `details`, finest first: 180, 80 and 20 triangles for 2, 1 and 0. A
- * subdivision is as round as about `5 × (detail + 1)` sides.
+ * subdivision is as round as about `5 × (detail + 1)` sides, and is drawn from
+ * where that is out by `error` pixels: more for a lumpy thing than a smooth one.
  */
-export function icosahedronLevels(make: (detail: number) => BufferGeometry, details: readonly number[]): BufferGeometry {
+export function icosahedronLevels(make: (detail: number) => BufferGeometry, details: readonly number[], error = 1): BufferGeometry {
   const [full, ...cheaper] = details;
-  return withLevels(make(full!), cheaper.map((detail) => ({ shape: make(detail), below: roundFrom(5 * (detail + 1)) })));
+  return withLevels(make(full!), cheaper.map((detail) => ({ shape: make(detail), below: roundFrom(5 * (detail + 1), error) })));
 }
 
 export const FOLIAGE_GEOMETRY = {
