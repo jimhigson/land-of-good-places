@@ -3624,10 +3624,9 @@ export class Game {
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
     // which are drawn — after every system, against the camera about to draw.
-    this.world.labels.resolve(
-      { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height },
-      tick.dt,
-    );
+    const view = { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height };
+    this.player.keepNameInView(view);
+    this.world.labels.resolve(view, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
     // only for the drawing (`world/library/owlLensFade.ts`).
     (this.cameraOverride ?? this.camera.camera).getWorldPosition(this.drawnEye);

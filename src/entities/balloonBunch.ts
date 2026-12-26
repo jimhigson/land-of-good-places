@@ -44,8 +44,9 @@ const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
 const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
-/** Hand and knot this much of its length apart, it is a straight line. */
-const TAUT = 0.99;
+/** Hand and knot more than this much of its length apart, it is a single shallow bow. */
+const BOWED = 0.9;
+const BOW = Array.from({ length: LINKS + 1 }, (_, i) => (i === LINKS ? 0 : Math.sin((i / LINKS) * Math.PI)));
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
 /** The most a pulled string is eased round her head at a time, metres: four times a step. */
@@ -371,16 +372,30 @@ export class TetheredBalloon {
       for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
       for (let i = 3; i < last; i += 3) clearOf(line, i, head, headRadius);
     }
-    // And exact. Taut, it is the straight line; else from the knot down, then
-    // from the hand up, until its end is at the knot.
+    // And exact. Nearly taut, the little that is spare is one shallow bow, to the
+    // side the string has swung to; else from the knot down, then from the hand
+    // up, until its end is at the knot.
     const dx = at[3]! - handX;
     const dy = at[4]! - handY;
     const dz = at[5]! - handZ;
-    if (dx * dx + dy * dy + dz * dz > (size.string * TAUT) ** 2) {
+    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (far > size.string * BOWED) {
+      const mid = (LINKS / 2) * 3;
+      let bx = line[mid]! - handX - dx / 2;
+      let by = line[mid + 1]! - handY - dy / 2;
+      let bz = line[mid + 2]! - handZ - dz / 2;
+      const along = (bx * dx + by * dy + bz * dz) / (far * far);
+      bx -= dx * along;
+      by -= dy * along;
+      bz -= dz * along;
+      const aside = Math.sqrt(bx * bx + by * by + bz * bz);
+      // Half a sine wave over the gap, as deep as uses up the length.
+      const deep = aside > 1e-6 ? ((2 * far) / Math.PI) * Math.sqrt(Math.max(0, size.string / far - 1)) / aside : 0;
       for (let i = 1; i <= LINKS; i += 1) {
-        line[i * 3] = handX + (dx * i) / LINKS;
-        line[i * 3 + 1] = handY + (dy * i) / LINKS;
-        line[i * 3 + 2] = handZ + (dz * i) / LINKS;
+        const bow = BOW[i]! * deep;
+        line[i * 3] = handX + (dx * i) / LINKS + bx * bow;
+        line[i * 3 + 1] = handY + (dy * i) / LINKS + by * bow;
+        line[i * 3 + 2] = handZ + (dz * i) / LINKS + bz * bow;
       }
     } else {
       for (let pass = 0; pass < 12; pass += 1) {

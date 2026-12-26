@@ -40,6 +40,8 @@ import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRin
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
+import type { LabelView, ScreenRect } from '../ui/LabelManager';
+import { minTextPx, safeTopPx } from '../core/uiScale';
 import { CharacterBody } from '../physics/CharacterBody';
 import { gameStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
@@ -66,6 +68,13 @@ import type { WornJetpack } from './WornJetpack';
  * thing everywhere it is asked.
  */
 const DUST_SPEED = PLAYER_MAX_SPEED * 1.12;
+
+/** Clear air over her name at the top of the screen, in lines of text. */
+const NAME_MARGIN = 0.4;
+const nameRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+const nameAt = new Vector3();
+const nameUpward = new Vector3();
+const nameAbove = new Vector3();
 
 /**
  * How much of the stride cycle one puff of dust covers.
@@ -1903,6 +1912,27 @@ export class Player implements GameSystem {
   setName(name: string): void {
     gameStore.setPlayerName(name);
     this.label.setName(gameStore.get().player.name);
+  }
+
+  /**
+   * Her name whole on the screen `view` is about to draw, notch and all: lifted
+   * over her balloons, it comes back down from the top edge as far as it must,
+   * and no lower than it is without them.
+   */
+  keepNameInView(view: LabelView): void {
+    if (this.nameUp < 0.01) return;
+    const { sprite } = this.label;
+    sprite.updateWorldMatrix(true, false);
+    if (!this.label.measure(view, nameRect)) return;
+    const over = safeTopPx() + NAME_MARGIN * minTextPx() - nameRect.top;
+    if (over <= 0) return;
+    // A metre up her own body, in dots of the screen.
+    nameAt.setFromMatrixPosition(sprite.matrixWorld);
+    const upright = nameUpward.setFromMatrixColumn(this.group.matrixWorld, 1).normalize();
+    const above = nameAbove.copy(nameAt).add(upright).project(view.camera).y;
+    const here = nameAt.project(view.camera).y;
+    const dots = ((above - here) * view.height) / 2;
+    if (dots > 1) sprite.position.y -= Math.min(this.nameUp, over / dots);
   }
 
   dispose(): void {
