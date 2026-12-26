@@ -1,7 +1,7 @@
+import { modelPart } from '../../core/modelFile';
 import { Box3, Group, Mesh, Quaternion, Vector3, type Object3D } from 'three';
-import type * as WheelchairGlbModule from '../assets/wheelchairGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
-import { chunkPart } from '../../world/lazyChunks';
+import wheelchairUrl from '../assets/wheelchair.glb?later&url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { lerp } from '../../core/mathUtils';
@@ -36,7 +36,7 @@ import { lerp } from '../../core/mathUtils';
  *
  * ## The chair's bytes are a chunk of their own
  *
- * Its `.glb` is about 186 KB of base64, and in `kid.ts`'s import graph it put
+ * Its `.glb` is about 186 KB as it was packed then, and in `kid.ts`'s import graph it put
  * the boot set over `check:boot-chunk`'s budget. So, like the Sky Cruiser's car
  * (`world/coaster/cruiserCarModel.ts`), it is {@link WHEELCHAIR_GLB}: fetched
  * with the game by `main.ts`'s `loadGame()`, because a park's crowd has chairs
@@ -46,11 +46,7 @@ import { lerp } from '../../core/mathUtils';
  * park synchronously, so every headless builder provides it
  * (`scripts/lib/eagerInteriors.mts`).
  */
-export const WHEELCHAIR_GLB = chunkPart<typeof WheelchairGlbModule>(
-  'the wheelchair',
-  'src/art/assets/wheelchairGlb.ts',
-  () => import('../assets/wheelchairGlb'),
-);
+export const WHEELCHAIR_GLB = modelPart('the wheelchair', wheelchairUrl);
 
 let readParts: Map<string, GlbPart> | null = null;
 
@@ -64,7 +60,7 @@ function chairParts(): Map<string, GlbPart> {
         "character creator's preview before it builds her in one, and a Node check through scripts/lib/eagerInteriors.mts.",
     );
   }
-  const parts = readGlbParts(base64ToArrayBuffer(glb.WHEELCHAIR_GLB_BASE64));
+  const parts = readGlbParts(glb.bytes());
   for (const part of parts.values()) markShared(part.geometry);
   assertEveryNodeIsPainted(parts);
   readParts = parts;

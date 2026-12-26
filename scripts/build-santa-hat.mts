@@ -8,7 +8,7 @@
  *
  * The pattern is `build-cruiser-car.mts`: write the constants from the game's
  * own palette, run the pinned Sculta, measure the `.glb` it wrote, and only
- * then pack it into `src/art/assets/santaHatGlb.ts`.
+ * then hold `src/art/assets/santaHat.glb` to its budget.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,8 +16,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Box3, BufferAttribute } from 'three';
 import { ART } from '../src/art/style/artPalette.ts';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { readGlbParts } from '../src/art/style/glb.ts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this project uses. */
 const SCULTA = 'sculta-3d@0.4.7';
@@ -26,7 +26,6 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const constantsPath = resolve(repo, 'art/sculta/santa_hat_constants.sculta');
 const scriptPath = resolve(repo, 'art/sculta/santa_hat.sculta');
 const glbPath = resolve(repo, 'src/art/assets/santaHat.glb');
-const modulePath = resolve(repo, 'src/art/assets/santaHatGlb.ts');
 
 const renderAt = process.argv.indexOf('--render');
 const renderPath = renderAt >= 0 ? process.argv[renderAt + 1] : undefined;
@@ -59,7 +58,7 @@ if (sculta.status !== 0) {
 
 // --- measure what was built, in the hat's own frame (a head one unit wide) ---
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 if ([...parts.keys()].sort().join() !== 'felt,fur') failures.push(`the .glb holds [${[...parts.keys()].join(', ')}], the game asks for felt and fur`);
 let triangles = 0;
@@ -79,17 +78,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-packGlbAsset({
-  glbPath,
-  modulePath,
-  constantName: 'SANTA_HAT_GLB_Z85',
-  label: 'build-santa-hat',
-  budgetBytes: 40 * 1024,
-  encoding: 'z85',
-  docLines: [
-    'The Santa hat, as authored geometry: felt and fur.',
-    '',
-    '**Generated — do not edit.** `scripts/build-santa-hat.mts` rebuilds it from',
-    '`santaHat.glb`, which it writes with Sculta from `art/sculta/santa_hat.sculta`.',
-  ],
-});
+holdToBudget(glbPath);

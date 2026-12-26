@@ -4,7 +4,7 @@ import type * as CruiserCarModule from '../../art/models/cruiserCar';
 /**
  * **The Sky Cruiser's car model is a chunk of its own**, fetched with the game
  * rather than carried in the boot set (`check:boot-chunk`'s budget: its `.glb`
- * is about 100 KB of base64, and the boot set had gone 2 KB over).
+ * is about 100 KB as it was packed then, and the boot set had gone 2 KB over).
  *
  * The car is in the park from the first frame, so nothing waits for a door:
  * `main.ts`'s `loadGame()` fetches it alongside the game itself and Rapier,

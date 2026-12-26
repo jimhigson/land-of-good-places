@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
-import { SPOOKY_HOUSE_GLB_BASE64 } from '../assets/spookyHouseGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import spookyHouseUrl from '../assets/spookyHouse.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { visibleBounds } from '../style/measure';
 import { PALETTE } from '../../core/palette';
@@ -24,7 +25,7 @@ import { createSpookyGhosts } from './spookyGhosts';
  * drops on the same mini-game as before.
  */
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(SPOOKY_HOUSE_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(spookyHouseUrl));
 
 interface PartStyle {
   readonly colour: number;

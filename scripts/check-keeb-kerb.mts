@@ -121,8 +121,6 @@ import { type BufferGeometry, Color, Euler, type Material, Matrix4, Mesh, type O
 import { readFileSync } from 'node:fs';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
-import { KEEB_KERB_GLB_BASE64 } from '../src/art/assets/keebKerbGlb.ts';
-import { KEEB_KERB_LOW_GLB_BASE64 } from '../src/art/assets/keebKerbLowGlb.ts';
 import PERSONAS from '../src/art/assets/keebKerbPersonas.json' with { type: 'json' };
 import { PALETTE } from '../src/core/palette.ts';
 
@@ -1197,14 +1195,6 @@ for (const [index, definition] of LEVELS.entries()) {
     personas: Record<Look, { lift: number; coils: boolean; bodyScale: number[]; quaternions: Record<string, number[]> }>;
   };
 
-  // What the game loads is what the Artist exported.
-  for (const [name, packed, module] of [
-    ['keebKerb.glb', KEEB_KERB_GLB_BASE64, 'keebKerbGlb.ts'],
-    ['keebKerbLow.glb', KEEB_KERB_LOW_GLB_BASE64, 'keebKerbLowGlb.ts'],
-  ] as const) {
-    if (Buffer.from(packed, 'base64').compare(Buffer.from(artistBytes(name))) !== 0) fail(`the Artist's figure: ${module} does not hold ${name} as it is now: run pnpm run pack:keeb-kerb`);
-  }
-
   // Both files build a figure: every node, joint and morph it asks for is there.
   const build = (asset: typeof ARTIST_HERO, name: string): ReturnType<typeof createKeebKerbGlbFigure> | null => {
     try {
@@ -1389,7 +1379,7 @@ for (const [index, definition] of LEVELS.entries()) {
     pet.dispose();
   }
 
-  console.log(`${failures.length === before ? 'ok  ' : '    '} the Artist's figure: the packed files are the exported ones; ${notes.join('; ')}`);
+  console.log(`${failures.length === before ? 'ok  ' : '    '} the Artist's figure: ${notes.join('; ')}`);
 }
 
 if (failures.length > 0) {

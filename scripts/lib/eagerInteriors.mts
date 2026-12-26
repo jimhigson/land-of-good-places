@@ -37,13 +37,9 @@ import * as spookyHouse from '../../src/art/models/spookyHouse.ts';
 import { SPOOKY_HOUSE_MODEL } from '../../src/world/spookyHouse/model.ts';
 import * as welcomeSign from '../../src/art/models/welcomeSign.ts';
 import { WELCOME_SIGN_MODEL } from '../../src/world/entrance/welcomeSignModel.ts';
-import * as wheelchairGlb from '../../src/art/assets/wheelchairGlb.ts';
 import { WHEELCHAIR_GLB } from '../../src/art/models/wheelchair.ts';
-import * as arcadeGlb from '../../src/art/assets/arcadeGlb.ts';
 import { ARCADE_EXTERIOR_GLB } from '../../src/world/arcade/exteriorModel.ts';
-import * as reptileHouseGlb from '../../src/art/assets/reptileHouseGlb.ts';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel.ts';
-import * as glassesGlb from '../../src/art/assets/glassesGlb.ts';
 import { GLASSES_GLB } from '../../src/art/models/glasses.ts';
 import * as logFlume from '../../src/world/flume/LogFlume.ts';
 import { LOG_FLUME_PART } from '../../src/world/flume/part.ts';
@@ -51,9 +47,7 @@ import * as fastCoaster from '../../src/world/fastCoaster/FastCoaster.ts';
 import { FAST_COASTER_PART } from '../../src/world/fastCoaster/part.ts';
 import * as weatherShow from '../../src/world/weather/show.ts';
 import { WEATHER_PART } from '../../src/world/weather/part.ts';
-import * as picnicAreaGlb from '../../src/art/assets/picnicAreaGlb.ts';
 import { PICNIC_AREA_GLB } from '../../src/art/models/picnicArea.ts';
-import * as slideStepsGlb from '../../src/art/assets/slideStepsGlb.ts';
 import { SLIDE_STEPS_GLB } from '../../src/art/models/slideSteps.ts';
 import * as parachuteKit from '../../src/world/balloon/parachuteKit.ts';
 import { PARACHUTE } from '../../src/world/balloon/parachutePart.ts';
@@ -73,24 +67,16 @@ CRUISER_STATION_MODEL.provide(cruiserStation);
 FERRIS_KIOSK_MODEL.provide(ferrisKiosk);
 SPOOKY_HOUSE_MODEL.provide(spookyHouse);
 WELCOME_SIGN_MODEL.provide(welcomeSign);
-// The wheelchair's bytes: the crowd has chairs in it, and so may she.
-WHEELCHAIR_GLB.provide(wheelchairGlb);
-ARCADE_EXTERIOR_GLB.provide(arcadeGlb);
-REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
-// Her glasses' bytes: a kid in the park may be wearing a pair.
-GLASSES_GLB.provide(glassesGlb);
-// The fireworks picnic area's furniture, which `new World` stands.
-PICNIC_AREA_GLB.provide(picnicAreaGlb);
 // The rollercoaster and the log flume, which `new World` stands on their plots.
 LOG_FLUME_PART.provide(logFlume);
 FAST_COASTER_PART.provide(fastCoaster);
 WEATHER_PART.provide(weatherShow);
-// The steps up to the slide, which `new World` stands on the castle.
-SLIDE_STEPS_GLB.provide(slideStepsGlb);
 // The balloon's parachute jump and its pack.
 PARACHUTE.provide(parachuteKit);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART, WEATHER_PART].filter((part) => part.loaded === null).map((part) => part.name);
+// The model files (`GLASSES_GLB` and its like) are read from the disk, so they
+// are always here (`src/core/modelFile.ts`); asked below all the same.
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

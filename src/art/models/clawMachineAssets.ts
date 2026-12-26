@@ -1,3 +1,4 @@
+import { modelBytes } from '../../core/modelFile';
 import {
   BackSide,
   Color,
@@ -17,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { decal, inkTint, markShared, toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
-import { CLAW_MACHINE_GLB_BASE64 } from '../assets/clawMachineGlb';
+import clawMachineUrl from '../assets/clawMachine.glb?url';
 import { CLAW_MACHINE_STYLES, type ClawNodeStyle } from './clawMachineStyles';
 import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced } from './arcadeParts';
 import { canvasOf, finish, star, words } from './arcadeRoomAssets';
@@ -146,7 +147,7 @@ const LID_ROWS = ['prize-pile-top-0', 'prize-pile-top-1', 'prize-pile-top-2', 'p
 
 let cachedParts: Map<string, GlbPart> | null = null;
 function parts(): Map<string, GlbPart> {
-  cachedParts ??= arcadeGlbParts(CLAW_MACHINE_GLB_BASE64, CLAW_MACHINE_STYLES, GLB);
+  cachedParts ??= arcadeGlbParts(modelBytes(clawMachineUrl), CLAW_MACHINE_STYLES, GLB);
   return cachedParts;
 }
 

@@ -18,8 +18,7 @@
  *    each part coloured from `src/art/models/ferrisKioskStyles.ts`, the table
  *    the game paints the kiosk from. The colours go into this picture only,
  *    never into the `.glb`.
- * 3. **Pack** the `.glb` into `src/art/assets/ferrisKioskGlb.ts`, the module
- *    the game imports.
+ * 3. **Hold** the `.glb` to its budget (`lib/modelBudgets.mts`).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,7 +38,7 @@ import {
   FERRIS_KIOSK_WINDOW_WIDTH,
 } from '../src/minigames/ferrisWheel/wheelPlan.ts';
 import { FERRIS_KIOSK_STYLES } from '../src/art/models/ferrisKioskStyles.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..');
@@ -83,20 +82,4 @@ writeFileSync(renderPath, `${source}\n\n# Review render only: colours from ferri
 sculta(['render', '--scene', '--view', 'quad', '--size', '1024', '--out', resolve(repo, 'art/renders/ferris-kiosk.png'), renderPath]);
 
 // 3. Pack.
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/ferrisKioskGlb.ts'),
-  constantName: 'FERRIS_KIOSK_GLB_BASE64',
-  label: 'sculpt:ferris-kiosk',
-  /** Nine small parts, about a thousand triangles: ~42 KB as a module, so 60 KB leaves room for a second thought. */
-  budgetBytes: 60 * 1024,
-  docLines: [
-    '**The Space Ferris Wheel’s ticket kiosk, as authored geometry.** Do not edit — generated.',
-    '',
-    'Written by `pnpm run sculpt:ferris-kiosk` from `art/sculta/ferris_kiosk.sculta`',
-    '(Sculta), with its sizes read from `src/minigames/ferrisWheel/wheelPlan.ts`.',
-    '',
-    'Shape only: no colour, no material. `src/art/models/ferrisKioskStyles.ts` owns',
-    'the colours and `src/art/models/ferrisKiosk.ts` builds the kiosk from this.',
-  ],
-});
+holdToBudget(glbPath);

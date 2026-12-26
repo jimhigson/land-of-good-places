@@ -1,9 +1,9 @@
+import { modelPart } from '../../core/modelFile';
 import type { Group, Texture } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type * as HeroGlbModule from '../../art/assets/keebKerbGlb';
-import type * as PetGlbModule from '../../art/assets/keebKerbLowGlb';
-import { base64ToArrayBuffer } from '../../art/style/glb';
-import { chunkPart } from '../../world/lazyChunks';
+import keebKerbUrl from '../../art/assets/keebKerb.glb?later&url';
+import keebKerbLowUrl from '../../art/assets/keebKerbLow.glb?later&url';
+
 
 /**
  * **Keeb-Kerb as the 3D Artist made her** (`art/blend/KEEB_KERB_CONTRACT.md`):
@@ -15,7 +15,7 @@ import { chunkPart } from '../../world/lazyChunks';
  * decodes asynchronously whoever reads it, so the read is a promise, and the
  * game awaits it while the curtain closes, as it awaits the mini-game's own
  * chunk (`api.ts`). The bytes are a lazy chunk of their own
- * (`keebKerbGlb.ts`, `pack:keeb-kerb`), so nothing here reaches the boot, and
+ * (`keebKerb.glb`), so nothing here reaches the boot, and
  * a fetch that fails is retried under a fresh URL like any other chunk's.
  */
 export type KeebKerbAssetKind = 'hero' | 'pet';
@@ -28,8 +28,8 @@ export interface KeebKerbAsset {
   readonly atlas: Texture | null;
 }
 
-const HERO_GLB = chunkPart<typeof HeroGlbModule>('keeb-kerb, the hero', 'src/art/assets/keebKerbGlb.ts', () => import('../../art/assets/keebKerbGlb'));
-const PET_GLB = chunkPart<typeof PetGlbModule>('keeb-kerb, the pet', 'src/art/assets/keebKerbLowGlb.ts', () => import('../../art/assets/keebKerbLowGlb'));
+const HERO_GLB = modelPart('keeb-kerb, the hero', keebKerbUrl);
+const PET_GLB = modelPart('keeb-kerb, the pet', keebKerbLowUrl);
 
 /** Each file, read once for the page: every figure clones its scene. A failed read is forgotten. */
 const reads = new Map<KeebKerbAssetKind, Promise<KeebKerbAsset>>();
@@ -39,8 +39,8 @@ export function loadKeebKerbAsset(kind: KeebKerbAssetKind): Promise<KeebKerbAsse
   const known = reads.get(kind);
   if (known) return known;
   const reading = (async () => {
-    const base64 = kind === 'hero' ? (await HERO_GLB.load()).KEEB_KERB_GLB_BASE64 : (await PET_GLB.load()).KEEB_KERB_LOW_GLB_BASE64;
-    return readKeebKerbAsset(kind, base64ToArrayBuffer(base64), { images: true });
+    const file = await (kind === 'hero' ? HERO_GLB : PET_GLB).load();
+    return readKeebKerbAsset(kind, file.bytes(), { images: true });
   })();
   reading.catch(() => {
     if (reads.get(kind) === reading) reads.delete(kind);
