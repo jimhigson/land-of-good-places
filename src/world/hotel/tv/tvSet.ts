@@ -1,7 +1,7 @@
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry } from 'three';
+import { BoxGeometry, Group, Mesh, type MeshToonMaterial, PlaneGeometry, SphereGeometry } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
-import { addOutline, decal, solid, toonMaterial } from '../../../art/style/materials';
+import { addOutline, decal, solid, toonMaterial, GLOW } from '../../../art/style/materials';
 
 /**
  * **The suite's big telly** (Jim, 20 Dec 2026: *"sit down and watch a large
@@ -60,7 +60,7 @@ export const TV_SCREEN_Z = -TV_HALF_Z + BEZEL_BACK_GAP + BEZEL_DEPTH + SCREEN_PR
 export interface BigTv {
   readonly root: Group;
   /** The picture. Its material's `map` is the show. */
-  readonly screen: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  readonly screen: Mesh<PlaneGeometry, MeshToonMaterial>;
   /** What it is solid as: the bench and the bezel, each a box as drawn. */
   readonly solids: readonly Mesh[];
   /** Lit mint while a show is on, a sleepy pink while it is off. */
@@ -100,13 +100,13 @@ export function createBigTv(): BigTv {
   root.add(bezel);
 
   // The power light, bottom right of the bezel.
-  const light = new MeshBasicMaterial({ color: PALETTE.markerPink });
+  const light = toonMaterial(PALETTE.markerPink, { glow: GLOW });
   const lamp = decal(new Mesh(new SphereGeometry(0.035, 10, 8), light));
   lamp.position.set(TV_SCREEN_WIDTH / 2 - 0.05, BEZEL_BOTTOM + BEZEL / 2, bezelZ + BEZEL_DEPTH / 2 + 0.01);
   root.add(lamp);
 
   const screen = decal(
-    new Mesh(new PlaneGeometry(TV_SCREEN_WIDTH, TV_SCREEN_HEIGHT), new MeshBasicMaterial({ color: OFF_SCREEN })),
+    new Mesh(new PlaneGeometry(TV_SCREEN_WIDTH, TV_SCREEN_HEIGHT), toonMaterial(OFF_SCREEN)),
   );
   screen.name = 'hotel.bigTv.screen';
   screen.position.set(0, TV_SCREEN_Y, TV_SCREEN_Z);

@@ -1,4 +1,5 @@
 import { Group, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
+import { notToon } from '../../art/style/notToon';
 import { BOW_COLOUR, BOW_DROPS } from '../bowColour';
 import { CULLS_ITSELF } from '../cullSquares';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
@@ -78,14 +79,14 @@ export class SprayBows {
     this.group.userData[CULLS_ITSELF] = 'small rainbows: a draw each, only while there is sun on the water';
     const quad = new PlaneGeometry(1, 1);
     for (const spray of sprays) {
-      const mesh = new Mesh(quad, new ShaderMaterial({
+      const mesh = new Mesh(quad, notToon('light', new ShaderMaterial({
         name: 'spray-bow', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
         defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3) },
         uniforms: {
           uAt: { value: spray.at }, uRadius: { value: spray.radius }, uAhead: { value: spray.ahead }, uAmount: { value: 0 },
           uTime: this.time, uAntiSun: this.antiSun,
         },
-      }));
+      })));
       mesh.name = 'spray-bow';
       mesh.frustumCulled = false;
       mesh.renderOrder = 2;

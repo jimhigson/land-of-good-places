@@ -158,11 +158,25 @@ interface Scene {
  * -> 281 / 106,208; hotel 270 / 106,736 -> 258 / 91,910; Rail Race 951 /
  * 1,564,021 -> 997 / 1,559,658; the arcade beside its entry. Every one is under
  * main's (the figures before item culling, above).
+ *
+ * **Raised for the drawn lines** (26 Dec 2026, `core/inkPass.ts`): what is
+ * near enough to carry a line is drawn once more, into the picture the lines
+ * are found in. That is what the new draws buy: one even line round everything,
+ * where most things had none. Main with #1120 -> all the looks together, same
+ * method: park 421 / 425,152 -> 511 / 522,176; library 248 / 312,112 -> 327 /
+ * 487,633; reptile house 365 / 192,855 -> 591 / 274,066; arcade 106 / 100,014
+ * -> 144 / 111,731; castle 267 / 102,486 -> 375 / 135,151; hotel 256 / 89,248
+ * -> 342 / 108,897; Rail Race 826 / 1,236,508 -> 1046 / 1,801,557 (its draws
+ * stay under the old figure, so only its triangles are raised). The park was
+ * over its old 377 on main already. Against 8.3 ms, whole frames on an Apple M4
+ * Pro in WebKit at phone size: on foot by day 6.5-7.4 ms on main, 5.5-6.8 here;
+ * Rail Race by day 8.3-14.7 on main, 8.2-10.7 here (a busy machine). Not
+ * measured on a phone.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 342, tris: 447_443 },
-  library: { path: '/library', space: 'library', draws: 247, tris: 322_330 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 361, tris: 295_352 },
+  park: { path: '/spawn', space: 'garden', draws: 511, tris: 522_176 },
+  library: { path: '/library', space: 'library', draws: 327, tris: 487_633 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 591, tris: 295_352 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -207,11 +221,12 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
   // this branch measures the same). Item culling: **106 / 99,244**. The grid
   // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
-  arcade: { path: '/arcade', space: 'arcade', draws: 106, tris: 99_444, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 281, tris: 106_208 },
-  hotel: { path: '/hotel', space: 'hotel.', draws: 258, tris: 91_910 },
+  // With the drawn lines (26 Dec): **144 / 111,731**.
+  arcade: { path: '/arcade', space: 'arcade', draws: 144, tris: 111_731, triHeadroom: 1 },
+  castle: { path: '/castle', space: 'castle.', draws: 375, tris: 135_151 },
+  hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 108_897 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 997, tris: 1_559_658 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 997, tris: 1_801_557 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;

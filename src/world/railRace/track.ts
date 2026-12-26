@@ -11,7 +11,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   type MeshToonMaterial,
   Quaternion,
   Vector3,
@@ -20,7 +19,7 @@ import { PALETTE } from '../../core/palette';
 import { TiledInstances } from '../../core/tiledInstances';
 import { clamp01, lerp } from '../../core/mathUtils';
 import { hazardTapeTexture } from '../../core/textures';
-import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { duckBarAssetGeometry } from '../../art/models/duckBarAsset';
 import { duckBarPose } from './barReach';
@@ -562,7 +561,7 @@ export function buildRailRaceTrack(
   // the duck-bar sleeves' per-instance colour below) is what lets that one draw
   // call still light up just the zone×lane actually sparking, rather than
   // needing a material — and therefore a draw call — per stretch.
-  const sparkMaterial = withoutInk(new MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 'effect');
+  const sparkMaterial = withoutInk(toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }), 'effect');
   keep(sparkMaterial);
   const { geometry: sparkGeometry, segments: sparkSegments } = buildSparkRibbons(route, layout);
   keep(sparkGeometry);
@@ -1829,7 +1828,8 @@ function buildArch(
       // invented so a fatter band cannot grow a gap. Nothing here is solid, so
       // burying it costs nothing.
       const bottom = lowestGroundUnder(footX, footZ, tube + LEG_OUTLINE) - tube;
-      const height = footY - bottom;
+      // Its top a little way up inside the arc, so rounding cannot leave a gap where they meet.
+      const height = footY + LEG_LAP - bottom;
       // A rainbow whose foot is already above its own arc would be inside-out.
       // Cannot happen with the park's terrain under today's `BASE_HEIGHT`, but
       // the geometry would silently invert rather than fail, and
@@ -1870,6 +1870,9 @@ function buildArch(
 
   return group;
 }
+
+/** How far up inside its arc each rainbow leg runs, metres. */
+const LEG_LAP = 0.02;
 
 /** The rainbow legs' outline, which widens what is drawn on the ground past the tube itself. */
 const LEG_OUTLINE = 0.02;

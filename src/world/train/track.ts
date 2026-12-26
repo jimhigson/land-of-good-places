@@ -7,7 +7,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
   Quaternion,
   Vector3,
 } from 'three';
@@ -15,7 +14,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
 import { ART } from '../../art/style/artPalette';
-import { markShared, toonMaterial } from '../../art/style/materials';
+import { markShared, toonMaterial, groundMaterial } from '../../art/style/materials';
 import { readGlbParts } from '../../art/style/glb';
 import railwayTrackPiecesUrl from '../../art/assets/railwayTrackPieces.glb?url';
 import { rideFrame } from '../rail/sweptRail';
@@ -338,7 +337,7 @@ export function buildTrack(route: TrainRoute): Track {
   const iron = new Color(ART.castleIron);
 
   // One material of each, shared by every section.
-  const bedMaterial = laidOnGround(new MeshStandardMaterial({ map: ballastTexture(), color: 0xffffff, roughness: 1, metalness: 0 }), 'gravel');
+  const bedMaterial = laidOnGround(groundMaterial(0xffffff, { map: ballastTexture() }), 'gravel');
   const railMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const sleeperMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const stoneMaterial = toonMaterial(0xffffff);

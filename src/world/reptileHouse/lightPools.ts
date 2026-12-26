@@ -1,5 +1,6 @@
 import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshBasicMaterial } from 'three';
 import { DECAL_STEP } from './floorPaint';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **A pool of light that is not a light** (perf step 15).
@@ -86,13 +87,13 @@ export function buildLightPools(spots: readonly LightPoolSpot[], radius: number,
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
 
-  const material = new MeshBasicMaterial({
+  const material = notToon('light', new MeshBasicMaterial({
     vertexColors: true,
     blending: AdditiveBlending,
     transparent: true,
     depthWrite: false,
     fog: false,
-  });
+  }));
   const mesh = new Mesh(geometry, material);
   mesh.name = LIGHT_POOLS_MESH_NAME;
   mesh.castShadow = false;

@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshToonMaterial, type Object3D } from 'three';
+import { Group, Mesh, type Object3D } from 'three';
 import {
   createLiftCar,
   createLiftDial,
@@ -8,7 +8,7 @@ import {
   type LiftDialHandle,
   type SlidingDoorsHandle,
 } from '../../art/models/hotelAssets';
-import { disposeTree } from '../../art/style/materials';
+import { disposeTree, toonMaterial } from '../../art/style/materials';
 import { glbCanvasTexture } from '../../art/style/glb';
 import type { ModelThing } from '../../ui/thingIcon';
 import { iconImage, type IconName } from '../../core/icons';
@@ -300,5 +300,5 @@ function paintDialFace(
   };
   const texture = glbCanvasTexture(canvas);
   paint();
-  face.material = new MeshToonMaterial({ map: texture });
+  face.material = toonMaterial(0xffffff, { map: texture });
 }
