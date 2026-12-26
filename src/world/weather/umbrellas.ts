@@ -47,12 +47,12 @@ export interface UmbrellaHolder {
 const RIBS = 8;
 const RINGS = 4;
 /** The cloth: how far out it reaches, and how deep it is from its tip to its rim. */
-const REACH = 0.92;
-const DEPTH = 0.42;
+const REACH = 1.3;
+const DEPTH = 0.5;
 /** How far over her head the rim is. */
-const OVER_HER = 0.1;
+const OVER_HER = 0.3;
 /** How far the stick leans in over her, radians. */
-const LEAN = 0.15;
+const LEAN = 0.24;
 /** Behind a wheelchair's seat, at its left, metres from her feet. */
 const CHAIR_GRIP = new Vector3(-0.4, 0.62, -0.3);
 
@@ -87,7 +87,7 @@ export class Umbrellas {
     this.group.name = 'umbrellas';
     this.group.userData[CULLS_ITSELF] = 'umbrellas: placed in hands wherever they are';
     // Every other panel lighter, whatever its colour.
-    const cloth = clothGeometry((rib) => (rib % 2 === 0 ? WHITE : colour.setRGB(1.35, 1.35, 1.35)));
+    const cloth = clothGeometry((rib) => (rib % 2 === 0 ? WHITE : colour.setRGB(1.7, 1.7, 1.7)));
     const clothMaterial = toonMaterial(0xffffff, { vertexColors: true, side: DoubleSide });
     this.cloth = this.build('umbrella-cloth', cloth, clothMaterial, capacity);
     this.ink = this.build('umbrella-ink', outlineGeometry(cloth, 0.022), new MeshBasicMaterial({ color: inkTint(ART.ink), side: BackSide }), capacity);

@@ -13,7 +13,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
-import { holdUmbrella } from '../umbrellaPose';
+import { holdUmbrella, UMBRELLA_TOPS } from '../umbrellaPose';
 import { poseInWheelchair } from '../../art/models/wheelchair';
 import { CrowdBody } from './crowdBody';
 
@@ -693,6 +693,11 @@ export class NpcCharacter {
 
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
   umbrella = 0;
+
+  /** The top of her and of any umbrella over her, metres over her feet: where her name goes. */
+  get drawnTop(): number {
+    return this.avatar.height + this.umbrella * UMBRELLA_TOPS;
+  }
 
   /**
    * One frame of a hop onto her seat or off it: eased along the floor, lifted

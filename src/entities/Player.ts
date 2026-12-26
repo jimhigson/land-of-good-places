@@ -16,7 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
-import { holdUmbrella } from './umbrellaPose';
+import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
 import { DASH_CADENCE_SPEED } from './tapDash';
@@ -2346,7 +2346,7 @@ export class Player implements GameSystem {
     model.update(dt);
 
     // The name label counter-rotates so it never tips with the character.
-    this.label.sprite.position.y = this.labelTopHeight() + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
+    this.label.sprite.position.y = this.labelTopHeight() + this.umbrella * UMBRELLA_TOPS + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.
     // Distance is measured from what the camera is *looking at*, not from the

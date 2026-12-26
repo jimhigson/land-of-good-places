@@ -10,9 +10,12 @@ import { lerp } from '../core/mathUtils';
 export function holdUmbrella(rig: { readonly leftArm: { readonly rotation: { x: number; z: number } } }, held: number): void {
   if (held <= 0) return;
   const arm = rig.leftArm.rotation;
-  arm.x = lerp(arm.x, -1.7, held);
+  arm.x = lerp(arm.x, -1.5, held);
   arm.z = lerp(arm.z, -0.9, held);
 }
+
+/** How much taller she is with one up, for whatever floats over her head, metres. */
+export const UMBRELLA_TOPS = 0.82;
 
 /** Where the hand holding it is, down the left arm's own −Y. */
 export const UMBRELLA_GRIP = KID_HAND_DROP;

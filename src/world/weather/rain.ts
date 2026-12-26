@@ -79,7 +79,7 @@ const DROP_VERTEX = /* glsl */ `
     vec4 high = viewMatrix * vec4(foot + along * long_, 1.0);
     vec2 way = high.xy - low.xy;
     float shown = length(way);
-    vec2 side = shown > 1e-4 ? vec2(-way.y, way.x) / shown : vec2(1.0, 0.0);
+    vec2 side = shown > 1e-4 ? vec2(way.y, -way.x) / shown : vec2(1.0, 0.0);
     vec4 seen = mix(low, high, vAlong);
     float away = -seen.z;
     // Never thinner than a pixel or so, however far the lens stands back.

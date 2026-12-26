@@ -1272,7 +1272,7 @@ function weathered(look: SkyKey, weather: Readonly<WeatherMix>): SkyKey {
     sunIntensity: look.sunIntensity * (1 + 0.16 * sun - 0.5 * cloud - 0.1 * mist),
     ambientSky: cloudy(look.ambientSky, grey * 0.6, 0),
     ambientGround: cloudy(look.ambientGround, grey * 0.4, 0),
-    ambientIntensity: look.ambientIntensity * (1 - 0.06 * sun + 0.3 * cloud + 0.08 * mist),
+    ambientIntensity: look.ambientIntensity * (1 - 0.06 * sun + 0.5 * cloud + 0.12 * mist),
     fog: cloudy(look.fog, grey * 0.8, 0),
   };
 }
