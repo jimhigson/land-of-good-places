@@ -16,7 +16,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { BALL_LEAST, sphere } from '../../core/detail';
+import { ballLevels, BALL_LEAST, sphere } from '../../core/detail';
 import { PALETTE, Rng, TAU } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visiblePoints, visibleTop } from '../style/measure';
@@ -324,15 +324,22 @@ function finish(root: Group, fit: Group, kind: HatKind): AssetHandle {
 }
 
 function ring(radius: number, tube: number, colour: number): Mesh {
-  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 6, 16), toonMaterial(colour)));
+  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 8, 28), toonMaterial(colour)));
   mesh.rotation.x = Math.PI / 2;
+  return mesh;
+}
+
+/** The ball on top of a hat. It sits by her face in a selfie, so it is round there and cheaper from 40 pixels across. */
+function bobble(radius: number, colour: number, tall: number): Mesh {
+  const mesh = solid(new Mesh(ballLevels(radius, 20), toonMaterial(colour)));
+  mesh.scale.y = tall;
   return mesh;
 }
 
 function createPartyHat(): AssetHandle {
   const { root, fit } = hatGroups('hat.party');
 
-  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 20), toonMaterial(PALETTE.markerPink)));
+  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 28), toonMaterial(PALETTE.markerPink)));
   cone.position.y = SIT + 0.21;
   fit.add(cone);
   addOutline(cone, 0.011);
@@ -341,7 +348,7 @@ function createPartyHat(): AssetHandle {
   stripe.position.y = SIT + 0.13;
   fit.add(stripe);
 
-  const pom = blob(0.075, toonMaterial(ART.cream), [1, 0.9, 1]);
+  const pom = bobble(0.075, ART.cream, 0.9);
   pom.position.y = SIT + 0.44;
   fit.add(pom);
 
@@ -500,7 +507,7 @@ function createBobbleHat(): AssetHandle {
   brim.position.y = SIT + 0.01;
   fit.add(brim);
 
-  const pom = blob(0.1, toonMaterial(PALETTE.blossomWhite), [1, 0.92, 1]);
+  const pom = bobble(0.1, PALETTE.blossomWhite, 0.92);
   pom.position.y = SIT + 0.33;
   fit.add(pom);
 

@@ -164,6 +164,17 @@ export function withLevels(full: BufferGeometry, cheaper: readonly CheaperLevel[
   return out;
 }
 
+/** One of a geometry's levels as a shape of its own (0 is the full one): for an exporter or a check, not for drawing. */
+export function levelShape(geometry: BufferGeometry, level: number): BufferGeometry {
+  const levels = levelsOf(geometry);
+  if (!levels) return geometry;
+  const out = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(geometry.attributes)) out.setAttribute(name, attribute);
+  const start = levels.start[level]!;
+  out.setIndex(new BufferAttribute(levels.index.array.slice(start, start + levels.count[level]!), 1));
+  return out;
+}
+
 /**
  * The biggest radius on screen, pixels, at which a circle of `sides` is out by
  * no more than `error` pixels at the middle of a side: `error / (1 - cos(π / sides))`.
@@ -189,6 +200,19 @@ export const BALL_LEAST: RoundShape = { sides: 10, rings: 5 };
 
 /** A ball is drawn at {@link BALL_LEAST} once its radius on screen is under this many pixels (100 across). */
 export const BALL_LEAST_BELOW_PX = 50;
+
+/**
+ * **The one ball finer than {@link BALL_MOST}: a child's head filling most of
+ * the screen.** Jim, 26 December 2026, on the character creator: *"Child's head
+ * needs more polys when up close. Ie when full screen or almost full screen."*
+ * At every other size it is {@link BALL_MOST} or less, the walking view
+ * included. 960 triangles: beside it in a selfie, with the drawn line on, 728
+ * still had a corner at the cheek and 1,368 looked no rounder.
+ */
+export const HEAD_CLOSE: RoundShape = { sides: 32, rings: 16 };
+
+/** A child's head is {@link HEAD_CLOSE} until its radius on screen is under this many pixels: 260 across, a third of the phone's width. Walking, it is about 200. */
+export const HEAD_CLOSE_ABOVE_PX = 130;
 
 /**
  * Something only roughly round — a bulb, a knob, a berry, a pebble: 20
@@ -220,9 +244,9 @@ export function roundFor(radius: number): RoundShape {
   return { sides: half * 2, rings: half };
 }
 
-/** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} from there on. */
-export function ballLevels(radius: number): BufferGeometry {
-  return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX }]);
+/** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} once its radius on screen is under `below` pixels. */
+export function ballLevels(radius: number, below = BALL_LEAST_BELOW_PX): BufferGeometry {
+  return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below }]);
 }
 
 /** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */

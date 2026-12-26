@@ -1,10 +1,11 @@
-import { Color, Group, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { Color, Group, type BufferGeometry, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
-import { addOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
   createFacePatch,
+  remapSphereFaceUv,
   type BakedFace,
   type Expression,
   type FacePaintControl,
@@ -24,6 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
+import { HEAD_CLOSE, HEAD_CLOSE_ABOVE_PX, sphere, withLevels } from '../../core/detail';
 import { createSantaHat } from './santaHat';
 import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
 
@@ -360,6 +362,21 @@ export const KID_FACE = {
   mouthW: 0.075,
   mouthDrop: 0.215,
 } as const;
+
+let closeSkull: BufferGeometry | null = null;
+
+/**
+ * The asset's skull, carrying a finer one for when her head fills most of the
+ * screen ({@link HEAD_CLOSE}): the same ball, with the face in the same place.
+ * One for every child in the park, as the asset's own is.
+ */
+function skullWithClose(authored: BufferGeometry): BufferGeometry {
+  if (closeSkull) return closeSkull;
+  const close = sphere(SKULL_RADIUS, HEAD_CLOSE);
+  remapSphereFaceUv(close, KID_FACE);
+  closeSkull = markShared(withLevels(close, [{ shape: authored, below: HEAD_CLOSE_ABOVE_PX }]));
+  return closeSkull;
+}
 
 /**
  * Height of {@link KidHandle.hatAnchor} inside the `crown` group, in metres.
@@ -1135,6 +1152,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   const skullR = SKULL_RADIUS;
   const skull = part('skull', skinMat, solid, () => blob(skullR, skinMat, [1, 0.95, 0.98]));
+  if (authored) skull.geometry = skullWithClose(skull.geometry);
   crown.add(skull);
   addOutline(skull, 0.02);
 

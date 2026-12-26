@@ -9,7 +9,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { roundFor, sphere } from '../../core/detail';
+import { BALL_MOST, roundFor, sphere } from '../../core/detail';
 import { addOutline, solid } from '../style/materials';
 import { PonytailChain } from './ponytail';
 import {
@@ -775,12 +775,12 @@ const MESSY_TUFTS: readonly (readonly [number, number, number, number])[] = [
   [0.1, -2.36, 0.3, 1.2],
 ];
 
-/** A hair tie or bobble: a torus lying flat, ready to be positioned. */
-/** A ball of hair, as round as its size asks for (`core/detail.ts`). */
+/** A ball of hair, by her face in every close view: the bigger ones are as round as a ball gets (`core/detail.ts`). */
 function round(radius: number): BufferGeometry {
-  return sphere(radius, roundFor(radius));
+  return sphere(radius, radius >= 0.1 ? BALL_MOST : roundFor(radius));
 }
 
+/** A hair tie or bobble: a torus lying flat, ready to be positioned. */
 function ringGeometry(radius: number, tube: number): BufferGeometry {
   return new TorusGeometry(radius, tube, 6, 12).rotateX(Math.PI / 2);
 }
