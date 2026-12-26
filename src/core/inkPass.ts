@@ -1,7 +1,7 @@
 import {
   BufferGeometry, Color, CustomBlending, DepthTexture, DoubleSide, Fog, Float32BufferAttribute, Group, Mesh, NearestFilter, NoBlending, OneFactor, ShaderMaterial, Sphere,
   SrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, ZeroFactor, AddEquation,
-  type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
+  type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
 } from 'three';
 import { ART } from '../art/style/artPalette';
 import { CULLS_ITSELF } from '../world/cullSquares';
@@ -63,6 +63,8 @@ export interface InkOptions {
   disc: boolean;
   /** Skip pixels with nothing within reach near them. */
   early: boolean;
+  /** TRIAL (a): painted features are parts of their own in the hidden picture. */
+  regions?: boolean;
 }
 
 const _sphere = /* @__PURE__ */ new Sphere();
@@ -82,6 +84,8 @@ export class InkPass {
   private readonly lines: Mesh;
   private composite: ShaderMaterial;
   private compositeKey = '';
+  /** The height lines are a share of, when a picture is a piece of a taller screen. */
+  screenHeight = 0;
   readonly root = new Group();
   private armed: Camera | null = null;
 
@@ -92,6 +96,7 @@ export class InkPass {
     nothing.setAttribute('position', new Float32BufferAttribute([0, 0, 0], 3));
     nothing.setDrawRange(0, 0);
     this.composite = inkMaterial(this.options);
+    this.compositeKey = `${this.options.disc}${this.options.early}`;
     // Solid, so it is in the solid queue; first of all, so the hidden picture is taken before anything is on the screen.
     const cue = new ShaderMaterial({ depthTest: false, depthWrite: false, colorWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }' });
     this.first = new Mesh(nothing, cue);
@@ -151,9 +156,22 @@ export class InkPass {
       if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
       const colour = geometry.getAttribute('color');
       const inked = (material as { isMeshToonMaterial?: boolean }).isMeshToonMaterial === true;
-      const draw = this.material(kind, material.side, inked && colour !== undefined && colour.itemSize === 3);
+      const field = this.options.regions ? fieldOf(material) : null;
+      const draw = this.material(kind, material.side, inked && colour !== undefined && colour.itemSize === 3, field, false);
       const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
       (draw.uniforms['part']!.value as Vector2).set((mixed & 255) / 255, inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
+      draw.uniformsNeedUpdate = true;
+      renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
+      drawn += 1;
+    }
+    if (this.options.regions) for (const item of renderer.renderLists.get(scene, 0).transparent) {
+      const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
+      const field = fieldOf(material);
+      if (!field) continue;
+      object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+      object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
+      const draw = this.material((object as InstancedMesh).isInstancedMesh ? Kind.Instanced : Kind.Plain, material.side, false, field, true);
+      (draw.uniforms['part']!.value as Vector2).set(0.3, 0.6);
       draw.uniformsNeedUpdate = true;
       renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
       drawn += 1;
@@ -169,6 +187,7 @@ export class InkPass {
     u['hidden']!.value = target.texture;
     u['deep']!.value = target.depthTexture;
     (u['size']!.value as Vector2).copy(_size);
+    u['tall']!.value = this.screenHeight || _size.y;
     (u['range']!.value as Vector2).set(lens.near, lens.far);
     u['lens']!.value = lens.projectionMatrix.elements[5]!;
     const fog = scene.fog instanceof Fog ? scene.fog : null;
@@ -185,10 +204,11 @@ export class InkPass {
     return this.target;
   }
 
-  private material(kind: Kind, side: Side, batch: boolean): ShaderMaterial {
-    const key = kind * 8 + side * 2 + (batch ? 1 : 0);
+  private material(kind: Kind, side: Side, batch: boolean, field: Texture | null = null, only = false): ShaderMaterial {
+    const key = kind * 8 + side * 2 + (batch ? 1 : 0) + (field ? 64 : 0) + (only ? 128 : 0);
     let material = this.hidden.get(key);
-    if (!material) this.hidden.set(key, (material = hiddenMaterial(side, batch)));
+    if (!material) this.hidden.set(key, (material = hiddenMaterial(side, batch, field !== null, only)));
+    if (field) material.uniforms['field']!.value = field;
     return material;
   }
 
@@ -205,12 +225,14 @@ export class InkPass {
 }
 
 /** Which way a surface faces, in two bytes, and which part it is, in two more. */
-function hiddenMaterial(side: Side, byColour: boolean): ShaderMaterial {
+const fieldOf = (material: Material): Texture | null => ((material as { map?: Texture | null }).map?.userData['field'] as Texture | undefined) ?? null;
+
+function hiddenMaterial(side: Side, byColour: boolean, regions = false, only = false): ShaderMaterial {
   return new ShaderMaterial({
     side,
     blending: NoBlending,
-    defines: { ...(byColour ? { BY_COLOUR: '' } : {}), ...(side === DoubleSide ? { BOTH_SIDES: '' } : {}) },
-    uniforms: { part: { value: new Vector2() } },
+    defines: { ...(byColour ? { BY_COLOUR: '' } : {}), ...(regions ? { REGIONS: '' } : {}), ...(only ? { REGIONS_ONLY: '' } : {}), ...(side === DoubleSide ? { BOTH_SIDES: '' } : {}) },
+    uniforms: { part: { value: new Vector2() }, field: { value: null } },
     vertexShader: /* glsl */ `
       #include <common>
       #include <batching_pars_vertex>
@@ -221,8 +243,10 @@ function hiddenMaterial(side: Side, byColour: boolean): ShaderMaterial {
       #endif
       uniform vec2 part;
       varying vec3 vFacing;
+      varying vec2 vAt;
       flat varying vec2 vPart;
       void main() {
+        vAt = uv;
         #include <morphinstance_vertex>
         #include <batching_vertex>
         #include <beginnormal_vertex>
@@ -247,15 +271,25 @@ function hiddenMaterial(side: Side, byColour: boolean): ShaderMaterial {
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vFacing;
+      varying vec2 vAt;
       flat varying vec2 vPart;
+      uniform sampler2D field;
       void main() {
+        vec2 who = vPart;
+        #ifdef REGIONS
+          bool inside = texture2D(field, vAt).g > 0.5;
+          #ifdef REGIONS_ONLY
+            if (!inside) discard;
+          #endif
+          if (inside) who.x = fract(who.x + 0.37);
+        #endif
         vec3 n = normalize(vFacing);
         #ifdef BOTH_SIDES
           if (!gl_FrontFacing) n = -n;
         #endif
         n /= abs(n.x) + abs(n.y) + abs(n.z);
         vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-        gl_FragColor = vec4(folded * 0.5 + 0.5, vPart);
+        gl_FragColor = vec4(folded * 0.5 + 0.5, who);
       }`,
   });
 }
@@ -267,14 +301,14 @@ function inkMaterial(options: InkOptions): ShaderMaterial {
     defines: { ...(options.disc ? { DISC: '' } : {}), ...(options.early ? { EARLY: '' } : {}) },
     uniforms: {
       hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() },
-      lens: { value: 1 }, ink: { value: new Color() }, keep: { value: 0 },
+      lens: { value: 1 }, tall: { value: 1 }, ink: { value: new Color() }, keep: { value: 0 },
     },
     vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       varying vec2 at;
       uniform sampler2D hidden, deep;
       uniform vec2 size, range, mist;
-      uniform float lens, keep;
+      uniform float lens, keep, tall;
       uniform vec3 ink;
       ${INK_WIDTH_GLSL}
       float away(vec2 p) { float d = texture2D(deep, p).x; return range.x * range.y / (range.y - d * (range.y - range.x)); }
@@ -292,7 +326,7 @@ function inkMaterial(options: InkOptions): ShaderMaterial {
       // The share of a disc cut off by a straight edge this far from its middle, in radii.
       float slice(float x) { return (acos(x) - x * sqrt(1.0 - x * x)) / 3.14159265; }
       float line(vec2 p) {
-        float halfHeight = size.y * 0.5;
+        float halfHeight = tall * 0.5;
         float most = ${INK_WIDTH.most} * halfHeight + 0.75;
         float z0 = away(p);
         vec2 spots[8]; float zs[8];

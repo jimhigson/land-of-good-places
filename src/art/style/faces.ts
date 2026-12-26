@@ -11,6 +11,7 @@ import { PALETTE } from '../../core/palette';
 import { paintedTexture } from '../../core/paintedTexture';
 import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
+import { inkedPen, type EdgePen } from './faceInk';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 import type { IconName } from '../../core/icons';
 
@@ -122,9 +123,10 @@ function newCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRender
 function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void): CanvasTexture {
   const texture = paintedTexture(() => {
     const { canvas, ctx } = newCanvas(size);
-    draw(ctx);
+    draw(inkedPen(ctx, size));
     return canvas;
   });
+  texture.userData['face'] = { size, draw };
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
@@ -499,14 +501,19 @@ function drawFaceOnFill(
     ctx.restore();
   };
 
-  if (layers.under) inWindow(layers.under);
+  if (layers.under && !(ctx as EdgePen).edgesOnly) inWindow(layers.under);
+
+  if ((ctx as EdgePen).edgesOnly) {
+    inWindow((into, box_) => drawFace(into, { ...options, size: box_ }));
+    return;
+  }
 
   // The face on a clear canvas of its own, composited in rather than
   // re-implemented, so a change to how an eye is painted reaches a baked face
   // and a worn one alike.
   const face = clearScratch(box);
   face.ctx.save(); // what it sets (line joins, clips) is not the next face's
-  drawFace(face.ctx, { ...options, size: box });
+  drawFace(inkedPen(face.ctx, box), { ...options, size: box });
   face.ctx.restore();
   ctx.drawImage(face.canvas, at, at);
 
