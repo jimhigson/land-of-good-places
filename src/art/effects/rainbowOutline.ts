@@ -42,13 +42,10 @@ const MAX_THICKNESS = 0.13;
 const MAX_SHELL_VERTICES = 90_000;
 
 /** Direction the rainbow bands run in, in the target's own space: up and a little sideways. */
-export const SWEEP_DIRECTION = new Vector3(0.45, 1, 0.25).normalize();
+const SWEEP_DIRECTION = new Vector3(0.45, 1, 0.25).normalize();
 
 /** Rainbow repeats per metre of object. Around two visible bands on anything. */
 const BANDS_PER_OBJECT = 2.2;
-
-/** Metres of a thing this big in radius that one whole rainbow runs over. */
-export const rainbowPeriod = (radius: number): number => Math.max(0.9, (radius * 2) / BANDS_PER_OBJECT);
 
 /** Texture offsets per second. Slow — "you can touch this", not "look at me". */
 export const SWEEP_SPEED = 0.16;
@@ -205,7 +202,7 @@ export function buildHighlightShell(object: Object3D): HighlightShell | null {
 
   const shellPosition = geometry.getAttribute('position') as BufferAttribute;
   const shellNormal = geometry.getAttribute('normal') as BufferAttribute;
-  const period = rainbowPeriod(radius);
+  const period = Math.max(0.9, (radius * 2) / BANDS_PER_OBJECT);
   const uv = new Float32Array(shellPosition.count * 2);
 
   for (let i = 0; i < shellPosition.count; i += 1) {

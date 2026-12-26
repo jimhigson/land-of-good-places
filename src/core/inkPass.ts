@@ -194,7 +194,7 @@ export class InkPass {
       drawn += 1;
     }
     this.drawn = drawn;
-    this.rainbow.picture(renderer, scene, camera, _size, target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side));
+    this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side));
     renderer.setClearColor(_clear, alpha);
     renderer.setRenderTarget(before);
 

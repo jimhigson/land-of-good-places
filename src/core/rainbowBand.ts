@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type Group, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type Texture, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { SWEEP_DIRECTION, rainbowPeriod, rainbowStripTexture } from '../art/effects/rainbowOutline';
+import { rainbowStripTexture } from '../art/effects/rainbowOutline';
 import { BATCHED_AWAY_LAYER, isStaticBatch } from '../world/staticBatch';
 import type { HighlightTarget } from '../world/highlight';
 import { laidOf, noInkOf } from './inkLook';
@@ -26,10 +26,16 @@ import { laidOf, noInkOf } from './inkLook';
  * the thing. With nothing lit, nothing here is drawn and no picture is kept.
  */
 
-/** The band's width, as a share of half the screen's height. */
-const BAND = 0.014;
+/** The band's width, as a share of half the screen's height, and the least it may be in points of the screen: a six-year-old must see it at once, on a phone. */
+const BAND = 0.02;
+const BAND_POINTS = 6;
 /** The widest it can be, in pixels: what the shaders look across. */
-const WIDEST = 24;
+const WIDEST = 40;
+/** Whole rainbows from one side of the thing to the other, so that several colours show at once, and the fewest points one may be squeezed into. */
+const RAINBOWS = 1.6;
+const RAINBOW_POINTS = 44;
+/** Which way across the screen the colours run: up, and a little sideways. */
+const RUN = /* @__PURE__ */ new Vector2(0.45, 1).normalize();
 /** Squares along the longer side of the grid that says what is outside the thing. */
 const GRID = 128;
 /** Frames with nothing lit before the pictures are let go. */
@@ -78,7 +84,8 @@ export class RainbowBand {
   private near: WebGLRenderTarget | null = null;
   private readonly root: Group;
   private idle = 0;
-  private showing: { target: HighlightTarget; period: number } | null = null;
+  /** What the colours are fitted to, and how many metres of it a rainbow runs over: settled when it is lit, so that it does not shimmer as the thing moves. */
+  private showing: { target: HighlightTarget; metres: number } | null = null;
 
   /** `root`: the pass's own group, which is in the scene while it draws. */
   constructor(root: Group) {
@@ -113,8 +120,8 @@ export class RainbowBand {
     if (this.idle === KEEP_FRAMES) this.letGo();
   }
 
-  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with. */
-  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, deep: Texture, hidden: HiddenMaterial): void {
+  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with, and `point` a point of the screen in pixels. */
+  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, point: number, deep: Texture, hidden: HiddenMaterial): void {
     this.drawn = 0;
     this.triangles = 0;
     if (!this.mesh.visible) return;
@@ -132,7 +139,7 @@ export class RainbowBand {
       this.collect(target, camera, parts);
     }
     // Its place on the screen and its reach in depth, from its parts' spheres.
-    let left = 1, bottom = 1, right = -1, top = -1, from = Infinity, to = 0, wide = 0;
+    let left = 1, bottom = 1, right = -1, top = -1, from = Infinity, to = 0;
     for (const { object, geometry } of parts) {
       if (!geometry.boundingSphere) geometry.computeBoundingSphere();
       _sphere.copy((object as unknown as InstancedMesh).boundingSphere ?? geometry.boundingSphere!).applyMatrix4(_view.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld));
@@ -142,7 +149,6 @@ export class RainbowBand {
       const away = -_sphere.center.z;
       from = Math.min(from, away - radius);
       to = Math.max(to, away + radius);
-      wide = Math.max(wide, radius);
       if (away - radius < lens.near) { left = bottom = -1; right = top = 1; continue; }
       const edge = (at: number, scale: number, way: number): number => ((at + way * radius) * scale) / (away + (way * at < -radius ? radius : -radius));
       left = Math.min(left, edge(x, across, -1));
@@ -151,7 +157,7 @@ export class RainbowBand {
       top = Math.max(top, edge(y, tall, 1));
     }
     from = Math.max(from, lens.near);
-    const width = Math.min(BAND * (size.y / 2) * swell, WIDEST - 2);
+    const width = Math.min(Math.max(BAND * (size.y / 2), BAND_POINTS * point) * swell, WIDEST - 2);
     const u = this.material.uniforms;
     const box = this.shared.box.value;
     const pad = Math.ceil(width) + 2;
@@ -207,17 +213,20 @@ export class RainbowBand {
     (u['span']!.value as Vector2).set(from, to - from);
     const fog = scene.fog instanceof Fog ? scene.fog : null;
     (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
-    // The colours run across the thing as they would on the thing: along one way of its own, about its own middle.
-    if (this.showing?.target.object !== first.object || this.showing.target.instanceId !== first.instanceId) this.showing = { target: first, period: rainbowPeriod(Math.max(wide, (to - from) / 2)) };
-    const world = placeOf(first);
-    const middle = _at.setFromMatrixPosition(world).applyMatrix4(camera.matrixWorldInverse);
+    const middle = _at.setFromMatrixPosition(placeOf(first)).applyMatrix4(camera.matrixWorldInverse);
     const depth = Math.max(-middle.z, lens.near);
-    const { x: mx, y: my } = middle;
-    const way = _at.copy(SWEEP_DIRECTION).transformDirection(world).transformDirection(camera.matrixWorldInverse);
-    const { period } = this.showing;
-    (u['run']!.value as Vector3).set((way.x * depth) / (across * period), (way.y * depth) / (tall * period), -(way.x * mx + way.y * my) / period);
+    /** Pixels to a metre, there. */
+    const metre = (tall * size.y) / 2 / depth;
+    if (this.showing?.target.object !== first.object || this.showing.target.instanceId !== first.instanceId) {
+      const seen = (Math.min(right, 1) - Math.max(left, -1)) * size.x * RUN.x + (Math.min(top, 1) - Math.max(bottom, -1)) * size.y * RUN.y;
+      this.showing = { target: first, metres: seen / 2 / RAINBOWS / metre };
+    }
+    const rainbow = Math.max(this.showing.metres * metre, RAINBOW_POINTS * point);
+    const x = ((middle.x * across) / depth + 1) * (size.x / 2);
+    const y = ((middle.y * tall) / depth + 1) * (size.y / 2);
+    (u['run']!.value as Vector3).set(RUN.x / rainbow, RUN.y / rainbow, -(x * RUN.x + y * RUN.y) / rainbow);
     // Metres across the band there, as far in front of the thing as the floor it stands on may be.
-    u['slack']!.value = Math.max(0.35, (3 * width * depth) / ((size.y / 2) * tall));
+    u['slack']!.value = Math.max(0.35, (3 * width) / metre);
   }
 
   private pass(renderer: WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, into: WebGLRenderTarget, before: WebGLRenderTarget | null): void {
@@ -491,13 +500,15 @@ function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMateria
       void main() {
         ivec2 here = ivec2(at);
         float best = 1e6, far = 1.0;
-        for (int k = -${WIDEST}; k <= ${WIDEST}; k++) {
-          if (abs(float(k)) > width + 1.0) continue;
-          vec2 n = texelFetch(near, ivec2(here.x, clamp(here.y + k, int(box.y), int(box.w) - 1)), 0).xy;
-          if (n.y == 1.0) continue;
-          float d = n.x * 255.0;
-          d = d * d + float(k * k);
-          if (d < best) { best = d; far = n.y; }
+        for (int k = 0; k <= ${WIDEST}; k++) {
+          if (float(k) > width + 1.0 || float(k * k) >= best) break;
+          for (int way = -1; way <= 1; way += 2) {
+            vec2 n = texelFetch(near, ivec2(here.x, clamp(here.y + k * way, int(box.y), int(box.w) - 1)), 0).xy;
+            if (n.y == 1.0) continue;
+            float d = n.x * 255.0;
+            d = d * d + float(k * k);
+            if (d < best) { best = d; far = n.y; }
+          }
         }
         // In the shape, or further from it than the band is wide.
         if (best == 0.0 || best > 1e5) discard;
@@ -508,8 +519,7 @@ function bandMaterial(shared: Record<string, { value: unknown }>): ShaderMateria
         if (range.x * range.y / (range.y - d * (range.y - range.x)) < thing - slack - span.y / 255.0) discard;
         cover *= 1.0 - smoothstep(mist.x, mist.y, thing);
         if (cover <= 0.0 || !outside()) discard;
-        vec2 ndc = at / size * 2.0 - 1.0;
-        gl_FragColor = vec4(texture2D(strip, vec2(dot(ndc, run.xy) + run.z + offset, 0.5)).rgb, 1.0);
+        gl_FragColor = vec4(texture2D(strip, vec2(dot(at, run.xy) + run.z + offset, 0.5)).rgb, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);

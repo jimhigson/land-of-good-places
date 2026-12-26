@@ -302,6 +302,8 @@ const REMOTE_CORNERS: readonly Vector3[] = [-TV_REMOTE_WIDTH / 2, TV_REMOTE_WIDT
 const PRESS_DOWN = 0.08;
 const PRESS_UP = 0.22;
 const FLASH_SECONDS = 0.5;
+/** The rainbow round a button, against the park's own: thin, for things this small and this close together. */
+const BUTTON_RAINBOW = 0.45;
 /** How much the rainbow swells at the top of its flash. */
 const FLASH_SWELL = 0.35;
 /** The telly-off button: seconds from its press to her getting up, so the press is seen. */
@@ -947,7 +949,7 @@ export class SuiteTv {
       if (flashing || button.id === this.hovered || button.id === this.focused) lit.push(highlightObject(button.mesh));
       if (flashing) swell = Math.max(swell, 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS));
     }
-    lightUp('tv-remote', lit, swell);
+    lightUp('tv-remote', lit, BUTTON_RAINBOW * swell);
   }
 
   /**
