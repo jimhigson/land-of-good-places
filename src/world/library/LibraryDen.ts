@@ -158,7 +158,7 @@ const DRAGON_GUARDS_WITHIN = 1.4;
 const DRAGON_GUARDS_AFTER = 4;
 
 /** Its words' bubble hangs this far over the top of its horns. */
-const DRAGON_BUBBLE_OVER = 0.45;
+const DRAGON_BUBBLE_OVER = 0.85;
 /** How many head turns across its range its body is measured over: every 0.15 rad of the 1.2 (see the constructor). */
 const POSE_TURN_STEPS = 9;
 

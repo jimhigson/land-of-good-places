@@ -46,7 +46,7 @@ export const LIBRARY_LINES = {
     guards: 'I guard my biggest book!',
     listens: 'Ooh, read it to me!',
     afterReading: ['I liked that bit!', 'Your ribbon keeps our place.', 'Come back and read more!'],
-    storyThing: 'Look, it fell out of the story!',
+    storyThing: 'Look what fell out!',
   },
   cat: { purr: ['Prrrrr…', 'Mrrrp!'] },
 } as const;
