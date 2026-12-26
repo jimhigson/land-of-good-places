@@ -28,6 +28,9 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'cruiserCar.glb': 150,
   'cruiserStation.glb': 200,
   'doorframes.glb': 400,
+  // The long book on its stand, and eleven small things from its story: 29
+  // parts of 32-bit positions and normals, as Sculta writes them.
+  'dragonsBook.glb': 230,
   'duckbar.glb': 150,
   'fastCar.glb': 150,
   'ferrisKiosk.glb': 60,

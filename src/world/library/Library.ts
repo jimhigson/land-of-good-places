@@ -37,7 +37,8 @@ import { LIBRARY_ROOM } from '../interiors';
 import { LIBRARY_CHIPS } from './libraryLines';
 import { shelfBookZoneId } from './shelfBooks';
 import type { LibraryOwl, OwlBystander } from './LibraryOwl';
-import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, OWL_ZONE_ID } from './roomIds';
+import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, DRAGONS_BOOK_ZONE_ID, OWL_ZONE_ID } from './roomIds';
+import { DRAGONS_BOOK } from './longBooks';
 import { hasLibraryCard, LIBRARY_CARD } from './libraryCard';
 import { gameStore } from '../../state';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
@@ -65,6 +66,8 @@ import {
   LIBRARY_DESK_STAND,
   LIBRARY_DRAGON_NEST,
   LIBRARY_DRAGON_STAND,
+  LIBRARY_DRAGONS_BOOK,
+  LIBRARY_DRAGONS_BOOK_STAND,
   LIBRARY_EXTERIOR_PLAN,
   LIBRARY_FLOOR_Y,
   LIBRARY_LIBRARIAN_SPOT,
@@ -203,6 +206,7 @@ interface FurnishedRoom extends LibraryRoomContent {
   /** The two creature zones, built once: neither creature walks. */
   readonly catZone: InteractZone;
   readonly dragonZone: InteractZone;
+  readonly dragonsBookZone: InteractZone;
 }
 
 /**
@@ -279,6 +283,8 @@ const CAT_STAND_RADIUS = 1.6;
 
 /** The baby dragon's zone (#719, its id and its reach `LibraryDen.ts`'s): its pick (the dragon on its nest is a metre and more across). */
 const DRAGON_PICK_RADIUS = 1.0;
+/** The long book's: the book on its stand is most of a metre across. */
+const DRAGONS_BOOK_PICK_RADIUS = 0.8;
 
 /**
  * **One of the library's three children, met again in the crowd** (#718):
@@ -571,6 +577,7 @@ export class Library implements GameSystem {
       pullZone: this.secretBookZone(content),
       catZone: this.buildCatZone(content),
       dragonZone: this.buildDragonZone(content),
+      dragonsBookZone: this.buildDragonsBookZone(content),
     };
   }
 
@@ -978,7 +985,7 @@ export class Library implements GameSystem {
     if (!this.player?.riding) {
       if (room.owl.atDesk) zones.push(room.owlZone);
       zones.push(...room.bookZones, room.pullZone, room.catZone);
-      if (room.secretShelf.open) zones.push(room.dragonZone);
+      if (room.secretShelf.open) zones.push(room.dragonZone, room.dragonsBookZone);
     }
     zones.push(...this.sitZones(room));
     return zones;
@@ -1236,7 +1243,7 @@ export class Library implements GameSystem {
       const her = this.herInRoom;
       her.x = player.position.x - LIBRARY_ORIGIN_X;
       her.z = player.position.z - LIBRARY_ORIGIN_Z;
-      room.den.update(dt, elapsed, her, this.playerInDen(player), room.secretShelf.open);
+      room.den.update(dt, elapsed, her, this.playerInDen(player), room.secretShelf.open, this.bookOpener?.isOpen() ?? false);
     }
   }
 
@@ -1661,6 +1668,31 @@ export class Library implements GameSystem {
       verb: 'Say hi',
       highlight: highlightObject(room.den.dragon.root),
       actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), 'star', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
+    };
+  }
+
+  /** The long book the dragon guards: "Read it!" opens it at her ribbon, and the dragon listens. */
+  private buildDragonsBookZone(room: LibraryRoomContent): InteractZone {
+    return {
+      id: DRAGONS_BOOK_ZONE_ID,
+      label: DRAGONS_BOOK.title,
+      x: LIBRARY_ORIGIN_X + LIBRARY_DRAGONS_BOOK.x,
+      y: LIBRARY_FLOOR_Y + 1,
+      z: LIBRARY_ORIGIN_Z + LIBRARY_DRAGONS_BOOK.z,
+      pickRadius: DRAGONS_BOOK_PICK_RADIUS,
+      standX: LIBRARY_ORIGIN_X + LIBRARY_DRAGONS_BOOK_STAND.x,
+      standZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGONS_BOOK_STAND.z,
+      verb: 'Read',
+      highlight: highlightObject(room.den.longBook.book),
+      actions: () =>
+        pressAction(
+          LIBRARY_CHIPS.read,
+          () => {
+            if (this.bookOpener?.open(DRAGONS_BOOK.id)) room.den.listen();
+          },
+          'book',
+          { kind: 'book', book: DRAGONS_BOOK },
+        ),
     };
   }
 

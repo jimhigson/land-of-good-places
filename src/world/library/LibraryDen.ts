@@ -15,7 +15,8 @@ import {
 import { measureTop } from '../measuredTop';
 import { LIBRARY_LINES } from './libraryLines';
 import { ARRIVE_RADIUS } from '../../entities/TapNavigator';
-import { LIBRARY_DRAGON_NEST, LIBRARY_DRAGON_STAND, type LocalPoint } from './layout';
+import { DragonsBook } from './DragonsBook';
+import { LIBRARY_DRAGON_NEST, LIBRARY_DRAGON_STAND, LIBRARY_DRAGONS_BOOK_STAND, type LocalPoint } from './layout';
 import { DRAGON_REACH_RADIUS, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID } from './roomIds';
 import type { Solid } from '../../physics/Physics';
 import { posedFootprint, sweep, type BoxFootprint, type LibraryProps } from './props';
@@ -70,6 +71,14 @@ import { posedFootprint, sweep, type BoxFootprint, type LibraryProps } from './p
  * the first time ever, *"Hello again, friend!"* after — and a puff. **Say
  * hi!** ({@link sayHi}) puffs, answers with the next of its three lines, and
  * awards the card too, so the card is never further than the chip.
+
+ *
+ * ## Its long book
+ *
+ * It guards one very long book ({@link DragonsBook}). When she reads it the
+ * dragon curls up and listens ({@link listen}), there on the paused park behind
+ * the pages; when she shuts it, it says so, and whatever fell out of the story
+ * is on the floor.
  */
 
 /** The dragon's own seeded stream: its breath's phase, its tail's and its puffs' timing, its sprites' scatter. */
@@ -142,6 +151,12 @@ const DRAGON_TAIL_FLICK_MAX = 9;
 export const DRAGON_BREATH_DEPTH = 0.03;
 const DRAGON_BREATH_RATE = 1.7;
 
+/** Curled up, listening: its head down and turned, its body low, its tail round. */
+const DRAGON_CURL = { nod: 0.42, turn: -0.35, tail: -0.5, low: 0.12 } as const;
+/** Within this of the book's stand it tells her what it is guarding, once a visit, this long after its hello. */
+const DRAGON_GUARDS_WITHIN = 1.4;
+const DRAGON_GUARDS_AFTER = 4;
+
 /** Its words' bubble hangs this far over the top of its horns. */
 const DRAGON_BUBBLE_OVER = 0.45;
 /** How many head turns across its range its body is measured over: every 0.15 rad of the 1.2 (see the constructor). */
@@ -174,6 +189,8 @@ export class LibraryDen {
   /** The top of the dragon's body over the den's floor (its horns), and how much of it a foot could stand on. */
   readonly dragonTop: number;
   readonly dragonTopHalf: number;
+  /** The long book it guards. */
+  readonly longBook: DragonsBook;
   /** The warm sprites a puff sends up, in the den's frame. */
   readonly puffs: SpritePuffs;
 
@@ -195,6 +212,12 @@ export class LibraryDen {
   private hiNext = 0;
   /** Met on this visit already (the hello is once a visit). */
   private met = false;
+  /** She is reading the long book, and it is listening. */
+  private listening = false;
+  private afterNext = 0;
+  /** Seconds since its hello, and whether it has said what it guards. */
+  private sinceHello = 0;
+  private toldHer = false;
 
   /**
    * The nest and the dragon at `LIBRARY_DRAGON_NEST`, both solid through
@@ -238,6 +261,7 @@ export class LibraryDen {
         }
       }
     }
+    poses.push(() => this.curl());
     const posed = posedFootprint(this.dragon.root, poses, spot, spot.facing);
     this.dragonFootprint = posed;
     // Its top over every pose too: a horn on a nodding head stands higher than at rest.
@@ -261,6 +285,8 @@ export class LibraryDen {
     // it sits rather than a mover.
     this.nestSolid = props.drawn(DRAGON_NEST_SOLID, this.nest.root, 'hull');
     this.dragonSolid = props.drawn(DRAGON_SOLID, this.dragon.root, 'hull');
+
+    this.longBook = new DragonsBook(denRoot, props);
 
     this.puffs = new SpritePuffs(denRoot, DRAGON_PUFF_POOL, PALETTE.fairyWarm, DRAGON_PUFF_SCALE);
     this.face = createFaceLife((expression) => this.dragon.setExpression(expression));
@@ -308,6 +334,9 @@ export class LibraryDen {
    */
   leave(): void {
     this.met = false;
+    this.listening = false;
+    this.sinceHello = 0;
+    this.toldHer = false;
     this.puffFor = 0;
     this.dragon.belly.emissiveIntensity = DRAGON_BELLY_REST_GLOW;
   }
@@ -329,18 +358,54 @@ export class LibraryDen {
     this.puff();
   }
 
+  /** She has opened the long book: it curls up at once, for the park stands still while she reads. */
+  listen(): void {
+    this.listening = true;
+    this.toldHer = true;
+    this.say(LIBRARY_LINES.dragon.listens);
+    this.curl();
+    this.face.update(0, 'happy');
+  }
+
+  private stopListening(): void {
+    this.listening = false;
+    const lines = LIBRARY_LINES.dragon.afterReading;
+    if (this.longBook.gather()) this.say(LIBRARY_LINES.dragon.storyThing);
+    else this.say(lines[this.afterNext++ % lines.length]!);
+    this.puff();
+  }
+
+  private curl(): void {
+    this.dragon.head.rotation.set(DRAGON_CURL.nod, DRAGON_CURL.turn, 0);
+    this.dragon.tail.rotation.y = this.tailRest + DRAGON_CURL.tail;
+    this.breathe(DRAGON_CURL.low);
+  }
+
   // --------------------------------------------------------------- every frame
 
   /**
    * One frame, while the den is drawn. `her` is her room-local spot (null with
    * no child); `inDen` is `libraryDenContains` asked of it, and `open` whether
-   * the secret shelf has landed open — the meeting wants both.
+   * the secret shelf has landed open — the meeting wants both. `reading` is whether a book is open.
    */
-  update(dt: number, elapsed: number, her: LocalPoint | null, inDen: boolean, open: boolean): void {
+  update(dt: number, elapsed: number, her: LocalPoint | null, inDen: boolean, open: boolean, reading = false): void {
+    if (this.listening) {
+      if (reading) return;
+      this.stopListening();
+    }
     const spot = LIBRARY_DRAGON_NEST;
     const distance = her ? Math.hypot(her.x - spot.x, her.z - spot.z) : Infinity;
 
     if (!this.met && dragonCanMeet(her, inDen, open)) this.meet();
+
+    if (this.met && inDen) this.sinceHello += dt;
+    if (!this.toldHer && her && this.sinceHello > DRAGON_GUARDS_AFTER) {
+      const stand = LIBRARY_DRAGONS_BOOK_STAND;
+      if (Math.hypot(her.x - stand.x, her.z - stand.z) < DRAGON_GUARDS_WITHIN) {
+        this.toldHer = true;
+        this.say(LIBRARY_LINES.dragon.guards);
+      }
+    }
 
     // The idle puff, and the one showing.
     this.puffIn -= dt;
