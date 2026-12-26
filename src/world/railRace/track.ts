@@ -1828,7 +1828,8 @@ function buildArch(
       // invented so a fatter band cannot grow a gap. Nothing here is solid, so
       // burying it costs nothing.
       const bottom = lowestGroundUnder(footX, footZ, tube + LEG_OUTLINE) - tube;
-      const height = footY - bottom;
+      // Its top a little way up inside the arc, so rounding cannot leave a gap where they meet.
+      const height = footY + LEG_LAP - bottom;
       // A rainbow whose foot is already above its own arc would be inside-out.
       // Cannot happen with the park's terrain under today's `BASE_HEIGHT`, but
       // the geometry would silently invert rather than fail, and
@@ -1869,6 +1870,9 @@ function buildArch(
 
   return group;
 }
+
+/** How far up inside its arc each rainbow leg runs, metres. */
+const LEG_LAP = 0.02;
 
 /** The rainbow legs' outline, which widens what is drawn on the ground past the tube itself. */
 const LEG_OUTLINE = 0.02;
