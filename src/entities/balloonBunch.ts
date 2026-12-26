@@ -33,12 +33,12 @@ export const STRING_POINTS = 9;
 const LINKS = STRING_POINTS - 1;
 
 /** What the gas lifts it with over its own weight, m/s². Everything below is against this. */
-export const LIFT = 20;
-/** Air drag: with the speed through the air, and with its square. At a run (7.4 m/s) it streams at about 40 degrees. */
-const DRAG = 1.8;
-const DRAG_SQUARED = 0.05;
+export const LIFT = 120;
+/** Air drag: with the speed through the air, and with its square. Against the lift this is how far it leans at a walk (7.4 m/s) and a run (11.1), about 15 and 25 degrees, and the same drag is what lets it settle in a swing or two. */
+const DRAG = 2.4;
+const DRAG_SQUARED = 0.18;
 /** The most the air may pull, in lifts: on a fast ride it streams behind her but never lies flat among the people there. */
-const DRAG_MOST = 1.15;
+const DRAG_MOST = 0.6;
 /** The knot's share of a correction against the middle's: it is the light end. */
 const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
@@ -47,7 +47,7 @@ const STRING_KEEPS = 0.12;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
 /** How hard two balloons that touch push apart, per second squared, and the air they like between them, metres. */
-const PUSH = 90;
+const PUSH = 220;
 const PUSH_ROOM = 0.05;
 /** Turning about its string: back to the way it hangs, slowed by the air, and set going by a sideways wind. */
 const TWIST = 1.1;

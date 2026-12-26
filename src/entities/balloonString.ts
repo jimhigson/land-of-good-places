@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type Material } from 'three';
+import { withoutInk } from '../core/inkLook';
 import { ART } from '../art/style/artPalette';
 import { decal, toonMaterial } from '../art/style/materials';
 import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
@@ -14,7 +15,9 @@ import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
  */
 const SIDES = 3;
 const RINGS = (STRING_POINTS - 1) * 2 + 1;
-const RADIUS = 0.009;
+/** Half its thickness close to, metres; and never less than this many dots of the screen. */
+const RADIUS = 0.0045;
+const RADIUS_DOTS = 0.75;
 /** Triangles one string costs. */
 export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 
@@ -28,6 +31,7 @@ export class BalloonStrings {
   private readonly material: Material;
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
+  private radius = RADIUS;
 
   constructor(most: number) {
     this.position = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
@@ -46,14 +50,16 @@ export class BalloonStrings {
     this.geometry.setAttribute('normal', this.normal);
     this.geometry.setIndex(index);
     this.geometry.setDrawRange(0, 0);
-    this.material = toonMaterial(ART.balloonString);
+    this.material = withoutInk(toonMaterial(ART.balloonString), 'thread');
     this.mesh = decal(new Mesh(this.geometry, this.material));
     this.mesh.name = 'balloonStrings';
     // Every point of it moves every frame: a bound would be stale at once.
     this.mesh.frustumCulled = false;
   }
 
-  draw(balloons: readonly TetheredBalloon[]): void {
+  /** `dot`: how big one dot of the screen is there, metres. */
+  draw(balloons: readonly TetheredBalloon[], dot = 0.006): void {
+    this.radius = Math.max(RADIUS, dot * RADIUS_DOTS);
     for (let s = 0; s < balloons.length; s += 1) this.write(s, balloons[s]!.string);
     this.geometry.setDrawRange(0, balloons.length * STRING_TRIANGLES * 3);
     this.position.needsUpdate = true;
@@ -119,9 +125,9 @@ export class BalloonStrings {
         out[v] = nx;
         out[v + 1] = ny;
         out[v + 2] = nz;
-        at[v] = curve[r * 3]! + nx * RADIUS;
-        at[v + 1] = curve[r * 3 + 1]! + ny * RADIUS;
-        at[v + 2] = curve[r * 3 + 2]! + nz * RADIUS;
+        at[v] = curve[r * 3]! + nx * this.radius;
+        at[v + 1] = curve[r * 3 + 1]! + ny * this.radius;
+        at[v + 2] = curve[r * 3 + 2]! + nz * this.radius;
         v += 3;
       }
     }

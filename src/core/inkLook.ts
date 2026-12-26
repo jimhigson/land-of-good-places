@@ -46,7 +46,9 @@ export type NoInk =
   /** Water, which has no edge of its own. */
   | 'water'
   /** Drops, sparks and confetti: gone in a moment, and smaller than the line. */
-  | 'effect';
+  | 'effect'
+  /** A balloon's string: thinner than the line, which on both sides of it makes it wire. */
+  | 'thread';
 
 /** Leaves everything in `material` without a line of its own. What stands before it still has one. */
 export function withoutInk<T extends Material>(material: T, reason: NoInk): T {

@@ -19,7 +19,8 @@ import { interiorMaterial } from '../parts';
 import { toonMaterial } from '../../../art/style/materials';
 import { createRipika } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
-import { createBalloon, type BalloonHandle } from '../../../art/models/balloons';
+import { createBalloon } from '../../../art/models/balloons';
+import { TiedBalloons } from '../../../entities/TiedBalloons';
 import { createHat, hatDisplayScale, HAT_KINDS, HAT_STAND_SPACING } from '../../../art/models/hats';
 import { createJetpack } from '../../../art/models/jetpack';
 import { createPet, type PetHandle } from '../../../art/models/pets';
@@ -156,21 +157,17 @@ function toyShop(): Fitout {
 function balloonShop(): Fitout {
   const detail = new Group();
 
-  // Their origin is the bottom of the string — the hand-hold point — so they
-  // are tied to the counter top exactly where a hand would be.
-  const balloons: BalloonHandle[] = [
-    createBalloon('dalmatian'),
-    createBalloon('corgi'),
-    createBalloon('chicken'),
-  ];
   // Tied to the *front* lip of the counter, not the back of it: a balloon on a
   // 95 cm string floats up to head height, and behind the counter that is
   // exactly where the shop's own name board is.
-  balloons.forEach((balloon, index) => {
-    detail.add(
-      place(balloon.root, -0.7 + index * 0.7, COUNTER_TOP_Y + 0.06, COUNTER_FRONT_Z, 1, (index - 1) * 0.4),
-    );
-  });
+  const tied = new TiedBalloons(
+    (['dalmatian', 'corgi', 'chicken'] as const).map((kind, index) => ({
+      handle: createBalloon(kind, { includeString: false }),
+      at: new Vector3(-0.7 + index * 0.7, COUNTER_TOP_Y + 0.06, COUNTER_FRONT_Z),
+      facing: (index - 1) * 0.4,
+    })),
+  );
+  detail.add(tied.group);
 
   // The weight that stops three balloons walking off with the counter.
   const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
@@ -179,9 +176,7 @@ function balloonShop(): Fitout {
 
   return {
     detail,
-    update: (dt, elapsed) => {
-      for (const balloon of balloons) balloon.update?.(dt, elapsed);
-    },
+    update: (dt, elapsed) => tied.update(dt, elapsed),
     setRainbowVisible: null,
   };
 }

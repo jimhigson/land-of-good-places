@@ -1,5 +1,6 @@
 import { Group, Vector3, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
+import { BALLOON_SHAPE } from '../art/models/balloonShape';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
 import { createSnakeBalloon } from '../art/models/snakeToys';
 import type { AssetHandle } from '../art/style/asset';
@@ -30,14 +31,16 @@ import type { Player } from './Player';
 
 /** How many are out at once. Beyond this a bouquet reads as clutter. */
 export const MAX_HELD = 6;
-/** Hand to knot, metres: from the raised hand, a balloon clear over a hat. */
-export const HELD_STRING = 1.75;
+/** Hand to knot, metres: from the raised hand, a balloon clear over the tip of the tallest hat (`TALLEST_CHILD_HEIGHT`). */
+export const HELD_STRING = 2.6;
 /** Each a little longer or shorter than the next, so a bunch is not a tray. */
 const STRING_VARIES = 0.14;
 /** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
 const HEAD_ROOM = 0.7;
+/** How far up over her hat they keep that far off: past her name. */
+const NAME_ROOM = 0.6;
 /** How much of the park's wind there is down among the people. */
-const WIND_AT_HER = 0.55;
+const WIND_AT_HER = 0.3;
 
 interface Held {
   readonly uid: string;
@@ -68,6 +71,8 @@ export class HeldBalloons {
   private readonly strings = new BalloonStrings(MAX_HELD);
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
+  /** How big a dot of the screen is where she stands, metres: a string is never thinner than one can be drawn. */
+  dot = 0;
 
   constructor(player: Player, physics: Physics) {
     this.player = player;
@@ -105,7 +110,7 @@ export class HeldBalloons {
     const head = player.model.head;
     head.updateWorldMatrix(true, false);
     head.getWorldPosition(air.head);
-    air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
+    air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight + NAME_ROOM));
     air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
     air.wind.set(0, 0, 0);
     if (isOutdoors(air.hand.x, air.hand.z)) {
@@ -121,7 +126,7 @@ export class HeldBalloons {
       handle.root.quaternion.copy(body.turn);
       handle.update?.(dt, elapsed);
     }
-    this.strings.draw(this.bunch.balloons);
+    this.strings.draw(this.bunch.balloons, this.dot);
   }
 
   dispose(): void {
@@ -192,7 +197,7 @@ function disposeHeld({ handle }: Held): void {
 function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
   if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: { radius: 0.3, neck: 0.85 } };
   const kind = balloonKindFromItemId(id);
-  return kind && { handle: createBalloon(kind, { includeString: false }), size: { radius: 0.31, neck: 0.33 } };
+  return kind && { handle: createBalloon(kind, { includeString: false }), size: { radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle } };
 }
 
 /** Owned, not tucked away, and actually a balloon. */

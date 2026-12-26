@@ -3619,6 +3619,7 @@ export class Game {
     // No hand to be seen (her own eyes), no balloons; nor up in the basket, where
     // they would float in the burner. The telly's fade has its own say.
     if (!this.tvWatchFade?.active) this.heldBalloons.group.visible = this.player.group.visible && !(this.world.balloon?.isRiding ?? false);
+    this.heldBalloons.dot = this.camera.worldUnitsPerPixel;
     this.heldBalloons.update(this.frameContext);
 
     this.updateHud(tick);
