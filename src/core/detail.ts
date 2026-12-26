@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry, type TubeGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, SphereGeometry, type TubeGeometry, OctahedronGeometry } from 'three';
 import { simplifyWithin, triangleCount } from './instancedLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -254,6 +254,7 @@ export function bulb(radius: number): BufferGeometry {
     [
       { shape: sphere(radius, { sides: 8, rings: 4 }), below: 10 },
       { shape: sphere(radius, LUMP), below: 5 },
+      { shape: new OctahedronGeometry(radius), below: 2 },
       { shape: null, below: 0.6 },
     ],
     2,
@@ -282,6 +283,23 @@ export function roundFor(radius: number): RoundShape {
 /** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} once its radius on screen is under `below` pixels. */
 export function ballLevels(radius: number, below = BALL_LEAST_BELOW_PX): BufferGeometry {
   return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below }]);
+}
+
+/**
+ * A ball lying among others, seen from above and never turned: a ball at every
+ * size she sees one at, and past that only the part of it that shows. Under 10
+ * pixels across the radius its underside is behind its neighbours, so it is not
+ * drawn (30 triangles); under 3 it is a speck of its own colour (6). From a
+ * ride across the park a pit's ball is 2 pixels across, and there are a
+ * thousand of them.
+ */
+export function heapedBallLevels(radius: number): BufferGeometry {
+  const top = (sides: number, rings: number): SphereGeometry => new SphereGeometry(radius, sides, rings, 0, Math.PI * 2, 0, (Math.PI * 100) / 180);
+  return withLevels(sphere(radius, BALL_MOST), [
+    { shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX },
+    { shape: top(10, 2), below: 10 },
+    { shape: top(6, 1), below: 3 },
+  ]);
 }
 
 /** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
