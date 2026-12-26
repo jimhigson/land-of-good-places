@@ -147,7 +147,7 @@ export class WeatherShow {
     const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
     // All day, not only after rain: "rainbows all day" (Jim, 26 Dec 2026).
-    this.bows.update(dt, elapsed, sunShines(mix) * up, sun);
+    this.bows.update(dt, elapsed, sunShines(mix) * up);
   }
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
