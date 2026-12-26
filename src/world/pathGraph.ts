@@ -1252,7 +1252,7 @@ class KerbCover {
 
     // The paving, in a plan grid.
     const paving: { owner: number; corners: [number, number, number]; plan: PlanPolygon; box: Box }[] = [];
-    const grid = new Map<string, number[]>();
+    const grid = new Map<number, number[]>();
     for (let t = 0; t < surface.triangleCount; t += 1) {
       const corners = surface.triangleAt(t);
       const plan = corners.map((i) => surface.planAt(i));
@@ -1276,16 +1276,20 @@ class KerbCover {
     for (let t = 0; t < kerb.triangleCount; t += 1) {
       const corners = kerb.triangleAt(t);
       const plan = corners.map((i) => kerb.planAt(i));
+      const owner = kerbOwners[t] as number;
+      const box = shadowBox(plan, KERB_HIDE_MAX);
+      const cells = cellsOf(box);
+      // Most kerb has no other route's paving anywhere near it, and is drawn:
+      // asked first, before any shape is made for it.
+      if (!cells.some((key) => (grid.get(key) ?? []).some((id) => paving[id]!.owner !== owner && boxesOverlap(paving[id]!.box, box)))) continue;
       const sight = sightShadow(plan, KERB_BURY_MAX);
       // Contains `sight`: both are the triangle swept towards the camera, this one further.
       const deep = sightShadow(plan, KERB_HIDE_MAX);
-      const box = boxOf(deep);
-      const owner = kerbOwners[t] as number;
       const seen = new Set<number>();
       const covers: KerbCandidate['covers'][number][] = [];
       let uncovered: [number, number][][] = [sight];
       let deepUncovered: [number, number][][] = [deep];
-      for (const key of cellsOf(box)) {
+      for (const key of cells) {
         for (const id of grid.get(key) ?? []) {
           if (seen.has(id)) continue;
           seen.add(id);
@@ -1386,6 +1390,19 @@ function sightShadow(plan: readonly [number, number][], height: number): [number
   return convexHull([...plan, ...shifted]);
 }
 
+/** The box round {@link sightShadow}, without making it: the triangle's own, stretched by the sweep. */
+function shadowBox(plan: readonly [number, number][], height: number): Box {
+  const reach = height / EYE.y;
+  const box = boxOf(plan);
+  const shifted = boxOf(plan.map(([x, z]) => [x + EYE.x * reach, z + EYE.z * reach]));
+  return {
+    minX: Math.min(box.minX, shifted.minX),
+    maxX: Math.max(box.maxX, shifted.maxX),
+    minZ: Math.min(box.minZ, shifted.minZ),
+    maxZ: Math.max(box.maxZ, shifted.maxZ),
+  };
+}
+
 /** Andrew's monotone chain; anticlockwise in (x, z). */
 function convexHull(points: readonly [number, number][]): [number, number][] {
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -1411,9 +1428,18 @@ interface Box {
 }
 
 function boxOf(plan: readonly (readonly [number, number])[]): Box {
-  const xs = plan.map((p) => p[0]);
-  const zs = plan.map((p) => p[1]);
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < plan.length; i += 1) {
+    const p = plan[i]!;
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minZ = Math.min(minZ, p[1]);
+    maxZ = Math.max(maxZ, p[1]);
+  }
+  return { minX, maxX, minZ, maxZ };
 }
 
 function boxesOverlap(a: Box, b: Box): boolean {
@@ -1461,11 +1487,11 @@ function intersectConvex(piece: readonly [number, number][], cover: PlanPolygon)
 /** Grid cell side for {@link KerbCover}'s lookup, metres. */
 const KERB_COVER_CELL = 4;
 
-function cellsOf(box: Box): string[] {
-  const keys: string[] = [];
+function cellsOf(box: Box): number[] {
+  const keys: number[] = [];
   for (let i = Math.floor(box.minX / KERB_COVER_CELL); i <= Math.floor(box.maxX / KERB_COVER_CELL); i += 1) {
     for (let j = Math.floor(box.minZ / KERB_COVER_CELL); j <= Math.floor(box.maxZ / KERB_COVER_CELL); j += 1) {
-      keys.push(`${i},${j}`);
+      keys.push((i + 32768) * 65536 + j + 32768);
     }
   }
   return keys;
