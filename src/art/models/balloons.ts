@@ -112,7 +112,7 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   balloon.add(skin);
 
   const { radius, tall, middle } = BALLOON_SHAPE;
-  const face = createFacePatch({ radius, spreadX: 1.6, spreadY: 1.5, tilt, size: 512, eyeGap: 0.44, mouth: 'none', blush: ART.blush, ...eyes });
+  const face = createFacePatch({ radius, spreadX: 1.6, spreadY: 1.5, tilt, size: 256, eyeGap: 0.44, mouth: 'none', blush: ART.blush, ...eyes });
   // The skin's own shape, in the patch's corners: nothing is left to scale as it moves.
   face.mesh.geometry.applyMatrix4(new Matrix4().makeScale(1, tall, 1).setPosition(0, middle, 0));
   balloon.add(face.mesh);

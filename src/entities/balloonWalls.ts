@@ -11,6 +11,8 @@ import { CAUGHT, WALLS, type TetheredBalloon } from './balloonBunch';
 
 /** How far past a balloon's skin a surface is worth knowing about: more than it can move in a frame, metres. */
 const AHEAD = 0.45;
+/** A surface that faces further down than this is a ceiling, and not a post, a wall or a roof. */
+const CEILING = -0.7;
 /** The most solids round a bunch that are looked at. */
 const MOST = 10;
 
@@ -29,7 +31,7 @@ const gaps = new Float64Array(WALLS);
 /** Whose turn it is to be looked for from the hand. */
 let turn = 0;
 
-export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[], hand: Vector3, dt: number): void {
+export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[], hand: Vector3, up: Vector3, dt: number): void {
   lookFor(physics, balloons, hand, dt);
   let reach = 0;
   middle.set(0, 0, 0);
@@ -49,6 +51,7 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
   if (near.length === 0) return;
 
   for (const balloon of balloons) {
+    const past = balloon.heldBack(up);
     if (balloon.shutOff > CAUGHT) continue;
     balloon.middle(each);
     for (const solid of near) {
@@ -64,6 +67,7 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
       dx *= out;
       dy *= out;
       dz *= out;
+      if (past && dx * up.x + dy * up.y + dz * up.z > CEILING) continue;
       const gap = on.isInside ? -far : far;
       // The nearest few, nearest first.
       let slot = balloon.wallCount;

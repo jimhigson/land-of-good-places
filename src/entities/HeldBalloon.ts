@@ -117,7 +117,7 @@ export class HeldBalloons {
       air.wind.addScaledVector(air.up, -air.wind.dot(air.up));
     }
 
-    if (dt > 0) findWalls(this.physics, this.bunch.balloons, air.hand, dt);
+    if (dt > 0) findWalls(this.physics, this.bunch.balloons, air.hand, air.up, dt);
     this.bunch.update(dt, air, this.roomOver);
     for (const { handle, body } of held) {
       handle.root.position.copy(body.knot);

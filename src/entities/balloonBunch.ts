@@ -67,6 +67,9 @@ export interface Wall {
 }
 /** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
 export const CAUGHT = 0.25;
+/** How upright its string is (the cosine) when something has held it back too far, about 40 degrees, and when it is over her again. */
+const HELD_OVER = 0.77;
+const OVER_HER = 0.88;
 /** Solids one balloon can be up against at once. */
 export const WALLS = 3;
 
@@ -93,6 +96,8 @@ export class TetheredBalloon {
   wallCount = 0;
   /** Seconds there has been something solid between it and the hand; past {@link CAUGHT} it comes back through it. */
   shutOff = 0;
+  /** Something upright has held it back too far, and it is let past: see {@link heldBack}. */
+  private past = false;
 
   /** As drawn this frame: its knot, its turn (the model stands on its knot, up its own +Y), and the string's points from the hand. */
   readonly knot = new Vector3();
@@ -122,6 +127,22 @@ export class TetheredBalloon {
   /** Its middle, where the physics has it. */
   middle(into: Vector3): Vector3 {
     return into.set(this.at[0]!, this.at[1]!, this.at[2]!);
+  }
+
+  /**
+   * Is it caught on a lamp or a tree she is running from? One nudges it aside,
+   * and no more: with its string tight and as far over as this it is let past,
+   * until it is over her hand again. (A ceiling never lets it past.)
+   */
+  heldBack(up: Vector3): boolean {
+    const { string, size, knot } = this;
+    const dx = knot.x - string[0]!;
+    const dy = knot.y - string[1]!;
+    const dz = knot.z - string[2]!;
+    const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const upright = far > 1e-6 ? (dx * up.x + dy * up.y + dz * up.z) / far : 1;
+    this.past = this.past ? upright < OVER_HER : far > size.string * 0.97 && upright < HELD_OVER;
+    return this.past;
   }
 
   /** At rest, the `which`th of its bunch, `rise` metres of string straight up from the hand (all of it unless there is a ceiling). */
@@ -205,7 +226,7 @@ export class TetheredBalloon {
 
   /** @internal What holds it: her head, whatever is solid, its neck, and last of all its string. */
   hold(handX: number, handY: number, handZ: number, head: Vector3, headTop: Vector3, headRadius: number, up: Vector3): void {
-    const { at, size } = this;
+    const { at, was, size } = this;
     for (let pass = 0; pass < 4; pass += 1) {
       this.offHead(head, headTop, headRadius + size.radius);
       this.stringOffHead(handX, handY, handZ, head, headRadius, up);
@@ -216,6 +237,12 @@ export class TetheredBalloon {
         at[0]! -= wall.nx * out;
         at[1]! -= wall.ny * out;
         at[2]! -= wall.nz * out;
+        // Stopped by it, and not thrown off it.
+        const off = (at[0]! - was[0]!) * wall.nx + (at[1]! - was[1]!) * wall.ny + (at[2]! - was[2]!) * wall.nz;
+        if (off <= 0) continue;
+        was[0]! += wall.nx * off;
+        was[1]! += wall.ny * off;
+        was[2]! += wall.nz * off;
       }
       this.onString(handX, handY, handZ);
       this.onNeck(pass === 3 ? 0 : KNOT_GIVES);
