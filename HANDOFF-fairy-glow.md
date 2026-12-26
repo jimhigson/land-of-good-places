@@ -1,7 +1,12 @@
-# Fairy lights: glow, then coloured light and shadows
+# Handoff: glowing lights (PR 1121, base feat/better-outlines)
 
-Branch `feat/fairy-glow`, on `feat/better-outlines` (`feat/bulb-glow` is an older, merged branch: leave it).
+- **Flare** (`src/world/bulbGlow.ts`): Jim's choice of three. One class for pole strings, tree strings and street lamps. `?glow=off`.
+- **Coloured light** (`src/core/bulbLightShader.ts`, `src/world/BulbLight.ts`): one source per five bulbs, painted once into a small top-down picture of the park that every lit material reads. `?bulbLight=off|light|shadows`. It replaced three wide warm lights.
+- **Coloured shadows**: three nearest sources to her, 256 x 256 maps looking straight down.
 
-1. **Glow: drawn.** `src/world/bulbGlow.ts`, one owner for the pole and tree strings. `?glow=off|soft|haze|flare`; Jim chooses, then delete the option.
-   `renderOrder` 2: after the ink lines and the weather. The weather engineer has agreed.
-2. **Coloured light and shadows from the bulbs: next.** Jim, 26 Dec: nearby things pick up the bulbs' colours and cast extra coloured shadows; fewer sources than bulbs is fine.
+Found the hard way:
+- three deep-copies uniforms, also inside arrays: a shared one must return itself from `clone`.
+- The ink pass draws its backdrop **inside** the park's own render, so "off when another scene is drawn" switched the light off before the solids. It goes off in the park's `onAfterRender`.
+- `shadow.blurSamples` must stay the sun's 10, or the blur recompiles for every map.
+
+Merging with feat/all-toon (tried, works): take its materials in `FairyLights`/`TreeLights`, keep `depthWrite: false` on the wires. `check:all-toon` then wants `notToon('light', …)` round the ShaderMaterial in `bulbGlow.ts`, `bulbGlow.ts` on its list and `TreeLights.ts` off it.
