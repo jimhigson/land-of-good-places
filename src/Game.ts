@@ -4053,8 +4053,10 @@ export class Game {
   private doorInFacing = 0;
   private doorTimer = 0;
 
-  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. */
+  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. Already that far on, she is not walked back. */
   private walkOnThroughDoor(metres: number, at: Readonly<Vector3>, facing: number): void {
+    const her = this.player.position;
+    if ((her.x - at.x) * Math.sin(facing) + (her.z - at.z) * Math.cos(facing) >= metres) return;
     const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }
