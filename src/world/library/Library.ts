@@ -1224,7 +1224,12 @@ export class Library implements GameSystem {
       console.warn('Library: she was in the secret den with the shelf shut — the guard opened it (nobody is ever sealed in)');
     }
     this.syncDen(room, player);
-    room.westWallFader.fadeTowards(inDen ? STACK_FADED_ALPHA : 1, dt);
+    // In the den, the wall and the open leaf are both between her and the
+    // camera all the time: not see-through, but gone, each leaving its line on
+    // the floor (26 Dec 2026).
+    room.westWallFader.fadeTowards(inDen ? 0 : 1, dt);
+    if (inDen) leaf.fader.fadeTowards(0, dt);
+    room.lighting.lightDen(inDen);
   }
 
   /**
@@ -1301,7 +1306,9 @@ export class Library implements GameSystem {
     const localX = player.position.x - LIBRARY_ORIGIN_X;
     const localZ = player.position.z - LIBRARY_ORIGIN_Z;
     const feet = player.position.y - LIBRARY_FLOOR_Y; // flat-ok: height above the reading room's own flat floor, in its own space off the sphere
+    const inDen = this.playerInDen(player);
     for (const stack of room.faders) {
+      if (inDen && stack === room.secretShelf.fader) continue;
       let hides = false;
       for (const up of [0.3, 1, 1.7]) {
         this.from.set(localX, feet + up, localZ);

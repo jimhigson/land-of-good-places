@@ -547,29 +547,40 @@ export const LIBRARY_DRAGON_STAND: StandSpot = { what: 'beside the baby dragon',
 /** The baby dragon's nest of books (#719): in the den's far corner, facing the doorway and the camera. */
 export const LIBRARY_DRAGON_NEST: LocalPoint & { readonly facing: number } = { x: -22.6, z: -6.3, facing: 45 };
 
-/** The dragon's long book on its stand (Jim, 26 Dec 2026): against the den's west wall, its front to the room. */
-export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -23.35, z: -4, facing: 90 };
+/** The dragon's long book on its stand (Jim, 26 Dec 2026): under the den's west lantern, its front to the south. */
+export const LIBRARY_DRAGONS_BOOK: LocalPoint & { readonly facing: number } = { x: -22.95, z: -4.5, facing: 0 };
 
-/** In front of the long book, reading it: due east of it, so the camera sees them side by side. */
-export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -21.8, z: -4, facing: 270, den: true };
+/**
+ * In front of the long book, reading it: due south of it, so on the screen she
+ * stands to its left with the dragon to its right, and hides neither.
+ */
+export const LIBRARY_DRAGONS_BOOK_STAND: StandSpot = { what: "in front of the dragon's long book", x: -22.95, z: -2.95, facing: 180, den: true };
+
+/**
+ * Where the reading light shines from while she is in the den: out from the
+ * west lantern, over the space between her, the book and the dragon
+ * (`LibraryLighting.lightDen`).
+ */
+export const LIBRARY_DEN_READING_LIGHT: LocalPoint & { readonly y: number } = { x: -21.9, y: 2.9, z: -3.6 };
 
 /**
  * Where the small thing from each chapter of the long book stands once she has
  * finished it (`DragonsBook.ts`), in the book's order: along the den's north
- * wall past the nest, then beside the book. Every one is lower than a step.
+ * wall past the nest, then round the book. Every one is lower than a step, and
+ * none is behind the reading room's cases as the camera looks.
  */
 export const LIBRARY_STORY_THINGS: readonly (LocalPoint & { readonly facing: number })[] = [
   { x: -21.05, z: -7.45, facing: 20 },
   { x: -20.45, z: -7.5, facing: 40 },
   { x: -19.95, z: -7.4, facing: 0 },
-  { x: -19.2, z: -7.5, facing: 30 },
-  { x: -23.8, z: -5.05, facing: 60 },
-  { x: -23.85, z: -2.95, facing: 70 },
-  { x: -23.8, z: -2.4, facing: 60 },
-  { x: -23.2, z: -2.45, facing: 40 },
+  { x: -21.6, z: -7.35, facing: 30 },
+  { x: -23.65, z: -5.35, facing: 60 },
+  { x: -22, z: -4.8, facing: 45 },
+  { x: -23.55, z: -2.3, facing: 60 },
+  { x: -22.35, z: -2.35, facing: 40 },
   { x: -20.75, z: -7.05, facing: 25 },
   { x: -19.55, z: -7.1, facing: 45 },
-  { x: -18.85, z: -7.15, facing: 20 },
+  { x: -19.2, z: -6.55, facing: 20 },
 ];
 
 /**

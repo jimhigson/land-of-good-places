@@ -189,7 +189,7 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -7910,22 +7910,35 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     );
   }
 
-  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf go translucent; in the central aisle, nothing does.
+  // FADE: in the den, the west wall (its spans and the lintel) and the open leaf are not drawn at all, only their feet are, and the reading light is lit; in the central aisle, nothing does.
   child.stand(LIBRARY_DEN_DOORWAY_STAND.x, LIBRARY_DEN_DOORWAY_STAND.z, LIBRARY_DEN_DOORWAY_STAND.facing);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(library.westMaterial.opacity < 0.5, `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall fades to ${library.westMaterial.opacity.toFixed(2)} within 60 frames`);
+  const drawn = (object: Object3D): boolean => {
+    for (let at: Object3D | null = object; at && at !== library.roomRoot; at = at.parent) if (!at.visible) return false;
+    return true;
+  };
+  const stumpsDrawn = (): number => {
+    let count = 0;
+    library.roomRoot.traverse((object) => {
+      if (object.name === 'library.stump' && drawn(object)) count += 1;
+    });
+    return count;
+  };
+  const poolAt = (): string => library.lighting.lights.filter((light) => light instanceof PointLight && libraryDenContains(light.position.x, light.position.z)).length.toString();
+  say(!drawn(library.westWall), `in the den (${LIBRARY_DEN_DOORWAY_STAND.what}), the west wall is not drawn within 60 frames (opacity ${library.westMaterial.opacity.toFixed(2)})`);
+  say(poolAt() === '1', `and ${poolAt()} of the room's ${LIBRARY_LIGHT_BUDGET} pools of light shines in the den`);
   const behindLeaf = { x: open.x, z: open.z - open.halfDepth - PLAYER_RADIUS - 0.3 };
   child.stand(behindLeaf.x, behindLeaf.z, 0);
   camera.snapTo(player.position);
   for (let i = 0; i < 60; i += 1) child.step();
-  say(leaf.fader.alpha < 0.5, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf hides her and fades to ${leaf.fader.alpha.toFixed(2)}`);
+  say(!drawn(leaf.leaf) && stumpsDrawn() === 3, `standing in the den just north of the open leaf at (${behindLeaf.x.toFixed(2)}, ${behindLeaf.z.toFixed(2)}), the leaf is not drawn (${leaf.fader.alpha.toFixed(2)}), and ${stumpsDrawn()} feet are: the wall's two spans' and the leaf's`);
   child.stand(0.6, 1.2, 180);
   camera.snapTo(player.position);
   for (let i = 0; i < 90; i += 1) child.step();
   const fadedStacks = library.stacks.filter((stack) => stack.alpha < 0.999).map((stack) => stack.id);
   say(
-    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0,
+    library.westMaterial.opacity === 1 && leaf.fader.alpha === 1 && fadedStacks.length === 0 && drawn(library.westWall) && drawn(leaf.leaf) && stumpsDrawn() === 0 && poolAt() === '0',
     `CONTROL: in the open central aisle the west wall (${library.westMaterial.opacity.toFixed(2)}) and the leaf (${leaf.fader.alpha.toFixed(2)}) are solid again and no stack fades (${fadedStacks.join(', ') || 'none'})`,
   );
   note(

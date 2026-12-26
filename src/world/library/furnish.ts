@@ -433,6 +433,8 @@ export class StackFader {
   readonly height: number;
   private readonly materials: (MeshToonMaterial | MeshBasicMaterial | Material)[];
   private alphaNow = 1;
+  /** What is drawn in its place once it is quite gone: the line on the floor where it still stands. */
+  private stump: Object3D | null = null;
 
   constructor(id: string, group: Group, centre: LocalPoint, facing: number, size: { length: number; depth: number; height: number }, materials: Material[]) {
     this.id = id;
@@ -484,6 +486,12 @@ export class StackFader {
     return true;
   }
 
+  /** Draws `stump` whenever this has faded right away, so what still stops her can be seen. */
+  leaveStump(stump: Object3D): void {
+    this.stump = stump;
+    stump.visible = false;
+  }
+
   /** Ease towards `target` opacity. */
   fadeTowards(target: number, dt: number): void {
     if (this.alphaNow === target) return;
@@ -495,6 +503,8 @@ export class StackFader {
     const wasOpaque = this.alphaNow >= 0.999;
     this.alphaNow = alpha;
     const opaque = alpha >= 0.999;
+    this.group.visible = alpha > 0;
+    if (this.stump) this.stump.visible = alpha <= 0;
     for (const material of this.materials) {
       material.opacity = alpha;
       if (opaque !== wasOpaque) {
