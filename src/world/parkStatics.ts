@@ -117,11 +117,10 @@ const BATCH_TILE_M = ONE_TILE;
  *   bridge, the platform and the frame (`RAIL_RACE_STATION_FADE_GROUPS`),
  *   since each fades to glass apart (`buildingOccluder.ts`, gathered after
  *   this runs, like the building fronts).
+ * - **The fountain's statue**, in its turntable's frame.
  *
- * Not here: the slide is raycast by its own cameras; the fountain's statue
- * turns *and* fades to glass when she stands behind it (`FoliageFade`), which
- * a folded copy could not; the castle's front fades its porch roof; the
- * ball pit and the lamp posts hold too little to merge.
+ * Not here: the slide is raycast by its own cameras; the castle's front fades
+ * its porch roof; the ball pit and the lamp posts hold too little to merge.
  */
 export function batchParkStatics(world: World): BatchCount[] {
   // Everything a rainbow outline can be drawn round, as the zones name it: a
@@ -167,12 +166,19 @@ export function batchParkStatics(world: World): BatchCount[] {
     if (!ring.children.some((part) => part.name.startsWith('railRace:finish-rainbow'))) continue;
     counts.push(area(ring, 'finish-rainbow', ONE_TILE, { skip: new Set(ring.children.filter((part) => !part.name.startsWith('railRace:finish-rainbow'))) }));
   }
+  // The fountain's statue in its turntable's frame: it turns, and its glass is
+  // gathered from what is drawn when it first fades (`style/glassFade.ts`).
+  const statue = world.fountain.group.getObjectByName('statueTurntable');
+  if (statue) counts.push(area(statue, 'fountain-statue', ONE_TILE));
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));
   // The movers, each merged in its own frame: the batches hang in the car and
   // go wherever it goes. Found by the names the builders give them.
   for (const car of world.train.group.children) {
-    if (/^train-(locomotive|carriage-\d+)$/.test(car.name)) counts.push(area(car, car.name, ONE_TILE));
+    if (!/^train-(locomotive|carriage-\d+)$/.test(car.name)) continue;
+    counts.push(area(car, car.name, ONE_TILE));
+    // Each wheel in its own frame, tyre and hub: it spins.
+    for (const wheel of car.children) if (wheel.userData['spins'] === true) counts.push(area(wheel, 'train-wheel', ONE_TILE));
   }
   const cars: Object3D[] = [];
   world.coaster.group.traverse((node) => {
