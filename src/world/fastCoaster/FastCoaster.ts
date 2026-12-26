@@ -76,6 +76,7 @@ export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRid
       place,
       course: FAST_COURSE,
       trains,
+      company: 3,
       timing: { lags: FAST_LAGS, clear: 4.5, stand: 9 },
       pitch: FAST_CAR_PITCH,
       envelope: FAST_ENVELOPE,

@@ -84,8 +84,8 @@ export const MAX_CONCURRENT_RIDERS = 4;
  * its deck (room for four to wait) never fills up with the crowd.
  */
 export const MAX_CONCURRENT_CRUISER_RIDERS = 6;
-/** Children on each of the two big rides at once, on its stairs, waiting or riding. */
-export const MAX_CONCURRENT_THRILL_RIDERS = 6;
+/** Children on each of the two big rides at once, on its stairs, waiting or riding: the rollercoaster has three trains to fill. */
+export const MAX_CONCURRENT_THRILL_RIDERS = { fastCoaster: 14, logFlume: 6 } as const;
 
 /**
  * How long a child stays in the castle when the player is not in there with
@@ -782,8 +782,8 @@ export class NpcSystem implements GameSystem {
     const riderBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_RIDERS };
     const cruiserBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_CRUISER_RIDERS };
     const thrillBudgets = {
-      fastCoaster: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS },
-      logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS },
+      fastCoaster: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.fastCoaster },
+      logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.logFlume },
     };
     const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
 

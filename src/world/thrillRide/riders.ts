@@ -50,6 +50,8 @@ interface Rider {
   seat: number;
   /** The train has set off with her in it. */
   ridden: boolean;
+  /** Times round without getting out. */
+  goes: number;
   hop: number;
   readonly from: Vector3;
   readonly to: Vector3;
@@ -61,6 +63,9 @@ export interface RidersDeps {
   readonly place: RidePlace;
   readonly station: StationSpots;
   readonly lift: RideLift;
+  /** How many children each train should have in it, if the park can spare them. */
+  readonly company: number;
+  readonly trains: number;
   /** How many seats the crowd may have: hers and her pet's are not among them. */
   readonly seats: number;
   /** Where a rider's feet go in one of those seats now, world, and how it is turned. Returns the yaw. */
@@ -90,6 +95,10 @@ const ME_AND_YOU = 2 * NPC_RADIUS;
 /** Put on the train with her when nobody is waiting, and from how near. */
 const SUMMONED = 3;
 const SUMMON_REACH = 110;
+/** How often a child may stay in for another go. */
+const GOES = 4;
+/** With her this far from the ride and from a child, she does not see that child turn up in a train. */
+const UNSEEN = 60;
 const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'hopIn']);
 const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toTop', 'atTop']);
 
@@ -105,6 +114,7 @@ export class ThrillRiders implements CruiserService {
   private nextTicket = 1;
   /** She has got on, and her train is to be filled as soon as the crowd is here to fill it. */
   private filling = false;
+  private sinceLooked = 0;
   private readonly here = new Vector3();
   private readonly there = new Vector3();
   private readonly her = new Vector3();
@@ -196,6 +206,11 @@ export class ThrillRiders implements CruiserService {
       this.filling = false;
       if (!this.riders.some((r) => r.phase === 'waiting' || r.phase === 'toSpot')) this.summon(crowd);
     }
+    this.sinceLooked += dt;
+    if (this.sinceLooked > 1) {
+      this.sinceLooked = 0;
+      if (her) this.keepCompany(crowd, her);
+    }
     for (let i = this.riders.length - 1; i >= 0; i -= 1) {
       const rider = this.riders[i]!;
       if (this.ticketOf(rider.character) !== rider.ticket) this.leave(rider.ticket);
@@ -225,6 +240,7 @@ export class ThrillRiders implements CruiserService {
       spot: -1,
       seat: -1,
       ridden: false,
+      goes: 0,
       hop: 0,
       from: new Vector3(),
       to: new Vector3(),
@@ -244,13 +260,39 @@ export class ThrillRiders implements CruiserService {
     for (const { c } of near) {
       const seat = this.freeSeat();
       if (seated >= SUMMONED || seat < 0) return;
-      const ticket = this.nextTicket;
-      if (!(c.driver as unknown as ThrillBoarder).boardThrill(this.deps.name, ticket)) continue;
-      this.nextTicket += 1;
-      const rider = this.take(c, ticket, 'riding');
-      rider.seat = seat;
-      this.taken[seat] = rider;
-      seated += 1;
+      if (this.sit(c, seat)) seated += 1;
+    }
+  }
+
+  /** Puts a child in a seat at once, from wherever she is. Null if she is busy. */
+  private sit(character: NpcCharacter, seat: number): Rider | null {
+    const ticket = this.nextTicket;
+    if (!(character.driver as unknown as ThrillBoarder).boardThrill(this.deps.name, ticket)) return null;
+    this.nextTicket += 1;
+    const rider = this.take(character, ticket, 'riding');
+    rider.seat = seat;
+    this.taken[seat] = rider;
+    return rider;
+  }
+
+  /** While she is too far off to see it, children turn up in any train that has too few, wherever it is. */
+  private keepCompany(crowd: readonly NpcCharacter[], her: Vector3): void {
+    const { company, trains } = this.deps;
+    const away = (at: { readonly x: number; readonly z: number }): number => Math.hypot(at.x - her.x, at.z - her.z);
+    if (company === 0 || away(this.foot) < UNSEEN) return;
+    for (let train = 0; train < trains; train += 1) {
+      const seat = this.taken.findIndex((rider, i) => rider === null && this.deps.trainOf(i) === train);
+      if (seat < 0 || this.in(train) >= company) continue;
+      // One a second: nobody is in a hurry, and whoever is asked may be busy.
+      for (const c of crowd) {
+        if (c.scripted || away(c.position) < UNSEEN || typeof (c.driver as Partial<ThrillBoarder>).boardThrill !== 'function') continue;
+        const rider = this.sit(c, seat);
+        if (!rider) continue;
+        rider.ridden = !this.deps.standing(seat);
+        // Not all of them getting out at the same time.
+        rider.goes = rider.ticket % GOES;
+        return;
+      }
     }
   }
 
@@ -372,6 +414,10 @@ export class ThrillRiders implements CruiserService {
         return;
 
       case 'riding': {
+        if (rider.ridden && this.deps.standing(rider.seat) && rider.goes < GOES && this.in(this.deps.trainOf(rider.seat)) <= this.deps.company) {
+          rider.ridden = false;
+          rider.goes += 1;
+        }
         if (rider.ridden && this.deps.standing(rider.seat)) {
           const { x, near } = this.deps.seatAlong(rider.seat);
           const z = near ? station.landNear : station.landFar;

@@ -51,6 +51,8 @@ export interface ThrillRideOptions {
   readonly timing?: RideTiming;
   /** The space a full car sweeps. */
   readonly envelope: RideEnvelope;
+  /** How many children each train should have in it. Left out, whoever comes by. */
+  readonly company?: number;
   /** Where riders gasp and cheer. Left out, the train's own tilt says. */
   readonly thrills?: readonly RideThrill[];
   /** While true, and with her not riding, everything stands still: she is in its way. */
@@ -180,6 +182,8 @@ export class ThrillRide implements ThrillRideSystem {
       station: options.station,
       lift: options.lift,
       seats: crowd.length,
+      trains: options.trains.length,
+      company: options.company ?? 0,
       seatAt: (index, at, turn) => {
         const each = crowd[index]!;
         const in_ = options.trains[each.train]![each.car]!;

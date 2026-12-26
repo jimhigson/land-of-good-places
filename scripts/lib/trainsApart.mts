@@ -60,7 +60,14 @@ export function runTrains(ride: ThrillRide, length: number, onDeck: Vector3, sec
     const child = {
       ticket: null as number | null,
       rest: random() * 20,
-      driver: { thrillTicket: (): number | null => child.ticket },
+      driver: {
+        thrillTicket: (): number | null => child.ticket,
+        boardThrill: (_: string, ticket: number): boolean => {
+          if (child.ticket !== null) return false;
+          child.ticket = ticket;
+          return true;
+        },
+      },
       position: new Vector3(),
       usesWheelchair: false,
       scripted: false,
