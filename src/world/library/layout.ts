@@ -80,11 +80,11 @@ export const LIBRARY_HALF_Z = 13;
 
 /**
  * The play boundary bound while inside. The plate's corner is
- * sqrt(18^2 + 13^2) = 22.2 m out, so 24 would hold it; 28 leaves the secret
- * den behind the west wall (#719) room to be built without moving this. The
- * walls are what stop her — the boundary is only the backstop.
+ * sqrt(18^2 + 13^2) = 22.2 m out, the secret den's far corner (#719) 25.8 and
+ * the older readers' room's ({@link LIBRARY_OLDER_INNER}) 32.5. The walls are
+ * what stop her — the boundary is only the backstop.
  */
-export const LIBRARY_PLAY_RADIUS = 28;
+export const LIBRARY_PLAY_RADIUS = 34;
 
 /**
  * The room's walls: half-thickness of the drawn box **and** of its collider,
@@ -198,6 +198,50 @@ export const LIBRARY_ENTRY_BAND_INNER_INSET = 0.35;
 export const LIBRARY_ENTRY_BAND_OUTER_REACH = 0.2;
 
 // ===========================================================================
+// The older readers' room — through a doorway in the east wall
+// ===========================================================================
+
+/**
+ * **The older readers' room** (Jim, 26 December 2026: *"we should have a new
+ * room in the library for 'older readers' with the chapter books"*): a snug
+ * den of its own, east of the reading room, where the six chapter books stand.
+ *
+ * East, because the reading room's east wall is drawn hidden (the camera looks
+ * in over it), so the room and its big books are in sight the moment a child
+ * is anywhere near it, and nothing about it is a secret; the secret den is at
+ * the other end of the building. Its doorway opens off the east aisle, where
+ * one low bin stood. The north wall runs on in line with the reading room's,
+ * so it hides nothing of the reading room behind it.
+ *
+ * Its walls' inner faces, room-local. Its west side is the reading room's own
+ * east wall, whose middle is {@link LIBRARY_HALF_X}.
+ */
+export const LIBRARY_OLDER_INNER: { readonly west: number; readonly east: number; readonly north: number; readonly south: number } = {
+  west: LIBRARY_HALF_X + LIBRARY_WALL_HALF,
+  east: LIBRARY_HALF_X + LIBRARY_WALL_HALF + 10.8,
+  north: -LIBRARY_INNER_Z,
+  south: 0.9,
+};
+
+/** Its doorway in the reading room's east wall: the middle, and half as wide as it is — room for her and a pet beside her. */
+export const LIBRARY_OLDER_DOOR_Z = -2.2;
+export const LIBRARY_OLDER_DOOR_HALF = 1.6;
+
+/** Cosier than the reading room's dimness: its walls and floor give out this much of their own colour. */
+export const LIBRARY_OLDER_LIFT = 0.22;
+
+/** The middle of its window seat, against its north wall between its two bookcases. */
+export const LIBRARY_OLDER_WINDOW_X = (LIBRARY_OLDER_INNER.west + LIBRARY_OLDER_INNER.east) / 2;
+/** Where its globe stands. */
+export const LIBRARY_OLDER_GLOBE: LocalPoint = { x: 27.6, z: -1.1 };
+
+/** **The one owner of "she is in the older readers' room"**, room-local: past the reading room's inner wall face, so its doorway counts. */
+export function libraryOlderContains(x: number, z: number): boolean {
+  const { east, north, south } = LIBRARY_OLDER_INNER;
+  return x > LIBRARY_INNER_X && x <= east + LIBRARY_WALL_HALF && z >= north - LIBRARY_WALL_HALF && z <= south + LIBRARY_WALL_HALF;
+}
+
+// ===========================================================================
 // The reading room — bookcases
 // ===========================================================================
 
@@ -249,9 +293,11 @@ const WEST_ZS = [-8, -4, 0, 4, 8] as const;
 const STACK_ROW_ZS = [-5.6, -2.2, 1.2] as const;
 const STACK_WEST_XS = [-13, -9, -5] as const;
 const STACK_EAST_XS = [6, 10] as const;
-/** The low bins: the south wall either side of the door, and the east wall's south half. */
+/** The low bins: the south wall either side of the door, and the east wall south of the older readers' doorway. */
 const SOUTH_LOW_XS = [-14, -10, -6, 10, 14] as const;
-const EAST_LOW_ZS = [-2, 2, 6, 10] as const;
+const EAST_LOW_ZS = [2, 6, 10] as const;
+/** The older readers' room's two tall cases, x centres, against its north wall either side of the window seat. */
+const OLDER_XS = [LIBRARY_OLDER_INNER.west + 2.15, LIBRARY_OLDER_INNER.east - 2.15] as const;
 
 /** Which west-wall case is the secret one: the second from the north, beside the nook. */
 const SECRET_WEST_Z = -4;
@@ -272,6 +318,7 @@ export const LIBRARY_BOOKCASES: readonly BookcaseSpec[] = [
   ),
   ...SOUTH_LOW_XS.map((x, i): BookcaseSpec => ({ id: `south-low-${i + 1}`, kind: 'low', at: { x, z: LIBRARY_INNER_Z }, facing: 180 })),
   ...EAST_LOW_ZS.map((z, i): BookcaseSpec => ({ id: `east-low-${i + 1}`, kind: 'low', at: { x: LIBRARY_INNER_X, z }, facing: 270 })),
+  ...OLDER_XS.map((x, i): BookcaseSpec => ({ id: `older-${i + 1}`, kind: 'wall', at: { x, z: LIBRARY_OLDER_INNER.north }, facing: 0 })),
 ];
 
 /** The secret shelf's own entry — the one #719 hinges. */
@@ -372,7 +419,16 @@ export const LIBRARY_FURNITURE: readonly FurnitureSpec[] = [
   // z −6 it hung on the den doorway's north jamb (#719), half over the gap.
   // It is no pool, so the light rig is unchanged.
   { id: 'sconce-west-1', kind: 'sconce', at: { x: -LIBRARY_INNER_X, z: -8 }, facing: 90 },
-  { id: 'sconce-west-2', kind: 'sconce', at: { x: -LIBRARY_INNER_X, z: 6 }, facing: 90, pool: true },
+  { id: 'sconce-west-2', kind: 'sconce', at: { x: -LIBRARY_INNER_X, z: 6 }, facing: 90 },
+
+  // The older readers' room: two deep chairs turned to each other over a
+  // lamp. Its pool of light is the one the west wall's sconce had while the
+  // chapter books stood under it (the budget is eight).
+  { id: 'older-armchair-west', kind: 'armchair', at: { x: 21.2, z: -6.3 }, facing: 50 },
+  { id: 'older-armchair-east', kind: 'armchair', at: { x: 26.2, z: -6.3 }, facing: 310 },
+  { id: 'older-table', kind: 'sideTable', at: { x: 23.7, z: -7.7 }, facing: 0 },
+  { id: 'older-lamp', kind: 'readingLamp', at: { x: 23.7, z: -7.7 }, facing: 0, pool: true },
+  { id: 'older-floor-lamp', kind: 'floorLamp', at: { x: 28.3, z: -8.4 }, facing: 0 },
 ];
 
 // ===========================================================================
@@ -504,8 +560,7 @@ export const DEN_NORTH_PAST_DOOR = 1.6;
  * with the doorway's south edge (the swung-open shelf lies along it); the
  * north runs {@link DEN_NORTH_PAST_DOOR} on past the doorway's north edge.
  * Its far corner, walls included — (−24.5, −8.2) — stands 25.8 m from the
- * room's middle, inside {@link LIBRARY_PLAY_RADIUS} (28), which was reserved
- * for it: the den's walls stop her, and the boundary is only the backstop.
+ * room's middle, inside {@link LIBRARY_PLAY_RADIUS}: the den's walls stop her, and the boundary is only the backstop.
  */
 export const LIBRARY_DEN_INNER: { readonly west: number; readonly north: number; readonly south: number } = {
   west: -(LIBRARY_HALF_X + LIBRARY_WALL_HALF + LIBRARY_DEN_DEPTH),
@@ -655,19 +710,17 @@ const PICTURE_SHELF: readonly (readonly [string, number, number])[] = [
 
 /**
  * **The big readers' shelf** (track D of #714): the chapter books, in
- * `chapterBooks/index.ts`'s shelf order, three to a case on the west wall's two
- * southern cases, at the end of the entrance hall's aisle and under
- * `sconce-west-2`'s pool of light. Chosen because it is the quiet end of the
- * room: nothing else she can press stands near it, no child's walk passes it,
- * and it is away from the secret shelf (`west-2`), with `west-3` between.
+ * `chapterBooks/index.ts`'s shelf order, three to a case in the older readers' room
+ * ({@link LIBRARY_OLDER_INNER}). Each case has its four other boards, and the
+ * room its other walls, for more books later.
  */
 const BIG_READERS_SHELF: readonly (readonly [string, number, number])[] = [
-  ['west-4', 1, -1.2],
-  ['west-4', 1, 0],
-  ['west-4', 1, 1.2],
-  ['west-5', 1, -1.2],
-  ['west-5', 1, 0],
-  ['west-5', 1, 1.2],
+  ['older-1', 1, -1.2],
+  ['older-1', 1, 0],
+  ['older-1', 1, 1.2],
+  ['older-2', 1, -1.2],
+  ['older-2', 1, 0],
+  ['older-2', 1, 1.2],
 ];
 
 export const LIBRARY_READABLE_SLOTS: readonly ReadableSlot[] = [
@@ -709,6 +762,8 @@ export const LIBRARY_AISLES: readonly Aisle[] = [
   { id: 'entrance-hall', points: [{ x: -15.9, z: 4 }, { x: -9, z: 4 }, { x: -3, z: 4 }, { x: 0, z: 6 }, { x: 4, z: 4 }, { x: 10, z: 4 }, { x: 14.5, z: 4 }] },
   // Up the east side, past the low bins, to the north-east nook.
   { id: 'east', points: [{ x: 14.5, z: 4 }, { x: 14.5, z: -0.5 }, { x: 14.5, z: -3.9 }, { x: 14.5, z: -7 }, { x: 11, z: -7.4 }] },
+  // Through the doorway into the older readers' room, and on to the globe.
+  { id: 'older-readers', points: [{ x: 14.5, z: -2.2 }, { x: LIBRARY_HALF_X, z: LIBRARY_OLDER_DOOR_Z }, { x: 20.4, z: LIBRARY_OLDER_DOOR_Z }, { x: 23.7, z: -2.6 }, { x: 25.8, z: -2 }] },
 ];
 
 /** A node of a named aisle, by index — throws naming both, so a renumbered aisle stops the build rather than moving a child's walk. */
@@ -882,6 +937,7 @@ export function libraryStandSpots(): StandSpot[] {
     LIBRARY_DEN_DOORWAY_STAND,
     LIBRARY_DRAGON_STAND,
     LIBRARY_CAT_STAND,
+    { what: 'before the window seat', x: LIBRARY_OLDER_WINDOW_X, z: LIBRARY_OLDER_INNER.north + 1.9, facing: 180 },
   ];
   for (const piece of LIBRARY_FURNITURE) {
     if (piece.kind !== 'armchair' && piece.kind !== 'storyChair') continue;

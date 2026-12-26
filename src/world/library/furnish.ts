@@ -500,6 +500,8 @@ const CHAIR_CLOTH: Readonly<Record<string, number>> = {
   'story-armchair-east': PALETTE.markerMint,
   'nook-armchair': PALETTE.markerSky,
   'east-armchair': PALETTE.markerPink,
+  'older-armchair-west': PALETTE.waterDeep,
+  'older-armchair-east': ART.castleTapestry,
 };
 const CUSHION_CLOTH = [PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerSky, PALETTE.markerPink, PALETTE.markerLilac] as const;
 

@@ -59,6 +59,7 @@ import {
 } from './shell';
 import {
   libraryDenContains,
+  libraryOlderContains,
   LIBRARY_ARRIVAL,
   LIBRARY_BOUNDING_RADIUS,
   LIBRARY_CAT_PILE,
@@ -1229,6 +1230,8 @@ export class Library implements GameSystem {
     }
     this.syncDen(room, player);
     room.westWallFader.fadeTowards(inDen ? STACK_FADED_ALPHA : 1, dt);
+    room.eastWallFader.fadeTowards(this.playerInOlderRoom(player) ? 1 : 0, dt);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
   }
 
   /**
@@ -1274,6 +1277,11 @@ export class Library implements GameSystem {
     this.creatureLineFor = 0;
     this.room?.den.leave();
     this.room?.cat.leave();
+  }
+
+  /** Is she in the older readers' room? `libraryOlderContains`, asked of her room-local feet. */
+  private playerInOlderRoom(player: Player): boolean {
+    return libraryOlderContains(player.position.x - LIBRARY_ORIGIN_X, player.position.z - LIBRARY_ORIGIN_Z);
   }
 
   /** Is she in the secret den? `libraryDenContains`, asked of her room-local feet. */
@@ -1373,6 +1381,8 @@ export class Library implements GameSystem {
     for (const fader of room.faders) fader.setAlpha(1);
     this.dressBooks(room);
     room.westWallFader.setAlpha(1);
+    room.eastWallFader.setAlpha(this.player && this.playerInOlderRoom(this.player) ? 1 : 0);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
     if (arriving) room.owl.enter();
   }
 

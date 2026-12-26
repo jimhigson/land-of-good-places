@@ -430,10 +430,10 @@ export function librarySideTableSize(): { readonly top: number; readonly radius:
  * floor. The story rug is pink with a sunny border; the doormat inside the way
  * out is cream with a sky-blue one.
  */
-export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' = 'story'): AssetHandle {
+export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' | 'older' = 'story'): AssetHandle {
   const root = new Group();
-  root.name = kind === 'story' ? 'library.rug' : 'library.doormat';
-  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : [OWN.doormatField, OWN.doormatBorder];
+  root.name = { story: 'library.rug', doormat: 'library.doormat', older: 'library.older.rug' }[kind];
+  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : kind === 'older' ? [OWN.olderRugField, OWN.olderRugBorder] : [OWN.doormatField, OWN.doormatBorder];
   // A border a quarter of a metre wide on the story rug, half that on a doormat.
   const rim = Math.min(0.25, Math.min(width, depth) / 8);
   const border = decal(ownPart('rug-border', new RoundedBoxGeometry(width, 0.02, depth, 1, 0.009), borderStyle));
