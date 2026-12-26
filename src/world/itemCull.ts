@@ -16,7 +16,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
+import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -130,9 +130,6 @@ import type { World } from './World';
  *
  * `?itemCull=0` turns it off, for a before-and-after.
  */
-
-/** A gap of fewer hidden triangles than this between two visible runs is drawn rather than split. */
-export const GAP_TRIANGLES = 500;
 
 /** Milliseconds of filing a frame may spend once the first build is done (lazy chunks, stalls appearing). */
 const FILE_BUDGET_MS = 1;
