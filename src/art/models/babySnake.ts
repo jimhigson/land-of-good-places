@@ -1,8 +1,9 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh, Vector3, type MeshToonMaterial } from 'three';
-import { BABY_SNAKE_GLB_Z85 } from '../assets/babySnakeGlb';
+import babySnakeUrl from '../assets/babySnake.glb?url';
 import type { Expression } from '../style/faces';
 import { createFaceLife } from '../style/faceLife';
-import { readGlbParts, z85ToArrayBuffer } from '../style/glb';
+import { readGlbParts } from '../style/glb';
 import { addOutline, markShared, showMap, solid, toonMaterial } from '../style/materials';
 import { reptileCreatureMesh } from './reptileCreaturesAssets';
 import { snakeFaceTextures } from './snakeFace';
@@ -54,7 +55,7 @@ let parts: ReturnType<typeof readGlbParts> | null = null;
 
 function part(name: string): NonNullable<ReturnType<ReturnType<typeof readGlbParts>['get']>> {
   if (!parts) {
-    parts = readGlbParts(z85ToArrayBuffer(BABY_SNAKE_GLB_Z85));
+    parts = readGlbParts(modelBytes(babySnakeUrl));
     for (const each of parts.values()) markShared(each.geometry);
   }
   const found = parts.get(name);

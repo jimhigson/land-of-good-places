@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
-import { CRUISER_CAR_GLB_BASE64 } from '../assets/cruiserCarGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import cruiserCarUrl from '../assets/cruiserCar.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart';
@@ -21,7 +22,7 @@ import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart
  * by every car on the ride, so `disposeTree` must leave the module's buffers
  * alone. Each car has its own materials, so each can be its own colour.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CRUISER_CAR_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(cruiserCarUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
 /** A car's colours, part by part: what {@link createCruiserCar} paints over the drawn car. */

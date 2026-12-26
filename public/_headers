@@ -1,0 +1,8 @@
+# Read by Cloudflare as the site is deployed; never served.
+#
+# Cloudflare compresses only the types on its own list, and a .glb's
+# (model/gltf-binary) is not on it: 8.0 MB of models went out at 8.0 MB, where
+# compressed they are 3.0. This type is on the list, and nothing reads it: the
+# game asks for a model's bytes (src/core/modelFile.ts).
+/assets/*.glb
+  Content-Type: application/wasm

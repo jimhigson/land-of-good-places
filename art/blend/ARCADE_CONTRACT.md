@@ -23,9 +23,9 @@ Overseer first.
 | --- | --- | --- |
 | `src/world/arcade/dimensions.ts` | the shared numbers and the cabinet slots | anywhere (leaf) |
 | `src/art/models/arcadeStyles.ts` | node → colour / outline / glow / painted table, and optional per-slot liveries | anywhere (leaf, palette only) |
-| `src/art/assets/arcade.glb` → `arcadeGlb.ts` (`ARCADE_GLB_BASE64`) | the exterior | with the park |
-| `src/art/assets/arcadeRoom.glb` → `arcadeRoomGlb.ts` (`ARCADE_ROOM_GLB_BASE64`) | the room shell and every cabinet model | lazy, when she goes in (`LazyPart`) |
-| `art/blend/arcade_{constants,build,export,render}.py`, `scripts/pack-arcade-asset.mts`, `blend:arcade` / `pack:arcade` / `render:arcade` | the authoring source | — |
+| `src/art/assets/arcade.glb` | the exterior | with the park |
+| `src/art/assets/arcadeRoom.glb` | the room shell and every cabinet model | lazy, when she goes in (`LazyPart`) |
+| `art/blend/arcade_{constants,build,export,render}.py`, `blend:arcade` / `pnpm run models` / `render:arcade` | the authoring source | — |
 
 The Engineer writes the loader (e.g. `src/art/models/arcadeAssets.ts`), the
 colliders, the bands, the space and everything else. **Do not create a second

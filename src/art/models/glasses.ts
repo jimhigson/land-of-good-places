@@ -1,3 +1,4 @@
+import { modelPart } from '../../core/modelFile';
 import {
   BackSide,
   CanvasTexture,
@@ -10,14 +11,13 @@ import {
   type BufferGeometry,
   type MeshToonMaterial,
 } from 'three';
-import type * as GlassesGlbModule from '../assets/glassesGlb';
+import glassesUrl from '../assets/glasses.glb?later&url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
-import { expandQuantizedPart, glbCanvasTexture, readGlbParts, z85ToArrayBuffer, type GlbPart } from '../style/glb';
+import { expandQuantizedPart, glbCanvasTexture, readGlbParts, type GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
-import { chunkPart } from '../../world/lazyChunks';
 import {
   GLASSES_KINDS as STATE_GLASSES_KINDS,
   defaultGlassesColours,
@@ -39,7 +39,7 @@ import {
  *   `glasses_constants.py`), fitted to the kid's own head, eyes and ears as
  *   measured off a built kid (`art/blend/glasses_fit.json`, written by
  *   `pnpm run export:glasses-fit`). `pnpm run blend:glasses` builds, exports
- *   and packs them into `art/assets/glassesGlb.ts`. Each kind is two nodes:
+ *   and packs them into `art/assets/glasses.glb`. Each kind is two nodes:
  *   `<kind>.frame` (rims, bridge and the arms that run back over her ears) and
  *   `<kind>.lens` (both lenses, one see-through surface).
  * * **The colours** are here: {@link GLASSES_FRAME_SWATCHES} and
@@ -133,11 +133,7 @@ const GLINT_EMISSIVE = ART.cream;
  * **The glasses' model, a chunk of its own** — see the file header. Built on
  * {@link chunkPart}, so a fetch that fails is retried under a fresh URL.
  */
-export const GLASSES_GLB = chunkPart<typeof GlassesGlbModule>(
-  'the glasses',
-  'src/art/assets/glassesGlb.ts',
-  () => import('../assets/glassesGlb'),
-);
+export const GLASSES_GLB = modelPart('the glasses', glassesUrl);
 
 let readParts: Map<string, GlbPart> | null = null;
 const hulls = new Map<string, BufferGeometry>();
@@ -148,7 +144,7 @@ function glassesParts(): Map<string, GlbPart> | null {
   const glb = GLASSES_GLB.loaded;
   if (!glb) return null;
   const parts = new Map<string, GlbPart>();
-  for (const [name, part] of readGlbParts(z85ToArrayBuffer(glb.GLASSES_GLB_Z85))) {
+  for (const [name, part] of readGlbParts(glb.bytes())) {
     const expanded = expandQuantizedPart(part);
     // Normals are not shipped (`glasses_export.py`): derived here, smooth.
     expanded.geometry.computeVertexNormals();

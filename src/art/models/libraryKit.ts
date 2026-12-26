@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { Matrix4, Vector3 } from 'three';
 import { geometryTriangles, measureTriangleSets, type MeasuredTop } from '../../world/measuredTop';
-import { LIBRARY_GLB_BASE64 } from '../assets/libraryGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import libraryBuildingUrl from '../assets/libraryBuilding.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { eachGlbVertex, glbBounds, glbFirstHit, glbTreads, type KitBounds } from '../style/glbMeasure';
 import { LIBRARY_SHELL_NODES } from './libraryKitSplit';
 
@@ -25,13 +26,13 @@ import { LIBRARY_SHELL_NODES } from './libraryKitSplit';
  */
 
 /**
- * **Every node read so far** — the boot piece (`libraryGlb.ts`: the building,
+ * **Every node read so far** — the boot piece (`libraryBuilding.glb`: the building,
  * and the bookcase and cushion the boot measures) from the start, and the
  * reading room's piece once its lazy chunk has arrived and registered it
  * ({@link registerLibraryRoomParts}, from `libraryRoomKit.ts`).
  * `libraryKitSplit.ts` owns which node is in which piece.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(LIBRARY_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(libraryBuildingUrl));
 let roomRegistered = false;
 
 /**

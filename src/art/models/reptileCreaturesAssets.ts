@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import type { Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { REPTILE_CREATURES_GLB_BASE64 } from '../assets/reptileCreaturesGlb';
+import reptileCreaturesUrl from '../assets/reptileCreatures.glb?url';
 import type { GlbPart } from '../style/glb';
 import { REPTILE_SNAKE_HEAD_LENGTH } from '../../world/reptileHouse/layout';
 import { assertMeasured, loadReptileKit, partBox, type PartStyle } from './reptileKit';
@@ -46,7 +47,7 @@ let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function creaturesKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileCreatures.glb', REPTILE_CREATURES_GLB_BASE64, STYLES);
+  kit = loadReptileKit('reptileCreatures.glb', modelBytes(reptileCreaturesUrl), STYLES);
   const head = partBox(kit.part('rr-snake-head'));
   assertMeasured('reptileCreatures.glb', 'the snake head length', head.maxZ, REPTILE_SNAKE_HEAD_LENGTH, 0.01);
   return kit;

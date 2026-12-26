@@ -8,7 +8,7 @@
  * `art/sculta/log_flume.sculta` with its sizes read from
  * `src/world/flume/dimensions.ts`, to `src/art/assets/logFlume.glb`; a review
  * render in the game's own colours (`src/world/flume/kitStyles.ts`), the pieces
- * moved apart; and the `.glb` packed into the module the flume imports.
+ * moved apart; and the `.glb` the flume reads, held to its budget.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { KID_HIP_HEIGHT } from '../src/art/models/kid.ts';
 import * as D from '../src/world/flume/dimensions.ts';
 import { FLUME_COLOURS } from '../src/world/flume/kitStyles.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCULTA = 'sculta-3d@0.4.7';
@@ -73,19 +73,4 @@ const renderPath = join(scratch, 'render.sculta');
 writeFileSync(renderPath, `${source}\n\n# Review render only: colours from kitStyles.ts\n${paint}\n`);
 sculta(['render', '--scene', '--view', 'iso', '--size', '1200', '--out', resolve(repo, 'art/renders/log-flume.png'), renderPath]);
 
-packGlbAsset({
-  glbPath,
-  modulePath: resolve(repo, 'src/art/assets/logFlumeGlb.ts'),
-  constantName: 'LOG_FLUME_GLB_BASE64',
-  label: 'sculpt:log-flume',
-  budgetBytes: 260 * 1024,
-  docLines: [
-    '**The log flume’s pieces, as authored geometry.** Do not edit — generated.',
-    '',
-    'Written by `pnpm run sculpt:log-flume` from `art/sculta/log_flume.sculta`',
-    '(Sculta), with its sizes read from `src/world/flume/dimensions.ts`.',
-    '',
-    'Shape only: `src/world/flume/kitStyles.ts` owns the colours and',
-    '`src/world/flume/kit.ts` reads the pieces.',
-  ],
-});
+holdToBudget(glbPath);
