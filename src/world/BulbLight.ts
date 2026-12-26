@@ -165,9 +165,10 @@ export class BulbLight {
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
       own(lights, scene, camera);
-      if (scene !== park) return;
+      if (scene !== park || lights === this.casting) return;
       bulbLight.now.x = this.night;
-      if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) own(this.casting, scene, camera);
+      // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
+      if (this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0) shadows.render(this.casting, scene, camera);
     };
     // Off once the park is drawn, not when something else is: the ink pass draws its backdrop in the middle of it.
     const after = park.onAfterRender.bind(park);
