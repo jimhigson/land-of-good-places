@@ -20,7 +20,7 @@
  * On this check's tour of seed 5's park against `main` 44952060, **95
  * programs were made after it was on screen, and 83 first uses waited on a
  * link** (continuing a save before dusk: 97, and 86): the night's light count (dusk falls a minute into a game — a day
- * is 150 s), every caster's shadow-depth program as the sun's shadow camera
+ * was 150 s then), every caster's shadow-depth program as the sun's shadow camera
  * followed her to it, the fountain statue's faded materials, and seventeen
  * from the warm-up itself, which counted a slice's own lights twice. Each is
  * a few milliseconds on an M4 and a long frame on a phone. The mechanism that
