@@ -18,8 +18,9 @@ import {
   Vector3,
   type MeshToonMaterial,
   type WebGLRenderer,
+  type Object3D,
 } from 'three';
-import { renderInked } from '../../../core/inkPass';
+import { inkPassOf, renderInked } from '../../../core/inkPass';
 import { PALETTE } from '../../../core/palette';
 import { gameStore, type GameState } from '../../../state';
 import { kidLookOf } from '../../../entities/kidLook';
@@ -753,6 +754,9 @@ export class BookReader {
     set.add(new Mesh(new PlaneGeometry(READER_PAGE_WIDTH, READER_PAGE_HEIGHT), pageMaterial()));
     this.renderer.compile(set, this.camera, this.scene);
     this.renderer.compile(this.backdrop, this.camera);
+    const parts: Object3D[] = [];
+    set.traverse((part) => parts.push(part));
+    inkPassOf(this.renderer).warm(this.renderer, parts, this.scene, this.camera);
     pinPrograms(this.renderer, set, this.pinned, new Set());
   }
 
