@@ -125,7 +125,7 @@ function hydrateWorldPhase(
     booth.placeAt(x, z);
   }
   for (const { feature, sections } of decisions.claims) {
-    for (const [section, contribution] of sections) claims.commitSection(feature, section, contribution);
+    claims.commitSections(feature, sections);
   }
   const railRace = new RailRace(physics, claims, trestleSpotsFromDecisions(decisions.trestles));
   return worldPhaseFrom(decisions, railRace);
