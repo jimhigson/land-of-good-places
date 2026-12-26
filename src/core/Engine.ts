@@ -1,3 +1,4 @@
+import { WAY, hookShaders } from './oneDraw';
 import {
   Color,
   Fog,
@@ -49,10 +50,11 @@ export class Engine {
 
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: WAY === null,
       alpha: false,
       powerPreference: 'high-performance',
     });
+    hookShaders(this.renderer.getContext() as WebGL2RenderingContext);
     this.adaptiveResolution = new AdaptiveResolution(pixelRatioCap(), { pinned: !adaptiveResolutionRequested() });
     this.renderer.setPixelRatio(this.adaptiveResolution.pixelRatio);
     // **The single biggest cause of mid-play stutter, and it is not our code.**

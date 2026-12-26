@@ -1,4 +1,6 @@
-import { InkPass } from './throwaway/inkPass';
+import { WAY, begin, end, oneDraw, unresolved } from './core/oneDraw';
+import { InkPass } from './core/inkPass';
+import { isOutlineMesh } from './art/style/materials';
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { OverlayPause } from './core/overlayPause';
 import { doorwayTapTarget } from './entities/doorwayTap';
@@ -339,7 +341,11 @@ export class Game {
    * lazy chunk ({@link ITEM_CULL}), so it is `null` for the boot's first
    * frames, which are drawn whole, as `?itemCull=0` draws.
    */
-  readonly inkPass = new InkPass();
+  inkPass!: InkPass;
+  readonly oneDraw = oneDraw;
+  hulls: { visible: boolean }[] = [];
+  /** THROWAWAY: today's hulls shown or not. */
+  showHulls(on: boolean): void { for (const h of this.hulls) h.visible = true; this.hulls = []; if (!on) this.engine.scene.traverse((o) => { if (isOutlineMesh(o as never) && o.visible) { o.visible = false; this.hulls.push(o); } }); }
   itemCull: ItemCull | null = null;
   readonly camera: IsoCamera;
   readonly input: InputSystem;
@@ -4406,7 +4412,8 @@ export class Game {
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
-      this.sky.render(renderer);
+      if (WAY) { begin(renderer); renderer.clear(true, true, true); unresolved(() => this.sky.render(renderer)); }
+      else this.sky.render(renderer);
       renderer.clearDepth();
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
@@ -4418,9 +4425,9 @@ export class Game {
       if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
-        this.inkPass.before(this.engine.scene);
-        renderer.render(this.engine.scene, camera);
-        this.inkPass.after(renderer, this.engine.scene, camera);
+        this.inkPass ??= new InkPass(this.engine.scene);
+        if (WAY) { this.inkPass.enabled = false; renderer.render(this.engine.scene, camera); end(renderer, this.engine.scene, camera); }
+        else this.inkPass.during(camera, () => renderer.render(this.engine.scene, camera));
       } finally {
         itemCull?.restore();
       }
