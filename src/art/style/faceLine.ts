@@ -23,14 +23,14 @@ const STEPS = 12;
 /** A line never covers more than this either side of an edge, in the same pixels: a small face keeps its eyes. */
 const MOST = 2.5;
 
-const shine = `#${ART.shine.toString(16).padStart(6, '0')}`;
-/** What a face's own strokes (a smile, a brow, a shut eye) are painted in: the line's colour, as they are lines. */
-export const FACE_STROKE: number = LINE_MODE === 'black' ? INK_LOOKS.black.colour : ART.ink;
+/** What a face's own strokes (a smile, a brow, a shut eye) are painted in: the line's colour, as they are lines. Asked, not kept: this file is loaded before the palette. */
+export const faceStroke = (): number => (LINE_MODE === 'black' ? INK_LOOKS.black.colour : ART.ink);
 
 export type FacePainter = (ctx: CanvasRenderingContext2D) => void;
 
 /** The edges `paint` draws: round its solid shapes, and along its strokes. */
 function edgesOf(paint: FacePainter): Path2D {
+  const shine = `#${ART.shine.toString(16).padStart(6, '0')}`;
   const edges = new Path2D();
   let path = new Path2D();
   let state = { matrix: new DOMMatrix(), clipped: false };

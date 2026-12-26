@@ -1,5 +1,5 @@
 import { InstancedMesh, Mesh, type Material, type Object3D } from 'three';
-import { NO_INK_REASONS, noInkOf, type NoInk } from '../src/core/inkLook';
+import { LAID, laidOf, NO_INK_REASONS, noInkOf, type NoInk } from '../src/core/inkLook';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 
 /**
@@ -10,34 +10,41 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
  * opaque thing whose material does not say why it has none (`withoutInk`,
  * `core/inkLook.ts`), so a thing can only go missing by saying so. This holds
  * the whole list to what is written here, both ways: something new going
- * without a line fails, and so does the ground getting one.
+ * without a line fails, and so does the ground getting one. The paths are laid in
+ * the ground and have a line round their outside only (`laidOnGround`).
  *
  * ```
  * pnpm run check:ink
  * MUTATE=poles pnpm run check:ink     # control: the fairy lights' poles are left out
  * MUTATE=ground pnpm run check:ink    # control: the ground is inked
+ * MUTATE=paths pnpm run check:ink     # control: the paths have no edge
  * ```
  */
 
+/** Why something goes without: its material says so, or it is laid in the ground as something with no line. */
+type Why = NoInk | 'road' | 'gravel';
+const reasonFor = (material: Material): Why | null => {
+  const laid = laidOf(material);
+  return noInkOf(material) ?? (laid !== null && LAID[laid] === 0 ? (laid as Why) : null);
+};
+
 /** What goes without, by name, and why. */
-const WITHOUT: Readonly<Record<string, NoInk>> = {
+const WITHOUT: Readonly<Record<string, Why>> = {
   terrain: 'ground',
   'far-ground': 'ground',
-  'path-surface': 'ground',
-  'path-kerb': 'ground',
-  'track-ballast': 'ground',
+  'track-ballast': 'gravel',
 };
 /** Whatever goes without inside one of these, too: their grounds, waters and effects are parts with no names of their own. */
-const WITHOUT_WITHIN: Readonly<Record<string, readonly NoInk[]>> = {
-  entrance: ['ground'],
-  'far-scenery': ['ground'],
+const WITHOUT_WITHIN: Readonly<Record<string, readonly Why[]>> = {
+  entrance: ['road'],
+  'far-scenery': ['ground', 'road'],
   'waterfight:plot': ['ground', 'water'],
   'logFlume:splash': ['effect', 'water'],
   railRace: ['effect'],
-  'the-reptile-house-inside': ['ground'],
+  'the-reptile-house-inside': ['floor'],
 };
 /** Asked for by name: these must be there, solid, and have a line. */
-const WITH = ['fairy-pole-', 'fairy-knob-', 'fairy-bulbs', 'lamp-post'];
+const WITH = ['path-surface', 'path-kerb', 'entrance-gateway-path', 'fairy-pole-', 'fairy-knob-', 'fairy-bulbs', 'lamp-post'];
 
 const park = quietly(() => buildHeadlessPark());
 const complaints: string[] = [];
@@ -45,7 +52,7 @@ const left = new Map<string, number>();
 const seen = new Set<string>();
 let lined = 0;
 
-const within = (object: Object3D, reason: NoInk): boolean => {
+const within = (object: Object3D, reason: Why): boolean => {
   for (let at: Object3D | null = object; at; at = at.parent) if (WITHOUT_WITHIN[at.name]?.includes(reason)) return true;
   return false;
 };
@@ -56,8 +63,12 @@ park.scene.traverse((object) => {
   for (const material of [object.material].flat() as Material[]) {
     if (process.env['MUTATE'] === 'poles' && asked === 'fairy-pole-') material.userData['noInk'] = 'effect';
     if (process.env['MUTATE'] === 'ground' && object.name === 'terrain') delete material.userData['noInk'];
+    if (process.env['MUTATE'] === 'paths' && object.name === 'path-surface') material.userData['laid'] = 'road';
     if (material.transparent) continue;
-    const reason = noInkOf(material);
+    const reason = reasonFor(material);
+    // Two numbers here would draw a line between a path and its own border.
+    const laid = laidOf(material);
+    if (object.name.startsWith('path-') && (laid === null || LAID[laid] !== LAID.path)) complaints.push(`${object.name} is not laid as a path, so its edge is wrong`);
     if (WITHOUT[object.name] !== undefined) seen.add(object.name);
     if (reason === null) {
       if (WITHOUT[object.name] !== undefined) complaints.push(`${object.name} would be drawn with lines across it: it is ${WITHOUT[object.name]}`);
@@ -67,7 +78,7 @@ park.scene.traverse((object) => {
     }
     left.set(`${reason}: ${object.name || '(no name)'}`, (left.get(`${reason}: ${object.name || '(no name)'}`) ?? 0) + 1);
     if (WITHOUT[object.name] !== reason && !within(object, reason)) {
-      complaints.push(`${object.name || `something in ${object.parent?.name}`} has no line ("${NO_INK_REASONS[reason]}"), and is not on this check's list`);
+      complaints.push(`${object.name || `something in ${object.parent?.name}`} has no line ("${reason in NO_INK_REASONS ? NO_INK_REASONS[reason as NoInk] : reason}"), and is not on this check's list`);
     }
   }
 });

@@ -49,7 +49,8 @@ export const LINES_DRAWN = LINE_MODE !== 'off';
  * whatever it is made of, unless its material says which of these it is.
  */
 export const NO_INK_REASONS = {
-  ground: 'the ground and what is laid flat on it, which run on under everything',
+  ground: 'the ground, which runs on under everything',
+  floor: 'a pattern painted on a floor',
   water: 'water, which has no edge of its own',
   effect: 'drops, sparks and confetti: gone in a moment, and smaller than the line',
 } as const;
@@ -60,6 +61,25 @@ export function withoutInk<T extends Material>(material: T, reason: NoInk): T {
   material.userData['noInk'] = reason;
   return material;
 }
+
+/**
+ * **What is laid flat on the ground has a line round its outside and nowhere
+ * else** (Jim, 26 Dec 2026: *"paths should have an outline too"*). It lies in
+ * the ground, so it is not nearer than the grass or folded away from it: the
+ * line comes from which of these it is. Two with one number have no line where
+ * they meet, so a path has none at its border, a join or a crossing. Nought has
+ * none at all.
+ */
+export const LAID = { path: 0.4, kerb: 0.4, road: 0, gravel: 0 };
+export type Laid = keyof typeof LAID;
+
+/** Says `material` is laid flat on the ground. */
+export function laidOnGround<T extends Material>(material: T, as: Laid): T {
+  material.userData['laid'] = as;
+  return material;
+}
+
+export const laidOf = (material: Material): Laid | null => (material.userData['laid'] as Laid | undefined) ?? null;
 
 /** Why this is drawn without a line, or null: it has one. */
 export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
