@@ -1,6 +1,5 @@
 import {
   type BufferGeometry,
-  OctahedronGeometry,
   CatmullRomCurve3,
   Color,
   CylinderGeometry,
@@ -468,10 +467,7 @@ export class FairyLights implements GameSystem {
     });
     // 20 triangles: a bulb need not be round (Jim), and there are over a
     // thousand. Under a pixel across it is not drawn.
-    this.bulbGeometry = withLevels(sphere(0.145, LUMP), [
-      { shape: new OctahedronGeometry(0.145), below: 2 },
-      { shape: null, below: 0.6 },
-    ], 0);
+    this.bulbGeometry = withLevels(sphere(0.145, LUMP), [{ shape: null, below: 0.6 }], 0);
 
     const quaternion = new Quaternion();
     // A bulb is a sphere stretched 1.25 along its own long axis, so that axis
