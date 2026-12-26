@@ -305,6 +305,8 @@ export function outlineGeometry(geometry: BufferGeometry, thickness: number): Bu
     );
   }
   position.needsUpdate = true;
+  // For the outline sample page (`art/samples/outlineLab.ts`), which draws the same line other ways.
+  clone.userData['inkWidth'] = thickness;
   clone.computeBoundingSphere();
   return clone;
 }
