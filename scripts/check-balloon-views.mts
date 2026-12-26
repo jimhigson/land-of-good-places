@@ -148,19 +148,19 @@ function controls(view: BalloonView, eye: PerspectiveCamera): void {
   aside.rotateY(0.9);
   const buried = eye.clone();
   buried.position.set(eye.position.x, terrainHeight(eye.position.x, eye.position.z) - 2, eye.position.z);
-  // Behind a tree from the balloon, near the ground.
-  let behind = false;
-  physics.world.forEachCollider((collider) => {
-    if (behind || physics.infoOf(collider)?.what !== 'tree') return;
-    const t = collider.translation();
-    const low = eye.clone();
-    const away = new Vector3(t.x - root.position.x, 0, t.z - root.position.z).normalize();
-    const [x, z] = [t.x + away.x * 5, t.z + away.z * 5];
-    low.position.set(x, terrainHeight(x, z) + 1.2, z);
-    behind = wrongWith(view, low).blocked;
-  });
-  const found = [wrongWith(view, aside).framed, wrongWith(view, buried).framed, behind ? 'something is in the way' : null];
-  say(`  control: turned aside: ${found[0]}; sunk: ${found[1]}; from behind a tree: ${found[2]}`);
+  // From all over the lawn, looking up: the castle, the hotel and the trees must be in the way of some.
+  let behind = 0;
+  let asked = 0;
+  for (let x = -80; x <= 80; x += 10) {
+    for (let z = -80; z <= 80; z += 10) {
+      const low = eye.clone();
+      low.position.set(x, terrainHeight(x, z) + 1.2, z);
+      asked += 1;
+      if (wrongWith(view, low).blocked) behind += 1;
+    }
+  }
+  const found = [wrongWith(view, aside).framed, wrongWith(view, buried).framed, behind > 0 ? `something in the way from ${behind} of ${asked} places` : null];
+  say(`  control: turned aside: ${found[0]}; sunk: ${found[1]}; from the lawn: ${found[2]}`);
   if (found.some((each) => each === null)) fail('control: a spoiled picture was passed — the measures below mean nothing');
 }
 
