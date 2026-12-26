@@ -366,7 +366,7 @@ export class TreeLights implements GameSystem {
     });
     this.group.add(this.bulbs.group);
 
-    this.glow = new BulbGlow('tree-light-glow', this.bulbs);
+    this.glow = new BulbGlow('tree-light-glow', this.bulbs.tiles[0]!);
     this.group.add(this.glow.mesh);
   }
 

@@ -1,11 +1,11 @@
 import { AddEquation, Color, CustomBlending, InstancedBufferAttribute, InstancedMesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Sphere, UniformsLib, UniformsUtils, Vector3 } from 'three';
-import { refreshInstanceBounds, type TiledInstances } from '../core/tiledInstances';
+import { refreshInstanceBounds } from '../core/tiledInstances';
 import { smoothstep } from '../core/mathUtils';
 
 /**
  * **The flare round a lit bulb or lantern: the one owner**, for the strings on
- * poles (`FairyLights.ts`), the ones between trees (`TreeLights.ts`) and the
- * street lamps (`LampPosts.ts`). Jim, 26 Dec 2026: *"The flare is the best one"*,
+ * poles (`FairyLights.ts`), the ones between trees (`TreeLights.ts`), the
+ * street lamps (`LampPosts.ts`) and the fireflies (`Fireflies.ts`). Jim, 26 Dec 2026: *"The flare is the best one"*,
  * and *"The flare should also apply to the street lamp style lamps"*.
  *
  * One camera-facing square to a light, in one draw to a kind, all one shader. A
@@ -46,9 +46,8 @@ export class BulbGlow {
   readonly mesh: InstancedMesh;
   private readonly material: ShaderMaterial;
 
-  /** `colour` for lights that are all one colour; without it, each has its own from `lights`. */
-  constructor(name: string, lights: TiledInstances, size: GlowSize = BULB, colour?: number) {
-    const own = lights.tiles[0]!;
+  /** `colour` for lights that are all one colour; without it, each has its own from `own`. */
+  constructor(name: string, own: Pick<InstancedMesh, 'instanceMatrix' | 'instanceColor' | 'count'>, size: GlowSize = BULB, colour?: number) {
     this.material = glowMaterial(size);
     this.mesh = new InstancedMesh(new PlaneGeometry(size.reach * 2, size.reach * 2), this.material, 0);
     // The lights' own buffers, not copies: a flare is where its light is, and as bright.

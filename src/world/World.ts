@@ -311,9 +311,6 @@ export class World implements GameSystem {
     // colliders, and drawn from those decisions; the flowers come after them.
     // Tap zones the flowers must keep clear of are collected meanwhile.
     const tapZones: { x: number; z: number; pickRadius: number }[] = [];
-    // Drifting sparks over the lawn after dark. Depends on nothing but the
-    // terrain and the reserved plots it keeps out of.
-    this.fireflies = new Fireflies();
     this.anchorPlots = new AnchorPlots(this.physics);
     // Built into the reserved plots, so it must come after AnchorPlots.
     // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
@@ -630,6 +627,7 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
+    this.fireflies = new Fireflies(this.scenery);
     this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs]);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now

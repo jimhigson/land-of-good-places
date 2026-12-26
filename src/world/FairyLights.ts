@@ -437,7 +437,7 @@ export class FairyLights implements GameSystem {
       colors: this.bulbColours,
     });
     this.group.add(this.bulbs.group);
-    this.glow = new BulbGlow('fairy-bulb-glow', this.bulbs);
+    this.glow = new BulbGlow('fairy-bulb-glow', this.bulbs.tiles[0]!);
     this.group.add(this.glow.mesh);
   }
 

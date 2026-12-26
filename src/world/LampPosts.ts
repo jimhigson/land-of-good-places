@@ -270,7 +270,7 @@ export class LampPosts implements GameSystem {
     for (const tile of outlines.tiles) tile.renderOrder = -1;
     outlines.group.visible = !LINES_DRAWN;
     // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
-    this.flare = new BulbGlow('lamp-flare', posts, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
+    this.flare = new BulbGlow('lamp-flare', posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: housingY, strength: 0.95 }, PALETTE.fairyWarm);
     this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
