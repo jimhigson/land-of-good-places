@@ -8,7 +8,7 @@ The big rainbow: `bow.ts` says where and how much, `skyBow.ts` draws it in the s
 **Mist (A, Jim's pick) and sun rays**: `weather/mist.ts`. A small flow on the ground, stepped 30 times a second, and quarter-size rays through the sun's own shadow map, both made in `World.beforeAir` once the outlines' depth picture exists. Never build a second depth picture. No rays on the sky (they made a pale edge round roofs), and fewer in a strong light, for the golden hour (`feat/golden-hour`, built on this branch).
 **Order**: scene, lines, weather (`WEATHER_ORDER`), glow (`feat/fairy-glow`). **Merge order**: binary models, all-toon, outlines, then this and the glow.
 
-**For Jim to choose**: `?smallBows=all-day` shows the small rainbows whenever the sun is out, the fountain's clear of its statue. Off by default.
+Small rainbows: only after rain (Jim).
 
 **Rules**: test browsers silent; frame and memory timings under `lockf /tmp/lgp-measure.lock`; other heavy checks under the scratchpad's `check.lock`. Draft only: Jim decides.
 

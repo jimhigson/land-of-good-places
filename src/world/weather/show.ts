@@ -10,14 +10,13 @@ import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
 import { smoothstep } from '../../core/mathUtils';
-import { SMALL_BOWS_ALL_DAY, SprayBows, type Spray } from './sprayBow';
+import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
 import { sunOnWet, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
 export { Weather } from './weather';
 export { SKY_BOW } from './skyBow';
-export { SMALL_BOWS_ALL_DAY };
 
 /**
  * **What the weather puts in the park**: the rain, an umbrella over everybody
@@ -148,7 +147,8 @@ export class WeatherShow {
   updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
     const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
-    this.bows.update(dt, elapsed, up * Math.max(0, 1 - 1.6 * mix.cloud) * (1 - mix.rain), sun);
+    // Only after rain, as the big one (Jim, 26 Dec 2026).
+    this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
   }
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
