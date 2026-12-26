@@ -184,7 +184,7 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   );
   const wall = new Mesh(wallShape(), toonMaterial(WALL));
   wall.name = 'planetarium-wall';
-  const dome = new Mesh(new SphereGeometry(R, 48, 14, 0, Math.PI * 2, 0, Math.PI / 2), toonMaterial(DOME, { side: BackSide }));
+  const dome = new Mesh(new SphereGeometry(R, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), toonMaterial(DOME, { side: BackSide }));
   dome.name = 'planetarium-dome';
   dome.position.y = H;
   const rim = joined([piece(new TorusGeometry(R - 0.04, 0.09, 6, 64).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, H, 0)], 'dome-rim');

@@ -157,21 +157,23 @@ function nightMaterial(): ShaderMaterial {
       uGround: { value: 1 },
     },
     vertexShader: /* glsl */ `
-      varying float vHigh;
+      varying vec3 vAt;
       void main() {
-        vHigh = normalize(position).y;
+        vAt = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop, uBottom, uEdge;
       uniform float uEdgeStrength, uLight, uGround;
-      varying float vHigh;
+      varying vec3 vAt;
       void main() {
-        float h = clamp(vHigh, 0.0, 1.0);
+        // For each pixel: a smooth fade over a dome of few faces.
+        float high = normalize(vAt).y;
+        float h = clamp(high, 0.0, 1.0);
         vec3 colour = mix(uBottom, uTop, pow(h, 0.72));
         colour = mix(colour, uEdge, pow(1.0 - h, 2.0) * uEdgeStrength);
-        if (vHigh <= 0.0) colour = mix(colour, vec3(0.004, 0.005, 0.015), uGround);
+        if (high <= 0.0) colour = mix(colour, vec3(0.004, 0.005, 0.015), uGround);
         gl_FragColor = vec4(colour, uLight);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -182,7 +184,7 @@ function nightMaterial(): ShaderMaterial {
 
 /** Under the dome's edge: the dark ground, and not the room's lit side; or more sky ({@link StarShow.level}). */
 function darkBelow(material: ShaderMaterial): Mesh {
-  const bowl = new Mesh(new SphereGeometry(1, 48, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), material);
+  const bowl = new Mesh(new SphereGeometry(1, 24, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), material);
   bowl.name = 'planetarium-ground';
   bowl.renderOrder = -1;
   material.uniforms.uLight!.value = 1;
@@ -298,7 +300,7 @@ export class StarShow {
     };
     this.sky.add(this.field);
 
-    const night = new Mesh(new SphereGeometry(SPHERE.night, 48, 14, 0, Math.PI * 2, 0, Math.PI / 2), this.night);
+    const night = new Mesh(new SphereGeometry(SPHERE.night, 24, 5, 0, Math.PI * 2, 0, Math.PI / 2), this.night);
     night.name = 'planetarium-night';
     night.renderOrder = -1;
     this.root.add(night);
