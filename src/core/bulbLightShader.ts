@@ -70,7 +70,9 @@ export const bulbFalloff = (d2: number): number => {
  * How bright the pools are, how far other light gives way to them, and how much of their colour shows on anything.
  * All of it on the ground; far less on what stands up, or her face goes green under a green bulb.
  */
-const STRENGTH = '2.6';
+const STRENGTH = 'mix(1.2, 2.6, bulbFlat)';
+/** How much of all other light a bulb's shadow takes with it, or its own colour alone goes and it hardly shows. */
+const SHADE = '0.45';
 const ROOM = 'mix(0.25, 0.6, bulbFlat)';
 const TINT = 'mix(0.12, 0.6, bulbFlat)';
 
@@ -88,19 +90,20 @@ uniform vec4 bulbNear[BULB_SHADOWS];
 uniform vec4 bulbNearColour[BULB_SHADOWS];
 uniform mat4 bulbShadowMatrix[BULB_SHADOWS];
 uniform highp sampler2D bulbShadowMap[BULB_SHADOWS];
-vec3 bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, const in vec3 colour, const in vec3 at) {
+/** How deep in this source's shadow a point is, 0 to 1. */
+float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, const in vec3 at) {
   vec2 d = source.xz - at.xz;
   float left = max(0.0, 1.0 - dot(d, d) * ${(1 / (BULB_REACH * BULB_REACH)).toFixed(6)});
-  if (left <= 0.0 || source.w <= 0.0) return vec3(0.0);
+  if (left <= 0.0 || source.w <= 0.0) return 0.0;
   vec4 c = to * vec4(at, 1.0);
   c.xyz /= c.w;
-  if (c.w <= 0.0 || c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) return vec3(0.0);
+  if (c.w <= 0.0 || c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) return 0.0;
   vec2 depth = textureLod(map, c.xy, 0.0).rg;
   float behind = c.z - depth.x;
-  if (behind <= 0.0) return vec3(0.0);
+  if (behind <= 0.0) return 0.0;
   float spread = max(depth.y * depth.y, 1e-6);
   float open = clamp((spread / (spread + behind * behind) - 0.3) / 0.65, 0.0, 1.0);
-  return colour * (left * left * source.w * (1.0 - open));
+  return left * left * source.w * (1.0 - open);
 }
 `;
 
@@ -116,7 +119,12 @@ if (bulbNow.x > 0.0) {
       vec3 bulbColour = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
       if (bulbNow.y > 0.0) {
         vec3 bulbOff = bulbAt + (geometryNormal * mat3(viewMatrix)) * 0.06;
-${Array.from({ length: BULB_SHADOWS }, (_, k) => `        bulbColour -= bulbShade(bulbShadowMap[${k}], bulbShadowMatrix[${k}], bulbNear[${k}], bulbNearColour[${k}].rgb, bulbOff);`).join('\n')}
+        float bulbDark = 0.0, bulbDeep = 0.0;
+${Array.from({ length: BULB_SHADOWS }, (_, k) => `        bulbDark = bulbShade(bulbShadowMap[${k}], bulbShadowMatrix[${k}], bulbNear[${k}], bulbOff);
+        bulbDeep = max(bulbDeep, bulbDark);
+        // One bulb's shadow is lit by the next bulb along: that is what colours it.
+        bulbColour = max(bulbColour - bulbNearColour[${k}].rgb * bulbDark, 0.0) + bulbNearColour[${(k + 1) % BULB_SHADOWS}].rgb * bulbDark * 0.3;`).join('\n')}
+        reflectedLight.directDiffuse *= 1.0 - ${SHADE} * bulbDeep * bulbNow.x;
       }
       // A slow shimmer that differs from pool to pool, as the bulbs' own does from bulb to bulb.
       float bulbWave = 0.86 + 0.14 * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
