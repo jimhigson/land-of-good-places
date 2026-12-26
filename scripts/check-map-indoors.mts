@@ -948,7 +948,7 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
 /** One building space: in by the game's own way in, the map, a far pick, out of the door, the walk. */
 async function visitCase(park: Park, visit: Case): Promise<void> {
   const { page } = park;
-  const pick = visit.pick ?? 'gate';
+  let pick: Pick = visit.pick ?? 'gate';
   if (visit.entry.kind === 'adopt') {
     // The hotel's interior is a lazy part, and a save restored into one of its
     // rooms has it preloaded (`interiorsToPreload`). On a page that has not
@@ -1005,6 +1005,13 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     return;
   }
   const out = inside.out as { x: number; y: number; z: number; facing: number };
+  // **A building beside the gate picks the keyring rack instead**: on park 5
+  // since 25 Dec 2026 the Library's door is 13.8 m from the gate's arrival, no
+  // walk across the park. Said, and held to the same distance below.
+  if (visit.pick === undefined && Math.hypot(out.x - park.gate.x, out.z - park.gate.z) < FAR_METRES) {
+    pick = 'keyring-rack';
+    say(`    its door is only ${Math.hypot(out.x - park.gate.x, out.z - park.gate.z).toFixed(1)} m from the gate, so she picks the keyring rack`);
+  }
 
   // Where the finger goes, and where her walk must end.
   let tap: { x: number; z: number };
