@@ -16,8 +16,8 @@ import { PARK_SEED } from '../../../src/world/parkManifest';
 import { type RouteBrief, type SolvedRailRoute } from '../../../src/world/rail/generate';
 import { SITE_RAMP_FLOOR } from '../../../src/world/train/bridgeFit';
 import { fitBridgeAcross, railCorridorBlocked } from './bridgeFit';
-import { chosenCrossingCorridor, crossingSurvivesStationAt } from '../../../src/world/train/crossingKeepOut';
-import { STATION_SEEDS, STATION_SEED_RADIUS } from '../../../src/world/train/stationSeeds';
+import { TrainRoute } from '../../../src/world/train/route';
+import { stationsHaveRoom } from './stations';
 import { DECK_HALF_LENGTH } from '../../../src/world/train/bridgeFootprint';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 /**
@@ -402,10 +402,10 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
  *   ramp may not run in the rail's own corridor, and the planner measured
  *   **1.5 m of run against a 12.1 m floor**. The pose generator cannot see
  *   this at any price, because when it runs there is no loop to see.
- * - **Station placement can have no move that helps.** Seed 15's placer window
- *   held no candidate at all that cleared the crossing, so it took the
- *   least-bad one. A penalty does not discriminate when every candidate carries
- *   it — the loop, not the placement, is what has to give.
+ * - **Station placement can have no move that helps.** Seed 15 had nowhere for
+ *   a station that cleared the crossing, and a loop can as well have nowhere
+ *   that keeps its stations apart. Then the loop, not the placement, is what
+ *   has to give.
  *
  * Both are properties of the *solved* loop, so `RouteBrief.satisfies` is the
  * only hook in the search that can ask them: it runs the moment a candidate
@@ -417,14 +417,14 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
  * what it costs; `scripts/measure-train-solve-budget.mts` prints it.
  *
  * Neither test is written out here. The rail-corridor rule comes from
- * `bridgeFit.ts` and the station rule from `crossingKeepOut.ts`, both of which
+ * `bridgeFit.ts` and the station rule from `stations.ts`, both of which
  * the real planner reads as well — a more permissive second copy of "a bridge
  * fits here" is exactly the prover-versus-builder disagreement issue #414 was,
  * and putting one at this level would recreate it one level earlier.
  *
  * The station-structure test is deliberately *not* applied to the probe: at
  * this moment there is a route but no stations, and asking where they will
- * stand is what {@link crossingSurvivesStationAt} does instead.
+ * stand is what {@link stationsHaveRoom} does instead.
  */
 function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
   return crossingMiss(route) === null;
@@ -435,8 +435,7 @@ function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
  * `null` when it keeps its crossing. The same clauses in the same order, so the
  * "kept no crossing" refusal can say which one stopped it: the gate for the
  * doorway clause, the pose the loop was grown from (where its bridge had to
- * fit) for the bridge and destination clauses, and the station's spot for the
- * station clause. Words only — a place for the layout's nudge was tried and
+ * fit) for the rest. Words only — a place for the layout's nudge was tried and
  * did not pay (see the train builder in `planSolver.ts`).
  */
 interface CrossingMiss {
@@ -531,30 +530,13 @@ function crossingMiss(route: SolvedRailRoute): CrossingMiss | null {
   );
   if (!fit) return { clause: 'bridge', x: centre.x, z: centre.z };
 
-  // 2. Can both stations be placed somewhere that leaves the crossing alone?
-  const corridor = chosenCrossingCorridor(centre, tangent);
-  const window: Vec2 = { x: 0, z: 0 };
-  const flatPointAt = (distance: number): Vec2 => route.pointAt(distance, window);
-  for (const seed of STATION_SEEDS) {
-    const target = route.length
-      ? (() => {
-          const i = nearestSample(
-            seed.bearingX * STATION_SEED_RADIUS,
-            seed.bearingZ * STATION_SEED_RADIUS,
-          );
-          return (i / samples) * route.length;
-        })()
-      : 0;
-    if (!crossingSurvivesStationAt(target, route.length, corridor, flatPointAt)) {
-      const station = route.pointAt(target, { x: 0, z: 0 });
-      return { clause: 'stations', x: station.x, z: station.z };
-    }
-  }
-
-  // 3. Is every destination on ground the crossing just proved joins up?
+  // 2. Is every destination on ground the crossing just proved joins up?
   if (!loopLeavesEveryDestinationOnTheCrossing(xs, zs, centre, fit.dirX, fit.dirZ)) {
     return { clause: 'destinations', x: centre.x, z: centre.z };
   }
+
+  // 3. Is there room for the stations, clear of the crossing and well apart?
+  if (!stationsHaveRoom(new TrainRoute(route))) return { clause: 'stations', x: centre.x, z: centre.z };
 
   return null;
 }
