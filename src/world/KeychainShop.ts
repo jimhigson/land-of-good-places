@@ -1304,17 +1304,17 @@ export class KeychainShop implements GameSystem {
     const topMaterial = toonMaterial(PALETTE.woodLight);
     const wheelMaterial = toonMaterial(ART.ink);
 
-    const body = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, 0.55, STALL_DEPTH, 1, 0.05), woodMaterial));
+    const body = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, 0.55, STALL_DEPTH, 2, 0.05), woodMaterial));
     body.position.set(0, 0.55, 0);
     this.group.add(body);
     addOutline(body, 0.014);
 
-    const top = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.08, 0.06, STALL_DEPTH - 0.06, 1, 0.03), topMaterial));
+    const top = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.08, 0.06, STALL_DEPTH - 0.06, 2, 0.03), topMaterial));
     top.position.set(0, KEYCHAIN_CART_BOARD_Y, 0);
     this.group.add(top);
 
     // A cheerful trim band round the counter's skirt.
-    const skirt = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.04, 0.12, STALL_DEPTH - 0.04, 1, 0.04), trimMaterial));
+    const skirt = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.04, 0.12, STALL_DEPTH - 0.04, 2, 0.04), trimMaterial));
     skirt.position.set(0, 0.32, 0);
     this.group.add(skirt);
     // The cart's body, solid right through to its top board, as one box. The

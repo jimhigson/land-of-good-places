@@ -18,8 +18,8 @@ vertices it builds. To change one, edit the leaf and run
 | --- | --- |
 | `src/world/arcade/clawMachineDimensions.ts` | the shared numbers (leaf) |
 | `src/art/models/clawMachineStyles.ts` | `CLAW_MACHINE_STYLES`: node → palette colour, outline, glow, painted, opacity |
-| `src/art/assets/clawMachine.glb` → `clawMachineGlb.ts` (`CLAW_MACHINE_GLB_BASE64`) | the machine, shape only |
-| `art/blend/claw_machine_{constants,build,export,render}.py`, `scripts/pack-claw-machine-asset.mts` | the authoring source |
+| `src/art/assets/clawMachine.glb` | the machine, shape only |
+| `art/blend/claw_machine_{constants,build,export,render}.py`, `pnpm run models` | the authoring source |
 
 Use `pnpm run blend:claw-machine` to build, export and pack. Use
 `pnpm run render:claw-machine` for the review renders in `art/renders/claw-machine/`,

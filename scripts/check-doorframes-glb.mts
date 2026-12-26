@@ -7,14 +7,15 @@
  * ```
  *
  * The questions are `scripts/lib/check-glb-kit.mts`'s, asked of
- * `art/blend/doorframes_build.py` → `doorframes.glb` → `pack:doorframes` →
- * `doorframesGlb.ts`. Nothing in this kit is painted, so it declares no faces
+ * `art/blend/doorframes_build.py` → `doorframes.glb`.
+ * Nothing in this kit is painted, so it declares no faces
  * (and the shared check holds it to that). `check:doorframes` measures the
  * frames as the game builds them.
  */
+import { modelBytes } from '../src/core/modelFile.ts';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DOORFRAMES_GLB_BASE64 } from '../src/art/assets/doorframesGlb.ts';
+import doorframesUrl from '../src/art/assets/doorframes.glb?url';
 import { checkGlbKit } from './lib/check-glb-kit.mts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -24,10 +25,8 @@ await checkGlbKit({
   title: 'the doorway-frame kit as it ships',
   glbPath: resolve(here, '../src/art/assets/doorframes.glb'),
   fileName: 'doorframes.glb',
-  moduleName: 'doorframesGlb.ts',
-  base64: DOORFRAMES_GLB_BASE64,
+  bytes: modelBytes(doorframesUrl),
   faces: null,
   facesName: 'faces (none in this kit)',
-  packScript: 'pnpm run pack:doorframes',
   closing: 'The doorway-frame kit ships as built, and both readers read it the same.',
 });

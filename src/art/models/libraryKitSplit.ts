@@ -3,11 +3,11 @@
  * reading room** — the one owner of the split.
  *
  * `library.glb` is one authored file (the 3D Artist's, `art/blend/library_build.py`),
- * but the game ships it as two modules: the **boot** piece (`libraryGlb.ts`),
- * loaded with the park, and the **room** piece (`libraryRoomGlb.ts`), a lazy
+ * but the game ships it as two modules: the **boot** piece (`libraryBuilding.glb`),
+ * loaded with the park, and the **room** piece (`libraryRoom.glb`), a lazy
  * chunk fetched when she first goes in (`world/interiors.ts`'s `LIBRARY_ROOM`;
  * Jim, 12 Nov 2026: *"all interiors should be loaded on-demand on entering that
- * room"*). `pack:library` cuts the file in two by this list
+ * room"*). `pnpm run models` cuts the file in two by this list
  * (`scripts/lib/splitGlb.mts`); `check:library-glb` cuts it again and asserts
  * the two modules are exactly the two pieces, and that together they are every
  * node of the file, each read back identical.

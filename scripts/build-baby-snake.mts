@@ -7,7 +7,7 @@
  * ```
  *
  * The pattern is `build-santa-hat.mts`: run the pinned Sculta, measure the
- * `.glb` it wrote, and only then pack it into `src/art/assets/babySnakeGlb.ts`.
+ * `.glb` it wrote, and only then hold `src/art/assets/babySnake.glb` to its budget.
  * It takes no constants from the game: the game paints it and stands its head.
  */
 import { spawnSync } from 'node:child_process';
@@ -15,8 +15,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Box3, type BufferAttribute } from 'three';
-import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
-import { packGlbAsset } from './lib/pack-glb-asset.mts';
+import { readGlbParts } from '../src/art/style/glb.ts';
+import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this project uses. */
 const SCULTA = 'sculta-3d@0.4.7';
@@ -24,7 +24,6 @@ const SCULTA = 'sculta-3d@0.4.7';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = resolve(repo, 'art/sculta/baby_snake.sculta');
 const glbPath = resolve(repo, 'src/art/assets/babySnake.glb');
-const modulePath = resolve(repo, 'src/art/assets/babySnakeGlb.ts');
 
 const renderAt = process.argv.indexOf('--render');
 const renderPath = renderAt >= 0 ? process.argv[renderAt + 1] : undefined;
@@ -50,7 +49,7 @@ if (simplify.status !== 0) {
 
 // --- measure what was built, in the snake's own frame ------------------------
 
-const parts = readGlbParts(base64ToArrayBuffer(readFileSync(glbPath).toString('base64')));
+const parts = readGlbParts(new Uint8Array(readFileSync(glbPath)).buffer);
 const failures: string[] = [];
 const names = [...parts.keys()].sort().join();
 if (names !== 'coil,coil_bands,neck,neck_bands') failures.push(`the .glb holds [${names}], the game asks for coil, coil_bands, neck and neck_bands`);
@@ -71,17 +70,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-packGlbAsset({
-  glbPath,
-  modulePath,
-  constantName: 'BABY_SNAKE_GLB_Z85',
-  label: 'build-baby-snake',
-  budgetBytes: 110 * 1024,
-  encoding: 'z85',
-  docLines: [
-    'The baby snake, as authored geometry: a coil, a neck, and their stripes.',
-    '',
-    '**Generated — do not edit.** `scripts/build-baby-snake.mts` rebuilds it from',
-    '`babySnake.glb`, which it writes with Sculta from `art/sculta/baby_snake.sculta`.',
-  ],
-});
+holdToBudget(glbPath);

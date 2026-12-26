@@ -1,7 +1,8 @@
+import { modelBytes } from '../../core/modelFile';
 import { farLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { Group, Mesh } from 'three';
-import { CRUISER_CAR_GLB_BASE64 } from '../assets/cruiserCarGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import cruiserCarUrl from '../assets/cruiserCar.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart';
@@ -23,7 +24,7 @@ import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart
  * alone. Each car has its own materials, so each can be its own colour.
  */
 const parts: Map<string, GlbPart> = new Map(
-  [...readGlbParts(base64ToArrayBuffer(CRUISER_CAR_GLB_BASE64))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
+  [...readGlbParts(modelBytes(cruiserCarUrl))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
 );
 for (const part of parts.values()) markShared(part.geometry);
 

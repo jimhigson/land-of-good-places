@@ -3,7 +3,7 @@ import { ART } from '../style/artPalette';
 import { planarUvCanvasTexture } from '../style/glb';
 import { markShared } from '../style/materials';
 import { paintFace, type FacePaintOptions } from '../style/faces';
-import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryRoomGlb';
+import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryFaceFigures';
 
 /**
  * **The library creatures' faces** — the owl librarian's, the baby dragon's and
@@ -28,7 +28,7 @@ import { LIBRARY_FACES, type LibraryFaceFigures } from '../assets/libraryRoomGlb
  *
  * ## Every figure from the art, none typed
  *
- * `LIBRARY_FACES` (`libraryGlb.ts`, packed from the glb's own extras and
+ * `LIBRARY_FACES` (`libraryBuilding.glb`, packed from the glb's own extras and
  * asserted by `check:library-glb`) carries, per head, the eye centres as canvas
  * fractions, the window's size in metres and — the owl's — her glasses rims.
  * From them:

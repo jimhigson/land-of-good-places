@@ -9,9 +9,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * A plump heart, `size` metres across, centred on its own origin, facing +Z.
- * Used on Biscuit's jumper and by the heart particle burst.
+ * Used on Biscuit's jumper and by the heart particle burst. `sides` to each
+ * half: 7 while it is a badge, more for one as big as a bag.
  */
-export function heartGeometry(size = 0.2, depth = 0.035): BufferGeometry {
+export function heartGeometry(size = 0.2, depth = 0.035, sides = size > 0.3 ? 20 : 7): BufferGeometry {
   const shape = new Shape();
   shape.moveTo(0, -1);
   shape.bezierCurveTo(-1.25, 0.15, -0.72, 1.05, 0, 0.42);
@@ -22,9 +23,8 @@ export function heartGeometry(size = 0.2, depth = 0.035): BufferGeometry {
     bevelEnabled: true,
     bevelThickness: depth * 0.9,
     bevelSize: 0.09,
-    // 14 sides to each half while it is a badge, more for one as big as a bag.
     bevelSegments: size > 0.3 ? 3 : 2,
-    curveSegments: size > 0.3 ? 20 : 7,
+    curveSegments: sides,
   });
   geometry.scale(size * 0.5, size * 0.5, 1);
   geometry.center();

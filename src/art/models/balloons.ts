@@ -265,7 +265,7 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
     ear.add(shell);
     addOutline(shell, 0.012);
 
-    const inner = decal(new Mesh(new ConeGeometry(0.06, 0.17, 10, 1), toonMaterial(ART.blush)));
+    const inner = decal(new Mesh(new ConeGeometry(0.06, 0.17, 12, 1), toonMaterial(ART.blush)));
     inner.position.set(0, 0.09, 0.045);
     ear.add(inner);
 

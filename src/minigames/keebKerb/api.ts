@@ -1,7 +1,8 @@
+import { modelPart } from '../../core/modelFile';
 import { PALETTE } from '../../core/palette';
 import { chunkPart } from '../../world/lazyChunks';
 import type { MiniGame } from '../types';
-import type * as HeroGlbModule from '../../art/assets/keebKerbGlb';
+import keebKerbUrl from '../../art/assets/keebKerb.glb?later&url';
 import type * as KeebKerbModule from './KeebKerb';
 
 /**
@@ -115,11 +116,7 @@ const KEEB_KERB_CHUNK = chunkPart<typeof KeebKerbModule>(
  * (`glbAsset.ts`), which the browser fetches once, so a first visit on a
  * phone network waits for the slower of the two, not both end to end.
  */
-const HERO_GLB_CHUNK = chunkPart<typeof HeroGlbModule>(
-  'keeb-kerb, the hero, early',
-  'src/art/assets/keebKerbGlb.ts',
-  () => import('../../art/assets/keebKerbGlb'),
-);
+const HERO_GLB_CHUNK = modelPart('keeb-kerb, the hero, early', keebKerbUrl);
 
 /**
  * Builds a fresh game for one visit — a `MiniGameFactory` body. Call it from

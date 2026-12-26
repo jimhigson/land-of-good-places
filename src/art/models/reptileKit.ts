@@ -1,5 +1,5 @@
 import { Mesh, type BufferAttribute } from 'three';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import {
   addOutline,
   decal,
@@ -46,10 +46,10 @@ export interface ReptileKit {
 
 export function loadReptileKit(
   label: string,
-  base64: string,
+  bytes: ArrayBuffer,
   styles: Readonly<Record<string, PartStyle>>,
 ): ReptileKit {
-  const parts = readGlbParts(base64ToArrayBuffer(base64));
+  const parts = readGlbParts(bytes);
   for (const part of parts.values()) markShared(part.geometry);
   const names = [...parts.keys()].sort();
 

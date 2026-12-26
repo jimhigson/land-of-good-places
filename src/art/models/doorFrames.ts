@@ -41,12 +41,13 @@
  * width, asked of the kit — and the post's outer face meets the wall's end
  * face back to back (opposite normals never fight).
  */
+import { modelBytes } from '../../core/modelFile';
 import { BackSide, BufferAttribute, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import doorframesUrl from '../assets/doorframes.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
 
@@ -136,7 +137,7 @@ function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY
 /** The kit, decoded once and measured — every figure below is read off it. */
 function kit(style: DoorFrameStyle): KitStyle {
   if (!decoded) {
-    const parts = readGlbParts(base64ToArrayBuffer(DOORFRAMES_GLB_BASE64));
+    const parts = readGlbParts(modelBytes(doorframesUrl));
     decoded = new Map();
     for (const name of DOOR_FRAME_STYLES) {
       const prefix = `doorframe-${name}-`;

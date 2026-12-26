@@ -1,6 +1,7 @@
+import { modelBytes } from '../../core/modelFile';
 import { Mesh, type BufferGeometry, type Material } from 'three';
-import { KID_GLB_BASE64 } from '../assets/kidGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import kidUrl from '../assets/kid.glb?url';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 import type { KidBodyPart } from './kid';
 
@@ -41,7 +42,7 @@ import type { KidBodyPart } from './kid';
  * and `createBakedFace` now refuses to remap an authored head rather than
  * quietly rewriting a buffer every other child is looking at.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(KID_GLB_BASE64));
+const parts: Map<string, GlbPart> = readGlbParts(modelBytes(kidUrl));
 
 for (const part of parts.values()) markShared(part.geometry);
 

@@ -1299,7 +1299,7 @@ export function createCatBus(): CatBusHandle {
   // Over the windows: the header band, window head to roof.
   const upperBody = solid(
     new Mesh(
-      new RoundedBoxGeometry(BODY_WIDTH, bodyTopY - WINDOW_HEAD_Y, cabinLength, 2, 0.22 * DETAIL),
+      new RoundedBoxGeometry(BODY_WIDTH, bodyTopY - WINDOW_HEAD_Y, cabinLength, 4, 0.22 * DETAIL),
       stripedMaterial,
     ),
   );
@@ -1314,7 +1314,7 @@ export function createCatBus(): CatBusHandle {
   const windowBandHeight = WINDOW_HEAD_Y - WINDOW_SILL_Y;
   const backWall = solid(
     new Mesh(
-      new RoundedBoxGeometry(BODY_WIDTH, windowBandHeight, PILLAR_Z * DETAIL, 2, 0.08 * DETAIL),
+      new RoundedBoxGeometry(BODY_WIDTH, windowBandHeight, PILLAR_Z * DETAIL, 3, 0.08 * DETAIL),
       stripedMaterial,
     ),
   );

@@ -175,7 +175,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
 
   // Bands round the boiler, because a plain tube reads as a pipe.
   for (const z of [0, 1.1] as const) {
-    const band = solidMesh(new TorusGeometry(0.56, 0.05, 6, 16), trimMaterial);
+    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 16), trimMaterial);
     band.rotation.y = Math.PI / 2;
     band.rotation.x = Math.PI / 2;
     band.position.set(0, CAR_FLOOR_Y + 0.55, z);
