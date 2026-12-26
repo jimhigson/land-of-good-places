@@ -28,16 +28,15 @@ import { STAR_GLSL, STAR_SPOT_GLSL, starGeometry } from '../stars/StarPoints';
 import { starCatalogue, STAR_DATA, type StarCatalogue } from '../stars/catalogue';
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO } from '../stars/starPack';
 import { SKY_KEYS } from '../DayNight';
-import { SKY_DATE, meridianRa, starsToWorld } from '../stars/starTime';
+import { starsToWorld } from '../stars/starTime';
 import { PLANETARIUM_ROOM_RADIUS, PLANETARIUM_WALL_HEIGHT } from './dimensions';
 import { SHOW_FIGURES, type Figure } from './figures';
 import { Sketch, type Spot } from './sketch';
+import { SKY_PLACES, skyOver, type SkyPlace } from './skyPlaces';
 
 const { DEG2RAD, RAD2DEG, smoothstep, clamp } = MathUtils;
 
-/** The show's sky: half past eleven tonight, when the winter stars stand high. */
-const SHOW_CLOCK = 23.5 / 24;
-/** A constellation is in the show if its middle stands this high then, degrees. */
+/** A constellation is in the show if its middle stands this high, degrees, and all of it is up. */
 const HIGH_ENOUGH = 12;
 
 /** Just inside the dome and behind the skyline (`skyline.ts`), metres from its middle. `renderOrder` says which is over which. */
@@ -49,8 +48,7 @@ export interface ShowCard {
   readonly fact: string;
 }
 
-const OPENING: ShowCard = { title: "Tonight's sky", fact: 'These are the real stars, just as they look from Britain tonight.' };
-const CLOSING: ShowCard = { title: 'The end', fact: 'The same stars shine over the park at night. Go out and look up!' };
+const CLOSING: ShowCard = { title: 'The end', fact: 'The real stars are up there every night. Go out and look up!' };
 
 /** Seconds of each part before it moves on by itself. */
 const OPENING_SECONDS = 9;
@@ -62,11 +60,18 @@ const PICTURE = 0.4;
 /** How far back her seat leans, for the view. A picture low in the sky stays as tilted as that leaves it. */
 const LEAN = 60 * DEG2RAD;
 
-/** Where the camera points for the opening and the end: south, and well up. */
+/**
+ * South of here, what is mostly upside down is shown so, and not turned up by
+ * leaning: Orion on his head is what is true, and funny, in Australia.
+ */
+const DOWN_UNDER = -20;
+
+/** Where the camera points for the opening and the end: towards the equator, and well up. */
 const WIDE = { up: 38, fov: 72 };
 
 interface Shown {
   readonly figure: Figure;
+  readonly stars: readonly Vector3[];
   /** The middle of its stars on the sky, in the star list's own axes, and the picture's right-to-left and up there. */
   readonly middle: Vector3;
   readonly east: Vector3;
@@ -239,8 +244,8 @@ function pictureMaterial(map: CanvasTexture): ShaderMaterial {
 }
 
 /**
- * **The dome's show.** The night as it is over Britain on today's date, then one
- * constellation at a time: its stars brighten, its lines draw in, its picture
+ * **The dome's show.** The night as it is over one place on Earth
+ * ({@link StarShow.seenFrom}), then one constellation at a time: its stars brighten, its lines draw in, its picture
  * comes up over it. The stars are the park sky's own list, seen from the middle
  * of the dome, where every one is where it truly stands.
  *
@@ -253,7 +258,12 @@ export class StarShow {
   /** Everything fixed among the stars: turned as the sky is. */
   private readonly sky = new Group();
   private readonly turn = new Matrix3();
-  private readonly shown: readonly Shown[];
+  private readonly all: readonly Shown[];
+  /** Those up now, over {@link place}. */
+  private shown: readonly Shown[] = [];
+  private place: SkyPlace = SKY_PLACES.britain;
+  /** Seen as the sky is this minute, and not as it will be tonight. */
+  private now = false;
   private readonly field: Points;
   private readonly fieldLight: ShaderMaterial;
   private readonly night = nightMaterial();
@@ -276,9 +286,8 @@ export class StarShow {
     this.root.add(this.sky, this.camera, darkBelow(this.ground));
     const list = starCatalogue();
     if (!list) throw new Error('planetarium: the stars have not loaded; the room asks for them first');
-    starsToWorld(meridianRa(SKY_DATE, SHOW_CLOCK), this.turn);
-    this.sky.quaternion.setFromRotationMatrix(_m.setFromMatrix3(this.turn));
-    this.shown = SHOW_FIGURES.map((figure) => this.place(figure, list)).filter((one) => this.heightOf(one.middle) > HIGH_ENOUGH);
+    this.all = SHOW_FIGURES.map((figure) => this.plan(figure, list));
+    this.seenFrom(SKY_PLACES.britain);
 
     this.fieldLight = starMaterial(this.clock);
     this.field = new Points(starGeometry(list), this.fieldLight);
@@ -293,6 +302,17 @@ export class StarShow {
     night.name = 'planetarium-night';
     night.renderOrder = -1;
     this.root.add(night);
+  }
+
+  /** The sky over another place, from the start of the show. */
+  seenFrom(place: SkyPlace, moment?: Date | null): void {
+    this.stop();
+    this.place = place;
+    const { meridian, now } = skyOver(place, moment);
+    this.now = now;
+    starsToWorld(meridian, this.turn, place.latitude);
+    this.sky.quaternion.setFromRotationMatrix(_m.setFromMatrix3(this.turn));
+    this.shown = this.all.filter((one) => this.heightOf(one.middle) > HIGH_ENOUGH && one.stars.every((star) => this.heightOf(star) > 0));
   }
 
   /** How many parts there are: the opening, each constellation, and the end. */
@@ -310,9 +330,15 @@ export class StarShow {
   }
 
   get card(): ShowCard {
-    if (this.part === 0) return OPENING;
+    if (this.part === 0) {
+      const { from, rough } = this.place;
+      const when = this.now ? 'right now' : 'tonight';
+      return { title: this.now ? 'The sky now' : "Tonight's sky", fact: `These are the real stars, ${rough ? 'about' : 'just'} as they look from ${from} ${when}.` };
+    }
     const now = this.shown[this.part - 1];
-    return now ? { title: now.figure.name, fact: now.figure.fact } : CLOSING;
+    if (!now) return CLOSING;
+    const { name, fact } = now.figure;
+    return { title: name, fact: this.onItsHead(now) ? `${fact} From here it is upside down!` : fact };
   }
 
   /** 1 with the ground straight along the bottom of the view; 0 once her seat has tipped it, when the sky goes on past it instead. */
@@ -415,6 +441,11 @@ export class StarShow {
 
   // ------------------------------------------------------------ the camera
 
+  /** Down under, and its picture's own up is mostly down: she is shown it so. */
+  private onItsHead(one: Shown): boolean {
+    return this.place.latitude < DOWN_UNDER && _at.copy(one.up).applyMatrix3(this.turn).y < -0.5;
+  }
+
   private heightOf(place: Vector3): number {
     return Math.asin(clamp(_at.copy(place).applyMatrix3(this.turn).y, -1, 1)) * RAD2DEG;
   }
@@ -432,10 +463,10 @@ export class StarShow {
   private lookFor(into: Quaternion): void {
     const now = this.shown[this.part - 1];
     if (now) _to.copy(now.aim).applyMatrix3(this.turn);
-    else _to.set(0, Math.sin(WIDE.up * DEG2RAD), Math.cos(WIDE.up * DEG2RAD));
+    else _to.set(0, Math.sin(WIDE.up * DEG2RAD), Math.cos(WIDE.up * DEG2RAD) * (this.place.latitude < 0 ? -1 : 1));
     // Leaning back in her seat, she can turn it to bring a picture near upright.
     _up.copy(UP);
-    if (now) {
+    if (now && !this.onItsHead(now)) {
       _want.copy(now.up).applyMatrix3(this.turn);
       let best = -Infinity;
       for (let turned = 0; turned < 360; turned += 2) {
@@ -460,7 +491,7 @@ export class StarShow {
 
   // ------------------------------------------------------ the constellations
 
-  private place(figure: Figure, list: StarCatalogue): Shown {
+  private plan(figure: Figure, list: StarCatalogue): Shown {
     const stars = Object.values(lookUp(figure.id).stars).map((i) => list.place(i));
     const middle = stars.reduce((sum, star) => sum.add(star), new Vector3()).normalize();
     // The middle of the circle that holds them, by nudging towards the furthest.
@@ -492,7 +523,7 @@ export class StarShow {
       look = [look[0] + (at[0] - look[0]) * k, look[1] + (at[1] - look[1]) * k];
     }
     const aim = middle.clone().addScaledVector(east, -look[0] * DEG2RAD).addScaledVector(north, look[1] * DEG2RAD).normalize();
-    return { figure, middle, east, north, sketch, up, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
+    return { figure, stars, middle, east, north, sketch, up, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
   }
 
   private build(index: number): void {

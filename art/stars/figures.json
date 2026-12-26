@@ -10,6 +10,14 @@
     "orion": [["Betelgeuse", "Meissa", "Bellatrix"], ["Betelgeuse", "Alnitak", "Saiph"], ["Bellatrix", "Mintaka", "Rigel"], ["Alnitak", "Alnilam", "Mintaka"], ["Betelgeuse", "Bellatrix"], ["Saiph", "Rigel"], ["Betelgeuse", "Mu Orionis", "Xi Orionis"], ["Bellatrix", "Pi3 Orionis"], ["Pi2 Orionis", "Pi3 Orionis", "Pi4 Orionis", "Pi5 Orionis"]],
     "greatDog": [["Mirzam", "Sirius", "Omicron2 Canis Majoris", "Wezen", "Aludra"], ["Wezen", "Adhara", "Furud"], ["Sirius", "Iota Canis Majoris", "Muliphein", "Sirius"]],
     "littleDog": [["Procyon", "Gomeisa"]],
-    "twins": [["Castor", "Tau Geminorum", "Mebsuta", "Tejat", "Propus"], ["Pollux", "Upsilon Geminorum", "Wasat", "Mekbuda", "Alhena"], ["Tau Geminorum", "Theta Geminorum"], ["Tau Geminorum", "Upsilon Geminorum", "Kappa Geminorum"], ["Wasat", "Lambda Geminorum"]]
+    "twins": [["Castor", "Tau Geminorum", "Mebsuta", "Tejat", "Propus"], ["Pollux", "Upsilon Geminorum", "Wasat", "Mekbuda", "Alhena"], ["Tau Geminorum", "Theta Geminorum"], ["Tau Geminorum", "Upsilon Geminorum", "Kappa Geminorum"], ["Wasat", "Lambda Geminorum"]],
+    "lion": [["Algenubi", "Rasalas", "Adhafera", "Algieba", "Al Jabhah", "Regulus", "Chertan", "Denebola", "Zosma", "Algieba"], ["Zosma", "Chertan"]],
+    "swan": [["Deneb", "Sadr", "Albireo"], ["Kappa Cygni", "Delta Cygni", "Sadr", "Aljanah", "Zeta Cygni"]],
+    "wingedHorse": [["Markab", "Scheat", "Alpheratz", "Algenib", "Markab", "Homam", "Biham", "Enif"], ["Scheat", "Matar"]],
+    "crane": [["Gamma Gruis", "Alpha Gruis", "Beta Gruis", "Epsilon Gruis"], ["Beta Gruis", "Iota Gruis"]],
+    "southernCross": [["Gacrux", "Acrux"], ["Mimosa", "Imai"]],
+    "centaur": [["Rigil Kentaurus", "Hadar", "Epsilon Centauri", "Zeta Centauri", "Nu Centauri", "Menkent"], ["Epsilon Centauri", "Muhlifain", "Delta Centauri"], ["Eta Centauri", "Nu Centauri", "Iota Centauri"]],
+    "scorpion": [["Acrab", "Dschubba", "Fang"], ["Dschubba", "Alniyat", "Antares", "Paikauhale", "Larawag", "Xamidimura", "Grafias", "Eta Scorpii", "Sargas", "Girtab", "Mula", "Shaula", "Lesath"]],
+    "ship": [["Canopus", "Avior", "Aspidiske", "Theta Carinae", "Miaplacidus", "Canopus"], ["Avior", "Alsephina", "Regor", "Suhail", "Kappa Velorum", "Alsephina"]]
   }
 }

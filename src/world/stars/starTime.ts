@@ -14,14 +14,15 @@ import { PARK_LATITUDE } from './compass';
 const CHECK_DATE = '2026-12-26';
 
 /** The date the sky is drawn for: today, or `?date=2027-06-21`. Read once, as the season is. */
-export const SKY_DATE: Date = (() => {
+const ASKED_DATE: Date | null = (() => {
   const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search ?? '').get('date');
-  if (asked) {
-    const date = new Date(`${asked}T12:00:00Z`);
-    if (!Number.isNaN(date.getTime())) return date;
-  }
-  return underTest() ? new Date(`${CHECK_DATE}T12:00:00Z`) : new Date();
+  const date = asked ? new Date(`${asked}T12:00:00Z`) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
 })();
+export const SKY_DATE: Date = ASKED_DATE ?? (underTest() ? new Date(`${CHECK_DATE}T12:00:00Z`) : new Date());
+
+/** The moment it really is; `null` where the date is asked for or a check is running, and the time of day means nothing. */
+export const realMoment = (): Date | null => (ASKED_DATE || underTest() ? null : new Date());
 
 /** How far the Earth's axis leans, radians. */
 const TILT = 23.44 * DEG;
@@ -49,6 +50,17 @@ export function meridianRa(date: Date, clock: number): number {
   return sunAmongStars(date).ra + (clock - 0.5) * TAU;
 }
 
+/** The right ascension overhead's line, due north and south, at a real moment and a real longitude (degrees east), radians. */
+export function meridianAt(moment: Date, longitude: number): number {
+  return ((((280.46062 + 360.98564736629 * daysSince2000(moment) + longitude) * DEG) % TAU) + TAU) % TAU;
+}
+
+/** How high the sun stands, radians, with `meridian` due south, seen from `latitude` degrees north. */
+export function sunHeight(date: Date, meridian: number, latitude: number): number {
+  const { ra, dec } = sunAmongStars(date);
+  return Math.asin(Math.sin(latitude * DEG) * Math.sin(dec) + Math.cos(latitude * DEG) * Math.cos(dec) * Math.cos(meridian - ra));
+}
+
 /** A star's place on the sky (degrees, as catalogues give it) as a unit vector: +X the March equinox, +Z the pole. */
 export function equatorial(raDegrees: number, decDegrees: number, into = new Vector3()): Vector3 {
   const ra = raDegrees * DEG;
@@ -56,12 +68,12 @@ export function equatorial(raDegrees: number, decDegrees: number, into = new Vec
   return into.set(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec));
 }
 
-/** Turns an {@link equatorial} direction into a world one, for the sky at `meridian` seen from the park. */
-export function starsToWorld(meridian: number, into: Matrix3): Matrix3 {
+/** Turns an {@link equatorial} direction into a world one, for the sky at `meridian` seen from the park, or from another `latitude` (degrees north). */
+export function starsToWorld(meridian: number, into: Matrix3, latitude = PARK_LATITUDE): Matrix3 {
   const s = Math.sin(meridian);
   const c = Math.cos(meridian);
-  const sinLat = Math.sin(PARK_LATITUDE * DEG);
-  const cosLat = Math.cos(PARK_LATITUDE * DEG);
+  const sinLat = Math.sin(latitude * DEG);
+  const cosLat = Math.cos(latitude * DEG);
   // Rows: east (+X), up (+Y), south (+Z) — `compass.ts`.
   return into.set(
     -s, c, 0,

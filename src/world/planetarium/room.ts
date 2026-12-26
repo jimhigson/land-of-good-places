@@ -40,6 +40,9 @@ import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANET
 // The show and its words ride in the room's lazy chunk.
 export { StarShow } from './show';
 export { ShowHud } from './showHud';
+export { WhereFrom } from './whereFrom';
+export { Audience } from './Audience';
+export { isSkyPlaceId, SKY_PLACES, whereSheIs } from './skyPlaces';
 
 /**
  * **The planetarium's room, furnished** (`world/interiors.ts`'s

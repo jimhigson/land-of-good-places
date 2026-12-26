@@ -1588,6 +1588,123 @@ kbd {
   }
 }
 
+/* Whose sky (`world/planetarium/whereFrom.ts`): asked over the dark dome. */
+.star-from {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  padding: calc(0.75rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) calc(0.75rem + env(safe-area-inset-left));
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.star-from[data-show='true'] {
+  visibility: visible;
+  opacity: 1;
+}
+
+.star-from-panel {
+  display: none;
+  max-width: 46rem;
+  max-height: 100%;
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 1rem 1.25rem 1.25rem;
+  border-radius: 1.5rem;
+  background: rgba(18, 26, 61, 0.86);
+  color: #fff;
+  text-align: center;
+}
+
+.star-from[data-asking='where'] [data-asks='where'],
+.star-from[data-asking='finding'] [data-asks='finding'],
+.star-from[data-asking='places'] [data-asks='places'] {
+  display: block;
+}
+
+.star-from-panel h2 {
+  margin: 0 2.5rem 0.875rem;
+  color: #ffe58a;
+  font-size: var(--lgp-text-lg);
+}
+
+.star-from-panel p {
+  margin: 0;
+  font-size: var(--lgp-text-md);
+}
+
+.star-from-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.875rem;
+}
+
+.star-show-btn.star-from-big,
+.star-show-btn.star-from-place {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 1.25rem;
+  padding: 0.625rem 0.5rem;
+  line-height: 1.1;
+}
+
+.star-show-btn.star-from-big {
+  width: 10rem;
+  min-height: 9rem;
+}
+
+.star-show-btn.star-from-place {
+  min-width: 0;
+  width: 7rem;
+}
+
+.star-from-picture {
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.star-from-big .star-from-picture {
+  font-size: 4.5rem;
+}
+
+@media (max-width: 30rem) {
+  .star-from-row {
+    gap: 0.625rem;
+  }
+
+  .star-show-btn.star-from-big {
+    width: 8.25rem;
+  }
+
+  .star-show-btn.star-from-place {
+    width: 6.5rem;
+  }
+}
+
+/* A phone on its side: all ten in two rows, with no scrolling. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .star-from-panel {
+    padding: 0.5rem 1rem 0.875rem;
+  }
+
+  .star-from-panel h2 {
+    margin-bottom: 0.5rem;
+  }
+
+  .star-show-btn.star-from-big {
+    min-height: 0;
+  }
+}
+
 .star-show-close {
   position: absolute;
   top: calc(1rem + env(safe-area-inset-top));

@@ -9,7 +9,7 @@
  *       curl -fO https://raw.githubusercontent.com/ofrohn/d3-celestial/<COMMIT, below>/data/$f; done
  *     pnpm run stars <folder>
  *
- * Kept: the stars down to {@link FAINTEST} that ever rise over Britain, where
+ * Kept: the stars down to {@link FAINTEST}, the whole sky round, where
  * they are, how bright and what colour; and, by name, the stars of the show's
  * constellations and their lines (`art/stars/figures.json`).
  */
@@ -17,7 +17,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PARK_LATITUDE } from '../src/world/stars/compass.ts';
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO, STAR_BYTES } from '../src/world/stars/starPack.ts';
 import { equatorial } from '../src/world/stars/starTime.ts';
 
@@ -51,7 +50,7 @@ interface Star {
 const everyStar = raw<{ features: { id: number; properties: { mag: number; bv: string }; geometry: { coordinates: [number, number] } }[] }>('stars.6.json');
 const stars: Star[] = everyStar.features
   .map(({ id, properties, geometry }) => ({ id, ra: geometry.coordinates[0], dec: geometry.coordinates[1], mag: properties.mag, bv: Number(properties.bv) || 0 }))
-  .filter((star) => star.mag <= FAINTEST && star.dec > PARK_LATITUDE - 91)
+  .filter((star) => star.mag <= FAINTEST)
   .sort((a, b) => a.mag - b.mag || a.id - b.id);
 
 /** Which star of the list a name is: its own (`Rigel`), or its letter and constellation (`Pi3 Orionis`). */

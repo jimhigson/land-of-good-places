@@ -75,6 +75,32 @@ export const PLANETARIUM_SEATS: readonly PlanetariumSeat[] = RINGS.flatMap(({ ra
   ),
 );
 
+/** Just outside the door: where a child on her way out is gone, and one coming in starts from. */
+export const PLANETARIUM_LOBBY = { x: 0, z: PLANETARIUM_ROOM_RADIUS + 1.2 } as const;
+
+/** Who has a seat already (`Audience.ts`): a child who stays, one who comes and goes, or a pet beside its child. */
+export type SeatTaker = 'child' | 'comer' | 'pet';
+
+/**
+ * The seats that are taken when she comes in, as places in
+ * {@link PLANETARIUM_SEATS}: 19 of the 32. The free ones are mostly those
+ * nearest the door, on both sides of it and in both rings.
+ */
+export const PLANETARIUM_TAKEN: readonly { readonly seat: number; readonly by: SeatTaker }[] = (
+  [
+    // The inner ring, a quarter at a time: the first is on the right of the door, the last on its left.
+    [2, 'child'],
+    [3, 'child'], [4, 'child'],
+    [6, 'child'], [7, 'pet'], [8, 'comer'],
+    [9, 'child'],
+    // The outer ring.
+    [15, 'child'], [16, 'pet'],
+    [17, 'child'], [18, 'child'], [20, 'comer'], [21, 'child'],
+    [22, 'child'], [23, 'child'], [24, 'pet'], [25, 'child'],
+    [27, 'comer'], [28, 'child'],
+  ] as const
+).map(([seat, by]) => ({ seat, by }));
+
 /** Every spot she must be able to stand on in here: the put-down rule and the checks ask this. */
 export function planetariumStandSpots(): PlanetariumSpot[] {
   return [

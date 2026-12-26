@@ -5,6 +5,7 @@ import type { ShowCard } from './show';
 /** What the buttons do. */
 export interface ShowHudActions {
   next(): void;
+  /** From the first part: back to whose sky it is. */
   back(): void;
   leave(): void;
 }
@@ -62,7 +63,7 @@ export class ShowHud {
     setDataFlag(this.root, 'show', on ? 'true' : 'false');
   }
 
-  say(card: ShowCard, first: boolean, last: boolean): void {
+  say(card: ShowCard, last: boolean): void {
     const size = `${window.innerWidth} ${window.innerHeight}`;
     if (size !== this.measured) {
       this.measured = size;
@@ -70,10 +71,9 @@ export class ShowHud {
       this.aside = right < 0.6 ? right : 0;
     }
     // Only on a change: words written afresh between a mouse's down and up lose its click.
-    if (card.title === this.title.textContent) return;
+    if (card.title === this.title.textContent && card.fact === this.fact.textContent) return;
     this.title.textContent = card.title;
     this.fact.textContent = card.fact;
-    this.back.disabled = first;
     this.next.textContent = last ? 'Done' : 'Next';
   }
 

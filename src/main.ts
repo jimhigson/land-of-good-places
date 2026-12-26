@@ -423,7 +423,7 @@ type DeepLink =
    */
   | { readonly kind: 'book'; readonly bookId: string }
   /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
-  | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace }
+  | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
    * `/arcade` (#791) — **into the arcade's room**, just in from the coin-door
    * and facing up the room at Keeb-Kerb's cabinet; `/arcade?at=x,z&facing=deg`
@@ -550,11 +550,12 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   return { kind: 'unanswered', path: pathname };
 }
 
-/** `/planetarium?at=x,z&facing=deg`, in the room's own metres; `/star-show`, sat down in it with the show on. */
+/** `/planetarium?at=x,z&facing=deg`, in the room's own metres; `/star-show`, sat down in it to choose a sky, or `?from=australia` with that one on. */
 function parsePlanetariumLink(search: string, seat: boolean): DeepLink {
   const params = new URLSearchParams(search);
   const raw = params.get('at');
-  if (raw === null) return { kind: 'planetarium', seat };
+  const from = params.get('from');
+  if (raw === null) return from ? { kind: 'planetarium', seat, from } : { kind: 'planetarium', seat };
   const [x, z] = raw.split(',').map(Number);
   if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
     console.warn(`Land of Good Places: /planetarium could not read at=${raw}; expected "x,z" in the room's own metres.`);
@@ -1964,7 +1965,7 @@ async function finishLaunch(
         }
         break;
       case 'planetarium':
-        if (!game.enterPlanetariumSpawn(deepLink.at, deepLink.seat)) {
+        if (!game.enterPlanetariumSpawn(deepLink.at, deepLink.seat, deepLink.from)) {
           console.error('Land of Good Places: the planetarium was not entered: she may be riding, or a change of space is already running.');
         }
         break;

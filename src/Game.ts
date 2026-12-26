@@ -3102,8 +3102,8 @@ export class Game {
   private whenThere: (() => boolean) | null = null;
 
   /** `/planetarium`, and `/star-show` with `seat`. */
-  enterPlanetariumSpawn(at?: PlanetariumPlace, seat = false): boolean {
-    return this.world.planetarium.requestEnter(at, seat);
+  enterPlanetariumSpawn(at?: PlanetariumPlace, seat = false, from?: string): boolean {
+    return this.world.planetarium.requestEnter(at, seat, from);
   }
 
   /**
