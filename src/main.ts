@@ -41,6 +41,7 @@ import {
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import { startRecording } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
+import { listenForFpsKey } from './ui/FpsCounter';
 import { showProblem } from './ui/ProblemScreen';
 import { OVERRUN_WARMUP_BUDGET_MS, ShaderWarmup, WARMUP_BUDGET_MS } from './boot/shaderWarmup';
 import { prepareAudio } from './core/audio';
@@ -2096,6 +2097,8 @@ async function finishLaunch(
     (window as unknown as { game: Game }).game = game;
   }
 }
+
+listenForFpsKey();
 
 // The phone-tilt look, for every first-person ride. Armed at boot and fired on
 // the first thing the child touches — see the function's own note for why "at

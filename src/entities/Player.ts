@@ -1,4 +1,4 @@
-import { Group, Matrix4, Quaternion, Vector3, type BufferAttribute, type Mesh } from 'three';
+import { Group, Matrix4, Quaternion, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
 import {
   CAMERA_YAW_DEGREES,
   PLAYER_ACCELERATION,
@@ -2019,9 +2019,9 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
-  /** How far her hat reaches from the middle of her head, metres; nought for none. */
-  get hatBrim(): number {
-    return this.wornHat?.brim ?? 0;
+  /** The hat she has on, as drawn; `null` for none. */
+  get hatShape(): Object3D | null {
+    return this.wornHat?.shape ?? null;
   }
 
   /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
@@ -2268,7 +2268,7 @@ export class Player implements GameSystem {
     // below (a flower, a kick, flying) layer over her sitting just as they do
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
-    if (!this.usesWheelchair) holdUmbrella(model, this.umbrella);
+    holdUmbrella(model, this.umbrella);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.

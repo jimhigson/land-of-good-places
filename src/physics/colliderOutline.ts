@@ -110,11 +110,16 @@ export function worldShape(collider: Collider): { points: Float64Array; faces: U
       lat.length,
     );
   } else if (type === CONVEX || type === ROUND_CONVEX || type === TRIMESH) {
+    // The engine hands over its own copies: read as they are, never through
+    // plain lists — the park's walls are 130,000 triangles, asked for by the
+    // change log and again by the map, and the lists were most of what both
+    // threw away.
     const vertices = collider.vertices();
+    const indices = collider.indices() ?? null;
+    if (type !== ROUND_CONVEX) return { points: placed(vertices, t), faces: indices };
     for (let i = 0; i < vertices.length; i += 1) local.push(vertices[i] ?? 0);
-    const indices = collider.indices();
     faces = indices ? Array.from(indices) : null;
-    if (type === ROUND_CONVEX) {
+    {
       // A rounded hull is its hull fattened all round: read as its hull, a hair bigger about its middle.
       const round = collider.roundRadius();
       let cx = 0;
@@ -138,6 +143,11 @@ export function worldShape(collider: Collider): { points: Float64Array; faces: U
   } else {
     return null;
   }
+  return { points: placed(local, t), faces: faces ? new Uint32Array(faces as number[]) : null };
+}
+
+/** Points in a collider's own frame, turned by `_q` and moved to `t`. */
+function placed(local: ArrayLike<number>, t: { x: number; y: number; z: number }): Float64Array {
   const points = new Float64Array(local.length);
   for (let i = 0; i < local.length; i += 3) {
     _v.set(local[i] ?? 0, local[i + 1] ?? 0, local[i + 2] ?? 0).applyQuaternion(_q);
@@ -145,7 +155,7 @@ export function worldShape(collider: Collider): { points: Float64Array; faces: U
     points[i + 1] = _v.y + t.y;
     points[i + 2] = _v.z + t.z;
   }
-  return { points, faces: faces ? Uint32Array.from(faces as number[]) : null };
+  return points;
 }
 
 /**
