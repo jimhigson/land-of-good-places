@@ -7,7 +7,7 @@ import type { Rapier } from '../../physics/rapier';
 import { altitudeAt, liftFromGround, planetRadiusAt } from '../terrain';
 import { upFor } from '../up';
 import { gustAt, windAt, type Wind } from '../wind';
-import { bendAhead, SETS_OFF_AT, type BalloonRoute, type Waypoint } from './route';
+import { bendAhead, SAG, SETS_OFF_AT, type BalloonRoute, type Waypoint } from './route';
 
 /**
  * **The balloon, flying** — Jim, 26 Dec 2026: *"I think it should have waypoints
@@ -61,15 +61,15 @@ const MIDDLE = BALLOON_ENVELOPE_RADIUS * 1.25;
 /** Lift is this share of the weight at the start: a little short of leaving the deck. */
 const WARM_AT_THE_START = 0.99;
 /** The share of the weight a second of the burner adds to the lift, and the seconds the heat takes to get up there. */
-const HEATS = 0.034;
+const HEATS = 0.029;
 const HEAT_RISES = 0.45;
 /** It cools towards this share, at this rate a second; and the vent lets out this much more a second. */
 const COLD = 0.7;
-const COOLS = 0.022;
+const COOLS = 0.016;
 const VENTS = 0.03;
 
 /** The air against it going up or down (newtons at a metre a second, squared), and along (at a metre a second). */
-const DRAG_UP = 42;
+const DRAG_UP = 55;
 const DRAG_ALONG = 300;
 /** The air's hold on each body's turning: what stills the swing. */
 const STILLS_ENVELOPE = 4200;
@@ -98,14 +98,24 @@ const CALM_UNDER = 1.5;
 
 /** How far ahead the pilot looks, seconds. */
 const LOOKS_AHEAD = 4;
-/** Over the height it wants by this much, metres, it opens the vent. */
-const TOO_HIGH = 2.5;
+const LOOKS_AHEAD_FOR_A_BLAST = 3.4;
+const LOOKS_AHEAD_BURNING = 9;
+/**
+ * It lets the balloon rise and sink slowly round its height: once lit, the
+ * burner is on until the balloon is on its way this far over what is wanted,
+ * metres; and only this far over it is the vent opened.
+ */
+const LETS_IT_RISE = 1.5;
+const TOO_HIGH = 6.5;
 /** It climbs no faster than this, metres a second. */
 const CLIMBS_AT_MOST = 2.7;
 /** A blast and the rest after it, seconds: at least; and landing, when it only slows the fall. */
-const BLAST_LEAST = 0.7;
-const BLAST_MOST = 4;
-const REST_LEAST = 1.1;
+const BLAST_LEAST = 1.5;
+const BLAST_MOST = 3;
+const REST_LEAST = 7;
+/** …but this short a rest where it must climb: it will be this far under what is wanted, metres. */
+const CLIMBING_REST = 1.2;
+const CLIMBING = 1;
 const LANDING_BLAST = 0.3;
 const LANDING_REST = 0.5;
 /** The vent is open, or shut, for this long at least, seconds. */
@@ -113,6 +123,7 @@ const VENT_LEAST = 0.6;
 
 /** On its deck, the air in it is kept between these, warmed by a blast now and then. */
 const KEPT_WARM = [0.93, 0.955] as const;
+const WARMING_LEAST = 0.7;
 /** Seconds it takes to be drawn square onto the deck's middle, from the hand's breadth off it that it came down. */
 export const SQUARES_UP_SECONDS = 0.8;
 
@@ -388,7 +399,7 @@ export class BalloonFlight {
     this.since += STEP_SECONDS;
     this.venting = false;
     const burn = this.ready ? this.warmth < WARM_AT_THE_START : this.warmth < (this.burning ? KEPT_WARM[1] : KEPT_WARM[0]);
-    if (burn === this.burning || this.since < BLAST_LEAST) return;
+    if (burn === this.burning || this.since < WARMING_LEAST) return;
     this.burning = burn;
     this.since = 0;
   }
@@ -408,19 +419,25 @@ export class BalloonFlight {
     const landing = this.phase === 'landing';
     let burn: boolean;
     let vent: boolean;
+    let climbing = false;
     if (landing) {
       this.wanted = this.deck.height;
       // Slower and slower as the deck comes up.
-      const soon = this.coast(climb, 1.1);
+      const soon = this.coast(climb, 1.6);
       const deckIsUnder = Math.max(0, this.height - this.deck.height);
-      burn = soon.climb < -clamp(0.35 + 0.17 * deckIsUnder, 0.45, 2.7);
+      burn = soon.climb < -clamp(0.35 + 0.15 * deckIsUnder, 0.45, 2.7);
       vent = this.coast(climb, 2.5).climb > -clamp(0.2 + 0.14 * deckIsUnder, 0.3, 2.2);
     } else {
-      const then = this.coast(climb, LOOKS_AHEAD);
       const wants = this.heightAhead(LOOKS_AHEAD, route);
       this.wanted = wants;
-      burn = this.height + then.rise < wants && climb < CLIMBS_AT_MOST;
-      vent = this.height + then.rise > wants + TOO_HIGH;
+      const will = this.height + this.coast(climb, LOOKS_AHEAD).rise;
+      // …or it is about to be under the way itself, here.
+      const low = this.height + this.coast(climb, 3).rise < this.wayHeight - SAG / 3;
+      climbing = low || will < wants - CLIMBING;
+      // Level, it need not hurry: the balloon sinks until it is nearly down to its height.
+      const soon = this.height + this.coast(climb, this.burning ? LOOKS_AHEAD_BURNING : LOOKS_AHEAD_FOR_A_BLAST).rise;
+      burn = (low || (climbing ? will : soon) < wants + (this.burning ? LETS_IT_RISE : 0)) && climb < CLIMBS_AT_MOST;
+      vent = will > wants + TOO_HIGH;
     }
     this.sinceVent += STEP_SECONDS;
     if (this.burning || burn) this.venting = false;
@@ -428,7 +445,7 @@ export class BalloonFlight {
       this.venting = vent;
       this.sinceVent = 0;
     }
-    const least = this.burning ? (landing ? LANDING_BLAST : BLAST_LEAST) : landing ? LANDING_REST : REST_LEAST;
+    const least = this.burning ? (landing ? LANDING_BLAST : BLAST_LEAST) : landing ? LANDING_REST : climbing ? CLIMBING_REST : REST_LEAST;
     if (this.burning && this.since > BLAST_MOST) burn = false;
     if (burn === this.burning || this.since < least) return;
     this.burning = burn;
@@ -487,7 +504,7 @@ export class BalloonFlight {
     const { foot } = this;
     const { at } = this.basketPose;
     const last = waypoints.length - 1;
-    if (this.phase === 'rising' && this.height > waypoints[0]!.height * 0.9) this.phase = 'round';
+    if (this.phase === 'rising' && this.height > waypoints[0]!.height - 1) this.phase = 'round';
     if (this.phase === 'round') {
       while (this.aim < last && this.alongLeg(this.aim, foot.x, foot.z) > 1) this.aim += 1;
       let goal = waypoints[this.aim]!;
@@ -561,6 +578,14 @@ export class BalloonFlight {
       metres += Math.hypot(b.x - a.x, b.z - a.z) * (i < this.aim ? 1 : clamp01(this.alongLeg(i, this.foot.x, this.foot.z)));
     }
     return metres;
+  }
+
+  /** How high the way itself is here, metres over the ground: it may sag no more than `SAG` under that. */
+  get wayHeight(): number {
+    if (this.phase !== 'round' || !this.route) return 0;
+    const a = this.route.waypoints[this.aim - 1]!.height;
+    const b = this.route.waypoints[this.aim]!.height;
+    return a + (b - a) * clamp01(this.alongLeg(this.aim, this.foot.x, this.foot.z));
   }
 
   /** How far the ground under it is off the straight way between two waypoints, metres. */

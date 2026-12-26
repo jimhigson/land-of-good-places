@@ -759,7 +759,8 @@ export class BalloonRide implements GameSystem {
     this.balloon.envelope.quaternion.copy(envelopeTurn);
     // Its front, for whoever stands in it.
     upFor(at.x, at.y, at.z, _tmp);
-    const front = _tmp.set(0, 0, 1).applyQuaternion(_level.setFromUnitVectors(_tmp, _Y).multiply(turn));
+    _level.setFromUnitVectors(_tmp, _Y).multiply(turn);
+    const front = _tmp.set(0, 0, 1).applyQuaternion(_level);
     this.yaw = Math.atan2(front.x, front.z);
     // Her eyes lean only a little of the way the basket does.
     _stand.position.copy(at);

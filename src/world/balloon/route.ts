@@ -39,7 +39,7 @@ export const SWEEP_RADIUS = 7.5;
 /** How far the wind may carry it off the straight way between two waypoints, metres: the band measured is this much wider. */
 export const DRIFT = 5;
 /** …and how far under the height it wants the pilot may let it sag, metres: asked for on top. */
-export const SAG = 2;
+export const SAG = 3;
 /** The steepest it is asked to climb or come down, metres up per metre along. */
 const GRADE = 0.36;
 /** How far out past the park's wall the loop swings, metres — "somewhat over the park bounds". */

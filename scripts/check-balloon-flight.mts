@@ -28,7 +28,7 @@ import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
 import { BalloonFlight, STEP_SECONDS } from '../src/world/balloon/BalloonFlight.ts';
-import { CLEARANCE, DRIFT, SETS_OFF_AT, type BalloonRoute } from '../src/world/balloon/route.ts';
+import { CLEARANCE, DRIFT, SAG, SETS_OFF_AT, type BalloonRoute } from '../src/world/balloon/route.ts';
 import { DECK_HEIGHT } from '../src/world/balloon/site.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { altitudeAt, planetRadiusAt } from '../src/world/terrain.ts';
@@ -162,10 +162,11 @@ function fly(moment: number, rate: number, broken: Broken = {}, rows?: string[])
       const under = flight.at.clone().addScaledVector(up, -flight.height);
       outside = Math.max(outside, -PARK_BOUNDARY.distanceToEdge(under.x, under.z));
       drift = Math.max(drift, flight.drift);
+      if (flight.wayHeight - flight.height > SAG) faults.add(`${(flight.wayHeight - flight.height).toFixed(1)} m under its way at ${clock.toFixed(0)} s: only ${SAG} m is allowed for`);
       // What it wants is for a few seconds on: here, it is what it wanted then.
       asks.push(flight.wanted);
       const wants = Math.max(...asks.slice(-17));
-      if (flight.phase === 'round' && flight.burning && flight.height > wants + 4) faults.add(`burning ${(flight.height - wants).toFixed(1)} m over the height it wants at ${clock.toFixed(0)} s`);
+      if (flight.phase === 'round' && flight.burning && flight.height > wants + 7) faults.add(`burning ${(flight.height - wants).toFixed(1)} m over the height it wants at ${clock.toFixed(0)} s`);
       if (flight.at.distanceTo(parked) > 1) {
         const hit = touching(flight.at, flight.turn);
         if (hit) faults.add(`within ${ROOM} m of ${hit} at ${clock.toFixed(0)} s, ${flight.height.toFixed(1)} m up`);
