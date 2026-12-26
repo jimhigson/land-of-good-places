@@ -1671,6 +1671,7 @@ export class Game {
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
         this.world.dayNight.fitFogTo(camera, 1);
+        this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1682,6 +1683,7 @@ export class Game {
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
+        this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -3732,6 +3734,7 @@ export class Game {
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
+    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
     return camera;
   }
