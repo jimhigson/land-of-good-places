@@ -21,6 +21,10 @@ import { simplifyWithin, triangleCount } from '../src/core/instancedLod.ts';
 
 const [file, asked, ...flags] = process.argv.slice(2);
 const tolerance = Number(asked);
+/** `--stamp <json>`: a build's record of how many vertices each `<name>.frame` has, checked against the file read and rewritten for the file written. */
+const stampAt = flags.indexOf('--stamp');
+const stampPath = stampAt >= 0 ? flags[stampAt + 1] : undefined;
+const stamp = stampPath ? (JSON.parse(readFileSync(stampPath, 'utf8')) as Record<string, { frameVertices: number } | string>) : null;
 if (!file || !(tolerance > 0)) throw new Error('simplify-glb: give a .glb and a distance in metres');
 
 interface Accessor { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string; min?: number[]; max?: number[] }
@@ -90,6 +94,13 @@ json.meshes.forEach((mesh, m) => {
     corners.push(to);
   }
 
+  const stamped = node!.name!.endsWith('.frame') ? stamp?.[node!.name!.slice(0, -'.frame'.length)] : undefined;
+  if (typeof stamped === 'object') {
+    const built = full.getAttribute('position').count;
+    if (stamped.frameVertices !== built) throw new Error(`simplify-glb: ${node!.name} has ${built} vertices, but ${stampPath} was written for ${stamped.frameVertices}: they are not from one build`);
+    stamped.frameVertices = kept.length;
+  }
+
   for (const [name, index] of Object.entries(primitive.attributes)) {
     const accessor = json.accessors[index]!;
     const view = json.bufferViews[accessor.bufferView]!;
@@ -133,5 +144,8 @@ binHead.writeUInt32LE(at, 0);
 binHead.writeUInt32LE(0x004e4942, 4);
 const out = Buffer.concat([head, text, binHead, ...chunks]);
 readGlbParts(new Uint8Array(out).buffer);
-if (!flags.includes('--dry')) writeFileSync(file, out);
+if (!flags.includes('--dry')) {
+  writeFileSync(file, out);
+  if (stampPath) writeFileSync(stampPath, `${JSON.stringify(stamp, null, 2)}\n`);
+}
 console.log(`${file}: ${before} triangles -> ${after}, ${(bytes.length / 1024).toFixed(0)} KB -> ${(out.length / 1024).toFixed(0)} KB${flags.includes('--dry') ? ' (not written)' : ''}`);

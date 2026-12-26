@@ -269,11 +269,11 @@ export function hoodFaceUv(win: HoodFaceWindow, phi: number, y: number): [number
 const INNER_FROM = 0.45;
 
 /** What a hood is cut to at every size but close up (`closeUp`, `core/detail.ts`). */
-const PLAIN = { segments: 24, rings: 9 } as const;
+export const HOOD_PLAIN = { segments: 24, rings: 9 } as const;
 
 /** {@link hoodShellGeometry}, with a cheaper cut of the same surface for when her head does not fill the screen. */
 export function hoodShellLevels(spec: HoodShellSpec, face?: HoodFaceWindow): BufferGeometry {
-  return closeUp(hoodShellGeometry(spec, face), hoodShellGeometry({ ...spec, ...PLAIN }, face));
+  return closeUp(hoodShellGeometry(spec, face), hoodShellGeometry({ ...spec, ...HOOD_PLAIN }, face));
 }
 
 /**
