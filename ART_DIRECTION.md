@@ -318,6 +318,7 @@ new light, do not draw another. Fairy lights lay soft pools of their own colour,
 `src/world/BulbLight.ts`: strongest on the ground, gentle on people, or a face
 goes green. Only the lights right by her cast shadows: bulbs pastel ones, a street
 lamp a dark one. The night's own light is low, so that these do the lighting.
+The moon casts shadows as the sun does, in the sun's own map.
 
 ---
 
