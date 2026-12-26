@@ -195,12 +195,14 @@ export class Rain {
       middleOfView(camera, this.middle);
     };
     this.splashes.onBeforeRender = this.drops.onBeforeRender;
-    this.group.visible = false;
+    this.drops.visible = this.splashes.visible = false;
   }
 
   /** `amount` 0..1; `night` is the sky's own (`DayNight`). */
   update(elapsed: number, amount: number, night: number): void {
-    this.group.visible = amount > 0.005;
+    // Never the group's: a park group that is hidden is taken out of the scene
+    // (`DrawnSpaces`), and the boot's shader warm-up would then miss the rain.
+    this.drops.visible = this.splashes.visible = amount > 0.005;
     this.uniforms.uTime.value = elapsed;
     this.uniforms.uAmount.value = amount;
     this.uniforms.uLight.value = 1 - 0.45 * night;

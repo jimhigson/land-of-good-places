@@ -9,3 +9,5 @@ Look at it: `?weather=clear|sunny|cloudy|misty|rain` on any link (`/spawn?pos=..
 - Draw order wanted by Jim: scene, outlines, then weather on top. The outlines branch leaves the place for it.
 
 Next: slice 3 checks, then mist and rays samples.
+
+After the mist and ray samples (Jim, 26 Dec): steam off wet grass (grass only, strongest when sun follows rain, fades as it dries; owner remembers wetness; link `weather=after-rain`), and faint rainbows in the spray of the fountain and the log flume, only in sun and seen from the sunny side. PR #1110 is changing the fountain: only place the rainbow.
