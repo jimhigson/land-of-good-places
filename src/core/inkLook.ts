@@ -23,13 +23,16 @@ export const INK_WEIGHT: InkWeight = { metres: 0.011, least: 0.0009, most: 0.003
  * projection matrix's height term: 7.5 on foot, about 2 or less on a ride.
  */
 const RIDE_METRES = 0.035;
-export function inkMetres(lens: number): number {
-  const foot = Math.min(Math.max((lens - 2.5) / 2.5, 0), 1);
-  return RIDE_METRES + (INK_WEIGHT.metres - RIDE_METRES) * foot;
-}
+/** 0 on foot, 1 on a ride. */
+const riding = (lens: number): number => Math.min(Math.max((5 - lens) / 2.5, 0), 1);
+export const inkMetres = (lens: number): number => INK_WEIGHT.metres + (RIDE_METRES - INK_WEIGHT.metres) * riding(lens);
 
-/** Past where a line on foot would have faded, a thing with a radius under this share of half the screen's height goes without: too small to miss, and there are hundreds. */
-export const INK_SMALLEST = 0.018;
+/**
+ * A thing with a radius under this share of half the screen's height has no line
+ * on a ride (16 pixels of a phone's 1748): too small to miss, and there are
+ * hundreds. On foot everything has one.
+ */
+export const inkSmallest = (lens: number): number => 0.018 * riding(lens);
 
 /**
  * **Why a solid thing may go without a line.** Everything opaque has one,

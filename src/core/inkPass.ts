@@ -3,7 +3,7 @@ import {
   OneMinusSrcAlphaFactor, UnsignedIntType, Vector2, WebGLRenderTarget, AddEquation,
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
-import { INK_COLOUR, INK_FAINTEST, INK_SMALLEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 
 /**
@@ -137,9 +137,8 @@ export class InkPass {
     // Where the last of a line has faded, through this lens and this haze.
     const tall = lens.projectionMatrix.elements[5]!;
     const metres = inkMetres(tall);
-    const fades = tall / (INK_WEIGHT.least * INK_FAINTEST);
-    const reach = Math.min(metres * fades, fog?.far ?? 1e9);
-    const near = INK_WEIGHT.metres * fades;
+    const reach = Math.min((metres * tall) / (INK_WEIGHT.least * INK_FAINTEST), fog?.far ?? 1e9);
+    const smallest = inkSmallest(tall);
     const before = renderer.getRenderTarget();
     if (before) _size.set(before.width, before.height);
     else renderer.getDrawingBufferSize(_size);
@@ -160,8 +159,8 @@ export class InkPass {
         const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
         if (sphere) {
           const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);
-          const nearest = -center.z - radius;
-          if (nearest > reach || (nearest > near && (radius * tall) / -center.z < INK_SMALLEST)) continue;
+          const away = -center.z;
+          if (away - radius > reach || (away > radius && radius * tall < smallest * away)) continue;
         }
       }
       object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
