@@ -20,7 +20,7 @@ const OUT = -1.28;
 export const UMBRELLA_ARM = Math.sin(-OUT);
 
 /** How much taller she is with one up, for whatever floats over her head, metres. */
-export const UMBRELLA_TOPS = 0.98;
+export const UMBRELLA_TOPS = 1.25;
 
 /** Where the hand holding it is, down the left arm's own −Y. */
 export const UMBRELLA_GRIP = KID_HAND_DROP;

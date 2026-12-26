@@ -96,6 +96,7 @@ function fromAxis(): number {
     const from = p[i]!;
     const to = p[(i + 1) % 3]!;
     const dx = to.x - from.x;
+    // flat-ok: a triangle seen along the stick, in the umbrella's own frame
     const dy = to.y - from.y;
     const t = Math.min(1, Math.max(0, -(from.x * dx + from.y * dy) / (dx * dx + dy * dy || 1)));
     near = Math.min(near, Math.hypot(from.x + dx * t, from.y + dy * t));
@@ -144,7 +145,7 @@ function measure(subject: Subject, pose: string, stick: InstancedMesh, stickSlot
   // The cloth from its middle to its rim, along a rib and along the slack between two.
   const edges = [0, 1].map((step) => Array.from({ length: points.count / 8 / 3 }, (_, ring) => {
     const at = reach(ring * 3 + step).applyMatrix4(clothAt).applyMatrix4(inUmbrella);
-    return { r: Math.hypot(at.x, at.z), y: at.y };
+    return { r: Math.hypot(at.x, at.z), high: at.y };
   }));
   const clothOver = (r: number): number => {
     let least = Infinity;
@@ -152,7 +153,7 @@ function measure(subject: Subject, pose: string, stick: InstancedMesh, stickSlot
       for (let i = 1; i < edge.length; i += 1) {
         const from = edge[i - 1]!;
         const to = edge[i]!;
-        if (r >= from.r && r <= to.r) least = Math.min(least, from.y + ((r - from.r) / (to.r - from.r)) * (to.y - from.y));
+        if (r >= from.r && r <= to.r) least = Math.min(least, from.high + ((r - from.r) / (to.r - from.r)) * (to.high - from.high));
       }
     }
     return least;
