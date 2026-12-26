@@ -1446,8 +1446,10 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     group.add(post);
 
     const cap = new Mesh(capGeometry, capMaterial);
-    cap.position.set(corner.x, corner.top, corner.z);
-    standOnSphere(cap);
+    // On the top of the leaning post, not straight above its foot: leant about
+    // its own middle, the post's top is up to a ball's width to one side of that.
+    cap.position.set(0, postHeight / 2, 0).applyQuaternion(post.quaternion).add(post.position);
+    cap.quaternion.copy(post.quaternion);
     cap.scale.set(1, CAP_SQUASH, 1);
     cap.castShadow = true;
     group.add(cap);
