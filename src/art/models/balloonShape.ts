@@ -15,8 +15,11 @@ export const BALLOON_SHAPE = {
   /** What bumps into things: the skin, and most of a helmet's brim. */
   bump: 0.31,
   /** The top of each animal, as modelled (the build script measures it). */
-  top: { pup: 0.83, corgi: 0.83, chicken: 0.82 },
+  top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 0.085 },
 } as const;
+
+/** The snake balloon's: a long one, held by the middle of its wriggle. */
+export const SNAKE_BALLOON = { radius: 0.3, neck: 0.85 } as const;
 
 const shine = 0xffffff;
 
@@ -48,4 +51,6 @@ export const BALLOON_PARTS = {
     chicken_beak: ART.chickenBeak,
     chicken_sack: ART.chickenSack,
   },
+  /** Only its knot: the snake above it is `snake.ts`'s. */
+  snake: { knot: ART.snakeCoral },
 } as const;

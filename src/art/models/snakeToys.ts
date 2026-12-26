@@ -1,10 +1,10 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, SphereGeometry, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, SphereGeometry, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
-import { STRING_LENGTH, type BalloonOptions } from './balloons';
+import { STRING_LENGTH, balloonPaint, makeString, skinOf, type BalloonOptions } from './balloons';
 import { createSnake } from './snake';
 
 /**
@@ -21,12 +21,9 @@ const BEAD = markShared(new SphereGeometry(1, 10, 8));
 export function createSnakeBalloon({ includeString = true }: BalloonOptions = {}): AssetHandle {
   const root = new Group();
   root.name = 'balloon.snake';
-  const string = decal(new Mesh(new CylinderGeometry(0.008, 0.008, STRING_LENGTH, 6), toonMaterial(ART.balloonString)));
-  string.position.y = STRING_LENGTH / 2;
-  if (includeString) root.add(string);
+  if (includeString) root.add(makeString());
   const foot = includeString ? STRING_LENGTH : 0;
-  const knot = solid(new Mesh(BEAD, toonMaterial(ART.snakeCoral)));
-  knot.scale.setScalar(0.04);
+  const knot = solid(new Mesh(skinOf('snake'), balloonPaint()));
   knot.position.y = foot;
   root.add(knot);
   // The snake stands on its tail, wavering upward, head looking at the child.

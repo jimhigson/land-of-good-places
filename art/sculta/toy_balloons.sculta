@@ -1,4 +1,4 @@
-# The three animal balloons: a fire pup, a flying corgi and a chicken-looter.
+# The three animal balloons, and the knot of the snake one: a fire pup, a flying corgi and a chicken-looter.
 #
 # Jim, 26 December 2026: "baloon strings and balloons themselves need better
 # modelling". Each is one skin blown up into a true teardrop, drawn in to a neck
@@ -26,6 +26,9 @@ _round = [(R * cos((a) * DEG), C + T * sin((a) * DEG)) for a in [-38, -18, 4, 26
 _skin = revolve([(0, 0.07), (0.03, 0.07), (0.078, 0.092), (0.13, 0.125), (0.176, 0.172)] + _round + [(0, C + T)], segs=14)
 _tie = revolve([(0, -0.05), (0.052, -0.06), (0.046, -0.038), (0.016, -0.004), (0.036, 0.024), (0.026, 0.05), (0.036, 0.085), (0, 0.085)], segs=8)
 body = _skin | add(_tie) | smooth(60) | mat("body", color=PUP_WHITE)
+
+# The same knot by itself, for the snake balloon, whose body the game makes.
+knot = _tie | smooth(60) | mat("knot", color=SNAKE)
 
 # --- the fire pup ------------------------------------------------------------------
 def spot(r, lon, lat) = sphere(r, segs=8, rings=3) | scale(1, 1, 0.3) | rot(0, 90 - lat, 0) | rot(0, 0, lon - 90) | move(R * cos((lat) * DEG) * sin((lon) * DEG), 0 - R * cos((lat) * DEG) * cos((lon) * DEG), C + T * sin((lat) * DEG))

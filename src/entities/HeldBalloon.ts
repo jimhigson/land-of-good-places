@@ -1,6 +1,6 @@
 import { Group, Vector3, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
-import { BALLOON_SHAPE } from '../art/models/balloonShape';
+import { BALLOON_SHAPE, SNAKE_BALLOON } from '../art/models/balloonShape';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
 import { createSnakeBalloon } from '../art/models/snakeToys';
 import type { AssetHandle } from '../art/style/asset';
@@ -197,7 +197,7 @@ function disposeHeld({ handle }: Held): void {
 
 /** A balloon with no string of its own, stood on its knot, and how big it is. */
 function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
-  if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: { radius: 0.3, neck: 0.85 } };
+  if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: SNAKE_BALLOON };
   const kind = balloonKindFromItemId(id);
   return kind && { handle: createBalloon(kind, { includeString: false }), size: { radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle } };
 }

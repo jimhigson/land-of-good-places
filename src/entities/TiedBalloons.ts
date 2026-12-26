@@ -1,11 +1,13 @@
 import { Group, Vector3 } from 'three';
 import { BALLOON_SHAPE } from '../art/models/balloonShape';
-import { STRING_LENGTH, type BalloonHandle } from '../art/models/balloons';
-import { BalloonBunch, TetheredBalloon, type BunchAir } from './balloonBunch';
+import { STRING_LENGTH } from '../art/models/balloons';
+import type { AssetHandle } from '../art/style/asset';
+import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 
 /** The draught from an open shop front, metres a second. */
 const DRAUGHT = 0.5;
+const SIZE: BalloonSize = { radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle, string: STRING_LENGTH };
 
 /**
  * **Balloons tied to something that stands still**, each by its own string: the
@@ -14,16 +16,16 @@ const DRAUGHT = 0.5;
  */
 export class TiedBalloons {
   readonly group = new Group();
-  private readonly tied: { readonly handle: BalloonHandle; readonly body: TetheredBalloon; readonly bunch: BalloonBunch; readonly air: BunchAir }[] = [];
+  private readonly tied: { readonly handle: AssetHandle; readonly body: TetheredBalloon; readonly bunch: BalloonBunch; readonly air: BunchAir }[] = [];
   private readonly strings: BalloonStrings;
   private readonly bodies: TetheredBalloon[] = [];
 
   /** `handles` were made without strings; each is tied at the place given with it, facing `facing`. */
-  constructor(balloons: readonly { readonly handle: BalloonHandle; readonly at: Vector3; readonly facing: number }[]) {
+  constructor(balloons: readonly { readonly handle: AssetHandle; readonly at: Vector3; readonly facing: number; readonly size?: BalloonSize }[]) {
     this.strings = new BalloonStrings(balloons.length);
     this.group.add(this.strings.mesh);
-    for (const [i, { handle, at, facing }] of balloons.entries()) {
-      const body = new TetheredBalloon({ radius: BALLOON_SHAPE.bump, neck: BALLOON_SHAPE.middle, string: STRING_LENGTH }, i * 2.1);
+    for (const [i, { handle, at, facing, size = SIZE }] of balloons.entries()) {
+      const body = new TetheredBalloon(size, i * 2.1);
       const bunch = new BalloonBunch();
       bunch.balloons.push(body);
       this.bodies.push(body);
@@ -41,6 +43,7 @@ export class TiedBalloons {
       bunch.update(dt, air, roomEnough);
       handle.root.position.copy(body.knot);
       handle.root.quaternion.copy(body.turn);
+      handle.update?.(dt, elapsed);
     }
     this.strings.draw(this.bodies);
   }

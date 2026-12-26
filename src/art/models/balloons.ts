@@ -60,12 +60,15 @@ export const STRING_LENGTH = 0.95;
 const parts = readGlbParts(modelBytes(toyBalloonsUrl));
 for (const part of parts.values()) markShared(part.geometry);
 
-type Animal = keyof typeof BALLOON_PARTS;
+export type Animal = keyof typeof BALLOON_PARTS;
 const skins = new Map<Animal, BufferGeometry>();
 let paint: MeshToonMaterial | null = null;
 
+/** What {@link skinOf} is painted with: the colours are in the shape. */
+export const balloonPaint = (): MeshToonMaterial => (paint ??= markShared(bakedBodyMaterial()));
+
 /** The whole of one animal but its face: one shape, its colours on its corners. */
-function skinOf(animal: Animal): BufferGeometry {
+export function skinOf(animal: Animal): BufferGeometry {
   let skin = skins.get(animal);
   if (!skin) {
     const whole = new Group();
@@ -80,7 +83,8 @@ function skinOf(animal: Animal): BufferGeometry {
   return skin;
 }
 
-function makeString(): Mesh {
+/** The straight string, for where nothing moves it. */
+export function makeString(): Mesh {
   const string = decal(new Mesh(new CylinderGeometry(0.009, 0.009, STRING_LENGTH, 5), toonMaterial(ART.balloonString)));
   string.position.y = STRING_LENGTH / 2;
   return string;
@@ -103,8 +107,7 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   const balloon = new Group();
   balloon.position.y = foot;
   root.add(balloon);
-  paint ??= markShared(bakedBodyMaterial());
-  const skin = solid(new Mesh(skinOf(animal), paint));
+  const skin = solid(new Mesh(skinOf(animal), balloonPaint()));
   skin.name = `balloon.${kind}.skin`;
   balloon.add(skin);
 
