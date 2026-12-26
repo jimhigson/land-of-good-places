@@ -1,14 +1,14 @@
 {
-  "about": "The lines of the constellations in the planetarium's show, star to star, by the names in by-hand.json. The usual modern stick figures.",
+  "about": "The lines of the constellations in the planetarium's show, star to star, by name, or by letter and constellation. The usual modern stick figures.",
   "figures": {
     "plough": [["Alkaid", "Mizar", "Alioth", "Megrez", "Dubhe", "Merak", "Phecda", "Megrez"]],
     "littleBear": [["Polaris", "Yildun", "Epsilon Ursae Minoris", "Zeta Ursae Minoris", "Kochab", "Pherkad", "Eta Ursae Minoris", "Zeta Ursae Minoris"]],
-    "cassiopeia": [["Caph", "Schedar", "Gamma Cassiopeiae", "Ruchbah", "Segin"]],
+    "cassiopeia": [["Caph", "Alpha Cassiopeiae", "Gamma Cassiopeiae", "Ruchbah", "Segin"]],
     "perseus": [["Eta Persei", "Gamma Persei", "Mirfak", "Delta Persei", "Epsilon Persei", "Xi Persei", "Zeta Persei"], ["Mirfak", "Kappa Persei", "Algol"]],
     "charioteer": [["Capella", "Menkalinan", "Theta Aurigae", "Elnath", "Hassaleh", "Haedus", "Capella"], ["Capella", "Almaaz", "Haedus"]],
     "bull": [["Elnath", "Ain", "Secunda Hyadum", "Prima Hyadum", "Aldebaran", "Tianguan"], ["Prima Hyadum", "Lambda Tauri", "Omicron Tauri"]],
     "orion": [["Betelgeuse", "Meissa", "Bellatrix"], ["Betelgeuse", "Alnitak", "Saiph"], ["Bellatrix", "Mintaka", "Rigel"], ["Alnitak", "Alnilam", "Mintaka"], ["Betelgeuse", "Bellatrix"], ["Saiph", "Rigel"], ["Betelgeuse", "Mu Orionis", "Xi Orionis"], ["Bellatrix", "Pi3 Orionis"], ["Pi2 Orionis", "Pi3 Orionis", "Pi4 Orionis", "Pi5 Orionis"]],
-    "greatDog": [["Mirzam", "Sirius", "Omicron Canis Majoris", "Wezen", "Aludra"], ["Wezen", "Adhara", "Furud"], ["Sirius", "Iota Canis Majoris", "Muliphein", "Sirius"]],
+    "greatDog": [["Mirzam", "Sirius", "Omicron2 Canis Majoris", "Wezen", "Aludra"], ["Wezen", "Adhara", "Furud"], ["Sirius", "Iota Canis Majoris", "Muliphein", "Sirius"]],
     "littleDog": [["Procyon", "Gomeisa"]],
     "twins": [["Castor", "Tau Geminorum", "Mebsuta", "Tejat", "Propus"], ["Pollux", "Upsilon Geminorum", "Wasat", "Mekbuda", "Alhena"], ["Tau Geminorum", "Theta Geminorum"], ["Tau Geminorum", "Upsilon Geminorum", "Kappa Geminorum"], ["Wasat", "Lambda Geminorum"]]
   }

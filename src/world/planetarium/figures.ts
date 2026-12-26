@@ -56,11 +56,11 @@ export const SHOW_FIGURES: readonly Figure[] = [
     name: 'Cassiopeia',
     fact: 'She was a queen. Look for a big W, like the points of her crown.',
     draw: (sketch, star) => {
-      const p = along(star('Schedar'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
+      const p = along(star('Alpha Cassiopeiae'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
       // Her crown is the W itself; her face is under it.
       sketch.blob(p(3.4, -6.4), 6.4, 6.6, p(9, -6.4), '#8a5a44');
       sketch.blob(p(3.4, -5.4), 4.6, 5, p(9, -5.4), SKIN);
-      sketch.shape([p(-0.8, -2.2), star('Schedar'), star('Caph'), star('Schedar'), star('Gamma Cassiopeiae'), star('Ruchbah'), star('Segin'), star('Ruchbah'), p(7.6, -2.2)], '#ffd76a');
+      sketch.shape([p(-0.8, -2.2), star('Alpha Cassiopeiae'), star('Caph'), star('Alpha Cassiopeiae'), star('Gamma Cassiopeiae'), star('Ruchbah'), star('Segin'), star('Ruchbah'), p(7.6, -2.2)], '#ffd76a');
       sketch.eye(p(1.6, -5), 0.5);
       sketch.eye(p(5.2, -5), 0.5);
       sketch.smile(p(3.4, -7), p(5.2, -7), 0.32);
