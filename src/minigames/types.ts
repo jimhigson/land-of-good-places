@@ -128,26 +128,6 @@ export interface MiniGame {
  */
 export type MiniGameFactory = () => Promise<MiniGame>;
 
-/**
- * A stall in the garden: a cute striped booth, a tap target, and the game
- * behind it.
- *
- * `position` and `facing` are world-space; keep clear of the reserved anchor
- * plots in `world/anchors.ts` (the wall pass trims anything crossing them, and
- * the scenery scatter refuses to plant inside them).
- */
-/**
- * A stall in the garden.
- *
- * `title`, `glyph` and `accent` used to be painted onto a wooden board over the
- * booth, then (28 July 2026) became the stall's `InteractZone.sign`. Since the
- * family's ruling of 10 August 2026 the sign card is gone too: the action chip
- * is the only thing shown over the booth, and for a *ride* the family's follow-up
- * (11 August) is that its **name is call to action enough** — "Dodgems!",
- * "Water Fight!", "Space Ferris Wheel" all say what they are without a
- * manufactured verb. So `title` is what the chip shows; `glyph` and `accent`
- * still colour the awning.
- */
 /** The group the park built in an anchor plot, or `null` before the park is up. */
 export type LiveModels = (anchor: AnchorId) => Object3D | null;
 
@@ -175,6 +155,18 @@ export interface StallProp {
   dispose(): void;
 }
 
+/**
+ * A stall in the garden: a booth, a tap target, and the ride or game behind it.
+ *
+ * `title`, `glyph` and `accent` used to be painted onto a wooden board over the
+ * booth, then (28 July 2026) became the stall's `InteractZone.sign`. Since the
+ * family's ruling of 10 August 2026 the sign card is gone too: the action chip
+ * is the only thing shown over the booth, and for a *ride* the family's follow-up
+ * (11 August) is that its **name is call to action enough** — "Dodgems!",
+ * "Water Fight!", "Space Ferris Wheel" all say what they are without a
+ * manufactured verb. So `title` is what the chip shows. The booth's own name
+ * board is `world/ticketBooth/booths.ts`'s.
+ */
 export interface StallDefinition {
   readonly id: string;
   /** The stall's name — and, since it names an obvious-purpose ride, its chip. */

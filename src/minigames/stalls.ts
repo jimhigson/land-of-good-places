@@ -122,9 +122,8 @@ function stallsNow(): readonly StallDefinition[] {
     }),
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerSky,
-    // The one stall that is not a stall: the ferris wheel's own ticket kiosk,
-    // built into the corner of its boarding deck (`ferrisWheel/wheelPlan.ts`),
-    // with a keeper in the window — its own booth, not the striped one.
+    // The ferris wheel's own ticket kiosk, built into the corner of its boarding
+    // deck (`ferrisWheel/wheelPlan.ts`), with the same name board as the booths.
     ...STALL_PLACEMENTS.spaceFerrisWheel,
     prop: createFerrisKioskProp,
     // No `create`: this booth boards a **world ride** now

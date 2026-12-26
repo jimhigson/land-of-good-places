@@ -1,5 +1,5 @@
 import { GROWTH_AT_REFERENCE, PARK_GROWTH } from '../../src/world/parkSize';
-import { STALL_STANDS } from '../../src/minigames/stallPlacement';
+import { STALL_STANDS, hangsBeforeABooth } from '../../src/minigames/stallPlacement';
 import { Vector3 } from 'three';
 import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';

@@ -45,8 +45,8 @@ import {
  * see from the fountain, turning slowly against the sky, that lights up at
  * dusk and tells a child there is something over there worth walking to.
  *
- * It lives in `minigames/ferrisWheel/` rather than in `world/` for the same
- * reason `minigames/stallProp.ts` does: the booth and the game behind it are
+ * It lives in `minigames/ferrisWheel/` rather than in `world/` because
+ * the booth and the game behind it are
  * one feature, and splitting them across two folders only means two places to
  * look when the ride changes.
  *
