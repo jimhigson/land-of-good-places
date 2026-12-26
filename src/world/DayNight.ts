@@ -33,6 +33,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
+import { sunArc } from './sunArc';
 import type { Weather, WeatherMix } from './weather/weather';
 import { LINES_DRAWN } from '../core/inkLook';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
@@ -178,33 +179,72 @@ const SKY_KEYS: readonly SkyKey[] = [
     fog: 0xcfeaff,
   },
   {
-    t: 0.65, // golden afternoon
-    top: 0x4fa2e2,
-    bottom: 0xffe2c0,
-    horizon: 0xffcf9a,
-    horizonStrength: 0.5,
-    sun: 0xffddaa,
-    sunIntensity: 1.5,
-    ambientSky: 0xd7e6ff,
-    ambientGround: 0xb0cf8c,
-    ambientIntensity: 0.7,
-    fog: 0xffe3c8,
+    t: 0.59, // afternoon
+    top: 0x4ba4e8,
+    bottom: 0xd9e9f4,
+    horizon: 0xffe6c4,
+    horizonStrength: 0.35,
+    sun: 0xffecc4,
+    sunIntensity: 1.85,
+    ambientSky: 0xd9e6fa,
+    ambientGround: 0xb4d294,
+    ambientIntensity: 0.82,
+    fog: 0xe3e8ec,
   },
   {
-    t: 0.735, // sunset
-    top: PALETTE.skySunsetTop,
-    bottom: PALETTE.skySunsetBottom,
-    horizon: 0xff8f5a,
-    horizonStrength: 1.0,
-    sun: PALETTE.sunSet,
-    sunIntensity: 1.35,
-    ambientSky: 0xffb48f,
-    ambientGround: 0xb88a72,
-    ambientIntensity: 0.78,
-    fog: 0xffa878,
+    t: 0.65, // the golden hour begins
+    top: 0x6f90da,
+    bottom: 0xffc6a8,
+    horizon: 0xffb060,
+    horizonStrength: 0.8,
+    sun: 0xffbc58,
+    sunIntensity: 3.9,
+    ambientSky: 0xe2cbee,
+    ambientGround: 0xccb49c,
+    ambientIntensity: 1.12,
+    fog: 0xffcca2,
   },
   {
-    t: 0.80, // dusk
+    t: 0.70, // gold
+    top: 0x8a7ccc,
+    bottom: 0xffa09c,
+    horizon: 0xff9a4c,
+    horizonStrength: 0.85,
+    sun: 0xffa440,
+    sunIntensity: 4.9,
+    ambientSky: 0xd8baee,
+    ambientGround: 0xc4a896,
+    ambientIntensity: 1.14,
+    fog: 0xffb488,
+  },
+  {
+    t: 0.755, // rose
+    top: 0x6a58b0,
+    bottom: 0xf486ac,
+    horizon: 0xff8250,
+    horizonStrength: 0.88,
+    sun: 0xff8c4a,
+    sunIntensity: 4.8,
+    ambientSky: 0xccaaea,
+    ambientGround: 0xb08c98,
+    ambientIntensity: 1.1,
+    fog: 0xfa9e92,
+  },
+  {
+    t: 0.785, // the sun has gone: afterglow
+    top: 0x443f8c,
+    bottom: 0xc46ca6,
+    horizon: 0xf4748a,
+    horizonStrength: 0.85,
+    sun: 0xf08c90,
+    sunIntensity: 1.4,
+    ambientSky: 0xb496da,
+    ambientGround: 0x84708e,
+    ambientIntensity: 0.9,
+    fog: 0xb8749c,
+  },
+  {
+    t: 0.82, // dusk
     top: 0x2f3873,
     bottom: 0x8a6ba8,
     horizon: 0xd4738a,
@@ -885,7 +925,7 @@ export class DayNight implements GameSystem {
    * immediately after this returns).
    */
   private applyWakeSky(time: number): void {
-    const theta = (time - 0.25) * TAU;
+    const theta = (sunArc(time) - 0.25) * TAU;
     const sunDirection = this.wakeSunDirection
       .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
       .normalize();
@@ -976,7 +1016,7 @@ export class DayNight implements GameSystem {
     // Sunrise at t=0.25 in the east (+X), noon overhead, sunset in the west.
     // The arc leans north so midday shadows fall towards the camera and the
     // park never looks flat.
-    const theta = (time - 0.25) * TAU;
+    const theta = (sunArc(time) - 0.25) * TAU;
     this.sunDirection
       .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
       .normalize();
