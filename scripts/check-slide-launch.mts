@@ -41,6 +41,15 @@
  *    clause 1 on every park and rate. If it does not, the ride could not have
  *    caught a throw, and asserted nothing: that is a failure, not a pass.
  *
+ * 3. **Nobody put down elsewhere throws her out of the chute** (#1142). The
+ *    engine takes a step of its own when a question follows a put-down
+ *    (`Physics.seePlaced`); she is on the slide in that step too. With one
+ *    asked for every {@link PEEK_EVERY} frames all the way down, at
+ *    {@link PEEK_FPS} fps, she still goes out of the mouth, and never goes
+ *    faster than falling the chute's whole drop would have made her.
+ * 4. **Its control is flung.** The same ride, with that step a microsecond
+ *    long as it was, must break clause 3.
+ *
  * Each park, rate and arm is its own process, from the park as built.
  *
  * ## What it does not cover — said on every run
@@ -54,6 +63,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import type { SlideRide } from '../src/world/building/SlideRide.ts';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 
 /**
@@ -95,7 +105,13 @@ const RATES = [120] as const;
  * the way her own hip spring pressed them in on park 2 at 60 fps.
  */
 const PRESS_OVER = 0.5;
-const PRESS_DEPTH = 0.1;
+/**
+ * Was 0.1 until 26 December 2026. Park 5 is the only park kept, and there its
+ * control was not thrown at that press: it rose 16 J of the 52 that is thrown
+ * (0.15 m: 17 J, 0.2 m: 11 J). At 0.3 it rises 403 J at 120 fps, 484 at 60 and
+ * 648 at 144, and the game as it is still must not.
+ */
+const PRESS_DEPTH = 0.3;
 
 /**
  * **Thrown**: her energy risen above the least it has been since the mouth by
@@ -104,6 +120,15 @@ const PRESS_DEPTH = 0.1;
  * back a few (the game allows her 5 cm, `SlideBody`'s `SPARE_LIFT`).
  */
 const THROWN_LIFT = 0.25;
+
+/**
+ * How often a step of the engine's own is asked for on the way down, frames,
+ * and the frame rate. In the running game a child on the rollercoaster asked
+ * for one nearly every frame, and 18 rides of 20 were thrown. Tried on park 5
+ * at nine rates from 48 to 70 fps, every third frame threw seven of them.
+ */
+const PEEK_EVERY = 3;
+const PEEK_FPS = 60;
 
 const ARM = process.env['SLIDE_LAUNCH_ARM'];
 const RATE = Number(process.env['SLIDE_LAUNCH_FPS']);
@@ -126,7 +151,23 @@ interface ArmResult {
   readonly handedBack: boolean;
 }
 
-if (ARM) {
+interface PeekResult {
+  readonly park: number;
+  readonly arm: 'peeked' | 'peeked-control';
+  /** Steps of the engine's own she was in the chute for. */
+  readonly peeks: number;
+  /** Whether she left by the mouth, how far down she was when the ride ended if not, metres, and her fastest, m/s. */
+  readonly out: boolean;
+  readonly down: number;
+  readonly fastest: number;
+  /** The fastest anything can fairly go down it, m/s: {@link SLIDE_PUSH_BELOW} off the level top, then all the chute's drop at the planet's pull. */
+  readonly fair: number;
+}
+
+if (ARM === 'peeked' || ARM === 'peeked-control') {
+  process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(await peekedRide(ARM))}\n`);
+  process.exit(0);
+} else if (ARM) {
   if (!RATES.includes(RATE as (typeof RATES)[number])) throw new Error(`check:slide-launch — no frame rate "${RATE}"`);
   const result = await ride(ARM === 'control', RATE);
   process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(result)}\n`);
@@ -286,6 +327,70 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
   return { park, fps, arm: control ? 'control' : 'fixed', firedAt, samples, limit: mass * PLANET_PULL * THROWN_LIFT, rise, riseAt, allOfHerUp, handedBack: !player.riding };
 }
 
+/** Clauses 3 and 4: down the chute with somebody put down elsewhere every few frames. */
+async function peekedRide(arm: PeekResult['arm']): Promise<PeekResult> {
+  await import('./headless-canvas.mjs');
+  const { Vector3 } = await import('three');
+  const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
+  const { Player } = await import('../src/entities/Player.ts');
+  const { IsoCamera } = await import('../src/core/IsoCamera.ts');
+  const { SLIDE_PUSH_BELOW } = await import('../src/world/slide/SlideBody.ts');
+  const { PLANET_PULL } = await import('../src/core/constants.ts');
+  const { heightAlongUp } = await import('../src/world/up.ts');
+  const { world, scene } = quietly(() => buildHeadlessPark());
+  const physics = world.physics;
+  const camera = new IsoCamera();
+  const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
+  scene.add(player.group);
+  world.attachPlayer(player as never);
+  const building = world.building as unknown as {
+    requestBoardSlide(withGrownUp: boolean): boolean;
+    slideBody: { readonly sliding: boolean; readonly out: boolean; readonly t: number; readonly speed: number; readonly slide: SlideRide };
+  };
+  console.warn = (): void => {};
+  const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
+  const dt = 1 / PEEK_FPS;
+  let frameNo = 0;
+  let peeks = 0;
+  function frame(): void {
+    frameNo += 1;
+    const context = { dt, elapsed: frameNo * dt, frame: frameNo, input: still, playerPosition: player.position, cameraForward: camera.forward };
+    player.update(context as never);
+    world.update(context as never);
+    if (building.slideBody.sliding && !building.slideBody.out && frameNo % PEEK_EVERY === 0) {
+      physics.notePlaced();
+      physics.flush();
+      peeks += 1;
+    }
+    physics.step(dt);
+  }
+  if (player.riding) player.letGo();
+  for (let s = 0; s < 2; s += dt) frame();
+  if (!building.requestBoardSlide(false)) throw new Error('check:slide-launch — the slide would not board');
+  for (let s = 0; !player.riding && s < 10; s += dt) frame();
+  if (arm === 'peeked-control') {
+    // The step as it was: a microsecond, as it still is with nobody jointed.
+    const set = physics.world.impulseJoints as unknown as { len(): number };
+    if (set.len() === 0) throw new Error('check:slide-launch — nobody is jointed on the slide: this control takes nothing away');
+    set.len = (): number => 0;
+  }
+  const body = building.slideBody;
+  const top = body.slide.pointAt(0, new Vector3());
+  const mouth = body.slide.pointAt(1, new Vector3());
+  const drop = heightAlongUp(top.x, top.y, top.z) - heightAlongUp(mouth.x, mouth.y, mouth.z);
+  const fair = Math.sqrt(SLIDE_PUSH_BELOW ** 2 + 2 * PLANET_PULL * drop);
+  let down = 0;
+  let fastest = 0;
+  for (let s = 0; player.riding && !body.out && s < 60; s += dt) {
+    if (body.sliding) {
+      down = body.t * body.slide.length;
+      fastest = Math.max(fastest, body.speed);
+    }
+    frame();
+  }
+  return { park: Number(process.env['LGP_SEED']), arm, peeks, out: body.out, down, fastest, fair };
+}
+
 async function parent(): Promise<void> {
   const run = promisify(execFile);
   const self = new URL(import.meta.url).pathname;
@@ -302,7 +407,27 @@ async function parent(): Promise<void> {
     }),
   );
 
+  const peeked = await Promise.all(
+    PARKS.flatMap((park) => (['peeked', 'peeked-control'] as const).map((arm) => ({ park, arm }))).map(async ({ park, arm }): Promise<PeekResult> => {
+      const { stdout } = await run(process.execPath, ['--no-warnings', '--import', './scripts/ts-extension-resolver-register.mjs', self], {
+        env: { ...process.env, LGP_SEED: String(park), SLIDE_LAUNCH_ARM: arm },
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      const line = stdout.split('\n').find((l) => l.startsWith('SLIDE_LAUNCH '));
+      if (!line) throw new Error(`check:slide-launch — park ${park}, ${arm}: the ride printed no result`);
+      return JSON.parse(line.slice('SLIDE_LAUNCH '.length)) as PeekResult;
+    }),
+  );
+
   const failures: string[] = [];
+  for (const r of peeked) {
+    const said = `${r.out ? 'out of the mouth' : `the ride ended ${r.down.toFixed(1)} m down the chute`}, ${r.peeks} steps of the engine's own on the way, ${r.fastest.toFixed(1)} m/s at most (falling the whole way: ${r.fair.toFixed(1)})`;
+    const flung = !r.out || !(r.fastest <= r.fair);
+    process.stderr.write(`check:slide-launch park ${r.park} at ${PEEK_FPS} fps, somebody put down every ${PEEK_EVERY} frames\n  ${r.arm === 'peeked' ? 'as the game is' : 'control (a microsecond long)'}: ${said}\n`);
+    if (r.peeks === 0) failures.push(`park ${r.park}, ${r.arm}: nothing was measured — ${said}`);
+    else if (r.arm === 'peeked' && flung) failures.push(`park ${r.park}: flung in the chute by somebody put down elsewhere (#1142) — ${said}`);
+    else if (r.arm === 'peeked-control' && !flung) failures.push(`park ${r.park}: the control was not flung in the chute — ${said} — so clause 3 could not have caught it, and asserted nothing`);
+  }
   const say = (r: ArmResult): string =>
     r.firedAt === null
       ? 'her legs were never pressed in: she never sank within reach of the floor'
@@ -323,7 +448,7 @@ async function parent(): Promise<void> {
     }
   }
   process.stderr.write(
-    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), frame rates under 120 fps (the press throws the control too gently there to tell), jittered frames, rides after the first on a park, the other ${SUPPORTED_PARK_SEEDS.length - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
+    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), the press at other frame rates than 120 fps, jittered frames, rides after the first on a park, the other ${SUPPORTED_PARK_SEEDS.length - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
   );
   if (failures.length > 0) {
     process.stderr.write(`check:slide-launch FAILED:\n${failures.map((f) => `  - ${f}`).join('\n')}\n`);
