@@ -247,7 +247,7 @@ export function createFerrisWheelProp(
   }
 
   // --- axle, hub and the star on top ----------------------------------------
-  const axle = solid(new Mesh(new CylinderGeometry(0.34, 0.34, axleHalf * 2 + 0.5, 14), cream));
+  const axle = solid(new Mesh(new CylinderGeometry(0.34, 0.34, axleHalf * 2 + 0.5, 10), cream));
   axle.rotation.x = Math.PI / 2;
   axle.position.y = HUB_Y;
   root.add(axle);
@@ -265,12 +265,12 @@ export function createFerrisWheelProp(
   root.add(wheel);
 
   for (const sz of [-1, 1] as const) {
-    const hub = solid(new Mesh(new CylinderGeometry(0.95, 0.95, 0.3, 20), trim));
+    const hub = solid(new Mesh(new CylinderGeometry(0.95, 0.95, 0.3, 16), trim));
     hub.rotation.x = Math.PI / 2;
     hub.position.z = sz * (RIM_GAP / 2);
     wheel.add(hub);
 
-    const rim = solid(new Mesh(new TorusGeometry(RIM_R, 0.15, 8, 46), frame));
+    const rim = solid(new Mesh(new TorusGeometry(RIM_R, 0.15, 6, 46), frame));
     rim.position.z = sz * (RIM_GAP / 2);
     wheel.add(rim);
   }
@@ -280,7 +280,7 @@ export function createFerrisWheelProp(
   mast.position.y = HUB_Y + RIM_R + 0.8;
   root.add(mast);
 
-  const finial = solid(new Mesh(new SphereGeometry(0.34, 14, 11), trim));
+  const finial = solid(new Mesh(new SphereGeometry(0.34, 12, 6), trim));
   finial.position.y = HUB_Y + RIM_R + 1.6;
   finial.scale.set(1, 1.12, 1);
   root.add(finial);
@@ -320,7 +320,7 @@ export function createFerrisWheelProp(
   // Three instanced meshes for twelve cars. They hang from the rim and are
   // re-posed every frame: a gondola that turned with the wheel instead of
   // hanging level would tip its passengers out at the top.
-  const podGeometry = new RoundedBoxGeometry(1.75, 1.45, 1.5, 4, 0.36);
+  const podGeometry = new RoundedBoxGeometry(1.75, 1.45, 1.5, 2, 0.36);
   const pods = new InstancedMesh(podGeometry, toonMaterial(0xffffff), CARS);
   pods.name = 'gondolas';
   pods.castShadow = true;
@@ -360,7 +360,7 @@ export function createFerrisWheelProp(
   // have to read as *light* at every hour of the day.
   const bulbCount = CARS * 2;
   const bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
-  const bulbs = new InstancedMesh(new SphereGeometry(0.17, 10, 8), bulbMaterial, bulbCount);
+  const bulbs = new InstancedMesh(new SphereGeometry(0.17, 10, 5), bulbMaterial, bulbCount);
   bulbs.name = 'wheel-bulbs';
   // Fixed on the rim, which turns as one: culled by the sphere three takes once.
   for (let i = 0; i < bulbCount; i += 1) {
@@ -389,7 +389,7 @@ export function createFerrisWheelProp(
   deck.position.y = ferrisDeckBase(anchor);
 
   const platform = solid(
-    new Mesh(new RoundedBoxGeometry(DECK_WIDTH, DECK_HEIGHT, DECK_LENGTH, 3, DECK_ROUNDING), woodMaterial),
+    new Mesh(new RoundedBoxGeometry(DECK_WIDTH, DECK_HEIGHT, DECK_LENGTH, 2, DECK_ROUNDING), woodMaterial),
   );
   platform.name = 'ferris-deck';
   platform.position.y = DECK_HEIGHT / 2;

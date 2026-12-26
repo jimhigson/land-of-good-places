@@ -146,9 +146,12 @@ export const HAIR_SHELL_DEFAULTS = {
   lockY: 0.065,
   asym: 0.06,
   headTilt: 0.17,
-  segments: 40,
-  rings: 14,
+  segments: 32,
+  rings: 8,
 } as const satisfies Omit<HairShellSpec, 'hem'>;
+
+/** The same surface when her head fills much of the screen (`closeUp`, `core/detail.ts`): round at its outer edge. */
+export const HAIR_SHELL_CLOSE = { segments: 64, rings: 20 } as const;
 
 /** Locks emerge as the hair leaves the scalp, not on the skull itself. */
 const LOCK_FADE: readonly [number, number] = [0.15, 0.75];
@@ -195,6 +198,8 @@ const GATHER_NONE = 2.62;
  */
 const CAP_SPLIT = 0.3;
 const CAP_Y = 0.45;
+/** How far down from the crown the shell's inner skin starts being drawn, as a share of its rings. */
+const INNER_FROM = 0.45;
 
 /** Azimuth folded into ±π. The hem table is one side; the other is mirrored. */
 function fold(phi: number): number {
@@ -312,7 +317,6 @@ export function hairShellGeometry(spec: HairShellSpec, skull: number): BufferGeo
   place(0, semiY, 0, positions);
   place(0, semiY - thick * 0.25, 0, positions);
   const OUTER_POLE = 0;
-  const INNER_POLE = 1;
   const FIRST = SHELL_FIRST_VERTEX;
 
   for (let i = 0; i < segments; i += 1) {
@@ -349,13 +353,15 @@ export function hairShellGeometry(spec: HairShellSpec, skull: number): BufferGeo
   for (let i = 0; i < segments; i += 1) {
     const k = (i + 1) % segments;
     indices.push(OUTER_POLE, vertex(k, 1, false), vertex(i, 1, false));
-    indices.push(INNER_POLE, vertex(i, 1, true), vertex(k, 1, true));
     for (let j = 1; j < rings; j += 1) {
       const a = vertex(i, j, false);
       const b = vertex(i, j + 1, false);
       const c = vertex(k, j + 1, false);
       const d = vertex(k, j, false);
       indices.push(a, c, b, a, d, c);
+      // The inner skin is seen only from under the hem: above that it lies
+      // on her scalp, so it is not drawn.
+      if (j < rings * INNER_FROM) continue;
       const e = vertex(i, j, true);
       const f = vertex(i, j + 1, true);
       const g = vertex(k, j + 1, true);

@@ -6,7 +6,7 @@
       0.06704,
       -0.08796
     ],
-    "frameVertices": 2622
+    "frameVertices": 1376
   },
   "star": {
     "hinge": [
@@ -14,7 +14,7 @@
       0.07318,
       -0.09407
     ],
-    "frameVertices": 3054
+    "frameVertices": 1472
   },
   "heart": {
     "hinge": [
@@ -22,6 +22,6 @@
       0.02724,
       -0.0934
     ],
-    "frameVertices": 2622
+    "frameVertices": 1460
   }
 }

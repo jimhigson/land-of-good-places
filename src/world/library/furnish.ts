@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   Color,
   Group,
   InstancedMesh,
@@ -7,6 +8,7 @@ import {
   Quaternion,
   Vector3,
   type BufferAttribute,
+  type BufferGeometry,
   type Material,
   type MeshBasicMaterial,
   type MeshToonMaterial,
@@ -378,7 +380,7 @@ function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Mesh {
  */
 export function bookInstances(books: readonly PlacedBook[], shapes: readonly BookShape[], material: Material, offset?: Vector3): InstancedMesh {
   const base = shapes[0]!;
-  const instanced = new InstancedMesh(base.geometry, material, books.length);
+  const instanced = new InstancedMesh(shelvedBook(base), material, books.length);
   const scaled = new Matrix4();
   const shift = offset ? new Matrix4().makeTranslation(offset.x, offset.y, offset.z) : null;
   const colour = new Color();
@@ -393,6 +395,24 @@ export function bookInstances(books: readonly PlacedBook[], shapes: readonly Boo
   if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
   instanced.computeBoundingSphere();
   return instanced;
+}
+
+/**
+ * A book as it is drawn on a shelf, among a few thousand: a plain block, with
+ * no back and no bottom, which only the shelf ever sees. 8 triangles; the kit's
+ * book has 28, most of them in corners a pixel wide. The one she can take down
+ * is the kit's own (`createShelfBook`).
+ */
+function shelvedBook(shape: BookShape): BufferGeometry {
+  shape.geometry.computeBoundingBox();
+  const { min, max } = shape.geometry.boundingBox!;
+  const block = new BoxGeometry(max.x - min.x, max.y - min.y, max.z - min.z); // flat-ok: the book's own box, in its own frame
+  block.translate((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
+  // `BoxGeometry` lays its faces +x, -x, +y, -y, +z, -z, six corners each.
+  const corners = Array.from(block.getIndex()!.array);
+  block.setIndex([...corners.slice(0, 18), ...corners.slice(24, 30)]);
+  block.clearGroups();
+  return block;
 }
 
 /**
