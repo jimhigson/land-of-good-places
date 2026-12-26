@@ -226,7 +226,7 @@ export interface TreeFact {
 export interface BushFact {
   readonly x: number;
   readonly z: number;
-  /** Radius of the collider the clump puts in the walker's way. */
+  /** Radius of the ground its leaves take. Its solid is only a stem in the middle of that (`Scenery.ts`'s `bushStem`). */
   readonly radius: number;
 }
 

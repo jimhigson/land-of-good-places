@@ -1,5 +1,5 @@
 import { Box3, Color as ThreeColor, Group, InstancedMesh, Matrix4, Sphere, Vector3, type BufferGeometry, type Color, type Material, type Object3D } from 'three';
-import { rankAt } from '../world/cullSquares';
+import { markNudgeable, nudged, rankAt } from '../world/cullSquares';
 
 /** Every {@link TiledInstances} by its group: {@link TiledInstances.of}. */
 const byGroup = new WeakMap<Object3D, TiledInstances>();
@@ -321,6 +321,28 @@ export class TiledInstances {
   locate(index: number): TileSlot {
     if (!(index >= 0 && index < this.count)) throw new RangeError(`${this.group.name}: no instance ${index} of ${this.count}`);
     return { mesh: this.tiles[this.slotTile[index] as number] as InstancedMesh, row: this.slotRow[index] as number };
+  }
+
+  /**
+   * From now on instances may be moved a little by {@link nudgeMatrixAt}: never
+   * so that what is drawn reaches more than `reach` metres outside where it
+   * was built. Call it before the culler files the mesh.
+   */
+  nudgeable(reach: number): void {
+    for (const tile of this.tiles) markNudgeable(tile, reach);
+  }
+
+  /**
+   * **Moves one instance a little, every frame if need be, for almost
+   * nothing**: only its own 64 bytes go to the card, and neither the culler nor
+   * the sun's shadow cache counts it as a change, so nothing is filed or drawn
+   * again for it. (Its shadow stays where it was.) {@link nudgeable} first.
+   */
+  nudgeMatrixAt(index: number, matrix: Matrix4): void {
+    const mesh = this.tiles[this.slotTile[index] as number] as InstancedMesh;
+    const row = this.slotRow[index] as number;
+    mesh.setMatrixAt(row, matrix);
+    nudged(mesh, row);
   }
 
   getMatrixAt(index: number, target: Matrix4): Matrix4 {

@@ -1671,6 +1671,7 @@ export class Game {
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
         this.world.dayNight.fitFogTo(camera, 1);
+        this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1682,6 +1683,7 @@ export class Game {
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
+        this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -3732,6 +3734,7 @@ export class Game {
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
+    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
     return camera;
   }
@@ -3964,6 +3967,8 @@ export class Game {
             this.camera.snapShotZoom(this.doorClose);
             midpoint();
             this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
+            this.doorIn.copy(her.position);
+            this.doorInFacing = her.facing;
             this.doorShot = 'held';
           },
           opened,
@@ -3972,7 +3977,11 @@ export class Game {
             if (this.doorShot !== 'held') return;
             this.doorShot = 'out';
             this.doorShotFor = 0;
-            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, false);
+            // From where the door put her and the way it faced her, not from
+            // where she is by now: the key that walked her in is often still
+            // held behind the iris, and turned her to the park's bearing, which
+            // sent her at the Reptile House's stall instead of into the room (#1129).
+            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, this.doorIn, this.doorInFacing);
           },
         ),
       Math.max(0, DOOR_IN_SECONDS - IRIS_CLOSE_SECONDS) * 1000,
@@ -4042,13 +4051,15 @@ export class Game {
   private readonly doorFrom = new Vector3();
   /** The door took her through (she is the far side of it now). */
   private doorWent = false;
+  /** Where the door put her the far side, and the way it faced her. */
+  private readonly doorIn = new Vector3();
+  private doorInFacing = 0;
   private doorTimer = 0;
 
-  /** She walks on `metres`, the way she is facing — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
-  private walkOnThroughDoor(metres: number, turnRound: boolean): void {
-    const her = this.player;
-    const facing = her.facing + (turnRound ? Math.PI : 0);
-    const at = her.position;
+  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. Already that far on, she is not walked back. */
+  private walkOnThroughDoor(metres: number, at: Readonly<Vector3>, facing: number): void {
+    const her = this.player.position;
+    if ((her.x - at.x) * Math.sin(facing) + (her.z - at.z) * Math.cos(facing) >= metres) return;
     const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }
@@ -4061,7 +4072,7 @@ export class Game {
       this.doorShot = 'out';
       this.doorShotFor = 0;
       this.tapNavigator.cancel();
-      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, true);
+      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, this.player.position, this.player.facing + Math.PI);
     }
     if (this.doorShot === null || this.doorShot === 'held') return;
     this.doorShotFor += dt;

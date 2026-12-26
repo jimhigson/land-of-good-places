@@ -19,9 +19,9 @@ describe('out of sight', () => {
   let writes = 0;
   Object.defineProperty(placed, 'visible', { configurable: true, get: () => true, set: () => void (writes += 1) });
 
-  // Over the booth behind her, looking straight down on it.
+  // Behind the booth behind her, low enough to throw its shadow past her into the picture.
   const sun = new DirectionalLight();
-  sun.position.set(0, 30, 20);
+  sun.position.set(0, 12, 60);
   sun.target.position.set(0, 0, 20);
   sun.castShadow = true;
   scene.add(sun, sun.target);

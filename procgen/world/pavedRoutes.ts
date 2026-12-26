@@ -41,9 +41,9 @@ export interface WalkView extends FloorView {
  *
  * A park solved at the walkers' prices would have the short paths that make
  * their longer ways round go away: change these only with a solve of every
- * park (#1100).
+ * park (#1100). Leaves are grass to it: when it laid the paving, a bush was solid.
  */
-export const SOLVER_PRICES: RoutePrices = { grass: 1.6, edge: 1, cornerSlack: 0.08 };
+export const SOLVER_PRICES: RoutePrices = { grass: 1.6, edge: 1, leaves: 1.6, cornerSlack: 0.08 };
 
 /** The lattice a finger is routed on — her body, the physics world, the garden — at the solver's prices, or `prices`. */
 export function playerGrid(view: WalkView, prices: RoutePrices = SOLVER_PRICES): NavGrid {

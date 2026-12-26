@@ -76,7 +76,8 @@ import { placeOnSphere } from './terrain';
  * and fades through the statue's own `art/style/glassFade.ts`.
  *
  * Bushes still do not participate — they are short enough that they rarely
- * fully hide a standing child — and the building's interior is a separate
+ * fully hide a standing child, and one she is pushing through is pressed down
+ * below her face (`SoftBushes.ts`) — and the building's interior is a separate
  * space entirely (design feedback #30c), so nothing about it can ever occlude
  * the player in the park.
  */

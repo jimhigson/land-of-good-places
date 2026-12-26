@@ -46,10 +46,10 @@ export const ballPitSounds = { kicks: 0, hits: 0 };
 /** When a frame's hits last sounded, in the context's seconds. */
 let lastBopAt = Number.NEGATIVE_INFINITY;
 
-/** A short burst of noise, made once: the scuff of a kick and the tick of a hit. */
+/** A short burst of noise, made once: the scuff of a kick, the tick of a hit, and leaves brushed through (`world/leafSound.ts`). */
 let noise: AudioBuffer | null = null;
 
-function noiseFor(ctx: BaseAudioContext): AudioBuffer {
+export function noiseFor(ctx: BaseAudioContext): AudioBuffer {
   if (noise && noise.sampleRate === ctx.sampleRate) return noise;
   const length = Math.max(1, Math.round(ctx.sampleRate * 0.25));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
