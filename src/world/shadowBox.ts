@@ -69,6 +69,6 @@ export function fitShadowBox(camera: PerspectiveCamera, box: ShadowBox): void {
   up.set(box.centre.x, box.centre.y - PLANET_CENTRE_WORLD_Y, box.centre.z).setLength(PLANET_RADIUS);
   box.centre.set(up.x, up.y + PLANET_CENTRE_WORLD_Y, up.z);
   if (box.half < need || box.half > need * SLACK) {
-    box.half = SHADOW_AREA * STEP ** Math.ceil(Math.log(need / SHADOW_AREA) / Math.log(STEP) - 1e-6);
+    box.half = SHADOW_AREA * Math.pow(STEP, Math.ceil(Math.log(need / SHADOW_AREA) / Math.log(STEP) - 1e-6));
   }
 }
