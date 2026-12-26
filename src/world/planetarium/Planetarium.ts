@@ -324,7 +324,9 @@ export class Planetarium implements GameSystem {
     this.lights = Math.min(1, Math.max(0, this.lights + (on ? -dt : dt) / LIGHTS_SECONDS));
     room.content.setLights(this.lights);
     const { show, hud } = room;
+    show.dim(1 - this.lights);
     if (!on) {
+      room.content.raiseSkyline(1);
       if (this.lights === 1 && show.root.visible) show.stop();
       return;
     }
@@ -334,6 +336,7 @@ export class Planetarium implements GameSystem {
       this.standUp();
       return;
     }
+    room.content.raiseSkyline(show.level);
     hud?.say(show.card, show.at === 0, show.at === show.parts - 1);
     hud?.show(this.arrived);
   }

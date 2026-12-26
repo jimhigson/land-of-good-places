@@ -16,12 +16,17 @@ export interface Figure {
   readonly fact: string;
   /** The picture, in degrees about the middle of the stars: x to the right, y towards the Pole Star. */
   readonly draw: (sketch: Sketch, star: (name: string) => Spot) => void;
+  /** Two places in the picture, the second straight above the first when it is the right way up. Left out: towards the Pole Star. */
+  readonly upright?: (star: (name: string) => Spot) => readonly [Spot, Spot];
 }
 
 const BEAR = '#c99a78';
 const PALE = '#f1d3b3';
 const SKIN = '#f3c9a5';
 const DOG = '#e8c07d';
+
+/** Upright, for an animal drawn with its feet towards `v`. */
+const onItsFeet = (at: (u: number, v: number) => Spot): readonly [Spot, Spot] => [at(0, 1), at(0, 0)];
 
 /** Four legs, a round body, a head with ears and a nose: a bear walking along `u`, `v` its feet. */
 function bear(sketch: Sketch, at: (u: number, v: number) => Spot, size: number, tail: readonly Spot[]): void {
@@ -42,12 +47,14 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'plough',
     name: 'The Plough',
     fact: 'Seven stars in the shape of a saucepan. They are the back and tail of the Great Bear.',
+    upright: (star) => onItsFeet(along(star('Megrez'), star('Dubhe'), star('Phecda'))),
     draw: (sketch, star) => bear(sketch, along(star('Megrez'), star('Dubhe'), star('Phecda')), 1, ['Megrez', 'Alioth', 'Mizar', 'Alkaid'].map(star)),
   },
   {
     id: 'littleBear',
     name: 'The Little Bear',
     fact: 'The star at the end of its tail is the Pole Star. It always shows you the way north.',
+    upright: (star) => onItsFeet(along(star('Zeta Ursae Minoris'), star('Kochab'), star('Eta Ursae Minoris'))),
     draw: (sketch, star) =>
       bear(sketch, along(star('Zeta Ursae Minoris'), star('Kochab'), star('Eta Ursae Minoris')), 0.5, ['Zeta Ursae Minoris', 'Epsilon Ursae Minoris', 'Yildun', 'Polaris'].map(star)),
   },
@@ -55,6 +62,10 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'cassiopeia',
     name: 'Cassiopeia',
     fact: 'She was a queen. Look for a big W, like the points of her crown.',
+    upright: (star) => {
+      const p = along(star('Alpha Cassiopeiae'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
+      return [p(3.4, -6.4), p(3.4, 0)];
+    },
     draw: (sketch, star) => {
       const p = along(star('Alpha Cassiopeiae'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
       // Her crown is the W itself; her face is under it.
@@ -63,13 +74,14 @@ export const SHOW_FIGURES: readonly Figure[] = [
       sketch.shape([p(-0.8, -2.2), star('Alpha Cassiopeiae'), star('Caph'), star('Alpha Cassiopeiae'), star('Gamma Cassiopeiae'), star('Ruchbah'), star('Segin'), star('Ruchbah'), p(7.6, -2.2)], '#ffd76a');
       sketch.eye(p(1.6, -5), 0.5);
       sketch.eye(p(5.2, -5), 0.5);
-      sketch.smile(p(3.4, -7), p(5.2, -7), 0.32);
+      sketch.smile(p(3.4, -7), p(5.2, -7), 0.32, [p(0, -1)[0] - p(0, 0)[0], p(0, -1)[1] - p(0, 0)[1]]);
     },
   },
   {
     id: 'perseus',
     name: 'Perseus',
     fact: 'A brave hero in shoes with wings. His star Algol goes dim about every three days.',
+    upright: (star) => [star('Epsilon Persei'), star('Gamma Persei')],
     draw: (sketch, star) => {
       const [head, shoulder, hip, knee, shin, foot] = ['Gamma Persei', 'Mirfak', 'Delta Persei', 'Epsilon Persei', 'Xi Persei', 'Zeta Persei'].map(star) as [Spot, Spot, Spot, Spot, Spot, Spot];
       const p = along(shoulder, hip, knee);
@@ -92,6 +104,7 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'charioteer',
     name: 'The Charioteer',
     fact: 'He is carrying a baby goat. His bright star is called Capella, which means little goat.',
+    upright: (star) => [between(star('Theta Aurigae'), star('Hassaleh'), 0.5), between(star('Capella'), star('Menkalinan'), 0.52)],
     draw: (sketch, star) => {
       const neck = between(star('Capella'), star('Menkalinan'), 0.52);
       const hips = between(star('Theta Aurigae'), star('Hassaleh'), 0.5);
@@ -159,6 +172,7 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'greatDog',
     name: 'The Great Dog',
     fact: "Orion's big dog. His star Sirius is the brightest star in the whole night sky.",
+    upright: (star) => onItsFeet(along(star('Sirius'), star('Wezen'), star('Mirzam'))),
     draw: (sketch, star) => {
       const [chest, rump] = [star('Sirius'), star('Wezen')];
       const p = along(chest, rump, star('Mirzam'));
@@ -180,6 +194,7 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'littleDog',
     name: 'The Little Dog',
     fact: 'Only two bright stars make this tiny dog. He runs along behind Orion too.',
+    upright: (star) => onItsFeet(along(star('Procyon'), star('Gomeisa'), [star('Procyon')[0], star('Procyon')[1] - 5])),
     draw: (sketch, star) => {
       const p = along(star('Procyon'), star('Gomeisa'), [star('Procyon')[0], star('Procyon')[1] - 5]);
       for (const [top, foot] of [[0, -0.8], [0.9, 0.9], [3, 3], [3.8, 4.6]] as const) sketch.limb([p(top, 0.8), p(foot, 3.6)], 0.9, PALE);
@@ -196,6 +211,7 @@ export const SHOW_FIGURES: readonly Figure[] = [
     id: 'twins',
     name: 'The Twins',
     fact: "Castor and Pollux are the twins' heads. They stand side by side, holding hands.",
+    upright: (star) => [between(star('Mebsuta'), star('Wasat'), 0.5), between(star('Castor'), star('Pollux'), 0.5)],
     draw: (sketch, star) => {
       const castor = star('Tau Geminorum');
       const pollux = star('Upsilon Geminorum');

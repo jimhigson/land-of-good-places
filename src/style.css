@@ -1548,14 +1548,21 @@ kbd {
   border-radius: 999px;
   border: 0.1875rem solid #fff;
   background: var(--lgp-cream);
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+  transition: transform 90ms ease, box-shadow 90ms ease;
   color: var(--lgp-ink);
   font-family: inherit;
   font-size: var(--lgp-text-md);
   font-weight: 800;
 }
 
+.star-show-btn:active {
+  transform: translateY(0.25rem) scale(0.96);
+  box-shadow: 0 0.0625rem 0 rgba(74, 58, 82, 0.22);
+}
+
 .star-show-btn--next {
-  background: #ffe58a;
+  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 150%);
 }
 
 .star-show-btn:disabled {

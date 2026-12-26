@@ -3,6 +3,7 @@ import {
   SphereGeometry,
   AdditiveBlending,
   BufferGeometry,
+  Color,
   CanvasTexture,
   DoubleSide,
   Float32BufferAttribute,
@@ -23,10 +24,10 @@ import {
   Vector2,
 } from 'three';
 import { notToon } from '../../art/style/notToon';
-import { toonMaterial } from '../../art/style/materials';
 import { STAR_GLSL, STAR_SPOT_GLSL, starGeometry } from '../stars/StarPoints';
 import { starCatalogue, STAR_DATA, type StarCatalogue } from '../stars/catalogue';
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO } from '../stars/starPack';
+import { SKY_KEYS } from '../DayNight';
 import { SKY_DATE, meridianRa, starsToWorld } from '../stars/starTime';
 import { PLANETARIUM_ROOM_RADIUS, PLANETARIUM_WALL_HEIGHT } from './dimensions';
 import { SHOW_FIGURES, type Figure } from './figures';
@@ -39,8 +40,8 @@ const SHOW_CLOCK = 23.5 / 24;
 /** A constellation is in the show if its middle stands this high then, degrees. */
 const HIGH_ENOUGH = 12;
 
-/** Just inside the dome, metres from its middle: pictures furthest, then lines, then stars. */
-const SPHERE = { picture: PLANETARIUM_ROOM_RADIUS - 0.5, line: PLANETARIUM_ROOM_RADIUS - 0.6, star: PLANETARIUM_ROOM_RADIUS - 0.7 };
+/** Just inside the dome and behind the skyline (`skyline.ts`), metres from its middle. `renderOrder` says which is over which. */
+const SPHERE = { night: PLANETARIUM_ROOM_RADIUS - 0.06, picture: PLANETARIUM_ROOM_RADIUS - 0.1, line: PLANETARIUM_ROOM_RADIUS - 0.11, star: PLANETARIUM_ROOM_RADIUS - 0.12 };
 
 /** What the words on the screen say, for one part of the show. */
 export interface ShowCard {
@@ -56,6 +57,10 @@ const OPENING_SECONDS = 9;
 const FIGURE_SECONDS = 20;
 const CLOSING_SECONDS = 10;
 const TURN_SECONDS = 2.2;
+/** How much of a picture shows, over the night: the stars and the lines are the main thing. */
+const PICTURE = 0.4;
+/** How far back her seat leans, for the view. A picture low in the sky stays as tilted as that leaves it. */
+const LEAN = 60 * DEG2RAD;
 
 /** Where the camera points for the opening and the end: south, and well up. */
 const WIDE = { up: 38, fov: 72 };
@@ -67,6 +72,8 @@ interface Shown {
   readonly east: Vector3;
   readonly north: Vector3;
   readonly sketch: Sketch;
+  /** Which way its picture stands up. */
+  readonly up: Vector3;
   /** The middle of its picture, and how far that reaches, degrees. */
   readonly aim: Vector3;
   readonly reach: number;
@@ -87,6 +94,9 @@ const pixels: IUniform<number> = { value: 800 };
 const _size = new Vector2();
 const _at = new Vector3();
 const _to = new Vector3();
+const _up = new Vector3();
+const _back = new Vector3();
+const _want = new Vector3();
 const _m = new Matrix4();
 const ORIGIN = new Vector3();
 const UP = new Vector3(0, 1, 0);
@@ -125,13 +135,52 @@ function starMaterial(clock: IUniform<number>): ShaderMaterial {
   }));
 }
 
-/** The dark under the dome's edge: the room's lit side is not part of the show. */
-function darkBelow(): Mesh {
-  const bowl = new Mesh(
-    new SphereGeometry(1, 24, 6, 0, Math.PI * 2, Math.PI / 2 - 0.04, Math.PI / 2 + 0.04),
-    toonMaterial(0x02030a, { side: BackSide }),
-  );
-  bowl.name = 'planetarium-dark';
+/** The park's own deep night (`DayNight`), over the whole dome: darkest at the top, bluer at the edge. */
+function nightMaterial(): ShaderMaterial {
+  const [night] = SKY_KEYS as unknown as [(typeof SKY_KEYS)[number]];
+  return notToon('sky', new ShaderMaterial({
+    depthWrite: false,
+    transparent: true,
+    side: BackSide,
+    fog: false,
+    uniforms: {
+      uTop: { value: new Color(night.top) },
+      uBottom: { value: new Color(night.bottom) },
+      uEdge: { value: new Color(night.horizon) },
+      uEdgeStrength: { value: night.horizonStrength },
+      uLight: { value: 0 },
+      uGround: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      varying float vHigh;
+      void main() {
+        vHigh = normalize(position).y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTop, uBottom, uEdge;
+      uniform float uEdgeStrength, uLight, uGround;
+      varying float vHigh;
+      void main() {
+        float h = clamp(vHigh, 0.0, 1.0);
+        vec3 colour = mix(uBottom, uTop, pow(h, 0.72));
+        colour = mix(colour, uEdge, pow(1.0 - h, 2.0) * uEdgeStrength);
+        if (vHigh <= 0.0) colour = mix(colour, vec3(0.004, 0.005, 0.015), uGround);
+        gl_FragColor = vec4(colour, uLight);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }));
+}
+
+/** Under the dome's edge: the dark ground, and not the room's lit side; or more sky ({@link StarShow.level}). */
+function darkBelow(material: ShaderMaterial): Mesh {
+  const bowl = new Mesh(new SphereGeometry(1, 48, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), material);
+  bowl.name = 'planetarium-ground';
+  bowl.renderOrder = -1;
+  material.uniforms.uLight!.value = 1;
   return bowl;
 }
 
@@ -207,6 +256,8 @@ export class StarShow {
   private readonly shown: readonly Shown[];
   private readonly field: Points;
   private readonly fieldLight: ShaderMaterial;
+  private readonly night = nightMaterial();
+  private readonly ground = nightMaterial();
   private readonly clock: IUniform<number> = { value: 0 };
   private part = 0;
   private since = 0;
@@ -222,7 +273,7 @@ export class StarShow {
     this.root.name = 'planetarium-show';
     this.root.position.y = PLANETARIUM_WALL_HEIGHT;
     this.root.visible = false;
-    this.root.add(this.sky, this.camera, darkBelow());
+    this.root.add(this.sky, this.camera, darkBelow(this.ground));
     const list = starCatalogue();
     if (!list) throw new Error('planetarium: the stars have not loaded; the room asks for them first');
     starsToWorld(meridianRa(SKY_DATE, SHOW_CLOCK), this.turn);
@@ -237,6 +288,11 @@ export class StarShow {
       pixels.value = renderer.getDrawingBufferSize(_size).y;
     };
     this.sky.add(this.field);
+
+    const night = new Mesh(new SphereGeometry(SPHERE.night, 48, 14, 0, Math.PI * 2, 0, Math.PI / 2), this.night);
+    night.name = 'planetarium-night';
+    night.renderOrder = -1;
+    this.root.add(night);
   }
 
   /** How many parts there are: the opening, each constellation, and the end. */
@@ -257,6 +313,18 @@ export class StarShow {
     if (this.part === 0) return OPENING;
     const now = this.shown[this.part - 1];
     return now ? { title: now.figure.name, fact: now.figure.fact } : CLOSING;
+  }
+
+  /** 1 with the ground straight along the bottom of the view; 0 once her seat has tipped it, when the sky goes on past it instead. */
+  get level(): number {
+    _up.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    _to.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    return smoothstep(_at.copy(UP).addScaledVector(_to, -_to.y).normalize().dot(_up), 0.8, 0.97);
+  }
+
+  /** How dark the room is, 0 to 1: the night comes up as the house lights go down. */
+  dim(dark: number): void {
+    this.night.uniforms.uLight!.value = dark;
   }
 
   /** Curtain up, from the start. */
@@ -319,9 +387,9 @@ export class StarShow {
       if (on) {
         one.built.lines.uniforms.uDrawn!.value = smoothstep(t, 2, 4.4) * 1.001;
         one.built.stars.uniforms.uBig!.value = 1 + 0.7 * smoothstep(t, 1, 2.2);
-        one.built.picture.uniforms.uLight!.value = 0.62 * smoothstep(t, 4.6, 6.4) * one.level;
+        one.built.picture.uniforms.uLight!.value = PICTURE * smoothstep(t, 4.6, 6.4) * one.level;
       } else {
-        one.built.picture.uniforms.uLight!.value = Math.min(one.built.picture.uniforms.uLight!.value as number, 0.62 * one.level);
+        one.built.picture.uniforms.uLight!.value = Math.min(one.built.picture.uniforms.uLight!.value as number, PICTURE * one.level);
       }
       one.built.stars.uniforms.uLight!.value = one.level;
       one.built.lines.uniforms.uLight!.value = 0.85 * one.level;
@@ -339,6 +407,7 @@ export class StarShow {
     this.camera.aspect = aspect;
     this.camera.fov = this.fromFov + (this.fovFor() - this.fromFov) * k;
     this.camera.updateProjectionMatrix();
+    this.ground.uniforms.uGround!.value = this.level;
     const length = this.part === 0 ? OPENING_SECONDS : now ? FIGURE_SECONDS : CLOSING_SECONDS;
     if (t < length) return true;
     return this.next();
@@ -364,8 +433,21 @@ export class StarShow {
     const now = this.shown[this.part - 1];
     if (now) _to.copy(now.aim).applyMatrix3(this.turn);
     else _to.set(0, Math.sin(WIDE.up * DEG2RAD), Math.cos(WIDE.up * DEG2RAD));
+    // Leaning back in her seat, she can turn it to bring a picture near upright.
+    _up.copy(UP);
+    if (now) {
+      _want.copy(now.up).applyMatrix3(this.turn);
+      let best = -Infinity;
+      for (let turned = 0; turned < 360; turned += 2) {
+        _back.set(Math.sin(LEAN) * Math.sin(turned * DEG2RAD), Math.cos(LEAN), Math.sin(LEAN) * Math.cos(turned * DEG2RAD));
+        const near = _at.copy(_back).addScaledVector(_to, -_back.dot(_to)).normalize().dot(_want);
+        if (near <= best) continue;
+        best = near;
+        _up.copy(_back);
+      }
+    }
     // three's cameras look down their own -Z.
-    into.setFromRotationMatrix(_m.lookAt(ORIGIN, _to, UP));
+    into.setFromRotationMatrix(_m.lookAt(ORIGIN, _to, _up));
     if (!now) return;
     // Turned so what she is shown stands in the middle of the part clear of the words.
     const edge = Math.tan((this.fovFor() / 2) * DEG2RAD);
@@ -391,14 +473,17 @@ export class StarShow {
     const north = new Vector3().crossVectors(middle, east);
     const data = lookUp(figure.id);
     const sketch = new Sketch();
-    figure.draw(sketch, (name) => {
+    const spot = (name: string): Spot => {
       const i = data.stars[name];
       if (i === undefined) throw new Error(`planetarium: ${figure.name} has no star called ${name}`);
       const star = list.place(i);
       const d = star.dot(middle);
       // From inside, east is on the left of north.
       return [(-star.dot(east) / d) * RAD2DEG, (star.dot(north) / d) * RAD2DEG];
-    });
+    };
+    figure.draw(sketch, spot);
+    const [foot, head] = figure.upright?.(spot) ?? [[0, 0], [0, 1]];
+    const up = new Vector3().addScaledVector(east, foot[0] - head[0]).addScaledVector(north, head[1] - foot[1]).normalize();
     // The view is on the middle of the picture, which covers its stars.
     let look: Spot = [0, 0];
     for (let i = 0; i < 60; i += 1) {
@@ -407,7 +492,7 @@ export class StarShow {
       look = [look[0] + (at[0] - look[0]) * k, look[1] + (at[1] - look[1]) * k];
     }
     const aim = middle.clone().addScaledVector(east, -look[0] * DEG2RAD).addScaledVector(north, look[1] * DEG2RAD).normalize();
-    return { figure, middle, east, north, sketch, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
+    return { figure, middle, east, north, sketch, up, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
   }
 
   private build(index: number): void {

@@ -24,7 +24,6 @@ export class ShowHud {
   private readonly next = button('star-show-btn star-show-btn--next', 'Next');
   private readonly unlisten: () => void;
   private open = false;
-  private card: ShowCard | null = null;
   private readonly words = document.createElement('div');
   private measured = '';
   /** How much of the screen's width the words take, when they stand at its side; 0 when they are along the bottom. */
@@ -70,8 +69,8 @@ export class ShowHud {
       const right = (this.words.offsetLeft + this.words.offsetWidth) / Math.max(1, this.root.offsetWidth);
       this.aside = right < 0.6 ? right : 0;
     }
-    if (card === this.card) return;
-    this.card = card;
+    // Only on a change: words written afresh between a mouse's down and up lose its click.
+    if (card.title === this.title.textContent) return;
     this.title.textContent = card.title;
     this.fact.textContent = card.fact;
     this.back.disabled = first;

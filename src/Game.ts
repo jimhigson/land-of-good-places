@@ -2512,7 +2512,7 @@ export class Game {
     }
     // Escape is a mini-game's way out, and the claw machine's, which read it
     // later this frame; the park must not pause behind them as well.
-    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying) {
+    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying && !this.world.planetarium.watching) {
       gameStore.setPaused(!gameStore.get().paused);
     }
   }
@@ -3771,7 +3771,7 @@ export class Game {
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
-    mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
+    mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
@@ -3782,6 +3782,7 @@ export class Game {
       !this.miniGames.active &&
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
+      !this.world.planetarium.watching &&
       !this.world.keychainShop.viewOpen;
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way

@@ -114,7 +114,7 @@ const NIGHT_FOG_COLOUR = 0x1a2145;
 /** {@link NIGHT_FOG_COLOUR} as a Color, so the per-frame blend allocates nothing. */
 const NIGHT_FOG = new Color(NIGHT_FOG_COLOUR);
 
-const SKY_KEYS: readonly SkyKey[] = [
+export const SKY_KEYS: readonly SkyKey[] = [
   {
     t: 0.0, // deep night
     top: PALETTE.skyNightTop,

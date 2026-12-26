@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  CircleGeometry,
   CylinderGeometry,
   DirectionalLight,
   Color,
@@ -33,6 +34,7 @@ import {
   SEAT_HALF_DEPTH,
   SEAT_HALF_WIDTH,
 } from './dimensions';
+import { skylineShape } from './skyline';
 import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_SEATS, wallPieces } from './layout';
 
 // The show and its words ride in the room's lazy chunk.
@@ -51,10 +53,15 @@ export interface PlanetariumRoomContent {
   readonly seats: InstancedMesh;
   /** The house lights, up (1) or down (0) or between. */
   setLights(level: number): void;
+  /** The skyline and the dome's edge, all the way up (1), or gone below the edge of the dome (0). */
+  raiseSkyline(level: number): void;
 }
 
 const WALL = 0x5a5f9e;
 const DOME = 0x2c3570;
+const FLOOR = 0x474c8c;
+const SKYLINE = 0x161c44;
+const LAMPS = 14;
 /** How much light is left with the house lights down. */
 const LIGHTS_DOWN = 0.07;
 
@@ -88,6 +95,16 @@ function seatShape(): BufferGeometry {
   ]);
   if (!whole) throw new Error('planetarium: a seat would not merge');
   return whole;
+}
+
+/** Half a round of lamplight on the floor, its flat side to the wall (+Z), fading into the floor's own colour. */
+function lampPool(): BufferGeometry {
+  const pool = piece(new CircleGeometry(1.5, 14, 0, Math.PI).rotateX(-Math.PI / 2), FLOOR);
+  const at = pool.getAttribute('position');
+  const colour = pool.getAttribute('color');
+  const warm = new Color(FLOOR).lerp(new Color(PALETTE.fairyWarm), 0.5);
+  for (let i = 0; i < at.count; i += 1) if (Math.hypot(at.getX(i), at.getZ(i)) < 0.01) colour.setXYZ(i, warm.r, warm.g, warm.b);
+  return pool;
 }
 
 /** The star projector: a ball of lenses on a column. */
@@ -145,14 +162,14 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   // The floor, its rings, the doorway's step out and its frame.
   const floor = joined(
     [
-      piece(new CylinderGeometry(R + 0.35, R + 0.35, 0.3, 64), 0x474c8c, 0, -0.15, 0),
-      piece(new BoxGeometry(doorHalf * 2 + 0.6, 0.3, 2), 0x474c8c, 0, -0.151, R + 0.6),
+      piece(new CylinderGeometry(R + 0.35, R + 0.35, 0.3, 64), FLOOR, 0, -0.15, 0),
+      piece(new BoxGeometry(doorHalf * 2 + 0.6, 0.3, 2), FLOOR, 0, -0.151, R + 0.6),
     ],
     'floor',
   );
   floor.receiveShadow = true;
   const rings = joined(
-    [[1.1, 1.3], [5.25, 5.45], [8.1, 8.3]].map(([inner, outer]) => piece(new RingGeometry(inner, outer, 64).rotateX(-Math.PI / 2), PALETTE.markerLilac, 0, 0.012, 0)),
+    [[1.1, 1.3], [5.25, 5.45]].map(([inner, outer]) => piece(new RingGeometry(inner, outer, 64).rotateX(-Math.PI / 2), PALETTE.markerLilac, 0, 0.012, 0)),
     'floor-rings',
   );
   const frame = joined(
@@ -169,6 +186,22 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   dome.position.y = H;
   const rim = joined([piece(new TorusGeometry(R - 0.04, 0.09, 6, 64).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, H, 0)], 'dome-rim');
 
+  const skyline = new Mesh(skylineShape(), toonMaterial(SKYLINE));
+  skyline.name = 'planetarium-skyline';
+  skyline.position.y = H;
+
+  // Soft lamps along the foot of the wall, each with its pool of light on the floor.
+  const lampAt = Array.from({ length: LAMPS }, (_, i) => ((i + 0.5) / LAMPS) * Math.PI * 2).filter((round) => Math.abs(Math.sin(round / 2)) * R > doorHalf);
+  const pools = joined(
+    lampAt.map((round) => lampPool().rotateY(round).translate(Math.sin(round) * (R - 0.05), 0.012, Math.cos(round) * (R - 0.05))),
+    'lamp-pools',
+  );
+  const lamps = joined(
+    lampAt.map((round) => piece(new SphereGeometry(0.16, 10, 6).scale(1.5, 1, 0.5), PALETTE.fairyWarm).rotateY(round).translate(Math.sin(round) * (R - 0.02), 0.3, Math.cos(round) * (R - 0.02))),
+    'lamps',
+    toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }),
+  );
+
   const projector = projectorPieces();
   const machine = joined(projector.body, 'projector');
   const lenses = joined(projector.lenses, 'projector-lenses', toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }));
@@ -177,7 +210,7 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   seats.name = 'planetarium-seats';
   PLANETARIUM_SEATS.forEach((seat, i) => seats.setMatrixAt(i, new Matrix4().makeRotationY(seat.yaw).setPosition(seat.x, 0, seat.z)));
 
-  roomRoot.add(floor, rings, frame, wall, dome, rim, machine, lenses, seats);
+  roomRoot.add(floor, rings, frame, wall, dome, rim, skyline, pools, lamps, machine, lenses, seats);
   physics.solid(floor, 'mesh', 'planetarium floor');
   physics.solid(frame, 'mesh', 'planetarium door frame');
   physics.solid(machine, 'mesh', 'planetarium projector');
@@ -215,6 +248,11 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   });
   return {
     seats,
+    raiseSkyline: (level) => {
+      skyline.visible = level > 0.01;
+      rim.visible = level > 0.5;
+      skyline.scale.y = Math.max(0.01, level);
+    },
     setLights: (level) => {
       for (const [light, full] of lights) light.intensity = full * (LIGHTS_DOWN + (1 - LIGHTS_DOWN) * level);
     },
