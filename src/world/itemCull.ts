@@ -1910,6 +1910,7 @@ export class ItemCull {
     | { readonly kind: 'instances' | 'corners'; readonly corners?: readonly number[]; readonly index: BufferAttribute | null; readonly start: Int32Array; readonly count: Int32Array; readonly n: number } {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
+    for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
     if (record === undefined) return this.plannedAsOne(object);
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
@@ -1992,7 +1993,11 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
     for (const beaver of named(ride.group, 'logFlume:beaver')) sweeps.push({ name: 'flume beaver', root: beaver, reach: 0.5 });
     for (const splash of named(ride.group, 'logFlume:splash')) leftToThree.push({ name: 'particles', root: splash });
   }
-  if (world.balloon) roamers.push({ name: 'balloon', root: world.balloon.group, radius: 12 });
+  if (world.balloon) {
+    // Its group stays where the park starts; what flies is the balloon in it. The deck stands and the parachutes drift.
+    for (const flying of named(world.balloon.group, 'prop.hotAirBalloon')) roamers.push({ name: 'balloon', root: flying, radius: 14 });
+    leftToThree.push({ name: 'balloon deck and parachutes', root: world.balloon.group });
+  }
   roamers.push({ name: 'her', root: game.player, radius: 3 });
   for (const animal of game.parade.children) roamers.push({ name: 'parade', root: animal, radius: 2 });
 
