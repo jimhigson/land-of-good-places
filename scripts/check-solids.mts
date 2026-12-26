@@ -2654,8 +2654,10 @@ if (inPart('line')) {
       });
       route.pointAt(route.wrap(place + TRAIN_STOPS_SHORT + NPC_RADIUS), at);
       lineHold = new Vector3(at.x, floorAt(at.x, at.z, at.y + 0.5), at.z);
+      // Standing there, not at a station on the way to it.
+      const there = (): boolean => Math.min(route.forwardGap(red.noseDistance(), place), route.forwardGap(place, red.noseDistance())) < 5;
       let still = 0;
-      play(60, STILL_INPUT, 1 / 30, () => (still = red.runningSpeed === 0 ? still + 1 / 30 : 0) > 1);
+      play(60, STILL_INPUT, 1 / 30, () => (still = red.runningSpeed === 0 && there() ? still + 1 / 30 : 0) > 1);
       heldAt = red.noseDistance();
     }
     /** Why each platform end gave no walk where the train stands, for the message when none did. */
