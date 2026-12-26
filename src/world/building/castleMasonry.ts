@@ -300,7 +300,7 @@ export function buildCastleTurrets(options: TurretOptions): Group {
   masts.count = withMast ? spots.length : 0;
 
   const finials = new InstancedMesh(
-    new SphereGeometry(0.26, 14, 10),
+    new SphereGeometry(0.26, 10, 5),
     softMaterial(PALETTE.markerLemon, 0.55),
     Math.max(1, spots.length),
   );

@@ -6,10 +6,10 @@ import {
   InstancedMesh,
   Matrix4,
   Quaternion,
-  SphereGeometry,
   Vector3,
   type BufferGeometry,
 } from 'three';
+import { LUMP, sphere } from '../core/detail';
 import { refreshInstanceBounds } from '../core/tiledInstances';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
@@ -278,8 +278,8 @@ export class Flowers implements GameSystem {
     }
     this.largeCount = largeCount;
 
-    const stemGeometry = new CylinderGeometry(0.02, 0.028, 1, 4);
-    const headGeometry = new SphereGeometry(1, 7, 5);
+    const stemGeometry = new CylinderGeometry(0.02, 0.028, 1, 4, 1, true);
+    const headGeometry = sphere(1, LUMP);
 
     this.stems = new InstancedMesh(stemGeometry, toonMaterial(0xffffff), this.count);
     this.stems.name = 'living-flower-stems';
@@ -909,7 +909,7 @@ function petalRingGeometry(): BufferGeometry {
 
   const parts: BufferGeometry[] = [];
   for (let i = 0; i < PETAL_COUNT; i += 1) {
-    const petal = new SphereGeometry(1, 6, 4);
+    const petal = sphere(1, LUMP);
     petal.scale(PETAL_LENGTH, 0.22, 0.34);
     petal.translate(REACH, 0, 0);
     petal.rotateY((i / PETAL_COUNT) * TAU);
@@ -922,7 +922,7 @@ function petalRingGeometry(): BufferGeometry {
   // `mergeGeometries` only returns null for mismatched attributes, which five
   // identical spheres cannot have — the fallback is here so a future edit that
   // mixes in a different primitive fails visibly rather than crashing.
-  const geometry = merged ?? new SphereGeometry(1, 6, 4);
+  const geometry = merged ?? sphere(1, LUMP);
   const normalise = 1 / (REACH + PETAL_LENGTH);
   geometry.scale(normalise, normalise, normalise);
   geometry.computeVertexNormals();

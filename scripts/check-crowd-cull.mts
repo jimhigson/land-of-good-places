@@ -97,6 +97,7 @@ import {
   setLodMode,
   triangleCount,
 } from '../src/core/instancedLod.ts';
+import { levelShape } from '../src/core/detail.ts';
 import { CAMERA_ZOOM_MAX } from '../src/core/constants.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, REPTILE_SPACE_ORIGINS, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
@@ -784,12 +785,18 @@ for (const crowd of crowds) {
     if (measuredGeometry.has(source)) continue;
     measuredGeometry.add(source);
     const scale = toPrototype.copy(prototype.matrixWorld).invert().multiply(part.source.matrixWorld).getMaxScaleOnAxis();
-    const sp = source.getAttribute('position');
+    // A part made with a cheaper level of its own (the head) is worked out from that.
+    const from = levelShape(source, 1);
+    const sp = from.getAttribute('position');
     const lp = lowMesh.geometry.getAttribute('position');
     const li = lowMesh.geometry.index;
+    // Only the corners the source draws: a hair shell keeps the inner skin's
+    // points where it does not draw them.
+    const drawn = from.index ? new Set<number>(from.index.array) : null;
     const lowCorner = (k: number): number => (li ? li.getX(k) : k);
     let worst = 0;
     for (let i = 0; i < sp.count; i += 1) {
+      if (drawn && !drawn.has(i)) continue;
       tp.fromBufferAttribute(sp, i);
       let best = Infinity;
       for (let k = 0; k < low * 3 && best > 0; k += 3) {

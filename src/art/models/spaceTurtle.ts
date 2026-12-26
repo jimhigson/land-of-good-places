@@ -51,19 +51,19 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
   const skinDeepMat = toonMaterial(SKIN_DEEP);
 
   // --- torso: a round, cream-green tummy, mostly hidden under the shell -----
-  const torso = blob(0.19, skinMat, [1, 0.92, 1.05], 22);
+  const torso = blob(0.19, skinMat, [1, 0.92, 1.05]);
   torso.position.y = 0.22;
   body.add(torso);
   addOutline(torso, 0.012);
 
   // --- the shell: a dome sitting high and a little back, so it silhouettes
   // above the head from the front the way a real one does ------------------
-  const shell = blob(0.225, shellMat, [1.12, 0.72, 1.18], 26);
+  const shell = blob(0.225, shellMat, [1.12, 0.72, 1.18]);
   shell.position.set(0, 0.34, -0.02);
   body.add(shell);
   addOutline(shell, 0.013);
 
-  const shellRim = blob(0.235, shellDeepMat, [1.14, 0.36, 1.2], 22);
+  const shellRim = blob(0.235, shellDeepMat, [1.14, 0.36, 1.2]);
   shellRim.position.set(0, 0.2, -0.02);
   body.add(shellRim);
 
@@ -77,7 +77,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
     [-0.09, -0.09],
   ];
   for (const [px, pz] of plateOffsets) {
-    const plate = decal(new Mesh(new SphereGeometry(0.075, 14, 10), shellDeepMat));
+    const plate = decal(new Mesh(new SphereGeometry(0.075, 10, 5), shellDeepMat));
     plate.position.set(px, 0.4, pz - 0.02);
     plate.scale.set(1, 0.62, 1);
     body.add(plate);
@@ -98,13 +98,13 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
     [-1, 0.55],
     [1, 0.7],
   ] as const) {
-    const leaf = blob(0.075, toonMaterial(side < 0 ? PALETTE.leafMid : PALETTE.leafLight), [1.7, 0.32, 0.85], 14);
+    const leaf = blob(0.075, toonMaterial(side < 0 ? PALETTE.leafMid : PALETTE.leafLight), [1.7, 0.32, 0.85]);
     leaf.position.set(side * 0.06, 0.1 + (side < 0 ? 0.01 : -0.01), 0);
     leaf.rotation.z = side * tilt;
     sprout.add(leaf);
   }
 
-  const bud = blob(0.045, toonMaterial(BUD), [1, 1.1, 1], 14);
+  const bud = blob(0.045, toonMaterial(BUD), [1, 1.1, 1]);
   bud.position.y = 0.19;
   sprout.add(bud);
 
@@ -114,7 +114,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
   body.add(head);
 
   const skullR = 0.135;
-  const skull = blob(skullR, skinMat, [1.02, 0.95, 0.9], 24);
+  const skull = blob(skullR, skinMat, [1.02, 0.95, 0.9]);
   head.add(skull);
   addOutline(skull, 0.011);
 
@@ -153,8 +153,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
     const flipper = blob(
       front ? 0.1 : 0.085,
       skinDeepMat,
-      front ? [1.5, 0.36, 0.95] : [1.25, 0.34, 0.85],
-      14,
+      front ? [1.5, 0.36, 0.95] : [1.25, 0.34, 0.85]
     );
     flipper.position.set(x < 0 ? -0.06 : 0.06, -0.02, 0);
     pivot.add(flipper);
@@ -162,7 +161,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
 
   // A little tail nub, mostly for character — turtles need one even when it
   // never gets looked at.
-  const tail = decal(new Mesh(new SphereGeometry(0.05, 10, 8), skinDeepMat));
+  const tail = decal(new Mesh(new SphereGeometry(0.05, 10, 5), skinDeepMat));
   tail.position.set(0, 0.2, -0.24);
   tail.scale.set(1, 0.8, 1.1);
   body.add(tail);

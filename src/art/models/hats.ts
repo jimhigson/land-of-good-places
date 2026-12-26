@@ -16,6 +16,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
+import { ballLevels, BALL_LEAST, sphere } from '../../core/detail';
 import { PALETTE, Rng, TAU } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visiblePoints, visibleTop } from '../style/measure';
@@ -34,7 +35,7 @@ import {
   hoodPanelSeamsGeometry,
   hoodPeakGeometry,
   hoodPeakLiningGeometry,
-  hoodShellGeometry,
+  hoodShellLevels,
   mirrorEar,
   plushEarGeometry,
   RIPIKA_HOOD,
@@ -323,15 +324,22 @@ function finish(root: Group, fit: Group, kind: HatKind): AssetHandle {
 }
 
 function ring(radius: number, tube: number, colour: number): Mesh {
-  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 8, 20), toonMaterial(colour)));
+  const mesh = solid(new Mesh(new TorusGeometry(radius, tube, 8, 28), toonMaterial(colour)));
   mesh.rotation.x = Math.PI / 2;
+  return mesh;
+}
+
+/** The ball on top of a hat. It sits by her face in a selfie, so it is round there and cheaper from 40 pixels across. */
+function bobble(radius: number, colour: number, tall: number): Mesh {
+  const mesh = solid(new Mesh(ballLevels(radius, 20), toonMaterial(colour)));
+  mesh.scale.y = tall;
   return mesh;
 }
 
 function createPartyHat(): AssetHandle {
   const { root, fit } = hatGroups('hat.party');
 
-  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 18), toonMaterial(PALETTE.markerPink)));
+  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 28), toonMaterial(PALETTE.markerPink)));
   cone.position.y = SIT + 0.21;
   fit.add(cone);
   addOutline(cone, 0.011);
@@ -340,7 +348,7 @@ function createPartyHat(): AssetHandle {
   stripe.position.y = SIT + 0.13;
   fit.add(stripe);
 
-  const pom = blob(0.075, toonMaterial(ART.cream), [1, 0.9, 1], 14);
+  const pom = bobble(0.075, ART.cream, 0.9);
   pom.position.y = SIT + 0.44;
   fit.add(pom);
 
@@ -374,7 +382,7 @@ function createCrown(): AssetHandle {
   // Five points, made by squashing a five-sided cone — a crown is a pentagon
   // with the top pulled up, and one cone is cheaper than five spikes.
   const band = solid(
-    new Mesh(new CylinderGeometry(0.26, 0.27, 0.16, 20), toonMaterial(ART.helmetGold)),
+    new Mesh(new CylinderGeometry(0.26, 0.27, 0.16, 16), toonMaterial(ART.helmetGold)),
   );
   band.position.y = SIT + 0.08 - CROWN_LOWER;
   fit.add(band);
@@ -479,7 +487,7 @@ function createBobbleHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.28, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new SphereGeometry(0.28, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
       toonMaterial(PALETTE.markerSky),
     ),
   );
@@ -499,7 +507,7 @@ function createBobbleHat(): AssetHandle {
   brim.position.y = SIT + 0.01;
   fit.add(brim);
 
-  const pom = blob(0.1, toonMaterial(PALETTE.blossomWhite), [1, 0.92, 1], 16);
+  const pom = bobble(0.1, PALETTE.blossomWhite, 0.92);
   pom.position.y = SIT + 0.33;
   fit.add(pom);
 
@@ -522,7 +530,7 @@ function createSunHat(): AssetHandle {
   const { root, fit } = hatGroups('hat.sun');
 
   const brim = solid(
-    new Mesh(new CylinderGeometry(0.46, 0.46, 0.05, 24), toonMaterial(PALETTE.flowerYellow)),
+    new Mesh(new CylinderGeometry(0.46, 0.46, 0.05, 16), toonMaterial(PALETTE.flowerYellow)),
   );
   brim.position.y = SIT + 0.02 - SUN_LOWER;
   // Nothing is plumb: a sun hat worn at a slight angle reads as jaunty rather
@@ -533,7 +541,7 @@ function createSunHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.24, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new SphereGeometry(0.24, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
       toonMaterial(PALETTE.flowerYellow),
     ),
   );
@@ -588,7 +596,7 @@ function createCap(): AssetHandle {
   const { root, fit } = hatGroups('hat.cap');
   fit.rotation.y = CAP_JAUNT;
 
-  const shell = hoodPart(hoodShellGeometry(CHEERY_HOOD), PALETTE.markerMint);
+  const shell = hoodPart(hoodShellLevels(CHEERY_HOOD), PALETTE.markerMint);
   shell.name = 'hoodShell';
   fit.add(shell);
   addOutline(shell, 0.013);
@@ -621,7 +629,7 @@ function createCap(): AssetHandle {
   const band = hoodPart(hoodHemRollGeometry(CHEERY_HOOD, 0.03), PALETTE.markerMint);
   fit.add(band);
 
-  const button = blob(0.044, toonMaterial(PALETTE.leafMid), [1, 0.72, 1], 14);
+  const button = blob(0.044, toonMaterial(PALETTE.leafMid), [1, 0.72, 1]);
   button.position.y = CHEERY_HOOD.semiY + 0.013;
   fit.add(button);
 
@@ -639,7 +647,7 @@ function createFlowerCrown(): AssetHandle {
   // Six blooms round the band as one instanced mesh — the same geometry six
   // times over is exactly what instancing is for, even at this small a count.
   const blooms = new InstancedMesh(
-    new SphereGeometry(0.075, 12, 9),
+    sphere(0.075, BALL_LEAST),
     toonMaterial(PALETTE.blossomPink),
     6,
   );
@@ -658,7 +666,7 @@ function createFlowerCrown(): AssetHandle {
   blooms.instanceMatrix.needsUpdate = true;
   fit.add(blooms);
 
-  const heart = blob(0.045, toonMaterial(PALETTE.flowerYellow), [1, 0.7, 1], 10);
+  const heart = blob(0.045, toonMaterial(PALETTE.flowerYellow), [1, 0.7, 1]);
   heart.position.set(0, SIT + 0.09, 0.27);
   fit.add(heart);
 
@@ -724,7 +732,7 @@ function facedHoodShell(
   // White, because the map carries the colour — including the hood's own base
   // colour, which is the texture's background fill. The outline would otherwise
   // be tinted from white and come out grey, so it is given the real colour.
-  const mesh = solid(new Mesh(hoodShellGeometry(spec, window), toonMaterial(0xffffff, { map: texture })));
+  const mesh = solid(new Mesh(hoodShellLevels(spec, window), toonMaterial(0xffffff, { map: texture })));
   mesh.name = 'hoodShell';
   addOutline(mesh, 0.013, inkTint(colour));
   return mesh;
@@ -829,7 +837,7 @@ function createRipikaHat(): AssetHandle {
   const band = hoodPart(hoodHemRollGeometry(RIPIKA_HOOD, 0.04), ART.ripikaBelly);
   fit.add(band);
 
-  const button = blob(0.044, toonMaterial(ART.ripikaYellowDeep), [1, 0.72, 1], 14);
+  const button = blob(0.044, toonMaterial(ART.ripikaYellowDeep), [1, 0.72, 1]);
   button.position.y = RIPIKA_HOOD.semiY + 0.013;
   fit.add(button);
 

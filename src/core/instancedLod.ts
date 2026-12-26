@@ -68,8 +68,12 @@ export const LOD_LOW_BELOW_SHARE = 0.5;
  * the mohican child at zoom 1: 10 mm (63 %) left 0.38 % of her pixels more
  * than 8/255 off, in runs along the arms and the hair that a 4× crop shows;
  * 6 mm left 0.12 %, single pixels on band edges.
+ *
+ * **15 mm since 26 December 2026.** Jim asked for far fewer triangles and gave
+ * a head 224 at its closest. A crowd child is drawn about 150 pixels a metre
+ * on his phone, so 15 mm is 2 pixels at the most and about one as measured.
  */
-export const LOD_LOW_TOLERANCE_M = 0.006;
+export const LOD_LOW_TOLERANCE_M = 0.015;
 
 /** Below this many triangles a geometry is its own far level: nothing to save. */
 export const LOD_MIN_TRIANGLES = 48;
