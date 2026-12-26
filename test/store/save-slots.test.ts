@@ -99,11 +99,26 @@ describe('a save from before slots, on its first load', () => {
 
   it('keeps her park: slot 1 builds the seed she was already playing', async () => {
     preSlotsProfile();
-    const { parkSeedFor, parkSeedSource, parkChangedUnderSave } = await modules();
+    const { parkSeedFor, parkSeedSource, parkChangedUnderSave, CANONICAL_PARK_SEED } = await modules();
+    // The save's own park is retired (below), so this is the same profile in a park that is still shipped.
+    local.setItem('lgp:parkSeed', String(CANONICAL_PARK_SEED));
 
-    expect(parkSeedFor(local as unknown as Storage)).toBe(Number(REAL_PRE_SLOTS_SEED));
+    expect(parkSeedFor(local as unknown as Storage)).toBe(CANONICAL_PARK_SEED);
     expect(parkSeedSource()).toBe('remembered');
     expect(parkChangedUnderSave()).toBe(false);
+  });
+
+  // Park 6, the one this save was made in, was retired on 25 Dec 2026.
+  it('moves her to the default park when hers has been retired, and says it changed', async () => {
+    preSlotsProfile();
+    const { parkSeedFor, parkSeedSource, parkChangedUnderSave, CANONICAL_PARK_SEED, PARK_SEED_POOL } = await modules();
+
+    expect(PARK_SEED_POOL).not.toContain(Number(REAL_PRE_SLOTS_SEED));
+    expect(parkSeedFor(local as unknown as Storage)).toBe(CANONICAL_PARK_SEED);
+    expect(parkSeedSource()).toBe('remembered');
+    expect(parkChangedUnderSave()).toBe(true);
+    expect(local.getItem('lgp:parkSeed')).toBe(String(CANONICAL_PARK_SEED));
+    expect(local.getItem('lgp:save')).toBe(REAL_PRE_SLOTS_SAVE);
   });
 
   it('hydrates into the same character, pets and Cute-o-dex', async () => {
