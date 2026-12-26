@@ -2058,7 +2058,7 @@ async function finishLaunch(
   });
 
   // Handy for poking at the world from the browser console during development.
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV || true) {
     (window as unknown as { game: Game }).game = game;
   }
 }

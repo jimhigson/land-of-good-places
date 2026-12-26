@@ -1,3 +1,4 @@
+import { InkPass } from './throwaway/inkPass';
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { OverlayPause } from './core/overlayPause';
 import { doorwayTapTarget } from './entities/doorwayTap';
@@ -338,6 +339,7 @@ export class Game {
    * lazy chunk ({@link ITEM_CULL}), so it is `null` for the boot's first
    * frames, which are drawn whole, as `?itemCull=0` draws.
    */
+  readonly inkPass = new InkPass();
   itemCull: ItemCull | null = null;
   readonly camera: IsoCamera;
   readonly input: InputSystem;
@@ -4416,7 +4418,9 @@ export class Game {
       if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
+        this.inkPass.before(this.engine.scene);
         renderer.render(this.engine.scene, camera);
+        this.inkPass.after(renderer, this.engine.scene, camera);
       } finally {
         itemCull?.restore();
       }
