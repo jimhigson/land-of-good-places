@@ -219,7 +219,7 @@ export class LampPosts implements GameSystem {
     // its own height on the sphere: `placeOnSphere` measures from the foot,
     // along the one local up, so the post leans as one piece either way.
     //
-    // 292 triangles beside her, where the shaft is as wide as a finger on the
+    // 316 triangles beside her, where the shaft is as wide as a finger on the
     // screen; the curls thinned and then dropped as it shrinks (`core/detail.ts`).
     const near = lampParts({ round: 10, curl: [5, 10] });
     const far = lampParts({ round: 6, curl: [3, 6] });
