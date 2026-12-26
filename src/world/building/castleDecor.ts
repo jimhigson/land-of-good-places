@@ -12,6 +12,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { LUMP } from '../../core/detail';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PLAYER_RADIUS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
@@ -917,7 +918,7 @@ function dressRoofGarden(deck: number, floor: Group): CastleDecorSolid[] {
    */
   const ROW_OFFSET = 0.13;
   const shrubs = new InstancedMesh(
-    new SphereGeometry(0.34, 8, 6),
+    new SphereGeometry(0.34, 8, 5),
     softMaterial(PALETTE.leafMid, 0.72),
     spots.length * perTrough,
   );
@@ -926,7 +927,7 @@ function dressRoofGarden(deck: number, floor: Group): CastleDecorSolid[] {
   shrubs.receiveShadow = true;
 
   const heads = new InstancedMesh(
-    new SphereGeometry(0.13, 6, 4),
+    new SphereGeometry(0.13, LUMP.sides, LUMP.rings),
     // One flower colour per roof rather than per head: a second colour is a
     // second material is a second draw call. Yellow rather than the seeded pick
     // the first version made, because two of the three colours it could land on

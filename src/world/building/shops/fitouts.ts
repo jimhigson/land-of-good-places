@@ -173,7 +173,7 @@ function balloonShop(): Fitout {
   });
 
   // The weight that stops three balloons walking off with the counter.
-  const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 14), PALETTE.markerSky);
+  const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
   weight.position.set(0, COUNTER_TOP_Y + 0.07, COUNTER_FRONT_Z);
   detail.add(weight);
 
@@ -192,21 +192,21 @@ function candyFlossShop(): Fitout {
   const detail = new Group();
 
   // The machine: a drum with a spinning head in the middle of a wide bowl.
-  const bowl = fitting(new CylinderGeometry(0.42, 0.34, 0.22, 20), PALETTE.buildingWall);
+  const bowl = fitting(new CylinderGeometry(0.42, 0.34, 0.22, 16), PALETTE.buildingWall);
   bowl.position.set(-0.9, COUNTER_TOP_Y + 0.11, 0.95);
   detail.add(bowl);
 
-  const rim = fitting(new TorusGeometry(0.42, 0.045, 8, 22), PALETTE.blossomPink);
+  const rim = fitting(new TorusGeometry(0.42, 0.045, 6, 16), PALETTE.blossomPink);
   rim.rotation.x = Math.PI / 2;
   rim.position.set(-0.9, COUNTER_TOP_Y + 0.22, 0.95);
   detail.add(rim);
 
-  const spinner = fitting(new CylinderGeometry(0.13, 0.13, 0.2, 12), PALETTE.markerPink);
+  const spinner = fitting(new CylinderGeometry(0.13, 0.13, 0.2, 10), PALETTE.markerPink);
   spinner.position.set(-0.9, COUNTER_TOP_Y + 0.24, 0.95);
   detail.add(spinner);
 
   const fluff = new Mesh(
-    new SphereGeometry(0.2, 16, 12),
+    new SphereGeometry(0.2, 10, 5),
     toonMaterial(PALETTE.blossomPink, { transparent: true, opacity: 0.75, depthWrite: false }),
   );
   fluff.castShadow = false;
@@ -263,19 +263,19 @@ function iceCreamShop(): Fitout {
   const tubX = (index: number): number => -1.32 + index * 0.66;
 
   detail.add(
-    colouredInstances(new CylinderGeometry(0.27, 0.24, 0.2, 16), tubColours, (index, position) => {
+    colouredInstances(new CylinderGeometry(0.27, 0.24, 0.2, 10), tubColours, (index, position) => {
       position.set(tubX(index), COUNTER_TOP_Y + 0.02, 0.98);
     }),
   );
   detail.add(
-    colouredInstances(new SphereGeometry(0.22, 16, 12), scoopColours, (index, position, scale) => {
+    colouredInstances(new SphereGeometry(0.22, 10, 5), scoopColours, (index, position, scale) => {
       position.set(tubX(index), COUNTER_TOP_Y + 0.14, 0.98);
       scale.set(1, 0.66, 1);
     }),
   );
 
   // The famous triple-decker rainbow cone, on a little plinth at the end.
-  const plinth = fitting(new CylinderGeometry(0.16, 0.2, 0.16, 14), PALETTE.markerMint);
+  const plinth = fitting(new CylinderGeometry(0.16, 0.2, 0.16, 10), PALETTE.markerMint);
   plinth.position.set(1.4, COUNTER_TOP_Y + 0.08, 1.0);
   detail.add(plinth);
 
@@ -339,7 +339,7 @@ function hatShop(): Fitout {
   detail.add(posts);
 
   const bases = colouredInstances(
-    new CylinderGeometry(0.13, 0.15, 0.05, 12),
+    new CylinderGeometry(0.13, 0.15, 0.05, 10),
     positions.map(() => PALETTE.markerLilac),
     (index, position) => {
       const slot = positions[index];
@@ -470,11 +470,11 @@ function surpriseEggShop(): Fitout {
   const detail = new Group();
 
   // The nest: a shallow basket of woven-looking rings.
-  const basket = fitting(new CylinderGeometry(0.62, 0.46, 0.26, 20), PALETTE.wood);
+  const basket = fitting(new CylinderGeometry(0.62, 0.46, 0.26, 16), PALETTE.wood);
   basket.position.set(0.6, COUNTER_TOP_Y + 0.13, 0.98);
   detail.add(basket);
 
-  const basketRim = fitting(new TorusGeometry(0.62, 0.06, 8, 22), PALETTE.woodLight);
+  const basketRim = fitting(new TorusGeometry(0.62, 0.06, 6, 16), PALETTE.woodLight);
   basketRim.rotation.x = Math.PI / 2;
   basketRim.position.set(0.6, COUNTER_TOP_Y + 0.26, 0.98);
   detail.add(basketRim);
@@ -496,7 +496,7 @@ function surpriseEggShop(): Fitout {
     position.set(0.6 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
   };
 
-  const eggs = colouredInstances(new SphereGeometry(0.115, 16, 12), shells, (index, position, scale, rotation) => {
+  const eggs = colouredInstances(new SphereGeometry(0.115, 10, 5), shells, (index, position, scale, rotation) => {
     eggAt(index, position);
     scale.set(1, 1.3, 1);
     rotation.setFromAxisAngle(new Vector3(0, 0, 1), (index % 3) * 0.16 - 0.16);
@@ -504,7 +504,7 @@ function surpriseEggShop(): Fitout {
   detail.add(eggs);
 
   const spotColours = shells.map(() => PALETTE.markerPink);
-  const spots = colouredInstances(new SphereGeometry(0.032, 8, 6), spotColours, (index, position, scale) => {
+  const spots = colouredInstances(new SphereGeometry(0.032, 8, 5), spotColours, (index, position, scale) => {
     eggAt(index, position);
     position.z += 0.1;
     position.y += 0.04;

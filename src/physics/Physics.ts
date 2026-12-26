@@ -152,6 +152,8 @@ export interface HeldUp {
 export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
+/** And with somebody jointed in the world (`Physics.seePlaced`), when the last frame was a paused one and so has no length to give, seconds. */
+const FIRST_JOINED_DT = 1 / 60;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
 /**
  * **One of the crowd sliding down the slide** (`world/slide/roofRiders.ts`): a
@@ -220,6 +222,18 @@ const _scale = /* @__PURE__ */ new Vector3();
  * cannot jump a bend.
  */
 export const MAX_STEP = 1 / 20;
+
+/**
+ * **The longest step while somebody is sliding down the chute**, seconds: a
+ * longer frame is stepped in slices ({@link Physics.stepFinelyFor}). The
+ * trough holds a slider step by step, so a long one let her gather speed the
+ * trough would have rubbed off: at 20 fps she did 11.8 m/s where she does 7.8
+ * at 60, took off at the bump 53 m down and cleared the wall of the bend after
+ * it (#1142: the first ride after a load, whose frames are the longest).
+ * Sliced, she tops out at 7.7-9.7 m/s at every rate from 15 to 60 fps. A
+ * little longer than a 60 fps frame, so that one arriving late is not two.
+ */
+const FINE_STEP = 1 / 50;
 
 /** The slices a frame of `dt` seconds needs for none to be longer than {@link MAX_STEP}. */
 export function substepsFor(dt: number): number {
@@ -458,6 +472,16 @@ export class Physics {
    * 1.25-1.28 m frames. A step a microsecond long rebuilds the tree; the free
    * bodies (the slide's) are put back exactly as they were, so it moves
    * nothing. About 10 µs on seed 5's 3929 colliders.
+   *
+   * **With anybody on the slide it is a step as long as her last one, not a
+   * microsecond.** A body put back is not a body left alone: the pushes at her
+   * joints and against the chute that the solver starts the next step from are
+   * the ones this step ended with, and a microsecond's are nothing like a
+   * frame's. Her hips and neck then flung her: at 36 to 103 m/s, out of the
+   * chute in the last bend, in 18 rides of 20 in the running game (#1142),
+   * with only the chute touching her (a child of the crowd on the
+   * rollercoaster then asked for one of these nearly every frame).
+   * `check:slide-launch` rides her down with one asked for every few frames.
    */
   private seePlaced(): void {
     this.placedSinceStep = false;
@@ -468,7 +492,8 @@ export class Physics {
     });
     const params = this.world.integrationParameters;
     const dt = params.dt;
-    params.dt = SEE_PLACED_DT;
+    const joined = this.world.impulseJoints.len() > 0;
+    params.dt = joined ? (dt > 0 ? dt : FIRST_JOINED_DT) : SEE_PLACED_DT;
     this.stepWorld();
     params.dt = dt;
     for (const { body, t, r, v, w } of free) {
@@ -715,6 +740,20 @@ export class Physics {
    * that is how far a free body travels (a slider; nothing else is moved by
    * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
+  /** Who is in the chute: see {@link stepFinelyFor}. */
+  private readonly finely = new Set<object>();
+
+  /**
+   * `who` is sliding down the chute, or no longer is: while anybody is, no
+   * step is longer than {@link FINE_STEP}. Not for as long as she is a free
+   * body: out in the ball pit every ball is awake, and stepping them twice a
+   * frame is dear on a slow phone and buys her landing nothing.
+   */
+  stepFinelyFor(who: object, sliding: boolean): void {
+    if (sliding) this.finely.add(who);
+    else this.finely.delete(who);
+  }
+
   /**
    * **Who is in whose way, this frame**: a walker (her, a child of the
    * crowd, a companion) whose walk a person in front of it took mostly away
@@ -744,7 +783,7 @@ export class Physics {
   step(dt = 1 / 60, substeps = 1): void {
     this.inTheWay.clear();
     this.flush();
-    const slices = Math.max(1, Math.floor(substeps));
+    const slices = Math.max(1, Math.floor(substeps), this.finely.size > 0 ? Math.ceil(dt / FINE_STEP - 1e-9) : 1);
     this.world.integrationParameters.dt = Math.min(Math.max(dt / slices, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);

@@ -708,13 +708,20 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const material = object.material;
       if (plan.kind === 'none' || !material || !material.visible) return { draws: 0, tris: 0, trisPerInstanceSet: 0 };
       const p = passes(material);
+      if (plan.kind === 'whole') {
+        const tris = (plan.corners / 3) * (object.isInstancedMesh ? object.count : 1) * p;
+        return { draws: object.isInstancedMesh && object.count === 0 ? 0 : p, tris, trisPerInstanceSet: tris };
+      }
       let total = 0;
       for (let i = 0; i < plan.n; i += 1) total += plan.count[i];
       if (plan.kind === 'instances') {
         const geometry = object.geometry;
         const corners = geometry.index ? geometry.index.count : geometry.attributes.position.count;
         const draws = plan.n === 1 && plan.start[0] === 0 ? 1 : plan.n;
-        return { draws: draws * p, tris: (corners / 3) * total * p, trisPerInstanceSet: (corners / 3) * total * p };
+        // Each run at its own level of detail, where the shape has levels.
+        let tris = 0;
+        for (let i = 0; i < plan.n; i += 1) tris += ((plan.corners ? plan.corners[i] : corners) / 3) * plan.count[i] * p;
+        return { draws: draws * p, tris, trisPerInstanceSet: tris };
       }
       const draws = plan.n === 1 ? 1 : 1 + (cull.multiDraw ? 1 : plan.n - 1);
       return { draws: draws * p, tris: (total / 3) * p, trisPerInstanceSet: (total / 3) * p };
@@ -761,8 +768,9 @@ function auditInPage(oversizedRadius: number): Audit[] {
           if (drawn) {
             // Three would draw it; the culler may draw only ranges of it, or nothing.
             const plan = cull ? cull.plannedDraw(object) : null;
-            if (plan && plan.kind !== 'whole') plans.set(object, plan);
-            const items = plan && plan.kind !== 'whole' ? plannedItems(object, plan) : drawItems(object);
+            const ranged = plan && (plan.kind !== 'whole' || plan.corners !== undefined);
+            if (ranged) plans.set(object, plan);
+            const items = ranged ? plannedItems(object, plan) : drawItems(object);
             if (items.draws > 0) {
               drawnMeshes.push(object);
               drawnDraws += items.draws;
@@ -790,7 +798,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
       // What the pass submits of it: the culler's ranges, or the whole of it.
       const items = plan ? plannedItems(object, plan) : drawItems(object);
       const boundRadius = object.frustumCulled ? cullSphere(object).radius : Infinity;
-      const perItem = plan !== undefined;
+      const perItem = plan !== undefined && plan.kind !== 'whole';
       if (perItem) {
         // Drawn in ranges by square: three's whole-mesh bound decides
         // nothing past its first test, and no one bound is too big.

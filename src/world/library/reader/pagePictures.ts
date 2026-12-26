@@ -14,6 +14,7 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
+import type { RoundShape } from '../../../core/detail';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { blob, type AssetHandle, type CreatureHandle } from '../../../art/style/asset';
@@ -80,7 +81,7 @@ import { poseRailRaceRider, riderLegsShow, SEATED, setRiderLegsVisible } from '.
 import { DUCK_CLEARANCE_AT_PARK_SCALE } from '../../railRace/hazards';
 import { BOOKS, PICTURE_MODELS, type PagePicture, type PictureActor } from '../books';
 import { PICTURE_HEIGHT, PICTURE_WIDTH } from './pageGeometry';
-import { renderInked } from '../../../core/inkPass';
+import { InkPass } from '../../../core/inkPass';
 
 /**
  * **A page's picture: the park's own models, rendered to a texture** (#717).
@@ -274,6 +275,9 @@ function strapJetpack(handle: AssetHandle, firing: boolean): void {
 }
 
 /** A pet's jet pack against the reader's — Trilla's in *Catch That Chicken!*. */
+/** A hill the picture stands on: its brow runs right across the page, so it needs more sides than a ball. */
+const HILL: RoundShape = { sides: 32, rings: 8 };
+
 const PET_JETPACK_SCALE = 0.6;
 
 /** The seed of the tortoise in a picture, so Grandpa Tock is the same tortoise on every page. */
@@ -709,7 +713,7 @@ export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, pins
     });
   }
   // The hill under every grounded picture: a plain toon dome.
-  steps.push(() => built.push(blob(6, toonMaterial(PALETTE.grass), [1, 0.15, 1], 64)));
+  steps.push(() => built.push(blob(6, toonMaterial(PALETTE.grass), [1, 0.15, 1], HILL)));
   for (let index = 0; index <= actors.size; index += 1) {
     for (const rig of rigs) {
       steps.push(() => {
@@ -726,13 +730,30 @@ export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, pins
   return steps;
 }
 
-/** `renderer.compile`, with a render target bound the way `renderPicture` binds one. */
+/**
+ * The one ink pass every picture is drawn with. Each picture has a target of
+ * its own, so a pass that went with the target made the lines' shaders again
+ * for every picture.
+ */
+const pictureInk = new WeakMap<WebGLRenderer, InkPass>();
+function inkOf(renderer: WebGLRenderer): InkPass {
+  let ink = pictureInk.get(renderer);
+  if (!ink) pictureInk.set(renderer, (ink = new InkPass()));
+  return ink;
+}
+
+/** `renderer.compile`, and the lines' shaders with it, with a render target bound the way `renderPicture` binds one. */
 function compileIntoTarget(renderer: WebGLRenderer, subject: Object3D, camera: PerspectiveCamera, rig: Scene): void {
   const target = new WebGLRenderTarget(1, 1);
   const previous = renderer.getRenderTarget();
   try {
     renderer.setRenderTarget(target);
     renderer.compile(subject, camera, rig);
+    const parts: Object3D[] = [];
+    subject.traverse((part) => parts.push(part));
+    const ink = inkOf(renderer);
+    ink.warm(renderer, parts, rig, camera);
+    ink.rest();
   } finally {
     renderer.setRenderTarget(previous);
     target.dispose();
@@ -825,7 +846,7 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
   if (picture.ground) {
     const radius = Math.max(6, framed.distance * 1.1);
     const rise = 0.9;
-    const hill = blob(radius, toonMaterial(PALETTE[picture.ground]), [1, rise / radius, 1], 64);
+    const hill = blob(radius, toonMaterial(PALETTE[picture.ground]), [1, rise / radius, 1], HILL);
     hill.position.set(framed.target.x, -rise, 0);
     scene.add(hill);
     camera.far = Math.max(camera.far, framed.distance + radius * 2);
@@ -836,17 +857,20 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
   const previousTarget = renderer.getRenderTarget();
   const previousClear = renderer.getClearColor(new Color());
   const previousAlpha = renderer.getClearAlpha();
+  const ink = inkOf(renderer);
   const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
   try {
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
-    renderInked(renderer, scene, camera);
+    ink.render(renderer, scene, camera);
     renderer.readRenderTargetPixels(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
   } finally {
     renderer.setRenderTarget(previousTarget);
     renderer.setClearColor(previousClear, previousAlpha);
     target.dispose();
+    // Out of the scene before the scene is let go, or its shaders would go too.
+    ink.rest();
     // Everything in the scene — the cast *and* the hill, which is scenery and
     // so never in `cast` — goes with it. `disposeTree` skips what a cache owns
     // (the toon ramp, the hazard tape), so only this picture's own is freed.

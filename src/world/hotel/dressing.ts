@@ -255,7 +255,7 @@ export function roundRug(radius: number, colour: number, accent: number, tier = 
 
   const inner = decal(
     new Mesh(
-      new CylinderGeometry(radius - 0.45, radius - 0.45, 2 * DECAL_STEP, 24),
+      new CylinderGeometry(radius - 0.45, radius - 0.45, 2 * DECAL_STEP, 16),
       toonMaterial(accent),
     ),
   );
@@ -361,7 +361,7 @@ export function sofa(width: number, colour: number, cushion: number): Group {
   // bench and this is meant to look sat-in.
   for (const side of [-1, 1]) {
     const pillow = solid(
-      new Mesh(new SphereGeometry(SOFA_PILLOW_RADIUS, 14, 10), toonMaterial(PALETTE.blossomWhite)),
+      new Mesh(new SphereGeometry(SOFA_PILLOW_RADIUS, 14, 8), toonMaterial(PALETTE.blossomWhite)),
     );
     pillow.scale.set(SOFA_PILLOW_SQUASH.x, SOFA_PILLOW_SQUASH.y, SOFA_PILLOW_SQUASH.z);
     pillow.position.set(side * (width / 2 - SOFA_PILLOW_IN), SOFA_PILLOW_Y, SOFA_PILLOW_Z);
@@ -867,7 +867,7 @@ export function cloud(seed: number, scale = 1): Group {
     [0, 0.12, 0.68],
     [0.74, -0.04, 0.52],
   ] as const) {
-    const puff = decal(new Mesh(new SphereGeometry(r * scale, 14, 10), material));
+    const puff = decal(new Mesh(new SphereGeometry(r * scale, 14, 8), material));
     puff.scale.set(1, 0.7, 0.86);
     puff.position.set(dx * scale, dy * scale + rng.range(-0.05, 0.05), rng.range(-0.1, 0.1));
     group.add(puff);
@@ -1480,7 +1480,7 @@ export function lilyPond(radius: number, seed: number, tier = 0): Group {
       const z = Math.sin(angle) * out;
       if (placed.some((other) => Math.hypot(x - other.x, z - other.z) < 0.65)) continue;
       const pad = decal(
-        new Mesh(new CylinderGeometry(0.3, 0.3, 2 * DECAL_STEP, 12), toonMaterial(PALETTE.leafMid)),
+        new Mesh(new CylinderGeometry(0.3, 0.3, 2 * DECAL_STEP, 10), toonMaterial(PALETTE.leafMid)),
       );
       pad.position.set(x, rimTop + DECAL_STEP, z);
       group.add(pad);
@@ -1537,7 +1537,7 @@ export function porthole(radius: number, colour: number = PALETTE.liftFrame): Gr
   const group = new Group();
   group.name = 'hotel.porthole';
 
-  const ring = solid(new Mesh(new CylinderGeometry(radius, radius, 0.14, 20, 1, true), toonMaterial(colour)));
+  const ring = solid(new Mesh(new CylinderGeometry(radius, radius, 0.14, 16, 1, true), toonMaterial(colour)));
   ring.rotation.x = Math.PI / 2;
   addOutline(ring, 0.018);
   group.add(ring);
@@ -1546,7 +1546,7 @@ export function porthole(radius: number, colour: number = PALETTE.liftFrame): Gr
   for (let i = 0; i < 4; i += 1) {
     const angle = (i / 4) * TAU + Math.PI / 4;
     const rivet = decal(
-      new Mesh(new SphereGeometry(0.055, 8, 6), toonMaterial(PALETTE.stonePinkDark)),
+      new Mesh(new SphereGeometry(0.055, 8, 5), toonMaterial(PALETTE.stonePinkDark)),
     );
     rivet.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.05);
     group.add(rivet);
@@ -1781,9 +1781,9 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
 
   // A shelf of hats over the rail, and two pairs of shoes under the clothes.
   part('shelf', new BoxGeometry(inside * 2, 0.04, w.rail - 0.05), body, 0, shelfY, back + w.panel + (w.rail - 0.05) / 2);
-  part('hat-top-brim', new CylinderGeometry(0.18, 0.18, 0.03, 14), toonMaterial(PALETTE.markerSky), -0.5, shelfY + 0.035, railZ);
+  part('hat-top-brim', new CylinderGeometry(0.18, 0.18, 0.03, 10), toonMaterial(PALETTE.markerSky), -0.5, shelfY + 0.035, railZ);
   // Both under the walls' tops: nothing of it stands over its own walls.
-  part('hat-top', new CylinderGeometry(0.11, 0.11, 0.14, 12), toonMaterial(PALETTE.markerSky), -0.5, shelfY + 0.12, railZ, 0.012);
+  part('hat-top', new CylinderGeometry(0.11, 0.11, 0.14, 10), toonMaterial(PALETTE.markerSky), -0.5, shelfY + 0.12, railZ, 0.012);
   part('hat-party', new ConeGeometry(0.13, 0.17, 10), toonMaterial(PALETTE.markerMint), 0.5, shelfY + 0.105, railZ, 0.012);
   for (const [x, colour] of [[-0.45, PALETTE.markerPink], [0.35, PALETTE.markerLemon]] as const) {
     for (const offset of [-0.08, 0.08]) {

@@ -114,7 +114,7 @@ export function createCar(options: CarOptions): CarModel {
   // --- bumper ---------------------------------------------------------------
   // A fat torus squashed flat. It is the widest thing on the car, which is what
   // makes a bump look like rubber meeting rubber rather than paint meeting paint.
-  const bumper = solid(new Mesh(new TorusGeometry(0.96, 0.26, 10, 28), bumperMaterial));
+  const bumper = solid(new Mesh(new TorusGeometry(0.96, 0.26, 8, 24), bumperMaterial));
   bumper.rotation.x = Math.PI / 2;
   bumper.scale.set(1, 1.06, 1);
   bumper.position.y = 0.3;
@@ -124,7 +124,7 @@ export function createCar(options: CarOptions): CarModel {
   // --- tub ------------------------------------------------------------------
   // Tall enough to read from above: the first pass had a tub so shallow that a
   // car was a cream ring with a head in the middle of it.
-  const tub = solid(new Mesh(new RoundedBoxGeometry(1.44, 0.92, 1.7, 5, 0.32), bodyMaterial));
+  const tub = solid(new Mesh(new RoundedBoxGeometry(1.44, 0.92, 1.7, 2, 0.32), bodyMaterial));
   tub.position.y = 0.66;
   chassis.add(tub);
   addOutline(tub, 0.024);
@@ -132,18 +132,18 @@ export function createCar(options: CarOptions): CarModel {
   // A pale stripe down the flank so a car reads as *painted metal* and so the
   // five cars are still telling themselves apart when they are all in a heap.
   for (const side of [-1, 1] as const) {
-    const stripe = decal(new Mesh(new RoundedBoxGeometry(0.1, 0.2, 1.3, 3, 0.08), trimMaterial));
+    const stripe = decal(new Mesh(new RoundedBoxGeometry(0.1, 0.2, 1.3, 1, 0.08), trimMaterial));
     stripe.position.set(side * 0.72, 0.68, 0.02);
     chassis.add(stripe);
   }
 
   // The back of the seat, so the driver has something to be thrown against.
-  const seat = solid(new Mesh(new RoundedBoxGeometry(1.1, 0.72, 0.28, 4, 0.12), deepMaterial));
+  const seat = solid(new Mesh(new RoundedBoxGeometry(1.1, 0.72, 0.28, 2, 0.12), deepMaterial));
   seat.position.set(0, 1.16, -0.6);
   chassis.add(seat);
 
   // Nose and tail bulges: the tub alone is a bar of soap.
-  const nose = solid(new Mesh(new SphereGeometry(0.42, 16, 12), deepMaterial));
+  const nose = solid(new Mesh(new SphereGeometry(0.42, 12, 6), deepMaterial));
   nose.scale.set(1.5, 0.7, 0.9);
   nose.position.set(0, 0.7, 0.82);
   chassis.add(nose);
@@ -168,7 +168,7 @@ export function createCar(options: CarOptions): CarModel {
   column.rotation.x = 0.5;
   chassis.add(column);
 
-  const steeringWheel = solid(new Mesh(new TorusGeometry(0.24, 0.055, 8, 18), metalMaterial));
+  const steeringWheel = solid(new Mesh(new TorusGeometry(0.24, 0.055, 6, 12), metalMaterial));
   steeringWheel.position.set(0, 1.33, 0.6);
   steeringWheel.rotation.x = 1.05;
   chassis.add(steeringWheel);
@@ -189,7 +189,7 @@ export function createCar(options: CarOptions): CarModel {
 
   const spark = decal(
     new Mesh(
-      new SphereGeometry(0.14, 10, 8),
+      new SphereGeometry(0.14, 10, 5),
       toonMaterial(PALETTE.fairyWarm, { emissive: PALETTE.fairyWarm, emissiveIntensity: 1 }),
     ),
   );

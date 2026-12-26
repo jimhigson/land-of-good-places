@@ -303,7 +303,7 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
   // A ring of bunting-ish hoops at the plot centre so it reads as "reserved"
   // from right across the park.
   const hoop = new Mesh(
-    new TorusGeometry(1.6, 0.09, 8, 30),
+    new TorusGeometry(1.6, 0.09, 6, 24),
     toonMaterial(anchor.accent, { emissive: anchor.accent, emissiveIntensity: 0.15 }),
   );
   hoop.rotation.x = Math.PI / 2;
