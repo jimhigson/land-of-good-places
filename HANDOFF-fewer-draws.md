@@ -6,7 +6,7 @@ Jim, 26 Dec 2026: join things together so that far fewer are drawn.
 - **#1176** `perf/fewer-draws`, on top of it, replaces #1143, #1158 and #1166. Once #1162 is in: merge main once, push without `[skip ci]`, give the coordinator the sha.
 
 What is in #1176:
-- specks (`ItemCull.isSpeck`), packed instances (`instancePack.ts`: copies from `instanceMatrix.array` and compares the raw version, so pushed bushes follow), coarser far shapes. `e74be5894` (small balls) can be taken out alone.
+- specks (`ItemCull.isSpeck`), packed instances (`instancePack.ts`: copies from `instanceMatrix.array` and compares the raw version, so pushed bushes follow), coarser far shapes. small balls (`e74be5894`, made whole again after it) are the one change to how anything is drawn from far off that was asked of Jim.
 - joined in `parkStatics.ts`: railway, slide legs, finish rainbow, Sky Cruiser cars, train wheels. `keepLevels` carries the parts' cheaper shapes into a joined thing; only for one that is drawn whole.
 
 Left alone, and why:
