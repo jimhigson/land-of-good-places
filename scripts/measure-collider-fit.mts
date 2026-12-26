@@ -162,6 +162,7 @@ const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: numb
  */
 const LIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number }>> = {
   'lift-pylon': { kind: 'sky cruiser pylon', seed: 5, by: 0.2 },
+  'lift-ramp': { kind: 'fastCoaster stairs ramp', seed: 5, by: 0.2 },
 };
 const LIFT_ONE = LIFT_ONES[MUTATE] ?? null;
 let liftedOne = false;
@@ -579,6 +580,31 @@ const fitTop = (
 };
 
 /**
+ * **A flight's ramp is over its treads' noses, not on its treads**
+ * (`physics/stairRamp.ts`, Jim, 17 Dec 2026): over any one tread it stands
+ * from nothing, at the nose, to a whole riser. Held at the one tread under its
+ * middle, it read whatever that phase came to: 0.111 m on the fast coaster the
+ * day the park moved, with the ramp exactly where it is meant to be. What it
+ * promises is that the noses touch it, so its fit is the **highest any drawn
+ * tread comes to it**: near nothing as built, under it by as much as the ramp
+ * is raised, over it by as much as it is sunk. `MUTATE=lift-ramp` is the control.
+ */
+const STAIRS_RAMP = / stairs ramp$/;
+const fitNoses = (fit: TopFit, points: readonly [number, number][], given: (x: number, z: number) => number): TopFit => {
+  let highest = Number.NEGATIVE_INFINITY;
+  let at = fit.worstAt;
+  let n = 0;
+  for (const [x, z] of points) {
+    const y = given(x, z);
+    const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, ANCHOR) : null;
+    if (!hit) continue;
+    n += 1;
+    if (hit.y - y > highest) { highest = hit.y - y; at = [x, z]; }
+  }
+  return n > 0 ? { ...fit, n, worst: highest, worstAt: at } : fit;
+};
+
+/**
  * Least squares `ny = a + bx·hx + bz·hz` (a small ridge on b keeps a
  * one-sided wall solvable). Null with too few faces, with plan normals that
  * all point one way (then `a` and `b` cannot be told apart), or with
@@ -685,9 +711,14 @@ for (const shape of shapes) {
     side: null,
   };
 
+  const overNoses = record.top?.anchored === true && STAIRS_RAMP.test(kind);
+  if (overNoses) record.top = fitNoses(record.top!, insidePoints, given);
+
   // `MUTATE=lift-pylon`: this solid's top read higher, if it is the first of its kind whose top pairs.
   if (LIFT_ONE && !liftedOne && record.top && kind === LIFT_ONE.kind && Number(process.env['LGP_SEED']) === LIFT_ONE.seed) {
-    const lifted = fitTop(insidePoints, [cx, cz], (x, z) => given(x, z) + LIFT_ONE.by, (x, z) => shape.topNormalAt(x, z), shape.own);
+    const raised = (x: number, z: number): number => given(x, z) + LIFT_ONE.by;
+    const asRaised = fitTop(insidePoints, [cx, cz], raised, (x, z) => shape.topNormalAt(x, z), shape.own);
+    const lifted = overNoses ? fitNoses(asRaised, insidePoints, raised) : asRaised;
     if (lifted.anchored) {
       liftedOne = true;
       record.top = lifted;
