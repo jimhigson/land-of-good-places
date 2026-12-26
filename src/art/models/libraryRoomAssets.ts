@@ -480,14 +480,14 @@ export interface BakedBookcase extends BakedModel {
   readonly parts: readonly BufferGeometry[];
 }
 
-/** Every bookcase kind, baked once: a tall one with a lamp over each face that has books on it, in the same draw. */
+/** Every bookcase kind, baked once: with a lamp over each face that has books on it, in the same draw. */
 const bakedCases = new Map<BookcaseKind, BakedBookcase>();
 export function libraryBookcaseBaked(kind: BookcaseKind): BakedBookcase {
   let baked = bakedCases.get(kind);
   if (!baked) {
     const bare = bakeModel(buildBookcase(kind));
     const { height, depth } = libraryBookcaseSize(kind);
-    const lamps = kind === 'low' ? [] : [0, ...(kind === 'stack' ? [Math.PI] : [])].map((turn) => shelfLampGeometry().clone().translate(0, height, depth / 2).rotateY(turn));
+    const lamps = [0, ...(kind === 'stack' ? [Math.PI] : [])].map((turn) => shelfLampGeometry().clone().translate(0, height, depth / 2).rotateY(turn));
     const parts = [bare.body, ...lamps];
     const body = mergeGeometries(parts);
     if (!body) throw new Error(`libraryRoomAssets: the ${kind} case would not merge with its lamps`);

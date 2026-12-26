@@ -7,6 +7,7 @@ import type { BulbPicture } from '../BulbLight';
 import {
   LIBRARY_BOOKCASES,
   LIBRARY_DEN_INNER,
+  LIBRARY_DOOR_X,
   LIBRARY_FLOOR_Y,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
@@ -42,6 +43,9 @@ interface ShelfLamp {
   readonly y: number;
   /** How far behind its case's front its light goes: to the case's back, or halfway through a stack. */
   readonly behind: number;
+  /** How far out from the case's front its light goes, and past the glass's ends. */
+  readonly reach: number;
+  readonly past: number;
   readonly space: Space;
 }
 
@@ -50,12 +54,15 @@ type Space = 'room' | 'den' | 'older';
 const spaceAt = (x: number, z: number): Space => (libraryDenContains(x, z) ? 'den' : libraryOlderContains(x, z) ? 'older' : 'room');
 
 /** How bright its light is on the books, and on what stands in front of them: her, and the floor. */
-const ON_THE_BOOKS = 2.4;
+const ON_THE_BOOKS = 1.9;
 const IN_THE_AISLE = 1;
 /** It is all on the books this far out from the case's front, past the big readable ones; on the aisle's by the next, and gone by the last. */
 const BOOKS_TO = 0.3;
 const AISLE_FROM = 0.65;
 const AISLE_TO = 3.2;
+/** A knee-high case has the open floor by the way in before it, not an aisle: its light goes further, and falls as from this height, so it is not all lost along the boards. */
+const LOW_REACH = 7.5;
+const LOW_FROM = 2.6;
 /** And gone this far past the glass's ends. */
 const PAST_THE_END = 2.6;
 /** How much of it is lost with each metre it falls, so the top shelf is the brightest and the floor has only a little. */
@@ -63,23 +70,31 @@ const LOST_A_METRE = 0.23;
 /** Its glass is this far under its case's top, for the light: it shines down on the books and none of it on the wood it stands on. */
 const UNDER_THE_TOP = 0.05;
 
+/** How far from the glass's own warm yellow to white its light is: as warm as the glass, every book on a shelf is the same tan. */
+const PALE = 0.4;
+
 /** Metres to a texel. */
 const TEXEL = 0.25;
 
-/** Every lamp: one over each face of books of every tall case. */
+/** The lamp over the way out (`roomShell.ts`), on the floor she first walks in on. */
+const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: SHELF_LAMP_LENGTH / 2, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, space: 'room' };
+
+/** Every lamp: one over each face of books of every case, and the one over the way out. */
 function shelfLamps(): ShelfLamp[] {
-  return LIBRARY_BOOKCASES.filter((spec) => spec.kind !== 'low').flatMap((spec) => {
+  const cases = LIBRARY_BOOKCASES.flatMap((spec) => {
     const { depth, height } = libraryBookcaseSize(spec.kind);
     const stack = spec.kind === 'stack';
+    const low = spec.kind === 'low';
     return (stack ? [spec.facing, spec.facing + 180] : [spec.facing]).map((facing): ShelfLamp => {
       const yaw = (facing * Math.PI) / 180;
       // A wall case's place is its back, a stack's its middle.
       const out = stack ? depth / 2 : depth;
       const x = spec.at.x + Math.sin(yaw) * out;
       const z = spec.at.z + Math.cos(yaw) * out;
-      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: height - UNDER_THE_TOP, behind: out, space: spaceAt(x, z) };
+      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, space: spaceAt(x, z) };
     });
   });
+  return [...cases, EXIT_LAMP];
 }
 
 /** The picture of them all, in world metres. */
@@ -90,7 +105,7 @@ export function shelfLightPicture(): BulbPicture {
   const deep = Math.ceil((LIBRARY_HALF_Z + 1 - z0) / TEXEL);
   const midX = x0 + (wide * TEXEL) / 2;
   const midZ = z0 + (deep * TEXEL) / 2;
-  const colour = new Color(PALETTE.fairyWarm);
+  const colour = new Color(PALETTE.fairyWarm).lerp(new Color(PALETTE.snow), PALE);
   const lamps = shelfLamps().map((lamp) => ({ ...lamp, sin: Math.sin((lamp.facing * Math.PI) / 180), cos: Math.cos((lamp.facing * Math.PI) / 180) }));
   const data = new Uint16Array(wide * deep * 2 * 4);
   for (let j = 0; j < deep; j += 1) {
@@ -109,10 +124,10 @@ export function shelfLightPicture(): BulbPicture {
         const dz = z - lamp.z;
         const along = dx * lamp.cos - dz * lamp.sin;
         const out = dx * lamp.sin + dz * lamp.cos;
-        if (out < -lamp.behind || out > AISLE_TO) continue;
-        const past = Math.max(0, Math.abs(along) - lamp.half) / PAST_THE_END;
+        if (out < -lamp.behind || out > lamp.reach) continue;
+        const past = Math.max(0, Math.abs(along) - lamp.half) / lamp.past;
         const much =
-          lerp(ON_THE_BOOKS, IN_THE_AISLE, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, AISLE_TO, out)) * (1 - smoothstep(0, 1, past));
+          lerp(ON_THE_BOOKS, IN_THE_AISLE, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, lamp.reach, out)) * (1 - smoothstep(0, 1, past));
         if (much <= 0) continue;
         // The nearest part of the nearest lamp: to the fourth, so between two shelves it swings over from one to the other.
         const w = much ** 4;

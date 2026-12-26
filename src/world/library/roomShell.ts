@@ -6,6 +6,8 @@ import { solid, toonMaterial } from '../../art/style/materials';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { createLibraryDen, createLibraryDenLantern, type LibraryDenHandle } from '../../art/models/libraryDenAssets';
 import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../../art/models/libraryDenKit';
+import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { bakedBodyMaterial } from '../../art/style/bake';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
 import { shelveDenNiches } from './furnish';
 import { LIBRARY_INTERIOR_LIFT } from './lighting';
@@ -189,6 +191,13 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
   const exitFrame = buildDoorFrame('library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
   root.add(exitFrame.group);
   const exitFrameSolid = doorFrameSolid(physics, exitFrame);
+  // The bookcases' own lamp along its top as well, shining on the floor she first walks in on (`shelfLamps.ts`).
+  const lamp = new Mesh(shelfLampGeometry(), bakedBodyMaterial());
+  lamp.name = 'library.exitLamp';
+  lamp.position.set((doorMin + doorMax) / 2, exitFrame.lintelTop, LIBRARY_HALF_Z - exitFrame.lintelHalfZ);
+  lamp.rotation.y = Math.PI; // flat-ok: room-local yaw in the library's own flat space, off the sphere
+  root.add(lamp);
+  physics.solid(lamp, 'box', 'the lamp over the way out');
   return { walls, floor: floorSolid, westWall, westMaterial, eastWall, eastMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
 }
 

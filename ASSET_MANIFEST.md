@@ -1837,7 +1837,7 @@ its own: a window seat, a tall night window and a globe on a stand.
 `art/sculta/older_room.sculta` is their source, `olderRoomPlan.ts` their sizes;
 `pnpm run sculpt:older-room` builds `src/art/assets/olderRoom.glb`.
 
-Every tall bookcase has a long brass lamp along its top, over each face with
+Every bookcase has a long brass lamp along its top, over each face with
 books on it: `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
 `pnpm run sculpt:shelf-lamp`, `src/art/assets/shelfLamp.glb`. It is baked into
 its bookcase, so no lamp is a draw of its own. The light it gives is not a
