@@ -327,7 +327,7 @@ export class FairyLights implements GameSystem {
     // level. ART_DIRECTION.md section 7 says to delete the hidden face rather
     // than hold surfaces apart, and that is exactly what this is.
     const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 6, 1, true);
-    const knobGeometry = sphere(KNOB_RADIUS, LUMP);
+    const knobGeometry = sphere(KNOB_RADIUS, { sides: 6, rings: 4 });
     const knobMaterial = new MeshStandardMaterial({
       color: PALETTE.stonePink,
       roughness: 0.6,
