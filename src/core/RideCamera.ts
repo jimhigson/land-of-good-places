@@ -337,6 +337,9 @@ export class RideCamera {
     return this.yaw;
   }
 
+  /** Is the phone's own tilt turning the view just now, and not a hand on the controls? */
+  tilts = false;
+
   get elevation(): number {
     return this.pitch;
   }
@@ -371,6 +374,7 @@ export class RideCamera {
     // warmed up, gone quiet — falls straight through to the thumb below, which
     // is byte-for-byte the code the parity trace covers.
     const sensor = this.orientation?.read(dt) ?? null;
+    this.tilts = sensor !== null;
     if (sensor !== null) return this.applySensor(sensor.yaw, sensor.pitch, look, pitchBias);
 
     // A mouse says how far, not how fast: straight on, with nothing to settle.

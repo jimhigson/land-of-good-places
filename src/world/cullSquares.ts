@@ -33,6 +33,7 @@
  * order at #991's eight spots: fewer draws at six of the eight with no gap
  * bridged, and fewer wasted triangles at all eight when short gaps are.
  */
+import type { InstancedMesh } from 'three';
 
 /**
  * **The opt-out: "this culls itself, leave it out of the grid."** Put a reason
@@ -108,4 +109,42 @@ export function squareRank(square: number): number {
 /** {@link squareRank} of the square holding world (x, z). */
 export function rankAt(x: number, z: number): number {
   return squareRank(squareOf(x, z));
+}
+
+const NUDGES = 'nudges';
+const NUDGE_REACH = 'nudgeReach';
+/** More changed ranges than this waiting to go to the card (a mesh not drawn for a while) become the whole buffer. */
+const MOST_RANGES = 64;
+
+/** Declares that instances of `mesh` may be nudged ({@link nudged}), never more than `reach` metres out of where they were filed. */
+export function markNudgeable(mesh: InstancedMesh, reach: number): void {
+  mesh.userData[NUDGES] = 0;
+  mesh.userData[NUDGE_REACH] = reach;
+}
+
+/** How far outside where it was filed an instance of `mesh` may be drawn, metres. */
+export function nudgeReachOf(mesh: InstancedMesh): number {
+  return (mesh.userData[NUDGE_REACH] as number | undefined) ?? 0;
+}
+
+/** Instance `row` of `mesh` has been moved a little: sends its matrix to the card, and no more. */
+export function nudged(mesh: InstancedMesh, row: number): void {
+  const matrices = mesh.instanceMatrix;
+  if (matrices.updateRanges.length >= MOST_RANGES) {
+    matrices.clearUpdateRanges();
+    matrices.addUpdateRange(0, matrices.array.length);
+  } else {
+    matrices.addUpdateRange(row * 16, 16);
+  }
+  matrices.needsUpdate = true;
+  mesh.userData[NUDGES] = (mesh.userData[NUDGES] as number) + 1;
+}
+
+/**
+ * **`mesh`'s instances' version, nudges left out**: what the culler and the
+ * shadow cache compare, so a bush leaning out of her way is not a mesh that
+ * has to be filed again.
+ */
+export function placedVersion(mesh: InstancedMesh): number {
+  return mesh.instanceMatrix.version - ((mesh.userData[NUDGES] as number | undefined) ?? 0);
 }

@@ -59,6 +59,10 @@ export const bulbLight = {
   nearColour: each(() => new Vector4()),
   shadowMatrix: each(() => new Matrix4()),
   shadowMap: bulbShadowTargets.map((target) => shared(target.texture)),
+  /** The one flame that moves about, the hot air balloon's burner: where, and how strong; 0 costs a material only the question. */
+  flame: shared(new Vector4()),
+  /** Its colour, and one over how far it reaches in metres. */
+  flameLook: shared(new Vector4(1, 0.56, 0.2, 1 / 15)),
 } as const;
 
 /** GLSL and TypeScript both: how much of a source's light is left, `d2` being the ground distance squared. */
@@ -94,6 +98,8 @@ uniform vec4 bulbNear[BULB_SHADOWS];
 uniform vec4 bulbNearColour[BULB_SHADOWS];
 uniform mat4 bulbShadowMatrix[BULB_SHADOWS];
 uniform highp sampler2D bulbShadowMap[BULB_SHADOWS];
+uniform vec4 bulbFlame;
+uniform vec4 bulbFlameLook;
 float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, const in float reach, const in vec3 at) {
   vec2 d = source.xz - at.xz;
   float left = max(0.0, 1.0 - dot(d, d) * abs(reach));
@@ -119,6 +125,7 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
  * - A little of the light's own colour whatever it falls on: true pink light on
  *   green grass is black, and grass is so dark a green that no light on it is bright.
  * - Nothing is left darker than it was, but by a shadow.
+ * - The balloon's flame, in the round and not from the picture, as it flies: on what faces it and no more, or the toon ramp lights backs too.
  */
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct )
@@ -162,6 +169,15 @@ ${Array.from({ length: BULB_SHADOWS }, (_, k) => `    bulbDark = bulbShade(bulbS
     }
   }
 }
+if (bulbFlame.w > 0.0) {
+  vec3 flameWay = bulbFlame.xyz - cameraPosition - geometryPosition * mat3(viewMatrix);
+  float flameLeft = max(0.0, 1.0 - length(flameWay) * bulbFlameLook.w);
+  if (flameLeft > 0.0) {
+    directLight.direction = normalize((viewMatrix * vec4(flameWay, 0.0)).xyz);
+    directLight.color = bulbFlameLook.rgb * bulbFlame.w * flameLeft * flameLeft * smoothstep(-0.35, 0.3, dot(geometryNormal, directLight.direction));
+    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }
+}
 #endif
 `;
 
@@ -179,6 +195,8 @@ export function teachBulbLight(): void {
       bulbNearColour: { value: bulbLight.nearColour },
       bulbShadowMatrix: { value: bulbLight.shadowMatrix },
       bulbShadowMap: { value: bulbLight.shadowMap },
+      bulbFlame: { value: bulbLight.flame },
+      bulbFlameLook: { value: bulbLight.flameLook },
     });
   }
 }

@@ -54,11 +54,6 @@ export function createPicnicPiece(piece: PicnicPiece): Group {
     const material: MeshToonMaterial = toonMaterial(style.colour, style.glows ? { emissive: style.colour, emissiveIntensity: 0.55 } : {});
     const mesh = solid(new Mesh(part.geometry, material));
     mesh.name = name;
-    // Sculta's normals are split at hard edges; her rainbow outline wants them joined.
-    // Said on the shape, never on the mesh: a mesh carrying `userData` is taken for
-    // one somebody moves (`staticFreeze.ts`), and the whole picnic was left out of
-    // the static merge for it, 65 draws a frame at the gate.
-    part.geometry.userData['smoothShell'] = true;
     mesh.position.copy(part.position);
     mesh.quaternion.copy(part.quaternion);
     mesh.scale.copy(part.scale);

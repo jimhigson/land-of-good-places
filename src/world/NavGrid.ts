@@ -6,6 +6,7 @@ import type { BodyShape, Physics } from '../physics/Physics';
 import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
 import { heightAlongUp, upFor } from './up';
 import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER, PASSING_COST, PATH_EDGE_COST_MULTIPLIER, PATH_MIDDLE_SHARE } from './paving';
+import { forEachLeafyDisc, LEAVES_COST_MULTIPLIER } from './leaves';
 import { forEachVisitorNear } from './visitors';
 import type { RouteRequest } from './routeScheduler';
 
@@ -585,6 +586,7 @@ interface ShelvedLattice {
   readonly originZ: number;
   readonly blocked: Uint8Array<ArrayBuffer>;
   readonly paved: Uint8Array<ArrayBuffer>;
+  readonly leafy: Uint8Array<ArrayBuffer>;
   readonly pavedDepth: Uint8Array<ArrayBuffer>;
   readonly flatCost: number;
   readonly levelStart: Int32Array<ArrayBuffer>;
@@ -721,12 +723,14 @@ export interface RoutePrices {
   readonly grass: number;
   /** A metre along a path's edge. */
   readonly edge: number;
+  /** A metre through a bush's leaves (`world/leaves.ts`). */
+  readonly leaves: number;
   /** How much dearer a straight line may be than the corners it cuts ({@link SMOOTH_CORNER_TOLERANCE}). */
   readonly cornerSlack: number;
 }
 
 /** What walking costs her, the children, the pets and everybody else in the park. */
-export const WALKER_PRICES: RoutePrices = { grass: OFF_PATH_COST_MULTIPLIER, edge: PATH_EDGE_COST_MULTIPLIER, cornerSlack: SMOOTH_CORNER_TOLERANCE };
+export const WALKER_PRICES: RoutePrices = { grass: OFF_PATH_COST_MULTIPLIER, edge: PATH_EDGE_COST_MULTIPLIER, leaves: LEAVES_COST_MULTIPLIER, cornerSlack: SMOOTH_CORNER_TOLERANCE };
 
 export class NavGrid {
   private cells = 0;
@@ -739,12 +743,15 @@ export class NavGrid {
   private edged = new Uint8Array(0);
   /** What each cell's ground is: 0, {@link EDGE} or {@link MIDDLE}. */
   private paved = new Uint8Array(0);
+  /** Per cell: 1 in a bush's leaves, off the paving ({@link stampLeaves}). */
+  private leafy = new Uint8Array(0);
   /** How far each paved cell is from unpaved ground, decimetres: which side of a path it is on, asked near other visitors ({@link passingCost}). */
   private pavedDepth = new Uint8Array(0);
   /** The visitors the search in hand leaves room for ({@link markVisitors}); `null` for one that leaves none. */
   private busy: Uint8Array | null = null;
   /** What a metre of each costs, by that number. */
   private readonly prices: readonly number[];
+  private readonly leavesPrice: number;
   private readonly cornerSlack: number;
   private readonly jumpCost: number;
   private flatCost: number;
@@ -838,8 +845,9 @@ export class NavGrid {
     this.physics = physics;
     this.body = body;
     this.roam = options.roam === true;
-    const { grass, edge, cornerSlack } = options.prices ?? WALKER_PRICES;
+    const { grass, edge, leaves, cornerSlack } = options.prices ?? WALKER_PRICES;
     this.prices = [grass, edge, 1];
+    this.leavesPrice = leaves;
     this.cornerSlack = cornerSlack;
     this.jumpCost = JUMP_COST * grass;
     this.flatCost = grass;
@@ -1484,11 +1492,13 @@ export class NavGrid {
     if (this.blocked.length !== total) {
       this.blocked = new Uint8Array(total);
       this.paved = new Uint8Array(total);
+      this.leafy = new Uint8Array(total);
       this.pavedDepth = new Uint8Array(total);
       this.levelStart = new Int32Array(total + 1);
     } else {
       this.blocked.fill(0);
       this.paved.fill(0);
+      this.leafy.fill(0);
       this.pavedDepth.fill(0);
     }
     if (this.edged.length !== total) this.edged = new Uint8Array(total);
@@ -1585,6 +1595,7 @@ export class NavGrid {
         if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
       } else if (pending.phase === 2) {
         this.flatCost = this.stampPaving() ? 1 : (this.prices[0] ?? 1);
+        this.stampLeaves();
         pending.phase = 3;
       } else if (pending.phase === 3) {
         const lay = pending.lay;
@@ -2140,6 +2151,7 @@ export class NavGrid {
       originZ: this.originZ,
       blocked: this.blocked,
       paved: this.paved,
+      leafy: this.leafy,
       pavedDepth: this.pavedDepth,
       flatCost: this.flatCost,
       levelStart: this.levelStart,
@@ -2164,6 +2176,7 @@ export class NavGrid {
     this.shelf = this.capture(this.builtBoundary);
     this.blocked = new Uint8Array(0);
     this.paved = new Uint8Array(0);
+    this.leafy = new Uint8Array(0);
     this.pavedDepth = new Uint8Array(0);
     this.levelStart = new Int32Array(0);
     this.nodeHeight = new Float32Array(0);
@@ -2189,6 +2202,7 @@ export class NavGrid {
     this.originZ = shelf.originZ;
     this.blocked = shelf.blocked;
     this.paved = shelf.paved;
+    this.leafy = shelf.leafy;
     this.pavedDepth = shelf.pavedDepth;
     this.flatCost = shelf.flatCost;
     this.levelStart = shelf.levelStart;
@@ -2701,6 +2715,26 @@ export class NavGrid {
       this.pavedDepth[cell] = Math.min(255, Math.round(deep * 10));
     }
     return true;
+  }
+
+  /**
+   * **Which cells are in a bush** (`world/leaves.ts`): dear ground, never shut.
+   * Not where there is paving, whose price is the path's.
+   */
+  private stampLeaves(): void {
+    const side = this.cells;
+    forEachLeafyDisc((x, z, radius) => {
+      const toX = Math.min(side - 1, this.columnOf(x + radius));
+      const toZ = Math.min(side - 1, this.rowOf(z + radius));
+      for (let cz = Math.max(0, this.rowOf(z - radius)); cz <= toZ; cz += 1) {
+        const dz = this.originZ + cz * CELL - z;
+        for (let cx = Math.max(0, this.columnOf(x - radius)); cx <= toX; cx += 1) {
+          const dx = this.originX + cx * CELL - x;
+          const cell = cz * side + cx;
+          if (dx * dx + dz * dz <= radius * radius && this.paved[cell] === 0) this.leafy[cell] = 1;
+        }
+      }
+    });
   }
 
   /** Marks every cell of `fromX..toX`, `fromZ..toZ` within `radius` of the segment. */
@@ -3413,6 +3447,7 @@ export class NavGrid {
   private costOf(cell: number, wayX = 0, wayZ = 0): number {
     const busy = this.busy;
     if (busy && busy[cell] !== 0 && this.paved[cell] !== 0) return this.passingCost(cell, wayX, wayZ, busy[cell] ?? 0);
+    if (this.leafy[cell] !== 0) return this.leavesPrice;
     return this.prices[this.paved[cell] ?? 0] ?? 1;
   }
 
@@ -3477,6 +3512,12 @@ export class NavGrid {
         if ((search.busy[cell] ?? 0) < as) search.busy[cell] = as;
       }
     }
+  }
+
+  /** Is `(x, z)` in a bush's leaves, or brushing them? */
+  isLeafy(x: number, z: number): boolean {
+    const cell = this.built ? this.cellAt(x, z) : -1;
+    return cell >= 0 && this.leafy[cell] !== 0;
   }
 
   /** Is `(x, z)` on a path? */
