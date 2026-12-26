@@ -552,6 +552,15 @@ export function drapePathsOverBridges(
   kerbCover?.apply();
 }
 
+/**
+ * **The paths are drawn as they will stay**: decide which kerb the paving
+ * hides. `World` draws the network up to three times as streets are added to
+ * it, and this is most of the work of drawing it, so it waits for the last.
+ */
+export function settlePaths(): void {
+  kerbCover?.settle();
+}
+
 // ---------------------------------------------------------------- internals
 
 
@@ -1197,7 +1206,8 @@ interface KerbCandidate {
  * overlap polygon, which bounds it everywhere between (both are linear there).
  * Only paving that passes the height test counts towards the cover.
  *
- * The plan half is decided once, when the paths are drawn — plan never moves.
+ * The plan half is decided once, by {@link settlePaths}, when the paths have been
+ * drawn for the last time — plan never moves.
  * The height half is decided by {@link apply}, which reads the meshes' current
  * vertices, so it is asked again after `drapePathsOverBridges` has moved them:
  * before a drape every route lies on the ground and 25 mm is 25 mm everywhere.
@@ -1213,10 +1223,12 @@ interface KerbCandidate {
  * the whole triangle had hidden (0.755 m² of `path-kerb|terrain` on seed 11).
  */
 class KerbCover {
-  private readonly all: number[];
+  private all: number[] = [];
   private readonly candidates: KerbCandidate[] = [];
   private readonly kerbMesh: Mesh;
   private readonly surfaceMesh: Mesh;
+  /** What {@link settle} has yet to read; null once it has. */
+  private laid: { surface: GeometryBuilder; surfaceOwners: readonly number[]; kerb: GeometryBuilder; kerbOwners: readonly number[] } | null;
 
   constructor(
     surface: GeometryBuilder,
@@ -1228,7 +1240,15 @@ class KerbCover {
   ) {
     this.kerbMesh = kerbMesh;
     this.surfaceMesh = surfaceMesh;
-    this.all = Array.from(kerbMesh.geometry.index?.array ?? []);
+    this.laid = { surface, surfaceOwners, kerb, kerbOwners };
+  }
+
+  /** The plan half, and the first {@link apply}: once, when the paths are drawn for the last time. */
+  settle(): void {
+    if (!this.laid) return;
+    const { surface, surfaceOwners, kerb, kerbOwners } = this.laid;
+    this.laid = null;
+    this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
 
     // The paving, in a plan grid.
     const paving: { owner: number; corners: [number, number, number]; plan: PlanPolygon; box: Box }[] = [];
@@ -1287,10 +1307,12 @@ class KerbCover {
         this.candidates.push({ triangle: t, corners, plan, sight, deepSight, covers });
       }
     }
+    this.apply();
   }
 
-  /** Re-decide which candidates are buried, from the meshes' current heights, and rewrite the kerb's index. */
+  /** Re-decide which candidates are buried, from the meshes' current heights, and rewrite the kerb's index. Nothing until {@link settle}. */
   apply(): void {
+    if (this.laid) return;
     const kerbY = this.kerbMesh.geometry.getAttribute('position');
     const surfaceY = this.surfaceMesh.geometry.getAttribute('position');
     const kerbAt = (corners: readonly [number, number, number], plan: PlanPolygon) =>
