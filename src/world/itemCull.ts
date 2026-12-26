@@ -1277,7 +1277,7 @@ class LivePack extends Left {
       const r = radius * maxScaleOf(a, o) * meshScale;
       const depth = w[0]! * x + w[1]! * y + w[2]! * z + w[3]!;
       const pixels = depth > 1e-6 ? (r * view.lens * HALF_HEIGHT_PX) / depth : Infinity;
-      if ((this.small[i] = tooSmall(pixels, this.small[i] === 1, this.least) ? 1 : 0)) continue;
+      if ((this.small[i] = tooSmall(pixels, this.small[i] === 1, this.least) ? 1 : 0) && !isLit(mesh, i)) continue;
       let inside = true;
       for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;

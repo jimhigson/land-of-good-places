@@ -63,10 +63,10 @@ export function lightUp(owner: string, targets: readonly HighlightTarget[], swel
   }
 }
 
-/** Whether the rainbow is round `object`, or round something it is part of. */
-export function isLit(object: Object3D): boolean {
+/** Whether the rainbow is round `object` (of many of a thing, round that `instance` of it), or round something it is part of. */
+export function isLit(object: Object3D, instance?: number): boolean {
   if (lit.size === 0) return false;
-  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets } of lit.values()) for (const target of targets) if (target.object === at) return true;
+  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets } of lit.values()) for (const target of targets) if (target.object === at && (instance === undefined || target.instanceId === undefined || target.instanceId === instance)) return true;
   return false;
 }
 
