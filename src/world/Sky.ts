@@ -13,6 +13,7 @@ import {
 import { PALETTE } from '../core/palette';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
+import { notToon } from '../art/style/notToon';
 
 /**
  * How far the sky slides when the park slides — the authored stand-in for the
@@ -254,7 +255,7 @@ export class Sky {
 
   /** `bow` is the big rainbow's GLSL (`weather/skyBow.ts`), which comes with the weather's own chunk; a sky made without it has none. */
   constructor(bow = NO_BOW) {
-    this.material = new ShaderMaterial({
+    this.material = notToon('sky', new ShaderMaterial({
       depthTest: false,
       depthWrite: false,
       fog: false,
@@ -472,7 +473,7 @@ export class Sky {
           #include <colorspace_fragment>
         }
       `,
-    });
+    }));
 
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;

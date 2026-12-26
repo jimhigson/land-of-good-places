@@ -8,6 +8,7 @@ import {
   Vector3,
   type DataTexture,
 } from 'three';
+import { notToon } from '../../art/style/notToon';
 import { Rng } from '../../core/mathUtils';
 import { CULLS_ITSELF } from '../cullSquares';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
@@ -225,7 +226,7 @@ export class Rain {
     for (let i = 0; i < own.length; i += 1) own[i] = rng.unit();
     geometry.setAttribute('aDrop', new InstancedBufferAttribute(own, 4));
     geometry.instanceCount = count;
-    const material = new ShaderMaterial({
+    const material = notToon('air', new ShaderMaterial({
       name,
       vertexShader,
       fragmentShader,
@@ -240,7 +241,7 @@ export class Rain {
       },
       transparent: true,
       depthWrite: false,
-    });
+    }));
     const mesh = new Mesh(geometry, material);
     mesh.name = name;
     mesh.frustumCulled = false;

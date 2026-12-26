@@ -1,4 +1,5 @@
 import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, type Vector3 } from 'three';
+import { notToon } from '../../art/style/notToon';
 import { Rng } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import { CULLS_ITSELF } from '../cullSquares';
@@ -110,10 +111,10 @@ export class Steam {
     geometry.setAttribute('aFoot', (this.feet = new InstancedBufferAttribute(this.foot, 4).setUsage(DynamicDrawUsage)));
     geometry.setAttribute('aOwn', (this.owns = new InstancedBufferAttribute(this.own, 3).setUsage(DynamicDrawUsage)));
     geometry.instanceCount = WISPS;
-    this.mesh = new Mesh(geometry, new ShaderMaterial({
+    this.mesh = new Mesh(geometry, notToon('air', new ShaderMaterial({
       name: 'steam', vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms,
       defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3), PUFFS }, transparent: true, depthWrite: false,
-    }));
+    })));
     this.mesh.name = 'steam';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;

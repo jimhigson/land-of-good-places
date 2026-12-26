@@ -27,6 +27,7 @@ import { disposeTree, isOutlineMesh, markShared, toonMaterial } from '../art/sty
 import type { AssetHandle } from '../art/style/asset';
 import { wearInkHull } from './inkHull';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **One space on the Cute-o-dex shelf, and the thing standing in it** — the
@@ -226,7 +227,7 @@ const GREY_INK = 0x7a6f78;
  */
 export class GreyedOut {
   private readonly body: MeshToonMaterial = markShared(toonMaterial(GREY_BODY));
-  private readonly ink = markShared(new MeshBasicMaterial({ color: GREY_INK, side: BackSide }));
+  private readonly ink = markShared(notToon('ink', new MeshBasicMaterial({ color: GREY_INK, side: BackSide })));
   /** Every surface wearing the grey, and what it wore before. */
   private readonly worn: [Mesh, Material][] = [];
   private readonly bodyGrey = new Color(GREY_BODY);

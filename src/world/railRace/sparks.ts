@@ -12,6 +12,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { LiveInstanceBounds } from '../../core/tiledInstances';
 import { withoutInk } from '../../core/inkLook';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * **Sparks off a black rail.**
@@ -57,7 +58,7 @@ export function createSparks(): Sparks {
   root.name = 'railRace:sparks';
 
   const geometry = new BoxGeometry(0.09, 0.09, 0.24);
-  const material = withoutInk(new MeshBasicMaterial({ color: PALETTE.fairyWarm, toneMapped: false }), 'effect');
+  const material = withoutInk(notToon('spark', new MeshBasicMaterial({ color: PALETTE.fairyWarm, toneMapped: false })), 'effect');
   const mesh = new InstancedMesh(geometry, material, POOL);
   mesh.name = 'railRace:sparks-pool';
   root.add(mesh);

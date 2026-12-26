@@ -25,6 +25,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { notToon } from '../../art/style/notToon';
 import { Rng } from '../../core/mathUtils';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { CULLS_ITSELF } from '../cullSquares';
@@ -299,10 +300,10 @@ export class Mist {
       RAY_TOP: metres(RAY_TOP), RAY_STEPS: metres(RAY_STEPS), MOVERS,
     };
     const pass = (name: string, fragmentShader: string, uniforms: ShaderMaterial['uniforms']): ShaderMaterial =>
-      new ShaderMaterial({
+      notToon('air', new ShaderMaterial({
         name, defines, vertexShader: SCREEN_VERTEX, fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
         uniforms: { ...this.shared, ...uniforms },
-      });
+      }));
     this.step = pass('mist-flow', FLOW_FRAGMENT, { uMovers: { value: new Float32Array(MOVERS * 4) }, uWide: { value: new Float32Array(MOVERS) }, uDt: { value: 0 } });
     this.march = pass('sun-rays', RAY_FRAGMENT, {
       uShadow: { value: null }, uShadowMatrix: { value: new Matrix4() },

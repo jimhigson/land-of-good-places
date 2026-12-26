@@ -18,6 +18,7 @@ import { Rng } from '../../core/mathUtils';
 import { ART } from '../../art/style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { createFacePatch, css } from '../../art/style/faces';
+import { notToon } from '../../art/style/notToon';
 
 /**
  * The little room the Spooky House opens into.
@@ -238,12 +239,12 @@ export function createSpookyRoom(): SpookyRoom {
   const glow = decal(
     new Mesh(
       new CircleGeometry(1.4, 20),
-      new MeshBasicMaterial({
+      notToon('light', new MeshBasicMaterial({
         color: PALETTE.markerLemon,
         transparent: true,
         opacity: 0.16,
         depthWrite: false,
-      }),
+      })),
     ),
   );
   glow.position.set(0, -0.2, 0.01);

@@ -1,7 +1,8 @@
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
+import { Group, Mesh, MeshBasicMaterial, type MeshToonMaterial, SphereGeometry, Vector3 } from 'three';
 import { clamp01, smoothstep, TAU } from '../../core/mathUtils';
 import { starGeometry } from '../style/shapes';
-import { decal } from '../style/materials';
+import { decal, toonMaterial } from '../style/materials';
+import { notToon } from '../style/notToon';
 
 /**
  * The flourish that plays when a bloomed flower is picked.
@@ -16,7 +17,7 @@ import { decal } from '../style/materials';
  *    player keeps walking while it plays.
  *  - **A handful of star sparkles** scatter outward from the same spot.
  *
- * Both pools use one `MeshBasicMaterial` per slot rather than a shared one:
+ * Both pools use one material per slot rather than a shared one:
  * the pool is small (a child rarely picks more than one flower at once) and
  * per-mesh opacity is what makes the fade-and-shrink trivial to write.
  */
@@ -46,7 +47,7 @@ export interface FlowerPickEffect {
 
 interface Flyer {
   readonly mesh: Mesh;
-  readonly material: MeshBasicMaterial;
+  readonly material: MeshToonMaterial;
   readonly from: Vector3;
   target: (() => Vector3) | null;
   age: number;
@@ -69,7 +70,7 @@ export function createFlowerPickEffect(): FlowerPickEffect {
   const flyerGeometry = new SphereGeometry(0.14, 12, 8);
   const flyers: Flyer[] = [];
   for (let i = 0; i < FLYER_POOL_SIZE; i += 1) {
-    const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const material = toonMaterial(0xffffff, { transparent: true, glow: 0.5 });
     const mesh = decal(new Mesh(flyerGeometry, material));
     mesh.visible = false;
     mesh.renderOrder = 10;
@@ -82,7 +83,7 @@ export function createFlowerPickEffect(): FlowerPickEffect {
   const sparkleGeometry = starGeometry(0.11, 0.02);
   const sparkles: Sparkle[] = [];
   for (let i = 0; i < SPARKLE_POOL_SIZE; i += 1) {
-    const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const material = notToon('spark', new MeshBasicMaterial({ transparent: true, depthWrite: false }));
     const mesh = decal(new Mesh(sparkleGeometry, material));
     mesh.visible = false;
     mesh.renderOrder = 10;

@@ -26,6 +26,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { notToon } from '../art/style/notToon';
 
 /**
  * **The sun's shadow map, drawn only when something in it changed** (120 fps
@@ -322,7 +323,7 @@ export class SunShadowCache {
     // One triangle covering the whole map; its depth is the cache's.
     const triangle = new BufferGeometry();
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    this.sentinelDepth = new ShaderMaterial({
+    this.sentinelDepth = notToon('unseen', new ShaderMaterial({
       name: 'sunShadowCache.restore',
       // Not `glslVersion: GLSL3`: with it three declares no colour output for
       // a ShaderMaterial, and WebGL 2 then *drops the draw* ("active draw
@@ -344,13 +345,13 @@ export class SunShadowCache {
           gl_FragColor = vec4(1.0);
         }
       `,
-    });
+    }));
     // The tap: the same triangle, moved wholly outside clip space.
-    this.tap = new Mesh(triangle, new MeshBasicMaterial());
+    this.tap = new Mesh(triangle, notToon('unseen', new MeshBasicMaterial()));
     this.tap.name = 'sunShadowCache.tap';
     this.tap.castShadow = true;
     this.tap.frustumCulled = false;
-    this.tap.customDepthMaterial = new ShaderMaterial({
+    this.tap.customDepthMaterial = notToon('unseen', new ShaderMaterial({
       name: 'sunShadowCache.tap',
       vertexShader: /* glsl */ `
         void main() {
@@ -364,7 +365,7 @@ export class SunShadowCache {
           gl_FragColor = vec4(1.0);
         }
       `,
-    });
+    }));
     this.tap.onAfterShadow = (renderer) => {
       const map = this.light.shadow.map;
       const from = map?.depthTexture;
@@ -380,7 +381,7 @@ export class SunShadowCache {
       // The cache's depth is kept: the movers queued after the tap may draw now.
       this.unhide();
     };
-    this.sentinel = new Mesh(triangle, new MeshBasicMaterial());
+    this.sentinel = new Mesh(triangle, notToon('unseen', new MeshBasicMaterial()));
     this.sentinel.name = 'sunShadowCache.sentinel';
     this.sentinel.castShadow = true;
     this.sentinel.frustumCulled = false;

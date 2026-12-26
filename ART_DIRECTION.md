@@ -23,14 +23,18 @@ character has eyes far bigger than anatomy allows, and a blush.
 
 ## 2. Materials — the decision
 
+**Everything is cartoon-shaded.** Jim, 26 December 2026: *"everything should use
+cartoon shading with no exceptions."*
+
 | Thing | Material | Why |
 | --- | --- | --- |
-| Characters, creatures, props, shop shells, ride parts, walls, trees | `toonMaterial()` — `MeshToonMaterial` + shared 4-band ramp | Flat, sticker-bright, holds its colour at distance |
-| Terrain, paths, water, glass, sky | `softMaterial()` — `MeshStandardMaterial`, roughness ~0.62, metalness 0 | Banding a 140-metre lawn looks like a rendering bug, not a style |
-| Outlines, eye catchlights, effects | `MeshBasicMaterial` | Must not shade |
+| Characters, creatures, props, buildings, rides, walls, trees, wires | `toonMaterial()`: `MeshToonMaterial` and the shared 4-band ramp | Flat, sticker-bright, holds its colour at distance |
+| Lawns, paths, ballast, wide floors, water, glass | `groundMaterial()`: the same shader, its steps blended into each other | A hard band edge sweeping over a 140-metre lawn looks like a fault |
+| Anything that lights itself: bulbs, lamps, screens, lit signs, painted floor rings | `toonMaterial(colour, { glow: GLOW })` | Gives out that share of its own colour, picture or instance colour, so it reads as lit after dark, and is shaded for the rest |
+| No surface light falls on: sky, glow round a lamp, sparks, labels, rainbow highlight, ink lines, screen fades | `notToon('<why>', …)` in `art/style/notToon.ts` | Must not shade. The sky is approved; each file that uses one is listed in `check:all-toon` |
 
-**Never** use `MeshBasicMaterial` for anything solid, and never set `metalness`
-above 0. A toy in this park is matte painted wood, not plastic.
+`check:all-toon` fails on a three.js material made any other way. No roughness,
+no metalness: a toy in this park is matte painted wood, not plastic.
 
 ### The toon ramp
 
