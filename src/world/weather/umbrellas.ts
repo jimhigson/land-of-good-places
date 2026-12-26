@@ -67,7 +67,7 @@ const UNDER_CLOTH = 0.12;
  * her arm is long, so she reaches out this far to hold it, and it leans back
  * in. High enough that her face shows from the park's camera.
  */
-export const PAST_HAIR: UmbrellaRoom = { hand: 1.05, lean: 0.25, tip: 3.05 };
+export const PAST_HAIR: UmbrellaRoom = { hand: 1.07, lean: 0.25, tip: 3.05 };
 /** Clear air between the stick's middle and a hat. */
 const PAST_HAT = 0.12;
 /** How high her hand is, holding one. */
