@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   CatmullRomCurve3,
   Color,
   CylinderGeometry,
@@ -9,11 +10,11 @@ import {
   MeshStandardMaterial,
   PointLight,
   Quaternion,
-  SphereGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../core/palette';
+import { BALL_LEAST, LUMP, sphere, withLevels } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
@@ -260,7 +261,7 @@ export class FairyLights implements GameSystem {
    * `bulbColours` / `bulbBase`.
    */
   private readonly bulbs: TiledInstances;
-  private readonly bulbGeometry: SphereGeometry;
+  private readonly bulbGeometry: BufferGeometry;
   private readonly bulbMaterial: MeshBasicMaterial;
   private readonly bulbColours: Color[] = [];
   private readonly bulbBase: Color[] = [];
@@ -325,8 +326,8 @@ export class FairyLights implements GameSystem {
     // it (knob radius 0.22 against a 0.12 rise), and the bottom is at ground
     // level. ART_DIRECTION.md section 7 says to delete the hidden face rather
     // than hold surfaces apart, and that is exactly what this is.
-    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 8, 1, true);
-    const knobGeometry = new SphereGeometry(KNOB_RADIUS, 10, 8);
+    const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 6, 1, true);
+    const knobGeometry = sphere(KNOB_RADIUS, BALL_LEAST);
     const knobMaterial = new MeshStandardMaterial({
       color: PALETTE.stonePink,
       roughness: 0.6,
@@ -464,7 +465,9 @@ export class FairyLights implements GameSystem {
       color: 0xffffff,
       fog: true,
     });
-    this.bulbGeometry = new SphereGeometry(0.145, 8, 6);
+    // 20 triangles: a bulb need not be round (Jim), and there are over a
+    // thousand. Under a pixel across it is not drawn.
+    this.bulbGeometry = withLevels(sphere(0.145, LUMP), [{ shape: null, below: 0.6 }], 0);
 
     const quaternion = new Quaternion();
     // A bulb is a sphere stretched 1.25 along its own long axis, so that axis

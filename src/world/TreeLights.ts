@@ -10,13 +10,13 @@ import {
   MeshBasicMaterial,
   PlaneGeometry,
   Quaternion,
-  SphereGeometry,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAMERA_PITCH_DEGREES } from '../core/constants';
 import { PALETTE } from '../core/palette';
+import { LUMP, sphere, withLevels } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { glowTexture } from '../core/textures';
 import { clamp01, lerp, Rng, smoothstep } from '../core/mathUtils';
@@ -427,7 +427,7 @@ export class TreeLights implements GameSystem {
     }
     this.bulbs = new TiledInstances({
       name: 'tree-light-bulbs',
-      geometry: new SphereGeometry(0.135, 8, 6),
+      geometry: withLevels(sphere(0.135, LUMP), [{ shape: null, below: 0.6 }], 0),
       material: this.bulbMaterial,
       matrices: bulbMatrices,
       colors: bulbColours,

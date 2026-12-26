@@ -38,7 +38,7 @@ import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
-import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
+import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, icosahedronLevels, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { distanceToFarRoad } from './farRoadRoute';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { ROAD_HALF_WIDTH } from './entrance/road';
@@ -661,7 +661,7 @@ function buildFoliage(
     bushClumps.push({ x: clump.x, z: clump.z, radius: BUSH_COLLIDER });
   }
 
-  const bushGeometry = facetted(new IcosahedronGeometry(1, 2));
+  const bushGeometry = icosahedronLevels((detail) => facetted(new IcosahedronGeometry(1, detail)), [1, 0]);
   // Perf step 10 (frustum culling): each of these was ONE mesh over the whole
   // park, so every tree and bush was submitted whenever one was on screen.
   // `TiledInstances` re-groups the very same instances into ground tiles that

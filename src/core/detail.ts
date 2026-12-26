@@ -1,0 +1,200 @@
+import { BufferAttribute, BufferGeometry, SphereGeometry } from 'three';
+
+/**
+ * **Levels of detail, the one mechanism**: a shape carries its own cheaper
+ * drawings, and `world/itemCull.ts` picks one each time it draws, by how big
+ * the thing is **on screen**.
+ *
+ * Jim, 26 December 2026: *"we need LOD … given that we currently have more
+ * polys than pixels on the screen in many cases!"*
+ *
+ * ## Using it
+ *
+ * ```ts
+ * const ball = ballLevels(0.28);
+ * const lamp = withLevels(lampAt('near'), [   // anything else
+ *   { shape: lampAt('far'), below: 110 },
+ *   { shape: null, below: 1 },               // too small to see: not drawn
+ * ]);
+ * ```
+ *
+ * and then draw it as you would any geometry: in a plain mesh, an instanced
+ * one, one that moves or one that does not. Nothing else to call.
+ *
+ * `below` is **the radius of the shape's bounding sphere in pixels** on the
+ * phone the budgets are written for ({@link REFERENCE_HEIGHT_PX} tall), under
+ * which that level is drawn. Never metres: the walking camera is 90 m off with
+ * a narrow lens, a ride's is near with a wide one. Being a share of the
+ * picture, it is the same choice on every screen and at every step of
+ * `core/adaptiveResolution.ts`.
+ *
+ * ## What it costs
+ *
+ * One geometry, with one vertex buffer and one index buffer holding every
+ * level end to end. Changing level is drawing another range of the same
+ * buffers: no second mesh, no second draw call for a thing at one level, no
+ * new shader. `geometry.index` is the full shape alone, so whatever reads the
+ * geometry — a collider, a raycast, a check — sees one shape, not a pile.
+ * (The cheaper levels' own corners are in the vertex buffer. They lie on or
+ * inside the full shape, so a bound or a hull of every vertex is the same.)
+ *
+ * ## Nothing pops
+ *
+ * A level is due when its silhouette is out by about a pixel ({@link roundFrom}
+ * says when that is for a circle), and a thing changes back only once it is
+ * {@link LEVEL_SLACK} bigger than that, so nothing flickers on the boundary.
+ *
+ * The crowd's children are the one thing with levels of their own, chosen child
+ * by child as it packs them (`entities/npc/InstancedCrowd.ts`), from cheaper
+ * shapes worked out by `core/instancedLod.ts`.
+ */
+
+/** The height of the picture every size here is written for, pixels: Jim's phone. */
+export const REFERENCE_HEIGHT_PX = 1748;
+
+/** A thing at a cheaper level goes back to a finer one only when it is this much bigger than where it left. */
+export const LEVEL_SLACK = 1.18;
+
+export interface CheaperLevel {
+  /** The cheaper shape: the same attributes as the full one. `null` draws nothing. */
+  readonly shape: BufferGeometry | null;
+  /** Drawn once the thing's radius on screen is under this many pixels. */
+  readonly below: number;
+}
+
+/** What {@link withLevels} leaves on a geometry for the drawing side. */
+export interface Levels {
+  /** Every level's corners, finest first, end to end. */
+  readonly index: BufferAttribute;
+  /** Per level: where its corners start in {@link index}, and how many. */
+  readonly start: readonly number[];
+  readonly count: readonly number[];
+  /** Per level: the radius on screen, pixels, it is drawn under (the first: `Infinity`). */
+  readonly below: readonly number[];
+  /** How many corners the vertex buffer holds, all levels together. */
+  readonly vertices: number;
+  /** The level that casts its shadow. */
+  readonly shadow: number;
+}
+
+const LEVELS = 'levels';
+
+/** The levels a geometry carries, or `undefined`. */
+export function levelsOf(geometry: BufferGeometry): Levels | undefined {
+  const levels = geometry.userData[LEVELS] as Levels | undefined;
+  // A copy keeps its source's levels while it keeps its corners (moved, bent,
+  // coloured); one welded or cut has other corners, and only its own shape.
+  return levels !== undefined && levels.vertices === geometry.getAttribute('position').count ? levels : undefined;
+}
+
+/**
+ * `full`, carrying `cheaper` (finest first). Returns a new indexed geometry of
+ * the same shape as `full`; the ones passed in are not kept.
+ *
+ * `shadow` is which level casts its shadow (0 is `full`): the first cheaper
+ * one unless told otherwise.
+ */
+export function withLevels(full: BufferGeometry, cheaper: readonly CheaperLevel[], shadow = Math.min(1, cheaper.length)): BufferGeometry {
+  const shapes = [full, ...cheaper.map((level) => level.shape)];
+  const out = new BufferGeometry();
+  out.name = full.name;
+  let vertices = 0;
+  for (const shape of shapes) vertices += shape?.getAttribute('position').count ?? 0;
+  for (const name of Object.keys(full.attributes)) {
+    const source = full.getAttribute(name) as BufferAttribute;
+    const Ctor = source.array.constructor as new (n: number) => Float32Array;
+    const array = new Ctor(vertices * source.itemSize);
+    let at = 0;
+    for (const shape of shapes) {
+      if (!shape) continue;
+      const from = shape.getAttribute(name) as BufferAttribute | undefined;
+      if (!from) throw new Error(`withLevels: a cheaper level has no "${name}", which the full shape has`);
+      array.set(from.array, at);
+      at += from.array.length;
+    }
+    out.setAttribute(name, new BufferAttribute(array, source.itemSize, source.normalized));
+  }
+  const Index = vertices > 65535 ? Uint32Array : Uint16Array;
+  const corners: number[] = [];
+  const start: number[] = [];
+  const count: number[] = [];
+  let first = 0;
+  for (const shape of shapes) {
+    start.push(corners.length);
+    if (shape) {
+      const own = shape.getAttribute('position').count;
+      const total = shape.index ? shape.index.count : own;
+      for (let i = 0; i < total; i += 1) corners.push(first + (shape.index ? shape.index.getX(i) : i));
+      first += own;
+    }
+    count.push(corners.length - start[start.length - 1]!);
+  }
+  const all = new Index(corners);
+  out.setIndex(new BufferAttribute(all.slice(0, count[0]!), 1));
+  const levels: Levels = {
+    index: new BufferAttribute(all, 1),
+    start,
+    count,
+    vertices,
+    below: [Infinity, ...cheaper.map((level) => level.below)],
+    shadow,
+  };
+  for (let i = 1; i < levels.below.length; i += 1) {
+    if (!(levels.below[i]! < levels.below[i - 1]!)) throw new Error('withLevels: each level must be drawn below a smaller size than the last');
+  }
+  out.userData[LEVELS] = levels;
+  // The full shape's own bound, not one of every vertex: what "how big on screen" is measured by.
+  full.computeBoundingSphere();
+  full.computeBoundingBox();
+  out.boundingSphere = full.boundingSphere;
+  out.boundingBox = full.boundingBox;
+  return out;
+}
+
+/**
+ * The biggest radius on screen, pixels, at which a circle of `sides` is out by
+ * no more than `error` pixels at the middle of a side: `error / (1 - cos(π / sides))`.
+ */
+export function roundFrom(sides: number, error = 1): number {
+  return error / (1 - Math.cos(Math.PI / sides));
+}
+
+/**
+ * **A ball is 80 triangles to 224**, never fewer and never more. Jim, 26
+ * December 2026, looking at wireframes of every size: *"yes 224 is a good
+ * maximum"*, then *"80 is the minimum for a ball"*. One too small to be worth
+ * 80 is not drawn at all.
+ */
+export const BALL_MOST = { sides: 16, rings: 8 } as const;
+export const BALL_LEAST = { sides: 10, rings: 5 } as const;
+
+/** A ball is drawn at {@link BALL_LEAST} once its radius on screen is under this many pixels (100 across). */
+export const BALL_LEAST_BELOW_PX = 50;
+
+/**
+ * Something only roughly round — a bulb, a knob, a berry, a pebble: 20
+ * triangles. Jim: *"a ball by definition is round, but a bulb not so."*
+ */
+export const LUMP = { sides: 5, rings: 3 } as const;
+
+/** A sphere of `2 × sides × (rings - 1)` triangles: {@link BALL_MOST}, {@link BALL_LEAST} or {@link LUMP}. */
+export function sphere(radius: number, shape: { readonly sides: number; readonly rings: number }): SphereGeometry {
+  return new SphereGeometry(radius, shape.sides, shape.rings);
+}
+
+/** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} from there on. */
+export function ballLevels(radius: number): BufferGeometry {
+  return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX }]);
+}
+
+/**
+ * Which level a thing `radius` pixels big on screen is drawn at, given the one
+ * it has. Finer only past {@link LEVEL_SLACK}, coarser at once.
+ */
+export function levelFor(levels: Levels, current: number, radius: number): number {
+  const below = levels.below;
+  let level = current < below.length ? current : 0;
+  while (level + 1 < below.length && radius < below[level + 1]!) level += 1;
+  while (level > 0 && radius > below[level]! * LEVEL_SLACK) level -= 1;
+  return level;
+}
