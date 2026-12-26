@@ -179,13 +179,17 @@ export class BulbLight {
     const shadows = renderer.shadowMap;
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
-      const casting = scene === park && this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0;
+      if (scene !== park || lights === this.casting) {
+        own(lights, scene, camera);
+        return;
+      }
+      const casting = this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0;
       if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
-      if (scene !== park) return;
       bulbLight.now.x = this.night;
       bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
       if (!casting || !(this.myTurn || this.changed)) return;
-      own(this.casting, scene, camera);
+      // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
+      shadows.render(this.casting, scene, camera);
       for (let k = 0; k < BULB_SHADOWS; k += 1) if (bulbLight.near[k]!.w > 0) this.drawnFor[k] = this.nearest[k]!;
       this.changed = false;
     };

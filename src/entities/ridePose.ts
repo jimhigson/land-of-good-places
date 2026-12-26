@@ -62,6 +62,10 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * dangling and kicking a little, looking down at the park she is floating
  * over — see {@link applyHangingPose}.
  *
+ * `'falling'` is **falling through the air before the parachute opens**: arms
+ * and legs out like a star; whoever drops her lays her on her front
+ * (`ParachuteJump`). See {@link applyFallingPose}.
+ *
  * `'watching'` is **sat on the hotel suite's sofa with the telly's remote held
  * up in her left hand** (Jim, 20 Dec 2026: a 3D remote *"held in the actual
  * player's hand"*): the listening pose, her left arm raised out in front of
@@ -82,6 +86,7 @@ export type RidePosture =
   | 'listening'
   | 'watching'
   | 'hanging'
+  | 'falling'
   | 'braced'
   | 'thrilled'
   | FireworksPosture;
@@ -322,6 +327,10 @@ export function applyRidePose(
   }
   if (posture === 'hanging') {
     applyHangingPose(model, elapsed);
+    return;
+  }
+  if (posture === 'falling') {
+    applyFallingPose(model, elapsed);
     return;
   }
   if (posture === 'watching') {
@@ -733,6 +742,28 @@ export function applyHangingPose(model: RidePoseTarget, elapsed: number): void {
   model.leftLeg.rotation.x = kick;
   model.rightLeg.rotation.x = -kick;
   model.head.rotation.x = HANG_CHIN;
+  model.head.rotation.z = 0;
+}
+
+/**
+ * **Falling, spread out like a star** (Jim, 26 Dec 2026: free fall *"with real
+ * physics"* before the parachute opens): arms out and up, legs apart, all of
+ * them shaking in the wind, her chin up to look where she is going.
+ */
+export function applyFallingPose(model: RidePoseTarget, elapsed: number): void {
+  const shake = Math.sin(elapsed * 17) * 0.07;
+  model.root.rotation.x = 0;
+  model.body.rotation.x = -0.1;
+  model.body.rotation.z = Math.sin(elapsed * 5) * 0.03;
+  model.body.position.y = 0;
+  model.body.scale.set(1, 1, 1);
+  model.leftArm.rotation.x = 0.25;
+  model.rightArm.rotation.x = 0.25;
+  model.leftArm.rotation.z = -1.9 + shake;
+  model.rightArm.rotation.z = 1.9 + shake;
+  model.leftLeg.rotation.x = 0.3 + shake;
+  model.rightLeg.rotation.x = 0.3 - shake;
+  model.head.rotation.x = 0.3;
   model.head.rotation.z = 0;
 }
 
