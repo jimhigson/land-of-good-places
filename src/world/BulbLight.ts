@@ -42,11 +42,23 @@ const LOOK = (56 * Math.PI) / 180;
  */
 const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Color(0.74, 0.28, 0.6), new Color(0.06, 0.58, 0.55)] as const;
 
+/** A street lamp's: they shine warm white, so all of theirs are one soft violet. */
+const LAMP_SHADOW = new Color(0.42, 0.3, 0.78);
+/** Metres its shadows reach: inside the pool of light it lays on the ground, and as far as it can look down to. */
+const LAMP_REACH = 5.6;
+const LAMP_LOOK = (66 * Math.PI) / 180;
+
 interface Source {
   readonly at: Vector3;
   readonly colour: Color;
   /** Its shadow's: its own always, so it never changes as she walks. */
   readonly shadow: Color;
+  /** Metres along the ground its light, and so its shadow, goes. */
+  readonly reach: number;
+  /** Down past its own housing, or a lamp is in its own shade. */
+  readonly from: number;
+  readonly look: number;
+  readonly lamp: boolean;
 }
 
 export class BulbLight {
@@ -61,7 +73,8 @@ export class BulbLight {
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
-  constructor(strings: readonly TiledInstances[]) {
+  /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. */
+  constructor(strings: readonly TiledInstances[], lanterns: readonly Vector3[], below: number) {
     const matrix = new Matrix4();
     for (const bulbs of strings) {
       for (let i = 1; i < bulbs.count; i += BULBS_PER_SOURCE) {
@@ -71,11 +84,12 @@ export class BulbLight {
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
         colour.setRGB(colour.r ** 2.2, colour.g ** 2.2, colour.b ** 2.2);
-        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]! });
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false });
       }
     }
-    this.shown = new Float32Array(this.sources.length);
     this.paint();
+    for (const at of lanterns) this.sources.push({ at, colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: below + 0.05, look: LAMP_LOOK, lamp: true });
+    this.shown = new Float32Array(this.sources.length);
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
   }
 
@@ -173,37 +187,43 @@ export class BulbLight {
     const edge = Math.min(this.distance[BULB_SHADOWS]!, 1e6);
     if (edge < 1e6) this.shown[this.nearest[BULB_SHADOWS]!] = 0;
     for (let k = 0; k < BULB_SHADOWS; k += 1) {
+      const distance = this.distance[k]!;
+      const near = bulbLight.near[k]!;
+      near.w = 0;
+      // Fewer than there is room for: whatever this place held before is not one of them.
+      if (distance >= 1) continue;
       const i = this.nearest[k]!;
       const source = this.sources[i]!;
       const light = this.lights[k]!;
-      const distance = this.distance[k]!;
-      const near = bulbLight.near[k]!;
       near.set(source.at.x, source.at.y, source.at.z, 0);
-      const want = smoothstep(edge, edge * 0.55, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.75, distance);
+      const want = smoothstep(edge, edge * 0.55, distance) * smoothstep(1, 0.75, distance);
       near.w = this.shown[i] = Math.min(want, this.shown[i]! + melt);
       if (near.w <= 0) continue;
       this.casting.push(light);
       if (!light.position.equals(source.at)) {
         light.position.copy(source.at);
         upAt(source.at.x, source.at.y, source.at.z, light.target.position).negate().add(source.at);
+        light.angle = source.look;
+        light.shadow.camera.near = source.from;
+        light.shadow.camera.updateProjectionMatrix();
         light.updateMatrixWorld();
         light.target.updateMatrixWorld();
         light.shadow.updateMatrices(light);
       }
       bulbLight.shadowMatrix[k]!.copy(light.shadow.matrix);
-      bulbLight.nearColour[k]!.set(source.shadow.r, source.shadow.g, source.shadow.b, 0);
+      bulbLight.nearColour[k]!.set(source.shadow.r, source.shadow.g, source.shadow.b, (source.lamp ? -1 : 1) / source.reach ** 2);
     }
     bulbLight.now.y = this.casting.length;
   }
 
-  /** The nearest sources to her, nearest first, each keeping its own light while it is among them. */
+  /** The nearest sources to her for how far each reaches, so a lamp comes before a bulb as near: nearest first, each keeping its own light while it is among them. */
   private findNearest(player: Vector3): void {
     const { nearest, distance, sources } = this;
     distance.fill(Infinity);
     for (let i = 0; i < sources.length; i += 1) {
-      const at = sources[i]!.at;
+      const { at, reach } = sources[i]!;
       // None for her on a ride high over the string.
-      const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z);
+      const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z) / reach;
       let k = BULB_SHADOWS;
       if (d >= distance[k]!) continue;
       for (; k > 0 && distance[k - 1]! > d; k -= 1) {
