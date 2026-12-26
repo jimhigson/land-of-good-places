@@ -1,13 +1,20 @@
 # Fewer draws
 
-Jim, 26 Dec 2026: join things together so that far fewer are drawn. One small PR for each step, each from main.
+Jim, 26 Dec 2026: join things together so that far fewer are drawn.
 
-1. `feat/skip-specks`: nothing three pixels across or less is drawn (`ItemCull.isSpeck`). Rail Race 16 to 109 draws fewer, on foot none: walking, a metre is over a hundred pixels.
-2. Pack the bushes, trees, lamps and fairy lights. Soft bushes (`feat/soft-bushes`) write a touched bush's matrix into the original mesh and do not bump `placedVersion`: copy from `instanceMatrix.array`, compare the raw version, and keep `nudgeReachOf` round the cells.
-3. Each moving machine one shape: park train, dodgems, fountain, race rails.
-4. Still things: railway track and fence, stalls, castle, arcade and hotel outsides, slide legs. Not the stone walls: joined, their seams flickered.
-5. Far children.
+- **#1162** `perf/skip-out-of-sight`: whole rides and booths out of sight are not visited. Goes in first.
+- **#1176** `perf/fewer-draws`, on top of it, replaces #1143, #1158 and #1166. Once #1162 is in: merge main once, push without `[skip ci]`, give the coordinator the sha.
 
-A joined thing must still light up one at a time (`src/world/highlight`: it draws a lit item's own parts).
+What is in #1176:
+- specks (`ItemCull.isSpeck`), packed instances (`instancePack.ts`: copies from `instanceMatrix.array` and compares the raw version, so pushed bushes follow), coarser far shapes. `e74be5894` (small balls) can be taken out alone.
+- joined in `parkStatics.ts`: railway, slide legs, finish rainbow, Sky Cruiser cars, train wheels. `keepLevels` carries the parts' cheaper shapes into a joined thing; only for one that is drawn whole.
 
-Where the time goes (dev build, busy M4, `game.render()`): on foot at noon 6.2 ms, of which 3.9 ms is three walking every object in the scene three times (`updateMatrixWorld`, `projectObject`, the shadow pass), not drawing. Fewer objects in the scene saves more than fewer draws.
+Left alone, and why:
+- the fountain's statue: joined, its parts no longer show through one another when it is glass
+- the stone walls: their seams flicker
+- the race's eight rails (about 28 draws): coloured by lane as she rides, and `test/procgen/invariants.ts` reads them by name
+- the bulbs of the dodgems and the welcome sign: they twinkle one by one
+
+Not started: far-off children, last in the order.
+
+Most of the time on foot goes on three walking the scene's objects, not on drawing: fewer objects saves more than fewer draws.
