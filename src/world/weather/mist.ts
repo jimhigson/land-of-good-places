@@ -4,6 +4,7 @@ import {
   DataTexture,
   DirectionalLight,
   Float32BufferAttribute,
+  Group,
   HalfFloatType,
   LinearFilter,
   Matrix4,
@@ -28,6 +29,7 @@ import { Rng } from '../../core/mathUtils';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { CULLS_ITSELF } from '../cullSquares';
 import { WIND_ALONG } from '../bowColour';
+import { WEATHER_ORDER } from '../../core/inkPass';
 
 /**
  * **Mist lying on the ground, and rays of sun through the air**, laid over the
@@ -38,20 +40,27 @@ import { WIND_ALONG } from '../bowColour';
  * labels, so a far thing's lines soften into the mist with it.
  *
  * - **How it moves** is a small square of the ground, {@link CELLS}² over
- *   {@link ACROSS} metres, laid edge to edge over the park. Either `flow`, a
- *   fluid stepped thirty times a second that curls and parts round her as she walks, or
- *   `noise`, two still patterns sliding over each other.
+ *   {@link ACROSS} metres, laid edge to edge over the park: a fluid stepped
+ *   thirty times a second, that curls, and parts round whoever walks through
+ *   it. (Jim chose it over two patterns sliding over each other, 26 Dec 2026.)
  * - **How it is lit**: brighter on the side of each bank the sun is on, and
  *   brighter still looking towards the sun.
  * - **Rays**: a quarter-size picture, marched through the air above each pixel,
  *   asking the sun's own shadow map what is lit.
+ *
+ * With no mist and no rays about, nothing here is done or drawn at all.
  */
-export type MistKind = 'flow' | 'noise';
 
 const CELLS = 128;
 /** The flow is stepped by this many seconds, however fast the screen is: every step blurs it a little, so more of them is less mist. */
 const FLOW_STEP = 1 / 30;
 const ACROSS = 96;
+/** How many it can part round at once. */
+export const MOVERS = 14;
+/** No more steps than this in one frame, while it catches up from its first look. */
+const MOST_STEPS = 6;
+/** What it is behind by at first: a few seconds, so it never comes up as plain blobs. */
+const FIRST_STEPS = 180;
 /** How deep it lies, metres: a third as thick at this height as on the ground. */
 const DEEP = 1.7;
 /** Rays are drawn up to this high over the ground, in this many steps, at one part in this of the screen each way. */
@@ -94,7 +103,8 @@ const PLACE = /* glsl */ `
 const FLOW_FRAGMENT = /* glsl */ `
   uniform sampler2D uState;
   uniform sampler2D uNoise;
-  uniform vec4 uHer;
+  uniform vec4 uMovers[MOVERS];
+  uniform float uWide[MOVERS];
   uniform float uTime;
   uniform float uDt;
   varying vec2 vUv;
@@ -120,14 +130,19 @@ const FLOW_FRAGMENT = /* glsl */ `
     vec2 stir = texture2D(uNoise, vUv * 2.0 + vec2(uTime * 0.006, -uTime * 0.004)).rg - 0.5;
     speed += uDt * (0.25 * (wind - speed) + 4.0 * vec2(-stir.y, stir.x));
 
-    // She parts it, and it is carried along behind her.
-    vec2 off = (fract(vUv - uHer.xy + 0.5) - 0.5) * ACROSS;
-    float near = exp(-dot(off, off) / 1.5);
-    speed += near * uHer.zw * uDt * 1.1;
+    // Whoever goes through it parts it, and it is carried along behind them.
+    float swept = 0.0;
+    for (int i = 0; i < MOVERS; i += 1) {
+      if (uWide[i] <= 0.0) break;
+      vec2 off = (fract(vUv - uMovers[i].xy + 0.5) - 0.5) * ACROSS;
+      float near = exp(-dot(off, off) / uWide[i]);
+      speed += near * uMovers[i].zw * uDt * 1.1;
+      swept += near * length(uMovers[i].zw);
+    }
 
     float bank = smoothstep(0.42, 0.68, texture2D(uNoise, vUv * 2.0 + vec2(uTime * 0.0016, uTime * 0.0009)).r);
     float mist = mix(was.w, bank, clamp(uDt * 0.24, 0.0, 1.0));
-    mist *= 1.0 - clamp(near * length(uHer.zw) * uDt * 1.1, 0.0, 0.6);
+    mist *= 1.0 - clamp(swept * uDt * 1.1, 0.0, 0.6);
     gl_FragColor = vec4(clamp(speed, -14.0, 14.0), squash, mist);
   }
 `;
@@ -187,17 +202,10 @@ const MIST_FRAGMENT = /* glsl */ `
 
   float mistOver(vec2 column) {
     vec2 at = column / ACROSS;
-    #ifdef FLOW
-      vec4 state = texture2D(uState, at);
-      // Finer than the flow's own squares: torn along by it.
-      float fine = texture2D(uNoise, at * 5.0 - state.xy * 0.012 + vec2(uTime * -0.012, uTime * -0.006)).r;
-      return smoothstep(0.08, 0.72, state.w - (1.0 - fine) * 0.2);
-    #else
-      float a = texture2D(uNoise, at * 2.0 + vec2(uTime * 0.014, uTime * 0.008)).r;
-      float b = texture2D(uNoise, at * 3.0 + vec2(-uTime * 0.005, uTime * 0.009)).r;
-      float fine = texture2D(uNoise, at * 5.0 + vec2(uTime * 0.021, uTime * 0.008)).r;
-      return smoothstep(0.32, 0.62, a * 0.6 + b * 0.4 - (1.0 - fine) * 0.12);
-    #endif
+    vec4 state = texture2D(uState, at);
+    // Finer than the flow's own squares: torn along by it.
+    float fine = texture2D(uNoise, at * 5.0 - state.xy * 0.012 + vec2(uTime * -0.012, uTime * -0.006)).r;
+    return smoothstep(0.08, 0.72, state.w - (1.0 - fine) * 0.2);
   }
 
   void main() {
@@ -248,9 +256,9 @@ const _size = /* @__PURE__ */ new Vector2();
 const _white = /* @__PURE__ */ new Color(1, 1, 1);
 
 export class Mist {
-  /** What is laid over the picture: the see-through queue, over the lines. */
+  readonly group = new Group();
+  /** What is laid over the picture: in the see-through queue, over the lines and under glass and labels. Shown for the game's own view only (`WeatherShow.over`). */
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly kind: MistKind;
   private readonly screen = new BufferGeometry();
   private readonly noise: DataTexture;
   private readonly states: WebGLRenderTarget[] = [];
@@ -260,8 +268,8 @@ export class Mist {
   private readonly bench = new Scene();
   private readonly quad: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private owed = 0;
-  private settled = false;
+  private owed = FIRST_STEPS * FLOW_STEP;
+  private made = false;
   private readonly shared = {
     uDepth: { value: null as Texture | null },
     uUnproject: { value: new Matrix4() },
@@ -273,30 +281,27 @@ export class Mist {
     uTime: { value: 0 },
   };
 
-  constructor(kind: MistKind, renderOrder: number) {
-    this.kind = kind;
+  constructor() {
     this.screen.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.noise = tiledNoise(CELLS);
     this.shared.uNoise.value = this.noise;
     const defines = {
       PLANET: metres(GROUND_SPHERE_RADIUS), CELLS: metres(CELLS), ACROSS: metres(ACROSS), DEEP: metres(DEEP),
-      RAY_TOP: metres(RAY_TOP), RAY_STEPS: metres(RAY_STEPS), ...(kind === 'flow' ? { FLOW: '' } : {}),
+      RAY_TOP: metres(RAY_TOP), RAY_STEPS: metres(RAY_STEPS), MOVERS,
     };
     const pass = (name: string, fragmentShader: string, uniforms: ShaderMaterial['uniforms']): ShaderMaterial =>
       new ShaderMaterial({
         name, defines, vertexShader: SCREEN_VERTEX, fragmentShader, blending: NoBlending, depthTest: false, depthWrite: false,
         uniforms: { ...this.shared, ...uniforms },
       });
-    this.step = pass('mist-flow', FLOW_FRAGMENT, { uHer: { value: new Float32Array(4) }, uDt: { value: 0 } });
+    this.step = pass('mist-flow', FLOW_FRAGMENT, { uMovers: { value: new Float32Array(MOVERS * 4) }, uWide: { value: new Float32Array(MOVERS) }, uDt: { value: 0 } });
     this.march = pass('sun-rays', RAY_FRAGMENT, {
       uShadow: { value: null }, uShadowMatrix: { value: new Matrix4() },
     });
-    if (kind === 'flow') {
-      for (let i = 0; i < 2; i += 1) {
-        this.states.push(new WebGLRenderTarget(CELLS, CELLS, {
-          type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
-        }));
-      }
+    for (let i = 0; i < 2; i += 1) {
+      this.states.push(new WebGLRenderTarget(CELLS, CELLS, {
+        type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
+      }));
     }
     this.rays = new WebGLRenderTarget(1, 1, { format: RedFormat, type: UnsignedByteType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
     this.quad = new Mesh(this.screen, this.step);
@@ -311,9 +316,21 @@ export class Mist {
     this.mesh = new Mesh(this.screen, over);
     this.mesh.name = 'mist';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = renderOrder;
     this.mesh.visible = false;
-    this.mesh.userData[CULLS_ITSELF] = 'mist: the whole screen, always';
+    this.group.name = 'mist';
+    this.group.renderOrder = WEATHER_ORDER;
+    this.group.userData[CULLS_ITSELF] = 'mist: the whole screen, always';
+    this.group.add(this.mesh);
+    // The boot draws everything there is once, behind its cover: the two that
+    // are never in the scene are made then, not on the first misty morning.
+    this.mesh.onBeforeRender = (renderer) => {
+      if (this.made) return;
+      this.made = true;
+      const target = renderer.getRenderTarget();
+      this.flow(renderer);
+      this.draw(renderer, this.march, this.rays);
+      renderer.setRenderTarget(target);
+    };
   }
 
   /** Bytes its pictures hold. */
@@ -321,48 +338,53 @@ export class Mist {
     return CELLS * CELLS * 2 + this.states.length * CELLS * CELLS * 8 + this.rays.width * this.rays.height;
   }
 
-  /**
-   * `mist` and `beams` are how much of each there is, 0..1. `her` is where she
-   * is and `going` how fast, metres a second.
-   */
-  update(dt: number, elapsed: number, mist: number, beams: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color, her: Vector3, going: Vector3): void {
-    const u = this.mesh.material.uniforms;
+  /** Whether there is any of it to draw. */
+  get about(): boolean {
+    return this.uniforms['uMist']!.value > 0.003 || this.uniforms['uBeams']!.value > 0.003;
+  }
+
+  private get uniforms(): ShaderMaterial['uniforms'] {
+    return this.mesh.material.uniforms;
+  }
+
+  /** `mist` and `beams` are how much of each there is, 0..1. */
+  update(dt: number, elapsed: number, mist: number, beams: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color): void {
+    const u = this.uniforms;
     u['uMist']!.value = mist;
     u['uBeams']!.value = beams;
-    this.mesh.visible = mist > 0.003 || beams > 0.003;
+    if (!this.about) return;
     this.shared.uTime.value = elapsed;
     this.shared.uSun.value.copy(sun);
     (u['uShade']!.value as Color).copy(haze).multiplyScalar(0.86);
     (u['uLit']!.value as Color).copy(haze).lerp(_white, 0.35).lerp(light.color, 0.5);
     (u['uSunlight']!.value as Color).copy(light.color);
-    this.owed = Math.min(this.owed + dt, 3 * FLOW_STEP);
-    const at = this.step.uniforms['uHer']!.value as Float32Array;
-    const scale = GROUND_SPHERE_RADIUS / Math.hypot(her.x, her.y + GROUND_SPHERE_RADIUS, her.z);
-    at[0] = (her.x * scale) / ACROSS;
-    at[1] = (her.z * scale) / ACROSS;
-    at[2] = going.x;
-    at[3] = going.z;
+    this.owed += Math.min(dt, 3 * FLOW_STEP);
   }
 
-  /** Before the picture it lies over is drawn, with how far everything in it is: `depth` is `1` where there is only sky. */
+  /** The `index`th thing going through it: where it is, how fast it goes, metres a second, and how wide it is, metres squared. A width of nought ends the list. */
+  part(index: number, at: Readonly<Vector3>, goingX: number, goingZ: number, wide: number): void {
+    const scale = GROUND_SPHERE_RADIUS / Math.hypot(at.x, at.y + GROUND_SPHERE_RADIUS, at.z) / ACROSS;
+    (this.step.uniforms['uMovers']!.value as Float32Array).set([at.x * scale, at.z * scale, goingX, goingZ], index * 4);
+    (this.step.uniforms['uWide']!.value as Float32Array)[index] = wide;
+  }
+
+  /** Before the screen is touched, once it is known how far everything in the picture is: `depth` is `1` where there is only sky. */
   before(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture, light: DirectionalLight): void {
-    if (!this.mesh.visible) return;
     const target = renderer.getRenderTarget();
-    const uniforms = this.mesh.material.uniforms;
+    const uniforms = this.uniforms;
     this.shared.uDepth.value = depth;
     this.shared.uUnproject.value.copy(camera.projectionMatrixInverse);
     this.shared.uEyeWorld.value.copy(camera.matrixWorld);
 
-    if (this.kind === 'flow' && uniforms['uMist']!.value > 0.003) {
-      // Its first look: a minute of it gone by, so it never starts out as plain blobs.
-      const times = this.settled ? Math.floor(this.owed / FLOW_STEP) : 180;
-      for (let i = 0; i < times; i += 1) this.flow(renderer, FLOW_STEP);
-      this.owed = this.settled ? this.owed - times * FLOW_STEP : 0;
-      this.settled = true;
+    if (uniforms['uMist']!.value > 0.003) {
+      const times = Math.min(Math.floor(this.owed / FLOW_STEP), MOST_STEPS);
+      for (let i = 0; i < times; i += 1) this.flow(renderer);
+      this.owed -= times * FLOW_STEP;
     }
     const map = light.shadow.map?.texture;
     if (uniforms['uBeams']!.value > 0.003 && map) {
       renderer.getDrawingBufferSize(_size);
+      if (target) _size.set(target.width, target.height);
       const w = Math.ceil(_size.x / RAY_SHARE);
       const h = Math.ceil(_size.y / RAY_SHARE);
       if (this.rays.width !== w || this.rays.height !== h) this.rays.setSize(w, h);
@@ -375,10 +397,10 @@ export class Mist {
     renderer.setRenderTarget(target);
   }
 
-  private flow(renderer: WebGLRenderer, dt: number): void {
+  private flow(renderer: WebGLRenderer): void {
     const [from, to] = this.states;
     if (!from || !to) return;
-    this.step.uniforms['uDt']!.value = dt;
+    this.step.uniforms['uDt']!.value = FLOW_STEP;
     this.shared.uState.value = from.texture;
     this.draw(renderer, this.step, to);
     this.shared.uState.value = to.texture;

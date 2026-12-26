@@ -34,6 +34,7 @@ import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
 import { sunOnWet, type WeatherMix } from './weather/weather';
+import { LINES_DRAWN } from '../core/inkLook';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -300,7 +301,8 @@ const SHADOW_SOFT = { radius: 9, strength: 0.5 } as const;
 
 /** How much nearer the haze comes in rain, and in mist, metres off its near and far ends. */
 const RAIN_HAZE = { near: 26, far: 40 } as const;
-const MIST_HAZE = { near: 56, far: 104 } as const;
+/** The mist itself (`weather/mist.ts`) is what is seen. Without the ink line there is no telling how far things are, so then this stands in for it. */
+const MIST_HAZE = LINES_DRAWN ? ({ near: 8, far: 20 } as const) : ({ near: 56, far: 104 } as const);
 /** The colour cloud pulls the sky, the light and the haze towards, over their own brightness. */
 const CLOUD_TINT = new Color(0.9, 0.97, 1.08);
 
@@ -642,6 +644,8 @@ export class DayNight implements GameSystem {
     this.weatherClock = weather;
   }
 
+  /** The colour of the haze now. Read only. */
+  readonly haze = new Color();
   private weatherClock: { readonly time: number } = { time: 0 };
   private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 };
 
@@ -1099,6 +1103,7 @@ export class DayNight implements GameSystem {
       );
       // Rain and mist bring it nearer, by day; at night it is near already.
       const { rain, mist: misty } = this.weather;
+      this.haze.copy(fog.color);
       const byDay = (1 - clockNight) * (1 - this.spaceFactorValue);
       fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
       fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;

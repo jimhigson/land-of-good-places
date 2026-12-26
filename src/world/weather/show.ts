@@ -1,9 +1,11 @@
-import type { Color, Object3D, Vector3 } from 'three';
+import type { Color, DirectionalLight, Object3D, PerspectiveCamera, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Physics } from '../../physics/Physics';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 import { visibleTop } from '../../art/style/measure';
 import { isOutdoors } from '../up';
+import { Mist } from './mist';
+import { Parting } from './parting';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
 import { Umbrellas, type UmbrellaHolder } from './umbrellas';
@@ -15,8 +17,8 @@ import { sunOnWet, type WeatherMix } from './weather';
 export { Snowfall } from '../Snowfall';
 
 /**
- * **What the weather puts in the park**: the rain, and an umbrella over
- * everybody it would fall on. What the weather *is* comes from `weather.ts`;
+ * **What the weather puts in the park**: the rain, an umbrella over everybody
+ * it would fall on, mist and rays of sun, steam and small rainbows. What the weather *is* comes from `weather.ts`;
  * what it does to the light is `DayNight`'s.
  */
 
@@ -27,6 +29,8 @@ const DOWN_BELOW = 0.12;
 const UP_IN = 0.7;
 /** Something solid this far over her feet is a roof over her. */
 const ROOF_OVER = 1.6;
+/** How wide a gap a person, a pet and a train's car leave in the mist, metres squared. */
+const PARTS = { person: 1.5, pet: 0.7, car: 3.5 } as const;
 
 /** Whoever holds one, as both she and the crowd's children are. */
 type Body = Player | NpcCharacter;
@@ -67,20 +71,24 @@ export class WeatherShow {
   private readonly umbrellas: Umbrellas;
   private readonly steam: Steam;
   private readonly bows: SprayBows;
+  private readonly mist = new Mist();
+  private readonly parting = new Parting();
+  private readonly train: readonly Object3D[];
   private readonly holders: Holder[] = [];
   private out = false;
   private anyUp = false;
 
   private readonly crowd: readonly NpcCharacter[];
 
-  constructor(physics: Physics, crowd: readonly NpcCharacter[], sprays: readonly Spray[]) {
+  constructor(physics: Physics, crowd: readonly NpcCharacter[], sprays: readonly Spray[], train: readonly Object3D[]) {
+    this.train = train;
     this.crowd = crowd;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
     this.umbrellas = new Umbrellas(crowd.length + 1);
     this.steam = new Steam(physics);
     this.bows = new SprayBows(sprays);
-    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group];
+    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group];
   }
 
   attachPlayer(player: Player): void {
@@ -92,6 +100,7 @@ export class WeatherShow {
       return hers;
     };
     this.holders.push(new Holder(player, () => player.model, herSizes));
+    this.parting.add([player.group], PARTS.person);
     for (const child of this.crowd) {
       const { rig, height } = child.avatar;
       // The crowd wears no hats, and says how tall it is; a child with a model of
@@ -100,6 +109,36 @@ export class WeatherShow {
       const sizes = { top, brim: 0 };
       this.holders.push(new Holder(child, () => rig, () => sizes));
     }
+  }
+
+  /** `pets` is read live. */
+  attachPets(pets: readonly Object3D[]): void {
+    this.parting.add(pets, PARTS.pet);
+    this.parting.add(this.train, PARTS.car);
+    this.parting.add(this.crowd.map((child) => child.avatar.rig.root), PARTS.person);
+  }
+
+  /** The mist and the rays of sun; `space` is the sky's own (`DayNight`). True while there are any, so everything's distance is wanted however far off. */
+  updateAir(dt: number, elapsed: number, mix: Readonly<WeatherMix>, space: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color, middle: Vector3): void {
+    const up = smoothstep(0.03, 0.2, sun.y);
+    const here = 1 - Math.min(1, space * 2.5);
+    const beams = up * (0.9 * mix.sun + 0.5 * mix.mist) * (1 - mix.rain) * (1 - 0.6 * mix.cloud);
+    this.mist.update(dt, elapsed, mix.mist * here, beams * here, sun, light, haze);
+    if (mix.mist > 0.003) this.parting.update(dt, this.mist, middle);
+  }
+
+  get inTheAir(): boolean {
+    return this.mist.about;
+  }
+
+  /** Lays the mist over the pictures drawn from now on, or no longer: only the game's own view has it, not the suite's telly. */
+  layAir(on: boolean): void {
+    this.mist.mesh.visible = on && this.mist.about;
+  }
+
+  /** `depth` is how far everything in the picture is; nothing has touched the screen yet. */
+  beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture, light: DirectionalLight): void {
+    this.mist.before(renderer, camera, depth, light);
   }
 
   /** What the sun does to wet grass and to spray. `middle` is where she is. */
@@ -138,5 +177,6 @@ export class WeatherShow {
     this.umbrellas.dispose();
     this.steam.dispose();
     this.bows.dispose();
+    this.mist.dispose();
   }
 }

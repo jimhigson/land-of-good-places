@@ -1,4 +1,4 @@
-import { Vector3, Box3, Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
+import { Vector3, Box3, Mesh, Sphere, type Material, type Object3D, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -758,7 +758,7 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
-    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays());
+    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
@@ -870,6 +870,18 @@ export class World implements GameSystem {
    * wheel's clouds — and the park's clock does not stop for that. Above the
    * clouds it must not: the wheel she is riding is one of the park's updaters.
    */
+  /** The mist and rays, for the picture about to be drawn: shown or not, and whether they want everything's distance however far off. */
+  layAir(on: boolean): boolean {
+    const wanted = on && this.parkDrawn && this.weatherShow.inTheAir;
+    this.weatherShow.layAir(wanted);
+    return wanted;
+  }
+
+  /** See `WeatherShow.beforeAir`. */
+  beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture): void {
+    this.weatherShow.beforeAir(renderer, camera, depth, this.dayNight.keyLight);
+  }
+
   get parkDrawn(): boolean {
     return this.drawnSpaces.isShown(SPACE_GARDEN);
   }
@@ -1146,6 +1158,9 @@ export class World implements GameSystem {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor);
       const { sunDirectionVector: sun, keyLight } = this.dayNight;
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, keyLight.color, context.playerPosition);
+      this.weatherShow.updateAir(
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, keyLight, this.dayNight.haze, context.playerPosition,
+      );
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
@@ -1577,6 +1592,7 @@ export class World implements GameSystem {
    * - the Reptile House's, of a baby snake just found (#1071).
    */
   attachParade(parade: Parade): void {
+    this.weatherShow.attachPets(parade.group.children);
     if (this.footprints) this.footprints.parade = parade;
     this.hotel.petParade = parade;
     this.building.petParade = parade;

@@ -82,7 +82,7 @@ import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { LINE_MODE, LINE_WEIGHT, LINES_DRAWN } from './core/inkLook';
-import { renderInked } from './core/inkPass';
+import { inkPassOf, renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -4411,7 +4411,13 @@ export class Game {
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
+      // Mist and rays go over the lines, from the same picture of how far
+      // everything is; what they draw for themselves goes in before the screen.
+      const pass = inkPassOf(renderer);
+      const air = pass !== null && this.world.layAir(true);
+      if (pass) pass.keepFar = air;
       const backdrop = (): void => {
+        if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) renderer.clear(true, true, true);
         this.sky.render(renderer);
         renderer.clearDepth();
@@ -4428,6 +4434,7 @@ export class Game {
       try {
         renderInked(renderer, this.engine.scene, camera, backdrop);
       } finally {
+        this.world.layAir(false);
         itemCull?.restore();
       }
       // The ferris wheel's car, drawn a second time over the finished frame.
