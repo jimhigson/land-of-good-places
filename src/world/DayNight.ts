@@ -1328,7 +1328,8 @@ export class DayNight implements GameSystem {
     const sunPosition = (uniforms.uSunPosition as { value: Vector2 }).value;
     this.sky.directionToScreen(sunAzimuth, altitude, sunPosition);
     (uniforms.uSunColour as { value: Color }).value.setHex(
-      sunDirection.y > 0 ? look.sun : PALETTE.sunSet,
+      // In the east it is rising, and pink from before it is up.
+      sunDirection.y > 0 || sunDirection.x > 0 ? look.sun : PALETTE.sunSet,
     );
     // Below the horizon it fades out, always. The *bearing* fade is the
     // orthographic cheat's own safety rail: with no field of view, a disc more
