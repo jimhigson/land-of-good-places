@@ -23,13 +23,8 @@ import { FlumeSound } from './sound';
 import { FlumeSplash, PLOUGH } from './splash';
 import { buildWater, type FlumeWater } from './water';
 
-/**
- * **How many seconds behind the first each log goes round.** Any of them may
- * stop at the platform, and the others wait where they are meanwhile: with
- * these, whichever it is, that is on the level water and never on the lift or
- * part way down the drop.
- */
-export const FLUME_LAGS = [0, 6, 33.5] as const;
+/** How many seconds behind the first each log is as the park opens: with that at the platform, the others are on level water. */
+export const FLUME_LAGS = [0, 10, 33.5] as const;
 /** The ride's name, which its solids are built under too. */
 const NAME = 'logFlume';
 /** Which log the duck rides, sat on its stern behind the seats, and how big it is beside the one modelled. */
@@ -90,7 +85,7 @@ class LogFlume extends ThrillRide {
     works.sound.onLift = this.along > FLUME_MARKS.liftFoot && this.along < FLUME_MARKS.liftTop;
     super.update(context);
     FLUME_LAGS.forEach((_, log) => (works.along[log] = this.alongOf(log)));
-    works.update(context, this.isRiding ? this.herCar : null);
+    works.update(context, this.herTrain);
     this.faceLight.update(context.dt, this.group, this.isRiding && this.shots.view === 'her' && this.along > FLUME_MARKS.lip);
     if (!this.isRiding) works.splash.dryPicture();
     works.splash.onPicture(context.dt, this.camera, this.isRiding ? this.shots.view : null);
@@ -208,10 +203,11 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
         title: 'Log Flume',
         place,
         course: flumeCourse(works.clock),
-        cars: logs,
+        trains: logs.map((log) => [log]),
         pitch: 0,
         envelope: FLUME_ENVELOPE,
-        lags: FLUME_LAGS,
+        // Slow past the platform, so a log takes a while to be out of the next one's way.
+        timing: { lags: FLUME_LAGS, clear: 6, stand: 12 },
         thrills: THRILLS,
         hold: () => works.sheIsIn(),
         seats,

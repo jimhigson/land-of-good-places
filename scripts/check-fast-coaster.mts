@@ -4,6 +4,7 @@
  * and the supports as they are planned.
  * One design in every park, so this is every park's.
  */
+import { buildHeadlessPark } from './park-harness.mts';
 import { Quaternion, Vector3 } from 'three';
 import { FAST_CIRCUIT, FAST_CREST, FAST_LENGTH } from '../src/world/fastCoaster/circuit.ts';
 import { FAST_COURSE } from '../src/world/fastCoaster/course.ts';
@@ -12,6 +13,9 @@ import { FAST_FOOTPRINT_RADIUS, FAST_PLOT_CENTRE } from '../src/world/fastCoaste
 import { FAST_STATION, outsideTheTrain, planSupports } from '../src/world/fastCoaster/track.ts';
 import { RIDE_LIFT_CROWN_OVER_TOP, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../src/world/lift/rideLiftDimensions.ts';
 import { FAST_HER_EYE, FAST_SHOTS } from '../src/world/fastCoaster/FastCoaster.ts';
+import { RidePlace } from '../src/world/thrillRide/frame.ts';
+import type { ThrillRide } from '../src/world/thrillRide/ThrillRide.ts';
+import { runTrains } from './lib/trainsApart.mts';
 import { stationLift } from '../src/world/thrillRide/station.ts';
 
 const problems: string[] = [];
@@ -21,6 +25,8 @@ const say = (ok: boolean, what: string): void => {
 };
 /** The Skyride's own top speed (`coaster/Coaster.ts`): this one has to beat it clearly. */
 const SKYRIDE_TOP = 15;
+/** The least there may be between one train's tail and the next one's nose, metres. */
+const SAFE_GAP = 4;
 
 const top = Math.max(...FAST_CIRCUIT.map((c) => c.v));
 say(top >= SKYRIDE_TOP * 1.3, `top speed ${top.toFixed(1)} m/s, against the Skyride's ${SKYRIDE_TOP}`);
@@ -153,6 +159,22 @@ for (let x = -1; x <= 1; x += 0.25) for (let z = -1; z <= 1; z += 0.25) for (let
 say(byLift > 0.3, `the train passes the lift by at least ${byLift.toFixed(2)} m`);
 const length = (FAST_CARS - 1) * FAST_CAR_PITCH + FAST_NOSE;
 say(length < 12, `a train ${length.toFixed(1)} m from first seat to last, and ${FAST_COURSE.seconds.toFixed(1)} s round`);
+
+// ------------------------------------------------- its trains, as it is built
+
+const { world } = buildHeadlessPark();
+const ride = world.thrillRides.find((each) => each.name === 'fastCoaster') as ThrillRide | undefined;
+if (!ride) throw new Error('check:fast-coaster: the park has no rollercoaster');
+const place = new RidePlace('fastCoaster', FAST_PLOT_CENTRE);
+const deck = place.world({ x: 0, y: FAST_STATION.deckY, z: FAST_STATION.edgeZ + 1.3 }, new Vector3());
+const trainLength = FAST_CARS * FAST_CAR_PITCH + FAST_NOSE;
+const ran = runTrains(ride, FAST_LENGTH, deck, 3600, 9);
+say(ran.laps > 150 && ran.rides > 20, `an hour of it: ${ran.laps.toFixed(0)} laps by ${ride.trainCount} trains, and she rides ${ran.rides} times`);
+say(ran.nearest > trainLength + SAFE_GAP, `two trains never come nearer than ${(ran.nearest - trainLength).toFixed(1)} m, nose to tail`);
+say(ran.problems.length === 0, `none stops but at the platform, nor passes another${ran.problems.length > 0 ? `: ${ran.problems.slice(0, 5).join('; ')}` : ''}`);
+say(ran.ridden.size === ride.trainCount && ran.longestWait < 20, `she gets into each of them (${ran.ridden.size}), after ${ran.longestWait.toFixed(0)} s on the platform at the longest`);
+say(ran.ride[0] > FAST_COURSE.seconds + 2 && ran.ride[1] < FAST_COURSE.seconds + 8, `her ride is as long as ever, ${ran.ride[0].toFixed(1)} to ${ran.ride[1].toFixed(1)} s`);
+say(ran.carrying > 0.5, `${(100 * ran.carrying).toFixed(0)}% of the trains out on the track have children in them`);
 
 if (problems.length > 0) {
   console.error(`check:fast-coaster: ${problems.length} problem(s)`);
