@@ -196,6 +196,18 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
       }
     }
   }
+  const binned = new Map<Entry, TriangleBins | null>();
+  /** `entry`'s triangles on a grid, built the first time it is asked; null for a mesh small enough to walk, or posed as it is drawn. */
+  const binsOf = (entry: Entry): TriangleBins | null => {
+    let bins = binned.get(entry);
+    if (bins === undefined) {
+      const { geometry } = entry.mesh;
+      const count = geometry.getIndex()?.count ?? geometry.getAttribute('position').count;
+      const posed = (entry.mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh || geometry.morphAttributes['position'] !== undefined;
+      binned.set(entry, (bins = posed || count < BINNED_FROM * 3 ? null : new TriangleBins(entry.mesh)));
+    }
+    return bins;
+  };
   const ray = new Raycaster();
   const down = new Vector3(0, -1, 0); // flat-ok: a solid's top is asked per world column, so the oracle looks straight down that column
   const origin = new Vector3();
@@ -218,6 +230,12 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
         if (entry.box.max.y < floor + 0.02) continue; // flat-ok: a world-box cull before the exact ray, conservative in both directions
         if (entry.box.min.y > floor + startAbove) continue; // flat-ok: the same world-box cull
         if (exclude && exclude.test(entry.name.split('<')[0] ?? '')) continue;
+        const bins = binsOf(entry);
+        if (bins) {
+          const y = bins.highestAt(x, z, floor + 0.02, floor + span); // flat-ok: up and down the one column asked
+          if (y !== null && (!best || y > best.y)) best = { y, name: entry.name };
+          continue;
+        }
         for (const hit of ray.intersectObject(entry.mesh, false)) {
           if (hit.point.y > floor + 0.02 && (!best || hit.point.y > best.y)) best = { y: hit.point.y, name: entry.name };
         }
@@ -239,6 +257,12 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
             const b = entry.box;
             // flat-ok: a world-box cull before the exact triangle distances, conservative in every direction (the reach is added on all six sides)
             if (x < b.min.x - reach || x > b.max.x + reach || y < b.min.y - reach || y > b.max.y + reach || z < b.min.z - reach || z > b.max.z + reach) continue;
+            const bins = binsOf(entry);
+            if (bins) {
+              const d = bins.nearest(here, reach);
+              if (d !== null && (!best || d < best.distance)) best = { distance: d, name: entry.name };
+              continue;
+            }
             const geometry = entry.mesh.geometry;
             const position = geometry.getAttribute('position') as BufferAttribute;
             const index = geometry.getIndex();
@@ -259,6 +283,80 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     },
   };
 }
+
+/** Meshes of this many triangles and more are asked through {@link TriangleBins}. */
+const BINNED_FROM = 64;
+
+/**
+ * **One mesh's triangles, in the world, by the metre of plan they lie over**, so
+ * a question about one spot reads the few triangles near it. The park's
+ * scenery is merged into meshes of tens of thousands of triangles, and every
+ * question used to walk all of them: `check:solids-park`'s clause 2 took over
+ * nine minutes on CI (26 Dec 2026).
+ */
+class TriangleBins {
+  /** Nine numbers a triangle: its corners in the world. */
+  private readonly at: Float64Array;
+  private readonly bins = new Map<string, number[]>();
+
+  constructor(mesh: Mesh) {
+    const position = mesh.geometry.getAttribute('position') as BufferAttribute;
+    const index = mesh.geometry.getIndex();
+    const { start, count: drawn } = mesh.geometry.drawRange;
+    const end = Math.min(index ? index.count : position.count, start + drawn);
+    this.at = new Float64Array(Math.max(0, Math.floor((end - start) / 3)) * 9);
+    const p = new Vector3();
+    for (let t = 0; t < this.at.length / 9; t += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        const n = start + t * 3 + k;
+        p.fromBufferAttribute(position, index ? index.getX(n) : n).applyMatrix4(mesh.matrixWorld).toArray(this.at, t * 9 + k * 3);
+      }
+      const [ax, , az, bx, , bz, cx, , cz] = this.at.subarray(t * 9, t * 9 + 9) as unknown as [number, number, number, number, number, number, number, number, number];
+      for (let i = Math.floor(Math.min(ax, bx, cx)); i <= Math.floor(Math.max(ax, bx, cx)); i += 1) {
+        for (let j = Math.floor(Math.min(az, bz, cz)); j <= Math.floor(Math.max(az, bz, cz)); j += 1) {
+          const key = `${i},${j}`;
+          const bin = this.bins.get(key);
+          if (bin) bin.push(t);
+          else this.bins.set(key, [t]);
+        }
+      }
+    }
+  }
+
+  /** The highest of its surfaces in the column at `(x, z)`, either facing, over `low` and no higher than `high`. */
+  highestAt(x: number, z: number, low: number, high: number): number | null {
+    let best: number | null = null;
+    const { at } = this;
+    for (const t of this.bins.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []) {
+      const o = t * 9;
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = [at[o]!, at[o + 1]!, at[o + 2]!, at[o + 3]!, at[o + 4]!, at[o + 5]!, at[o + 6]!, at[o + 7]!, at[o + 8]!];
+      const area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+      if (area === 0) continue;
+      const v = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / area;
+      const w = ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / area;
+      if (v < 0 || w < 0 || v + w > 1) continue;
+      const y = ay + v * (by - ay) + w * (cy - ay);
+      if (y > low && y <= high && (best === null || y > best)) best = y; // flat-ok: all in the one column asked
+    }
+    return best;
+  }
+
+  /** How far the nearest of its triangles is from `here`, no further than `reach`. */
+  nearest(here: Vector3, reach: number): number | null {
+    let best: number | null = null;
+    for (let i = Math.floor(here.x - reach); i <= Math.floor(here.x + reach); i += 1) {
+      for (let j = Math.floor(here.z - reach); j <= Math.floor(here.z + reach); j += 1) {
+        for (const t of this.bins.get(`${i},${j}`) ?? []) {
+          _triangle.set(_a.fromArray(this.at, t * 9), _b.fromArray(this.at, t * 9 + 3), _c.fromArray(this.at, t * 9 + 6));
+          const d = _triangle.closestPointToPoint(here, _near).distanceTo(here);
+          if (d <= reach && (best === null || d < best)) best = d;
+        }
+      }
+    }
+    return best;
+  }
+}
+
 const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
