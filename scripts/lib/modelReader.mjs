@@ -10,7 +10,12 @@ import { fileURLToPath } from 'node:url';
 /** `x.glb?url`, `x.glb?later&url`: the import a model is asked for by. */
 const MODEL = /\.glb\?(?:later&)?url$/;
 
-/** A Node loader hook: such an import's default export is the file's own URL. */
+/** Node's loader hooks: such an import's default export is the file's own URL. */
+export function resolveModelUrl(specifier, context) {
+  if (!MODEL.test(specifier) || !context.parentURL) return null;
+  return { url: new URL(specifier, context.parentURL).href, format: 'module', shortCircuit: true };
+}
+
 export function loadModelUrl(url, context, next) {
   if (!MODEL.test(url)) return next(url, context);
   return { format: 'module', shortCircuit: true, source: `export default ${JSON.stringify(url.replace(/\?.*$/, ''))};` };
