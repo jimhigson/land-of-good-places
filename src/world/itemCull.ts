@@ -16,7 +16,7 @@ import {
 } from 'three';
 import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
-import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
+import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
 import type { World } from './World';
 
@@ -764,7 +764,7 @@ class FiledInstances extends Filed {
   changed(): boolean {
     const mesh = this.instances;
     if (mesh.count !== this.filedCount) return true;
-    return mesh.instanceMatrix.version !== this.matrixVersion;
+    return placedVersion(mesh) !== this.matrixVersion;
   }
 
   file(squares: Squares): void {
@@ -775,7 +775,8 @@ class FiledInstances extends Filed {
     const index = geometry.index;
     const position = geometry.attributes['position'] as BufferAttribute;
     this.trianglesEach = Math.max(1, Math.floor((index ? index.count : position.count) / 3));
-    this.matrixVersion = mesh.instanceMatrix.version;
+    this.matrixVersion = placedVersion(mesh);
+    const reach = nudgeReachOf(mesh);
     this.filedCount = mesh.count;
     const me = mesh.matrixWorld.elements;
     const meshScale = maxScaleOf(me);
@@ -799,7 +800,7 @@ class FiledInstances extends Filed {
         wx = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
         wy = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
         wz = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
-        r = sphere.radius * maxScaleOf(a, o) * meshScale;
+        r = sphere.radius * maxScaleOf(a, o) * meshScale + reach;
         sq = squareOf(wx, wz);
       }
       // A hidden instance draws nothing: it joins whichever cell it is in the middle of.

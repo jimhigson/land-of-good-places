@@ -3,8 +3,6 @@ import {
   Euler,
   LinearMipmapLinearFilter,
   Matrix4,
-  Mesh,
-  type Material,
   PerspectiveCamera,
   Quaternion,
   Raycaster,
@@ -31,11 +29,11 @@ import {
   type TvRemoteButtonId,
   type TvRemoteHandle,
 } from '../../../art/models/tvRemote';
-import { buildHighlightShell, createRainbowOutlineMaterial } from '../../../art/effects/rainbowOutline';
+import { lightUp } from '../../../core/rainbowBand';
 import type { Player, RideHolder } from '../../../entities/Player';
 import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
 import type { InputSystem } from '../../../core/input/InputSystem';
-import { highlightObject } from '../../highlight';
+import { highlightObject, type HighlightTarget } from '../../highlight';
 import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
 import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitles';
@@ -300,8 +298,6 @@ const REMOTE_CORNERS: readonly Vector3[] = [-TV_REMOTE_WIDTH / 2, TV_REMOTE_WIDT
   ),
 );
 
-/** The rainbow on the buttons: the shells' thickness scale (`buildHighlightShell`), thin for a thing this small. */
-const OUTLINE_SCALE = 2;
 /** A press: down in this long, back up in this long, and the rainbow's flash this long (the HIGHLIGHT RULE's half second). */
 const PRESS_DOWN = 0.08;
 const PRESS_UP = 0.22;
@@ -473,10 +469,6 @@ export class SuiteTv {
   private arrived = false;
   /** 0 in her hand to 1 in its corner. */
   private toCorner = 0;
-  /** Made with the remote: a canvas texture, which a check run in Node, building the suite, has no document for. */
-  private outlineMaterial: Material | null = null;
-  /** Each button's rainbow shell (the HIGHLIGHT RULE), a child of the button so it dips with it. */
-  private readonly outlines = new Map<TvRemoteButtonId, Mesh>();
   /** Seconds since each button was pressed, while it is still coming back up and flashing. */
   private readonly pressed = new Map<TvRemoteButtonId, number>();
   /** The telly-off button was pressed: she gets up once it has gone down. */
@@ -837,22 +829,9 @@ export class SuiteTv {
     return true;
   }
 
-  /** The remote, made once: its buttons' rainbow shells with it. */
+  /** The remote, made once. */
   private remoteHandle(): TvRemoteHandle {
-    if (this.remote) return this.remote;
-    const remote = createTvRemote();
-    const rainbow = (this.outlineMaterial ??= createRainbowOutlineMaterial());
-    for (const button of remote.buttons) {
-      const shell = buildHighlightShell(button.mesh, OUTLINE_SCALE);
-      if (!shell) continue;
-      const outline = new Mesh(shell.geometry, rainbow);
-      outline.name = `tv-remote-rainbow-${button.id}`;
-      outline.visible = false;
-      button.mesh.add(outline);
-      this.outlines.set(button.id, outline);
-    }
-    this.remote = remote;
-    return remote;
+    return (this.remote ??= createTvRemote());
   }
 
   /**
@@ -950,6 +929,8 @@ export class SuiteTv {
       this.raycaster.setFromCamera(this.pointer, this.camera);
       this.hovered = this.buttonAt();
     }
+    const lit: HighlightTarget[] = [];
+    let swell = 1;
     for (const button of remote.buttons) {
       let since = this.pressed.get(button.id);
       if (since !== undefined) {
@@ -959,15 +940,14 @@ export class SuiteTv {
       }
       const dip = since === undefined ? 0 : since < PRESS_DOWN ? since / PRESS_DOWN : Math.max(0, 1 - (since - PRESS_DOWN) / PRESS_UP);
       button.mesh.position.y = button.restY - TV_REMOTE_PRESS_DEPTH * dip;
-      const outline = this.outlines.get(button.id);
-      if (!outline) continue;
       const flashing = since !== undefined;
       // One rainbow for where up and down have got to — the channel that is
       // on until she moves it — so it is plain which button the action
       // button will press; the mouse's own, wherever it is.
-      outline.visible = flashing || button.id === this.hovered || button.id === this.focused;
-      outline.scale.setScalar(flashing ? 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS) : 1);
+      if (flashing || button.id === this.hovered || button.id === this.focused) lit.push(highlightObject(button.mesh));
+      if (flashing) swell = Math.max(swell, 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS));
     }
+    lightUp('tv-remote', lit, swell);
   }
 
   /**
@@ -1158,8 +1138,7 @@ export class SuiteTv {
     for (const show of this.shows.values()) show.dispose();
     this.target?.dispose();
     this.screenMaterial.dispose();
-    for (const outline of this.outlines.values()) outline.geometry.dispose();
-    this.outlineMaterial?.dispose();
+    lightUp('tv-remote', []);
     this.remote?.dispose();
   }
 
