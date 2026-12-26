@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, type Group, Matrix4, Vector3 } from 'three';
 import { createDropletField } from '../art/effects/waterSplash';
 import { toonMaterial } from '../art/style/materials';
-import { clamp01, damp, smoothstep } from '../core/mathUtils';
+import { clamp01, damp, smoothstep, TAU } from '../core/mathUtils';
 import { Spring } from '../core/Spring';
 import type { Player } from '../entities/Player';
 import { BALL_PLANTED_AT, BUSH_GIVE } from './leaves';
@@ -63,9 +63,11 @@ const DRAG_EASE = 0.08;
 /** How far she goes in leaves between one rustle and the next, metres. */
 const RUSTLE_EVERY_M = 0.8;
 /** Leaves thrown up by a rustle at a walk, more at a run, and by a jump in. */
-const FLY_WALK = 2;
-const FLY_RUN = 4;
-const FLY_JUMP = 14;
+const FLY_WALK = 3;
+const FLY_RUN = 5;
+const FLY_JUMP = 20;
+/** How far round her they come from, metres. */
+const FLY_FROM_M = 0.75;
 /** People further off than this from her push nothing: nobody would see it. */
 const SEEN_WITHIN_M = 30;
 /** The most balls moving at once. Past it, a ball just does not give until one has settled. */
@@ -94,10 +96,10 @@ const _away = new Vector3();
 const _from = new Vector3();
 const _green = new Color();
 
-/** One leaf: a pointed blade, 26 cm by 14, folded along its middle. */
+/** One leaf: a pointed blade, 44 cm by 24 at its biggest, folded along its middle. */
 function leafGeometry(): BufferGeometry {
   const leaf = new BufferGeometry();
-  leaf.setAttribute('position', new BufferAttribute(new Float32Array([-0.13, 0, 0, 0, 0.03, 0.07, 0.13, 0, 0, 0, 0.03, -0.07]), 3));
+  leaf.setAttribute('position', new BufferAttribute(new Float32Array([-0.22, 0, 0, 0, 0.05, 0.12, 0.22, 0, 0, 0, 0.05, -0.12]), 3));
   leaf.setIndex([0, 1, 2, 0, 2, 3]);
   leaf.computeVertexNormals();
   return leaf;
@@ -310,11 +312,16 @@ export class SoftBushes {
     if (this.herBall < 0) return;
     const { mesh, row } = this.scenery.bushMesh.locate(this.instance[this.herBall]!);
     mesh.getColorAt(row, _green);
-    this.greens[0] = _green.getHex();
-    this.greens[1] = _green.offsetHSL(0, 0, 0.1).getHex();
+    // Paler than the leaves it came off, and deeper: its own green against itself is not seen.
+    this.greens[0] = _green.offsetHSL(0, 0, 0.18).getHex();
+    this.greens[1] = _green.offsetHSL(0, 0, -0.28).getHex();
     upFor(at.x, at.y, at.z, _up);
     _from.copy(at).addScaledVector(_up, 1.1);
-    this.flying.burst(_from.x, _from.y, _from.z, count, jumped ? 1 : 0.75, this.greens, _up);
+    const first = Math.random() * TAU;
+    for (let i = 0; i < count; i += 1) {
+      const way = first + (i / count) * TAU;
+      this.flying.burst(_from.x + Math.cos(way) * FLY_FROM_M, _from.y, _from.z + Math.sin(way) * FLY_FROM_M, 1, jumped ? 1.1 : 0.8, this.greens, _up);
+    }
   }
 
   /** The table: laid on the first frame, when every bush that is to be felled for a ride's leg has been. */
