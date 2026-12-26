@@ -417,7 +417,10 @@ body {
   position: relative;
   z-index: 6;
   align-items: center;
-  gap: 0.5rem;
+  /* Wide enough that a child's finger lands on the one she meant (Jim, 25 Dec
+     2026), and four still fit across a 360 px phone. The action chips keep this
+     far from the row too (`ActionChips.measureMenu`). */
+  gap: 1.25rem;
 }
 
 .pill {

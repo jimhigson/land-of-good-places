@@ -109,6 +109,11 @@ export class Hud {
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
   }
 
+  /** The row of buttons at the top left, which no action chip may come near (`ActionChips`). */
+  get menuRow(): HTMLElement {
+    return this.menu;
+  }
+
   setFps(fps: number): void {
     this.fps = fps;
   }

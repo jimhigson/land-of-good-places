@@ -34,8 +34,11 @@
  *    listener that records which button the click landed on and stops it
  *    there, so nothing actually opens.
  *
- * And that **the row covers nothing else of the HUD** — no chip or other pill
- * under it or in the gaps between its buttons.
+ * And that the buttons are at least {@link MIN_GAP_PX} apart, and **the row covers
+ * nothing else of the HUD** — no chip or other pill under it, in the gaps
+ * between its buttons, or within one such gap of it. The chip is asked at every
+ * place on the screen, not only where the park happens to put it: `ActionChips`
+ * is told its item is there, and says where it would hang the row.
  *
  * And then, the Cute-o-dex opened from it, that **every button in the row is
  * under the book**: the row is lifted over the floating chips, and must not be
@@ -79,6 +82,12 @@ const MUST_SHOW = ['pill--dex', 'pill--map', 'pill--selfie'] as const;
  * the 3rem the row's buttons are at the root scale's 20 px floor.
  */
 const MIN_TARGET_PX = 56;
+/**
+ * The least clear air between two buttons in the row, CSS px (Jim, 25 Dec 2026:
+ * *"Space the menu buttons in the top left further apart. Children are having
+ * difficulty hitting the right one"*). They were 10 px apart.
+ */
+const MIN_GAP_PX = 24;
 
 interface Item {
   readonly name: string;
@@ -177,15 +186,15 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
     // The row covers nothing else of the HUD — over it, under it, or in the
     // gaps between its buttons: no chip, no other pill. The row's area is the
     // box round all its buttons; anything there is partly hidden by it.
-    const intruders: string[] = await page.evaluate(() => {
+    const intruders: string[] = await page.evaluate((GAP) => {
       const pills = [...document.querySelectorAll('#hud-menu > *')].map((element) => element.getBoundingClientRect());
       const shownPills = pills.filter((box) => box.width > 0 && box.height > 0);
       if (shownPills.length === 0) return [];
       const area = {
-        left: Math.min(...shownPills.map((box) => box.left)),
-        top: Math.min(...shownPills.map((box) => box.top)),
-        right: Math.max(...shownPills.map((box) => box.right)),
-        bottom: Math.max(...shownPills.map((box) => box.bottom)),
+        left: Math.min(...shownPills.map((box) => box.left)) - GAP,
+        top: Math.min(...shownPills.map((box) => box.top)) - GAP,
+        right: Math.max(...shownPills.map((box) => box.right)) + GAP,
+        bottom: Math.max(...shownPills.map((box) => box.bottom)) + GAP,
       };
       const shown = (element: Element): boolean => {
         for (let at: Element | null = element; at; at = at.parentElement) {
@@ -206,10 +215,58 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
           const name = (element.textContent ?? '').replace(/\s+/g, ' ').trim() || element.className;
           return `${name} (x ${box.left.toFixed(0)}–${box.right.toFixed(0)}, y ${box.top.toFixed(0)}–${box.bottom.toFixed(0)})`;
         });
-    });
+    }, MIN_GAP_PX);
     for (const intruder of intruders) {
-      failures.push(`${viewport.name}: ${intruder} is under the top row, or between its buttons`);
+      failures.push(`${viewport.name}: ${intruder} is under the top row, between its buttons, or within ${MIN_GAP_PX} px of it`);
     }
+    const inARow = [...items].filter((item) => item.pressable || item.classes.includes('petmenu')).sort((a, b) => a.left - b.left);
+    for (const [index, item] of inARow.entries()) {
+      const next = inARow[index + 1];
+      if (next && next.top < item.bottom && next.left - item.right < MIN_GAP_PX) {
+        failures.push(`${viewport.name}: ${item.name} and ${next.name} are ${(next.left - item.right).toFixed(1)} px apart, under ${MIN_GAP_PX}`);
+      }
+    }
+    // The same question of a chip whose item is anywhere on the screen.
+    const swept = await page.evaluate((GAP) => {
+      interface Innards {
+        place(zone: unknown): boolean;
+        laidOut: { left: number; top: number; right: number; bottom: number };
+        activeCamera(): { position: { clone(): Point } };
+        boxCorner: Point;
+      }
+      interface Point {
+        x: number;
+        y: number;
+        z: number;
+        set(x: number, y: number, z: number): Point;
+        clone(): Point;
+        unproject(camera: unknown): Point;
+      }
+      const chips = (window as unknown as { game: { actionChips: Innards } }).game.actionChips;
+      const boxes = [...document.querySelectorAll('#hud-menu > *')].map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0);
+      const right = Math.max(...boxes.map((box) => box.right)) + GAP;
+      const bottom = Math.max(...boxes.map((box) => box.bottom)) + GAP;
+      const camera = chips.activeCamera();
+      let asked = 0;
+      let moved = 0;
+      const bad: string[] = [];
+      for (let px = 4; px < innerWidth; px += 16) {
+        for (let py = 4; py < innerHeight; py += 16) {
+          const world = chips.boxCorner.clone().set((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2, 0.5).unproject(camera);
+          // `place` lifts an item by 1.1 m before it projects it.
+          chips.place({ x: world.x, y: world.y - 1.2, z: world.z, pickRadius: 0 });
+          asked += 1;
+          const box = chips.laidOut;
+          if (px < right && py < bottom) moved += 1;
+          if (box.left < right - 0.5 && box.top < bottom - 0.5) bad.push(`item at ${px},${py}: chip x ${box.left.toFixed(0)}–${box.right.toFixed(0)}, y ${box.top.toFixed(0)}–${box.bottom.toFixed(0)}`);
+          if (box.left < -0.5 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) bad.push(`item at ${px},${py}: chip off the screen`);
+        }
+      }
+      return { asked, moved, bad };
+    }, MIN_GAP_PX);
+    if (swept.moved === 0) failures.push(`${viewport.name}: no item was put in the menu's corner, so nothing was asked of it`);
+    if (swept.bad.length > 0) failures.push(`${viewport.name}: ${swept.bad.length} of ${swept.asked} chip places are too near the row — ${swept.bad.slice(0, 3).join('; ')}`);
+    notes.push(`${viewport.name}: a chip asked for at ${swept.asked} places, ${swept.moved} of them in the row's corner`);
 
     // A tap at each button's centre: which did the click land on? Caught on
     // the way down and stopped, so nothing opens.
