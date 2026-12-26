@@ -9,7 +9,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BALL_LEAST, roundFor, sphere } from '../../core/detail';
+import { roundFor, sphere } from '../../core/detail';
 import { addOutline, solid } from '../style/materials';
 import { PonytailChain } from './ponytail';
 import {
@@ -548,7 +548,7 @@ export function buildHair(options: HairOptions): HairRig {
         const halfW = MOHICAN_THICK * H;
         const halfZ = MOHICAN_DEPTH * H;
         blades.push(
-          sphere(1, BALL_LEAST)
+          sphere(1, { sides: 6, rings: 4 })
             .scale(halfW, length / 2, halfZ)
             // Stand the blade out of its own patch of scalp: half of it is
             // buried, so no blade can float however the shell is retuned.

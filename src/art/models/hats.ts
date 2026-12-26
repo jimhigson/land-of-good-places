@@ -332,7 +332,7 @@ function ring(radius: number, tube: number, colour: number): Mesh {
 function createPartyHat(): AssetHandle {
   const { root, fit } = hatGroups('hat.party');
 
-  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 10), toonMaterial(PALETTE.markerPink)));
+  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 20), toonMaterial(PALETTE.markerPink)));
   cone.position.y = SIT + 0.21;
   fit.add(cone);
   addOutline(cone, 0.011);
@@ -375,7 +375,7 @@ function createCrown(): AssetHandle {
   // Five points, made by squashing a five-sided cone — a crown is a pentagon
   // with the top pulled up, and one cone is cheaper than five spikes.
   const band = solid(
-    new Mesh(new CylinderGeometry(0.26, 0.27, 0.16, 10), toonMaterial(ART.helmetGold)),
+    new Mesh(new CylinderGeometry(0.26, 0.27, 0.16, 16), toonMaterial(ART.helmetGold)),
   );
   band.position.y = SIT + 0.08 - CROWN_LOWER;
   fit.add(band);
@@ -480,7 +480,7 @@ function createBobbleHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.28, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new SphereGeometry(0.28, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
       toonMaterial(PALETTE.markerSky),
     ),
   );
@@ -534,7 +534,7 @@ function createSunHat(): AssetHandle {
 
   const dome = solid(
     new Mesh(
-      new SphereGeometry(0.24, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new SphereGeometry(0.24, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
       toonMaterial(PALETTE.flowerYellow),
     ),
   );

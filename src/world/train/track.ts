@@ -10,7 +10,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
-import { NOT_IN_SHADOW_MAP } from '../../core/detail';
+import { NOT_IN_SHADOW_MAP, withLevels } from '../../core/detail';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
@@ -292,6 +292,13 @@ function geometryOf(bent: Bent, withColours: boolean, withUvs: boolean): BufferG
 
 const emptyBent = (): Bent => ({ positions: [], normals: [], colours: [], uvs: [] });
 
+/** A stone, not drawn once it is a speck. */
+let stone: BufferGeometry | null = null;
+function stoneShape(): BufferGeometry {
+  stone ??= markShared(withLevels(piece('stone'), [{ shape: null, below: 1.5 }], 0));
+  return stone;
+}
+
 /**
  * The sleeper with UVs for the wood: Sculta writes none, so they are projected
  * off the box it is, the grain running along its length and one plank across.
@@ -416,7 +423,7 @@ export function buildTrack(route: TrainRoute): Track {
 
     // --- the stones ----------------------------------------------------------
     const placed = stones.filter((stone) => stone.bay >= from && stone.bay < to);
-    const stoneMesh = new InstancedMesh(piece('stone'), stoneMaterial, placed.length);
+    const stoneMesh = new InstancedMesh(stoneShape(), stoneMaterial, placed.length);
     stoneMesh.name = 'track-stones';
     stoneMesh.castShadow = false;
     stoneMesh.receiveShadow = true;

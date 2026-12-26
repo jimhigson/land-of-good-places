@@ -14,7 +14,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../core/palette';
-import { BALL_LEAST, LUMP, sphere, withLevels } from '../core/detail';
+import { LUMP, sphere, withLevels } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
@@ -327,7 +327,7 @@ export class FairyLights implements GameSystem {
     // level. ART_DIRECTION.md section 7 says to delete the hidden face rather
     // than hold surfaces apart, and that is exactly what this is.
     const poleGeometry = new CylinderGeometry(POLE_DRAWN_TOP_RADIUS, POLE_DRAWN_BOTTOM_RADIUS, poleHeight, 6, 1, true);
-    const knobGeometry = sphere(KNOB_RADIUS, BALL_LEAST);
+    const knobGeometry = sphere(KNOB_RADIUS, LUMP);
     const knobMaterial = new MeshStandardMaterial({
       color: PALETTE.stonePink,
       roughness: 0.6,
@@ -424,7 +424,7 @@ export class FairyLights implements GameSystem {
 
         const geometry = new TubeGeometry(
           new CatmullRomCurve3(points),
-          points.length,
+          Math.ceil(points.length / 2),
           CABLE_RADIUS,
           CABLE_SIDES,
           false,

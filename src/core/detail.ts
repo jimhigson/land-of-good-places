@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, SphereGeometry, type TubeGeometry } from 'three';
+import { simplifyWithin, triangleCount } from './instancedLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -222,6 +223,32 @@ export function roundFor(radius: number): RoundShape {
 /** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} from there on. */
 export function ballLevels(radius: number): BufferGeometry {
   return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX }]);
+}
+
+/** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
+const FAR_TOLERANCES = [0.01, 0.035] as const;
+
+/**
+ * A modelled thing — a pet's head, a ride's car — with cheaper drawings of
+ * itself for when it is far off, worked out from it (`simplifyWithin`,
+ * `core/instancedLod.ts`), so there is no second model to keep in step.
+ *
+ * Each is drawn from where its whole tolerance is a pixel and a half; what a
+ * simplified part is really out by measures about half that.
+ */
+export function farLevels(full: BufferGeometry): BufferGeometry {
+  full.computeBoundingSphere();
+  const radius = full.boundingSphere!.radius;
+  const cheaper: CheaperLevel[] = [];
+  let triangles = triangleCount(full);
+  for (const tolerance of FAR_TOLERANCES) {
+    const shape = simplifyWithin(full, tolerance);
+    // Not worth its corners unless it saves a quarter.
+    if (!shape || triangleCount(shape) > triangles * 0.75) continue;
+    triangles = triangleCount(shape);
+    cheaper.push({ shape, below: (1.5 * radius) / tolerance });
+  }
+  return cheaper.length > 0 ? withLevels(full, cheaper) : full;
 }
 
 /** What {@link tubeLevels} leaves on a tube for the drawing side: the stretches it can change level at. */

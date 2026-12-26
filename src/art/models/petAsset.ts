@@ -1,3 +1,4 @@
+import { farLevels } from '../../core/detail';
 import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_Z85 } from '../assets/petsGlb';
@@ -26,8 +27,13 @@ import { markShared } from '../style/materials';
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
 const file = z85ToArrayBuffer(PETS_GLB_Z85);
-const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withNormals(expandQuantizedPart(part))]));
+const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withLevels(withNormals(expandQuantizedPart(part)))]));
 const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
+
+/** Each part carries cheaper drawings of itself for when the pet is far off. */
+function withLevels(part: GlbPart): GlbPart {
+  return { ...part, geometry: farLevels(part.geometry) };
+}
 
 /**
  * A part shipped without normals gets them here. The Artist leaves them out

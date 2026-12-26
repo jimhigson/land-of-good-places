@@ -1352,7 +1352,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   const postMaterial = toonMaterial(PALETTE.woodDark);
   const capMaterial = toonMaterial(PALETTE.woodLight);
   const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8);
-  const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 8);
+  const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 5);
 
   /**
    * **One post per corner, however many runs end there.**
@@ -1643,7 +1643,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
   const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 10, 5), finialMaterial, finials, true));
   group.add(
     // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
-    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 5), copingMaterial, collars, false)).group,
+    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2), copingMaterial, collars, false)).group,
     finialTiles.group,
   );
   // The ball at each end of the coping is solid too; its collar sits inside it and the coping.
