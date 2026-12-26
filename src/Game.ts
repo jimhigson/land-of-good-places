@@ -1671,6 +1671,7 @@ export class Game {
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
         this.world.dayNight.fitFogTo(camera, 1);
+        this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1682,6 +1683,7 @@ export class Game {
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
+        this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -3732,6 +3734,7 @@ export class Game {
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
+    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
     return camera;
   }
@@ -4061,8 +4064,10 @@ export class Game {
   private doorInFacing = 0;
   private doorTimer = 0;
 
-  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. */
+  /** She walks to `metres` on from `at`, the way `facing` — in from a doorway, or out of a booth's. Already that far on, she is not walked back. */
   private walkOnThroughDoor(metres: number, at: Readonly<Vector3>, facing: number): void {
+    const her = this.player.position;
+    if ((her.x - at.x) * Math.sin(facing) + (her.z - at.z) * Math.cos(facing) >= metres) return;
     const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }
