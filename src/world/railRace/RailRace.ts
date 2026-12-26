@@ -39,6 +39,7 @@ import {
   railRaceStationCarries,
   railRaceStationPier,
   railRaceStationPlacement,
+  railRaceStationLamps,
   railRaceStationPlatform,
   type StationPier,
 } from './station';
@@ -384,6 +385,9 @@ export class RailRace implements GameSystem {
   readonly platform: { readonly x: number; readonly y: number; readonly z: number; readonly facing: number };
   /** How the platform was fitted to the track on this park (`station.ts`'s `railRaceStationPier`). */
   readonly pier: StationPier;
+  /** The feet of the station's street lamps, in the world: the first {@link platformLamps} are on the platform, and come and go with it. */
+  readonly lampFeet: readonly Vector3[];
+  readonly platformLamps: number;
 
   /** The middle of the station's tower on the ground, as built — where the park map draws the ride. */
   stationAt(): { readonly x: number; readonly z: number } {
@@ -652,6 +656,9 @@ export class RailRace implements GameSystem {
     this.station = buildRailRaceStation(physics, pier);
     this.group.add(this.station);
     this.platform = railRaceStationPlatform(pier);
+    const lamps = railRaceStationLamps(pier);
+    this.lampFeet = [...lamps.platform, ...lamps.landing];
+    this.platformLamps = lamps.platform.length;
     // The platform hangs over the race ring's lanes, so it is shown with the
     // walk-past ring and hidden with it ({@link setActiveRing}) — a race's
     // carts would drive through it. Declared on the parts, as the rings are,
@@ -664,6 +671,11 @@ export class RailRace implements GameSystem {
     }
 
     this.setActiveRing(this.walkPastRing);
+  }
+
+  /** Is the station's platform there to stand on? Not while a race runs on the big ring, through where it is. */
+  get platformShown(): boolean {
+    return this.activeRing === this.walkPastRing;
   }
 
   /**

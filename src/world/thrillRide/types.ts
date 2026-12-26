@@ -87,6 +87,8 @@ export interface ThrillRideSystem extends GameSystem {
   sweep(step: number): readonly CoursePose[];
   /** Where each view from outside stands, in the world. */
   cameraStands(): readonly Vector3[];
+  /** The feet of its platform's street lamps, in the world. */
+  lampFeet(): Vector3[];
   /** Where the park map draws it. */
   stationAt(): { readonly x: number; readonly z: number };
   dispose(): void;

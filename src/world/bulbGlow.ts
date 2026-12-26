@@ -43,9 +43,12 @@ const LEAST_ON_SCREEN = 0.005;
 /** How far into the evening the glow starts; by day there is none. */
 const FADE_IN = 0.2;
 
+const UNLIT = new Color(0);
+
 export class BulbGlow {
   readonly mesh: InstancedMesh;
   private readonly material: ShaderMaterial;
+  private readonly tint = new Color();
 
   /** `colour` for lights that are all one colour; without it, each has its own from `own`. */
   constructor(name: string, own: Pick<InstancedMesh, 'instanceMatrix' | 'instanceColor' | 'count'>, size: GlowSize = BULB, colour?: number) {
@@ -56,7 +59,7 @@ export class BulbGlow {
     this.mesh.instanceColor = own.instanceColor;
     this.mesh.count = own.count;
     if (colour !== undefined) {
-      const tint = new Color(colour);
+      const tint = this.tint.set(colour);
       this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(own.count * 3), 3);
       for (let i = 0; i < own.count; i += 1) this.mesh.setColorAt(i, tint);
     }
@@ -65,6 +68,12 @@ export class BulbGlow {
     // Boxed where it is drawn: up the post, and clear of it on the near side.
     this.mesh.geometry.boundingSphere = new Sphere(new Vector3(0, size.up, 0), size.reach * Math.SQRT2 + size.front);
     refreshInstanceBounds(this.mesh);
+  }
+
+  /** For lights all one colour: takes one's flare away, or puts it back. */
+  setShown(row: number, shown: boolean): void {
+    this.mesh.setColorAt(row, shown ? this.tint : UNLIT);
+    this.mesh.instanceColor!.needsUpdate = true;
   }
 
   /** `lit` is the lights' own night factor, 0 to 1. */
@@ -128,7 +137,7 @@ function glowMaterial(size: GlowSize): ShaderMaterial {
         // Just in front of its bulb, so it lies over the bulb and the line round it.
         bulb.xyz *= max(0.5, 1.0 - front / max(away, 0.01));
         bulb.xy += position.xy * drawn * (-bulb.z / away);
-        gl_Position = away < 0.3 || strength < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * bulb;
+        gl_Position = away < 0.3 || !(strength >= 0.004) ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * bulb;
       }`,
     fragmentShader: /* glsl */ `
       varying vec2 at;

@@ -647,8 +647,9 @@ export class World implements GameSystem {
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
-    this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // Up on the platforms too, the Rail Race's first: those on its platform go when it does (`update`).
+    this.lampPosts = new LampPosts(this.physics, phase.lamps, [...this.railRace.lampFeet, ...this.coaster.lampFeet(), ...this.thrillRides.flatMap((ride) => ride.lampFeet())]);
     // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
     this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
@@ -1137,6 +1138,7 @@ export class World implements GameSystem {
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
       this.fairyLights.update(context);
+      for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);

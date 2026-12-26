@@ -67,6 +67,8 @@ export interface StationSpots {
   readonly wayUp: readonly StationWay[];
   readonly wayDown: readonly StationWay[];
   readonly queue: readonly StationWay[];
+  /** Where the platform's street lamps stand. */
+  readonly lamps: readonly StationWay[];
   /** How far across the deck a rider hops out to, from the near side of a car and from the far one. */
   readonly landNear: number;
   readonly landFar: number;
@@ -209,6 +211,8 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     wayUp: [{ x: -0.3, z: footZ + 1.3 }, { x: -0.2, z: footZ }, { x: -landing, z: footZ }, { x: -landing, z: front - 0.8 }],
     wayDown: [{ x: landing, z: front - 0.8 }, { x: landing, z: footZ }, { x: 0.2, z: footZ }, { x: 0.3, z: footZ + 1.3 }],
     queue: [-0.4, -2, -3.6].map((x) => ({ x, z: front - 0.6 })),
+    // At the landings' outer corners, past where anybody turns onto the stairs, and between the two staircases' heads.
+    lamps: [...[-1, 1].map((side) => ({ x: side * (half - 0.35), z: front + STAIR_WIDTH - 0.35 })), { x: 1.3, z: front - 0.35 }],
     landNear: edgeZ + 0.7,
     landFar: edgeZ + 1.7,
   };
