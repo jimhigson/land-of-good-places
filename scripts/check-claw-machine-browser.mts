@@ -880,6 +880,14 @@ async function boot(page: Page, path: string): Promise<void> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS, polling: 250 },
   );
+  // The arcade's wild pet out of the room, as it is once it is hers: it roams,
+  // and near her its chip comes before a cabinet's, on purpose (`WildPets`).
+  // Where it had walked to decided whether this passed (26 Dec 2026).
+  await page.evaluate(() => {
+    const wild = (globalThis as { game?: any }).game.world.arcadeWildlife;
+    wild.habitat.population = () => 0;
+    while (wild.live.length > 0) wild.remove(wild.live.length - 1);
+  });
   // The door's iris and a few frames.
   await page.waitForTimeout(1500);
 }

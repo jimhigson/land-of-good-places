@@ -33,7 +33,9 @@ const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
 const BOOT_MS = 240_000;
-const WAIT_MS = 60_000;
+// CI draws in software, and the picture is a whole frame at the photo's size: 60 s ran out there once the
+// lines were drawn over everything (#1136, job 160794061811). It asks what is in the photo, never how fast.
+const WAIT_MS = 180_000;
 const WIDTH = 2048;
 const HEIGHT = 1536;
 

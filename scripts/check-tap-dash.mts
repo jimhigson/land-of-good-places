@@ -199,6 +199,12 @@ const SEEDS = [5, 0, 6, 13].filter((seed) => SUPPORTED_PARK_SEEDS.includes(seed)
  * went with it: it never bit under the hop, only under the clear-dash fix that
  * went with the dash, so it guarded nothing the others do not. Park 6 is
  * walked in its place.
+ *
+ * Re-found for park 5 on 26 Dec 2026, on the planet of 272.9 m (#1073), where
+ * the old pin no longer routed. Her map now agrees with her body: of 11,202
+ * spots drawn off it none was clear to stand on, so the hop bites only on
+ * ground the map closes to routes, the railway's. Of 900 routes drawn from
+ * there four hopped, and this one arrives only because of it.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -211,11 +217,11 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
   },
   {
     seed: 5,
-    from: { x: 60.67483795508614, z: 16.429513263746053 },
-    to: { x: -81.96199441140271, z: -36.54247105790219 },
+    from: { x: 41.515231694725735, z: 32.849679215874524 },
+    to: { x: -48.225516867451546, z: -53.04571617760209 },
     why:
-      'a 252.6 m route from off her map (drawn on park 5\'s restart 20, #946): 4.35 s door to door at 1/60 and 4.37 s at 1/30; ' +
-      'without the hop the moment she is blocked, 4.53 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.87 s / 4.90 s; without both, 4.57 s at both',
+      'a 143 m route from beside the railway at Sunny Side: 3.77 s door to door at 1/60 and 3.73 s at 1/30; ' +
+      'without the hop she never arrives at 1/60, held on the ballast by a carriage, and takes 3.80 s at 1/30',
   },
   {
     seed: 13,
