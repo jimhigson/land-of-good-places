@@ -32,11 +32,11 @@ const TEXEL = 1;
 const LOOK = (56 * Math.PI) / 180;
 
 /** In every shadow, so that they are one family (Jim, 26 Dec 2026: the violet one "is just right"). */
-const SHADOW_COLOUR = new Color(0.36, 0.2, 0.85);
+const SHADOW_COLOUR = new Color(0.32, 0.22, 0.66);
 /** How much of its colour is the next bulb's instead. */
-const SHADOW_TINT = 0.6;
+const SHADOW_TINT = 0.45;
 /** The brightest part of that colour: the same for all, or a red one is paint and a blue one hardly there. */
-const SHADOW_BRIGHT = 0.6;
+const SHADOW_BRIGHT = 0.5;
 
 interface Source {
   readonly at: Vector3;
@@ -173,7 +173,7 @@ export class BulbLight {
       const light = this.lights[k]!;
       const distance = this.distance[k]!;
       const near = bulbLight.near[k]!;
-      near.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.7, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.6, distance));
+      near.set(source.at.x, source.at.y, source.at.z, smoothstep(edge, edge * 0.35, distance) * smoothstep(BULB_REACH, BULB_REACH * 0.6, distance));
       if (near.w <= 0) continue;
       this.casting.push(light);
       if (!light.position.equals(source.at)) {
