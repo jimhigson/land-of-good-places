@@ -1540,6 +1540,8 @@ export class ItemCull {
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
       if (this.armed) this.leaveOut(this.viewsOf(lights));
       draw(lights, scene, camera);
+      // The same scene may be drawn for the same eye again before it is put back.
+      if (this.armed) this.leaveOut([this.mainView]);
     };
   }
 

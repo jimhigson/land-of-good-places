@@ -55,8 +55,9 @@ describe('out of sight', () => {
   it('asks each shadow pass for itself', () => {
     cull.apply(scene, camera, renderer);
     (renderer.shadowMap.render as unknown as (lights: Light[], scene: Scene, camera: PerspectiveCamera) => void)([sun], scene, camera);
-    cull.restore();
     expect(inShadowPass).toEqual([false, true]);
+    expect([ahead.visible, behind.visible]).toEqual([true, false]);
+    cull.restore();
   });
 
   it('draws a group part by part once one of its parts has moved', () => {
