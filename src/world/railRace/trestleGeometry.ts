@@ -213,19 +213,12 @@ export function maxTrunkLean(trunkHeight: number): number {
 /**
  * How far apart the sleepers bridging a lane's two rails sit, in metres.
  *
- * Jim, 5 August 2026: "the sky ride and race should have cross-bars like railway
- * sleepers between the tracks at about 1m intervals". A metre of real track,
- * deliberately **not** scaled by a ring's own size the way a sleeper's width is:
- * "about 1 m" is a statement about the world, not about this ring, and scaling it
- * would put 6000 sleepers on the walk-past ring for scenery nobody rides.
- *
- * Costed before building it, because nothing in this game is frustum-culled: a
- * 600.2 m lap at 1 m is 600 sleepers a lane, 2400 a ring, 4800 across both
- * rings, and a box is 12 triangles — 57,600 triangles, or 2.4% on a scene that
- * already draws 2.37 M. One `InstancedMesh` per ring, so it is one draw call
- * either way.
+ * Jim, 26 December 2026: *"The sleepers on the racetrack could be spaced twice
+ * as far apart as they are no and still look fine."* They were 1 m, his "about
+ * 1m intervals" of 5 August. A distance in the world, deliberately **not**
+ * scaled by a ring's own size the way a sleeper's width is.
  */
-export const SLEEPER_SPACING = 1;
+export const SLEEPER_SPACING = 2;
 
 /**
  * A sleeper's own dimensions, authored at the race ring's size the way every

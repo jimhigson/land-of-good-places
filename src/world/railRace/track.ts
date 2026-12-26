@@ -412,11 +412,11 @@ export function buildRailRaceTrack(
 
   // --- the sleepers ----------------------------------------------------------
   //
-  // Wooden, like the Sky Cruiser's ties and like a real sleeper — the one part
-  // of a support structure that is *not* the grey the trestles below are, so the
-  // ring reads as timber laid on stone rather than as one grey mass.
-  const timberMaterial = toonMaterial(PALETTE.woodLight);
-  keep(timberMaterial);
+  // Each lane's in that lane's own rail colour. Jim, 26 December 2026: *"They
+  // also should be in the same colour as the track of the rail race."* One
+  // material and one mesh, coloured per instance from {@link LANE_COLOURS}.
+  const sleeperMaterial = toonMaterial(0xffffff);
+  keep(sleeperMaterial);
   //
   // Built inside the lane loop below, off the very same `sampler` the rails are
   // swept from, and oriented by `railFrameAt` — the same horizontal side/up/
@@ -430,7 +430,7 @@ export function buildRailRaceTrack(
   const sleepersPerLane = Math.floor(route.length / SLEEPER_SPACING);
   const sleepers = new InstancedMesh(
     sleeperGeometry,
-    timberMaterial,
+    sleeperMaterial,
     Math.max(1, sleepersPerLane * LANE_COUNT),
   );
   let sleeperIndex = 0;
@@ -455,6 +455,7 @@ export function buildRailRaceTrack(
   const sleeperDrop = railRadius + (SLEEPER_THICKNESS * ringSizeVsRace) / 2;
 
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
+    const laneColour = new Color(LANE_COLOURS[lane % LANE_COLOURS.length]!);
     // The adapter that makes a lane of this ring look like any other route in
     // the park to the shared sweeper.
     const sampler: RailSampler = {
@@ -469,12 +470,12 @@ export function buildRailRaceTrack(
         return drawnDirection(this, distance, target);
       },
     };
-    // **Evenly along this lane's own drawn rail, not every metre of the centre
+    // **Evenly along this lane's own drawn rail, not evenly along the centre
     // line.** A lane offset from the centre covers `1 + offset / bend` metres
     // of rail per metre of centre line, so centre-line spacing put the inner
     // lane's sleepers 1.254 m apart and the outer lane's 0.830 m apart on a
     // 17.7 m bend (seed 3). Same count on every lane, so each lane's spacing is
-    // its own lap over that count: about a metre everywhere on it.
+    // its own lap over that count: the same everywhere on it.
     const stations = stationsEvenlyAlongDrawn(sampler, sleepersPerLane);
     for (let i = 0; i < sleepersPerLane; i += 1) {
       railFrameAt(sampler, stations[i]!, sleeperFrame);
@@ -492,10 +493,10 @@ export function buildRailRaceTrack(
         sleeperScale,
       );
       sleepers.setMatrixAt(sleeperIndex, matrix);
+      sleepers.setColorAt(sleeperIndex, laneColour);
       sleeperIndex += 1;
     }
     const railMaterial = railMaterials[lane % railMaterials.length]!;
-    const laneColour = new Color(LANE_COLOURS[lane % LANE_COLOURS.length]!);
     let baseColours: Float32Array | null = null;
     const attributes: BufferAttribute[] = [];
     for (const geometry of sweptRails(sampler, {
@@ -544,7 +545,7 @@ export function buildRailRaceTrack(
   // `coaster/Coaster.ts` writes down for its ties. At this spacing a sleeper's
   // shadow is a fine stripey comb that `VSMShadowMap`'s soft edges turn to mush,
   // and the eight rail tubes above already cast the shadow that tells a child
-  // how high the ring is. 4800 extra casters would be drawn twice each.
+  // how high the ring is. They would each be drawn twice.
   //
   // **A tile of the park at a time** (`core/tiledInstances.ts`). It was one
   // instanced mesh round the whole ring, never culled: on the slide 1,806 of
