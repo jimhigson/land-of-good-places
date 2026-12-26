@@ -168,6 +168,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // the coin-door — `Arcade.requestEnterDoor`. The room itself is `/arcade`,
   // its own `DeepLink` kind below.
   '/arcade-door': 'arcadeDoor',
+  // The planetarium from outside. Its room is `/planetarium`, and the show `/star-show`.
+  '/planetarium-door': 'planetariumDoor',
   // The lift up to each ride's deck (Jim, 25 Dec 2026): stood at its bottom
   // door, facing it — `RideLifts.requestAtLift`. `?wheelchair=1` for her in
   // her wheelchair, who is taken up and down by it on her own.
@@ -190,6 +192,8 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/library',
   '/book',
   '/arcade',
+  '/planetarium',
+  '/star-show',
   '/claw-machine',
   '/keeb-kerb',
   '/map',

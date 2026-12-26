@@ -1,0 +1,58 @@
+# The planetarium (Jim, 26 Dec 2026), in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Built by `pnpm run sculpt:planetarium`, which writes the sizes in front of this
+# file from src/world/planetarium/dimensions.ts. Colours are the game's
+# (src/art/models/planetariumStyles.ts).
+#
+# Sculta is Z-up; the .glb is Y-up with [x, z, -y], so the front is towards -Y
+# here and +Z in the game. `at_drum` moves a thing from the round part's middle.
+
+def at_drum(m) = m | move(0, -DRUM_Z, 0)
+# `a` degrees round from the front.
+def round_at(m, a, r, z) = m | rot(0, 0, a) | move(r * sin(a * pi / 180), -r * cos(a * pi / 180), z)
+
+# ---- the round part: a plinth, the drum, a cornice
+# The foot stands out over a narrower one that goes on into the ground: its under
+# edge is then a step, which has a drawn line, where a wall on grass has none.
+_foot = revolve([(0, -SKIRT), (DRUM_R + 0.08, -SKIRT), (DRUM_R + 0.08, 0.1), (DRUM_R + 0.22, 0.1), (DRUM_R + 0.22, 0.3), (DRUM_R + 0.14, 0.42), (0, 0.42)], segs=48)
+# Cut away where the porch's own ground is.
+ext_plinth = at_drum(_foot) | cut(box(2 * PORCH_X - 0.1, 3, 3, at=(0, -LEAVES_Z - 1.42, 0)))
+_drum = at_drum(cyl(DRUM_R, DRUM_H + 0.2, segs=48, z0=-0.2))
+ext_drum = _drum
+ext_cornice = at_drum(revolve([(DRUM_R - 0.6, DRUM_H - 0.3), (DRUM_R + 0.12, DRUM_H - 0.3), (DRUM_R + 0.3, DRUM_H - 0.05), (DRUM_R + 0.3, DRUM_H + 0.12), (DRUM_R - 0.05, DRUM_H + 0.26), (DRUM_R - 0.6, DRUM_H + 0.26), (DRUM_R - 0.6, DRUM_H - 0.3)], segs=48))
+
+# ---- round windows round the drum, none behind the porch
+_win = [40 + 28 * i for i in range(11)]
+ext_frame = at_drum(union([round_at(torus(0.52, 0.1, segs=16, rings=6) | rot(90, 0, 0), a, DRUM_R, 2.0) for a in _win]))
+ext_glass = at_drum(union([round_at(cyl(0.5, 0.08, segs=20, axis=y), a, DRUM_R, 2.0) for a in _win]))
+
+# ---- the dome, its ribs, and gold stars standing off it
+_dome = revolve([(DOME_R * cos(pi / 2 * i / 14), DRUM_H + DOME_R * sin(pi / 2 * i / 14)) for i in range(14)] + [(0, DRUM_H + DOME_R), (0, DRUM_H)], segs=48)
+ext_dome = at_drum(_dome)
+def star5(r) = [(-r * (1 - 0.54 * (i % 2)) * sin(pi * i / 5), r * (1 - 0.54 * (i % 2)) * cos(pi * i / 5)) for i in range(10)]
+def dome_star(az, up, r) = extrude2d(star5(r), -0.1, 0.07) | rot(90 - up, 0, 0) | rot(0, 0, az) | move(DOME_R * cos(up * pi / 180) * sin(az * pi / 180), -DOME_R * cos(up * pi / 180) * cos(az * pi / 180), DRUM_H + DOME_R * sin(up * pi / 180))
+_sky = [(-30, 26, 0.42), (12, 38, 0.56), (46, 20, 0.34), (-68, 40, 0.5), (62, 48, 0.44), (-14, 60, 0.36), (92, 24, 0.5), (130, 44, 0.46), (170, 26, 0.5), (-150, 46, 0.4), (-108, 22, 0.44), (34, 62, 0.26), (-44, 12, 0.24), (24, 14, 0.24)]
+ext_star = at_drum(union([dome_star(a, u, r) for (a, u, r) in _sky]))
+
+# ---- a ringed planet on top
+PZ = DRUM_H + DOME_R + 1.35
+_neck = revolve([(0, DRUM_H + DOME_R - 0.2), (0.62, DRUM_H + DOME_R - 0.2), (0.34, DRUM_H + DOME_R + 0.2), (0.2, PZ - 0.7), (0, PZ - 0.7)], segs=20)
+ext_neck = at_drum(_neck)
+ext_planet = at_drum(sphere(1.12, segs=24, rings=12) | move(0, 0, PZ))
+_band = revolve([(1.32, -0.05), (1.95, -0.05), (1.95, 0.05), (1.32, 0.05), (1.32, -0.05)], segs=36)
+ext_ring = at_drum(_band | rot(-10, 16, 0) | move(0, 0, PZ))
+
+# ---- the porch: a deep arched doorway, its inner doors, and the board its name is painted on
+DEEP = PORCH_Z + DRUM_Z - DRUM_R * 0.62
+_porch_top = box(2 * PORCH_X, DEEP, PORCH_H, at=(0, -(PORCH_Z - DEEP / 2), PORCH_H / 2)) | bevel(top_rim, 0.16, segs=2)
+_porch_foot = box(2 * PORCH_X - 0.5, DEEP - 0.25, SKIRT + 0.2, at=(0, -(PORCH_Z - 0.25 - (DEEP - 0.25) / 2), (0.2 - SKIRT) / 2))
+# Its two sides go back into the drum, under the cornice, so no gap shows between them.
+_porch_sides = union([box(PORCH_X - DOOR - 0.1, 2.4, DRUM_H - 0.2, at=(s * (PORCH_X + DOOR + 0.1) / 2, -(PORCH_Z - DEEP - 1.1), (DRUM_H - 0.2) / 2)) for s in [-1, 1]])
+_porch = union([_porch_top, _porch_foot, _porch_sides])
+_hole = [(-DOOR, -SKIRT - 0.2), (DOOR, -SKIRT - 0.2)] + [(DOOR - 0.8 + 0.8 * cos(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * sin(pi / 2 * i / 6)) for i in range(7)] + [(-DOOR + 0.8 - 0.8 * sin(pi / 2 * i / 6), DOOR_H - 0.8 + 0.8 * cos(pi / 2 * i / 6)) for i in range(7)]
+_cutter = extrude2d(_hole, LEAVES_Z, PORCH_Z + 0.5) | rot(90, 0, 0)
+ext_porch = _porch | cut(_cutter)
+ext_door = box(2 * DOOR + 0.2, 0.16, DOOR_H, at=(0, -(LEAVES_Z - 0.06), DOOR_H / 2)) | cut(box(0.06, 0.4, DOOR_H + 1, at=(0, -LEAVES_Z - 0.12, DOOR_H / 2)))
+ext_moon = union([cyl(0.36, 0.08, segs=20, axis=y) | move(s * 0.75, -LEAVES_Z - 0.03, 2.0) for s in [-1, 1]])
+_board = extrude2d([(-2.75, -0.44), (2.75, -0.44), (2.9, 0), (2.75, 0.44), (-2.75, 0.44), (-2.9, 0)], 0, 0.22) | rot(90, 0, 0)
+ext_board = _board | move(0, -(PORCH_Z - 0.06), PORCH_H + 0.18)

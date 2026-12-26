@@ -29,7 +29,8 @@ import {
 } from './reptileHouse/layout';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_PLAY_RADIUS } from './library/layout';
 import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_PLAY_RADIUS } from './arcade/layout';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from './spaces';
+import { PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_PLAY_RADIUS } from './planetarium/layout';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from './spaces';
 
 /**
  * Every room's edge, made once, on first asking (the roof garden's is the
@@ -45,6 +46,7 @@ const makeRoomBounds = (): ReadonlyMap<SpaceId, ParkBoundary> => new Map<SpaceId
   [SPACE_REPTILE_FORECOURT, circleBoundary(REPTILE_FORECOURT_RADIUS, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z)],
   [SPACE_LIBRARY, circleBoundary(LIBRARY_PLAY_RADIUS, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z)],
   [SPACE_ARCADE, circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z)],
+  [SPACE_PLANETARIUM, circleBoundary(PLANETARIUM_PLAY_RADIUS, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z)],
 ]);
 
 /** The edge of the space `(x, z)` is in: the garden's out in the park. */
