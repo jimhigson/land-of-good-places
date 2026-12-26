@@ -532,6 +532,7 @@ export class StoryCamera {
     const shown = this.director.shown;
     if (!claim || !shown || !book) {
       this.near = 0;
+      if (book) book.close = 0;
       return claim;
     }
     const wanted = seated && this.director.state === 'hold' && book.wantsLook;
