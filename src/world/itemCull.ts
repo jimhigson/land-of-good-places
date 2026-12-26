@@ -83,7 +83,9 @@ import type { World } from './World';
  *
  * The sun's shadow pass draws through the same wrap, with the shadow camera's
  * own view: a bush just off the left of the picture still throws its shadow
- * onto it. The horizon plays no part there — the sun is not the eye.
+ * onto it. The horizon plays no part there — the sun is not the eye. What the
+ * light's way into the picture never passes is not drawn there at all
+ * ({@link reachPlanes}): on foot at sunset that is half of what the map would hold.
  *
  * ## What is not filed
  *
@@ -190,7 +192,12 @@ class View {
   stamp = 0;
   content = -1;
   readonly key = new Float64Array(32).fill(NaN);
-  readonly planes = new Float64Array(24);
+  /** Room for the six of a camera, and for a light's, every one that {@link reachPlanes} may add. */
+  readonly planes = new Float64Array(21 * 4);
+  /** Where the planes in use end. */
+  end = 24;
+  /** For a light's view: the eye's view its extra planes were made for. */
+  eyeStamp = -1;
   readonly eye = new HorizonEye();
   /** The row of `projection × view` that gives clip-space w, and the lens (`projection[5]`): how big a thing is on screen. */
   readonly w = new Float64Array(4);
@@ -206,11 +213,11 @@ class View {
 }
 
 /** Whether a box (6 floats from `at`: min xyz, max xyz) is OUT, IN or PARTIAL of a plane set. */
-function boxAgainst(planes: Float64Array, box: ArrayLike<number>, at: number): number {
+function boxAgainst(planes: Float64Array, box: ArrayLike<number>, at: number, end = 24): number {
   const x0 = box[at]!, y0 = box[at + 1]!, z0 = box[at + 2]!;
   const x1 = box[at + 3]!, y1 = box[at + 4]!, z1 = box[at + 5]!;
   let inside = true;
-  for (let p = 0; p < 24; p += 4) {
+  for (let p = 0; p < end; p += 4) {
     const nx = planes[p]!, ny = planes[p + 1]!, nz = planes[p + 2]!, d = planes[p + 3]!;
     // The corner furthest along the normal, and the one furthest against it.
     const far = nx * (nx > 0 ? x1 : x0) + ny * (ny > 0 ? y1 : y0) + nz * (nz > 0 ? z1 : z0) + d;
@@ -250,6 +257,44 @@ function planesFrom(pv: Float64Array, out: Float64Array): void {
     out[i * 4 + 2] = c / len;
     out[i * 4 + 3] = d / len;
   }
+}
+
+/** A shadow is blurred this far past its caster's own edge at most, metres, and a little over. */
+const SHADOW_SPREAD = 0.75;
+
+/**
+ * **Only what can throw its shadow into the picture.** Adds to a light's planes
+ * those of everywhere light going along `dx, dy, dz` passes through on its way
+ * into `eye`'s view, and returns where they end. A thing outside any of them is
+ * neither in the picture nor between the light and anything that is.
+ *
+ * A plane of the view stands if going along the light never crosses into it;
+ * and where one that stands meets one that does not, so does the plane through
+ * their edge that the light runs along.
+ */
+function reachPlanes(eye: Float64Array, dx: number, dy: number, dz: number, out: Float64Array): number {
+  let end = 24;
+  const add = (a: number, b: number, c: number, d: number): void => {
+    const len = Math.hypot(a, b, c);
+    if (len < 1e-6) return;
+    out[end] = a / len;
+    out[end + 1] = b / len;
+    out[end + 2] = c / len;
+    out[end + 3] = d / len + SHADOW_SPREAD;
+    end += 4;
+  };
+  const along = (p: number): number => eye[p]! * dx + eye[p + 1]! * dy + eye[p + 2]! * dz;
+  for (let p = 0; p < 24; p += 4) {
+    const stands = along(p);
+    if (stands > 0) continue;
+    add(eye[p]!, eye[p + 1]!, eye[p + 2]!, eye[p + 3]!);
+    for (let q = 0; q < 24; q += 4) {
+      const falls = along(q);
+      if (falls <= 0) continue;
+      add(eye[p]! * falls - eye[q]! * stands, eye[p + 1]! * falls - eye[q + 1]! * stands, eye[p + 2]! * falls - eye[q + 2]! * stands, eye[p + 3]! * falls - eye[q + 3]! * stands);
+    }
+  }
+  return end;
 }
 
 const pvScratch = new Float64Array(16);
@@ -451,7 +496,7 @@ abstract class Filed implements Drawn {
     for (let c = 0; c < cells.n; c += 1) {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
-      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6) === OUT) continue;
+      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6, view.end) === OUT) continue;
       let level = 0;
       if (levels) {
         level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixelsAtNearest(view, cells.box, c * 6, cells.radius[c]!)) : levels.shadow;
@@ -911,7 +956,7 @@ class Sweep {
 
   visibleIn(view: View): boolean {
     if (this.stamps[view.id] === view.stamp) return this.verdicts[view.id]!;
-    let visible = boxAgainst(view.planes, this.box, 0) !== OUT;
+    let visible = boxAgainst(view.planes, this.box, 0, view.end) !== OUT;
     if (visible && view.horizon && view.eye.hides(this.cap, 0)) visible = false;
     this.stamps[view.id] = view.stamp;
     this.verdicts[view.id] = visible;
@@ -1024,7 +1069,7 @@ class Unfiled implements Drawn {
       const z = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
       const r = radius * maxScaleOf(a, o) * meshScale + this.within;
       let inside = true;
-      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (inside) return true;
     }
     return false;
@@ -1122,7 +1167,7 @@ class LivePack extends Left {
       const pixels = depth > 1e-6 ? (r * view.lens * HALF_HEIGHT_PX) / depth : Infinity;
       if (pixels <= this.gone) continue;
       let inside = true;
-      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;
       const size = pixels >= this.whole ? 1 : (pixels - this.gone) / (this.whole - this.gone);
       const t = n * 16;
@@ -1316,7 +1361,7 @@ export class ItemCull {
     const p = camera.projectionMatrix.elements;
     const v = camera.matrixWorldInverse.elements;
     const key = view.key;
-    let same = view.content === this.content;
+    let same = view.content === this.content && (horizon || view.eyeStamp === this.mainView.stamp);
     for (let i = 0; i < 16 && same; i += 1) if (key[i] !== p[i] || key[16 + i] !== v[i]) same = false;
     if (same) return;
     for (let i = 0; i < 16; i += 1) {
@@ -1325,6 +1370,12 @@ export class ItemCull {
     }
     multiply(p, v, pvScratch);
     planesFrom(pvScratch, view.planes);
+    if (!horizon) {
+      // A light looks down its own −Z.
+      const m = camera.matrixWorld.elements;
+      view.end = reachPlanes(this.mainView.planes, -m[8]!, -m[9]!, -m[10]!, view.planes);
+      view.eyeStamp = this.mainView.stamp;
+    }
     view.w.set([pvScratch[3]!, pvScratch[7]!, pvScratch[11]!, pvScratch[15]!]);
     view.lens = camera.projectionMatrix.elements[5]!;
     view.horizon = horizon;
@@ -1356,7 +1407,7 @@ export class ItemCull {
   squareState(view: View, slot: number): number {
     if (view.squareStamp[slot] === view.stamp) return view.squareState[slot]!;
     const squares = this.squares;
-    let state = boxAgainst(view.planes, squares.box, slot * 6);
+    let state = boxAgainst(view.planes, squares.box, slot * 6, view.end);
     if (state !== OUT && view.horizon && view.eye.hides(squares.cap, slot * HORIZON_ITEM_STRIDE)) state = OUT;
     view.squareStamp[slot] = view.stamp;
     view.squareState[slot] = state;
@@ -1375,7 +1426,7 @@ export class ItemCull {
     const original = renderer.renderBufferDirect;
     this.original = original;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
-      if (object.userData[NOT_IN_SHADOW_MAP] === true && isDepthMaterial(material)) return;
+      if (isDepthMaterial(material) && (object.userData[NOT_IN_SHADOW_MAP] === true || (this.armed && camera !== this.mainCamera && this.throwsNothing(camera, object as Mesh)))) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
         if (this.armed && levelsOf(geometry) !== undefined) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
@@ -1384,6 +1435,20 @@ export class ItemCull {
       }
       record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
     };
+  }
+
+  /** Whether a thing's shadow cannot reach the picture. One three never culls is always drawn. */
+  private throwsNothing(camera: Camera, object: Mesh): boolean {
+    if (!object.frustumCulled) return false;
+    const view = this.viewFor(camera);
+    if (view === null) return false;
+    const own = (object as Partial<InstancedMesh>).boundingSphere ?? object.geometry.boundingSphere;
+    if (!own) return false;
+    const { center, radius } = levelSphere.copy(own).applyMatrix4(object.matrixWorld);
+    for (let p = 24; p < view.end; p += 4) {
+      if (view.planes[p]! * center.x + view.planes[p + 1]! * center.y + view.planes[p + 2]! * center.z + view.planes[p + 3]! < -radius) return true;
+    }
+    return false;
   }
 
   /**
