@@ -1,5 +1,4 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type Material } from 'three';
-import { withoutInk } from '../core/inkLook';
 import { ART } from '../art/style/artPalette';
 import { decal, toonMaterial } from '../art/style/materials';
 import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
@@ -50,9 +49,11 @@ export class BalloonStrings {
     this.geometry.setAttribute('normal', this.normal);
     this.geometry.setIndex(index);
     this.geometry.setDrawRange(0, 0);
-    this.material = withoutInk(toonMaterial(ART.balloonString), 'thread');
+    // Among the see-through things, though nothing shows through it: they are drawn over the ink line and have none, and a thread between two lines is a wire.
+    this.material = toonMaterial(ART.balloonString, { transparent: true, glow: 0.35 });
     this.mesh = decal(new Mesh(this.geometry, this.material));
     this.mesh.name = 'balloonStrings';
+    this.mesh.renderOrder = -1;
     // Every point of it moves every frame: a bound would be stale at once.
     this.mesh.frustumCulled = false;
   }

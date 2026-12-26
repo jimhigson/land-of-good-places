@@ -46,6 +46,8 @@ const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
+/** The most a pulled string is eased round her head at a time, metres: four times a step. */
+const OFF_HEAD = 0.005;
 /** How hard two balloons that touch push apart, per second squared, and the air they like between them, metres. */
 const PUSH = 220;
 const PUSH_ROOM = 0.05;
@@ -64,7 +66,7 @@ export interface Wall {
   nz: number;
 }
 /** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
-export const CAUGHT = 0.5;
+export const CAUGHT = 0.25;
 /** Solids one balloon can be up against at once. */
 export const WALLS = 3;
 
@@ -206,7 +208,7 @@ export class TetheredBalloon {
     const { at, size } = this;
     for (let pass = 0; pass < 4; pass += 1) {
       this.offHead(head, headTop, headRadius + size.radius);
-      this.stringOffHead(handX, handY, handZ, head, headRadius);
+      this.stringOffHead(handX, handY, handZ, head, headRadius, up);
       for (let i = 0; i < this.wallCount; i += 1) {
         const wall = this.walls[i]!;
         const out = (at[0]! - wall.x) * wall.nx + (at[1]! - wall.y) * wall.ny + (at[2]! - wall.z) * wall.nz - size.radius;
@@ -282,8 +284,8 @@ export class TetheredBalloon {
   }
 
   /** A pulled string does not pass through her head: where it would, what is on the end of it swings round instead. */
-  private stringOffHead(handX: number, handY: number, handZ: number, head: Vector3, clear: number): void {
-    const { at } = this;
+  private stringOffHead(handX: number, handY: number, handZ: number, head: Vector3, clear: number, up: Vector3): void {
+    const { at, was } = this;
     const sx = at[3]! - handX;
     const sy = at[4]! - handY;
     const sz = at[5]! - handZ;
@@ -291,16 +293,27 @@ export class TetheredBalloon {
     if (long < 1e-6) return;
     const t = ((head.x - handX) * sx + (head.y - handY) * sy + (head.z - handZ) * sz) / long;
     if (t <= 0.05 || t >= 1) return;
-    const dx = handX + sx * t - head.x;
-    const dy = handY + sy * t - head.y;
-    const dz = handZ + sz * t - head.z;
+    let dx = handX + sx * t - head.x;
+    let dy = handY + sy * t - head.y;
+    let dz = handZ + sz * t - head.z;
     const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (far >= clear || far < 1e-6) return;
-    const push = Math.min(0.02, (clear - far) / t) / far;
+    if (far >= clear) return;
+    // To the side and never down: down is where a run would keep it.
+    const rise = dx * up.x + dy * up.y + dz * up.z;
+    dx -= up.x * rise;
+    dy -= up.y * rise;
+    dz -= up.z * rise;
+    const aside = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (aside < 1e-6) return;
+    const push = Math.min(OFF_HEAD, (clear - far) / t) / aside;
     for (let i = 0; i < 6; i += 3) {
       at[i]! += dx * push;
       at[i + 1]! += dy * push;
       at[i + 2]! += dz * push;
+      // Moved over, not thrown.
+      was[i]! += dx * push;
+      was[i + 1]! += dy * push;
+      was[i + 2]! += dz * push;
     }
   }
 

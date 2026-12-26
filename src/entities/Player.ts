@@ -16,7 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
-import { holdStrings } from './balloonPose';
+import { HAND_UP, holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
@@ -1077,6 +1077,9 @@ export class Player implements GameSystem {
   /** Which hand has balloon strings in it: 1 her right, -1 her left, 0 neither (`HeldBalloon.ts` says, every frame). */
   stringHand: 1 | 0 | -1 = 0;
   /** How far up that arm is, 0..1, and which it was: an arm lets go as gently as it took hold. */
+  /** The top of what she holds on a string, metres over her hand at rest: her name goes over it. */
+  stringTop = 0;
+  private nameUp = 0;
   private stringArm = 0;
   private stringArmSide: 1 | -1 = 1;
 
@@ -2369,7 +2372,10 @@ export class Player implements GameSystem {
     model.update(dt);
 
     // The name label counter-rotates so it never tips with the character.
-    this.label.sprite.position.y = this.labelTopHeight() + this.umbrella * UMBRELLA_TOPS + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
+    // Over her umbrella, or over her balloons.
+    const nameTop = this.labelTopHeight();
+    this.nameUp = damp(this.nameUp, this.stringHand === 0 ? 0 : Math.max(0, HAND_UP + this.stringTop - nameTop), 0.12, dt);
+    this.label.sprite.position.y = nameTop + Math.max(this.umbrella * UMBRELLA_TOPS, this.nameUp) + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.
     // Distance is measured from what the camera is *looking at*, not from the

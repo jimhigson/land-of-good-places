@@ -37,8 +37,6 @@ export const HELD_STRING = 2.6;
 const STRING_VARIES = 0.14;
 /** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
 const HEAD_ROOM = 0.7;
-/** How far up over her hat they keep that far off: past her name. */
-const NAME_ROOM = 0.6;
 /** How much of the park's wind there is down among the people. */
 const WIND_AT_HER = 0.3;
 
@@ -110,7 +108,7 @@ export class HeldBalloons {
     const head = player.model.head;
     head.updateWorldMatrix(true, false);
     head.getWorldPosition(air.head);
-    air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight + NAME_ROOM));
+    air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
     air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
     air.wind.set(0, 0, 0);
     if (isOutdoors(air.hand.x, air.hand.z)) {
@@ -177,7 +175,11 @@ export class HeldBalloons {
       this.held.push({ uid: item.uid, handle: made.handle, body });
     }
     this.bunch.balloons.length = 0;
-    for (const { body } of this.held) this.bunch.balloons.push(body);
+    this.player.stringTop = 0;
+    for (const { body, handle } of this.held) {
+      this.bunch.balloons.push(body);
+      this.player.stringTop = Math.max(this.player.stringTop, HELD_STRING + handle.height);
+    }
     // All up together: one that has just been bought joins the rest over her hand.
     this.bunch.restart();
   }
