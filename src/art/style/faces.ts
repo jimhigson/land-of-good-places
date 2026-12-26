@@ -561,7 +561,7 @@ export const EXPRESSIONS: readonly Expression[] = [
  * stall) rather than only paint it once, and two copies of this table would be
  * two places for `happy` to mean different things.
  */
-function expressionPaints(base: FacePaintOptions): Record<Expression, FacePaintOptions> {
+export function expressionPaints(base: FacePaintOptions): Record<Expression, FacePaintOptions> {
   const happyMouth: MouthStyle = base.mouth === 'grin' ? 'grin' : 'bigSmile';
   return {
     neutral: base,
