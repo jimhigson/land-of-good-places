@@ -52,6 +52,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
     'test/core/outOfSight.test.ts',
+    'test/core/specks.test.ts',
     'test/modelFile.test.ts',
     'test/geo/claimSurface.test.ts',
     'test/input/held-zoom.test.ts',
