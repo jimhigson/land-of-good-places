@@ -22,6 +22,9 @@ import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { Footprints } from './Footprints';
 import { Snowfall } from './Snowfall';
+import { WEATHER_PART } from './weather/part';
+import type { WeatherShow } from './weather/show';
+import { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -168,6 +171,9 @@ export class World implements GameSystem {
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   readonly fireflies: Fireflies;
+  /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
+  readonly weather = new Weather();
+  readonly weatherShow: WeatherShow;
   /** The Christmas snow, or `null` for the rest of the year. */
   readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
   /** Her footprints in it, and her pets'. */
@@ -745,6 +751,10 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
+    if (!WEATHER_PART.loaded) throw new Error("World: the weather is not loaded — main.ts's loadGame() fetches it with the game");
+    this.weatherShow = new WEATHER_PART.loaded.WeatherShow(this.physics, this.npcs.children);
+    this.dayNight.setWeather(this.weather.mix);
+
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
     // can take the whole park off screen in one go — see its own note. The
@@ -778,6 +788,7 @@ export class World implements GameSystem {
       ...this.thrillRides.map((ride) => ride.group),
       ...(this.snowfall ? [this.snowfall.group] : []),
       ...(this.footprints ? [this.footprints.mesh] : []),
+      ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -1027,6 +1038,12 @@ export class World implements GameSystem {
     // no day or night indoors): its walls are open-topped for the camera, and
     // a noon sky over a lamplit room read as a lit room with the lamps on.
     this.dayNight.setNapSkyOverride(this.hotel.isNapping || this.library.playerIsInside);
+    this.weather.update(
+      context.dt,
+      this.dayNight.dayCount + this.dayNight.timeOfDay,
+      this.fireworks?.showing ? 1 : 0,
+      !this.parkDrawn,
+    );
     this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
@@ -1120,6 +1137,7 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
+      this.weatherShow.update(context.dt, context.elapsed, this.weather.mix, night, this.dayNight.spaceFactor);
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
@@ -1491,6 +1509,7 @@ export class World implements GameSystem {
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
+    this.weatherShow.attachPlayer(player);
     // So the meadow can ask her to bend, pick and smell — see `Flowers.pick`.
     this.flowers.attachPlayer(player);
 
@@ -1555,6 +1574,7 @@ export class World implements GameSystem {
     this.treeLights.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();
+    this.weatherShow.dispose();
     this.footprints?.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();

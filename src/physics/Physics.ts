@@ -1020,6 +1020,22 @@ export class Physics {
   }
 
   /**
+   * **How far along a line the first thing that never moves is**, metres, or
+   * `null` for nothing within `reach`: a roof, a tree, a rail, the ground —
+   * never a person, a train or a trigger. The direction is a unit one.
+   */
+  stillBelow(x: number, y: number, z: number, dx: number, dy: number, dz: number, reach: number): number | null {
+    this.flush();
+    const ray = (this._stillRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = { x, y, z };
+    ray.dir = { x: dx, y: dy, z: dz };
+    const hit = this.world.castRay(ray, reach, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK_PAST_PEOPLE, undefined, undefined, isStill);
+    return hit ? hit.timeOfImpact : null;
+  }
+
+  private _stillRay: RAPIER_NS.Ray | null = null;
+
+  /**
    * **The solid built of its own triangles that closes round `(x, y, z)`**, or
    * `null`: a point inside a hollow drawn shell — a crystal of the hotel, the
    * Reptile House's head — where a body fits, touching nothing, and nothing

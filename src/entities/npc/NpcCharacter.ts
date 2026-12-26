@@ -13,6 +13,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
+import { holdUmbrella } from '../umbrellaPose';
 import { poseInWheelchair } from '../../art/models/wheelchair';
 import { CrowdBody } from './crowdBody';
 
@@ -685,6 +686,14 @@ export class NpcCharacter {
     return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting || this.holdsGround;
   }
 
+  /** Is she getting about by herself, rather than carried, sat, up a tree or in a script's hands? */
+  get onOwnFeet(): boolean {
+    return !(this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting);
+  }
+
+  /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
+  umbrella = 0;
+
   /**
    * One frame of a hop onto her seat or off it: eased along the floor, lifted
    * a little at its middle ({@link SEAT_HOP_LIFT}), standing up at the end of
@@ -932,6 +941,8 @@ export class NpcCharacter {
     const waggle = Math.sin(elapsed * 11) * 0.42;
     rig.rightArm.rotation.x = lerp(-swing + armLift, -2.45, wave);
     rig.rightArm.rotation.z = lerp(-0.12 - gait * 0.08, -0.75 + waggle, wave);
+
+    holdUmbrella(rig, this.umbrella);
 
     const legSwing = Math.sin(phase) * (0.85 * gait);
     rig.leftLeg.rotation.x = -legSwing;

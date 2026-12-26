@@ -33,6 +33,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
+import type { WeatherMix } from './weather/weather';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -286,6 +287,23 @@ const MOON_INTENSITY = 0.62;
  */
 const MOON_FILL_BOOST = 1.7;
 
+/**
+ * **What the weather does to the sun's shadows**: how wide they are blurred, in
+ * texels of the shadow map, and how dark they are. Numbers the blur and the
+ * light already take, so no weather needs a shader or a buffer of its own.
+ */
+const SHADOW_CLEAR = { radius: 3, strength: 1 } as const;
+/** Very sunny: a crisp edge. */
+const SHADOW_SUNNY = { radius: 0.9, strength: 1 } as const;
+/** Under cloud or in mist: wide and faint, but still there, so nobody floats. */
+const SHADOW_SOFT = { radius: 9, strength: 0.5 } as const;
+
+/** How much nearer the haze comes in rain, and in mist, metres off its near and far ends. */
+const RAIN_HAZE = { near: 26, far: 40 } as const;
+const MIST_HAZE = { near: 56, far: 104 } as const;
+/** The colour cloud pulls the sky, the light and the haze towards, over their own brightness. */
+const CLOUD_TINT = new Color(0.9, 0.97, 1.08);
+
 /** What the fireworks make of the sky while they last ({@link DayNight.setShowLook}). */
 export interface ShowLook {
   /** The time of day drawn, 0..1 as the park's clock. */
@@ -455,7 +473,7 @@ export class DayNight implements GameSystem {
     // one weakness).
     this.keyLight.shadow.bias = -0.0004;
     this.keyLight.shadow.normalBias = 0.02;
-    this.keyLight.shadow.radius = 3;
+    this.keyLight.shadow.radius = SHADOW_CLEAR.radius;
     this.keyLight.shadow.blurSamples = 10;
     scene.add(this.keyLight, this.keyLight.target);
     this.shadowCache = new SunShadowCache(this.keyLight, scene);
@@ -617,6 +635,13 @@ export class DayNight implements GameSystem {
   }
 
   private showLook: Readonly<ShowLook> | null = null;
+
+  /** The weather (`weather/weather.ts`), read live every frame: the sky, the lights, the shadows and the haze all follow it. */
+  setWeather(mix: Readonly<WeatherMix>): void {
+    this.weather = mix;
+  }
+
+  private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0 };
 
   /**
    * Told once a frame by `World`, from `Hotel.isNapping`.
@@ -862,10 +887,8 @@ export class DayNight implements GameSystem {
     const daylight = smoothstep(-0.12, 0.12, sunDirection.y);
     const nightFactor = Math.max(1 - daylight, this.spaceFactorValue);
 
-    const look =
-      this.spaceFactorValue > 0
-        ? mixKeys(sampleSkyKeys(time), SPACE_KEY, this.spaceFactorValue)
-        : sampleSkyKeys(time);
+    const sky = weathered(sampleSkyKeys(time), this.weather);
+    const look = this.spaceFactorValue > 0 ? mixKeys(sky, SPACE_KEY, this.spaceFactorValue) : sky;
 
     this.paintSkyQuad(sunDirection, altitude, look, nightFactor);
   }
@@ -976,10 +999,8 @@ export class DayNight implements GameSystem {
     // strength, the two discs, all four lights, the fog — is decided from
     // `look` and nothing else, which is exactly why space can be one more
     // keyframe blended in here rather than a second lighting rig.
-    const look =
-      this.spaceFactorValue > 0
-        ? mixKeys(sampleSkyKeys(time), SPACE_KEY, this.spaceFactorValue)
-        : sampleSkyKeys(time);
+    const sky = weathered(sampleSkyKeys(time), this.weather);
+    const look = this.spaceFactorValue > 0 ? mixKeys(sky, SPACE_KEY, this.spaceFactorValue) : sky;
 
     this.paintSkyQuad(this.sunDirection, altitude, look, this.nightFactorValue);
 
@@ -1000,6 +1021,12 @@ export class DayNight implements GameSystem {
 
     this.keyLight.color.setHex(look.sun);
     this.keyLight.intensity = sunStrength;
+
+    const { sun, cloud, mist } = this.weather;
+    const soft = Math.min(1, cloud + mist);
+    const shadow = this.keyLight.shadow;
+    shadow.radius = lerp(lerp(SHADOW_CLEAR.radius, SHADOW_SUNNY.radius, sun), SHADOW_SOFT.radius, soft);
+    shadow.intensity = lerp(lerp(SHADOW_CLEAR.strength, SHADOW_SUNNY.strength, sun), SHADOW_SOFT.strength, soft);
 
     // The shadow pass is the single most expensive thing this light does, and
     // at night it renders a map for a light of intensity zero. Freezing the
@@ -1068,6 +1095,11 @@ export class DayNight implements GameSystem {
         SPACE_FOG_FAR,
         this.spaceFactorValue,
       );
+      // Rain and mist bring it nearer, by day; at night it is near already.
+      const { rain, mist: misty } = this.weather;
+      const byDay = (1 - clockNight) * (1 - this.spaceFactorValue);
+      fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
+      fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;
       // What a climbing camera may push it out to: all of it by day, none at
       // night — see `fitFogTo`.
       this.noteFog(fog, 1 - clockNight);
@@ -1120,7 +1152,8 @@ export class DayNight implements GameSystem {
     (uniforms.uBottomColour as { value: Color }).value.setHex(look.bottom);
     (uniforms.uHorizonColour as { value: Color }).value.setHex(look.horizon);
     (uniforms.uHorizonStrength as { value: number }).value = look.horizonStrength;
-    (uniforms.uStarStrength as { value: number }).value = smoothstep(0.35, 0.85, nightFactor);
+    (uniforms.uStarStrength as { value: number }).value = 
+      smoothstep(0.35, 0.85, nightFactor) * lerp(1, 0.25, this.weather.cloud * (1 - this.spaceFactorValue));
     // How high up we are, handed to the sky unshaped. It uses it to ease off
     // the star field's horizon fade: on the ground stars fade out low so they
     // sit behind the park, and in space there is no horizon to fade towards,
@@ -1159,7 +1192,8 @@ export class DayNight implements GameSystem {
     // in space they would sit behind the ferris wheel's own 3D Moon and the
     // whole Earth, which reads as a bug rather than as astronomy. Up there the
     // show owns the sky; down here nothing changes, because this is 1.
-    const inSky = 1 - this.spaceFactorValue;
+    // Cloud covers them both the same way.
+    const inSky = (1 - this.spaceFactorValue) * (1 - 0.94 * Math.min(1, this.weather.cloud));
     (uniforms.uSunVisible as { value: number }).value =
       inSky * sunBearingFade * smoothstep(-0.14, 0.05, sunDirection.y);
 
@@ -1217,6 +1251,42 @@ function mixKeys(from: SkyKey, to: SkyKey, t: number): SkyKey {
     ambientIntensity: lerp(from.ambientIntensity, to.ambientIntensity, t),
     fog: mixHex(from.fog, to.fog, t),
   };
+}
+
+/**
+ * The clock's look as the weather leaves it. Cloud takes the colour out of the
+ * sky and the strength out of the sun, and gives some of it back as even light,
+ * so a wet afternoon is soft and never gloomy; a very sunny day is the other way.
+ */
+function weathered(look: SkyKey, weather: Readonly<WeatherMix>): SkyKey {
+  const { sun, cloud, mist } = weather;
+  if (sun + cloud + mist <= 0) return look;
+  const grey = Math.min(1, cloud * 0.85);
+  return {
+    t: look.t,
+    top: cloudy(look.top, grey * 0.8, sun),
+    bottom: cloudy(look.bottom, grey, 0),
+    horizon: cloudy(look.horizon, grey, 0),
+    horizonStrength: look.horizonStrength * (1 - 0.75 * cloud),
+    sun: cloudy(look.sun, grey * 0.7, 0),
+    sunIntensity: look.sunIntensity * (1 + 0.16 * sun - 0.5 * cloud - 0.1 * mist),
+    ambientSky: cloudy(look.ambientSky, grey * 0.6, 0),
+    ambientGround: cloudy(look.ambientGround, grey * 0.4, 0),
+    ambientIntensity: look.ambientIntensity * (1 - 0.06 * sun + 0.3 * cloud + 0.08 * mist),
+    fog: cloudy(look.fog, grey * 0.8, 0),
+  };
+}
+
+/** `hex` drained towards a soft blue-grey as bright as itself, or `deeper` towards its own full colour. */
+function cloudy(hex: number, grey: number, deeper: number): number {
+  MIX_A.setHex(hex);
+  const bright = MIX_A.r * 0.3 + MIX_A.g * 0.55 + MIX_A.b * 0.15;
+  MIX_B.copy(CLOUD_TINT).multiplyScalar(bright);
+  MIX_A.lerp(MIX_B, grey - 0.18 * deeper);
+  MIX_A.r = clamp01(MIX_A.r);
+  MIX_A.g = clamp01(MIX_A.g);
+  MIX_A.b = clamp01(MIX_A.b);
+  return MIX_A.getHex();
 }
 
 const MIX_A = new Color();

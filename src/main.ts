@@ -1,6 +1,7 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
 import { LOG_FLUME_PART } from './world/flume/part';
+import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
@@ -1051,6 +1052,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
+    WEATHER_PART.load(),
     SLIDE_STEPS_GLB.load(),
   ]);
   return module.Game;

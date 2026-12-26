@@ -48,6 +48,9 @@ const SPLAY_X = 0.34;
 const BEHIND_OFFSET = -0.22;
 
 /** How far above the model's own height the knot floats at rest. */
+/** How far to her right they float while she has an umbrella up. */
+const UMBRELLA_ROOM = 0.95;
+
 const HEAD_CLEARANCE = 0.3;
 
 /** Seconds for the float point's follow-lag to close most of the gap. */
@@ -133,7 +136,8 @@ export class HeldBalloons implements GameSystem {
     // bouquet through the player's own head.
     const spread = count > 1 ? (index - (count - 1) / 2) * SPLAY_X : 0;
     const drift = entry.seed;
-    const localX = spread + Math.sin(elapsed * 0.5 + drift) * DRIFT;
+    // Out to her right, clear of an umbrella over her head.
+    const localX = spread + player.umbrella * UMBRELLA_ROOM + Math.sin(elapsed * 0.5 + drift) * DRIFT;
     const localZ = BEHIND_OFFSET + Math.cos(elapsed * 0.43 + drift * 1.7) * DRIFT;
 
     targetScratch.set(

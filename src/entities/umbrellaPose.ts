@@ -1,0 +1,18 @@
+import { KID_HAND_DROP } from '../art/models/kid';
+import { lerp } from '../core/mathUtils';
+
+/**
+ * **Her arm while she holds an umbrella**: the left one, because everything
+ * else she can hold — a toy, an ice cream, a balloon's string — is in the
+ * right, and the right is the arm that waves. Out to the side and up, so the
+ * stick clears her hair. Laid over whatever the walk wrote, `held` 0..1.
+ */
+export function holdUmbrella(rig: { readonly leftArm: { readonly rotation: { x: number; z: number } } }, held: number): void {
+  if (held <= 0) return;
+  const arm = rig.leftArm.rotation;
+  arm.x = lerp(arm.x, -1.7, held);
+  arm.z = lerp(arm.z, -0.9, held);
+}
+
+/** Where the hand holding it is, down the left arm's own −Y. */
+export const UMBRELLA_GRIP = KID_HAND_DROP;

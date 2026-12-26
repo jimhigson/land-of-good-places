@@ -1,0 +1,11 @@
+# Weather (branch `feat/weather`)
+
+Spec: the GitHub issue "Weather: mist, rain with umbrellas, soft and hard shadows, sun rays".
+Look at it: `?weather=clear|sunny|cloudy|misty|rain` on any link (`/spawn?pos=..&weather=rain`, `/view?..&weather=misty`).
+
+- `src/world/weather/weather.ts`: the one owner. Spells drawn from the park seed and the park clock. Always clear under a check. Christmas week: rain becomes cloud, the snow stays.
+- `src/world/DayNight.ts`: sky, light, haze and shadow softness/strength follow `Weather.mix` (uniforms only).
+- `src/world/weather/show.ts` (own chunk, loaded with the game): rain, splashes, roof map (64x64 floats, physics rays down), umbrellas.
+- Draw order wanted by Jim: scene, outlines, then weather on top. The outlines branch leaves the place for it.
+
+Next: slice 3 checks, then mist and rays samples.
