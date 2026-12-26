@@ -35,7 +35,7 @@
  * time of day must come out of a trip to space exactly as it went in.
  */
 
-import { Fog, Scene, Vector3 } from 'three';
+import { Fog, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { DayNight, Sky } from '../src/world/index.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { FOG_FAR, FOG_NEAR } from '../src/core/constants.ts';
@@ -91,7 +91,7 @@ function look(): Record<string, number> {
     space: num('uSpace'),
     sunVisible: num('uSunVisible'),
     moonVisible: num('uMoonVisible'),
-    keyIntensity: dayNight.keyLight.intensity,
+    keyIntensity: dayNight.sunLight.intensity,
     moonIntensity: dayNight.moonLight.intensity,
     fillIntensity: dayNight.fillLight.intensity,
     ambientIntensity: dayNight.ambientLight.intensity,
@@ -269,11 +269,60 @@ console.log('the climb is clamped, so nothing can blend past space');
   near(dayNight.spaceFactor, 0, 0, 'space factor below zero');
 }
 
+// --- 5. one shadow map, for the sun and then for the moon --------------------
+console.log('the sun and the moon change places in the shadow with nothing to be seen');
+{
+  const from = new Vector3();
+  const was = new Vector3();
+  // The light is placed just before each draw: on foot, and here from 40 m up, looking down.
+  const eye = new PerspectiveCamera(50, 1.6, 0.1, 500);
+  eye.position.set(0, 40, 0);
+  eye.lookAt(30, 0, 0);
+  eye.updateMatrixWorld();
+  let swaps = 0;
+  let mostShown = 0;
+  // Where they change places the light goes on as it was going: the sun may set as fast as the golden hour likes.
+  let mostJump = 0;
+  let lit = 0;
+  let step = 0;
+  const MINUTES = 24 * 60;
+  for (let minute = 0; minute <= MINUTES; minute += 1) {
+    dayNight.setTimeOfDay((minute % MINUTES) / MINUTES);
+    dayNight.update(FRAME);
+    const up = dayNight.sunDirectionVector.y > 0 ? dayNight.sunDirectionVector : dayNight.moonDirectionVector;
+    for (const aloft of [1, 0]) {
+      dayNight.fitShadowsTo(eye, aloft);
+      from.copy(dayNight.keyLight.position).sub(dayNight.keyLight.target.position).normalize();
+      if (dayNight.keyLight.shadow.intensity > 0) check(from.dot(up) > 0.9999, `the shadows fall from what is up, at minute ${minute}, ${aloft ? 'from high up' : 'on foot'}`);
+    }
+    const total = dayNight.sunLight.intensity + dayNight.moonLight.intensity;
+    if (minute > 0) {
+      if (from.dot(was) < 0.9) {
+        swaps += 1;
+        mostJump = Math.max(mostJump, Math.abs(total - lit - step));
+        console.log(`  they change places at ${dayNight.formatClock()}`);
+        mostShown = Math.max(mostShown, dayNight.keyLight.shadow.intensity);
+      }
+      step = total - lit;
+    }
+    lit = total;
+    was.copy(from);
+    check(dayNight.keyLight.castShadow && !(dayNight.sunLight.castShadow && dayNight.moonLight.castShadow), `one light casts, at minute ${minute}`);
+  }
+  check(swaps === 2, `the shadow's light changes sides at dusk and at dawn: expected 2, got ${swaps}`);
+  check(mostShown === 0, `a shadow swung across the park with ${mostShown.toFixed(3)} of it showing`);
+  check(mostJump < 0.03, `the light jumped by ${mostJump.toFixed(3)} as the sun and the moon changed places`);
+  dayNight.setTimeOfDay(0);
+  dayNight.update(FRAME);
+  check(dayNight.moonLight === dayNight.keyLight && dayNight.keyLight.shadow.intensity === 1, 'at midnight the moon casts the shadows');
+  console.log(`  ${swaps} changes, ${mostShown.toFixed(3)} of a shadow showing at the most; biggest jump of light ${mostJump.toFixed(3)}`);
+}
+
 // ---------------------------------------------------------------------------
 
 console.log(
   failures === 0
-    ? `\nPASS: ${checks} checks. Space is the far end of night, and fog knows it is not.`
+    ? `\nPASS: ${checks} checks. Space is the far end of night, fog knows it is not, and the moon casts the night's shadows.`
     : `\n${failures} FAILURE(S) out of ${checks} checks`,
 );
 process.exit(failures === 0 ? 0 : 1);
