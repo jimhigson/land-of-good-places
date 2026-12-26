@@ -573,18 +573,20 @@ async function child(seed: number): Promise<void> {
 
   // ---- the journeys, from the park's own routes
   const R = PARK_BOUNDARY.maxRadius;
+  const openGround = (x: number, z: number): boolean => {
+    if (PARK_BOUNDARY.distanceToEdge(x, z) < 4) return false;
+    if (spaceAt(x, z) !== SPACE_GARDEN) return false;
+    // Her body and a margin, stood on the ground there, clear of
+    // everything — the ground itself, not a top a step up.
+    const ground = terrainHeight(x, z);
+    const stand = physics.standingSpot({ radius: PLAYER_RADIUS + 0.4, height: KID_HEIGHT }, x, ground, z, 0, { people: false });
+    return stand !== null && Math.abs(altitudeAt(stand.x, stand.y, stand.z)) <= 0.1;
+  };
   const spot = (): { x: number; z: number } | null => {
     for (let tries = 0; tries < 200; tries += 1) {
       const x = (random() * 2 - 1) * R;
       const z = (random() * 2 - 1) * R;
-      if (PARK_BOUNDARY.distanceToEdge(x, z) < 4) continue;
-      if (spaceAt(x, z) !== SPACE_GARDEN) continue;
-      // Her body and a margin, stood on the ground there, clear of
-      // everything — the ground itself, not a top a step up.
-      const ground = terrainHeight(x, z);
-      const stand = physics.standingSpot({ radius: PLAYER_RADIUS + 0.4, height: KID_HEIGHT }, x, ground, z, 0, { people: false });
-      if (!stand || Math.abs(altitudeAt(stand.x, stand.y, stand.z)) > 0.1) continue;
-      return { x, z };
+      if (openGround(x, z)) return { x, z };
     }
     return null;
   };
@@ -632,10 +634,26 @@ async function child(seed: number): Promise<void> {
     }
     pairs.push({ from, to, metres });
   }
+  // **The short ones are drawn short.** Two spots drawn anywhere in the park are hardly ever within a few steps of each
+  // other: none of 500 were once the park grew (26 Dec 2026), and the short clause had nothing to ask of.
+  const SHORT_METRES = DASH_THRESHOLD_METRES * 0.9;
+  for (let attempt = 0; attempt < 200 && pairs.filter((pair) => pair.metres < SHORT_METRES).length < 4; attempt += 1) {
+    const from = spot();
+    if (!from) continue;
+    const bearing = random() * Math.PI * 2;
+    const reach = (0.5 + random() * 0.4) * DASH_THRESHOLD_METRES;
+    const to = { x: from.x + Math.cos(bearing) * reach, z: from.z + Math.sin(bearing) * reach };
+    if (!openGround(to.x, to.z)) continue;
+    const count = navGrid.findRoute(from.x, from.z, terrainHeight(from.x, from.z), to.x, to.z, terrainHeight(to.x, to.z), out);
+    if (count === 0 || !navGrid.lastRouteReachedGoal) continue;
+    let metres = 0;
+    for (let i = 0; i < count; i += 1) metres += Math.hypot((out[i * 2] ?? 0) - (i === 0 ? from.x : (out[i * 2 - 2] ?? 0)), (out[i * 2 + 1] ?? 0) - (i === 0 ? from.z : (out[i * 2 - 1] ?? 0)));
+    if (metres < SHORT_METRES) pairs.push({ from, to, metres });
+  }
   pairs.sort((a, b) => b.metres - a.metres);
   const longest = pairs.slice(0, 4);
-  const short = pairs.filter((pair) => pair.metres < DASH_THRESHOLD_METRES * 0.9).slice(0, 4);
-  const rest = pairs.slice(4).filter((pair) => pair.metres >= DASH_THRESHOLD_METRES * 0.9);
+  const short = pairs.filter((pair) => pair.metres < SHORT_METRES).slice(0, 4);
+  const rest = pairs.slice(4).filter((pair) => pair.metres >= SHORT_METRES);
   const spread: Pair[] = [];
   for (let i = 0; i < 6 && rest.length > 0; i += 1) spread.push(rest[Math.floor((i / 6) * rest.length)] as Pair);
   const chosen = [...longest, ...spread, ...short];

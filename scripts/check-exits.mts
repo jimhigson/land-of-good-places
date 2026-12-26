@@ -788,6 +788,13 @@ const herLast = new Vector3();
 const herWay: Vector3[] = [];
 /** Every ride her companion stepped off, with the furthest and highest it got from her. */
 const steppedOff = new Map<string, string>();
+/** This check has moved her, or her line, itself: what follows is not her companion stepping off anything. */
+function movedOn(): void {
+  if (!steppingOff || steppingOff.moved) return;
+  steppingOff.watched = STEP_OFF_SECONDS - steppingOff.left;
+  steppingOff.left = 0;
+  steppingOff.moved = true;
+}
 function watchSteppingOff(dt: number): void {
   const seated = parade.lineNow().seated > 0;
   const her = player.position;
@@ -806,11 +813,7 @@ function watchSteppingOff(dt: number): void {
   // This check moving her on (a walk-away, Next day, the next exit) ends the
   // window: from there her line catches up with a teleport of hers, which is
   // not her companion stepping off anything.
-  if (jumped > 1) {
-    steppingOff.watched = STEP_OFF_SECONDS - steppingOff.left;
-    steppingOff.left = 0;
-    steppingOff.moved = true;
-  }
+  if (jumped > 1) movedOn();
   const companion = parade.companionAt(0);
   if (companion && !steppingOff.moved) {
     const at = companion.root.position;
@@ -1420,7 +1423,11 @@ function alongside(context: never): void {
 let companionsAside = false;
 /** Her line formed up behind her where a walk-out puts her (not while {@link withoutCompanions} has them out). */
 function formUpWithHer(): void {
-  if (!companionsAside) parade.formUpAroundHer();
+  if (companionsAside) return;
+  // Her line put down behind her in one frame, for the next heading: read as a companion thrown 4.21 m off the
+  // Skyride's entry lift, which had been 2.46 m from her at the furthest (26 Dec 2026).
+  movedOn();
+  parade.formUpAroundHer();
 }
 /** Her walk-out from where she stands in the park, through `walkOut`. */
 function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
