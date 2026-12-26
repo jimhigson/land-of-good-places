@@ -32,10 +32,10 @@ import { CULLS_ITSELF } from './cullSquares';
  * does not fit, or is not a plain solid, is drawn on its own as before.
  */
 
-/** Room for the copied shapes: 2.5 MB, enough for walking. */
+/** Room for the copied shapes: 2.5 MB to begin with. */
 const VERTICES = 131_072;
 const CORNERS = 262_144;
-/** Doubled the first time it fills, which only the views from high up do. */
+/** Doubled once, to 5 MB, the first time it fills. */
 const MOST_ROOM = 2;
 /** A shape with more corners than this is one worthwhile draw already (the ground, the paths), and would fill the room. */
 const BIGGEST = 12_288;
