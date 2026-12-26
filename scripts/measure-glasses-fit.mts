@@ -20,9 +20,9 @@
  *    middle is at the eyes' height.
  * 3. **Her eyes show through glass.** Every point round each painted eye,
  *    looked at straight on and from the game's camera, is seen through a lens
- *    and not hidden by the frame or its ink line.
+ *    and not hidden by the frame.
  * 4. **The arms never poke out.** Behind the lenses, every vertex of the frame
- *    and of its ink hull is either under the hair and hat (a ray out from the
+ *    is either under the hair and hat (a ray out from the
  *    skull's middle meets their surface beyond it) or where neither is (the
  *    ray meets nothing) — never on the outside of a hair or a hat it should be
  *    under. Every `HAIR_STYLES` entry × no hat and every `HAT_KINDS` entry the
@@ -170,7 +170,7 @@ const eyePoints = fit.eyes.outlines.flat().map((p) => new Vector3(p[0], p[1], p[
 
 interface Pair {
   readonly kind: GlassesKind;
-  /** Frame and ink-hull vertices behind the lenses: the arms, and the end pieces back to the temple. */
+  /** Frame vertices behind the lenses: the arms, and the end pieces back to the temple. */
   readonly behind: Vector3[];
 }
 const pairs: Pair[] = [];
@@ -181,9 +181,8 @@ for (const kind of GLASSES_KINDS) {
   anchor.add(glasses.root);
   const frameMesh = glasses.root.getObjectByName(`glasses.${kind}.frame`) as Mesh | undefined;
   const lensMesh = glasses.root.getObjectByName(`glasses.${kind}.lens`) as Mesh | undefined;
-  const inkMesh = glasses.root.getObjectByName(`glasses.${kind}.ink`) as Mesh | undefined;
-  if (!frameMesh || !lensMesh || !inkMesh) {
-    failures.push(`${kind}: createGlasses built no frame, lens or ink mesh — the checks below would measure nothing`);
+  if (!frameMesh || !lensMesh) {
+    failures.push(`${kind}: createGlasses built no frame or lens mesh — the checks below would measure nothing`);
     anchor.remove(glasses.root);
     continue;
   }
@@ -198,7 +197,7 @@ for (const kind of GLASSES_KINDS) {
   if (Math.abs(lensY) > MAX_LENS_OFFSET) failures.push(`${kind}: its lenses' middle is ${(lensY * 1000).toFixed(0)} mm off the eyes' height`);
 
   const glass = triangles([lensMesh], anchor);
-  const blockers = triangles([frameMesh, inkMesh], anchor);
+  const blockers = triangles([frameMesh], anchor);
   const seen: string[] = [];
   for (const [name, view] of Object.entries(views)) {
     let through = 0;
@@ -217,7 +216,7 @@ for (const kind of GLASSES_KINDS) {
   );
 
   const lensBack = Math.min(...lens.map((p) => p.z));
-  pairs.push({ kind, behind: vertices([frameMesh, inkMesh], anchor).filter((p) => p.z < lensBack) });
+  pairs.push({ kind, behind: vertices([frameMesh], anchor).filter((p) => p.z < lensBack) });
   anchor.remove(glasses.root);
 }
 

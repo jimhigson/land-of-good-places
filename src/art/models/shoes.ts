@@ -564,7 +564,7 @@ export function buildShoes(options: ShoeOptions): ShoeRig {
   );
   // Laid flat and lifted in the geometry, not on the mesh: `pair` sets every
   // part's position to the foot's, so an offset written on the mesh is lost.
-  const cuff = new TorusGeometry(0.13, 0.034, 8, 24).rotateX(Math.PI / 2).translate(0, 0.1, 0);
+  const cuff = new TorusGeometry(0.13, 0.034, 6, 12).rotateX(Math.PI / 2).translate(0, 0.1, 0);
   pair(['sparkle'], () =>
     solid(new Mesh(cuff, toonMaterial(PALETTE.stonePinkLight))),
   );
@@ -606,7 +606,7 @@ export function createShoe(kind: ShoeKind, colour: number = ART.kidShoe): AssetH
 
   const footColour = FOOT_COLOUR[kind] ?? colour;
   const footMaterial = toonMaterial(footColour);
-  const foot = blob(0.175, footMaterial, [1, 0.78, 1.28], 18);
+  const foot = blob(0.175, footMaterial, [1, 0.78, 1.28]);
   foot.position.set(FOOT_AT.x, FOOT_AT.y, FOOT_AT.z);
   fit.add(foot);
   addOutline(foot, 0.014);

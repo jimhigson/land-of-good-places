@@ -1,3 +1,4 @@
+import { mergedTubes, tubeLevels } from '../../core/detail';
 import {
   BoxGeometry,
   BufferAttribute,
@@ -47,7 +48,7 @@ const _up = new Vector3();
 
 /** A tube following the track `across` and `rise` from its middle. */
 function tube(across: number, rise: number, radius: number): BufferGeometry {
-  const rings = Math.round(FAST_LENGTH / RING);
+  const rings = 2 * Math.round(FAST_LENGTH / RING / 2);
   const position = new Float32Array(rings * SIDES * 3);
   const normal = new Float32Array(rings * SIDES * 3);
   const index: number[] = [];
@@ -76,7 +77,8 @@ function tube(across: number, rise: number, radius: number): BufferGeometry {
   geometry.setAttribute('position', new BufferAttribute(position, 3));
   geometry.setAttribute('normal', new BufferAttribute(normal, 3));
   geometry.setIndex(index);
-  return geometry;
+  // Wound the other way round from three's own tubes, so its sides are counted backwards.
+  return tubeLevels(geometry, { steps: rings, sides: SIDES, radius, vertex: (ring, side) => (ring % rings) * SIDES + ((SIDES - side) % SIDES) });
 }
 
 function merged(parts: BufferGeometry[]): BufferGeometry {
@@ -239,12 +241,14 @@ function bar(a: Vector3, b: Vector3, top: number, foot: number): BufferGeometry 
 
 /** The track and its supports, drawn flat for {@link RidePlace.curve} to curve, and solid as then drawn. */
 export function buildTrack(physics: Physics, place: RidePlace): { readonly supports: readonly FastSupport[] } {
-  const running = merged([
+  const running = mergedTubes([
     tube(FAST_GAUGE / 2, -FAST_RAIL_RADIUS, FAST_RAIL_RADIUS),
     tube(-FAST_GAUGE / 2, -FAST_RAIL_RADIUS, FAST_RAIL_RADIUS),
   ]);
   const rails = new Mesh(running, toonMaterial(PALETTE.keebBoingMetal));
-  const spine = new Mesh(merged([tube(0, -FAST_SPINE_DROP - 0.06, FAST_SPINE_RADIUS), ties()]), toonMaterial(PALETTE.markerPink));
+  const pink = toonMaterial(PALETTE.markerPink);
+  const spine = new Mesh(tube(0, -FAST_SPINE_DROP - 0.06, FAST_SPINE_RADIUS), pink);
+  const bars = new Mesh(ties(), pink);
   const supports = planSupports((x, z) => place.ground(x, z));
   const posts = supports.map(({ foot, head, spine: to }) => {
     const sunk = foot.clone().setY(foot.y - 0.4);
@@ -255,8 +259,9 @@ export function buildTrack(physics: Physics, place: RidePlace): { readonly suppo
   const legs = new Mesh(merged(posts.flat()), toonMaterial(PALETTE.stonePinkLight));
   rails.name = 'fastCoaster:rails';
   spine.name = 'fastCoaster:spine';
+  bars.name = 'fastCoaster:ties';
   legs.name = 'fastCoaster:supports';
-  for (const mesh of [rails, spine, legs]) {
+  for (const mesh of [rails, spine, bars, legs]) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     place.flat.add(mesh);

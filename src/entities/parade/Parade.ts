@@ -1128,12 +1128,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.readHerWay(dt);
     this.lookAbout(dt);
 
-    // How far from her, in plan, the furthest of her line already out stands
-    // — of the members before this one in the loop, which is slot order
-    // (nearest her first). A member waiting in her backpack pops out no
-    // nearer her than that ({@link ParadeMember.popBehind}).
     const her = this.player.position;
-    let lineOutTo = 0;
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
@@ -1185,7 +1180,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
         member.popBehind.x = her.x;
         member.popBehind.z = her.z;
-        member.popBehind.distance = lineOutTo;
+        member.popBehind.distance = this.lineOutAheadOf(member);
         // **And the walk it was on is forgotten.** It pops out at its place,
         // somewhere else entirely, and must plan from there: kept, the route
         // was replayed from its first unwalked waypoint — back where it was
@@ -1218,10 +1213,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // place in her line, wherever a route back to it has its target.
       member.stepAside(dt, this.stage ? this.offStageToo : this.offLimits, bed || place ? member.target : member.linePlace);
       member.update(dt, elapsed);
-      if (!bed && !place && !member.onSlide && !member.onSeat && !member.waiting && member.placed) {
-        const at = member.root.position;
-        lineOutTo = Math.max(lineOutTo, Math.hypot(at.x - her.x, at.z - her.z));
-      }
     }
 
     for (let index = this.leaving.length - 1; index >= 0; index -= 1) {
@@ -1233,6 +1224,25 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
 
     this.peek.update(dt, elapsed);
+  }
+
+  /**
+   * How far from her, in plan, the furthest of those **ahead of `member` in
+   * her line** stands: waiting in her backpack, it pops out no nearer her than
+   * that ({@link ParadeMember.popBehind}). Only those ahead, by slot. The one
+   * behind it is always further from her than its own place, so counting that
+   * one too kept it in the backpack for as long as she stood still.
+   */
+  private lineOutAheadOf(member: ParadeMember): number {
+    const her = this.player.position;
+    let out = 0;
+    for (const other of this.members) {
+      if (other.slot >= member.slot || other.waiting || !other.placed || other.onSlide || other.onSeat) continue;
+      if (other.bedSpot || other.tablePlace) continue;
+      const at = other.root.position;
+      out = Math.max(out, Math.hypot(at.x - her.x, at.z - her.z));
+    }
+    return out;
   }
 
   /**

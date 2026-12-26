@@ -159,7 +159,7 @@ export function createCloudBand(centreX: number, centreZ: number): CloudBand {
 
   // One unit sphere for all of them; each puff's size lives in its instance
   // matrix. Modest segment counts — these are painted toys seen from inside.
-  const mesh = new InstancedMesh(new SphereGeometry(1, 12, 9), material, puffs.length);
+  const mesh = new InstancedMesh(new SphereGeometry(1, 12, 8), material, puffs.length);
   mesh.name = 'cloud-puffs';
   mesh.castShadow = false;
   mesh.receiveShadow = false;
