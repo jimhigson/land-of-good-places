@@ -54,6 +54,10 @@ const TILE_OFFSET = 1 << 15;
 /** Rapier's trimesh shape kind, by number (`ShapeType`), so this file needs no value import of the library. */
 const TRIMESH = 6;
 
+/** Numbers a solid's corners and its edges take, on average over the park's 4,400: only how much room {@link RouteShapes} asks for first. */
+const SOLID_VERTS = 125;
+const SOLID_EDGES = 236;
+
 /** The cosine of the steepest floor (`DEFAULT_RULES.maxClimbDeg`). */
 const FLOOR_COS = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
 
@@ -72,10 +76,16 @@ class Grow<T extends Float32Array | Int32Array | Uint8Array> {
     if (this.length + n <= this.data.length) return;
     this.resize(Math.ceil(Math.max(this.data.length * 1.5, this.length + n)));
   }
-  /** Gives back the room a whole read grew and did not use, but for a little: the park's shapes were a quarter slack. */
+  /** Room for about `n` in all, taken at once and empty: nothing in it is kept. */
+  reserve(n: number): void {
+    const size = Math.ceil(n * 1.05);
+    if (size > this.data.length) this.data = this.make(size);
+    this.length = 0;
+  }
+  /** Gives back the room a whole read took and did not use, but for a little: the park's shapes were a quarter slack. */
   trim(): void {
     const size = Math.max(1024, Math.ceil(this.length * 1.05));
-    if (size < this.data.length) this.resize(size);
+    if (size * 1.05 < this.data.length) this.resize(size);
   }
   private resize(size: number): void {
     const next = this.make(size);
@@ -207,6 +217,7 @@ export class RouteShapes {
       });
     if (!walked) {
       this.clear();
+      this.reserve();
       physics.world.forEachCollider((collider) => {
         if (isStill(collider)) this.read(collider);
       });
@@ -222,6 +233,41 @@ export class RouteShapes {
    */
   epoch = 0;
 
+  /**
+   * Room for a whole read, taken once. Grown as it was read, the park's 43 MB
+   * of records threw away three times that on the way, all inside one task.
+   * The meshes' triangles are counted (each is a piece); a solid is taken to
+   * have the corners and edges the park's have on average, and a wrong guess
+   * costs a growth or a trim, never an answer.
+   */
+  private reserve(): void {
+    let sheets = 0;
+    let ground = 0;
+    let solids = 0;
+    this.physics.world.forEachCollider((collider) => {
+      if (!isStill(collider)) return;
+      if ((collider.shapeType() as number) !== TRIMESH) {
+        solids += 1;
+        return;
+      }
+      const triangles = (collider.indices()?.length ?? 0) / 3;
+      if (this.physics.infoOf(collider)?.what === 'ground') ground += triangles;
+      else sheets += triangles;
+    });
+    const pieces = sheets + solids;
+    for (const each of [this.kind, this.live, this.floored, this.upright, this.vertFrom, this.vertCount, this.edgeFrom, this.edgeCount, this.hullFrom, this.hullCount]) each.reserve(pieces);
+    this.frame.reserve(pieces * 12);
+    this.extent.reserve(pieces * 6);
+    this.plan.reserve(pieces * 4);
+    this.verts.reserve(sheets * 9 + solids * SOLID_VERTS);
+    this.floorLive.reserve(sheets + ground);
+    this.floorPlan.reserve((sheets + ground) * 4);
+    this.floor.reserve((sheets + ground) * 9);
+    this.edges.reserve(solids * SOLID_EDGES);
+    // A sheet's edges: its three sides, whichever sheet it is.
+    for (const corner of [0, 1, 1, 2, 2, 0]) this.edges.push(corner);
+  }
+
   private buffers(): Grow<Float32Array | Int32Array | Uint8Array>[] {
     return [this.kind, this.live, this.floored, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls];
   }
@@ -230,8 +276,6 @@ export class RouteShapes {
     this.epoch += 1;
     this.cuts.clear();
     for (const grow of this.buffers()) grow.clear();
-    // A sheet's edges: its three sides, whichever sheet it is.
-    for (const corner of [0, 1, 1, 2, 2, 0]) this.edges.push(corner);
     this.blocks.clear();
     this.pieceTiles.clear();
     this.floorTiles.clear();
