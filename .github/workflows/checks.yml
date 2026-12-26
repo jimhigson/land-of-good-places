@@ -88,7 +88,17 @@ jobs:
     # on every run. The gap under the cap is the point: a job killed by
     # `timeout-minutes` reports as `cancelled`, which reads identically to a
     # concurrency kill and so fails silently.
-    timeout-minutes: 30
+    #
+    # **50, from 30, on 26 Dec 2026: the park has 1.54 times the ground.** The
+    # rollercoaster and the log flume grew the planet from 220 m to 272.9 m
+    # (#1073), and the checks that go everywhere she can go in it grew with it:
+    # `check:solids-park`'s census took 17m18s against 8m07s (job 160620980842
+    # against run 49128913452) and the job ran out nine minutes into the clause
+    # after it, `check:exits` ran out at 26m24s (21m10s before), and 6 ran out
+    # one step short. 18's 18 minutes and 3's 21 at 1.54 to 2 times are 28-36
+    # and 33-42. Those two are single checks over the 60% rule above; the fix it
+    # asks for, splitting each into parts, is still to do.
+    timeout-minutes: 50
     strategy:
       # Every shard runs to its own verdict. With fail-fast one red shard
       # cancels the rest, and a cancelled shard says nothing about its steps.

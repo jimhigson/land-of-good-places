@@ -1005,10 +1005,10 @@ export const CAMERA_LOOK_MAX_DISTANCE = 18;
 // -------------------------------------------------------------- day/night
 
 /**
- * Real-time seconds for one complete in-game day. Kept short so testers see a
- * sunset without waiting around. Bump this up for "real" play.
+ * Real-time seconds for one complete in-game day: three minutes, Jim's ruling
+ * of 26 Dec 2026 (it was 150).
  */
-export const DAY_LENGTH_SECONDS = 150;
+export const DAY_LENGTH_SECONDS = 180;
 
 /** Normalised time of day the game starts at (0 = midnight, 0.5 = noon). */
 export const DAY_START_TIME = 0.34;

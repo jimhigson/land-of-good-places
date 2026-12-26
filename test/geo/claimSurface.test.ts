@@ -16,6 +16,7 @@ import {
   runsCross,
 } from '../../src/boot/claimSurface';
 import { Vector3 } from 'three';
+import { PLANET_SCALE } from './planetScale';
 
 const R = CLAIM_SURFACE_RADIUS;
 
@@ -66,12 +67,13 @@ describe('the claim surface is the planet', () => {
     // A test that only ever samples near the origin would pass on a kernel that
     // had never been changed at all.
     const flat = Math.hypot(1, 0);
-    const far = arcBetween(150, 0, 151, 0);
+    const out = 150 * PLANET_SCALE;
+    const far = arcBetween(out, 0, out + 1, 0);
     expect(far).toBeGreaterThan(flat * 1.3);
 
     // Control C — that far number, from an independent closed form. A radial
     // pair's true separation is R·Δasin, which shares no code with `arcBetween`.
-    expect(far).toBeCloseTo(R * (Math.asin(151 / R) - Math.asin(150 / R)), 9);
+    expect(far).toBeCloseTo(R * (Math.asin((out + 1) / R) - Math.asin(out / R)), 9);
   });
 
   it('is exactly symmetric, and zero only for a point against itself', () => {
