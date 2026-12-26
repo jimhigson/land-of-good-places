@@ -109,7 +109,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   // at dusk, exactly when it most needs to say "stand here".
   const pad = decal(
     new Mesh(
-      new CylinderGeometry(2.1, 2.1, 0.02, 34),
+      new CylinderGeometry(2.1, 2.1, 0.02, 32),
       new MeshBasicMaterial({
         color: accent,
         transparent: true,
@@ -127,7 +127,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   // --- back wall and side panels -------------------------------------------
   // Heights from the booth's one owner (`boothFootprint.ts`), so the wall a
   // child bumps and the wall she sees are one number.
-  const back = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, MINI_GAME_BACK_WALL_HEIGHT, MINI_GAME_PANEL_THICKNESS, 3, 0.07), creamMaterial));
+  const back = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH, MINI_GAME_BACK_WALL_HEIGHT, MINI_GAME_PANEL_THICKNESS, 1, 0.07), creamMaterial));
   back.position.set(0, MINI_GAME_BACK_WALL_HEIGHT / 2, -1.1);
   root.add(back);
   addOutline(back, 0.02);
@@ -135,7 +135,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   const sidePanels: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     const panel = solid(
-      new Mesh(new RoundedBoxGeometry(MINI_GAME_PANEL_THICKNESS, MINI_GAME_SIDE_PANEL_HEIGHT, MINI_GAME_SIDE_PANEL_DEPTH, 3, 0.07), creamMaterial),
+      new Mesh(new RoundedBoxGeometry(MINI_GAME_PANEL_THICKNESS, MINI_GAME_SIDE_PANEL_HEIGHT, MINI_GAME_SIDE_PANEL_DEPTH, 1, 0.07), creamMaterial),
     );
     panel.position.set(side * (halfWidth - 0.09), MINI_GAME_SIDE_PANEL_HEIGHT / 2, MINI_GAME_SIDE_PANEL_Z);
     root.add(panel);
@@ -144,14 +144,14 @@ export function createStallProp(definition: StallDefinition): StallProp {
 
   // --- counter --------------------------------------------------------------
   const counter = solid(
-    new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 1.05, 0.72, 4, 0.1), woodMaterial),
+    new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 1.05, 0.72, 2, 0.1), woodMaterial),
   );
   counter.position.set(0, 0.52, 1.02);
   root.add(counter);
   addOutline(counter, 0.02);
 
   const counterTop = solid(
-    new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.14, 0.92, 3, 0.06), boardMaterial),
+    new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.14, 0.92, 1, 0.06), boardMaterial),
   );
   counterTop.position.set(0, MINI_GAME_COUNTER_BOARD_Y, 1.02);
   root.add(counterTop);
@@ -198,14 +198,14 @@ export function createStallProp(definition: StallDefinition): StallProp {
     // than a canvas and reads the same at gameplay distance.
     for (let i = 0; i < 5; i += 1) {
       const ring = decal(
-        new Mesh(new TorusGeometry(0.135, 0.045, 6, 14), i % 2 === 0 ? accentMaterial : stripeMaterial),
+        new Mesh(new TorusGeometry(0.135, 0.045, 6, 12), i % 2 === 0 ? accentMaterial : stripeMaterial),
       );
       ring.rotation.x = Math.PI / 2;
       ring.position.set(side * (halfWidth - 0.12), 0.35 + i * 0.52, 1.25);
       root.add(ring);
     }
 
-    const knob = solid(new Mesh(new SphereGeometry(0.16, 12, 9), accentMaterial));
+    const knob = solid(new Mesh(new SphereGeometry(0.16, 10, 5), accentMaterial));
     knob.position.set(side * (halfWidth - 0.12), postHeight + 0.08, 1.25);
     knob.scale.set(1, 1.15, 1);
     root.add(knob);
@@ -276,13 +276,13 @@ export function createStallProp(definition: StallDefinition): StallProp {
   // --- prizes on the shelf ---------------------------------------------------
   const prizeColours = [PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerLilac];
   prizeColours.forEach((colour, index) => {
-    const prize = solid(new Mesh(new SphereGeometry(0.19, 14, 11), toonMaterial(colour)));
+    const prize = solid(new Mesh(new SphereGeometry(0.19, 10, 5), toonMaterial(colour)));
     prize.scale.set(1, 0.88, 1);
     prize.position.set(-0.9 + index * 0.9, 1.29, 1.02);
     root.add(prize);
     addOutline(prize, 0.014);
 
-    const ear = decal(new Mesh(new SphereGeometry(0.075, 10, 8), toonMaterial(colour)));
+    const ear = decal(new Mesh(new SphereGeometry(0.075, 10, 5), toonMaterial(colour)));
     ear.position.set(-0.9 + index * 0.9 - 0.11, 1.45, 0.99);
     ear.scale.set(0.7, 1.3, 0.7);
     root.add(ear);

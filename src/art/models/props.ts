@@ -36,31 +36,31 @@ let plankGeo: BufferGeometry | null = null;
 
 /** The lollipop ball. One geometry, scaled and tinted per tree. */
 export function treeCanopyGeometry(): SphereGeometry {
-  canopyGeo ??= new SphereGeometry(1, 22, 16);
+  canopyGeo ??= new SphereGeometry(1, 16, 8);
   return canopyGeo;
 }
 
 /** The tapered trunk. Origin at its base. */
 export function treeTrunkGeometry(): CylinderGeometry {
   if (!trunkGeo) {
-    trunkGeo = new CylinderGeometry(0.13, 0.21, 1.45, 12, 1);
+    trunkGeo = new CylinderGeometry(0.13, 0.21, 1.45, 10, 1);
     trunkGeo.translate(0, 0.725, 0);
   }
   return trunkGeo;
 }
 
 export function stoneBlockGeometry(): BufferGeometry {
-  stoneGeo ??= new RoundedBoxGeometry(2.4, 1.1, 0.44, 5, 0.12);
+  stoneGeo ??= new RoundedBoxGeometry(2.4, 1.1, 0.44, 2, 0.12);
   return stoneGeo;
 }
 
 export function stoneCopingGeometry(): BufferGeometry {
-  copingGeo ??= new RoundedBoxGeometry(2.56, 0.22, 0.6, 4, 0.09);
+  copingGeo ??= new RoundedBoxGeometry(2.56, 0.22, 0.6, 2, 0.09);
   return copingGeo;
 }
 
 export function woodPlankGeometry(): BufferGeometry {
-  plankGeo ??= new RoundedBoxGeometry(2.4, 0.34, 0.16, 3, 0.06);
+  plankGeo ??= new RoundedBoxGeometry(2.4, 0.34, 0.16, 1, 0.06);
   return plankGeo;
 }
 

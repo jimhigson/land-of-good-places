@@ -66,7 +66,7 @@ export function createFlowerPickEffect(): FlowerPickEffect {
   const root = new Group();
   root.name = 'flower-pick-effect';
 
-  const flyerGeometry = new SphereGeometry(0.14, 12, 8);
+  const flyerGeometry = new SphereGeometry(0.14, 10, 5);
   const flyers: Flyer[] = [];
   for (let i = 0; i < FLYER_POOL_SIZE; i += 1) {
     const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });

@@ -77,7 +77,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
     [-0.09, -0.09],
   ];
   for (const [px, pz] of plateOffsets) {
-    const plate = decal(new Mesh(new SphereGeometry(0.075, 14, 10), shellDeepMat));
+    const plate = decal(new Mesh(new SphereGeometry(0.075, 10, 5), shellDeepMat));
     plate.position.set(px, 0.4, pz - 0.02);
     plate.scale.set(1, 0.62, 1);
     body.add(plate);
@@ -161,7 +161,7 @@ export function createSpaceTurtle(): SpaceTurtleHandle {
 
   // A little tail nub, mostly for character — turtles need one even when it
   // never gets looked at.
-  const tail = decal(new Mesh(new SphereGeometry(0.05, 10, 8), skinDeepMat));
+  const tail = decal(new Mesh(new SphereGeometry(0.05, 10, 5), skinDeepMat));
   tail.position.set(0, 0.2, -0.24);
   tail.scale.set(1, 0.8, 1.1);
   body.add(tail);

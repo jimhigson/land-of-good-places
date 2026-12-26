@@ -195,10 +195,10 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   const reach = 2 * (frameInner + SLAT_BURY);
   for (let i = 0; i < SLATS_EACH_WAY; i += 1) {
     const across = -frameInner + ((i + 0.5) * (2 * frameInner)) / SLATS_EACH_WAY;
-    const top = new RoundedBoxGeometry(reach, SLAT_THICKNESS, SLAT_WIDTH, 2, 0.015);
+    const top = new RoundedBoxGeometry(reach, SLAT_THICKNESS, SLAT_WIDTH, 1, 0.015);
     top.translate(0, BALLOON_FLOOR_TOP - SLAT_THICKNESS / 2, across);
     over.push(top);
-    const below = new RoundedBoxGeometry(SLAT_WIDTH, SLAT_THICKNESS, reach, 2, 0.015);
+    const below = new RoundedBoxGeometry(SLAT_WIDTH, SLAT_THICKNESS, reach, 1, 0.015);
     below.translate(across, BALLOON_FLOOR_TOP - SLAT_THICKNESS * 1.35, 0);
     under.push(below);
   }
@@ -210,7 +210,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   // the top — and nothing else at the sides but open air.
   const frameParts: BufferGeometry[] = [floorFrame];
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const post = new RoundedBoxGeometry(2 * POST_HALF, rimBottom - BALLOON_FLOOR_TOP + 0.02, 2 * POST_HALF, 2, 0.03);
+    const post = new RoundedBoxGeometry(2 * POST_HALF, rimBottom - BALLOON_FLOOR_TOP + 0.02, 2 * POST_HALF, 1, 0.03);
     post.translate(sx * (half - POST_HALF), (BALLOON_FLOOR_TOP + rimBottom) / 2, sz * (half - POST_HALF));
     frameParts.push(post);
   }
@@ -218,7 +218,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
     // Two sides run the whole width and the other two butt between them, so
     // no two pieces of the rim share a face at the corners.
     const length = side % 2 === 0 ? 2 * half : 2 * (half - RIM_THICKNESS);
-    const rim = new RoundedBoxGeometry(length, RIM_THICKNESS, RIM_THICKNESS, 3, 0.06);
+    const rim = new RoundedBoxGeometry(length, RIM_THICKNESS, RIM_THICKNESS, 1, 0.06);
     rim.translate(0, BALLOON_RIM_TOP - RIM_THICKNESS / 2, half - RIM_THICKNESS / 2);
     frameParts.push(turned(rim, (side * Math.PI) / 2));
   }
@@ -244,7 +244,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   // The burner, hung under the throat, and its flame.
   const burnerMaterial = toonMaterial(PALETTE.stoneGreyMid);
   materials.push(burnerMaterial);
-  const burner = new Mesh(new CylinderGeometry(0.32, 0.26, 0.3, 12), burnerMaterial);
+  const burner = new Mesh(new CylinderGeometry(0.32, 0.26, 0.3, 10), burnerMaterial);
   burner.position.y = BALLOON_THROAT_Y - 0.55;
   burner.name = 'hotAirBalloon:burner';
   addOutline(burner, 0.016);

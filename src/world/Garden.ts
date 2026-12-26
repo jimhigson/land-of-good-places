@@ -391,7 +391,7 @@ function pillarBox(): BoxGeometry {
 
 /** The ball on a pillar is drawn as a sphere of this many rows, pole to pole, and sides round. */
 const CAP_ROWS = 10;
-const CAP_SIDES = 14;
+const CAP_SIDES = 10;
 
 /**
  * The ball on a pillar, drawn down to the first ring of its surface that lies

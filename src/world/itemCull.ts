@@ -14,7 +14,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { levelFor, levelsOf, REFERENCE_HEIGHT_PX, type Levels } from '../core/detail';
+import { levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -399,6 +399,13 @@ abstract class Filed implements Drawn {
   abstract file(squares: Squares): void;
   /** Gap allowed inside a run, in this record's units. */
   abstract gap(): number;
+  /** Where cell `c` starts at a level, and how much of it there is: the same at every level unless the levels are separate stretches of index. */
+  startAt(c: number, _level: number): number {
+    return this.cells.start[c]!;
+  }
+  countAt(c: number, _level: number): number {
+    return this.cells.count[c]!;
+  }
   /** The levels of detail its cells are drawn at, if it has any: see `core/detail.ts`. */
   levels(): Levels | undefined {
     return undefined;
@@ -445,14 +452,14 @@ abstract class Filed implements Drawn {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
       if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6) === OUT) continue;
-      const s = cells.start[c]!;
-      const e = s + cells.count[c]!;
       let level = 0;
       if (levels) {
         level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixelsAtNearest(view, cells.box, c * 6, cells.radius[c]!)) : levels.shadow;
         runs.cellLevel[c] = level;
         if (levels.count[level] === 0) continue;
       }
+      const s = this.startAt(c, level);
+      const e = s + this.countAt(c, level);
       if (n > 0 && s - end <= gap && level === runLevel[n - 1]) {
         if (e > end) end = e;
         count[n - 1] = end - start[n - 1]!;
@@ -489,6 +496,10 @@ class FiledTriangles extends Filed {
   private indexVersion = -1;
   private positionVersion = -1;
   private readonly transparent: boolean;
+  /** A tube's cheaper drawing (`tubeLevels`), if it has one: each cell's range of it, in {@link sorted} after the full one. */
+  private stretches: Stretches | undefined;
+  private cheaperStart = new Int32Array(0);
+  private cheaperCount = new Int32Array(0);
   private multiStart = new Int32Array(8);
   private multiCount = new Int32Array(8);
 
@@ -500,6 +511,16 @@ class FiledTriangles extends Filed {
 
   gap(): number {
     return GAP_TRIANGLES * 3;
+  }
+
+  override levels(): Levels | undefined {
+    return this.stretches?.levels;
+  }
+  override startAt(c: number, level: number): number {
+    return level === 0 ? super.startAt(c, level) : this.cheaperStart[c]!;
+  }
+  override countAt(c: number, level: number): number {
+    return level === 0 ? super.countAt(c, level) : this.cheaperCount[c]!;
   }
 
   file(squares: Squares): void {
@@ -541,6 +562,18 @@ class FiledTriangles extends Filed {
       square[t] = squareOf(sx / 3, sz / 3);
       boxes.set([x0, y0, z0, x1, y1, z1], t * 6);
     }
+    // A tube with a cheaper drawing is filed a stretch at a time, both
+    // drawings of it in the square its full one's middle is in.
+    const stretches = index && !this.transparent && triangles < 2_097_152 ? stretchesOf(geometry) : undefined;
+    this.stretches = stretches;
+    if (stretches) {
+      const each = stretches.fullEach;
+      for (let t = 0; t < triangles; t += each) {
+        const end = Math.min(t + each, triangles);
+        const mid = square[(t + end) >> 1]!;
+        for (let k = t; k < end; k += 1) square[k] = mid;
+      }
+    }
     // Opaque and indexed: a second index, sorted by square (stable), so a
     // square's triangles are one range. Otherwise the cells follow the order
     // the triangles are already in.
@@ -555,7 +588,7 @@ class FiledTriangles extends Filed {
     }
     if (order && index) {
       const Ctor = (index.array as Uint16Array | Uint32Array).constructor as Uint16ArrayConstructor | Uint32ArrayConstructor;
-      const sortedArray = new Ctor(triangles * 3);
+      const sortedArray = new Ctor(triangles * 3 + (stretches ? stretches.cheaper.length : 0));
       for (let t = 0; t < triangles; t += 1) {
         const from = order[t]! * 3;
         sortedArray[t * 3] = index.array[from] as number;
@@ -568,6 +601,7 @@ class FiledTriangles extends Filed {
     } else {
       this.sorted = null;
     }
+    const thick = stretches ? stretches.radius * maxScaleOf(e) : 0;
     const cells = this.cells;
     cells.n = 0;
     let runStart = 0;
@@ -579,7 +613,7 @@ class FiledTriangles extends Filed {
       if (sq !== runSquare) {
         if (runSquare >= 0) {
           const slot = squares.slot(runSquare);
-          cells.push(runStart * 3, (k - runStart) * 3, slot, box);
+          cells.push(runStart * 3, (k - runStart) * 3, slot, box, thick);
           squares.hold(slot, box);
         }
         runSquare = sq;
@@ -593,7 +627,29 @@ class FiledTriangles extends Filed {
         if (boxes[o + 3 + i]! > box[3 + i]!) box[3 + i] = boxes[o + 3 + i]!;
       }
     }
+    if (stretches && order) this.fileCheaper(stretches, order, triangles);
     this.content += 1;
+  }
+
+  /** Lays the cheaper stretches after the full ones in {@link sorted}, in the same order, and notes each cell's. */
+  private fileCheaper(stretches: Stretches, order: Int32Array, triangles: number): void {
+    const cells = this.cells;
+    const out = this.sorted!.array as Uint16Array | Uint32Array;
+    const { fullEach, cheaperEach, cheaper } = stretches;
+    this.cheaperStart = new Int32Array(cells.n);
+    this.cheaperCount = new Int32Array(cells.n);
+    let at = triangles * 3;
+    for (let c = 0; c < cells.n; c += 1) {
+      this.cheaperStart[c] = at;
+      const from = cells.start[c]! / 3, to = from + cells.count[c]! / 3;
+      for (let k = from; k < to; k += 1) {
+        if (order[k]! % fullEach !== 0) continue;
+        const first = (order[k]! / fullEach) * cheaperEach * 3;
+        out.set(cheaper.subarray(first, first + cheaperEach * 3), at);
+        at += cheaperEach * 3;
+      }
+      this.cheaperCount[c] = at - this.cheaperStart[c]!;
+    }
   }
 
   fits(geometry: BufferGeometry, material: Material, object: Mesh, group: unknown): boolean {
@@ -1319,7 +1375,7 @@ export class ItemCull {
     const original = renderer.renderBufferDirect;
     this.original = original;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
-      if ((globalThis as any).__noRecv && this.armed && camera !== this.mainCamera && !(object as Object3D).castShadow) return;
+      if (object.userData[NOT_IN_SHADOW_MAP] === true && isDepthMaterial(material)) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
         if (this.armed && levelsOf(geometry) !== undefined) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);

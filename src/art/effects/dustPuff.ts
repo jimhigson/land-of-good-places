@@ -92,7 +92,7 @@ export function createDustPuffs(): DustPuffs {
 
   // One low-poly blob, shared by every slot. Squashed on Y so it reads as
   // something settling on the ground rather than a ball bouncing off it.
-  const geometry = new SphereGeometry(0.22, 8, 6);
+  const geometry = new SphereGeometry(0.22, 8, 5);
 
   const puffs: Puff[] = [];
   for (let i = 0; i < POOL_SIZE; i += 1) {

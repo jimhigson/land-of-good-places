@@ -1,3 +1,4 @@
+import { NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { Group, Mesh } from 'three';
 import { CRUISER_CAR_GLB_BASE64 } from '../assets/cruiserCarGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
@@ -63,7 +64,10 @@ export function createCruiserCar(paint: CruiserCarPaint = {}): Group {
     // Only the tub casts, as only the old body did: it is the car's whole
     // silhouette from above, and each caster is one more draw in the shadow pass.
     if (name === 'tub') solid(mesh);
-    else mesh.receiveShadow = true;
+    else {
+      mesh.receiveShadow = true;
+      mesh.userData[NOT_IN_SHADOW_MAP] = true;
+    }
     const outline = OUTLINES[name];
     if (outline !== undefined) addSmoothOutline(mesh, outline);
     root.add(mesh);

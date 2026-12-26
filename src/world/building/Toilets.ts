@@ -539,7 +539,7 @@ export function buildPan(x: number, z: number): PanParts {
   group.position.set(x, 0, z);
 
   const pedestal = new Mesh(
-    new CylinderGeometry(0.24, 0.3, 0.42, 14),
+    new CylinderGeometry(0.24, 0.3, 0.42, 10),
     interiorMaterial(PALETTE.blossomWhite, 0.4),
   );
   pedestal.position.y = 0.21;
@@ -555,7 +555,7 @@ export function buildPan(x: number, z: number): PanParts {
   group.add(bowl);
 
   const rim = new Mesh(
-    new TorusGeometry(PAN_RIM_RADIUS, PAN_RIM_TUBE, 8, 18),
+    new TorusGeometry(PAN_RIM_RADIUS, PAN_RIM_TUBE, 6, 18),
     interiorMaterial(PALETTE.markerPink, 0.5),
   );
   rim.rotation.x = Math.PI / 2;
@@ -563,7 +563,7 @@ export function buildPan(x: number, z: number): PanParts {
   group.add(rim);
 
   const swirl = new Mesh(
-    new CylinderGeometry(0.27, 0.2, 0.1, 14),
+    new CylinderGeometry(0.27, 0.2, 0.1, 10),
     interiorMaterial(PALETTE.waterTop, 0.3),
   );
   swirl.position.y = 0.62;
@@ -614,7 +614,7 @@ export function buildBasin(x: number, z: number): BasinParts {
   // An open half-sphere: the cheapest thing that reads as a basin you could
   // actually put your hands in.
   const bowl = new Mesh(
-    new SphereGeometry(BASIN_BOWL_RADIUS, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    new SphereGeometry(BASIN_BOWL_RADIUS, 16, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
     interiorMaterial(PALETTE.blossomWhite, 0.4),
   );
   bowl.position.y = BASIN_BOWL_Y;

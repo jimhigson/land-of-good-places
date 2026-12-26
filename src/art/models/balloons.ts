@@ -118,7 +118,7 @@ function balloonBase(
   balloon.position.y = STRING_LENGTH;
   root.add(balloon);
 
-  const knot = solid(new Mesh(new ConeGeometry(0.05, 0.09, 12), toonMaterial(colour)));
+  const knot = solid(new Mesh(new ConeGeometry(0.05, 0.09, 10), toonMaterial(colour)));
   knot.position.y = 0.03;
   knot.rotation.x = Math.PI;
   balloon.add(knot);
@@ -194,12 +194,12 @@ export function createDalmatianBalloon(options: BalloonOptions = {}): BalloonHan
   helmet.add(dome);
   addOutline(dome, 0.013);
 
-  const crest = solid(new Mesh(new TorusGeometry(0.06, 0.028, 8, 16, Math.PI), red));
+  const crest = solid(new Mesh(new TorusGeometry(0.06, 0.028, 6, 12, Math.PI), red));
   crest.rotation.y = Math.PI / 2;
   crest.position.y = 0.17;
   helmet.add(crest);
 
-  const brim = solid(new Mesh(new ConeGeometry(0.33, 0.075, 26, 1, true), red));
+  const brim = solid(new Mesh(new ConeGeometry(0.33, 0.075, 10, 1, true), red));
   brim.position.set(0, 0.01, -0.04);
   brim.scale.set(1, 1, 1.25);
   helmet.add(brim);
@@ -260,12 +260,12 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
     ear.rotation.z = side * 0.3;
     head.add(ear);
 
-    const shell = solid(new Mesh(new ConeGeometry(0.095, 0.26, 16, 1), tan));
+    const shell = solid(new Mesh(new ConeGeometry(0.095, 0.26, 10, 1), tan));
     shell.position.y = 0.1;
     ear.add(shell);
     addOutline(shell, 0.012);
 
-    const inner = decal(new Mesh(new ConeGeometry(0.06, 0.17, 12, 1), toonMaterial(ART.blush)));
+    const inner = decal(new Mesh(new ConeGeometry(0.06, 0.17, 10, 1), toonMaterial(ART.blush)));
     inner.position.set(0, 0.09, 0.045);
     ear.add(inner);
 
@@ -286,14 +286,14 @@ export function createCorgiBalloon(options: BalloonOptions = {}): BalloonHandle 
   muzzle.add(nose);
 
   // Pink flying glasses, pushed up onto the forehead.
-  const strap = solid(new Mesh(new TorusGeometry(0.265, 0.032, 8, 28), goggle));
+  const strap = solid(new Mesh(new TorusGeometry(0.265, 0.032, 6, 12), goggle));
   strap.position.set(0, 0.12, 0);
   strap.rotation.x = Math.PI / 2 - 0.24;
   strap.scale.set(1, 1, 1.05);
   head.add(strap);
 
   for (const side of [-1, 1] as const) {
-    const rim = solid(new Mesh(new TorusGeometry(0.082, 0.03, 8, 20), goggle));
+    const rim = solid(new Mesh(new TorusGeometry(0.082, 0.03, 6, 12), goggle));
     rim.position.set(side * 0.1, 0.14, 0.215);
     rim.rotation.x = 0.28;
     head.add(rim);
@@ -352,13 +352,13 @@ export function createChickenBalloon(options: BalloonOptions = {}): BalloonHandl
   }
 
   // Beak: two short cones, pointing forward.
-  const beakTop = solid(new Mesh(new ConeGeometry(0.062, 0.14, 14), beakMat));
+  const beakTop = solid(new Mesh(new ConeGeometry(0.062, 0.14, 10), beakMat));
   beakTop.position.set(0, -0.05, 0.26);
   beakTop.rotation.x = Math.PI / 2;
   head.add(beakTop);
   addOutline(beakTop, 0.01);
 
-  const beakBottom = solid(new Mesh(new ConeGeometry(0.05, 0.09, 14), toonMaterial(0xe89b2f)));
+  const beakBottom = solid(new Mesh(new ConeGeometry(0.05, 0.09, 10), toonMaterial(0xe89b2f)));
   beakBottom.position.set(0, -0.1, 0.24);
   beakBottom.rotation.x = Math.PI / 2 - 0.18;
   head.add(beakBottom);

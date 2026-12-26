@@ -98,7 +98,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   head.add(tuft);
 
   const cap = solid(
-    new Mesh(new CylinderGeometry(0.2, 0.22, 0.11, 16), toonMaterial(ART.cream)),
+    new Mesh(new CylinderGeometry(0.2, 0.22, 0.11, 10), toonMaterial(ART.cream)),
   );
   cap.position.set(-0.02, 0.3, 0.02);
   cap.rotation.z = 0.12;

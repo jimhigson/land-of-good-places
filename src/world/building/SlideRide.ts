@@ -1,3 +1,4 @@
+import { NOT_IN_SHADOW_MAP, plainTubeLevels } from '../../core/detail';
 import {
   BackSide,
   BufferAttribute,
@@ -309,6 +310,7 @@ export class SlideRide {
         }),
       );
       mesh.name = `${options.name}-${suffix}`;
+      mesh.userData[NOT_IN_SHADOW_MAP] = true;
       // **Deliberately casts no shadow**, which is the point rather than a
       // saving: the shadow the ride lays on the grass comes out dashed, one
       // bar per solid section, so the pattern is legible from the ground as
@@ -325,7 +327,7 @@ export class SlideRide {
     const rails: Mesh[] = [];
     for (const side of [-1, 1] as const) {
       const rail = new Mesh(
-        new TubeGeometry(railCurve(frames, side), steps, 0.11, 7, false),
+        plainTubeLevels(new TubeGeometry(railCurve(frames, side), steps, 0.11, 6, false)),
         railMaterial,
       );
       rail.castShadow = true;

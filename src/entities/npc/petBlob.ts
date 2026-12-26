@@ -95,7 +95,7 @@ export function createPetBlob(): PetBlobHandle {
     head.add(santa);
   }
 
-  const collar = solid(new Mesh(new TorusGeometry(0.15, 0.032, 8, 16), collarMat));
+  const collar = solid(new Mesh(new TorusGeometry(0.15, 0.032, 6, 12), collarMat));
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 0.3;
   body.add(collar);

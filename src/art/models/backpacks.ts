@@ -260,7 +260,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   add(['satchel'], () => {
     // Dropped and pushed back so it still clears the underside of the skull —
     // the head overhangs to z = -0.65, and a bag tucked under it vanishes.
-    const box = solid(new Mesh(new RoundedBoxGeometry(0.36, 0.32, 0.2, 3, 0.09), bag));
+    const box = solid(new Mesh(new RoundedBoxGeometry(0.36, 0.32, 0.2, 2, 0.09), bag));
     // Named so `check:hair` can find the thing a fall of hair has to clear
     // without a second copy of these numbers living in a script.
     box.name = 'backpack';
@@ -269,7 +269,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
     return box;
   });
   add(['satchel'], () => {
-    const flap = solid(new Mesh(new RoundedBoxGeometry(0.32, 0.14, 0.17, 2, 0.06), bagDark));
+    const flap = solid(new Mesh(new RoundedBoxGeometry(0.32, 0.14, 0.17, 1, 0.06), bagDark));
     flap.position.set(0, 0.69, -0.34);
     return flap;
   });

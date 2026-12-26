@@ -90,7 +90,7 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
     const group = new Group();
     group.name = side < 0 ? 'reader.board.left' : 'reader.board.right';
     const slab = solid(
-      new Mesh(new RoundedBoxGeometry(boardW, boardH, READER_BOARD_THICKNESS, 3, 0.007), board),
+      new Mesh(new RoundedBoxGeometry(boardW, boardH, READER_BOARD_THICKNESS, 1, 0.007), board),
     );
     slab.position.set((side * boardW) / 2, READER_PAGE_HEIGHT / 2, -READER_BOARD_THICKNESS / 2);
     group.add(slab);
@@ -101,7 +101,7 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
     // plane every flat page lies on.
     const block = solid(
       new Mesh(
-        new RoundedBoxGeometry(READER_PAGE_WIDTH - 0.004, READER_PAGE_HEIGHT - 0.004, READER_BLOCK_THICKNESS, 2, 0.003),
+        new RoundedBoxGeometry(READER_PAGE_WIDTH - 0.004, READER_PAGE_HEIGHT - 0.004, READER_BLOCK_THICKNESS, 1, 0.003),
         [edge, edge, edge, edge, paper, edge],
       ),
     );
@@ -113,7 +113,7 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
 
   // The spine: half a fat cylinder behind the gutter, the colour of the boards.
   const spine = solid(
-    new Mesh(new CylinderGeometry(0.03, 0.03, boardH, 18, 1, false, Math.PI / 2, Math.PI), board),
+    new Mesh(new CylinderGeometry(0.03, 0.03, boardH, 10, 1, false, Math.PI / 2, Math.PI), board),
   );
   spine.position.set(0, READER_PAGE_HEIGHT / 2, -READER_BOARD_THICKNESS);
   root.add(spine);

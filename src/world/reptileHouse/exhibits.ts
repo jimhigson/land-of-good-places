@@ -1128,7 +1128,7 @@ export class Exhibits {
     const lampPost = solid(new Mesh(new CylinderGeometry(0.03, 0.03, postTop - postBottom, 8, 1, true), toonMaterial(PALETTE.liftFrame)));
     lampPost.position.set(1.8, (postTop + postBottom) / 2, -1.4);
     group.add(lampPost);
-    const shade = solid(new Mesh(new CylinderGeometry(0.16, 0.26, 0.22, 12, 1, true), toonMaterial(ART.hothouseClay)));
+    const shade = solid(new Mesh(new CylinderGeometry(0.16, 0.26, 0.22, 10, 1, true), toonMaterial(ART.hothouseClay)));
     shade.position.set(1.8, postTop - 0.05, -1.4);
     group.add(shade);
     const lampGlow = new Sprite(new SpriteMaterial({ map: glowTexture(PALETTE.fairyPink), transparent: true, depthWrite: false }));
@@ -1401,7 +1401,7 @@ export class Exhibits {
     // The pool basin and the waterfall lip, where the kit puts them (local).
     const basinX = GROTTO_BASIN.x;
     const basinZ = GROTTO_BASIN.z;
-    const pool = decal(new Mesh(new CylinderGeometry(1.15, 1.15, 0.04, 24), toonMaterial(PALETTE.waterTop, { emissive: PALETTE.waterTop, emissiveIntensity: 0.15 })));
+    const pool = decal(new Mesh(new CylinderGeometry(1.15, 1.15, 0.04, 16), toonMaterial(PALETTE.waterTop, { emissive: PALETTE.waterTop, emissiveIntensity: 0.15 })));
     pool.position.set(basinX, 0.3, basinZ);
     group.add(pool);
     const sheet = decal(new Mesh(new PlaneGeometry(0.5, 1.75), toonMaterial(PALETTE.waterFoam, { transparent: true, opacity: 0.7 })));

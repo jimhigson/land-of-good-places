@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, SphereGeometry, type TubeGeometry } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * **Levels of detail, the one mechanism**: a shape carries its own cheaper
@@ -27,6 +28,9 @@ import { BufferAttribute, BufferGeometry, SphereGeometry } from 'three';
  * a narrow lens, a ride's is near with a wide one. Being a share of the
  * picture, it is the same choice on every screen and at every step of
  * `core/adaptiveResolution.ts`.
+ *
+ * A rail, a cable, anything long: `tubeLevels(tube)`. It is near at one place
+ * and far at another, so it is chosen stretch by stretch along it.
  *
  * ## What it costs
  *
@@ -76,6 +80,14 @@ export interface Levels {
   /** The level that casts its shadow. */
   readonly shadow: number;
 }
+
+/**
+ * On `userData`: this mesh is never drawn into the shadow map. Everything that
+ * receives shadow is (three's soft shadows want the ground there), and for the
+ * ground that is right. A small thing lying on it, or down among others, only
+ * costs.
+ */
+export const NOT_IN_SHADOW_MAP = 'notInShadowMap';
 
 const LEVELS = 'levels';
 
@@ -210,6 +222,106 @@ export function roundFor(radius: number): RoundShape {
 /** A ball: {@link BALL_MOST} close to, {@link BALL_LEAST} from there on. */
 export function ballLevels(radius: number): BufferGeometry {
   return withLevels(sphere(radius, BALL_MOST), [{ shape: sphere(radius, BALL_LEAST), below: BALL_LEAST_BELOW_PX }]);
+}
+
+/** What {@link tubeLevels} leaves on a tube for the drawing side: the stretches it can change level at. */
+export interface Stretches {
+  /** For {@link levelFor}: full, then cheaper. */
+  readonly levels: Levels;
+  /** Triangles of the full tube in one stretch (the last may have fewer), and of the cheaper one. */
+  readonly fullEach: number;
+  readonly cheaperEach: number;
+  /** The cheaper tube's corners, stretch after stretch, over the same vertices. */
+  readonly cheaper: Uint16Array | Uint32Array;
+  /** How thick the tube is: its radius, metres. */
+  readonly radius: number;
+}
+
+const STRETCHES = 'stretches';
+
+export function stretchesOf(geometry: BufferGeometry): Stretches | undefined {
+  const stretches = geometry.userData[STRETCHES] as Stretches | undefined;
+  return stretches !== undefined && stretches.levels.vertices === geometry.getAttribute('position').count ? stretches : undefined;
+}
+
+/** A tube is drawn cheaper once its own radius is under this many pixels: past there its three sides and its longer lengths are out by about one. */
+const TUBE_CHEAPER_BELOW_PX = 4;
+
+/** How a tube's corners are laid out, for {@link tubeLevels}: `steps` lengths of `sides` quads, each quad two triangles, in that order in its index. */
+export interface TubeLayout {
+  readonly steps: number;
+  readonly sides: number;
+  readonly radius: number;
+  /** The vertex at ring `ring` (0 to `steps`) and side `side` (0 to `sides`). */
+  vertex(ring: number, side: number): number;
+}
+
+/**
+ * Gives a tube a cheaper drawing for wherever it is far off: three sides, and
+ * two of its lengths as one, over the same vertices. A quarter of the
+ * triangles for one short index and no vertices.
+ *
+ * The two meet with no crack: a tube changes level only where one stretch ends
+ * and the next begins, and both levels have that ring's own corners there.
+ */
+export function tubeLevels(tube: BufferGeometry, layout: TubeLayout): BufferGeometry {
+  const { steps, sides, radius } = layout;
+  const index = tube.index;
+  if (!index || index.count !== steps * sides * 6) throw new Error(`tubeLevels: ${index?.count ?? 0} corners, not ${steps} lengths of ${sides} sides`);
+  const corners: number[] = [];
+  const columns = [0, 1, 2, 3].map((k) => Math.round((k * sides) / 3));
+  for (let from = 0; from < steps; from += 2) {
+    const to = Math.min(from + 2, steps);
+    for (let k = 0; k < 3; k += 1) {
+      const a = layout.vertex(from, columns[k]!), b = layout.vertex(to, columns[k]!);
+      const c = layout.vertex(to, columns[k + 1]!), d = layout.vertex(from, columns[k + 1]!);
+      corners.push(a, b, d, b, c, d);
+    }
+  }
+  const vertices = tube.getAttribute('position').count;
+  const stretches: Stretches = {
+    levels: { index, start: [0, 0], count: [index.count, corners.length], below: [Infinity, TUBE_CHEAPER_BELOW_PX], vertices, shadow: 1 },
+    fullEach: 2 * sides * 2,
+    cheaperEach: 6,
+    cheaper: vertices > 65535 ? new Uint32Array(corners) : new Uint16Array(corners),
+    radius,
+  };
+  tube.userData[STRETCHES] = stretches;
+  return tube;
+}
+
+/** Several tubes as one geometry, each still changing level along itself. All but the last must have an even number of lengths. */
+export function mergedTubes(tubes: BufferGeometry[]): BufferGeometry {
+  const parts = tubes.map(stretchesOf);
+  const whole = mergeGeometries(tubes);
+  if (!whole) throw new Error('mergedTubes: tubes with different attributes');
+  const cheaper: number[] = [];
+  let vertices = 0;
+  parts.forEach((part, k) => {
+    const first = parts[0];
+    if (!part || !first) throw new Error('mergedTubes: not a tube with levels');
+    const full = tubes[k]!.index!.count / 3;
+    if (part.fullEach !== first.fullEach || part.radius !== first.radius) throw new Error('mergedTubes: the tubes are not alike');
+    if (k < parts.length - 1 && full % part.fullEach !== 0) throw new Error('mergedTubes: an odd number of lengths');
+    for (const corner of part.cheaper) cheaper.push(vertices + corner);
+    vertices += tubes[k]!.getAttribute('position').count;
+  });
+  for (const tube of tubes) tube.dispose();
+  const like = parts[0]!;
+  const stretches: Stretches = {
+    ...like,
+    levels: { ...like.levels, index: whole.index!, count: [whole.index!.count, cheaper.length], vertices },
+    cheaper: vertices > 65535 ? new Uint32Array(cheaper) : new Uint16Array(cheaper),
+  };
+  whole.userData[STRETCHES] = stretches;
+  return whole;
+}
+
+/** {@link tubeLevels} for a `TubeGeometry`. */
+export function plainTubeLevels(tube: TubeGeometry): TubeGeometry {
+  const { tubularSegments: steps, radialSegments: sides, radius } = tube.parameters;
+  tubeLevels(tube, { steps, sides, radius, vertex: (ring, side) => ring * (sides + 1) + side });
+  return tube;
 }
 
 /**

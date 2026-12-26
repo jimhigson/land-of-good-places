@@ -169,7 +169,7 @@ export function createWobblyTree(): WobblyTree {
   // like a visible joint.
   for (let i = 0; i < 4; i += 1) {
     const angle = (i / 4) * TAU + 0.4;
-    const plank = decal(new Mesh(new RoundedBoxGeometry(0.16, 2.9, 0.1, 3, 0.04), barkDarkMaterial));
+    const plank = decal(new Mesh(new RoundedBoxGeometry(0.16, 2.9, 0.1, 1, 0.04), barkDarkMaterial));
     plank.position.set(Math.cos(angle) * 0.68, 1.55, Math.sin(angle) * 0.68);
     plank.lookAt(new Vector3(Math.cos(angle) * 4, 1.55, Math.sin(angle) * 4));
     trunkPivot.add(plank);
@@ -177,7 +177,7 @@ export function createWobblyTree(): WobblyTree {
 
   // A painted knot-hole with a friendly little door, because a fake tree in a
   // fairground would definitely have one.
-  const knot = decal(new Mesh(new SphereGeometry(0.3, 14, 10), barkDarkMaterial));
+  const knot = decal(new Mesh(new SphereGeometry(0.3, 10, 5), barkDarkMaterial));
   knot.scale.set(1, 1.25, 0.35);
   knot.position.set(0, 1.6, 0.72);
   trunkPivot.add(knot);
@@ -200,7 +200,7 @@ export function createWobblyTree(): WobblyTree {
   ];
   blobSpec.forEach(([x, y, z, radius], index) => {
     const blob = solid(
-      new Mesh(new SphereGeometry(radius, 18, 14), index % 2 === 0 ? leafMaterial : leafLightMaterial),
+      new Mesh(new SphereGeometry(radius, 16, 8), index % 2 === 0 ? leafMaterial : leafLightMaterial),
     );
     blob.position.set(x, y, z);
     blob.scale.set(1, 0.88, 1);
@@ -226,7 +226,7 @@ export function createWobblyTree(): WobblyTree {
   }
 
   const apples: Apple[] = [];
-  const appleGeometry = new SphereGeometry(0.26, 14, 10);
+  const appleGeometry = new SphereGeometry(0.26, 10, 5);
   const stalkGeometry = new CylinderGeometry(0.035, 0.035, 0.2, 6);
   for (let i = 0; i < APPLE_COUNT; i += 1) {
     const angle = (i / APPLE_COUNT) * TAU + 0.3;
@@ -625,12 +625,12 @@ function createBird(): Bird {
   const bellyMaterial = toonMaterial(PALETTE.blossomWhite);
   const beakMaterial = toonMaterial(PALETTE.flowerYellow);
 
-  const bodyMesh = solid(new Mesh(new SphereGeometry(0.34, 16, 12), featherMaterial));
+  const bodyMesh = solid(new Mesh(new SphereGeometry(0.34, 12, 6), featherMaterial));
   bodyMesh.scale.set(1, 0.92, 0.94);
   root.add(bodyMesh);
   addOutline(bodyMesh, 0.018);
 
-  const belly = decal(new Mesh(new SphereGeometry(0.24, 14, 10), bellyMaterial));
+  const belly = decal(new Mesh(new SphereGeometry(0.24, 10, 5), bellyMaterial));
   belly.scale.set(0.9, 0.85, 0.5);
   belly.position.set(0, -0.06, 0.19);
   root.add(belly);
@@ -647,7 +647,7 @@ function createBird(): Bird {
 
   const wings: Mesh[] = [];
   for (const side of [-1, 1] as const) {
-    const wing = decal(new Mesh(new SphereGeometry(0.2, 12, 8), featherMaterial));
+    const wing = decal(new Mesh(new SphereGeometry(0.2, 10, 5), featherMaterial));
     wing.scale.set(0.34, 0.9, 1.15);
     wing.position.set(side * 0.3, 0.02, -0.02);
     root.add(wing);

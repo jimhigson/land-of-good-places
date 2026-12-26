@@ -1074,7 +1074,7 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
   group.add(mast);
 
   const bobble = receiveOnly(
-    new Mesh(new SphereGeometry(0.62 * scale, 18, 14), softMaterial(PALETTE.markerPink, 0.5)),
+    new Mesh(new SphereGeometry(0.62 * scale, 16, 8), softMaterial(PALETTE.markerPink, 0.5)),
   );
   bobble.name = 'roof-pavilion-bobble';
   bobble.position.y = 8.5 * scale;
@@ -1146,7 +1146,7 @@ function buildRoofPlanters(
   }
 
   const planters = new InstancedMesh(
-    new SphereGeometry(0.62 * scale, 12, 9),
+    new SphereGeometry(0.62 * scale, 12, 8),
     softMaterial(PALETTE.markerMint, 0.55),
     Math.max(1, spots.length),
   );
@@ -1773,7 +1773,7 @@ function buildEntranceArch(plan: ShellPlan): Group {
   // trick, full circle).
   const arch = castAndReceive(
     new Mesh(
-      new TorusGeometry(DOOR_ARCH_RADIUS, DOOR_ARCH_TUBE, 10, 24, Math.PI),
+      new TorusGeometry(DOOR_ARCH_RADIUS, DOOR_ARCH_TUBE, 6, 24, Math.PI),
       softMaterial(PALETTE.buildingTrim, 0.72),
     ),
   );
@@ -1821,7 +1821,7 @@ function buildRoseWindow(plan: ShellPlan): Group {
 
   const ring = castAndReceive(
     new Mesh(
-      new TorusGeometry(ROSE_WINDOW_RADIUS, 0.16, 10, 28),
+      new TorusGeometry(ROSE_WINDOW_RADIUS, 0.16, 8, 28),
       softMaterial(PALETTE.buildingTrim, 0.72),
     ),
   );

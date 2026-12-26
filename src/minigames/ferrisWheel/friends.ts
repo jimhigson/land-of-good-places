@@ -98,12 +98,12 @@ export function createAlienSaucer(): SpaceFriend {
   const skinDeep = toonMaterial(PALETTE.buildingTrimDeep);
 
   // --- the saucer -------------------------------------------------------------
-  const hull = solid(new Mesh(new SphereGeometry(2.6, 30, 16), shell));
+  const hull = solid(new Mesh(new SphereGeometry(2.6, 16, 8), shell));
   hull.scale.set(1, 0.28, 1);
   root.add(hull);
   addOutline(hull, 0.03);
 
-  const underside = solid(new Mesh(new SphereGeometry(1.5, 24, 14), shellDeep));
+  const underside = solid(new Mesh(new SphereGeometry(1.5, 16, 8), shellDeep));
   underside.scale.set(1, 0.5, 1);
   underside.position.y = -0.5;
   root.add(underside);
@@ -113,17 +113,17 @@ export function createAlienSaucer(): SpaceFriend {
   const lamps: Mesh[] = [];
   for (let i = 0; i < 8; i += 1) {
     const angle = (i / 8) * TAU;
-    const lamp = decal(new Mesh(new SphereGeometry(0.19, 10, 8), lampMaterial));
+    const lamp = decal(new Mesh(new SphereGeometry(0.19, 10, 5), lampMaterial));
     lamp.position.set(Math.cos(angle) * 2.4, -0.12, Math.sin(angle) * 2.4);
     root.add(lamp);
     lamps.push(lamp);
   }
 
-  const dome = decal(new Mesh(new SphereGeometry(1.35, 24, 16, 0, TAU, 0, Math.PI / 2), glass));
+  const dome = decal(new Mesh(new SphereGeometry(1.35, 16, 6, 0, TAU, 0, Math.PI / 2), glass));
   dome.position.y = 0.18;
   root.add(dome);
 
-  const domeRing = solid(new Mesh(new TorusGeometry(1.35, 0.11, 8, 26), shellDeep));
+  const domeRing = solid(new Mesh(new TorusGeometry(1.35, 0.11, 6, 24), shellDeep));
   domeRing.rotation.x = Math.PI / 2;
   domeRing.position.y = 0.18;
   root.add(domeRing);
@@ -182,7 +182,7 @@ export function createAlienSaucer(): SpaceFriend {
     stalk.position.y = side < 0 ? 0.21 : 0.17;
     antenna.add(stalk);
 
-    const bobble = solid(new Mesh(new SphereGeometry(0.11, 12, 9), toonMaterial(PALETTE.markerLemon)));
+    const bobble = solid(new Mesh(new SphereGeometry(0.11, 10, 5), toonMaterial(PALETTE.markerLemon)));
     bobble.position.y = side < 0 ? 0.46 : 0.38;
     antenna.add(bobble);
     antennae.push(antenna);
@@ -308,12 +308,12 @@ export function createSpaceRipika(): SpaceFriend {
   root.add(tumbler);
 
   // A little tank on its back, because a helmet on its own reads as a fishbowl.
-  const tank = solid(new Mesh(new CylinderGeometry(0.13, 0.13, 0.42, 12), toonMaterial(PALETTE.markerSky)));
+  const tank = solid(new Mesh(new CylinderGeometry(0.13, 0.13, 0.42, 10), toonMaterial(PALETTE.markerSky)));
   tank.position.set(0, -0.18, -0.3);
   tank.rotation.x = 0.2;
   tumbler.add(tank);
 
-  const tankCap = solid(new Mesh(new SphereGeometry(0.14, 12, 9), toonMaterial(PALETTE.markerLemon)));
+  const tankCap = solid(new Mesh(new SphereGeometry(0.14, 10, 5), toonMaterial(PALETTE.markerLemon)));
   tankCap.position.set(0, 0.04, -0.32);
   tumbler.add(tankCap);
 

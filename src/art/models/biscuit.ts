@@ -66,7 +66,7 @@ export function createBiscuit(): BiscuitHandle {
   addOutline(top, 0.014);
 
   // Ribbed hem: a flattened ring in the darker red. No collar: the head sits over the neck.
-  const hem = solid(new Mesh(new TorusGeometry(0.198, 0.028, 8, 24), jumperDark));
+  const hem = solid(new Mesh(new TorusGeometry(0.198, 0.028, 6, 12), jumperDark));
   hem.rotation.x = Math.PI / 2;
   hem.position.y = 0.205;
   hem.scale.set(1.02, 1.02, 0.78);

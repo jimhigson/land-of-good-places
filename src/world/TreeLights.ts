@@ -177,11 +177,10 @@ const TIE_HEIGHT = 0.62;
 const WIRE_RADIUS = 0.025;
 
 /**
- * Faces around the wire. Five, for the same reason the balloon string uses
- * five: at this thickness a pentagon reads as round, and a hexagon would just
- * be more vertices to say the same thing.
+ * Faces around the wire. Four: it is a wire five centimetres thick, and nothing
+ * nearer to her than a tree's top.
  */
-const WIRE_SIDES = 5;
+const WIRE_SIDES = 4;
 
 /** Roughly one bulb every this many metres. */
 const METRES_PER_BULB = 1.15;

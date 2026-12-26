@@ -65,7 +65,7 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
  * copy of the number is exactly the "two definitions kept in step by hand"
  * CLAUDE.md warns about.
  */
-const BRANCH_RADIAL_SEGMENTS = 8;
+const BRANCH_RADIAL_SEGMENTS = 6;
 
 /**
  * **Everything the Rail Race runs through**: four rails, the trestles holding
@@ -1768,7 +1768,7 @@ function buildArch(
     const radius = innerRadius + i * band;
     // A half torus: `TorusGeometry` sweeps from +X anticlockwise, so an arc of
     // π is exactly the upper half, with its feet on the ground either side.
-    const geometry = new TorusGeometry(radius, tube, 8, 96, Math.PI);
+    const geometry = new TorusGeometry(radius, tube, 6, 96, Math.PI);
     keep(geometry);
     const arc = solid(new Mesh(geometry, material));
     arc.position.set(centre.x, footY, centre.z);

@@ -51,7 +51,7 @@ export function createSquirt(): Squirt {
   const root = new Group();
   root.name = 'spookyHouse:squirt';
 
-  const geometry = new SphereGeometry(0.09, 8, 6);
+  const geometry = new SphereGeometry(0.09, 8, 5);
   const material = new MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.92 });
   const mesh = new InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;

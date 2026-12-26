@@ -168,14 +168,14 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   root.add(chassis);
 
   // --- boiler --------------------------------------------------------------
-  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 18), bodyMaterial, true);
+  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 16), bodyMaterial, true);
   boiler.rotation.x = Math.PI / 2;
   boiler.position.set(0, CAR_FLOOR_Y + 0.55, 0.55);
   root.add(boiler);
 
   // Bands round the boiler, because a plain tube reads as a pipe.
   for (const z of [0, 1.1] as const) {
-    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 20), trimMaterial);
+    const band = solidMesh(new TorusGeometry(0.56, 0.05, 6, 16), trimMaterial);
     band.rotation.y = Math.PI / 2;
     band.rotation.x = Math.PI / 2;
     band.position.set(0, CAR_FLOOR_Y + 0.55, z);
@@ -184,7 +184,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
 
   // --- smokebox: the face goes on this ------------------------------------
   const faceRadius = 0.56;
-  const smokebox = solidMesh(new SphereGeometry(faceRadius, 20, 14), bodyMaterial, true);
+  const smokebox = solidMesh(new SphereGeometry(faceRadius, 16, 8), bodyMaterial, true);
   smokebox.position.set(0, CAR_FLOOR_Y + 0.55, 1.62);
   smokebox.scale.z = 0.86;
   root.add(smokebox);
@@ -209,17 +209,17 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   smokebox.add(face.mesh);
 
   // --- funnel --------------------------------------------------------------
-  const funnel = solidMesh(new CylinderGeometry(0.2, 0.16, 0.62, 14), darkMaterial, true);
+  const funnel = solidMesh(new CylinderGeometry(0.2, 0.16, 0.62, 10), darkMaterial, true);
   funnel.position.set(0, CAR_FLOOR_Y + 1.4, 1.25);
 
-  const funnelRim = solidMesh(new CylinderGeometry(0.27, 0.21, 0.16, 14), trimMaterial);
+  const funnelRim = solidMesh(new CylinderGeometry(0.27, 0.21, 0.16, 10), trimMaterial);
   funnelRim.position.set(0, CAR_FLOOR_Y + 1.72, 1.25);
   thing(root, 'funnel', funnel, funnelRim);
 
   const funnelTip = new Vector3(0, LOCO_BODY_TOP_Y, 1.25);
 
   // --- dome and whistle ----------------------------------------------------
-  const dome = solidMesh(new SphereGeometry(0.22, 14, 10), trimMaterial);
+  const dome = solidMesh(new SphereGeometry(0.22, 10, 5), trimMaterial);
   dome.position.set(0, CAR_FLOOR_Y + 1.05, 0.35);
   dome.scale.y = 0.8;
   root.add(dome);
@@ -238,7 +238,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   root.add(cabRoof);
 
   // A bobble on top, because everything in this park has a bobble on top.
-  const bobble = solidMesh(new SphereGeometry(0.14, 12, 9), trimMaterial);
+  const bobble = solidMesh(new SphereGeometry(0.14, 10, 5), trimMaterial);
   bobble.position.set(0, CAR_FLOOR_Y + 1.32, -1.05);
   root.add(bobble);
 
@@ -250,7 +250,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   // Unlit, like the fairy-light bulbs: a lit material turns a lamp into a grey
   // pebble in daylight and a black one after dark.
   const lampMaterial = new MeshBasicMaterial({ color: ART.cream, fog: true });
-  const lamp = new Mesh(new SphereGeometry(0.15, 12, 9), lampMaterial);
+  const lamp = new Mesh(new SphereGeometry(0.15, 10, 5), lampMaterial);
   lamp.position.set(0, CAR_FLOOR_Y + 0.35, LOCO_LENGTH / 2 - 0.02);
   // Its colour follows the dusk (`ParkTrain`): a handle, so it stays live.
   lamp.userData.glows = true;
@@ -354,7 +354,7 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   const lanternThing = thing(root, 'lantern', lanternPost);
 
   const lanternMaterial = new MeshBasicMaterial({ color: PALETTE.fairyWarm, fog: true });
-  const lantern = new Mesh(new SphereGeometry(0.1, 10, 8), lanternMaterial);
+  const lantern = new Mesh(new SphereGeometry(0.1, 10, 5), lanternMaterial);
   lantern.position.set(
     BODY_HALF_WIDTH - 0.1,
     CAR_FLOOR_Y + sideHeight + 0.44,

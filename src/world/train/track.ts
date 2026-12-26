@@ -10,6 +10,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
@@ -399,6 +400,7 @@ export function buildTrack(route: TrainRoute): Track {
     // track the most expensive. The rails cast; these receive.
     sleepers.castShadow = false;
     sleepers.receiveShadow = true;
+    sleepers.userData[NOT_IN_SHADOW_MAP] = true;
     for (let i = from; i < to; i += 1) {
       const frame = frames.at(i, 0.5);
       inFrame(frame, 0, SLEEPER_TOP, position);
@@ -418,6 +420,7 @@ export function buildTrack(route: TrainRoute): Track {
     stoneMesh.name = 'track-stones';
     stoneMesh.castShadow = false;
     stoneMesh.receiveShadow = true;
+    stoneMesh.userData[NOT_IN_SHADOW_MAP] = true;
     placed.forEach((stone, k) => {
       stoneMesh.setMatrixAt(k, stone.matrix);
       stoneMesh.setColorAt(k, stone.colour);

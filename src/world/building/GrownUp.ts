@@ -29,30 +29,30 @@ export class GrownUp {
     const skin = softMaterial(PALETTE.skin, 0.62);
     const dark = softMaterial(PALETTE.eyeDark, 0.3);
 
-    const torso = castAndReceive(new Mesh(new CapsuleGeometry(0.4, 0.5, 6, 16), coat));
+    const torso = castAndReceive(new Mesh(new CapsuleGeometry(0.4, 0.5, 3, 16), coat));
     torso.position.y = 0.85;
     torso.scale.set(1.05, 1, 0.94);
     this.body.add(torso);
 
     const scarf = castAndReceive(
-      new Mesh(new TorusGeometry(0.31, 0.09, 8, 18), softMaterial(PALETTE.grownUpScarf, 0.62)),
+      new Mesh(new TorusGeometry(0.31, 0.09, 6, 16), softMaterial(PALETTE.grownUpScarf, 0.62)),
     );
     scarf.rotation.x = Math.PI / 2;
     scarf.position.y = 1.3;
     this.body.add(scarf);
 
     for (const side of [-1, 1] as const) {
-      const arm = castAndReceive(new Mesh(new CapsuleGeometry(0.12, 0.34, 5, 10), coat));
+      const arm = castAndReceive(new Mesh(new CapsuleGeometry(0.12, 0.34, 2, 10), coat));
       arm.position.set(side * 0.46, 0.94, 0);
       arm.rotation.z = side * 0.16;
       this.body.add(arm);
 
-      const hand = castAndReceive(new Mesh(new SphereGeometry(0.14, 12, 9), skin));
+      const hand = castAndReceive(new Mesh(new SphereGeometry(0.14, 10, 5), skin));
       hand.position.set(side * 0.52, 0.62, 0);
       this.body.add(hand);
 
       const leg = castAndReceive(
-        new Mesh(new CapsuleGeometry(0.15, 0.3, 5, 10), softMaterial(PALETTE.buildingTrimDeep, 0.7)),
+        new Mesh(new CapsuleGeometry(0.15, 0.3, 2, 10), softMaterial(PALETTE.buildingTrimDeep, 0.7)),
       );
       leg.position.set(side * 0.2, 0.32, 0);
       this.body.add(leg);
@@ -61,13 +61,13 @@ export class GrownUp {
     this.head.position.y = 1.62;
     this.body.add(this.head);
 
-    const skull = castAndReceive(new Mesh(new SphereGeometry(0.46, 20, 15), skin));
+    const skull = castAndReceive(new Mesh(new SphereGeometry(0.46, 12, 6), skin));
     skull.scale.set(1, 0.96, 0.98);
     this.head.add(skull);
 
     const hair = castAndReceive(
       new Mesh(
-        new SphereGeometry(0.475, 20, 15, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        new SphereGeometry(0.475, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.52),
         softMaterial(PALETTE.hair, 0.75),
       ),
     );
@@ -75,19 +75,19 @@ export class GrownUp {
     this.head.add(hair);
 
     for (const side of [-1, 1] as const) {
-      const eye = new Mesh(new SphereGeometry(0.075, 12, 9), dark);
+      const eye = new Mesh(new SphereGeometry(0.075, 10, 5), dark);
       eye.position.set(side * 0.17, -0.02, 0.4);
       eye.scale.set(0.9, 1.1, 0.5);
       this.head.add(eye);
       this.eyes.push(eye);
 
-      const cheek = new Mesh(new SphereGeometry(0.09, 10, 8), softMaterial(PALETTE.cheek, 0.6));
+      const cheek = new Mesh(new SphereGeometry(0.09, 10, 5), softMaterial(PALETTE.cheek, 0.6));
       cheek.position.set(side * 0.29, -0.14, 0.33);
       cheek.scale.set(1.1, 0.7, 0.3);
       this.head.add(cheek);
     }
 
-    const smile = new Mesh(new TorusGeometry(0.07, 0.018, 6, 14, Math.PI), dark);
+    const smile = new Mesh(new TorusGeometry(0.07, 0.018, 6, 12, Math.PI), dark);
     smile.position.set(0, -0.17, 0.42);
     smile.rotation.z = Math.PI;
     smile.scale.set(1.2, 1, 1);

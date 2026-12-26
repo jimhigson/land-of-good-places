@@ -184,7 +184,7 @@ export function createAxolotlShow(): TvShow {
   // Bubbles, rising and wobbling, one instanced mesh for all of them.
   const BUBBLES = 36;
   const bubbleMaterial = new MeshBasicMaterial({ color: PALETTE.waterFoam, transparent: true, opacity: 0.75 });
-  const bubbles = new InstancedMesh(new SphereGeometry(0.09, 10, 8), bubbleMaterial, BUBBLES);
+  const bubbles = new InstancedMesh(new SphereGeometry(0.09, 10, 5), bubbleMaterial, BUBBLES);
   bubbles.frustumCulled = false;
   scene.add(bubbles);
   const bubbleSeeds = Array.from({ length: BUBBLES }, () => ({

@@ -83,7 +83,7 @@ export function createBigTv(): BigTv {
     const drawer = decal(new Mesh(new BoxGeometry(BENCH_WIDTH / 2 - 0.3, BENCH_HEIGHT - 0.12, 0.03), drawerWood));
     drawer.position.set(side * (BENCH_WIDTH / 4), BENCH_HEIGHT / 2, TV_HALF_Z + 0.015);
     root.add(drawer);
-    const knob = decal(new Mesh(new SphereGeometry(0.045, 12, 8), pull));
+    const knob = decal(new Mesh(new SphereGeometry(0.045, 10, 5), pull));
     knob.position.set(side * (BENCH_WIDTH / 4), BENCH_HEIGHT / 2, TV_HALF_Z + 0.05);
     root.add(knob);
   }
@@ -101,7 +101,7 @@ export function createBigTv(): BigTv {
 
   // The power light, bottom right of the bezel.
   const light = new MeshBasicMaterial({ color: PALETTE.markerPink });
-  const lamp = decal(new Mesh(new SphereGeometry(0.035, 10, 8), light));
+  const lamp = decal(new Mesh(new SphereGeometry(0.035, 10, 5), light));
   lamp.position.set(TV_SCREEN_WIDTH / 2 - 0.05, BEZEL_BOTTOM + BEZEL / 2, bezelZ + BEZEL_DEPTH / 2 + 0.01);
   root.add(lamp);
 

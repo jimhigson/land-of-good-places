@@ -245,7 +245,7 @@ const REAL_LIGHTS = 3;
 export const CABLE_RADIUS = 0.025;
 
 /** Faces around the cable. See `TreeLights.WIRE_SIDES`. */
-const CABLE_SIDES = 5;
+const CABLE_SIDES = 4;
 
 export class FairyLights implements GameSystem {
   readonly name = 'fairyLights';
