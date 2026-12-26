@@ -18,8 +18,9 @@ import {
 } from 'three';
 import { LEVEL_SLACK, levelFor, levelsOf, NOT_IN_SHADOW_MAP, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
-import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
+import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
+import { drawsNothing, ShadowJoin } from './shadowJoin';
 import type { World } from './World';
 
 /**
@@ -92,7 +93,9 @@ import type { World } from './World';
  *
  * The sun's shadow pass draws through the same wrap, with the shadow camera's
  * own view: a bush just off the left of the picture still throws its shadow
- * onto it. The horizon plays no part there — the sun is not the eye.
+ * onto it. The horizon plays no part there — the sun is not the eye. What the
+ * light's way into the picture never passes is not drawn there at all
+ * ({@link reachPlanes}): on foot at sunset that is half of what the map would hold.
  *
  * ## What is not filed
  *
@@ -213,7 +216,12 @@ class View {
   stamp = 0;
   content = -1;
   readonly key = new Float64Array(32).fill(NaN);
-  readonly planes = new Float64Array(24);
+  /** Room for the six of a camera, and for a light's, every one that {@link reachPlanes} may add. */
+  readonly planes = new Float64Array(21 * 4);
+  /** Where the planes in use end. */
+  end = 24;
+  /** For a light's view: the eye's view its extra planes were made for. */
+  eyeStamp = -1;
   readonly eye = new HorizonEye();
   /** The row of `projection × view` that gives clip-space w, and the lens (`projection[5]`): how big a thing is on screen. */
   readonly w = new Float64Array(4);
@@ -229,11 +237,11 @@ class View {
 }
 
 /** Whether a box (6 floats from `at`: min xyz, max xyz) is OUT, IN or PARTIAL of a plane set. */
-function boxAgainst(planes: Float64Array, box: ArrayLike<number>, at: number): number {
+function boxAgainst(planes: Float64Array, box: ArrayLike<number>, at: number, end = 24): number {
   const x0 = box[at]!, y0 = box[at + 1]!, z0 = box[at + 2]!;
   const x1 = box[at + 3]!, y1 = box[at + 4]!, z1 = box[at + 5]!;
   let inside = true;
-  for (let p = 0; p < 24; p += 4) {
+  for (let p = 0; p < end; p += 4) {
     const nx = planes[p]!, ny = planes[p + 1]!, nz = planes[p + 2]!, d = planes[p + 3]!;
     // The corner furthest along the normal, and the one furthest against it.
     const far = nx * (nx > 0 ? x1 : x0) + ny * (ny > 0 ? y1 : y0) + nz * (nz > 0 ? z1 : z0) + d;
@@ -275,6 +283,44 @@ function planesFrom(pv: Float64Array, out: Float64Array): void {
   }
 }
 
+/** A shadow is blurred this far past its caster's own edge at most, metres, and a little over. */
+const SHADOW_SPREAD = 0.75;
+
+/**
+ * **Only what can throw its shadow into the picture.** Adds to a light's planes
+ * those of everywhere light going along `dx, dy, dz` passes through on its way
+ * into `eye`'s view, and returns where they end. A thing outside any of them is
+ * neither in the picture nor between the light and anything that is.
+ *
+ * Where a plane of the view that the light never crosses into meets one that it
+ * does, the plane through their edge that the light runs along is such a one.
+ * (The first plane is another, but is left out: behind a thing at the edge of the
+ * picture, the ground just past it still softens that thing's own shaded side.)
+ */
+function reachPlanes(eye: Float64Array, dx: number, dy: number, dz: number, out: Float64Array): number {
+  let end = 24;
+  const add = (a: number, b: number, c: number, d: number): void => {
+    const len = Math.hypot(a, b, c);
+    if (len < 1e-6) return;
+    out[end] = a / len;
+    out[end + 1] = b / len;
+    out[end + 2] = c / len;
+    out[end + 3] = d / len + SHADOW_SPREAD;
+    end += 4;
+  };
+  const along = (p: number): number => eye[p]! * dx + eye[p + 1]! * dy + eye[p + 2]! * dz;
+  for (let p = 0; p < 24; p += 4) {
+    const stands = along(p);
+    if (stands > 0) continue;
+    for (let q = 0; q < 24; q += 4) {
+      const falls = along(q);
+      if (falls <= 0) continue;
+      add(eye[p]! * falls - eye[q]! * stands, eye[p + 1]! * falls - eye[q + 1]! * stands, eye[p + 2]! * falls - eye[q + 2]! * stands, eye[p + 3]! * falls - eye[q + 3]! * stands);
+    }
+  }
+  return end;
+}
+
 const pvScratch = new Float64Array(16);
 
 /** `projection × matrixWorldInverse`, column-major like three's. */
@@ -294,11 +340,6 @@ function maxScaleOf(e: ArrayLike<number>, o = 0): number {
       e[o + 8]! * e[o + 8]! + e[o + 9]! * e[o + 9]! + e[o + 10]! * e[o + 10]!,
     ),
   );
-}
-
-/** A matrix that draws nothing: every basis vector zero (a hidden instance). */
-function drawsNothing(a: ArrayLike<number>, o: number): boolean {
-  return a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0 && a[o + 4] === 0 && a[o + 5] === 0 && a[o + 6] === 0 && a[o + 8] === 0 && a[o + 9] === 0 && a[o + 10] === 0;
 }
 
 function grow<T extends Int32Array | Float32Array | Float64Array | Uint8Array | Uint32Array>(a: T, need: number, make: (n: number) => T): T {
@@ -489,7 +530,7 @@ abstract class Filed implements Drawn {
     for (let c = 0; c < cells.n; c += 1) {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
-      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6) === OUT) continue;
+      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6, view.end) === OUT) continue;
       let level = 0;
       if (levels) {
         level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixelsAtNearest(view, cells.box, c * 6, cells.radius[c]!)) : levels.shadow;
@@ -714,6 +755,7 @@ class FiledTriangles extends Filed {
   drawRuns(cull: ItemCull, runs: Runs, camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: Mesh): void {
     const range = geometry.drawRange;
     const sorted = this.sorted;
+    if (cull.joins(camera, material) && cull.shadowJoin.take(geometry, sorted ?? this.original, material, object, runs.start, runs.count, runs.n, 0, (sorted ?? this.original ?? (geometry.attributes['position'] as BufferAttribute)).count)) return;
     if (sorted) geometry.index = sorted;
     try {
       // three draws the first run, setting everything up; the rest follow
@@ -802,7 +844,7 @@ class FiledInstances extends Filed {
   changed(): boolean {
     const mesh = this.instances;
     if (mesh.count !== this.filedCount) return true;
-    return mesh.instanceMatrix.version !== this.matrixVersion;
+    return placedVersion(mesh) !== this.matrixVersion;
   }
 
   file(squares: Squares): void {
@@ -813,7 +855,8 @@ class FiledInstances extends Filed {
     const index = geometry.index;
     const position = geometry.attributes['position'] as BufferAttribute;
     this.trianglesEach = Math.max(1, Math.floor((index ? index.count : position.count) / 3));
-    this.matrixVersion = mesh.instanceMatrix.version;
+    this.matrixVersion = placedVersion(mesh);
+    const reach = nudgeReachOf(mesh);
     this.filedCount = mesh.count;
     const me = mesh.matrixWorld.elements;
     const meshScale = maxScaleOf(me);
@@ -837,7 +880,7 @@ class FiledInstances extends Filed {
         wx = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
         wy = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
         wz = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
-        r = sphere.radius * maxScaleOf(a, o) * meshScale;
+        r = sphere.radius * maxScaleOf(a, o) * meshScale + reach;
         sq = squareOf(wx, wz);
       }
       // A hidden instance draws nothing: it joins whichever cell it is in the middle of.
@@ -884,6 +927,12 @@ class FiledInstances extends Filed {
     const levels = this.levels();
     const index = geometry.index;
     const range = geometry.drawRange;
+    if (cull.joins(camera, material)) {
+      const corners = (index ?? geometry.attributes['position'] as BufferAttribute).count;
+      const from = levels?.start[levels.shadow] ?? 0;
+      const count = levels?.count[levels.shadow] ?? corners;
+      if (cull.shadowJoin.takeInstances(geometry, levels?.index ?? index, material, mesh, runs.n, runs.start, runs.count, from, count)) return;
+    }
     if (levels) geometry.index = levels.index;
     try {
       // From the first instance: three draws it as it is, with a smaller count.
@@ -949,7 +998,7 @@ class Sweep {
 
   visibleIn(view: View): boolean {
     if (this.stamps[view.id] === view.stamp) return this.verdicts[view.id]!;
-    let visible = boxAgainst(view.planes, this.box, 0) !== OUT;
+    let visible = boxAgainst(view.planes, this.box, 0, view.end) !== OUT;
     if (visible && view.horizon && view.eye.hides(this.cap, 0)) visible = false;
     this.stamps[view.id] = view.stamp;
     this.verdicts[view.id] = visible;
@@ -1062,7 +1111,7 @@ class Unfiled implements Drawn {
       const z = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
       const r = radius * maxScaleOf(a, o) * meshScale + this.within;
       let inside = true;
-      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (inside) return true;
     }
     return false;
@@ -1160,7 +1209,7 @@ class LivePack extends Left {
       const pixels = depth > 1e-6 ? (r * view.lens * HALF_HEIGHT_PX) / depth : Infinity;
       if (pixels <= this.gone) continue;
       let inside = true;
-      for (let p = 0; p < 24 && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
+      for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
       if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;
       const size = pixels >= this.whole ? 1 : (pixels - this.gone) / (this.whole - this.gone);
       const t = n * 16;
@@ -1296,6 +1345,9 @@ export class ItemCull {
    */
   private readonly fileAllAtOnce: boolean;
 
+  /** Draws what casts a shadow together. */
+  readonly shadowJoin = new ShadowJoin();
+
   constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
     this.enabled = enabled;
     this.roots = roots;
@@ -1330,6 +1382,7 @@ export class ItemCull {
 
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
+    if (this.multiDraw) this.shadowJoin.begin(scene);
     this.setView(this.mainView, camera, true);
     for (const pack of this.packs) pack.wear(this.mainView);
     this.armed = true;
@@ -1340,6 +1393,7 @@ export class ItemCull {
   restore(): void {
     if (!this.enabled) return;
     this.armed = false;
+    this.shadowJoin.end();
     for (const pack of this.packs) pack.takeOff();
     if (this.scene) this.scene.matrixWorldAutoUpdate = this.sceneAutoUpdate;
     this.last.ms += this.planMs;
@@ -1354,7 +1408,7 @@ export class ItemCull {
     const p = camera.projectionMatrix.elements;
     const v = camera.matrixWorldInverse.elements;
     const key = view.key;
-    let same = view.content === this.content;
+    let same = view.content === this.content && (horizon || view.eyeStamp === this.mainView.stamp);
     for (let i = 0; i < 16 && same; i += 1) if (key[i] !== p[i] || key[16 + i] !== v[i]) same = false;
     if (same) return;
     for (let i = 0; i < 16; i += 1) {
@@ -1363,6 +1417,12 @@ export class ItemCull {
     }
     multiply(p, v, pvScratch);
     planesFrom(pvScratch, view.planes);
+    if (!horizon) {
+      // A light looks down its own −Z.
+      const m = camera.matrixWorld.elements;
+      view.end = reachPlanes(this.mainView.planes, -m[8]!, -m[9]!, -m[10]!, view.planes);
+      view.eyeStamp = this.mainView.stamp;
+    }
     view.w.set([pvScratch[3]!, pvScratch[7]!, pvScratch[11]!, pvScratch[15]!]);
     view.lens = camera.projectionMatrix.elements[5]!;
     view.horizon = horizon;
@@ -1394,7 +1454,7 @@ export class ItemCull {
   squareState(view: View, slot: number): number {
     if (view.squareStamp[slot] === view.stamp) return view.squareState[slot]!;
     const squares = this.squares;
-    let state = boxAgainst(view.planes, squares.box, slot * 6);
+    let state = boxAgainst(view.planes, squares.box, slot * 6, view.end);
     if (state !== OUT && view.horizon && view.eye.hides(squares.cap, slot * HORIZON_ITEM_STRIDE)) state = OUT;
     view.squareStamp[slot] = view.stamp;
     view.squareState[slot] = state;
@@ -1413,10 +1473,16 @@ export class ItemCull {
     const original = renderer.renderBufferDirect;
     this.original = original;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
-      if (object.userData[NOT_IN_SHADOW_MAP] === true && isDepthMaterial(material)) return;
+      if (this.shadowJoin.owns(object)) {
+        if (!isDepthMaterial(material) || !this.shadowJoin.ready(object)) return;
+        original.call(renderer, camera, scene, geometry, material, object, group);
+        this.shadowJoin.drawn(object);
+        return;
+      }
+      if (isDepthMaterial(material) && (object.userData[NOT_IN_SHADOW_MAP] === true || (this.armed && camera !== this.mainCamera && this.throwsNothing(camera, object as Mesh)))) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
-        if (this.armed && levelsOf(geometry) !== undefined) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
+        if (this.armed && (levelsOf(geometry) !== undefined || this.joins(camera, material))) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
@@ -1467,6 +1533,20 @@ export class ItemCull {
     return (speck.is = small || pixels < SPECK_LEAST_PX * slack);
   }
 
+  /** Whether a thing's shadow cannot reach the picture. One three never culls is always drawn. */
+  private throwsNothing(camera: Camera, object: Mesh): boolean {
+    if (!object.frustumCulled) return false;
+    const view = this.viewFor(camera);
+    if (view === null) return false;
+    const own = (object as Partial<InstancedMesh>).boundingSphere ?? object.geometry.boundingSphere;
+    if (!own) return false;
+    const { center, radius } = levelSphere.copy(own).applyMatrix4(object.matrixWorld);
+    for (let p = 24; p < view.end; p += 4) {
+      if (view.planes[p]! * center.x + view.planes[p + 1]! * center.y + view.planes[p + 2]! * center.z + view.planes[p + 3]! < -radius) return true;
+    }
+    return false;
+  }
+
   /**
    * Draws a thing the culler has no cells for (a sweep's member, a roamer,
    * something left to three) as one: whole, at the level its size on screen
@@ -1476,11 +1556,13 @@ export class ItemCull {
     const levels = levelsOf(geometry);
     const range = geometry.drawRange;
     if (levels === undefined || group !== null || range.count !== Infinity) {
+      if (this.joins(camera, material) && this.takeAsOne(geometry, geometry.index, material, object, group)) return;
       this.drawWhole(camera, scene, geometry, material, object, group);
       return;
     }
     const level = this.levelAsOne(camera, geometry, object, levels);
     if (levels.count[level] === 0) return;
+    if (this.joins(camera, material) && this.takeAsOne(geometry, levels.index, material, object, null, levels.start[level]!, levels.count[level]!)) return;
     const index = geometry.index;
     geometry.index = levels.index;
     range.start = levels.start[level]!;
@@ -1492,6 +1574,28 @@ export class ItemCull {
       range.start = 0;
       range.count = Infinity;
     }
+  }
+
+  /** Hands a thing drawn as one to {@link shadowJoin}: the corners asked for that its group and its range both hold. */
+  private takeAsOne(geometry: BufferGeometry, index: BufferAttribute | null, material: Material, object: Mesh, group: unknown, from = 0, many = Infinity): boolean {
+    const all = (index ?? (geometry.attributes['position'] as BufferAttribute)).count;
+    const range = geometry.drawRange;
+    const part = group as { start: number; count: number } | null;
+    const start = Math.max(from, range.start, part?.start ?? 0);
+    const end = Math.min(all, from + many, range.start + range.count, part ? part.start + part.count : Infinity);
+    if (end <= start) return true;
+    this.oneStart[0] = start;
+    this.oneCount[0] = end - start;
+    if (!(object as InstancedMesh).isInstancedMesh) return this.shadowJoin.take(geometry, index, material, object, this.oneStart, this.oneCount, 1, start, end - start);
+    const mesh = object as InstancedMesh;
+    return this.shadowJoin.takeInstances(geometry, index, material, mesh, 1, [0], [mesh.count], start, end - start);
+  }
+  private readonly oneStart = new Int32Array(1);
+  private readonly oneCount = new Int32Array(1);
+
+  /** Whether a draw goes into the shadow map, where it can be one of many ({@link ShadowJoin}). */
+  joins(camera: Camera, material: Material): boolean {
+    return this.armed && this.multiDraw !== null && camera !== this.mainCamera && isDepthMaterial(material);
   }
 
   /** The level {@link drawAsOne} last drew each thing at, for the slack. */

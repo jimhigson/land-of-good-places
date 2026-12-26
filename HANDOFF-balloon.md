@@ -21,7 +21,7 @@ and left with the Skyride's camera glide (`core/rideGlide.ts`).
   Game glide + /balloon (a8c5b72ea); diag + flat-ok + check:exits entry.
 - Placement is a runtime search over the built park (no park file touched),
   so it ships without the re-solve; on a re-solved park it just re-chooses.
-- Instrument: `scripts/diag-balloon.mts` (LGP_SEED=n) — deck, clearance with a
+- Instrument: `scripts/check-balloon-views.mts` (LGP_SEED=n) — deck, clearance with a
   tree control, Skyride rail gap, whole ride + let-go end to end.
 - Next: tsc green, diag on seed 0, vite build + preview :5875 + screenshots,
   check:exits, PR.

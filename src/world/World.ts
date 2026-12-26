@@ -12,14 +12,16 @@ import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
+import { SoftBushes } from './SoftBushes';
 import { FarScenery } from './farScenery';
 import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { FairyLights } from './FairyLights';
-import { LampPosts } from './LampPosts';
+import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
+import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
@@ -168,6 +170,8 @@ export class World implements GameSystem {
 
   readonly garden: Garden;
   readonly scenery: Scenery;
+  /** The bushes' leaves, giving way round whoever is in them. */
+  readonly softBushes: SoftBushes;
   readonly flowers: Flowers;
   readonly fountain: Fountain;
   /** The axolotl living in it, until it is her pet (#1070). */
@@ -177,6 +181,8 @@ export class World implements GameSystem {
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
+  /** The colour both kinds of string throw on what is near them. */
+  readonly bulbLight: BulbLight;
   readonly fireflies: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
@@ -321,9 +327,6 @@ export class World implements GameSystem {
     // colliders, and drawn from those decisions; the flowers come after them.
     // Tap zones the flowers must keep clear of are collected meanwhile.
     const tapZones: { x: number; z: number; pickRadius: number }[] = [];
-    // Drifting sparks over the lawn after dark. Depends on nothing but the
-    // terrain and the reserved plots it keeps out of.
-    this.fireflies = new Fireflies();
     this.anchorPlots = new AnchorPlots(this.physics);
     // Built into the reserved plots, so it must come after AnchorPlots.
     // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
@@ -629,6 +632,7 @@ export class World implements GameSystem {
       (id) => this.stalls.boothPlacement(id),
     );
     this.scenery = new Scenery(this.physics, phase.scenery);
+    this.softBushes = new SoftBushes(this.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
@@ -641,6 +645,8 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
+    this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
+    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -699,6 +705,8 @@ export class World implements GameSystem {
     // solid — they should be the same code."* This is where that stops being
     // two implementations. The hotel is built above, before this, precisely
     // so it has guests to offer by the time the crowd is made.
+    // Every solid is in, and nobody has planned a walk yet.
+    this.scenery.clearTightStems();
     this.npcs = new NpcSystem(
       this.physics,
       camera,
@@ -770,6 +778,7 @@ export class World implements GameSystem {
     this.parkGroups = [
       this.garden.group,
       this.scenery.group,
+      this.softBushes.group,
       this.flowers.group,
       this.fountain.group,
       this.fountainAxolotl.root,
@@ -973,7 +982,7 @@ export class World implements GameSystem {
   }
 
   parkLightings(): WarmLighting[] {
-    const switched = [...this.fairyLights.switchedLights, ...this.lampPosts.switchedLights];
+    const switched = this.lampPosts.switchedLights;
     const lighting = (name: string, on: boolean): WarmLighting => ({
       name,
       during: (fn) => {
@@ -989,6 +998,15 @@ export class World implements GameSystem {
       },
     });
     return [lighting('day', false), lighting('night', true)];
+  }
+
+  private her: Player | null = null;
+  private parade: Parade | null = null;
+
+  /** The feet of everybody else on foot in the park: the crowd's children and her own pets. */
+  private *walkingAbout(): Iterable<Readonly<Vector3>> {
+    for (const child of this.npcs.children) yield child.position;
+    if (this.parade) yield* this.parade.standing();
   }
 
   /**
@@ -1102,16 +1120,20 @@ export class World implements GameSystem {
     const crowdLive = this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn) {
       this.fountain.update(context);
+      this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
       this.fairyLights.update(context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
+      this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
       this.fireflies.update(context);
       this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
       this.footprints?.update(context.playerPosition);
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
+      this.softBushes.notHere(this.her);
+      this.bulbLight.rest();
     }
     this.building.update(context);
     this.hotel.update(context);
@@ -1135,11 +1157,16 @@ export class World implements GameSystem {
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
-      this.balloon?.update(context);
+      if (this.balloon) {
+        this.balloon.nightFactor = eveningGlow;
+        this.balloon.update(context);
+        this.bulbLight.flame = this.balloon.flameLight;
+      }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
     } else {
       this.balloon?.passUnseen();
+      this.bulbLight.flame = 0;
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1536,6 +1563,7 @@ export class World implements GameSystem {
    */
   attachPlayer(player: Player): void {
     this.herFeet = player.position;
+    this.her = player;
     this.labels.add(player.label);
     // What her put-downs ask of the space — see `putDownSpace`.
     player.putDownSpace = this.putDownSpace;
@@ -1599,6 +1627,7 @@ export class World implements GameSystem {
    * - the Reptile House's, of a baby snake just found (#1071).
    */
   attachParade(parade: Parade): void {
+    this.parade = parade;
     this.weatherShow.attachPets(parade.group.children);
     if (this.footprints) this.footprints.parade = parade;
     this.hotel.petParade = parade;
@@ -1625,6 +1654,7 @@ export class World implements GameSystem {
     this.fairyLights.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
+    this.bulbLight.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();
     this.weatherShow.dispose();

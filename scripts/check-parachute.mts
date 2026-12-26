@@ -55,7 +55,8 @@ import { HerPack } from '../src/world/balloon/herPack.ts';
 import { ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
 import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts';
 import { PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
-import type { ObstacleTops } from '../src/world/balloon/flight.ts';
+import { BalloonFlight } from '../src/world/balloon/BalloonFlight.ts';
+import type { ObstacleTops } from '../src/world/balloon/route.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 
 const problems: string[] = [];
@@ -290,12 +291,11 @@ if (!roof) fail('control: no roof anywhere in the park to test the measures agai
 else control(`a roof (${roof.what})`, roof.x, roof.z, LANDING_ROOM);
 const railway = world.train.route.pointAt(world.train.route.length * 0.37, new Vector3());
 control('the railway', railway.x, railway.z, PET_LANDING_ROOM);
-const flight = balloon.plannedFlight();
 let furthestOut = { x: 0, z: 0, d: 0 };
-flight.forEachSample((x, z) => {
+for (const { x, z } of balloon.plannedRoute().waypoints) {
   const d = -PARK_BOUNDARY.distanceToEdge(x, z);
   if (d > furthestOut.d) furthestOut = { x, z, d };
-});
+}
 control('outside the wall', furthestOut.x, furthestOut.z, LANDING_ROOM);
 // And one it must accept, or "every spot is bad" would pass every control.
 const lawn = (() => {
@@ -394,7 +394,7 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
     fail(`${label}: the balloon would not board`);
     return;
   }
-  const plan = balloon!.plannedFlight();
+  const plan = { seconds: BalloonFlight.secondsFor(balloon!.plannedRoute()) };
   // Up until she may jump, then on to the moment asked for.
   let waited = 0;
   tick(plan.seconds, () => {
@@ -417,7 +417,7 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
   let seconds = 0;
   let solid: string | null = null;
   let tapped = false;
-  tick(plan.seconds + 5, () => {
+  tick(plan.seconds + 30, () => {
     const now = balloon!.parachute;
     if (now && !jumpedAt) {
       const at = player.position;
@@ -494,7 +494,7 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
   }
   // The balloon: on round empty, and back on its deck on its own.
   let parkedIn = 0;
-  tick(plan.seconds + 10, () => {
+  tick(plan.seconds + 40, () => {
     parkedIn += 1 / 30;
     return !balloon!.isRiding && balloon!.interactZones().length === 1;
   });

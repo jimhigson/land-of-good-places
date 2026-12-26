@@ -3,7 +3,7 @@ import type { GroundClaims } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { angleDelta } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
-import type { ObstacleTops } from '../balloon/flight';
+import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';

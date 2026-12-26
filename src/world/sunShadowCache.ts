@@ -20,6 +20,7 @@ import {
   WebGLRenderTarget,
   type Camera,
   type DirectionalLight,
+  type InstancedMesh,
   type Light,
   type Material,
   type Scene,
@@ -27,6 +28,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
+import { placedVersion } from './cullSquares';
 
 /**
  * **The sun's shadow map, drawn only when something in it changed** (120 fps
@@ -718,7 +720,7 @@ export class SunShadowCache {
     const instanced = object as unknown as { isInstancedMesh?: boolean; instanceMatrix?: { version: number }; count?: number };
     if (instanced.isInstancedMesh === true) {
       const matrices = instanced.instanceMatrix ?? null;
-      if (matrices !== entry.instanceMatrix || (matrices?.version ?? -1) !== entry.instanceVersion) return true;
+      if (matrices !== entry.instanceMatrix || (matrices ? placedVersion(object as InstancedMesh) : -1) !== entry.instanceVersion) return true;
       if ((instanced.count ?? -1) !== entry.count) return true;
     }
     const material = (mesh.material as Material | Material[] | undefined) ?? null;
@@ -754,7 +756,7 @@ export class SunShadowCache {
     const instanced = object as unknown as { isInstancedMesh?: boolean; instanceMatrix?: { version: number }; count?: number };
     const matrices = instanced.isInstancedMesh === true ? (instanced.instanceMatrix ?? null) : null;
     entry.instanceMatrix = matrices;
-    entry.instanceVersion = matrices?.version ?? -1;
+    entry.instanceVersion = matrices ? placedVersion(object as InstancedMesh) : -1;
     entry.count = instanced.isInstancedMesh === true ? (instanced.count ?? -1) : -1;
     const material = (mesh.material as Material | Material[] | undefined) ?? null;
     entry.material = material;

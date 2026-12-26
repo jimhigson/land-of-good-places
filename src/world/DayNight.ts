@@ -9,7 +9,9 @@ import {
   Vector2,
   Vector3,
   WebGLRenderTarget,
+  MathUtils,
   type Camera,
+  type PerspectiveCamera,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -35,6 +37,7 @@ import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
 import { sunArc } from './sunArc';
 import type { Weather, WeatherMix } from './weather/weather';
+import { fitShadowBox, type ShadowBox } from './shadowBox';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -327,6 +330,17 @@ const MOON_INTENSITY = 0.62;
 const MOON_FILL_BOOST = 1.7;
 
 /**
+ * How much of the night's own light, the hemisphere's, the fill's and the moon's, is
+ * left once it is dark: the lamps and the strings are what light it. Jim, 26 Dec 2026:
+ * *"the ambient light at night might still be a bit much, reduce it by 50%"*,
+ * and then, of the three shown him, the one with the moon halved too.
+ * It goes as the sun sinks from the horizon to {@link DARK_BELOW}, so sunset keeps
+ * all of its own; and in space there are no lamps, so it all stays.
+ */
+const NIGHT_LIGHT = 0.5;
+const DARK_BELOW = -0.28;
+
+/**
  * **What the weather does to the sun's shadows**: how wide they are blurred, in
  * texels of the shadow map, and how dark they are. Numbers the blur and the
  * light already take, so no weather needs a shader or a buffer of its own.
@@ -336,6 +350,17 @@ const SHADOW_CLEAR = { radius: 3, strength: 1 } as const;
 const SHADOW_SUNNY = { radius: 0.9, strength: 1 } as const;
 /** Under cloud or in mist: wide and faint, but still there, so nobody floats. */
 const SHADOW_SOFT = { radius: 9, strength: 0.5 } as const;
+
+/** How far the light's box reaches from its middle on foot, towards the light and away from it, metres. */
+const SHADOW_DEPTH = 95;
+/** The least the shadows are blurred, in texels, where the map lies wider than on foot. */
+const SHADOW_LEAST_BLUR = 2.5;
+/** The map's depth is kept in half floats: moved by whole 512ths of it, every depth is rounded as it was. */
+const SHADOW_DEPTH_STEPS = 512;
+/** What is taller than this may lose the top of its shadow from high up, metres. */
+const SHADOW_TALLEST = 50;
+/** How far off its own surface a shadow is asked for, metres, with the map as it lies on foot. */
+const SHADOW_NORMAL_BIAS = 0.02;
 
 /** How much nearer the haze comes in rain, and in mist, metres off its near and far ends. */
 const RAIN_HAZE = { near: 26, far: 40 } as const;
@@ -365,6 +390,12 @@ const SHOW_SKY_TOP = new Color(0x070a20);
 const SHOW_SKY_BOTTOM = new Color(0x0e1433);
 /** How hard a burst shines on the park at its brightest. */
 const SHOW_LIGHT = 1.5;
+
+/** Moves `point` along `axis` to the nearest whole number of `step`s. */
+function toStep(point: Vector3, axis: Readonly<Vector3>, step: number): void {
+  const at = point.dot(axis);
+  point.addScaledVector(axis, Math.round(at / step) * step - at);
+}
 
 /**
  * Where {@link DayNight.applyNapNightSky} parks the moon on screen — a fixed
@@ -477,6 +508,10 @@ export class DayNight implements GameSystem {
   private readonly shadowCentre = new Vector3();
   private readonly placedSunDirection = new Vector3();
   private shadowPlaced = false;
+  /** Where the map lies for a view that is not the walking one. See {@link fitShadowsTo}. */
+  private readonly shadowBox: ShadowBox = { centre: new Vector3(), half: SHADOW_AREA };
+  /** How soft the weather has the shadows, in texels of the map as it lies on foot. */
+  private shadowRadius: number = SHADOW_CLEAR.radius;
   /** Whether {@link SunShadowCache} owns the sun's map. Off, everything below is exactly as it was before step 12. */
   private shadowCacheOn = false;
 
@@ -506,13 +541,13 @@ export class DayNight implements GameSystem {
     shadowCamera.top = SHADOW_AREA;
     shadowCamera.bottom = -SHADOW_AREA;
     shadowCamera.near = 1;
-    shadowCamera.far = 190;
+    shadowCamera.far = 2 * SHADOW_DEPTH;
     shadowCamera.updateProjectionMatrix();
     // Tuned against the chunky, mostly-convex park geometry: enough blur for
     // soft edges without letting light bleed through the wooden walls (VSM's
     // one weakness).
     this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.normalBias = 0.02;
+    this.keyLight.shadow.normalBias = SHADOW_NORMAL_BIAS;
     this.keyLight.shadow.radius = SHADOW_CLEAR.radius;
     this.keyLight.shadow.blurSamples = 10;
     scene.add(this.keyLight, this.keyLight.target);
@@ -846,6 +881,60 @@ export class DayNight implements GameSystem {
     fog.far = far;
   }
 
+  /**
+   * **Lays the shadow map where `camera` will see it, immediately before the
+   * park is drawn through it.** Round her for the follow camera of a girl on
+   * foot (`aloft` 0); over the ground in the picture for any other
+   * (`shadowBox.ts`), as far as `aloft` says.
+   */
+  fitShadowsTo(camera: PerspectiveCamera, aloft: number): void {
+    if (this.shadowCacheOn || this.indoors) return;
+    const { shadow, target, position } = this.keyLight;
+    const sun = this.sunDirection;
+    const centre = target.position.copy(this.shadowCentre);
+    let half = SHADOW_AREA;
+    let towards = SHADOW_DEPTH;
+    let beyond = SHADOW_DEPTH;
+    if (aloft > 0) {
+      const box = this.shadowBox;
+      fitShadowBox(camera, box);
+      half = lerp(SHADOW_AREA, box.half, aloft);
+      centre.lerp(box.centre, aloft);
+      // Deep enough for the ground in the picture, which is no further from
+      // the middle than the box is wide, and for what stands tall between it
+      // and a low sun. No deeper: the deeper it is, the less near things are
+      // told apart, and the shade of her own hat is lost from her face.
+      const rise = Math.max(Math.abs(sun.y), 0.05);
+      const across = half * Math.sqrt(1 - rise * rise);
+      towards = MathUtils.clamp(across + SHADOW_TALLEST / rise, SHADOW_DEPTH, (SHADOW_DEPTH * half) / SHADOW_AREA);
+      beyond = Math.max(across, SHADOW_DEPTH);
+      // In whole texels across the light, and in whole steps of what the map can
+      // tell apart along it, so nothing crawls as the view turns.
+      shadowAxisX.set(sun.z, 0, -sun.x);
+      if (shadowAxisX.lengthSq() < 1e-8) shadowAxisX.set(1, 0, 0);
+      shadowAxisX.normalize();
+      shadowAxisY.crossVectors(sun, shadowAxisX);
+      const texel = (2 * half) / shadow.mapSize.x;
+      toStep(centre, shadowAxisX, texel);
+      toStep(centre, shadowAxisY, texel);
+      toStep(centre, sun, (towards + beyond) / SHADOW_DEPTH_STEPS);
+    }
+    target.updateMatrixWorld();
+    position.copy(centre).addScaledVector(sun, towards);
+    this.keyLight.updateMatrixWorld();
+    // As soft, and as far off what throws it, in metres, however wide the map lies.
+    // Never crisper than {@link SHADOW_LEAST_BLUR} once it lies wide, or its texels show.
+    const wide = Math.min(half / SHADOW_AREA - 1, 1);
+    shadow.radius = Math.max(lerp(Math.min(this.shadowRadius, SHADOW_LEAST_BLUR), SHADOW_LEAST_BLUR, wide), (this.shadowRadius * SHADOW_AREA) / half);
+    shadow.normalBias = (SHADOW_NORMAL_BIAS * half) / SHADOW_AREA;
+    const lens = shadow.camera;
+    if (lens.right === half && lens.far === towards + beyond) return;
+    lens.left = lens.bottom = -half;
+    lens.right = lens.top = half;
+    lens.far = towards + beyond;
+    lens.updateProjectionMatrix();
+  }
+
   private noteFog(fog: Fog, climbWeight: number): void {
     this.fogSet = fog;
     this.fogBaseNear = fog.near;
@@ -961,11 +1050,8 @@ export class DayNight implements GameSystem {
   private followPlayer(playerPosition: Vector3): void {
     const sun = this.sunDirection;
     if (!this.shadowCacheOn) {
-      // Three's own pass redraws the map every frame: follow her continuously.
-      this.keyLight.target.position.copy(playerPosition);
-      this.keyLight.target.updateMatrixWorld();
-      this.keyLight.position.copy(playerPosition).addScaledVector(sun, 95);
-      this.keyLight.updateMatrixWorld();
+      // Three's own pass redraws the map every frame: {@link fitShadowsTo} places it for each draw.
+      this.shadowCentre.copy(playerPosition);
       return;
     }
     // Distance across the light's view, not along it: the frustum is 190 m
@@ -1069,7 +1155,8 @@ export class DayNight implements GameSystem {
     const { sun, cloud, mist } = this.weather;
     const soft = Math.min(1, cloud + mist);
     const shadow = this.keyLight.shadow;
-    shadow.radius = lerp(lerp(SHADOW_CLEAR.radius, SHADOW_SUNNY.radius, sun), SHADOW_SOFT.radius, soft);
+    this.shadowRadius = lerp(lerp(SHADOW_CLEAR.radius, SHADOW_SUNNY.radius, sun), SHADOW_SOFT.radius, soft);
+    shadow.radius = this.shadowRadius;
     shadow.intensity = lerp(lerp(SHADOW_CLEAR.strength, SHADOW_SUNNY.strength, sun), SHADOW_SOFT.strength, soft);
 
     // The shadow pass is the single most expensive thing this light does, and
@@ -1087,7 +1174,8 @@ export class DayNight implements GameSystem {
     this.moonDirection.copy(this.sunDirection).negate();
     this.moonLight.position.copy(this.moonDirection).multiplyScalar(120);
     this.moonLight.color.setHex(PALETTE.moon);
-    this.moonLight.intensity = moonStrength;
+    const dimmed = lerp(1, NIGHT_LIGHT, smoothstep(0, DARK_BELOW, this.sunDirection.y) * (1 - this.spaceFactorValue));
+    this.moonLight.intensity = moonStrength * dimmed;
 
     // The fill sits opposite whichever of the two is actually lighting the
     // park, but still above it: straight opposite would light the ground from
@@ -1099,11 +1187,11 @@ export class DayNight implements GameSystem {
       .multiplyScalar(60);
     this.fillLight.color.setHex(look.ambientSky);
     this.fillLight.intensity =
-      (sunStrength + moonStrength * MOON_FILL_BOOST) * FILL_LIGHT_RATIO;
+      (sunStrength + moonStrength * MOON_FILL_BOOST) * FILL_LIGHT_RATIO * dimmed;
 
     this.ambientLight.color.setHex(look.ambientSky);
     this.ambientLight.groundColor.setHex(look.ambientGround);
-    this.ambientLight.intensity = look.ambientIntensity;
+    this.ambientLight.intensity = look.ambientIntensity * dimmed;
 
     this.fogColour.setHex(look.fog);
     const fog = this.scene.fog;

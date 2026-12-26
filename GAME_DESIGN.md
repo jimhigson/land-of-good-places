@@ -74,6 +74,11 @@ Unless the grown-ups turn on **Mayhem mode**…
   the drawing, and the DOM half is one global rule at the top of
   `src/style.css`. The activation flash reuses the hop ring's own pool
   (`art/effects/rainbowRing.ts`) rather than a second rainbow.
+  **Since 26 December 2026** it is drawn as the ink lines are
+  (`src/core/rainbowBand.ts`), Jim: *"it should also benefit, but only be around
+  the item's silhouette"*. One even band round the outside of the whole thing:
+  none on its inner edges, between its parts or round a gap closed all round.
+  What stands in front of the thing hides the band too.
 - **SELECTION RULE — absolute, applies everywhere (28 July 2026):** actions
   happen in two steps so nothing happens by mistake.
   1. **Tapping a world item — or standing close to it — SELECTS it**, shown
