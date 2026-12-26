@@ -66,6 +66,10 @@ const LAZY_MODULES = [
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/pagePictures.ts',
   'src/world/library/reader/storyProps.ts',
+  // The dragon's long book: its words, its drawings and its pages, on opening it (`longBookFiles.ts`).
+  'src/world/library/reader/longBookFiles.ts',
+  'src/world/library/longBooks/doNotFeedTheTroll/story.txt?raw',
+  'src/world/library/longBooks/doNotFeedTheTroll/drawings/cover.webp?inline',
   // The Reptile House's hall floor and the kits it alone is drawn from (`world/interiors.ts`).
   'src/world/reptileHouse/hall.ts',
   'src/world/reptileHouse/exhibits.ts',
@@ -88,6 +92,8 @@ const LAZY_MODULES = [
   'src/art/models/libraryFaces.ts',
   'src/art/models/libraryDenAssets.ts',
   'src/art/models/libraryDenKit.ts',
+  'src/world/library/DragonsBook.ts',
+  'src/art/models/dragonsBook.ts',
   // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
   // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
   'src/minigames/keebKerb/KeebKerb.ts',
@@ -154,6 +160,11 @@ const LAZY_MODULES = [
   'src/world/arcade/clawPrize.ts',
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
+  // The planetarium's room, its show, and the stars themselves.
+  'src/world/planetarium/room.ts',
+  'src/world/planetarium/show.ts',
+  'src/world/planetarium/figures.ts',
+  'src/world/stars/starData.ts',
   // The Sky Cruiser's car model: fetched with the game, not in the boot set
   // (`world/coaster/cruiserCarModel.ts`).
   'src/art/models/cruiserCar.ts',
@@ -204,6 +215,7 @@ const LAZY_MODELS = [
   'libraryRoom.glb',
   'parachutePack.glb',
   'petClothes.glb',
+  'planetarium.glb',
   'reptileCases.glb',
   'reptileHouse.glb',
   'reptileNoodle.glb',
@@ -222,7 +234,7 @@ const LAZY_MODELS = [
  * code and models counted in the boot set. Not in its budget, and printed with
  * it on every run, so nobody takes the one figure for the whole download.
  */
-const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'reptileHouse.glb', 'slideSteps.glb', 'wheelchair.glb'];
+const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'wheelchair.glb'];
 
 const MiB = 1024 * 1024;
 /** No single boot chunk above this: three-fifths of the precache limit. */

@@ -15,7 +15,7 @@
  * own schedule, for everything at once.
  */
 
-import type { SavedFlags } from './save';
+import type { SavedFlags, SavedLongBook } from './save';
 
 class SaveFlags {
   private createdCharacterFlag = false;
@@ -26,6 +26,7 @@ class SaveFlags {
   private bookPrizeSeenFlag = false;
   private keebKerbReachedValue = 0;
   private readonly reptileBabiesFoundValue = new Set<number>();
+  private longBookValue: SavedLongBook = { v: 1, done: [] };
   private changes = 0;
 
   /**
@@ -48,6 +49,7 @@ class SaveFlags {
     if (flags.keebKerbReached !== undefined) this.keebKerbReachedValue = Math.max(0, Math.floor(flags.keebKerbReached));
     this.reptileBabiesFoundValue.clear();
     for (const index of flags.reptileBabiesFound ?? []) this.reptileBabiesFoundValue.add(index);
+    this.longBookValue = flags.longBook ?? { v: 1, done: [] };
     this.changes += 1;
   }
 
@@ -68,6 +70,7 @@ class SaveFlags {
       whatsNewSeenId?: number;
       keebKerbReached?: number;
       reptileBabiesFound?: number[];
+      longBook?: SavedLongBook;
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -83,6 +86,7 @@ class SaveFlags {
     if (this.keebKerbReachedValue > 0) flags.keebKerbReached = this.keebKerbReachedValue;
     // Omitted when none are found, for the same reason.
     if (this.reptileBabiesFoundValue.size > 0) flags.reptileBabiesFound = [...this.reptileBabiesFoundValue].sort((a, b) => a - b);
+    if (this.longBookValue.at || this.longBookValue.done.length > 0) flags.longBook = this.longBookValue;
     return flags;
   }
 
@@ -100,6 +104,16 @@ class SaveFlags {
   markReptileBabyFound(index: number): void {
     if (this.reptileBabiesFoundValue.has(index)) return;
     this.reptileBabiesFoundValue.add(index);
+    this.changes += 1;
+  }
+
+  /** Her ribbon in the dragon's long book, and the chapters she has read. Replaced whole, never changed in place. */
+  get longBook(): SavedLongBook {
+    return this.longBookValue;
+  }
+
+  setLongBook(book: SavedLongBook): void {
+    this.longBookValue = book;
     this.changes += 1;
   }
 

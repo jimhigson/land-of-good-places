@@ -1,3 +1,4 @@
+import { PLANETARIUM_BASE_RADIUS, PLANETARIUM_DRUM_Z, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X } from './planetarium/dimensions';
 import { BUILDING_CENTRE_NUDGE, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
 import { TOWER_JAMB_HALF_THICKNESS, TOWER_JAMB_REACH } from './hotel/towerDimensions';
 import {
@@ -906,6 +907,20 @@ export function distanceToBuiltSolids(x: number, z: number): number {
     const midZ = (box.minZ + box.maxZ) / 2;
     const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw) - midZ) - (box.maxZ - box.minZ) / 2;
     const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - box.maxX;
+    const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
+    best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
+  }
+  // The planetarium: its round part, and the porch in front of it.
+  const planetarium = PARK_LAYOUT.entries.get('planetarium');
+  if (planetarium) {
+    const yaw = Math.atan2(planetarium.entranceX - planetarium.x, planetarium.entranceZ - planetarium.z);
+    const dx = x - planetarium.x;
+    const dz = z - planetarium.z;
+    const out = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+    const side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
+    best = Math.min(best, Math.hypot(side, out - PLANETARIUM_DRUM_Z) - PLANETARIUM_BASE_RADIUS);
+    const along = Math.abs(out - PLANETARIUM_PORCH_FRONT_Z / 2) - PLANETARIUM_PORCH_FRONT_Z / 2;
+    const across = side - PLANETARIUM_PORCH_HALF_X;
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }

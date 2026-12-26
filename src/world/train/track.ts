@@ -57,12 +57,10 @@ import { laidOnGround } from '../../core/inkLook';
  * - **the stones** — one shape, turned, squashed and tinted, scattered over
  *   the bed as an `InstancedMesh`.
  *
- * **One of each per section of track** ({@link SECTION_LENGTH}), never a mesh
- * per stone: four draw calls a section. One of each for the whole loop had a
- * bound the size of the park, so the whole loop was drawn whenever she could
- * see any of it — 191,130 triangles a frame off the screen from the Rail Race
- * (`check:cull-audit`). Cut into sections, the camera skips the ones it cannot
- * see.
+ * The bed and the rails are built a section at a time ({@link SECTION_LENGTH}),
+ * a section's bed being its solid, and merged into one draw each by
+ * `world/parkStatics.ts`; the sleepers and the stones are one mesh each round
+ * the whole loop. `world/itemCull.ts` draws only the stretch in view of all four.
  *
  * **Everything is laid in the frame a carriage rides in** — the ground on the
  * centre line, the planet's up there, and the heading (`rideFrame`, exactly as
@@ -400,44 +398,44 @@ export function buildTrack(route: TrainRoute): Track {
     rails.receiveShadow = true;
     section.add(rails);
     disposables.push(railGeometry);
-
-    // --- the sleepers --------------------------------------------------------
-    const sleepers = new InstancedMesh(sleeperWithGrain(), sleeperMaterial, to - from);
-    sleepers.name = 'track-sleepers';
-    // Hundreds of sleepers casting shadows would make the cheapest thing on the
-    // track the most expensive. The rails cast; these receive.
-    sleepers.castShadow = false;
-    sleepers.receiveShadow = true;
-    sleepers.userData[NOT_IN_SHADOW_MAP] = true;
-    for (let i = from; i < to; i += 1) {
-      const frame = frames.at(i, 0.5);
-      inFrame(frame, 0, SLEEPER_TOP, position);
-      sleepers.setMatrixAt(i - from, matrix.compose(position, frame.turn, one));
-      // Creosote never weathers evenly.
-      const shade = 0.82 + sleeperRng.unit() * 0.3;
-      sleepers.setColorAt(i - from, colour.setRGB(shade, shade * 0.96, shade * 0.92));
-    }
-    sleepers.instanceMatrix.needsUpdate = true;
-    if (sleepers.instanceColor) sleepers.instanceColor.needsUpdate = true;
-    sleepers.computeBoundingSphere();
-    section.add(sleepers);
-
-    // --- the stones ----------------------------------------------------------
-    const placed = stones.filter((stone) => stone.bay >= from && stone.bay < to);
-    const stoneMesh = new InstancedMesh(stoneShape(), stoneMaterial, placed.length);
-    stoneMesh.name = 'track-stones';
-    stoneMesh.castShadow = false;
-    stoneMesh.receiveShadow = true;
-    stoneMesh.userData[NOT_IN_SHADOW_MAP] = true;
-    placed.forEach((stone, k) => {
-      stoneMesh.setMatrixAt(k, stone.matrix);
-      stoneMesh.setColorAt(k, stone.colour);
-    });
-    stoneMesh.instanceMatrix.needsUpdate = true;
-    if (stoneMesh.instanceColor) stoneMesh.instanceColor.needsUpdate = true;
-    stoneMesh.computeBoundingSphere();
-    section.add(stoneMesh);
   }
+
+  // One instanced mesh of each round the whole track: laid in order along it,
+  // so `world/itemCull.ts` draws only the stretch in view. (The beds and the
+  // rails are merged across the sections by `world/parkStatics.ts`; a section
+  // keeps its own bed because that is what its collider is made from.)
+
+  // --- the sleepers ----------------------------------------------------------
+  const sleepers = new InstancedMesh(sleeperWithGrain(), sleeperMaterial, bays);
+  sleepers.name = 'track-sleepers';
+  // Hundreds of sleepers casting shadows would make the cheapest thing on the
+  // track the most expensive. The rails cast; these receive.
+  sleepers.castShadow = false;
+  sleepers.receiveShadow = true;
+  sleepers.userData[NOT_IN_SHADOW_MAP] = true;
+  for (let i = 0; i < bays; i += 1) {
+    const frame = frames.at(i, 0.5);
+    inFrame(frame, 0, SLEEPER_TOP, position);
+    sleepers.setMatrixAt(i, matrix.compose(position, frame.turn, one));
+    // Creosote never weathers evenly.
+    const shade = 0.82 + sleeperRng.unit() * 0.3;
+    sleepers.setColorAt(i, colour.setRGB(shade, shade * 0.96, shade * 0.92));
+  }
+  sleepers.computeBoundingSphere();
+  group.add(sleepers);
+
+  // --- the stones ------------------------------------------------------------
+  const stoneMesh = new InstancedMesh(stoneShape(), stoneMaterial, stones.length);
+  stoneMesh.name = 'track-stones';
+  stoneMesh.castShadow = false;
+  stoneMesh.receiveShadow = true;
+  stoneMesh.userData[NOT_IN_SHADOW_MAP] = true;
+  stones.forEach((stone, k) => {
+    stoneMesh.setMatrixAt(k, stone.matrix);
+    stoneMesh.setColorAt(k, stone.colour);
+  });
+  stoneMesh.computeBoundingSphere();
+  group.add(stoneMesh);
 
   return {
     group,

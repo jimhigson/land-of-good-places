@@ -7,6 +7,7 @@ import { FAST_BOUNDING_RADIUS } from './fastCoaster/plot';
 import { FLUME_BOUNDING_RADIUS } from './flume/plot';
 import { KEEB_HOUSE_BOUNDING_RADIUS } from './keebHouse/dimensions';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
+import { PLANETARIUM_BOUNDING_RADIUS } from './planetarium/dimensions';
 import { REPTILE_BOUNDING_RADIUS } from './reptileHouse/layout';
 import { SPOOKY_HOUSE_BOUNDING_RADIUS } from './spookyHouse/layout';
 
@@ -33,6 +34,7 @@ export const PLOT_RADII = {
   reptileHouse: REPTILE_BOUNDING_RADIUS,
   library: LIBRARY_BOUNDING_RADIUS,
   arcade: ARCADE_BOUNDING_RADIUS,
+  planetarium: PLANETARIUM_BOUNDING_RADIUS,
   railRaceStation: RAIL_RACE_STATION_TOWER_REACH + 1,
   'stall.spookyHouse': SPOOKY_HOUSE_BOUNDING_RADIUS,
   'stall.waterFight': 3.4,
@@ -49,11 +51,12 @@ export const PLOT_RADII = {
 export type PlotId = keyof typeof PLOT_RADII;
 
 /**
- * Plots put into the park already solved (`scripts/add-keeb-house.mts`).
+ * Plots put into the park already solved (`scripts/add-planetarium.mts`,
+ * `scripts/add-keeb-house.mts`).
  * Counting their ground would make the park and the planet bigger, and nothing
  * in that park would stand where it was put.
  */
-const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['stall.keebHouse']);
+const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse']);
 
 /** All the ground the attractions claim, m², but for {@link ADDED_LATER}'s. */
 export const CLAIMED_GROUND = Object.entries(PLOT_RADII)

@@ -1,4 +1,5 @@
 import { Matrix4, type Object3D } from 'three';
+import { NOT_IN_SHADOW_MAP } from '../core/detail';
 
 /**
  * **Props that are placed once stop being re-derived every frame** (120 fps
@@ -50,12 +51,12 @@ type Marked = Object3D & { [FROZEN]?: FrozenLevel };
  *
  * - **anything carrying `userData`** — a tag is somebody's handle on the node
  *   (a flag's flutter phase, an anchor record), and a handle means it may be
- *   driven later;
+ *   driven later ({@link NOT_IN_SHADOW_MAP} is not one: it says how to draw);
  * - **instanced and skinned meshes, LODs, lights, cameras, bones** — each has
  *   an owner that manages it (culling, a rig, the shadow pass).
  */
 export function isLeftLive(node: Object3D): boolean {
-  for (const _key in node.userData) return true;
+  for (const key in node.userData) if (key !== NOT_IN_SHADOW_MAP) return true;
   const kind = node as Object3D & {
     isInstancedMesh?: boolean;
     isSkinnedMesh?: boolean;

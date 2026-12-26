@@ -46,6 +46,7 @@ import { bandCrossed, type PortalBand } from '../../src/world/tapSpacing.ts';
 import type { InteractZone } from '../../src/world/interact.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../../src/world/reptileHouse/layout.ts';
 import { LIBRARY_ARRIVAL } from '../../src/world/library/layout.ts';
+import { PLANETARIUM_ARRIVAL, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z } from '../../src/world/planetarium/layout.ts';
 import { ARCADE_ARRIVAL, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../../src/world/arcade/layout.ts';
 
 const CONTROL = process.argv.includes('--control');
@@ -134,6 +135,13 @@ const buildings: Building[] = [
     bands: w.arcade.doorBands(),
     arrival: { x: ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, y: ARCADE_FLOOR_Y, z: ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z },
     zones: zonesInside(w.arcade, arcadeRoom ? [arcadeRoom.keebZone] : []),
+  },
+  {
+    name: 'planetarium',
+    doormat: w.planetarium.doormat,
+    bands: w.planetarium.doorBands(),
+    arrival: { x: PLANETARIUM_ORIGIN_X + PLANETARIUM_ARRIVAL.x, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + PLANETARIUM_ARRIVAL.z },
+    zones: zonesInside(w.planetarium, []),
   },
 ].filter((b) => !ONLY || b.name.startsWith(ONLY));
 

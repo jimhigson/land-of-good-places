@@ -26,6 +26,7 @@ import {
   LARGE_STEM_SCALE,
   TALLEST_FLOWER,
   WIDEST_FLOWER,
+  flowerReach,
 } from './flowerDimensions';
 import { ANCHORS } from './anchors';
 import { pressZone, type InteractZone } from './interact';
@@ -550,7 +551,7 @@ export class Flowers implements GameSystem {
    * make a returning player's park quietly different from the one she left.
    */
   private spawnAt(index: number, initial: boolean): void {
-    const point = this.pickSpawnPoint();
+    const point = this.pickSpawnPoint(index);
     this.posX[index] = point.x;
     this.posZ[index] = point.z;
     this.groundY[index] = terrainHeight(point.x, point.z);
@@ -601,7 +602,7 @@ export class Flowers implements GameSystem {
    * when it was sown found a kerb built under it. Nothing was standing off
    * anything; the acceptance test simply had two definitions.
    */
-  private acceptableSpot(x: number, z: number): boolean {
+  private acceptableSpot(index: number, x: number, z: number): boolean {
     // **The flower's own reach plus the kerb's**, not a hand-typed 0.5.
     // `distanceToPath` measures from the paved *surface*, whose half-width is
     // what `recordSamples` records — and `buildPaths` draws the kerb a further
@@ -633,10 +634,26 @@ export class Flowers implements GameSystem {
     // a flower is decoration and has no claim on ground something solid
     // already holds (#502's words, for the bushes this follows).
     if (!this.physics.groundClear(x, z, WIDEST_FLOWER, TALLEST_FLOWER)) return false;
+    return this.clearOfOtherFlowers(index, x, z);
+  }
+
+  /**
+   * Whether slot `index` could stand here at full size without its bloom
+   * growing into another flower's. Nothing asked this, so two flowers could
+   * share a petal's plane, and any change to the ground moved which two.
+   */
+  private clearOfOtherFlowers(index: number, x: number, z: number): boolean {
+    const reach = flowerReach(this.large[index] === 1);
+    for (let other = 0; other < this.count; other += 1) {
+      // A slot not sown yet has no height target, and stands nowhere.
+      if (other === index || this.stemHeightTarget[other] === 0) continue;
+      const apart = Math.hypot(x - (this.posX[other] ?? 0), z - (this.posZ[other] ?? 0));
+      if (apart < reach + flowerReach(this.large[other] === 1)) return false;
+    }
     return true;
   }
 
-  private pickSpawnPoint(): { x: number; z: number } {
+  private pickSpawnPoint(index: number): { x: number; z: number } {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const angle = this.rng.range(0, TAU);
       // Scaled to the park's reach on this bearing rather than a fixed radius,
@@ -645,7 +662,7 @@ export class Flowers implements GameSystem {
         Math.sqrt(this.rng.unit()) * (edgeRadiusAt(PARK_BOUNDARY, angle) - FLOWER_MARGIN);
       const x = Math.cos(angle) * distance;
       const z = Math.sin(angle) * distance;
-      if (!this.acceptableSpot(x, z)) continue;
+      if (!this.acceptableSpot(index, x, z)) continue;
       return { x, z };
     }
     // Fell through every attempt (shouldn't happen with this much open lawn) —
@@ -724,7 +741,7 @@ export class Flowers implements GameSystem {
       // {@link acceptableSpot}. Paving in particular is laid after the meadow,
       // and the ground alone (paving is not solid, a child walks on it) could
       // never see a kerb built under a flower.
-      if (this.acceptableSpot(x, z)) continue;
+      if (this.acceptableSpot(i, x, z)) continue;
       this.spawnAt(i, true);
       this.writeMatrix(i);
     }
@@ -887,6 +904,9 @@ export class Flowers implements GameSystem {
 /** Growth fraction at which a large flower's petals start to unfold. */
 const PETAL_OPEN_START = 0.72;
 
+/** How far the petal ring is turned from the bud's own facets: a quarter of the gap between petals. */
+const PETAL_TURN = TAU / 20;
+
 /**
  * The large flower's bloom: five plump petals in a ring, merged into one
  * geometry so the whole thing is a single instance.
@@ -925,6 +945,9 @@ function petalRingGeometry(): BufferGeometry {
   const geometry = merged ?? sphere(1, LUMP);
   const normalise = 1 / (REACH + PETAL_LENGTH);
   geometry.scale(normalise, normalise, normalise);
+  // Turned against the bud, which is the same faceted ball: in line with it, a
+  // petal lay flush along the bud's own faces at 87% grown (`check:coplanar`).
+  geometry.rotateY(PETAL_TURN);
   geometry.computeVertexNormals();
   return geometry;
 }

@@ -31,8 +31,20 @@ drawn; tubes 10 to 16 sides where they should look round.
 - The pets missing in the morning (check:exits): main's bug in `Parade.ts`, fixed here (`lineOutAheadOf`).
 - The big slide throws her out of its last bend on main too: #1142, not this branch's.
 
-## Left (second PR)
-Rail Race is at 45% of the old count, not 25%. What is left in it, triangles a
-frame: crowd up to 91k at its peak, pit balls 47k (1,100 at the ruled least of
-80), bushes 36k, entrance 26k, dodgems 22k, treeline 18k, far road 8k.
-Not measured: memory, any real phone.
+## Second branch (feat/fewer-triangles-2, on top of #1123)
+- From the Rail Race a metre is about 4 pixels, so a child is 5 pixels tall.
+  Children have a third level (`LOD_FAR`), sleepers are a top alone, bushes and
+  modelled things go coarser sooner.
+- **The last code commit is Jim's call**: pit balls under 80 triangles and bulbs
+  under 20 once they are specks. Leave it out by reverting that one commit.
+  With the drawn lines, Rail Race is 652,264 a frame without it and 613,533 with it
+  (#1123 alone 752,279; before all this 1,709,569).
+- On the Rail Race the pit was wholly hidden in 86 of 108 sampled frames that
+  drew it.
+
+## Left
+The merged props (`staticBatch.ts`) are about 75k a frame there and have no
+cheaper drawing. The crowd's dark outline shells are about half of a far child
+and go with the outlines branch. Not measured: memory, any real phone.
+
+26 Dec, evening: #1123 is on main (b985f2502). This branch (#1143) has main merged in and goes to main by itself. What comes next, fewer draws, is on branches of its own from main, starting with `feat/skip-specks`.
