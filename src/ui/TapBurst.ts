@@ -30,8 +30,8 @@
 /** What counts as pressable. Kept in step with the selector list in `style.css`. */
 const CLICKABLE = 'button, summary, a[href], [role="button"]';
 
-/** Never burst on something the child cannot actually use. */
-const INERT = ':disabled, [aria-disabled="true"]';
+/** Never burst on something the child cannot actually use, or that shows its press in the 3D scene (`data-no-ring`). */
+const INERT = ':disabled, [aria-disabled="true"], [data-no-ring]';
 
 /**
  * Bursts alive at once. Four covers a child drumming on the shop list; past
