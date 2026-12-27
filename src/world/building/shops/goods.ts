@@ -147,7 +147,7 @@ let tick: BufferGeometry | null = null;
 export function ownedTick(): Mesh {
   if (!tick) {
     const disc = new CylinderGeometry(0.062, 0.062, 0.02, 16).toNonIndexed();
-    disc.rotateX(Math.PI / 2);
+    disc.rotateX(Math.PI / 2); // flat-ok: stood on its edge, in the stall's own frame
     const stroke = (length: number, turn: number, x: number, y: number): BufferGeometry => {
       const box = new BoxGeometry(length, 0.018, 0.012).toNonIndexed();
       box.rotateZ(turn);

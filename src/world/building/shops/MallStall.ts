@@ -224,10 +224,10 @@ export class MallStall {
         const won = prize();
         const model = joinedGood(won.model().root);
         const box = boxOf(model);
-        const scale = 0.42 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x);
+        const scale = 0.42 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x); // flat-ok: the model's own frame
         model.scale.setScalar(scale);
         // Its middle where the egg's was, whatever its own origin.
-        model.position.y = -((box.max.y + box.min.y) / 2) * scale;
+        model.position.y = -((box.max.y + box.min.y) / 2) * scale; // flat-ok: the model's own frame
         cracked();
         this.view.say(won.displayName);
         this.view.sparkle(good.root.position);
@@ -414,7 +414,7 @@ export class MallStall {
     ownBox.min.multiplyScalar(scale).sub(middle);
     ownBox.max.multiplyScalar(scale).sub(middle);
     // What hangs down behind the counter is not in the picture.
-    ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y);
+    ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y); // flat-ok: the stall's own frame
     ownBox.min.x -= PAST_THE_ENDS;
     ownBox.max.x += PAST_THE_ENDS;
     // The world parts are filled in by `compose`: the castle's floors are not
