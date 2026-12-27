@@ -27,6 +27,7 @@ import {
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
+import { snowSettlesOn } from './lyingSnow';
 import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
 import { placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
@@ -210,6 +211,8 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   }
 
   const material = withoutInk(groundMaterial(0xffffff, { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1), vertexColors: true }), 'ground');
+  // At Christmas it is snow from the start, painted so.
+  if (!isChristmas()) snowSettlesOn(material, GRASS_TILE_METRES);
 
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
