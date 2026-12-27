@@ -54,6 +54,10 @@ const REACH = 3.1;
 const TURN_RATE = Math.PI / 0.85;
 /** How long she stays turned before looking back at the stall. */
 const SHOW_SECONDS = 1.6;
+/** …and never less than this once the camera has got to her. */
+const SEEN_SECONDS = 1.1;
+/** Half across her, hat and hands, metres. */
+const HER_REACH = 0.75;
 
 /**
  * How much more than a bare fingertip the view leaves between two things.
@@ -148,6 +152,10 @@ export class StallView<Thing extends StallThing = StallThing> {
   private content: ContentFrame;
   private requiredContent: ContentFrame;
   private readonly thingsFocus = new Vector3();
+  /** Her alone, for a view at the park's own angle: {@link viewZoom}. */
+  private herContent: ContentFrame;
+  private readonly herFocus = new Vector3();
+  private onHer = false;
   private readonly stand = new Vector3();
 
   private player: Player | null = null;
@@ -173,6 +181,8 @@ export class StallView<Thing extends StallThing = StallThing> {
   private hurriedAt = -Infinity;
   private onHerBack = false;
   private showFor = SHOW_SECONDS;
+  /** `elapsed` when the camera got to what she shows. */
+  private seenAt: number | null = null;
   private wordsUp = false;
   private stopListening: (() => void) | null = null;
   private cornerAt = -1;
@@ -188,7 +198,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   constructor(spec: StallViewSpec<Thing>) {
     this.spec = spec;
-    this.content = this.requiredContent = contentFrame(spec.basis, []);
+    this.content = this.requiredContent = this.herContent = contentFrame(spec.basis, []);
     // A look at a stall, not a ride: her line stays at her heels.
     this.holder = { holding: spec.holding, letGo: () => this.close(), companion: 'not a ride' };
     this.eye = spec.looks ? new StallCamera(spec.looks) : null;
@@ -223,6 +233,11 @@ export class StallView<Thing extends StallThing = StallThing> {
     });
     this.requiredContent = contentFrame(basis, this.requiredSubjects);
     this.content = contentFrame(basis, this.subjects);
+
+    this.herContent = contentFrame(basis, [
+      { what: 'her', points: boxCorners({ x: stand.x - HER_REACH, y: stand.y, z: stand.z - HER_REACH }, { x: stand.x + HER_REACH, y: stand.y + height, z: stand.z + HER_REACH }) },
+    ]);
+    focusForFrame(basis, this.herContent, { x: stand.x, y: stand.y + height / 2, z: stand.z }, this.herFocus);
 
     let x = 0;
     let y = 0;
@@ -295,7 +310,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   /** What the camera looks at. */
   get viewFocus(): Readonly<Vector3> {
-    return this.thingsFocus;
+    return this.onHer ? this.herFocus : this.thingsFocus;
   }
 
   /** Everything the shot would like, as a box on the screen. */
@@ -343,6 +358,9 @@ export class StallView<Thing extends StallThing = StallThing> {
    * 2. no two are within a finger of each other, so it is never drawn back past
    *    where the stall can be tapped;
    * 3. she is in the shot too: wanted, and the first to give.
+   *
+   * And while she shows what she has been given, all of her: where she is not
+   * in that picture, the picture goes to her.
    */
   viewZoom(camera: ViewCamera): number {
     const { margin } = this.spec;
@@ -352,7 +370,9 @@ export class StallView<Thing extends StallThing = StallThing> {
     // About the same focus, so her being off to one side costs what it costs.
     const withHer = halfExtentsAbout(this.content, required.centreRight, required.centreUp);
     const wanted = camera.zoomToFit(withHer.halfWidth, withHer.halfHeight, margin);
-    return Math.min(Math.max(wanted, floor), ceiling);
+    const zoom = Math.min(Math.max(wanted, floor), ceiling);
+    this.onHer = this.turnedAt !== null && wanted < zoom;
+    return this.onHer ? camera.zoomToFit(this.herContent.halfWidth, this.herContent.halfHeight, margin) : zoom;
   }
 
   /** The things' zones while it is open: none while it is not, nor while the picture is of the shopkeeper or of her. */
@@ -388,7 +408,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   close(): void {
     if (!this.opened) return;
-    this.opened = false;
+    this.opened = this.onHer = false;
     this.spec.backdrop?.removeFromParent();
     const player = this.player;
     if (player && player.rideHolder === this.holder) {
@@ -413,6 +433,7 @@ export class StallView<Thing extends StallThing = StallThing> {
   show(onHerBack = false, seconds = SHOW_SECONDS): void {
     this.onHerBack = onHerBack;
     this.showFor = seconds;
+    this.seenAt = null;
     this.turnedAt = this.elapsed;
     this.give();
   }
@@ -448,7 +469,8 @@ export class StallView<Thing extends StallThing = StallThing> {
       // To the camera, wherever that has gone to stand.
       const to = this.eye?.shot ? this.eye.shot.yawDegrees * DEG : this.spec.showFacing;
       this.facingTarget = to + (this.onHerBack ? Math.PI : 0);
-      if (context.elapsed - this.turnedAt > this.showFor) {
+      if (!this.eye || this.eye.arrived) this.seenAt ??= context.elapsed;
+      if (context.elapsed - this.turnedAt > this.showFor && this.seenAt !== null && context.elapsed - this.seenAt > SEEN_SECONDS) {
         this.turnBack();
         this.eye?.show('choose');
       }
