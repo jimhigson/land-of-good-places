@@ -476,9 +476,10 @@ export function bakedGlowMaterial(colour: number, intensity: number): Material {
   return paint(intensity >= 0.9 ? { colour, glow: true } : { colour, lift: intensity });
 }
 
-/** A bookcase baked with the lamps along its top, and the parts it is solid as: the case, and each lamp. */
+/** A bookcase baked with the lamp along its top, and the two parts it is solid as: the case, a box, and the lamp ({@link SHELF_LAMP_SOLID}). */
 export interface BakedBookcase extends BakedModel {
-  readonly parts: readonly BufferGeometry[];
+  readonly caseSolid: BufferGeometry;
+  readonly lampSolid: BufferGeometry;
 }
 
 /** Every bookcase kind, baked once: with its lamp, in the same draw. */
@@ -489,11 +490,11 @@ export function libraryBookcaseBaked(kind: BookcaseKind): BakedBookcase {
     const bare = bakeModel(buildBookcase(kind));
     const { height, depth } = libraryBookcaseSize(kind);
     // One to a case: over the books' front, or along the middle of a stack, for both its faces.
-    const parts = [bare.body, shelfLampGeometry().clone().translate(0, height, kind === 'stack' ? -SHELF_LAMP_OUT : depth / 2)];
-    const body = mergeGeometries(parts);
+    const lampSolid = shelfLampGeometry().clone().translate(0, height, kind === 'stack' ? -SHELF_LAMP_OUT : depth / 2);
+    const body = mergeGeometries([bare.body, lampSolid]);
     if (!body) throw new Error(`libraryRoomAssets: the ${kind} case would not merge with its lamps`);
     body.computeBoundingSphere();
-    baked = { ...bare, body, parts };
+    baked = { ...bare, body, caseSolid: bare.body, lampSolid };
     bakedCases.set(kind, baked);
   }
   return baked;
