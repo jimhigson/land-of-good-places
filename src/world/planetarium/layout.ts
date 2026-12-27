@@ -44,27 +44,35 @@ const RINGS: readonly { readonly radius: number; readonly turns: readonly number
   { radius: 4.2, turns: [-20, 0, 20] },
   { radius: 6.75, turns: [-25, -12.5, 0, 12.5, 25] },
 ];
+/** The two inner rows, facing the door, whose middle chair is left out for a wheelchair; the ones beside it stand a little further off. */
+const SPACE_QUARTERS: readonly number[] = [135, 225];
+const BESIDE_A_SPACE = 23;
 
+/** A place in the rows to watch from: a chair, or a clear space for a wheelchair. */
 export interface PlanetariumSeat {
   readonly id: string;
+  readonly kind: 'chair' | 'space';
   /** Its middle, room-local. */
   readonly x: number;
   readonly z: number;
-  /** Which way whoever sits in it faces: the projector. Radians, `Player.facing`'s. */
+  /** Which way whoever is in it faces: the projector. Radians, `Player.facing`'s. */
   readonly yaw: number;
-  /** Where she stands to sit down in it. */
+  /** Where she goes to take it, and is again afterwards: in front of a chair, or the space itself. */
   readonly standX: number;
   readonly standZ: number;
 }
 
-export const PLANETARIUM_SEATS: readonly PlanetariumSeat[] = RINGS.flatMap(({ radius, turns }, ring) =>
+const PLACES: readonly PlanetariumSeat[] = RINGS.flatMap(({ radius, turns }, ring) =>
   [45, 135, 225, 315].flatMap((quarter) =>
     turns.map((turn, i): PlanetariumSeat => {
-      const at = ((quarter + turn) * Math.PI) / 180;
+      const spaced = ring === 0 && SPACE_QUARTERS.includes(quarter);
+      const kind = spaced && turn === 0 ? 'space' : 'chair';
+      const at = ((quarter + (spaced ? Math.sign(turn) * BESIDE_A_SPACE : turn)) * Math.PI) / 180;
       const out = { x: Math.sin(at), z: Math.cos(at) };
-      const stand = radius - SEAT_HALF_DEPTH - PLAYER_RADIUS - 0.05;
+      const stand = kind === 'space' ? radius : radius - SEAT_HALF_DEPTH - PLAYER_RADIUS - 0.05;
       return {
         id: `${ring + 1}-${quarter}-${i + 1}`,
+        kind,
         x: out.x * radius,
         z: out.z * radius,
         yaw: Math.atan2(-out.x, -out.z),
@@ -74,39 +82,55 @@ export const PLANETARIUM_SEATS: readonly PlanetariumSeat[] = RINGS.flatMap(({ ra
     }),
   ),
 );
+export const PLANETARIUM_SEATS = PLACES.filter(({ kind }) => kind === 'chair');
+/** Two spaces in the inner row for whoever uses a wheelchair, in line with the chairs. */
+export const PLANETARIUM_SPACES = PLACES.filter(({ kind }) => kind === 'space');
 
 /** Just outside the door: where a child on her way out is gone, and one coming in starts from. */
 export const PLANETARIUM_LOBBY = { x: 0, z: PLANETARIUM_ROOM_RADIUS + 1.2 } as const;
 
-/** Who has a seat already (`Audience.ts`): a child who stays, one who comes and goes, or a pet beside its child. */
+/** Who has a place already (`Audience.ts`): a child who stays (in a space, in her wheelchair), one who comes and goes, or a pet beside its child. */
 export type SeatTaker = 'child' | 'comer' | 'pet';
 
 /**
- * The seats that are taken when she comes in, as places in
- * {@link PLANETARIUM_SEATS}: 19 of the 32. The free ones are mostly those
+ * The places that are taken when she comes in: 18 of the 30 chairs, and one of
+ * the two spaces, so the other is always free for her. The free ones are mostly those
  * nearest the door, on both sides of it and in both rings.
  */
-export const PLANETARIUM_TAKEN: readonly { readonly seat: number; readonly by: SeatTaker }[] = (
+export const PLANETARIUM_TAKEN: readonly { readonly seat: PlanetariumSeat; readonly by: SeatTaker }[] = (
   [
     // The inner ring, a quarter at a time: the first is on the right of the door, the last on its left.
-    [2, 'child'],
-    [3, 'child'], [4, 'child'],
-    [6, 'child'], [7, 'pet'], [8, 'comer'],
-    [9, 'child'],
+    ['1-45-3', 'child'],
+    ['1-135-1', 'child'], ['1-135-2', 'child'],
+    ['1-225-1', 'child'], ['1-225-3', 'comer'],
+    ['1-315-1', 'child'], ['1-315-2', 'pet'],
     // The outer ring.
-    [15, 'child'], [16, 'pet'],
-    [17, 'child'], [18, 'child'], [20, 'comer'], [21, 'child'],
-    [22, 'child'], [23, 'child'], [24, 'pet'], [25, 'child'],
-    [27, 'comer'], [28, 'child'],
+    ['2-45-4', 'child'], ['2-45-5', 'pet'],
+    ['2-135-1', 'child'], ['2-135-2', 'child'], ['2-135-4', 'comer'], ['2-135-5', 'child'],
+    ['2-225-1', 'child'], ['2-225-2', 'child'], ['2-225-3', 'pet'], ['2-225-4', 'child'],
+    ['2-315-1', 'comer'], ['2-315-2', 'child'],
   ] as const
-).map(([seat, by]) => ({ seat, by }));
+).map(([id, by]) => {
+  const seat = PLACES.find((place) => place.id === id);
+  if (!seat) throw new Error(`planetarium: no place ${id}`);
+  return { seat, by };
+});
+
+const free = (places: readonly PlanetariumSeat[]): readonly PlanetariumSeat[] => places.filter((place) => !PLANETARIUM_TAKEN.some(({ seat }) => seat === place));
+const FREE = { chair: free(PLANETARIUM_SEATS), space: free(PLANETARIUM_SPACES) };
+
+/** The nearest place nobody has, of the kind she wants, to a point in the room. */
+export function freePlaceNear(kind: PlanetariumSeat['kind'], x: number, z: number, people: readonly { readonly x: number; readonly z: number }[] = []): PlanetariumSeat {
+  const clear = FREE[kind].filter((place) => people.every((one) => Math.hypot(one.x - place.standX, one.z - place.standZ) > 2.2 * PLAYER_RADIUS));
+  return (clear.length > 0 ? clear : FREE[kind]).reduce((best, place) => (Math.hypot(place.standX - x, place.standZ - z) < Math.hypot(best.standX - x, best.standZ - z) ? place : best));
+}
 
 /** Every spot she must be able to stand on in here: the put-down rule and the checks ask this. */
 export function planetariumStandSpots(): PlanetariumSpot[] {
   return [
     PLANETARIUM_ARRIVAL,
     { what: 'the doorway', x: 0, z: PLANETARIUM_ROOM_RADIUS - PLAYER_RADIUS, facing: 0 },
-    ...PLANETARIUM_SEATS.map((seat) => ({ what: `in front of seat ${seat.id}`, x: seat.standX, z: seat.standZ, facing: (seat.yaw * 180) / Math.PI })),
+    ...PLACES.map((seat) => ({ what: seat.kind === 'space' ? `space ${seat.id}` : `in front of seat ${seat.id}`, x: seat.standX, z: seat.standZ, facing: (seat.yaw * 180) / Math.PI })),
   ];
 }
 
