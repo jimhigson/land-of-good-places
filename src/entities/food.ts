@@ -36,6 +36,8 @@ export interface Food {
   readonly lift: number;
   /** Something is left that is not eaten: she puts it away. */
   readonly left: boolean;
+  /** Eaten by a whole hall at once, so drawn as one of many, hers too: one shader, made as she comes in. */
+  readonly ofMany?: boolean;
   /** A spoon: what it is once she has had what was in it. It fills again down in the bowl. */
   readonly emptied?: BufferGeometry;
 }

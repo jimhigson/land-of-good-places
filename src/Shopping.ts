@@ -236,11 +236,13 @@ export class Shopping implements GameSystem {
       if (bought.outcome === 'refused') return;
       if (bought.outcome === 'eaten') {
         this.player.eating.start(bought.id);
-      } else {
-        // On her head at once: she can see it, and it is what a hat is for.
-        if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
-        playPurchaseChime();
+        // Seen to the last bite.
+        stall.view.show(false, this.player.eating.seconds);
+        return;
       }
+      // On her head at once: she can see it, and it is what a hat is for.
+      if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
+      playPurchaseChime();
       stall.view.show(item.kind === 'jetpack');
     });
   }

@@ -242,7 +242,7 @@ provideFoods({
     let food = made.get(id);
     if (!food) {
       // What a shop sells is held at the size the shop hands it over.
-      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1) };
+      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1), ofMany: id.startsWith('feast.') };
       made.set(id, food);
     }
     return food;
