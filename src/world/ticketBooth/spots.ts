@@ -105,13 +105,16 @@ function* along(a: Point, b: Point): Generator<Point> {
 /** How much of its paving may lap the ride's edge, metres: the pale kerb. */
 const KERB = 0.15;
 
+/** From the middle of a walk to the booth: half its paving, pale kerb and all, so none of it runs in under the booth. */
+const PAVED_CLEAR = BOOTH_PATH_WIDTH / 2 + PATH_KERB_OVERHANG;
+
 /** Is a walk's paving beside the ride all the way, never over it, and clear of the booth itself? */
 function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Point[]): boolean {
   return route.every((p, i) => {
     const from = route[i - 1];
     if (from === undefined) return true;
     for (const q of along(from, p)) {
-      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q) < PLAYER_RADIUS + 0.1) return false;
+      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q) < PAVED_CLEAR) return false;
     }
     return true;
   });
