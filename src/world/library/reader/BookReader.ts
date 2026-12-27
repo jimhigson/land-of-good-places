@@ -26,25 +26,27 @@ import { gameStore, type GameState } from '../../../state';
 import { kidLookOf } from '../../../entities/kidLook';
 import { minTextPx, uiUnitPx } from '../../../core/uiScale';
 import { tapCandidate, tapDriftedTooFar, type TapCandidate } from '../../../core/input/tapGesture';
-import { disposeTree, isShared, markShared, toonMaterial } from '../../../art/style/materials';
+import { isShared, markShared, toonMaterial } from '../../../art/style/materials';
 import {
   createReaderCover,
-  READER_BLOCK_THICKNESS,
   READER_BOARD_OVERHANG,
   READER_PAGE_HEIGHT,
   READER_PAGE_WIDTH,
-  type ReaderCoverHandle,
 } from './readerAssets';
 import { bookById, type LibraryBook } from '../books';
-import { LIFT_SECONDS, liftCorner, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
-import { bookFaces, chapterBookFits, measureWords, PAGE_CANVAS_HEIGHT, PageArtist, type PageFace, type PaintedFace } from './pageFaces';
+import { BookBody, dipOf, WadEdge } from './bookBody';
+import { ContentsLines, type LineOnShow } from './contentsLines';
+import { paintCover, type PaintedCover } from './coverFaces';
+import { dipAt, LIFT_SECONDS, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
+import { Ribbon, RIBBON_ROOM } from './ribbon';
+import { bookFaces, chapterBookFits, measureWords, PAGE_CANVAS_HEIGHT, PageArtist, type ContentsMarks, type PageFace, type PaintedFace } from './pageFaces';
 import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
-import { READER_WORDS } from './readerWords';
-import type { LongBookVolume, LongPage, LongPlace } from './longBook';
+import { LONG_BOOK_CHIPS, READER_WORDS } from './readerWords';
+import type { ContentsRow, LongBookVolume, LongPage, LongPlace } from './longBook';
+import { COVER_DRAWING } from '../longBooks/trollLayout';
 import { LongBookDrawings, openLongBook } from './longBookFiles';
 import { LongBookmark } from './longBookmark';
-import { LongBookContents } from './LongBookContents';
-import { PAGE_CANVAS_WIDTH, PAGE_FRAME_INSET } from './pageGeometry';
+import { PAGE_CANVAS_WIDTH } from './pageGeometry';
 import { iconSvg } from '../../../core/icons';
 import { notToon } from '../../../art/style/notToon';
 
@@ -65,9 +67,19 @@ import { notToon } from '../../../art/style/notToon';
  * Cute-o-dex's `pausedByUs` rule), and `Game` hides the HUD's menu while it is
  * up, exactly as it does while a ride has her (`Hud.setMenuAvailable`). The
  * screen then belongs to the book: tap a page, swipe it, push a stick or a
- * d-pad, or press → / ← to turn it, and one big ✕ closes it. Escape closes it
+ * d-pad, or press → / ← to turn it, and one big ✕ leaves it. Escape leaves it
  * too — `Game.tick` routes it here the way it routes it to the Cute-o-dex, so
  * it never pauses the park underneath.
+ *
+ * ## From cover to cover
+ *
+ * Every book is shut when it comes up, its front cover showing, and the first
+ * press opens it: at its first pages, or where her ribbon is. Going on past the
+ * last page shuts it on its back cover, and going back past the first on its
+ * front. Leaving ({@link BookReader.leave}) lays the ribbon down the page she
+ * is on, shuts the book and then puts it away; a second press does it at once.
+ * The covers, the spine and the two stacks of paper that show how far she has
+ * got are `bookBody.ts`'s; the ribbon is `ribbon.ts`'s.
  *
  * ## Every way to turn a page, and only one road each
  *
@@ -142,22 +154,31 @@ import { notToon } from '../../../art/style/notToon';
  * Hundreds of pages ({@link LongBookVolume}), so only the few spreads round her
  * are hung as leaves: `faces` is a window on the book, moved along with her as
  * each turn settles ({@link hang}), and everything above works on it unchanged.
- * A ribbon lies on the page her bookmark is at, and a button opens its chapters.
+ * Its contents page is pressed line by line (`contentsLines.ts`), and going
+ * from it to a chapter turns every page between as one wad ({@link turnTo}).
  */
 
 /** Vertical field of view of the reader's camera, degrees. Long, so the pages are not distorted. */
 const READER_FOV = 28;
 /** How far the book leans back, radians — enough to read as lying open, not enough to foreshorten words. */
-const READER_TILT = 0.2;
+const READER_TILT = 0.25;
 /** The grid a leaf is drawn on: enough columns for a smooth curl, enough rows for the corner lift. */
 export const LEAF_GRID: LeafGrid = { columns: 28, rows: 10, width: READER_PAGE_WIDTH, height: READER_PAGE_HEIGHT };
-/** The height of one sheet of paper in a stack, metres. Only big enough to keep the stack in order. */
-const SHEET = 0.0016;
-/** One page and the board beyond its fore-edge — what a tall screen frames. */
-const PAGE_BOX_WIDTH = READER_PAGE_WIDTH + READER_BOARD_OVERHANG;
-/** The whole open book's width and height in book space (the cover boards, which stand proudest). */
-const BOOK_WIDTH = PAGE_BOX_WIDTH * 2;
+/** The open book's height in book space: its covers', which stand proudest. */
 const BOOK_HEIGHT = READER_PAGE_HEIGHT + READER_BOARD_OVERHANG * 2;
+/** How much of its cover shows beyond the page a tall screen frames. */
+const PAGE_BEYOND = 0.012;
+/** Seconds the book takes to open, and to shut. */
+const OPEN_SECONDS = 0.85;
+const SHUT_SECONDS = 0.42;
+/** How far a shut book is turned to show its spine, radians. */
+const SHUT_YAW = 0.2;
+/** How far a cover comes up, of the whole way, when keys or a controller are on it. */
+const AJAR = 0.05;
+/** Whatever is still moving when she leaves goes this many times faster. */
+const LEAVING_RATE = 3;
+/** The far side of a cover is this much smaller than a page on screen. */
+const COVER_SMALLER = 1.12;
 /** Seconds to pan from one page of a spread to the other on a tall screen. */
 const PAN_SECONDS = 0.45;
 /** Room kept clear for the close button, in UI units (rem): its size plus a gap either side. */
@@ -167,12 +188,8 @@ const STEER_FIRE = 0.5;
 const STEER_REARM = 0.3;
 /** Spreads of the long book hung either side of the one she is reading. */
 const LONG_AROUND = 2;
-/** The ribbon: its width in the page's margin, and how far it hangs below the page, metres. */
-const RIBBON_WIDTH = (READER_PAGE_WIDTH * (PAGE_FRAME_INSET + 4)) / PAGE_CANVAS_WIDTH;
-const RIBBON_TAIL = READER_PAGE_HEIGHT * 0.07;
-/** How far it lies above the page: clear of the paper where a lifted corner rolls it up. */
-const RIBBON_ABOVE = SHEET * 3;
-
+/** More sheets than make the thickest book there is, however many pages this screen lays it out on. */
+const LONG_BOOK_SHEETS = 100;
 let paper: Texture | null = null;
 
 /**
@@ -232,6 +249,18 @@ interface Turn {
   /** 0 lying on the right, 1 lying on the left. */
   t: number;
   readonly direction: 1 | -1;
+  /** How many leaves go together: 1, or the top and bottom of a wad. */
+  readonly count: 1 | 2;
+  /** She is being taken somewhere, not reading on. */
+  readonly jump: boolean;
+}
+
+/** A cover on its way: −1 shut on the front, 0 open, 1 shut on the back (`bookBody.ts`). */
+interface Swing {
+  readonly from: number;
+  readonly to: -1 | 0 | 1;
+  /** 0 to 1. */
+  t: number;
 }
 
 export interface BookReaderOptions {
@@ -292,7 +321,22 @@ export class BookReader {
   private painted: (PaintedFace | null)[] = [];
   /** The font floor each face was painted against — repainted if the screen changes it. */
   private paintedFloor: number[] = [];
-  private cover: ReaderCoverHandle | null = null;
+  private body: BookBody | null = null;
+  private covers: { front: PaintedCover | null; back: PaintedCover | null } = { front: null, back: null };
+  /** How far shut the book is, and which way it is going or gone: see {@link Swing}. */
+  private shutAt = -1;
+  private shutTo: -1 | 0 | 1 = -1;
+  private swing: Swing | null = null;
+  /** How far a shut book's cover is up, 0 to 1. */
+  private ajar = 0;
+  /** She has pressed ✕: it is shutting, and then it goes. */
+  private leavingNow = false;
+  /** Which of the whole book's spreads each one hung is, and which of its leaves each leaf. */
+  private spreadsAt: number[] = [];
+  private leafAt: number[] = [];
+  /** How many spreads the whole book has. */
+  private wholeBook = 1;
+  private wad: WadEdge | null = null;
   private leftBase: Mesh | null = null;
   private rightBase: Mesh | null = null;
   private leaves: Leaf[] = [];
@@ -336,8 +380,13 @@ export class BookReader {
   private longPage: LongPage | null = null;
   private readonly bookmark = new LongBookmark();
   private readonly drawings = new LongBookDrawings((file) => this.repaintDrawing(file));
-  private readonly contents: LongBookContents;
-  private ribbon: Mesh | null = null;
+  /** The page asked for while something was still moving. */
+  private wanted: LongPage | null = null;
+  private readonly contentsButton: HTMLButtonElement;
+  private readonly lines: ContentsLines;
+  /** The line of the contents a press would take. */
+  private chosen: ContentsRow['chapter'] | null = null;
+  private ribbon: Ribbon | null = null;
 
   constructor(options: BookReaderOptions) {
     this.onFinished = options.onFinished;
@@ -375,7 +424,7 @@ export class BookReader {
     this.root.setAttribute('aria-label', 'A picture book');
 
     this.prevButton = this.turnButton('prev', 'Previous page', () => this.previous());
-    this.nextButton = this.turnButton('next', 'Next page', () => this.next());
+    this.nextButton = this.turnButton('next', 'Next page', () => (this.shutTo === 1 ? this.leave() : this.next()));
 
     this.closeButton = document.createElement('button');
     this.closeButton.type = 'button';
@@ -384,7 +433,7 @@ export class BookReader {
     this.closeButton.textContent = '✕';
     this.closeButton.addEventListener('click', () => {
       this.closeButton.blur();
-      this.close();
+      this.leave();
     });
 
     // Under the ✕ in the DOM, so the way out is always on top of it.
@@ -403,22 +452,20 @@ export class BookReader {
     panel.append(phone, words);
     this.uprightCard.append(panel);
 
-    this.contents = new LongBookContents({
-      chapter: (chapter) => {
-        this.bookmark.lookAt();
-        this.goTo({ chapter, paragraph: 0, word: 0 });
-      },
-      bookmark: () => {
-        const back = this.bookmark.goBack();
-        if (back) this.goTo(back);
-      },
-    });
-    this.contents.button.addEventListener('click', () => {
-      this.contents.button.blur();
-      if (this.volume) this.contents.show(this.volume, this.bookmark, this.chapterInView());
+    this.contentsButton = document.createElement('button');
+    this.contentsButton.type = 'button';
+    this.contentsButton.className = 'book-contents-open';
+    this.contentsButton.setAttribute('aria-label', LONG_BOOK_CHIPS.contents);
+    this.contentsButton.innerHTML = iconSvg('books');
+    this.contentsButton.addEventListener('click', () => {
+      this.contentsButton.blur();
+      if (!this.volume) return;
+      this.bookmark.lookAt();
+      this.goToPage(this.volume.first('contents'));
     });
 
-    this.root.append(this.prevButton, this.nextButton, this.uprightCard, this.contents.button, this.closeButton, this.contents.root);
+    this.root.append(this.prevButton, this.nextButton, this.uprightCard, this.contentsButton, this.closeButton);
+    this.lines = new ContentsLines(this.root, this.uprightCard, (line) => this.chooseLine(line), (line) => this.pressLine(line));
     options.container.append(this.root);
 
     // Swipes, and letting go of what the controller pointed at the moment a finger or a
@@ -454,7 +501,33 @@ export class BookReader {
 
   /** True while a page is mid-turn, or the camera is panning to the facing page. */
   get turning(): boolean {
-    return this.turn !== null || this.pan !== null;
+    return this.turn !== null || this.pan !== null || this.swing !== null;
+  }
+
+  /** The cover showing, or about to be: null when the book is open. */
+  get cover(): 'front' | 'back' | null {
+    return this.shutTo === -1 ? 'front' : this.shutTo === 1 ? 'back' : null;
+  }
+
+  /** What each cover was painted with, its mesh, the paper under each open page, and the ribbon: for the checks. */
+  coversPainted(): { readonly front: PaintedCover | null; readonly back: PaintedCover | null } {
+    return this.covers;
+  }
+
+  coverMesh(which: 'front' | 'back'): Mesh | null {
+    return this.body?.board(which) ?? null;
+  }
+
+  paperHeights(): { readonly left: number; readonly right: number; readonly whole: number } | null {
+    return this.body && { ...this.restingHeights(), whole: this.body.paper };
+  }
+
+  get ribbonRaised(): number | null {
+    return this.ribbon?.raised ?? null;
+  }
+
+  ribbonMesh(): Mesh | null {
+    return this.ribbon?.mesh ?? null;
   }
 
   /** The whole spread, or one page at a time. */
@@ -503,7 +576,7 @@ export class BookReader {
   // -------------------------------------------------------------- opening
 
   /**
-   * Opens `bookId` at its title page. Returns false for an id that is not one
+   * Brings up `bookId`, shut. Returns false for an id that is not one
    * of the library's books. Opening a different book while one is open swaps
    * them.
    */
@@ -514,7 +587,7 @@ export class BookReader {
   }
 
   /**
-   * Opens `book` itself at its title page — what {@link openBook} does once it
+   * Brings up `book` itself — what {@link openBook} does once it
    * has found the book by id. Public so `check:book-reader` can open a book it
    * made for the purpose (its chapter-page fixtures, which live in the check
    * and never on a shelf): reading one to its end files nothing, because
@@ -539,6 +612,16 @@ export class BookReader {
     this.turn = null;
     this.pan = null;
     this.queued = 0;
+    this.wanted = null;
+    this.chosen = null;
+    this.swing = null;
+    this.shutTo = -1;
+    this.shutAt = -1;
+    this.ajar = 0;
+    this.leavingNow = false;
+    this.wholeBook = this.faces.length / 2;
+    this.spreadsAt = Array.from({ length: this.wholeBook }, (_, spread) => spread);
+    this.leafAt = this.spreadsAt.slice(0, -1);
     this.finishedThisOpening = false;
     this.look = readerLookFromPlayer(gameStore.get());
     // On a tall screen, the book opens on its first page with anything on it.
@@ -554,12 +637,10 @@ export class BookReader {
     this.root.dataset.open = 'true';
     this.build(book);
     this.layout();
-    // The faces on show straight away; the rest a face a frame (`update`) — a
-    // picture is a render and a readback, and four in the opening frame was a
-    // hitch you could feel.
-    const { left, right } = this.visibleFaces();
-    this.ensurePainted(left);
-    this.ensurePainted(right);
+    // Its cover straight away; the rest a face a frame (`update`) — a picture is
+    // a render and a readback, and several in the opening frame was a hitch you
+    // could feel.
+    this.ensureCover('front');
     this.refreshButtons();
     this.byPointer = false;
     this.nextButton.focus({ preventScroll: true });
@@ -569,13 +650,9 @@ export class BookReader {
   }
 
   /** Fetches the long book's words, ready for {@link openLibraryBook}. */
-  fetchLongBook(book: LibraryBook): Promise<LongBookVolume> {
-    return openLongBook(book, measureWords);
-  }
-
-  /** Her chapters page is up: it has the controls, not the book. */
-  get showingChapters(): boolean {
-    return this.contents.isOpen;
+  async fetchLongBook(book: LibraryBook): Promise<LongBookVolume> {
+    const [volume] = await Promise.all([openLongBook(book, measureWords), this.drawings.load(COVER_DRAWING.file)]);
+    return volume;
   }
 
   /** Where she is in the long book, or null: what a check asks. */
@@ -583,11 +660,31 @@ export class BookReader {
     return this.longPage?.from ?? null;
   }
 
+  /**
+   * She has done with it: her ribbon is laid down the page she is on, the book
+   * shuts, and it goes. Asked again while it is at it, or shut already, it goes
+   * at once.
+   */
+  leave(): void {
+    if (!this.open) return;
+    if (this.leavingNow || (this.shutTo !== 0 && !this.swing)) {
+      this.close();
+      return;
+    }
+    this.leavingNow = true;
+    this.queued = 0;
+    this.wanted = null;
+    // The ribbon stays where she leaves off, even in a chapter she was only looking at.
+    const from = this.shutTo === 0 && !this.turn?.jump ? this.facesInView().find((face) => face.long?.from)?.long?.from : null;
+    if (from) this.bookmark.turnedTo(from);
+    this.startSwing(this.shutTo === 0 ? -1 : this.shutTo);
+  }
+
+  /** Puts it away with no more ado. */
   close(): void {
     if (!this.open) return;
     this.open = false;
     this.root.dataset.open = 'false';
-    this.contents.hide();
     this.padFocus(null);
     this.press = null;
     this.swiped = false;
@@ -595,6 +692,7 @@ export class BookReader {
     // A closed book keeps nothing: its pictures are a book's worth of
     // canvases, and a child walking about the park has no use for them.
     this.artist.clear();
+    this.drawings.clear();
     if (this.pausedByUs) {
       this.pausedByUs = false;
       gameStore.setPaused(false);
@@ -608,14 +706,19 @@ export class BookReader {
    * asked for next.
    */
   next(): void {
-    if (!this.open || !this.fits) return;
-    if (this.turn || this.pan) {
+    if (!this.open || this.leavingNow) return;
+    if (this.turning) {
       if (this.queued === 0) this.queued = 1;
       return;
     }
+    if (this.shutTo === -1) this.startSwing(0);
+    if (this.shutTo === 1 || this.swing || !this.fits) return;
     if (this.framingMode === 'page') {
       const face = this.readableAfter(this.faceInView);
-      if (face < 0) return;
+      if (face < 0) {
+        this.startSwing(1);
+        return;
+      }
       this.ensurePainted(face);
       if (Math.floor(face / 2) !== this.spreadIndex) this.startTurn(1);
       this.faceInView = face;
@@ -623,21 +726,29 @@ export class BookReader {
       this.refreshButtons();
       return;
     }
-    if (this.spreadIndex >= this.spreadCount - 1) return;
+    if (this.spreadIndex >= this.spreadCount - 1) {
+      this.startSwing(1);
+      return;
+    }
     this.startTurn(1);
     this.refreshButtons();
   }
 
   /** Turns back a spread — or on a tall screen, a page. Mid-move, it is asked for next. */
   previous(): void {
-    if (!this.open || !this.fits) return;
-    if (this.turn || this.pan) {
+    if (!this.open || this.leavingNow) return;
+    if (this.turning) {
       if (this.queued === 0) this.queued = -1;
       return;
     }
+    if (this.shutTo === 1) this.startSwing(0);
+    if (this.shutTo === -1 || this.swing || !this.fits) return;
     if (this.framingMode === 'page') {
       const face = this.readableBefore(this.faceInView);
-      if (face < 0) return;
+      if (face < 0) {
+        this.startSwing(-1);
+        return;
+      }
       this.ensurePainted(face);
       if (Math.floor(face / 2) !== this.spreadIndex) this.startTurn(-1);
       this.faceInView = face;
@@ -645,26 +756,45 @@ export class BookReader {
       this.refreshButtons();
       return;
     }
-    if (this.spreadIndex <= 0) return;
+    if (this.spreadIndex <= 0) {
+      this.startSwing(-1);
+      return;
+    }
     this.startTurn(-1);
     this.refreshButtons();
   }
 
+  /** Starts a cover on its way: shut on the front (−1), open (0), or shut on the back (1). */
+  private startSwing(to: -1 | 0 | 1): void {
+    if (to === 0) {
+      const { left, right } = this.visibleFaces();
+      this.ensurePainted(left);
+      this.ensurePainted(right);
+    } else {
+      this.ensureCover(to < 0 ? 'front' : 'back');
+      if (this.ribbon) this.ribbon.up = false;
+    }
+    this.swing = { from: this.shutAt, to, t: 0 };
+    this.shutTo = to;
+    this.refreshButtons();
+  }
+
   /** Starts the leaf over the current spread turning, forwards or back, its faces painted first. */
-  private startTurn(direction: 1 | -1): void {
-    if (this.ribbon) this.ribbon.visible = false;
+  private startTurn(direction: 1 | -1, jump = false): void {
+    if (this.ribbon) this.ribbon.up = true;
     if (direction > 0) {
       const leaf = this.spreadIndex;
       this.ensurePainted(leaf * 2 + 1);
       this.ensurePainted(leaf * 2 + 2);
       this.ensurePainted(leaf * 2 + 3);
-      this.turn = { leaf, t: 0, direction: 1 };
+      this.turn = { leaf, t: 0, direction: 1, count: 1, jump };
     } else {
       const leaf = this.spreadIndex - 1;
       this.ensurePainted(leaf * 2);
       this.ensurePainted(leaf * 2 + 1);
-      this.turn = { leaf, t: 1, direction: -1 };
+      this.turn = { leaf, t: 1, direction: -1, count: 1, jump };
     }
+    this.layPaper();
   }
 
   /** The first face from `face` on with something on it — an endpaper is never stopped at. */
@@ -691,10 +821,15 @@ export class BookReader {
     return -1;
   }
 
+  /** What a tall screen frames of the book: a page, the edges of those under it, and a little of the cover. */
+  private get pageBox(): number {
+    return (this.body?.boardW ?? READER_PAGE_WIDTH) - READER_BOARD_OVERHANG * 0.6 + PAGE_BEYOND;
+  }
+
   /** Where the camera stands sideways to frame the face in view (0 for the whole spread). */
   private panTarget(): number {
     if (this.framingMode === 'spread') return 0;
-    return ((this.faceInView % 2 === 0 ? -1 : 1) * PAGE_BOX_WIDTH) / 2;
+    return ((this.faceInView % 2 === 0 ? -1 : 1) * this.pageBox) / 2;
   }
 
   /** Pans the camera to the face in view over `seconds`, on the page's own easing. */
@@ -713,9 +848,14 @@ export class BookReader {
    */
   steer(moveX: number, moveY = 0): void {
     if (!this.open) return;
-    // Up points at the long book's chapters button, down at the page again.
+    // Up and down the long book: its contents button, the lines of its contents page, the page.
     if (this.volume && Math.abs(moveY) >= STEER_FIRE && Math.abs(moveY) > Math.abs(moveX)) {
-      if (this.steerArmed) this.padFocus(moveY > 0 ? this.contents.button : this.nextButton);
+      if (this.steerArmed) {
+        const stops = [this.contentsButton, ...this.lines.buttons, this.nextButton];
+        const now = stops.indexOf(document.activeElement as HTMLButtonElement);
+        const at = now < 0 ? stops.length - 1 : now;
+        this.padFocus(stops[Math.min(stops.length - 1, Math.max(0, at + (moveY > 0 ? -1 : 1)))]!);
+      }
       this.steerArmed = false;
       return;
     }
@@ -741,11 +881,10 @@ export class BookReader {
    */
   pressFocused(): void {
     if (!this.open) return;
-    const focused = document.activeElement;
-    const target =
-      focused === this.prevButton || focused === this.closeButton || (this.volume && focused === this.contents.button)
-        ? (focused as HTMLButtonElement)
-        : this.nextButton;
+    const focused = document.activeElement as HTMLButtonElement;
+    const others = [this.prevButton, this.closeButton, ...(this.volume ? [this.contentsButton, ...this.lines.buttons] : [])];
+    // On the back cover there is no page to go on to: what is left is to go.
+    const target = others.includes(focused) ? focused : this.shutTo === 1 && !this.swing ? this.closeButton : this.nextButton;
     if (target.disabled) return;
     this.padFocus(target);
     target.click();
@@ -757,21 +896,21 @@ export class BookReader {
   update(dt: number): void {
     if (!this.open) return;
     let settled = false;
+    const quick = this.leavingNow ? dt * LEAVING_RATE : dt;
     const turn = this.turn;
     if (turn) {
-      turn.t += (turn.direction * dt) / TURN_SECONDS;
+      turn.t += (turn.direction * quick) / TURN_SECONDS;
       const done = turn.direction > 0 ? turn.t >= 1 : turn.t <= 0;
-      const leaf = this.leaves[turn.leaf];
-      if (leaf) this.placeLeaf(turn.leaf, Math.min(1, Math.max(0, turn.t)));
+      this.placeTurning(turn, Math.min(1, Math.max(0, turn.t)));
       if (done) {
         this.turn = null;
-        this.spreadIndex += turn.direction;
+        this.spreadIndex += turn.direction * turn.count;
         settled = true;
       }
     }
     const pan = this.pan;
     if (pan) {
-      pan.t = Math.min(1, pan.t + dt / pan.seconds);
+      pan.t = Math.min(1, pan.t + quick / pan.seconds);
       this.panX = pan.from + (pan.to - pan.from) * smootherstep(pan.t);
       this.placeCamera();
       if (pan.t >= 1) {
@@ -782,13 +921,32 @@ export class BookReader {
         this.placeButtons();
       }
     }
-    if (settled && !this.turn && !this.pan) {
-      if (this.volume) this.settleLong(true);
+    this.moveRibbon(dt);
+    const swing = this.swing;
+    // It shuts on pages that lie flat, with the ribbon down.
+    if (swing && !this.turn && !this.pan && (swing.to === 0 || !this.ribbon || this.ribbon.settled)) {
+      swing.t = Math.min(1, swing.t + dt / (swing.to === 0 ? OPEN_SECONDS : SHUT_SECONDS));
+      this.shutAt = swing.from + (swing.to - swing.from) * smootherstep(swing.t);
+      if (swing.t >= 1) {
+        this.swing = null;
+        settled = true;
+      }
+      this.placeShut();
+    }
+    if (settled && !this.turning) {
+      if (this.leavingNow) {
+        this.close();
+        return;
+      }
+      if (this.volume && this.shutTo === 0) this.settleLong(turn !== null && !turn.jump, turn !== null);
       this.refreshButtons();
       this.noteIfFinished();
+      const wanted = this.wanted;
       const queued = this.queued;
+      this.wanted = null;
       this.queued = 0;
-      if (queued === 1) this.next();
+      if (wanted) this.goToPage(wanted);
+      else if (queued === 1) this.next();
       else if (queued === -1) this.previous();
     }
     this.showPointed(dt);
@@ -796,9 +954,11 @@ export class BookReader {
     // picture is a render and a readback, and the rest of the book can wait
     // the few frames it takes to be read. A turn paints the faces it needs
     // itself, before it starts.
-    if (!this.turn) {
+    if (!this.turn && !this.swing) {
       const pending = this.painted.findIndex((face) => face === null);
-      if (pending >= 0) this.ensurePainted(pending);
+      if (!this.covers.front) this.ensureCover('front');
+      else if (pending >= 0) this.ensurePainted(pending);
+      else this.ensureCover('back');
     }
   }
 
@@ -862,7 +1022,6 @@ export class BookReader {
     this.root.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('resize', this.onResize);
-    this.contents.dispose();
     this.root.remove();
   }
 
@@ -888,7 +1047,8 @@ export class BookReader {
         this.swiped = false;
         return;
       }
-      action();
+      if (this.leavingNow) this.leave();
+      else action();
     });
     return button;
   }
@@ -901,7 +1061,7 @@ export class BookReader {
    */
   private padFocus(button: HTMLButtonElement | null): void {
     if (button) this.byPointer = false;
-    for (const each of [this.prevButton, this.nextButton, this.closeButton, this.contents.button]) {
+    for (const each of [this.prevButton, this.nextButton, this.closeButton, this.contentsButton]) {
       if (each === button) each.dataset.padFocus = 'true';
       else delete each.dataset.padFocus;
     }
@@ -910,7 +1070,7 @@ export class BookReader {
 
   /** The page button keys or a controller are on, or null: a finger or a mouse needs no telling. */
   private pointedButton(): HTMLButtonElement | null {
-    if (this.byPointer || this.contents.isOpen) return null;
+    if (this.byPointer) return null;
     const button = [this.nextButton, this.prevButton].find((each) => each === document.activeElement);
     return button && !button.disabled && (button.dataset.padFocus || button.matches(':focus-visible')) ? button : null;
   }
@@ -918,21 +1078,28 @@ export class BookReader {
   /** The leaf a press of `button` would turn, or -1 where it only moves across to the facing page. */
   private pointedLeaf(button: HTMLButtonElement): number {
     const forward = button === this.nextButton;
-    if (this.framingMode === 'page' && (this.faceInView % 2 === 1) !== forward) return -1;
-    return forward ? this.spreadIndex : this.spreadIndex - 1;
+    if (this.shutTo !== 0 || (this.framingMode === 'page' && (this.faceInView % 2 === 1) !== forward)) return -1;
+    const leaf = forward ? this.spreadIndex : this.spreadIndex - 1;
+    return this.leaves[leaf] ? leaf : -1;
   }
 
   /**
    * What a press would do, for keys and a controller: the corner of the page it
-   * would turn comes up; with no page to turn, the round arrow is ringed.
+   * would turn comes up, or the cover it would open; with neither, the round arrow is ringed.
    */
   private showPointed(dt: number): void {
     const { lift } = this;
-    const button = this.turn || this.pan ? null : this.pointedButton();
+    const button = this.turning ? null : this.pointedButton();
+    const opens = button !== null && button === (this.shutTo === -1 ? this.nextButton : this.shutTo === 1 ? this.prevButton : null);
+    const up = opens ? 1 : 0;
+    if (this.ajar !== up && !this.swing) {
+      this.ajar = up > this.ajar ? Math.min(1, this.ajar + dt / LIFT_SECONDS) : Math.max(0, this.ajar - dt / LIFT_SECONDS);
+      this.placeShut();
+    }
     const leaf = button ? this.pointedLeaf(button) : -1;
     for (const each of [this.prevButton, this.nextButton]) {
       const arrow = each.firstElementChild as HTMLElement;
-      if (each === button && leaf < 0) arrow.dataset.padFocus = 'true';
+      if (each === button && leaf < 0 && !opens) arrow.dataset.padFocus = 'true';
       else delete arrow.dataset.padFocus;
     }
     if (lift.amount === 0) lift.leaf = leaf;
@@ -942,8 +1109,6 @@ export class BookReader {
     lift.amount = to > lift.amount ? Math.min(to, lift.amount + step) : Math.max(to, lift.amount - step);
     // A turning leaf is placed by its turn.
     if (this.turn?.leaf !== lift.leaf) this.placeLeaf(lift.leaf, lift.leaf < this.spreadIndex ? 1 : 0);
-    // The ribbon may be lying on it.
-    if (this.ribbon?.visible) this.placeRibbon();
   }
 
   /**
@@ -953,7 +1118,7 @@ export class BookReader {
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     this.byPointer = false;
-    if (!this.open || this.contents.isOpen || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!this.open || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code === 'PageDown') {
       event.preventDefault();
       this.next();
@@ -969,7 +1134,7 @@ export class BookReader {
     this.padFocus(null);
     this.byPointer = true;
     this.swiped = false;
-    this.press = (event.target as Element | null)?.closest('.book-close, .book-contents-open, .book-contents')
+    this.press = (event.target as Element | null)?.closest('.book-close, .book-contents-open')
       ? null
       : { ...tapCandidate(event.clientX, event.clientY, event.timeStamp), pointerId: event.pointerId };
   };
@@ -1025,17 +1190,22 @@ export class BookReader {
     return mesh;
   }
 
-  /** Builds the cover, the two fixed pages and a leaf for every page that turns. */
+  /** Builds the covers and their paper, the two fixed pages and a leaf for every page that turns. */
   private build(book: LibraryBook): void {
-    this.cover = createReaderCover(PALETTE[book.cover]);
-    this.bookRoot.add(this.cover.root);
-
-    const baseZ = READER_BLOCK_THICKNESS + 0.0004;
-    this.leftBase = this.flatPage(-1, baseZ);
-    this.rightBase = this.flatPage(1, baseZ);
-
+    this.body = new BookBody(PALETTE[book.cover], this.volume ? LONG_BOOK_SHEETS : this.faces.length / 2);
+    this.bookRoot.add(this.body.root);
+    // The highest a page ever lies is where the lens is set to; everything else is behind it.
+    this.bookRoot.position.z = -this.body.heightOf(1);
+    this.leftBase = this.flatPage(-1);
+    this.rightBase = this.flatPage(1);
+    this.body.left.add(this.leftBase);
+    this.body.right.add(this.rightBase);
     this.fitLeaves();
-    if (this.volume) this.buildRibbon();
+    if (this.volume) {
+      // A page's own material, coloured, so it needs no shader of its own.
+      this.ribbon = new Ribbon(pageMaterial());
+      this.bookRoot.add(this.ribbon.mesh);
+    }
   }
 
   /** One leaf between every two spreads there are. */
@@ -1060,41 +1230,144 @@ export class BookReader {
     }
   }
 
-  /** A fixed page lying on the paper block: −1 the left, +1 the right. */
-  private flatPage(side: -1 | 1, z: number): Mesh {
-    const mesh = new Mesh(new PlaneGeometry(READER_PAGE_WIDTH, READER_PAGE_HEIGHT), pageMaterial());
-    mesh.position.set((side * READER_PAGE_WIDTH) / 2, READER_PAGE_HEIGHT / 2, z);
+  /** A fixed page, the first of the book or the last: −1 the left, +1 the right. */
+  private flatPage(side: -1 | 1): Mesh {
+    const mesh = new Mesh(new PlaneGeometry(READER_PAGE_WIDTH, READER_PAGE_HEIGHT, LEAF_GRID.columns, 1), pageMaterial());
+    mesh.position.set((side * READER_PAGE_WIDTH) / 2, READER_PAGE_HEIGHT / 2, 0);
     mesh.name = side < 0 ? 'reader.page.left' : 'reader.page.right';
-    this.bookRoot.add(mesh);
     return mesh;
   }
 
-  /** Where leaf `index` lies in each stack: lower leaves under higher ones. */
-  private stackHeights(index: number): { right: number; left: number } {
-    const leafCount = this.faces.length / 2 - 1;
-    return {
-      right: READER_BLOCK_THICKNESS + (leafCount - index) * SHEET,
-      left: READER_BLOCK_THICKNESS + (index + 1) * SHEET,
-    };
+  /** Lays a fixed page `z` above the boards, sloping into the spine as every page does. */
+  private layFlat(mesh: Mesh | null, z: number): void {
+    if (!mesh || mesh.position.z === z) return;
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) {
+      position.setZ(i, -dipOf(z) * dipAt(position.getX(i) + mesh.position.x, READER_PAGE_WIDTH));
+    }
+    position.needsUpdate = true;
+    mesh.position.z = z;
   }
 
-  /** Writes leaf `index`'s shape at turn progress `t` (0 right, 1 left). */
-  private placeLeaf(index: number, t: number): void {
+  /** How high leaf `index` lies on each side: so much of the whole book is under it there. */
+  private stackHeights(index: number): { right: number; left: number } {
+    const at = this.leafAt[index] ?? 0;
+    const leaves = Math.max(1, this.wholeBook - 1);
+    const body = this.body!;
+    return { right: body.heightOf((leaves - at) / leaves), left: body.heightOf((at + 1) / leaves) };
+  }
+
+  /** Writes leaf `index`'s shape at turn progress `t` (0 right, 1 left), `offset` from the middle of a wad. */
+  private placeLeaf(index: number, t: number, heights = this.stackHeights(index), offset = 0): void {
     const leaf = this.leaves[index];
-    if (!leaf) return;
-    const { right, left } = this.stackHeights(index);
-    writeLeaf(t, LEAF_GRID, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0);
+    if (!leaf || !this.body) return;
+    const { right, left } = heights;
+    writeLeaf(t, LEAF_GRID, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0, {
+      dipRight: dipOf(right),
+      dipLeft: dipOf(left),
+      offset,
+    });
     const position = leaf.geometry.getAttribute('position');
     position.needsUpdate = true;
     leaf.geometry.computeVertexNormals();
     leaf.geometry.computeBoundingSphere();
   }
 
+  /** The leaf that is turning, or the wad: its top page and its bottom one, and the edges of all between. */
+  private placeTurning(turn: Turn, t: number): void {
+    if (turn.count === 1) {
+      this.placeLeaf(turn.leaf, t);
+      return;
+    }
+    const [top, bottom] = [this.stackHeights(turn.leaf), this.stackHeights(turn.leaf + 1)];
+    const middle = { right: (top.right + bottom.right) / 2, left: (top.left + bottom.left) / 2 };
+    const half = (top.right - bottom.right) / 2;
+    this.placeLeaf(turn.leaf, t, middle, half);
+    this.placeLeaf(turn.leaf + 1, t, middle, -half);
+    this.wad?.write(this.leaves[turn.leaf]!.positions, this.leaves[turn.leaf + 1]!.positions);
+  }
+
+  /** Where the paper under each open page reaches: whatever is in the air is on neither side. */
+  private restingHeights(): { left: number; right: number } {
+    const turn = this.turn;
+    const here = this.spreadsAt[this.spreadIndex] ?? 0;
+    const there = turn ? (this.spreadsAt[this.spreadIndex + turn.direction * turn.count] ?? here) : here;
+    const leaves = Math.max(1, this.wholeBook - 1);
+    const body = this.body!;
+    return { left: body.heightOf(Math.min(here, there) / leaves), right: body.heightOf((leaves - Math.max(here, there)) / leaves) };
+  }
+
+  private layPaper(): void {
+    if (!this.body) return;
+    const { left, right } = this.restingHeights();
+    this.body.lay(left, right);
+    const leaves = Math.max(1, this.wholeBook - 1);
+    this.layFlat(this.leftBase, this.body.heightOf((this.spreadsAt[0] ?? 0) / leaves));
+    this.layFlat(this.rightBase, this.body.heightOf((leaves - (this.spreadsAt.at(-1) ?? 0)) / leaves));
+  }
+
   /** Puts every leaf where the current spread says it lies. */
   private settleLeaves(): void {
+    this.dropWad();
     for (let index = 0; index < this.leaves.length; index += 1) {
       this.placeLeaf(index, index < this.spreadIndex ? 1 : 0);
     }
+    this.layPaper();
+  }
+
+  private dropWad(): void {
+    this.wad?.dispose();
+    this.wad = null;
+  }
+
+  /** Swings the covers to where they are, every page going with the cover it lies on. */
+  private placeShut(): void {
+    const { body } = this;
+    if (!body) return;
+    this.leaves.forEach((leaf, index) => {
+      const half = index < this.spreadIndex ? body.left : body.right;
+      if (leaf.front.parent !== half) half.add(leaf.front, leaf.back);
+    });
+    body.swing(this.shutAt - Math.sign(this.shutAt) * AJAR * smootherstep(this.ajar));
+    this.bookRoot.rotation.y = -this.shutAt * SHUT_YAW;
+    this.placeCamera();
+  }
+
+  /** The side of the page her ribbon lies on when it is down: the one she is on. */
+  private ribbonSide(): -1 | 1 {
+    if (this.framingMode === 'page') return this.faceInView % 2 === 0 ? -1 : 1;
+    const { left } = this.visibleFaces();
+    return this.faces[left]?.long?.kind === 'story' ? -1 : 1;
+  }
+
+  private moveRibbon(dt: number): void {
+    const { ribbon, body } = this;
+    if (!ribbon || !body) return;
+    const side = this.ribbonSide();
+    const heights = this.restingHeights();
+    const z = side < 0 ? heights.left : heights.right;
+    ribbon.update(dt, side, z, dipOf(z), Math.max(heights.left, heights.right));
+    // Down, it goes with the cover its page lies on; up, it is over the whole book.
+    const on = ribbon.raised > 0 ? body.root : side < 0 ? body.left : body.right;
+    if (ribbon.mesh.parent !== on) on.add(ribbon.mesh);
+  }
+
+  /** Paints a cover if it has not been, or if the screen now needs a bigger title. */
+  private ensureCover(which: 'front' | 'back'): void {
+    const { book, body, look } = this;
+    const floor = this.minFontPx * COVER_SMALLER;
+    if (!book || !body || !look || this.covers[which]?.floor === floor) return;
+    this.covers[which]?.texture.dispose();
+    const painted = paintCover({
+      book,
+      which,
+      aspect: body.coverAspect,
+      minFontPx: floor,
+      picture: () => this.artist.coverPicture(book, look).canvas,
+      drawing: (file) => this.drawings.get(file),
+    });
+    body.print(which, painted.texture);
+    this.covers[which] = painted;
   }
 
   /** Paints face `index` if it has not been, or if the screen now needs bigger words. */
@@ -1106,7 +1379,7 @@ export class BookReader {
     if (existing && this.paintedFloor[index] === this.minFontPx) return;
     const long = this.faces[index]?.long;
     const painted = long
-      ? this.artist.paintLong(this.faces[index]!, long, PALETTE[book.cover], (file) => this.drawings.get(file))
+      ? this.artist.paintLong(this.faces[index]!, long, this.contentsMarks(), (file) => this.drawings.get(file))
       : this.artist.paint({ book, faceIndex: index, look, minFontPx: this.minFontPx });
     this.showFace(index, painted);
     this.painted[index] = painted;
@@ -1162,13 +1435,15 @@ export class BookReader {
     this.panX = this.panTarget();
 
     const band = uiUnitPx() * CLOSE_BAND_UNITS;
-    const aspect = (framing === 'page' ? PAGE_BOX_WIDTH : BOOK_WIDTH) / BOOK_HEIGHT;
-    const tallBand = Math.min(height - 2 * band, (width * 0.96) / aspect);
+    // The long book is stood off a little more: its ribbon lies over the top.
+    const boxHeight = BOOK_HEIGHT + (this.volume ? RIBBON_ROOM : 0);
+    const aspect = (framing === 'page' ? this.pageBox : this.body!.boardW * 2) / boxHeight;
+    const tallBand = Math.min(height - 2 * band, (width * (framing === 'page' ? 0.985 : 0.96)) / aspect);
     const wideBand = Math.min(height * 0.94, (width - 2 * band) / aspect);
     // One page at a time always keeps the band below it clear: the arrows live there.
     const bookPx = Math.max(80, framing === 'page' ? tallBand : Math.max(tallBand, wideBand));
     const tanHalf = Math.tan(((READER_FOV * Math.PI) / 180) / 2);
-    const distance = (BOOK_HEIGHT * height) / (2 * bookPx * tanHalf);
+    const distance = (boxHeight * height) / (2 * bookPx * tanHalf);
     this.cameraDistance = distance;
     // Never past a metre: the vignette hangs one metre in front of the lens.
     this.camera.near = Math.min(0.5, Math.max(0.01, distance * 0.2));
@@ -1176,14 +1451,19 @@ export class BookReader {
     this.camera.updateProjectionMatrix();
     // The vignette is stretched past the edges of the frustum with room to spare.
     this.vignette.scale.set(tanHalf * this.camera.aspect * 1.2, tanHalf * 1.2, 1);
-    this.placeCamera();
-
+    // Measured lying open, however it is now.
+    const at = this.shutAt;
+    this.shutAt = 0;
+    this.placeShut();
     this.scene.updateMatrixWorld(true);
-    this.placeButtons();
 
     // The TEXT rule's floor at this layout, in page-canvas pixels.
     const pageScreen = this.pageScreenHeight();
     const floor = Math.ceil((minTextPx() * PAGE_CANVAS_HEIGHT) / Math.max(1, pageScreen)) + 1;
+    this.shutAt = at;
+    this.placeShut();
+    this.scene.updateMatrixWorld(true);
+    this.placeButtons();
     // A chapter book whose paragraphs do not fit this screen at that floor
     // asks to be turned upright instead (see the class doc).
     const fits = this.book && !this.volume ? chapterBookFits(this.book, floor) : true;
@@ -1191,7 +1471,6 @@ export class BookReader {
       this.fits = fits;
       if (this.open) this.refreshButtons();
     }
-    this.root.dataset.fits = fits ? 'true' : 'false';
     if (this.volume) {
       // The same words, on pages laid out for this screen.
       const again = this.volume.setFloor(floor);
@@ -1200,8 +1479,10 @@ export class BookReader {
       const was = this.longPage;
       if (was) this.goTo(null, again ? this.volume.same(was) : was);
       else this.goTo(this.bookmark.at);
+      this.ensureCover('front');
     } else if (floor !== this.minFontPx) {
       this.minFontPx = floor;
+      if (this.shutTo !== 0) this.ensureCover(this.shutTo < 0 ? 'front' : 'back');
       // Faces painted for another screen are repainted (a face at a time, by
       // `update`) — and the ones on show right now straight away.
       if (this.open) {
@@ -1223,20 +1504,25 @@ export class BookReader {
   /**
    * Stands the camera off the book, square on to it and `panX` to the side (0
    * for the whole spread, a page's half-width either way for one page), with
-   * the vignette one metre in front of the lens and square on to it.
+   * the vignette one metre in front of the lens and square on to it. A shut
+   * book lies all on one side of its spine, so it goes over to that as it shuts;
+   * and the room the long book's ribbon needs goes from over it to under it.
    */
   private placeCamera(): void {
-    this.camera.position.set(this.panX, 0, this.cameraDistance);
-    this.camera.lookAt(this.panX, 0, 0);
+    const shut = Math.abs(this.shutAt);
+    const x = this.panX * (1 - shut) - (Math.sign(this.shutAt) * (this.body?.boardW ?? 0) * shut) / 2;
+    const y = this.volume ? RIBBON_ROOM * (0.5 - shut) : 0;
+    this.camera.position.set(x, y, this.cameraDistance);
+    this.camera.lookAt(x, y, 0);
     this.camera.updateMatrixWorld(true);
-    this.vignette.position.set(this.panX, 0, this.cameraDistance - 1);
+    this.vignette.position.set(x, y, this.cameraDistance - 1);
     this.vignette.quaternion.copy(this.camera.quaternion);
     this.vignette.updateMatrixWorld(true);
   }
 
   /** Read to the end: the whole last spread on show, or on a tall screen the last page. `onFinished` once per opening. */
   private noteIfFinished(): void {
-    if (this.finishedThisOpening || !this.book || this.volume) return;
+    if (this.finishedThisOpening || !this.book || this.volume || this.shutTo !== 0) return;
     const atEnd =
       this.framingMode === 'page' ? this.readableAfter(this.faceInView) < 0 : this.spreadIndex === this.spreadCount - 1;
     if (!atEnd) return;
@@ -1246,17 +1532,16 @@ export class BookReader {
 
   /**
    * A page's height on screen in CSS pixels, the shorter of the two — measured
-   * on the top of the paper block, the farthest from the lens any page ever
-   * lies (the fixed pages sit a hair above it, every leaf a sheet or more
-   * above that), so the smallest any page is ever drawn. A floor taken from it
+   * on the boards, the farthest from the lens any page ever lies (on a stack of
+   * the others, it is nearer), so the smallest any page is ever drawn. A floor taken from it
    * therefore holds for every face of the book, whichever leaf it is on.
    */
   private pageScreenHeight(): number {
     let shortest = Infinity;
     for (const side of [-1, 1] as const) {
       const x = (side * READER_PAGE_WIDTH) / 2;
-      const top = this.toScreen(new Vector3(x, READER_PAGE_HEIGHT, READER_BLOCK_THICKNESS));
-      const bottom = this.toScreen(new Vector3(x, 0, READER_BLOCK_THICKNESS));
+      const top = this.toScreen(new Vector3(x, READER_PAGE_HEIGHT, 0));
+      const bottom = this.toScreen(new Vector3(x, 0, 0));
       shortest = Math.min(shortest, Math.abs(bottom.y - top.y)); // flat-ok: CSS pixels on screen, not metres
     }
     return Number.isFinite(shortest) ? shortest : this.canvas.getBoundingClientRect().height;
@@ -1312,8 +1597,28 @@ export class BookReader {
    * with the spread.
    */
   private placeButtons(): void {
+    // On its way from one to the other the buttons wait where they were.
+    if (this.swing) return;
+    this.lines.show(this.linesOnShow());
+    const cover = this.shutTo === 0 ? null : (this.body?.board(this.shutTo < 0 ? 'front' : 'back') ?? null);
     if (this.framingMode === 'page') {
-      this.placePageButtons();
+      this.placePageButtons(cover ?? this.faceMesh(this.faceInView));
+      return;
+    }
+    if (cover && this.shutTo < 0) {
+      this.placeButton(this.nextButton, 1, cover);
+      return;
+    }
+    if (cover) {
+      // The back cover is pressed to go; the arrow back in stands beside it.
+      const rect = this.screenRect(cover);
+      const origin = this.root.getBoundingClientRect();
+      this.setBox(this.nextButton, rect, origin);
+      const bubble = (this.prevButton.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
+      const right = rect.left - uiUnitPx() * 0.6;
+      this.setBox(this.prevButton, { left: right - bubble, right, top: rect.bottom - bubble * 1.2, bottom: rect.bottom - bubble * 0.2 }, origin);
+      this.prevButton.style.setProperty('--book-arrow-overhang', '0px');
+      this.prevButton.style.setProperty('--book-arrow-lift', '0px');
       return;
     }
     const { left, right } = this.visibleFaces();
@@ -1327,8 +1632,7 @@ export class BookReader {
    * own under the other corner — both in the band kept clear below the page,
    * so neither ever sits on a word.
    */
-  private placePageButtons(): void {
-    const page = this.faceMesh(this.faceInView);
+  private placePageButtons(page: Mesh | null): void {
     if (!page) return;
     const rect = this.screenRect(page);
     const origin = this.root.getBoundingClientRect();
@@ -1376,23 +1680,22 @@ export class BookReader {
 
   /** Hides a page button with nothing to turn to. */
   private refreshButtons(): void {
-    // One page at a time, the face in view is already the one being moved to.
-    const atStart =
-      this.framingMode === 'page'
-        ? this.readableBefore(this.faceInView) < 0
-        : this.spreadIndex <= 0 && !(this.turn && this.turn.direction > 0);
-    const atEnd =
-      this.framingMode === 'page'
-        ? this.readableAfter(this.faceInView) < 0
-        : this.spreadIndex >= this.spreadCount - 1 && !(this.turn && this.turn.direction < 0);
-    this.prevButton.dataset.show = atStart || !this.fits ? 'false' : 'true';
-    this.nextButton.dataset.show = atEnd || !this.fits ? 'false' : 'true';
+    // Every book goes on to its covers: only there is nothing further that way.
+    const { cover } = this;
+    const atStart = cover === 'front' || (cover === null && !this.fits);
+    const atEnd = cover === 'back';
+    const stuck = cover === null && !this.fits;
+    this.root.dataset.cover = cover ?? 'open';
+    this.root.dataset.fits = stuck ? 'false' : 'true';
+    this.nextButton.setAttribute('aria-label', cover === 'front' ? 'Open the book' : atEnd ? 'Close the book' : 'Next page');
+    this.prevButton.dataset.show = atStart ? 'false' : 'true';
+    this.nextButton.dataset.show = stuck ? 'false' : 'true';
     // A button about to be disabled under keyboard focus would drop the focus
     // on the floor; hand it to whatever is still useful — the other page, or
     // at the very end, the ✕ that is the only thing left to press.
     // The controller's ring goes with it.
     const focused = document.activeElement;
-    if (atEnd && focused === this.nextButton) {
+    if ((atEnd || stuck) && focused === this.nextButton) {
       if (this.nextButton.dataset.padFocus) this.padFocus(this.closeButton);
       else this.closeButton.focus({ preventScroll: true });
     }
@@ -1400,8 +1703,8 @@ export class BookReader {
       if (this.prevButton.dataset.padFocus) this.padFocus(this.nextButton);
       else this.nextButton.focus({ preventScroll: true });
     }
-    this.prevButton.disabled = atStart || !this.fits;
-    this.nextButton.disabled = atEnd || !this.fits;
+    this.prevButton.disabled = atStart;
+    this.nextButton.disabled = stuck;
     this.settleIfIdle();
     // After the leaves are where the spread says: the page now showing on each
     // side may be a different leaf, a sheet higher or lower than the last.
@@ -1414,7 +1717,8 @@ export class BookReader {
   }
 
   private dropLeaf(leaf: Leaf): void {
-    this.bookRoot.remove(leaf.front, leaf.back);
+    leaf.front.removeFromParent();
+    leaf.back.removeFromParent();
     leaf.geometry.dispose();
     (leaf.front.material as MeshToonMaterial).dispose();
     (leaf.back.material as MeshToonMaterial).dispose();
@@ -1429,6 +1733,19 @@ export class BookReader {
   private hang(page: LongPage): void {
     const volume = this.volume;
     if (!volume) return;
+    const here = Math.floor(page.index / 2);
+    const first = Math.max(0, here - LONG_AROUND);
+    const last = Math.min(volume.spreads - 1, here + LONG_AROUND);
+    const spreads = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    this.hangPages(volume.pages.slice(first * 2, last * 2 + 2), spreads, spreads.slice(0, -1));
+    const at = page.index - first * 2;
+    this.longPage = page;
+    this.faceInView = this.readableFrom(at);
+    this.spreadIndex = Math.floor(at / 2);
+  }
+
+  /** Hangs exactly `pages`, keeping what is painted of them: which of the book's spreads and leaves they are. */
+  private hangPages(pages: readonly LongPage[], spreads: number[], leaves: number[]): void {
     const kept = new Map<LongPage, PaintedFace>();
     this.painted.forEach((painted, index) => {
       const long = this.faces[index]?.long;
@@ -1436,10 +1753,12 @@ export class BookReader {
       const mesh = this.faceMesh(index);
       if (mesh) (mesh.material as MeshToonMaterial).map = paperPlaceholder();
     });
-    const { pages, at } = volume.near(page, LONG_AROUND);
     // The leaves are other pages now.
     this.lift.amount = 0;
-    this.faces = pages.map((long, index): PageFace => ({ kind: long.blank ? 'blank' : 'story', page: -1, side: index % 2 === 0 ? 'left' : 'right', long }));
+    this.wholeBook = this.volume!.spreads;
+    this.spreadsAt = spreads;
+    this.leafAt = leaves;
+    this.faces = pages.map((long): PageFace => ({ kind: long.blank ? 'blank' : 'story', page: -1, side: long.side, long }));
     this.fitLeaves();
     this.painted = pages.map((long) => kept.get(long) ?? null);
     this.paintedFloor = pages.map(() => this.minFontPx);
@@ -1449,9 +1768,122 @@ export class BookReader {
       this.showFace(index, painted);
     });
     for (const gone of kept.values()) gone.texture.dispose();
-    this.longPage = page;
-    this.faceInView = this.readableFrom(at);
-    this.spreadIndex = Math.floor(at / 2);
+  }
+
+  /**
+   * Off to `page` from wherever she is: a shut book opens at it, and an open
+   * one turns every page between as one.
+   */
+  private goToPage(page: LongPage): void {
+    if (this.leavingNow) return;
+    if (this.turning) {
+      this.wanted = page;
+      return;
+    }
+    if (this.shutTo !== 0) {
+      this.hang(page);
+      this.settleLeaves();
+      this.panX = this.panTarget();
+      this.startSwing(0);
+      return;
+    }
+    this.turnTo(page);
+  }
+
+  private turnTo(page: LongPage): void {
+    const volume = this.volume!;
+    const here = this.spreadsAt[this.spreadIndex]!;
+    const there = Math.floor(page.index / 2);
+    const side = page.index % 2;
+    if (here === there) {
+      this.faceInView = this.spreadIndex * 2 + side;
+      this.startPan(PAN_SECONDS);
+    } else if (Math.abs(here - there) === 1) {
+      this.startTurn(there > here ? 1 : -1, true);
+      this.faceInView = (this.spreadIndex + (there - here)) * 2 + side;
+      this.startPan(TURN_SECONDS);
+    } else {
+      const forward = there > here;
+      const [low, high] = forward ? [here, there] : [there, here];
+      const page_ = (index: number): LongPage => volume.pages[index]!;
+      this.hangPages(
+        [low * 2, low * 2 + 1, low * 2 + 2, high * 2 - 1, high * 2, high * 2 + 1].map(page_),
+        [low, low + 1, high],
+        [low, high - 1],
+      );
+      this.spreadIndex = forward ? 0 : 2;
+      for (const face of [0, 1, 4, 5]) this.ensurePainted(face);
+      this.settleLeaves();
+      this.wad = new WadEdge(LEAF_GRID.columns, LEAF_GRID.rows);
+      this.body!.root.add(this.wad.mesh);
+      this.turn = { leaf: 0, t: forward ? 0 : 1, direction: forward ? 1 : -1, count: 2, jump: true };
+      this.placeTurning(this.turn, this.turn.t);
+      this.layPaper();
+      this.faceInView = (forward ? 4 : 0) + side;
+      this.startPan(TURN_SECONDS);
+      if (this.ribbon) this.ribbon.up = true;
+    }
+    this.refreshButtons();
+  }
+
+  // ------------------------------------------------- the contents page
+
+  /** The faces of the contents on show, and which side each is on. */
+  private linesOnShow(): LineOnShow[] {
+    if (!this.volume || this.shutTo !== 0 || this.turning) return [];
+    const origin = this.root.getBoundingClientRect();
+    const marks = this.contentsMarks();
+    return this.facesInView().flatMap(({ long }) =>
+      (long?.rows ?? []).flatMap((row): LineOnShow[] => {
+        const number = row.chapter === 'bookmark' ? marks.bookmark : row.number;
+        if (number === null) return [];
+        const left = long!.side === 'left';
+        const heights = this.restingHeights();
+        const at = (x: number, y: number): { x: number; y: number } =>
+          this.toScreen(new Vector3((x / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH, (1 - y / PAGE_CANVAS_HEIGHT) * READER_PAGE_HEIGHT, left ? heights.left : heights.right));
+        const from = at(long!.margins.left / 2, row.y);
+        const to = at(PAGE_CANVAS_WIDTH - long!.margins.right / 2, row.y + row.h);
+        return [{ row, number, left: from.x - origin.left, top: from.y - origin.top, width: to.x - from.x, height: to.y - from.y }]; // flat-ok: CSS pixels on screen, not metres
+      }),
+    );
+  }
+
+  private contentsMarks(): ContentsMarks {
+    const { back } = this.bookmark;
+    return { chosen: this.chosen, done: this.bookmark.done, bookmark: back && this.volume ? this.volume.pageAt(back).number : null };
+  }
+
+  /** Marks the line a press would take, on the page itself. */
+  private chooseLine(line: ContentsRow['chapter'] | null): void {
+    if (this.chosen === line) return;
+    this.chosen = line;
+    if (!this.turning) this.repaintContents();
+  }
+
+  private repaintContents(): void {
+    const { left, right } = this.visibleFaces();
+    for (const index of [left, right]) {
+      if (!this.faces[index]?.long?.rows.length || !this.painted[index]) continue;
+      this.painted[index] = null;
+      this.ensurePainted(index);
+    }
+  }
+
+  private pressLine(line: ContentsRow['chapter']): void {
+    const { volume } = this;
+    if (this.swiped) {
+      this.swiped = false;
+      return;
+    }
+    if (!volume || this.turning) return;
+    let to: LongPlace | null = null;
+    if (line === 'bookmark') to = this.bookmark.goBack();
+    else {
+      this.bookmark.lookAt();
+      to = { chapter: line, paragraph: 0, word: 0 };
+    }
+    if (to) this.goToPage(volume.pageAt(to));
+    this.nextButton.focus({ preventScroll: true });
   }
 
   /** Straight to `place` (the title page for none), with no page turned. `page`: exactly that one, if it is still laid out. */
@@ -1461,14 +1893,15 @@ export class BookReader {
     this.turn = null;
     this.pan = null;
     this.queued = 0;
-    this.hang(page ?? (place ? volume.pageAt(place) : volume.pages(0).find((each) => !each.blank)!));
+    this.wanted = null;
+    this.hang(page ?? (place ? volume.pageAt(place) : volume.first('title')));
     this.panX = this.panTarget();
     this.placeCamera();
     this.scene.updateMatrixWorld(true);
     const { left, right } = this.visibleFaces();
     this.ensurePainted(left);
     this.ensurePainted(right);
-    this.settleLong(false);
+    if (this.shutTo === 0) this.settleLong(false, false);
     this.refreshButtons();
   }
 
@@ -1479,24 +1912,24 @@ export class BookReader {
     return seen.flatMap((index) => this.faces[index] ?? []);
   }
 
-  private chapterInView(): number | null {
-    return this.facesInView().find((face) => face.long?.from)?.long?.from?.chapter ?? null;
-  }
-
-  /** A turn has come to rest: the window moves along, the ribbon with it, and a chapter's end is noted. */
-  private settleLong(turned: boolean): void {
+  /**
+   * She is on another page: the window moves along with her if a page has
+   * `turned`, her place with her if she is `reading` on, and a chapter's end is
+   * noted.
+   */
+  private settleLong(reading: boolean, turned: boolean): void {
     const seen = this.facesInView().flatMap((face) => (face.long && !face.long.blank ? [face.long] : []));
     const page = seen[0] ?? this.faces[this.spreadIndex * 2]?.long;
     if (!page) return;
     if (turned) this.hang(page);
     const from = seen.find((each) => each.from)?.from;
-    if (from && (turned || !this.bookmark.at)) this.bookmark.turnedTo(from);
-    for (const each of seen) if (each.endsChapter) this.bookmark.finish(each.section - 1);
+    if (from && (reading || !this.bookmark.at)) this.bookmark.turnedTo(from);
+    for (const each of seen) if (each.endsChapter) this.bookmark.finish(each.chapter!);
     if (this.bookmark.allDone && !this.finishedThisOpening && this.book) {
       this.finishedThisOpening = true;
       this.onFinished(this.book);
     }
-    this.placeRibbon();
+    this.repaintContents();
   }
 
   private dropPainted(): void {
@@ -1510,55 +1943,18 @@ export class BookReader {
 
   /** One of his drawings has come: its page is painted again with it. */
   private repaintDrawing(file: string): void {
+    for (const which of ['front', 'back'] as const) {
+      const painted = this.covers[which];
+      if (!painted) continue;
+      this.covers[which] = { ...painted, floor: -1 };
+      this.ensureCover(which);
+    }
     this.faces.forEach((face, index) => {
       if (!this.painted[index] || !face.long?.drawings.some((each) => each.file === file)) return;
       this.painted[index] = null;
       const { left, right } = this.visibleFaces();
       if (index === left || index === right) this.ensurePainted(index);
     });
-  }
-
-  /** A strip down the page's outer margin and out below it, cut across so it bends with the page. */
-  private buildRibbon(): void {
-    // A page's own material, coloured, so it needs no shader of its own.
-    const material = pageMaterial();
-    material.color.setHex(PALETTE.flowerRed);
-    this.ribbon = new Mesh(new PlaneGeometry(RIBBON_WIDTH, READER_PAGE_HEIGHT + RIBBON_TAIL, 2, LEAF_GRID.rows + 2), material);
-    this.ribbon.name = 'reader.ribbon';
-    this.ribbon.frustumCulled = false;
-    this.ribbon.visible = false;
-    this.bookRoot.add(this.ribbon);
-  }
-
-  /** The ribbon lies on the page her bookmark is at, while that page is on show. */
-  private placeRibbon(): void {
-    const { ribbon, volume } = this;
-    if (!ribbon || !volume) return;
-    const at = this.bookmark.at;
-    const page = at ? volume.pageAt(at) : null;
-    const { left, right } = this.visibleFaces();
-    const face = [left, right].find((index) => page !== null && this.faces[index]?.long === page);
-    ribbon.visible = face !== undefined;
-    if (face === undefined) return;
-    const side = face === left ? -1 : 1;
-    const leaf = side < 0 ? this.spreadIndex - 1 : this.spreadIndex;
-    const { right: rightTop, left: leftTop } = this.stackHeights(leaf);
-    const z = (side < 0 ? leftTop : rightTop) + RIBBON_ABOVE;
-    const position = ribbon.geometry.getAttribute('position');
-    const rows = position.count / 3 - 1;
-    const step = READER_PAGE_HEIGHT / LEAF_GRID.rows;
-    for (let i = 0; i < position.count; i += 1) {
-      const across = (i % 3) - 1;
-      const row = Math.floor(i / 3);
-      // Cut where the page is, down to its foot; the tail's end is a swallow's.
-      const y = row < rows ? Math.max(READER_PAGE_HEIGHT - row * step, -RIBBON_TAIL / 2) : (across === 0 ? RIBBON_WIDTH / 2 : 0) - RIBBON_TAIL;
-      position.setXYZ(i, side * (READER_PAGE_WIDTH - RIBBON_WIDTH * 0.75) + (across * RIBBON_WIDTH) / 2, y, z);
-    }
-    if (leaf === this.lift.leaf) {
-      liftCorner(smootherstep(this.lift.amount), READER_PAGE_WIDTH, side, position.array as Float32Array, RIBBON_ABOVE);
-    }
-    position.needsUpdate = true;
-    ribbon.geometry.computeVertexNormals();
   }
 
   /** Throws away everything built for the open book. The picture cache is `close`'s to drop. */
@@ -1568,31 +1964,31 @@ export class BookReader {
     this.paintedFloor = [];
     for (const leaf of this.leaves) this.dropLeaf(leaf);
     this.leaves = [];
-    if (this.ribbon) {
-      this.bookRoot.remove(this.ribbon);
-      this.ribbon.geometry.dispose();
-      (this.ribbon.material as MeshToonMaterial).dispose();
-      this.ribbon = null;
+    this.dropWad();
+    this.lines.show([]);
+    this.ribbon?.dispose();
+    this.ribbon = null;
+    for (const which of ['front', 'back'] as const) {
+      this.covers[which]?.texture.dispose();
+      this.covers[which] = null;
     }
     this.volume = null;
     this.longPage = null;
-    this.drawings.clear();
     for (const page of [this.leftBase, this.rightBase]) {
       if (!page) continue;
-      this.bookRoot.remove(page);
+      page.removeFromParent();
       page.geometry.dispose();
       (page.material as MeshToonMaterial).dispose();
     }
     this.leftBase = null;
     this.rightBase = null;
-    if (this.cover) {
-      this.bookRoot.remove(this.cover.root);
-      disposeTree(this.cover.root);
-      this.cover = null;
-    }
+    this.body?.dispose();
+    this.body = null;
     this.book = null;
     this.faces = [];
     this.turn = null;
+    this.pan = null;
+    this.swing = null;
     this.queued = 0;
     this.lift.amount = 0;
   }
