@@ -2787,6 +2787,7 @@ for (const [label, go] of [
   ['the /skyride-lift link', () => world.rideLifts.requestAtLift(world.coaster.lifts.entry)],
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
   ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
+  ['the /keeb-house link', () => world.boardStallRide('keebHouseDoor')],
 ] as const) {
   if (!inPart('rides')) break;
   settle();
@@ -3133,10 +3134,15 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
   'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
   'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
   'src/world/lift/Lift.ts: player.endRide(this.letOut(player));': 'rides',
   'src/world/lift/RideLifts.ts: player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);': 'rides',
+  'src/world/planetarium/Planetarium.ts: player.beginRide(this.seatHolder);': 'places',
+  'src/world/planetarium/Planetarium.ts: if (player?.riding) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
+  'src/world/planetarium/Planetarium.ts: player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/planetarium/Planetarium.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/railRace/RailRace.ts: this.player.beginRide(this.holder);': 'rides',
   'src/world/railRace/RailRace.ts: this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });': 'rides',
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
