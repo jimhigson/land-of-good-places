@@ -130,6 +130,12 @@ export interface InteractZone {
    * an object upgrades that ring to an outline of the real silhouette.
    */
   readonly highlight?: HighlightTarget;
+  /**
+   * What a mouse points at, and what the rainbow goes round while it does, for
+   * a zone with no {@link highlight}: a tap still picks it by its own ball, and
+   * by a tap or by standing there it still has the ring.
+   */
+  readonly outline?: readonly HighlightTarget[];
   /** She is inside it, with no thing to tell from another: no rainbow round it, and no ring at her feet. */
   readonly unringed?: true;
 

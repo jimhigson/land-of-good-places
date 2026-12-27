@@ -1,4 +1,4 @@
-import { Raycaster, Sphere, Vector2, Vector3, type Ray } from 'three';
+import { Matrix4, Raycaster, Sphere, Vector2, Vector3, type Camera, type Object3D, type Ray } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
 import type { Player } from '../entities/Player';
@@ -37,16 +37,23 @@ import {
  *   thing you are standing at take one tap rather than two.
  * - **Tap.** A tap that lands on a zone selects it *and does not walk* — see
  *   {@link handleTap}. Selection is free; committing is what costs a walk.
- * - **Hover.** A mouse over a zone selects it, which is also what turns the
- *   cursor into a pointer (GAME_DESIGN's HIGHLIGHT RULE asks for both, and doing
- *   it here means one decision with two effects).
+ * - **Hover.** A mouse over a zone selects it for as long as it is over it, and
+ *   turns the cursor into a hand; a click does it ({@link handleClick}). It
+ *   wins over what she is standing at (Jim, 27 Dec 2026: *"hovering over any
+ *   item in park or elsewhere that has an action associated should show the
+ *   rainbow outline and also the name of the action, and show the hand cursor,
+ *   and clicking then should perform the action"*). Off it, the outline and the
+ *   chip go at once, back to what she is standing at.
  *
- * Tap and hover both set the same *sticky* selection, and that is deliberate:
- * the chips are DOM buttons floating over the canvas, so moving the mouse from
- * the item towards its chip leaves the canvas and drops the hover. If hover
- * alone held the selection, the chips would vanish exactly as you reached for
- * them. Sticky is dropped when a tap misses everything, when the zone stops
- * offering actions, or when you walk up to something else.
+ * A tap's pick is *sticky*: it is dropped when a tap misses everything, when the
+ * zone stops offering actions, or when she walks up to something else.
+ *
+ * ### At a stall
+ *
+ * While she is looking into a stall ({@link SelectionDeps.choosing}) there is
+ * always one thing chosen, and the mouse and the arrows move the same choice: a
+ * thing the mouse has been over stays chosen when it leaves, and a mouse at rest
+ * does not take back what the arrows chose ({@link restPointer}).
  *
  * ### Committing
  *
@@ -155,13 +162,26 @@ export interface SelectionDeps {
    * else that wants it says so here rather than writing it as well.
    */
   pointsAtOther?(): boolean;
+  /** The camera the frame is drawn with, for the mouse: a ride's own, or the park's. */
+  view?(): Camera;
+  /** She is choosing among a stall's things (`world/StallView.ts`): see "At a stall" above. */
+  choosing?(): boolean;
+  /** Things only a mouse can point at: her companions, who are otherwise offered only when she looks at them. */
+  pointedAtOnly?(): readonly InteractZone[];
+  /** Is something drawn, and not part of `thing`, on the way along `ray` before `reach` metres? */
+  hides?(ray: Ray, reach: number, thing: Object3D | null): boolean;
 }
+
+/** With the keys walking her and the mouse this long at rest, seconds, it is not pointing at anything. */
+const POINTER_RESTS = 0.6;
 
 /** A tapped chip whose thing is too far away to use from here: walk, then run. */
 interface PendingCommit {
   readonly zoneId: string;
   readonly actionId: string;
   age: number;
+  /** Clicked with a mouse: named and lit until she gets there. */
+  readonly clicked: boolean;
 }
 
 export class Selection implements GameSystem {
@@ -175,15 +195,29 @@ export class Selection implements GameSystem {
   /** What a ray must hit to pick a zone that names an object — `world/pickBox.ts` owns what that covers. */
   private readonly pickBoxes = new PickBoxes();
 
-  private hasCursor = false;
+  /** What the mouse is over: the park, the chip of what it was over in the park, or neither. */
+  private pointing: 'park' | 'chip' | null = null;
+  /** Where, so that only a real move of it counts as one. */
+  private pointerX = NaN;
+  private pointerY = NaN;
+  /** Put to sleep ({@link restPointer}) until it moves. */
+  private pointerRests = false;
+  private pointerStill = 0;
+  /** Asked again only when it, the view or the thing it was over has moved. */
+  private pickAgain = true;
+  private readonly pickedFrom = new Matrix4();
+  private readonly pickedThrough = new Matrix4();
+  private readonly pickedAt = new Vector3();
+  private hovered: InteractZone | null = null;
+  /** How far along its ray the last {@link pickRay} met what it picked, metres. */
+  private pickedReach = Infinity;
   private sticky: InteractZone | null = null;
   /**
    * **What proximity held when a tap chose {@link sticky}** — that zone's id,
    * or `null` if she was standing at nothing — so that "walking up to
    * something else" (which drops a tapped pick) means *the proximity pick
-   * changed since the tap*, not merely *differs from it*. `undefined` whenever
-   * the sticky pick came from hover, or there is none: hover never outranks a
-   * different proximity pick (see {@link refreshSticky}).
+   * changed since the tap*, not merely *differs from it*. `undefined` when
+   * there is none.
    */
   private tapBaseline: string | null | undefined = undefined;
   private proximity: InteractZone | null = null;
@@ -203,6 +237,7 @@ export class Selection implements GameSystem {
   private quietFor = 0;
   /** Seconds the low priority action on show has been up; 0 when none is. */
   private lowShownFor = 0;
+  private byMouse = false;
 
   private readonly player: Player;
   private readonly camera: IsoCamera;
@@ -236,6 +271,11 @@ export class Selection implements GameSystem {
     return this.current;
   }
 
+  /** Is it selected by a mouse on it, or by a click she is still walking to? */
+  get pointedAtSelected(): boolean {
+    return this.current !== null && this.byMouse;
+  }
+
   /** Its actions this frame, in chip order. Empty whenever nothing is selected. */
   get actions(): readonly ZoneAction[] {
     return this.currentActions;
@@ -251,12 +291,61 @@ export class Selection implements GameSystem {
    * left the canvas. Touch never calls this: a finger has no hover.
    */
   setCursor(ndcX: number, ndcY: number): void {
-    this.ndc.set(ndcX, ndcY);
-    this.hasCursor = true;
+    // Browsers also say where it is when the page changes under it.
+    const moved = ndcX !== this.pointerX || ndcY !== this.pointerY;
+    if (!moved && this.pointing === 'park') return;
+    this.pointerX = ndcX;
+    this.pointerY = ndcY;
+    this.pointing = 'park';
+    this.pickAgain = true;
+    if (!moved) return;
+    this.pointerRests = false;
+    this.pointerStill = 0;
+  }
+
+  /** The mouse has gone from the park onto the chip of what it is over: that stays chosen. */
+  holdCursor(): void {
+    this.pointing = this.hovered ? 'chip' : null;
   }
 
   clearCursor(): void {
-    this.hasCursor = false;
+    this.pointing = null;
+    this.hovered = null;
+  }
+
+  /**
+   * She is using something else: the mouse points at nothing until it moves.
+   * `after`: only once it has been still this long, for the keys that walk her
+   * while her other hand points.
+   */
+  restPointer(after = 0): void {
+    if (this.pointerRests || this.pointerStill < after) return;
+    this.pointerRests = true;
+    this.hovered = null;
+  }
+
+  /** The keys or the stick are walking her: a mouse left lying is not pointing. */
+  restPointerWalking(): void {
+    this.restPointer(POINTER_RESTS);
+  }
+
+  /**
+   * A click of the mouse on the park: what it is on is done, now if she is
+   * there and after a walk if not ({@link commitZone}). False for a click on
+   * nothing, which is the caller's: a place to walk to.
+   */
+  handleClick(ndcX: number, ndcY: number): boolean {
+    if (this.deps.blocked()) return false;
+    this.ndc.set(ndcX, ndcY);
+    const zone = this.pointedAt(this.deps.zones());
+    if (!this.deps.choosing?.()) this.dropSticky();
+    if (!zone) return false;
+    const action = primaryOf(actionsOnShow(zone.actions?.() ?? []));
+    if (!action) return false;
+    this.pending = null;
+    if (this.deps.choosing?.()) this.choose(zone);
+    this.commitZone(zone, action, true);
+    return true;
   }
 
   /**
@@ -292,10 +381,7 @@ export class Selection implements GameSystem {
       return false;
     }
 
-    this.sticky = zone;
-    // A tap is a choice made where she stands: it outlives what she is
-    // standing at, until she walks up to something else (`refreshSticky`).
-    this.tapBaseline = this.proximity?.id ?? null;
+    this.choose(zone);
     this.pending = null;
     // On a phone there is no hover at all, so this burst is the only thing that
     // tells a child her tap landed on the thing she aimed at.
@@ -306,22 +392,25 @@ export class Selection implements GameSystem {
   /**
    * On to the next thing she could use that way on the screen (`dy` is down), as
    * a tap on it would: for a view of several things with a controller or the
-   * arrows (the keyring rack). With nothing chosen yet, the middle one.
+   * arrows (the keyring rack). With nothing chosen yet, the middle one, or
+   * with `fromShown` the next from the one that is lit for being nearest her.
    */
-  step(dx: number, dy: number): void {
+  step(dx: number, dy: number, fromShown = false): void {
     if (this.deps.blocked()) return;
+    this.restPointer();
+    const chosen = this.sticky ?? (fromShown ? this.current : null);
     const camera = this.camera.camera;
-    const from = this.sticky ? this.onScreen.set(this.sticky.x, this.sticky.y, this.sticky.z).project(camera) : this.onScreen.set(0, 0, 0);
+    const from = chosen ? this.onScreen.set(chosen.x, chosen.y, chosen.z).project(camera) : this.onScreen.set(0, 0, 0);
     const { x, y } = from;
     let best: InteractZone | null = null;
     let least = Infinity;
     for (const zone of this.deps.zones()) {
-      if (zone.id === this.sticky?.id || !this.selectable(zone)) continue;
+      if (zone.id === chosen?.id || !this.selectable(zone)) continue;
       const at = this.onScreen.set(zone.x, zone.y, zone.z).project(camera);
       if (Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
-      const ahead = this.sticky ? (at.x - x) * dx - (at.y - y) * dy : 0;
-      if (this.sticky && ahead <= 0.01) continue;
-      const off = this.sticky ? Math.abs((at.x - x) * dy) + Math.abs((at.y - y) * dx) : Math.hypot(at.x, at.y);
+      const ahead = chosen ? (at.x - x) * dx - (at.y - y) * dy : 0;
+      if (chosen && ahead <= 0.01) continue;
+      const off = chosen ? Math.abs((at.x - x) * dy) + Math.abs((at.y - y) * dx) : Math.hypot(at.x, at.y);
       const cost = ahead + off * 2;
       if (cost < least) {
         least = cost;
@@ -329,10 +418,15 @@ export class Selection implements GameSystem {
       }
     }
     if (!best) return;
-    this.sticky = best;
-    this.tapBaseline = this.proximity?.id ?? null;
+    this.choose(best);
     this.pending = null;
     this.deps.flash(best);
+  }
+
+  /** As a tap chooses: it outlives what she is standing at, until she walks up to something else ({@link refreshSticky}). */
+  private choose(zone: InteractZone): void {
+    this.sticky = zone;
+    this.tapBaseline = this.proximity?.id ?? null;
   }
 
   /**
@@ -378,7 +472,7 @@ export class Selection implements GameSystem {
    * here. Nothing before this needed a second "use this attraction" path; this
    * doesn't invent one either.
    */
-  commitZone(zone: InteractZone, action: ZoneAction): void {
+  commitZone(zone: InteractZone, action: ZoneAction, clicked = false): void {
     this.notePress();
     if (this.withinReach(zone) || this.ridingInReach(zone)) {
       this.pending = null;
@@ -387,8 +481,9 @@ export class Selection implements GameSystem {
       return;
     }
 
-    this.pending = { zoneId: zone.id, actionId: action.id, age: 0 };
+    this.pending = { zoneId: zone.id, actionId: action.id, age: 0, clicked };
     this.deps.walkTo(zone.standX, standYOf(zone), zone.standZ);
+    if (clicked) this.deps.flash(zone);
   }
 
   update(context: FrameContext): void {
@@ -411,17 +506,20 @@ export class Selection implements GameSystem {
     this.advancePending(context.dt);
 
     const zones = this.deps.zones();
-    const hovered = this.hoverPick(zones);
     this.proximity = this.pickNearby(zones);
-    this.refreshSticky(zones, hovered);
+    this.hovered = this.hover(zones, context.dt);
+    if (this.hovered && this.deps.choosing?.() && this.hovered.id !== this.sticky?.id) this.choose(this.hovered);
+    this.refreshSticky(zones);
 
-    let chosen = this.sticky ?? this.proximity;
+    const pointed = this.hovered ?? this.walkingTo(zones);
+    this.byMouse = pointed !== null;
+    let chosen = pointed ?? this.sticky ?? this.proximity;
     let actions = chosen ? actionsOnShow(chosen.actions?.() ?? []) : [];
     const low = chosen !== null && topPriority(actions) < ACTION_PRIORITY.ordinary;
     // On a ride, or with anything better to offer, the wait has not begun.
     // Walking to a chip she pressed is still using it.
     this.quietFor = (chosen && !low) || this.pending || this.player.riding ? 0 : this.quietFor + context.dt;
-    if (low && this.quietFor < LOW_PRIORITY_WAIT) {
+    if (low && !this.hovered && this.quietFor < LOW_PRIORITY_WAIT) {
       chosen = null;
       actions = [];
     }
@@ -430,7 +528,7 @@ export class Selection implements GameSystem {
     this.currentActions = actions;
     this.lastSelected = chosen;
 
-    this.setPointerCursor(hovered !== null || this.deps.pointsAtOther?.() === true);
+    this.setPointerCursor(this.hovered !== null || this.deps.pointsAtOther?.() === true);
   }
 
   dispose(): void {
@@ -478,8 +576,7 @@ export class Selection implements GameSystem {
     }
 
     if (!this.current) return;
-    const primary =
-      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions.find((action) => !action.second);
+    const primary = primaryOf(this.currentActions);
     if (primary) this.commit(primary);
   }
 
@@ -490,8 +587,7 @@ export class Selection implements GameSystem {
   handleOtherChipPress(after: 1 | 2): void {
     if (!this.lowShowing) this.notePress();
     if (this.deps.blocked() || !this.current) return;
-    const primary =
-      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions.find((action) => !action.second);
+    const primary = primaryOf(this.currentActions);
     const other = this.currentActions.filter((action) => action !== primary)[after - 1];
     if (other) this.commit(other);
   }
@@ -524,15 +620,16 @@ export class Selection implements GameSystem {
     this.deps.flash(zone);
   }
 
-  /** Drops a sticky selection that has gone stale, and keeps the object identity fresh. */
-  private refreshSticky(zones: readonly InteractZone[], hovered: InteractZone | null): void {
-    // Hovering the thing a tap already chose keeps the tap's standing: on a
-    // desktop the mouse is still over what was just clicked.
-    if (hovered && hovered.id !== this.sticky?.id) {
-      this.sticky = hovered;
-      this.tapBaseline = undefined;
-    }
+  /** What a click is walking her to, for as long as it is on offer. */
+  private walkingTo(zones: readonly InteractZone[]): InteractZone | null {
+    if (!this.pending?.clicked) return null;
+    const { zoneId } = this.pending;
+    const zone = zones.find((one) => one.id === zoneId);
+    return zone && this.selectable(zone) ? zone : null;
+  }
 
+  /** Drops a sticky selection that has gone stale, and keeps the object identity fresh. */
+  private refreshSticky(zones: readonly InteractZone[]): void {
     const sticky = this.sticky;
     if (!sticky) return;
 
@@ -543,9 +640,8 @@ export class Selection implements GameSystem {
       return;
     }
     // Walking up to something else is a choice, and it wins over whatever was
-    // tapped a moment ago. A hovered pick never outranks a different proximity
-    // pick; a tapped one does, for as long as proximity still holds what it
-    // held when she tapped — see `tapOutlives`. A low priority one never does:
+    // tapped a moment ago. The tapped one outranks it only for as long as
+    // proximity still holds what it held when she tapped — see `tapOutlives`. A low priority one never does:
     // it is not something she walked up to.
     if (this.proximity && this.proximity.id !== live.id && !onlyLowPriority(this.proximity) && !this.tapOutlives(this.proximity)) {
       this.dropSticky();
@@ -577,6 +673,8 @@ export class Selection implements GameSystem {
 
   private clear(): void {
     this.dropSticky();
+    this.hovered = null;
+    this.pickAgain = true;
     this.proximity = null;
     this.current = null;
     this.currentActions = [];
@@ -697,16 +795,51 @@ export class Selection implements GameSystem {
   }
 
   /**
-   * What the mouse is over, or null when there is no mouse or it is over
-   * nothing selectable. Not gated on `player.riding` for the same reason
-   * {@link handleTap} isn't — {@link pickRay} already filters through
-   * {@link selectable}, which is the one place `selectableWhileRiding` is
-   * enforced.
+   * **What the mouse is over, or null.** One pick a frame at most, and only when
+   * the mouse, the view or the thing itself has moved since the last.
    */
-  private hoverPick(zones: readonly InteractZone[]): InteractZone | null {
-    if (!this.hasCursor) return null;
-    this.raycaster.setFromCamera(this.ndc, this.camera.camera);
-    return this.pickRay(this.raycaster.ray, zones);
+  private hover(zones: readonly InteractZone[], dt: number): InteractZone | null {
+    if (this.pointing === null || this.pointerRests) return null;
+    this.pointerStill += dt;
+
+    const { matrixWorld, projectionMatrix } = this.view();
+    const was = this.hovered;
+    const now = was && (zones.find((zone) => zone.id === was.id) ?? this.deps.pointedAtOnly?.().find((zone) => zone.id === was.id) ?? null);
+    if (this.pointing === 'chip') return now && this.selectable(now) ? now : null;
+
+    const at = this.pickedAt;
+    const thingMoved = now !== null && (at.x !== now.x || at.y !== now.y || at.z !== now.z);
+    if (!this.pickAgain && !thingMoved && this.pickedFrom.equals(matrixWorld) && this.pickedThrough.equals(projectionMatrix)) {
+      return now && this.selectable(now) ? now : null;
+    }
+    this.pickAgain = false;
+    this.pickedFrom.copy(matrixWorld);
+    this.pickedThrough.copy(projectionMatrix);
+    this.ndc.set(this.pointerX, this.pointerY);
+    const zone = this.pointedAt(zones);
+    if (zone) this.pickedAt.set(zone.x, zone.y, zone.z);
+    return zone;
+  }
+
+  private view(): Camera {
+    return this.deps.view?.() ?? this.camera.camera;
+  }
+
+  /** What a mouse at {@link ndc} is on: what a tap there would pick and what only a mouse can, if she can see it. */
+  private pointedAt(zones: readonly InteractZone[]): InteractZone | null {
+    this.raycaster.setFromCamera(this.ndc, this.view());
+    const { ray } = this.raycaster;
+    let zone = this.pickRay(ray, zones, 'mouse');
+    let reach = this.pickedReach;
+    const other = this.deps.pointedAtOnly?.();
+    const companion = other && other.length > 0 ? this.pickRay(ray, other, 'companion') : null;
+    if (companion && (!zone || this.pickedReach < reach)) {
+      zone = companion;
+      reach = this.pickedReach;
+    }
+    if (!zone) return null;
+    const thing = (zone.highlight ?? zone.outline?.[0])?.object ?? null;
+    return (thing && !shown(thing)) || this.deps.hides?.(ray, reach, thing) ? null : zone;
   }
 
   /**
@@ -717,36 +850,38 @@ export class Selection implements GameSystem {
    * says what that box covers — and against the zone's own `pickRadius` sphere
    * otherwise. Nearest hit along the ray wins.
    */
-  private pickRay(ray: Ray, zoneList?: readonly InteractZone[]): InteractZone | null {
+  private pickRay(ray: Ray, zoneList?: readonly InteractZone[], by: 'tap' | 'mouse' | 'companion' = 'tap'): InteractZone | null {
     const zones = zoneList ?? this.deps.zones();
     const { position } = this.player;
     let best: InteractZone | null = null;
     let bestDistance = Infinity;
 
     for (const zone of zones) {
-      if (!this.selectable(zone)) continue;
       const dx = zone.x - position.x;
       const dz = zone.z - position.z;
       // Cheap, and it is also what keeps the building's interior — six hundred
       // metres away in its own space — out of the park's picking.
       if (dx * dx + dz * dz > MAX_PICK_DISTANCE * MAX_PICK_DISTANCE) continue;
 
-      const hit = this.intersect(ray, zone);
-      if (hit === null || hit >= bestDistance || onlyLowPriority(zone)) continue;
+      const hit = this.intersect(ray, zone, by !== 'tap');
+      if (hit === null || hit >= bestDistance || !this.selectable(zone) || (by !== 'companion' && onlyLowPriority(zone))) continue;
       best = zone;
       bestDistance = hit;
     }
+    this.pickedReach = bestDistance;
     return best;
   }
 
   /**
    * Distance along the ray to this zone, or null for a miss: to the nearest of
    * its {@link InteractZone.pickParts}' boxes where it names them, else to its
-   * highlight's box, else into its own sphere.
+   * highlight's box, else into its own sphere. A mouse goes by its
+   * {@link InteractZone.outline} before the sphere.
    */
-  private intersect(ray: Ray, zone: InteractZone): number | null {
-    if (zone.pickParts) {
-      const hit = this.pickBoxes.nearestHit(ray, zone.pickParts);
+  private intersect(ray: Ray, zone: InteractZone, byMouse: boolean): number | null {
+    const parts = zone.pickParts ?? (byMouse && !zone.highlight ? zone.outline : undefined);
+    if (parts) {
+      const hit = this.pickBoxes.nearestHit(ray, parts);
       if (hit !== undefined) return hit;
     } else {
       const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
@@ -760,4 +895,15 @@ export class Selection implements GameSystem {
     const hit = ray.intersectSphere(this.scratchSphere, this.scratchPoint);
     return hit ? ray.origin.distanceTo(hit) : null;
   }
+}
+
+/** The one E runs, and a click. */
+function primaryOf(actions: readonly ZoneAction[]): ZoneAction | undefined {
+  return actions.find((action) => action.id === PRIMARY_ACTION) ?? actions.find((action) => !action.second);
+}
+
+/** Is it drawn at all: nothing over it put away? */
+function shown(object: Object3D): boolean {
+  for (let at: Object3D | null = object; at; at = at.parent) if (!at.visible) return false;
+  return true;
 }

@@ -44,23 +44,26 @@ export interface TapPoint extends ScreenPoint {
   /** True if this tap landed soon enough after, and close enough to, the last
    *  one to count as a double-tap — the "run there" gesture. */
   readonly doubleTap: boolean;
+  /** A click of a mouse or a trackpad, not a finger or a pen. */
+  readonly mouse?: boolean;
 }
 
 export interface PointerControlsOptions {
   /** Fired when a press-and-release lands in the same spot, quickly enough. */
   onTap(point: TapPoint): void;
   /**
-   * Where the **mouse** is, or `null` when it has left the canvas. Never fired
-   * for a finger or a pen: a touch has no hover state, and reporting the last
-   * place a finger happened to be would leave something outlined in rainbow
-   * long after it was let go of.
+   * Where the **mouse** is, or `null` when it has left the canvas, with what it
+   * went onto if that is on the page. Never a place for a finger or a pen: a
+   * touch has no hover state, and reporting the last place a finger happened to
+   * be would leave something outlined in rainbow long after it was let go of.
+   * A finger coming down says `null`: she is not using the mouse.
    *
    * This is the mouse half of GAME_DESIGN.md's HIGHLIGHT RULE — "anything
    * clickable is outlined on hover" — and it is here rather than anywhere else
    * because this is the one file in the game allowed to look at a
    * `PointerEvent`.
    */
-  onHover?(point: ScreenPoint | null): void;
+  onHover?(point: ScreenPoint | null, onto?: EventTarget | null): void;
   /**
    * Fired repeatedly while two fingers spread or close. `delta` is signed, in
    * the same units as `CAMERA_ZOOM_STEP`, so it can go straight to the camera.
@@ -326,6 +329,7 @@ export class PointerControls {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.options.onPress?.(event.target);
+    if (event.pointerType !== 'mouse') this.options.onHover?.(null);
     if (this.options.ignores?.(event.target)) return;
     const startedOnCanvas = event.target === this.canvas;
     // A mouse can never pinch — the only thing a mouse pointer could ever
@@ -372,7 +376,10 @@ export class PointerControls {
     // even while it is being dragged across the park. Restricted to the canvas
     // itself (unlike the tracking below, which now sees the whole page): a mouse
     // gliding over a HUD panel must not raycast into the park underneath it.
-    if (event.pointerType === 'mouse' && event.target === this.canvas) this.reportHover(event);
+    if (event.pointerType === 'mouse') {
+      if (event.target === this.canvas) this.reportHover(event);
+      else this.reportHoverGone(event.target);
+    }
 
     const pointer = this.pointers.get(event.pointerId);
     if (!pointer) return;
@@ -441,6 +448,7 @@ export class PointerControls {
       ndcX: ((event.clientX - rect.left) / rect.width) * 2 - 1,
       ndcY: -((event.clientY - rect.top) / rect.height) * 2 + 1,
       doubleTap,
+      mouse: event.pointerType === 'mouse',
     });
   };
 
@@ -465,14 +473,23 @@ export class PointerControls {
   /** The mouse has gone: over the HUD, out of the window, or off the screen. */
   private readonly onPointerLeave = (event: PointerEvent): void => {
     if (event.pointerType !== 'mouse') return;
-    this.options.onHover?.(null);
+    this.reportHoverGone(event.relatedTarget);
   };
+
+  /** Told once for each thing it goes onto, not for every move over it. */
+  private reportHoverGone(onto: EventTarget | null): void {
+    if (this.hoverOnto === onto) return;
+    this.hoverOnto = onto;
+    this.options.onHover?.(null, onto);
+  }
+  private hoverOnto: EventTarget | null | undefined = undefined;
 
   private reportHover(event: PointerEvent): void {
     const hover = this.options.onHover;
     if (!hover) return;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    this.hoverOnto = undefined;
     hover({
       ndcX: ((event.clientX - rect.left) / rect.width) * 2 - 1,
       ndcY: -((event.clientY - rect.top) / rect.height) * 2 + 1,

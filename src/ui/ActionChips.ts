@@ -13,7 +13,7 @@ import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon
  * the possible actions show over the item itself"*.
  *
  * Little buttons floating over the selected thing: "Race the carts!", "Pick the
- * flower!", "Toys". They are plain `<button>`s, mounted in the ordinary
+ * flower!", "See the toys!". They are plain `<button>`s, mounted in the ordinary
  * UI root, so the HIGHLIGHT RULE's rainbow hover/focus outline, the pointer
  * cursor and the activation flash all arrive for free from `style.css`'s global
  * rule and `ui/TapBurst.ts` — nothing here draws feedback of its own.
@@ -245,6 +245,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
   grant(shown: boolean): void {
     this.granted = shown;
     this.apply();
+  }
+
+  /** Is this one of the chips, or part of one? */
+  holds(target: EventTarget | null | undefined): boolean {
+    return target instanceof Node && this.root.contains(target);
   }
 
   /** True while the chips are on screen — the manager's verdict, applied. */
