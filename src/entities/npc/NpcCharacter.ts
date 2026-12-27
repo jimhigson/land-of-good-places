@@ -75,6 +75,9 @@ const ESCORT_SPEED = 3;
 
 /** How far from where she is let go a floor she fits on is looked for, metres. */
 const BACK_REACH = 2;
+const _spot = new Vector3();
+/** Places she is walked to, each taken before she gets there, until she is simply put down: she is never walked about for ever. */
+const ESCORT_PLACES = 4;
 /**
  * How far from her spot a child new to the park is looked a standing place for,
  * metres. Wide enough to get her out from under a bridge: on park 5 one's spot
@@ -124,6 +127,8 @@ export class NpcCharacter {
   /** Being walked out to {@link escortTo}, where she fits, her body out of the world meanwhile (`comeBack`). */
   private escorting = false;
   private readonly escortTo = new Vector3();
+  /** How many places she has been walked to so far, this time ({@link ESCORT_PLACES}). */
+  private escorts = 0;
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -336,6 +341,7 @@ export class NpcCharacter {
       }
       this.escortTo.set(spot.x, spot.y, spot.z);
       this.escorting = true;
+      this.escorts = 1;
     }
     const away = this.position.distanceTo(this.escortTo);
     const most = ESCORT_SPEED * dt;
@@ -344,14 +350,18 @@ export class NpcCharacter {
       this.avatar.rig.root.position.copy(this.position);
       return;
     }
-    // Somebody may have stopped there while she was on her way (a pet, after
-    // the library's story): then on to the next place she fits, walked too.
-    const still = this.body.physics.standingSpot(this.body.shape, this.escortTo.x, this.escortTo.y, this.escortTo.z, BACK_REACH);
-    if (still && Math.hypot(still.x - this.escortTo.x, still.y - this.escortTo.y, still.z - this.escortTo.z) > most) { // flat-ok: how far apart two places are, whichever way up is
-      this.position.copy(this.escortTo);
-      this.avatar.rig.root.position.copy(this.position);
-      this.escortTo.set(still.x, still.y, still.z);
-      return;
+    // Somebody may have stopped there while she was on her way: then on to the
+    // next place she fits, walked too. Put there, she jumped 0.25 m in a frame.
+    if (this.escorts < ESCORT_PLACES) {
+      const { x, y, z } = this.escortTo;
+      const spot = this.body.physics.standingSpot(this.body.shape, x, y, z, BACK_REACH);
+      if (spot && this.escortTo.distanceTo(_spot.set(spot.x, spot.y, spot.z)) > most) {
+        this.position.copy(this.escortTo);
+        this.avatar.rig.root.position.copy(this.position);
+        this.escortTo.copy(_spot);
+        this.escorts += 1;
+        return;
+      }
     }
     this.escorting = false;
     this.body.setEnabled(true);
