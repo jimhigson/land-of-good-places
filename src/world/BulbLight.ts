@@ -68,6 +68,21 @@ interface Source {
 /** Has no shadow map yet: three has to make it before anything is drawn with it. */
 const unmapped = (light: Light): boolean => (light as DirectionalLight).shadow?.map === null;
 
+/** A light that is in no scene: three is only asked to draw its shadow map. */
+export function shadowOnly(name: string, map: WebGLRenderTarget, size: number, reach: number, angle: number): SpotLight {
+  const light = new SpotLight(0xffffff, 1, reach, angle);
+  light.name = name;
+  const shadow = light.shadow;
+  shadow.mapSize.set(size, size);
+  shadow.camera.near = 0.25;
+  shadow.radius = 4;
+  // The sun's own count: another would make three compile its blur again for every map.
+  shadow.blurSamples = 10;
+  shadow.map = map;
+  shadow.mapPass = new WebGLRenderTarget(size, size, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
+  return light;
+}
+
 export class BulbLight {
   mode: BulbLightMode = BULB_LIGHT_MODE;
   private readonly sources: Source[] = [];
@@ -113,7 +128,7 @@ export class BulbLight {
     this.paint();
     for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     this.shown = new Float32Array(this.sources.length);
-    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
+    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(shadowOnly(`bulb-shadow-${k}`, bulbShadowTargets[k]!, BULB_SHADOW_SIZE, 9, LOOK));
   }
 
   /** The bytes this keeps on the graphics card. */
@@ -165,19 +180,11 @@ export class BulbLight {
     bulbLight.ground.set(x0, z0, 1 / (wide * TEXEL), 1 / (deep * TEXEL));
   }
 
-  /** A light that is in no scene: three is only asked to draw its shadow map. */
-  private shadowLight(k: number): SpotLight {
-    const light = new SpotLight(0xffffff, 1, 9, LOOK);
-    light.name = `bulb-shadow-${k}`;
-    const shadow = light.shadow;
-    shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
-    shadow.camera.near = 0.25;
-    shadow.radius = 4;
-    // The sun's own count: another would make three compile its blur again for every map.
-    shadow.blurSamples = 10;
-    shadow.map = bulbShadowTargets[k]!;
-    shadow.mapPass = new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
-    return light;
+  /** Draws `light`'s shadow map ({@link shadowOnly}) with the bulbs' this frame: after {@link update}, before the park is drawn. */
+  alsoCast(light: SpotLight, anew: boolean): void {
+    if (this.night === 0) return;
+    this.casting.push(light);
+    this.changed ||= anew;
   }
 
   /** Draws the shadows with the park, and lights the park alone: a picture of a hat has no bulbs over it. */

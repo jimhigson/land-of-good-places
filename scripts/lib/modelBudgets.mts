@@ -14,6 +14,7 @@ import { basename, resolve } from 'node:path';
 export const MODEL_DIR = 'src/art/assets';
 
 export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
+  'statueLight.glb': 30,
   'arcade.glb': 240,
   'arcadeRoom.glb': 340,
   'axolotlPet.glb': 150,

@@ -1,0 +1,23 @@
+# The spotlights round the statue in the middle of the park, in Sculta-Pipe
+# (sculta-3d 0.4.7). Built by `pnpm run sculpt:statue-light`.
+#
+# Z-up, as Sculta is; the .glb export stands it into the game's Y-up. It shines
+# along Sculta's -y, which is the game's +z, tipped up by TILT degrees as it
+# stands. Origin at the middle of its foot, on the ground. Shape only: the game
+# owns every colour (`src/art/models/statueLight.ts`).
+
+# The script puts these in front, from `src/world/statueLightSize.ts`:
+#   TILT   how far up it looks, degrees      PIVOT  the middle of the drum, over the ground
+#   LENS   how far in front of the pivot the glass is
+
+def aim(m) = m | rot(-TILT, 0, 0) | move(0, 0, PIVOT)
+
+foot = union([cyl(0.27, 0.09, segs=14, z0=-0.03) | bevel(top_rim, 0.025, segs=1), cyl(0.07, 0.12, segs=8, z0=0.04)])
+_bar = box(0.6, 0.09, 0.05, z0=0.14)
+_arms = [box(0.045, 0.09, PIVOT - 0.1, at=(s * 0.29, 0, 0), z0=0.14) for s in [1, -1]]
+yoke = union([_bar] + _arms)
+_shell = cyl(0.25, 0.42, segs=14, axis=y) | bevel(all, 0.03, segs=1)
+_hood = cyl(0.28, 0.1, segs=14, axis=y, at=(0, -0.2, 0)) | cut(cyl(0.22, 0.3, segs=14, axis=y, at=(0, -0.3, 0)))
+drum = aim(_shell | cut(cyl(0.22, 0.1, segs=14, axis=y, at=(0, -0.21, 0))))
+hood = aim(_hood)
+lens = aim(cyl(0.225, 0.03, segs=14, axis=y, at=(0, 0.015 - LENS, 0)))

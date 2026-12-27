@@ -19,6 +19,7 @@ import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { Headlights } from './fastCoaster/headlights';
+import { StatueLights } from './StatueLights';
 import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
@@ -186,6 +187,7 @@ export class World implements GameSystem {
   readonly fairyLights: FairyLights;
   /** The bulbs of every string of fairy lights, wherever it hangs. */
   readonly fairyBulbs: FairyBulbs;
+  readonly statueLights: StatueLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
@@ -670,6 +672,8 @@ export class World implements GameSystem {
       ...this.arcade.bulbs,
     ]);
     this.fairyLights.group.add(this.fairyBulbs.group);
+    this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
+    this.fairyLights.group.add(this.statueLights.group);
     this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
@@ -1155,6 +1159,7 @@ export class World implements GameSystem {
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
+      this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
       this.footprints?.update(context.playerPosition);
@@ -1697,6 +1702,7 @@ export class World implements GameSystem {
     this.fairyBulbs.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
+    this.statueLights.dispose();
     this.bulbLight.dispose();
     this.fireflies.dispose();
     this.snowfall?.dispose();

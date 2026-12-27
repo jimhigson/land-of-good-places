@@ -25,6 +25,15 @@ export const BULB_REACH = 4.4;
 /** How many trains' headlights light what is before them at once: the nearest to her (`fastCoaster/headlights.ts`). */
 export const BEAMS = 2;
 
+/** The spotlights round the statue (`world/StatueLights.ts`), and how wide each one's shadow map is. */
+export const SPOTS = 3;
+export const SPOT_SHADOW_SIZE = 256;
+
+/** Half a spotlight's spread, radians: the edge of its light, and where it is whole. */
+export const SPOT_HALF_ANGLE = 0.36;
+const SPOT_EDGE = Math.cos(SPOT_HALF_ANGLE);
+const SPOT_FULL = Math.cos(SPOT_HALF_ANGLE - 0.05);
+
 const emptyField = (): DataTexture => {
   const texture = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
   texture.minFilter = texture.magFilter = LinearFilter;
@@ -43,11 +52,13 @@ const each = <T extends { clone(): unknown }>(make: () => T): T[] => Array.from(
 export const BULB_SHADOW_SIZE = 256;
 
 /** The shadow maps, as three would make them for a soft shadow, but made here: every material must know them from the start. */
-export const bulbShadowTargets = Array.from({ length: BULB_SHADOWS }, () => {
-  const depthTexture = new DepthTexture(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, FloatType);
+const shadowTarget = (size: number): WebGLRenderTarget => {
+  const depthTexture = new DepthTexture(size, size, FloatType);
   depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
-  return new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthTexture });
-});
+  return new WebGLRenderTarget(size, size, { format: RGFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthTexture });
+};
+export const bulbShadowTargets = Array.from({ length: BULB_SHADOWS }, () => shadowTarget(BULB_SHADOW_SIZE));
+export const spotShadowTargets = Array.from({ length: SPOTS }, () => shadowTarget(SPOT_SHADOW_SIZE));
 
 export const bulbLight = {
   /** x: how strong it is now, 0 to 1; 0 costs a material nothing but the question. y: how many cast shadows. z: seconds. */
@@ -70,6 +81,12 @@ export const bulbLight = {
   beam: Array.from({ length: BEAMS }, () => shared(new Vector4())),
   /** Which way each points, and one over how far it reaches in metres. */
   beamWay: Array.from({ length: BEAMS }, () => shared(new Vector4(0, 0, 1, 1))),
+  /** The statue's spotlights: where each is, and how strong. Only what is defined `STATUE_SPOTS` reads any of this. */
+  spot: Array.from({ length: SPOTS }, () => shared(new Vector4())),
+  /** Which way each points, and 1 while its shadow map holds somebody in its beam. */
+  spotWay: Array.from({ length: SPOTS }, () => shared(new Vector4(0, 1, 0, 0))),
+  spotMatrix: Array.from({ length: SPOTS }, () => shared(new Matrix4())),
+  spotShadow: spotShadowTargets.map((target) => shared(target.texture)),
 } as const;
 
 /** GLSL and TypeScript both: how much of a source's light is left, `d2` being the ground distance squared. */
@@ -124,6 +141,22 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
   float open = clamp((spread / (spread + behind * behind) - 0.3) / 0.65, 0.0, 1.0);
   return smoothstep(0.0, 0.45, left) * source.w * (1.0 - open);
 }
+#ifdef STATUE_SPOTS
+uniform vec4 spotAt[STATUE_SPOTS];
+uniform vec4 spotWay[STATUE_SPOTS];
+uniform mat4 spotMatrix[STATUE_SPOTS];
+uniform highp sampler2D spotShadow[STATUE_SPOTS];
+float spotShade(const in sampler2D map, const in mat4 to, const in vec3 at) {
+  vec4 c = to * vec4(at, 1.0);
+  c.xy /= c.w;
+  if (c.w <= 0.0 || c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) return 0.0;
+  vec2 depth = textureLod(map, c.xy, 0.0).rg;
+  float before = 1.0 - depth.x;
+  if (before < 4e-4) return 0.0;
+  float spread = depth.y * depth.y;
+  return smoothstep(0.3, 0.7, 1.0 - spread / (spread + before * before));
+}
+#endif
 `;
 
 /**
@@ -138,6 +171,9 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
  * - The balloon's flame, in the round and not from the picture, as it flies: on what faces it and no more, or the toon ramp lights backs too.
  * - The headlights, a cone each. What faces one at all is lit whole, as if square on: the toon ramp would leave
  *   the track and the ground it only grazes in the dark, and that is what a headlight is for.
+ * - The statue's spotlights, for the statue's own materials and no others. A map holds only what is between the
+ *   lamp and the statue, so whatever is in it at all is in the light's way: how much of it is not empty is the shade. A shadow
+ *   takes some of all other light with it, or, with two lamps on the side she sees, it hardly shows.
  */
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct )
@@ -203,6 +239,24 @@ for (int i = 0; i < BULB_BEAMS; i ++) {
     }
   }
 }
+#ifdef STATUE_SPOTS
+if (spotAt[0].w > 0.0) {
+  vec3 spotOn = cameraPosition + geometryPosition * mat3(viewMatrix);
+  vec3 spotTo;
+  float spotLeft, spotDeep, spotDark = 0.0;
+${Array.from({ length: SPOTS }, (_, k) => `  spotTo = normalize(spotAt[${k}].xyz - spotOn);
+  spotLeft = spotAt[${k}].w * smoothstep(${SPOT_EDGE.toFixed(4)}, ${SPOT_FULL.toFixed(4)}, -dot(spotTo, spotWay[${k}].xyz));
+  directLight.direction = (viewMatrix * vec4(spotTo, 0.0)).xyz;
+  if (spotLeft > 0.0 && spotWay[${k}].w > 0.0) {
+    spotDeep = spotShade(spotShadow[${k}], spotMatrix[${k}], spotOn);
+    spotLeft *= 1.0 - spotDeep;
+    spotDark = max(spotDark, spotDeep * min(1.0, spotAt[${k}].w) * smoothstep(0.0, 0.35, dot(geometryNormal, directLight.direction)));
+  }
+  directLight.color = vec3(1.0, 0.88, 0.66) * spotLeft;
+  RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);`).join('\n')}
+  reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(0.34, 0.3, 0.46), spotDark);
+}
+#endif
 #endif
 `;
 
@@ -222,6 +276,10 @@ export function teachBulbLight(): void {
       bulbShadowMap: { value: bulbLight.shadowMap },
       bulbFlame: { value: bulbLight.flame },
       bulbFlameLook: { value: bulbLight.flameLook },
+      spotAt: { value: bulbLight.spot },
+      spotWay: { value: bulbLight.spotWay },
+      spotMatrix: { value: bulbLight.spotMatrix },
+      spotShadow: { value: bulbLight.spotShadow },
       bulbBeam: { value: bulbLight.beam },
       bulbBeamWay: { value: bulbLight.beamWay },
     });

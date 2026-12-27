@@ -149,7 +149,7 @@ export class Fountain implements GameSystem {
   private readonly jets: Mesh[] = [];
   private readonly glow: PointLight;
   /** The grey-stone RiPika standing on the upper bowl — issue #121. */
-  private readonly statue: RipikaStatueHandle;
+  readonly statue: RipikaStatueHandle;
 
   /**
    * The statue, as something that can get out of the player's way.
