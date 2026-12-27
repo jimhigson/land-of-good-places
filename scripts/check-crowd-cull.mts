@@ -437,6 +437,8 @@ function measure(label: string, kind: 'park' | 'interior', expect: 'far' | 'full
         if (y - r < bottom) bottom = y - r;
       }
       const bodyShare = top > bottom ? (top - bottom) / 2 : 0;
+      // Shrunk to nothing, as a child who is out of the planetarium is: none of her to draw.
+      if (bodyShare === 0) continue;
       // At `CAMERA_ZOOM_MAX` full detail is required of every child whose body
       // alone fills the switch's share; one far up a zoomed frame is small,
       // and the far level is right for her.
