@@ -136,6 +136,15 @@ export function wordsOf(text: string): string[] {
   return text.split(/\s+/).filter((word) => word.length > 0);
 }
 
+/** His typewriter's quotation marks and apostrophes, as a printer sets them. */
+export function curly(text: string): string {
+  return text
+    .replace(/(^|[\s(–—“‘-])"/g, '$1“')
+    .replace(/"/g, '”')
+    .replace(/(^|[\s(–—“-])'/g, '$1‘')
+    .replace(/'/g, '’');
+}
+
 /** What a chapter goes by: he gave them numbers and no names, all but the epilogue. */
 export function chapterName(heading: string): string {
   return /^\d+$/.test(heading) ? `${LONG_BOOK_CHIPS.chapter} ${heading}` : heading;
@@ -393,7 +402,7 @@ export class LongBookVolume {
         const { text, verse, centred } = paragraphs[at]!;
         const indent = verse ? px * VERSE_IN : 0;
         const paragraph = at;
-        lines.push(...this.wrap(text, px, width - indent - 1).map((line) => ({ ...line, paragraph, indent, centred })));
+        lines.push(...this.wrap(curly(text), px, width - indent - 1).map((line) => ({ ...line, paragraph, indent, centred })));
         if (!paragraphs[at + 1]?.tight) break;
         at += 1;
       }

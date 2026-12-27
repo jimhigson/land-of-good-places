@@ -1306,8 +1306,10 @@ async function watchLeaving(page: Page, press: () => Promise<void>, limitMs = 50
 /** 14: every kind of book from its front cover to its back one, and away. */
 async function coverToCover(page: Page): Promise<void> {
   said.push('\nfrom cover to cover:');
-  const links = (): Promise<number> => page.evaluate(() => (window as unknown as { __bookReaderLinks: { links: number } }).__bookReaderLinks.links);
-  const linksBefore = await links();
+  /** Who linked each program so far; the shelf a finished book is shown off on (`Dex…`) is not the reader. */
+  const links = (): Promise<string[]> =>
+    page.evaluate(() => (window as unknown as { __bookReaderLinks: { by: string[] } }).__bookReaderLinks.by.filter((by) => !by.includes('Dex')));
+  const linksBefore = (await links()).length;
   const LONG = LONG_BOOKS[0]!.id;
   for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -1387,7 +1389,8 @@ async function coverToCover(page: Page): Promise<void> {
       await bringUp();
       await openTheCover(page);
       await waitPainted(page);
-      await turnAndWait(page, 'next');
+      // The long book opens at her ribbon, by now on its last pages.
+      await turnAndWait(page, id === LONG ? 'prev' : 'next');
       const left = await watchLeaving(page, () => page.keyboard.press('Escape', { delay: 60 }));
       const swung = new Set(left.shut.map((each) => each.toFixed(3))).size;
       assert(left.ms > 0 && left.shut.some((each) => each < -0.3) && swung >= 3, `${where}: it is seen to shut before it goes`, `${left.shut.length} frame(s), ${swung} of them different, shut as far as ${Math.min(0, ...left.shut).toFixed(2)}`);
@@ -1418,8 +1421,8 @@ async function coverToCover(page: Page): Promise<void> {
     }
     await longBookPages(page, viewport.name);
   }
-  const linked = (await links()) - linksBefore;
-  assert(linked === 0, 'covers, paper, ribbon and contents link no shader program', `${linked} link(s)`);
+  const linked = (await links()).slice(linksBefore);
+  assert(linked.length === 0, 'covers, paper, ribbon and contents link no shader program', linked.length === 0 ? 'none' : `${linked.length}, the last by ${linked.at(-1)}`);
   await page.setViewportSize({ width: first.width, height: first.height });
   await page.waitForTimeout(400);
   await nextFrames(page);
@@ -1568,12 +1571,14 @@ async function theBooks(): Promise<void> {
   }
   // Every program link the page makes, counted from before its first script.
   await page.addInitScript(() => {
-    const counter = { links: 0 };
+    Error.stackTraceLimit = 40;
+    const counter = { links: 0, by: [] as string[] };
     (window as unknown as { __bookReaderLinks: { links: number } }).__bookReaderLinks = counter;
     for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
       const link = proto.linkProgram;
       proto.linkProgram = function (this: WebGLRenderingContext, program: WebGLProgram): void {
         counter.links += 1;
+        counter.by.push((new Error().stack ?? '').split('\n').slice(2).map((line) => line.replace(/^\s*at (\S+).*\/([^/?]+)(?:\?\S*?)?:(\d+):\d+\)?$/, '$1 $2:$3')).join(' < '));
         link.call(this, program);
       };
     }

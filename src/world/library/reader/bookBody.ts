@@ -134,6 +134,7 @@ export class BookBody {
   }
 
   dispose(): void {
+    this.root.removeFromParent();
     disposeTree(this.root);
   }
 }

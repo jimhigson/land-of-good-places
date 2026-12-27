@@ -8,7 +8,7 @@ import { gameStore } from '../../src/state/index.ts';
 import { loadSave, SAVE_VERSION, writeSave, type SavedFlags, type SavedLongBook } from '../../src/state/save.ts';
 import { isBookRead, markBookRead } from '../../src/world/library/readBooks.ts';
 import { LongBookmark } from '../../src/world/library/reader/longBookmark.ts';
-import { LongBookVolume, wordsOf, type LongPage, type LongPlace } from '../../src/world/library/reader/longBook.ts';
+import { curly, LongBookVolume, wordsOf, type LongPage, type LongPlace } from '../../src/world/library/reader/longBook.ts';
 import { PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH } from '../../src/world/library/reader/pageGeometry.ts';
 
 /**
@@ -43,7 +43,9 @@ describe('the long book', () => {
   it.each(FLOORS)('shows every word of the story once and in order (letters of %i)', (floor) => {
     const shown = storyPages(volume(floor)).flatMap((page) => page.lines.map((line, at) => (page.opener && at === 0 ? line.text.replace('Chapter ', '') : line.text))).join(' ');
     // A long dashed word may be carried over a line's end on the biggest letters.
-    expect(wordsOf(shown.replace(/(–\S*–) (?=purple)/g, '$1'))).toEqual(wordsOf(story));
+    expect(wordsOf(shown.replace(/(–\S*–) (?=purple)/g, '$1'))).toEqual(wordsOf(story.split('\n').map(curly).join('\n')));
+    expect(shown).not.toMatch(/['"]/);
+    expect(shown).toContain('‘Do not feed the troll’');
   });
 
   /** The digest is of lines 163 to 2420 of the author's own file, fetched 26 Dec 2026. */
@@ -158,7 +160,7 @@ describe('the long book', () => {
     expect(notice.at(-1)!.index).toBe(title.index - 1);
     if (floor === FLOORS[0]) expect(notice).toHaveLength(1);
     const words = wordsOn(notice);
-    for (const each of ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Drawings by Yagoo876', 'Creative Commons BY-SA 4.0', 'Changed for this game', 'spelling corrected', 'one phrase in chapter 7']) expect(words).toContain(each);
+    for (const each of ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Drawings by Yagoo876', 'Creative Commons BY-SA 4.0', 'Changed for this game', 'extra pages are left out', 'spelling corrected', 'one phrase in chapter 7']) expect(words).toContain(each);
     for (const each of ['www.crimperbooks.co.uk/books/troll', 'creativecommons.org/licenses/by-sa/4.0']) expect(words.replaceAll(' ', '')).toContain(each);
     expect(notice.filter((page) => page.marks)).toHaveLength(1);
   });

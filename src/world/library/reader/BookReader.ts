@@ -1538,7 +1538,9 @@ export class BookReader {
    */
   private placeCamera(): void {
     const shut = Math.abs(this.shutAt);
-    const x = this.panX * (1 - shut) - (Math.sign(this.shutAt) * (this.body?.boardW ?? 0) * shut) / 2;
+    const { boardW, paper } = this.body ?? { boardW: 0, paper: 0 };
+    // Turned to show its spine, a thick book's upper cover comes over with it.
+    const x = this.panX * (1 - shut) - Math.sign(this.shutAt) * shut * (boardW / 2 + paper * Math.sin(SHUT_YAW) * 0.6);
     const y = this.volume ? RIBBON_ROOM * (0.5 - shut) : 0;
     this.camera.position.set(x, y, this.cameraDistance);
     this.camera.lookAt(x, y, 0);
@@ -1665,7 +1667,8 @@ export class BookReader {
     const rect = this.screenRect(page);
     const origin = this.root.getBoundingClientRect();
     this.setBox(this.nextButton, rect, origin);
-    const bubble = (this.nextButton.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
+    // The other arrow is not drawn on the back cover.
+    const bubble = (this.prevButton.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
     const gap = uiUnitPx() * 0.3;
     this.nextButton.style.setProperty('--book-arrow-overhang', `${-gap}px`);
     // Under the cover, or the page's own edge where that hangs lower.

@@ -43,7 +43,7 @@ export const MIN_PICTURE_SCALE = 0.4;
  * already upright. A chapter page that would need less still does not fit
  * (`pageFaces.ts`'s `chapterLayout`).
  */
-export const CHAPTER_MIN_PICTURE_SCALE = 0.3;
+export const CHAPTER_MIN_PICTURE_SCALE = 0.24;
 
 /**
  * **A chapter page's paragraph**, against the floor: it starts this much
@@ -110,7 +110,9 @@ export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide
   const room = floor <= 38
     ? { inner: 68, outer: 102, edge: 52, foot: 66, clear: 0.9 }
     : floor <= 54
-      ? { inner: 48, outer: 66, edge: 36, foot: 40, clear: 0.6 }
+      ? kind === 'long'
+        ? { inner: 48, outer: 66, edge: 36, foot: 40, clear: 0.6 }
+        : { inner: 46, outer: 52, edge: 30, foot: 30, clear: 0.25 }
       : { inner: 44, outer: 56, edge: 26, foot: 28, clear: 0.3 };
   return {
     ...sides(room.inner, room.outer),
