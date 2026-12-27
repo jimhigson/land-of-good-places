@@ -35,7 +35,11 @@ export interface InteractZone {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** The height its chips hang from, when a set lift over {@link y} would lay them on the thing itself: a tall cover she should see. */
+  readonly chipY?: number;
   /** How close (in XZ metres) a tapped point must land to count as this thing. */
+  /** Metres over {@link y} its chip hangs, where the usual height would cover something. Omitted: worked out from the pick radius. */
+  readonly chipLift?: number;
   readonly pickRadius: number;
 
   /** Where the character should end up. Often, but not always, the thing itself. */
@@ -310,6 +314,7 @@ const DEFAULT_VERBS: readonly (readonly [prefix: string, verb: string])[] = [
   ['stall:dodgems', 'Ride'],
   ['stall:spaceFerrisWheel', 'Ride'],
   ['stall:spookyHouse', 'Enter'],
+  ['stall:keebHouse', 'Eat dinner'],
   ['stall:', 'Play'], // waterFight, facePaint and any future stall
   ['frontDoor', 'Enter'],
   ['lift-', 'Ride'],

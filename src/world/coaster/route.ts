@@ -191,6 +191,8 @@ export function tallObstacles(): TallObstacle[] {
     // star's tip. Its bounding radius holds every drawn vertex (the Artist's
     // build asserts it).
     arcadeTallObstacle(),
+    // The planetarium: its ringed planet tops out at 11 m.
+    planetariumTallObstacle(),
     // The fast coaster's lift stands 24 m and the flume's is as tall as a
     // house: the loop goes round both.
     ...(['fastCoaster', 'logFlume'] as const).map((id) => {
@@ -198,6 +200,11 @@ export function tallObstacles(): TallObstacle[] {
       return { x: ride.x, z: ride.z, radius: ride.boundingRadius };
     }),
   ];
+}
+
+function planetariumTallObstacle(): TallObstacle {
+  const planetarium = placedEntry('planetarium');
+  return { x: planetarium.x, z: planetarium.z, radius: planetarium.boundingRadius };
 }
 
 function arcadeTallObstacle(): TallObstacle {

@@ -1,20 +1,21 @@
-import { CircleGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
+import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
 import { CULLS_ITSELF } from './cullSquares';
+import { lyingSnow } from './lyingSnow';
 import { pointIsOnDrawnPath } from './paving';
 import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
 import { groundMaterial } from '../art/style/materials';
 
 /**
- * **Footprints in the Christmas snow**, behind her and behind her pets (Jim,
+ * **Footprints in the snow**, behind her and behind her pets (Jim,
  * 25 Dec 2026: *"should leave footprints up to a certain max number"*).
  *
  * One instanced mesh of {@link MAX_PRINTS}, allocated once and written round
  * and round: when it is full, the oldest print goes as a new one arrives. A
  * print is made for every step's worth of ground somebody covers, left foot
  * then right, and only on bare lawn: never on the paving, nor in the air, nor on
- * anything stood on above the ground. It lies in the plane of the ground there.
+ * anything stood on above the ground. They go with the snow as it melts. It lies in the plane of the ground there.
  */
 
 const MAX_PRINTS = 400;
@@ -24,6 +25,9 @@ const ON_THE_GROUND = 0.16;
 const TOO_FAR = 3;
 /** Clear of the lawn, metres; the material's offset does the rest at a distance. */
 const LIFT = 0.012;
+/** There has to be this much snow lying for a foot to leave a print in it. As it melts they go one by one, the last with this little. */
+const ENOUGH = 0.9;
+const GONE = 0.45;
 
 /** A pair of feet: how far apart its prints are, how far each is to its side, and how big. Metres. */
 interface Feet {
@@ -48,20 +52,25 @@ const _right = /* @__PURE__ */ new Vector3();
 const _matrix = /* @__PURE__ */ new Matrix4();
 
 export class Footprints {
-  readonly mesh: InstancedMesh;
+  readonly group = new Group();
+  private readonly mesh: InstancedMesh<CircleGeometry, MeshToonMaterial>;
   /** Her line, once there is one (`World.attachParade`). */
   parade: Parade | null = null;
 
   private readonly trails = new WeakMap<Readonly<Vector3>, Trail>();
   private next = 0;
+  /** How many there are, of which the thinning snow still shows some. */
+  private made = 0;
 
   constructor() {
     // Lying in its own x/z plane, a metre long and wide, facing +y.
     const print = new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2); // flat-ok: the print's own frame, laid along the ground's normal by `press`
     const material = groundMaterial(PALETTE.snowPrint, { polygonOffset: -2 });
     this.mesh = new InstancedMesh(print, material, MAX_PRINTS);
-    this.mesh.name = 'footprints';
-    this.mesh.userData[CULLS_ITSELF] = 'footprints: rewritten as she walks';
+    this.group.name = 'footprints';
+    this.group.add(this.mesh);
+    this.mesh.name = 'footprint';
+    this.group.userData[CULLS_ITSELF] = 'footprints: rewritten as she walks';
     this.mesh.count = 0;
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.receiveShadow = true;
@@ -70,6 +79,12 @@ export class Footprints {
   }
 
   update(player: Readonly<Vector3>): void {
+    const lying = lyingSnow.value;
+    if (lying <= GONE) this.made = this.next = 0;
+    this.mesh.count = Math.ceil(this.made * Math.min(1, (lying - GONE) / (ENOUGH - GONE)));
+    // The mesh's own, never the group's: see `Snowfall.update`.
+    this.mesh.visible = this.mesh.count > 0;
+    if (lying < ENOUGH) return;
     this.follow(player, HERS);
     if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
   }
@@ -112,12 +127,12 @@ export class Footprints {
     this.mesh.instanceMatrix.addUpdateRange(this.next * 16, 16);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.next = (this.next + 1) % MAX_PRINTS;
-    if (this.mesh.count < MAX_PRINTS) this.mesh.count += 1;
+    if (this.made < MAX_PRINTS) this.made += 1;
   }
 
   dispose(): void {
     this.mesh.geometry.dispose();
-    (this.mesh.material as MeshToonMaterial).dispose();
+    this.mesh.material.dispose();
     this.mesh.dispose();
   }
 }

@@ -162,7 +162,7 @@ import {
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -1469,6 +1469,7 @@ function releaseEverywhere(): void {
   world.reptileHouse.releasePlayer();
   world.library.releasePlayer();
   world.arcade.releasePlayer();
+  world.planetarium.releasePlayer();
 }
 interface SpaceVisit {
   readonly name: string;
@@ -1530,6 +1531,14 @@ const SPACES: SpaceVisit[] = [
     enter: () => {
       releaseEverywhere();
       world.arcade.requestEnter();
+    },
+  },
+  {
+    name: 'the planetarium',
+    space: SPACE_PLANETARIUM,
+    enter: () => {
+      releaseEverywhere();
+      world.planetarium.requestEnter();
     },
   },
 ];
@@ -2184,6 +2193,7 @@ function everyBand(): PortalBand[] {
     ...world.reptileHouse.doorBands(),
     ...world.library.doorBands(),
     ...world.arcade.doorBands(),
+    ...world.planetarium.doorBands(),
     ...ROOMS.flatMap((room) => hotelDoorBands(room).filter((band) => band.kind !== 'lift')),
   ];
 }
@@ -2776,6 +2786,7 @@ for (const [label, go] of [
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
   ['the /skyride-lift link', () => world.rideLifts.requestAtLift(world.coaster.lifts.entry)],
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
+  ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
 ] as const) {
   if (!inPart('rides')) break;
   settle();

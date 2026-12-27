@@ -43,6 +43,10 @@ export const LIBRARY_LINES = {
     firstHello: 'Oh, a visitor for me!',
     hello: 'Hello again, friend!',
     hi: ['I love my books!', 'I keep books, not gold!', 'Do you like stories too?'],
+    guards: 'I guard my biggest book!',
+    listens: 'Ooh, read it to me!',
+    afterReading: ['I liked that bit!', 'Your ribbon keeps our place.', 'Come back and read more!'],
+    storyThing: 'Look what fell out!',
   },
   cat: { purr: ['Prrrrr…', 'Mrrrp!'] },
 } as const;

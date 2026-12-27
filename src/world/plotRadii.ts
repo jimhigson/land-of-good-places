@@ -5,7 +5,9 @@ import { BALL_PIT_REACH } from './building/ballPitSize';
 import { STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS } from './coaster/stationPlot';
 import { FAST_BOUNDING_RADIUS } from './fastCoaster/plot';
 import { FLUME_BOUNDING_RADIUS } from './flume/plot';
+import { KEEB_HOUSE_BOUNDING_RADIUS } from './keebHouse/dimensions';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
+import { PLANETARIUM_BOUNDING_RADIUS } from './planetarium/dimensions';
 import { REPTILE_BOUNDING_RADIUS } from './reptileHouse/layout';
 import { SPOOKY_HOUSE_BOUNDING_RADIUS } from './spookyHouse/layout';
 
@@ -32,6 +34,7 @@ export const PLOT_RADII = {
   reptileHouse: REPTILE_BOUNDING_RADIUS,
   library: LIBRARY_BOUNDING_RADIUS,
   arcade: ARCADE_BOUNDING_RADIUS,
+  planetarium: PLANETARIUM_BOUNDING_RADIUS,
   railRaceStation: RAIL_RACE_STATION_TOWER_REACH + 1,
   'stall.spookyHouse': SPOOKY_HOUSE_BOUNDING_RADIUS,
   'stall.waterFight': 3.4,
@@ -39,6 +42,7 @@ export const PLOT_RADII = {
   cruiserStation: CRUISER_STATION_BOUNDING_RADIUS,
   'stall.facePaint': 3.6,
   'stall.keychain': 3.4,
+  'stall.keebHouse': KEEB_HOUSE_BOUNDING_RADIUS,
   fastCoaster: FAST_BOUNDING_RADIUS,
   logFlume: FLUME_BOUNDING_RADIUS,
 } as const satisfies Readonly<Record<string, number>>;
@@ -46,5 +50,15 @@ export const PLOT_RADII = {
 /** Every plot in the park. A manifest entry must be one of these. */
 export type PlotId = keyof typeof PLOT_RADII;
 
-/** All the ground the attractions claim, m². */
-export const CLAIMED_GROUND = Object.values(PLOT_RADII).reduce((sum, r) => sum + Math.PI * r * r, 0);
+/**
+ * Plots put into the park already solved (`scripts/add-planetarium.mts`,
+ * `scripts/add-keeb-house.mts`).
+ * Counting their ground would make the park and the planet bigger, and nothing
+ * in that park would stand where it was put.
+ */
+const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse']);
+
+/** All the ground the attractions claim, m², but for {@link ADDED_LATER}'s. */
+export const CLAIMED_GROUND = Object.entries(PLOT_RADII)
+  .filter(([id]) => !ADDED_LATER.has(id))
+  .reduce((sum, [, r]) => sum + Math.PI * r * r, 0);

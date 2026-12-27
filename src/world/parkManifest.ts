@@ -1,4 +1,7 @@
 import type { AnchorFootprint } from './anchors';
+import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_FOOTPRINT_RADIUS } from './keebHouse/dimensions';
+import { KEEB_HOUSE_DOOR_REACH } from './keebHouse/layout';
+import { PLANETARIUM_FOOTPRINT_RADIUS, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z } from './planetarium/dimensions';
 import { CASTLE_DOORMAT_LOCAL } from './building/frontDoor';
 import { TOWER_DOORMAT_REACH, TOWER_DRAWN_DOOR_ALONG } from './hotel/towerDimensions';
 import {
@@ -449,6 +452,20 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // the doormat all derive from this one flag, as the hotel's door does.
     cameraFacing: true,
   },
+  // The planetarium (Jim, 26 Dec 2026): a dome whose porch is the way into a
+  // room that is its own space (`world/planetarium/`). The paving runs in
+  // through the porch to the inner doors, as the arcade's does.
+  {
+    id: 'planetarium',
+    footprint: { kind: 'circle', radius: PLANETARIUM_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII.planetarium,
+    band: { min: 24, max: 90 },
+    // Placed after every other plot: each draws from its own stream, so the
+    // others stand where a park without a planetarium would have them.
+    solveOrder: 99,
+    door: { reach: PLANETARIUM_PORCH_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: PLANETARIUM_LEAVES_Z },
+    cameraFacing: true,
+  },
   // The fast rollercoaster and the log flume (Jim, 25 Dec 2026, #1073). Each
   // is one fixed circuit filling its plot, its station to the camera; the park
   // grew to hold them (`parkSize.ts`), so they may stand anywhere in it that
@@ -506,6 +523,19 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     boundingRadius: PLOT_RADII['stall.spookyHouse'],
     band: { min: 13, max: 60 },
     door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
+  },
+  // Keeb-Kerb's house (Jim, 26 Dec 2026), a house like the Spooky House: the
+  // paving runs up to its arch, and its own overlap in under it.
+  {
+    id: 'stall.keebHouse',
+    cameraFacing: true,
+    footprint: { kind: 'circle', radius: KEEB_HOUSE_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII['stall.keebHouse'],
+    band: { min: 13, max: 100 },
+    // After every other plot: each draws from its own stream, so the others
+    // stand where a park without this house would have them.
+    solveOrder: 99,
+    door: { reach: KEEB_HOUSE_DOOR_REACH, pavedTo: KEEB_HOUSE_ARCH_FRONT_Z, apronWalked: true },
   },
   {
     id: 'stall.waterFight',

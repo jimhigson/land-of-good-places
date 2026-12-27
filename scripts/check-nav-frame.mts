@@ -780,6 +780,7 @@ const gardenDoorBands: readonly PortalBand[] = [
   ...world.reptileHouse.doorBands(),
   ...world.library.doorBands(),
   ...world.arcade.doorBands(),
+  ...world.planetarium.doorBands(),
 ].filter((band) => spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN);
 /** Those, and the castle's own way out: the mall's taps are walked past it. */
 const doorBands: readonly PortalBand[] = [...gardenDoorBands, castleExitBand()];

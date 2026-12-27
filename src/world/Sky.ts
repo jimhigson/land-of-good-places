@@ -8,12 +8,16 @@ import {
   ShaderMaterial,
   Vector2,
   Vector3,
+  Vector4,
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
 import { notToon } from '../art/style/notToon';
+import { STAR_DATA, starCatalogue } from './stars/catalogue';
+import { StarPoints } from './stars/StarPoints';
+import { SKY_DATE, meridianRa, starsToWorld } from './stars/starTime';
 
 /**
  * How far the sky slides when the park slides — the authored stand-in for the
@@ -110,6 +114,7 @@ const VIEW_FORWARD = new Vector3();
 const VIEW_EYE = new Vector3();
 /** Scratch for {@link Sky.directionToScreen}. Same reason: no per-frame allocation. */
 const DIRECTION = new Vector3();
+const VIEWPORT = new Vector4();
 
 /**
  * Where a disc behind the camera is parked: far enough outside the frame that
@@ -238,6 +243,7 @@ export class Sky {
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: ShaderMaterial;
+  private readonly stars: StarPoints;
   /** Kept alongside `uAspect` because the direction mapping needs it too. */
   private aspect = 1;
   private view: SkyView = LEVEL_VIEW;
@@ -328,9 +334,7 @@ export class Sky {
         uniform float uSunVisible;
         uniform vec2 uMoonPosition;
         uniform float uMoonVisible;
-        uniform float uStarStrength;
         uniform float uAspect;
-        uniform float uTime;
         uniform float uHorizonY;
         uniform vec2 uSkyOffset;
         uniform float uPerspective;
@@ -339,56 +343,13 @@ export class Sky {
         uniform vec3 uViewForward;
         uniform float uTanHalfFovX;
         uniform float uTanHalfFovY;
-        uniform float uSpace;
-
-        // Cheap 2D hash for the star field.
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
-
-        /**
-         * Where a star field cell lives for a given view ray.
-         *
-         * The direction is dropped onto whichever face of a cube around the
-         * camera it points at, and that face's own 2D coordinates are what get
-         * hashed. A cube face is the cheapest way to cut a sphere into cells
-         * that are all roughly the same size and shape — hashing the raw xyz
-         * instead clumps stars towards the axes, and hashing latitude/longitude
-         * piles them up at the poles, which is exactly overhead.
-         *
-         * The face index is folded into the coordinates so no two faces draw
-         * the same stars.
-         */
-        vec2 skyCell(vec3 direction) {
-          vec3 a = abs(direction);
-          if (a.x >= a.y && a.x >= a.z) {
-            return vec2(direction.z, direction.y) / a.x + (direction.x > 0.0 ? 11.0 : 23.0);
-          }
-          if (a.y >= a.z) {
-            return vec2(direction.x, direction.z) / a.y + (direction.y > 0.0 ? 37.0 : 51.0);
-          }
-          return vec2(direction.x, direction.y) / a.z + (direction.z > 0.0 ? 67.0 : 83.0);
-        }
 
         ${bow}
         void main() {
           vec2 ndc = vUv * 2.0 - 1.0;
           vec2 p = vec2(ndc.x * uAspect, ndc.y);
 
-          // The sky's own coordinates: the screen's, slid by however far the
-          // park has slid under the camera. Used by the orthographic path,
-          // where there is no view ray to speak of. Everything that is the sky
-          // itself — the gradient, the horizon band — stays in screen space,
-          // because the horizon does not move when you walk towards it. (It
-          // does move when you look *up*, which is uHorizonY's job.)
-          vec2 skyP = p - uSkyOffset;
-
-          // This pixel's own view ray, in world space. The whole reason the
-          // camera's axes are passed in: with a real ray, a star can be a fixed
-          // *direction* rather than a spot on the screen that has to be slid
-          // about to fake one. Slide it and the rate is wrong by however much
-          // tan differs from the angle itself — about 30% at a 62 degree
-          // field of view, which is very visible as stars racing the world.
+          // This pixel's own view ray, in world space, for the rainbow.
           vec3 ray = normalize(
             uViewForward
               + uViewRight * (ndc.x * uTanHalfFovX)
@@ -411,41 +372,6 @@ export class Sky {
           colour = mix(colour, uHorizonColour, pow(1.0 - h, 2.0) * uHorizonStrength);
 
           colour = withBow(colour, ray);
-
-          // Stars: one candidate per cell of a coarse grid, jittered within it.
-          //
-          // Under a perspective camera the grid is wrapped round a cube in the
-          // *world* (see skyCell), so a star holds its direction however the
-          // camera turns, tilts or widens its lens — the projection does all
-          // the work, and there is no pan rate left to get wrong. The
-          // orthographic park keeps the flat screen grid, because a parallel
-          // projection has no per-pixel ray to hang a direction on.
-          if (uStarStrength > 0.001) {
-            vec2 grid = uPerspective > 0.5 ? skyCell(ray) * 40.0 : skyP * 26.0;
-            vec2 cell = floor(grid);
-            vec2 local = fract(grid);
-            float r = hash(cell);
-            if (r > 0.72) {
-              vec2 starPoint = vec2(hash(cell + 1.7), hash(cell + 4.3));
-              float d = length(local - starPoint);
-              float twinkle = 0.55 + 0.45 * sin(uTime * 2.2 + r * 40.0);
-              float brightness = smoothstep(0.09, 0.0, d) * twinkle;
-              // Fade stars out towards the horizon so they sit behind the park
-              // — by the ray's own altitude where there is one, which is what
-              // makes looking *down* from a ride dark and starless rather than
-              // starry-because-it-is-high-on-the-screen.
-              //
-              // ...and the higher you climb the less horizon there is to fade
-              // towards, until in space there is none at all and the stars go
-              // the whole way round, underfoot included. Straight in
-              // proportion to uSpace: no second curve, so how quickly the
-              // stars wrap around a child is exactly how quickly she is
-              // getting to space.
-              float altitude = uPerspective > 0.5 ? smoothstep(-0.04, 0.30, ray.y) : smoothstep(0.05, 0.55, h);
-              float altitudeFade = mix(altitude, 1.0, uSpace);
-              colour += vec3(1.0, 0.97, 0.9) * brightness * uStarStrength * altitudeFade;
-            }
-          }
 
           // Moon: a soft disc with a faint halo.
           if (uMoonVisible > 0.001) {
@@ -478,6 +404,15 @@ export class Sky {
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
+    this.stars = new StarPoints(this.material.uniforms);
+    this.scene.add(this.stars.points);
+  }
+
+  /** Has the stars fetched and puts them up. */
+  async loadStars(): Promise<void> {
+    await STAR_DATA.load();
+    const stars = starCatalogue();
+    if (stars) this.stars.fill(stars);
   }
 
   /** Uniform bag. Written by DayNight; nothing else should touch it. */
@@ -618,8 +553,10 @@ export class Sky {
   }
 
 
-  setTime(elapsed: number): void {
+  /** @param clock  the park's own time of day, 0 to 1: what turns the stars. */
+  setTime(elapsed: number, clock: number): void {
     (this.material.uniforms.uTime as { value: number }).value = elapsed;
+    starsToWorld(meridianRa(SKY_DATE, clock), this.stars.turn);
   }
 
   /**
@@ -645,10 +582,12 @@ export class Sky {
 
   /** Draws the backdrop. Call before rendering the world, with autoClear off. */
   render(renderer: WebGLRenderer): void {
+    this.stars.ready(renderer.getCurrentViewport(VIEWPORT).w);
     renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
     this.material.dispose();
+    this.stars.dispose();
   }
 }

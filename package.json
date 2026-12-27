@@ -81,7 +81,7 @@
     "check:chain-coverage": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-chain-coverage.mts",
     "check:cruiser-solves": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cruiser-solves.mts",
     "check:log-flume": "LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-log-flume.mts",
-    "check:fast-coaster": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-fast-coaster.mts",
+    "check:fast-coaster": "LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-fast-coaster.mts",
     "check:cruiser-turn-radius": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cruiser-turn-radius.mts",
     "check:slide-rider": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-slide-rider.mts",
     "check:pet-slide": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-pet-slide.mts",
@@ -300,7 +300,12 @@
     "check:balloon-views": "LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-balloon-views.mts",
     "check:soft-bushes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-soft-bushes.mts",
     "check:door-walk-in": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-door-walk-in.mts",
-    "check:served-door-walk-in": "pnpm run with-dev-server pnpm run check:door-walk-in"
+    "check:served-door-walk-in": "pnpm run with-dev-server pnpm run check:door-walk-in",
+    "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
+    "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
+    "sculpt:planetarium": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-planetarium.mts",
+    "sculpt:dragons-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-dragons-book.mts",
+    "stars": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-stars.mts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

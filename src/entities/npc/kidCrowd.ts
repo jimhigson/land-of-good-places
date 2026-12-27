@@ -19,6 +19,7 @@ import { cloneMaterial, toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import type { Expression } from '../../art/style/faces';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
+import { LOD_LOW_TOLERANCE_M, lowDetailGeometry } from '../../core/instancedLod';
 import type { NpcAvatar, NpcWheelchair } from './npcAvatar';
 
 /**
@@ -155,6 +156,12 @@ export interface KidCrowdOptions {
    * pays for no chair parts at all.
    */
   readonly wheelchairs?: boolean;
+  /** `false`: nobody wears a bag, and none is drawn. For a crowd sat in chairs with backs. */
+  readonly backpacks?: false;
+  /** Coarser far shapes than the park's children (metres, `CrowdOptions.farToleranceFor`): the head and hair, and everything else (ears too: coarser, they sink in under the hair and cannot show through it). */
+  readonly far?: { readonly head: number; readonly body: number };
+  /** `false`: nobody casts a shadow. */
+  readonly shadows?: false;
 }
 
 /** The joints a walk cycle needs, resolved once per child. */
@@ -278,7 +285,7 @@ export class KidCrowd {
       // The floor-length simulated ponytail is deliberately not among them —
       // see `CROWD_HAIR_STYLES` for the full reasoning.
       hairStyles: CROWD_HAIR_STYLES,
-      backpack: true,
+      backpack: options.backpacks ?? true,
       backpackKind: PROTOTYPE_BACKPACK,
       // Every bag a background child can wear, built into the one prototype —
       // exactly what `hairStyles` above does for hair. The two creature-head
@@ -416,11 +423,17 @@ export class KidCrowd {
       ),
     );
 
+    const { far } = options;
+    // Never near enough to be worth the chair's finest shape: its cheaper one at every distance.
+    if (far) for (const mesh of chairMeshes) mesh.geometry = lowDetailGeometry(mesh.geometry, LOD_LOW_TOLERANCE_M, false);
+    const inHead = new Set<Object3D>();
+    handle.head.traverse((part) => inHead.add(part));
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
       materialsFor: (source) =>
         source === faceMesh && faceMaterials.length > 0 ? faceMaterials : [bodyMaterial],
-      castShadowFor: (source) => casters.has(source),
+      castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
+      ...(far ? { farToleranceFor: (source: Mesh) => (chairMeshes.has(source) ? LOD_LOW_TOLERANCE_M : inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
     });
 
     const sources = this.crowd.partSources;

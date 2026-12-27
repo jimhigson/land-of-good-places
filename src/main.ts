@@ -10,6 +10,8 @@ import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
+import { PLANETARIUM_EXTERIOR_GLB } from './world/planetarium/exteriorModel';
+import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
@@ -76,6 +78,7 @@ import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type OtherDeepLinkPath } from './deepLinkPaths';
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
+import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
 import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
@@ -420,6 +423,8 @@ type DeepLink =
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
   | { readonly kind: 'book'; readonly bookId: string }
+  /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
+  | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
    * `/arcade` (#791) — **into the arcade's room**, just in from the coin-door
    * and facing up the room at Keeb-Kerb's cabinet; `/arcade?at=x,z&facing=deg`
@@ -513,6 +518,8 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/library': parseLibraryLink,
   '/book': parseBookLink,
   '/arcade': parseArcadeLink,
+  '/planetarium': (search) => parsePlanetariumLink(search, false),
+  '/star-show': (search) => parsePlanetariumLink(search, true),
   '/claw-machine': () => ({ kind: 'arcade', at: ARCADE_CLAW_STAND }),
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
@@ -542,6 +549,21 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (stallId) return { kind: 'ride', stallId };
   if (isOtherDeepLinkPath(pathname)) return OTHER_DEEP_LINKS[pathname](search);
   return { kind: 'unanswered', path: pathname };
+}
+
+/** `/planetarium?at=x,z&facing=deg`, in the room's own metres; `/star-show`, sat down in it to choose a sky, or `?from=australia` with that one on. */
+function parsePlanetariumLink(search: string, seat: boolean): DeepLink {
+  const params = new URLSearchParams(search);
+  const raw = params.get('at');
+  const from = params.get('from');
+  if (raw === null) return from ? { kind: 'planetarium', seat, from } : { kind: 'planetarium', seat };
+  const [x, z] = raw.split(',').map(Number);
+  if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
+    console.warn(`Land of Good Places: /planetarium could not read at=${raw}; expected "x,z" in the room's own metres.`);
+    return { kind: 'planetarium', seat };
+  }
+  const facing = params.has('facing') ? Number(params.get('facing')) : Number.NaN;
+  return { kind: 'planetarium', seat, at: Number.isFinite(facing) ? { x, z, facing } : { x, z } };
 }
 
 /** `/arcade?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
@@ -1050,9 +1072,11 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     CRUISER_STATION_MODEL.load(),
     FERRIS_KIOSK_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
+    KEEB_HOUSE_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
+    PLANETARIUM_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
     PICNIC_AREA_GLB.load(),
@@ -1841,6 +1865,8 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
+        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
+        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {
@@ -1940,6 +1966,11 @@ async function finishLaunch(
             'Land of Good Places: /arcade did not enter the arcade — see Arcade.requestEnter ' +
               '(she may be riding, or a change of space is already running).',
           );
+        }
+        break;
+      case 'planetarium':
+        if (!game.enterPlanetariumSpawn(deepLink.at, deepLink.seat, deepLink.from)) {
+          console.error('Land of Good Places: the planetarium was not entered: she may be riding, or a change of space is already running.');
         }
         break;
       case 'arrive':

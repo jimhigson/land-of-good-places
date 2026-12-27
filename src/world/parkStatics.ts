@@ -105,8 +105,10 @@ const BATCH_TILE_M = ONE_TILE;
  *   inside the target, skipped by the walks that measure it.
  * - **The entrance** — the arch, the bus shelter, the road, the welcome sign
  *   (but its bulbs). The arrival is live.
+ * - **The slide's legs**, and **the Rail Race's finish rainbow**.
  * - **The park train** — its stations, bridges and track; and **each car in
  *   its own frame**, so a car's merged parts ride the track with it.
+ * - **Each Sky Cruiser car in its own frame.**
  * - **Each race cart in its own frame** — hopper, frame, seats, lamps. The
  *   wheels spin, and stay.
  * - **Each rival rider a moving part at a time** — body, head, arms and legs,
@@ -119,9 +121,9 @@ const BATCH_TILE_M = ONE_TILE;
  *   this runs, like the building fronts).
  *
  * Not here: the slide is raycast by its own cameras; the fountain's statue
- * turns *and* fades to glass when she stands behind it (`FoliageFade`), which
- * a folded copy could not; the castle's front fades its porch roof; the sky
- * cruiser, the ball pit and the lamp posts hold too little to merge.
+ * fades to glass when she stands behind it (`FoliageFade`), and one draw of it
+ * would lose the parts seen through one another; the castle's front fades
+ * its porch roof; the ball pit and the lamp posts hold too little to merge.
  */
 export function batchParkStatics(world: World): BatchCount[] {
   // Everything a rainbow outline can be drawn round, as the zones name it: a
@@ -152,19 +154,22 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.anchorPlots.getGroup('hotel'), 'hotel-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('library'), 'library-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('arcade'), 'arcade-outside', ONE_TILE),
+    area(world.anchorPlots.getGroup('planetarium'), 'planetarium-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('reptileHouse'), 'reptile-house-outside', ONE_TILE),
     area(world.keychainShop.group, 'keychain-cart', ONE_TILE),
     area(world.facePaintStall.group, 'face-paint', ONE_TILE),
     area(world.entrance.group, 'entrance', BATCH_TILE_M),
     ...(world.fireworks ? [area(world.fireworks.area.group, 'fireworks-picnic', ONE_TILE)] : []),
-    // The track is left whole: it is already drawn a ~24 m section at a time
-    // (`train/track.ts`), and merged into this area's 48 m tiles its bed and
-    // rails were drawn a tile at a time again — measured on the slide at
-    // ?clock=2, 12,160 triangles a frame off the screen, over its ceiling.
-    area(world.train.group, 'park-train', BATCH_TILE_M, {
-      skip: new Set(world.train.group.children.filter((child) => child.name === 'train-track')),
-    }),
+    // The track's beds and rails with it: the culler draws only the stretch of them in view.
+    area(world.train.group, 'park-train', BATCH_TILE_M),
   ];
+  const legs = world.anchorPlots.group.getObjectByName('ginormous-slide-supports');
+  if (legs) counts.push(area(legs, 'slide-legs', ONE_TILE));
+  // The finish's rainbow, its six bands and their legs; the rest of each ring is repainted, moved, or one mesh already.
+  for (const ring of world.railRace.group.children) {
+    if (!ring.children.some((part) => part.name.startsWith('railRace:finish-rainbow'))) continue;
+    counts.push(area(ring, 'finish-rainbow', ONE_TILE, { skip: new Set(ring.children.filter((part) => !part.name.startsWith('railRace:finish-rainbow'))) }));
+  }
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));
   // The rollercoaster's and the log flume's stations: deck, stairs, legs and
@@ -176,8 +181,16 @@ export function batchParkStatics(world: World): BatchCount[] {
   // The movers, each merged in its own frame: the batches hang in the car and
   // go wherever it goes. Found by the names the builders give them.
   for (const car of world.train.group.children) {
-    if (/^train-(locomotive|carriage-\d+)$/.test(car.name)) counts.push(area(car, car.name, ONE_TILE));
+    if (!/^train-(locomotive|carriage-\d+)$/.test(car.name)) continue;
+    counts.push(area(car, car.name, ONE_TILE));
+    // Each wheel in its own frame, tyre and hub: it spins.
+    for (const wheel of car.children) if (wheel.userData['spins'] === true) counts.push(area(wheel, 'train-wheel', ONE_TILE));
   }
+  const cars: Object3D[] = [];
+  world.coaster.group.traverse((node) => {
+    if (node.name === 'cruiser-car') cars.push(node);
+  });
+  for (const car of cars) counts.push(area(car, 'sky-cruiser-car', ONE_TILE, { keepLevels: true }));
   for (const cart of world.railRace.group.children) {
     if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
   }
