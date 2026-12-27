@@ -37,8 +37,6 @@ export const PLOT_RADII = {
   planetarium: PLANETARIUM_BOUNDING_RADIUS,
   railRaceStation: RAIL_RACE_STATION_TOWER_REACH + 1,
   'stall.spookyHouse': SPOOKY_HOUSE_BOUNDING_RADIUS,
-  'stall.waterFight': 3.4,
-  'stall.dodgems': 3.4,
   cruiserStation: CRUISER_STATION_BOUNDING_RADIUS,
   'stall.facePaint': 3.6,
   'stall.keychain': 3.4,
@@ -50,6 +48,9 @@ export const PLOT_RADII = {
 /** Every plot in the park. A manifest entry must be one of these. */
 export type PlotId = keyof typeof PLOT_RADII;
 
+/** The plots the Dodgems' and the Water Fight's booths had, m², before each stood beside its ride (`ticketBooth/spots.ts`). */
+const OLD_BOOTH_GROUND = 2 * Math.PI * 3.4 * 3.4;
+
 /**
  * Plots put into the park already solved (`scripts/add-planetarium.mts`,
  * `scripts/add-keeb-house.mts`).
@@ -58,7 +59,10 @@ export type PlotId = keyof typeof PLOT_RADII;
  */
 const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse']);
 
-/** All the ground the attractions claim, m², but for {@link ADDED_LATER}'s. */
+/**
+ * All the ground the attractions claim, m², but for {@link ADDED_LATER}'s, and
+ * with {@link OLD_BOOTH_GROUND} still counted, for the same reason.
+ */
 export const CLAIMED_GROUND = Object.entries(PLOT_RADII)
   .filter(([id]) => !ADDED_LATER.has(id))
-  .reduce((sum, [, r]) => sum + Math.PI * r * r, 0);
+  .reduce((sum, [, r]) => sum + Math.PI * r * r, OLD_BOOTH_GROUND);

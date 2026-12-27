@@ -201,7 +201,6 @@ const WARPS_BY_SEED: Readonly<Record<number, WarpVector>> = {
   // on check:park and brings TEN new seams — the rail race's rainbow arch legs
   // sharing planes with each other. A vector can be structurally fine and
   // visually wrong, and only the third gate says so.
-  428: { layout: { 'stall.dodgems': 2 } },
 };
 
 function envWarp(): WarpVector | null {

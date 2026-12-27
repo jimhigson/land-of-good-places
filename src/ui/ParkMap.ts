@@ -973,7 +973,8 @@ export class ParkMap implements ControlOwner {
     // Skyride's, the Rail Race's: up in the air over the spot tapped, so the
     // floor under it is the lawn or a wall, and the pick walked her under the
     // platform or was refused. Up to it by the stairs, or by the lift for her
-    // in her wheelchair (`world/lift/RideLifts.ts`).
+    // in her wheelchair (`world/lift/RideLifts.ts`). On a ride with a ticket
+    // booth it is a tap on the booth.
     const deck = tapped ? null : this.rideDeckTapped(px, py);
     // Issue #309: the attraction first, so a tap that lands on one walks her
     // there and uses it. **Asked at the ground under the finger**: her own
@@ -1080,7 +1081,7 @@ export class ParkMap implements ControlOwner {
     return null;
   }
 
-  /** Where she boards the ride whose picture is on top under the finger, if it is one boarded from a deck; else `null`. */
+  /** Where she boards the ride whose picture is on top under the finger, from a deck or at its ticket booth; else `null`. */
   private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
       const picture = this.pictures[i];

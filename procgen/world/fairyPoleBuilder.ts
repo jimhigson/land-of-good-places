@@ -1,3 +1,4 @@
+import { hangsBeforeABooth } from '../../src/minigames/stallPlacement';
 import { FAIRY_POLE_SPACING } from '../../src/world/FairyLights';
 import { WALKABLE_GAP } from '../../src/core/constants';
 import { isInGateArchSpan } from '../../src/world/entrance/gateArch';
@@ -566,6 +567,8 @@ export function fairyPoleBuilder(
       // tries its next candidate like any other refusal. See
       // {@link FAIRY_CABLES_PART_WITHIN}.
       if (foldsACable(index, x, z)) continue;
+      // Nor where its lights would hang before a ticket booth.
+      if (neighbours.some((other) => hangsBeforeABooth(x, z, other.x, other.z))) continue;
       const claim = claimOf(x, z);
       if (keepClearOf.some((other) => claimsOverlap(claim, other))) continue;
       const refused = claims.blockers('fairyLights', [claim]).map((b) => b.feature);

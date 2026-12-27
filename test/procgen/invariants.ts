@@ -145,6 +145,7 @@ import {
 import {
   BUILDING_STEP_UP,
   CAMERA_FACING_YAW,
+  CAMERA_PITCH_DEGREES,
   CLIMBABLE_TREE_FLOOR,
   COPLANAR_SEAM_BAND,
   FALL_THRESHOLD,
@@ -15431,6 +15432,188 @@ const boothsFitTheirPlots: Invariant = (facts) => {
   return wrong;
 };
 
+/** A child looking for the way onto a ride looks beside it: this far from the ride's drawn edge at most, metres. */
+const BOOTH_BESIDE_ITS_RIDE = 4.5;
+/** …and this far, walked, from the end of the ride's own path to the booth's window. */
+const BOOTH_FROM_ITS_PATH = 10;
+/** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
+const BOOTH_FRONT_LOWEST = 0.35;
+/** How far towards the camera a booth's front is looked for from. */
+const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
+const CAMERA_REACH = 18;
+
+/** The ground rides that are got onto at a booth, and the drawn group each ride is. */
+const BOOTH_RIDE_GROUPS: Readonly<Record<string, string>> = {
+  dodgems: 'anchor:dodgems',
+  waterFight: 'anchor:waterFight',
+  hotAirBalloon: 'hotAirBalloon:deck',
+};
+
+/** The convex hull of some points on the ground, in order round it. */
+function hullOnTheGround(points: readonly (readonly [number, number])[]): readonly (readonly [number, number])[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: readonly (readonly [number, number])[]): (readonly [number, number])[] => {
+    const out: (readonly [number, number])[] = [];
+    for (const p of list) {
+      while (out.length > 1) {
+        const [a, b] = [out[out.length - 2] as readonly [number, number], out[out.length - 1] as readonly [number, number]];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
+
+/**
+ * **A ground ride's ticket booth stands beside its ride, in plain sight.**
+ *
+ * Jim, 26 Dec 2026: *"A lot of the attractions have stalls that are used to
+ * access them quite far from the attraction itself... If there's an entrance it
+ * needs to be more obvious like a ticket booth and right next to the attraction
+ * itself."* The Dodgems' was 22 m off behind the rink and the Water Fight's 20.
+ *
+ * Measured off the drawn park: the booth's body to the ride's drawn edge, the
+ * end of the ride's path to where she stands at the window, the ground in front
+ * of the window and the board, and both as the game's camera sees them. And she
+ * can walk all the way round it.
+ */
+const rideBoothsStandByTheirRides: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const said: string[] = [];
+  let root: Object3D = facts.world.anchorPlots.group;
+  while (root.parent) root = root.parent;
+  root.updateMatrixWorld(true);
+  const scenery: Mesh[] = [];
+  root.traverseVisible((object) => {
+    if (object instanceof Mesh) scenery.push(object);
+  });
+  const zones = facts.world.interactZones();
+  const ray = new Raycaster();
+  for (const [id, rideName] of Object.entries(BOOTH_RIDE_GROUPS)) {
+    if (id === 'hotAirBalloon' && !facts.world.balloon) {
+      said.push('no balloon in this park');
+      continue;
+    }
+    const booth = root.getObjectByName(`stall:${id}`);
+    const ride = root.getObjectByName(rideName);
+    const zone = zones.find((one) => one.id === `stall:${id}` || one.id === `${id}-booth`);
+    if (!booth || !ride || !zone) {
+      wrong.push(`seed ${facts.seed}: ${id} has ${!booth ? 'no booth' : !ride ? `no '${rideName}'` : 'nothing to press at its booth'} in the built park`);
+      continue;
+    }
+    // Everything of the booth she goes round, on the ground.
+    const body: (readonly [number, number])[] = [];
+    const inBooth = new Vector3();
+    // Its own size as drawn: how high, how wide, how far forward.
+    let tall = 0;
+    let half = 0;
+    let nose = 0;
+    eachDrawnVertex(booth, null, (v) => {
+      booth.worldToLocal(inBooth.copy(v));
+      tall = Math.max(tall, inBooth.y);
+      half = Math.max(half, Math.abs(inBooth.x));
+      nose = Math.max(nose, inBooth.z);
+      // Its awning too: she and the step she takes do not fit under its edge.
+      // Set down on the ground under it, the way the booth leans.
+      if (inBooth.y >= KID_HEIGHT + 0.5) return;
+      booth.localToWorld(inBooth.setY(0));
+      body.push([inBooth.x, inBooth.z]);
+    });
+    const outline = hullOnTheGround(body);
+    const ground: (readonly [number, number])[] = [];
+    // Not the plot's hidden placeholder, which is wider than the ride.
+    ride.traverseVisible((part) => {
+      if (part instanceof Mesh) eachDrawnVertex(part, null, (v) => ground.push([v.x, v.z]));
+    });
+    const edge = hullOnTheGround(ground);
+    const gap = Math.min(...outline.map(([x, z]) => Math.max(0, distanceOutsideHull(x, z, edge))));
+    if (!(gap <= BOOTH_BESIDE_ITS_RIDE)) wrong.push(`seed ${facts.seed}: the ${id} booth stands ${gap.toFixed(1)} m from its ride, more than ${BOOTH_BESIDE_ITS_RIDE} m`);
+
+    const anchor = ride.userData.anchor as { readonly entrance: readonly [number, number] } | undefined;
+    const walk = anchor ? Math.hypot(anchor.entrance[0] - zone.standX, anchor.entrance[1] - zone.standZ) : 0;
+    if (!(walk <= BOOTH_FROM_ITS_PATH)) wrong.push(`seed ${facts.seed}: the ${id} booth's window is ${walk.toFixed(1)} m from where the ride's path ends, more than ${BOOTH_FROM_ITS_PATH} m`);
+
+    // What stands before it, and what comes between it and the camera.
+    const mine = new Set<Object3D>();
+    booth.traverse((object) => void mine.add(object));
+    const middle = booth.getWorldPosition(new Vector3());
+    const others = scenery.filter((mesh) => {
+      if (mine.has(mesh)) return false;
+      if (mesh instanceof InstancedMesh) return true;
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      const sphere = mesh.geometry.boundingSphere?.clone().applyMatrix4(mesh.matrixWorld);
+      return sphere !== undefined && sphere.distanceToPoint(middle) < CAMERA_REACH + 4;
+    });
+    const before = new Set<string>();
+    const front = Math.hypot(zone.standX - middle.x, zone.standZ - middle.z) + PLAYER_RADIUS;
+    for (const mesh of others) {
+      eachDrawnVertex(mesh, null, (v) => {
+        if (v.distanceToSquared(middle) > 64) return;
+        booth.worldToLocal(inBooth.copy(v));
+        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
+      });
+    }
+    if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
+    // The way to the camera, which leans with the planet as the booth does.
+    const up = upAt(middle.x, middle.y, middle.z, new Vector3());
+    const toCamera = new Vector3(Math.sin(CAMERA_FACING_YAW), 0, Math.cos(CAMERA_FACING_YAW)).projectOnPlane(up).setLength(Math.cos(CAMERA_PITCH)).addScaledVector(up, Math.sin(CAMERA_PITCH));
+    let hidden = 0;
+    let looked = 0;
+    const by = new Set<string>();
+    for (let x = 0.1 - half; x < half; x += 0.2) {
+      for (let y = 1.2; y < tall; y += 0.2) {
+        const face = booth.localToWorld(new Vector3(x, y, nose + 0.05));
+        ray.set(face, toCamera);
+        ray.far = CAMERA_REACH;
+        looked += 1;
+        const hit = ray.intersectObjects(others, false)[0];
+        if (hit) {
+          hidden += 1;
+          by.add(nameOf(hit.object));
+        }
+      }
+    }
+    if (hidden > 0) wrong.push(`seed ${facts.seed}: ${[...by].join(', ')} between the camera and ${hidden} of ${looked} points on the front of the ${id} booth`);
+
+    // All the way round it, on her own feet.
+    const shut: string[] = [];
+    const ROUND = 24;
+    for (let k = 0; k < ROUND; k += 1) {
+      const a = (k / ROUND) * Math.PI * 2;
+      // Out on this bearing to where she is just clear of its own outline.
+      let [x, z] = [middle.x, middle.z];
+      while (distanceOutsideHull(x, z, outline) < PLAYER_RADIUS + 0.1) [x, z] = [x + Math.sin(a) * 0.05, z + Math.cos(a) * 0.05];
+      if (!standableOn(facts, x, groundHeightAt(facts, x, z), z)) shut.push(`(${x.toFixed(1)}, ${z.toFixed(1)})`);
+    }
+    if (shut.length > 0) wrong.push(`seed ${facts.seed}: she cannot stand at ${shut.length} of ${ROUND} places round the ${id} booth: ${shut.join(' ')}`);
+    said.push(`${id} ${gap.toFixed(2)} m from its ride, ${walk.toFixed(1)} m from its path's end, ${looked} points looked at`);
+  }
+  process.stderr.write(`  rideBoothsStandByTheirRides seed ${facts.seed}: ${said.join('; ')}\n`);
+  return wrong;
+};
+
+function nameOf(object: Object3D): string {
+  for (let up: Object3D | null = object; up; up = up.parent) if (up.name) return `'${up.name}'`;
+  return 'something unnamed';
+}
+
+/** How far a point is outside a convex outline on the ground, metres; negative inside. */
+function distanceOutsideHull(x: number, z: number, hull: readonly (readonly [number, number])[]): number {
+  let best = Infinity;
+  let inside = true;
+  hull.forEach(([ax, az], i) => {
+    const [bx, bz] = hull[(i + 1) % hull.length] as readonly [number, number];
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+    if (dx * (z - az) - dz * (x - ax) < 0) inside = false;
+  });
+  return inside ? -best : best;
+}
+
 /**
  * **Every stall is drawn, claimed and solid in the same place, and its counter
  * is still usable there.**
@@ -16705,6 +16888,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ],
   ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
+  ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],

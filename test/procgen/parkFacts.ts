@@ -3193,8 +3193,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
    * stepped aside is exactly the case where the table and the scene could
    * disagree, and that disagreement is what the invariant is for.
    *
-   * Group names are the booths' own: the six mini-game booths name their prop
-   * `stall:<id>` (`minigames/stallProp.ts`), and the two one-off shops name
+   * Group names are the booths' own: the rides' booths name their prop
+   * `stall:<id>` (`world/ticketBooth/prop.ts`), and the two one-off shops name
    * theirs after themselves. A stall whose group cannot be found is left out
    * of the list and the invariant fails on the count, rather than being
    * quietly unmeasured.

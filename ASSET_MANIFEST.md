@@ -1886,3 +1886,13 @@ in a bunch is one mesh (`src/entities/balloonString.ts`, 96 triangles each)
 through the points the physics has it at (`src/entities/balloonBunch.ts`), and
 it lies against a child as she is drawn (`src/entities/kidShape.ts`, measured
 off the model, so a new hat or hair style needs nothing).
+
+### 65 — The ticket booth and the ride's name board (`src/art/models/ticketBooth.ts`)
+
+Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
+a ticket booth and right next to the attraction itself."* One booth for the
+Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
+triangles without its keeper; the ferris wheel wears the same board on its front
+brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+`src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
+Names, icons and colours are `src/world/ticketBooth/booths.ts`.

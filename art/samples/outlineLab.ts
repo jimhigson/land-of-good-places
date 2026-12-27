@@ -9,8 +9,8 @@ import { createHat } from '../../src/art/models/hats';
 import { createCandyFloss, createIceCream } from '../../src/art/models/shopItems';
 import { loadHotelInsideKit } from '../../src/art/models/hotelInsideKit';
 import { createBreakfastChair, createGameBoy, createHotelBed, createReceptionDesk } from '../../src/art/models/hotelAssets';
-import { createStallProp } from '../../src/minigames/stallProp';
-import { STALLS } from '../../src/minigames/stalls';
+import { createTicketBooth } from '../../src/art/models/ticketBooth';
+import { TICKET_BOOTHS } from '../../src/world/ticketBooth/booths';
 import { createCart } from '../../src/world/railRace/cart';
 import { createCastleChest } from '../../src/art/models/castleAssets';
 import { ALL_CATALOGUE_ITEMS } from '../../src/world/building/shops/catalogue';
@@ -43,7 +43,7 @@ const ITEMS: Record<string, () => Object3D> = {
   chair: () => createBreakfastChair().root,
   desk: () => createReceptionDesk().root,
   gameboy: () => createGameBoy().root,
-  stall: () => createStallProp(STALLS[0]!).root,
+  stall: () => createTicketBooth(TICKET_BOOTHS.dodgems).root,
   cart: () => createCart(0x7cc6f2).root,
   chest: () => createCastleChest().root,
 };

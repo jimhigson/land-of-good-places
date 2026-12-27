@@ -313,9 +313,9 @@ if (board()) {
   player.letGo();
   tick(1.5);
   const back = Math.hypot(player.position.x - site.x, player.position.z - site.z);
-  say(`  let go on the way: ${player.riding ? 'STILL RIDING' : 'off'}, ${back.toFixed(2)} m from the deck's middle; balloon back for another: ${balloon.interactZones().length === 1}`);
+  say(`  let go on the way: ${player.riding ? 'STILL RIDING' : 'off'}, ${back.toFixed(2)} m from the deck's middle; balloon back for another: ${balloon.interactZones().some((zone) => zone.id === 'hotAirBalloon-basket')}`);
   if (player.riding || back > balloon.deckRadius) fail('let go on the way, she was not put down on the deck');
-  if (balloon.interactZones().length !== 1) fail('let go on the way, the balloon did not come back to its deck');
+  if (!balloon.interactZones().some((zone) => zone.id === 'hotAirBalloon-basket')) fail('let go on the way, the balloon did not come back to its deck');
 }
 
 for (const [problem, times] of problems) console.error(`  ✗ ${problem}${times > 1 ? ` (${times} frames)` : ''}`);
