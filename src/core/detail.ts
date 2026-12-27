@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry, type TubeGeometry, OctahedronGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry } from 'three';
 import { simplifyWithin, triangleCount } from './instancedLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -109,6 +109,17 @@ export interface Levels {
  * costs.
  */
 export const NOT_IN_SHADOW_MAP = 'notInShadowMap';
+
+/**
+ * On a shadow camera's `userData`: its light hangs close over what it lights, so a shadow is many times its
+ * caster's size, and a bush cast from the sun's 20 triangles has straight sides two metres long.
+ */
+export const CASTS_CLOSE = 'castsClose';
+
+/** Which level casts a shadow for this camera: the one the shape names, or one finer. */
+export function castingLevel(levels: Levels, camera: Camera): number {
+  return camera.userData[CASTS_CLOSE] === true ? Math.max(0, levels.shadow - 1) : levels.shadow;
+}
 
 const LEVELS = 'levels';
 
