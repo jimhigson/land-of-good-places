@@ -23,7 +23,7 @@ const COLOURS = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerSky, PAL
 /** How big they are against the ones on the counter's own scale. */
 const SIZE = 0.46;
 /** How far a character's shape may stand from its model's, metres of the model: it is drawn at half the size of the ones for sale. */
-const FINE = 0.012;
+const FINE = 0.02;
 /** From the fist to a knot, metres: the shortest, and how much longer the longest is, so they lie in layers. */
 const STRING = 0.5;
 const LONGER = 0.6;
