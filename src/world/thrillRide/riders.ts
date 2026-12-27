@@ -14,8 +14,8 @@ import type { StationSpots, StationWay } from './station';
  * the platform, a hop into the train, round, a hop out and down again. The
  * ride has each of them from the foot of the way in to the foot of the way
  * out, scripted throughout, as the Skyride has its own
- * (`coaster/cruiserRiders.ts`) — that one is drawn to its two-deck station and
- * its four trains, so this is the same idea on one deck with one train.
+ * (`coaster/cruiserRiders.ts`) — that one is drawn to its two-deck station, so
+ * this is the same idea on one deck.
  */
 type Phase =
   | 'atFoot'
@@ -204,7 +204,8 @@ export class ThrillRiders implements CruiserService {
     }
     if (this.filling && crowd.length > 0) {
       this.filling = false;
-      if (!this.riders.some((r) => r.phase === 'waiting' || r.phase === 'toSpot')) this.summon(crowd);
+      // One still on her way to a spot would miss it.
+      if (!this.riders.some((r) => r.phase === 'waiting')) this.summon(crowd);
     }
     this.sinceLooked += dt;
     if (this.sinceLooked > 1) {
