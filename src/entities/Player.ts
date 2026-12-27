@@ -466,6 +466,10 @@ export interface RideHolder {
  *   `Parade.carryUnderChutes`). Handed straight on from the ride before, with
  *   nobody put down in between, and put down round her when she lands.
  *
+ * - **`'each after her, by the ride'`** — nobody hops into her backpack: the
+ *   ride takes each of them after her, one at a time, and hands it back to
+ *   her line when it is down (the log flume's fall, `flume/petSlides.ts`).
+ *
  * Nothing aboard ever blocks the ride: a companion in a seat, or in her
  * backpack, is not standing anywhere ({@link Parade.standing}).
  */
@@ -475,7 +479,8 @@ export type CompanionRide =
   | 'drawn by the ride'
   | 'in her backpack'
   | 'not a ride'
-  | 'every one carried by the ride';
+  | 'every one carried by the ride'
+  | 'each after her, by the ride';
 
 /**
  * Where her companion sits beside her **this frame** — written in place by

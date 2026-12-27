@@ -1,5 +1,6 @@
 import { BOOKS, type LibraryBook } from './books';
-import { LIBRARY_READABLE_SLOTS, type ReadableSlot } from './layout';
+import { LIBRARY_ARRIVAL, LIBRARY_DRAGONS_BOOK_STAND, LIBRARY_READABLE_SLOTS, type ReadableSlot } from './layout';
+import { DRAGONS_BOOK } from './longBooks';
 
 /**
  * **Which readable book stands in which slot** (#718, part 4 of the Library
@@ -76,4 +77,15 @@ export const SHELF_BOOK_ZONE_PREFIX = 'library-book:';
  */
 export function shelfBookZoneId(bookId: string): string {
   return `${SHELF_BOOK_ZONE_PREFIX}${bookId}`;
+}
+
+/**
+ * **Where she is stood when a book is opened for her** (`/book?id=`, `main.ts`):
+ * in front of its own place on the shelf. The dragon's book is read in the
+ * secret den, which no link gives away: until she has found it herself she is
+ * put at the library's door, as she is for no book at all.
+ */
+export function readingSpot(bookId: string | null, foundTheDen: boolean): { readonly x: number; readonly z: number; readonly facing: number } {
+  if (bookId === DRAGONS_BOOK.id && foundTheDen) return LIBRARY_DRAGONS_BOOK_STAND;
+  return SHELF_BOOKS.find(({ book }) => book.id === bookId)?.slot.stand ?? LIBRARY_ARRIVAL;
 }

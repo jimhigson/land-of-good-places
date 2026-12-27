@@ -4,7 +4,6 @@ import { PALETTE } from '../../core/palette';
 import { addSmoothOutline, inkTint, solid } from '../../art/style/materials';
 import { JUMP_APEX_HEIGHT, type Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
-import type { PetSlideLink } from '../slide/petRiders';
 import { RidePlace } from '../thrillRide/frame';
 import { buildStation } from '../thrillRide/station';
 import { ThrillRide, type ThrillRideOptions } from '../thrillRide/ThrillRide';
@@ -23,6 +22,7 @@ import { inTrough } from './inFlume';
 import { inPool } from './pool';
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE, FLUME_PLOT_ID } from './plot';
 import { FootSlide } from './footSlide';
+import type { SlidingLine } from './petSlides';
 import { FlumeSound } from './sound';
 import { FlumeSplash, PLOUGH } from './splash';
 import { buildWater, type FlumeWater } from './water';
@@ -39,6 +39,8 @@ const HIT = { wide: 1.1, depth: 0.75 } as const;
 const HULL = 0.07;
 /** …and the hole she knocks in it, without one. */
 const HER_HIT = { wide: 0.7, depth: 0.5 } as const;
+/** …and one of her pets. */
+const PET_HIT = { wide: 0.45, depth: 0.2 } as const;
 /** The ride's name, which its solids are built under too. */
 const NAME = 'logFlume';
 /** Which log the duck rides, sat on its stern behind the seats, and how big it is beside the one modelled. */
@@ -96,8 +98,8 @@ class LogFlume extends ThrillRide {
     this.works.foot.attachPlayer(player);
   }
 
-  attachPets(pets: PetSlideLink): void {
-    this.works.foot.pets = pets;
+  attachPets(pets: SlidingLine): void {
+    this.works.foot.pets.line = pets;
   }
 
   set onSwept(swept: () => void) {
@@ -140,7 +142,11 @@ class FlumeWorks {
   private readonly hit = { position: new Vector3(), quaternion: new Quaternion(), into: 0, speed: 0 };
 
   constructor(physics: Physics, place: RidePlace, logs: readonly Mesh[], water: FlumeWater, beaver: Group) {
-    this.foot = new FootSlide(physics, place, this.sound, (at) => this.disturb(at, HER_HIT.wide, HER_HIT.depth));
+    this.foot = new FootSlide(physics, place, this.sound, (at) => this.disturb(at, HER_HIT.wide, HER_HIT.depth), (at) => {
+      this.disturb(at, PET_HIT.wide, PET_HIT.depth);
+      this.splash.little(at);
+      this.sound.splash(this.nearness() * 0.6);
+    });
     this.place = place;
     this.logs = logs;
     this.water = water;
@@ -223,7 +229,13 @@ class FlumeWorks {
    * she stands in it.
    */
   sheIsInTheWay(logs: readonly number[]): boolean {
-    const her = this.whereSheIs();
+    // Nor into one of her pets, waiting its turn at the top or on its way down.
+    if (this.inTheWay(this.whereSheIs(), logs)) return true;
+    for (const pet of this.foot.pets.along) if (this.inTheWay(pet, logs)) return true;
+    return false;
+  }
+
+  private inTheWay(her: number | 'pool' | null, logs: readonly number[]): boolean {
     if (her === null) return false;
     return logs.some((log) => {
       // Stood on a log on the fall: it goes from under her, and she slides after it.

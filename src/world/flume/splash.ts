@@ -44,6 +44,8 @@ export const PLOUGH = 12;
 const FULL_SPEED = 13;
 /** Drops thrown up as it lands, which is what Jim asked for: "like 100", and white. */
 export const BURST = 100;
+/** …and a pet's. */
+const LITTLE = 22;
 /** Of those, the ones flung back over the nose and past her as it ploughs on, one after another for this many seconds. */
 const PAST_HER = 16;
 const PAST_FOR = 1.3;
@@ -187,6 +189,23 @@ export class FlumeSplash {
     }
     this.moveDrops(dt, up);
     this.spreadRings(dt);
+  }
+
+  /** A little one, where a pet goes in. */
+  little(at: Vector3): void {
+    for (let i = 0; i < LITTLE && this.alive < DROPS; i += 1) {
+      const { rng } = this;
+      const one = this.alive;
+      this.alive += 1;
+      const round = rng.range(0, Math.PI * 2);
+      const out = rng.range(0.6, 2.4);
+      this.surface = at.y;
+      this.p.set(at.x + Math.cos(round) * 0.35, at.y + 0.05, at.z + Math.sin(round) * 0.35).toArray(this.at, one * 3);
+      this.v.set(Math.cos(round) * out, rng.range(2.2, 4.8), Math.sin(round) * out).toArray(this.going, one * 3);
+      this.life[one] = 0;
+      this.large[one] = 0;
+      this.size[one] = rng.range(0.04, 0.11);
+    }
   }
 
   /** One of the hundred: up and out from either side of it or over its nose, some of them coming down past her. */

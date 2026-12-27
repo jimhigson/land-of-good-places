@@ -101,7 +101,7 @@ class Rig {
   }
 
   arrow(dx: number, dy: number): string | null {
-    this.selection.step(dx, dy, true);
+    this.selection.step(dx, dy);
     return this.step();
   }
 

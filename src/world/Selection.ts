@@ -172,6 +172,14 @@ export interface SelectionDeps {
   hides?(ray: Ray, reach: number, thing: Object3D | null): boolean;
 }
 
+/** {@link Selection.step}: what a step to the side costs against one the way she pressed. */
+const ACROSS_COSTS = 3;
+/** What lies less than this far that way (halves of the screen's height), or this little of how far it is to the side, is beside it and not that way. */
+const LEAST_ALONG = 0.02;
+const LEAST_SLOPE = 0.3;
+/** Going back, the one she came from may cost this much more than the best. */
+const WAY_BACK = 1.4;
+
 /** With the keys walking her and the mouse this long at rest, seconds, it is not pointing at anything. */
 const POINTER_RESTS = 0.6;
 
@@ -192,6 +200,9 @@ export class Selection implements GameSystem {
   private readonly scratchSphere = new Sphere();
   private readonly scratchPoint = new Vector3();
   private readonly onScreen = new Vector3();
+  private readonly steppedFrom = new Vector3();
+  /** The last {@link step}: which way, from what to what. */
+  private stepped: { readonly from: string; readonly to: string; readonly dx: number; readonly dy: number } | null = null;
   /** What a ray must hit to pick a zone that names an object — `world/pickBox.ts` owns what that covers. */
   private readonly pickBoxes = new PickBoxes();
 
@@ -391,41 +402,81 @@ export class Selection implements GameSystem {
 
   /**
    * On to the next thing she could use that way on the screen (`dy` is down), as
-   * a tap on it would: for a view of several things with a controller or the
-   * arrows (the keyring rack). With nothing chosen yet, the middle one, or
-   * with `fromShown` the next from the one that is lit for being nearest her.
+   * a tap on it would: for a view of several things, with the arrows, a stick or
+   * a d-pad alike (Jim, 27 Dec 2026: *"it should follow how they are projected
+   * on-screen"*). Of those that lie that way from the one that is lit, the one
+   * {@link ACROSS_COSTS} scores best; with none, she stays; with nothing lit
+   * yet, the middle one.
    */
-  step(dx: number, dy: number, fromShown = false): void {
+  step(dx: number, dy: number): void {
     if (this.deps.blocked()) return;
     this.restPointer();
-    const chosen = this.sticky ?? (fromShown ? this.current : null);
-    const camera = this.camera.camera;
-    const from = chosen ? this.onScreen.set(chosen.x, chosen.y, chosen.z).project(camera) : this.onScreen.set(0, 0, 0);
-    const { x, y } = from;
+    const zones = this.deps.zones();
+    const chosen = this.sticky ?? this.current;
+    // The one she stepped here from, if this is the way back.
+    const last = this.stepped;
+    const back = last && chosen && last.to === chosen.id && last.dx === -dx && last.dy === -dy ? last.from : null;
+    const from = chosen && this.middleOnScreen(chosen, this.steppedFrom);
     let best: InteractZone | null = null;
     let least = Infinity;
-    for (const zone of this.deps.zones()) {
+    let before: InteractZone | null = null;
+    let beforeCosts = Infinity;
+    for (const zone of zones) {
       if (zone.id === chosen?.id || !this.selectable(zone)) continue;
-      const at = this.onScreen.set(zone.x, zone.y, zone.z).project(camera);
-      if (Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
-      const ahead = chosen ? (at.x - x) * dx - (at.y - y) * dy : 0;
-      if (chosen && ahead <= 0.01) continue;
-      const off = chosen ? Math.abs((at.x - x) * dy) + Math.abs((at.y - y) * dx) : Math.hypot(at.x, at.y);
-      const cost = ahead + off * 2;
+      const at = this.middleOnScreen(zone, this.onScreen);
+      if (!at) continue;
+      let cost = Math.hypot(at.x, at.y);
+      if (from) {
+        const along = (at.x - from.x) * dx - (at.y - from.y) * dy;
+        const across = Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
+        if (along <= Math.max(LEAST_ALONG, across * LEAST_SLOPE)) continue;
+        cost = along + across * ACROSS_COSTS;
+      }
+      if (zone.id === back) {
+        before = zone;
+        beforeCosts = cost;
+      }
       if (cost < least) {
         least = cost;
         best = zone;
       }
     }
+    if (before && beforeCosts <= least * WAY_BACK) best = before;
     if (!best) return;
     this.choose(best);
+    this.stepped = chosen && { from: chosen.id, to: best.id, dx, dy };
     this.pending = null;
     this.deps.flash(best);
+  }
+
+  /**
+   * Where the middle of what is drawn of a thing is on the screen, in halves of
+   * the screen's height both ways, or null off it.
+   */
+  private middleOnScreen(zone: InteractZone, into: Vector3): Vector3 | null {
+    const camera = this.view();
+    const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
+    if (box) {
+      let [left, right, foot, top] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (let corner = 0; corner < 8; corner += 1) {
+        into.set(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z).project(camera);
+        left = Math.min(left, into.x);
+        right = Math.max(right, into.x);
+        foot = Math.min(foot, into.y);
+        top = Math.max(top, into.y);
+      }
+      into.set((left + right) / 2, (foot + top) / 2, 0);
+    } else into.set(zone.x, zone.y, zone.z).project(camera);
+    if (Math.abs(into.x) > 1 || Math.abs(into.y) > 1) return null;
+    const { elements } = camera.projectionMatrix;
+    into.x *= elements[5]! / elements[0]!;
+    return into;
   }
 
   /** As a tap chooses: it outlives what she is standing at, until she walks up to something else ({@link refreshSticky}). */
   private choose(zone: InteractZone): void {
     this.sticky = zone;
+    this.stepped = null;
     this.tapBaseline = this.proximity?.id ?? null;
   }
 
