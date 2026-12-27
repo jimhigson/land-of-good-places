@@ -527,7 +527,8 @@ export function measureRaceCamera(route: RailRaceRoute, rig: RaceCamera): RaceCa
       // separately, below, and against the same up.
       const flat = forward.clone().addScaledVector(localUp, -forward.dot(localUp)).normalize();
 
-      route.tangentAt(PLAYER_LANE, at, travelAtRider);
+      // Which way round the park she is going: in a lane swap she also slides over.
+      route.ringTangentAt(PLAYER_LANE, at, travelAtRider);
       travelAtRider.addScaledVector(localUp, -travelAtRider.dot(localUp)).normalize();
       // "Into the park" is the reverse of the ring's own outward normal, not the
       // direction of the origin. Those were the same vector while the ring was a

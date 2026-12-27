@@ -53,7 +53,7 @@ import { UNDULATION_REACH, type RailRaceRoute } from './route';
 // module-scope read through `./route` would land in `RIDE_SCALE`'s temporal
 // dead zone, and the leaf cannot. See `dimensions.ts` for why a re-export does
 // not escape a cycle and a direct leaf import does.
-import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
+import { ARM_CLEAR, LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
 import { withoutInk } from '../../core/inkLook';
 
 /**
@@ -992,6 +992,8 @@ export function buildRailRaceTrack(
   keep(legGeometry);
   keep(lowerBranchGeometry);
   keep(upperBranchGeometry);
+  const armGeometry = new CylinderGeometry(STRUT_RADII.arms.to, STRUT_RADII.arms.from, 1, BRANCH_RADIAL_SEGMENTS);
+  keep(armGeometry);
 
   const legs = new InstancedMesh(legGeometry, trestleMaterial, Math.max(1, spots.length));
   // Two lower branches and four upper ones per trestle. Two meshes rather than
@@ -1006,8 +1008,14 @@ export function buildRailRaceTrack(
     trestleMaterial,
     Math.max(1, spots.length * LANE_COUNT),
   );
+  const arms = new InstancedMesh(
+    armGeometry,
+    trestleMaterial,
+    Math.max(1, spots.reduce((sum, spot) => sum + Math.max(0, spot.tree.arm.length - 1), 0)),
+  );
   let lowerIndex = 0;
   let upperIndex = 0;
+  let armIndex = 0;
 
   /**
    * Stands one unit-height cylinder between two world points.
@@ -1041,12 +1049,13 @@ export function buildRailRaceTrack(
       legs,
       'branches-lower': lowerBranches,
       'branches-upper': upperBranches,
+      arms,
     } as const;
     // Leant onto the sphere here, at draw time, and nowhere earlier: the tree
     // the search, the claims and the road rule read is the flat one.
     for (const piece of trestleStruts(leanTrestleTree(route, spot.at, spot.tree, drawnTree))) {
       const mesh = meshes[piece.part];
-      const slot = piece.part === 'legs' ? index : piece.part === 'branches-lower' ? lowerIndex++ : upperIndex++;
+      const slot = piece.part === 'legs' ? index : piece.part === 'branches-lower' ? lowerIndex++ : piece.part === 'arms' ? armIndex++ : upperIndex++;
       strut(mesh, slot, piece.from, piece.to);
     }
 
@@ -1055,13 +1064,15 @@ export function buildRailRaceTrack(
   legs.count = spots.length;
   lowerBranches.count = lowerIndex;
   upperBranches.count = upperIndex;
+  arms.count = armIndex;
   // Named so `test/procgen/invariants.ts` can find the legs in the built scene
   // and measure where they actually landed, rather than re-deriving the rules
   // that placed them.
   legs.name = 'railRace:trestle-legs';
   lowerBranches.name = 'railRace:trestle-branches-lower';
   upperBranches.name = 'railRace:trestle-branches-upper';
-  for (const mesh of [legs, lowerBranches, upperBranches]) {
+  arms.name = 'railRace:trestle-arms';
+  for (const mesh of [legs, lowerBranches, upperBranches, arms]) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = true;
     group.add(mesh);
@@ -1396,11 +1407,11 @@ export interface TrestleStrut {
   readonly to: Vector3;
   readonly radiusFrom: number;
   readonly radiusTo: number;
-  readonly part: 'legs' | 'branches-lower' | 'branches-upper';
+  readonly part: 'legs' | 'branches-lower' | 'branches-upper' | 'arms';
 }
 
 /**
- * The seven struts of a tree, in the order they are drawn. The radii are the
+ * The seven struts of a tree, in the order they are drawn — and the arm under a lane that is going over the others. The radii are the
  * ones `buildRailRaceTrack` bakes into its three cylinder geometries — stated
  * here once, and the geometries below read the same expressions.
  */
@@ -1419,6 +1430,7 @@ export function trestleStruts(tree: TrestleTree): readonly TrestleStrut[] {
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
     struts.push(one('branches-upper', tree.forkNodes[Math.floor(lane / 2)]!, tree.laneTops[lane]!));
   }
+  for (let i = 1; i < tree.arm.length; i += 1) struts.push(one('arms', tree.arm[i - 1]!, tree.arm[i]!));
   return struts;
 }
 
@@ -1568,8 +1580,18 @@ export interface TrestleSpot {
  * number `placeOnSphere` takes as its `flat.y`.
  */
 export interface TrestleTree {
-  /** Where each lane's rails pass overhead — the four tips of the tree. */
+  /**
+   * The four tips of the tree, from the inside of the ring out: where each
+   * lane's rails pass overhead — or, for the lane going over the others in a
+   * swap (`laneSwaps.ts`), the foot of its {@link arm}.
+   */
   readonly laneTops: readonly Vector3[];
+  /**
+   * Under a lane swap only, else empty: the post that goes up beside the lower
+   * lanes from that lane's tip, and the arm from the top of it, over their
+   * riders' heads, to the lane it carries.
+   */
+  readonly arm: Vector3[];
   /** The two nodes where the trunk's fork splits again to reach a pair of lanes. */
   readonly forkNodes: readonly Vector3[];
   /** Where the trunk stops and the first fork begins. **Not** the lane tops. */
@@ -1583,6 +1605,7 @@ export interface TrestleTree {
 export function newTrestleTree(): TrestleTree {
   return {
     laneTops: Array.from({ length: LANE_COUNT }, () => new Vector3()),
+    arm: [],
     forkNodes: [new Vector3(), new Vector3()],
     trunkTop: new Vector3(),
     trunkFoot: new Vector3(),
@@ -1593,6 +1616,7 @@ export function newTrestleTree(): TrestleTree {
 export function cloneTrestleTree(tree: TrestleTree): TrestleTree {
   return {
     laneTops: tree.laneTops.map((p) => p.clone()),
+    arm: tree.arm.map((p) => p.clone()),
     forkNodes: tree.forkNodes.map((p) => p.clone()),
     trunkTop: tree.trunkTop.clone(),
     trunkFoot: tree.trunkFoot.clone(),
@@ -1603,6 +1627,13 @@ export function cloneTrestleTree(tree: TrestleTree): TrestleTree {
 /** Scratch for {@link trestleTreeAt}; it is called once per candidate in a search loop. */
 const barTilt = new Quaternion();
 const barOffset = new Vector3();
+
+/** A lane is carried on an arm once it is this far over its neighbour; below that its own branch still reaches it. */
+const ARM_FROM_RISE = 1.2;
+/** The post's foot, below its neighbour's rails: under the sleepers. */
+const ARM_FOOT_DROP = 1.05;
+/** The post's top, below the rails it carries: the arm lies under the sleepers. */
+const ARM_DROP = 0.75;
 const treeScratch = new Vector3();
 
 /**
@@ -1633,17 +1664,36 @@ export function trestleTreeAt(
   // angle is solved from, and so the angle (`trestleGeometry.ts`, `BEAM_DROP`).
   const beamY = route.baseAt(at) - UNDULATION_REACH - BEAM_DROP;
   const plan = forkPlan(beamY - ground, route.laneSpacing);
-  for (let lane = 0; lane < LANE_COUNT; lane += 1) {
-    into.laneTops[lane]!.copy(route.flatPointAt(lane, at, treeScratch));
+  // From the inside out, whichever lanes those are here; the one going over the
+  // others counts as being on the side it came from until it is half way.
+  const leaper = route.leaperAt(at);
+  const order = route.lanesInwardOut(at);
+  order.forEach((lane, slot) => route.flatPointAt(lane, at, into.laneTops[slot]!));
+  into.arm.length = 0;
+  const tip = into.laneTops[leaper.side < 0 ? 0 : LANE_COUNT - 1]!;
+  const beside = into.laneTops[leaper.side < 0 ? 1 : LANE_COUNT - 2]!;
+  if (order[leaper.side < 0 ? 0 : LANE_COUNT - 1] === leaper.lane && tip.y - beside.y > ARM_FROM_RISE) {
+    const size = route.scale / RIDE_SCALE;
+    const nextTo = route.laneOffsetAt(order[leaper.side < 0 ? 1 : LANE_COUNT - 2]!, at);
+    const own = route.laneOffsetAt(leaper.lane, at);
+    const clear = nextTo + leaper.side * ARM_CLEAR * size;
+    const post = leaper.side < 0 ? Math.min(own, clear) : Math.max(own, clear);
+    const held = tip.clone();
+    const sample = route.path.sampleAt(at);
+    const stand = (y: number): Vector3 =>
+      new Vector3(sample.x + sample.normalX * post, y, sample.z + sample.normalZ * post);
+    into.arm.push(stand(beside.y - ARM_FOOT_DROP * size), stand(held.y - ARM_DROP * size), held);
+    tip.copy(into.arm[0]!);
   }
   for (let half = 0; half < 2; half += 1) {
     const a = into.laneTops[half * 2]!;
     const b = into.laneTops[half * 2 + 1]!;
-    into.forkNodes[half]!.copy(a).lerp(b, 0.5).setY(Math.min(a.y, b.y) - plan.upper);
+    // The arm's post stands further out than its lane, so its pair opens wider: deeper too, at the same angle.
+    const wide = Math.hypot(a.x - b.x, a.z - b.z) / route.laneSpacing;
+    into.forkNodes[half]!.copy(a).lerp(b, 0.5).setY(Math.min(a.y, b.y) - plan.upper * wide);
   }
   into.trunkTop
-    .copy(into.forkNodes[0]!)
-    .lerp(into.forkNodes[1]!, 0.5)
+    .copy(route.centreAt(at, treeScratch))
     .setY(Math.min(into.forkNodes[0]!.y, into.forkNodes[1]!.y) - plan.lower);
   into.trunkFoot.set(footX, ground, footZ);
   into.ground = ground;
@@ -1669,6 +1719,8 @@ function leanTrestleTree(
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
     route.lean(at, flat.laneTops[lane]!, into.laneTops[lane]!);
   }
+  into.arm.length = 0;
+  for (const node of flat.arm) into.arm.push(route.lean(at, node, new Vector3()));
   for (let half = 0; half < 2; half += 1) {
     route.lean(at, flat.forkNodes[half]!, into.forkNodes[half]!);
   }
