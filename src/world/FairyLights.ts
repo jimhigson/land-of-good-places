@@ -1,26 +1,20 @@
 import {
-  type BufferGeometry,
   CatmullRomCurve3,
-  Color,
   CylinderGeometry,
   Group,
-  Matrix4,
   Mesh,
   type MeshToonMaterial,
-  Quaternion,
   TubeGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../core/palette';
-import { bulb, sphere } from '../core/detail';
-import { TiledInstances } from '../core/tiledInstances';
-import { BulbGlow } from './bulbGlow';
+import { sphere } from '../core/detail';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
+import { placeOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { WALKABLE_GAP } from '../core/constants';
-import { toonMaterial, GLOW } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 
 /** One pole slot: where it stands, or `null` where it was left out. */
 export type FairyPole = { readonly x: number; readonly z: number } | null;
@@ -189,9 +183,8 @@ export function fairySpan(from: Vector3, to: Vector3): { cable: Vector3[]; bulbs
 /**
  * Strings of fairy lights slung between wooden poles around the plaza.
  *
- * The bulbs are emissive spheres — cheap, and they read beautifully against a
- * dusk sky. The colour they throw on what is near them is `BulbLight.ts`'s: no
- * real light is made here.
+ * The bulbs themselves are `FairyBulbs.ts`'s, and the colour they throw on what
+ * is near them `BulbLight.ts`'s: no real light is made here.
  *
  * The whole rig fades in and out with {@link nightFactor}, which the DayNight
  * system sets each frame.
@@ -220,20 +213,9 @@ export class FairyLights implements GameSystem {
   /** 0 = off (daytime), 1 = fully lit. Set by World from DayNight. */
   nightFactor = 0;
 
-  /**
-   * Every bulb in the park, one mesh (`core/tiledInstances.ts`). Each bulb is
-   * its own item to `world/itemCull.ts`, so only the bulbs on her screen and
-   * above the horizon are drawn. Bulb `i` here is still bulb `i` of
-   * `bulbColours` / `bulbBase`.
-   */
-  readonly bulbs: TiledInstances;
-  private readonly glow: BulbGlow;
-  private readonly bulbGeometry: BufferGeometry;
-  private readonly bulbMaterial: MeshToonMaterial;
-  private readonly bulbColours: Color[] = [];
-  private readonly bulbBase: Color[] = [];
+  /** Where every bulb hangs, for `FairyBulbs.ts` to draw. */
+  readonly bulbPoints: Vector3[] = [];
   private readonly strings: Mesh[] = [];
-  private readonly scratchColour = new Color();
 
   /** Draws the chains the world phase decided ({@link fairyPoleBuilder}). */
   constructor(
@@ -289,16 +271,9 @@ export class FairyLights implements GameSystem {
     const knobGeometry = sphere(KNOB_RADIUS, { sides: 8, rings: 4 });
     const knobMaterial = toonMaterial(PALETTE.stonePink);
 
-    const bulbColours = [
-      PALETTE.fairyWarm,
-      PALETTE.fairyPink,
-      PALETTE.fairyMint,
-      PALETTE.fairyBlue,
-    ];
     // Never hiding what is behind it, or it would cut a dark dash through the flare of every bulb it hangs before.
     const cableMaterial = toonMaterial(0x6b5a4a, { transparent: true, opacity: 0.75, depthWrite: false });
 
-    const bulbPositions: Vector3[] = [];
     let poleNumber = 0;
     let stringNumber = 0;
 
@@ -371,7 +346,7 @@ export class FairyLights implements GameSystem {
         const span = fairySpan(from, to);
         if (span.cable.some(inTheWay) || span.bulbs.some(inTheWay)) continue;
         const points = span.cable;
-        bulbPositions.push(...span.bulbs);
+        this.bulbPoints.push(...span.bulbs);
 
         const geometry = new TubeGeometry(
           new CatmullRomCurve3(points),
@@ -390,63 +365,10 @@ export class FairyLights implements GameSystem {
         stringNumber += 1;
       }
     }
-
-    // --- bulbs as one instanced mesh ---------------------------------------
-    // Glowing and opaque. Transparent bulbs turned into ghostly grey discs in
-    // daylight; solid beads that simply brighten after dark read far better,
-    // and per-instance colour does all the work.
-    this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
-    this.bulbGeometry = bulb(0.145);
-
-    const quaternion = new Quaternion();
-    // A bulb is a sphere stretched 1.25 along its own long axis, so that axis
-    // has to be the local up — stretched along world Y it would read as
-    // leaning the opposite way to the string it hangs from. The positions are
-    // already the leaned ones, so the tilt is read straight off each of them
-    // rather than re-derived from a flat height.
-    const scale = new Vector3(1, 1.25, 1);
-    const bulbMatrices: Matrix4[] = [];
-    bulbPositions.forEach((position, index) => {
-      tiltToSphere(position.x, position.y, position.z, quaternion);
-      bulbMatrices.push(new Matrix4().compose(position, quaternion, scale));
-      const base = new Color(bulbColours[index % bulbColours.length] as number);
-      this.bulbBase.push(base);
-      this.bulbColours.push(base.clone());
-    });
-    this.bulbs = new TiledInstances({
-      name: 'fairy-bulbs',
-      geometry: this.bulbGeometry,
-      material: this.bulbMaterial,
-      matrices: bulbMatrices,
-      colors: this.bulbColours,
-    });
-    this.group.add(this.bulbs.group);
-    this.glow = new BulbGlow('fairy-bulb-glow', this.bulbs.tiles[0]!);
-    this.group.add(this.glow.mesh);
   }
 
-  update({ elapsed }: FrameContext): void {
+  update(_context: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-
-    {
-      // Each bulb breathes on its own phase so the strings shimmer gently
-      // instead of pulsing in unison.
-      for (let i = 0; i < this.bulbColours.length; i += 1) {
-        const base = this.bulbBase[i];
-        const target = this.bulbColours[i];
-        if (!base || !target) continue;
-        // Dull beads by day, bright and twinkling once the sun goes down.
-        const flicker = 0.78 + 0.22 * Math.sin(elapsed * 2.1 + i * 0.9);
-        this.scratchColour.copy(base).multiplyScalar(flicker * (0.42 + lit * 0.58));
-        target.copy(this.scratchColour);
-        this.bulbs.setColorAt(i, target);
-      }
-      // Marks the colours written; item culling copies the drawn bulbs' colours
-      // into the buffer it draws from.
-      this.bulbs.commit();
-    }
-    this.glow.update(lit);
-
     const cableOpacity = 0.35 + lit * 0.4;
     for (const cable of this.strings) {
       (cable.material as MeshToonMaterial).opacity = cableOpacity;
@@ -454,10 +376,6 @@ export class FairyLights implements GameSystem {
   }
 
   dispose(): void {
-    this.glow.dispose();
-    this.bulbMaterial.dispose();
-    this.bulbGeometry.dispose();
-    for (const tile of this.bulbs.tiles) tile.dispose();
     for (const line of this.strings) line.geometry.dispose();
   }
 }

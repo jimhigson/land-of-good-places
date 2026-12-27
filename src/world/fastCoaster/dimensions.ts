@@ -13,6 +13,8 @@ export const FAST_CAR_PITCH = 2.1;
 export const FAST_CARS = 4;
 /** The nose out in front of the first car. */
 export const FAST_NOSE = 0.9;
+/** The two headlamps on the nose: the middle of each, `x` to either side, in the first car's frame. */
+export const FAST_LAMP = { x: 0.5, y: 0.51, z: 1.58 } as const;
 /** A seated rider's feet, over the rails, and each seat's distance from the middle. */
 export const FAST_FEET = 0.24;
 export const FAST_SEAT_X = 0.52;

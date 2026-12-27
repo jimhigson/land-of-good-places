@@ -274,6 +274,11 @@ export class ThrillRide implements ThrillRideSystem {
     this.shots.resize(width, height);
   }
 
+  lampFeet(): Vector3[] {
+    const { lamps, deckY } = this.options.station;
+    return lamps.map(({ x, z }) => this.options.place.world({ x, y: deckY, z }, new Vector3()));
+  }
+
   stationAt(): { readonly x: number; readonly z: number } {
     const spot = this.world(this.options.station.foot, this.at);
     return { x: spot.x, z: spot.z };

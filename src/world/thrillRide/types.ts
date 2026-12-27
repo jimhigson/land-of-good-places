@@ -71,6 +71,8 @@ export interface ThrillRideSystem extends GameSystem {
   readonly vehicle: Object3D;
   /** All that goes round the track. */
   readonly cars: readonly Object3D[];
+  /** The first car of every train. */
+  readonly frontCars: readonly Object3D[];
   attachPlayer(player: Player): void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
@@ -87,6 +89,8 @@ export interface ThrillRideSystem extends GameSystem {
   sweep(step: number): readonly CoursePose[];
   /** Where each view from outside stands, in the world. */
   cameraStands(): readonly Vector3[];
+  /** The feet of its platform's street lamps, in the world. */
+  lampFeet(): Vector3[];
   /** Where the park map draws it. */
   stationAt(): { readonly x: number; readonly z: number };
   dispose(): void;
