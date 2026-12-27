@@ -8,7 +8,8 @@ import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { kitBounds, kitTop, libraryPart, libraryPartNames } from './libraryKit';
 import { markShared } from '../style/materials';
-import { shelfLampGeometry } from './shelfLamp';
+import { LAMP_GLASS, shelfLampGeometry } from './shelfLamp';
+import { SHELF_LAMP_OUT } from './shelfLampPlan';
 import { LIBRARY_ROOM_PART_NAMES } from './libraryRoomKit';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial, type BakedModel } from '../style/bake';
 import {
@@ -480,15 +481,32 @@ export interface BakedBookcase extends BakedModel {
   readonly parts: readonly BufferGeometry[];
 }
 
-/** Every bookcase kind, baked once: with a lamp over each face that has books on it, in the same draw. */
+/** A floor lamp as one coloured mesh, its shade's paint as bright as a bookcase lamp's glass: every one that only stands and shines is an instance of it. */
+let bakedFloorLamp: BufferGeometry | null = null;
+export function libraryFloorLampBaked(): BufferGeometry {
+  if (bakedFloorLamp) return bakedFloorLamp;
+  const baked = bakeModel(createLibraryFloorLamp().root);
+  const shades = baked.glows.map(({ geometry }) => {
+    const colours = geometry.getAttribute('color');
+    for (let i = 0; i < colours.count; i += 1) colours.setXYZ(i, colours.getX(i) * LAMP_GLASS, colours.getY(i) * LAMP_GLASS, colours.getZ(i) * LAMP_GLASS);
+    return geometry;
+  });
+  const whole = mergeGeometries([baked.body, ...shades]);
+  if (!whole) throw new Error('libraryRoomAssets: the floor lamp would not merge with its shade');
+  whole.computeBoundingSphere();
+  bakedFloorLamp = markShared(whole);
+  return bakedFloorLamp;
+}
+
+/** Every bookcase kind, baked once: with its lamp, in the same draw. */
 const bakedCases = new Map<BookcaseKind, BakedBookcase>();
 export function libraryBookcaseBaked(kind: BookcaseKind): BakedBookcase {
   let baked = bakedCases.get(kind);
   if (!baked) {
     const bare = bakeModel(buildBookcase(kind));
     const { height, depth } = libraryBookcaseSize(kind);
-    const lamps = [0, ...(kind === 'stack' ? [Math.PI] : [])].map((turn) => shelfLampGeometry().clone().translate(0, height, depth / 2).rotateY(turn));
-    const parts = [bare.body, ...lamps];
+    // One to a case: over the books' front, or along the middle of a stack, for both its faces.
+    const parts = [bare.body, shelfLampGeometry().clone().translate(0, height, kind === 'stack' ? -SHELF_LAMP_OUT : depth / 2)];
     const body = mergeGeometries(parts);
     if (!body) throw new Error(`libraryRoomAssets: the ${kind} case would not merge with its lamps`);
     body.computeBoundingSphere();

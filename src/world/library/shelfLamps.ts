@@ -1,19 +1,21 @@
 import { Color, DataUtils } from 'three';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
-import { SHELF_LAMP_LENGTH, SHELF_LAMP_OUT } from '../../art/models/shelfLampPlan';
 import { clamp, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { BulbPicture } from '../BulbLight';
+import type { DenLamp } from './roomShell';
 import {
   LIBRARY_BOOKCASES,
   LIBRARY_DEN_INNER,
   LIBRARY_DOOR_X,
   LIBRARY_FLOOR_Y,
+  LIBRARY_FURNITURE,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
   LIBRARY_OLDER_INNER,
   LIBRARY_ORIGIN_X,
   LIBRARY_ORIGIN_Z,
+  LIBRARY_STANDING_LAMPS,
   libraryDenContains,
   libraryOlderContains,
 } from './layout';
@@ -49,42 +51,63 @@ interface ShelfLamp {
   /** How bright it is in front of the case. */
   readonly aisle: number;
   readonly space: Space;
+  /** A floor lamp: its light is a round pool about it, not a strip along a shelf. */
+  readonly round?: true;
 }
+
+/** Its light is full this far either side of a case's middle, and falls on its books from this far out. */
+const HALF_A_CASE = 1.5;
+const LAMP_OUT = 0.42;
 
 /** Light goes through no wall: a lamp lights its own space alone. */
 type Space = 'room' | 'den' | 'older';
 const spaceAt = (x: number, z: number): Space => (libraryDenContains(x, z) ? 'den' : libraryOlderContains(x, z) ? 'older' : 'room');
 
 /** How bright its light is on the books, and on what stands in front of them: her, and the floor. */
-const ON_THE_BOOKS = 1.9;
-const IN_THE_AISLE = 1;
+const ON_THE_BOOKS = 1.3;
+const IN_THE_AISLE = 0.8;
 /** It is all on the books this far out from the case's front, past the big readable ones; on the aisle's by the next, and gone by the last. */
 const BOOKS_TO = 0.3;
 const AISLE_FROM = 0.65;
 const AISLE_TO = 3.2;
 /** A knee-high case has the open floor by the way in before it, not an aisle: its light goes further, and falls as from this height, so it is not all lost along the boards. */
-const LOW_REACH = 7.5;
+const LOW_REACH = 3.5;
 const LOW_FROM = 2.6;
 /** And it is brighter there, on her face as she comes in. */
-const LOW_AISLE = 1.8;
+const LOW_AISLE = 0.8;
 /** And gone this far past the glass's ends. */
 const PAST_THE_END = 2.6;
 /** How much of it is lost with each metre it falls, so the top shelf is the brightest and the floor has only a little. */
-const LOST_A_METRE = 0.23;
+const LOST_A_METRE = 0.13;
 /** Its glass is this far under its case's top, for the light: it shines down on the books and none of it on the wood it stands on. */
 const UNDER_THE_TOP = 0.05;
 
 /** How far from the glass's own warm yellow to white its light is: as warm as the glass, every book on a shelf is the same tan. */
 const PALE = 0.4;
+/** On the floor it is warmer. */
+const PALE_FLOOR = 0.3;
+
+/** A floor lamp's: how bright, how far it goes, and the height it falls from, over her head so it lights her from above. */
+const FLOOR_LAMP = 1.2;
+const FLOOR_LAMP_REACH = 4;
+const FLOOR_LAMP_FROM = 2.4;
+/** Over the den's books, and before them: cosier in there. */
+const DEN_AISLE = 0.65;
+/** What all the lamps together leave everywhere, falling straight down: no floor is dark between two of them. */
+const EVERYWHERE = 0.6;
+/** Away from the books it falls on everything alike, from over her head and a little to the camera's side: from the nearest lamp, the floor is in waves as the nearest changes. */
+const ASIDE = 2.6;
+/** No light in the picture is brighter than this, however many lamps meet. */
+const BRIGHTEST = 1.6;
 
 /** Metres to a texel. */
 const TEXEL = 0.25;
 
 /** The lamp over the way out (`roomShell.ts`), on the floor she first walks in on. */
-const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: SHELF_LAMP_LENGTH / 2, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, aisle: LOW_AISLE, space: 'room' };
+const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: HALF_A_CASE, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, aisle: LOW_AISLE, space: 'room' };
 
 /** Every lamp: one over each face of books of every case, and the one over the way out. */
-function shelfLamps(): ShelfLamp[] {
+function shelfLamps(den: readonly DenLamp[]): ShelfLamp[] {
   const cases = LIBRARY_BOOKCASES.flatMap((spec) => {
     const { depth, height } = libraryBookcaseSize(spec.kind);
     const stack = spec.kind === 'stack';
@@ -95,33 +118,43 @@ function shelfLamps(): ShelfLamp[] {
       const out = stack ? depth / 2 : depth;
       const x = spec.at.x + Math.sin(yaw) * out;
       const z = spec.at.z + Math.cos(yaw) * out;
-      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, aisle: low ? LOW_AISLE : IN_THE_AISLE, space: spaceAt(x, z) };
+      return { x, z, facing, half: HALF_A_CASE, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, aisle: low ? LOW_AISLE : IN_THE_AISLE, space: spaceAt(x, z) };
     });
   });
-  return [...cases, EXIT_LAMP];
+  const denCases = den.map(({ x, z, facing, half, y }): ShelfLamp => ({ x, z, facing, half, y: y - UNDER_THE_TOP, behind: 0.6, reach: AISLE_TO, past: PAST_THE_END, aisle: DEN_AISLE, space: 'den' }));
+  // The lamps that stand about, and those of the furniture with no point light of their own.
+  const unlit = LIBRARY_FURNITURE.filter((piece) => (piece.kind === 'floorLamp' || piece.kind === 'readingLamp') && !piece.pool).map((piece) => piece.at);
+  const standing = [...LIBRARY_STANDING_LAMPS, ...unlit].map(({ x, z }): ShelfLamp => ({ x, z, facing: 0, half: 0, y: FLOOR_LAMP_FROM, behind: FLOOR_LAMP_REACH, reach: FLOOR_LAMP_REACH, past: 1, aisle: FLOOR_LAMP, space: spaceAt(x, z), round: true }));
+  return [...cases, EXIT_LAMP, ...denCases, ...standing];
 }
 
 /** The picture of them all, in world metres. */
-export function shelfLightPicture(): BulbPicture {
+export function shelfLightPicture(den: readonly DenLamp[]): BulbPicture {
   const x0 = LIBRARY_DEN_INNER.west - 1;
   const z0 = -LIBRARY_HALF_Z - 1;
   const wide = Math.ceil((LIBRARY_OLDER_INNER.east + 1 - x0) / TEXEL);
   const deep = Math.ceil((LIBRARY_HALF_Z + 1 - z0) / TEXEL);
   const midX = x0 + (wide * TEXEL) / 2;
   const midZ = z0 + (deep * TEXEL) / 2;
-  const colour = new Color(PALETTE.fairyWarm).lerp(new Color(PALETTE.snow), PALE);
-  const lamps = shelfLamps().map((lamp) => ({ ...lamp, sin: Math.sin((lamp.facing * Math.PI) / 180), cos: Math.cos((lamp.facing * Math.PI) / 180) }));
+  const paleAt = (share: number): Color => new Color(PALETTE.fairyWarm).lerp(new Color(PALETTE.snow), share);
+  const onBooks = paleAt(PALE);
+  const onFloor = paleAt(PALE_FLOOR);
+  const colour = new Color();
+  const lamps = shelfLamps(den).map((lamp) => ({ ...lamp, sin: Math.sin((lamp.facing * Math.PI) / 180), cos: Math.cos((lamp.facing * Math.PI) / 180) }));
   const data = new Uint16Array(wide * deep * 2 * 4);
   for (let j = 0; j < deep; j += 1) {
     for (let i = 0; i < wide; i += 1) {
       const x = x0 + (i + 0.5) * TEXEL;
       const z = z0 + (j + 0.5) * TEXEL;
       const space = Math.abs(x) < LIBRARY_HALF_X ? 'room' : spaceAt(x, z);
-      let most = 0;
-      let all = 0;
-      let fromX = 0;
-      let fromY = 0;
-      let fromZ = 0;
+      const inside = space !== 'room' || Math.abs(z) < LIBRARY_HALF_Z;
+      let most = inside ? EVERYWHERE * EVERYWHERE : 0;
+      let books = 0;
+      const down = inside ? Math.pow(EVERYWHERE, 4) : 0;
+      let all = down;
+      let fromX = x * down;
+      let fromY = FLOOR_LAMP_FROM * down;
+      let fromZ = z * down;
       for (const lamp of lamps) {
         if (lamp.space !== space) continue;
         const dx = x - lamp.x;
@@ -130,27 +163,32 @@ export function shelfLightPicture(): BulbPicture {
         const out = dx * lamp.sin + dz * lamp.cos;
         if (out < -lamp.behind || out > lamp.reach) continue;
         const past = Math.max(0, Math.abs(along) - lamp.half) / lamp.past;
-        const much =
-          lerp(ON_THE_BOOKS, lamp.aisle, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, lamp.reach, out)) * (1 - smoothstep(0, 1, past));
+        const much = lamp.round
+          ? lamp.aisle * (1 - smoothstep(0.4, lamp.reach, Math.hypot(dx, dz)))
+          : lerp(ON_THE_BOOKS, lamp.aisle, smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(AISLE_FROM, lamp.reach, out)) * (1 - smoothstep(0, 1, past));
         if (much <= 0) continue;
         // The nearest part of the nearest lamp: to the fourth, so between two shelves it swings over from one to the other.
+        if (!lamp.round) books = Math.max(books, (1 - smoothstep(BOOKS_TO, AISLE_FROM, out)) * (1 - smoothstep(0, 0.4, past)));
         const w = Math.pow(much, 4);
         const at = clamp(along, -lamp.half, lamp.half);
-        most = Math.max(most, much);
+        most += much * much;
         all += w;
-        fromX += (lamp.x + at * lamp.cos + SHELF_LAMP_OUT * lamp.sin) * w;
+        fromX += (lamp.x + at * lamp.cos + (lamp.round ? 0 : LAMP_OUT) * lamp.sin) * w;
         fromY += lamp.y * w;
-        fromZ += (lamp.z - at * lamp.sin + SHELF_LAMP_OUT * lamp.cos) * w;
+        fromZ += (lamp.z - at * lamp.sin + (lamp.round ? 0 : LAMP_OUT) * lamp.cos) * w;
       }
       if (all <= 0) continue;
+      // Where lamps meet it is brighter, but not twice as bright.
+      most = Math.min(BRIGHTEST, Math.sqrt(most));
+      colour.copy(onFloor).lerp(onBooks, books);
       const o = (j * wide + i) * 4;
       const up = o + wide * deep * 4;
       data[o] = DataUtils.toHalfFloat(colour.r * most);
       data[o + 1] = DataUtils.toHalfFloat(colour.g * most);
       data[o + 2] = DataUtils.toHalfFloat(colour.b * most);
-      data[up] = DataUtils.toHalfFloat(fromX / all - midX);
-      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + fromY / all);
-      data[up + 2] = DataUtils.toHalfFloat(fromZ / all - midZ);
+      data[up] = DataUtils.toHalfFloat(lerp(x + ASIDE, fromX / all, books) - midX);
+      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + lerp(FLOOR_LAMP_FROM, fromY / all, books));
+      data[up + 2] = DataUtils.toHalfFloat(lerp(z + ASIDE, fromZ / all, books) - midZ);
       data[up + 3] = DataUtils.toHalfFloat(1);
     }
   }

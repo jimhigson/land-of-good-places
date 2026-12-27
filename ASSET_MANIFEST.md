@@ -1849,9 +1849,9 @@ its own: a window seat, a tall night window and a globe on a stand.
 `art/sculta/older_room.sculta` is their source, `olderRoomPlan.ts` their sizes;
 `pnpm run sculpt:older-room` builds `src/art/assets/olderRoom.glb`.
 
-Every bookcase has a long brass lamp along its top, over each face with
-books on it: `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
+Every bookcase has a slim dark brass lamp along its top, its glass showing as a
+glowing line along both edges (down the middle of a free-standing one): `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
 `pnpm run sculpt:shelf-lamp`, `src/art/assets/shelfLamp.glb`. It is baked into
 its bookcase, so no lamp is a draw of its own. The light it gives is not a
 light either: `src/world/library/shelfLamps.ts` works out one picture of them
-all, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.
+all, the den's and the floor lamps standing about (`LIBRARY_STANDING_LAMPS`) with them, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.

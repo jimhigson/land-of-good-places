@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, type InstancedMesh, type MeshToonMaterial } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type MeshToonMaterial } from 'three';
 import type { Physics, Solid } from '../../physics/Physics';
 import { segmentsMinusGaps, cornerClosedSpans } from '../wallRuns';
 import { PALETTE } from '../../core/palette';
@@ -7,6 +7,7 @@ import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { createLibraryDen, createLibraryDenLantern, type LibraryDenHandle } from '../../art/models/libraryDenAssets';
 import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../../art/models/libraryDenKit';
 import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { SHELF_LAMP_LENGTH } from '../../art/models/shelfLampPlan';
 import { bakedBodyMaterial } from '../../art/style/bake';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
 import { shelveDenNiches } from './furnish';
@@ -308,6 +309,19 @@ export function libraryDenLanternSpots(plan: LibraryDenPlan = LIBRARY_DEN_PLAN):
   ];
 }
 
+/** Where one of the den's bookcase lamps hangs: the middle of its wall's face, turned out of it, `half` its glass's half length, `y` its case's top over the floor. */
+export interface DenLamp {
+  readonly x: number;
+  readonly z: number;
+  readonly facing: number;
+  readonly half: number;
+  readonly y: number;
+}
+
+/** The den's lamps: how far over their niches they hang, and how far out as a share of a room case's. */
+const DEN_LAMP_UP = 0.25;
+const DEN_LAMP_OUT = 0.5;
+
 /** What {@link buildLibraryDenShell} built. */
 export interface LibraryDenShell {
   /**
@@ -331,6 +345,8 @@ export interface LibraryDenShell {
   readonly books: InstancedMesh;
   /** The two lanterns, each `library.denLantern` ({@link libraryDenLanternSpots}). */
   readonly lanterns: readonly Group[];
+  /** The lamp along the top of each of its bookcases, room-local: `shelfLamps.ts` lights the den with them. */
+  readonly lamps: readonly DenLamp[];
   /** Each lantern's solid, as drawn: hung out of a walker's and a jumper's reach, so only a jet-pack flier meets one. */
   readonly lanternSolids: readonly Solid[];
 }
@@ -408,7 +424,27 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, room: 
   const south = props.drawn('den wall (south)', model.walls.south, 'box');
   const lintel = props.drawn('library lintel', model.lintel, 'box');
   const lanternSolids = lanterns.map((lantern) => props.drawn('library den lantern', lantern, 'box'));
-  return { model, walls: [west, north, south], lintel, floor, books, lanterns, lanternSolids };
+  // A lamp along the top of every one of its bookcases, all one draw. On the
+  // wall over the niche, and closer to it than a room case's lamp: out over
+  // the dragon's corner it stopped a jump short and stood her on the dragon.
+  const spots = plan.niches.map((niche) => {
+    const top = plan.floorTop + niche.shelfTops.at(-1)! + niche.shelfClear.at(-1)! + DEN_LAMP_UP;
+    const long = Math.min(1, (niche.length + 0.1) / SHELF_LAMP_LENGTH);
+    const yaw = (niche.facing * Math.PI) / 180;
+    return { niche, top, long, matrix: new Matrix4().compose(new Vector3(niche.centre.x, top, niche.centre.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(long, 1, DEN_LAMP_OUT)) }; // flat-ok: turned out of its wall, in the den kit's own frame
+  });
+  const shelfLamps = new InstancedMesh(shelfLampGeometry(), bakedBodyMaterial(), spots.length);
+  shelfLamps.name = 'library.den.shelfLamps';
+  spots.forEach(({ matrix }, i) => shelfLamps.setMatrixAt(i, matrix));
+  shelfLamps.instanceMatrix.needsUpdate = true;
+  shelfLamps.computeBoundingSphere();
+  model.root.add(shelfLamps);
+  props.drawnInstanceParts(spots.map((_, i) => `den bookcase lamp ${i + 1}`), shelfLamps, [shelfLampGeometry()], 'box');
+  const lamps = spots.map(({ niche, top, long }): DenLamp => {
+    const at = place.toRoom(niche.centre.x, niche.centre.z);
+    return { x: at.x, z: at.z, facing: niche.facing + (place.yaw * 180) / Math.PI, half: (long * SHELF_LAMP_LENGTH) / 2, y: top - plan.floorTop };
+  });
+  return { model, walls: [west, north, south], lintel, floor, books, lanterns, lanternSolids, lamps };
 }
 
 /**
