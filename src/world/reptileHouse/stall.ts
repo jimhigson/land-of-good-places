@@ -1,4 +1,3 @@
-import '../../art/models/foods';
 import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';

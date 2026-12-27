@@ -1,4 +1,3 @@
-import '../../art/models/foods';
 import type { Group, Object3D } from 'three';
 import type { Physics } from '../../physics/Physics';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';

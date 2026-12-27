@@ -75,7 +75,7 @@ import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } fr
 import { SPACE_GARDEN } from './world/spaces';
 import { askForOrientationOnFirstGesture } from './core/input/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
-import { interiorsToPreload } from './world/interiors';
+import { FOODS, interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type OtherDeepLinkPath } from './deepLinkPaths';
 import { installChunkImporter } from './world/lazyChunks';
@@ -1986,7 +1986,7 @@ async function finishLaunch(
           if (!eating.active) eating.start(food);
           requestAnimationFrame(again);
         };
-        void Promise.all([import('./art/models/foods'), firstFramesWarm]).then(again);
+        void Promise.all([FOODS.load(), firstFramesWarm]).then(again);
         break;
       }
       case 'bridge':

@@ -1,8 +1,11 @@
-import { BufferAttribute, Mesh, type BufferGeometry, type Group } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, type Group } from 'three';
 import { createBreakfastBowl, type BreakfastKind } from '../../art/models/hotelAssets';
+import { simplifyWithin } from '../../core/instancedLod';
 import { solid } from '../../art/style/materials';
 import { foods } from '../../entities/food';
 
+/** There is a bowl at every place, so each is thinned by a pixel or two, in metres. */
+const THINNED = 0.005;
 /** Spoonfuls in a bowl (`breakfast.*` in `art/models/foods.ts`). */
 const SPOONFULS = 4;
 
@@ -50,8 +53,37 @@ export function layBreakfast(kind: BreakfastKind): Breakfast {
   };
 }
 
+/** A heart is a tube bent round, {@link ROUND} places along it and {@link SIDES} corners at each: these are the ones kept. */
+const ROUND = 12;
+const SIDES = 5;
+const KEPT_ROUND = [0, 1, 2, 3, 6, 9, 10, 11] as const;
+const KEPT_SIDES = [0, 2, 3] as const;
+
+/** The hearts, drawn with fewer sides; null for anything else. */
+function fewerSided(from: BufferGeometry): BufferGeometry | null {
+  const position = from.getAttribute('position');
+  const places = [...new Map(Array.from({ length: position.count }, (_, i) => {
+    const at = [position.getX(i), position.getY(i), position.getZ(i)] as const;
+    return [at.map((v) => v.toFixed(4)).join(), at] as const;
+  })).values()];
+  if (places.length % (ROUND * SIDES) !== 0) return null;
+  const corners: number[] = [];
+  for (let heart = 0; heart < places.length; heart += ROUND * SIDES) {
+    const at = (round: number, side: number): readonly number[] =>
+      places[heart + KEPT_ROUND[round % KEPT_ROUND.length]! * SIDES + KEPT_SIDES[side % KEPT_SIDES.length]!]!;
+    KEPT_ROUND.forEach((_, r) => KEPT_SIDES.forEach((__, s) => {
+      const [a, b, c, d] = [at(r, s), at(r + 1, s), at(r + 1, s + 1), at(r, s + 1)];
+      corners.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }));
+  }
+  return new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(corners), 3));
+}
+
 /** Its separate pieces in order, the lowest first; where each one ends in the index is `userData.ends`. */
-function topLast(from: BufferGeometry): BufferGeometry {
+function topLast(whole: BufferGeometry): BufferGeometry {
+  const bare = whole.clone().deleteAttribute('normal');
+  const from = fewerSided(bare) ?? simplifyWithin(bare, THINNED, false) ?? bare;
+  from.computeVertexNormals();
   const position = from.getAttribute('position');
   const index = Array.from({ length: from.index?.count ?? position.count }, (_, i) => from.index?.getX(i) ?? i);
   // Corners in one place are one corner, whatever their normals.

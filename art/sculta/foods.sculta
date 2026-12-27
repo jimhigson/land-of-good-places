@@ -14,6 +14,8 @@
 
 def balls(list, s, k) = union([sphere(r, segs=s, rings=k, at=(x, y, z)) for (x, y, z, r) in list])
 def bitten(food, list) = food | cut(balls(list, 7, 5)) | smooth(50)
+# A whole hall eats these at once.
+def nibbled(food, list) = food | cut(balls(list, 6, 4)) | smooth(50)
 
 # ---- candy floss: one cloud, a mouthful fewer each time, and the stick
 _cloud = balls(FLOSS_LUMPS, 10, 7)
@@ -41,12 +43,12 @@ _roll = sphere(ROLL_R, segs=12, rings=8) | scale(1, ROLL_THICK, ROLL_HIGH / (2 *
 roll_0 = _roll | smooth(50)
 roll_1 = bitten(_roll, ROLL_CUT_1)
 roll_2 = bitten(_roll | cut(box(1, 1, 1, z0=ROLL_ABOVE)), ROLL_CUT_2)
-_meat = union([sphere(r, segs=12, rings=8) | scale(1, 1, MEAT_TALL) | move(x, y, z) for (x, y, z, r) in [MEAT]])
+_meat = union([sphere(r, segs=9, rings=6) | scale(1, 1, MEAT_TALL) | move(x, y, z) for (x, y, z, r) in [MEAT]])
 meat_0 = _meat | smooth(50)
-meat_1 = bitten(_meat, MEAT_CUT_1)
-meat_2 = bitten(_meat, MEAT_CUT_2)
-meat_3 = bitten(_meat, MEAT_CUT_3)
-meat_bone = union([cyl(BONE_R, BONE_HIGH, segs=8, z0=0)] + [sphere(BONE_R * 1.5, segs=8, rings=5, at=(x, 0, z)) for (x, z) in [(-0.02, 0.005), (0.02, 0.005), (0, BONE_HIGH)]]) | smooth(50)
+meat_1 = nibbled(_meat, MEAT_CUT_1)
+meat_2 = nibbled(_meat, MEAT_CUT_2)
+meat_3 = nibbled(_meat, MEAT_CUT_3)
+meat_bone = union([cyl(BONE_R, BONE_HIGH, segs=6, z0=0)] + [sphere(BONE_R * 1.5, segs=6, rings=3, at=(x, 0, z)) for (x, z) in [(-0.02, 0.005), (0.02, 0.005), (0, BONE_HIGH)]]) | smooth(50)
 _slice = extrude2d([(-PIE_HALF, PIE_CRUST - 0.01), (PIE_HALF, PIE_CRUST - 0.01), (0, PIE_HIGH)], -PIE_THICK / 2, PIE_THICK / 2) | rot(90, 0, 0)
 pie_0 = _slice | smooth(30)
 pie_1 = bitten(_slice, PIE_CUT_1)
