@@ -185,6 +185,8 @@ const PAN_SECONDS = 0.45;
 const CLOSE_BAND_UNITS = 4.6;
 /** What is kept clear either side of a whole spread, UI units: the round arrows. The book's far corners come in under the close button. */
 const ARROW_BAND_UNITS = 3.7;
+/** The movement keys that turn a page, and which way (`core/input/heldStick.ts` reads the same ones). */
+const PUSH_KEYS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, KeyD: 1, ArrowLeft: -1, KeyA: -1 };
 /** How much of a wide screen's height the book may take. */
 const TALL_SHARE = 0.94;
 /** How far the stick must be pushed to turn a page, and how far it must come back before another push counts. */
@@ -477,7 +479,7 @@ export class BookReader {
     this.root.setAttribute('aria-label', 'A picture book');
 
     this.prevButton = this.turnButton('prev', 'Previous page', () => this.previous());
-    this.nextButton = this.turnButton('next', 'Next page', () => (this.shutTo === 1 ? this.leave() : this.next()));
+    this.nextButton = this.turnButton('next', 'Next page', () => (this.shutTo === 1 && !this.swing ? this.leave() : this.next()));
 
     this.closeButton = document.createElement('button');
     this.closeButton.type = 'button';
@@ -997,16 +999,16 @@ export class BookReader {
       return;
     }
     if (!this.steerArmed || Math.abs(moveX) < STEER_FIRE) return;
+    this.push(moveX > 0 ? 1 : -1);
+  }
+
+  /** One push to the side: a page turned, and more if it is held there. */
+  private push(way: 1 | -1): void {
     this.steerArmed = false;
-    this.held = moveX > 0 ? 1 : -1;
+    this.held = way;
     this.heldFor = 0;
-    if (moveX > 0) {
-      this.padFocus(this.nextButton);
-      this.next();
-    } else {
-      this.padFocus(this.prevButton);
-      this.previous();
-    }
+    this.padFocus(way > 0 ? this.nextButton : this.prevButton);
+    this.turnBy(way);
   }
 
   /**
@@ -1272,13 +1274,20 @@ export class BookReader {
   }
 
   /**
-   * Page Up and Page Down. The arrow keys and A/D are not here: they are
-   * movement keys, which reach {@link steer} through `InputSystem` — reading
-   * them here as well would turn two pages a press. Escape is `Game.tick`'s.
+   * Page Up and Page Down, and each press of a movement key: those reach
+   * {@link steer} through `InputSystem` too, but only once a frame, and quick
+   * presses fall between two. So a press is a push here at once, and `steer`,
+   * finding it made already, sees only how long the key is held. Escape is
+   * `Game.tick`'s.
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     this.byPointer = false;
     if (!this.open || event.metaKey || event.ctrlKey || event.altKey) return;
+    const push = PUSH_KEYS[event.code];
+    if (push) {
+      if (!event.repeat) this.push(push);
+      return;
+    }
     const page = event.code === 'PageDown' || event.code === 'PageUp';
     if (!page && !(event.code === 'Enter' && event.repeat)) return;
     event.preventDefault();
@@ -1877,7 +1886,8 @@ export class BookReader {
     // at the very end, the ✕ that is the only thing left to press.
     // The controller's ring goes with it.
     const focused = document.activeElement;
-    if ((atEnd || stuck) && focused === this.nextButton) {
+    // Not while it is still shutting: the presses that turned the last pages are not one to go.
+    if (((atEnd && !this.swing) || stuck) && focused === this.nextButton) {
       if (this.nextButton.dataset.padFocus) this.padFocus(this.closeButton);
       else this.closeButton.focus({ preventScroll: true });
     }

@@ -1538,6 +1538,73 @@ async function noticeFacesTitle(page: Page, name: string): Promise<void> {
   );
 }
 
+/**
+ * Several presses, one straight after another, by every way of pressing: each
+ * sends its own page over, they are in the air together, and she is exactly
+ * that many turns on. Past the end they stop at the cover.
+ */
+async function quickTurns(page: Page, name: string): Promise<void> {
+  /** Which of the stops she is at, turning one at a time: spreads, or on a tall screen pages with something on them. */
+  const at = (): Promise<{ at: number; most: number; cover: string | null; open: boolean }> =>
+    page.evaluate(() => {
+      const g = (window as unknown as { game: any }).game;
+      const r = g.bookReader.inner;
+      const stops = r.framing === 'page' ? r.volume.pages.filter((each: any) => !each.blank).map((each: any) => each.index) : r.volume.pages.filter((each: any) => each.index % 2 === 0).map((each: any) => each.index / 2);
+      const now = r.framing === 'page' ? r.faces[r.framedFace()]?.long.index : r.spreadsAt[r.spreadIndex];
+      return { at: stops.indexOf(now), most: (window as unknown as { __air?: number }).__air ?? 0, cover: r.cover, open: g.bookReader.isOpen };
+    });
+  const put = async (where: string): Promise<void> => {
+    await page.evaluate((index) => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      r.goTo(null, new Function('pages', `return ${index}`)(r.volume.pages));
+      const watch = window as unknown as { __air: number; __airOn?: boolean };
+      watch.__air = 0;
+      if (watch.__airOn) return;
+      watch.__airOn = true;
+      const step = (): void => {
+        watch.__air = Math.max(watch.__air, r.leavesTurning);
+        requestAnimationFrame(step);
+      };
+      step();
+    }, where);
+    await nextFrames(page, 8);
+  };
+  const ways: [string, (way: 1 | -1) => Promise<void>][] = [
+    ['clicks', (way) => page.evaluate((which) => (document.querySelector(`.book-turn--${which}`) as HTMLElement).click(), way > 0 ? 'next' : 'prev')],
+    ['the mouse', (way) => page.click(`.book-turn--${way > 0 ? 'next' : 'prev'}`, { delay: 20, force: true })],
+    ['arrow keys', (way) => page.keyboard.press(way > 0 ? 'ArrowRight' : 'ArrowLeft', { delay: 40 })],
+    ['Page Down', (way) => page.keyboard.press(way > 0 ? 'PageDown' : 'PageUp', { delay: 20 })],
+    // What `Game` gives it from a stick or a pad's cross.
+    ['a stick', async (way) => { await page.evaluate((push) => (window as unknown as { game: any }).game.bookReader.steer(push, 0), way); await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.steer(0, 0)); }],
+  ];
+  for (const [how, press] of ways) {
+    for (const way of [1, -1] as const) {
+      await put('pages.find((each) => each.index >= 200 && !each.blank)');
+      const before = await at();
+      for (let i = 0; i < 5; i += 1) await press(way);
+      await settleTurn(page);
+      const after = await at();
+      const overlapped = after.most >= 2;
+      assert(after.at - before.at === 5 * way && overlapped && after.most <= 8, `the long book ${name}: five quick presses ${way > 0 ? 'on' : 'back'} by ${how} are five turns, their pages in the air together`, `${after.at - before.at} turns, ${after.most} pages at once`);
+    }
+  }
+  await put('pages.find((each) => each.index >= 200 && !each.blank)');
+  const start = await at();
+  const [, press] = ways[0]!;
+  for (const way of [1, 1, 1, -1, 1, -1, -1] as const) await press(way);
+  await settleTurn(page);
+  assert((await at()).at - start.at === 1, `the long book ${name}: four on and three back, at once, is one on`, `${(await at()).at - start.at}`);
+  for (const [end, way, cover] of [['pages.at(-1).blank ? pages.at(-4) : pages.at(-3)', 1, 'back'], ['pages[2]', -1, 'front']] as const) {
+    await put(end);
+    for (let i = 0; i < 7; i += 1) await press(way);
+    await settleTurn(page);
+    const done = await at();
+    assert(done.open && done.cover === cover, `the long book ${name}: too many presses stop at the ${cover} cover`, `cover ${done.cover}, ${done.open ? 'still there' : 'GONE'}`);
+    await press(way > 0 ? -1 : 1);
+    await settleTurn(page);
+  }
+}
+
 /** What section 14 asks of the long book's own pages. */
 async function longBookPages(page: Page, name: string): Promise<void> {
   // Opened as if for the first time: no ribbon from the turns before.
@@ -1597,13 +1664,44 @@ async function longBookPages(page: Page, name: string): Promise<void> {
         return sum + red;
       }, 0);
     });
+  /** The contents' pages as painted: kept, or how they differ from the ones kept — pixels, and how many of those are not under the line's words. */
+  const paintedLines = (keep: boolean): Promise<{ changed: number; moved: number }> =>
+    page.evaluate((keeping) => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      const store = window as unknown as { __lines?: Map<number, Uint8ClampedArray> };
+      if (keeping) store.__lines = new Map();
+      let changed = 0;
+      let moved = 0;
+      for (const painted of r.facesPainted() as any[]) {
+        const long = painted?.face.long;
+        if (!long?.rows.length) continue;
+        const canvas = painted.texture.image as HTMLCanvasElement;
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        if (keeping) {
+          store.__lines!.set(long.index, data);
+          continue;
+        }
+        const before = store.__lines!.get(long.index);
+        const row = long.rows.find((each: any) => each.chapter === r.chosen);
+        for (let i = 0; i < data.length; i += 4) {
+          if (before && data[i] === before[i] && data[i + 1] === before[i + 1] && data[i + 2] === before[i + 2]) continue;
+          changed += 1;
+          const y = Math.floor(i / 4 / canvas.width);
+          if (!row || y < row.y + row.h / 2 + long.small * 0.5 || y > row.y + row.h / 2 + long.small) moved += 1;
+        }
+      }
+      return { changed, moved };
+    }, keep);
   const third = lines[2]!;
   await page.mouse.move(5, 300);
   await nextFrames(page);
   const plain = await marked();
+  await paintedLines(true);
   await page.mouse.move(third.x, third.y);
   await nextFrames(page);
   assert((await chosen()) === third.chapter && (await marked()) > plain + 50, `the long book ${name}: the line under the mouse is marked on the page, in ink`, `chosen ${await chosen()}, ${plain} → ${await marked()} red pixels`);
+  const { changed, moved } = await paintedLines(false);
+  assert(changed > 50 && moved === 0, `the long book ${name}: it is underlined, and its words, dots and number stay exactly as they were`, `${changed} pixels changed, ${moved} of them not under the words`);
   assert((await overTheBook(page)).flat.length === 0, `the long book ${name}: and nothing flat is drawn over it`, (await overTheBook(page)).flat.join(', ') || 'nothing');
   await page.mouse.click(third.x, third.y);
   await settleTurn(page);
@@ -1630,7 +1728,20 @@ async function longBookPages(page: Page, name: string): Promise<void> {
   await waitPainted(page);
   const read = [...front, ...(await shown())];
   const floor = await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.inner.minFontPx as number);
+  const bare = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const at = r.volume.pages.findIndex((each: any) => each.opener && each.chapter === 3);
+    r.goTo(null, r.volume.pages[at]);
+    const facing = r.facesPainted()[r.visibleFaces().left];
+    const canvas = facing.texture.image as HTMLCanvasElement;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let inks = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i]! + data[i + 1]! + data[i + 2]! < 540) inks += 1;
+    return { opener: at as number, on: r.spreadsAt[r.spreadIndex] as number, side: r.volume.pages[at].side as string, kind: facing.face.kind as string, text: (facing.number ?? facing.head) as unknown, inks };
+  });
+  assert(bare.side === 'right' && bare.on === (bare.opener - 1) / 2 && bare.kind === 'blank' && bare.text === null && bare.inks === 0, `the long book ${name}: a chapter opens on the right, with nothing at all on the page facing it`, JSON.stringify(bare));
   const wrong = read.filter(({ page: each, number, head, ink }) => {
+    if (each.kind === 'blank') return number !== null || head !== null;
     const named = each.kind === 'story' && !each.opener;
     const chapter = each.chapter === 10 ? 'Epilogue' : `Chapter ${each.chapter + 1}`;
     return !number || number.text !== String(each.number) || number.px < floor - 1 || (named ? head?.text !== (each.side === 'left' ? 'Do Not Feed The Troll!' : chapter) || head.px < floor - 1 : head !== null) || ink < 15;
@@ -1671,15 +1782,21 @@ async function longBookPages(page: Page, name: string): Promise<void> {
     const log = await watchPaper(page, act);
     assert(log.rested >= 0 && log.deepest < 0.0005, `the long book ${name}: no page goes through a cover, ${what}`, `${(log.deepest * 1000).toFixed(2)} mm at the worst, ${log.left.length} frames`);
   }
+  await quickTurns(page, name);
   const hurried = await page.evaluate(async (act) => {
     const r = (window as unknown as { game: any }).game.bookReader.inner;
     new Function('r', act)(r);
     const flying = r.leavesTurning as number;
+    const going = r.spreadsAt[r.spreadIndex] as number;
     r.next();
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
-    return { flying, left: r.leavesTurning as number };
+    return { flying, left: r.leavesTurning as number, on: (r.spreadsAt[r.spreadIndex] - going) as number };
   }, jumpTo(0.6));
-  assert(hurried.flying > 1 && hurried.left === 0, `the long book ${name}: a press ends a riffle at once`, `${hurried.flying} pages, then ${hurried.left}`);
+  await page.evaluate(async () => {
+    const { saveFlags } = await import('/src/state/flags.ts');
+    saveFlags.hydrate({});
+  });
+  assert(hurried.flying > 1 && hurried.left <= 1 && hurried.on >= 0 && hurried.on <= 1, `the long book ${name}: a press ends a riffle at once, and turns on from there`, `${hurried.flying} pages, then ${hurried.left}, ${hurried.on} spread(s) past`);
   await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.close());
 }
 
@@ -1731,6 +1848,8 @@ async function theBooks(): Promise<void> {
       menu: (document.querySelector('.hud-menu') as HTMLElement | null)?.style.display ?? 'missing',
     };
   });
+  const inside = await page.evaluate(() => (window as unknown as { game: any }).game.world.library.playerIsInside as boolean);
+  assert(inside, 'she is in the library behind it', `inside=${inside}`);
   assert(mode.dt === 0, 'the park is paused under it', `frameContext.dt = ${mode.dt}`);
   assert(mode.menu === 'none', 'the HUD menu is off the screen', `.hud-menu display is "${mode.menu}"`);
   await page.screenshot({ path: `${SHOTS}/${FIRST}-open.png` });

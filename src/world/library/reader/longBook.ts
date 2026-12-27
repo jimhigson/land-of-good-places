@@ -517,7 +517,7 @@ export class LongBookVolume {
   private contentsPages(): { count: number; h: number }[] {
     const rows = this.chapters.length + 1;
     const { floor } = this;
-    const bottom = this.height - this.margins('long', 'left').bottom;
+    const bottom = this.height - this.margins('chapter', 'left').bottom;
     const { top, head } = this.contentsTop;
     const first = Math.floor((bottom - top - head) / (floor * ROW_LEAST));
     if (first >= rows) return [{ count: rows, h: Math.min(floor * ROW_MOST, (bottom - top - head) / rows) }];
