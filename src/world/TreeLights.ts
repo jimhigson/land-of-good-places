@@ -16,6 +16,7 @@ import { isOnPath } from './pathGraph';
 import { ANCHORS } from './anchors';
 import { COASTER_PLANS } from './coaster/plan';
 import { CART_ENVELOPE } from './coaster/cart';
+import { windTrees, type WoundTree } from './woundTrees';
 import type { FoliageOccluder } from './Scenery';
 import type { TrainRoute } from './train';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -197,7 +198,9 @@ export class TreeLights implements GameSystem {
   /** 0 = off (daytime), 1 = fully lit. Set by World from DayNight, as the other rigs are. */
   nightFactor = 0;
 
-  /** Where every bulb hangs, for `FairyBulbs.ts` to draw. */
+  /** The trees with a string wound round them (`woundTrees.ts`). */
+  readonly wound: readonly WoundTree[];
+  /** Where every bulb between two trees hangs, for `FairyBulbs.ts` to draw. */
   readonly bulbPoints: Vector3[] = [];
   private readonly wires: Mesh;
   private readonly wireMaterial: MeshToonMaterial;
@@ -256,6 +259,11 @@ export class TreeLights implements GameSystem {
       wireTubes.push(
         new TubeGeometry(new CatmullRomCurve3(path), segments, WIRE_RADIUS, WIRE_SIDES, false),
       );
+    }
+
+    this.wound = windTrees(trees);
+    for (const { points } of this.wound) {
+      if (points.length > 2) wireTubes.push(new TubeGeometry(new CatmullRomCurve3([...points]), points.length * 2, WIRE_RADIUS, 3, false));
     }
 
     // --- the wires: one merged Mesh for the whole park ------------------------

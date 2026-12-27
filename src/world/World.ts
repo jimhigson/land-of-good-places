@@ -20,6 +20,7 @@ import { Fountain } from './Fountain';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
 import { Headlights } from './fastCoaster/headlights';
 import { StatueLights } from './StatueLights';
+import { woundRuns } from './woundTrees';
 import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
@@ -669,6 +670,7 @@ export class World implements GameSystem {
     this.fairyBulbs = new FairyBulbs([
       { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
       { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      ...this.treeLights.wound.flatMap(woundRuns),
       ...this.arcade.bulbs,
     ]);
     this.fairyLights.group.add(this.fairyBulbs.group);
