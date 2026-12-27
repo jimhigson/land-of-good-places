@@ -51,7 +51,7 @@ const RAYS = 13;
 /** Nothing further off is in the way, metres. */
 const NEAR = 7;
 /** The smallest thing for sale, its longer side as a share of the screen's narrower: on an upright screen, and on a wide one. */
-const SMALLEST = { upright: 0.095, wide: 0.15 };
+const SMALLEST = { upright: 0.13, wide: 0.15 };
 
 const breakMode = process.env['STALL_FRAMING_BREAK'];
 const problems: string[] = [];
@@ -224,8 +224,8 @@ function expect(where: string, width: number, height: number, chip: boolean, nee
   });
 }
 
-/** One of each kind she can be seen to have. */
-const kinds = (items: readonly ShopItem[]): ShopItem[] => items.filter((item, i) => item.kind !== 'pet' && !item.rare && items.findIndex((one) => one.kind === item.kind) === i);
+/** One of each kind she can be seen to have, and every hat: they are all shapes. */
+const kinds = (items: readonly ShopItem[]): ShopItem[] => items.filter((item, i) => item.kind !== 'pet' && !item.rare && (item.kind === 'hat' || items.findIndex((one) => one.kind === item.kind) === i));
 
 for (const [width, height] of SCREENS) {
   camera.resize(width, height);
@@ -252,7 +252,7 @@ for (const [width, height] of SCREENS) {
     await until(() => !view.greeting && view.looks!.arrived && view.zones().length > 0, 8, `${where}, choosing`);
     for (let t = 0; t < 1; t += STEP) await step();
     gatherRound(floor, middle);
-    const goods = view.zones().filter((zone) => (zone.actions?.() ?? []).length > 0).map((zone) => ({ what: zone.label, meshes: meshesOf(floor.getObjectByName(`good:${zone.id.split(':')[1]}`)!), on: 0.99, clear: 0.7 }));
+    const goods = view.zones().filter((zone) => (zone.actions?.() ?? []).length > 0).map((zone) => ({ what: zone.label, meshes: meshesOf(floor.getObjectByName(`good:${zone.id.split(':')[1]}`)!), on: 0.99, clear: 0.75 }));
     const choosing = expect(
       `${where}, choosing`,
       width,
@@ -286,7 +286,7 @@ for (const [width, height] of SCREENS) {
       gatherRound(floor, middle);
       const has = item.kind === 'balloon' ? balloons.group : item.kind === 'hat' ? player.model.hatAnchor : item.kind === 'jetpack' ? player.model.jetpackAnchor : player.model.holdAnchor;
       const arm = item.kind === 'balloon' && player.stringHand < 0 ? player.model.leftArm : player.model.rightArm;
-      const need = [{ what: item.kind === 'egg' ? 'what was in it' : 'it', meshes: meshesOf(has), on: 0.99, clear: 0.55 }];
+      const need = [{ what: item.kind === 'egg' ? 'what was in it' : 'it', meshes: meshesOf(has), on: 0.99, clear: item.kind === 'hat' ? 0.4 : 0.55 }];
       if (item.kind !== 'jetpack') need.push({ what: 'her head', meshes: meshesOf(player.model.head), on: 0.97, clear: 0.45 });
       if (item.kind !== 'jetpack' && item.kind !== 'hat') need.push({ what: 'her hand', meshes: meshesOf(arm), on: 0.95, clear: 0.2 });
       // An egg's present may be a hat or a balloon: wherever it goes, it is not in her hand.

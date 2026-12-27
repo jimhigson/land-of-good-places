@@ -155,7 +155,8 @@ export interface AxolotlAskFacts {
 }
 
 export async function askTheAxolotl(world: World, scene: Scene): Promise<AxolotlAskFacts> {
-  const { gather, solve, crossed } = await import('../../src/world/petInvite/shot.ts');
+  const { solve } = await import('../../src/world/petInvite/shot.ts');
+  const { gather, crossed } = await import('../../src/world/surroundings.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
   const { FOUNTAIN_RIM_RADIUS, WATER_HEIGHT } = await import('../../src/world/Fountain.ts');
   const { FountainAxolotl } = await import('../../src/world/fountainAxolotl.ts');

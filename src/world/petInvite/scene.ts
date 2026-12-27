@@ -11,7 +11,8 @@ import { faceOnGround, upFor } from '../up';
 import type { InviteStage, PetGuest, StageFloor } from './invites';
 import { nodFor, type Nod } from './nods';
 import { blendPose, turnBetween, type ShotPose } from '../shotPose';
-import { gather, solve, type Actor, type Shot, type Surroundings } from './shot';
+import { gather, type Surroundings } from '../surroundings';
+import { solve, type Actor, type Shot } from './shot';
 
 /**
  * **"Do you want to join my adventure?"** (#1085) — the one scene of a pet being asked,

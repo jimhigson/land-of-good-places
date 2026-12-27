@@ -148,11 +148,12 @@ for (const unit of SHOP_UNITS) {
   } else {
     const at = new Box3().setFromObject(board);
     const wide = at.max.x - at.min.x;
-    const high = at.max.y - at.min.y;
-    console.log(`    '${unit.sells}' on a board ${wide.toFixed(2)} x ${high.toFixed(2)} m, its foot at ${at.min.y.toFixed(2)} m`);
+    const high = at.max.y - at.min.y; // flat-ok: in the stall's own frame
+    const foot = at.min.y; // flat-ok: in the stall's own frame
+    console.log(`    '${unit.sells}' on a board ${wide.toFixed(2)} x ${high.toFixed(2)} m, its foot at ${foot.toFixed(2)} m`);
     if (wide < MARKET_STALL * 0.9 || high < 1) fail(`${unit.id}'s board is ${wide.toFixed(2)} x ${high.toFixed(2)} m: too small to read across the mall`);
-    if (at.min.y < TALLEST_CHILD_HEIGHT - 0.1) fail(`${unit.id}'s board hangs to ${at.min.y.toFixed(2)} m, and the tallest child is ${TALLEST_CHILD_HEIGHT} m`);
-    if (box.max.y > at.max.y + 0.01) fail(`${unit.id} has something ${(box.max.y - at.max.y).toFixed(2)} m over its board: a thing up there is taken for a thing for sale`);
+    if (foot < TALLEST_CHILD_HEIGHT - 0.1) fail(`${unit.id}'s board hangs to ${foot.toFixed(2)} m, and the tallest child is ${TALLEST_CHILD_HEIGHT} m`);
+    if (box.max.y > at.max.y + 0.01) fail(`${unit.id} has something ${(box.max.y - at.max.y).toFixed(2)} m over its board: a thing up there is taken for a thing for sale`); // flat-ok: in the stall's own frame
   }
 
   // 2. Nothing below head height leaves the footprint. Measured on the geometry

@@ -2,7 +2,7 @@ import { Matrix4, Vector3 } from 'three';
 import { cameraOffset } from '../core/cameraRig';
 import { CAMERA_TINY_SHOT_ZOOM_MAX, cameraViewHalfHeight } from '../core/constants';
 import { DEG } from '../core/mathUtils';
-import { crossed, crowded, type Surroundings } from './petInvite/shot';
+import { crossed, crowded, type Surroundings } from './surroundings';
 import type { ShotPose } from './shotPose';
 import { playBoundsAt } from './spaceBounds';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
@@ -120,7 +120,7 @@ function acrossOf(part: ShotPart, { eye, zoom }: Fit, distance: number, screen: 
     top = Math.min(top, _a.y);
     foot = Math.max(foot, _a.y);
   }
-  return Math.max(right - left, foot - top);
+  return Math.max(right - left, foot - top); // flat-ok: pixels
 }
 
 const _up = /* @__PURE__ */ new Vector3();
@@ -269,7 +269,7 @@ export function* solveStallShot(screen: ShotScreen, parts: readonly ShotPart[], 
         const at = choices.map((choice) => onScreen(choice, best.eye, best.zoom, distance, screen, new Vector3()));
         for (const [i, one] of at.entries()) {
           size += one.z / at.length;
-          for (const other of at.slice(i + 1)) apart = Math.min(apart, Math.hypot(one.x - other.x, one.y - other.y));
+          for (const other of at.slice(i + 1)) apart = Math.min(apart, Math.hypot(one.x - other.x, one.y - other.y)); // flat-ok: pixels
         }
         if (at.length === 0) size = screen.height / (2 * (cameraViewHalfHeight(screen.width / screen.height) / best.zoom));
         // Whoever is not for sale, towering over what is.
@@ -316,7 +316,7 @@ export function boxPart(what: string, matrix: Matrix4, min: Readonly<Vector3>, m
   return {
     what,
     frame,
-    sight: [at(0, 0, 0), at(0.6, 0, 0), at(-0.6, 0, 0), at(0, 0.65, 0), at(0, -0.65, 0), at(0.4, 0.5, 0), at(-0.4, 0.5, 0)],
+    sight: [at(0, 0, 0), at(0.82, 0, 0), at(-0.82, 0, 0), at(0, 0.82, 0), at(0, -0.82, 0), at(0.55, 0.6, 0), at(-0.55, 0.6, 0), at(0.55, -0.6, 0), at(-0.55, -0.6, 0)],
     seen,
     bulks: [{ inverse: ball }],
     ...(choice ? { choice: at(0, 0, 0) } : {}),

@@ -2,7 +2,7 @@ import { Vector3, type Object3D } from 'three';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import type { IsoCamera } from '../core/IsoCamera';
 import { smoothstep } from '../core/mathUtils';
-import { gather, type Surroundings } from './petInvite/shot';
+import { gather, type Surroundings } from './surroundings';
 import { blendPose, type ShotPose } from './shotPose';
 import { CHOOSING, GIVEN, HELLO, solveStallShot, type ShotFan, type ShotPart, type ShotScreen, type StallShot } from './stallShot';
 
