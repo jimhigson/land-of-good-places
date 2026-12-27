@@ -3,6 +3,7 @@ import {
   Box3,
   DynamicDrawUsage,
   InstancedBufferAttribute,
+  Matrix4,
   Object3D,
   Sphere,
   Vector3,
