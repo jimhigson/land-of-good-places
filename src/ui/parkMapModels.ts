@@ -56,8 +56,8 @@ const BUS_VIEW: ModelIconView = { yaw: -Math.PI / 2, pitch: MAP_PICTURE_PITCH, f
 /** A big ride's car or log, from over its front corner, whichever way it stands on its track. */
 const VEHICLE_VIEW: ModelIconView = { yaw: 0.85, pitch: 0.42, frame: 'model' };
 
-/** The Rail Race's cart, nearly side on: from {@link VEHICLE_VIEW} its four dark wheels run into one. */
-const RACE_CART_VIEW: ModelIconView = { yaw: 1.3, pitch: 0.3, frame: 'model' };
+/** The Rail Race's cart, further round and from higher: into its open tub, its four dark wheels in two pairs. */
+const RACE_CART_VIEW: ModelIconView = { yaw: 1.1, pitch: 0.55, frame: 'model' };
 
 export interface MapModel {
   readonly root: Object3D;
