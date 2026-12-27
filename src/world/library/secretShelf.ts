@@ -8,7 +8,7 @@ import { denKitBounds } from '../../art/models/libraryDenKit';
 import { isShared } from '../../art/style/materials';
 import { playSecretDoor, playSecretThunk } from '../../ui/chime';
 import { bakedBodyMaterial } from '../../art/style/bake';
-import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { SHELF_LAMP_SOLID, shelfLampGeometry } from '../../art/models/shelfLamp';
 import { bookcaseCentre, bookInstances, bookSpot, PULL_BOOK_PROUD, StackFader, type PlacedBook } from './furnish';
 import { LIBRARY_SECRET_BOOK, LIBRARY_SECRET_BOOKCASE, type LocalPoint } from './layout';
 import { libraryDenGap } from './shell';
@@ -235,7 +235,7 @@ export class SecretLeaf {
     lamp.name = 'library.secretShelf.lamp';
     lamp.position.set(length / 2, height, depth);
     this.leaf.add(lamp);
-    props.moving("the secret shelf's lamp", lamp, 'box');
+    props.moving("the secret shelf's lamp", lamp, SHELF_LAMP_SOLID);
 
     const fading: Material[] = [...model.materials, bookMaterial, ...ownPaint, lampPaint];
     this.fader = new StackFader(

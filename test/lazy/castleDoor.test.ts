@@ -87,7 +87,7 @@ describe("the castle's front door, with nothing provided up front", () => {
     const { CASTLE_INTERIOR } = await import('../../src/world/interiors');
     // The steps up to the slide stand on the castle from the first frame: `main.ts` fetches them with the game.
     await (await import('../../src/art/models/slideSteps')).SLIDE_STEPS_GLB.load();
-    // …and so is the ticket booth beside each ride.
+    // And the ferris wheel's ticket booth, which `AnchorPlots` stands as it is built.
     await (await import('../../src/world/ticketBooth/model')).TICKET_BOOTH_MODEL.load();
     const { Physics } = await import('../../src/physics/Physics');
     const { AnchorPlots } = await import('../../src/world/AnchorPlots');
