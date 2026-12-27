@@ -309,12 +309,15 @@ const LINEAR_TO_SRGB = (() => {
   return table;
 })();
 
-/**
- * **Renders `model` once, orthographically, and answers its picture** — or
- * `null` if it has nothing to draw. Restores everything it changes on the
- * renderer, and changes nothing on the model.
- */
-export function renderModelIcon(renderer: WebGLRenderer, model: Object3D, options: ModelIconOptions): ModelIcon | null {
+/** `model` lit and framed for its picture. */
+interface Sitting {
+  readonly scene: Scene;
+  readonly camera: OrthographicCamera;
+  readonly width: number;
+  readonly height: number;
+}
+
+function sittingOf(model: Object3D, options: ModelIconOptions): Sitting | null {
   const view = options.view ?? FRONT_VIEW;
   const size = Math.max(1, Math.min(MAX_SIZE, Math.round(options.size)));
   model.updateWorldMatrix(true, true);
@@ -380,6 +383,40 @@ export function renderModelIcon(renderer: WebGLRenderer, model: Object3D, option
     if (child.matrixAutoUpdate) child.updateMatrixWorld(true);
   }
 
+  return { scene, camera, width, height };
+}
+
+/**
+ * Asks for the programs `model`'s picture is drawn with, and does not wait for
+ * them: the browser links them beside everything else it is linking, where a
+ * picture made straight away stands still for each. `model` must be kept until
+ * its picture is made, or the programs go with it.
+ */
+export function compileModelIcon(renderer: WebGLRenderer, model: Object3D, options: ModelIconOptions): void {
+  const sitting = sittingOf(model, options);
+  if (!sitting) return;
+  // Into a target like the picture's own: what a program writes to is part of it.
+  const target = new WebGLRenderTarget(1, 1, { samples: 4 });
+  const previousTarget = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(target);
+    renderer.compile(sitting.scene, sitting.camera);
+  } finally {
+    renderer.setRenderTarget(previousTarget);
+    target.dispose();
+    sitting.scene.clear();
+  }
+}
+
+/**
+ * **Renders `model` once, orthographically, and answers its picture** — or
+ * `null` if it has nothing to draw. Restores everything it changes on the
+ * renderer, and changes nothing on the model.
+ */
+export function renderModelIcon(renderer: WebGLRenderer, model: Object3D, options: ModelIconOptions): ModelIcon | null {
+  const sitting = sittingOf(model, options);
+  if (!sitting) return null;
+  const { scene, camera, width, height } = sitting;
   const target = new WebGLRenderTarget(width, height, { samples: 4 });
   const previousTarget = renderer.getRenderTarget();
   const previousClear = renderer.getClearColor(new Color());

@@ -16,6 +16,7 @@ import { TRAIN_PLAN } from '../../world/train/plan';
 import { SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../world/entrance/layout';
 import { STAND_SEARCH_REACH, TOP_REFERENCE, type NavGrid } from '../../world/NavGrid';
+import { savedAnswer } from '../../world/prebuilt/answers';
 import type { GroundSampler } from '../Player';
 
 /**
@@ -313,7 +314,57 @@ export interface PoiNode {
 export interface PoiReach {
   readonly grid: NavGrid;
   readonly sample: GroundSampler;
+  /**
+   * The park's own waypoints, which are saved with it (`prebuilt/answers.ts`);
+   * left out by an instrument, which wants them worked out.
+   */
+  readonly saved?: boolean;
 }
+
+/** Stands every waypoint seed on `grid`: which node each stands on, and whether a child can walk there from the entrance. */
+function standSeeds(grid: NavGrid, sample: GroundSampler): Stands {
+  // The flood: everything a child can walk to from where children start.
+  // One pass over the lattice, then a predicate — measured at 7 ms on seed
+  // 13 against 1.4 s of per-waypoint routes, and identical to them.
+  const entranceY = sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, TOP_REFERENCE);
+  const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, entranceY);
+  if (!reachable) {
+    throw new Error(
+      `poiGraph: nowhere to stand at the entrance (${ENTRANCE_PLAYER_X}, ${ENTRANCE_PLAYER_Z}) — ` +
+        'the garden has no lattice, so no waypoint can be classified',
+    );
+  }
+
+  return SEEDS.map((seed) => {
+    const space = spaceAt(seed.x, seed.z);
+    if (space !== SPACE_GARDEN) {
+      throw new Error(
+        `poiGraph: seed (${seed.x.toFixed(1)}, ${seed.z.toFixed(1)}) is in space '${space}', ` +
+          "but this graph floods the garden's grid from the entrance — a seed elsewhere needs " +
+          'its own grid and its own root',
+      );
+    }
+    // Stand it where the grid says a child can stand, preferring a spot the
+    // flood reaches; failing that the nearest standable spot, which is then
+    // an honestly stranded node; failing that, nowhere. At the height of the
+    // highest level the flood reaches in the seed's own cell — the floors of
+    // the physics world, so a seed on a railway bridge stands on its deck,
+    // not on the railway under it (#891) — and only where its cell has none,
+    // the sampler's.
+    const y =
+      grid.levelsAt(seed.x, seed.z).find((level) => reachable(seed.x, seed.z, level)) ??
+      sample(seed.x, seed.z, TOP_REFERENCE);
+    // Out of the leaves, if it can be: she could stand in a bush, but nobody
+    // should be waiting in one.
+    const inTheOpen = (px: number, pz: number, py: number): boolean => reachable(px, pz, py) && !grid.isLeafy(px, pz);
+    let spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, inTheOpen);
+    if (spot && !inTheOpen(spot.x, spot.z, spot.y)) spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
+    return spot ? 2 * grid.nodeAt(spot) + (reachable(spot.x, spot.z, spot.y) ? 1 : 0) : -1;
+  });
+}
+
+/** Per waypoint seed: twice the number of the node it stands on, and one more if a child can walk there; -1 for nowhere to stand. */
+type Stands = readonly number[];
 
 export class PoiGraph {
   readonly nodes: readonly PoiNode[];
@@ -326,60 +377,31 @@ export class PoiGraph {
   readonly noSpot: readonly NodeSeed[];
 
   constructor(reach: PoiReach) {
-    const { grid, sample } = reach;
-
-    // The flood: everything a child can walk to from where children start.
-    // One pass over the lattice, then a predicate — measured at 7 ms on seed
-    // 13 against 1.4 s of per-waypoint routes, and identical to them.
-    const entranceY = sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, TOP_REFERENCE);
-    const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, entranceY);
-    if (!reachable) {
-      throw new Error(
-        `poiGraph: nowhere to stand at the entrance (${ENTRANCE_PLAYER_X}, ${ENTRANCE_PLAYER_Z}) — ` +
-          'the garden has no lattice, so no waypoint can be classified',
-      );
-    }
+    const { grid, sample, saved } = reach;
+    const work = (): Stands => standSeeds(grid, sample);
+    grid.layNow();
+    const from = grid.laidFrom;
+    const stands =
+      saved && from !== null
+        ? savedAnswer('waypoints', () => ({ from, stands: work() }), (answer) => answer.from === from && answer.stands.length === SEEDS.length).stands
+        : work();
 
     const nodes: PoiNode[] = [];
     const noSpot: NodeSeed[] = [];
-    for (const seed of SEEDS) {
-      const space = spaceAt(seed.x, seed.z);
-      if (space !== SPACE_GARDEN) {
-        throw new Error(
-          `poiGraph: seed (${seed.x.toFixed(1)}, ${seed.z.toFixed(1)}) is in space '${space}', ` +
-            "but this graph floods the garden's grid from the entrance — a seed elsewhere needs " +
-            'its own grid and its own root',
-        );
-      }
-      // Stand it where the grid says a child can stand, preferring a spot the
-      // flood reaches; failing that the nearest standable spot, which is then
-      // an honestly stranded node; failing that, nowhere. At the height of the
-      // highest level the flood reaches in the seed's own cell — the floors of
-      // the physics world, so a seed on a railway bridge stands on its deck,
-      // not on the railway under it (#891) — and only where its cell has none,
-      // the sampler's.
-      const y =
-        grid.levelsAt(seed.x, seed.z).find((level) => reachable(seed.x, seed.z, level)) ??
-        sample(seed.x, seed.z, TOP_REFERENCE);
-      // Out of the leaves, if it can be: she could stand in a bush, but nobody
-      // should be waiting in one.
-      const inTheOpen = (px: number, pz: number, py: number): boolean => reachable(px, pz, py) && !grid.isLeafy(px, pz);
-      let spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, inTheOpen);
-      if (spot && !inTheOpen(spot.x, spot.z, spot.y)) spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
-      if (!spot) {
+    SEEDS.forEach((seed, i) => {
+      const stand = stands[i] ?? -1;
+      if (stand < 0) {
         noSpot.push(seed);
-        continue;
+        return;
       }
       nodes.push({
         index: nodes.length,
-        x: spot.x,
-        z: spot.z,
-        y: spot.y,
+        ...grid.standAt(stand >> 1),
         interesting: seed.interesting,
-        space,
-        reachable: reachable(spot.x, spot.z, spot.y),
+        space: SPACE_GARDEN,
+        reachable: (stand & 1) === 1,
       });
-    }
+    });
 
     this.nodes = nodes;
     this.noSpot = noSpot;

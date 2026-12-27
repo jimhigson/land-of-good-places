@@ -137,6 +137,12 @@ export interface ParkFile {
   };
   /** The plan's features in the order the driver committed them to the claims registry. */
   readonly planOrder: readonly string[];
+  /**
+   * What the finished park was asked once it stood, saved so a boot reads it
+   * (`answers.ts`): written by `save:park-answers`, held to a fresh
+   * computation by `validate:parks`. Absent in a file nobody has asked yet.
+   */
+  readonly answers?: { readonly [key: string]: Json };
 }
 
 

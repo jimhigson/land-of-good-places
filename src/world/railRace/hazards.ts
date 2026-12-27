@@ -468,6 +468,9 @@ export class DuckBarRefusal extends Error {
  * *where* a bar or a zone sits, is deliberately the same whichever level is
  * chosen — level only ever adds or removes whole hazards, never moves one.
  */
+/** Hands back the slots `search` finds, or the same ones saved with the park. */
+export type SettledBars = (search: () => readonly number[]) => readonly number[];
+
 /** The last question {@link nearestLegalLayoutOnce} was asked, word for word, and its answer. */
 let lastLayout: { readonly asked: string; readonly slots: readonly number[] } | null = null;
 
@@ -476,11 +479,11 @@ let lastLayout: { readonly asked: string; readonly slots: readonly number[] } | 
  * one question all its life — as it is built, and at every level chosen — and
  * the search takes 70 ms and 92 MB to answer it.
  */
-function nearestLegalLayoutOnce(...question: Parameters<typeof nearestLegalLayout>): readonly number[] {
+function nearestLegalLayoutOnce(settled: SettledBars, ...question: Parameters<typeof nearestLegalLayout>): readonly number[] {
   const [lanes, tuned, window, refusedByLane] = question;
   const refused = [...refusedByLane].map(([lane, slots]) => [lane, ...[...slots].sort((a, b) => a - b)]).sort((a, b) => a[0]! - b[0]!);
   const asked = JSON.stringify([lanes, tuned, window.min, window.max, refused]);
-  if (lastLayout?.asked !== asked) lastLayout = { asked, slots: nearestLegalLayout(...question) };
+  if (lastLayout?.asked !== asked) lastLayout = { asked, slots: settled(() => nearestLegalLayout(...question)) };
   return lastLayout.slots;
 }
 
@@ -629,6 +632,7 @@ export function planHazards(
    * has always produced.
    */
   decision: BarPlanDecision = NO_BAR_DECISION,
+  settled: SettledBars = (search) => search(),
 ): HazardSchedule {
   const { refusedByLane, laneShift } = decision;
   const rng = new Rng(0x9a11ce);
@@ -733,7 +737,7 @@ export function planHazards(
   }
   const anyRefused = [...refusedByLane.values()].some((slots) => slots.size > 0);
   const slots = anyRefused
-    ? nearestLegalLayoutOnce(order.map(({ lane }) => lane), chosen, barWindow, refusedByLane)
+    ? nearestLegalLayoutOnce(settled, order.map(({ lane }) => lane), chosen, barWindow, refusedByLane)
     : chosen;
   order.forEach(({ lane }, k) => {
     bars.push({ at: (slots[k]! / gridCount) * loopLength, lane });

@@ -64,7 +64,7 @@ export function modelFilesPlugin() {
         for (const file of Object.values(bundle)) {
           const source = file.type === 'asset' ? file.originalFileNames.find((name) => boot.delete(name)) : undefined;
           if (!source) continue;
-          tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', crossorigin: true, href: `/${file.fileName}` }, injectTo: /** @type {const} */ ('head') });
+          tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', href: `/${file.fileName}` }, injectTo: /** @type {const} */ ('head') });
         }
         if (boot.size > 0) throw new Error(`models of the boot with no file in the build: ${[...boot].join(', ')}`);
         return tags;
