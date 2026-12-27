@@ -1569,6 +1569,11 @@ function withoutBoxTop(geometry: BoxGeometry): BoxGeometry {
 /** **How far a stone wall's coping runs past each end of the wall.** */
 const COPING_END_OVERHANG = 0.1;
 
+/** A wall ball's collar: a sphere's radius, how much wider it is drawn, and the stone left showing past it at the wall's end. */
+const COLLAR_RADIUS = 0.13;
+const COLLAR_WIDEN = 1.45;
+const COLLAR_EDGE = 0.01;
+
 /** A wooden wall's boards, front to back; a stone wall's coping stone, its thickness and its depth. */
 const WOOD_BOARD_DEPTH = 0.28;
 const COPING_HEIGHT = 0.16;
@@ -1705,9 +1710,11 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     coping.updateMatrix();
     const onCoping = (x: number, height: number, scale: Vector3): Matrix4 =>
       new Matrix4().compose(new Vector3(x, COPING_HEIGHT / 2 + height, 0).applyMatrix4(coping.matrix), coping.quaternion, scale);
-    for (const end of [-length / 2, length / 2]) {
+    // In from the coping's end by the collar's own reach, so all of the collar is on the stone.
+    const seat = length / 2 + COPING_END_OVERHANG - COLLAR_RADIUS * COLLAR_WIDEN - COLLAR_EDGE;
+    for (const end of [-seat, seat]) {
       // The collar is a half ball, open underneath: its rim goes just inside the stone.
-      collars.push(onCoping(end, -0.005, new Vector3(1.45, 0.55, 1.45)));
+      collars.push(onCoping(end, -0.005, new Vector3(COLLAR_WIDEN, 0.55, COLLAR_WIDEN)));
       finials.push(onCoping(end, 0.16, new Vector3(1, 1.15, 1)));
     }
 
@@ -1727,7 +1734,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
   const collarTiles = new TiledInstances({
     name: 'wall-collars',
     // A half ball of three rows with its top row left out: that row is wholly inside the finial, so it was never seen.
-    geometry: new SphereGeometry(0.13, 10, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 3),
+    geometry: new SphereGeometry(COLLAR_RADIUS, 10, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 3),
     material: copingMaterial,
     matrices: collars,
     colors: collars.map(() => new Color(PALETTE.stonePinkLight)),

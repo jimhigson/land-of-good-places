@@ -1961,16 +1961,18 @@ function solidAbove(facts: ParkFacts, x: number, z: number, accept: (info: Solid
   );
   return hit ? (physics.infoOf(hit.collider) ?? null) : null;
 }
-/** How far a wall's ball may stand off the middle of the wall's end, metres: float32 instances 150 m out, and no more. */
+/** How far a wall's ball may stand off the wall's middle line, or off its collar's, metres: float32 instances 150 m out, and no more. */
 const WALL_BALL_OFF_CENTRE = 0.005;
+/** The most stone that may show past a ball's collar at the coping's end, metres. */
+const WALL_BALL_FROM_END = 0.03;
 /** How much of a wall ball, of its own height, may be seated in the coping. */
 const WALL_BALL_SEATED = 0.2;
 
 /**
  * **Every pink ball sits on the end of its stone wall**: one at each end,
- * upright on the coping, over the middle of the wall's end, touching the
- * coping's top without sinking into it, its collar on the coping too — and run
- * into by nothing else solid. All read off the drawn meshes, in the coping's
+ * upright on the coping's middle line, touching its top without sinking into
+ * it, its collar wholly on the stone and right up to its end — and run into by
+ * nothing else solid. All read off the drawn meshes, in the coping's
  * own frame. Balls were once placed from the ground at the wall's end, not
  * from the wall: 23 of 50 floated, by up to 80 cm.
  */
@@ -2013,23 +2015,20 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
   });
 
   const vertex = new Vector3();
-  const lowest = (mesh: Mesh, toCoping: Matrix4): number => {
+  const drawnBox = (mesh: Mesh, toCoping: Matrix4): Box3 => {
     const position = mesh.geometry.getAttribute('position');
-    let low = Infinity;
-    for (let v = 0; v < position.count; v += 1) low = Math.min(low, vertex.fromBufferAttribute(position, v).applyMatrix4(toCoping).y);
-    return low;
+    const box = new Box3();
+    for (let v = 0; v < position.count; v += 1) box.expandByPoint(vertex.fromBufferAttribute(position, v).applyMatrix4(toCoping));
+    return box;
   };
   const used = new Set<number>();
   walls.forEach((wall, i) => {
     const coping = copings[i]!;
-    const top = boxOf(coping).max.y;
-    const wallBox = boxOf(wall);
+    const stone = boxOf(coping);
+    const top = stone.max.y;
     const toCoping = coping.matrixWorld.clone().invert();
-    for (const x of [wallBox.min.x, wallBox.max.x]) {
-      // The wall's own end, over its middle, carried up onto the coping's top.
-      const end = new Vector3(x, 0, 0).applyMatrix4(wall.matrixWorld).applyMatrix4(toCoping);
-      end.y = top;
-      const seat = end.clone().applyMatrix4(coping.matrixWorld);
+    for (const side of [-1, 1]) {
+      const seat = new Vector3(side < 0 ? stone.min.x : stone.max.x, top, 0).applyMatrix4(coping.matrixWorld);
       const where = `the ball at the wall's end (${seat.x.toFixed(1)}, ${seat.z.toFixed(1)})`;
       let nearest = 0;
       balls.forEach((ball, b) => {
@@ -2042,11 +2041,20 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
       for (const [what, piece] of [['', ball], ["'s collar", collar]] as const) {
         const frame = toCoping.clone().multiply(piece.matrix);
         const centre = new Vector3().setFromMatrixPosition(frame);
-        const off = Math.hypot(centre.x - end.x, centre.z - end.z);
-        const low = lowest(piece.mesh, frame) - top;
+        const drawn = drawnBox(piece.mesh, frame);
+        const low = drawn.min.y - top;
         const height = 2 * (centre.y - top - low);
         // `NaN` fails every one of these.
-        if (!(off <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where}${what} is ${(off * 100).toFixed(1)} cm off the middle of the end`);
+        if (!(Math.abs(centre.z) <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where}${what} is ${(centre.z * 100).toFixed(1)} cm off the wall's middle line`);
+        if (what === '') {
+          const apart = Math.abs(centre.x - new Vector3().setFromMatrixPosition(toCoping.clone().multiply(collar.matrix)).x);
+          if (!(apart <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where} is ${(apart * 100).toFixed(1)} cm off its collar's middle`);
+        } else {
+          const edge = side < 0 ? drawn.min.x - stone.min.x : stone.max.x - drawn.max.x;
+          if (!(edge >= 0)) complaints.push(`${where}${what} hangs ${(-edge * 100).toFixed(1)} cm past the end of the coping`);
+          if (!(edge <= WALL_BALL_FROM_END)) complaints.push(`${where}${what} is ${(edge * 100).toFixed(1)} cm in from the end of the coping`);
+          if (!(drawn.min.z >= stone.min.z && drawn.max.z <= stone.max.z)) complaints.push(`${where}${what} hangs over the side of the coping`);
+        }
         if (!(low <= 0)) complaints.push(`${where}${what} floats ${(low * 100).toFixed(1)} cm over the coping`);
         if (what === '' && !(-low <= height * WALL_BALL_SEATED)) complaints.push(`${where} is sunk ${(-low * 100).toFixed(1)} cm into the coping`);
         const lean = new Vector3().setFromMatrixColumn(frame, 1).normalize().y;
