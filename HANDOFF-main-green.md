@@ -27,7 +27,7 @@ Branch `fix/main-green-2`, PR #1135, on top of #1126. Every red on main's CI has
 | exits, exits-ends | new places on main not in its list | named; `/keeb-house` driven |
 | render-budget, cull-audit | new counts; balloon strings and the fountain's rainbow never culled | ceilings at measured + 5 % (arcade triangles exact); both culled |
 
-Still red, filed, not changed: exits (#1197, #1198), exits-rides (#1206), solids-park (#1169), rail-race length (#1190), undrawn-still (#1151), soft-bushes (#1205), pet-personality (#1139), path-preference (#1207).
+Still red, filed, not changed: exits (#1197, #1198), exits-rides (#1206), solids-park (#1169), rail-race length (#1190), undrawn-still (#1151), soft-bushes (#1205), pet-personality (#1139).
 
 Broken on purpose and seen red: ground-claims (once its hole was mended), hotel, walking, selfie, map-indoors, Keeb-Kerb pet, park-map, dispersal, tap-dash.
 Shards: 24, cap 40 minutes. The cap is in `checks.yml`; the timings behind it are in the comment there.
