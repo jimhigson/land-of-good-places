@@ -75,12 +75,15 @@ export interface StallShot extends ShotPose {
   readonly eye: Vector3;
   /** 1 when all that had to be seen is. */
   readonly seen: number;
+  /** The longer side of the smallest thing for sale, and the nearest two of them middle to middle, CSS pixels. */
+  readonly smallest: number;
+  readonly apart: number;
 }
 
-const SWINGS = [0, 9, -9, 18, -18, 27, -27, 36, -36, 45, -45, 54, -54, 63, -63];
+const SWINGS = [0, 9, -9, 18, -18, 27, -27, 36, -36, 45, -45, 54, -54, 63, -63, 72, -72];
 
-/** While she chooses. */
-export const CHOOSING = { swings: SWINGS, pitches: [3, 7, 12, 18, 25], distances: [7, 5.6, 4.4], swingCost: 0.005, pitch: 8 } as const;
+/** While she chooses. A long way round only to the left: she stands at the right, and would be all there was to see. */
+export const CHOOSING = { swings: SWINGS.filter((swing) => swing < 30), pitches: [3, 7, 12, 18, 25, 32], distances: [7, 5.6, 4.4], swingCost: 0.004, pitch: 8 } as const;
 /** To see what she has been given: her, from the front. */
 export const GIVEN = { swings: SWINGS, pitches: [2, 6, 11, 17], distances: [7, 5.6, 4.4], swingCost: 0.012, pitch: 6 } as const;
 /** The shopkeeper, saying hello. */
@@ -90,15 +93,35 @@ export const HELLO = { swings: SWINGS, pitches: [1, 5, 10, 16, 23], distances: [
 const EDGE = 12;
 /** Twice the size is worth this much of {@link ShotFan.swingCost}'s degrees. */
 const SIZE_WORTH = 1;
+/** A thing this share of the screen's narrower side is big enough: bigger, and it is all there is to see. */
+const PLENTY = 0.36;
 /** Things this far apart are easy to press; more is no better. */
 const ROOMY_PIXELS = 95;
 /** Two things nearer than this are pressed by mistake. */
 const NEAREST_PIXELS = TAP_FINGER_PIXELS * 1.12;
 /** She may be this many times nearer than what she chooses from, in doublings. */
-const LOOMING = 0.34;
+const LOOMING = 0.75;
 /** The least clear air round the camera, metres. */
 const EYE_CLEAR = 0.3;
-const PASSES = 6;
+const PASSES = 8;
+/** How far outside its room a point may be drawn after them, CSS pixels: from close to, the picture may not settle. */
+const SLACK = 4;
+
+/** The longer side of a part's picture, CSS pixels. `aim` first. */
+function acrossOf(part: ShotPart, { eye, zoom }: Fit, distance: number, screen: ShotScreen): number {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let foot = -Infinity;
+  for (const point of part.frame) {
+    onScreen(point, eye, zoom, distance, screen, _a);
+    left = Math.min(left, _a.x);
+    right = Math.max(right, _a.x);
+    top = Math.min(top, _a.y);
+    foot = Math.max(foot, _a.y);
+  }
+  return Math.max(right - left, foot - top);
+}
 
 const _up = /* @__PURE__ */ new Vector3();
 const _ahead = /* @__PURE__ */ new Vector3();
@@ -175,11 +198,10 @@ function fit(points: readonly Vector3[], start: Readonly<Vector3>, yaw: number, 
   eyeForFocus(focus, offset, eye, _up);
   aim(eye, focus, _up);
   const zoom = Math.min(cameraViewHalfHeight(screen.width / screen.height) / (lens * distance), CAMERA_TINY_SHOT_ZOOM_MAX);
-  if (room.corner) {
-    for (const point of points) {
-      onScreen(point, eye, zoom, distance, screen, _a);
-      if (_a.x > screen.width - screen.cornerWide && _a.y < screen.cornerHigh) return null;
-    }
+  for (const point of points) {
+    onScreen(point, eye, zoom, distance, screen, _a);
+    if (_a.x < room.left - SLACK || _a.x > room.right + SLACK || _a.y < room.top - SLACK || _a.y > room.bottom + SLACK) return null;
+    if (room.corner && _a.x > screen.width - screen.cornerWide && _a.y < screen.cornerHigh) return null;
   }
   return { focus, eye, zoom };
 }
@@ -221,8 +243,11 @@ export function* solveStallShot(screen: ShotScreen, parts: readonly ShotPart[], 
   const beside = parts.flatMap((part) => (part.choice ? [] : [part.frame.reduce((sum, at) => sum.addScaledVector(at, 1 / part.frame.length), new Vector3())]));
   const bounds = playBoundsAt(middle.x, middle.z);
   const rooms = roomsOf(screen);
+  const plenty = Math.min(screen.width, screen.height) * PLENTY;
+  // A wide screen has room for the whole counter, and square on is what is liked there.
+  const wide = screen.width > screen.height ? 4 : 1;
 
-  const tries: { readonly fit: Fit; readonly cost: number; readonly yaw: number; readonly pitch: number; readonly distance: number }[] = [];
+  const tries: { readonly fit: Fit; readonly cost: number; readonly yaw: number; readonly pitch: number; readonly distance: number; readonly smallest: number; readonly apart: number }[] = [];
   for (const swing of fan.swings) {
     yield;
     for (const pitch of fan.pitches) {
@@ -238,6 +263,8 @@ export function* solveStallShot(screen: ShotScreen, parts: readonly ShotPart[], 
         eyeForFocus(best.focus, cameraOffset(yaw * DEG, pitch * DEG, distance), best.eye, _up);
         aim(best.eye, best.focus, _up);
         let size = 0;
+        let smallest = Infinity;
+        for (const part of parts) if (part.choice) smallest = Math.min(smallest, acrossOf(part, best, distance, screen));
         let apart = ROOMY_PIXELS;
         const at = choices.map((choice) => onScreen(choice, best.eye, best.zoom, distance, screen, new Vector3()));
         for (const [i, one] of at.entries()) {
@@ -250,8 +277,8 @@ export function* solveStallShot(screen: ShotScreen, parts: readonly ShotPart[], 
         if (at.length > 0) for (const part of beside) nearest = Math.max(nearest, onScreen(part, best.eye, best.zoom, distance, screen, _a).z);
         const looming = at.length > 0 ? Math.max(0, Math.log2(nearest / size) - LOOMING) * 4 : 0;
         const cramped = apart < NEAREST_PIXELS ? 4 * (1 - apart / NEAREST_PIXELS) + 1 : 0;
-        const cost = -SIZE_WORTH * Math.log2(size) - (at.length > 1 ? 0.6 * Math.log2(apart) : 0) + cramped + looming + Math.abs(swing) * fan.swingCost + Math.abs(pitch - fan.pitch) * 0.012 + far * 0.05;
-        tries.push({ fit: best, cost, yaw, pitch, distance });
+        const cost = -SIZE_WORTH * Math.log2(at.length > 0 ? Math.min(smallest, plenty) : size) - (at.length > 1 ? 0.6 * Math.log2(apart) : 0) + cramped + looming + Math.abs(swing) * fan.swingCost * wide + Math.abs(pitch - fan.pitch) * 0.012 + far * 0.05;
+        tries.push({ fit: best, cost, yaw, pitch, distance, smallest, apart });
       }
     }
   }
@@ -274,7 +301,7 @@ export function* solveStallShot(screen: ShotScreen, parts: readonly ShotPart[], 
     if (seen > 1 - 1e-6) break;
   }
   const { at, seen } = best ?? { at: tries[0]!, seen: 0 };
-  return { eye: at.fit.eye, focus: at.fit.focus, zoom: at.fit.zoom, yawDegrees: at.yaw, pitchDegrees: at.pitch, distance: at.distance, seen };
+  return { eye: at.fit.eye, focus: at.fit.focus, zoom: at.fit.zoom, yawDegrees: at.yaw, pitchDegrees: at.pitch, distance: at.distance, seen, smallest: at.smallest, apart: at.apart };
 }
 
 // --------------------------------------------------------- what is looked at

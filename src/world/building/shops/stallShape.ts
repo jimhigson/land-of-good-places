@@ -114,6 +114,13 @@ export const COUNTER_HALF_WIDTH = 1.65;
 /** Where a skirt's outermost surface sits: flush on the counter's front face. */
 const SKIRT_FACE_Z = COUNTER_FRONT_Z + 0.04;
 
+/**
+ * Where a roof's two posts stand: at its back, the roof reaching out over the
+ * counter from them. An upright phone looks along the counter from one end
+ * (`stallShot.ts`), and a post any further forward is in front of the goods.
+ */
+const POST_Z = -0.2;
+
 /** How deep a `'picket'` skirt's rail is, front to back — its deepest part. */
 const PICKET_RAIL_DEPTH = 0.1;
 
@@ -291,7 +298,7 @@ function gableCanopy(accent: Material, trim: Material): Canopy {
 /** No canopy: a pole at either end, and the board across them. */
 function openCanopy(accent: Material): Canopy {
   const group = new Group();
-  const z = -0.2;
+  const z = POST_Z;
   group.add(
     instanced(new CylinderGeometry(0.075, 0.09, CANOPY_TOP, 10), accent, 2, (index, position) => {
       position.set((index * 2 - 1) * (FOOTPRINT_HALF - 0.16), CANOPY_TOP / 2, z);
@@ -396,17 +403,18 @@ function plankCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const eaveY = CANOPY_TOP - 0.16;
 
-  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 2.36), accent);
-  board.position.set(0, eaveY + 0.08, 0.5);
+  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 1.5), accent);
+  // No further out than this, or the back row is under it from above.
+  board.position.set(0, eaveY + 0.08, 0.05);
   group.add(board);
 
   // A lip along the front edge only, so the flat roof has an edge to catch the
   // light instead of reading as a floating slab.
   const lip = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.2, 0.14), trim);
-  lip.position.set(0, eaveY + 0.02, 1.6);
+  lip.position.set(0, eaveY + 0.02, 0.78);
   group.add(lip);
 
-  return { group, top: eaveY + 0.16, z: 0.5, eaveY };
+  return { group, top: eaveY + 0.16, z: 0.05, eaveY };
 }
 
 /** Two poles and a swag of triangular flags. */
@@ -414,7 +422,7 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
   const group = new Group();
   const leftX = 0.2 - FOOTPRINT_HALF;
   const rightX = FOOTPRINT_HALF - 0.2;
-  const poleZ = 0.55;
+  const poleZ = POST_Z;
   const poleTop = CANOPY_TOP;
 
   const poleAt = [leftX, rightX];
@@ -537,7 +545,7 @@ function buildCanopy(style: StallStyle, accent: Material, trim: Material): Canop
 // ----------------------------------------------------------------------- legs
 
 /**
- * Four corner posts, as tall as the canopy says they need to be.
+ * Two posts, as tall as the canopy says they need to be.
  *
  * Inside {@link FOOTPRINT_HALF} in both axes: a post is a thing a child can
  * walk into, so unlike the canopy it may not overhang the aisle.
@@ -546,13 +554,12 @@ function buildPosts(style: StallStyle, canopy: Canopy, material: Material): Mesh
   if (style.post === 'none' || canopy.eaveY === null) return null;
   const height = canopy.eaveY;
   const x = FOOTPRINT_HALF - 0.13;
-  const z = [COUNTER_FRONT_Z - 0.16, -0.35];
   const geometry =
     style.post === 'square'
       ? new BoxGeometry(0.17, height, 0.17)
       : new CylinderGeometry(0.085, 0.095, height, 10);
-  return instanced(geometry, material, 4, (index, position) => {
-    position.set(index % 2 === 0 ? -x : x, height / 2, z[index < 2 ? 0 : 1] ?? 0);
+  return instanced(geometry, material, 2, (index, position) => {
+    position.set(index === 0 ? -x : x, height / 2, POST_Z);
   });
 }
 

@@ -254,6 +254,11 @@ export class Shops {
     return this.shops.map(({ stall }) => stall);
   }
 
+  /** For the checks: who stands behind this counter, and all that is on it. */
+  standing(unitId: string): { readonly keeper: KeeperHandle; readonly detail: Group } | undefined {
+    return this.shops.find(({ unit }) => unit.id === unitId);
+  }
+
   /** The one she is looking into. */
   get openStall(): MallStall | null {
     for (const { stall } of this.shops) if (stall.view.isOpen) return stall;

@@ -53,25 +53,29 @@ interface Row {
   readonly on?: { readonly what: 'stands' | 'grass'; readonly high: number };
 }
 
-/** The shopkeeper's end of the counter is the left; the goods have the rest. */
+/**
+ * The shopkeeper has the end of the counter where she stands, and the goods the
+ * rest: from round the other end, as an upright phone looks (`stallShot.ts`),
+ * the goods are nearest, and the two of them face them and the camera.
+ */
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
-  toy: [{ count: 4, x: 0.42, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.58, tallest: 0.72, widest: 0.53 }],
+  toy: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.58, tallest: 0.72, widest: 0.53 }],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: 0.42, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.76, tallest: STRING_LENGTH + 0.92, widest: 0.7 }],
-  candyFloss: [{ count: 3, x: 0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
-  iceCream: [{ count: 4, x: 0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
+  balloon: [{ count: 3, x: -0.42, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.76, tallest: STRING_LENGTH + 0.92, widest: 0.7 }],
+  candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
+  iceCream: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
   hat: [
-    { count: 4, x: 0.42, y: BOARD_TOP + 0.1, z: COUNTER_Z + 0.1, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: 0.1 } },
-    { count: 4, x: 0.42, y: BOARD_TOP + 0.5, z: SHELF_Z, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: BOARD_TOP + 0.5 - SHELF_TOP } },
+    { count: 4, x: -0.42, y: BOARD_TOP + 0.1, z: COUNTER_Z + 0.1, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: 0.1 } },
+    { count: 4, x: -0.42, y: BOARD_TOP + 0.5, z: SHELF_Z, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: BOARD_TOP + 0.5 - SHELF_TOP } },
   ],
   stickerPet: [
-    { count: 3, x: 0.52, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.58, on: { what: 'grass', high: 0.15 } },
-    { count: 3, x: 0.52, y: BOARD_TOP + 0.15, z: COUNTER_Z - 0.04, apart: 0.72, tallest: 0.55, widest: 0.58, on: { what: 'grass', high: 0.15 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.58, on: { what: 'grass', high: 0.15 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.15, z: COUNTER_Z - 0.04, apart: 0.72, tallest: 0.55, widest: 0.58, on: { what: 'grass', high: 0.15 } },
   ],
-  surpriseEgg: [{ count: 1, x: -0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
+  surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
-/** Where the shopkeeper stands: behind the counter at its left end, high enough to look over it. */
-export const KEEPER_AT = { x: -1.2, y: 0.22, z: 0.4 } as const;
+/** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
+export const KEEPER_AT = { x: 1.2, y: 0.5, z: 0.44 } as const;
 /** Her head and shoulders, over her feet. */
 const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 
@@ -164,6 +168,8 @@ export class MallStall {
   private hatching: { readonly good: Good; readonly then: () => void; time: number } | null = null;
   private shaking: { readonly good: Good; time: number } | null = null;
   private restocking: { readonly good: Good; time: number } | null = null;
+  /** How far round the goods have turned to the camera, radians. */
+  private turned = 0;
   /** Where she stands, in the world. */
   private readonly stand = new Vector3();
   private readonly scratch = new Vector3();
@@ -295,8 +301,10 @@ export class MallStall {
     this.view.update(context);
     if (!this.view.isOpen) return;
     const { dt, elapsed } = context;
+    // All of them look at whoever is choosing, from wherever that is.
+    this.turned += (this.towardsCamera * 0.85 - this.turned) * Math.min(1, dt * 5);
     this.goods.forEach((good, i) => {
-      good.drawn.rotation.set(0, Math.sin(elapsed * 0.9 + i * 1.3) * 0.22, 0);
+      good.drawn.rotation.set(0, this.turned + Math.sin(elapsed * 0.9 + i * 1.3) * 0.18, 0);
     });
     this.updateHatching(dt);
     this.updateHandOver(dt);
@@ -329,7 +337,11 @@ export class MallStall {
     if (look === 'hello') return [this.keeperPart()];
     const player = this.player;
     if (look === 'given' && this.giving !== 'egg') return player ? herParts(player, this.stand, this.giving) : [];
-    const goods = this.goods.filter((good) => good.root.visible).map((good) => boxPart(good.what, good.root.matrixWorld, good.ownBox.min, good.ownBox.max, 0.7, look === 'choose'));
+    const goods = this.goods.filter((good) => good.root.visible).map((good) => {
+      // As deep as it is wide, since it turns to be looked at.
+      const { min, max } = good.ownBox;
+      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.85, look === 'choose');
+    });
     // An egg, with room over it for what comes out.
     if (look === 'given') return goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) }));
     return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
@@ -339,7 +351,7 @@ export class MallStall {
   private keeperPart(): ShotPart {
     const { from, to, half } = KEEPER_SEEN;
     const { matrixWorld } = this.keeper.root;
-    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
+    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.75, false);
     // The whole round of the face, so nothing on the counter so much as touches it.
     const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.36, 1.06 + Math.sin((i * Math.PI) / 4) * 0.3, 0.1).applyMatrix4(matrixWorld));
     return { ...part, sight: round };

@@ -27,7 +27,7 @@ export type SheHas =
 /** Half across her head with its hair, metres. */
 const HEAD_WIDE = 0.68;
 /** How far a hand, and a toy in it, reaches to either side, and in front, metres. */
-const HAND_REACH = 0.8;
+const HAND_REACH = 0.9;
 const HAND_AHEAD = 0.45;
 /** The lowest of what each needs, over her feet, metres. */
 const FROM: Readonly<Record<SheHas, number>> = { choosing: 0.95, inHand: 0.5, onString: 0.8, onHead: 0.9, onBack: 0.4 };
@@ -75,10 +75,14 @@ export function herParts(player: Player, feet: Readonly<Vector3>, has: SheHas): 
   const parts: ShotPart[] = [
     {
       what: 'the child',
-      frame: [...round(FROM[has], has === 'choosing' ? HEAD_WIDE * 0.8 : wide), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
+      frame:
+        has === 'choosing'
+          ? // Her face, the way she looks at the counter: she may stand partly out of the picture, and the goods be bigger for it.
+            [...round(KID_HEAD_HEIGHT - 0.35, 0.45), ...round(KID_HEAD_HEIGHT + 0.5, 0.45)]
+          : [...round(FROM[has], wide), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
       sight: has === 'onBack' ? [at(0, 0.7, 0), at(0, 1, 0), ...round(0.85, 0.3)] : face,
       seen: 0.99,
-      bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), 0.62, 0.62), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
+      bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), HEAD_WIDE, 0.66), ballAt(at(0, (KID_HEAD_HEIGHT + 0.3 + top) / 2, 0), wide * 0.75, Math.max(0.3, (top - KID_HEAD_HEIGHT - 0.3) / 2)), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
     },
   ];
   if (has === 'inHand') parts.push({ what: 'what is in her hand', frame: [...round(1.35, HAND_AHEAD)], sight: round(1, 0.5), seen: 0.7, bulks: [] });

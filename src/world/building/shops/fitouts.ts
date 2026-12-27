@@ -74,7 +74,7 @@ function balloonShop(): Fitout {
   const detail = new Group();
   // The weight that stops three balloons walking off with the counter.
   const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
-  weight.position.set(0.36, 0.26, 0.52);
+  weight.position.set(-0.36, 0.26, 0.52);
   detail.add(weight);
   return { detail, update: NO_UPDATE };
 }
@@ -86,7 +86,7 @@ function candyFlossShop(): Fitout {
 
   // The machine: a drum with a spinning head in the middle of a wide bowl. On
   // the counter between the shopkeeper and the candy floss, in front of neither.
-  const at = { x: -0.5, z: 1.1 };
+  const at = { x: 0.5, z: 1.1 };
   const bowl = fitting(new CylinderGeometry(0.29, 0.23, 0.2, 16), PALETTE.buildingWall);
   bowl.position.set(at.x, COUNTER_TOP_Y + 0.1, at.z);
   detail.add(bowl);
@@ -136,7 +136,7 @@ function iceCreamShop(): Fitout {
     PALETTE.markerLilac,
   ];
   // From beside the shopkeeper to the end of the counter, behind the cones.
-  const tubX = (index: number): number => -0.58 + index * 0.52;
+  const tubX = (index: number): number => 0.58 - index * 0.52;
   const tubZ = 0.92;
 
   detail.add(
@@ -161,12 +161,12 @@ function surpriseEggShop(): Fitout {
 
   // The nest: a shallow basket of woven-looking rings.
   const basket = fitting(new CylinderGeometry(0.62, 0.46, 0.26, 16), PALETTE.wood);
-  basket.position.set(1.0, COUNTER_TOP_Y + 0.13, 0.98);
+  basket.position.set(-1.0, COUNTER_TOP_Y + 0.13, 0.98);
   detail.add(basket);
 
   const basketRim = fitting(new TorusGeometry(0.62, 0.06, 6, 16), PALETTE.woodLight);
   basketRim.rotation.x = Math.PI / 2;
-  basketRim.position.set(1.0, COUNTER_TOP_Y + 0.26, 0.98);
+  basketRim.position.set(-1.0, COUNTER_TOP_Y + 0.26, 0.98);
   detail.add(basketRim);
 
   // Six eggs in the nest as ONE instanced mesh with per-instance colour, and
@@ -183,7 +183,7 @@ function surpriseEggShop(): Fitout {
   const eggAt = (index: number, position: Vector3): void => {
     const angle = (index / shells.length) * TAU;
     const ring = index % 2 === 0 ? 0.3 : 0.16;
-    position.set(1.0 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
+    position.set(-1.0 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
   };
 
   const eggs = colouredInstances(new SphereGeometry(0.115, 10, 5), shells, (index, position, scale, rotation) => {
