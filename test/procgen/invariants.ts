@@ -14727,6 +14727,7 @@ const platformLampsAreInNobodysWay: Invariant = (facts) => {
   const { lampPosts, thrillRides, railRace, coaster } = facts.world;
   const post = 0.23; // the base of a lamp as drawn: the widest it is where she walks
   const need = PLAYER_RADIUS + post;
+  // flat-ok: only tells the platform from the ground under it; both points are within a metre or so in plan where it matters
   const flat = (a: Vector3, b: Vector3): number => (Math.abs(a.y - b.y) > 2 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z));
   let closest = Infinity;
   const clear = (lamp: Vector3, at: Vector3, what: string, bar = need): void => {

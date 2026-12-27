@@ -118,6 +118,7 @@ export class StatueLights {
       const way = new Vector3(0, Math.sin(tilt), Math.cos(tilt)).applyQuaternion(body.quaternion);
       const at = new Vector3(0, pivot, 0).applyQuaternion(body.quaternion).add(body.position).addScaledVector(way, lens);
       matrix.makeTranslation(at).toArray(lenses, i * 16);
+      // flat-ok: the beam's own long axis, in the shape `beamGeometry` draws, turned onto the way the lamp points
       beamMatrices.push(new Matrix4().compose(at, turn.setFromUnitVectors(new Vector3(0, 1, 0), way), new Vector3(1, 1, 1)));
       const reach = Math.hypot(x - PLAZA.x, z - PLAZA.z) - SHORT_OF_THE_STATUE;
       const light = shadowOnly(`statue-shadow-${i}`, spotShadowTargets[i]!, SPOT_SHADOW_SIZE, reach, SPOT_HALF_ANGLE);
@@ -188,6 +189,7 @@ function inBeam({ at, way, reach }: Lamp, feet: Readonly<Vector3>): boolean {
   const x = feet.x - at.x;
   const z = feet.z - at.z;
   const along = (x * way.x + z * way.z) / flat;
+  // flat-ok: only tells the plaza from another floor, 4 m off; the planet falls a few centimetres over these ten metres in its middle
   if (along < -BODY || along > reach + BODY || Math.abs(feet.y - at.y) > 4) return false;
   return Math.abs(x * way.z - z * way.x) / flat < BODY + Math.max(0, along) * 0.5;
 }
