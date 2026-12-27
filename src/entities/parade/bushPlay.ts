@@ -123,7 +123,7 @@ export class BushPlay {
 
   /** Once a frame, before anybody is aimed: begins a game when one is due. */
   update(dt: number, members: readonly ParadeMember[], around: Surroundings, taken: Taken): void {
-    for (const { member } of this.playing) if (!members.includes(member)) this.drop(member);
+    for (const { member } of [...this.playing]) if (!member.about || !members.includes(member)) this.drop(member);
     if (this.playing.length > 0) return;
     this.nextIn -= dt;
     if (this.nextIn > 0) return;
@@ -179,14 +179,15 @@ export class BushPlay {
     const body = member.walker;
     if (!one || !bush || !body) return;
     if (member.leaping) return;
-    if (!member.atLeisure) {
-      this.drop(member);
+    one.wait -= dt;
+    if (member.givingWay) {
+      // Out of her way first, and then on with it, if that is not for long.
+      if (one.wait <= 0) this.drop(member);
       return;
     }
     member.wander.settle(body.feet, 0.3);
     if (one.phase !== 'run' && one.phase !== 'hidden') member.wander.looking = this.asThing;
     member.goTo(one.spot, RUN_PACE);
-    one.wait -= dt;
     switch (one.phase) {
       case 'run':
         if (Math.hypot(one.spot.x - body.feet.x, one.spot.z - body.feet.z) < 0.3) {
@@ -222,7 +223,12 @@ export class BushPlay {
       default:
         if (one.wait > 0) return;
         if (one.times > 0 && this.jumpIn(one, body, bush, around, taken)) one.phase = 'in';
-        else this.over(one, around);
+        // Somebody is in there: it waits its turn.
+        else if (one.times > 0 && this.playing.length > 1) {
+          one.phase = 'beside';
+          one.times -= 1;
+          one.wait = 0.8;
+        } else this.over(one, around);
     }
   }
 

@@ -574,6 +574,8 @@ export class ParadeMember {
   /** A jump of its own ({@link jumpTo}): how high, metres, and how long. 0 high for a leap over her. */
   private jumpHigh = 0;
   private jumpSeconds = 0;
+  /** Down from one, its body back in the world next frame. */
+  private landing = false;
   /**
    * **Its own stream of choices** — which way it gets out of her way, where it
    * potters to — seeded by its uid, so a companion's choices are its own and a
@@ -1511,9 +1513,9 @@ export class ParadeMember {
   /** How many times it has leapt over her, for the instruments. */
   leaps = 0;
 
-  /** In the air on a leap or a jump: aim it at nothing until it is down. */
+  /** In the air on a leap or a jump, or only just down: aim it at nothing until it is on its feet. */
   get leaping(): boolean {
-    return this.leapTimer >= 0;
+    return this.leapTimer >= 0 || this.landing;
   }
 
   /** Its body, for whoever looks where it could go (`bushPlay.ts`). */
@@ -1523,7 +1525,17 @@ export class ParadeMember {
 
   /** On its own feet, and nothing and nobody wanting it to move. */
   get atLeisure(): boolean {
-    return this.followingFree && this.leapTimer < 0 && !this.yielding && this.asideFor <= 0;
+    return this.followingFree && !this.leaping && !this.givingWay;
+  }
+
+  /** Getting out of her way, or somebody's. */
+  get givingWay(): boolean {
+    return this.yielding !== null || this.asideFor > 0;
+  }
+
+  /** Out on its own feet with nothing it was sent to do; it may be in the air. */
+  get about(): boolean {
+    return this.placed && !this.waiting && !this.leaving && !this.flying && !this.bed && !this.table && !this.riding && !this.bag;
   }
 
   /** Aims it at `spot`, at up to `pace` metres a second. */
@@ -1563,6 +1575,7 @@ export class ParadeMember {
     this.handle.update?.(dt, elapsed);
     if (t < 1) return;
     this.leapTimer = -1;
+    this.landing = true;
     this.velocity.set(0, 0, 0);
     this.position.copy(this.leapTo);
     this.wander.settle(this.position, 0.4);
@@ -2075,6 +2088,7 @@ export class ParadeMember {
       return;
     }
     this.leapTimer = -1;
+    this.landing = false;
 
     const bed = this.bed;
     // Past the run-up spot the bedtime routine owns this body outright — the
