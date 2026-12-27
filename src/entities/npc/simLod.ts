@@ -32,6 +32,12 @@ import { Frustum, Matrix4, Sphere, Vector3, type Camera } from 'three';
 export const SIM_LOD_STEER_EVERY = 2;
 /** A throttled child is posed, and her instance matrices uploaded, once in this many frames. */
 export const SIM_LOD_POSE_EVERY = 4;
+/**
+ * And one too small on the screen to be drawn (`core/tooSmall.ts`) once in this
+ * many: only so that the crowd knows about where she is, to say when she is big
+ * enough again. She is then posed afresh before the next frame.
+ */
+export const SIM_LOD_UNDRAWN_POSE_EVERY = 32;
 
 /**
  * Metres added to a child's own bounding sphere before it is asked whether
@@ -201,8 +207,9 @@ export class NpcSimLod {
    * `everyFrame` is the caller's verdict that she must not be throttled. A
    * child promoted from throttled to every-frame is stepped at once, with her
    * banked time, so she arrives on screen already caught up and freshly posed.
+   * `undrawn`: she is too small to be drawn, so is hardly posed at all.
    */
-  plan(index: number, dt: number, playerHopped: boolean, everyFrame: boolean): number {
+  plan(index: number, dt: number, playerHopped: boolean, everyFrame: boolean, undrawn = false): number {
     const banked = (this.banked[index] ?? 0) + dt;
     const hopOwed = (this.hopOwed[index] ?? false) || playerHopped;
     this.counts.eligible += 1;
@@ -214,7 +221,7 @@ export class NpcSimLod {
     } else {
       // Staggered by index: a quarter of the throttled crowd poses on any one
       // frame, and another quarter only steers.
-      const phase = (this.frame + index) % SIM_LOD_POSE_EVERY;
+      const phase = (this.frame + index) % (undrawn ? SIM_LOD_UNDRAWN_POSE_EVERY : SIM_LOD_POSE_EVERY);
       mask = phase === 0 ? SIM_STEER | SIM_POSE : phase % SIM_LOD_STEER_EVERY === 0 ? SIM_STEER : 0;
       if (mask & SIM_POSE) this.throttledPosesThisFrame += 1;
     }
