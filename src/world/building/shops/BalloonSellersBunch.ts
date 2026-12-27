@@ -54,7 +54,6 @@ export class BalloonSellersBunch {
   private readonly strings = new BalloonStrings(PLAIN + BALLOON_KINDS.length);
   private readonly air: BunchAir;
   private readonly matrix = new Matrix4();
-  private settled = false;
   private readonly one = new Vector3(1, 1, 1);
 
   /** `hand`: the fist, in the space this group is put in; whoever moves it moves the vector. `head`: the seller's, which they keep off. */
@@ -89,16 +88,14 @@ export class BalloonSellersBunch {
     this.plain.name = 'balloon-sellers-bunch:plain';
     this.plain.boundingSphere = new Sphere(hand.clone(), REACH);
     this.group.add(this.plain, this.strings.mesh);
+    for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
+    this.update(0, 0, 0);
   }
 
   /** `away`: how far off she is, metres. */
   update(dt: number, elapsed: number, away: number): void {
     if (away > ASLEEP) return;
     const { air, bunch, plain, matrix } = this;
-    if (!this.settled) {
-      this.settled = true;
-      for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
-    }
     air.wind.set(Math.sin(elapsed * 0.7) * DRAUGHT, 0, Math.sin(elapsed * 0.43 + 1) * DRAUGHT);
     this.step(dt);
     for (let i = 0; i < PLAIN; i += 1) {
