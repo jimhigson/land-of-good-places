@@ -17,6 +17,8 @@ import {
   LIFT_DOOR_Z,
   LIFT_PICK_X,
   LIFT_STAND_X,
+  SHOP_PICK_RADIUS,
+  SHOP_SCALE,
   SHOP_UNITS,
   TOILET_DECK,
   TOILET_STAND_X,
@@ -33,6 +35,7 @@ import {
   worldZ,
 } from './layout';
 import { SHOP_STAND_Z } from './shops/Shops';
+import { COUNTER_Z } from './shops/stallShape';
 import { SHOP_ITEMS } from './shops/catalogue';
 import { catalogueThing, livePicture, type IconThing, type ModelThing } from '../../ui/thingIcon';
 import { CASTLE_INTERIOR } from '../interiors';
@@ -249,7 +252,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // shop's own definition (`unit.sells`), so a new stall arrives with its own
   // prompt and there is no list here to forget to update.
   for (const unit of SHOP_UNITS) {
-    const [counterX, counterZ] = shopLocalToBuilding(unit, 0, 1.15);
+    const [counterX, counterZ] = shopLocalToBuilding(unit, 0, COUNTER_Z * SHOP_SCALE);
     const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
     zones.push(
       pressZone(
@@ -261,7 +264,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
           z: worldZ(counterZ),
           // Wide enough to take a tap anywhere on the kiosk — counter, shelves
           // or the awning above it — without reaching the next shop along.
-          pickRadius: 2.3,
+          pickRadius: SHOP_PICK_RADIUS,
           standX: worldX(standX),
           standZ: worldZ(standZ),
         },

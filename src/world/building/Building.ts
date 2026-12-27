@@ -1401,7 +1401,7 @@ export class Building implements GameSystem {
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
-    return [...this.wildPets.screenLabels, this.doorBubble];
+    return [...this.wildPets.screenLabels, this.doorBubble, this.shops.bubble];
   }
 
   private buildingZones(): InteractZone[] {

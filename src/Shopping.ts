@@ -193,7 +193,7 @@ export class Shopping implements GameSystem {
     if (item.kind === 'hat') gameStore.setWornHat(uid);
     else gameStore.setWornJetpack(uid);
     playOpenChime();
-    if (uid !== null) stall.view.show(item.kind === 'jetpack');
+    if (uid !== null) stall.show(item);
   }
 
   /**
@@ -224,7 +224,7 @@ export class Shopping implements GameSystem {
         () => prize,
         () => {
           gameStore.buy(specFor(prize));
-          stall.view.show();
+          stall.show(prize);
           playPurchaseChime();
         },
         () => playSurpriseChime(),
@@ -243,7 +243,7 @@ export class Shopping implements GameSystem {
       // On her head at once: she can see it, and it is what a hat is for.
       if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
       playPurchaseChime();
-      stall.view.show(item.kind === 'jetpack');
+      stall.show(item);
     });
   }
 

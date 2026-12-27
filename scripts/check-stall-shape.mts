@@ -7,10 +7,8 @@
  * `check:shop-spacing` owns where the stalls *stand*: the aisle, the queue
  * room, the seating plan. It says nothing about their shape, because until #444
  * they had only one shape between them. Now each stall builds its own canopy
- * and stands a giant piece of its own stock on top, and that introduces exactly
- * two ways to break the market — grow *up* through the ceiling, or grow
- * *sideways* into the aisle a child walks down. Both are invisible in a diff
- * and both are obvious in the game a day later.
+ * and has a board over it, and that introduces two ways to break the market —
+ * an eave she hits with her hat, or a stall grown *sideways* into the aisle.
  *
  * ## Measure the stall that was built, never the rules that built it
  *
@@ -20,14 +18,18 @@
  * that is easy to get wrong: an instanced mesh's `matrixWorld` is the *base*
  * transform, so measuring it alone reports a stack of slats sitting at the
  * origin and passes about nothing. The thresholds come from the game
- * (`CASTLE_CEILING_CLEAR`, `MARKET_STALL`, `PLAYER_RADIUS`), never from
+ * (`TALLEST_CHILD_HEIGHT`, `MARKET_STALL`, `PLAYER_RADIUS`), never from
  * `stallShape.ts`'s own intentions.
  *
  * ## The clauses
  *
- * 1. **Nothing reaches the ceiling.** A stall is built inside a group scaled by
- *    `SHOP_SCALE_XZ` across and `shopScaleY` up, so this measures world metres
- *    above the deck, not the local numbers the module writes down.
+ * 1. **Its name is over it, and nothing for sale is.** Jim, 27 December 2026:
+ *    *"having one of the produce as a sign doesn't really work because it is
+ *    too easily mistaken for just a fake product for sale. Let's change them to
+ *    have actual signs with words on them instead"*. So over the canopy there is
+ *    a board as big as the stall allows, painted front and back, out of reach
+ *    of the tallest child's hat, and nothing over it.
+ *    (There is no ceiling to keep under: the mall's rooms have none.)
  * 2. **Nothing a child could walk into leaves the footprint.** Canopies may
  *    overhang — she walks under an awning — so the test is applied below head
  *    height, which is where a body is. Above that, the limit is the neighbour.
@@ -35,8 +37,8 @@
  *    turn an aisle into a tunnel and hide the stock from a camera at 38°.
  * 4. **The seven are actually different.** The regression this whole ticket is
  *    about was not a stall that broke; it was seven stalls that quietly became
- *    one. So: no two stalls may share a canopy kind, and every stall must carry
- *    something a child can name — a distinct outline, not just a colour. A
+ *    one. So: no two stalls may share a canopy kind: a distinct outline, not just
+ *    a colour. A
  *    check that could not have caught the original bug is not worth writing.
  *
  * Run: `pnpm run check:stall-shape`
@@ -44,15 +46,12 @@
 import './headless-canvas.mjs';
 import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { KID_HEIGHT } from '../src/art/models/kid.ts';
-import { CASTLE_CEILING_CLEAR } from '../src/world/building/castleFabric.ts';
+import { KID_HEIGHT, TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import {
   MARKET_PITCH_X,
   MARKET_STALL,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_UNITS,
-  shopHasForecourt,
-  shopScaleY,
 } from '../src/world/building/layout.ts';
 import { STALL_STYLES, buildStallDress } from '../src/world/building/shops/stallShape.ts';
 import type { ShopId } from '../src/world/building/shops/catalogue.ts';
@@ -70,8 +69,7 @@ const fail = (message: string): void => {
  * `Box3.setFromObject` handles instanced meshes in recent three.js, but only if
  * the geometry has a bounding box and the instance matrices have been flushed;
  * doing it by hand here means the check cannot be quietly weakened by a version
- * bump, and the ceiling clause is the one thing standing between a stall and
- * the slab above it.
+ * bump.
  */
 function measure(root: Object3D, scale: Vector3): Box3 {
   root.scale.copy(scale);
@@ -115,7 +113,7 @@ const HALF_FOOTPRINT = MARKET_STALL / 2;
 const HEAD_HEIGHT = KID_HEIGHT;
 
 console.log(
-  `Ceiling ${CASTLE_CEILING_CLEAR.toFixed(2)} m, stall footprint ${MARKET_STALL.toFixed(2)} m ` +
+  `Stall footprint ${MARKET_STALL.toFixed(2)} m ` +
     `square, pitch along a row ${MARKET_PITCH_X.toFixed(2)} m\n`,
 );
 
@@ -126,14 +124,11 @@ interface Measured {
 const measured: Measured[] = [];
 
 for (const unit of SHOP_UNITS) {
-  const scale = new Vector3(SHOP_SCALE_XZ, shopScaleY(unit), SHOP_SCALE_XZ);
-  const box = measure(buildStallDress(unit), scale);
+  const scale = new Vector3(SHOP_SCALE, SHOP_SCALE, SHOP_SCALE);
+  const dressed = buildStallDress(unit);
+  const box = measure(dressed, scale);
   measured.push({ id: unit.id, box });
 
-  // A recessed stall's deck is `SHOP_RECESS_DEPTH` below the room's, which buys
-  // it that much more headroom. None on the mall has one, and the clause says so
-  // rather than assuming it.
-  const headroom = CASTLE_CEILING_CLEAR + (shopHasForecourt(unit) ? 0.3 : 0);
   const style = STALL_STYLES[unit.id as ShopId];
   console.log(
     `  ${unit.id.padEnd(12)} ${style?.canopy.padEnd(9) ?? '?'} ` +
@@ -142,11 +137,23 @@ for (const unit of SHOP_UNITS) {
       `z [${box.min.z.toFixed(2)}, ${box.max.z.toFixed(2)}]`,
   );
 
-  // 1. Nothing reaches the ceiling.
-  if (box.max.y >= headroom) {
-    fail(
-      `${unit.id} reaches ${box.max.y.toFixed(2)} m and the ceiling is at ${headroom.toFixed(2)} m`,
-    );
+  // 1. Its board: there, painted both sides, big, and over the tallest hat.
+  const board = dressed.getObjectByName(`stall-board:${unit.id}`);
+  const faces: Mesh[] = [];
+  board?.traverse((part) => {
+    if (part.name === 'name-board-face') faces.push(part as Mesh);
+  });
+  if (!board || faces.length !== 2) {
+    fail(`${unit.id} has ${faces.length} painted faces over it and needs 2: her side and the camera's`);
+  } else {
+    const at = new Box3().setFromObject(board);
+    const wide = at.max.x - at.min.x;
+    const high = at.max.y - at.min.y; // flat-ok: in the stall's own frame
+    const foot = at.min.y; // flat-ok: in the stall's own frame
+    console.log(`    '${unit.sells}' on a board ${wide.toFixed(2)} x ${high.toFixed(2)} m, its foot at ${foot.toFixed(2)} m`);
+    if (wide < MARKET_STALL * 0.9 || high < 1) fail(`${unit.id}'s board is ${wide.toFixed(2)} x ${high.toFixed(2)} m: too small to read across the mall`);
+    if (foot < TALLEST_CHILD_HEIGHT - 0.1) fail(`${unit.id}'s board hangs to ${foot.toFixed(2)} m, and the tallest child is ${TALLEST_CHILD_HEIGHT} m`);
+    if (box.max.y > at.max.y + 0.01) fail(`${unit.id} has something ${(box.max.y - at.max.y).toFixed(2)} m over its board: a thing up there is taken for a thing for sale`); // flat-ok: in the stall's own frame
   }
 
   // 2. Nothing below head height leaves the footprint. Measured on the geometry
@@ -226,7 +233,7 @@ for (const unit of SHOP_UNITS) {
       );
     }
     kinds.add(style.canopy);
-    named.push(`${unit.id}=${style.canopy}${style.emblem === 'none' ? '' : `+${style.emblem}`}`);
+    named.push(`${unit.id}=${style.canopy}`);
   }
   console.log(`  ${kinds.size} distinct canopies for ${SHOP_UNITS.length} stalls`);
   console.log(`  ${named.join(', ')}`);
@@ -234,7 +241,7 @@ for (const unit of SHOP_UNITS) {
 
 console.log(
   failures === 0
-    ? `\nPASS: ${SHOP_UNITS.length} stalls, all different, all under the ceiling and inside the aisle.`
+    ? `\nPASS: ${SHOP_UNITS.length} stalls, all different, all named and out of the aisle.`
     : `\n${failures} FAILURE(S)`,
 );
 process.exit(failures === 0 ? 0 : 1);

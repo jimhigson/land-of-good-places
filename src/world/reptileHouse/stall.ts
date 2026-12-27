@@ -10,14 +10,11 @@ import { createNoodleMeter, createReptileStallDressing } from '../../art/models/
 import { solid } from '../../art/style/materials';
 import { interiorMaterial } from '../building/parts';
 import {
-  BACK_PANEL_HEIGHT,
   BACK_PANEL_THICKNESS,
   BACK_PANEL_Z,
   COUNTER_BOARD_THICKNESS,
-  COUNTER_BOARD_Y,
   COUNTER_DEPTH,
   COUNTER_HALF_WIDTH,
-  COUNTER_TOP_Y,
   COUNTER_Z,
   SHELF_HALF_WIDTH,
   SHELF_Z,
@@ -45,8 +42,8 @@ import {
 /**
  * **Scales & Tails, and the Noodle-o-meter.**
  *
- * The stall is the market's own counter — the same `COUNTER_*` lines
- * `kiosk.ts` builds to, read from `stallShape.ts` rather than copied — with
+ * The stall is the market's own counter — the same plan `kiosk.ts` builds to,
+ * read from `stallShape.ts` rather than copied — with
  * the `stall` kit's snake-scalloped awning dropped onto it, a keeper in a
  * green apron behind it and its stock stood on the counter top. Its chip is
  * what it sells, as every market stall's is, and pressing it opens the
@@ -61,6 +58,11 @@ import {
  * two overlapping at the ends so the keeper's pocket between them is sealed —
  * `check:reptile-house` proves nobody can get in.
  */
+/** How high this counter's top, the middle of its board and its back panel are: the mall's stand lower, and bigger. */
+const COUNTER_TOP_Y = 1.02;
+const COUNTER_BOARD_Y = 0.98;
+const BACK_PANEL_HEIGHT = 1.5;
+
 export const REPTILE_STALL_SHOP = 'reptileStall';
 export const REPTILE_NURSERY_SHOP = 'reptileNursery';
 

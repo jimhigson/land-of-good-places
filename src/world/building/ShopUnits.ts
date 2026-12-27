@@ -2,12 +2,11 @@ import { BoxGeometry, Group, Mesh, type Material } from 'three';
 import { interiorMaterial } from './parts';
 import {
   SHOP_RECESS_DEPTH,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_UNITS,
   shopForecourtRegion,
   shopGroupName,
   shopHasForecourt,
-  shopScaleY,
   type ShopUnitDefinition,
 } from './layout';
 import { COUNTER_HALF_WIDTH } from './shops/stallShape';
@@ -27,22 +26,12 @@ import { COUNTER_HALF_WIDTH } from './shops/stallShape';
  * building.shops.setPlaceholderVisible('toy', false);
  * ```
  *
- * **Shops dominate their rooms** (design feedback, 26 July 2026): what
- * `getGroup()` actually returns is a *stage* nested one level inside the unit's
- * anchor. The stage carries the whole "bigger, and sunk into its own forecourt"
- * treatment — `SHOP_SCALE_XZ` bigger footprint, `shopScaleY` taller where there
- * is headroom for it, sunk `SHOP_RECESS_DEPTH` down where `shopHasForecourt` —
- * so anything built into it (the kiosk shell, the stock, the shopkeeper) gets
- * the treatment for free. `getTopperHook()` returns a second, *unscaled* group
- * on the anchor itself, sitting just above the (already enlarged) roofline —
- * reserved for a future giant themed topper per shop (a teddy bear astride the
- * toy shop's roof, and so on). It is empty today; scaling it from the anchor
- * rather than the stage means a topper built into it starts from real-world
- * metres, not from an already-doubled-up scale.
+ * What `getGroup()` returns is a *stage* inside the unit's anchor, at
+ * `SHOP_SCALE`, so the kiosk, the stock and the shopkeeper built into it are all
+ * the one size without knowing it.
  */
 export class ShopUnits {
   private readonly stages = new Map<string, Group>();
-  private readonly topperHooks = new Map<string, Group>();
   private readonly placeholders = new Map<string, Group>();
 
   /** Builds every unit straight into the floor group it belongs to. */
@@ -62,22 +51,10 @@ export class ShopUnits {
 
       const stage = new Group();
       stage.name = `shop-stage:${unit.id}`;
-      const scaleY = shopScaleY(unit);
-      stage.scale.set(SHOP_SCALE_XZ, scaleY, SHOP_SCALE_XZ);
+      stage.scale.setScalar(SHOP_SCALE);
       stage.position.y = shopHasForecourt(unit) ? -SHOP_RECESS_DEPTH : 0;
       anchor.add(stage);
       this.stages.set(unit.id, stage);
-
-      // A safe, fixed height rather than one derived from the (rotated,
-      // tilted) awning/sign geometry: the clear height under the next deck's
-      // slab is only 3.3 m and the kiosk already reaches to within a few
-      // centimetres of it, so this is placed by known-safe measurement, not by
-      // recomputing where the roofline lands.
-      const topperHook = new Group();
-      topperHook.name = `shop-topper-hook:${unit.id}`;
-      topperHook.position.set(0, shopHasForecourt(unit) ? 3.1 : 2.9, 1.0);
-      anchor.add(topperHook);
-      this.topperHooks.set(unit.id, topperHook);
 
       if (shopHasForecourt(unit)) floor.add(buildForecourtFloorPatch(unit));
 
@@ -92,16 +69,6 @@ export class ShopUnits {
     const group = this.stages.get(id);
     if (!group) throw new Error(`Unknown shop unit: ${id}`);
     return group;
-  }
-
-  /**
-   * An empty, unscaled anchor just above the shop's (enlarged) roofline —
-   * reserved for a future giant themed topper. Nothing hangs off it yet.
-   */
-  getTopperHook(id: string): Group {
-    const hook = this.topperHooks.get(id);
-    if (!hook) throw new Error(`Unknown shop unit: ${id}`);
-    return hook;
   }
 
   /** Hide the empty-unit dressing once a real shop moves in. */

@@ -24,9 +24,7 @@ export const TRIANGLE_DEBTS: Readonly<Record<string, { triangles: number; why: s
   "goods:stickerPet > good:pet.mouse > BufferGeometry": { triangles: 1876, why: "A whole animal in one draw or two, one on its counter: thinned to two of a phone's pixels (`goods.ts`)." },
   "goods:stickerPet > good:pet.kitten > BufferGeometry": { triangles: 814, why: "A whole animal in one draw or two, one on its counter: thinned to two of a phone's pixels (`goods.ts`)." },
   "goods:toy > good:pet.ripika > BufferGeometry": { triangles: 1834, why: "A whole animal in one draw or two, one on its counter: thinned to two of a phone's pixels (`goods.ts`)." },
-  "goods:stickerPet > good:pet.puff > BufferGeometry": { triangles: 814, why: "A whole animal in one draw or two, one on its counter: thinned to two of a phone's pixels (`goods.ts`)." },
   "goods:hat > good:hat.cap > BufferGeometry": { triangles: 3182, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
   "goods:hat > good:hat.ripikaHat > BufferGeometry": { triangles: 1897, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
   "goods:hat > good:hat.puff > BufferGeometry": { triangles: 1551, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
-  "goods:hat > good:hat.flower > BufferGeometry": { triangles: 1008, why: "A hat in one draw, one on its counter, as thin as it can be seen to be (`goods.ts`)." },
 };

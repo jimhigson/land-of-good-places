@@ -1,4 +1,5 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry } from 'three';
+import type { KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
@@ -6,11 +7,16 @@ import { STRING_LENGTH } from '../../../art/models/balloons';
 import { PLAYER_RADIUS } from '../../../core/constants';
 import { DEG } from '../../../core/mathUtils';
 import { screenBasis3D } from '../../../core/screenBasis';
+import type { SpeechBubble } from '../../../ui/SpeechBubble';
 import type { FrameContext } from '../../../core/types';
 import type { Player } from '../../../entities/Player';
 import type { ZoneAction } from '../../interact';
+import { turnBetween } from '../../shotPose';
 import { StallView, type StallThing } from '../../StallView';
-import { SHOP_SCALE_XZ, shopScaleY, type ShopUnitDefinition } from '../layout';
+import type { StallLook } from '../../StallCamera';
+import { herParts, herSize, type SheHas } from '../../stallParts';
+import { boxPart, type ShotPart } from '../../stallShot';
+import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { boxOf, joinedGood, ownedTick } from './goods';
 import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z, SHELF_Z } from './stallShape';
@@ -23,17 +29,13 @@ import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z
  * Here is where each good stands, and how one gets from the counter to her.
  * What taking one *does* is `Shopping.ts`'s.
  *
- * In real metres, in the unit's own frame: +Z out to the customer. The stage
- * the kiosk is built in is squeezed sideways (`SHOP_SCALE_XZ`), which would
- * squeeze a teddy.
+ * In the stall's own metres, `SHOP_SCALE` of the world's: +Z out to the customer.
  */
 
 /** The top of the counter's board. */
 const BOARD_TOP = COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2;
-const COUNTER_FRONT = COUNTER_Z * SHOP_SCALE_XZ;
 /** The board behind it (`kiosk.ts`'s `SHELF_Y`, and half its thickness). */
-const SHELF_TOP = 0.765;
-const SHELF = SHELF_Z * SHOP_SCALE_XZ;
+const SHELF_TOP = 0.625;
 
 /** A row of goods: how many, where, and the most each may be. */
 interface Row {
@@ -47,46 +49,48 @@ interface Row {
   readonly apart: number;
   readonly tallest: number;
   readonly widest: number;
-  /** Stood on stands of their own, or a strip of grass, this high off what is under them. */
-  readonly on?: { readonly what: 'stands' | 'grass'; readonly high: number };
+  /** Stood on a step, on stands of their own as well, or on a strip of grass, this high off what is under them. */
+  readonly on?: { readonly what: 'stands' | 'step' | 'grass'; readonly high: number };
 }
 
-/** The shopkeeper's end of the counter is the left; the goods have the rest. */
+/**
+ * The shopkeeper has the end of the counter where she stands, and the goods the
+ * rest: from round the other end, as an upright phone looks (`stallShot.ts`),
+ * the goods are nearest, and the two of them face them and the camera.
+ */
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
-  toy: [{ count: 4, x: 0.2, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.46, tallest: 0.58, widest: 0.42 }],
+  // Two and two, the back pair on a step: an upright phone has height to spare, and no width.
+  toy: [
+    { count: 2, x: -0.56, y: BOARD_TOP, z: 1.32, apart: 0.84, tallest: 0.64, widest: 0.64 },
+    { count: 2, x: -0.76, y: BOARD_TOP + 0.5, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
+  ],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: 0.2, y: BOARD_TOP - 0.55, z: 0.42, apart: 0.65, tallest: STRING_LENGTH + 0.8, widest: 0.6 }],
-  candyFloss: [{ count: 3, x: 0.35, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.56, tallest: 0.7, widest: 0.52 }],
-  iceCream: [{ count: 4, x: 0.2, y: BOARD_TOP, z: COUNTER_FRONT + 0.18, apart: 0.46, tallest: 0.68, widest: 0.43 }],
+  balloon: [{ count: 3, x: -0.5, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64 }],
+  candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
+  iceCream: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
+  // Up a stand of three steps, for the same reason.
   hat: [
-    { count: 4, x: 0.2, y: BOARD_TOP + 0.08, z: COUNTER_FRONT + 0.1, apart: 0.47, tallest: 0.36, widest: 0.45, on: { what: 'stands', high: 0.08 } },
-    { count: 4, x: 0.2, y: BOARD_TOP + 0.4, z: SHELF, apart: 0.47, tallest: 0.36, widest: 0.45, on: { what: 'stands', high: BOARD_TOP + 0.4 - SHELF_TOP } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.1, z: 1.36, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.52, z: 0.88, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
+    { count: 2, x: -0.52, y: BOARD_TOP + 0.94, z: 0.4, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
   ],
   stickerPet: [
-    { count: 3, x: 0.22, y: BOARD_TOP + 0.38, z: SHELF, apart: 0.58, tallest: 0.4, widest: 0.5, on: { what: 'grass', high: 0.12 } },
-    { count: 3, x: 0.22, y: BOARD_TOP + 0.12, z: COUNTER_FRONT - 0.04, apart: 0.58, tallest: 0.44, widest: 0.5, on: { what: 'grass', high: 0.12 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.58, on: { what: 'grass', high: 0.15 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.15, z: COUNTER_Z - 0.04, apart: 0.72, tallest: 0.55, widest: 0.58, on: { what: 'grass', high: 0.15 } },
   ],
-  surpriseEgg: [{ count: 1, x: -0.03, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0, tallest: 0.52, widest: 0.5 }],
+  surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
-/** Air past each end of the goods in the picture, so the last one is well inside it. */
-const PAST_THE_ENDS = 0.12;
-/**
- * Where the shopkeeper stands, in the unit's own squeezed frame: behind the
- * counter at its left end, high enough to look over it.
- */
-export const KEEPER_AT = { x: -1.18, y: 0.42, z: 0.45 } as const;
-/** Her head, for the shot: its middle over her feet, and its half across. */
-const KEEPER_HEAD = { high: 1.12, half: 0.28 } as const;
+/** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
+export const KEEPER_AT = { x: 1.26, y: 0.5, z: 0.44 } as const;
+/** Her head and shoulders, over her feet. */
+const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 
-/** How she is looked at with the counter: square on, low enough to see under the roof. */
-const PITCH_DEGREES = 9;
-const DISTANCE = 7;
 /** Beyond the end of the counter: her round, and air. */
-const STAND_X = COUNTER_HALF_WIDTH * SHOP_SCALE_XZ + PLAYER_RADIUS + 0.16;
+const STAND = { x: COUNTER_HALF_WIDTH + (PLAYER_RADIUS + 0.16) / SHOP_SCALE, z: COUNTER_Z + 0.1 } as const;
 
 /** A good's way from the counter to her, seconds, and how high it hops. */
 const HAND_OVER_SECONDS = 0.75;
-const HAND_OVER_HOP = 0.45;
+const HAND_OVER_HOP = 0.4;
 /** An egg's wobble before it hatches, and how long what was in it is held up to be seen. */
 const HATCH_SECONDS = 1.1;
 const PRIZE_SECONDS = 1.5;
@@ -101,6 +105,13 @@ interface Good extends StallThing {
   readonly tick: Mesh;
 }
 
+/** What the shopkeeper says as she comes, and in what. */
+export interface Greeter {
+  readonly keeper: KeeperHandle;
+  readonly words: string;
+  readonly bubble: SpeechBubble;
+}
+
 /** What a stall asks before it says anything about a good. */
 export interface StallServer {
   /** What pressing it does, or nothing. */
@@ -109,8 +120,12 @@ export interface StallServer {
   owns(item: ShopItem): boolean;
 }
 
+/** Where each kind of thing goes when it is hers. The rest go into her hand. */
+const HAS: Readonly<Partial<Record<ShopItem['kind'], SheHas>>> = { balloon: 'onString', hat: 'onHead', jetpack: 'onBack' };
+
 /** Something on its way to her. */
 interface HandOver {
+  readonly item: ShopItem;
   readonly copy: Group;
   readonly from: Vector3;
   readonly fromScale: number;
@@ -120,7 +135,7 @@ interface HandOver {
   time: number;
 }
 
-/** What a row stands on: a post and a foot for each hat, or one strip of grass for the pets. */
+/** What a row stands on: a post and a foot for each hat, on a step, or one strip of grass for the pets. */
 function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): void {
   const part = (geometry: BufferGeometry, colour: number, x: number, y: number): void => {
     const mesh = new Mesh(geometry, toonMaterial(colour));
@@ -131,9 +146,17 @@ function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): 
     part(new BoxGeometry(row.count * row.apart + 0.04, high, 0.42), PALETTE.grassLight, row.x, row.y - high / 2);
     // On the shelf, a crate under the grass brings it up to where it can be seen.
     const crate = row.y - high - SHELF_TOP;
-    if (row.z === SHELF) part(new BoxGeometry(row.count * row.apart, crate, 0.32), PALETTE.wood, row.x, SHELF_TOP + crate / 2);
+    if (row.z === SHELF_Z) part(new BoxGeometry(row.count * row.apart, crate, 0.32), PALETTE.wood, row.x, SHELF_TOP + crate / 2);
     return;
   }
+  // The step they are all on, down to the counter; the back one is behind it.
+  const step = row.y - high - BOARD_TOP;
+  if (step > 0.01) {
+    const foot = row.z < COUNTER_Z - 0.5 ? SHELF_TOP : BOARD_TOP;
+    const tall = row.y - high - foot;
+    part(new BoxGeometry(row.count === 2 && what === 'stands' ? 2.1 : row.count * row.apart, tall, what === 'step' ? 0.4 : 0.3), PALETTE.woodLight, row.x, foot + tall / 2);
+  }
+  if (what === 'step') return;
   for (let i = 0; i < row.count; i += 1) {
     const x = row.x + (i - (row.count - 1) / 2) * row.apart;
     // Up into the hat, which is hollow.
@@ -146,32 +169,36 @@ export class MallStall {
   readonly view: StallView<Good>;
   readonly unit: ShopUnitDefinition;
 
-  /** Real metres: the stage's squeeze undone. */
   private readonly root = new Group();
   private goods: Good[] = [];
   private composed = false;
   private player: Player | null = null;
   private readonly server: () => StallServer | null;
+  private readonly keeper: KeeperHandle;
+  /** What she is being given, or an egg that is about to be something. */
+  private giving: SheHas | 'egg' = 'inHand';
 
   private handing: HandOver | null = null;
   private hatching: { readonly good: Good; readonly then: () => void; time: number } | null = null;
   private shaking: { readonly good: Good; time: number } | null = null;
   private restocking: { readonly good: Good; time: number } | null = null;
+  /** How far round the goods have turned to the camera, radians. */
+  private turned = 0;
+  /** Where she stands, in the world. */
+  private readonly stand = new Vector3();
   private readonly scratch = new Vector3();
 
-  constructor(unit: ShopUnitDefinition, detail: Group, server: () => StallServer | null) {
+  constructor(unit: ShopUnitDefinition, detail: Group, { keeper, words, bubble }: Greeter, server: () => StallServer | null) {
     this.unit = unit;
     this.server = server;
+    this.keeper = keeper;
     this.root.name = `goods:${unit.id}`;
-    this.root.scale.set(1 / SHOP_SCALE_XZ, 1 / shopScaleY(unit), 1 / SHOP_SCALE_XZ);
     detail.add(this.root);
     this.stock();
 
-    const yawDegrees = unit.yaw / DEG;
     this.view = new StallView<Good>({
       group: this.root,
-      basis: screenBasis3D(unit.yaw, PITCH_DEGREES * DEG),
-      pose: { yawDegrees, pitchDegrees: PITCH_DEGREES, distance: DISTANCE },
+      basis: screenBasis3D(unit.yaw, 0),
       margin: 0.11,
       // Small: a good is picked by its own box, and this only fills in round it.
       pickRadius: 0.08,
@@ -180,7 +207,24 @@ export class MallStall {
       verb: 'Collect',
       // To the camera, with what she has been given in front of her.
       showFacing: unit.yaw,
-      closeUp: { leastAcross: 1.7, apart: 0.5 },
+      hello: {
+        words,
+        bubble,
+        over: () => {
+          const floor = detail.parent!.parent!.parent!;
+          // One bubble for all seven, on the floor they stand on.
+          if (bubble.sprite.parent !== floor) floor.add(bubble.sprite);
+          return floor.worldToLocal(keeper.root.localToWorld(this.scratch.set(0, KEEPER_SEEN.to, 0)));
+        },
+      },
+      looks: {
+        yawDegrees: unit.yaw / DEG,
+        key: (look) => (look === 'hello' ? '' : `${look === 'given' ? this.giving : ''} ${herSize(this.player)}`),
+        parts: (look) => this.parts(look),
+        // The whole floor: the stall's own roof and posts, and its neighbours'.
+        scenery: () => detail.parent!.parent!.parent!,
+        notScenery: [this.root, keeper.root],
+      },
       actions: (good) => this.server()?.actions(this, good.item) ?? [],
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
@@ -195,6 +239,12 @@ export class MallStall {
   /** Something is on its way to her, or hatching. */
   get busy(): boolean {
     return this.handing !== null || this.hatching !== null;
+  }
+
+  /** How far round from square on the camera is, radians. */
+  get towardsCamera(): number {
+    const shot = this.view.looks?.shot;
+    return shot ? turnBetween(this.unit.yaw, shot.yawDegrees * DEG) : 0;
   }
 
   /** Where a good stands, in the world. */
@@ -212,11 +262,14 @@ export class MallStall {
     this.fly(good.drawn, good.root.position, item, then);
     good.drawn.visible = false;
     this.restocking = { good, time: -HAND_OVER_SECONDS };
+    this.give(item);
   }
 
   /** It wobbles, cracks, and `prize` comes out, is held up to be seen, and goes to her. */
   hatch(item: ShopItem, prize: () => ShopItem, then: () => void, cracked: () => void): void {
     const good = this.good(item);
+    this.giving = 'egg';
+    this.view.give();
     this.hatching = {
       good,
       time: 0,
@@ -224,7 +277,7 @@ export class MallStall {
         const won = prize();
         const model = joinedGood(won.model().root);
         const box = boxOf(model);
-        const scale = 0.42 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x); // flat-ok: the model's own frame
+        const scale = 0.52 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x); // flat-ok: the model's own frame
         model.scale.setScalar(scale);
         // Its middle where the egg's was, whatever its own origin.
         model.position.y = -((box.max.y + box.min.y) / 2) * scale; // flat-ok: the model's own frame
@@ -236,6 +289,12 @@ export class MallStall {
         this.restocking = { good, time: -HAND_OVER_SECONDS - PRIZE_SECONDS };
       },
     };
+  }
+
+  /** She turns to show what she has: to be asked once it is hers. */
+  show(item: ShopItem): void {
+    this.give(item);
+    this.view.show(item.kind === 'jetpack');
   }
 
   /** "Not that one": it shakes where it stands. */
@@ -256,8 +315,10 @@ export class MallStall {
     this.view.update(context);
     if (!this.view.isOpen) return;
     const { dt, elapsed } = context;
+    // All of them look at whoever is choosing, from wherever that is.
+    this.turned += (this.towardsCamera * 0.85 - this.turned) * Math.min(1, dt * 5);
     this.goods.forEach((good, i) => {
-      good.drawn.rotation.set(0, Math.sin(elapsed * 0.9 + i * 1.3) * 0.22, 0);
+      good.drawn.rotation.set(0, this.turned + Math.sin(elapsed * 0.9 + i * 1.3) * 0.18, 0);
     });
     this.updateHatching(dt);
     this.updateHandOver(dt);
@@ -279,6 +340,37 @@ export class MallStall {
 
   // -------------------------------------------------------------- internals
 
+  /** The camera goes to where `item` will be. */
+  private give(item: ShopItem): void {
+    this.giving = HAS[item.kind] ?? 'inHand';
+    this.view.give();
+  }
+
+  /** What the camera has to show (`stallShot.ts`). */
+  private parts(look: StallLook): ShotPart[] {
+    if (look === 'hello') return [this.keeperPart()];
+    const player = this.player;
+    if (look === 'given' && this.giving !== 'egg') return player ? herParts(player, this.stand, this.giving) : [];
+    const goods = this.goods.filter((good) => good.root.visible).map((good) => {
+      // As deep as it is wide, since it turns to be looked at.
+      const { min, max } = good.ownBox;
+      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, look === 'choose');
+    });
+    // An egg, with room over it for what comes out.
+    if (look === 'given') return goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) }));
+    return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+  }
+
+  /** The shopkeeper's head and shoulders. */
+  private keeperPart(): ShotPart {
+    const { from, to, half } = KEEPER_SEEN;
+    const { matrixWorld } = this.keeper.root;
+    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
+    // The whole round of the face, so nothing on the counter so much as touches it.
+    const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.36, 1.06 + Math.sin((i * Math.PI) / 4) * 0.3, 0.1).applyMatrix4(matrixWorld));
+    return { ...part, sight: round };
+  }
+
   private good(item: ShopItem): Good {
     const good = this.goods.find((one) => one.item.id === item.id);
     if (!good) throw new Error(`MallStall: ${item.id} is not on ${this.unit.id}'s counter`);
@@ -291,10 +383,11 @@ export class MallStall {
     copy.position.add(at);
     this.root.add(copy);
     this.handing = {
+      item,
       copy,
       from: copy.position.clone(),
       fromScale: copy.scale.x,
-      toScale: item.heldScale,
+      toScale: item.heldScale / SHOP_SCALE,
       high: item.kind === 'jetpack',
       then,
       time: -wait,
@@ -326,7 +419,7 @@ export class MallStall {
       one.copy.rotation.y = Math.sin(one.time * 3) * 0.5;
       return;
     }
-    this.view.drawBack();
+    if (waiting) this.give(one.item);
     const t = Math.min(1, one.time / HAND_OVER_SECONDS);
     const eased = t * t * (3 - 2 * t);
     const to = this.herHand(one.high);
@@ -365,7 +458,7 @@ export class MallStall {
   /** Her hand, or her back, in the stall's frame. */
   private herHand(back: boolean): Vector3 {
     const player = this.player;
-    if (!player) return this.scratch.set(STAND_X, 1, COUNTER_FRONT);
+    if (!player) return this.scratch.set(STAND.x, 1, STAND.z);
     if (back) this.scratch.copy(player.position).setY(player.position.y + 1.1);
     else player.model.holdAnchor.getWorldPosition(this.scratch);
     return this.root.worldToLocal(this.scratch);
@@ -415,8 +508,6 @@ export class MallStall {
     ownBox.max.multiplyScalar(scale).sub(middle);
     // What hangs down behind the counter is not in the picture.
     ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y); // flat-ok: the stall's own frame
-    ownBox.min.x -= PAST_THE_ENDS;
-    ownBox.max.x += PAST_THE_ENDS;
     // The world parts are filled in by `compose`: the castle's floors are not
     // where they will be until it is built.
     return { item, drawn, tick, root, ownBox, zoneId: `shop-${this.unit.id}:${item.id}`, what: item.displayName, x: 0, y: 0, z: 0, standX: 0, standZ: 0 };
@@ -430,15 +521,12 @@ export class MallStall {
       const front = new Vector3();
       this.goods = this.goods.map((good) => {
         const { x, y, z } = good.root.getWorldPosition(new Vector3());
-        this.root.localToWorld(front.set(good.root.position.x, 0, COUNTER_FRONT + 1));
+        this.root.localToWorld(front.set(good.root.position.x, 0, COUNTER_Z + 1));
         return { ...good, x, y, z, standX: front.x, standZ: front.z };
       });
-      const stand = this.root.localToWorld(new Vector3(STAND_X, 0, COUNTER_FRONT + 0.1));
-      const towards = this.root.localToWorld(new Vector3(0, 1, COUNTER_FRONT + 1.1));
-      const keeper = [-1, 1].map((side) =>
-        this.root.localToWorld(new Vector3(KEEPER_AT.x * SHOP_SCALE_XZ + side * KEEPER_HEAD.half, KEEPER_AT.y + KEEPER_HEAD.high, KEEPER_AT.z * SHOP_SCALE_XZ)),
-      );
-      this.view.compose(this.goods, stand, TALLEST_CHILD_HEIGHT, towards, keeper);
+      this.root.localToWorld(this.stand.set(STAND.x, 0, STAND.z));
+      const towards = this.root.localToWorld(new Vector3(0, 1, COUNTER_Z + 1.1));
+      this.view.compose(this.goods, this.stand, TALLEST_CHILD_HEIGHT, towards);
     }
     this.refresh();
   }

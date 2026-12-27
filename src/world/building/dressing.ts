@@ -23,7 +23,7 @@ import {
   ROOF_PAVILION_X,
   ROOF_PAVILION_Z,
   roofTurretSpots,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_UNITS,
   HALL_DECK,
   MALL_DECK,
@@ -628,7 +628,7 @@ export function keepOutsFor(deck: number): KeepOut[] {
 /**
  * The counter, the serving spot, and enough room to queue.
  *
- * Scaled by `SHOP_SCALE_XZ` to match the now-bigger shop, with extra radius on
+ * Scaled by `SHOP_SCALE` to match the now-bigger shop, with extra radius on
  * top for shops with a sunken forecourt: a bench cannot be placed a step away
  * from a 30 cm drop it cannot see coming.
  */
@@ -636,7 +636,7 @@ function shopKeepOut(unit: ShopUnitDefinition): KeepOut[] {
   const spots: KeepOut[] = [];
   const radius = KEEP_OUT + 1.4 + (shopHasForecourt(unit) ? 2 : 0);
   for (const along of [-1.8, 0, 1.8]) {
-    const [x, z] = shopLocalToBuilding(unit, along * SHOP_SCALE_XZ, 2 * SHOP_SCALE_XZ);
+    const [x, z] = shopLocalToBuilding(unit, along * SHOP_SCALE, 2 * SHOP_SCALE);
     spots.push({ x, z, radius });
   }
   return spots;

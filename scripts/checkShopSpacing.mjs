@@ -53,29 +53,29 @@ const INTERIOR_HALF_Z = 22 * PLATE_SHRINK; // 15.556
 const PLAYER_RADIUS = 0.62;
 /** `TAP_FINGER_METRES` — two UI units through the QA phone's camera. */
 const TAP_FINGER = 1.13;
-/** A shop tap target's pick radius (`interactZones.ts`). */
-const SHOP_PICK = 2.3;
+/** `SHOP_SCALE`. */
+const SCALE = 1.25;
+const STALL = 3.5 * SCALE;
+/** `SHOP_PICK_RADIUS`. */
+const SHOP_PICK = STALL * 0.75;
 
-const STALL = 2.8;
 const WALK_AISLE = 2 * PLAYER_RADIUS + 1.2;
 const BEAM = 0.8;
 
 /**
  * The **serving spot** is where the child actually stands: `SHOP_STAND_Z`,
- * which is `2.4 * SHOP_SCALE_XZ` = 1.92 m, so it is 0.52 m clear of the stall
- * and in the aisle. That distinction is the one this check exists to hold: a
+ * 0.52 m clear of the stall and in the aisle. That distinction is the one this check exists to hold: a
  * stall whose stand spot fell inside its own body would ask a child to walk
  * into the counter to be served.
  */
-const SHOP_STAND_Z = 2.4 * 0.8;
+const SHOP_STAND_Z = STALL / 2 + 0.52;
 /** `MARKET_QUEUE_DEPTH` — how far a served child sticks out into the lane. */
 const QUEUE_DEPTH = SHOP_STAND_Z - STALL / 2 + PLAYER_RADIUS;
-/** `MARKET_SIDE_LANE` — stalls down one side: one served, two walking past. */
-const SIDE_LANE = QUEUE_DEPTH + WALK_AISLE;
 /** `MARKET_AISLE_WIDTH` — two served facing each other, two walking between. */
 const AISLE = Math.max(2 * QUEUE_DEPTH + WALK_AISLE, SHOP_PICK + SHOP_PICK + TAP_FINGER - STALL);
-const ROW_SEP = STALL + AISLE;
-/** `MARKET_PITCH_X` — the same, so the grid is square. */
+/** `MARKET_ROW_SEPARATION`. */
+const ROW_SEP = STALL + 1.5 * AISLE;
+/** `MARKET_PITCH_X`. */
 const PITCH_X = STALL + AISLE;
 
 /** `MALL_DECK` — every stall is on it. */
@@ -84,19 +84,16 @@ const MALL_DECK = 0;
 /** `MARKET_WALL_STANDOFF`, and the back wall it puts a rank against. */
 const WALL_STANDOFF = BEAM + STALL / 2 + 0.3;
 const BACK_Z = -(INTERIOR_HALF_Z - WALL_STANDOFF);
-const NORTH_Z = BACK_Z + STALL + SIDE_LANE;
-const SOUTH_Z = NORTH_Z + ROW_SEP;
-const AISLE_Z = NORTH_Z + ROW_SEP / 2;
+const FRONT_Z = BACK_Z + ROW_SEP;
 
 /**
- * `MARKET_ROWS` — three ranks, each with its own z, facing and columns
+ * `MARKET_ROWS` — two ranks, each with its own z, facing and columns
  * (in pitches either side of the market's mid-line). `face` is +1 for a rank
  * that looks along +Z.
  */
 const rows = [
-  { z: BACK_Z, face: 1, cols: [-1.5, 1.5] },
-  { z: NORTH_Z, face: 1, cols: [-1, 0, 1] },
-  { z: SOUTH_Z, face: -1, cols: [-0.5, 0.5] },
+  { z: BACK_Z, face: 1, cols: [-1.5, -0.5, 0.5, 1.5] },
+  { z: FRONT_Z, face: -1, cols: [-1, 0, 1] },
 ];
 
 /** Mirroring `marketCell`. */
@@ -104,13 +101,13 @@ const cell = (row, col) => [rows[row].cols[col] * PITCH_X, rows[row].z];
 
 /** The seating plan, mirroring `MARKET_PLAN`. */
 const plan = [
-  { id: 'toy', deck: MALL_DECK, seat: [1, 0] },
-  { id: 'balloon', deck: MALL_DECK, seat: [2, 0] },
-  { id: 'candyFloss', deck: MALL_DECK, seat: [2, 1] },
+  { id: 'toy', deck: MALL_DECK, seat: [0, 1] },
+  { id: 'balloon', deck: MALL_DECK, seat: [1, 0] },
+  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2] },
   { id: 'iceCream', deck: MALL_DECK, seat: [1, 1] },
-  { id: 'hat', deck: MALL_DECK, seat: [1, 2] },
+  { id: 'hat', deck: MALL_DECK, seat: [0, 2] },
   { id: 'stickerPet', deck: MALL_DECK, seat: [0, 0] },
-  { id: 'surpriseEgg', deck: MALL_DECK, seat: [0, 1] },
+  { id: 'surpriseEgg', deck: MALL_DECK, seat: [0, 3] },
 ];
 
 const units = plan.map((u) => {
@@ -126,11 +123,11 @@ const stallRect = (u) => ({
   maxZ: u.z + STALL / 2,
 });
 /**
- * The **tap target** sits on the counter itself, 1.15 m in front of the
- * stall's centre (`interactZones.ts`) — inside the stall's own 1.4 m half, and
+ * The **tap target** sits on the counter itself (`interactZones.ts`) — inside
+ * the stall's own half, and
  * rightly so: you tap the counter.
  */
-const tapPoint = (u) => ({ x: u.x, z: u.z + u.face * 1.15 });
+const tapPoint = (u) => ({ x: u.x, z: u.z + u.face * 1.15 * SCALE });
 const standPoint = (u) => ({ x: u.x, z: u.z + u.face * SHOP_STAND_Z });
 
 const overlaps = (a, b) => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
@@ -168,16 +165,14 @@ for (let i = 0; i < units.length; i += 1) {
 // 2. **Every rank has a lane in front of it, and at least one pair of ranks
 //    faces across a shared one.**
 //
-//    The market is three ranks now, not two (#446), so "the gap between row 0
+//    The market has had three ranks (#446) and two, so "the gap between row 0
 //    and row 1" stopped being the question. Two things are asked instead, and
 //    both are the arrangement rather than the arithmetic:
 //
 //    - Each rank's lane is measured to whatever is actually in front of it —
 //      the next rank's near face, or the plate wall if there is none — and has
 //      to hold everyone who has to be in it: this rank's served child, two more
-//      walking past, and the facing rank's served child if there is one. That
-//      is `MARKET_SIDE_LANE` for a one-sided lane and `MARKET_AISLE_WIDTH` for
-//      a shared one, both from `PLAYER_RADIUS` and `SHOP_STAND_Z`.
+//      walking past, and the facing rank's served child if there is one, from `PLAYER_RADIUS` and `SHOP_STAND_Z`.
 //    - At least one pair of ranks must face each other. #403 is Jim's own
 //      ruling and "spread them out" is exactly the change that could delete it
 //      by accident, leaving seven stalls scattered round a room.

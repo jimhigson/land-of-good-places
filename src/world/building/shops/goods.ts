@@ -122,12 +122,12 @@ function partsOf(root: Object3D): { readonly geometry: BufferGeometry; readonly 
  */
 const THINNED = 0.015;
 
-/**
- * No finer than it is looked at, and cheaper again from across the mall. Not a
- * hood close to: it is two skins, and thinned they meet in one plane.
- */
+/** The same for a hood, metres, and less: it is two skins, and thinned further they meet in one plane. */
+const HOOD_THINNED = 0.01;
+
+/** No finer than it is looked at, and cheaper again from across the mall. */
 function thinned(geometry: BufferGeometry, hood: boolean): BufferGeometry {
-  if (hood) return farLevels(geometry);
+  if (hood) return farLevels(simplifyWithin(geometry, HOOD_THINNED) ?? geometry);
   geometry.computeBoundingSphere();
   return farLevels(simplifyWithin(geometry, geometry.boundingSphere!.radius * THINNED) ?? geometry);
 }

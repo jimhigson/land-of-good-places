@@ -1,6 +1,5 @@
 import {
   BoxGeometry,
-  Box3,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -16,25 +15,11 @@ import {
 } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { toonMaterial } from '../../../art/style/materials';
+import { createNameBoard } from '../../../art/models/nameBoard';
 import { interiorMaterial } from '../parts';
-import { CASTLE_CEILING_CLEAR } from '../castleFabric';
-import {
-  MARKET_STALL,
-  SHOP_RECESS_DEPTH,
-  SHOP_SCALE_XZ,
-  shopHasForecourt,
-  shopScaleY,
-  type ShopUnitDefinition,
-} from '../layout';
-import type { AssetHandle } from '../../../art/style/asset';
-import { createBiscuit } from '../../../art/models/biscuit';
-import { createHat } from '../../../art/models/hats';
-import {
-  createCandyFloss,
-  createIceCream,
-  createStarToy,
-  createSurpriseEgg,
-} from '../../../art/models/shopItems';
+import { markSolid } from '../solidMarks';
+import { MARKET_STALL, SHOP_SCALE, type ShopUnitDefinition } from '../layout';
+import { boardPicture, warmBoardPictures } from './boardPictures';
 import type { ShopId } from './catalogue';
 
 /**
@@ -43,110 +28,44 @@ import type { ShopId } from './catalogue';
  * Jim, looking at the market: *"the shopping hall now has stalls that are all
  * identical, whereas before they were different — they were better before."*
  *
- * He was right, and the cause is worth writing down because it was a side
- * effect rather than a decision. When the shops stood along walls each one was
- * placed by hand — its own position, its own wall, its own facing, some with a
- * sunken forecourt — and that hand-placement was doing all the work of telling
- * them apart. The market re-lay (#403/#380) replaced seven hand-placed shops
- * with seven cells of one grid, which is a better *layout* and it silently
- * deleted the only thing that made them look unlike each other. What was left
- * was one shell, seven times, differing by an accent colour.
+ * So each trade has a roof of its own shape, colours of its own, and a board
+ * over it with its name in words and two of its things painted beside it.
+ * Which is which is a table by `ShopId` ({@link STALL_STYLES}), never a seed:
+ * "the stripy one is ice cream" is still true tomorrow.
  *
- * This module is the replacement, and it is deliberately **not** a re-run of
- * the old accident. Three rules govern it:
+ * **There was a giant piece of its stock on each roof instead of the board**: a
+ * bear, a cone, a bobble hat. Jim, 27 December 2026: *"having one of the
+ * produce as a sign doesn't really work because it is too easily mistaken for
+ * just a fake product for sale. Let's change them to have actual signs with
+ * words on them instead"*, and *"the signs can have large pictures of the
+ * products, for example, a flat 2-D representation of two or three of the
+ * products, maybe either side of the writing."* Do not put a model of anything
+ * up there again.
  *
- * 1. **The difference says what the shop sells.** The balloon stall has no
- *    canopy at all — it has a bouquet of giant balloons on a post, so it reads
- *    as balloons from the far end of the aisle. The ice cream stall wears a
- *    striped barrel vault like the roof of a van, the candy floss stall a
- *    fairground parasol, the pet stall a picket rail and bunting. That matters
- *    more than variety for its own sake: a child is not looking for "the
- *    different one", she is looking for ice cream.
- * 2. **It is derived from the shop's identity, never from a seed.** {@link
- *    STALL_STYLES} is a table keyed by `ShopId`, the exact sibling of
- *    `fitouts.ts`'s `BUILDERS`. So "the stripy one is ice cream" is still true
- *    tomorrow, on every machine, forever — which a seeded pick could not
- *    promise.
- * 3. **Silhouette, not detail** (ART_DIRECTION.md §1). Every difference here is
- *    a change to the outline: the shape of the roof, whether there are posts,
- *    what stands on top. None of it is surface decoration, because surface
- *    decoration is invisible at the distance this has to work at.
- *
- * ## The two constraints that shape every number below
- *
- * **Sideways: the aisle.** A stall's floor footprint is `MARKET_STALL` square
- * and `check:shop-spacing` proves the aisle and the queue room against it, so
- * nothing here that a child could walk into may leave {@link FOOTPRINT_HALF}.
- * Canopies may overhang it — she walks *under* an awning, not into it — but
- * only out to {@link CANOPY_HALF}, which is set by the neighbouring stall's
- * canopy rather than by taste.
- *
- * **Upwards: the ceiling.** The mall's clear height is
- * {@link CASTLE_CEILING_CLEAR}, and the old shared awning already reached to
- * within 30 cm of it — which is why the topper hook `ShopUnits` reserved for
- * "a giant themed topper per shop" was never usable. So every canopy here tops
- * out at {@link CANOPY_TOP}, well under the old one, and the headroom that buys
- * is spent on the emblem. **The emblem is then scaled to fill exactly the gap
- * between the canopy it stands on and the ceiling** — see {@link addEmblem} —
- * rather than being given a size that would have to be re-tuned by hand every
- * time a roof moved. One owner: the roof says where its own top is, the ceiling
- * says where the limit is, and the emblem is what fits between them.
- *
- * That last point is CLAUDE.md's "no second mesh positioned by a formula that
- * has to track another surface's shape", applied here: a canopy builder returns
- * its own {@link Canopy.perch} and the posts and the emblem read it. Change a
- * roof's pitch and its finial and its legs follow, because none of them carries
- * a copy of where the roof is.
+ * All of it is in the stall's own metres, `SHOP_SCALE` of the world's. Nothing
+ * may leave {@link FOOTPRINT_HALF}: past it is the aisle.
  */
 
 // --------------------------------------------------------------- the envelope
 
-/**
- * Half a stall's floor footprint, in **unit-local** metres.
- *
- * `MARKET_STALL` is world metres and the stall's group is scaled by
- * `SHOP_SCALE_XZ`, so this divides one by the other rather than writing 1.75
- * down. Nothing standing on the floor may reach past it, because past it is
- * the aisle `check:shop-spacing` measures.
- */
-const FOOTPRINT_HALF = MARKET_STALL / 2 / SHOP_SCALE_XZ;
+/** Half a stall's floor footprint. Past it is the aisle `check:shop-spacing` measures. */
+const FOOTPRINT_HALF = MARKET_STALL / 2 / SHOP_SCALE;
 
 /**
- * How wide a canopy may be: **exactly the footprint, and not a centimetre
- * more.**
- *
- * The shared awning it replaces was 3.84 m across on a 2.8 m stall, overhanging
- * half a metre each side. That was fine at the height it sat — 2.86 m, well over
- * everybody's head. It stops being fine here, because the whole point of this
- * module is that the canopies came *down* to make room for what stands on them,
- * and the gap between two stalls along a row is 2.44 m of floor a child walks
- * through. An eave at 2.0 m overhanging into that gap is a roof she hits with
- * her head; she is 2.12 m tall (`KID_HEIGHT`), which is a lot.
- *
- * There were three ways out — raise the eaves back over her head and give the
- * emblem what was left, keep the overhang and forbid walking between stalls, or
- * stop overhanging. This is the third, and it is the only one that costs
- * nothing: the counter is 2.64 m wide, so a 2.8 m canopy still covers it with a
- * lip either side and looks like a market stall rather than a table with a lid.
- *
- * `check:stall-shape` proves it on the built geometry, which is how the problem
- * was found in the first place.
+ * How wide a canopy may be: exactly the footprint. Its eave is not far over the
+ * tallest child's hat, and the slot between two stalls is floor she walks
+ * through (`check:stall-shape`).
  */
 const CANOPY_HALF = FOOTPRINT_HALF;
 
-/**
- * The top of every canopy, unit-local.
- *
- * Deliberately **lower** than the 2.99 m the shared awning used to reach. The
- * old height was chosen when a stall's tallest part was its own roof; now the
- * roof carries something, and the something is the part a child reads from
- * across the hall. Handing the last 60 cm of headroom to the emblem instead of
- * to the roof is the single change that makes these seven tell apart.
- */
-const CANOPY_TOP = 2.2;
+/** The top of every canopy, and the foot of the board over it. */
+const CANOPY_TOP = 2.3;
 
-/** How much air is left between the tallest emblem and the slab above. */
-const CEILING_MARGIN = 0.16;
+/** The board: its size, how thick it is, and how far its foot is over the roof on its two short posts. */
+export const BOARD_WIDTH = 3.34;
+export const BOARD_HEIGHT = 1.02;
+const BOARD_THICK = 0.11;
+const BOARD_LIFT = 0.08;
 
 /**
  * # The stall envelope — the numbers `kiosk.ts` and this file both build to
@@ -163,14 +82,13 @@ const CEILING_MARGIN = 0.16;
 /** Middle of the counter box, and where a child stands to be served. */
 export const COUNTER_Z = 1.15;
 export const COUNTER_DEPTH = 0.7;
-/** Top of the counter: the good place to stand stock, in front of everything. */
-export const COUNTER_TOP_Y = 1.02;
+/** Top of the counter: the good place to stand stock, in front of everything. Low, so she is seen over it. */
+export const COUNTER_TOP_Y = 0.86;
 /**
  * The pale plank across the counter: its middle's height and its thickness.
- * Its top is the counter's real top (1.04 m, stall-local) — what the counter's
- * solid stands to (`ShopUnits.registerCounter`).
+ * Its top is the counter's real top.
  */
-export const COUNTER_BOARD_Y = 0.98;
+export const COUNTER_BOARD_Y = 0.82;
 export const COUNTER_BOARD_THICKNESS = 0.12;
 const COUNTER_FRONT_Z = COUNTER_Z + COUNTER_DEPTH / 2;
 
@@ -181,7 +99,7 @@ export const SHELF_HALF_WIDTH = 1.55;
 /** The shelving's back panel: its middle, its thickness, and how tall it is. */
 export const BACK_PANEL_Z = SHELF_Z - 0.25;
 export const BACK_PANEL_THICKNESS = 0.1;
-export const BACK_PANEL_HEIGHT = 1.5;
+export const BACK_PANEL_HEIGHT = 1.34;
 
 /**
  * Half the counter's width, unit-local — and the **one owner** of that number.
@@ -195,6 +113,13 @@ export const COUNTER_HALF_WIDTH = 1.65;
 
 /** Where a skirt's outermost surface sits: flush on the counter's front face. */
 const SKIRT_FACE_Z = COUNTER_FRONT_Z + 0.04;
+
+/**
+ * Where a roof's two posts stand: at its back, the roof reaching out over the
+ * counter from them. An upright phone looks along the counter from one end
+ * (`stallShot.ts`), and a post any further forward is in front of the goods.
+ */
+const POST_Z = -0.2;
 
 /** How deep a `'picket'` skirt's rail is, front to back — its deepest part. */
 const PICKET_RAIL_DEPTH = 0.1;
@@ -214,28 +139,14 @@ export const PICKET_INSIDE_Z = PICKET_Z - PICKET_RAIL_DEPTH / 2;
 /** The outward face of that panel — where the back dressing lies flush. */
 const BACK_PANEL_FACE_Z = BACK_PANEL_Z - BACK_PANEL_THICKNESS / 2;
 
-/**
- * The ceiling, in this stall's own local metres.
- *
- * Not simply `CASTLE_CEILING_CLEAR`: a stall's stage group is scaled on Y by
- * `shopScaleY`, and sunk by `SHOP_RECESS_DEPTH` where it has a forecourt. No
- * stall on the mall has one today (the ground deck can never carry a hole), so
- * this returns 3.3 for all seven — but it returns it by asking, so a stall that
- * ever gains a forecourt does not quietly grow through the slab.
- */
-function ceilingLocalY(unit: ShopUnitDefinition): number {
-  const recess = shopHasForecourt(unit) ? SHOP_RECESS_DEPTH : 0;
-  return (CASTLE_CEILING_CLEAR + recess) / shopScaleY(unit);
-}
-
 // ------------------------------------------------------------------ the table
 
 /** The shape of the thing over the counter. One per trade. */
 export type CanopyKind =
   /** A pitched cottage roof — the toy shop's little wooden house. */
   | 'gable'
-  /** No roof at all: a post and a bouquet of giant balloons. */
-  | 'bouquet'
+  /** No roof at all: two poles and the board, so the balloons float free. */
+  | 'open'
   /** A round fairground parasol on a centre pole. */
   | 'parasol'
   /** A striped barrel vault, like the roof of an ice cream van. */
@@ -253,14 +164,10 @@ export type SkirtKind = 'planks' | 'scallops' | 'picket' | 'plain';
 /** The legs, if any. Derived from the canopy: it says how tall they must be. */
 export type PostKind = 'square' | 'round' | 'none';
 
-/** The giant thing on top, and the whole reason the canopies came down. */
-export type EmblemKind = 'teddy' | 'floss' | 'cone' | 'bobbleHat' | 'star' | 'egg' | 'none';
-
 export interface StallStyle {
   readonly canopy: CanopyKind;
   readonly skirt: SkirtKind;
   readonly post: PostKind;
-  readonly emblem: EmblemKind;
   /**
    * The stall's second colour — the stripe, the scallops, the ridge cap.
    *
@@ -279,28 +186,21 @@ export interface StallStyle {
  * canopy kind would have been fine if the trades wanted it; none of them did.
  */
 export const STALL_STYLES: Readonly<Record<ShopId, StallStyle>> = {
-  // A toy shop is a toy shop: a little house with a bear on the roof. The one
-  // stall whose emblem is a character rather than a piece of stock, because
-  // "the one with the teddy on top" is how a six-year-old will name it.
-  toy: { canopy: 'gable', skirt: 'planks', post: 'square', emblem: 'teddy', trim: PALETTE.blossomWhite },
-  // No canopy. The balloons *are* the roof, and they are the only thing in the
-  // market visible over the top of every other stall.
-  balloon: { canopy: 'bouquet', skirt: 'scallops', post: 'none', emblem: 'none', trim: PALETTE.markerLemon },
-  // A parasol, because a floss cart at a fair has one, with its own floss for a
-  // finial on the pole that holds it up.
-  candyFloss: { canopy: 'parasol', skirt: 'scallops', post: 'none', emblem: 'floss', trim: PALETTE.buildingWall },
-  // Mint-and-cream barrel stripes and a cone on the ridge: an ice cream van's
-  // roof, which is a shape children already know.
-  iceCream: { canopy: 'barrel', skirt: 'planks', post: 'round', emblem: 'cone', trim: PALETTE.blossomWhite },
-  // Tall legs and a flat plank, so the hats hang in shade under an open frame —
-  // the airiest of the seven, and a giant woolly hat on the corner.
-  hat: { canopy: 'plank', skirt: 'plain', post: 'round', emblem: 'bobbleHat', trim: PALETTE.woodDark },
+  // A toy shop is a little wooden house.
+  toy: { canopy: 'gable', skirt: 'planks', post: 'square', trim: PALETTE.blossomWhite },
+  // No canopy: a balloon wants the air over it.
+  balloon: { canopy: 'open', skirt: 'scallops', post: 'none', trim: PALETTE.markerLemon },
+  // A parasol, because a floss cart at a fair has one.
+  candyFloss: { canopy: 'parasol', skirt: 'scallops', post: 'none', trim: PALETTE.buildingWall },
+  // Mint-and-cream barrel stripes: an ice cream van's roof.
+  iceCream: { canopy: 'barrel', skirt: 'planks', post: 'round', trim: PALETTE.blossomWhite },
+  // Tall legs and a flat plank, so the hats stand in shade under an open frame.
+  hat: { canopy: 'plank', skirt: 'plain', post: 'round', trim: PALETTE.woodDark },
   // A picket rail for the pen and party bunting overhead: the stall that reads
   // as animals rather than as a shop.
-  stickerPet: { canopy: 'bunting', skirt: 'picket', post: 'square', emblem: 'star', trim: PALETTE.markerSky },
-  // A spiky sawtooth valance — the one jagged outline in the market — under a
-  // giant spotted egg.
-  surpriseEgg: { canopy: 'sawtooth', skirt: 'planks', post: 'square', emblem: 'egg', trim: PALETTE.markerLemon },
+  stickerPet: { canopy: 'bunting', skirt: 'picket', post: 'square', trim: PALETTE.markerSky },
+  // A spiky sawtooth valance: the one jagged outline in the market.
+  surpriseEgg: { canopy: 'sawtooth', skirt: 'planks', post: 'square', trim: PALETTE.markerLemon },
 };
 
 // -------------------------------------------------------------------- helpers
@@ -360,15 +260,12 @@ function colouredInstances(
 
 interface Canopy {
   readonly group: Group;
-  /**
-   * The canopy's own highest surface: where the emblem stands, and nothing
-   * else's business to work out. A finial positioned by a constant is a second
-   * definition of the roofline, and it goes stale the first time the roof does.
-   */
-  readonly perch: Vector3;
+  /** What the board stands on: how high, and how far forward. */
+  readonly top: number;
+  readonly z: number;
   /**
    * How high the legs have to reach to meet this canopy — `null` where the
-   * canopy carries its own support (a parasol's pole, a bouquet's post) and
+   * canopy carries its own support (a parasol's pole) and
    * corner posts would only clutter the outline.
    */
   readonly eaveY: number | null;
@@ -378,9 +275,10 @@ interface Canopy {
 function gableCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const ridgeY = CANOPY_TOP - 0.14;
-  const ridgeZ = 0.5;
-  const eaveY = 1.62;
-  const overhang = 1.05;
+  // Behind the toys, whose back pair stands as high as its eave.
+  const ridgeZ = -0.2;
+  const eaveY = 1.86;
+  const overhang = 0.55;
 
   const slabRun = Math.hypot(overhang, ridgeY - eaveY);
   const pitch = Math.atan2(ridgeY - eaveY, overhang);
@@ -395,86 +293,26 @@ function gableCanopy(accent: Material, trim: Material): Canopy {
   cap.position.set(0, ridgeY + 0.06, ridgeZ);
   group.add(cap);
 
-  return { group, perch: new Vector3(0.62, ridgeY + 0.14, ridgeZ), eaveY };
+  return { group, top: ridgeY + 0.14, z: ridgeZ, eaveY };
 }
 
-/**
- * No canopy: a slim post off to one side, and seven big balloons tied to it.
- *
- * The one stall you can see over the top of every other one, which is exactly
- * what a balloon seller wants and what "the difference should say what the shop
- * sells" means in practice.
- */
-function bouquetCanopy(accent: Material, ceiling: number): Canopy {
+/** No canopy: a pole at either end, and the board across them. */
+function openCanopy(accent: Material): Canopy {
   const group = new Group();
-  const postX = 1.25;
-  const postZ = 0.3;
-  const postTop = CANOPY_TOP;
-
-  const post = fitting(new CylinderGeometry(0.07, 0.08, postTop, 10), accent);
-  post.position.set(postX, postTop / 2, postZ);
-  group.add(post);
-
-  // Seven balloons on a rough dome above the post, filling the headroom the
-  // missing roof frees up. The top of the tallest is the ceiling margin, so the
-  // bouquet grows and shrinks with the storey rather than with a typed number.
-  const colours = [
-    PALETTE.markerPink,
-    PALETTE.markerLemon,
-    PALETTE.markerMint,
-    PALETTE.markerSky,
-    PALETTE.markerLilac,
-    PALETTE.blossomPink,
-    PALETTE.flowerViolet,
-  ];
-  const radius = 0.32;
-  const crown = ceiling - CEILING_MARGIN - radius * 1.15;
-  const spot = (index: number): Vector3 => {
-    // A fan rather than a ring: from the front of the stall the near balloons
-    // must not hide the far ones, so they climb as they go back.
-    const angle = (index / colours.length) * Math.PI * 2 + 0.4;
-    const spread = index === 0 ? 0 : 0.45;
-    return new Vector3(
-      postX + Math.cos(angle) * spread,
-      crown - (index === 0 ? 0 : 0.34 + Math.sin(angle * 1.7) * 0.16),
-      postZ + Math.sin(angle) * spread * 0.55,
-    );
-  };
-
+  const z = POST_Z;
   group.add(
-    colouredInstances(new SphereGeometry(radius, 14, 8), colours, (index, position, scale) => {
-      position.copy(spot(index));
-      scale.set(1, 1.15, 1);
+    instanced(new CylinderGeometry(0.075, 0.09, CANOPY_TOP, 10), accent, 2, (index, position) => {
+      position.set((index * 2 - 1) * (FOOTPRINT_HALF - 0.16), CANOPY_TOP / 2, z);
     }),
   );
-
-  // A string each, from the post's top to the balloon's own knot: length and
-  // lean both come out of the two endpoints, so nothing here is hand-aimed.
-  const anchor = new Vector3(postX, postTop, postZ);
-  group.add(
-    instanced(
-      new CylinderGeometry(0.012, 0.012, 1, 5),
-      interiorMaterial(PALETTE.blossomWhite, 0.8),
-      colours.length,
-      (index, position, scale, rotation) => {
-        const centre = spot(index);
-        const knot = centre.setY(centre.y - radius * 1.15);
-        const span = knot.clone().sub(anchor);
-        position.copy(anchor).addScaledVector(span, 0.5);
-        scale.set(1, span.length(), 1);
-        rotation.setFromUnitVectors(new Vector3(0, 1, 0), span.clone().normalize());
-      },
-    ),
-  );
-
-  return { group, perch: new Vector3(postX, postTop, postZ), eaveY: null };
+  return { group, top: CANOPY_TOP, z, eaveY: null };
 }
 
 /** A round fairground parasol on a centre pole, scalloped round its rim. */
 function parasolCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const poleZ = 0.2;
-  const rimY = 1.78;
+  const rimY = 1.96;
   const apexY = CANOPY_TOP;
   const radius = 1.18;
   /**
@@ -482,8 +320,7 @@ function parasolCanopy(accent: Material, trim: Material): Canopy {
    *
    * A parasol is round, so it reaches as far forward as it does sideways — and
    * a round one wide enough to shelter the counter would hang over the very
-   * spot the game walks a child to in order to be served (`SHOP_STAND_Z`, 1.92
-   * m out). She is 2.12 m tall; she would meet the rim with her head. So it is
+   * spot the game walks a child to in order to be served (`SHOP_STAND_Z`). She is 2.12 m tall; she would meet the rim with her head. So it is
    * an oval: wide across the stall, cropped where she stands. From the 38°
    * camera it still reads as round, and the crop is the difference between a
    * canopy and a thing that clips through the customer.
@@ -519,7 +356,7 @@ function parasolCanopy(accent: Material, trim: Material): Canopy {
     ),
   );
 
-  return { group, perch: new Vector3(0, apexY, poleZ), eaveY: null };
+  return { group, top: apexY, z: poleZ, eaveY: null };
 }
 
 /**
@@ -559,7 +396,7 @@ function barrelCanopy(accent: Material, trim: Material): Canopy {
   group.add(stripe(0, accent));
   group.add(stripe(1, trim));
 
-  return { group, perch: new Vector3(-0.78, axisY + radius + 0.065, axisZ), eaveY: axisY - radius * 0.4 };
+  return { group, top: axisY + radius + 0.065, z: axisZ, eaveY: axisY - radius * 0.4 };
 }
 
 /** A flat plank on tall legs: the open, airy one. */
@@ -567,39 +404,26 @@ function plankCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const eaveY = CANOPY_TOP - 0.16;
 
-  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 2.36), accent);
-  board.position.set(0, eaveY + 0.08, 0.5);
+  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 0.7), accent);
+  // Behind the hats, whose stand is as high as it is (`MallStall.ts`).
+  board.position.set(0, eaveY + 0.08, -0.35);
   group.add(board);
 
   // A lip along the front edge only, so the flat roof has an edge to catch the
   // light instead of reading as a floating slab.
   const lip = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.2, 0.14), trim);
-  lip.position.set(0, eaveY + 0.02, 1.6);
+  lip.position.set(0, eaveY + 0.02, -0.02);
   group.add(lip);
 
-  // Near enough the middle: {@link addEmblem} may only grow an emblem until it
-  // reaches the footprint, so a perch out at the corner caps the thing standing
-  // on it long before the ceiling does — and hats are the widest models in the
-  // game. Off-centre by a quarter of a metre for the sake of §4's "nothing is
-  // plumb", and no further.
-  return { group, perch: new Vector3(0.25, eaveY + 0.16, 0.5), eaveY };
+  return { group, top: eaveY + 0.16, z: -0.3, eaveY };
 }
 
 /** Two poles and a swag of triangular flags. */
 function buntingCanopy(accent: Material, trimColour: number): Canopy {
   const group = new Group();
-  /**
-   * **Two poles, and deliberately not a matching pair.**
-   *
-   * The right-hand one stands at the edge of the stall, where a bunting pole
-   * belongs. The left-hand one comes inboard, because the star sits on top of
-   * it and an emblem perched at the very edge of the footprint has nowhere to
-   * grow: {@link addEmblem} would shrink it to a bead. Asymmetric is also
-   * simply better here — ART_DIRECTION.md §4, "nothing is plumb".
-   */
-  const leftX = -0.86;
+  const leftX = 0.2 - FOOTPRINT_HALF;
   const rightX = FOOTPRINT_HALF - 0.2;
-  const poleZ = 0.55;
+  const poleZ = POST_Z;
   const poleTop = CANOPY_TOP;
 
   const poleAt = [leftX, rightX];
@@ -650,7 +474,7 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
     ),
   );
 
-  return { group, perch: new Vector3(leftX, poleTop, poleZ), eaveY: null };
+  return { group, top: poleTop, z: poleZ, eaveY: null };
 }
 
 /** A deep header with a spiky sawtooth valance: the one jagged outline. */
@@ -697,15 +521,15 @@ function sawtoothCanopy(accent: Material, trim: Material): Canopy {
     ),
   );
 
-  return { group, perch: new Vector3(0, headerY + 0.13, headerZ), eaveY: headerY - 0.13 };
+  return { group, top: headerY + 0.13, z: headerZ, eaveY: headerY - 0.13 };
 }
 
-function buildCanopy(style: StallStyle, accent: Material, trim: Material, ceiling: number): Canopy {
+function buildCanopy(style: StallStyle, accent: Material, trim: Material): Canopy {
   switch (style.canopy) {
     case 'gable':
       return gableCanopy(accent, trim);
-    case 'bouquet':
-      return bouquetCanopy(accent, ceiling);
+    case 'open':
+      return openCanopy(accent);
     case 'parasol':
       return parasolCanopy(accent, trim);
     case 'barrel':
@@ -722,7 +546,7 @@ function buildCanopy(style: StallStyle, accent: Material, trim: Material, ceilin
 // ----------------------------------------------------------------------- legs
 
 /**
- * Four corner posts, as tall as the canopy says they need to be.
+ * Two posts, as tall as the canopy says they need to be.
  *
  * Inside {@link FOOTPRINT_HALF} in both axes: a post is a thing a child can
  * walk into, so unlike the canopy it may not overhang the aisle.
@@ -731,13 +555,12 @@ function buildPosts(style: StallStyle, canopy: Canopy, material: Material): Mesh
   if (style.post === 'none' || canopy.eaveY === null) return null;
   const height = canopy.eaveY;
   const x = FOOTPRINT_HALF - 0.13;
-  const z = [COUNTER_FRONT_Z - 0.16, -0.35];
   const geometry =
     style.post === 'square'
       ? new BoxGeometry(0.17, height, 0.17)
       : new CylinderGeometry(0.085, 0.095, height, 10);
-  return instanced(geometry, material, 4, (index, position) => {
-    position.set(index % 2 === 0 ? -x : x, height / 2, z[index < 2 ? 0 : 1] ?? 0);
+  return instanced(geometry, material, 2, (index, position) => {
+    position.set(index === 0 ? -x : x, height / 2, POST_Z);
   });
 }
 
@@ -756,10 +579,12 @@ function buildSkirt(style: StallStyle, accent: Material, trim: Material): Group 
     // Alternating vertical planks: two instanced meshes, one per colour.
     const count = 11;
     const width = (COUNTER_HALF_WIDTH * 2) / count;
-    const geometry = new BoxGeometry(width * 0.8, 0.82, 0.07);
+    // From just off the floor to just under the board.
+    const high = COUNTER_BOARD_Y - 0.14;
+    const geometry = new BoxGeometry(width * 0.8, high, 0.07);
     const stripe = (parity: number, material: Material): InstancedMesh =>
       instanced(geometry, material, Math.ceil((count - parity) / 2), (index, position) => {
-        position.set(-COUNTER_HALF_WIDTH + width * (index * 2 + parity + 0.5), 0.47, faceZ);
+        position.set(-COUNTER_HALF_WIDTH + width * (index * 2 + parity + 0.5), high / 2 + 0.05, faceZ);
       });
     group.add(stripe(0, trim));
     group.add(stripe(1, accent));
@@ -801,160 +626,43 @@ function buildSkirt(style: StallStyle, accent: Material, trim: Material): Group 
   return group;
 }
 
-// -------------------------------------------------------------------- emblems
+// ------------------------------------------------------------------ the board
 
-/**
- * The giant thing on top — built from the shop's **own stock**, not from a
- * lookalike.
- *
- * Every one of these is the same factory `fitouts.ts` puts on the counter, so
- * the sign over the ice cream stall cannot end up being a different ice cream
- * from the ones in the tubs: there is one model and it is used twice. The
- * scale is not authored either — an `AssetHandle` knows its own `height`, and
- * the emblem is sized to stand from its canopy's perch to just under the
- * ceiling, so it fills whatever headroom that particular roof leaves.
- */
-function emblemAsset(kind: EmblemKind): AssetHandle | null {
-  switch (kind) {
-    case 'teddy':
-      return createBiscuit();
-    case 'floss':
-      return createCandyFloss('pink');
-    case 'cone':
-      return createIceCream([PALETTE.markerPink, PALETTE.flowerYellow, PALETTE.markerSky]);
-    case 'bobbleHat':
-      return createHat('bobble');
-    case 'star':
-      return createStarToy(PALETTE.markerLemon);
-    case 'egg':
-      return eggCluster();
-    case 'none':
-      return null;
-  }
-}
-
-/**
- * Three eggs, not one — the only emblem that is a group rather than a single
- * model, and the reason is worth keeping.
- *
- * Every emblem is scaled to fill the headroom above its canopy, so a *tall
- * narrow* model comes out tall and narrow: one egg at 0.9 m read as a knob on
- * the roof from the aisle, while a teddy or a star of the same height read
- * instantly. Width is what carries at distance. Three eggs of different sizes
- * and colours fill the same height with three times the silhouette, and they
- * say "surprise eggs" rather than "an egg" besides.
- *
- * Wrapped as an `AssetHandle` so {@link addEmblem} needs no special case: it
- * asks the same question — how tall are you? — and gets the same kind of
- * answer.
- */
-function eggCluster(): AssetHandle {
-  const root = new Group();
-  const clutch = [
-    { shell: PALETTE.markerLemon, spot: PALETTE.markerPink, x: -0.42, scale: 0.72, lean: -0.22 },
-    { shell: PALETTE.stonePinkLight, spot: PALETTE.markerLilac, x: 0, scale: 1, lean: 0.06 },
-    { shell: PALETTE.markerMint, spot: PALETTE.markerSky, x: 0.4, scale: 0.8, lean: 0.26 },
-  ];
-  // Nested behind one another as well as beside, so the group has depth from a
-  // camera looking down at 38° instead of reading as a flat row.
-  let height = 0;
-  for (const [index, egg] of clutch.entries()) {
-    const one = createSurpriseEgg(egg.shell, egg.spot);
-    one.root.position.set(egg.x, 0, (index - 1) * 0.16);
-    one.root.scale.setScalar(egg.scale);
-    one.root.rotation.z = egg.lean;
-    root.add(one.root);
-    // Each egg reports its own height; the tallest is the clutch's. Asking is
-    // the point — a hand-copied 0.35 here would be a second definition of a
-    // number `shopItems.ts` already owns.
-    height = Math.max(height, one.height * egg.scale);
-  }
-  return { root, height };
-}
-
-/** How far each emblem is turned off square. Nothing is plumb (§4). */
-const EMBLEM_YAW: Readonly<Record<EmblemKind, number>> = {
-  teddy: 0.34,
-  floss: -0.2,
-  cone: 0.25,
-  bobbleHat: 0.4,
-  star: -0.3,
-  egg: 0.18,
-  none: 0,
-};
-
-function addEmblem(
-  style: StallStyle,
-  canopy: Canopy,
-  unit: ShopUnitDefinition,
-  ceiling: number,
-  into: Group,
-): void {
-  const asset = emblemAsset(style.emblem);
-  if (!asset) return;
-  const headroom = ceiling - CEILING_MARGIN - canopy.perch.y;
-  if (headroom <= 0) return;
-
-  /**
-   * **The stall's own group is not uniformly scaled, and an asset dropped into
-   * it comes out stretched.**
-   *
-   * `ShopUnits` scales a stall's stage by `SHOP_SCALE_XZ` across and
-   * `shopScaleY` up, and everything the kiosk builds was authored knowing that.
-   * These emblems were not — they are the same factories `fitouts.ts` stands on
-   * the counter, authored in honest metres — so at 0.8 across and 1.0 up a
-   * teddy comes out a fifth too thin and an egg looks like a rugby ball stood
-   * on end. Dividing each axis back out puts them in real metres inside a
-   * squashed group, which is what "1 unit = 1 metre" in ART_DIRECTION.md's
-   * contract is owed.
-   */
-  const metres = headroom / asset.height;
-  asset.root.position.copy(canopy.perch);
-  asset.root.rotation.y = EMBLEM_YAW[style.emblem];
-  asset.root.name = `stall-emblem:${style.emblem}`;
-
-  /**
-   * **Fill the headroom, then give width the veto.**
-   *
-   * Scaling by height alone is right for a teddy or an egg, whose height is
-   * their largest dimension. It is badly wrong for a hat: `hats.ts` authors them
-   * at *worn* size, where a sun hat is 2.1 m across and 0.3 m tall, so a hat
-   * grown to fill 0.94 m of headroom comes out three metres wide and hangs over
-   * the aisle on both sides. `fitouts.ts` meets the same problem on the shelf
-   * and answers it with `hatDisplayScale`, a per-kind constant — which is a
-   * second definition of "how big should this be", and it only knows about
-   * hats.
-   *
-   * So this measures the emblem it actually built and shrinks it until it fits
-   * inside the stall's own footprint. Nothing has to be told in advance how wide
-   * its model is, which means the next emblem somebody adds cannot silently eat
-   * the aisle, whatever shape it turns out to be. It shrinks on all three axes
-   * together, so a hat that loses its width loses its height with it and stays
-   * the shape it was authored as.
-   */
-  const box = new Box3();
-  asset.root.scale.set(metres / SHOP_SCALE_XZ, metres / shopScaleY(unit), metres / SHOP_SCALE_XZ);
-  asset.root.updateWorldMatrix(false, true);
-  box.setFromObject(asset.root);
-  // Solved rather than iterated: the emblem shrinks about its own perch, so the
-  // room it has on each axis is the footprint less how far off-centre that perch
-  // already is, and the factor that just fits is the smallest of those ratios.
-  const room = (limit: number, near: number, far: number): number =>
-    Math.max(near, far) <= 0 ? 1 : limit / Math.max(near, far);
-  const fit = Math.min(
-    room(FOOTPRINT_HALF - Math.abs(canopy.perch.x), canopy.perch.x - box.min.x, box.max.x - canopy.perch.x),
-    room(FOOTPRINT_HALF - Math.abs(canopy.perch.z), canopy.perch.z - box.min.z, box.max.z - canopy.perch.z),
+/** The stall's name and two of its things, on a board over the roof, the same from behind. */
+function addBoard(unit: ShopUnitDefinition, canopy: Canopy, into: Group): void {
+  const [left, right] = unit.pictures;
+  const { root, board, texture } = createNameBoard(
+    {
+      name: unit.sells,
+      colour: unit.accent,
+      width: BOARD_WIDTH * SHOP_SCALE,
+      height: BOARD_HEIGHT * SHOP_SCALE,
+      pictureHigh: 0.86,
+      left: () => boardPicture(left),
+      right: () => boardPicture(right),
+    },
+    BOARD_THICK * SHOP_SCALE,
   );
-  if (fit < 1) asset.root.scale.multiplyScalar(fit);
-
-  into.add(asset.root);
+  warmBoardPictures([...new Set(unit.pictures)], texture);
+  root.name = `stall-board:${unit.id}`;
+  root.scale.setScalar(1 / SHOP_SCALE);
+  root.position.set(0, canopy.top + BOARD_LIFT, canopy.z);
+  markSolid(board, 'box', 'stall name board');
+  into.add(root);
+  // Down into the roof, whatever its slope.
+  const high = BOARD_LIFT + 0.24;
+  into.add(
+    instanced(new BoxGeometry(0.1, high, 0.08), interiorMaterial(PALETTE.wood, 0.72), 2, (index, position) => {
+      position.set((index * 2 - 1) * BOARD_WIDTH * 0.32, canopy.top + BOARD_LIFT - high / 2 + 0.04, canopy.z);
+    }),
+  );
 }
 
 // ------------------------------------------------------------------- assembly
 
 /**
  * Everything about a stall that is not the counter and the shelves: its skirt,
- * its legs, its canopy and its emblem.
+ * its legs, its canopy and its board.
  *
  * `kiosk.ts` owns what all seven share; this owns what makes each one itself.
  * Splitting it that way is what stops the family resemblance being an accident:
@@ -968,17 +676,16 @@ export function buildStallDress(unit: ShopUnitDefinition): Group {
 
   const accent = interiorMaterial(unit.accent, 0.66);
   const trim = interiorMaterial(style.trim, 0.68);
-  const ceiling = ceilingLocalY(unit);
 
   group.add(buildSkirt(style, accent, trim));
 
   /**
-   * **And the same skirt again, on the back — because three of the seven
-   * stalls are only ever seen from behind.**
+   * **And the same skirt again, on the back — because the front row of
+   * stalls is only ever seen from behind.**
    *
    * The park's camera is fixed: it looks along (−0.56, −0.62, −0.56), so what
-   * it shows of any object is that object's +X and +Z faces. The market's north
-   * row faces +Z into the aisle and presents its front; the south row faces −Z
+   * it shows of any object is that object's +X and +Z faces. The market's back
+   * row faces +Z into the aisle and presents its front; the front row faces −Z
    * into the same aisle and therefore presents its **back**, from every
    * position a child can stand in, for ever. It is not a thing she can walk
    * round.
@@ -996,13 +703,13 @@ export function buildStallDress(unit: ShopUnitDefinition): Group {
   backDress.position.z = BACK_PANEL_FACE_Z + SKIRT_FACE_Z;
   group.add(backDress);
 
-  const canopy = buildCanopy(style, accent, trim, ceiling);
+  const canopy = buildCanopy(style, accent, trim);
   group.add(canopy.group);
 
   const posts = buildPosts(style, canopy, interiorMaterial(PALETTE.woodDark, 0.74));
   if (posts) group.add(posts);
 
-  addEmblem(style, canopy, unit, ceiling, group);
+  addBoard(unit, canopy, group);
 
   return group;
 }

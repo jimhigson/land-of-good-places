@@ -1,11 +1,12 @@
 import type { Group } from 'three';
+import { damp } from '../../../core/mathUtils';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
 import {
   SHOP_RECESS_DEPTH,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_STAND_Z,
   SHOP_UNITS,
   deckY,
@@ -23,6 +24,7 @@ import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
 import { rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import { SpeechBubble } from '../../../ui/SpeechBubble';
 import type { IconName } from '../../../core/icons';
 
 /**
@@ -53,7 +55,7 @@ import type { IconName } from '../../../core/icons';
  */
 export { SHOP_STAND_Z };
 /** How close to that spot counts as "at the counter". Scaled the same way. */
-export const SHOP_REACH = 2.2 * SHOP_SCALE_XZ;
+export const SHOP_REACH = 2.2 * SHOP_SCALE;
 
 export interface ShopStand {
   /**
@@ -94,43 +96,43 @@ interface Skin {
 
 const SKINS: Readonly<Record<ShopId, Skin>> = {
   toy: {
-    greeting: 'Hello! Would you like a cuddly one?',
+    greeting: 'Welcome to my toy stall! Choose one you like.',
     apron: PALETTE.markerSky,
     hair: PALETTE.hair,
     skin: PALETTE.skin,
   },
   balloon: {
-    greeting: 'Hold on tight — they do float off!',
+    greeting: 'Welcome! Which balloon would you like?',
     apron: PALETTE.markerLemon,
     hair: ART.ripikaTip,
     skin: ART.biscuitMuzzle,
   },
   candyFloss: {
-    greeting: 'Freshly spun. Mind your fingers!',
+    greeting: 'Welcome! Choose your candy floss.',
     apron: PALETTE.markerMint,
     hair: PALETTE.markerLilac,
     skin: ART.corgiTanDark,
   },
   iceCream: {
-    greeting: 'Three scoops is allowed. Four is showing off.',
+    greeting: 'Welcome! Which ice cream would you like?',
     apron: PALETTE.markerPink,
     hair: ART.ripikaTip,
     skin: PALETTE.skin,
   },
   hat: {
-    greeting: 'Every hat here fits everybody. It is magic.',
+    greeting: 'Welcome to my hat stall! Try one on.',
     apron: PALETTE.markerSky,
     hair: PALETTE.flowerYellow,
     skin: ART.biscuitMuzzle,
   },
   stickerPet: {
-    greeting: 'Who would like to come with you?',
+    greeting: 'Welcome! Who would you like to take home?',
     apron: PALETTE.markerLilac,
     hair: PALETTE.hair,
     skin: ART.corgiTanDark,
   },
   surpriseEgg: {
-    greeting: 'Nobody knows what is inside. Not even me!',
+    greeting: 'Welcome! What is inside? Nobody knows!',
     apron: PALETTE.blossomPink,
     hair: PALETTE.markerMint,
     skin: PALETTE.skin,
@@ -172,6 +174,8 @@ function leaveTheShadowPass(root: Group): void {
 
 export class Shops {
   readonly stands: readonly ShopStand[];
+  /** Whichever shopkeeper is talking. */
+  readonly bubble = new SpeechBubble({ id: 'shopkeeper-says', item: '', kind: 'actionFeedback' }, PALETTE.markerPink, { overScenery: true });
 
   private readonly shops: FittedShop[] = [];
   private server: StallServer | null = null;
@@ -197,7 +201,7 @@ export class Shops {
       keeper.root.position.set(KEEPER_AT.x, KEEPER_AT.y, KEEPER_AT.z);
       detail.add(keeper.root);
 
-      const stall = new MallStall(unit, detail, () => this.server);
+      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble }, () => this.server);
       leaveTheShadowPass(detail);
       anchor.add(detail);
       // Gone, not hidden: this unit has a real shop in it now and the empty-unit
@@ -250,6 +254,11 @@ export class Shops {
     return this.shops.map(({ stall }) => stall);
   }
 
+  /** For the checks: who stands behind this counter, and all that is on it. */
+  standing(unitId: string): { readonly keeper: KeeperHandle; readonly detail: Group } | undefined {
+    return this.shops.find(({ unit }) => unit.id === unitId);
+  }
+
   /** The one she is looking into. */
   get openStall(): MallStall | null {
     for (const { stall } of this.shops) if (stall.view.isOpen) return stall;
@@ -273,8 +282,12 @@ export class Shops {
       // still reads as a mannequin, which is the opposite of what a shop wants.
       const t = elapsed + shop.seed;
       shop.keeper.body.rotation.z = Math.sin(t * 1.1) * 0.03;
-      shop.keeper.head.rotation.y = Math.sin(t * 0.6) * 0.35;
-      shop.keeper.head.rotation.z = Math.sin(t * 1.4) * 0.05;
+      const hello = shop.stall.view.helloAge;
+      const { head } = shop.keeper;
+      // Talking to her: straight at her, with a nod or two.
+      head.rotation.y = damp(head.rotation.y, hello === null ? Math.sin(t * 0.6) * 0.35 : shop.stall.towardsCamera, 0.12, dt);
+      head.rotation.x = damp(head.rotation.x, hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 0.05, dt);
+      head.rotation.z = Math.sin(t * 1.4) * 0.05;
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
   }
