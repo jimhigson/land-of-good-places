@@ -154,7 +154,7 @@ export function decideDesirePaths(view: DesireView): void {
   layDesireStreets(streets?.edges ?? []);
   if (!streets) return;
   restoreLatticeState(streets.lattice);
-  if (streets.edges.length > 0) view.redraw();
+  if (streets.edges.length > 0) view.relay();
 }
 
 export function decideWorldPhase(

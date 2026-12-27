@@ -126,25 +126,24 @@ const THINNED = 0.015;
 const HOOD_THINNED = 0.01;
 
 /** No finer than it is looked at, and cheaper again from across the mall. */
-function thinned(geometry: BufferGeometry, hood: boolean): BufferGeometry {
-  if (hood) return farLevels(simplifyWithin(geometry, HOOD_THINNED) ?? geometry);
+function thinned(geometry: BufferGeometry, within?: number): BufferGeometry {
+  if (within !== undefined) return farLevels(simplifyWithin(geometry, within) ?? geometry);
   geometry.computeBoundingSphere();
   return farLevels(simplifyWithin(geometry, geometry.boundingSphere!.radius * THINNED) ?? geometry);
 }
 
-/** `model`, as it stands, joined up. The meshes own their geometry; `model` is done with. */
-export function joinedGood(model: Object3D): Group {
+/** `model`, as it stands, joined up, and thinned `within` so many metres of its shape if that is said. The meshes own their geometry; `model` is done with. */
+export function joinedGood(model: Object3D, within = model.getObjectByName('hoodShell') ? HOOD_THINNED : undefined): Group {
   const group = new Group();
   const body: BufferGeometry[] = [];
-  const hood = model.getObjectByName('hoodShell') !== undefined;
   for (const { geometry, material, colour } of partsOf(model)) {
     if (isPlain(material)) body.push(painted(geometry, colour));
-    else group.add(new Mesh(thinned(geometry, hood), material instanceof MeshToonMaterial ? lit(cloneMaterial(material)) : material));
+    else group.add(new Mesh(thinned(geometry, within), material instanceof MeshToonMaterial ? lit(cloneMaterial(material)) : material));
   }
   if (body.length > 0) {
     const joined = mergeGeometries(body, false);
     if (!joined) throw new Error(`joinedGood: ${model.name} would not join`);
-    group.add(new Mesh(thinned(joined, hood), plainMaterial()));
+    group.add(new Mesh(thinned(joined, within), plainMaterial()));
   }
   return group;
 }

@@ -100,7 +100,7 @@ import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
-import { drapePathsOverBridges, layStationApproaches, settlePaths } from './pathGraph';
+import { drapePathsOverBridges, layPaths, layStationApproaches, settlePaths } from './pathGraph';
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
@@ -460,13 +460,6 @@ export class World implements GameSystem {
     // the bubble saying she is waiting is a label like any other.
     this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera);
     this.labels.add(this.train.platformWait.label);
-    // The path goes up and over each bridge, rather than a bridge growing its
-    // own separate floor (Jim, 2026-08-24) — and rather than the ground ribbon
-    // draping on through the arch, which is what it did while nothing told it
-    // the bridges existed. `Garden` drew the paving long before the train had
-    // solved a loop, so this is the first moment there is an answer to lift it
-    // onto; the paving is the same mesh either side of the ramp feet.
-    drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
     // The platforms are tap targets, which the meadow — planted before the
     // loop was solved — must keep its pickable blooms out of (the tap-spacing
     // rule, `world/tapSpacing.ts`). Any flower already inside is replanted.
@@ -514,8 +507,7 @@ export class World implements GameSystem {
     const approaches = this.coaster.stationApproaches();
     if (approaches.edges.length > 0) {
       layStationApproaches(approaches.nodes, approaches.edges);
-      this.garden.redrawPaths();
-      drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+      layPaths();
     }
 
     // Garlands of lights strung tree to tree. Nothing about them is authored:
@@ -654,11 +646,13 @@ export class World implements GameSystem {
       physics: this.physics,
       bridges: this.train.bridges,
       routeConnectors: this.routeConnectors,
-      redraw: () => {
-        this.garden.redrawPaths();
-        drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
-      },
+      relay: layPaths,
     });
+    // The network has its last street: drawn now, once. It goes up and over
+    // each bridge, rather than a bridge growing its own separate floor (Jim,
+    // 2026-08-24): the paving is the same mesh either side of the ramp feet.
+    this.garden.drawPaths();
+    drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
     settlePaths();
     // The big rides' ground, before anything asks where it may stand.
     this.groundClaims.commit('thrillRides', {

@@ -43,13 +43,13 @@ export interface PlanSolverRun {
  * What the desire paving needs of a `World` still being built: the physics
  * world as the fixed structures left it, the bridges and the castle's
  * connectors (so a walk is routed exactly as the measure routes it), and a way
- * to draw the network again once streets have been added to it.
+ * to lay the network again once streets have been added to it.
  */
 export interface DesireView {
   readonly physics: Physics;
   readonly bridges: readonly { covers(x: number, z: number): boolean; heightAt(x: number, z: number): number }[];
   readonly routeConnectors: () => readonly RouteConnector[];
-  redraw(): void;
+  relay(): void;
 }
 
 /** What a solver can do for a park that has no park file. */

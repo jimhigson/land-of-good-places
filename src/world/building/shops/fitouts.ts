@@ -68,17 +68,6 @@ function fitting(geometry: BoxGeometry | SphereGeometry | CylinderGeometry | Tor
   return mesh;
 }
 
-// --------------------------------------------------------------- balloons
-
-function balloonShop(): Fitout {
-  const detail = new Group();
-  // The weight that stops three balloons walking off with the counter.
-  const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
-  weight.position.set(-0.36, 0.26, 0.52);
-  detail.add(weight);
-  return { detail, update: NO_UPDATE };
-}
-
 // -------------------------------------------------------------- candy floss
 
 function candyFlossShop(): Fitout {
@@ -207,7 +196,6 @@ function surpriseEggShop(): Fitout {
 
 /** The shops with something on the counter that is not for sale. */
 const BUILDERS: Readonly<Partial<Record<ShopId, () => Fitout>>> = {
-  balloon: balloonShop,
   candyFloss: candyFlossShop,
   iceCream: iceCreamShop,
   surpriseEgg: surpriseEggShop,

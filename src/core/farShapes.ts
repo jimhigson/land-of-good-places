@@ -12,7 +12,7 @@
  * **A shape is kept under what it was made from** ({@link farShapeKey}: the
  * model's own numbers), so a model that has changed is simply not in the file:
  * it is worked out on the spot, as before, and is never drawn wrong.
- * `check:far-shapes` says when the file wants making again.
+ * `pnpm run build` does so itself (`scripts/save-start.mts`).
  *
  * What is kept is not the corners' numbers but which of the model's own each
  * corner of the cheap shape takes. `null`: the model has no cheaper shape.
