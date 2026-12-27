@@ -1,4 +1,4 @@
-import { InstancedMesh, Mesh, Quaternion, Vector3 } from 'three';
+import { Mesh, Quaternion, Vector3 } from 'three';
 import type { Expression } from '../art/style/faces';
 import { solid } from '../art/style/materials';
 import { lerp } from '../core/mathUtils';
@@ -61,13 +61,7 @@ export class Eating {
     this.onBite = onBite ?? null;
     this.time = 0;
     mealAt(food, 0, this.meal);
-    const mesh = solid(food.ofMany ? new InstancedMesh(food.stages[0]!, kit.paint, 1) : new Mesh(food.stages[0]!, kit.paint));
-    if (mesh instanceof InstancedMesh) {
-      mesh.setMatrixAt(0, mesh.matrix.identity());
-      // No shadow, like the diners' beside her; and its bound is the first shape's.
-      mesh.castShadow = false;
-      mesh.frustumCulled = false;
-    }
+    const mesh = solid(new Mesh(food.stages[0]!, kit.paint));
     mesh.name = `eating:${id}`;
     mesh.scale.setScalar(food.size);
     this.model().holdAnchor.add(mesh);
@@ -76,7 +70,6 @@ export class Eating {
 
   stop(): void {
     this.mesh?.removeFromParent();
-    if (this.mesh instanceof InstancedMesh) this.mesh.dispose();
     this.mesh = null;
     this.food = null;
     this.onBite = null;

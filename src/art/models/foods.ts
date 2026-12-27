@@ -1,4 +1,4 @@
-import { BufferAttribute, Color, Matrix4, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { BufferAttribute, Color, Matrix4, Mesh, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
 import { provideFoods, type Food, type FoodId } from '../../entities/food';
@@ -7,7 +7,7 @@ import foodsUrl from '../assets/foods.glb?url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { readGlbParts } from '../style/glb';
-import { markShared, toonMaterial } from '../style/materials';
+import { markShared, solid, toonMaterial } from '../style/materials';
 import * as plan from './foodPlan';
 import { FLOSS_COLOURS } from './shopItems';
 
@@ -235,6 +235,7 @@ const MAKE: Readonly<Record<FoodId, () => Shape>> = {
 
 const made = new Map<FoodId, Food>();
 const yoghurts = new Map<number, BufferGeometry>();
+let sample: Mesh | null = null;
 let paint: MeshToonMaterial | null = null;
 
 provideFoods({
@@ -242,7 +243,7 @@ provideFoods({
     let food = made.get(id);
     if (!food) {
       // What a shop sells is held at the size the shop hands it over.
-      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1), ofMany: id.startsWith('feast.') };
+      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1) };
       made.set(id, food);
     }
     return food;
@@ -255,6 +256,9 @@ provideFoods({
       yoghurts.set(spoonfuls, (level = joined([{ part: `yoghurt_${spoonfuls}`, colour: ART.cream }, ...honey])));
     }
     return level;
+  },
+  get sample() {
+    return (sample ??= solid(new Mesh(this.food('feast.pie').stages[0]!, this.paint)));
   },
   get paint() {
     return (paint ??= markShared(toonMaterial(0xffffff, { vertexColors: true })));

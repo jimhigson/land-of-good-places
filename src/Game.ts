@@ -1,5 +1,6 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { OverlayPause } from './core/overlayPause';
+import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -4461,6 +4462,9 @@ export class Game {
       ],
     };
     warmup.add(this.engine.scene, camera, reach);
+    // What she may eat here, before it is in her hand.
+    const food = foods()?.sample;
+    if (food) warmup.addRoots([food], this.engine.scene, camera);
     // Her dissolve for the claw machine's close-up (#825): a dithered clone of
     // every material of hers and her pets', other programs, which would
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).

@@ -1,4 +1,4 @@
-import type { BufferGeometry, MeshToonMaterial } from 'three';
+import type { BufferGeometry, Mesh, MeshToonMaterial } from 'three';
 import type { Bite } from '../art/models/foodPlan';
 
 /** Everything anybody eats. What a shop sells goes by the catalogue's own id. */
@@ -36,8 +36,6 @@ export interface Food {
   readonly lift: number;
   /** Something is left that is not eaten: she puts it away. */
   readonly left: boolean;
-  /** Eaten by a whole hall at once, so drawn as one of many, hers too: one shader, made as she comes in. */
-  readonly ofMany?: boolean;
   /** A spoon: what it is once she has had what was in it. It fills again down in the bowl. */
   readonly emptied?: BufferGeometry;
 }
@@ -48,6 +46,8 @@ export interface Foods {
   /** What is left of a bowl of yoghurt after `spoonfuls`: `null` once it is empty. */
   yoghurt(spoonfuls: number): BufferGeometry | null;
   readonly paint: MeshToonMaterial;
+  /** One of them, in no scene: `Game.warmPasses` has its shader made as she comes in, not at her first bite. */
+  readonly sample: Mesh;
 }
 
 let here: Foods | null = null;
