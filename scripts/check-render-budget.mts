@@ -221,8 +221,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
   // this branch measures the same). Item culling: **106 / 99,244**. The grid
   // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
-  // With the drawn lines (26 Dec): **144 / 111,731**.
-  arcade: { path: '/arcade', space: 'arcade', draws: 144, tris: 111_731, triHeadroom: 1 },
+  // With the drawn lines (26 Dec): **144 / 111,731**. The rainbow band (#1153)
+  // draws each part of the lit Keeb-Kerb once more while it is lit, t = 1-2.75 s:
+  // **164** here and 165 on CI; with the band's picture off, 143 (27 Dec).
+  arcade: { path: '/arcade', space: 'arcade', draws: 165, tris: 111_731, triHeadroom: 1 },
   castle: { path: '/castle', space: 'castle.', draws: 375, tris: 135_151 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 108_897 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
