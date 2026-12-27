@@ -95,6 +95,8 @@ export class FlumeSplash {
   private owed = 0;
   private readonly ringAt = new Float32Array(RINGS * 3);
   private readonly ringAge = new Float32Array(RINGS).fill(RING_SECONDS);
+  private readonly ringed: boolean;
+  private readonly onWater: (at: Vector3) => void;
   private nextRing = 0;
   private sinceRing = 0;
   private wet = 0;
@@ -113,7 +115,10 @@ export class FlumeSplash {
   private readonly eyeWas = new Vector3();
   private readonly eyeGoing = new Vector3();
 
-  constructor() {
+  /** `ringed`: with painted rings, for water with no ripples of its own. `onWater`: a drop has come down in the pool there, in the ride's frame. */
+  constructor(ringed: boolean, onWater: (at: Vector3) => void) {
+    this.ringed = ringed;
+    this.onWater = onWater;
     this.root.name = 'logFlume:splash';
     this.drops = new InstancedMesh(dropGeometry(), withoutInk(waterMaterial(0xffffff, { banded: true, vertexColors: true }), 'effect'), DROPS);
     const clear = new IcosahedronGeometry(1, 2);
@@ -173,7 +178,7 @@ export class FlumeSplash {
         this.throwDrop(log, strength);
       }
       this.sinceRing += dt;
-      if (strength > 0.12 && this.sinceRing > 0.28) {
+      if (this.ringed && strength > 0.12 && this.sinceRing > 0.28) {
         this.sinceRing = 0;
         this.ringAt.set([log.position.x, log.position.y + 0.03, log.position.z], this.nextRing * 3);
         this.ringAge[this.nextRing] = 0;
@@ -242,8 +247,10 @@ export class FlumeSplash {
         at[k + c]! += going[k + c]! * dt;
       }
       // Down to the pool, or past its wall to the grass.
-      const under = this.surface - (inPool(at[k]!, at[k + 2]!) ? 0.1 : 0.9);
+      const inIt = inPool(at[k]!, at[k + 2]!);
+      const under = this.surface - (inIt ? 0.1 : 0.9);
       if (at[k + 1]! > under || life[i]! < 0.2) continue;
+      if (inIt) this.onWater(this.p.fromArray(at, k));
       // Back in the water: the last one alive takes its place.
       this.alive -= 1;
       const last = this.alive * 3;

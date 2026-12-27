@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { PARK_BOUNDARY } from '../boundary';
+import { NearestSample } from '../../core/nearestSample';
 
 /**
  * The Rail Race's centre line: the park's own edge, pushed outward.
@@ -206,6 +207,7 @@ export class RingPath {
   readonly samples: readonly RingSample[];
   /** The camera's smoothed frame. Same positions — see {@link CAMERA_GUIDE_WINDOW}. */
   private readonly guide: readonly RingSample[];
+  private nearest: NearestSample | null = null;
   /** One lap, in metres. */
   readonly length: number;
   /** +1 or -1: which turn of the tangent points away from the park. */
@@ -448,22 +450,14 @@ export class RingPath {
    * inverse lookup for `RailRaceRoute.unlean`, which needs a station before it
    * can say anything.
    *
-   * A full scan of {@link SAMPLES}, then one lerp between the winner and
+   * The nearest of {@link SAMPLES} (`core/nearestSample.ts`), then one lerp between the winner and
    * whichever neighbour the point falls toward. `distanceAtBearing` scans the
    * same table and is the polar question; this is the metric one, and a point
    * ten metres off the line answers this correctly and that one only roughly.
    */
   distanceNear(x: number, z: number): number {
-    let best = 0;
-    let bestGap = Infinity;
-    for (let i = 0; i < SAMPLES; i += 1) {
-      const sample = this.samples[i] as RingSample;
-      const gap = (sample.x - x) ** 2 + (sample.z - z) ** 2;
-      if (gap < bestGap) {
-        bestGap = gap;
-        best = i;
-      }
-    }
+    this.nearest ??= new NearestSample(this.samples.map((sample) => sample.x), this.samples.map((sample) => sample.z));
+    const best = this.nearest.indexOf(x, z);
     // Project onto whichever of the two neighbouring segments the point lies
     // along, so the answer is continuous rather than quantised to a sample.
     const here = this.samples[best] as RingSample;

@@ -1,3 +1,4 @@
+import type { WaterBody } from '../parkWater/ParkWater';
 import type { Object3D, Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { InteractZone } from '../interact';
 import type { RideLift } from '../lift/RideLift';
@@ -74,6 +75,8 @@ export interface ThrillRideSystem extends GameSystem {
   readonly cars: readonly Object3D[];
   /** The first car of every train. */
   readonly frontCars: readonly Object3D[];
+  /** Its water, for the park's one owner of what water reflects. */
+  readonly waters?: readonly WaterBody[];
   attachPlayer(player: Player): void;
   /** The log flume's fall, which she may also slide down on foot: her pets behind her, and who to tell as it takes her. */
   attachPets?(pets: PetSlideLink): void;

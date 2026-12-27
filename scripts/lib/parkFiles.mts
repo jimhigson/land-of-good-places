@@ -75,6 +75,7 @@ import {
   type RestartRecord,
 } from './acceptedPark.mts';
 import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeParksManifest, writeWhole } from './checked-in-parks.mjs';
+import { answersApart, freshParkAnswers } from './parkAnswers.mts';
 import { parkSourceHash } from './park-source-hash.mjs';
 
 const run = promisify(execFile);
@@ -464,7 +465,9 @@ export async function buildAcceptedParks(
         const problems = compare(seed, accepted.restart, solved, hydrated, parsed);
         // `acceptance` is read by people, never by the game: added after the
         // proof, it changes nothing the proof covered.
-        const shipped = checkedInParkText({ ...parsed, acceptance });
+        // Nor do the saved answers: they are what the proven park says when asked.
+        const answers = await freshParkAnswers(root, seed, winner);
+        const shipped = checkedInParkText({ ...parsed, acceptance, answers });
         const bytes = Buffer.from(shipped);
         let installed = false;
         if (problems.length === 0) {
@@ -549,7 +552,9 @@ export { builtRestartOf } from './builtParks.mts';
  */
 export interface ParkValidation {
   readonly seed: number;
-  readonly status: 'accepted' | 'restamp' | 'rejected' | 'broken';
+  readonly status: 'accepted' | 'restamp' | 'answers' | 'rejected' | 'broken';
+  /** With `answers`: the saved answers this source does not give (`src/world/prebuilt/answers.ts`). */
+  readonly staleAnswers?: readonly string[];
   readonly seconds: number;
   /** Read from the local "already validated at this source" cache rather than measured now. */
   readonly cached: boolean;
@@ -672,6 +677,9 @@ export async function validatePark(root: string, seed: number, options: { readon
   }
   if (verdict.broken !== null) return { ...measured, status: 'broken' };
   if (!verdict.accepted || verdict.layout === null) return { ...measured, status: 'rejected' };
+  // The park is good; are the answers saved with it still this source's?
+  const staleAnswers = answersApart(file.answers, await freshParkAnswers(root, seed, path));
+  if (staleAnswers.length > 0) return { ...measured, status: 'answers', staleAnswers };
   // A verdict is about exactly the source it was measured at: remembered only
   // if nothing changed underneath it, and only outside CI.
   if (process.env['CI'] !== 'true' && parkSourceHash(root) === sourceHash) {
@@ -716,6 +724,13 @@ export function describeValidation(v: ParkValidation): string {
       `${PREBUILT_PARKS_OUT}/${v.seed}.json where its manifest line records ${v.recordedLayout ?? '(none — never stamped)'}. The same decisions now make a ` +
       `different park. If you meant that, re-stamp it — no solve needed: run \`${fixCommand(v.seed)}\` and commit ${PREBUILT_PARKS_OUT}/${PREBUILT_PARKS_MANIFEST}. ` +
       'If you did not, your change moved the park.'
+    );
+  }
+  if (v.status === 'answers') {
+    return (
+      `seed ${v.seed} SAVED ANSWERS OUT OF DATE (${v.seconds.toFixed(0)} s): the park is accepted, but this source answers ` +
+      `${(v.staleAnswers ?? []).join(', ')} differently from what ${PREBUILT_PARKS_OUT}/${v.seed}.json saves, so the game would build a park this ` +
+      `source would not. No solve needed: run \`LGP_SEEDS=${v.seed} pnpm run save:park-answers\` and commit ${PREBUILT_PARKS_OUT}/.`
     );
   }
   if (v.status === 'broken') {

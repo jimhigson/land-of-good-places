@@ -8,6 +8,7 @@ import { lazyChunkMapFile } from './src/world/lazyChunks';
 import { SUPPORTED_PARK_SEEDS, parkFileName } from './src/world/prebuilt/parkFileName';
 import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
+import { earlyGamePlugin } from './scripts/lib/earlyGamePlugin.mjs';
 import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
@@ -203,7 +204,7 @@ function rapierWasmAsFilePlugin(): Plugin {
       if (!/@dimforge[\\/]rapier3d-compat[\\/]dist[\\/]rapier\.mjs$/.test(id.split('?')[0] ?? '')) return null;
       const found = code.match(embedded)?.length ?? 0;
       if (found !== 1) this.error(`rapier-wasm-as-file: expected Rapier's engine embedded once in ${id}, found ${found}`);
-      return { code: code.replace(embedded, 'new URL("./rapier_wasm3d_bg.wasm", import.meta.url)'), map: null };
+      return { code: code.replace(embedded, 'new Request(new URL("./rapier_wasm3d_bg.wasm", import.meta.url), { mode: "no-cors", credentials: "include" })'), map: null };
     },
   };
 }
@@ -329,6 +330,7 @@ export default defineConfig({
   plugins: [
     versionFilePlugin(APP_VERSION),
     modelFilesPlugin(),
+    earlyGamePlugin(),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
     smallStringsPlugin(),
@@ -375,7 +377,7 @@ export default defineConfig({
         // offline without solving.
         // …and Rapier's engine (`rapierWasmAsFilePlugin`), and every model
         // (`modelFilesPlugin`).
-        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json'],
+        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json', 'assets/farShapes*.json'],
         // Raised from workbox's 2 MiB default so that a future asset cannot
         // silently drop out of the precache and break offline play. Owned by
         // `src/boot/precacheLimit.ts`, which says why it must not be raised

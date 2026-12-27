@@ -4,6 +4,7 @@ import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 import { castleQuaternionAt, castleToWorld, castleTowerSolids } from '../building/layout';
 import { upFor } from '../up';
+import { savedAnswer } from '../prebuilt/answers';
 import { SLIDE_LANDING_RUN } from './landing';
 import { notToon } from '../../art/style/notToon';
 
@@ -1055,6 +1056,23 @@ function placeTracksideEye(
   // beat silently getting no eye is a camera nobody has ever looked through.
   if (!best) throw new Error(`no trackside eye could be placed for the beat ${from}..${to}`);
   return best;
+}
+
+/**
+ * The park's own shots of its slide ({@link planSlideShots}), saved with the
+ * park (`prebuilt/answers.ts`). `occluders` is only called on to look for them.
+ */
+export function parkSlideShots(
+  curve: RideCurve,
+  awayFrom: { readonly x: number; readonly z: number },
+  occluders: () => readonly Object3D[],
+  speed: number,
+): SlideShot[] {
+  const flat = (v: Vector3 | null): readonly number[] | null => (v ? [v.x, v.y, v.z] : null);
+  const vector = (v: readonly number[] | null): Vector3 | null => (v ? new Vector3(v[0], v[1], v[2]) : null);
+  return savedAnswer('slideShots', () =>
+    planSlideShots(curve, awayFrom, occluders(), speed).map(({ kind, from, to, eye, covers, up }) => ({ kind, from, to, eye: flat(eye), covers: flat(covers), up: flat(up) })),
+  ).map((shot) => ({ ...shot, eye: vector(shot.eye), covers: vector(shot.covers), up: vector(shot.up) }));
 }
 
 export function planSlideShots(

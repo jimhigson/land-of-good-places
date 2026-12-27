@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PoolWaves } from '../../src/world/fountainPool/waves';
+import { PoolWaves, roundPool } from '../../src/world/parkWater/waves';
 
 const SECOND = 60;
 const run = (waves: PoolWaves, seconds: number): void => {
@@ -12,9 +12,9 @@ const slopeAt = (waves: PoolWaves, x: number, z: number): number => {
   return Math.hypot(data![at]! - 128, data![at + 1]! - 128) / 128;
 };
 
-describe('the fountain pool’s ripples', () => {
+describe('a pool’s ripples', () => {
   it('spread out from where she jumps in', () => {
-    const waves = new PoolWaves(4, 0.6);
+    const waves = new PoolWaves(roundPool(4, 0.6));
     waves.push(2.5, 0, 0.42, 0.2);
     let there = 0;
     run(waves, 0.25);
@@ -27,7 +27,7 @@ describe('the fountain pool’s ripples', () => {
   });
 
   it('come back off the wall, for no water is lost at it', () => {
-    const waves = new PoolWaves(4, 0.6);
+    const waves = new PoolWaves(roundPool(4, 0.6));
     waves.push(2, 1, 0.42, 0.2);
     const { sum } = waves.measure();
     run(waves, 3);
@@ -35,7 +35,7 @@ describe('the fountain pool’s ripples', () => {
   });
 
   it('die away until nothing is worked out at all', () => {
-    const waves = new PoolWaves(4, 0.6);
+    const waves = new PoolWaves(roundPool(4, 0.6));
     waves.push(2, 1, 0.42, 0.2);
     run(waves, 2);
     expect(waves.measure().most).toBeLessThan(0.02);
@@ -45,7 +45,7 @@ describe('the fountain pool’s ripples', () => {
   });
 
   it('never blow up, however much is thrown in', () => {
-    const waves = new PoolWaves(4, 0.6);
+    const waves = new PoolWaves(roundPool(4, 0.6));
     for (let i = 0; i < 10 * SECOND; i += 1) {
       waves.push(Math.cos(i) * 3, Math.sin(i) * 3, 0.2, 0.05);
       waves.update(1 / 20);

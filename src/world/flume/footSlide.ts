@@ -109,6 +109,8 @@ export class FootSlide implements SlideWater {
   private readonly physics: Physics;
   private readonly place: RidePlace;
   private readonly sound: FlumeSound;
+  /** She hits the pool, at a place in the ride's frame. */
+  private readonly onPool: (at: Vector3) => void;
   private player: Player | null = null;
   /** Made the first time she needs it. */
   private made: { readonly way: FallWay; readonly body: SlideBody } | null = null;
@@ -124,10 +126,11 @@ export class FootSlide implements SlideWater {
   private readonly spot = new Vector3();
   private readonly hit = { position: new Vector3(), quaternion: new Quaternion(), into: 0, speed: 0 };
 
-  constructor(physics: Physics, place: RidePlace, sound: FlumeSound) {
+  constructor(physics: Physics, place: RidePlace, sound: FlumeSound, onPool: (at: Vector3) => void) {
     this.physics = physics;
     this.place = place;
     this.sound = sound;
+    this.onPool = onPool;
   }
 
   private readonly holder: RideHolder = {
@@ -235,6 +238,7 @@ export class FootSlide implements SlideWater {
       FLUME_WAY.poseAt(round, { position: this.spot, turn: this.hit.quaternion });
       this.hit.into = round - this.struckAt;
       this.hit.speed = body.speed;
+      if (this.hit.into === 0) this.onPool(this.hit.position);
     }
     // Over she goes: from how she stood, into how she lies.
     const k = 1 - Math.min(1, this.since / TUMBLE);

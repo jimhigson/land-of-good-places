@@ -42,10 +42,19 @@ const read = new Set<string>();
 /** One dropped request does not cost her the room: it is asked for again after this pause. */
 const RETRY_AFTER_MS = 500;
 
+/**
+ * The one way of asking that both WebKit and Chrome answer with what the page
+ * has already asked for by `<link rel="preload" as="fetch">` (without
+ * `crossorigin`): asked any other way, WebKit downloads every file twice. The
+ * files are the game's own, so nothing is hidden from it.
+ * `vite.config.ts` asks for the physics engine the same way.
+ */
+const AS_PRELOADED: RequestInit = { mode: 'no-cors', credentials: 'include' };
+
 async function fetchModel(url: string): Promise<ArrayBuffer> {
   // Without the `?later` its import carries: the worker keeps the file under
   // its plain name, so asked for with a query it is not there offline.
-  const response = await fetch(url.replace(/\?.*$/, ''));
+  const response = await fetch(url.replace(/\?.*$/, ''), AS_PRELOADED);
   if (!response.ok) throw new Error(`model ${url}: HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
   // A server that answers a missing file with the page itself says 200.
