@@ -24,7 +24,7 @@ import { FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH } from './dimensions';
 import { inPool } from './pool';
 import type { ShotView } from '../thrillRide/types';
 import { withoutInk } from '../../core/inkLook';
-import { toonMaterial } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { notToon } from '../../art/style/notToon';
 
 /**
@@ -115,17 +115,17 @@ export class FlumeSplash {
 
   constructor() {
     this.root.name = 'logFlume:splash';
-    this.drops = new InstancedMesh(dropGeometry(), withoutInk(toonMaterial(0xffffff, { vertexColors: true, glow: 0.5 }), 'effect'), DROPS);
+    this.drops = new InstancedMesh(dropGeometry(), withoutInk(waterMaterial(0xffffff, { banded: true, vertexColors: true }), 'effect'), DROPS);
     const clear = new IcosahedronGeometry(1, 2);
     clear.deleteAttribute('uv');
     this.faint = new InstancedBufferAttribute(new Float32Array(DROPS * 4).fill(1), 4);
     this.faint.setUsage(DynamicDrawUsage);
     clear.setAttribute('color', this.faint);
-    this.nearDrops = new InstancedMesh(clear, toonMaterial(0xffffff, { vertexColors: true, glow: 0.5, transparent: true }), DROPS);
+    this.nearDrops = new InstancedMesh(clear, waterMaterial(0xffffff, { banded: true, vertexColors: true, transparent: true }), DROPS);
     this.nearDrops.renderOrder = 80;
     // flat-ok: a ring under 5 m across, on the pool, in the ride's frame
-    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), withoutInk(toonMaterial(PALETTE.waterFoam, { glow: 0.5 }), 'effect'), RINGS);
-    this.waves = new Mesh(waveGeometry(), withoutInk(toonMaterial(0xffffff, { vertexColors: true, glow: 0.5, side: DoubleSide }), 'water'));
+    this.rings = new InstancedMesh(new RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), withoutInk(waterMaterial(PALETTE.waterFoam, { banded: true }), 'effect'), RINGS);
+    this.waves = new Mesh(waveGeometry(), withoutInk(waterMaterial(0xffffff, { banded: true, vertexColors: true, side: DoubleSide }), 'water'));
     this.lens = new Mesh(lensGeometry(), notToon('screen', new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false })));
     this.lens.renderOrder = 90;
     this.lens.matrixAutoUpdate = false;
