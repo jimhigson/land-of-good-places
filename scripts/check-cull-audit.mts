@@ -663,11 +663,14 @@ function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, numb
     const world = camera.matrixWorld.clone();
     const shines = (m: Any): boolean =>
       m.isMeshBasicMaterial === true || m.blending === 2 || (m.emissive !== undefined && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0);
-    const walk = (object: Any, name: string, never: string | null): void => {
+    const lit = new Set(game.highlights.targets.map((target: Any) => target.object));
+    const walk = (object: Any, name: string, never: string | null, child = false): void => {
       if (object.visible === false) return;
       if (object === game.player.group) never = 'her';
       if (object === game.parade.group) never = 'her pets';
       if (object.name === 'railRace:cart') never = 'the riders';
+      if (lit.has(object)) never = 'what the rainbow is round';
+      if (object.name === 'kid') child = true;
       const here = `${name}/${object.name || object.type}`;
       if (object.isMesh && object.layers.test(camera.layers) && !cull.shadowJoin.owns(object) && object.material && object.geometry.attributes.position) {
         const plan = cull.plannedDraw(object);
@@ -678,9 +681,9 @@ function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, numb
           if (object.geometry.boundingSphere === null) object.geometry.computeBoundingSphere();
           const bound = object.geometry.boundingSphere;
           let biggest = 0;
+          // The parts of a child are small, and she is left out whole: a metre, near enough.
+          const radius = child || object.name.startsWith('crowd:') ? 1 : 0;
           if (object.isInstancedMesh) {
-            // A crowd's parts are each a small part of a child, who is left out whole: she is a metre, near enough.
-            const radius = object.name.startsWith('crowd:') ? 1 : 0;
             const runs = plan.kind === 'instances' ? Array.from({ length: plan.n }, (_, r) => [plan.start[r], plan.count[r]]) : [[0, object.count]];
             for (const [from, n] of runs as [number, number][]) {
               for (let i = from; i < from + n; i += 1) {
@@ -690,7 +693,7 @@ function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, numb
                 biggest = Math.max(biggest, px(bound.center, Math.max(bound.radius, radius / scaleOf(world.elements)), world));
               }
             }
-          } else biggest = px(bound.center, bound.radius, object.matrixWorld);
+          } else biggest = px(bound.center, Math.max(bound.radius, radius / scaleOf(object.matrixWorld.elements)), object.matrixWorld);
           drawn += 1;
           if (biggest > 0 && biggest < limit * 0.8) {
             const why = never ?? (!object.frustumCulled ? 'never culled by three' : [object.material].flat().some(shines) && biggest > unseen * 0.8 ? 'lights' : null);
@@ -699,7 +702,7 @@ function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, numb
           }
         }
       }
-      for (const child of object.children) walk(child, here, never);
+      for (const part of object.children) walk(part, here, never, child);
     };
     for (const child of scene.children) walk(child, '', null);
   } finally {

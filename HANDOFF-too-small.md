@@ -6,4 +6,4 @@ Jim, 26 December 2026: specific far-off things cut down, and one rule: what woul
 - `core/detail.ts` `pictureShare`: every size is of the picture as it really is, so a phone on its side draws coarser.
 - `world/building/ballPitFar.ts`: the pit's dome. `world/rail/sleeperStrip.ts`: flat sleepers, shared with `feat/race-far-sleepers`. The race itself belongs to that branch.
 - `check:cull-audit` measures what is drawn, from the game's camera and from 600 m up, and fails on anything small that is drawn. Its header says how it was shown red.
-- Red on main too, not from here: `check:flat-primitives` (planetarium).
+- Red on main 431b8210d too, by the same numbers: `check:flat-primitives` (planetarium), `check:npc-dispersal` (7.3 places of 8), `check:render-budget` arcade (164 draws, ceiling 159), `check:cull-audit` ferris (4 draws off the screen, ceiling 2).
