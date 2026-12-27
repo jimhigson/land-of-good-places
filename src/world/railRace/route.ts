@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
 import { capHeight, terrainHeight, upAt } from '../terrain';
+import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
   BASE_HEIGHT,
@@ -261,6 +262,7 @@ const _up = /* @__PURE__ */ new Vector3();
 const _out = /* @__PURE__ */ new Vector3();
 const _along = /* @__PURE__ */ new Vector3();
 const _chart = /* @__PURE__ */ new Vector3();
+const _swap: LaneState = { slot: 0, slotSlope: 0, weight: 0, weightSlope: 0, level: 0 };
 const _station = /* @__PURE__ */ new Vector3();
 /** Terrain height at the station `frameAt` last built, its fourth output. */
 let _ground = 0;
@@ -298,7 +300,7 @@ export class RailRaceRoute {
    * along the local outward normal now, because the centre line is not a circle
    * and "radius" no longer places anything.
    */
-  readonly laneOffsets: readonly number[];
+  readonly slotOffsets: readonly number[];
 
   /** Distance from the innermost lane's centre to the outermost lane's. */
   readonly laneSpan: number;
@@ -359,7 +361,7 @@ export class RailRaceRoute {
   constructor(scale: number, arch: ArchStation) {
     this.scale = scale;
     this.laneSpacing = LANE_SPACING_AT_PARK_SCALE * scale;
-    this.laneOffsets = Array.from(
+    this.slotOffsets = Array.from(
       { length: LANE_COUNT },
       (_unused, lane) => (lane - (LANE_COUNT - 1) / 2) * this.laneSpacing,
     );
@@ -509,7 +511,42 @@ export class RailRaceRoute {
 
   /** Height of a lane's rail head, in **chart** metres — see {@link lean}. */
   heightAt(lane: number, distance: number): number {
-    return this.baseAt(distance) + undulation(lane, this.phaseAt(distance));
+    const swap = this.laneStateAt(lane, distance);
+    return this.baseAt(distance) + undulation(lane, this.phaseAt(distance)) * (1 - swap.weight) + swap.level * swap.weight;
+  }
+
+  /** Where in a lane swap `lane` is here (`laneSwaps.ts`). The one object it fills is reused by the next call. */
+  laneStateAt(lane: number, distance: number): Readonly<LaneState> {
+    return laneState(lane, this.wrap(distance - this.startDistance), _swap);
+  }
+
+  /** The lane going over the others here (`laneSwaps.ts`). */
+  leaperAt(distance: number): ReturnType<typeof leaperAt> {
+    return leaperAt(this.wrap(distance - this.startDistance));
+  }
+
+  /** The lanes here from the inside of the ring out; the one going over the others is at the end it is nearer. */
+  lanesInwardOut(distance: number): number[] {
+    const { lane: over, side, weight } = this.leaperAt(distance);
+    const at = Array.from({ length: LANE_COUNT }, (_unused, lane) =>
+      lane === over && weight > 0 ? side * LANE_COUNT : this.laneOffsetAt(lane, distance) / this.laneSpacing,
+    );
+    return at.map((_unused, lane) => lane).sort((a, b) => at[a]! - at[b]!);
+  }
+
+  /** The middle of the ring here, in the chart; `y` is whatever it was. */
+  centreAt(distance: number, target: Vector3): Vector3 {
+    const sample = RING_PATH.sampleAt(distance);
+    return target.set(sample.x, target.y, sample.z);
+  }
+
+  /**
+   * **How far out from the centre line a lane is here** — the one owner of a
+   * lane's place across the track. {@link slotOffsets} are the four places to
+   * be; which lane is in which changes round the lap (`laneSwaps.ts`).
+   */
+  laneOffsetAt(lane: number, distance: number): number {
+    return (this.laneStateAt(lane, distance).slot - (LANE_COUNT - 1) / 2) * this.laneSpacing;
   }
 
   /**
@@ -663,7 +700,7 @@ export class RailRaceRoute {
    */
   flatPointAt(lane: number, distance: number, target: Vector3 = this.scratch): Vector3 {
     const sample = RING_PATH.sampleAt(distance);
-    const offset = this.laneOffsets[lane] ?? 0;
+    const offset = this.laneOffsetAt(lane, distance);
     return target.set(
       sample.x + sample.normalX * offset,
       this.heightAt(lane, distance),
@@ -686,13 +723,28 @@ export class RailRaceRoute {
     // the end, so the lane's own slightly different speed through `s` (an outer
     // lane covers more ground per metre of shared arc length) falls out of the
     // ratio rather than needing the radius factor the circular version used.
+    const humps = undulation(lane, this.phaseAt(distance));
+    const swap = this.laneStateAt(lane, distance);
+    const rise = this.slopeAt(lane, distance) * (1 - swap.weight) + (swap.level - humps) * swap.weightSlope;
+    const across = swap.slotSlope * this.laneSpacing;
     return target
-      .set(sample.tangentX, this.slopeAt(lane, distance), sample.tangentZ)
+      .set(sample.tangentX + sample.normalX * across, rise, sample.tangentZ + sample.normalZ * across)
       .normalize();
   }
 
+  /** {@link tangentAt} without the lane swaps: which way round the park she is going, for the camera to keep square to. */
+  ringTangentAt(lane: number, distance: number, target: Vector3): Vector3 {
+    const sample = RING_PATH.sampleAt(distance);
+    return target.set(sample.tangentX, this.slopeAt(lane, distance), sample.tangentZ).normalize();
+  }
+
   /**
-   * Gradient of a lane, as dy/ds. Positive is uphill.
+   * Gradient of a lane's own humps, as dy/ds. Positive is uphill.
+   *
+   * **What a cart is pushed by**, so without the climb over a lane swap
+   * (`laneSwaps.ts`): each lane goes over the top once, at a different place,
+   * and a race should not turn on who is sent up when. {@link tangentAt} is the
+   * way the track points, swaps and all.
    *
    * Exact, because the base is level and the undulation is three sinusoids: the
    * derivative is closed form, so the physics reads the true gradient rather

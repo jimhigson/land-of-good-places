@@ -214,7 +214,7 @@ export function duckBarIntrusions(route: RailRaceRoute, barLane: number, matrix:
         const station = route.wrap(centreStation + dx * centreSample.tangentX + dz * centreSample.tangentZ);
         for (let lane = 0; lane < LANE_COUNT; lane += 1) {
           if (lane === barLane) continue;
-          const across = offset - (route.laneOffsets[lane] ?? 0);
+          const across = offset - route.laneOffsetAt(lane, station);
           const aboveRail = _chart.y - route.heightAt(lane, station);
           const depth = Math.min(
             envelope.halfWidth - Math.abs(across),

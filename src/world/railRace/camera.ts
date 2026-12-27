@@ -439,9 +439,16 @@ const FOLLOW_LAG = FOLLOW / Math.LN2;
  * about the origin; it now follows the park's edge, so the rider's position has
  * to come from the path itself and this is the lateral part of it.
  */
-function riderOffset(route: RailRaceRoute): number {
-  return route.laneOffsets[PLAYER_LANE] ?? 0;
+function riderOffset(route: RailRaceRoute, s: number): number {
+  return route.laneOffsetAt(PLAYER_LANE, s);
 }
+
+/**
+ * How much of a lane swap's lift the camera takes with her: all of it and the
+ * climb over the others would not move in the picture, none of it and she would
+ * go out of the top.
+ */
+const LIFT_SHARE = 0.6;
 
 /**
  * How far above the rails the rider themself sits, in metres.
@@ -727,7 +734,7 @@ export class RaceCamera {
     for (let i = 0; i < CEILING_STATIONS; i += 1) {
       const s = (i / CEILING_STATIONS) * this.route.path.length;
       this.rigBasis(s, out, along, up);
-      this.route.tangentAt(PLAYER_LANE, s, travel);
+      this.route.ringTangentAt(PLAYER_LANE, s, travel);
       travel.addScaledVector(up, -travel.dot(up)).normalize();
       worst = Math.max(worst, along.angleTo(travel));
     }
@@ -849,7 +856,8 @@ export class RaceCamera {
    */
   ringPoint(s: number, into: Vector3): Vector3 {
     const sample = this.route.path.sampleAt(s);
-    const offset = riderOffset(this.route);
+    const offset = riderOffset(this.route, s);
+    const swap = this.route.laneStateAt(PLAYER_LANE, s);
     // **Leant by the ring's own `lean`, not by `placeOnSphere` at this
     // column.** The rig is offset sideways to the player's lane, and leaning a
     // laterally-offset point at its own column is the shear that made the four
@@ -860,7 +868,7 @@ export class RaceCamera {
     // used to carry a `PLAYER_LANE` argument for.
     _ringChart.set(
       sample.x + sample.normalX * offset,
-      this.route.baseAt(s) + 0.6 + RIDER_RIDE_HEIGHT,
+      this.route.baseAt(s) + 0.6 + RIDER_RIDE_HEIGHT + swap.level * swap.weight * LIFT_SHARE,
       sample.z + sample.normalZ * offset,
     );
     return this.route.lean(s, _ringChart, into);
@@ -898,7 +906,7 @@ export class RaceCamera {
    */
   rigBasis(s: number, out: Vector3, along: Vector3, up: Vector3): void {
     const sample = this.route.path.sampleAt(s);
-    const offset = riderOffset(this.route);
+    const offset = riderOffset(this.route, s);
     const flatX = sample.x + sample.normalX * offset;
     const flatZ = sample.z + sample.normalZ * offset;
     // `tiltToSphere` wants a world point and reads the up beneath it; the
@@ -1219,7 +1227,7 @@ export class RaceCamera {
       // "Forwards" is the rider's own tangent, from the faithful frame leaned
       // onto the sphere — the same direction `place` will be standing against.
       this.rigBasis(s, aOut, aAlong, scratchUp);
-      this.route.tangentAt(PLAYER_LANE, s, travel);
+      this.route.ringTangentAt(PLAYER_LANE, s, travel);
       this.rigBasis(s + step, bOut, bAlong, scratchUp);
       // V(s), the offset the zoom scales — now a full 3-vector, because the
       // basis it is built in leans. Its radial part is exactly what a flat
