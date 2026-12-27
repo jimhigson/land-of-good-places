@@ -1114,7 +1114,7 @@ export class NpcSystem implements GameSystem {
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.
-    const playerHopped = context.input.justPressed('jump');
+    const playerHopped = context.input.justPressed('jump') || context.input.navigationHop;
 
     // Chatting (additive): how long the player has stood still, and whether
     // they have a hat on — computed once per frame here, rather than in every

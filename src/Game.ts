@@ -1024,6 +1024,7 @@ export class Game {
       // this renderer the first time the map draws it.
       renderer: this.engine.renderer,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walkNear: (x, z) => this.tapNavigator.navigateNear(x, z),
       destination: () => this.tapNavigator.destination,
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
@@ -1033,8 +1034,7 @@ export class Game {
       blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active,
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
-      // on arrival, instead of the old flat refusal a solid collider used to
-      // get from `isReachable`. `attractionNear` is built once `selection`
+      // on arrival. `attractionNear` is built once `selection`
       // exists below (referenced through a closure for the same reason
       // `miniGames` is), and it is the *only* new "use this attraction" path —
       // everything it calls is the ordinary walk-up-and-press-E plumbing.

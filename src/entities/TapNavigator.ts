@@ -4,6 +4,7 @@ import type { InputSystem } from '../core/input';
 import type { TapPoint } from '../core/input/PointerControls';
 import type { IsoCamera } from '../core/IsoCamera';
 import { pickWalkablePoint } from '../world/pickWalkable';
+import { terrainHeight } from '../world/terrain';
 import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
 import { Passing } from '../world/passing';
@@ -208,6 +209,9 @@ export const SHORTFALL_TOLERANCE = 1.6;
  * Exported for `check:tap-open-ground`, which skips a tap no walk would follow.
  */
 export const MAX_TARGET_DISTANCE = 90;
+
+/** How long a walk asked for on the map waits for her route map to be laid over the frames before it is laid at once, seconds. */
+const NEAR_WAIT_SECONDS = 6;
 
 /**
  * A walk the game asked for rather than the player.
@@ -438,6 +442,7 @@ export class TapNavigator implements GameSystem {
     // SELECTION RULE gives `world/Selection.ts` first refusal, and a tap on
     // something selects it without walking anywhere (`Game`'s tap handler). So
     // by the time this runs, the tap is a place, and a place is walked to.
+    this.near = null;
     this.target.copy(this.hit);
     // A tap in an interior's way out walks her on through it
     // (`entities/doorwayTap.ts`): the trigger band, not the tapped floor, is
@@ -476,8 +481,48 @@ export class TapNavigator implements GameSystem {
     this.walkOn(x, y, z, scripted);
   }
 
+  /**
+   * **As near to a spot on the park map as she can get** (`ui/ParkMap.ts`):
+   * the spot itself if she can stand there, else the nearest place beside it
+   * she can walk to (`NavGrid.nearestReachable`). Never refused.
+   *
+   * Her route map is nearly always laid from where she stands already. Just out
+   * of a door it is not: she sets off for the spot itself at once, and is
+   * turned to the place beside it, if that is not the same, when it is
+   * ({@link update}). Any other walk, or her hands, forget it.
+   */
+  navigateNear(x: number, z: number): void {
+    if (this.player.riding || this.handsOff) return;
+    const near = { x, z, waited: 0 };
+    this.near = near;
+    this.setOffNear(0);
+    if (this.near !== near) return;
+    this.walkOn(x, terrainHeight(x, z), z);
+    this.near = near;
+  }
+
+  private setOffNear(dt: number): void {
+    const near = this.near;
+    if (!near) return;
+    near.waited += dt;
+    const { x, y, z } = this.player.position;
+    // With no scheduler to lay the flood over the frames, or one kept from it, it is laid here.
+    const now = this.routes === null || near.waited > NEAR_WAIT_SECONDS;
+    const spot = this.navGrid.nearestReachable(x, z, y, near.x, near.z, terrainHeight, now ? Infinity : performance.now());
+    if (spot === 'wait') return;
+    this.near = null;
+    // Off to that very place already.
+    if (near.waited > 0 && this.active && (!spot || (spot.x === near.x && spot.z === near.z))) return;
+    if (spot) this.walkOn(spot.x, spot.y, spot.z);
+    else this.walkOn(near.x, terrainHeight(near.x, near.z), near.z);
+  }
+
+  /** The spot {@link navigateNear} was asked for, until she sets off for it. */
+  private near: { readonly x: number; readonly z: number; waited: number } | null = null;
+
   /** {@link navigateTo}'s walk, for it and for each leg of a {@link walkFor}. */
   private walkOn(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
+    this.near = null;
     this.abandonScripted();
     this.scripted = scripted ?? null;
     const lift = scripted ? null : (this.byLift?.(x, y, z) ?? null);
@@ -552,9 +597,9 @@ export class TapNavigator implements GameSystem {
     this.markerSeconds = 0;
   }
 
-  /** True while the character is walking somewhere it was told to. */
+  /** True while the character is walking somewhere it was told to, or about to ({@link navigateNear}). */
   get isNavigating(): boolean {
-    return this.active;
+    return this.active || this.near !== null;
   }
 
   /** Where she is walking to — the marker's spot — or `null` when she is not. */
@@ -624,6 +669,7 @@ export class TapNavigator implements GameSystem {
 
   /** Drops the current destination. Called when the player takes over. */
   cancel(): void {
+    this.near = null;
     this.active = false;
     this.running = false;
     this.routeLength = 0;
@@ -638,6 +684,11 @@ export class TapNavigator implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
+
+    if (this.near) {
+      if (this.input.manualMoveActive || this.player.riding) this.near = null;
+      else this.setOffNear(dt);
+    }
 
     if (this.active) {
       // Hands on the controls always win, and a ride owns the character
@@ -693,7 +744,7 @@ export class TapNavigator implements GameSystem {
       !this.player.isAirborne &&
       (this.player.blocked || this.nearTakeoff())
     ) {
-      this.input.pressVirtual('jump');
+      this.input.hopForNavigation();
       this.hopWait = HOP_AGAIN_SECONDS;
       this.hopTries += 1;
     }
@@ -721,8 +772,11 @@ export class TapNavigator implements GameSystem {
       this.sinceProgress = 0;
       this.replannedThisStall = false;
       this.hoppedThisStall = false;
-    } else if (!this.player.isAirborne) {
-      // Held up is on her feet. In the air — her hop, a step down — nothing is
+    } else if (!this.player.isAirborne && !this.request.pending) {
+      // Held up is with a route: until one comes she walks straight at the
+      // place, into whatever is there, and across the park on a slow device
+      // that is a second or more. Nor does asking again bring it sooner.
+      // And it is on her feet. In the air — her hop, a step down — nothing is
       // holding her, and a route asked from mid-air starts from no floor at
       // all (seed 9: re-planned at the top of her hop, it ended at her feet).
       this.sinceProgress += dt;
@@ -928,8 +982,8 @@ export class TapNavigator implements GameSystem {
 
   /**
    * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
-   * somewhere her map does not let her stand or no route passes through, she presses jump — her own
-   * jump, through the same door an on-screen button uses — and the seek
+   * somewhere her map does not let her stand or no route passes through, she hops —
+   * her own jump — and the seek
    * carries her over whatever she was pressed into.
    */
   private hopOntoTheMap(): void {
@@ -937,7 +991,7 @@ export class TapNavigator implements GameSystem {
     if (this.routeLength === 0 || this.routeIndex !== 0) return;
     const { x, y, z } = this.player.position;
     if (this.navGrid.isOpenAt(x, z, y)) return;
-    this.input.pressVirtual('jump');
+    this.input.hopForNavigation();
   }
 
   /** True while the waypoint she is walking to is reached by a hop from the one before. */
