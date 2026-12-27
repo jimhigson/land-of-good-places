@@ -108,15 +108,18 @@ cameras, and where the children and she can stand (`src/world/prebuilt/answers.t
 has the list and the rules). The rule stays in the game, in one place; the file
 holds what it said.
 
-- `pnpm run save:park-answers` works them out and writes them, without a solve.
+- `pnpm run build` works them out and writes them before it bundles, without a solve
+  (`scripts/save-start.mts`), so what is deployed is always this source's; it fails if it
+  cannot. `pnpm run save:park-answers` does it by hand. Commit what a build changes.
   **Run it after a change to anything solid outdoors**; `check:start-work` fails
   and says so if it is needed.
-- `validate:parks` works them out again and refuses a park whose saved ones differ.
+- `validate:parks` works them out again and refuses a park whose saved ones differ. One
+  that says which solids it was made from (`from`) is only noted: the game never reads it for others.
 - A file without an answer, or with one that does not fit, is not refused: the
   game works it out, and only opens later.
 
 What depends on the models alone, the shapes they are drawn in from far off, is
-in `src/art/farShapes.json` (`pnpm run save:far-shapes`, `check:far-shapes`).
+in `src/art/farShapes.json` (`pnpm run save:far-shapes`; the build does it too).
 
 ## As built, 24 September 2026 (PR #705)
 
