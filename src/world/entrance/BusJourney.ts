@@ -19,7 +19,7 @@ import {
 } from 'three';
 import { renderInked } from '../../core/inkPass';
 import { PALETTE } from '../../core/palette';
-import { isChristmas } from '../../core/season';
+import { whitens } from '../lyingSnow';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../../core/constants';
 // The declared one owner of "what a camera does in a portrait window". A leaf
 // module — three, mathUtils and the look controls — so the ride can reach it
@@ -1228,7 +1228,8 @@ export class BusJourney {
     position.needsUpdate = true;
     geometry.computeVertexNormals();
 
-    const ground = new Mesh(geometry, withoutInk(toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass), 'ground'));
+    const ground = new Mesh(geometry, withoutInk(toonMaterial(PALETTE.grass), 'ground'));
+    whitens(ground);
     ground.name = 'journey-ground';
     ground.receiveShadow = true;
     this.lane.add(ground);
