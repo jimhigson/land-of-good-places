@@ -3,13 +3,15 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
+  Quaternion,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { addOutline, decal, groundMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { waterMaterial } from '../../art/style/water';
 import { buildWaterGun, waterGunMaterials } from './waterGun';
 import { ANCHORS_BY_ID } from '../../world/anchors';
@@ -39,6 +41,8 @@ import { withoutInk } from '../../core/inkLook';
  * so nothing has to be registered with the world's update order either.
  */
 
+/** Up, in the plot's own frame. */
+const PLOT_UP = /* @__PURE__ */ new Vector3(0, 1, 0); // flat-ok: the plot's own flat frame, warped onto the planet once dressed
 /** How far the props keep from the path spur and the stall's counter, in metres. */
 const STALL_CLEARANCE = 4.2;
 
@@ -65,30 +69,11 @@ const HEDGE_PUFF_Y = 1.22;
 const HEDGE_PUFF_RADIUS = 0.55;
 const HEDGE_PUFF_SQUASH = 0.6;
 
-/** How thick the mown-lawn slab is, and how far its middle sits off the plot's
- * own origin — so its top surface is at {@link LAWN_TOP}. One definition, read
- * by the slab that is built and by the ground query every prop stands on. */
-const LAWN_THICKNESS = 0.08;
-/**
- * 7 cm higher than it was when it was flat (0.05). Bent onto the planet (the
- * foot of {@link dressWaterFightPlot}) the lawn's top runs parallel to the
- * ground instead of crossing it at an angle, and the ground under this plot
- * rolls ±0.3 m, so wherever the top of a roll comes up to within a centimetre
- * of the lawn's top the two share a plane (`check:coplanar`; seed 4 was 4.4 m²
- * at 3.3 mm). No height is clear of that on every park by construction — it
- * is where the rolls happen to crest — so this one was **measured**: the bent
- * lawn swept against the drawn terrain, the lawn's middle stepped a millimetre
- * at a time, on all sixteen shipped parks. 0.115–0.124 m is the lowest band
- * clear on every one of them (0.05 met seeds 4 and 14; 0.07, seeds 2 and 10;
- * 0.111–0.114, seed 5; 0.125, seed 1), and this is its middle, 5 mm clear of
- * either edge. A park solved later is held to the same by its own acceptance,
- * which runs `check:coplanar` on the garden. 7 cm is nothing at play scale:
- * the lawn already stands proud of the low ground by more than that.
- */
-const LAWN_MID = 0.12;
-
-/** Top of the mown lawn, in plot-local metres. */
-const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;
+/** How far a pool's rim is pressed into the grass, so that no daylight shows under it where the ground rolls. */
+const POOL_PRESSED = 0.04;
+/** How far a hedge goes down into the ground, which hides its rounded foot, and the rack's legs. */
+const HEDGE_ROOT = 0.25;
+const LEG_ROOT = 0.1;
 
 /** The paddling pools, plot-local: `x`, `z`, radius, rim colour. Placed by hand rather than scattered: clear of the path spur and the stall counter. */
 const POOLS: readonly (readonly [number, number, number, number])[] = [
@@ -124,7 +109,6 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   plots.setPlaceholderVisible('waterFight', false);
 
   const materials = {
-    grass: withoutInk(groundMaterial(PALETTE.grassLight), 'ground'),
     water: withoutInk(waterMaterial(PALETTE.waterTop), 'water'),
     hedge: toonMaterial(PALETTE.leafMid),
     hedgeLight: toonMaterial(PALETTE.leafLight),
@@ -148,56 +132,30 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   // built (the foot of this function), and the warp puts the sphere's fall in.
   const localGround = (x: number, z: number): number => groundInWarpedPlot(centreX, centreZ, x, z);
 
-  /**
-   * The height a **paddling pool** stands at: whichever of the ground and the
-   * mown lawn is actually on top under it.
-   *
-   * The pools used to stand on the terrain alone, and the lawn is a *flat* slab
-   * laid over terrain that rolls ±0.32 m across this plot (measured, on every
-   * seed). On the low ground the lawn floats above the terrain, so a pool
-   * placed on the terrain was placed *under the lawn* — and on the canonical
-   * seed that put a pool's water disc exactly in the lawn's own top plane:
-   * 16.48 m² of coplanar face, the fifth-worst seam in the game (#472),
-   * strobing inside a pool a child stands half a metre from.
-   *
-   * `Math.max` rather than a stand-off: not a gap being maintained, but the
-   * honest answer to "how high is the ground here?" where two surfaces are
-   * drawn and only the higher one is seen. Nothing has to be kept in step,
-   * because nothing is being tracked — the question is asked afresh under each
-   * pool.
-   *
-   * Only the pools, deliberately. A pool is the one prop here with a wide flat
-   * **horizontal** face — the water — and a horizontal face is the only kind
-   * that can land in the lawn's own horizontal plane. Lifting the hedges and
-   * the gun rack to the same line instead put *their* undersides in the plane
-   * of the park terrain on seed 115, which is trading one seam for another.
-   */
-  const poolGround = (x: number, z: number): number => Math.max(localGround(x, z), LAWN_TOP);
+  /** How a wide flat thing lies on the ground at a plot-local point: leant as the ground slopes, `reach` metres each way. */
+  const lying = (x: number, z: number, reach: number): Quaternion => {
+    const slopeX = (localGround(x + reach, z) - localGround(x - reach, z)) / (2 * reach);
+    const slopeZ = (localGround(x, z + reach) - localGround(x, z - reach)) / (2 * reach);
+    return new Quaternion().setFromUnitVectors(PLOT_UP, new Vector3(-slopeX, 1, -slopeZ).normalize());
+  };
 
   const [entranceX, entranceZ] = anchor.entrance;
   const doorX = entranceX - centreX;
   const doorZ = entranceZ - centreZ;
 
-  // --- a mown lawn where the plot markings used to be --------------------------
+  // The mown lawn is the ground itself, painted (`world/mownLawn.ts`).
   const halfX = anchor.footprint.kind === 'rect' ? anchor.footprint.halfX : 10;
   const halfZ = anchor.footprint.kind === 'rect' ? anchor.footprint.halfZ : 10;
-  const lawn = new Mesh(
-    new RoundedBoxGeometry(halfX * 2, LAWN_THICKNESS, halfZ * 2, 2, 0.8),
-    materials.grass,
-  );
-  lawn.position.y = LAWN_MID;
-  lawn.receiveShadow = true;
-  root.add(lawn);
-  // The lawn is a floor she stands on where it lies over the grass (#891).
-  physics.solid(lawn, 'mesh', 'water fight lawn');
 
   // --- paddling pools ------------------------------------------------------------
   for (const [x, z, radius, rimColour] of POOLS) {
     if (!clearOfDoor(x, z, radius)) continue;
-    const y = poolGround(x, z);
+    const y = localGround(x, z) - POOL_PRESSED;
+    const lean = lying(x, z, radius);
 
     const rim = solid(new Mesh(new TorusGeometry(radius, POOL_RIM_TUBE, 6, 30), toonMaterial(rimColour)));
     rim.rotation.x = Math.PI / 2;
+    rim.quaternion.premultiply(lean);
     rim.position.set(x, y + POOL_RIM_TUBE, z);
     root.add(rim);
     addOutline(rim, 0.016);
@@ -208,6 +166,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
 
     const surface = new Mesh(new CircleGeometry(radius, 28), materials.water);
     surface.rotation.x = -Math.PI / 2;
+    surface.quaternion.premultiply(lean);
     surface.position.set(x, y + 0.16, z);
     surface.receiveShadow = true;
     root.add(surface);
@@ -221,8 +180,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     if (!clearOfDoor(x, z, extent)) continue;
     const y = localGround(x, z);
 
-    const body = solid(new Mesh(new RoundedBoxGeometry(extent * 2, 1.2, 1.1, 2, 0.26), materials.hedge));
-    body.position.set(x, y + 0.6, z);
+    const body = solid(new Mesh(new RoundedBoxGeometry(extent * 2, 1.2 + HEDGE_ROOT, 1.1, 2, 0.26), materials.hedge));
+    body.position.set(x, y + (1.2 - HEDGE_ROOT) / 2, z);
     root.add(body);
     addOutline(body, 0.02);
 
@@ -306,8 +265,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   // cannot get under or between, with three guns leaning on it.
   const rackParts: Mesh[] = [];
   for (const offset of [-0.85, 0.85]) {
-    const leg = solid(new Mesh(new CylinderGeometry(0.09, 0.11, RACK_LEG_HEIGHT, 8), materials.post));
-    leg.position.set(rackX + offset, rackY + RACK_LEG_HEIGHT / 2, rackZ);
+    const leg = solid(new Mesh(new CylinderGeometry(0.09, 0.11, RACK_LEG_HEIGHT + LEG_ROOT, 8), materials.post));
+    leg.position.set(rackX + offset, rackY + (RACK_LEG_HEIGHT - LEG_ROOT) / 2, rackZ);
     root.add(leg);
     rackParts.push(leg);
   }

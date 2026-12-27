@@ -49,7 +49,7 @@ import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
 import { playOpenChime, playSurpriseChime } from '../ui/chime';
 import { setDataFlag } from '../ui/dataFlag';
-import { thingIcon, type IconThing } from '../ui/thingIcon';
+import { queuePictureWarm, thingIcon, type IconThing } from '../ui/thingIcon';
 import { FacePaintPanel, type FacePaintLook } from '../ui/FacePaintPanel';
 import { paintedNpcFaces, registerFacePaintStall } from '../entities/npc/wanderDriver';
 import { notToon } from '../art/style/notToon';
@@ -831,9 +831,16 @@ function buildHint(uiRoot: HTMLElement): HTMLElement {
   const words = document.createElement('span');
   words.textContent = 'Tap for face painting!';
   const paint = stallFacePaint();
-  const icon = thingIcon(paint, 'brush');
-  icon.dataset.thing = paint.design;
+  // The drawn brush until its picture is made, with the others, before the park is shown.
+  const icon = thingIcon(null, 'brush');
   hint.append(icon, words);
+  queuePictureWarm([
+    () => {
+      const made = thingIcon(paint, 'brush');
+      made.dataset.thing = paint.design;
+      if (icon.isConnected) icon.replaceWith(made);
+    },
+  ]);
   uiRoot.append(hint);
   return hint;
 }

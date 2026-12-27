@@ -60,6 +60,7 @@ import { cpus } from 'node:os';
 
 import { PARK_FILE_FORMAT, PREBUILT_PARKS_MANIFEST, PREBUILT_PARKS_OUT, SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 import { readParksManifest } from './lib/checked-in-parks.mjs';
+import { saveParkAnswers } from './lib/parkAnswers.mts';
 import { parkSourceHash } from './lib/park-source-hash.mjs';
 import { buildAcceptedParks, stampManifestLine, validateParks, type ParkValidation } from './lib/parkFiles.mts';
 
@@ -141,6 +142,14 @@ for (const v of moved) {
   console.log(`build:parks: seed ${v.seed} re-stamped — placement ${v.recordedLayout ?? '(none)'} -> ${v.layout}; no solve`);
 }
 
+// 2b. Accepted, but the answers saved with it are another source's: work them out again. No solve.
+const reanswered = withStatus('answers');
+for (const seed of reanswered) {
+  console.log(`build:parks: seed ${seed} — saved its answers again (${(await saveParkAnswers(root, seed)).join(', ')}); no solve`);
+}
+// A re-stamped park was measured before its answers were looked at.
+for (const { seed } of moved) await saveParkAnswers(root, seed);
+
 if (broken.length > 0) {
   console.error(
     `build:parks: seed(s) ${broken.join(', ')} could not be measured (said above). That is a bug in a measure or in the code that hydrates ` +
@@ -208,8 +217,8 @@ if (broken.length > 0 || refusedToSolve || failed.length > 0 || (outcomes.length
   console.error(`build:parks: FAILED — not every seed asked for is accepted${missing.length > 0 ? ` (no stamped manifest line for seed ${missing.join(', ')})` : ''}.`);
   process.exit(1);
 }
-if (moved.length > 0 || resolved.length > 0) {
-  const files = [...resolved.map((seed) => `${PREBUILT_PARKS_OUT}/${seed}.json`), `${PREBUILT_PARKS_OUT}/${PREBUILT_PARKS_MANIFEST}`];
+if (moved.length > 0 || resolved.length > 0 || reanswered.length > 0) {
+  const files = [...new Set([...resolved, ...reanswered, ...moved.map((v) => v.seed)])].map((seed) => `${PREBUILT_PARKS_OUT}/${seed}.json`).concat(`${PREBUILT_PARKS_OUT}/${PREBUILT_PARKS_MANIFEST}`);
   console.log(`build:parks: commit ${files.join(' ')} with your change.`);
 } else {
   console.log('build:parks: nothing to commit — every park asked for is accepted by this source as it is checked in.');

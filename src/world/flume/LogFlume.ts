@@ -11,10 +11,11 @@ import type { RideShot, ThrillRideSystem } from '../thrillRide/types';
 import type { RideThrill } from '../thrillRide/mood';
 import { keepRigidOnSphere } from '../geo/warp';
 import type { RideLifts } from '../lift/RideLifts';
+import { waterLookAsked, type WaterBody } from '../parkWater/ParkWater';
 import { buildChannel, FLUME_STATION } from './channel';
 import { FLUME_CIRCUIT, FLUME_MARKS, FLUME_WATER } from './circuit';
 import { FLUME_WAY, flumeCourse, type FlumeClock } from './course';
-import { FLUME_CHANNEL_HALF, FLUME_ENVELOPE, FLUME_FEET, FLUME_LOG_HALF_LENGTH, FLUME_LOG_SIDE, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
+import { FLUME_CHANNEL_HALF, FLUME_ENVELOPE, FLUME_FEET, FLUME_LOG_DRAUGHT, FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_LOG_SIDE, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
 import { FaceLight } from './faceLight';
 import { flumePiece, joined, paintedMaterial } from './kit';
 import { inPool } from './pool';
@@ -25,6 +26,9 @@ import { buildWater, type FlumeWater } from './water';
 
 /** How many seconds behind the first each log is as the park opens: with that at the platform, the others are on level water. */
 export const FLUME_LAGS = [0, 10, 33.5] as const;
+/** The hole a log knocks in the pool as it lands, and how deep one pushes it as it floats on, metres. */
+const HIT = { wide: 1.1, depth: 0.75 } as const;
+const HULL = 0.07;
 /** The ride's name, which its solids are built under too. */
 const NAME = 'logFlume';
 /** Which log the duck rides, sat on its stern behind the seats, and how big it is beside the one modelled. */
@@ -66,11 +70,13 @@ function createLog(index: number): Mesh {
 
 class LogFlume extends ThrillRide {
   private readonly works: FlumeWorks;
+  readonly waters: readonly WaterBody[];
   private readonly faceLight = new FaceLight();
 
   constructor(options: ThrillRideOptions, works: FlumeWorks) {
     super(options);
     this.works = works;
+    this.waters = works.water.bodies;
     this.group.add(works.splash.root);
   }
 
@@ -98,13 +104,14 @@ class FlumeWorks {
   /** Where each log is, metres round, as last asked. */
   readonly along: number[] = FLUME_LAGS.map(() => 0);
   readonly sound = new FlumeSound();
-  readonly splash = new FlumeSplash();
+  readonly splash: FlumeSplash;
   player: Player | null = null;
   private readonly place: RidePlace;
   private readonly logs: readonly Mesh[];
-  private readonly water: FlumeWater;
+  readonly water: FlumeWater;
   private readonly beaver: Group;
   private readonly was: number[];
+  private readonly ends = FLUME_LAGS.flatMap(() => [new Vector3(), new Vector3()]);
   private readonly at = new Vector3();
   // flat-ok: only its first value: the constructor sets it to the pool's own up
   private readonly up = new Vector3(0, 1, 0);
@@ -114,6 +121,7 @@ class FlumeWorks {
     this.place = place;
     this.logs = logs;
     this.water = water;
+    this.splash = new FlumeSplash(waterLookAsked() === 'off', (at) => this.disturb(at, 0.3, 0.05));
     this.beaver = beaver;
     this.was = FLUME_LAGS.map(() => 0);
     // The pool's own up, in the ride's frame: what its drops fall against.
@@ -125,6 +133,7 @@ class FlumeWorks {
   /** `herLog` is the one she is riding, if she is. */
   update({ dt, elapsed }: FrameContext, herLog: number | null): void {
     this.water.update(elapsed);
+    this.water.running.logs.fromArray(this.along);
     this.beaver.rotation.x = 0.1 + 0.1 * Math.max(0, Math.sin(elapsed * 9)) * (Math.sin(elapsed * 1.3) > -0.4 ? 1 : 0);
     let ploughing: typeof this.hit | null = null;
     for (let i = 0; i < this.logs.length; i += 1) {
@@ -138,6 +147,7 @@ class FlumeWorks {
       }
       if (into < -0.6 || into > PLOUGH) continue;
       const log = this.logs[i]!;
+      if (into >= 0 && before < 0) this.disturb(log.position, HIT.wide, HIT.depth);
       this.hit.position.copy(log.position);
       this.hit.quaternion.copy(log.quaternion);
       this.hit.into = into;
@@ -145,6 +155,23 @@ class FlumeWorks {
       ploughing = this.hit;
     }
     this.splash.update(dt, ploughing, this.up);
+  }
+
+  /** Each log pushes the pool's water out of its way, in two places along it: `LivePool`'s to ask, while the pool is seen. */
+  plough(dt: number): void {
+    for (let i = 0; i < this.logs.length; i += 1) {
+      const log = this.logs[i]!;
+      for (const [k, z] of [FLUME_LOG_HALF_LENGTH * 0.6, -FLUME_LOG_HALF_LENGTH * 0.6].entries()) {
+        // flat-ok: along the log, in its own frame
+        const end = this.ends[i * 2 + k]!.set(0, -FLUME_LOG_DRAUGHT, z);
+        this.water.pool.stir(log.localToWorld(end), dt, FLUME_LOG_HALF_WIDTH * 0.85, HULL);
+      }
+    }
+  }
+
+  /** The pool is pushed down at a place in the ride's frame. */
+  private disturb(at: Vector3, wide: number, depth: number): void {
+    this.water.pool.splashAt(this.place.root.localToWorld(this.at.copy(at)), wide, depth);
   }
 
   /** How loud a splash is where she stands, 0 to 0.6. */
@@ -195,6 +222,7 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
     const lift = lifts.build(physics, station.lift);
     const logs = FLUME_LAGS.map((_, i) => createLog(i));
     const works = new FlumeWorks(place, logs, water, beaver);
+    water.stirred = (dt) => works.plough(dt);
     // Hers on the platform's side, her pet's beside her; two children behind.
     const seats = FLUME_ROWS.flatMap((z) => [-1, 1].map((side) => ({ car: 0, x: side * FLUME_SEAT_X, y: FLUME_FEET, z })));
     const ride = new LogFlume(

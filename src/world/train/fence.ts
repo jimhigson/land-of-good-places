@@ -18,6 +18,7 @@ import { toonMaterial } from '../../art/style/materials';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { closeTheRoute } from '../closures';
 import { isBoundaryMasonry } from '../boundary';
+import { noteAnswer, readAnswer } from '../prebuilt/answers';
 
 /**
  * The railway's fence — Decision 4 §6.
@@ -150,7 +151,11 @@ function clearOfTheMasonry(
   readonly rails: readonly RailPiece[];
   readonly tally: { readonly postsDropped: number; readonly railsDropped: number; readonly railsCut: number };
 } {
-  physics.flush();
+  // Which of them meet it is saved with the park: a letter for each thing
+  // asked, in the order they are asked.
+  const saved = readAnswer<string>('railFence', (answer) => answer.length >= posts.length + rails.length);
+  let asked = '';
+  if (saved === undefined) physics.flush();
   const R = physics.R;
   const grow = COPLANAR_SEAM_BAND + 1e-3;
   postGeometry.computeBoundingBox();
@@ -160,6 +165,11 @@ function clearOfTheMasonry(
   const position = new Vector3();
   const rotation = new Quaternion();
   const meetsStone = (shape: InstanceType<typeof R.Cuboid>): boolean => {
+    const meets = saved === undefined ? askStone(shape) : saved[asked.length] === '1';
+    asked += meets ? '1' : '0';
+    return meets;
+  };
+  const askStone = (shape: InstanceType<typeof R.Cuboid>): boolean => {
     let meets = false;
     physics.world.intersectionsWithShape(position, rotation, shape, (collider) => {
       if (!isBoundaryMasonry(physics.infoOf(collider))) return true;
@@ -220,6 +230,7 @@ function clearOfTheMasonry(
     if (kept === 0) railsDropped += 1;
     else if (!whole) railsCut += 1;
   }
+  if (saved === undefined) noteAnswer('railFence', asked);
   const standing = posts.filter((post) => held.has(post));
   return {
     posts: standing,

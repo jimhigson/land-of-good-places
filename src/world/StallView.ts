@@ -429,7 +429,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.eye?.show('given');
   }
 
-  /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. */
+  /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. `seconds`: how long she shows it. */
   show(onHerBack = false, seconds = SHOW_SECONDS): void {
     this.onHerBack = onHerBack;
     this.showFor = seconds;

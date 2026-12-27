@@ -97,6 +97,27 @@ the merged code (it re-solves only what that code rejects), commit.
   file in the park closure, not only on one that changed a mesh — and once on
   the first deploy of this change.
 
+### Saved answers, 27 December 2026
+
+Jim: *"Why do we need to check if trees touch the track on boot? I think this
+is a question for park generation, not on every boot."* What the park decides
+after its solve, as it is built, is in the file too, under `answers`: the
+woodland trees that stand clear, the far-away trees, the picnic site, the
+balloon's place, the flowers, the railway fence, the race's bars, the slide's
+cameras, and where the children and she can stand (`src/world/prebuilt/answers.ts`
+has the list and the rules). The rule stays in the game, in one place; the file
+holds what it said.
+
+- `pnpm run save:park-answers` works them out and writes them, without a solve.
+  **Run it after a change to anything solid outdoors**; `check:start-work` fails
+  and says so if it is needed.
+- `validate:parks` works them out again and refuses a park whose saved ones differ.
+- A file without an answer, or with one that does not fit, is not refused: the
+  game works it out, and only opens later.
+
+What depends on the models alone, the shapes they are drawn in from far off, is
+in `src/art/farShapes.json` (`pnpm run save:far-shapes`, `check:far-shapes`).
+
 ## As built, 24 September 2026 (PR #705)
 
 Jim's two rulings of 24 September changed the proposal below in two ways:

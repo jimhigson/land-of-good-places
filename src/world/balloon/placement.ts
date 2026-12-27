@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { GroundClaims } from '../../boot/groundClaims';
 import type { Physics } from '../../physics/Physics';
 import { PARK_BOUNDARY } from '../boundary';
+import { savedAnswer } from '../prebuilt/answers';
 import { BalloonRide } from './BalloonRide';
 import { OUT_PAST_THE_WALL, SWEEP_RADIUS } from './route';
 import { DrawnTops } from './obstacles';
@@ -13,10 +14,9 @@ import { findBalloonSite, type SiteSearch } from './site';
  * strung, before the crowd.
  *
  * It reads what stands how tall (`obstacles.ts`), finds open lawn for the deck
- * (`site.ts`), and builds the ride there. Nothing is solved and nothing is
- * read from or written to the checked-in park files: the same park always
- * gives the same spot, because the search is a fixed, ordered list asked of a
- * park that is itself fixed. Null — no balloon on this park — if no spot on
+ * (`site.ts`), and builds the ride there. The same park always gives the same
+ * spot, because the search is a fixed, ordered list asked of a park that is
+ * itself fixed, so the spot is saved with the park (`prebuilt/answers.ts`). Null — no balloon on this park — if no spot on
  * the list is open, which an instrument reports (`scratch-balloon-site`).
  */
 
@@ -136,16 +136,19 @@ export function placeBalloon(
   park: DrawnPark,
 ): BalloonRide | null {
   const { drawn, skyride } = park;
-  const search = findBalloonSite({
-    physics: world.physics,
-    claims: world.groundClaims,
-    drawn,
-    targets: lateTapTargets(world, tapZones),
-    rails: skyride,
+  const site = savedAnswer('balloonSite', () => {
+    lastBalloonSearch = findBalloonSite({
+      physics: world.physics,
+      claims: world.groundClaims,
+      drawn,
+      targets: lateTapTargets(world, tapZones),
+      rails: skyride,
+    });
+    const found = lastBalloonSearch.site;
+    return found && { x: found.x, z: found.z, facing: found.facing, booth: [...found.booth] as [number, number], stones: found.stones.map(([x, z]): [number, number] => [x, z]) };
   });
-  lastBalloonSearch = search;
-  if (!search.site) return null;
+  if (!site) return null;
   // From here on the flight asks what is solid too, not only what is drawn.
   drawn.askSolids(world.physics);
-  return new BalloonRide(world.physics, search.site, drawn);
+  return new BalloonRide(world.physics, site, drawn);
 }

@@ -61,8 +61,8 @@ interface Row {
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   // Two and two, the back pair on a step: an upright phone has height to spare, and no width.
   toy: [
-    { count: 2, x: -0.56, y: BOARD_TOP, z: 1.32, apart: 0.84, tallest: 0.64, widest: 0.64 },
-    { count: 2, x: -0.76, y: BOARD_TOP + 0.5, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
+    { count: 2, x: -0.56, y: BOARD_TOP, z: 1.32, apart: 0.84, tallest: 0.58, widest: 0.6 },
+    { count: 2, x: -0.76, y: BOARD_TOP + 0.56, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
   ],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
   balloon: [{ count: 3, x: -0.5, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64 }],
@@ -292,9 +292,9 @@ export class MallStall {
   }
 
   /** She turns to show what she has: to be asked once it is hers. */
-  show(item: ShopItem): void {
+  show(item: ShopItem, seconds?: number): void {
     this.give(item);
-    this.view.show(item.kind === 'jetpack');
+    this.view.show(item.kind === 'jetpack', seconds);
   }
 
   /** "Not that one": it shakes where it stands. */

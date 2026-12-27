@@ -1,4 +1,5 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
+import { loadFarShapes } from './boot/farShapesFile';
 import { loadPhysics } from './physics/rapier';
 import { LOG_FLUME_PART } from './world/flume/part';
 import { WEATHER_PART } from './world/weather/part';
@@ -1082,6 +1083,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
+    loadFarShapes(),
     CRUISER_CAR_MODEL.load(),
     CRUISER_STATION_MODEL.load(),
     FERRIS_KIOSK_MODEL.load(),
@@ -2180,18 +2182,18 @@ listenForFpsKey();
 // than asking late.
 askForOrientationOnFirstGesture();
 
-// The park's one AudioContext, built now — behind the splash, before any park
-// frame exists — because constructing one blocks the main thread for ~150 ms
-// wherever it happens. It starts suspended until her first tap or key press,
-// which resumes it (the iOS rule). See `core/audio.ts`.
-prepareAudio();
-
-
 try {
   boot();
 } catch (error) {
   showBootFailure(error);
 }
+
+// The park's one AudioContext, built now — behind the splash, before any park
+// frame exists — because constructing one blocks the main thread for ~150 ms
+// wherever it happens. It starts suspended until her first tap or key press,
+// which resumes it (the iOS rule). After `boot()`, which has by now asked for
+// everything the park is made of: it comes while this runs. See `core/audio.ts`.
+prepareAudio();
 
 // The update gate is set up by `bootstrap.ts`, before this module (and the
 // park it loads) is imported — so it keeps working on the day this one fails.

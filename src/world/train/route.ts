@@ -3,6 +3,7 @@ import { PARK_BOUNDARY } from '../boundary';
 import { terrainHeight } from '../terrain';
 import { type Vec2 } from '../rail/segments';
 import { type SolvedRailRoute } from '../rail/generate';
+import { NearestSample } from '../../core/nearestSample';
 
 /**
  * Where the park train's track goes.
@@ -78,8 +79,7 @@ export class TrainRoute {
   readonly solveReport: SolvedRailRoute['report'];
 
   private readonly solved: SolvedRailRoute;
-  private readonly sampleX: Float64Array;
-  private readonly sampleZ: Float64Array;
+  private readonly nearest: NearestSample;
   private readonly sampleDistance: Float64Array;
   private readonly scratch = new Vector3();
   private readonly scratch2: Vec2 = { x: 0, z: 0 };
@@ -102,20 +102,21 @@ export class TrainRoute {
     // A lookup table for "where along the loop is this point?" — used to place
     // the stations and to send a child to the nearest one.
     const samples = 720;
-    this.sampleX = new Float64Array(samples);
-    this.sampleZ = new Float64Array(samples);
+    const sampleX = new Float64Array(samples);
+    const sampleZ = new Float64Array(samples);
     this.sampleDistance = new Float64Array(samples);
     const p: Vec2 = { x: 0, z: 0 };
     let worstWall = Infinity;
     for (let i = 0; i < samples; i += 1) {
       const distance = (i / samples) * this.length;
       this.solved.pointAt(distance, p);
-      this.sampleX[i] = p.x;
-      this.sampleZ[i] = p.z;
+      sampleX[i] = p.x;
+      sampleZ[i] = p.z;
       this.sampleDistance[i] = distance;
       const wall = PARK_BOUNDARY.distanceToEdge(p.x, p.z);
       if (wall < worstWall) worstWall = wall;
     }
+    this.nearest = new NearestSample(sampleX, sampleZ);
     this.minClearance = worstWall;
   }
 
@@ -147,18 +148,7 @@ export class TrainRoute {
 
   /** Distance along the loop of the point nearest (x, z). */
   distanceNear(x: number, z: number): number {
-    let best = 0;
-    let bestDistance = Infinity;
-    for (let i = 0; i < this.sampleX.length; i += 1) {
-      const dx = (this.sampleX[i] ?? 0) - x;
-      const dz = (this.sampleZ[i] ?? 0) - z;
-      const squared = dx * dx + dz * dz;
-      if (squared < bestDistance) {
-        bestDistance = squared;
-        best = this.sampleDistance[i] ?? 0;
-      }
-    }
-    return best;
+    return this.sampleDistance[this.nearest.indexOf(x, z)] ?? 0;
   }
 
   /** Folds any distance into [0, length). */

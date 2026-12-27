@@ -257,7 +257,7 @@ export class Shopping implements GameSystem {
       if (bought.outcome === 'eaten') {
         this.player.eating.start(bought.id);
         // Seen to the last bite.
-        stall.view.show(false, this.player.eating.seconds);
+        stall.show(item, this.player.eating.seconds);
         return;
       }
       // On her head at once: she can see it, and it is what a hat is for.

@@ -481,6 +481,9 @@ try {
   }
 
   const page = readFileSync(join(outDir, 'index.html'), 'utf8');
+  // The page names every chunk of the boot, and the physics engine, so none waits to be heard of by the one before it (`lib/earlyGamePlugin.mjs`).
+  for (const fileName of boot) if (!page.includes(fileName)) failures.push(`${fileName} is in the boot set and the page does not ask for it: on a slow connection it is fetched only when the boot comes to it`);
+  if (!/rapier_wasm3d_bg[^"]*\.wasm/.test(page)) failures.push('the page does not ask for the physics engine');
   let lazyModelBytes = 0;
   let withTheGame = 0;
   for (const [name, file] of modelFiles) {

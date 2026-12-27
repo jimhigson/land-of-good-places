@@ -5,7 +5,7 @@ import {
 import { laidOf, noInkOf } from '../../core/inkLook';
 
 /**
- * **What the pool shows upside down**: the few things standing by it, drawn
+ * **What a pool shows upside down**: the few things standing by it, drawn
  * once more into a small picture, as if from under the water.
  *
  * It is taken inside the frame's own drawing, from the list of what that frame
@@ -37,7 +37,53 @@ const _crop = /* @__PURE__ */ new Matrix4();
 const _other = /* @__PURE__ */ new Matrix4();
 const _up = /* @__PURE__ */ new Vector4();
 
-export class PoolMirror {
+/** How a pool stands on the screen. */
+export interface PoolView {
+  /** How much there is to see in it, 0 to 1: 0 is none of it on the screen, or too little to make anything out. */
+  seen: number;
+  /** The share of the picture it is in. */
+  fills: number;
+  /** Where that is, −1 to 1. */
+  left: number;
+  right: number;
+  low: number;
+  high: number;
+}
+
+/** Nearer the eye than this a pool's edge is cut off, metres: the eye may be over the middle of it. */
+const NEAREST = 0.2;
+const _was = /* @__PURE__ */ new Vector4();
+const _cut = /* @__PURE__ */ new Vector4();
+
+/** Where the pool with this `outline`, `level` up in `frame`, is on the screen. */
+export function seesPool(camera: Camera, frame: Matrix4, level: number, outline: readonly (readonly [number, number])[], pixelsWide: number, into: PoolView): void {
+  _full.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(frame);
+  let [left, right, low, high] = [9, -9, 9, -9];
+  const reach = ({ x, y, w }: Vector4): void => {
+    left = Math.min(left, x / w);
+    right = Math.max(right, x / w);
+    low = Math.min(low, y / w);
+    high = Math.max(high, y / w);
+  };
+  const corner = (k: number, at: Vector4): Vector4 => at.set(outline[k]![0], level, outline[k]![1], 1).applyMatrix4(_full);
+  corner(outline.length - 1, _was);
+  for (let k = 0; k < outline.length; k += 1) {
+    corner(k, _corner);
+    if (_corner.w > NEAREST !== _was.w > NEAREST) reach(_cut.copy(_was).lerp(_corner, (NEAREST - _was.w) / (_corner.w - _was.w)));
+    if (_corner.w > NEAREST) reach(_corner);
+    _was.copy(_corner);
+  }
+  const across = ((right - left) * pixelsWide) / 2;
+  into.left = Math.max(left, -1);
+  into.right = Math.min(right, 1);
+  into.low = Math.max(low, -1);
+  into.high = Math.min(high, 1);
+  const shown = into.left < into.right && into.low < into.high;
+  into.seen = shown ? Math.min(1, Math.max(0, (across - SMALL[0]) / (SMALL[1] - SMALL[0]))) : 0;
+  into.fills = into.seen > 0 ? ((into.right - into.left) * (into.high - into.low)) / 4 : 0;
+}
+
+export class WaterMirror {
   /** The pool's own frame to the picture. */
   readonly matrix = new Matrix4();
   /** How many things the last picture drew. */
@@ -47,13 +93,8 @@ export class PoolMirror {
 
   private target: WebGLRenderTarget | null = null;
   private readonly eye = new Camera();
-  private readonly level: number;
-  private readonly radius: number;
 
-  /** `level`: how high the water stands in the pool's own frame. */
-  constructor(level: number, radius: number) {
-    this.level = level;
-    this.radius = radius;
+  constructor() {
     this.eye.matrixAutoUpdate = false;
   }
 
@@ -62,34 +103,15 @@ export class PoolMirror {
   }
 
   /**
-   * How much of the pool there is to see, 0 to 1, and where: 0 is none of it on
-   * the screen, or too little to make anything out. `frame` is its group's matrix.
+   * Takes the picture, from inside the frame's own drawing, for a pool standing
+   * so in `frame`. No `water` is in it, for that draws with this very picture;
+   * a large thing is only if `also` says so.
    */
-  look(camera: Camera, frame: Matrix4, pixelsWide: number): number {
-    _full.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(frame);
-    let [left, right, low, high] = [1, -1, 1, -1];
-    for (let k = 0; k < 16; k += 1) {
-      const turn = (k / 16) * Math.PI * 2;
-      _corner.set(Math.cos(turn) * this.radius * 1.02, this.level, Math.sin(turn) * this.radius * 1.02, 1).applyMatrix4(_full);
-      if (_corner.w <= 0.01) return 0;
-      const [x, y] = [_corner.x / _corner.w, _corner.y / _corner.w];
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      low = Math.min(low, y);
-      high = Math.max(high, y);
-    }
-    const across = ((right - left) * pixelsWide) / 2;
-    [left, right, low, high] = [Math.max(left, -1), Math.min(right, 1), Math.max(low, -1), Math.min(high, 1)];
-    if (left >= right || low >= high) return 0;
+  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, { level, view: { left, right, low, high } }: { readonly level: number; readonly view: PoolView }, water: ReadonlySet<Object3D>, also: (object: Object3D) => boolean): void {
+    const { eye } = this;
     // Only that part of the screen, and left for right: a mirror turns a thing inside out, and this turns it back.
     const [wide, tall] = [2 / (right - left), 2 / (high - low)];
     _crop.set(-wide, 0, 0, (wide * (left + right)) / 2, 0, tall, 0, (-tall * (low + high)) / 2, 0, 0, 1, 0, 0, 0, 0, 1);
-    return Math.min(1, Math.max(0, (across - SMALL[0]) / (SMALL[1] - SMALL[0])));
-  }
-
-  /** Takes the picture, from inside the frame's own drawing. After {@link look}. */
-  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, water: Object3D): void {
-    const { eye, level } = this;
     const view = camera.matrixWorldInverse;
     // What the eye sees by way of the water: the same view of a park turned over about it.
     _flip.makeScale(1, -1, 1);
@@ -123,10 +145,10 @@ export class PoolMirror {
       for (const item of queue) {
         const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
         if (this.drawn >= MOST) break;
-        if (!(material instanceof MeshToonMaterial) || !(object as Mesh).isMesh || object.parent === water || object === water) continue;
+        if (!(material instanceof MeshToonMaterial) || !(object as Mesh).isMesh || water.has(object) || (object.parent !== null && water.has(object.parent))) continue;
         if (noInkOf(material) !== null || laidOf(material) !== null) continue;
         const sphere = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh).boundingSphere : geometry.boundingSphere;
-        if (!sphere || !this.inIt(_sphere.copy(sphere).applyMatrix4(object.matrixWorld))) continue;
+        if (!sphere || !this.inIt(_sphere.copy(sphere).applyMatrix4(object.matrixWorld), also(object))) continue;
         object.modelViewMatrix.multiplyMatrices(view, object.matrixWorld);
         object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
         if ((object as BatchedMesh).isBatchedMesh) object.onBeforeRender(renderer, scene, eye, geometry, material, group);
@@ -140,8 +162,8 @@ export class PoolMirror {
   }
 
   /** Whether any of a thing this big is in the picture: over the water, and not off its sides. */
-  private inIt({ center, radius }: Sphere): boolean {
-    if (radius > WIDEST) return false;
+  private inIt({ center, radius }: Sphere, large: boolean): boolean {
+    if (radius > WIDEST && !large) return false;
     const e = _full.elements;
     _corner.set(center.x, center.y, center.z, 1).applyMatrix4(_full);
     if (_corner.w <= 0) return false;
@@ -152,7 +174,7 @@ export class PoolMirror {
   private sized(): WebGLRenderTarget {
     if (!this.target) {
       this.target = new WebGLRenderTarget(MIRROR_WIDE, MIRROR_TALL, { minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, colorSpace: SRGBColorSpace, internalFormat: 'RGBA8' });
-      this.target.texture.name = 'pool-mirror';
+      this.target.texture.name = 'water-mirror';
       // As the suite's telly does (`hotel/tv/SuiteTv.ts`): drawn into as the screen is, by the same programs.
       (this.target as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     }

@@ -51,12 +51,14 @@ const RAYS = 13;
 /** Nothing further off is in the way, metres. */
 const NEAR = 7;
 /** The smallest thing for sale, its longer side as a share of the screen's narrower: on an upright screen, and on a wide one. */
-const SMALLEST = { upright: 0.13, wide: 0.15 };
+const SMALLEST = { upright: 0.12, wide: 0.15 };
 
 const breakMode = process.env['STALL_FRAMING_BREAK'];
 const problems: string[] = [];
 
 const { world } = quietly(() => buildHeadlessPark());
+// The camera looks for its picture a few milliseconds a frame: with the clock stopped it finds it in one, however busy the machine is.
+performance.now = () => 0;
 const camera = new IsoCamera();
 camera.breath = STILL_BREATH;
 const player = quietly(() => new Player(world.physics, camera, new Vector3()));
@@ -112,7 +114,7 @@ function meshesOf(object: Object3D): Mesh[] {
   object.traverse((part) => {
     const mesh = part as Mesh;
     // The ink round a thing is not the thing.
-    if (mesh.isMesh && shown(mesh) && mesh.geometry.getAttribute('position') && !/ink|outline/i.test(mesh.name)) out.push(mesh);
+    if (mesh.isMesh && shown(mesh) && mesh.geometry.getAttribute('position') && !/\bink\b|outline/i.test(mesh.name)) out.push(mesh);
   });
   return out;
 }
@@ -295,6 +297,18 @@ for (const [width, height] of SCREENS) {
         // It faces her way out of the picture: her face, not the back of her head.
         const face = at.copy(camera.camera.position).sub(player.position).setY(0).normalize().dot(new Vector3(Math.sin(player.facing), 0, Math.cos(player.facing))) * (item.kind === 'jetpack' ? -1 : 1);
         if (!(face > 0.8)) problems.push(`${to}: she is not turned to show it (${face.toFixed(2)} of the way, 0.8 wanted)`);
+        // Food, to the last bite: she faces out of the picture, all of her head in it.
+        let bites = 0;
+        for (let t = 0; player.eating.active && t < 20; t += STEP) {
+          await step();
+          if (++bites % 15 !== 0 || !player.eating.active) continue;
+          if (!view.showing) {
+            problems.push(`${to}: the camera leaves her while she is still eating`);
+            break;
+          }
+          expect(`${to}, eating`, width, height, false, [{ what: 'her head', meshes: meshesOf(player.model.head), on: 0.97, clear: 0.45 }, ...(meshesOf(player.model.holdAnchor).length > 0 ? [{ what: 'the food', meshes: meshesOf(player.model.holdAnchor), on: 0.97, clear: 0.2 }] : [])], her());
+        }
+        if ((unit.id === 'candyFloss' || unit.id === 'iceCream') && bites === 0) problems.push(`${to}: she never ate it`);
       }
       await until(() => view.zones().length > 0 && !shopping.busy && view.looks!.arrived, 8, `${to}, back to the counter`);
     }

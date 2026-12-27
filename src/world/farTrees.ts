@@ -22,6 +22,7 @@ import { CULLS_ITSELF_KEY, groundInSightAngle, inSightAngle, type FarGround } fr
 import { distanceToFarRoad } from './farRoadRoute';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
 import { PARK_SEED } from './parkManifest';
+import { savedAnswer } from './prebuilt/answers';
 import { GROUND_WAVE_MAX_DIP } from './terrain';
 import { bareGeometry, facetted, TREELINE_TREE, TREELINE_TREE_REACH, TREELINE_TREE_TOP, treelineTreeParts } from './treeModel';
 
@@ -220,7 +221,9 @@ export class FarTrees {
 
   constructor(ground: FarGround, obstacles: readonly TreeObstacle[]) {
     this.ground = ground;
-    const planted = plant(ground, obstacles);
+    // Where each tree found room is a fact about the park, saved with it.
+    const tries = savedAnswer('farTrees', () => plant(ground, obstacles, null).tries);
+    const { planted } = plant(ground, obstacles, tries);
     const count = planted.length;
     this.count = count;
 
@@ -584,6 +587,9 @@ function patchIndex(direction: Readonly<Vector3>): number {
   return face * PATCH_GRID * PATCH_GRID + cell(u) * PATCH_GRID + cell(v);
 }
 
+/** The letter for a tree no move found room for (`plant`'s `tries`). */
+const NO_ROOM = '-';
+
 /** Packs a colour and a shade (0–1, to the 255th) into one number, so a planted tree is plain data. */
 function shaded(colour: number, shade: number): number {
   return ((colour << 8) | Math.round(Math.min(1, Math.max(0, shade)) * 255)) >>> 0;
@@ -593,8 +599,12 @@ function shaded(colour: number, shade: number): number {
  * **Plants the countryside**: candidates over the whole ball, kept by the wood
  * field, each tested as drawn and moved up to {@link RETRIES} times before it
  * is given up. See the module header.
+ *
+ * `tries` has a letter for each tree the field kept: which move found it room,
+ * or {@link NO_ROOM}. Handed back as `answered` it is taken at its word, and
+ * nothing is asked of the roads or the other trees again.
  */
-function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[] {
+function plant(ground: FarGround, obstacles: readonly TreeObstacle[], answered: string | null): { readonly planted: Planted[]; readonly tries: string } {
   const rng = new Rng(hashString(`far-trees:${PARK_SEED}`));
   // The wood field: long waves over the ball.
   const waves = Array.from({ length: WOOD_WAVES }, () => {
@@ -611,9 +621,11 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
   };
 
   const planted: Planted[] = [];
+  let tries = '';
+  let kept = 0;
   const grid = new Map<number, number[]>();
   const obstacleGrid = new Map<number, TreeObstacle[]>();
-  for (const obstacle of obstacles) {
+  if (answered === null) for (const obstacle of obstacles) {
     const key = cellKey(Math.floor(obstacle.x / CELL), Math.floor(obstacle.y / CELL), Math.floor(obstacle.z / CELL));
     const list = obstacleGrid.get(key);
     if (list) list.push(obstacle);
@@ -621,7 +633,7 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
   }
   // The bus's own road is all near the park: past this, nothing need ask it.
   let busRoadReach = 0;
-  for (const station of entranceRoadStations()) busRoadReach = Math.max(busRoadReach, Math.hypot(station.x, station.z));
+  if (answered === null) for (const station of entranceRoadStations()) busRoadReach = Math.max(busRoadReach, Math.hypot(station.x, station.z));
   busRoadReach += ROAD_HALF_WIDTH + BUS_SWEEP_SLACK;
   const rimAngle = ground.rimAngle();
   const candidates = Math.round((4 * Math.PI * PLANET_RADIUS * PLANET_RADIUS) / CANDIDATE_AREA);
@@ -652,13 +664,17 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
     dir.set(flat * Math.cos(around), y, flat * Math.sin(around));
     if (Math.acos(y) < rimAngle) continue; // over the park's own ground
     if (keep >= MEADOW_CHANCE + (WOODS_CHANCE - MEADOW_CHANCE) * woodAt(dir)) continue;
+    const answer = answered?.[kept] ?? null;
+    kept += 1;
+    if (answer === NO_ROOM) continue;
 
     const reach = radius * Math.max(1, stretch);
     // Two directions across the ground here, for the moves.
     tangentA.crossVectors(dir, Math.abs(dir.y) < 0.9 ? Y : _position.set(1, 0, 0)).normalize();
     tangentB.crossVectors(dir, tangentA);
     const base = dir.clone();
-    for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
+    let found = NO_ROOM;
+    for (let attempt = answer === null ? 0 : Number(answer); attempt <= RETRIES; attempt += 1) {
       if (attempt > 0) {
         dir.copy(base)
           .addScaledVector(tangentA, (moves[attempt * 2 - 2] as number) / PLANET_RADIUS)
@@ -666,17 +682,20 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
           .normalize();
       }
       // Its whole canopy beyond the disc's rim.
-      if (Math.acos(Math.min(1, dir.y)) - (reach + 1) / PLANET_RADIUS < rimAngle) continue;
+      if (answer === null && Math.acos(Math.min(1, dir.y)) - (reach + 1) / PLANET_RADIUS < rimAngle) continue;
       const groundRadius = ground.groundRadiusAlong(dir);
       if (!Number.isFinite(groundRadius)) continue;
       const along = (r: number, out: Vector3): Vector3 => out.set(dir.x * r, dir.y * r + PLANET_CENTRE_WORLD_Y, dir.z * r);
       along(groundRadius + height + radius * TREELINE_TREE.canopyLift, canopy);
       along(groundRadius, foot);
       along(groundRadius + height, trunkTop);
-      if (!clearOfRoads(canopy, foot, reach, busRoadReach)) continue;
-      if (dir.y > 0 && hidesTheArrivingBus(canopy.x, canopy.z, canopy.y + radius * stretch, reach)) continue;
-      if (touchesAny(canopy, reach, foot, trunkTop, obstacleGrid)) continue;
-      if (touchesPlanted(canopy, reach, foot, trunkTop, planted, grid)) continue;
+      if (answer === null) {
+        if (!clearOfRoads(canopy, foot, reach, busRoadReach)) continue;
+        if (dir.y > 0 && hidesTheArrivingBus(canopy.x, canopy.z, canopy.y + radius * stretch, reach)) continue;
+        if (touchesAny(canopy, reach, foot, trunkTop, obstacleGrid)) continue;
+        if (touchesPlanted(canopy, reach, foot, trunkTop, planted, grid)) continue;
+      }
+      found = String(attempt);
 
       const index = planted.length;
       planted.push({
@@ -692,14 +711,17 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
         canopy: canopy.clone(),
         reach,
       });
-      const key = cellKey(Math.floor(canopy.x / CELL), Math.floor(canopy.y / CELL), Math.floor(canopy.z / CELL));
-      const list = grid.get(key);
-      if (list) list.push(index);
-      else grid.set(key, [index]);
+      if (answer === null) {
+        const key = cellKey(Math.floor(canopy.x / CELL), Math.floor(canopy.y / CELL), Math.floor(canopy.z / CELL));
+        const list = grid.get(key);
+        if (list) list.push(index);
+        else grid.set(key, [index]);
+      }
       break;
     }
+    tries += found;
   }
-  return planted;
+  return { planted, tries };
 }
 
 /** Clear of the far road and of the bus's own road, canopy and trunk both. */
