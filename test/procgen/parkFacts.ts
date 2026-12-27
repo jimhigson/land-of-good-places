@@ -936,6 +936,8 @@ export interface ParkFacts {
    */
   readonly cruiserPylonTops: readonly { readonly x: number; readonly y: number; readonly z: number }[];
   readonly walls: readonly WallFact[];
+  /** Metres from (x, z) to the nearest paving; below nothing on it (`pathGraph.ts`). */
+  readonly pavingGap: (x: number, z: number) => number;
   readonly trees: readonly TreeFact[];
   /** Every bush clump standing in the park. See {@link BushFact}. */
   readonly bushes: readonly BushFact[];
@@ -4426,6 +4428,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     axolotlAsk,
     world,
     walls,
+    pavingGap: distanceToPath,
     trees,
     bushes,
     bushLegalM2: bushGround.legalM2,

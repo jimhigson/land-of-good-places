@@ -1,9 +1,7 @@
 import {
   BufferGeometry,
   CatmullRomCurve3,
-  Color,
   Group,
-  Matrix4,
   Mesh,
   type MeshToonMaterial,
   Quaternion,
@@ -12,19 +10,17 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
-import { bulb } from '../core/detail';
-import { TiledInstances } from '../core/tiledInstances';
-import { BulbGlow } from './bulbGlow';
-import { clamp01, lerp, Rng } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
+import { clamp01, lerp } from '../core/mathUtils';
+import { placeOnSphere, terrainHeight } from './terrain';
 import { isOnPath } from './pathGraph';
 import { ANCHORS } from './anchors';
 import { COASTER_PLANS } from './coaster/plan';
 import { CART_ENVELOPE } from './coaster/cart';
+import { windTrees, type WoundTree } from './woundTrees';
 import type { FoliageOccluder } from './Scenery';
 import type { TrainRoute } from './train';
 import type { FrameContext, GameSystem } from '../core/types';
-import { toonMaterial, GLOW } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
 
 /**
  * Strings of fairy lights slung from tree to tree across the park.
@@ -87,18 +83,9 @@ import { toonMaterial, GLOW } from '../art/style/materials';
  *
  * ## Cost
  *
- * **No real lights at all.** The park already carries about eight `PointLight`s
- * between the plaza ring and the lamp posts, and every one of them costs every
- * lit fragment in the scene; the readability at night comes from
- * {@link DayNight.moonLight} instead. These are emissive-looking beads —
- * unlit, opaque, brightness baked into per-instance colour — exactly the trick
- * `FairyLights` and `LampPosts` already use, so the three rigs read as one
- * family after dark.
- *
- * Every wire in the park is **one** merged `Mesh` and every bulb is **one**
- * `InstancedMesh`: two draw calls for the lot. Nothing is allocated after
- * construction — `update` writes floats straight into the instance colour
- * buffer that already exists.
+ * **No real lights at all**: a real one costs every lit fragment in the park.
+ * The bulbs are drawn with every other fairy bulb (`FairyBulbs.ts`), and every
+ * wire in the park is **one** merged `Mesh`.
  */
 
 // ------------------------------------------------------------------- tuning
@@ -184,13 +171,6 @@ const METRES_PER_BULB = 1.15;
 /** How far each bulb hangs below the wire. */
 const BULB_DROP = 0.17;
 
-const BULB_COLOURS = [
-  PALETTE.fairyWarm,
-  PALETTE.fairyPink,
-  PALETTE.fairyMint,
-  PALETTE.fairyBlue,
-];
-
 // ---------------------------------------------------------------- the system
 
 /** One tree the garlands are allowed to be tied to. */
@@ -218,38 +198,25 @@ export class TreeLights implements GameSystem {
   /** 0 = off (daytime), 1 = fully lit. Set by World from DayNight, as the other rigs are. */
   nightFactor = 0;
 
-  /** A tile of the park at a time (`core/tiledInstances.ts`): see the build. */
-  readonly bulbs: TiledInstances;
-  /** Each bulb's colour this frame, written to its instance by {@link update}. */
-  private readonly bulbColour = new Color();
-  private readonly bulbMaterial: MeshToonMaterial;
+  /** The trees with a string wound round them (`woundTrees.ts`). */
+  readonly wound: readonly WoundTree[];
+  /** Where every bulb between two trees hangs, for `FairyBulbs.ts` to draw. */
+  readonly bulbPoints: Vector3[] = [];
   private readonly wires: Mesh;
   private readonly wireMaterial: MeshToonMaterial;
-  private readonly glow: BulbGlow;
-  /**
-   * Every bulb's unlit colour, three floats per bulb, in the same working
-   * colour space `InstancedMesh.setColorAt` writes — so `update` can multiply
-   * these straight into the instance colour buffer without going through a
-   * `Color` at all.
-   */
-  private readonly bulbBase: Float32Array;
-  /** Per-bulb twinkle phase, so the strings shimmer rather than pulse in unison. */
-  private readonly bulbPhase: Float32Array;
   /** How many strings were actually hung. Handy in the debug overlay. */
   readonly stringCount: number;
 
   constructor(trees: readonly FoliageOccluder[], railway: TrainRoute) {
     this.group.name = 'tree-lights';
-    const rng = new Rng(0x6a12d);
 
     const rails = sampleRailway(railway);
     const posts = eligiblePosts(trees, rails);
     const strings = chooseStrings(posts, rails);
     this.stringCount = strings.length;
 
-    // --- walk every chosen span once, filling both buffers -------------------
+    // --- walk every chosen span once, for its wire and its bulbs -------------------
     const wireTubes: BufferGeometry[] = [];
-    const bulbPoints: number[] = [];
 
     for (const { a, b, span, sag } of strings) {
       const from = posts[a] as Post;
@@ -283,8 +250,7 @@ export class TreeLights implements GameSystem {
         // A bulb hangs off every interior joint. Never off the two ends, where
         // it would sit inside the canopy it is tied to.
         if (s < segments) {
-          const bulb = tie(x, y - BULB_DROP, z);
-          bulbPoints.push(bulb.x, bulb.y, bulb.z);
+          this.bulbPoints.push(tie(x, y - BULB_DROP, z));
         }
       }
 
@@ -293,6 +259,11 @@ export class TreeLights implements GameSystem {
       wireTubes.push(
         new TubeGeometry(new CatmullRomCurve3(path), segments, WIRE_RADIUS, WIRE_SIDES, false),
       );
+    }
+
+    this.wound = windTrees(trees);
+    for (const { points } of this.wound) {
+      if (points.length > 2) wireTubes.push(new TubeGeometry(new CatmullRomCurve3([...points]), points.length, WIRE_RADIUS, 3, false));
     }
 
     // --- the wires: one merged Mesh for the whole park ------------------------
@@ -309,92 +280,16 @@ export class TreeLights implements GameSystem {
     this.wires.castShadow = false;
     this.wires.receiveShadow = false;
     this.group.add(this.wires);
-
-    // --- the bulbs: a tile of the park at a time ------------------------------
-    //
-    // **Tiled** (`core/tiledInstances.ts`), not one instanced mesh for the whole
-    // park: three culls a mesh by one sphere, so whenever one string was on the
-    // screen every bulb in the park was drawn — on the slide 147 of 183 off the
-    // screen (`check:cull-audit`, #946).
-    const bulbCount = bulbPoints.length / 3;
-    this.bulbMaterial = toonMaterial(0xffffff, { glow: GLOW });
-    const bulbMatrices: Matrix4[] = [];
-    const bulbColours: Color[] = [];
-
-    this.bulbBase = new Float32Array(bulbCount * 3);
-    this.bulbPhase = new Float32Array(bulbCount);
-
-    const position = new Vector3();
-    const rotation = new Quaternion();
-    // Bulbs are slightly taller than they are wide, so they read as beads
-    // rather than beads' idea of a ball bearing.
-    const scale = new Vector3(1, 1.25, 1);
-    const colour = new Color();
-
-    for (let i = 0; i < bulbCount; i += 1) {
-      position.set(
-        bulbPoints[i * 3] as number,
-        bulbPoints[i * 3 + 1] as number,
-        bulbPoints[i * 3 + 2] as number,
-      );
-      // The 1.25 stretch is along the bead's own long axis, so that axis has
-      // to be the local up; stretched along world Y it would read as leaning
-      // against the string it hangs from. `bulbPoints` already holds leaned
-      // world positions, so the tilt comes straight off each one.
-      tiltToSphere(position.x, position.y, position.z, rotation);
-      bulbMatrices.push(new Matrix4().compose(position, rotation, scale));
-
-      colour.setHex(BULB_COLOURS[i % BULB_COLOURS.length] as number);
-      this.bulbBase[i * 3] = colour.r;
-      this.bulbBase[i * 3 + 1] = colour.g;
-      this.bulbBase[i * 3 + 2] = colour.b;
-      this.bulbPhase[i] = rng.range(0, Math.PI * 2);
-      bulbColours.push(colour.clone());
-    }
-    this.bulbs = new TiledInstances({
-      name: 'tree-light-bulbs',
-      geometry: bulb(0.135),
-      material: this.bulbMaterial,
-      matrices: bulbMatrices,
-      colors: bulbColours,
-    });
-    this.group.add(this.bulbs.group);
-
-    this.glow = new BulbGlow('tree-light-glow', this.bulbs.tiles[0]!);
-    this.group.add(this.glow.mesh);
   }
 
-  update({ elapsed }: FrameContext): void {
+  update(_context: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-
-    if (this.bulbPhase.length > 0) {
-      // Dull beads by day, bright and twinkling once the sun goes down — the
-      // same curve `FairyLights` and `LampPosts` use, on purpose.
-      const level = 0.42 + lit * 0.58;
-      for (let i = 0; i < this.bulbPhase.length; i += 1) {
-        const flicker = 0.78 + 0.22 * Math.sin(elapsed * 2.1 + (this.bulbPhase[i] as number));
-        const multiplier = flicker * level;
-        const base = i * 3;
-        this.bulbColour.setRGB(
-          (this.bulbBase[base] as number) * multiplier,
-          (this.bulbBase[base + 1] as number) * multiplier,
-          (this.bulbBase[base + 2] as number) * multiplier,
-        );
-        this.bulbs.setColorAt(i, this.bulbColour);
-      }
-      this.bulbs.commit();
-    }
-
-    this.glow.update(lit);
     this.wireMaterial.opacity = 0.35 + lit * 0.4;
   }
 
   dispose(): void {
-    this.bulbMaterial.dispose();
-    this.bulbs.tiles[0]?.geometry.dispose();
     this.wireMaterial.dispose();
     this.wires.geometry.dispose();
-    this.glow.dispose();
   }
 }
 

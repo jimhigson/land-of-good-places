@@ -1,7 +1,7 @@
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
-import { BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { BEAMS, BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import type { TiledInstances } from '../core/tiledInstances';
+import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
 
 /**
@@ -67,10 +67,27 @@ interface Source {
   readonly from: number;
   readonly look: number;
   readonly lamp: boolean;
+  /** False: lights what is near it, and throws no shadow. */
+  readonly casts: boolean;
 }
 
 /** Has no shadow map yet: three has to make it before anything is drawn with it. */
 const unmapped = (light: Light): boolean => (light as DirectionalLight).shadow?.map === null;
+
+/** A light that is in no scene: three is only asked to draw its shadow map. */
+export function shadowOnly(name: string, map: WebGLRenderTarget, size: number, reach: number, angle: number): SpotLight {
+  const light = new SpotLight(0xffffff, 1, reach, angle);
+  light.name = name;
+  const shadow = light.shadow;
+  shadow.mapSize.set(size, size);
+  shadow.camera.near = 0.25;
+  shadow.radius = 4;
+  // The sun's own count: another would make three compile its blur again for every map.
+  shadow.blurSamples = 10;
+  shadow.map = map;
+  shadow.mapPass = new WebGLRenderTarget(size, size, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
+  return light;
+}
 
 export class BulbLight {
   mode: BulbLightMode = BULB_LIGHT_MODE;
@@ -93,27 +110,31 @@ export class BulbLight {
   private changed = false;
   /** How strong the balloon's flame shines now (`balloon/BurnerFire.ts`); where it is goes straight into {@link bulbLight}. */
   flame = 0;
+  /** How strong each headlight beam is now (`fastCoaster/headlights.ts`). */
+  readonly beams = new Float32Array(BEAMS);
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
   /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. `windows` only light. */
-  constructor(strings: readonly TiledInstances[], lanterns: readonly Vector3[], below: number, windows: readonly Glow[] = []) {
+  constructor({ bulbs, runs }: FairyBulbs, lanterns: readonly Vector3[], below: number, windows: readonly Glow[] = []) {
     const matrix = new Matrix4();
-    for (const bulbs of strings) {
-      for (let i = 1; i < bulbs.count; i += BULBS_PER_SOURCE) {
-        const { mesh, row } = bulbs.locate(i);
+    let first = 0;
+    for (const { points, lights } of runs) {
+      for (let i = 1; lights && i < points.length; i += BULBS_PER_SOURCE) {
+        const { mesh, row } = bulbs.locate(first + i);
         const colour = new Color();
         mesh.getColorAt(row, colour);
         // Its hue, pure: bulbs are pastel, and pastel light on a coloured thing is only white light.
         colour.multiplyScalar(1 / Math.max(colour.r, colour.g, colour.b));
         colour.setRGB(Math.pow(colour.r, 2.2), Math.pow(colour.g, 2.2), Math.pow(colour.b, 2.2));
-        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false });
+        this.sources.push({ at: new Vector3().setFromMatrixPosition(bulbs.getMatrixAt(first + i, matrix)), colour, shadow: SHADOWS[this.sources.length % SHADOWS.length]!, reach: BULB_REACH, from: 0.25, look: LOOK, lamp: false, casts: lights !== 'colour' });
       }
+      first += points.length;
     }
     this.paint([...this.sources, ...windows]);
-    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true });
+    for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     this.shown = new Float32Array(this.sources.length);
-    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(this.shadowLight(k));
+    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(shadowOnly(`bulb-shadow-${k}`, bulbShadowTargets[k]!, BULB_SHADOW_SIZE, 9, LOOK));
   }
 
   /** The bytes this keeps on the graphics card. */
@@ -165,19 +186,11 @@ export class BulbLight {
     bulbLight.ground.set(x0, z0, 1 / (wide * TEXEL), 1 / (deep * TEXEL));
   }
 
-  /** A light that is in no scene: three is only asked to draw its shadow map. */
-  private shadowLight(k: number): SpotLight {
-    const light = new SpotLight(0xffffff, 1, 9, LOOK);
-    light.name = `bulb-shadow-${k}`;
-    const shadow = light.shadow;
-    shadow.mapSize.set(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE);
-    shadow.camera.near = 0.25;
-    shadow.radius = 4;
-    // The sun's own count: another would make three compile its blur again for every map.
-    shadow.blurSamples = 10;
-    shadow.map = bulbShadowTargets[k]!;
-    shadow.mapPass = new WebGLRenderTarget(BULB_SHADOW_SIZE, BULB_SHADOW_SIZE, { format: RGFormat, type: HalfFloatType, depthBuffer: false });
-    return light;
+  /** Draws `light`'s shadow map ({@link shadowOnly}) with the bulbs' this frame: after {@link update}, before the park is drawn. */
+  alsoCast(light: SpotLight, anew: boolean): void {
+    if (this.night === 0) return;
+    this.casting.push(light);
+    this.changed ||= anew;
   }
 
   /** Draws the shadows with the park, and lights the park alone: a picture of a hat has no bulbs over it. */
@@ -193,6 +206,7 @@ export class BulbLight {
       if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
       bulbLight.now.x = this.night;
       bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
+      for (let i = 0; i < BEAMS; i += 1) bulbLight.beam[i]!.w = this.mode === 'off' ? 0 : this.beams[i]!;
       if (!casting || !(this.myTurn || this.changed)) return;
       // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
       shadows.render(this.casting, scene, camera);
@@ -205,6 +219,7 @@ export class BulbLight {
       after(...drawn);
       bulbLight.now.x = 0;
       bulbLight.flame.w = 0;
+      for (const beam of bulbLight.beam) beam.w = 0;
     };
   }
 
@@ -267,7 +282,8 @@ export class BulbLight {
     const { nearest, distance, sources } = this;
     distance.fill(Infinity);
     for (let i = 0; i < sources.length; i += 1) {
-      const { at, reach } = sources[i]!;
+      const { at, reach, casts } = sources[i]!;
+      if (!casts) continue;
       // None for her on a ride high over the string.
       const d = at.distanceTo(player) > OVER_THE_STRING ? Infinity : Math.hypot(at.x - player.x, at.z - player.z) / reach;
       let k = BULB_SHADOWS;

@@ -19,6 +19,10 @@ import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { KeebHouseHost } from './keebHouse/host';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
+import { Headlights } from './fastCoaster/headlights';
+import { StatueLights } from './StatueLights';
+import { woundRuns } from './woundTrees';
+import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
@@ -187,6 +191,9 @@ export class World implements GameSystem {
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
+  /** The bulbs of every string of fairy lights, wherever it hangs. */
+  readonly fairyBulbs: FairyBulbs;
+  readonly statueLights: StatueLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
@@ -255,6 +262,7 @@ export class World implements GameSystem {
   readonly coaster: Coaster;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  private readonly headlights: Headlights;
   readonly railRace: RailRace;
   /**
    * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
@@ -467,6 +475,7 @@ export class World implements GameSystem {
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
+    this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
@@ -653,8 +662,9 @@ export class World implements GameSystem {
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
-    this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // Up on the platforms too, the Rail Race's first: those on its platform go when it does (`update`).
+    this.lampPosts = new LampPosts(this.physics, phase.lamps, [...this.railRace.lampFeet, ...this.coaster.lampFeet(), ...this.thrillRides.flatMap((ride) => ride.lampFeet())]);
     // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
     this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
@@ -662,8 +672,17 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
-    this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
-    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
+    this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
+    this.fairyBulbs = new FairyBulbs([
+      { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
+      { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      ...this.treeLights.wound.flatMap(woundRuns),
+      ...this.arcade.bulbs,
+    ]);
+    this.fairyLights.group.add(this.fairyBulbs.group);
+    this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
+    this.fairyLights.group.add(this.statueLights.group);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -787,7 +806,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
-    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.bulbs, this.treeLights.bulbs]);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -1154,9 +1173,12 @@ export class World implements GameSystem {
       this.fountainAxolotl.update(context);
       this.keebHouse.update(context);
       this.fairyLights.update(context);
+      for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
+      this.fairyBulbs.update(eveningGlow, context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
+      this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
       this.footprints.update(context.playerPosition);
@@ -1196,9 +1218,11 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
+      this.bulbLight.beams.fill(0);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1703,8 +1727,10 @@ export class World implements GameSystem {
     this.keebHouse.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
+    this.fairyBulbs.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
+    this.statueLights.dispose();
     this.bulbLight.dispose();
     this.fireflies.dispose();
     this.snowfall.dispose();
@@ -1720,6 +1746,7 @@ export class World implements GameSystem {
     this.ferrisWheel.dispose();
     this.balloon?.dispose();
     this.fireworks?.dispose();
+    this.headlights.dispose();
     for (const ride of this.thrillRides) ride.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();

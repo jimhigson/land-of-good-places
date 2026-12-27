@@ -26,6 +26,7 @@ import {
   SIDE_SIGN,
   STATION_DOOR,
   STATION_ENTRY_SPOT,
+  STATION_LAMPS,
   STATION_LIFT,
   STATION_RISER,
   STATION_SIDES,
@@ -866,6 +867,16 @@ export class Coaster implements GameSystem {
       // Away from the track, where the crowd waits on the deck too.
       outer: at(SIDE_SIGN[side], 0, base),
     };
+  }
+
+  /** The feet of the platforms' street lamps ({@link STATION_LAMPS}), in the world. */
+  lampFeet(): Vector3[] {
+    const { stationPose: pose, stationFrame: frame } = this;
+    if (!pose || !frame) return [];
+    return STATION_LAMPS.map(({ x, z }) => {
+      const flat = stationToWorld(pose, x, z, { x: 0, z: 0 });
+      return frame.drawn({ x: flat.x, y: this.stationBase() + STATION_HEIGHT, z: flat.z }, new Vector3());
+    });
   }
 
   /** Is a world point up on platform `side`, not on the ground under it nor on its stairs? */
