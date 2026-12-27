@@ -1268,6 +1268,8 @@ export class World implements GameSystem {
       this.keychainShop.update(context);
       this.flowers.update(context);
       this.dodgems.update(context);
+    } else {
+      this.weatherShow.passUnseen();
     }
 
     // The keychain rack's pop-up screen (`KeychainShop.buildViewBackdrop`)
