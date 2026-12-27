@@ -2,9 +2,9 @@ import { Group, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createKeeper } from '../../art/models/keeper';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KeeperFace } from '../../world/KeeperFaces';
 import { TICKET_BOOTH_STAND } from '../../world/ticketBooth/dimensions';
-import { PALETTE } from '../../core/palette';
 import type { StallProp } from '../types';
 import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
@@ -45,7 +45,7 @@ export function createFerrisKioskProp(): StallProp {
   root.add(raised);
   raised.add(kiosk.root);
 
-  const keeper = createKeeper({ colour: PALETTE.markerSky, hair: PALETTE.markerLilac });
+  const keeper = createKeeper({ look: KEEPER_LOOKS.spaceFerrisWheel });
   // On the kiosk's floor, a little back from the window, looking out of it.
   keeper.root.position.set(0, FERRIS_KIOSK_PLINTH, -0.08);
   raised.add(keeper.root);

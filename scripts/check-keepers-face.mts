@@ -234,7 +234,7 @@ function sweeping({ of: { body, head } }: KeeperFace): { readonly mesh: Mesh; re
     if (!(node instanceof Mesh) || !node.visible) return;
     let onHead = false;
     for (let up: Object3D | null = node; up; up = up.parent) onHead ||= up === head;
-    let inHands = node instanceof InstancedMesh || node.geometry.type === 'CapsuleGeometry';
+    let inHands = node instanceof InstancedMesh || /^(arm|hand)-/.test(node.name);
     for (let up: Object3D | null = node.parent; up; up = up.parent) inHands ||= up instanceof InstancedMesh;
     if (!onHead && !inHands) return;
     const position = levelShape(node.geometry as BufferGeometry, 0).getAttribute('position');
@@ -254,11 +254,20 @@ function sweeping({ of: { body, head } }: KeeperFace): { readonly mesh: Mesh; re
   return out;
 }
 
+const offered: string[] = [];
 const ray = new Raycaster();
 for (const face of faces) {
   const { root, body, head } = face.of;
   const { soup, from } = surroundings(face);
+  // With a hand held out as well, whoever hands things over: further out than at rest.
   const points = sweeping(face);
+  if (face.of.handing) {
+    face.of.offer!(1);
+    const out = sweeping(face);
+    face.of.offer!(0);
+    offered.push(nameOf(face));
+    points.push(...out.filter(({ onHead }) => !onHead));
+  }
   const hands = points.filter(({ onHead }) => !onHead).length;
   const [right, left] = BREAK === 'through' ? [-Math.PI, Math.PI] : (face.of.turn ?? [-0.35, 0.35]);
   let hit = '';
@@ -288,6 +297,8 @@ for (const face of faces) {
   body.rotation.y = head.rotation.y = 0;
   say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} and the neck past that, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
 }
+
+say(offered.length === 8, `${offered.length} of them hold a hand out as they hand a thing over (8: the mall's and chips)`);
 
 // The balloon seller's bunch: every string from the fist, nothing through the stall, still when the air is, and cheap.
 {

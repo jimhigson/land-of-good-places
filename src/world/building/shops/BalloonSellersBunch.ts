@@ -1,10 +1,11 @@
-import { Color, Group, InstancedMesh, LatheGeometry, Matrix4, Sphere, Vector2, Vector3, type Object3D } from 'three';
+import { Box3, Color, Group, InstancedMesh, LatheGeometry, Matrix4, Sphere, Vector2, Vector3, type Object3D } from 'three';
 import { BALLOON_KINDS, createBalloon } from '../../../art/models/balloons';
 import { ANIMAL_BALLOON, BALLOON_SCALE, BALLOON_SHAPE } from '../../../art/models/balloonShape';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from '../../../entities/balloonBunch';
 import { BalloonStrings } from '../../../entities/balloonString';
+import { boxPart, type ShotPart } from '../../stallShot';
 import { joinedGood, lit } from './goods';
 
 /**
@@ -20,9 +21,9 @@ import { joinedGood, lit } from './goods';
 const PLAIN = 10;
 const COLOURS = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerSky, PALETTE.markerMint, PALETTE.markerLilac];
 /** How big they are against the ones on the counter's own scale. */
-const SIZE = 0.56;
+const SIZE = 0.46;
 /** From the fist to a knot, metres: the shortest, and how much longer the longest is, so they lie in layers. */
-const STRING = 1.35;
+const STRING = 0.5;
 const LONGER = 0.6;
 /** The air over the mall, metres a second. */
 const DRAUGHT = 0.45;
@@ -30,6 +31,8 @@ const DRAUGHT = 0.45;
 export const BUNCH_KEEPS_PAST = 1.78;
 /** Tenths of a second it has hung there before it is first seen. */
 const SETTLING = 20;
+/** …and behind whoever is at the counter. */
+const BUNCH_KEEPS_BEHIND = 0.95;
 /** She is further than this from it: it hangs as it is, metres. */
 const ASLEEP = 30;
 
@@ -72,6 +75,7 @@ export class BalloonSellersBunch {
       const body = new TetheredBalloon(size, i * 2.1);
       const wall = body.walls[0]!;
       Object.assign(wall, { x: BUNCH_KEEPS_PAST, y: 0, z: 0, nx: 1, ny: 0, nz: 0 });
+      Object.assign(body.walls[1]!, { x: 0, y: 0, z: BUNCH_KEEPS_BEHIND, nx: 0, ny: 0, nz: -1 });
       this.bunch.balloons.push(body);
       // Every third one is a character, so they are all through the bunch.
       const kind = i % 3 === 1 ? BALLOON_KINDS[this.characters.length] : undefined;
@@ -90,6 +94,19 @@ export class BalloonSellersBunch {
     this.group.add(this.plain, this.strings.mesh);
     for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
     this.update(0, 0, 0);
+  }
+
+  /** All of it, to be looked at: in the picture, and not behind the seller or her. */
+  part(): ShotPart {
+    this.group.updateWorldMatrix(true, false);
+    const box = new Box3();
+    const sight = this.bunch.balloons.map((balloon) => {
+      const middle = balloon.middle(new Vector3());
+      box.expandByPoint(middle);
+      return this.group.localToWorld(middle);
+    });
+    box.expandByScalar(ANIMAL_BALLOON.radius * SIZE);
+    return { ...boxPart('the bunch', this.group.matrixWorld, box.min, box.max, 0.7, false), sight };
   }
 
   /** `away`: how far off she is, metres. */
@@ -112,7 +129,7 @@ export class BalloonSellersBunch {
 
   private step(dt: number): void {
     // Put up afresh, a balloon forgets what it was up against.
-    for (const balloon of this.bunch.balloons) balloon.wallCount = 1;
+    for (const balloon of this.bunch.balloons) balloon.wallCount = 2;
     this.bunch.update(dt, this.air, roomEnough);
   }
 }

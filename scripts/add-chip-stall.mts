@@ -46,31 +46,28 @@ const source = process.argv[2];
 if (source === undefined) throw new Error('add-chip-stall: give the park file to add it to');
 const park = JSON.parse(readFileSync(source, 'utf8')) as Park & Record<string, unknown>;
 const { layout, pathGraph, world } = park.features;
-/** Already there: only the ground it claims is said again, for a stall whose size has changed. */
-const again = layout.entries.some((e) => e.id === PLOT);
+if (layout.entries.some((e) => e.id === PLOT)) throw new Error(`add-chip-stall: ${source} already has the stall`);
 const plot = PARK_MANIFEST.find((e) => e.id === PLOT);
 if (!plot) throw new Error('add-chip-stall: the manifest has no chips stall');
 
 // Its window faces the camera, as `cameraFacing` plots do.
 const signYaw = Math.PI / 4;
 const out = (reach: number): [number, number] => [AT.x + Math.sin(signYaw) * reach, AT.z + Math.cos(signYaw) * reach];
-if (!again) {
-  const door = out(plot.boundingRadius + DOOR_BEYOND);
-  layout.entries.push({ id: PLOT, ...AT, footprint: plot.footprint, boundingRadius: plot.boundingRadius, entranceX: door[0], entranceZ: door[1], signYaw } as { id: string });
-  pathGraph.graph.nodes.push({ id: PLOT, kind: 'stall', x: door[0], z: door[1] } as { id: string });
-  pathGraph.graph.edges.push({
-    from: 'ring',
-    to: PLOT,
-    paved: true,
-    route: { name: `spur-${PLOT}`, width: PATH_WIDTH, closed: false, points: [...PATH, door] },
-  } as { to: string });
+const door = out(plot.boundingRadius + DOOR_BEYOND);
+layout.entries.push({ id: PLOT, ...AT, footprint: plot.footprint, boundingRadius: plot.boundingRadius, entranceX: door[0], entranceZ: door[1], signYaw } as { id: string });
+pathGraph.graph.nodes.push({ id: PLOT, kind: 'stall', x: door[0], z: door[1] } as { id: string });
+pathGraph.graph.edges.push({
+  from: 'ring',
+  to: PLOT,
+  paved: true,
+  route: { name: `spur-${PLOT}`, width: PATH_WIDTH, closed: false, points: [...PATH, door] },
+} as { to: string });
 
-  const trees = world.trees.length;
-  world.trees = world.trees.filter(([x, z]) => Math.hypot(x - TREE.x, z - TREE.z) > 0.01); // flat-ok: the same tree
-  if (world.trees.length !== trees - 1) throw new Error('add-chip-stall: the tree on the plot is not where it was');
-  const inTheWay = [...world.trees, ...world.bushes].filter(([x, z]) => Math.hypot(x - AT.x, z - AT.z) < plot.boundingRadius + 0.9); // flat-ok: a few metres of lawn, and validate:parks measures the result on the sphere
-  if (inTheWay.length > 0) throw new Error(`add-chip-stall: ${inTheWay.length} trees or bushes stand on the plot`);
-}
+const trees = world.trees.length;
+world.trees = world.trees.filter(([x, z]) => Math.hypot(x - TREE.x, z - TREE.z) > 0.01); // flat-ok: the same tree
+if (world.trees.length !== trees - 1) throw new Error('add-chip-stall: the tree on the plot is not where it was');
+const inTheWay = [...world.trees, ...world.bushes].filter(([x, z]) => Math.hypot(x - AT.x, z - AT.z) < plot.boundingRadius + 0.9); // flat-ok: a few metres of lawn, and validate:parks measures the result on the sphere
+if (inTheWay.length > 0) throw new Error(`add-chip-stall: ${inTheWay.length} trees or bushes stand on the plot`);
 
 // Claimed as `stallBuilder.ts` claims every stall's: 0 is ground a thing stands on, 2 is ground she stands on.
 const stalls = world.claims.find(([feature]) => feature === 'stalls')?.[1];
@@ -78,11 +75,7 @@ if (!stalls) throw new Error('add-chip-stall: this park has no claims for its st
 const body = boothClaims(AT.x, AT.z, signYaw, boothBoxFor('chips')).map(({ shape }) =>
   shape.shape === 'capsule' ? [0, shape.x1, shape.z1, shape.x2, shape.z2, shape.halfWidth] : shape.shape === 'disc' ? [0, shape.x, shape.z, shape.radius] : [],
 );
-const claims = [...body, [2, ...out(CHIP_STAND), PLAYER_RADIUS]];
-const [standX, standZ] = out(CHIP_STAND);
-const mine = again ? (stalls as [number, { claims: number[][] }][]).findIndex(([, one]) => one.claims.some(([kind, x, z]) => kind === 2 && Math.abs(x! - standX) + Math.abs(z! - standZ) < 0.01)) : stalls.length;
-if (mine < 0) throw new Error('add-chip-stall: the stall is here, but claims no ground');
-stalls[mine] = [again ? (stalls[mine] as [number])[0] : mine, { claims }];
+stalls.push([stalls.length, { claims: [...body, [2, ...out(CHIP_STAND), PLAYER_RADIUS]] }]);
 
 const root = process.cwd();
 const manifest = readParksManifest(root);

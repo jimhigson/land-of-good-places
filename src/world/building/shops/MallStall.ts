@@ -1,6 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Object3D } from 'three';
 import type { Turn } from '../../KeeperFaces';
-import type { KeeperHandle } from '../../../art/models/keeper';
+import { KEEPER_HEAD_HEIGHT, KEEPER_SEEN, type KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
@@ -87,7 +87,9 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
 /** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
-const KEEPER_AT = { x: 1.26, y: 0.5, z: 0.44 } as const;
+const KEEPER_AT = { x: 1.2, y: 0.12, z: 0.34 } as const;
+/** They are in metres, and their stall is not. */
+export const KEEPER_SCALE = 1 / SHOP_SCALE;
 /** Two of the roofs come down where the others have their head: these stand clear of them. */
 const KEEPER_CLEAR: Partial<Record<string, { readonly x?: number; readonly z?: number }>> = { toy: { z: 0.57 }, candyFloss: { x: 1.14 } };
 export const keeperAt = (id: string): { readonly x: number; readonly y: number; readonly z: number } => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
@@ -95,8 +97,6 @@ export const keeperAt = (id: string): { readonly x: number; readonly y: number; 
 export const KEEPER_TURN: Turn = [-2.2, 0.55];
 /** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
 export const KEEPER_TURN_WITH_BUNCH: Turn = [-0.5, 0.55];
-/** Her head and shoulders, over her feet. */
-const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 
 /** Beyond the end of the counter: her round, and air. */
 const STAND = { x: COUNTER_HALF_WIDTH + (PLAYER_RADIUS + 0.16) / SHOP_SCALE, z: COUNTER_Z + 0.1 } as const;
@@ -124,7 +124,7 @@ export interface Greeter {
   readonly words: string;
   readonly bubble: SpeechBubble;
   /** What they have in their hand: it gives way, so the camera need not. */
-  readonly holds: Object3D | null;
+  readonly holds: { readonly group: Object3D; part(): ShotPart } | null;
 }
 
 /** What a stall asks before it says anything about a good. */
@@ -231,6 +231,7 @@ export class MallStall {
   private player: Player | null = null;
   private readonly server: () => StallServer | null;
   private readonly keeper: KeeperHandle;
+  private readonly holds: Greeter['holds'];
   /** What she is being given, or an egg that is about to be something. */
   private giving: SheHas | 'egg' = 'inHand';
 
@@ -248,6 +249,7 @@ export class MallStall {
     this.unit = unit;
     this.server = server;
     this.keeper = keeper;
+    this.holds = holds;
     this.root.name = `goods:${unit.id}`;
     detail.add(this.root);
     this.stock();
@@ -279,7 +281,7 @@ export class MallStall {
         parts: (look) => this.parts(look),
         // The whole floor: the stall's own roof and posts, and its neighbours'.
         scenery: () => detail.parent!.parent!.parent!,
-        notScenery: holds ? [this.root, keeper.root, holds] : [this.root, keeper.root],
+        notScenery: holds ? [this.root, keeper.root, holds.group] : [this.root, keeper.root],
       },
       actions: (good) => this.server()?.actions(this, good.item) ?? [],
       onOpen: () => this.compose(),
@@ -404,7 +406,9 @@ export class MallStall {
 
   /** What the camera has to show (`stallShot.ts`). */
   private parts(look: StallLook): ShotPart[] {
-    if (look === 'hello') return [this.keeperPart()];
+    // What they hold is to be seen as well, from the welcome on.
+    const seller = this.holds ? [this.keeperPart(), this.holds.part()] : [this.keeperPart()];
+    if (look === 'hello') return seller;
     const player = this.player;
     if (look === 'given' && this.giving !== 'egg') return player ? herParts(player, this.stand, this.giving) : [];
     const goods = this.goods.filter((good) => good.root.visible).map((good) => {
@@ -414,7 +418,7 @@ export class MallStall {
     });
     // An egg, with room over it for what comes out.
     if (look === 'given') return goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) }));
-    return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+    return [...goods, ...seller, ...(player ? herParts(player, this.stand, 'choosing') : [])];
   }
 
   /** The shopkeeper's head and shoulders. */
@@ -423,7 +427,7 @@ export class MallStall {
     const { matrixWorld } = this.keeper.root;
     const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
     // The whole round of the face, so nothing on the counter so much as touches it.
-    const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.36, 1.06 + Math.sin((i * Math.PI) / 4) * 0.3, 0.1).applyMatrix4(matrixWorld));
+    const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.45, KEEPER_HEAD_HEIGHT + Math.sin((i * Math.PI) / 4) * 0.38, 0.12).applyMatrix4(matrixWorld));
     return { ...part, sight: round };
   }
 

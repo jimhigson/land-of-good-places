@@ -74,6 +74,7 @@ import { createKid } from '../src/art/models/kid.ts';
 import { createRipika } from '../src/art/models/ripika.ts';
 import { createBiscuit } from '../src/art/models/biscuit.ts';
 import { createKeeper } from '../src/art/models/keeper.ts';
+import { KEEPER_LOOKS } from "../src/art/models/keeperLooks.ts";
 import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
 import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
@@ -304,7 +305,7 @@ function collect(): Subject[] {
   add('ripika', createRipika());
   add('ripika.space', createRipika({ space: true }));
   add('biscuit', createBiscuit());
-  add('keeper', createKeeper({ colour: PALETTE.markerMint }));
+  add('keeper', createKeeper({ look: KEEPER_LOOKS.toy }));
   add('mini', createMini());
   add('spaceTurtle', createSpaceTurtle());
 

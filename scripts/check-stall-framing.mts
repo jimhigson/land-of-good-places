@@ -200,14 +200,53 @@ function look(from: PerspectiveCamera, width: number, height: number, subject: r
   return { on: on / all, covered: covered / all, behind: behind / all, what: worst, longer: Math.max(right - left, foot - top) };
 }
 
-let looked = 0;
-const smallest = new Map<string, string[]>();
-/** Everything in `need` is in the picture, in sight. */
-function expect(where: string, width: number, height: number, chip: boolean, need: readonly { readonly what: string; readonly meshes: readonly Mesh[]; readonly on: number; readonly clear: number }[], alsoThere: readonly Mesh[]): Seen[] {
+/** The picture as it is, or as it is broken on purpose. */
+function pictured(): PerspectiveCamera {
   const from = camera.camera.clone();
   if (breakMode === 'near') from.position.lerp(shops.openStall!.view.viewFocus as Vector3, 0.6);
   if (breakMode === 'away') from.rotateY(Math.PI / 5);
   from.updateMatrixWorld(true);
+  return from;
+}
+
+/** Of the balloon seller's bunch, how many balloons are wholly on the screen, clear of the ✕ and the chip, with nothing but each other before them; and that none is before a good or a face. */
+function lookAtBunch(where: string, width: number, height: number, chip: boolean, notHidden: readonly { readonly what: string; readonly meshes: readonly Mesh[] }[]): void {
+  const { bunch } = shops.held!;
+  const own = new Set(meshesOf(bunch.group));
+  const others = [...new Set([...around, ...meshesOf(player.group)])].filter((mesh) => !own.has(mesh));
+  const from = pictured();
+  const middle = new Vector3();
+  const across = new Vector3();
+  let whole = 0;
+  for (const balloon of bunch.bunch.balloons) {
+    bunch.group.localToWorld(balloon.middle(middle));
+    const size = balloon.size.radius * bunch.group.getWorldScale(across).x;
+    at.copy(middle).project(from);
+    const x = ((at.x + 1) / 2) * width;
+    const y = ((1 - at.y) / 2) * height;
+    at.copy(middle).add(across.setFromMatrixColumn(from.matrixWorld, 0).normalize().multiplyScalar(size)).project(from);
+    const r = Math.abs(((at.x + 1) / 2) * width - x);
+    const inside = x - r > 0 && x + r < width && y - r > 0 && y + r < height - (chip ? CHIP : 0) && !(x + r > width - CORNER && y - r < CORNER);
+    ray.setFromCamera(ndc.set((x / width) * 2 - 1, 1 - (y / height) * 2), from);
+    ray.far = middle.distanceTo(from.position) - size;
+    if (inside && ray.intersectObjects(others, false).length === 0) whole += 1;
+  }
+  looked += 1;
+  const all = bunch.bunch.balloons.length;
+  bunchSeen.push(`${whole}/${all}`);
+  if (!(whole >= (all * 2) / 3)) problems.push(`${where}: only ${whole} of the seller's ${all} balloons are wholly in the picture, two thirds wanted`);
+  for (const { what, meshes } of notHidden) {
+    const { behind } = look(from, width, height, meshes, [...own], chip);
+    if (!(behind <= 0.03)) problems.push(`${where}: ${Math.round(behind * 100)}% of ${what} is behind the seller's bunch, 3% allowed`);
+  }
+}
+const bunchSeen: string[] = [];
+
+let looked = 0;
+const smallest = new Map<string, string[]>();
+/** Everything in `need` is in the picture, in sight. */
+function expect(where: string, width: number, height: number, chip: boolean, need: readonly { readonly what: string; readonly meshes: readonly Mesh[]; readonly on: number; readonly clear: number }[], alsoThere: readonly Mesh[]): Seen[] {
+  const from = pictured();
   const every = [...new Set([...around, ...need.flatMap(({ meshes }) => meshes), ...alsoThere])];
   return need.map(({ what, meshes, on, clear }) => {
     if (meshes.length === 0) {
@@ -250,6 +289,7 @@ for (const [width, height] of SCREENS) {
     gatherRound(floor, middle);
     const her = (): Mesh[] => [...meshesOf(player.group), ...meshesOf(balloons.group)];
     expect(`${where}, welcome`, width, height, false, [{ what: "the shopkeeper's head", meshes: meshesOf(keeper.head), on: 1, clear: 0.9 }], her());
+    if (unit.id === 'balloon') lookAtBunch(`${where}, welcome`, width, height, false, [{ what: "the shopkeeper's face", meshes: meshesOf(keeper.head) }]);
 
     await until(() => !view.greeting && view.looks!.arrived && view.zones().length > 0, 8, `${where}, choosing`);
     for (let t = 0; t < 1; t += STEP) await step();
@@ -263,6 +303,7 @@ for (const [width, height] of SCREENS) {
       [...goods, { what: "the shopkeeper's head", meshes: meshesOf(keeper.head), on: 0.98, clear: 0.55 }, { what: "the child's head", meshes: meshesOf(player.model.head), on: 0.6, clear: 0.6 }],
       her(),
     );
+    if (unit.id === 'balloon') lookAtBunch(`${where}, choosing`, width, height, true, [...goods, { what: "the shopkeeper's face", meshes: meshesOf(keeper.head) }, { what: 'the name', meshes: meshesOf(floor.getObjectByName('shop-stage:balloon')!).filter((mesh) => /board|name/i.test(`${mesh.name} ${mesh.parent?.name}`)) }]);
     const least = choosing.slice(0, goods.length).reduce((a, b) => (a.longer < b.longer ? a : b)).longer;
     smallest.set(unit.id, [...(smallest.get(unit.id) ?? []), `${Math.round((least / width) * 100)}%`]);
     const enough = height > width ? SMALLEST.upright : SMALLEST.wide;
@@ -324,6 +365,7 @@ for (const [width, height] of SCREENS) {
 
 console.log(`check:stall-framing: ${looked} things looked at, at ${SHOP_UNITS.length} stalls on ${SCREENS.map(([w, h]) => `${w}x${h}`).join(', ')}; she is ${player.topHeight.toFixed(2)} m tall (head at ${KID_HEAD_HEIGHT}).`);
 console.log(`  the smallest thing for sale, its longer side as a share of the screen's width: ${[...smallest].map(([id, all]) => `${id} ${all.join(' ')}`).join('; ')}`);
+console.log(`  the balloon seller's bunch, wholly in the picture, at the welcome and choosing: ${bunchSeen.join(' ')}`);
 if (problems.length > 0 || looked < SCREENS.length * SHOP_UNITS.length * 4) {
   for (const problem of problems) console.error(`  ✗ ${problem}`);
   process.exit(1);

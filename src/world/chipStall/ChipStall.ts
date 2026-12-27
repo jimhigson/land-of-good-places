@@ -1,7 +1,8 @@
 import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
-import { createKeeper } from '../../art/models/keeper';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
+import { createKeeper, KEEPER_SEEN } from '../../art/models/keeper';
 import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
@@ -40,15 +41,13 @@ const ID = 'chips';
 const REACH = 3.3;
 /** The size a carton stands on the counter: seen from the path. It is handed over at its own. */
 const SHOWN = 1.9 / CARTON_SIZE;
-const GOODS_AT = [-0.9, -0.32] as const;
+const GOODS_AT = [-0.78, -0.22] as const;
 const GOODS_Z = CHIP_COUNTER.front - 0.3;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
 /** Where she stands to choose: past the end of the counter, clear of the box. */
-const STAND = { x: 2.12, z: 2.28 } as const;
+const STAND = { x: 1.95, z: 2.02 } as const;
 const HAND_OVER_SECONDS = 0.7;
 const HAND_OVER_HOP = 0.35;
-/** The shopkeeper's head and shoulders, over the floor they stand on: shares of their height. */
-const KEEPER_SEEN = { from: 0.49, to: 1.03, half: 0.275 } as const;
 /** Out of the window at night, and warm. */
 const WINDOW_LIGHT = /* @__PURE__ */ new Color(1, 0.72, 0.4);
 
@@ -70,13 +69,14 @@ export class ChipStall implements GameSystem {
   among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
-  private readonly keeper = createKeeper({ colour: PALETTE.markerSky });
+  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips });
   /** Where the shopkeeper looks. */
   readonly keeperFaces = [
     new KeeperFace({
       ...this.keeper,
       turn: RIGHT_ROUND,
       serving: () => this.view.isOpen,
+      handing: () => this.busy,
       helloAge: () => this.view.helloAge,
       towardsCamera: () => this.towardsCamera,
     }),
@@ -115,7 +115,7 @@ export class ChipStall implements GameSystem {
       closeLabel: 'Close the chips stall',
       verb: 'Collect',
       showFacing: this.facing,
-      hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + KEEPER_SEEN.to * this.keeper.height) },
+      hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + KEEPER_SEEN.to) },
       looks: {
         yawDegrees: this.facing / DEG,
         key: (look) => (look === 'hello' ? '' : herSize(this.player)),
@@ -267,7 +267,7 @@ export class ChipStall implements GameSystem {
   }
 
   private keeperPart(): ShotPart {
-    const [from, to, half] = [KEEPER_SEEN.from, KEEPER_SEEN.to, KEEPER_SEEN.half].map((share) => share * this.keeper.height) as [number, number, number];
+    const { from, to, half } = KEEPER_SEEN;
     return boxPart('the shopkeeper', this.keeper.root.matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.9, false);
   }
 
