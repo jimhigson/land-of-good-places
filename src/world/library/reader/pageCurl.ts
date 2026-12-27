@@ -37,6 +37,8 @@
  *   nearer the top, so the bottom fore-edge corner — the one a finger would
  *   take — comes up first and the page turns with a slight diagonal twist.
  *
+ * Boards that slope ({@link LeafRest}) stretch that range a little at either end.
+ *
  * Both halves keep `φ` within [0, π] for every row (asserted by the test), so
  * every point of a turning page is on or above the paper it is turning over:
  * it can never dip into either stack.
@@ -89,20 +91,38 @@ export const LIFT_SECONDS = 0.25;
  * Rolls the free bottom corner of a page at rest up round a cylinder lying
  * across it at a slant: paper past the fold goes round it, so it bends and does
  * not stretch. `lift` is 0 to 1; `side` is 1 for a page on the right, -1 left.
- * `out` is points on the page, or lying `above` it: the ribbon.
  */
-export function liftCorner(lift: number, width: number, side: 1 | -1, out: Float32Array, above = 0): void {
+export function liftCorner(lift: number, width: number, side: 1 | -1, out: Float32Array): void {
   const reach = LIFT_REACH * width * lift;
   const radius = (LIFT_REACH * width) / LIFT_ROLL;
   for (let i = 0; i < out.length; i += 3) {
     // How far past the fold, square on to it.
     const past = reach - (width - out[i]! * side + out[i + 1]!) * Math.SQRT1_2;
     if (past <= 0) continue;
-    const back = (past - (radius - above) * Math.sin(past / radius)) * Math.SQRT1_2;
+    const back = (past - radius * Math.sin(past / radius)) * Math.SQRT1_2;
     out[i]! -= back * side;
     out[i + 1]! += back;
-    out[i + 2]! += (radius - above) * (1 - Math.cos(past / radius));
+    out[i + 2]! += radius * (1 - Math.cos(past / radius));
   }
+}
+
+/** How far out from the spine a page goes on sloping down into it, as a fraction of its width. */
+const DIP_REACH = 0.14;
+
+/** How much of its dip a page still has `x` metres out from the spine: 1 at the spine, 0 where it lies flat. */
+export function dipAt(x: number, width: number): number {
+  const left = 1 - Math.abs(x) / (width * DIP_REACH);
+  return left > 0 ? left * left : 0;
+}
+
+/** What a page lies on when it is on one side of the book, all metres and radians. */
+export interface LeafRest {
+  /** How high it is at the spine, but for its dip. */
+  readonly z: number;
+  /** How steeply it falls from there to its outer edge: the slope of the board under it (`binding.ts`). */
+  readonly slope?: number;
+  /** How far down into the spine it bends. */
+  readonly dip?: number;
 }
 
 /** The grid a leaf is drawn on. Must match the `PlaneGeometry` it writes into. */
@@ -128,19 +148,24 @@ export interface LeafGrid {
  * geometry's position attribute and the plane's own UVs stay right: u runs
  * spine → fore-edge, v bottom → top.
  *
- * `zRight` and `zLeft` are the height of the paper under the leaf on each side,
- * which is where its spine edge sits at t = 0 and t = 1; between, it slides
- * from one to the other on the same easing as the swing.
+ * `right` and `left` are how it lies on each side, at t = 0 and t = 1; between,
+ * its spine edge slides from one to the other on the same easing as the swing,
+ * and it swings from the one slope to the other.
  *
  * `lift`, 0 to 1, takes up the free bottom corner of a leaf at rest, on
  * whichever side it lies: the page a press would turn.
  */
-export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: number, out: Float32Array, lift = 0): void {
+export function writeLeaf(t: number, grid: LeafGrid, right: LeafRest, left: LeafRest, out: Float32Array, lift = 0): void {
   const { columns, rows, width, height } = grid;
   const theta = turnAngle(t);
   const bend = bendAt(t);
-  const baseZ = zRight + (zLeft - zRight) * smootherstep(t);
+  const over = smootherstep(t);
+  const baseZ = right.z + (left.z - right.z) * over;
   const step = width / columns;
+  const dip = (right.dip ?? 0) + ((left.dip ?? 0) - (right.dip ?? 0)) * over;
+  // Flat on the right is 0 and flat on the left π; on sloping boards, a little under and a little over.
+  const lowest = -(right.slope ?? 0);
+  const swing = (Math.PI + (left.slope ?? 0) - lowest) / Math.PI;
   let index = 0;
   for (let iy = 0; iy <= rows; iy += 1) {
     const y = height - (iy / rows) * height;
@@ -150,14 +175,15 @@ export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: numb
     let x = 0;
     let z = baseZ;
     for (let ix = 0; ix <= columns; ix += 1) {
+      const s = ix * step;
       out[index] = x;
       out[index + 1] = y;
-      out[index + 2] = z;
+      out[index + 2] = z - dip * dipAt(s, width);
       index += 3;
       // Step to the next vertex along the tangent at the *middle* of the step
       // (midpoint rule), so the arc length of each step is exactly `step`.
       const sMid = (ix + 0.5) * step;
-      const phi = theta + rowBend * (sMid / width) * (sMid / width);
+      const phi = lowest + swing * (theta + rowBend * (sMid / width) * (sMid / width));
       x += step * Math.cos(phi);
       z += step * Math.sin(phi);
     }

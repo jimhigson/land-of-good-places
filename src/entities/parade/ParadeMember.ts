@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3, type Object3D } from 'three';
+import { Group, Quaternion, Vector3, type Box3, type Object3D } from 'three';
 import { clamp, clamp01, TAU, turnTowards } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
@@ -707,6 +707,8 @@ export class ParadeMember {
    * unposed, at full scale and without a lazy jet pack inside the box.
    */
   private readonly ownHalfSize = new Vector3();
+  /** The same box, where it is about its own feet: how the log flume's fall makes it solid. */
+  readonly ownBox: Readonly<Box3>;
 
   /** Where its clothes go — {@link wear}. Measured once, as built. */
   private readonly fit: PetFit | null;
@@ -749,7 +751,8 @@ export class ParadeMember {
     // pack (which is lazy, and would otherwise land inside the box).
     this.measureSleepOffset();
     this.measureSlideOffset();
-    posedBox(this.root, 0, 0).getSize(this.ownHalfSize).multiplyScalar(0.5);
+    this.ownBox = posedBox(this.root, 0, 0);
+    this.ownBox.getSize(this.ownHalfSize).multiplyScalar(0.5);
 
     // Where its clothes would go: measured on the same pristine model, for the
     // same reason. `null` for anything that is not a pet with a body to dress.
@@ -1009,6 +1012,7 @@ export class ParadeMember {
    * Idempotent, and boarding is simply the first frame a seat arrives.
    */
   rideSlide(seat: SlideSeat): void {
+    this.byItsFeet = false;
     if (this.riding !== 'slide') {
       this.riding = 'slide';
       // Off the spring: whatever momentum it had walking is not what carries
@@ -1037,6 +1041,33 @@ export class ParadeMember {
     this.joyRemaining = JOY_SECONDS;
   }
 
+  /** On the log flume's fall, or waiting at the top of it: its feet here, turned so (`world/flume/petSlides.ts`). */
+  carriedAt(feet: Readonly<Vector3>, turn: Readonly<Quaternion>, facing: number, trot: number): void {
+    if (this.riding !== 'slide') {
+      this.riding = 'slide';
+      this.velocity.set(0, 0, 0);
+      this.leapTimer = -1;
+      // Out of her backpack, growing.
+      if (this.waitingForRoom) {
+        this.seatedFromBackpack();
+        this.pop = 0;
+      }
+    }
+    this.byItsFeet = true;
+    this.trot = trot;
+    this.seat.x = feet.x;
+    this.seat.y = feet.y;
+    this.seat.z = feet.z;
+    this.seat.facing = facing;
+    this.seat.turn.copy(turn);
+    this.seat.recline = 0;
+    this.joyRemaining = JOY_SECONDS;
+  }
+
+  /** Carried by its feet rather than laid back on the chute, and how much its legs are going: {@link carriedAt}. */
+  private byItsFeet = false;
+  private trot = 0;
+
   /**
    * The bottom of the slide: back into the line from wherever on the chute it
    * had got to. A no-op for a member that never boarded, so the ride may call
@@ -1049,6 +1080,7 @@ export class ParadeMember {
   leaveSlide(): void {
     if (this.riding !== 'slide') return;
     this.riding = null;
+    this.byItsFeet = false;
     this.root.rotation.set(0, this.facing, 0);
     this.velocity.set(0, 0, 0);
     this.rejoice();
@@ -1903,6 +1935,7 @@ export class ParadeMember {
    * into it instead of shrinking where it stands — {@link hopIntoBag}.
    */
   beginExit(bag: (() => Object3D) | null = null): void {
+    if (this.byItsFeet) this.leaveSlide();
     this.leaving = true;
     this.bag = bag;
     this.bagTimer = 0;
@@ -2371,7 +2404,7 @@ export class ParadeMember {
     // yaw and pitch (and *not* by the recline, which the measurement already
     // carries) before it is added. Sat upright in a seat beside her, its own
     // origin is already its feet, and nothing is lifted.
-    if (this.riding === 'seat') this.slideLift.set(0, 0, 0);
+    if (this.riding === 'seat' || this.byItsFeet) this.slideLift.set(0, 0, 0);
     else this.slideLift.copy(this.slideOffset).applyQuaternion(this.seat.turn);
     this.position.set(
       this.seat.x + this.slideLift.x,
@@ -2381,7 +2414,8 @@ export class ParadeMember {
     this.root.position.copy(this.position);
 
     this.gait = 0;
-    this.creature?.setWalkPhase(elapsed * 0.9, 0);
+    if (this.byItsFeet && this.trot > 0) this.creature?.setWalkPhase(elapsed * 3, this.trot);
+    else this.creature?.setWalkPhase(elapsed * 0.9, 0);
     this.updateFace(dt);
     this.handle.update?.(dt, elapsed);
   }

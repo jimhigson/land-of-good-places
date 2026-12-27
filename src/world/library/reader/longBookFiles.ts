@@ -35,9 +35,15 @@ export class LongBookDrawings {
   get(file: string): HTMLImageElement | null {
     const known = this.have.get(file);
     if (known !== undefined) return known;
-    this.have.set(file, null);
-    void this.fetch(file);
+    void this.load(file);
     return null;
+  }
+
+  /** Fetches the drawing now; it is there when this is done, or could not be had. */
+  async load(file: string): Promise<void> {
+    if (this.have.has(file)) return;
+    this.have.set(file, null);
+    await this.fetch(file);
   }
 
   clear(): void {

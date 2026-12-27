@@ -209,9 +209,10 @@ export interface SlideRider {
   readonly group: Object3D;
   /** Her body's own root, under which everything of her is drawn. */
   readonly root: Object3D;
-  readonly head: Object3D;
-  readonly leftLeg: Object3D;
-  readonly rightLeg: Object3D;
+  /** Her head and legs, which bend. A pet has none that do: it is one piece. */
+  readonly head?: Object3D;
+  readonly leftLeg?: Object3D;
+  readonly rightLeg?: Object3D;
   /**
    * **What of her is drawn, part by part**: each part's geometry and the node
    * that places it in the world. Left out, every visible mesh under
@@ -269,6 +270,18 @@ const _cross = /* @__PURE__ */ new Vector3();
 const _ahead = /* @__PURE__ */ new Vector3();
 const _w = /* @__PURE__ */ new Vector3();
 
+/** Each slide's line, sampled once for all who go down it. */
+const SAMPLED = /* @__PURE__ */ new WeakMap<SlideWay, Vector3[]>();
+function samplesOf(slide: SlideWay): Vector3[] {
+  let samples = SAMPLED.get(slide);
+  if (!samples) {
+    const count = Math.max(2, Math.ceil(slide.length * SAMPLES_PER_METRE));
+    samples = Array.from({ length: count + 1 }, (_, i) => slide.pointAt(i / count, new Vector3()).clone());
+    SAMPLED.set(slide, samples);
+  }
+  return samples;
+}
+
 export class SlideBody {
   private readonly physics: Physics;
   private readonly slide: SlideWay;
@@ -322,8 +335,7 @@ export class SlideBody {
     this.slide = slide;
     this.tuning = tuning;
     this.groups = groups;
-    const count = Math.max(2, Math.ceil(slide.length * SAMPLES_PER_METRE));
-    this.samples = Array.from({ length: count + 1 }, (_, i) => slide.pointAt(i / count, new Vector3()).clone());
+    this.samples = samplesOf(slide);
   }
 
   /** True while she is in the chute. */
@@ -356,8 +368,11 @@ export class SlideBody {
     rider.root.updateMatrixWorld(true);
     const her = rider.group.getWorldQuaternion(new Quaternion());
     const herAt = rider.group.getWorldPosition(new Vector3());
-    const hips = rider.leftLeg.getWorldPosition(new Vector3()).add(rider.rightLeg.getWorldPosition(new Vector3())).multiplyScalar(0.5);
-    const neck = rider.head.getWorldPosition(new Vector3());
+    const { leftLeg, rightLeg } = rider;
+    const limbs = leftLeg && rightLeg && rider.head ? { leftLeg, rightLeg, head: rider.head } : null;
+    const hips = limbs ? leftLeg!.getWorldPosition(new Vector3()).add(rightLeg!.getWorldPosition(new Vector3())).multiplyScalar(0.5) : herAt;
+    const neck = limbs ? limbs.head.getWorldPosition(new Vector3()) : herAt;
+    const front = limbs ? 'legs' : 'middle';
     const points: Record<PieceName, number[]> = { legs: [], middle: [], head: [] };
     const take = (node: Object3D, position: BufferAttribute | undefined): void => {
       if (!position) return;
@@ -380,7 +395,7 @@ export class SlideBody {
     const R = this.physics.R;
     const inverse = her.clone().invert();
     const made: Partial<Record<PieceName, Piece>> = {};
-    for (const name of ['legs', 'middle', 'head'] as const) {
+    for (const name of limbs ? (['legs', 'middle', 'head'] as const) : (['middle'] as const)) {
       const origin = origins[name];
       const world = points[name];
       const local = new Float32Array(world.length);
@@ -390,7 +405,7 @@ export class SlideBody {
         local[i + 1] = _v.y;
         local[i + 2] = _v.z;
         // Her toes: the furthest of her legs towards her feet (her +z).
-        if (name === 'legs' && _v.z > this.toes.z) this.toes.set(0, 0, _v.z);
+        if (name === front && _v.z > this.toes.z) this.toes.set(0, 0, _v.z);
       }
       const desc = R.ColliderDesc.roundConvexHull(local, SKIN_OUT);
       if (!desc) throw new Error(`a slide: her ${name} has no shape to slide on`);
@@ -404,17 +419,20 @@ export class SlideBody {
       body.setAngularDamping(this.tuning.tumble);
       made[name] = { name, body };
     }
-    const legs = made.legs!;
     const middle = made.middle!;
-    const head = made.head!;
-    this.join(middle, legs, hips, her);
-    this.join(middle, head, neck, her);
-    this.pieces = [legs, middle, head];
+    const legs = made.legs ?? middle;
+    const head = made.head ?? middle;
+    this.pieces = [middle];
+    if (limbs) {
+      this.join(middle, legs, hips, her);
+      this.join(middle, head, neck, her);
+      this.pieces = [legs, middle, head];
+    }
     this.middle = middle;
     this.legs = legs;
     const herInverse = rider.group.matrixWorld.clone().invert();
-    this.bends = (rider.bends === false ? [] : [rider.leftLeg, rider.rightLeg, rider.head]).map((part) => {
-      const piece = part === rider.head ? head : legs;
+    this.bends = (rider.bends === false || !limbs ? [] : [limbs.leftLeg, limbs.rightLeg, limbs.head]).map((part) => {
+      const piece = part === limbs?.head ? head : legs;
       const origin = origins[piece.name];
       return {
         part,

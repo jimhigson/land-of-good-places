@@ -7,6 +7,7 @@ import type { BodyShape, Physics } from '../../physics/Physics';
 import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
+import type { SlidingLine, SlidingPet } from '../../world/flume/petSlides';
 
 /** Scratch for `Parade.offScreen` and for falling in. */
 const _screen = new Vector3();
@@ -107,6 +108,10 @@ const HOP_RIPPLE = 0.075;
 /** Seconds between one pet's hop and the next's when the telly makes them jump (`cheerPetsAtPlaces`). */
 const CHEER_STAGGER = 0.14;
 /** And up to this much more, at random, so the row never bounces like clockwork. */
+/** Out of the log flume's pool to its place in her line: no further than this in one hop, metres, and how high; and with her further off than this, it is put with her. */
+const HOP_HOME = 9;
+const HOP_HOME_HIGH = 1.5;
+const HOP_HOME_FURTHEST = 26;
 const CHEER_JITTER = 0.08;
 
 /**
@@ -187,7 +192,7 @@ const SKIP_ON = 2.5;
 /** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
 const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
 
-export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
+export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingLine {
   readonly name = 'parade';
 
   /** Add this to the scene once. Members live in world space inside it. */
@@ -526,8 +531,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       this.sync(gameStore.get());
       return;
     }
-    if (ride === 'not a ride') {
-      // Nothing carries her anywhere, and the place looks after her line.
+    if (ride === 'not a ride' || ride === 'each after her, by the ride') {
+      // Nothing carries her anywhere, and the place looks after her line; or it is the ride that does.
       this.aboard = { holder, ride, companion: null, stays: true };
       return;
     }
@@ -553,6 +558,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       this.landEveryone();
       return;
     }
+    if (was?.ride === 'each after her, by the ride') this.formUpBehind();
     if (!was || was.stays) return;
     const rode = this.members.find((member) => member.onSeat) ?? null;
     // Her companion hops down from where it sat to its place in the line, before
@@ -930,6 +936,41 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   callPetsOffSlide(): void {
     for (const member of this.members) member.leaveSlide();
+  }
+
+  /** Those of her line the log flume's fall may take after her: not those asleep, at the table or in the air. */
+  freeToSlide(): readonly ParadeMember[] {
+    return this.members.filter((member) => member.about || (member.waiting && !member.onSlide));
+  }
+
+  /**
+   * **Up out of the pool, one that has come down the log flume's fall**: a hop
+   * into its place in her line, or, if that is too far for one or she is
+   * riding, onto the nearest of the `dry` spots, to run to her from. With her
+   * somewhere else altogether it is put in her line there, as after a
+   * teleport.
+   */
+  hopHome(pet: SlidingPet, dry: readonly Vector3[]): void {
+    const member = this.members.find((candidate) => candidate === pet);
+    if (!member) return;
+    member.leaveSlide();
+    const from = member.root.position;
+    this.routes.get(member.uid)?.clear();
+    this.aimAtLine(member);
+    if (this.player.position.distanceTo(from) > HOP_HOME_FURTHEST) {
+      this.putInLine(member);
+      return;
+    }
+    const hopTo = (goal: Vector3): boolean => {
+      const spot = member.walker?.putDownIfRoom(goal.x, goal.y, goal.z);
+      if (!spot || this.offLimits?.(spot.x, spot.y, spot.z, solidRadius(member))) return false;
+      const far = from.distanceTo(spot);
+      member.jumpTo(spot, HOP_HOME_HIGH, 0.45 + far * 0.05);
+      return true;
+    };
+    if (!this.player.riding && member.target.distanceTo(from) < HOP_HOME && hopTo(member.target)) return;
+    const away = (spot: Vector3): number => spot.distanceTo(from) + 0.3 * spot.distanceTo(this.player.position);
+    if (![...dry].sort((a, b) => away(a) - away(b)).some(hopTo)) this.putInLine(member);
   }
 
   /**
@@ -1739,21 +1780,26 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.formUpBehind();
     for (const member of this.members) {
       if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
-      this.routes.get(member.uid)?.clear();
-      this.aimAtLine(member);
-      member.placeAt(
-        member.target.x,
-        member.target.y,
-        member.target.z,
-        this.player.group.rotation.y,
-      );
-      // **Its place is past the end of the line formed up behind her** — a
-      // cramped spot, a run a metre long: into her backpack, to pop out at its
-      // place once she has walked it out, rather than put down round her with
-      // every other such companion (#891: by her bed on a Next day morning,
-      // seven of them walled her in and then jammed each other).
-      if (member.offset > this.trail.length) member.waitForItsPlace();
+      this.putInLine(member);
     }
+  }
+
+  /** Puts it at its place in her line, now. */
+  private putInLine(member: ParadeMember): void {
+    this.routes.get(member.uid)?.clear();
+    this.aimAtLine(member);
+    member.placeAt(
+      member.target.x,
+      member.target.y,
+      member.target.z,
+      this.player.group.rotation.y,
+    );
+    // **Its place is past the end of the line formed up behind her** — a
+    // cramped spot, a run a metre long: into her backpack, to pop out at its
+    // place once she has walked it out, rather than put down round her with
+    // every other such companion (#891: by her bed on a Next day morning,
+    // seven of them walled her in and then jammed each other).
+    if (member.offset > this.trail.length) member.waitForItsPlace();
   }
 
   /**

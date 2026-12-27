@@ -166,14 +166,22 @@ export class LazyBookReader {
     return true;
   }
 
-  get showingChapters(): boolean {
-    return this.reader?.showingChapters ?? false;
+  /** The reader itself, once it is in: what the checks ask about its covers, its paper and its ribbon. */
+  get inner(): BookReader | null {
+    return this.reader;
   }
 
   get longPlace(): LongPlace | null {
     return this.reader?.longPlace ?? null;
   }
 
+  /** She has done with it: it shuts, and then it goes ({@link BookReader.leave}). */
+  leave(): void {
+    this.pendingBook = null;
+    this.reader?.leave();
+  }
+
+  /** Puts it away at once. */
   close(): void {
     this.pendingBook = null;
     this.reader?.close();
