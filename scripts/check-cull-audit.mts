@@ -74,6 +74,24 @@
  *    must be **non-zero** — the positive control that the pixel read can see
  *    anything at all.
  *
+ * ## Too small to draw
+ *
+ * Jim, 26 December 2026: *"the general rule that items hide when the size
+ * would be tiny on the screen"*. After the audit, {@link tooSmallInPage}
+ * measures all that is drawn, from the game's camera and, in the park, from
+ * {@link FAR_UP} too, and fails on anything under the limit of
+ * `core/tooSmall.ts`. It cannot see inside a mesh joined of many things
+ * (`world/staticBatch.ts`): that is one thing to the rule as well.
+ *
+ * Proved red, 26 December 2026, seed 5, from 600 m up, three ways: the flowers
+ * given no least size (`leastFor`), many-of-a-thing never asked
+ * (`Filed.runsFor`), the crowd's children never asked (`InstancedCrowd`):
+ * ```
+ * park: drawn though only 0.96 px in radius, from 600 m up: /flowers/living-flower-heads   (and petals 1.21, stems 2.63)
+ * park: drawn though only 0.51 px in radius, from 600 m up: /scenery/stone-walls/wall-collars:tiles/wall-collars   (and nine more)
+ * park: drawn though only 2.45 px in radius, from 600 m up: /npcs/crowd/crowd:facePatch   (and the crowd's other parts)
+ * ```
+ *
  * ## The budgets
  *
  * {@link BUDGETS}: measured off-screen draws and triangles per space plus
@@ -145,6 +163,8 @@
 import { writeFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { REFERENCE_HEIGHT_PX } from '../src/core/detail.ts';
+import { TOO_SMALL_PX, UNSEEN_PX } from '../src/core/tooSmall.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_CULL_AUDIT_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -492,6 +512,9 @@ interface Audit {
 const SWEEP_SECONDS = 10;
 const SWEEP_EVERY = 6;
 
+/** Metres above the park {@link tooSmallInPage} looks down from: a bush is about two pixels there, a child three. */
+const FAR_UP = 600;
+
 /** An instanced mesh whose live instances left the bound three culls it by, during the sweep. */
 interface StaleFinding {
   readonly name: string;
@@ -574,6 +597,121 @@ function installStaleSweep(every: number): void {
     }
   };
   w.__staleSweep = { findings: () => [...findings.values()], looks: () => Math.floor(steps / every) };
+}
+
+/** What {@link tooSmallInPage} found from one eye. */
+interface Smalls {
+  /** Drawn all the same, though the biggest of it is under the limit: left out of the rule. */
+  readonly leftOut: readonly { readonly name: string; readonly px: number }[];
+  /** Things the rule did leave out. Nought proves nothing. */
+  readonly hidden: number;
+  readonly drawn: number;
+  /** Small and drawn on purpose: lights, whoever is never hidden, and what three itself never culls. */
+  readonly kept: readonly string[];
+}
+
+/**
+ * **Whether anything too small to draw is drawn** (`core/tooSmall.ts`). Runs in
+ * the page, after {@link auditInPage}. `up`: how many metres above the middle
+ * of the park to look down from, where almost everything is too small; 0 for
+ * the game's own camera.
+ *
+ * It measures for itself, never through the culler: the biggest of what is
+ * drawn of each mesh, one by one where there are many, by its shape's bound,
+ * the lens and the depth. The rule may measure a square of many at its nearest
+ * corner, so only what is under eight tenths of the limit is called small.
+ */
+function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, number]): Smalls | null {
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const game = (window as unknown as { game: Any }).game;
+  const cull = game.itemCull;
+  if (!cull?.enabled || game.miniGames.hidesPark) return null;
+  const scene = game.engine.scene;
+  const before = game.cameraOverride;
+  const own = before ?? game.camera.camera;
+  if (up > 0) {
+    const camera = own.clone(false);
+    camera.fov = 50;
+    camera.near = 1;
+    camera.far = up * 4;
+    camera.position.set(0, up, 0);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    game.cameraOverride = camera;
+  }
+  const leftOut: { name: string; px: number }[] = [];
+  const kept = new Map<string, number>();
+  let hidden = 0;
+  let drawn = 0;
+  try {
+    const camera = game.noteView();
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    cull.apply(scene, camera, game.engine.renderer);
+    const v = camera.matrixWorldInverse.elements;
+    const share = (Math.min(1, game.engine.renderer.domElement.clientHeight / (tall / 2)) * camera.projectionMatrix.elements[5] * tall) / 2;
+    const scaleOf = (e: Any): number => Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
+    const at = camera.position.clone();
+    /** A sphere of a shape's own, seen through `matrix`: its radius on the screen. */
+    const px = (centre: Any, radius: number, matrix: Any): number => {
+      at.copy(centre).applyMatrix4(matrix);
+      const depth = Math.abs(v[2] * at.x + v[6] * at.y + v[10] * at.z + v[14]);
+      return (radius * scaleOf(matrix.elements) * share) / Math.max(1e-6, depth);
+    };
+    const one = camera.matrixWorld.clone();
+    const world = camera.matrixWorld.clone();
+    const shines = (m: Any): boolean =>
+      m.isMeshBasicMaterial === true || m.blending === 2 || (m.emissive !== undefined && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0);
+    const lit = new Set(game.highlights.targets.map((target: Any) => target.object));
+    const walk = (object: Any, name: string, never: string | null, child = false): void => {
+      if (object.visible === false) return;
+      if (object === game.player.group) never = 'her';
+      if (object === game.parade.group) never = 'her pets';
+      if (object.name === 'railRace:cart') never = 'the riders';
+      if (lit.has(object)) never = 'what the rainbow is round';
+      if (object.name === 'kid') child = true;
+      const here = `${name}/${object.name || object.type}`;
+      if (object.isMesh && object.layers.test(camera.layers) && !cull.shadowJoin.owns(object) && object.material && object.geometry.attributes.position) {
+        const plan = cull.plannedDraw(object);
+        if (object.isInstancedMesh && object.count === 0) {
+          // Nothing of it to be any size: a crowd's part is packed down to the children who are drawn.
+        } else if (plan.kind === 'none') hidden += 1;
+        else {
+          if (object.geometry.boundingSphere === null) object.geometry.computeBoundingSphere();
+          const bound = object.geometry.boundingSphere;
+          let biggest = 0;
+          // The parts of a child are small, and she is left out whole: a metre, near enough.
+          const radius = child || object.name.startsWith('crowd:') ? 1 : 0;
+          if (object.isInstancedMesh) {
+            const runs = plan.kind === 'instances' ? Array.from({ length: plan.n }, (_, r) => [plan.start[r], plan.count[r]]) : [[0, object.count]];
+            for (const [from, n] of runs as [number, number][]) {
+              for (let i = from; i < from + n; i += 1) {
+                object.getMatrixAt(i, one);
+                if (scaleOf(one.elements) === 0) continue;
+                world.copy(object.matrixWorld).multiply(one);
+                biggest = Math.max(biggest, px(bound.center, Math.max(bound.radius, radius / scaleOf(world.elements)), world));
+              }
+            }
+          } else biggest = px(bound.center, Math.max(bound.radius, radius / scaleOf(object.matrixWorld.elements)), object.matrixWorld);
+          drawn += 1;
+          if (biggest > 0 && biggest < limit * 0.8) {
+            const why = never ?? (!object.frustumCulled ? 'never culled by three' : [object.material].flat().some(shines) && biggest > unseen * 0.8 ? 'lights' : null);
+            if (why) kept.set(why, (kept.get(why) ?? 0) + 1);
+            else leftOut.push({ name: here, px: biggest });
+          }
+        }
+      }
+      for (const part of object.children) walk(part, here, never, child);
+    };
+    for (const child of scene.children) walk(child, '', null);
+  } finally {
+    cull.restore();
+    game.cameraOverride = before;
+    game.noteView();
+  }
+  leftOut.sort((a, b) => a.px - b.px);
+  return { leftOut, hidden, drawn, kept: [...kept].map(([why, n]) => `${n} ${why}`) };
 }
 
 /**
@@ -1326,6 +1464,8 @@ async function runScene(
   space?: string;
   clock?: ClockState;
   gpu?: string;
+  /** What is drawn though too small: from the game's camera, then from {@link FAR_UP}. */
+  smalls?: readonly Smalls[];
   sweep?: { findings: StaleFinding[]; looks: number; from: number; to: number };
   /** Loads before the moment, when there was more than one: the last is the boot audited. */
   reloadedBefore?: readonly string[];
@@ -1375,6 +1515,11 @@ async function runScene(
       const context = (window as unknown as { __perf: { context(): Record<string, unknown> } }).__perf.context();
       return { space: String(context['space']), gpu: String(context['gpu']) };
     });
+    const smalls: Smalls[] = [];
+    for (const up of name === 'park' ? [0, FAR_UP] : [0]) {
+      const found = await page.evaluate(tooSmallInPage, [up, TOO_SMALL_PX, UNSEEN_PX, REFERENCE_HEIGHT_PX] as [number, number, number, number]);
+      if (found) smalls.push(found);
+    }
     // After the audit, which it must not disturb: it runs the world on.
     const sweep = await sweepStale(page);
     const wrong = seeds.filter((s) => s !== SEED);
@@ -1383,7 +1528,7 @@ async function runScene(
     if (errors.length > 0) return { error: `${name}: page errors: ${errors.slice(0, 3).join(' | ')}` };
     const reloaded = reloadedAfter();
     if (reloaded) return { error: `${name}: ${reloaded}` };
-    return { result, space: facts.space, gpu: facts.gpu, clock, sweep, ...(loads.length > 1 ? { reloadedBefore: [...loads] } : {}) };
+    return { result, space: facts.space, gpu: facts.gpu, clock, sweep, smalls, ...(loads.length > 1 ? { reloadedBefore: [...loads] } : {}) };
   } catch (error) {
     // A reload under the audit usually surfaces as a page that has lost its
     // game half way through an evaluate; say which, not just the symptom.
@@ -1416,7 +1561,7 @@ let measured = 0;
 for (const [name, scene] of Object.entries(BUDGETS)) {
   if (only && !only.has(name)) continue;
   const started = Date.now();
-  const { result, space, clock, gpu, sweep, reloadedBefore, error } = await runScene(name, scene);
+  const { result, space, clock, gpu, sweep, smalls, reloadedBefore, error } = await runScene(name, scene);
   const secs = ((Date.now() - started) / 1000).toFixed(0);
   if (error || !result || !clock || !sweep) {
     failures.push(error ?? `${name}: no result`);
@@ -1470,6 +1615,13 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
     }
     if (c.offPixels !== 0) failures.push(`${name}: CONTROL — what the audit called off-screen lit ${c.offPixels} pixels; its "off-screen" is wrong (lit by: ${c.offLitBy.join(', ') || 'no one mesh alone'})`);
     if (!(c.onPixels > 0)) failures.push(`${name}: CONTROL — what the audit called on-screen lit ${c.onPixels} pixels; the pixel read cannot see anything`);
+  }
+  // **Too small to draw** (`core/tooSmall.ts`).
+  for (const [i, found] of (smalls ?? []).entries()) {
+    const from = i === 0 ? 'the game\'s camera' : `${FAR_UP} m up`;
+    say(`  too small, from ${from}: ${found.hidden} left out, ${found.drawn} drawn, ${found.leftOut.length} of them under ${TOO_SMALL_PX} px; kept on purpose: ${found.kept.join(', ') || 'none'}`);
+    for (const { name: what, px } of found.leftOut) failures.push(`${name}: drawn though only ${px.toFixed(2)} px in radius, from ${from}: ${what} — every small thing is left out by one rule (core/tooSmall.ts)`);
+    if (i > 0 && found.hidden < 100) failures.push(`${name}: CONTROL — from ${from} only ${found.hidden} things were too small to draw; the view is not a far one`);
   }
   // **Stale bounds**: at the audited moment, and over the sweep after it. One
   // line per mesh, however often it was seen out.

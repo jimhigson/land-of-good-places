@@ -772,7 +772,7 @@ function buildFoliage(
   // Flat facets sit inside the ball they are cut from, so an 80-triangle blob
   // drawn at radius 1 is a smaller bush than the 180-triangle one the park was
   // laid out with. 1.025 gives it that blob's volume back (3.94 m³ a unit ball).
-  const bushGeometry = icosahedronLevels((detail) => facetted(new IcosahedronGeometry(1.025, detail)), [1, 0], 1.5);
+  const bushGeometry = icosahedronLevels((detail) => facetted(new IcosahedronGeometry(1.025, detail)), [1, 0], 4);
   // Perf step 10 (frustum culling): each of these was ONE mesh over the whole
   // park, so every tree and bush was submitted whenever one was on screen.
   // `TiledInstances` re-groups the very same instances into ground tiles that

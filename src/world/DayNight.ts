@@ -737,7 +737,7 @@ export class DayNight implements GameSystem {
   /** The colour of the haze now. Read only. */
   readonly haze = new Color();
   private weatherNow: Weather | null = null;
-  private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0 };
+  private weather: Readonly<WeatherMix> = { sun: 0, cloud: 0, mist: 0, rain: 0, wet: 0, snow: 0, lying: 0 };
 
   /**
    * Told once a frame by `World`, from `Hotel.isNapping`.
