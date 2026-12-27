@@ -1967,5 +1967,5 @@ Jim, 27 December 2026: *"re-model their whole bodies in the style of the
 children"*. A shopkeeper is a child's parts (`createKid`) put together as a
 grown-up: longer clothes, arms and legs and a smaller head, in an apron felt out
 over what they wear. Who each of the sixteen is is a line of `keeperLooks.ts`.
-2,530 to 2,850 triangles in four draws (body, head, face, both arms), with far
+2,250 to 2,570 triangles in four draws (body, head, face, both arms), with far
 shapes; `keeperSize.ts` is the room they need.

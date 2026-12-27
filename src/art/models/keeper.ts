@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { Box3, BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { farLevels, isCloseUp, levelShape } from '../../core/detail';
 import { simplifyWithin } from '../../core/instancedLod';
 import { isChristmas } from '../../core/season';
@@ -8,7 +8,7 @@ import { markShared, solid, toonMaterial } from '../style/materials';
 import type { Expression } from '../style/faces';
 import { createBlinkClock } from '../style/faceLife';
 import type { CreatureHandle } from '../style/asset';
-import { createKid, HAT_ANCHOR_UP, hangArm, KID_ARM, KID_HAND_DROP, KID_HAND_RADIUS, reachWith } from './kid';
+import { createKid, HAT_ANCHOR_UP, hangArm, KID_ARM, KID_HAND_DROP, KID_HAND_RADIUS, reachWith, SKULL_RADIUS } from './kid';
 import type { KeeperLook } from './keeperLooks';
 
 /**
@@ -77,14 +77,33 @@ function shapeOf(key: string, build: () => Object3D): BufferGeometry {
   return shape;
 }
 
-/** What a child's `part` is, with the corners a thing half hidden needs: a ring round them, or a ball. */
-function plainer(part: Object3D, as: 'ring' | 'ball'): Object3D {
+/** What a child's `part` is, with the corners a thing half hidden needs: a ring round them, a ball, or a limb. */
+function plainer(part: Object3D, as: 'ring' | 'ball' | 'limb'): Object3D {
   const mesh = part as Mesh;
   mesh.geometry.computeBoundingBox();
   const { x, y, z } = mesh.geometry.boundingBox!.getSize(new Vector3()).divideScalar(2);
   const middle = mesh.geometry.boundingBox!.getCenter(new Vector3());
   // A ring lies in its own shape's X and Y, and the part turns it down round them.
-  mesh.geometry = (as === 'ball' ? new SphereGeometry(1, 10, 6).scale(x, y, z) : new TorusGeometry(x - z, z, 4, 12).scale(1, y / x, 1)).translate(middle.x, middle.y, middle.z);
+  const shape =
+    as === 'ball' ? new SphereGeometry(1, 10, 6).scale(x, y, z)
+    : as === 'limb' ? new CapsuleGeometry(x, 2 * (y - x), 2, 9)
+    : new TorusGeometry(x - z, z, 4, 12).scale(1, y / x, 1);
+  mesh.geometry = shape.translate(middle.x, middle.y, middle.z);
+  return mesh;
+}
+
+/** `part` without what of it is out of sight inside something else: where it is over `to`, or under `from`, up it. */
+function between(part: Object3D, from: number, to: number): Object3D {
+  const mesh = part as Mesh;
+  const shape = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+  const at = shape.getAttribute('position');
+  const seen: number[] = [];
+  for (let i = 0; i < at.count; i += 3) {
+    const up = [0, 1, 2].map((k) => at.getY(i + k) * mesh.scale.y + mesh.position.y);
+    if (up.some((y) => y > from) && up.some((y) => y < to)) seen.push(i, i + 1, i + 2);
+  }
+  shape.setIndex(seen);
+  mesh.geometry = shape;
   return mesh;
 }
 
@@ -93,7 +112,7 @@ function buildArm({ shirt, skin }: KeeperLook): Object3D {
   const arm = new Group();
   const hung = new Group();
   hangArm(hung, 1, toonMaterial(shirt), toonMaterial(skin));
-  const [sleeve, hand] = hung.children as [Object3D, Object3D];
+  const [sleeve, hand] = [plainer(hung.children[0]!, 'limb'), plainer(hung.children[1]!, 'ball')];
   const long = ARM_LONG / KID_HAND_DROP;
   const lengthen = new Group();
   lengthen.scale.set(HAND, long, HAND);
@@ -210,6 +229,8 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     crown.traverse((node) => {
       if (node instanceof Mesh && isCloseUp(node.geometry)) node.geometry = levelShape(node.geometry, 1);
     });
+    // The top of it is under their hair.
+    between(crown.getObjectByName('skull')!, -Infinity, SKULL_RADIUS * 0.55);
     if (look.beret !== undefined && !isChristmas()) crown.add(beret(look.beret));
     whole.add(all);
     return whole;
@@ -220,12 +241,12 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   const bodyMesh = solid(new Mesh(shapeOf(`body:${key}`, () => {
     const whole = new Group();
     const trunk = new Group();
-    const clothes = [part('torso'), plainer(part('collar'), 'ring'), plainer(part('hem'), 'ring')];
+    const clothes = [between(part('torso'), 0.36, 0.84), plainer(part('collar'), 'ring'), plainer(part('hem'), 'ring')];
     trunk.add(...clothes);
     trunk.updateMatrixWorld(true);
     const cloth = toonMaterial(look.apron);
     const apron = new Mesh(apronOver(clothes), cloth);
-    const tie = new Mesh(new TorusGeometry(0.352, 0.03, 4, 14), cloth);
+    const tie = new Mesh(new TorusGeometry(0.352, 0.034, 3, 12), cloth);
     tie.rotation.x = Math.PI / 2; // flat-ok: round their own waist
     tie.scale.set(1.06, 0.95, 1);
     tie.position.y = 0.555;
@@ -234,7 +255,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     trunk.position.y = TRUNK.up;
     whole.add(trunk);
     const trousers = toonMaterial(look.trousers);
-    const hips = new Mesh(new SphereGeometry(1, 12, 5), trousers);
+    const hips = new Mesh(new SphereGeometry(1, 10, 4), trousers);
     hips.scale.set(0.355, 0.21, 0.31);
     hips.position.y = HIP.up - 0.05;
     whole.add(hips);
@@ -242,7 +263,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
       const hip = new Group();
       hip.position.set(side * HIP.out, HIP.up, 0);
       // Both ends of a trouser leg are out of sight: in the hips, and in the shoe.
-      const leg = new Mesh(new CylinderGeometry(0.15, 0.14, LEG, 9, 1, true), trousers);
+      const leg = new Mesh(new CylinderGeometry(0.15, 0.14, LEG, 8, 1, true), trousers);
       leg.position.y = -LEG / 2;
       const ankle = new Group();
       ankle.position.y = -LONGER_LEG;
