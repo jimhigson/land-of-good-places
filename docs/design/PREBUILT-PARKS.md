@@ -111,8 +111,6 @@ holds what it said.
 - `pnpm run build` works them out and writes them before it bundles, without a solve
   (`scripts/save-start.mts`), so what is deployed is always this source's; it fails if it
   cannot. `pnpm run save:park-answers` does it by hand. Commit what a build changes.
-  **Run it after a change to anything solid outdoors**; `check:start-work` fails
-  and says so if it is needed.
 - `validate:parks` works them out again and refuses a park whose saved ones differ. One
   that says which solids it was made from (`from`) is only noted: the game never reads it for others.
 - A file without an answer, or with one that does not fit, is not refused: the
