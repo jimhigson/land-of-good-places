@@ -49,8 +49,8 @@ interface Row {
   readonly apart: number;
   readonly tallest: number;
   readonly widest: number;
-  /** Stood on stands of their own, or a strip of grass, this high off what is under them. */
-  readonly on?: { readonly what: 'stands' | 'grass'; readonly high: number };
+  /** Stood on a step, on stands of their own as well, or on a strip of grass, this high off what is under them. */
+  readonly on?: { readonly what: 'stands' | 'step' | 'grass'; readonly high: number };
 }
 
 /**
@@ -59,14 +59,20 @@ interface Row {
  * the goods are nearest, and the two of them face them and the camera.
  */
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
-  toy: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.58, tallest: 0.72, widest: 0.53 }],
+  // Two and two, the back pair on a step: an upright phone has height to spare, and no width.
+  toy: [
+    { count: 2, x: -0.56, y: BOARD_TOP, z: 1.32, apart: 0.84, tallest: 0.64, widest: 0.64 },
+    { count: 2, x: -0.76, y: BOARD_TOP + 0.5, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
+  ],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: -0.42, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.76, tallest: STRING_LENGTH + 0.92, widest: 0.7 }],
+  balloon: [{ count: 3, x: -0.5, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64 }],
   candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
   iceCream: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
+  // Up a stand of three steps, for the same reason.
   hat: [
-    { count: 4, x: -0.42, y: BOARD_TOP + 0.1, z: COUNTER_Z + 0.1, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: 0.1 } },
-    { count: 4, x: -0.42, y: BOARD_TOP + 0.5, z: SHELF_Z, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: BOARD_TOP + 0.5 - SHELF_TOP } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.1, z: 1.36, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
+    { count: 3, x: -0.52, y: BOARD_TOP + 0.52, z: 0.88, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
+    { count: 2, x: -0.52, y: BOARD_TOP + 0.94, z: 0.4, apart: 0.7, tallest: 0.43, widest: 0.66, on: { what: 'stands', high: 0.1 } },
   ],
   stickerPet: [
     { count: 3, x: -0.52, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.58, on: { what: 'grass', high: 0.15 } },
@@ -75,7 +81,7 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
 /** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
-export const KEEPER_AT = { x: 1.2, y: 0.5, z: 0.44 } as const;
+export const KEEPER_AT = { x: 1.26, y: 0.5, z: 0.44 } as const;
 /** Her head and shoulders, over her feet. */
 const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 
@@ -129,7 +135,7 @@ interface HandOver {
   time: number;
 }
 
-/** What a row stands on: a post and a foot for each hat, or one strip of grass for the pets. */
+/** What a row stands on: a post and a foot for each hat, on a step, or one strip of grass for the pets. */
 function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): void {
   const part = (geometry: BufferGeometry, colour: number, x: number, y: number): void => {
     const mesh = new Mesh(geometry, toonMaterial(colour));
@@ -143,6 +149,14 @@ function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): 
     if (row.z === SHELF_Z) part(new BoxGeometry(row.count * row.apart, crate, 0.32), PALETTE.wood, row.x, SHELF_TOP + crate / 2);
     return;
   }
+  // The step they are all on, down to the counter; the back one is behind it.
+  const step = row.y - high - BOARD_TOP;
+  if (step > 0.01) {
+    const foot = row.z < COUNTER_Z - 0.5 ? SHELF_TOP : BOARD_TOP;
+    const tall = row.y - high - foot;
+    part(new BoxGeometry(row.count === 2 && what === 'stands' ? 2.1 : row.count * row.apart, tall, what === 'step' ? 0.4 : 0.3), PALETTE.woodLight, row.x, foot + tall / 2);
+  }
+  if (what === 'step') return;
   for (let i = 0; i < row.count; i += 1) {
     const x = row.x + (i - (row.count - 1) / 2) * row.apart;
     // Up into the hat, which is hollow.
@@ -340,7 +354,7 @@ export class MallStall {
     const goods = this.goods.filter((good) => good.root.visible).map((good) => {
       // As deep as it is wide, since it turns to be looked at.
       const { min, max } = good.ownBox;
-      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.85, look === 'choose');
+      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, look === 'choose');
     });
     // An egg, with room over it for what comes out.
     if (look === 'given') return goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) }));
@@ -351,7 +365,7 @@ export class MallStall {
   private keeperPart(): ShotPart {
     const { from, to, half } = KEEPER_SEEN;
     const { matrixWorld } = this.keeper.root;
-    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.75, false);
+    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
     // The whole round of the face, so nothing on the counter so much as touches it.
     const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.36, 1.06 + Math.sin((i * Math.PI) / 4) * 0.3, 0.1).applyMatrix4(matrixWorld));
     return { ...part, sight: round };

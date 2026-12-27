@@ -275,9 +275,10 @@ interface Canopy {
 function gableCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const ridgeY = CANOPY_TOP - 0.14;
-  const ridgeZ = 0.5;
+  // Behind the toys, whose back pair stands as high as its eave.
+  const ridgeZ = -0.2;
   const eaveY = 1.86;
-  const overhang = 1.05;
+  const overhang = 0.55;
 
   const slabRun = Math.hypot(overhang, ridgeY - eaveY);
   const pitch = Math.atan2(ridgeY - eaveY, overhang);
@@ -403,18 +404,18 @@ function plankCanopy(accent: Material, trim: Material): Canopy {
   const group = new Group();
   const eaveY = CANOPY_TOP - 0.16;
 
-  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 1.5), accent);
-  // No further out than this, or the back row is under it from above.
-  board.position.set(0, eaveY + 0.08, 0.05);
+  const board = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.16, 0.7), accent);
+  // Behind the hats, whose stand is as high as it is (`MallStall.ts`).
+  board.position.set(0, eaveY + 0.08, -0.35);
   group.add(board);
 
   // A lip along the front edge only, so the flat roof has an edge to catch the
   // light instead of reading as a floating slab.
   const lip = fitting(new BoxGeometry(CANOPY_HALF * 2, 0.2, 0.14), trim);
-  lip.position.set(0, eaveY + 0.02, 0.78);
+  lip.position.set(0, eaveY + 0.02, -0.02);
   group.add(lip);
 
-  return { group, top: eaveY + 0.16, z: 0.05, eaveY };
+  return { group, top: eaveY + 0.16, z: -0.3, eaveY };
 }
 
 /** Two poles and a swag of triangular flags. */
