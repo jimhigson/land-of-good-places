@@ -1,9 +1,8 @@
 # Ticket booths beside their rides (Jim, 26 Dec 2026)
 
-- State: measured and proposed; nothing built. Waiting for the Overseer's answer on the proposal.
-- Cause: `parkManifest.ts` asks for `stall.dodgems` and `stall.waterFight` 17 to 22 m from the ride's middle (`near`),
-  and `PLOT_RADII` gives both rides 19 m, though the rink reaches 9.5 m.
-- `art/sculta/ticket_booth.sculta`: draft of the shared booth, 204 triangles (the market stall is 3,742).
-- Jim, 17 Dec 2026: no booth at the Rail Race or Skyride, "just walking up the steps and onto the platform should provide
-  a 'ride it' option". Boarding on the platform stays whatever is added at the foot.
-- Base: main plus #1156 and #1178 (both edit parks/5.json). Full solves on GitHub only (`solve-parks.yml`).
+- Asked: a booth only for ground rides with no obvious door: Dodgems, Water Fight, balloon; the ferris wheel's name on the wheel.
+  None at the Rail Race, Rollercoaster, Log Flume, Skyride or slide. Fireworks stays.
+- Rule: `src/world/ticketBooth/spots.ts`. More booths: a line in `booths.ts`, one in `BOOTH_RIDES`, and the stall's `prop`.
+- Invariant: `rideBoothsStandByTheirRides`. Model: `pnpm run sculpt:ticket-booth`.
+- parks/5.json: made by `scripts/refit-ticket-booths.mts` from main's; redo it from main's after #1178 (Keeb-Kerb's house) is in.
+- Do not merge; report to the Overseer.

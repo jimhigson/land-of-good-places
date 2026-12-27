@@ -1841,3 +1841,13 @@ sheet and grey with a gold star and ribbon on the right. Reading a book to its
 end moves its picture to the right half: one mesh, one draw, no new shader.
 **Run it again when a book is added or its cover or title picture changes**;
 `check:library` goes red until you do.
+
+### 64 — The ticket booth and the ride's name board (`src/art/models/ticketBooth.ts`)
+
+Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
+a ticket booth and right next to the attraction itself."* One booth for the
+Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
+triangles without its keeper; the ferris wheel wears the same board on its front
+brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+`src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
+Names, icons and colours are `src/world/ticketBooth/booths.ts`.
