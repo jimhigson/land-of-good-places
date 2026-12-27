@@ -4520,6 +4520,7 @@ export class Game {
       const air = pass !== null && this.world.layAir(true);
       if (pass) pass.keepFar = air;
       const backdrop = (): void => {
+        this.world.fountain.pool.beforeScreen(renderer, this.engine.scene, camera);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) renderer.clear(true, true, true);
         this.sky.render(renderer);

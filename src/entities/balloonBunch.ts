@@ -105,6 +105,8 @@ export class TetheredBalloon {
   wallCount = 0;
   /** Seconds there has been something solid between it and the hand; past {@link CAUGHT} it comes back through it. */
   shutOff = 0;
+  /** It was let into something and is on its way out again, until its skin is clear of it. */
+  comingOut = false;
   /** Something upright has held it back too far, and it is let past: see {@link heldBack}. */
   private past = false;
 
@@ -192,6 +194,7 @@ export class TetheredBalloon {
     this.yawSpeed = 0;
     this.speed.fill(0);
     this.shutOff = 0;
+    this.comingOut = false;
     this.wallCount = 0;
     this.settle();
   }
@@ -309,7 +312,8 @@ export class TetheredBalloon {
       speed[i + 2]! += (goZ - speed[i + 2]! * STEP) * rub;
     }
     if (taut) this.lay(head);
-    else this.tie();
+    // Off her in this very step it is slack at once, and one bow is not all of what is spare: every link its length from there.
+    if (this.used <= size.string * BOWED) this.tie();
     this.sag.set(this.lineWas);
   }
 

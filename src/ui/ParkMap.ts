@@ -1711,9 +1711,15 @@ export class ParkMap implements ControlOwner {
   /**
    * A feature's name and accent colour, from whichever module already owns
    * them — never restated here. The join is on `id`, so a renamed ride is
-   * renamed on the map with no second edit.
+   * renamed on the map with no second edit. Only the map leaves off a leading
+   * "The" (Jim, 27 December 2026: *"remove all "The" from the map"*).
    */
   private featureCopy(feature: MapFeature): { label: string; accent: string } {
+    const { label, accent } = this.ownersCopy(feature);
+    return { label: label.replace(/^the /i, ''), accent };
+  }
+
+  private ownersCopy(feature: MapFeature): { label: string; accent: string } {
     if (feature.kind === 'castle' || feature.kind === 'anchor') {
       const anchor = ANCHORS_BY_ID[feature.id as keyof typeof ANCHORS_BY_ID];
       if (anchor) return { label: anchor.signTitle, accent: hexToCss(anchor.accent) };
@@ -1739,7 +1745,7 @@ export class ParkMap implements ControlOwner {
       return { label: feature.id.slice('station:'.length), accent: MAP_PALETTE.grey };
     }
     if (feature.kind === 'fountain') return { label: 'Fountain', accent: MAP_PALETTE.water };
-    if (feature.kind === 'gate') return { label: 'The Gates', accent: MAP_PALETTE.stone };
+    if (feature.kind === 'gate') return { label: 'Gates', accent: MAP_PALETTE.stone };
     // The bus's own owned strings are its destination blind ("Land of Good
     // Places" — the park's name, useless as a caption on a map *of* the park)
     // and its route number, which is joined in here rather than restated.

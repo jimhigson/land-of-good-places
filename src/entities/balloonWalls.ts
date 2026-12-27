@@ -13,6 +13,8 @@ import { CAUGHT, WALLS, type TetheredBalloon } from './balloonBunch';
 const AHEAD = 0.45;
 /** A surface that faces further down than this is a ceiling, and not a post, a wall or a roof. */
 const CEILING = -0.7;
+/** How fast one that was let into something is eased out of it again, metres a second. */
+const OUT_AGAIN = 3;
 /** The most solids round a bunch that are looked at. */
 const MOST = 10;
 
@@ -48,20 +50,27 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
   near.length = 0;
   const { EXCLUDE_SENSORS, EXCLUDE_DYNAMIC } = physics.R.QueryFilterFlags;
   physics.world.intersectionsWithShape(middle, NO_TURN, probe.ball, collect, EXCLUDE_SENSORS | EXCLUDE_DYNAMIC, ASK_PAST_PEOPLE);
-  if (near.length === 0) return;
+  if (near.length === 0) {
+    for (const balloon of balloons) balloon.comingOut = false;
+    return;
+  }
 
   for (const balloon of balloons) {
     const past = balloon.heldBack(up);
-    if (balloon.shutOff > CAUGHT) continue;
+    const letThrough = balloon.shutOff > CAUGHT;
+    // Let through, until it is over her: if that is still inside something, that is where it would stay.
+    if (letThrough && past) continue;
     balloon.middle(each);
+    let clear = true;
     for (const solid of near) {
       const on = solid.projectPoint(each, false);
       if (!on) continue;
       let dx = each.x - on.point.x;
       let dy = each.y - on.point.y; // flat-ok: one part of the way out of a wall
       let dz = each.z - on.point.z;
+      if (letThrough && !on.isInside) continue;
       const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (far < 1e-5 || far > balloon.size.radius + AHEAD) continue;
+      if (far < 1e-5 || (!letThrough && far > balloon.size.radius + AHEAD)) continue;
       // From inside, the way out is on past the surface.
       const out = on.isInside ? -1 / far : 1 / far;
       dx *= out;
@@ -69,6 +78,9 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
       dz *= out;
       if (past && dx * up.x + dy * up.y + dz * up.z > CEILING) continue;
       const gap = on.isInside ? -far : far;
+      if (letThrough) balloon.comingOut = true;
+      const deep = balloon.size.radius - gap;
+      if (deep > 0) clear = false;
       // The nearest few, nearest first.
       let slot = balloon.wallCount;
       while (slot > 0 && gaps[slot - 1]! > gap) slot -= 1;
@@ -79,14 +91,17 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
       }
       gaps[slot] = gap;
       const wall = balloon.walls[slot]!;
-      wall.x = on.point.x;
-      wall.y = on.point.y;
-      wall.z = on.point.z;
+      // Eased out and not thrown: its skin a frame's way on from where it is, and not yet at the surface.
+      const short = balloon.comingOut ? Math.max(0, deep - OUT_AGAIN * dt) : 0;
+      wall.x = on.point.x - dx * short;
+      wall.y = on.point.y - dy * short; // flat-ok: one part of the way out of a wall
+      wall.z = on.point.z - dz * short;
       wall.nx = dx;
       wall.ny = dy;
       wall.nz = dz;
       balloon.wallCount = Math.min(WALLS, balloon.wallCount + 1);
     }
+    if (clear) balloon.comingOut = false;
   }
 }
 

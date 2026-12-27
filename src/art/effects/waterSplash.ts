@@ -17,8 +17,8 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { glowTexture } from '../../core/textures';
-import { decal, toonMaterial } from '../style/materials';
-import { notToon } from '../style/notToon';
+import { decal } from '../style/materials';
+import { waterMaterial } from '../style/water';
 
 /**
  * Splashing in the wishing fountain: droplets + a ring wave, plus the two
@@ -68,20 +68,20 @@ function waterLook(): FleckLook {
   // A soft round fleck rather than a hard-edged square — glowTexture is
   // already cached per colour, so reusing it here costs nothing extra.
   const geometry = new PlaneGeometry(0.16, 0.16);
-  const material = notToon('picture', new MeshBasicMaterial({
+  const material = waterMaterial(0xffffff, {
+    banded: true,
     map: glowTexture(PALETTE.waterFoam),
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
-    // One pass, not three.js's default two for a transparent double-sided
-    // material — which draws the back faces, then the front, and sets
-    // `needsUpdate` on the material for each, every frame (two program
-    // re-validations a frame for every splash in the park, measured). A flat
-    // fleck cannot overlap itself, so the back-then-front order bought
-    // nothing to see.
-    forceSinglePass: true,
-    toneMapped: false,
-  }));
+  });
+  // One pass, not three.js's default two for a transparent double-sided
+  // material — which draws the back faces, then the front, and sets
+  // `needsUpdate` on the material for each, every frame (two program
+  // re-validations a frame for every splash in the park, measured). A flat
+  // fleck cannot overlap itself, so the back-then-front order bought
+  // nothing to see.
+  material.forceSinglePass = true;
   return { name: 'effect.waterDroplets', geometry, material, gravity: DROPLET_GRAVITY, lives: [0.35, 0.35] };
 }
 
@@ -252,7 +252,7 @@ function createRingWaves(): {
   let next = 0;
 
   for (let i = 0; i < RING_POOL_SIZE; i += 1) {
-    const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, opacity: 0, glow: 0.5 });
+    const material = waterMaterial(0xffffff, { banded: true, vertexColors: true, transparent: true, opacity: 0 });
     const mesh = decal(new Mesh(geometry, material));
     mesh.rotation.x = -Math.PI / 2;
     mesh.visible = false;
@@ -340,35 +340,37 @@ export interface WaterSplashEffects {
   dispose(): void;
 }
 
-export function createWaterSplashEffects(): WaterSplashEffects {
+/** `ringed`: with the painted rings, for water that has no ripples of its own. */
+export function createWaterSplashEffects(ringed = true): WaterSplashEffects {
   const root = new Group();
   root.name = 'effect.waterSplash';
 
   const droplets = createDropletField();
-  const rings = createRingWaves();
-  root.add(droplets.root, rings.root);
+  const rings = ringed ? createRingWaves() : null;
+  root.add(droplets.root);
+  if (rings) root.add(rings.root);
 
   return {
     root,
 
     splash(x, y, z) {
       droplets.burst(x, y, z, 12, 1.6);
-      rings.burst(x, y, z, 0.1, 2.4, 0.75, 1);
+      rings?.burst(x, y, z, 0.1, 2.4, 0.75, 1);
     },
 
     footSplash(x, y, z) {
       droplets.burst(x, y, z, 3, 0.7);
-      rings.burst(x, y, z, 0.06, 0.85, 0.45, 0.55);
+      rings?.burst(x, y, z, 0.06, 0.85, 0.45, 0.55);
     },
 
     update(dt) {
       droplets.update(dt);
-      rings.update(dt);
+      rings?.update(dt);
     },
 
     dispose() {
       droplets.dispose();
-      rings.dispose();
+      rings?.dispose();
     },
   };
 }

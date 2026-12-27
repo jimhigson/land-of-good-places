@@ -2,6 +2,7 @@ import { Color, Float32BufferAttribute, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
 import { PALETTE } from '../../core/palette';
+import type { SolidShape } from '../../physics/solids';
 import shelfLampUrl from '../assets/shelfLamp.glb?url';
 import { readGlbParts } from '../style/glb';
 import { markShared } from '../style/materials';
@@ -45,6 +46,12 @@ function coloured(pieces: readonly (readonly [part: string, colour: Color])[]): 
   merged.computeBoundingSphere();
   return markShared(merged);
 }
+
+/**
+ * The shelf lamp is solid as its own triangles: a slim hood out on two slanting brackets.
+ * A box round it all was 30 cm of solid air over the top of the case behind it.
+ */
+export const SHELF_LAMP_SOLID: SolidShape = 'mesh';
 
 let shelf: BufferGeometry | null = null;
 

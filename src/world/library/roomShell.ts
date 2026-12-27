@@ -6,7 +6,7 @@ import { solid, toonMaterial } from '../../art/style/materials';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { createLibraryDen, createLibraryDenLantern, type LibraryDenHandle } from '../../art/models/libraryDenAssets';
 import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../../art/models/libraryDenKit';
-import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { SHELF_LAMP_SOLID, shelfLampGeometry } from '../../art/models/shelfLamp';
 import { SHELF_LAMP_LENGTH } from '../../art/models/shelfLampPlan';
 import { bakedBodyMaterial } from '../../art/style/bake';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
@@ -198,7 +198,7 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
   lamp.position.set((doorMin + doorMax) / 2, exitFrame.lintelTop, LIBRARY_HALF_Z - exitFrame.lintelHalfZ);
   lamp.rotation.y = Math.PI; // flat-ok: room-local yaw in the library's own flat space, off the sphere
   root.add(lamp);
-  physics.solid(lamp, 'box', 'the lamp over the way out');
+  physics.solid(lamp, SHELF_LAMP_SOLID, 'the lamp over the way out');
   return { walls, floor: floorSolid, westWall, westMaterial, eastWall, eastMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
 }
 
@@ -439,7 +439,7 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, room: 
   shelfLamps.instanceMatrix.needsUpdate = true;
   shelfLamps.computeBoundingSphere();
   model.root.add(shelfLamps);
-  props.drawnInstanceParts(spots.map((_, i) => `den bookcase lamp ${i + 1}`), shelfLamps, [shelfLampGeometry()], 'box');
+  props.drawnInstanceParts(spots.map((_, i) => `den bookcase lamp ${i + 1}`), shelfLamps, [shelfLampGeometry()], SHELF_LAMP_SOLID);
   const lamps = spots.map(({ niche, top, long }): DenLamp => {
     const at = place.toRoom(niche.centre.x, niche.centre.z);
     return { x: at.x, z: at.z, facing: niche.facing + (place.yaw * 180) / Math.PI, half: (long * SHELF_LAMP_LENGTH) / 2, y: top - plan.floorTop };

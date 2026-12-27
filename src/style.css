@@ -213,12 +213,17 @@ body {
    `[data-pad-focus='true']` is the same promise to a controller: the library
    book reader (`BookReader.padFocus`) puts it on the page button a stick or
    d-pad last pointed at — the one A will press — because `:focus-visible`
-   follows the browser's idea of the last input, and a gamepad is not one. */
+   follows the browser's idea of the last input, and a gamepad is not one.
+
+   `[data-no-ring]` is a button laid over something in the 3D scene, which shows
+   there what a press will do: a ring on the glass would not lie on it. The
+   book reader's pages are the only ones. */
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
-  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box):not(
+  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box, .book-turn-arrow[data-pad-focus]):not(
       :disabled,
       [aria-disabled='true'],
-      [data-show='false']
+      [data-show='false'],
+      [data-no-ring]
     ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true'], :has(> input:focus))::after {
     content: '';
     position: absolute;
@@ -250,10 +255,11 @@ body {
    rectangle painted over the button, which is what the rule above would
    degrade to unsupported. */
 @supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box):not(
+  :is(button, summary, a[href], [role='button'], [role='slider'], .charcreate-name-box, .book-turn-arrow[data-pad-focus]):not(
       :disabled,
       [aria-disabled='true'],
-      [data-show='false']
+      [data-show='false'],
+      [data-no-ring]
     ):is(:hover, :focus-visible, [data-jumpscare-active='true'], [data-pad-focus='true'], :has(> input:focus)) {
     outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
     outline-offset: calc(var(--lgp-highlight-width) * 0.7);
@@ -6296,12 +6302,11 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
    The library's picture books (#717, `world/library/reader/BookReader.ts`).
    The book itself is three.js, drawn over the paused park; everything here is
-   the part you press. Three real buttons, so the HIGHLIGHT RULE's rainbow,
-   pointer and tap flash come from the global rules above with nothing extra:
-   two transparent page-sized buttons laid exactly over the left and right
-   pages (positioned in px by the reader, from the pages' projected corners —
-   layout, not type, so the TEXT RULE's no-px rule does not apply), and one big
-   close button. */
+   the part you press: two transparent page-sized buttons laid exactly over the
+   left and right pages (positioned in px by the reader, from the pages'
+   projected corners — layout, not type, so the TEXT RULE's no-px rule does not
+   apply), which draw nothing but their round arrows, and one big close button,
+   with its rainbow from the global rules above. */
 
 .book-reader {
   position: absolute;
@@ -6326,27 +6331,23 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0.9rem;
   background: transparent;
   color: var(--lgp-ink);
   font-family: inherit;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .book-turn[data-show='false'] {
   visibility: hidden;
 }
 
-/* One page at a time, the back button is just its round arrow, ringed round. */
-.book-reader[data-framing='page'] .book-turn--prev {
-  border-radius: 999px;
-}
-
-/* "Tap here": a big round arrow on the page's outer edge, half off the paper
-   so it never sits on a word. The reader pulls it in (`--book-arrow-overhang`,
+/* "Tap here": a big round arrow just off the page's outer edge, so it never
+   sits on a word. The reader pulls it in (`--book-arrow-overhang`,
    px) when the page runs to the edge of the screen, so it is always whole,
    and on a tall screen, one page at a time, it moves it into the band under
-   the page (`--book-arrow-lift`). It takes taps itself: half of it is outside
-   its button's box, and a tap on that half bubbles up to the button's own
+   the page (`--book-arrow-lift`). It takes taps itself: it is outside
+   its button's box, and a tap on it bubbles up to the button's own
    click like any other child's. */
 .book-turn-arrow {
   position: absolute;

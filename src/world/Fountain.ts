@@ -4,7 +4,6 @@ import {
   Group,
   Mesh,
   type MeshToonMaterial,
-  PointLight,
   Quaternion,
   RingGeometry,
   TorusGeometry,
@@ -12,7 +11,8 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { pinkStoneTexture } from '../core/textures';
-import { toonMaterial, groundMaterial } from '../art/style/materials';
+import { toonMaterial } from '../art/style/materials';
+import { waterMaterial } from '../art/style/water';
 import { revolvedSolid } from '../art/style/shapes';
 import { createRipikaStatue, type RipikaStatueHandle } from '../art/models/ripikaStatue';
 import type { SightlineOccluder } from './FoliageFade';
@@ -22,6 +22,7 @@ import {
   playPloosh,
   type WaterSplashEffects,
 } from '../art/effects/waterSplash';
+import { FountainPool, poolLookAsked } from './fountainPool/FountainPool';
 import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -46,27 +47,6 @@ import type { Player } from '../entities/Player';
  * basin floor as from the grass (`scripts/physics/fountain.mts` walks and
  * jumps her both ways on 24 bearings). The basin is not a trap.
  */
-/**
- * The fountain's share of "make the lit area three times bigger in radius".
- *
- * Same solve as `LampPosts` and `FairyLights`, and the same trap: `distance`
- * is only a hard outer edge in three.js's falloff, and at the old decay of 2.0
- * the light had faded to nothing long before reaching it, so moving it out
- * alone would have changed nothing anyone could see. Decay 2.0 → 1.25,
- * intensity solved (6 → 5.23) to hold the brightness in the water itself
- * exactly where it was. Ground pool 6.0 m → 17.4 m, ratio 2.9–3.1× across
- * every visibility threshold tested.
- *
- * Kept at a higher decay than the other two on purpose. This light sits *in*
- * the water, 1.2 m up rather than 3.2 m, and it is the fountain's own glow
- * rather than a lamp meant to light a path — it should still fall away faster
- * than the lamps do, so the fountain reads as the bright thing in the middle
- * of the plaza instead of a floodlight.
- */
-const GLOW_INTENSITY = 5.23;
-const GLOW_DECAY = 1.25;
-const GLOW_DISTANCE = 27;
-
 /**
  * Height of the basin's water above the ground the fountain stands on.
  *
@@ -125,9 +105,6 @@ export class Fountain implements GameSystem {
   /** Scratch for turning a world offset into a splash's place in the group. */
   private readonly splashLocal = new Vector3();
 
-  /** 0 in daylight, 1 at night. Set by the DayNight system each frame. */
-  nightFactor = 0;
-
   /** Anything closer to the centre than this counts as "in the water". */
   private readonly waterRadius = this.rimRadius - 0.3;
 
@@ -146,8 +123,10 @@ export class Fountain implements GameSystem {
   private readonly waterGeometry: RingGeometry;
   private readonly waterBase: Float32Array;
   private readonly waterMaterial: MeshToonMaterial;
+  private readonly bowlMaterial: MeshToonMaterial;
+  /** The basin's ripples and reflections. */
+  readonly pool: FountainPool;
   private readonly jets: Mesh[] = [];
-  private readonly glow: PointLight;
   /** The grey-stone RiPika standing on the upper bowl — issue #121. */
   readonly statue: RipikaStatueHandle;
 
@@ -159,7 +138,7 @@ export class Fountain implements GameSystem {
    * because the fade system owns "what is hiding the child" for the whole park.
    */
   readonly statueOccluder: SightlineOccluder;
-  private readonly splashEffects: WaterSplashEffects = createWaterSplashEffects();
+  private readonly splashEffects: WaterSplashEffects;
 
   /** Set once by `attachPlayer`. Read from `update()` — see the class doc. */
   private player: Player | null = null;
@@ -183,7 +162,6 @@ export class Fountain implements GameSystem {
     this.waterLevel = groundY + WATER_HEIGHT;
 
     // Stonework is a toy object, so it bands with everything else in the park.
-    // The water below is deliberately NOT toon-shaded — see `waterMaterial`.
     const stoneMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(6, 1) });
     const trimMaterial = toonMaterial(PALETTE.stonePinkLight);
 
@@ -235,12 +213,16 @@ export class Fountain implements GameSystem {
     const positions = this.waterGeometry.getAttribute('position') as BufferAttribute;
     this.waterBase = Float32Array.from(positions.array);
 
-    this.waterMaterial = groundMaterial(PALETTE.waterTop, { transparent: true, depthWrite: true, opacity: 0.86, emissive: PALETTE.waterDeep, emissiveIntensity: 0.12 });
+    this.waterMaterial = waterMaterial(PALETTE.waterTop, { transparent: true, depthWrite: true, opacity: 0.86 });
     const water = new Mesh(this.waterGeometry, this.waterMaterial);
     water.name = 'fountain-water';
     water.position.y = WATER_HEIGHT;
     water.receiveShadow = true;
     this.group.add(water);
+    this.pool = new FountainPool(water, this.waterMaterial, this.group, WATER_HEIGHT, this.basinInnerRadius, COLUMN_FOOT_RADIUS, this.waterRadius);
+    if (typeof location !== 'undefined') this.pool.look = poolLookAsked(location.search);
+    // Its ripples are the water's own, not rings painted over it.
+    this.splashEffects = createWaterSplashEffects(this.pool.look === 'off');
 
     // --- pedestal and upper bowl -----------------------------------------
     const column = new Mesh(new CylinderGeometry(0.42, COLUMN_FOOT_RADIUS, 1.7, 16), stoneMaterial);
@@ -257,9 +239,10 @@ export class Fountain implements GameSystem {
     this.group.add(bowl);
     physics.solid(bowl, 'hull', 'fountain centrepiece');
 
+    this.bowlMaterial = waterMaterial(PALETTE.waterTop, { transparent: true, depthWrite: true, opacity: 0.86 });
     const bowlWater = new Mesh(
       new CylinderGeometry(1.2, 1.2, 0.06, 16),
-      this.waterMaterial,
+      this.bowlMaterial,
     );
     bowlWater.position.y = 2.14;
     this.group.add(bowlWater);
@@ -327,7 +310,7 @@ export class Fountain implements GameSystem {
 
     // --- falling water ----------------------------------------------------
     // Four thin tapered streams arcing from the upper bowl into the basin.
-    const jetMaterial = toonMaterial(PALETTE.waterFoam, { transparent: true, depthWrite: true, opacity: 0.55, emissive: PALETTE.waterTop, emissiveIntensity: 0.25 });
+    const jetMaterial = waterMaterial(PALETTE.waterFoam, { banded: true, transparent: true, depthWrite: true, opacity: 0.55 });
     for (let i = 0; i < 6; i += 1) {
       const angle = (i / 6) * Math.PI * 2;
       const jet = new Mesh(new CylinderGeometry(0.05, 0.12, 1.3, 7, 1, true), jetMaterial);
@@ -337,11 +320,6 @@ export class Fountain implements GameSystem {
       this.group.add(jet);
       this.jets.push(jet);
     }
-
-    // A hint of light in the water so the fountain still reads after dark.
-    this.glow = new PointLight(PALETTE.waterTop, 0, GLOW_DISTANCE, GLOW_DECAY);
-    this.glow.position.y = 1.2;
-    this.group.add(this.glow);
 
     // No wishing coins. There were seven, from the first commit of this
     // fountain, at y 0.095 with a 0.025 m thickness — every one of them inside
@@ -367,6 +345,7 @@ export class Fountain implements GameSystem {
 
   /** A splash on the water at a spot in the fountain's own frame: a proper one, or a ripple. */
   splashAt(x: number, z: number, big: boolean): void {
+    this.pool.splash(x, z, big);
     if (big) this.splashEffects.splash(x, WATER_HEIGHT, z);
     else this.splashEffects.footSplash(x, WATER_HEIGHT, z);
   }
@@ -410,6 +389,7 @@ export class Fountain implements GameSystem {
   update({ dt, elapsed }: FrameContext): void {
     this.splashEffects.update(dt);
     this.wade(dt);
+    this.pool.update(dt, elapsed, this.player?.position ?? null);
 
     // The statue turns on its plinth (Jim, 5 Aug). One line, because the asset
     // owns the behaviour and the rate — see `STATUE_TURN_SECONDS`. Nothing here
@@ -446,12 +426,6 @@ export class Fountain implements GameSystem {
       const material = jet.material as MeshToonMaterial;
       material.opacity = 0.48 + Math.sin(phase * 1.3) * 0.08;
     }
-
-    this.waterMaterial.emissiveIntensity = 0.12 + this.nightFactor * 0.55;
-    // `dt` is unused for the ripple maths (it is driven by `elapsed`), but the
-    // light eases so a sudden nightfall doesn't pop.
-    this.glow.intensity +=
-      (this.nightFactor * GLOW_INTENSITY - this.glow.intensity) * Math.min(1, dt * 3);
   }
 
   /**
@@ -496,6 +470,7 @@ export class Fountain implements GameSystem {
     // Landed in the water from a jump: the proper splash.
     if (this.wasAirborne && !airborne && inWater) {
       this.splashEffects.splash(splashX, localY, splashZ);
+      this.pool.splash(splashX, splashZ, true);
       playPloosh();
     }
 
@@ -533,6 +508,8 @@ export class Fountain implements GameSystem {
   dispose(): void {
     this.waterGeometry.dispose();
     this.waterMaterial.dispose();
+    this.bowlMaterial.dispose();
+    this.pool.dispose();
     this.splashEffects.dispose();
     this.statue.dispose?.();
   }

@@ -10,6 +10,10 @@
  * MUTATE=never pnpm run check:served-map-outline       # outlined for nobody: must go red
  * ```
  *
+ * It also reads every name the map drew or had no room for: none begins with
+ * "The" (Jim, 27 December 2026: *"remove all "The" from the map"*).
+ * `MUTATE=the` puts one back: must go red.
+ *
  * One page with a controller connected all the while. The map is opened by the
  * mouse, a finger, the M key and the controller's Select, the controller coming
  * between each of the others, so an answer left over from the last opening, or
@@ -57,7 +61,12 @@ try {
   if (MUTATE === 'always' || MUTATE === 'never') {
     const shown = MUTATE === 'always';
     await page.addStyleTag({ content: `.parkmap[data-open='true'] .focus-ring { display: ${shown ? 'block' : 'none'} !important; }` });
-  } else if (MUTATE) throw new Error(`MUTATE=${MUTATE} is not one of always, never`);
+  } else if (MUTATE === 'the') {
+    await page.evaluate(() => {
+      const map = (window as unknown as { game: { parkMap: { ownersCopy(feature: unknown): unknown; featureCopy(feature: unknown): unknown } } }).game.parkMap;
+      map.featureCopy = map.ownersCopy;
+    });
+  } else if (MUTATE) throw new Error(`MUTATE=${MUTATE} is not one of always, never, the`);
   await page.evaluate(() => {
     const pad = { index: 0, id: 'check', connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
     (window as unknown as Page$).checkPad = pad;
@@ -122,6 +131,17 @@ try {
     judge(`${label}, round the map`, await drawnRound('.parkmap'), way === 'controller');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${turn + 1}-${way}.png` });
 
+    if (turn === 0) {
+      const names = await page.evaluate(() => {
+        const { labelNames, missingLabels } = document.querySelector<HTMLElement>('.parkmap-canvas')!.dataset;
+        return [labelNames, missingLabels].flatMap((list) => JSON.parse(list ?? '[]') as string[]);
+      });
+      console.log(`check:map-outline — ${names.length} names: ${names.join(', ')}`);
+      // The castle's sign says "The Castle", so its name here shows the rule at work.
+      if (!names.some((name) => name.endsWith('Castle'))) failures.push('the map names no castle, so its names were not read');
+      for (const name of names) if (/^the\b/i.test(name)) failures.push(`the map calls something "${name}"`);
+    }
+
     // The map has the controls whoever opened it, outlined or not.
     await page.keyboard.press('ArrowRight', { delay: 200 });
     await page
@@ -153,4 +173,4 @@ if (failures.length > 0) {
   console.error(`check:map-outline FAILED — ${failures.length} problem(s)`);
   process.exit(1);
 }
-console.log(`check:map-outline OK — outlined for the controller and nobody else, over ${WAYS.length} openings`);
+console.log(`check:map-outline OK — outlined for the controller and nobody else, over ${WAYS.length} openings; no name begins with "The"`);

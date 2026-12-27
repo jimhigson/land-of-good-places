@@ -13,7 +13,7 @@ import {
 } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng, clamp01 } from '../../core/mathUtils';
-import { toonMaterial } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { notToon } from '../../art/style/notToon';
 
 /**
@@ -132,7 +132,7 @@ export function createWaterSystem(): WaterSystem {
 
   // --- the ground rings -----------------------------------------------------
   const ringGeometry = new RingGeometry(0.45, 1, 26, 1);
-  const ringMaterial = toonMaterial(PALETTE.waterFoam, { transparent: true, opacity: 0, glow: 0.5 });
+  const ringMaterial = waterMaterial(PALETTE.waterFoam, { banded: true, transparent: true, opacity: 0 });
   const rings = new InstancedMesh(ringGeometry, ringMaterial, RING_CAPACITY);
   rings.frustumCulled = false;
   rings.count = RING_CAPACITY;
