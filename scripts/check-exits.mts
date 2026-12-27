@@ -2494,6 +2494,8 @@ if (inPart('rides')) {
     SPACES.find((candidate) => candidate.space === SPACE_GARDEN)!.enter();
     const at = place.world({ x: top.p[0], y: top.p[1] + FLUME_FLOOR, z: top.p[2] }, new Vector3());
     const down = place.world({ x: top.p[0] - 3, y: top.p[1], z: top.p[2] }, new Vector3());
+    // No log where she is stood: she would be put on the grass under it instead.
+    (world.thrillRides.find((ride) => ride.name === 'logFlume') as unknown as { setLap(s: number): void }).setLap(20);
     player.teleportTo(at.x, at.y, at.z);
     for (let t = 0; t < 4 && !player.riding; t += 1 / 30) tick(1 / 30, stickAlong(down.x - at.x, down.z - at.z));
     if (!player.riding) {
