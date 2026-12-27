@@ -284,7 +284,7 @@ export class PageArtist {
   paintLong(face: PageFace, page: LongPage, marks: ContentsMarks, drawing: (file: string) => HTMLImageElement | null): PaintedFace {
     const canvas = document.createElement('canvas');
     canvas.width = PAGE_CANVAS_WIDTH;
-    canvas.height = PAGE_CANVAS_HEIGHT;
+    canvas.height = page.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('PageArtist: no 2D context to paint a page into.');
     paintPaper(ctx, face.side, null);
@@ -314,7 +314,7 @@ export class PageArtist {
       face,
       texture: pageTexture(canvas, `book:long:${page.index}`),
       fontPx: sizes.length > 0 ? Math.min(...sizes) : 0,
-      canvasHeight: PAGE_CANVAS_HEIGHT,
+      canvasHeight: page.height,
       lines: [...page.lines.map((line) => line.text), ...page.rows.map((row) => row.text)],
       coverage: null,
       words: null,
@@ -475,7 +475,7 @@ function cssAlpha(hex: number, alpha: number): string {
 /** Cream paper, a soft shadow in the gutter, and for a picture book a thin border in the cover's colour. */
 function paintPaper(ctx: CanvasRenderingContext2D, side: 'left' | 'right', border: number | null): void {
   const w = PAGE_CANVAS_WIDTH;
-  const h = PAGE_CANVAS_HEIGHT;
+  const h = ctx.canvas.height;
   ctx.fillStyle = hexToCss(PALETTE.signBoard);
   ctx.fillRect(0, 0, w, h);
   // The gutter: paper curving down into the spine reads as a soft shadow.

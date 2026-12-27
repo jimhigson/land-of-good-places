@@ -9,7 +9,7 @@ import { loadSave, SAVE_VERSION, writeSave, type SavedFlags, type SavedLongBook 
 import { isBookRead, markBookRead } from '../../src/world/library/readBooks.ts';
 import { LongBookmark } from '../../src/world/library/reader/longBookmark.ts';
 import { LongBookVolume, wordsOf, type LongPage, type LongPlace } from '../../src/world/library/reader/longBook.ts';
-import { PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH, PAGE_MARGIN_BOTTOM, PAGE_MARGIN_X } from '../../src/world/library/reader/pageGeometry.ts';
+import { PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH } from '../../src/world/library/reader/pageGeometry.ts';
 
 /**
  * **The dragon's long book, laid out.** The words are Ryan Cartwright's, so
@@ -28,13 +28,20 @@ function volume(floor: number): LongBookVolume {
   book.setFloor(floor);
   return book;
 }
-const storyPages = (book: LongBookVolume): LongPage[] => book.chapters.flatMap((_, chapter) => [...book.pages(chapter + 1)]);
+const storyPages = (book: LongBookVolume): LongPage[] => book.pages.filter((page) => page.kind === 'story');
+const wordsOn = (pages: readonly LongPage[]): string => pages.flatMap((page) => page.lines.map((line) => line.text)).join(' ');
 /** A laptop, a phone upright, a phone on its side: the least letters each needs, in canvas pixels. */
 const FLOORS = [30, 45, 62];
 
+/** Where the page after `page` starts, if it is of the same chapter. */
+const nextWords = (book: LongBookVolume, page: LongPage): LongPlace | null => {
+  const next = book.pages[page.index + 1];
+  return next?.chapter === page.chapter ? next.from : null;
+};
+
 describe('the long book', () => {
   it.each(FLOORS)('shows every word of the story once and in order (letters of %i)', (floor) => {
-    const shown = storyPages(volume(floor)).flatMap((page) => page.lines.map((line) => line.text)).join(' ');
+    const shown = storyPages(volume(floor)).flatMap((page) => page.lines.map((line, at) => (page.opener && at === 0 ? line.text.replace('Chapter ', '') : line.text))).join(' ');
     // A long dashed word may be carried over a line's end on the biggest letters.
     expect(wordsOf(shown.replace(/(–\S*–) (?=purple)/g, '$1'))).toEqual(wordsOf(story));
   });
@@ -56,19 +63,70 @@ describe('the long book', () => {
     for (const each of ['chapter 7', 'were on drugs', 'were completely bonkers', 'CORRECTIONS.md', 'Spelling corrected', 'Every school has FOTS', 'by-sa/4.0', 'by-sa/3.0']) expect(listed).toContain(each);
   });
 
-  it.each(FLOORS)('keeps every page in its margins, and every section on whole spreads (letters of %i)', (floor) => {
+  /** The least of a page left white: down its sides together, and at its head and foot together. A laptop's, a phone's upright, one's on its side. */
+  const WHITE = [[0.2, 0.2], [0.14, 0.2], [0.12, 0.2]] as const;
+  it.each(FLOORS.map((floor, at) => [floor, ...WHITE[at]!] as const))('keeps every page in a printed book\'s margins (letters of %i)', (floor, sides, ends) => {
     const book = volume(floor);
-    for (let section = 0; section < book.sections; section += 1) {
-      const pages = book.pages(section);
-      expect(pages.length % 2).toBe(0);
-      for (const page of pages) {
-        for (const line of page.lines) {
-          expect(line.px).toBeGreaterThanOrEqual(floor);
-          expect(line.x + measure(line.text, line.px)).toBeLessThanOrEqual(PAGE_CANVAS_WIDTH - PAGE_MARGIN_X + 1);
-          expect(line.y + (line.px * 1.2) / 2).toBeLessThanOrEqual(PAGE_CANVAS_HEIGHT - PAGE_MARGIN_BOTTOM + 1);
-        }
-        for (const drawing of page.drawings) expect(drawing.y + drawing.h).toBeLessThanOrEqual(PAGE_CANVAS_HEIGHT - PAGE_MARGIN_BOTTOM + 1);
+    expect(book.pages.length % 2).toBe(0);
+    for (const page of book.pages) {
+      const { left, right, top, bottom } = page.margins;
+      const [inner, outer] = page.side === 'left' ? [right, left] : [left, right];
+      expect(outer, 'the outside is wider than the spine').toBeGreaterThan(inner);
+      expect(bottom, 'the foot is wider than the head').toBeGreaterThan(top);
+      expect((left + right) / PAGE_CANVAS_WIDTH).toBeGreaterThanOrEqual(sides);
+      expect((top + bottom) / PAGE_CANVAS_HEIGHT).toBeGreaterThanOrEqual(ends);
+      for (const line of page.lines) {
+        expect(line.px).toBeGreaterThanOrEqual(floor);
+        expect(line.x).toBeGreaterThanOrEqual(left);
+        expect(line.x + measure(line.text, line.px)).toBeLessThanOrEqual(PAGE_CANVAS_WIDTH - right + 1);
+        expect(line.y + (line.px * 1.15) / 2).toBeLessThanOrEqual(PAGE_CANVAS_HEIGHT - bottom + 1);
       }
+      for (const drawing of page.drawings) expect(drawing.y + drawing.h).toBeLessThanOrEqual(PAGE_CANVAS_HEIGHT - bottom + 1);
+    }
+  });
+
+  it.each(FLOORS)('numbers every page, left even and right odd, and heads all but a chapter\'s first with its name (letters of %i)', (floor) => {
+    const book = volume(floor);
+    expect(book.pages.map((page) => page.number)).toEqual(book.pages.map((_, index) => index + 2));
+    for (const page of book.pages) expect(page.number % 2 === 0).toBe(page.side === 'left');
+    const names = [...Array.from({ length: 10 }, (_, chapter) => `Chapter ${chapter + 1}`), 'Epilogue'];
+    names.forEach((name, chapter) => {
+      const [first, ...rest] = storyPages(book).filter((page) => page.chapter === chapter);
+      expect([first!.opener, first!.head, first!.lines[0]!.text]).toEqual([true, null, name]);
+      expect(new Set(rest.map((page) => page.head))).toEqual(new Set([name]));
+    });
+  });
+
+  it.each(FLOORS)('leaves a clear gap between paragraphs, and no line of one alone on a page (letters of %i)', (floor) => {
+    const pages = storyPages(volume(floor));
+    let gaps = 0;
+    for (const page of pages) {
+      const body = page.opener ? page.lines.slice(1) : page.lines;
+      const steps = body.slice(1).map((line, at) => line.y - body[at]!.y);
+      const step = Math.min(...steps);
+      for (const each of steps) {
+        if (each < step + 1) continue;
+        gaps += 1;
+        expect(each).toBeGreaterThanOrEqual(step * 1.75);
+      }
+    }
+    expect(gaps).toBeGreaterThan(400);
+    // What stands on a page of the paragraph running on from the one before, in lines.
+    pages.forEach((page, at) => {
+      if (page.opener || !page.from || page.from.word === 0) return;
+      const whole = page.lines.findIndex((line, i) => i > 0 && line.y - page.lines[i - 1]!.y > (page.lines[1]!.y - page.lines[0]!.y) * 1.5 - 1);
+      if (page.lines.length > 1) expect(whole, `page ${page.number}: “${page.lines[0]!.text}”`).not.toBe(1);
+      expect(pages[at - 1]!.lines.length).toBeGreaterThan(1);
+    });
+  });
+
+  it.each(FLOORS)('lists every chapter in the contents with the number of the page it opens on (letters of %i)', (floor) => {
+    const book = volume(floor);
+    const rows = book.pages.filter((page) => page.kind === 'contents').flatMap((page) => page.rows);
+    expect(rows.map((row) => row.chapter)).toEqual([...book.chapters.keys(), 'bookmark']);
+    for (const row of rows) {
+      expect(row.h, 'tall enough for a finger').toBeGreaterThanOrEqual(floor * 1.85);
+      if (row.chapter !== 'bookmark') expect(row.number).toBe(storyPages(book).find((page) => page.opener && page.chapter === row.chapter)!.number);
     }
   });
 
@@ -83,7 +141,7 @@ describe('the long book', () => {
     for (const from of storyPages(upright!).flatMap((page) => (page.from ? [page.from] : []))) {
       for (const book of [laptop!, sideways!]) {
         const page = book.pageAt(from);
-        const next = book.pages(page.section)[page.index + 1]?.from;
+        const next = nextWords(book, page);
         const starts = page.from!;
         expect(starts.paragraph < from.paragraph || (starts.paragraph === from.paragraph && starts.word <= from.word)).toBe(true);
         if (next) expect(next.paragraph > from.paragraph || (next.paragraph === from.paragraph && next.word > from.word)).toBe(true);
@@ -91,21 +149,18 @@ describe('the long book', () => {
     }
   });
 
-  it('lays out only the chapters near her', () => {
-    const book = volume(45);
-    const page = book.pageAt({ chapter: 5, paragraph: 40, word: 3 });
-    book.near(page, 2);
-    expect(book.laidOut).toBe(1);
-  });
-
-  it('credits the author on the first page and the last', () => {
-    const book = volume(45);
-    const words = (section: number): string => book.pages(section).flatMap((page) => page.lines.map((line) => line.text)).join(' ');
-    expect(words(0)).toContain('by Ryan Cartwright');
-    expect(words(0)).toContain('Drawings by Yagoo876');
-    const last = words(book.sections - 1);
-    for (const each of ['Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'spelling was corrected', 'one phrase in chapter 7 was changed']) expect(last).toContain(each);
-    expect(last.replaceAll(' ', '')).toContain('www.crimperbooks.co.uk/books/troll');
+  it.each(FLOORS)('faces the title page with the whole of the notice he is owed (letters of %i)', (floor) => {
+    const book = volume(floor);
+    const title = book.first('title');
+    expect(title.side).toBe('right');
+    expect(wordsOn([title])).toContain('by Ryan Cartwright');
+    const notice = book.pages.slice(0, title.index).filter((page) => page.kind === 'imprint');
+    expect(notice.at(-1)!.index).toBe(title.index - 1);
+    if (floor === FLOORS[0]) expect(notice).toHaveLength(1);
+    const words = wordsOn(notice);
+    for (const each of ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Drawings by Yagoo876', 'Creative Commons BY-SA 4.0', 'Changed for this game', 'spelling corrected', 'one phrase in chapter 7']) expect(words).toContain(each);
+    for (const each of ['www.crimperbooks.co.uk/books/troll', 'creativecommons.org/licenses/by-sa/4.0']) expect(words.replaceAll(' ', '')).toContain(each);
+    expect(notice.filter((page) => page.marks)).toHaveLength(1);
   });
 });
 
@@ -133,14 +188,14 @@ describe("her ribbon in the long book", () => {
   it('is at the same words after a reload, on a phone turned on its side', () => {
     const ribbon = start();
     const upright = volume(45);
-    const page = upright.pages(6)[9]!;
+    const page = storyPages(upright).filter((each) => each.chapter === 5)[9]!;
     ribbon.turnedTo(page.from!);
     reload();
     const at = new LongBookmark().at!;
     expect(at).toEqual(page.from);
     const sideways = volume(62).pageAt(at);
-    const next = volume(62).pages(sideways.section)[sideways.index + 1]!.from!;
-    expect(sideways.section).toBe(6);
+    const next = nextWords(volume(62), sideways)!;
+    expect(sideways.chapter).toBe(5);
     expect(sideways.from!.paragraph).toBeLessThanOrEqual(at.paragraph);
     expect(next.paragraph * 1e4 + next.word).toBeGreaterThan(at.paragraph * 1e4 + at.word);
   });

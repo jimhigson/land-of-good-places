@@ -61,6 +61,12 @@ export const CHAPTER_DESIGN_SCALE = 1.2;
  */
 export const CHAPTER_LINE_HEIGHT = 1.2;
 
+/**
+ * The tallest the long book's page grows on a tall screen with room to spare,
+ * canvas pixels: a printed novel's shape, and its cover's drawing still fills it.
+ */
+export const TALLEST_PAGE = 1184;
+
 /** Which side of the open book a page is on. */
 export type PageSide = 'left' | 'right';
 
@@ -84,9 +90,10 @@ const NUMBER_CLEAR = 5;
  * and the outside, widest at the foot, with the running head and the number
  * out in them. The smaller the screen, the bigger `floor` is against the page,
  * and the closer they draw in. A picture book keeps its frame, and its number
- * is a line of its own inside the frame's foot.
+ * is a line of its own inside the frame's foot. The long book's page may be
+ * taller than the others' ({@link TALLEST_PAGE}): `height`, canvas pixels.
  */
-export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide, floor: number): PageMargins {
+export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide, floor: number, height = PAGE_CANVAS_HEIGHT): PageMargins {
   const sides = (inner: number, outer: number): { left: number; right: number } =>
     side === 'left' ? { left: outer, right: inner } : { left: inner, right: outer };
   if (kind === 'picture') {
@@ -96,7 +103,7 @@ export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide
       top: PAGE_MARGIN_TOP,
       bottom: Math.max(PAGE_MARGIN_BOTTOM, Math.ceil(foot + floor * 1.1)),
       headY: 0,
-      numberY: PAGE_CANVAS_HEIGHT - foot - floor / 2,
+      numberY: height - foot - floor / 2,
     };
   }
   // A laptop or a tablet; a phone upright; a phone on its side.
@@ -110,7 +117,7 @@ export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide
     top: Math.round(kind === 'long' ? room.edge + floor * (1 + room.clear) : room.edge * 1.3),
     bottom: Math.round(room.foot + floor * (1 + room.clear)),
     headY: room.edge + floor / 2,
-    numberY: PAGE_CANVAS_HEIGHT - room.foot - floor / 2,
+    numberY: height - room.foot - floor / 2,
   };
 }
 

@@ -78,6 +78,8 @@ export interface LongPage {
   readonly kind: LongPageKind;
   readonly side: PageSide;
   readonly margins: PageMargins;
+  /** How tall the page is, canvas pixels. */
+  readonly height: number;
   /** The least letters on it: the running head's and the number's. */
   readonly small: number;
   /** Its chapter, from 0, or null for a page before the story. */
@@ -148,8 +150,9 @@ const COMFORTABLE_PX = 46;
 /** The heading's letters, and how far down the page a chapter opens. */
 const HEADING_SCALE = 1.5;
 const HEADING_SINK = 0.2;
+const CONTENTS_HEADING = 1.2;
 /** A line of the contents, in the least letters' heights: enough for a finger, and at most. */
-const ROW_LEAST = 1.9;
+const ROW_LEAST = 1.72;
 const ROW_MOST = 2.5;
 
 /** How wide `text` is at `px`, in the page's own letters. */
@@ -181,6 +184,7 @@ export class LongBookVolume {
   private readonly widths = new Map<string, number>();
   private laid: LongPage[] = [];
   private floor = 0;
+  private height = PAGE_CANVAS_HEIGHT;
   private px = 0;
 
   constructor(book: LibraryBook, text: string, measure: MeasureWords) {
@@ -206,11 +210,12 @@ export class LongBookVolume {
     return this.px;
   }
 
-  /** Sets the letters for a screen whose floor is `floor`. True if every page was laid out again. */
-  setFloor(floor: number): boolean {
+  /** Sets the letters for a screen whose floor is `floor`, on pages `height` tall. True if every page was laid out again. */
+  setFloor(floor: number, height = PAGE_CANVAS_HEIGHT): boolean {
     const least = Math.ceil(floor);
-    if (least === this.floor) return false;
+    if (least === this.floor && height === this.height) return false;
     this.floor = least;
+    this.height = height;
     this.px = Math.max(least, Math.min(COMFORTABLE_PX, Math.round(floor * CHAPTER_DESIGN_SCALE)));
     this.widths.clear();
     this.laid = this.layOut();
@@ -292,7 +297,7 @@ export class LongBookVolume {
 
   private layOut(): LongPage[] {
     const { floor } = this;
-    const out: Omit<LongPage, 'index' | 'number' | 'side' | 'margins'>[] = [];
+    const out: Omit<LongPage, 'index' | 'number' | 'side' | 'margins' | 'height'>[] = [];
     const add = (sheet: Sheet, more: Partial<LongPage> & { kind: LongPageKind }): void => {
       out.push({ small: floor, chapter: null, opener: false, head: null, endsChapter: false, blank: more.kind === 'blank', ...sheet, ...more });
     };
@@ -319,13 +324,14 @@ export class LongBookVolume {
     if (out.length % 2 === 1) add(emptySheet(), { kind: 'blank' });
     return out.map((page, index): LongPage => {
       const side: PageSide = index % 2 === 0 ? 'left' : 'right';
-      const margins = pageMargins('long', side, floor);
+      const margins = this.margins('long', side);
       return {
         ...page,
         index,
         number: pageNumber(index),
         side,
         margins,
+        height: this.height,
         lines: page.lines.map((line) => ({ ...line, x: line.x + margins.left })),
         drawings: page.drawings.map((each) => ({ ...each, x: each.x + margins.left })),
       };
@@ -338,8 +344,13 @@ export class LongBookVolume {
 
   /** The room for words: how wide, and from where to where down the page. */
   private get room(): { width: number; top: number; bottom: number } {
-    const { left, right, top, bottom } = pageMargins('long', 'left', this.floor);
-    return { width: PAGE_CANVAS_WIDTH - left - right, top, bottom: PAGE_CANVAS_HEIGHT - bottom };
+    const { left, right, top, bottom } = this.margins('long', 'left');
+    return { width: PAGE_CANVAS_WIDTH - left - right, top, bottom: this.height - bottom };
+  }
+
+  /** `chapter`'s are the same but for the room a running head takes. */
+  private margins(kind: 'chapter' | 'long', side: PageSide): PageMargins {
+    return pageMargins(kind, side, this.floor, this.height);
   }
 
   /** A chapter, opened a little way down a fresh page. */
@@ -348,7 +359,7 @@ export class LongBookVolume {
     const { width, top, bottom } = this.room;
     // Open lines and a whole line between paragraphs where there is room for them.
     const roomy = this.floor <= 54;
-    const step = Math.round(px * (this.floor <= 38 ? 1.42 : roomy ? 1.34 : 1.24));
+    const step = Math.round(px * (this.floor <= 38 ? 1.34 : roomy ? 1.3 : 1.24));
     const gap = roomy ? step : step * 0.8;
     const sheets: Sheet[] = [];
     let sheet = emptySheet();
@@ -422,7 +433,7 @@ export class LongBookVolume {
 
   private setTitle(): Sheet {
     const { width, bottom } = this.room;
-    const top = pageMargins('chapter', 'right', this.floor).top;
+    const top = this.margins('chapter', 'right').top;
     const sheet = emptySheet();
     const line = (text: string, scale: number, y: number): number => {
       const px = Math.round(this.px * scale);
@@ -444,7 +455,7 @@ export class LongBookVolume {
   private setNotice(): Sheet[] {
     const px = this.floor;
     const { width, bottom } = this.room;
-    const top = pageMargins('chapter', 'left', px).top;
+    const top = this.margins('chapter', 'left').top;
     const step = Math.round(px * 1.16);
     const gap = px * 0.42;
     const marks = Math.round(px * 1.9);
@@ -484,7 +495,7 @@ export class LongBookVolume {
   private contentsPages(): { count: number; h: number }[] {
     const rows = this.chapters.length + 1;
     const { floor } = this;
-    const bottom = PAGE_CANVAS_HEIGHT - pageMargins('long', 'left', floor).bottom;
+    const bottom = this.height - this.margins('long', 'left').bottom;
     const { top, head } = this.contentsTop;
     const first = Math.floor((bottom - top - head) / (floor * ROW_LEAST));
     if (first >= rows) return [{ count: rows, h: Math.min(floor * ROW_MOST, (bottom - top - head) / rows) }];
@@ -495,7 +506,7 @@ export class LongBookVolume {
   }
 
   private get contentsTop(): { top: number; head: number } {
-    return { top: pageMargins('chapter', 'left', this.floor).top, head: Math.round(this.px * HEADING_SCALE * 1.5) };
+    return { top: this.margins('chapter', 'left').top, head: Math.round(this.px * CONTENTS_HEADING * 1.5) };
   }
 
   private setContents(pages: readonly { count: number; h: number }[], starts: readonly number[]): Sheet[] {
@@ -506,7 +517,7 @@ export class LongBookVolume {
       const sheet = emptySheet();
       let y = top;
       if (index === 0) {
-        const px = Math.round(this.px * HEADING_SCALE);
+        const px = Math.round(this.px * CONTENTS_HEADING);
         sheet.lines.push({ text: LONG_BOOK_CHIPS.contents, x: 0, centred: true, y: y + px * 0.6, px });
       }
       if (index === 0 || pages.length % 2 === 0) y += head;

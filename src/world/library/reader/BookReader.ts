@@ -46,7 +46,7 @@ import type { ContentsRow, LongBookVolume, LongPage, LongPlace } from './longBoo
 import { COVER_DRAWING } from '../longBooks/trollLayout';
 import { LongBookDrawings, openLongBook } from './longBookFiles';
 import { LongBookmark } from './longBookmark';
-import { PAGE_CANVAS_WIDTH } from './pageGeometry';
+import { PAGE_CANVAS_WIDTH, TALLEST_PAGE } from './pageGeometry';
 import { iconSvg } from '../../../core/icons';
 import { notToon } from '../../../art/style/notToon';
 
@@ -164,8 +164,8 @@ const READER_FOV = 28;
 const READER_TILT = 0.25;
 /** The grid a leaf is drawn on: enough columns for a smooth curl, enough rows for the corner lift. */
 export const LEAF_GRID: LeafGrid = { columns: 28, rows: 10, width: READER_PAGE_WIDTH, height: READER_PAGE_HEIGHT };
-/** The open book's height in book space: its covers', which stand proudest. */
-const BOOK_HEIGHT = READER_PAGE_HEIGHT + READER_BOARD_OVERHANG * 2;
+/** How much of a tall screen's width that is. */
+const PAGE_SHARE = 0.985;
 /** How much of its cover shows beyond the page a tall screen frames. */
 const PAGE_BEYOND = 0.012;
 /** Seconds the book takes to open, and to shut. */
@@ -322,6 +322,8 @@ export class BookReader {
   /** The font floor each face was painted against — repainted if the screen changes it. */
   private paintedFloor: number[] = [];
   private body: BookBody | null = null;
+  /** The leaves' grid: as tall as the open book's pages are on this screen. */
+  private grid: LeafGrid = LEAF_GRID;
   private covers: { front: PaintedCover | null; back: PaintedCover | null } = { front: null, back: null };
   /** How far shut the book is, and which way it is going or gone: see {@link Swing}. */
   private shutAt = -1;
@@ -401,7 +403,6 @@ export class BookReader {
     this.scene.add(this.tilt);
     this.tilt.rotation.x = -READER_TILT;
     this.tilt.add(this.bookRoot);
-    this.bookRoot.position.set(0, -READER_PAGE_HEIGHT / 2, 0);
 
     // The lamp the book is read under: the park's own three-light idea (a
     // hemisphere, a warm key, a cool fill) set so a flat page facing you sits
@@ -635,6 +636,7 @@ export class BookReader {
       }
     }
     this.root.dataset.open = 'true';
+    this.setPageHeight(PAGE_CANVAS_HEIGHT);
     this.build(book);
     this.layout();
     // Its cover straight away; the rest a face a frame (`update`) — a picture is
@@ -1192,7 +1194,7 @@ export class BookReader {
 
   /** Builds the covers and their paper, the two fixed pages and a leaf for every page that turns. */
   private build(book: LibraryBook): void {
-    this.body = new BookBody(PALETTE[book.cover], this.volume ? LONG_BOOK_SHEETS : this.faces.length / 2);
+    this.body = new BookBody(PALETTE[book.cover], this.volume ? LONG_BOOK_SHEETS : this.faces.length / 2, this.grid.height);
     this.bookRoot.add(this.body.root);
     // The highest a page ever lies is where the lens is set to; everything else is behind it.
     this.bookRoot.position.z = -this.body.heightOf(1);
@@ -1203,9 +1205,28 @@ export class BookReader {
     this.fitLeaves();
     if (this.volume) {
       // A page's own material, coloured, so it needs no shader of its own.
-      this.ribbon = new Ribbon(pageMaterial());
+      this.ribbon = new Ribbon(pageMaterial(), this.grid.height);
       this.bookRoot.add(this.ribbon.mesh);
     }
+  }
+
+  /** How tall the open book's pages are, canvas pixels. */
+  private get canvasHeight(): number {
+    return Math.round((this.grid.height / READER_PAGE_WIDTH) * PAGE_CANVAS_WIDTH);
+  }
+
+  /** Makes the open book's pages `tall` canvas pixels tall: covers, paper, ribbon and all are made again. */
+  private setPageHeight(tall: number): void {
+    const height = (tall / PAGE_CANVAS_WIDTH) * READER_PAGE_WIDTH;
+    this.bookRoot.position.y = -height / 2;
+    if (height === this.grid.height) return;
+    this.grid = { ...LEAF_GRID, height };
+    if (!this.body || !this.book) return;
+    this.turn = null;
+    this.dropPainted();
+    this.takeApart();
+    this.build(this.book);
+    this.settleLeaves();
   }
 
   /** One leaf between every two spreads there are. */
@@ -1213,7 +1234,7 @@ export class BookReader {
     const leafCount = Math.max(0, this.faces.length / 2 - 1);
     while (this.leaves.length > leafCount) this.dropLeaf(this.leaves.pop()!);
     for (let index = this.leaves.length; index < leafCount; index += 1) {
-      const geometry = new PlaneGeometry(READER_PAGE_WIDTH, READER_PAGE_HEIGHT, LEAF_GRID.columns, LEAF_GRID.rows);
+      const geometry = new PlaneGeometry(READER_PAGE_WIDTH, this.grid.height, LEAF_GRID.columns, LEAF_GRID.rows);
       const positions = geometry.getAttribute('position').array as Float32Array;
       const [frontMaterial, backMaterial] = leafMaterials();
       const front = new Mesh(geometry, frontMaterial);
@@ -1232,8 +1253,8 @@ export class BookReader {
 
   /** A fixed page, the first of the book or the last: −1 the left, +1 the right. */
   private flatPage(side: -1 | 1): Mesh {
-    const mesh = new Mesh(new PlaneGeometry(READER_PAGE_WIDTH, READER_PAGE_HEIGHT, LEAF_GRID.columns, 1), pageMaterial());
-    mesh.position.set((side * READER_PAGE_WIDTH) / 2, READER_PAGE_HEIGHT / 2, 0);
+    const mesh = new Mesh(new PlaneGeometry(READER_PAGE_WIDTH, this.grid.height, LEAF_GRID.columns, 1), pageMaterial());
+    mesh.position.set((side * READER_PAGE_WIDTH) / 2, this.grid.height / 2, 0);
     mesh.name = side < 0 ? 'reader.page.left' : 'reader.page.right';
     return mesh;
   }
@@ -1262,7 +1283,7 @@ export class BookReader {
     const leaf = this.leaves[index];
     if (!leaf || !this.body) return;
     const { right, left } = heights;
-    writeLeaf(t, LEAF_GRID, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0, {
+    writeLeaf(t, this.grid, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0, {
       dipRight: dipOf(right),
       dipLeft: dipOf(left),
       offset,
@@ -1436,9 +1457,16 @@ export class BookReader {
 
     const band = uiUnitPx() * CLOSE_BAND_UNITS;
     // The long book is stood off a little more: its ribbon lies over the top.
-    const boxHeight = BOOK_HEIGHT + (this.volume ? RIBBON_ROOM : 0);
+    // One page at a time, it grows down into whatever a taller screen has left.
+    const around = READER_BOARD_OVERHANG * 2 + (this.volume ? RIBBON_ROOM : 0);
+    if (this.volume) {
+      const spare = framing === 'page' ? ((height - 2 * band) * this.pageBox) / (width * PAGE_SHARE) - around : 0;
+      const tall = Math.floor(((spare / READER_PAGE_WIDTH) * PAGE_CANVAS_WIDTH) / 16) * 16;
+      this.setPageHeight(Math.min(TALLEST_PAGE, Math.max(PAGE_CANVAS_HEIGHT, tall)));
+    }
+    const boxHeight = this.grid.height + around;
     const aspect = (framing === 'page' ? this.pageBox : this.body!.boardW * 2) / boxHeight;
-    const tallBand = Math.min(height - 2 * band, (width * (framing === 'page' ? 0.985 : 0.96)) / aspect);
+    const tallBand = Math.min(height - 2 * band, (width * (framing === 'page' ? PAGE_SHARE : 0.96)) / aspect);
     const wideBand = Math.min(height * 0.94, (width - 2 * band) / aspect);
     // One page at a time always keeps the band below it clear: the arrows live there.
     const bookPx = Math.max(80, framing === 'page' ? tallBand : Math.max(tallBand, wideBand));
@@ -1459,7 +1487,7 @@ export class BookReader {
 
     // The TEXT rule's floor at this layout, in page-canvas pixels.
     const pageScreen = this.pageScreenHeight();
-    const floor = Math.ceil((minTextPx() * PAGE_CANVAS_HEIGHT) / Math.max(1, pageScreen)) + 1;
+    const floor = Math.ceil((minTextPx() * this.canvasHeight) / Math.max(1, pageScreen)) + 1;
     this.shutAt = at;
     this.placeShut();
     this.scene.updateMatrixWorld(true);
@@ -1473,7 +1501,7 @@ export class BookReader {
     }
     if (this.volume) {
       // The same words, on pages laid out for this screen.
-      const again = this.volume.setFloor(floor);
+      const again = this.volume.setFloor(floor, this.canvasHeight);
       this.minFontPx = floor;
       if (again || this.faces.length === 0) this.dropPainted();
       const was = this.longPage;
@@ -1540,7 +1568,7 @@ export class BookReader {
     let shortest = Infinity;
     for (const side of [-1, 1] as const) {
       const x = (side * READER_PAGE_WIDTH) / 2;
-      const top = this.toScreen(new Vector3(x, READER_PAGE_HEIGHT, 0));
+      const top = this.toScreen(new Vector3(x, this.grid.height, 0));
       const bottom = this.toScreen(new Vector3(x, 0, 0));
       shortest = Math.min(shortest, Math.abs(bottom.y - top.y)); // flat-ok: CSS pixels on screen, not metres
     }
@@ -1638,13 +1666,22 @@ export class BookReader {
     const origin = this.root.getBoundingClientRect();
     this.setBox(this.nextButton, rect, origin);
     const bubble = (this.nextButton.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
-    const gap = uiUnitPx() * 0.4;
+    const gap = uiUnitPx() * 0.3;
     this.nextButton.style.setProperty('--book-arrow-overhang', `${-gap}px`);
-    this.nextButton.style.setProperty('--book-arrow-lift', `${-(bubble + gap)}px`);
-    const back = { left: rect.left + gap, top: rect.bottom + gap, right: rect.left + gap + bubble, bottom: rect.bottom + gap + bubble };
+    // Under the cover, or the page's own edge where that hangs lower.
+    const under = Math.max(rect.bottom, this.coverRect(this.shutTo > 0 || (this.shutTo === 0 && this.faceInView % 2 === 0) ? -1 : 1).bottom);
+    const back = { left: rect.left + gap, top: under + gap, right: rect.left + gap + bubble, bottom: under + gap + bubble };
+    // flat-ok: CSS pixels on screen, not metres
+    this.nextButton.style.setProperty('--book-arrow-lift', `${rect.bottom - under - (bubble + gap)}px`);
     this.setBox(this.prevButton, back, origin);
     this.prevButton.style.setProperty('--book-arrow-overhang', '0px');
     this.prevButton.style.setProperty('--book-arrow-lift', '0px');
+  }
+
+  /** Where the cover on one side is on the screen, or the shut book. */
+  private coverRect(side: -1 | 1): { left: number; top: number; right: number; bottom: number } {
+    const which = this.shutTo !== 0 ? (this.shutTo < 0 ? 'front' : 'back') : side < 0 ? 'front' : 'back';
+    return this.screenRect(this.body!.board(which));
   }
 
   /** Puts a button on a rectangle measured in the window's frame. */
@@ -1665,16 +1702,18 @@ export class BookReader {
     if (!page) return;
     const rect = this.screenRect(page);
     const origin = this.root.getBoundingClientRect();
+    const cover = this.coverRect(side);
     this.setBox(button, rect, origin);
     button.style.removeProperty('--book-arrow-lift');
-    // The round "tap here" arrow stands off the page's outer edge, clear of its
-    // words and of the corner that lifts, unless the page runs to the edge of
+    // The round "tap here" arrow stands off the outer edge of the cover, clear of the
+    // book and of the corner that lifts, unless the book runs to the edge of
     // the screen. Then it comes in just far enough to be whole. Its size is
     // read off the arrow itself, so the stylesheet stays its one owner.
     const arrow = button.firstElementChild as HTMLElement | null;
     const bubble = arrow?.offsetWidth ?? 0;
     const room = side > 0 ? origin.right - rect.right : rect.left - origin.left;
-    const overhang = Math.min(bubble * 1.1, room - uiUnitPx() * 0.25);
+    const beyond = side > 0 ? cover.right - rect.right : rect.left - cover.left;
+    const overhang = Math.min(beyond + bubble * 1.08, room - uiUnitPx() * 0.25);
     button.style.setProperty('--book-arrow-overhang', `${overhang}px`);
   }
 
@@ -1840,7 +1879,7 @@ export class BookReader {
         const left = long!.side === 'left';
         const heights = this.restingHeights();
         const at = (x: number, y: number): { x: number; y: number } =>
-          this.toScreen(new Vector3((x / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH, (1 - y / PAGE_CANVAS_HEIGHT) * READER_PAGE_HEIGHT, left ? heights.left : heights.right));
+          this.toScreen(new Vector3((x / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH, (1 - y / long!.height) * this.grid.height, left ? heights.left : heights.right));
         const from = at(long!.margins.left / 2, row.y);
         const to = at(PAGE_CANVAS_WIDTH - long!.margins.right / 2, row.y + row.h);
         return [{ row, number, left: from.x - origin.left, top: from.y - origin.top, width: to.x - from.x, height: to.y - from.y }]; // flat-ok: CSS pixels on screen, not metres
@@ -1962,18 +2001,30 @@ export class BookReader {
     for (const face of this.painted) face?.texture.dispose();
     this.painted = [];
     this.paintedFloor = [];
+    this.takeApart();
+    this.lines.show([]);
+    this.volume = null;
+    this.longPage = null;
+    this.book = null;
+    this.faces = [];
+    this.turn = null;
+    this.pan = null;
+    this.swing = null;
+    this.queued = 0;
+    this.lift.amount = 0;
+  }
+
+  /** The covers, the paper, the pages and the ribbon, off the GPU. */
+  private takeApart(): void {
     for (const leaf of this.leaves) this.dropLeaf(leaf);
     this.leaves = [];
     this.dropWad();
-    this.lines.show([]);
     this.ribbon?.dispose();
     this.ribbon = null;
     for (const which of ['front', 'back'] as const) {
       this.covers[which]?.texture.dispose();
       this.covers[which] = null;
     }
-    this.volume = null;
-    this.longPage = null;
     for (const page of [this.leftBase, this.rightBase]) {
       if (!page) continue;
       page.removeFromParent();
@@ -1984,12 +2035,5 @@ export class BookReader {
     this.rightBase = null;
     this.body?.dispose();
     this.body = null;
-    this.book = null;
-    this.faces = [];
-    this.turn = null;
-    this.pan = null;
-    this.swing = null;
-    this.queued = 0;
-    this.lift.amount = 0;
   }
 }

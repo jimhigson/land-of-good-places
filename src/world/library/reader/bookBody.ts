@@ -8,7 +8,6 @@ import {
   createReaderCover,
   READER_BOARD_OVERHANG,
   READER_BOARD_THICKNESS,
-  READER_PAGE_HEIGHT,
   READER_PAGE_WIDTH,
   type ReaderCoverHandle,
 } from './readerAssets';
@@ -33,10 +32,10 @@ const FLOOR = 0.002;
 /** A stack's top is this far under the page lying on it. */
 const UNDER = 0.0003;
 /** How far a stack leans out for each metre of its height: at its outer edge, and at its head and foot. */
-const LEAN_OUT = 0.42;
+const LEAN_OUT = 0.46;
 const LEAN_FOOT = 0.24;
 /** The thickest a book is, and how thick a short one is: its boards' lining and so much a sheet. */
-const THICKEST = 0.08;
+const THICKEST = 0.1;
 const LINING = 0.004;
 const SHEET = 0.0018;
 /** One of the lines on a stack's edge, metres: a few pixels on a laptop. */
@@ -68,10 +67,11 @@ export class BookBody {
   private readonly outside: [MeshToonMaterial, MeshToonMaterial];
   private readonly stacks: [PageStack, PageStack];
 
-  constructor(colour: number, sheets: number) {
+  /** For `sheets` sheets, `pageH` tall. */
+  constructor(colour: number, sheets: number, pageH: number) {
     this.paper = paperThickness(sheets);
     this.boardW = READER_PAGE_WIDTH + this.paper * LEAN_OUT + READER_BOARD_OVERHANG * 0.6;
-    this.cover = createReaderCover(colour, { boardW: this.boardW, paperless: true });
+    this.cover = createReaderCover(colour, { boardW: this.boardW, pageH, paperless: true });
     this.root = this.cover.root;
     this.left = this.cover.left;
     this.right = this.cover.right;
@@ -83,7 +83,7 @@ export class BookBody {
       slab.material = each;
       return outside;
     }) as [MeshToonMaterial, MeshToonMaterial];
-    this.stacks = [new PageStack(-1, this.paper), new PageStack(1, this.paper)];
+    this.stacks = [new PageStack(-1, this.paper, pageH), new PageStack(1, this.paper, pageH)];
     this.left.add(this.stacks[0].mesh);
     this.right.add(this.stacks[1].mesh);
     this.swing(0);
@@ -142,11 +142,13 @@ export class BookBody {
 class PageStack {
   readonly mesh: Mesh;
   private readonly side: -1 | 1;
+  private readonly pageH: number;
   private readonly lines: number;
   private readonly line: number;
   private readonly positions: BufferAttribute;
 
-  constructor(side: -1 | 1, most: number) {
+  constructor(side: -1 | 1, most: number, pageH: number) {
+    this.pageH = pageH;
     this.side = side;
     this.lines = Math.max(2, Math.round(most / LINE));
     this.line = most / this.lines;
@@ -186,7 +188,7 @@ class PageStack {
       positions.setXYZ(
         at,
         side * (x + (share === 1 ? out * LEAN_OUT : 0)),
-        foot ? -out * LEAN_FOOT : READER_PAGE_HEIGHT + out * LEAN_FOOT,
+        foot ? -out * LEAN_FOOT : this.pageH + out * LEAN_FOOT,
         h > 0 ? z - (dip * dipAt(x, READER_PAGE_WIDTH) * z) / h : 0,
       );
     };

@@ -114,4 +114,24 @@ describe('a turning page', () => {
       expect(shortest).toBeGreaterThan(0.99);
     }
   });
+
+  it('slopes down into the spine at rest, never stretching, and a wad\'s two pages keep their distance', () => {
+    const at = (t: number, offset = 0, rest = {}): Float32Array => {
+      const out = new Float32Array((GRID.columns + 1) * (GRID.rows + 1) * 3);
+      writeLeaf(t, GRID, Z_RIGHT, Z_LEFT, out, 0, { ...rest, offset });
+      return out;
+    };
+    for (const [t, base] of [[0, Z_RIGHT], [1, Z_LEFT]] as const) {
+      const leaf = at(t, 0, { dipRight: 0.01, dipLeft: 0.01 });
+      expect(vertex(leaf, 0, 5)[2]).toBeCloseTo(base - 0.01, 6);
+      expect(vertex(leaf, GRID.columns, 5)[2]).toBeCloseTo(base, 6);
+    }
+    for (const t of STEPS) {
+      const [top, bottom] = [at(t, 0.02), at(t, -0.02)];
+      for (let ix = 0; ix <= GRID.columns; ix += 1) {
+        const [a, b] = [vertex(top, ix, 5), vertex(bottom, ix, 5)];
+        expect(Math.hypot(a[0] - b[0], a[2] - b[2]), `at t=${t}, column ${ix}`).toBeCloseTo(0.04, 3);
+      }
+    }
+  });
 });

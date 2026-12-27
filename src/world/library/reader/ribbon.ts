@@ -1,7 +1,7 @@
 import { type BufferAttribute, Mesh, type MeshToonMaterial, PlaneGeometry } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { dipAt, smootherstep } from './pageCurl';
-import { READER_BOARD_OVERHANG, READER_PAGE_HEIGHT, READER_PAGE_WIDTH } from './readerAssets';
+import { READER_BOARD_OVERHANG, READER_PAGE_WIDTH } from './readerAssets';
 
 /**
  * **The ribbon sewn into the head of the long book's spine.**
@@ -37,9 +37,13 @@ export class Ribbon {
   /** Which way it is wanted. */
   up = false;
 
-  constructor(material: MeshToonMaterial) {
+  private readonly pageH: number;
+
+  /** For a page `pageH` tall. */
+  constructor(material: MeshToonMaterial, pageH: number) {
+    this.pageH = pageH;
     material.color.setHex(PALETTE.flowerRed);
-    this.mesh = new Mesh(new PlaneGeometry(WIDTH, READER_PAGE_HEIGHT, 2, ROWS), material);
+    this.mesh = new Mesh(new PlaneGeometry(WIDTH, pageH, 2, ROWS), material);
     this.mesh.name = 'reader.ribbon';
     this.mesh.frustumCulled = false;
   }
@@ -65,11 +69,11 @@ export class Ribbon {
   private write(side: -1 | 1, z: number, dip: number, top: number): void {
     const { at } = this;
     const position = this.mesh.geometry.getAttribute('position') as BufferAttribute;
-    const length = (READER_PAGE_HEIGHT + TAIL) * (1 + (SEEN_UP - 1) * at);
+    const length = (this.pageH + TAIL) * (1 + (SEEN_UP - 1) * at);
     const step = length / ROWS;
     const rise = (READER_BOARD_OVERHANG + OVER) / length;
     let x = side * FROM_SPINE * (1 - at);
-    let y = READER_PAGE_HEIGHT;
+    let y = this.pageH;
     for (let row = 0; row <= ROWS; row += 1) {
       const along = row / ROWS;
       const swung = smootherstep(Math.min(1, Math.max(0, at * (1 + TRAIL) - TRAIL * along)));

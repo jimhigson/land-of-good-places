@@ -81,11 +81,11 @@ export const BOARD_OUTSIDE = 5;
  * The open reader book's cover: two boards in `colour`, a spine between them,
  * and a cream page block on each — origin at the spine base, see the file
  * comment. The reader draws its own paper, as thick as the book is long, on
- * boards `boardW` wide (`bookBody.ts`): `paperless` leaves the blocks out.
+ * boards `boardW` wide for pages `pageH` tall (`bookBody.ts`): `paperless` leaves the blocks out.
  */
 export function createReaderCover(
   colour: number,
-  { boardW = READER_PAGE_WIDTH + READER_BOARD_OVERHANG, paperless = false }: { readonly boardW?: number; readonly paperless?: boolean } = {},
+  { boardW = READER_PAGE_WIDTH + READER_BOARD_OVERHANG, pageH = READER_PAGE_HEIGHT, paperless = false }: { readonly boardW?: number; readonly pageH?: number; readonly paperless?: boolean } = {},
 ): ReaderCoverHandle {
   const root = new Group();
   root.name = 'library.reader.cover';
@@ -93,16 +93,16 @@ export function createReaderCover(
   const paper = toonMaterial(PALETTE.signBoard);
   const edge = toonMaterial(ART.creamDark);
 
-  const boardH = READER_PAGE_HEIGHT + READER_BOARD_OVERHANG * 2;
+  const boardH = pageH + READER_BOARD_OVERHANG * 2;
   const sides: Group[] = [];
   const boards: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     const group = new Group();
     group.name = side < 0 ? 'reader.board.left' : 'reader.board.right';
     const slab = solid(
-      new Mesh(new RoundedBoxGeometry(boardW, boardH, READER_BOARD_THICKNESS, 1, 0.007), board),
+      new Mesh(new RoundedBoxGeometry(boardW, boardH, READER_BOARD_THICKNESS, 1, paperless ? 0.003 : 0.007), board),
     );
-    slab.position.set((side * boardW) / 2, READER_PAGE_HEIGHT / 2, -READER_BOARD_THICKNESS / 2);
+    slab.position.set((side * boardW) / 2, pageH / 2, -READER_BOARD_THICKNESS / 2);
     group.add(slab);
     addOutline(slab, 0.006);
     boards.push(slab);
@@ -115,11 +115,11 @@ export function createReaderCover(
     // plane every flat page lies on.
     const block = solid(
       new Mesh(
-        new RoundedBoxGeometry(READER_PAGE_WIDTH - 0.004, READER_PAGE_HEIGHT - 0.004, READER_BLOCK_THICKNESS, 1, 0.003),
+        new RoundedBoxGeometry(READER_PAGE_WIDTH - 0.004, pageH - 0.004, READER_BLOCK_THICKNESS, 1, 0.003),
         [edge, edge, edge, edge, paper, edge],
       ),
     );
-    block.position.set((side * READER_PAGE_WIDTH) / 2, READER_PAGE_HEIGHT / 2, READER_BLOCK_THICKNESS / 2 - 0.001);
+    block.position.set((side * READER_PAGE_WIDTH) / 2, pageH / 2, READER_BLOCK_THICKNESS / 2 - 0.001);
     group.add(block);
   }
 
@@ -127,7 +127,7 @@ export function createReaderCover(
   const spine = solid(
     new Mesh(new CylinderGeometry(0.03, 0.03, boardH, 10, 1, false, Math.PI / 2, Math.PI), board),
   );
-  spine.position.set(0, READER_PAGE_HEIGHT / 2, -READER_BOARD_THICKNESS);
+  spine.position.set(0, pageH / 2, -READER_BOARD_THICKNESS);
   root.add(spine);
 
   const [left, right] = sides as [Group, Group];
