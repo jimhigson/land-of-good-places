@@ -1895,6 +1895,11 @@ sizes are `src/art/models/balloonShape.ts`, the one owner, written out for it
 by `pnpm run sculpt:toy-balloons`, which packs `src/art/assets/toyBalloons.glb`.
 The snake balloon (`snakeToys.ts`) is tied off with the same knot. Each balloon
 is two draws, a baked skin and its painted face, and 1200 to 1456 triangles.
+Keeb-Kerb's is no model of its own: its head, off the game's own figure
+(`minigames/keebKerb/figure.ts`), over a neck and the same knot.
+
+The balloon seller's bunch (`BalloonSellersBunch.ts`): ten plain round ones in
+one draw, and one of each character.
 
 A balloon's origin is its **knot**. The string is not part of it: every string
 in a bunch is one mesh (`src/entities/balloonString.ts`, 96 triangles each)
