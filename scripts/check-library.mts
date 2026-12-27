@@ -281,7 +281,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
 import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
 import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
-import { SHELF_LAMP_LENGTH, SHELF_LAMP_TOP } from '../src/art/models/shelfLampPlan.ts';
+import { SHELF_LAMP_LENGTH, SHELF_LAMP_OUT, SHELF_LAMP_TOP } from '../src/art/models/shelfLampPlan.ts';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH, DISPLAY_STAND_BOARD } from '../src/art/models/displayBookPlan.ts';
 import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
@@ -1854,8 +1854,8 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     const along = Math.abs((u - spec.at.x) * Math.cos(yaw) - (v - spec.at.z) * Math.sin(yaw));
     const out = (u - spec.at.x) * Math.sin(yaw) + (v - spec.at.z) * Math.cos(yaw) - bookcaseFrontOut(spec);
     const reach = (at: number): boolean => at > -0.16 && at < 0.56;
-    // A stack has books, and a lamp, on both its faces.
-    return along < SHELF_LAMP_LENGTH / 2 + 0.01 && (reach(out) || (spec.kind === 'stack' && reach(-out - 2 * bookcaseFrontOut(spec))));
+    // A stack's lamp is along its middle.
+    return along < SHELF_LAMP_LENGTH / 2 + 0.01 && reach(spec.kind === 'stack' ? out + bookcaseFrontOut(spec) + SHELF_LAMP_OUT : out);
   };
   let lamps = 0;
   /**
@@ -2415,7 +2415,7 @@ console.log('\nLAMPS — one on every bookcase, floor lamps standing about, and 
       if (value < dimmest.value) dimmest = { at: [x, z], value };
     }
   }
-  say(cells > 700 && dimmest.value >= 0.7, `the lamps' light at its dimmest, (${dimmest.at[0]}, ${dimmest.at[1]}), is ${dimmest.value.toFixed(2)} (0.7 wanted; ${cells} places in the three rooms)`);
+  say(cells > 700 && dimmest.value >= 0.25, `the lamps' light at its dimmest, (${dimmest.at[0]}, ${dimmest.at[1]}), is ${dimmest.value.toFixed(2)} (0.25 wanted; ${cells} places in the three rooms)`);
 }
 
 console.log('\nLIGHT — warm, never black:');

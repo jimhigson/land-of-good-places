@@ -120,7 +120,8 @@ float bulbShade(const in sampler2D map, const in mat4 to, const in vec4 source, 
  * What it does, in order (the notes are here because a shader's own are shipped):
  * - The shadows, lamps' and bulbs' apart: the deepest of them, and their colours shared out. Neither cares
  *   which order they come in, so nothing jumps as she walks.
- * - A slow shimmer that differs from pool to pool, as the bulbs' own does.
+ * - A slow shimmer that differs from pool to pool, as the bulbs' own does. Not indoors, where the light comes from
+ *   somewhere else at every step and it would lie in streaks; nor there the light's own colour on what it falls on.
  * - The lamps' warm light makes room, or pink and blue on it are only a paler sand.
  * - A little of the light's own colour whatever it falls on: true pink light on
  *   green grass is black, and grass is so dark a green that no light on it is bright.
@@ -153,14 +154,15 @@ ${Array.from({ length: BULB_SHADOWS }, (_, k) => `    bulbDark = bulbShade(bulbS
         bulbColour = mix(bulbColour, bulbTint / bulbAll, bulbDeep);
         reflectedLight.directDiffuse *= 1.0 - ${SHADE} * bulbDeep * bulbNow.x;
       }
-      float bulbWave = 0.86 + 0.14 * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
+      float bulbOut = 1.0 - step(0.001, bulbNow.w);
+      float bulbWave = 0.86 + 0.14 * bulbOut * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
       bulbColour = max(bulbColour, vec3(0.0)) * bulbNow.x * bulbWave * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y))) * clamp(1.0 - bulbNow.w * bulbWay.y, 0.0, 1.0);
       float bulbRoom = max(bulbColour.r, max(bulbColour.g, bulbColour.b));
       const vec3 bulbEye = vec3(0.3, 0.55, 0.15);
       float bulbWas = dot(reflectedLight.directDiffuse, bulbEye) * (1.0 + 0.55 * bulbRoom * bulbFlat);
       reflectedLight.directDiffuse *= 1.0 - ${ROOM} * bulbRoom;
       vec3 bulbOn = material.BULB_ALBEDO;
-      material.BULB_ALBEDO = mix(bulbOn, vec3(max(max(bulbOn.r, 0.62 * bulbFlat), max(bulbOn.g, bulbOn.b))), ${TINT});
+      material.BULB_ALBEDO = mix(bulbOn, vec3(max(max(bulbOn.r, 0.62 * bulbFlat), max(bulbOn.g, bulbOn.b))), ${TINT} * bulbOut);
       directLight.color = bulbColour * ${STRENGTH};
       directLight.direction = normalize((viewMatrix * vec4(bulbWay, 0.0)).xyz);
       RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);

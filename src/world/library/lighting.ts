@@ -58,8 +58,8 @@ export const LIBRARY_LIGHT_BUDGET = 8;
  * lights its rooms with a daylight fill of 1.05 and a key of 1.55; this is
  * a cosier room.
  */
-const FILL_INTENSITY = 0.95;
-const KEY_INTENSITY = 0.6;
+const FILL_INTENSITY = 0.74;
+const KEY_INTENSITY = 0.47;
 
 /**
  * How much the reading room's floor and walls glow by themselves, as a share

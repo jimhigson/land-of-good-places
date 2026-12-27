@@ -1,6 +1,5 @@
 import { Color, DataUtils } from 'three';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
-import { SHELF_LAMP_LENGTH, SHELF_LAMP_OUT } from '../../art/models/shelfLampPlan';
 import { clamp, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { BulbPicture } from '../BulbLight';
@@ -56,22 +55,26 @@ interface ShelfLamp {
   readonly round?: true;
 }
 
+/** Its light is full this far either side of a case's middle, and falls on its books from this far out. */
+const HALF_A_CASE = 1.5;
+const LAMP_OUT = 0.42;
+
 /** Light goes through no wall: a lamp lights its own space alone. */
 type Space = 'room' | 'den' | 'older';
 const spaceAt = (x: number, z: number): Space => (libraryDenContains(x, z) ? 'den' : libraryOlderContains(x, z) ? 'older' : 'room');
 
 /** How bright its light is on the books, and on what stands in front of them: her, and the floor. */
-const ON_THE_BOOKS = 1.9;
-const IN_THE_AISLE = 1.2;
+const ON_THE_BOOKS = 1.3;
+const IN_THE_AISLE = 0.8;
 /** It is all on the books this far out from the case's front, past the big readable ones; on the aisle's by the next, and gone by the last. */
 const BOOKS_TO = 0.3;
 const AISLE_FROM = 0.65;
 const AISLE_TO = 3.2;
 /** A knee-high case has the open floor by the way in before it, not an aisle: its light goes further, and falls as from this height, so it is not all lost along the boards. */
-const LOW_REACH = 7.5;
+const LOW_REACH = 3.5;
 const LOW_FROM = 2.6;
 /** And it is brighter there, on her face as she comes in. */
-const LOW_AISLE = 1.8;
+const LOW_AISLE = 0.8;
 /** And gone this far past the glass's ends. */
 const PAST_THE_END = 2.6;
 /** How much of it is lost with each metre it falls, so the top shelf is the brightest and the floor has only a little. */
@@ -82,26 +85,26 @@ const UNDER_THE_TOP = 0.05;
 /** How far from the glass's own warm yellow to white its light is: as warm as the glass, every book on a shelf is the same tan. */
 const PALE = 0.4;
 /** On the floor it is warmer. */
-const PALE_FLOOR = 0.12;
+const PALE_FLOOR = 0.3;
 
 /** A floor lamp's: how bright, how far it goes, and the height it falls from, over her head so it lights her from above. */
 const FLOOR_LAMP = 1.2;
-const FLOOR_LAMP_REACH = 5;
+const FLOOR_LAMP_REACH = 4;
 const FLOOR_LAMP_FROM = 2.4;
 /** Over the den's books, and before them: cosier in there. */
-const DEN_AISLE = 1;
+const DEN_AISLE = 0.65;
 /** What all the lamps together leave everywhere, falling straight down: no floor is dark between two of them. */
-const EVERYWHERE = 0.75;
-/** Away from the books, how much the light comes from overhead instead of from the nearest lamp: else the floor is in waves, bright and dark, as the nearest lamp changes. */
-const FROM_OVERHEAD = 0.8;
+const EVERYWHERE = 0.6;
+/** Away from the books it falls on everything alike, from over her head and a little to the camera's side: from the nearest lamp, the floor is in waves as the nearest changes. */
+const ASIDE = 2.6;
 /** No light in the picture is brighter than this, however many lamps meet. */
-const BRIGHTEST = 1.9;
+const BRIGHTEST = 1.6;
 
 /** Metres to a texel. */
 const TEXEL = 0.25;
 
 /** The lamp over the way out (`roomShell.ts`), on the floor she first walks in on. */
-const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: SHELF_LAMP_LENGTH / 2, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, aisle: LOW_AISLE, space: 'room' };
+const EXIT_LAMP: ShelfLamp = { x: LIBRARY_DOOR_X, z: LIBRARY_HALF_Z, facing: 180, half: HALF_A_CASE, y: LOW_FROM, behind: 0.5, reach: LOW_REACH, past: LOW_REACH / 2, aisle: LOW_AISLE, space: 'room' };
 
 /** Every lamp: one over each face of books of every case, and the one over the way out. */
 function shelfLamps(den: readonly DenLamp[]): ShelfLamp[] {
@@ -115,7 +118,7 @@ function shelfLamps(den: readonly DenLamp[]): ShelfLamp[] {
       const out = stack ? depth / 2 : depth;
       const x = spec.at.x + Math.sin(yaw) * out;
       const z = spec.at.z + Math.cos(yaw) * out;
-      return { x, z, facing, half: SHELF_LAMP_LENGTH / 2, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, aisle: low ? LOW_AISLE : IN_THE_AISLE, space: spaceAt(x, z) };
+      return { x, z, facing, half: HALF_A_CASE, y: low ? LOW_FROM : height - UNDER_THE_TOP, behind: out, reach: low ? LOW_REACH : AISLE_TO, past: low ? LOW_REACH / 2 : PAST_THE_END, aisle: low ? LOW_AISLE : IN_THE_AISLE, space: spaceAt(x, z) };
     });
   });
   const denCases = den.map(({ x, z, facing, half, y }): ShelfLamp => ({ x, z, facing, half, y: y - UNDER_THE_TOP, behind: 0.6, reach: AISLE_TO, past: PAST_THE_END, aisle: DEN_AISLE, space: 'den' }));
@@ -170,23 +173,22 @@ export function shelfLightPicture(den: readonly DenLamp[]): BulbPicture {
         const at = clamp(along, -lamp.half, lamp.half);
         most += much * much;
         all += w;
-        fromX += (lamp.x + at * lamp.cos + (lamp.round ? 0 : SHELF_LAMP_OUT) * lamp.sin) * w;
+        fromX += (lamp.x + at * lamp.cos + (lamp.round ? 0 : LAMP_OUT) * lamp.sin) * w;
         fromY += lamp.y * w;
-        fromZ += (lamp.z - at * lamp.sin + (lamp.round ? 0 : SHELF_LAMP_OUT) * lamp.cos) * w;
+        fromZ += (lamp.z - at * lamp.sin + (lamp.round ? 0 : LAMP_OUT) * lamp.cos) * w;
       }
       if (all <= 0) continue;
       // Where lamps meet it is brighter, but not twice as bright.
       most = Math.min(BRIGHTEST, Math.sqrt(most));
       colour.copy(onFloor).lerp(onBooks, books);
-      const overhead = FROM_OVERHEAD * (1 - books);
       const o = (j * wide + i) * 4;
       const up = o + wide * deep * 4;
       data[o] = DataUtils.toHalfFloat(colour.r * most);
       data[o + 1] = DataUtils.toHalfFloat(colour.g * most);
       data[o + 2] = DataUtils.toHalfFloat(colour.b * most);
-      data[up] = DataUtils.toHalfFloat(lerp(fromX / all, x, overhead) - midX);
-      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + lerp(fromY / all, FLOOR_LAMP_FROM, overhead));
-      data[up + 2] = DataUtils.toHalfFloat(lerp(fromZ / all, z, overhead) - midZ);
+      data[up] = DataUtils.toHalfFloat(lerp(x + ASIDE, fromX / all, books) - midX);
+      data[up + 1] = DataUtils.toHalfFloat(LIBRARY_FLOOR_Y + lerp(FLOOR_LAMP_FROM, fromY / all, books));
+      data[up + 2] = DataUtils.toHalfFloat(lerp(z + ASIDE, fromZ / all, books) - midZ);
       data[up + 3] = DataUtils.toHalfFloat(1);
     }
   }
