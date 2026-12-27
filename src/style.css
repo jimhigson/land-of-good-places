@@ -6342,12 +6342,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   visibility: hidden;
 }
 
-/* "Tap here": a big round arrow on the page's outer edge, half off the paper
-   so it never sits on a word. The reader pulls it in (`--book-arrow-overhang`,
+/* "Tap here": a big round arrow just off the page's outer edge, so it never
+   sits on a word. The reader pulls it in (`--book-arrow-overhang`,
    px) when the page runs to the edge of the screen, so it is always whole,
    and on a tall screen, one page at a time, it moves it into the band under
-   the page (`--book-arrow-lift`). It takes taps itself: half of it is outside
-   its button's box, and a tap on that half bubbles up to the button's own
+   the page (`--book-arrow-lift`). It takes taps itself: it is outside
+   its button's box, and a tap on it bubbles up to the button's own
    click like any other child's. */
 .book-turn-arrow {
   position: absolute;

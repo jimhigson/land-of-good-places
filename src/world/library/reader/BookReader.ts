@@ -1363,17 +1363,14 @@ export class BookReader {
     const origin = this.root.getBoundingClientRect();
     this.setBox(button, rect, origin);
     button.style.removeProperty('--book-arrow-lift');
-    // The round "tap here" arrow hangs half off the page's outer edge, so it
-    // never sits on a word — unless the page runs to the edge of the screen,
-    // where half of it would hang off the glass. Then it comes in just far
-    // enough to be whole. Its size is read off the arrow itself, so the
-    // stylesheet stays its one owner.
+    // The round "tap here" arrow stands off the page's outer edge, clear of its
+    // words and of the corner that lifts, unless the page runs to the edge of
+    // the screen. Then it comes in just far enough to be whole. Its size is
+    // read off the arrow itself, so the stylesheet stays its one owner.
     const arrow = button.firstElementChild as HTMLElement | null;
     const bubble = arrow?.offsetWidth ?? 0;
     const room = side > 0 ? origin.right - rect.right : rect.left - origin.left;
-    // The long book's words reach the bottom of every page, so its arrows
-    // stand off the paper altogether where there is room.
-    const overhang = Math.min(this.volume ? bubble * 1.1 : bubble / 2, room - uiUnitPx() * 0.25);
+    const overhang = Math.min(bubble * 1.1, room - uiUnitPx() * 0.25);
     button.style.setProperty('--book-arrow-overhang', `${overhang}px`);
   }
 
