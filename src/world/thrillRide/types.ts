@@ -2,6 +2,7 @@ import type { WaterBody } from '../parkWater/ParkWater';
 import type { Object3D, Group, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { InteractZone } from '../interact';
 import type { RideLift } from '../lift/RideLift';
+import type { PetSlideLink } from '../slide/petRiders';
 import type { GameSystem } from '../../core/types';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
@@ -77,6 +78,9 @@ export interface ThrillRideSystem extends GameSystem {
   /** Its water, for the park's one owner of what water reflects. */
   readonly waters?: readonly WaterBody[];
   attachPlayer(player: Player): void;
+  /** The log flume's fall, which she may also slide down on foot: her pets behind her, and who to tell as it takes her. */
+  attachPets?(pets: PetSlideLink): void;
+  onSwept?: () => void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
   resize(width: number, height: number): void;

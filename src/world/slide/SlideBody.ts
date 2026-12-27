@@ -26,7 +26,7 @@ import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
 import type { BufferAttribute, BufferGeometry, Mesh } from 'three';
 import type { Physics, RigidBody } from '../../physics/Physics';
 import { SLIDER_GROUPS } from '../../physics/Physics';
-import { SlideFrame, type SlideRide } from '../building/SlideRide';
+import { SlideFrame } from '../building/SlideRide';
 import { heightAlongUp, upFor } from '../up';
 import { PLANET_PULL } from '../../core/constants';
 
@@ -162,6 +162,31 @@ const TUMBLE_DAMPING = 10;
 /** How finely the chute's line is sampled to find where she is along it, per metre. */
 const SAMPLES_PER_METRE = 20;
 
+/**
+ * **What a child slides down**: the line of it from its top (0) to its mouth
+ * (1), and how it lies at each place. The ginormous slide's chute
+ * (`SlideRide`) is one; the log flume's fall (`flume/footSlide.ts`) another.
+ */
+export interface SlideWay {
+  readonly length: number;
+  pointAt(t: number, target: Vector3): Vector3;
+  tangentAt(t: number, target: Vector3): Vector3;
+  frameAt(t: number, target: SlideFrame): SlideFrame;
+}
+
+/** The water she is sliding in, if it is a wet slide: see {@link SlideBody.drive}. */
+export interface SlideWater {
+  /** How much the water slows her where she is, per metre: {@link SLIDE_AIR}'s place, and much more of it. */
+  readonly drag: number;
+  /** How far `p` is under the water's surface, metres (negative over it), and into `up` the way the water lifts there. */
+  depthAt(p: Vector3, up: Vector3): number;
+}
+
+/** A piece of her floats with its middle at the surface: it is lifted twice its weight right under, and not at all right out. */
+const FLOAT_HALF = 0.24;
+/** How quickly the water stills her bobbing, per second, right under. */
+const BOB_DAMPING = 7;
+
 export interface SlideTuning {
   readonly push: number;
   readonly pushBelow: number;
@@ -246,7 +271,7 @@ const _w = /* @__PURE__ */ new Vector3();
 
 export class SlideBody {
   private readonly physics: Physics;
-  private readonly slide: SlideRide;
+  private readonly slide: SlideWay;
   private readonly tuning: SlideTuning;
   /** Who her pieces meet (`Physics.ts`): hers by default, the crowd's for one of the crowd. */
   private readonly groups: number;
@@ -292,7 +317,7 @@ export class SlideBody {
   /** How fast she is going down the chute, m/s (negative if she is sliding back). */
   along = 0;
 
-  constructor(physics: Physics, slide: SlideRide, tuning: SlideTuning = SLIDE_TUNING, groups: number = SLIDER_GROUPS) {
+  constructor(physics: Physics, slide: SlideWay, tuning: SlideTuning = SLIDE_TUNING, groups: number = SLIDER_GROUPS) {
     this.physics = physics;
     this.slide = slide;
     this.tuning = tuning;
@@ -368,7 +393,7 @@ export class SlideBody {
         if (name === 'legs' && _v.z > this.toes.z) this.toes.set(0, 0, _v.z);
       }
       const desc = R.ColliderDesc.roundConvexHull(local, SKIN_OUT);
-      if (!desc) throw new Error(`the ginormous slide: her ${name} has no shape to slide on`);
+      if (!desc) throw new Error(`a slide: her ${name} has no shape to slide on`);
       desc
         .setFriction(this.tuning.friction)
         .setFrictionCombineRule(R.CoefficientCombineRule.Min)
@@ -470,9 +495,10 @@ export class SlideBody {
   /**
    * **Before the world steps:** the pull of the planet on every piece of her,
    * the air, and — in the chute — her own push if she is slow and her hands
-   * keeping her feet first. `dt` is the step the world is about to take.
+   * keeping her feet first. `dt` is the step the world is about to take. In
+   * `water` each piece of her is lifted by what of it is under.
    */
-  drive(dt: number): void {
+  drive(dt: number, water?: SlideWater): void {
     if (!this.middle || dt <= 0) return;
     const frame = this.slide.frameAt(this.middleT, this.frame);
     const v = this.middle.body.linvel();
@@ -486,8 +512,18 @@ export class SlideBody {
       let vx = w.x - _up.x * PULL * dt + frame.tangent.x * shove;
       let vy = w.y - _up.y * PULL * dt + frame.tangent.y * shove;
       let vz = w.z - _up.z * PULL * dt + frame.tangent.z * shove;
+      if (water) {
+        const depth = water.depthAt(_here.set(p.x, p.y, p.z), _down);
+        const under = Math.min(1, Math.max(0, 0.5 + depth / (2 * FLOAT_HALF)));
+        const rising = vx * _down.x + vy * _down.y + vz * _down.z;
+        // Square to the surface, and the less the steeper it runs, as water that is falling too.
+        const lift = under * (2 * PULL * dt * Math.max(0, _down.dot(_up)) - rising * (1 - Math.exp(-BOB_DAMPING * dt)));
+        vx += _down.x * lift;
+        vy += _down.y * lift;
+        vz += _down.z * lift;
+      }
       const speed = Math.hypot(vx, vy, vz);
-      const keep = 1 / (1 + this.tuning.air * speed * dt);
+      const keep = 1 / (1 + (water?.drag ?? this.tuning.air) * speed * dt);
       vx *= keep;
       vy *= keep;
       vz *= keep;
