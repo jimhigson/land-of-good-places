@@ -90,6 +90,7 @@ import { NpcSystem } from '../entities/npc';
 import { FacePaintStall } from './FacePaintStall';
 // The keychain stall (#119/#225) — FacePaintStall's sibling, wired the same way.
 import { KeychainShop } from './KeychainShop';
+import type { OpenStallView } from './StallView';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
@@ -1063,6 +1064,12 @@ export class World implements GameSystem {
     );
   }
 
+  /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
+  get stallView(): OpenStallView | null {
+    if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
+    return this.building.shops.openStall?.view ?? null;
+  }
+
   /**
    * Every shop counter in the game, for `Shopping.openShopById` — the castle's
    * seven and the Reptile House's stall and nursery. One list, so a chip in
@@ -1238,9 +1245,11 @@ export class World implements GameSystem {
     // is the wrong fix — two named systems, each found by actually looking
     // at the rendered shot, not guessed in advance.
     const hideBehindKeychainView = this.keychainShop.viewOpen;
+    // Nor a shopper between her and a mall counter.
+    const lookingIn = this.stallView !== null;
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
-    this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
+    this.npcs.group.visible = !lookingIn && !fireworksOn;
     // Nor over a big ride's own shots: a name on the child behind her covers her pet.
     this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
@@ -1583,6 +1592,7 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    this.building.shops.mountUi(uiRoot);
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
     this.planetarium.mountUi(uiRoot);
@@ -1612,6 +1622,7 @@ export class World implements GameSystem {
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
+    this.building.shops.attachPlayer(player);
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
