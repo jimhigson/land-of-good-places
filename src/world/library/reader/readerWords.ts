@@ -31,7 +31,8 @@ export const LONG_BOOK_CHIPS = {
 export const LONG_BOOK_WORDS = {
   by: 'by Ryan Cartwright',
   made: [
-    'Do Not Feed The Troll! by Ryan Cartwright',
+    'Do Not Feed The Troll!',
+    'by Ryan Cartwright',
     'Copyright © 2014 Ryan P Cartwright',
     'Drawings by Yagoo876 and Ryan Cartwright, © Ryan Cartwright',
   ],

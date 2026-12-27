@@ -132,12 +132,12 @@ describe('the cover of a book', () => {
       expect(new Set(inside.map((each) => each.y.toFixed(4))).size, `${which}: joined at the head and at the foot`).toBe(2);
     }
     const tall = new Box3().setFromPoints(spine);
-    expect(tall.min.y).toBeCloseTo(new Box3().setFromPoints(corners(body.board('back'))).min.y, 3);
+    expect(tall.min.y).toBeCloseTo(new Box3().setFromPoints(corners(body.board('back'))).min.y, 3); // flat-ok: a book's own frame
     // Looked at from in front where it shows past the pages, there is cover at every step from the one board to the other.
     if (shut === 0) {
       const xs = spine.map((each) => each.x);
       const [from, to] = [Math.min(...xs) - 0.01, Math.max(...xs) + 0.01];
-      for (const y of [tall.min.y + 0.006, tall.max.y - 0.006]) {
+      for (const y of [tall.min.y + 0.006, tall.max.y - 0.006]) { // flat-ok: a book's own frame
         for (let i = 0; i <= 40; i += 1) {
           const ray = new Raycaster(new Vector3(from + ((to - from) * i) / 40, y, 3), new Vector3(0, 0, -1));
           expect(ray.intersectObjects([spineMesh, body.board('front'), body.board('back')], false).length, `${i} of 40 across, at ${y.toFixed(3)}`).toBeGreaterThan(0);

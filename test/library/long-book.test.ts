@@ -121,7 +121,7 @@ describe('the long book', () => {
     let gaps = 0;
     for (const page of pages) {
       const body = page.opener ? page.lines.slice(1) : page.lines;
-      const steps = body.slice(1).map((line, at) => line.y - body[at]!.y);
+      const steps = body.slice(1).map((line, at) => line.y - body[at]!.y); // flat-ok: canvas pixels down a page
       const step = Math.min(...steps);
       for (const each of steps) {
         if (each < step + 1) continue;
@@ -133,7 +133,7 @@ describe('the long book', () => {
     // What stands on a page of the paragraph running on from the one before, in lines.
     pages.forEach((page, at) => {
       if (page.opener || !page.from || page.from.word === 0) return;
-      const whole = page.lines.findIndex((line, i) => i > 0 && line.y - page.lines[i - 1]!.y > (page.lines[1]!.y - page.lines[0]!.y) * 1.5 - 1);
+      const whole = page.lines.findIndex((line, i) => i > 0 && line.y - page.lines[i - 1]!.y > (page.lines[1]!.y - page.lines[0]!.y) * 1.5 - 1); // flat-ok: canvas pixels down a page
       if (page.lines.length > 1) expect(whole, `page ${page.number}: “${page.lines[0]!.text}”`).not.toBe(1);
       expect(pages[at - 1]!.lines.length).toBeGreaterThan(1);
     });
