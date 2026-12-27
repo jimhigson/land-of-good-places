@@ -17,7 +17,7 @@ const RUN = 11.1;
 function bunchOf(count: number): { bunch: BalloonBunch; air: BunchAir } {
   const bunch = new BalloonBunch();
   for (let i = 0; i < count; i += 1) bunch.balloons.push(new TetheredBalloon({ ...ANIMAL_BALLOON, string: STRING }, i * 1.7));
-  const air = { hand: new Vector3(), up: new Vector3(0, 1, 0), wind: new Vector3(0.4, 0, 0.2), head: new Vector3(), headTop: new Vector3(), headRadius: 0.7, her: null, facing: 0 };
+  const air = { hand: new Vector3(), up: new Vector3(0, 1, 0), wind: new Vector3(0.4, 0, 0.2), head: new Vector3(), headTop: new Vector3(), headRadius: 0.7, her: null, facing: 0 }; // flat-ok: a hand on its own, with no ground
   return { bunch, air };
 }
 
@@ -45,7 +45,7 @@ function outing(count: number, fps: number, each: (seconds: number, bunch: Ballo
 
 const stringOf = (balloon: TetheredBalloon, i: number): Vector3 => new Vector3().fromArray(balloon.string as unknown as number[], i * 3);
 /** Degrees from upright of the line from the hand to the knot. */
-const lean = (balloon: TetheredBalloon): number => balloon.knot.clone().sub(stringOf(balloon, 0)).angleTo(new Vector3(0, 1, 0)) * (180 / Math.PI);
+const lean = (balloon: TetheredBalloon): number => balloon.knot.clone().sub(stringOf(balloon, 0)).angleTo(new Vector3(0, 1, 0)) * (180 / Math.PI); // flat-ok: a hand on its own, with no ground
 
 describe('balloons on strings', () => {
   it.each([1, 3, 6])('%i: every string starts in the hand, ends at its knot, and keeps its length', (count) => {

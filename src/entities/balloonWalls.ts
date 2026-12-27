@@ -58,7 +58,7 @@ export function findWalls(physics: Physics, balloons: readonly TetheredBalloon[]
       const on = solid.projectPoint(each, false);
       if (!on) continue;
       let dx = each.x - on.point.x;
-      let dy = each.y - on.point.y;
+      let dy = each.y - on.point.y; // flat-ok: one part of the way out of a wall
       let dz = each.z - on.point.z;
       const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (far < 1e-5 || far > balloon.size.radius + AHEAD) continue;

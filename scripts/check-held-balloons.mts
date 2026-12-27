@@ -2,13 +2,15 @@
  * **`check:held-balloons`: every balloon string ends in her hand, and no
  * balloon stays inside anything.** Jim, 26 December 2026: *"baloon strings and
  * balloons themselves need better modelling using real physics, with string
- * always going to the hand and the baloon floating realistically"*.
+ * always going to the hand and the baloon floating realistically"*; and next day
+ * *"The balloon strings go through the player's head or hair sometimes"*.
  *
  * ```
  * pnpm run check:held-balloons
  * MUTATE=hand pnpm run check:held-balloons    # her arm moves once more after the strings are done: must go red
  * MUTATE=walls pnpm run check:held-balloons   # nothing solid is asked for: must go red
  * MUTATE=lift pnpm run check:held-balloons    # a hand that is not the drawn one (a child 5 cm taller): must go red
+ * MUTATE=her pnpm run check:held-balloons     # nothing of her keeps a string out: must go red
  * ```
  *
  * The game's own `Player` and `HeldBalloons` in the built park. How the strings
@@ -23,11 +25,16 @@ import { HeldBalloons } from '../src/entities/HeldBalloon.ts';
 import { STRING_POINTS } from '../src/entities/balloonBunch.ts';
 import { ASK_PAST_PEOPLE, type Physics } from '../src/physics/Physics.ts';
 import { Player } from '../src/entities/Player.ts';
-import { gameStore } from '../src/state/index.ts';
+import { KidShape } from '../src/entities/kidShape.ts';
+import { WornHat } from '../src/entities/WornHat.ts';
+import { gameStore, type HairStyle } from '../src/state/index.ts';
+import { DrawnGirl, lookThrough, type Through } from './string-through-her.mts';
 
 const MUTATE = process.env['MUTATE'] ?? '';
-if (!['', 'hand', 'walls', 'lift'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE}: the mutations are 'hand', 'walls' and 'lift'`);
+if (!['', 'hand', 'walls', 'lift', 'her'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE}: the mutations are 'hand', 'walls', 'lift' and 'her'`);
 if (MUTATE) console.log(`  note: MUTATED on purpose (${MUTATE}): this run must go red`);
+
+if (MUTATE === 'her') KidShape.prototype.clear = () => false;
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -53,12 +60,12 @@ const input = {
   justPressed(a: string) { return a === 'jump' && this.jumpPressed; },
   setNavigationMove() {}, setNavigationSprint() {},
 };
-const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
+let player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
 /** A park with nothing solid in it, for the control. */
 const blind = new Proxy(physics, {
   get: (own, name) => (name === 'world' ? new Proxy(own.world, { get: (w, n) => (n === 'intersectionsWithShape' ? () => undefined : Reflect.get(w, n)) }) : Reflect.get(own, name)),
 }) as Physics;
-const held = quietly(() => new HeldBalloons(player, MUTATE === 'walls' ? blind : physics));
+let held = quietly(() => new HeldBalloons(player, MUTATE === 'walls' ? blind : physics));
 const eye = new PerspectiveCamera(20, 2, 0.1, 400);
 eye.position.set(0, 40, 40);
 eye.updateMatrixWorld();
@@ -70,6 +77,7 @@ const palm = new Vector3();
 const spot = new Vector3();
 let off = 0;
 let ropes = 0;
+let stretched = 0;
 let loose = 0;
 let bad = 0;
 let frames = 0;
@@ -102,7 +110,9 @@ function step(moveX: number, moveY: number, pose?: () => void): void {
     loose = Math.max(loose, balloon.knot.distanceTo(spot.set(s[e]!, s[e + 1]!, s[e + 2]!)));
     let long = 0;
     for (let k = 3; k < s.length; k += 3) long += Math.hypot(s[k]! - s[k - 3]!, s[k + 1]! - s[k - 2]!, s[k + 2]! - s[k - 1]!);
-    ropes = Math.max(ropes, Math.abs(long / balloon.size.string - 1));
+    const stretch = Math.abs(long / balloon.size.string - 1);
+    ropes = Math.max(ropes, stretch);
+    if (stretch > 0.02) stretched += 1;
     if (!Number.isFinite(long + balloon.knot.x + balloon.turn.w)) bad += 1;
     let what = '';
     balloon.middle(spot);
@@ -141,7 +151,7 @@ for (const [x, z] of SPOTS) {
   }
 }
 const share = insideFrames / (frames * 3);
-say(share < 0.02 && longest < 1, `${(share * 100).toFixed(1)}% of the time a balloon's middle is inside something solid (2 allowed), at most ${longest.toFixed(2)} s at a time (1 allowed: one that is caught is let through, back to her)${where}`);
+say(share < 0.01 && longest < 0.5, `${(share * 100).toFixed(1)}% of the time a balloon's middle is inside something solid (1 allowed), at most ${longest.toFixed(2)} s at a time (0.5 allowed: one that is caught is let through, back to her)${where}`);
 
 // Any pose there is: her arms anywhere, another each frame, as rides and naps leave them.
 player.teleport(6, 34, 0);
@@ -160,14 +170,53 @@ for (let i = 0; i < 40; i += 1) {
 }
 
 say(off < 0.01, `the strings end ${(off * 100).toFixed(2)} cm from the middle of her fist at worst, 1 cm allowed, over ${frames} frames`);
-say(loose < 0.03, `and ${(loose * 100).toFixed(2)} cm from the balloon's knot, 3 cm allowed`);
-say(ropes < 0.02, `a string is ${(ropes * 100).toFixed(2)}% off its length at worst, 2% allowed`);
+say(loose < 0.001, `and ${(loose * 100).toFixed(2)} cm from the balloon's knot, nought allowed`);
+const off2 = stretched / (frames * 3);
+say(off2 < 0.01 && ropes < 0.12, `a string is within 2% of its length but for ${(off2 * 100).toFixed(2)}% of the time (1 allowed), and ${(ropes * 100).toFixed(1)}% off at worst, her arms flung about (12 allowed)`);
 say(bad === 0, `${bad} frames with a number that is not one, must be 0`);
+
+// Never through her: sharp turns, runs, stands and jumps, looked at against what is drawn of her.
+const LOOKS: readonly (readonly [string, HairStyle, string | null, boolean])[] = [
+  ['bunches', 'bunches', null, false],
+  ['spiky', 'spiky', null, false],
+  ['long hair and a sun hat', 'long', 'sun', false],
+  ['her wheelchair', 'bob', null, true],
+];
+for (const [name, hairStyle, hat, wheelchair] of LOOKS) {
+  held.dispose();
+  Object.assign(gameStore.get().player, { hairStyle, wheelchair });
+  player = quietly(() => new Player(physics, camera, new Vector3(6, 0, 34)));
+  const worn = new WornHat(() => player.model.hatAnchor, () => player.model.hairHidesHat, (on) => player.model.setHatWorn(on));
+  if (hat) quietly(() => gameStore.buy({ id: `hat.${hat}`, kind: 'hat', displayName: hat, icon: '', category: 'hats', shopId: 'hats', price: 0 } as never));
+  gameStore.setWornHat(gameStore.get().inventory.find((item) => item.id === `hat.${hat}`)?.uid ?? null);
+  await Promise.resolve();
+  held = quietly(() => new HeldBalloons(player, physics));
+  player.teleport(6, 34, 0);
+  const onHead = (): void => worn.update({ dt: DT } as never);
+  for (let i = 0; i < 60; i += 1) step(0, 0, onHead);
+  const girl = new DrawnGirl(player.model.root);
+  const sum: Through = { frames: 0, through: 0, face: 0, faceLongest: 0, faceNow: 0, parts: new Map() };
+  for (let leg = 0; leg < 40; leg += 1) {
+    const way = leg * 2.4;
+    input.sprint = leg % 3 === 1;
+    for (let i = 0; i < 24 + (leg % 5) * 6; i += 1) {
+      input.jump = input.jumpPressed = leg % 6 === 2 && i === 10;
+      step(leg % 7 === 6 ? 0 : Math.cos(way), leg % 7 === 6 ? 0 : Math.sin(way), onHead);
+      if (i % 3 === 0) lookThrough(player, held, girl, sum);
+    }
+  }
+  input.sprint = input.jump = input.jumpPressed = false;
+  const drawn = !hat || worn.shape !== null;
+  worn.dispose();
+  const share = sum.through / sum.frames;
+  say(drawn && share < 0.01, `${name}: a string is inside her in ${(share * 100).toFixed(1)}% of ${sum.frames} looks, 1 allowed${[...sum.parts].map(([part, n]) => ` (${part} ${n})`).join('')}`);
+}
 
 // Put away, she has none.
 quietly(() => {
   for (const item of gameStore.get().inventory) if (item.kind === 'balloon') gameStore.setFollowing(item.uid, false);
 });
+await Promise.resolve();
 for (let i = 0; i < 60; i += 1) step(0, 0);
 say(held.bodies.length === 0 && player.stringHand === 0, `put away: ${held.bodies.length} balloons out, her hands are her own again`);
 

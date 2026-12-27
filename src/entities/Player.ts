@@ -1936,7 +1936,7 @@ export class Player implements GameSystem {
     const upright = nameUpward.setFromMatrixColumn(this.group.matrixWorld, 1).normalize();
     const above = nameAbove.copy(nameAt).add(upright).project(view.camera).y;
     const here = nameAt.project(view.camera).y;
-    const dots = ((above - here) * view.height) / 2;
+    const dots = ((above - here) * view.height) / 2; // flat-ok: screen heights, not the world
     if (dots > 1) sprite.position.y -= Math.min(this.nameUp + NAME_OVER_HAT, over / dots);
   }
 

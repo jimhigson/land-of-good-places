@@ -1,8 +1,5 @@
 /**
- * How often a balloon string goes through her as drawn: a long walk with sharp
- * turns, a run, jumps and turning on the spot, for every hair style bare-headed
- * and every hat, and in her wheelchair. Used by `check:held-balloons`
- * (a few looks) and on its own (`node ... scripts/string-through-her.mts`, all).
+ * Does a balloon string go through her as drawn? For `check:held-balloons`.
  *
  * Inside is asked of the drawn triangles, not of the shape the strings are kept
  * off (`entities/kidShape.ts`): a ray out of the point, and which way each

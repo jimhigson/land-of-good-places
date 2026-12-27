@@ -24,6 +24,8 @@ import type { Solid } from './kidShape';
 
 /** One step of it, seconds. */
 export const STEP = 1 / 120;
+/** Steps taken as they are put in her hand. */
+const SETTLING = 60;
 /** The most of one frame that is simulated, seconds: after a longer stop it carries on rather than catching up. */
 const LONGEST_FRAME = 0.1;
 /** A hand that moves further than this in a frame was put there (a door, a ride, a deep link): the bunch goes with it, metres. */
@@ -193,6 +195,14 @@ export class TetheredBalloon {
     this.settle();
   }
 
+  /** @internal Stopped where it is. */
+  still(): void {
+    this.speed.fill(0);
+    this.was.set(this.at);
+    this.lineWas.set(this.line);
+    this.sag.set(this.line);
+  }
+
   private settle(): void {
     this.against.fill(0);
     this.lastAgainst = 0;
@@ -292,6 +302,7 @@ export class TetheredBalloon {
       speed[i + 2]! += (goZ - speed[i + 2]! * STEP) * rub;
     }
     if (taut) this.lay(head);
+    else this.tie();
     this.sag.set(this.lineWas);
   }
 
@@ -433,7 +444,7 @@ export class TetheredBalloon {
   private offHead(head: Vector3, top: Vector3, clear: number): void {
     const { at } = this;
     const ax = top.x - head.x;
-    const ay = top.y - head.y;
+    const ay = top.y - head.y; // flat-ok: one part of a vector along her head, whichever way is up
     const az = top.z - head.z;
     const long = ax * ax + ay * ay + az * az;
     let dx = at[0]! - head.x;
@@ -451,7 +462,7 @@ export class TetheredBalloon {
     at[2]! += dz * push;
   }
 
-  /** Slack: its own weight, then every link the same length again, from the knot down and from the hand up until its end is at the knot. */
+  /** Slack: its own weight, and every link near its length. */
   private hang(handX: number, handY: number, handZ: number, up: Vector3, her: Solid | null): void {
     const { line, at, size, against } = this;
     const last = LINKS * 3;
@@ -476,6 +487,13 @@ export class TetheredBalloon {
       for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
       for (let i = 1; i < LINKS; i += 1) against[i] = her?.clear(line, i * 3, i) ? 1 : 0;
     }
+  }
+
+  /** Slack, its end to the knot, and every link exactly its length: from the knot down and from the hand up. */
+  private tie(): void {
+    const { line, at, size } = this;
+    const last = LINKS * 3;
+    const link = size.string / LINKS;
     for (let pass = 0; pass < 12; pass += 1) {
       const off = Math.abs(line[last]! - at[3]!) + Math.abs(line[last + 1]! - at[4]!) + Math.abs(line[last + 2]! - at[5]!);
       if (pass > 0 && off < 0.002) break;
@@ -501,6 +519,7 @@ export class TetheredBalloon {
       string[i + 1] = mix(lineWas[i + 1]!, line[i + 1]!, u) + dy;
       string[i + 2] = mix(lineWas[i + 2]!, line[i + 2]!, u) + dz;
     }
+    this.knot.toArray(string as unknown as number[], LINKS * 3);
     // Between two steps she may have turned into it.
     if (!her) return;
     for (let pass = 0; pass < 8; pass += 1) {
@@ -614,7 +633,7 @@ export class BalloonBunch {
   /** `riseOf` is asked only as it starts: how much room there is over the hand, metres. */
   update(dt: number, air: BunchAir, riseOf: () => number): void {
     if (this.balloons.length === 0) return;
-    const { hand, up, wind } = air;
+    const { hand, up } = air;
     if (!this.started || this.jumped(hand)) {
       const rise = riseOf();
       for (let i = 0; i < this.balloons.length; i += 1) this.balloons[i]!.place(hand, up, rise, air.facing, i);
@@ -622,6 +641,9 @@ export class BalloonBunch {
       this.handWas.copy(hand);
       this.owed = 0;
       this.started = true;
+      // Straight up they may have started through her: they find their way round before they are seen.
+      for (let n = 0; n < SETTLING; n += 1) this.step(air, air.head, air.headTop);
+      for (const balloon of this.balloons) balloon.still();
     } else {
       this.owed += clamp(dt, 0, LONGEST_FRAME);
       const steps = Math.floor(this.owed / STEP + 1e-6);
@@ -639,9 +661,7 @@ export class BalloonBunch {
           this.hand.set(mix(sx, hand.x, u), mix(sy, hand.y, u), mix(sz, hand.z, u));
           _head.addVectors(this.hand, this.headOff);
           _top.addVectors(this.hand, this.topOff);
-          air.her?.shift(this.hand.x - hand.x, this.hand.y - hand.y, this.hand.z - hand.z);
-          for (const balloon of this.balloons) balloon.drift(up, wind.x, wind.y, wind.z, this.balloons);
-          for (const balloon of this.balloons) balloon.hold(this.hand.x, this.hand.y, this.hand.z, _head, _top, air.headRadius, up, air.her);
+          this.step(air, _head, _top);
         }
         this.owed = Math.max(0, this.owed - steps * STEP);
       }
@@ -653,6 +673,15 @@ export class BalloonBunch {
     const dz = hand.z - mix(this.handWas.z, this.hand.z, u);
     air.her?.shift(0, 0, 0);
     for (const balloon of this.balloons) balloon.draw(u, dx, dy, dz, air.her);
+  }
+
+  /** One step, with the hand where {@link hand} is. */
+  private step(air: BunchAir, head: Vector3, headTop: Vector3): void {
+    const { hand, balloons } = this;
+    const { up, wind } = air;
+    air.her?.shift(hand.x - air.hand.x, hand.y - air.hand.y, hand.z - air.hand.z); // flat-ok: one part of how far the hand moved
+    for (const balloon of balloons) balloon.drift(up, wind.x, wind.y, wind.z, balloons);
+    for (const balloon of balloons) balloon.hold(hand.x, hand.y, hand.z, head, headTop, air.headRadius, up, air.her);
   }
 }
 

@@ -207,7 +207,7 @@ class Rod {
   clear(line: Float64Array, i: number, x: number, y: number, z: number): boolean {
     const { from, to } = this;
     const ax = to.x - from.x;
-    const ay = to.y - from.y;
+    const ay = to.y - from.y; // flat-ok: one part of a vector along her arm
     const az = to.z - from.z;
     let dx = line[i]! - from.x - x;
     let dy = line[i + 1]! - from.y - y;
