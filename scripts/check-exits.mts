@@ -3079,9 +3079,9 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
  * named must drive it, or this fails there. Another may as well, on its way.
  */
 const DRIVEN_IN: Readonly<Record<string, Part>> = {
-  'src/world/KeychainShop.ts: player.beginRide(this.viewHolder);': 'places',
-  'src/world/KeychainShop.ts: player.teleport(this.viewStandX, this.viewStandZ);': 'places',
-  'src/world/KeychainShop.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.viewFacing });': 'places',
+  'src/world/StallView.ts: player.beginRide(this.holder);': 'places',
+  'src/world/StallView.ts: player.teleport(this.stand.x, this.stand.z);': 'places',
+  'src/world/StallView.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.facing });': 'places',
   'src/world/TreeClimbing.ts: this.player.beginRide(this.climbHolder);': 'places',
   'src/world/TreeClimbing.ts: if (tree) this.player.endRide(this.footOf(tree));': 'places',
   'src/world/TreeClimbing.ts: this.player.endRide({ x: pose.x, y: pose.y, z: pose.z, facing: pose.facing });': 'rides',
