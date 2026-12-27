@@ -26,7 +26,7 @@ const say = (ok: boolean, what: string): void => {
 /** The Skyride's own top speed (`coaster/Coaster.ts`): this one has to beat it clearly. */
 const SKYRIDE_TOP = 15;
 /** The least there may be between one train's tail and the next one's nose, metres. */
-const SAFE_GAP = 4;
+const SAFE_GAP = 6;
 
 const top = Math.max(...FAST_CIRCUIT.map((c) => c.v));
 say(top >= SKYRIDE_TOP * 1.3, `top speed ${top.toFixed(1)} m/s, against the Skyride's ${SKYRIDE_TOP}`);

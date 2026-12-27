@@ -207,7 +207,7 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
         pitch: 0,
         envelope: FLUME_ENVELOPE,
         // Slow past the platform, so a log takes a while to be out of the next one's way.
-        timing: { lags: FLUME_LAGS, clear: 6, stand: 12 },
+        timing: { lags: FLUME_LAGS, clear: 8, stand: 12 },
         thrills: THRILLS,
         hold: () => works.sheIsIn(),
         seats,

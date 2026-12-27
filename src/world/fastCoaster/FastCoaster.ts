@@ -78,7 +78,8 @@ export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRid
       trains,
       // Six of the park's twenty-seven children: any more and the paths look empty.
       company: 2,
-      timing: { lags: FAST_LAGS, clear: 4.5, stand: 9 },
+      // One pulls away as slowly as the next rolls in: less, and their ends would meet.
+      timing: { lags: FAST_LAGS, clear: 8, stand: 9 },
       pitch: FAST_CAR_PITCH,
       envelope: FAST_ENVELOPE,
       seats,
