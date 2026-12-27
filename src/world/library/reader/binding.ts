@@ -94,6 +94,11 @@ export class Binding {
     this.boardW = boardW;
   }
 
+  /** The farthest from the middle a board is ever hinged, metres. */
+  get spread(): number {
+    return (this.spine * SPREAD) / 2;
+  }
+
   /** At rest: no step will change anything until the weights do. */
   get still(): boolean {
     return this.quiet;
@@ -157,7 +162,7 @@ export class Binding {
     const mix = (a: number, b: number): number => a + (b - a) * part;
     const u = mix(this.before.u, this.now.u);
     const { spine, boardW } = this;
-    const hingeX = ((spine * SPREAD) / 2) * Math.sqrt(Math.max(0, 1 - u * u)) * open;
+    const hingeX = this.spread * Math.sqrt(Math.max(0, 1 - u * u)) * open;
     const side = (at: 0 | 1, up: number): SidePose => {
       const hingeZ = spine * above(up) * open;
       const edge = spine * mix(this.before.e[at], this.now.e[at]) * open;

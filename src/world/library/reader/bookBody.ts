@@ -88,7 +88,7 @@ export class BookBody {
   constructor(colour: number, sheets: number, pageH: number) {
     this.paper = paperThickness(sheets);
     // A board slides out from the middle a little as its half of the book thins, so it need not reach quite so far.
-    this.boardW = READER_PAGE_WIDTH + this.paper * (LEAN_OUT - 0.08) + READER_BOARD_OVERHANG * 0.6;
+    this.boardW = READER_PAGE_WIDTH + this.paper * (LEAN_OUT - 0.19) + READER_BOARD_OVERHANG * 0.6;
     this.binding = new Binding(this.paper, this.boardW);
     this.cover = createReaderCover(colour, { boardW: this.boardW, pageH, paperless: true });
     this.root = this.cover.root;
@@ -130,14 +130,19 @@ export class BookBody {
     return FLOOR + this.paper * share;
   }
 
-  /** The most of either half there is to see, from the middle of the book to its cover's outer edge. */
+  /** How far a cover's outer edge is from the middle of the book, wherever she is in it, to within a few millimetres. */
   get reach(): number {
-    return this.boardW + this.binding.spine / 2;
+    return this.boardW + this.binding.spread * 0.6;
   }
 
   /** Nothing about how it sits will change until the paper moves, or a cover does. */
   get still(): boolean {
     return this.binding.still;
+  }
+
+  /** How far the spine leans (`binding.ts`). */
+  get lean(): number {
+    return this.binding.pose().lean;
   }
 
   /** The paper on each side comes to be so high, and the binding gives under it for `dt` seconds; or it is found at rest. */

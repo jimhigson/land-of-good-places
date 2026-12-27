@@ -162,7 +162,7 @@ const HEADING_SCALE = 1.5;
 const HEADING_SINK = 0.2;
 const CONTENTS_HEADING = 1.2;
 /** A line of the contents, in the least letters' heights: enough for a finger, and at most. */
-const ROW_LEAST = 1.72;
+const ROW_LEAST = 1.6;
 const ROW_MOST = 2.5;
 
 /** How wide `text` is at `px`, in the page's own letters. */
@@ -516,7 +516,7 @@ export class LongBookVolume {
   }
 
   private get contentsTop(): { top: number; head: number } {
-    return { top: this.margins('chapter', 'left').top, head: Math.round(this.px * CONTENTS_HEADING * 1.5) };
+    return { top: this.margins('chapter', 'left').top, head: Math.round(this.px * CONTENTS_HEADING * 1.25) };
   }
 
   private setContents(pages: readonly { count: number; h: number }[], starts: readonly number[]): Sheet[] {

@@ -1303,6 +1303,64 @@ async function watchLeaving(page: Page, press: () => Promise<void>, limitMs = 50
   return page.evaluate(() => (window as unknown as { __leaving: { ms: number; shut: number[]; ribbon: { raised: number; x: number; low: number }[] } }).__leaving);
 }
 
+/** What a moving book did, frame by frame. */
+interface PaperLog {
+  /** From the first frame it moved to the last its pages did, and to the first it was at rest, milliseconds. */
+  readonly moved: number;
+  readonly rested: number;
+  /** The most leaves in the air or yet to go at once. */
+  readonly leaves: number;
+  /** The deepest any page went into a board, metres, and what did. */
+  readonly deepest: number;
+  /** The paper on the left, and the spine's lean, each frame. */
+  readonly left: number[];
+  readonly lean: number[];
+}
+
+/** Does `act` to the open book and measures every frame, on the drawn meshes, until it is at rest. */
+async function watchPaper(page: Page, act: string): Promise<PaperLog> {
+  return page.evaluate(async (doing) => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const V = r.camera.position.constructor;
+    const v = new V();
+    const boards = ['front', 'back'].map((which) => {
+      const mesh = r.coverMesh(which);
+      mesh.geometry.computeBoundingBox();
+      return { mesh, box: mesh.geometry.boundingBox, into: mesh.matrixWorld.clone() };
+    });
+    const log = { moved: 0, rested: -1, leaves: 0, deepest: 0, left: [] as number[], lean: [] as number[] };
+    new Function('r', doing)(r);
+    const from = performance.now();
+    await new Promise<void>((done) => {
+      const step = (): void => {
+        const now = performance.now() - from;
+        r.scene.updateMatrixWorld(true);
+        for (const board of boards) board.into.copy(board.mesh.matrixWorld).invert();
+        for (const mesh of r.pageMeshes()) {
+          const position = mesh.geometry.getAttribute('position');
+          for (let i = 0; i < position.count; i += 1) {
+            for (const { box, into } of boards) {
+              v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+              if (v.x < box.min.x || v.x > box.max.x) continue;
+              log.deepest = Math.max(log.deepest, Math.min(box.max.z - v.z, v.z - box.min.z));
+            }
+          }
+        }
+        log.left.push(r.paperHeights().left);
+        log.lean.push(r.spineLean);
+        log.leaves = Math.max(log.leaves, r.leavesTurning);
+        const busy = r.leavesTurning > 0 || r.swinging;
+        if (busy) log.moved = now;
+        if (!busy && r.still && now > 60) log.rested = now;
+        if (log.rested >= 0 || now > 15000) done();
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    return log;
+  }, act);
+}
+
 /** 14: every kind of book from its front cover to its back one, and away. */
 async function coverToCover(page: Page): Promise<void> {
   said.push('\nfrom cover to cover:');
@@ -1549,6 +1607,33 @@ async function longBookPages(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Enter', { delay: 60 });
   await settleTurn(page);
   await landed(lines[1]!, 'by keys');
+  // The binding: a long jump riffles her pages over, and the book rocks and beds down.
+  const jumpTo = (share: number): string => `r.goToPage(r.volume.pages[Math.round((r.volume.pages.length - 1) * ${share})])`;
+  await watchPaper(page, jumpTo(0.03));
+  for (const [share, way] of [[0.97, 'on'], [0.03, 'back']] as const) {
+    const log = await watchPaper(page, jumpTo(share));
+    const [first, last] = [log.left[0]!, log.left.at(-1)!];
+    const between = log.left.filter((each) => Math.abs(each - first) > 0.002 && Math.abs(each - last) > 0.002).length;
+    const rocked = Math.abs(log.lean.at(-1)! - log.lean[0]!);
+    assert(log.leaves >= 8 && log.leaves <= 14, `the long book ${name}: a long jump ${way} riffles a handful of pages`, `${log.leaves} of them`);
+    assert(between >= 5 && Math.sign(last - first) === (way === 'on' ? 1 : -1), `the long book ${name}: the paper flows across as they go`, `${log.left.length} frames, ${between} of them between ${first.toFixed(3)} and ${last.toFixed(3)} m`);
+    assert(rocked > 0.8, `the long book ${name}: and the spine rocks over`, `${rocked.toFixed(2)} radians`);
+    assert(log.rested >= 0 && log.rested - log.moved < 1500, `the long book ${name}: then it is still`, log.rested < 0 ? 'NEVER' : `${Math.round(log.rested - log.moved)} ms after the last page came down`);
+    assert(log.deepest < 0.0005, `the long book ${name}: and no page goes through a cover`, `${(log.deepest * 1000).toFixed(2)} mm at the worst`);
+  }
+  for (const [what, act] of [['shutting', 'r.startSwing(-1)'], ['opening', 'r.startSwing(0)'], ['turning a page', 'r.next()']] as const) {
+    const log = await watchPaper(page, act);
+    assert(log.rested >= 0 && log.deepest < 0.0005, `the long book ${name}: no page goes through a cover, ${what}`, `${(log.deepest * 1000).toFixed(2)} mm at the worst, ${log.left.length} frames`);
+  }
+  const hurried = await page.evaluate(async (act) => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    new Function('r', act)(r);
+    const flying = r.leavesTurning as number;
+    r.next();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return { flying, left: r.leavesTurning as number };
+  }, jumpTo(0.6));
+  assert(hurried.flying > 1 && hurried.left === 0, `the long book ${name}: a press ends a riffle at once`, `${hurried.flying} pages, then ${hurried.left}`);
   await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.close());
 }
 
@@ -2208,7 +2293,7 @@ async function theBooks(): Promise<void> {
   });
   assert(
     longAfter.geometries === longLeak.geometries && longAfter.textures === longLeak.textures,
-    'the long book leaves nothing on the GPU, covers, ribbon, wad and all',
+    'the long book leaves nothing on the GPU, covers, ribbon, riffle and all',
     `geometries ${longLeak.geometries} → ${longAfter.geometries}, textures ${longLeak.textures} → ${longAfter.textures}`,
   );
 

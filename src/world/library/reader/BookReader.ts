@@ -550,6 +550,27 @@ export class BookReader {
     return this.body && { ...this.restingHeights(), whole: this.body.paper };
   }
 
+  /** How many leaves are turning, whether a cover is, whether the book is at rest on its binding, and how its spine leans. */
+  get leavesTurning(): number {
+    return this.turn?.count ?? 0;
+  }
+
+  get swinging(): boolean {
+    return this.swing !== null;
+  }
+
+  get still(): boolean {
+    return this.body?.still ?? true;
+  }
+
+  get spineLean(): number {
+    return this.body?.lean ?? 0;
+  }
+
+  pageMeshes(): Mesh[] {
+    return [...this.leaves.map((leaf) => leaf.front), this.leftBase, this.rightBase].filter((mesh) => mesh !== null);
+  }
+
   get ribbonRaised(): number | null {
     return this.ribbon?.raised ?? null;
   }
@@ -1903,9 +1924,14 @@ export class BookReader {
           const x = (across / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH;
           return this.toScreen(new Vector3(x, (1 - y / long!.height) * this.grid.height, restAt(rest, x)));
         };
-        const from = at(long!.margins.left / 2, row.y);
-        const to = at(PAGE_CANVAS_WIDTH - long!.margins.right / 2, row.y + row.h);
-        return [{ row, number, left: from.x - origin.left, top: from.y - origin.top, width: to.x - from.x, height: to.y - from.y }]; // flat-ok: CSS pixels on screen, not metres
+        const [near, far] = [long!.margins.left / 2, PAGE_CANVAS_WIDTH - long!.margins.right / 2];
+        const corners = [at(near, row.y), at(far, row.y), at(near, row.y + row.h), at(far, row.y + row.h)] as const;
+        // The line runs a little uphill or down on a sloping page: as tall as the row, and level with its middle.
+        const top = (corners[0].y + corners[1].y) / 2;
+        const bottom = (corners[2].y + corners[3].y) / 2;
+        const from = Math.min(corners[0].x, corners[2].x);
+        const to = Math.max(corners[1].x, corners[3].x);
+        return [{ row, number, left: from - origin.left, top: top - origin.top, width: to - from, height: bottom - top }]; // flat-ok: CSS pixels on screen, not metres
       }),
     );
   }
