@@ -12,6 +12,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  type Object3D,
   RingGeometry,
   SphereGeometry,
   TorusGeometry,
@@ -35,7 +36,7 @@ import {
   SEAT_HALF_WIDTH,
 } from './dimensions';
 import { skylineShape } from './skyline';
-import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_SEATS, wallPieces } from './layout';
+import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_SEATS, PLANETARIUM_SPACES, wallPieces } from './layout';
 
 // The show and its words ride in the room's lazy chunk.
 export { StarShow } from './show';
@@ -47,13 +48,14 @@ export { isSkyPlaceId, SKY_PLACES, whereSheIs } from './skyPlaces';
 /**
  * **The planetarium's room, furnished** (`world/interiors.ts`'s
  * `PLANETARIUM_ROOM`): a round room under a dome, two rings of seats round the
- * star projector, and the way out to the south.
+ * star projector, two spaces among them for wheelchairs, and the way out to the south.
  *
  * The wall and the dome are drawn on their insides only, so the half nearest the
  * camera is never in its way.
  */
 export interface PlanetariumRoomContent {
-  readonly seats: InstancedMesh;
+  /** The star projector: what she presses. */
+  readonly projector: Object3D;
   /** The house lights, up (1) or down (0) or between. */
   setLights(level: number): void;
   /** The skyline and the dome's edge, all the way up (1), or gone below the edge of the dome (0). */
@@ -64,6 +66,9 @@ const WALL = 0x5a5f9e;
 const DOME = 0x2c3570;
 const FLOOR = 0x474c8c;
 const SKYLINE = 0x161c44;
+/** A wheelchair's space on the floor: the chairs' pink, laid over the floor's blue. */
+const SPACE = new Color(FLOOR).lerp(new Color(PALETTE.markerPink), 0.45).getHex();
+const SPACE_HALF = 0.72;
 const LAMPS = 14;
 /** How much light is left with the house lights down. */
 const LIGHTS_DOWN = 0.07;
@@ -102,7 +107,7 @@ function seatShape(): BufferGeometry {
 
 /** Half a round of lamplight on the floor, its flat side to the wall (+Z), fading into the floor's own colour. */
 function lampPool(): BufferGeometry {
-  const pool = piece(new CircleGeometry(1.5, 14, 0, Math.PI).rotateX(-Math.PI / 2), FLOOR);
+  const pool = piece(new CircleGeometry(1.5, 14, 0, Math.PI).rotateX(-Math.PI / 2), FLOOR); // flat-ok: the room is its own flat space, off the sphere
   const at = pool.getAttribute('position');
   const colour = pool.getAttribute('color');
   const warm = new Color(FLOOR).lerp(new Color(PALETTE.fairyWarm), 0.5);
@@ -128,7 +133,7 @@ function projectorPieces(): { readonly body: BufferGeometry[]; readonly lenses: 
       piece(new CylinderGeometry(PROJECTOR_RADIUS - 0.12, PROJECTOR_RADIUS, 0.3, 24), PALETTE.stoneGrey, 0, 0.15, 0),
       piece(new CylinderGeometry(0.22, 0.4, ball - 0.6, 16), PALETTE.markerLilac, 0, (ball - 0.6) / 2 + 0.3, 0),
       piece(new SphereGeometry(0.6, 24, 16), PALETTE.skyNightTop, 0, ball, 0),
-      piece(new TorusGeometry(0.61, 0.05, 6, 28).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, ball, 0),
+      piece(new TorusGeometry(0.61, 0.05, 6, 28).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, ball, 0), // flat-ok: a band round the projector, in its own frame
     ],
     lenses,
   };
@@ -172,8 +177,17 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   );
   floor.receiveShadow = true;
   const rings = joined(
-    [[1.1, 1.3], [5.25, 5.45]].map(([inner, outer]) => piece(new RingGeometry(inner, outer, 64).rotateX(-Math.PI / 2), PALETTE.markerLilac, 0, 0.012, 0)),
+    [[1.1, 1.3], [5.25, 5.45]].map(([inner, outer]) => piece(new RingGeometry(inner, outer, 64).rotateX(-Math.PI / 2), PALETTE.markerLilac, 0, 0.012, 0)), // flat-ok: the room is its own flat space, off the sphere
     'floor-rings',
+  );
+  // Where a chair is left out of a row: the same piece of floor, in the chairs' colour.
+  const spaces = joined(
+    PLANETARIUM_SPACES.map(({ x, z }) => {
+      const round = Math.atan2(x, z);
+      const out = Math.hypot(x, z);
+      return piece(new RingGeometry(out - SPACE_HALF, out + SPACE_HALF, 10, 1, round - Math.PI / 2 - SPACE_HALF / out, (2 * SPACE_HALF) / out).rotateX(-Math.PI / 2), SPACE, 0, 0.012, 0); // flat-ok: the room is its own flat space, off the sphere
+    }),
+    'floor-spaces',
   );
   const frame = joined(
     [
@@ -187,7 +201,7 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   const dome = new Mesh(new SphereGeometry(R, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), toonMaterial(DOME, { side: BackSide }));
   dome.name = 'planetarium-dome';
   dome.position.y = H;
-  const rim = joined([piece(new TorusGeometry(R - 0.04, 0.09, 6, 64).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, H, 0)], 'dome-rim');
+  const rim = joined([piece(new TorusGeometry(R - 0.04, 0.09, 6, 64).rotateX(Math.PI / 2), PALETTE.markerLilac, 0, H, 0)], 'dome-rim'); // flat-ok: the room is its own flat space, off the sphere
 
   const skyline = new Mesh(skylineShape(), toonMaterial(SKYLINE));
   skyline.name = 'planetarium-skyline';
@@ -209,11 +223,15 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
   const machine = joined(projector.body, 'projector');
   const lenses = joined(projector.lenses, 'projector-lenses', toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }));
 
+  const projectorRoot = new Group();
+  projectorRoot.name = 'planetarium-star-projector';
+  projectorRoot.add(machine, lenses);
+
   const seats = new InstancedMesh(seatShape(), toonMaterial(0xffffff, { vertexColors: true }), PLANETARIUM_SEATS.length);
   seats.name = 'planetarium-seats';
   PLANETARIUM_SEATS.forEach((seat, i) => seats.setMatrixAt(i, new Matrix4().makeRotationY(seat.yaw).setPosition(seat.x, 0, seat.z)));
 
-  roomRoot.add(floor, rings, frame, wall, dome, rim, skyline, pools, lamps, machine, lenses, seats);
+  roomRoot.add(floor, rings, spaces, frame, wall, dome, rim, skyline, pools, lamps, projectorRoot, seats);
   physics.solid(floor, 'mesh', 'planetarium floor');
   physics.solid(frame, 'mesh', 'planetarium door frame');
   physics.solid(machine, 'mesh', 'planetarium projector');
@@ -250,7 +268,7 @@ export function furnishPlanetariumRoom(deps: { readonly roomRoot: Group; readonl
     wallTop: H,
   });
   return {
-    seats,
+    projector: projectorRoot,
     raiseSkyline: (level) => {
       skyline.visible = level > 0.01;
       rim.visible = level > 0.5;

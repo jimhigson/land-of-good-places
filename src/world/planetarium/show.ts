@@ -104,7 +104,7 @@ const _back = new Vector3();
 const _want = new Vector3();
 const _m = new Matrix4();
 const ORIGIN = new Vector3();
-const UP = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0); // flat-ok: up in the show's own dome, not the park
 
 function starMaterial(clock: IUniform<number>): ShaderMaterial {
   return notToon('sky', new ShaderMaterial({
@@ -182,12 +182,21 @@ function nightMaterial(): ShaderMaterial {
   }));
 }
 
+const _eye = new Vector3();
+const _bowl = new Vector3();
+
 /** Under the dome's edge: the dark ground, and not the room's lit side; or more sky ({@link StarShow.level}). */
 function darkBelow(material: ShaderMaterial): Mesh {
   const bowl = new Mesh(new SphereGeometry(1, 24, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), material);
   bowl.name = 'planetarium-ground';
   bowl.renderOrder = -1;
-  material.uniforms.uLight!.value = 1;
+  // It is a small bowl round the show's own eye: seen from outside, as the view
+  // rises to it, it would stand in the room as a black dish.
+  bowl.onBeforeRender = (_renderer, _scene, camera) => {
+    const off = _eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(_bowl.setFromMatrixPosition(bowl.matrixWorld));
+    material.uniforms.uLight!.value = 1 - smoothstep(off, 0.3, 0.9);
+    material.uniformsNeedUpdate = true;
+  };
   return bowl;
 }
 
@@ -345,7 +354,7 @@ export class StarShow {
 
   /** 1 with the ground straight along the bottom of the view; 0 once her seat has tipped it, when the sky goes on past it instead. */
   get level(): number {
-    _up.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    _up.set(0, 1, 0).applyQuaternion(this.camera.quaternion); // flat-ok: up in the show's own dome, not the park
     _to.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
     return smoothstep(_at.copy(UP).addScaledVector(_to, -_to.y).normalize().dot(_up), 0.8, 0.97);
   }
@@ -445,7 +454,7 @@ export class StarShow {
 
   /** Down under, and its picture's own up is mostly down: she is shown it so. */
   private onItsHead(one: Shown): boolean {
-    return this.place.latitude < DOWN_UNDER && _at.copy(one.up).applyMatrix3(this.turn).y < -0.5;
+    return this.place.latitude < DOWN_UNDER && _at.copy(one.up).applyMatrix3(this.turn).y < -0.5; // flat-ok: a direction in the show's own dome, not a height
   }
 
   private heightOf(place: Vector3): number {

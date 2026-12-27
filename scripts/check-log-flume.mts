@@ -31,7 +31,9 @@ import { flumeNode } from '../src/world/flume/kit.ts';
 import { FLUME_HER_EYE, FLUME_LAGS, FLUME_SHOTS } from '../src/world/flume/LogFlume.ts';
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
 import { inPool } from '../src/world/flume/pool.ts';
+import type { CompanionSeat, RideHolder } from '../src/entities/Player.ts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
+import { thrillRideService } from '../src/world/thrillRide/service.ts';
 import type { ThrillRide } from '../src/world/thrillRide/ThrillRide.ts';
 import { stationLift } from '../src/world/thrillRide/station.ts';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../src/world/lift/rideLiftDimensions.ts';
@@ -324,8 +326,10 @@ const player = {
   position: new Vector3(0, -500, 0),
   riding: false,
   ended: null as { x: number; y: number; z: number } | null,
-  beginRide(): void {
+  holder: null as RideHolder | null,
+  beginRide(holder: RideHolder): void {
     this.riding = true;
+    this.holder = holder;
   },
   endRide(at: { x: number; y: number; z: number }): void {
     this.riding = false;
@@ -372,6 +376,84 @@ for (let t = 1; t < seconds; t += 5) {
   if (wrong) early.push(`${t} s in, ${wrong}`);
 }
 say(early.length === 0, `and so does getting off early, at any point of it${early.length > 0 ? `: ${early.join('; ')}` : ''}`);
+
+// Wherever the logs are when she comes up, the first to reach the platform is hers to ride, and her pet's.
+const past = (log: number): number => place.design(ride.cars[log]!.getWorldPosition(p), q).x;
+const byPlatform = (log: number): boolean => Math.abs(past(log)) < 1 && q.z > FLUME_STATION.edgeZ - 3 && q.z < FLUME_STATION.edgeZ;
+const passed: string[] = [];
+const rode = new Set<number>();
+let longest = 0;
+for (let t = 0.5; t < seconds; t += 2.5) {
+  player.position.set(0, -500, 0);
+  ride.setLap(t);
+  run(0.1);
+  const leaving = ride.cars.findIndex((_, log) => byPlatform(log) && past(log) > 0);
+  place.world({ x: 0, y: FLUME_STATION.deckY, z: FLUME_STATION.edgeZ + 1.3 }, player.position);
+  const here = (): number => ride.cars.findIndex((_, log) => log !== leaving && byPlatform(log) && past(log) > -0.05);
+  longest = Math.max(longest, run(90, () => here() >= 0));
+  const first = here();
+  // It rolls in the last of the way slowly.
+  run(1.5, () => ride.interactZones().length > 0);
+  const [zone] = ride.interactZones();
+  const when = `up ${t.toFixed(0)} s after a log left`;
+  if (!zone || zone.highlight?.object !== ride.cars[first]) {
+    passed.push(`${when}, log ${first + 1} floats past`);
+    continue;
+  }
+  zone.actions()[0]!.run();
+  if (!player.riding) passed.push(`${when}, log ${first + 1} would not have her`);
+  run(8);
+  const log = ride.cars[first]!;
+  log.updateWorldMatrix(true, false);
+  const pet = { x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion(), mood: 'happy' } as unknown as CompanionSeat;
+  if (log.worldToLocal(v.copy(player.position)).length() > 1) passed.push(`${when}, she is not in log ${first + 1}`);
+  if (!player.holder?.companion?.beside(pet) || log.worldToLocal(v.set(pet.x, pet.y, pet.z)).length() > 1.2) passed.push(`${when}, her pet is not in log ${first + 1}`);
+  if (ride.camera.position.distanceTo(player.position) > 3) passed.push(`${when}, her eyes are not in log ${first + 1}`);
+  player.ended = null;
+  run(200, () => !player.riding);
+  const wrong = safe();
+  if (wrong) passed.push(`${when}, ${wrong}`);
+  rode.add(first);
+}
+say(passed.length === 0, `whenever she comes up, the first log to arrive takes her and her pet, within ${longest.toFixed(0)} s${passed.length > 0 ? `, but not ${passed.length} times: ${passed.slice(0, 5).join('; ')}` : ''}`);
+say(rode.size === FLUME_LAGS.length, `and that is every log in its turn: ${rode.size} of ${FLUME_LAGS.length}`);
+
+// A child in one log when she rides off in another is still let out, once hers is home.
+let ticket: number | null = thrillRideService('logFlume')!.join();
+const child = {
+  driver: { thrillTicket: () => ticket },
+  position: new Vector3(),
+  usesWheelchair: false,
+  scripted: false,
+  beginScripted(): void {},
+  endScripted(): void {},
+  setScriptedFace(): void {},
+  setScriptedPose(x: number, y: number, z: number): void {
+    this.position.set(x, y, z);
+  },
+  setScriptedSeat(x: number, y: number, z: number): void {
+    this.position.set(x, y, z);
+  },
+};
+const withChild = (seconds_: number, until: () => boolean): boolean => {
+  for (let t = 0; t < seconds_ && !until(); t += 1 / 30) {
+    run(1 / 60);
+    if (ticket !== null && thrillRideService('logFlume')!.finished(ticket)) ticket = null;
+    ride.carryRiders([child] as never, 1 / 30);
+  }
+  return until();
+};
+player.position.set(0, -500, 0);
+ride.setLap(seconds - 1);
+const childOff = withChild(150, () => ride.riderPhases()[0] === 'riding' && ride.along > 5);
+place.world({ x: 0, y: FLUME_STATION.deckY, z: FLUME_STATION.edgeZ + 1.3 }, player.position);
+const another = withChild(60, () => ride.interactZones().length > 0);
+ride.interactZones()[0]?.actions()[0]!.run();
+const together = player.riding && ride.riderPhases()[0] === 'riding';
+withChild(120, () => !player.riding);
+player.position.set(0, -500, 0);
+const home = withChild(150, () => ticket === null);
+say(childOff && another && together && home, `a child in another log is let out after her ride (away ${childOff}, she boards the next ${another}, both out ${together}, child home ${home})`);
 
 // She paddles: every log waits. She climbs out: they go on.
 ride.setLap(20);
