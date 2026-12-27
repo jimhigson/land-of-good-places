@@ -1072,7 +1072,7 @@ export class Game {
       isOpen: () => this.world.stallView !== null,
       back: () => this.world.stallView?.close(),
       move: (dx, dy) => {
-        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy, this.input.lastDevice === 'keyboard');
+        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
       },
       press: () => {
         if (this.world.stallView?.hurry()) return;
