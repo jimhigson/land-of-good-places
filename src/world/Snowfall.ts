@@ -15,8 +15,9 @@ import { CULLS_ITSELF } from './cullSquares';
 import { notToon } from '../art/style/notToon';
 
 /**
- * **It snows in the park at Christmas** (Jim, 25 Dec 2026: *"it should be
- * snowing ... either a shader or simple particles"*).
+ * **It snows in the park**, all the time at Christmas (Jim, 25 Dec 2026: *"it
+ * should be snowing ... either a shader or simple particles"*) and now and then
+ * all year (`weather/weather.ts`).
  *
  * One draw call of {@link FLAKES} soft white discs, and nothing on the CPU but
  * a few uniforms a frame. Every flake's place is worked out in the vertex
@@ -55,6 +56,7 @@ const NEAR = 5;
 const VERTEX = /* glsl */ `
   uniform float uTime;
   uniform vec3 uMiddle;
+  uniform float uMany;
   attribute vec4 aFlake; // place across x, across z, up; and its own number, 0..1
   varying vec2 vUv;
   varying float vAlpha;
@@ -92,8 +94,8 @@ const VERTEX = /* glsl */ `
 
     seen.xy += position.xy * (0.1 + 0.08 * own);
     gl_Position = projectionMatrix * seen;
-    // One not to be seen is not drawn at all.
-    if (vAlpha <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    // As it comes on, more flakes rather than fainter ones. One not to be seen is not drawn at all.
+    if (vAlpha <= 0.0 || own > uMany) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 `;
 
@@ -240,10 +242,13 @@ export class Snowfall {
   private readonly geometry = new InstancedBufferGeometry();
   private readonly material: ShaderMaterial;
   private readonly middle = new Vector3();
+  private readonly big: Mesh;
+  private readonly flakes: Mesh;
   private readonly uniforms = {
     uTime: { value: 0 },
     uMiddle: { value: this.middle },
     uAmount: { value: 1 },
+    uMany: { value: 1 },
     uLight: { value: 1 },
   };
 
@@ -282,8 +287,9 @@ export class Snowfall {
     // After the park's other see-through things: it is in front of nearly all of them.
     mesh.renderOrder = 5;
     this.group.add(mesh);
+    this.flakes = mesh;
 
-    // The big one is always in the park, off the edge of the view between
+    // The big one is always there while it snows, off the edge of the view between
     // times: its shader is made ready with everybody else's, before play.
     this.bigMaterial = notToon('spark', new ShaderMaterial({
       name: 'snowflake',
@@ -300,14 +306,18 @@ export class Snowfall {
     big.frustumCulled = false;
     big.renderOrder = 6;
     this.group.add(big);
+    this.big = big;
   }
 
-  /** `night` and `space` are the sky's own, 0..1 (`DayNight`). */
-  update(elapsed: number, night: number, space: number): void {
-    this.falling = 1 - Math.min(1, space * 2.5);
-    const amount = 0.92 * this.falling;
-    this.group.visible = amount > 0.01;
-    if (!this.group.visible) return;
+  /** `snow` is the weather's, 0..1; `night` and `space` are the sky's own (`DayNight`). */
+  update(elapsed: number, snow: number, night: number, space: number): void {
+    const here = 1 - Math.min(1, space * 2.5);
+    this.falling = snow * here;
+    const amount = 0.92 * here;
+    // Never the group's: hidden, it would be out of the scene, and the boot's shader warm-up would miss it (as the rain).
+    this.flakes.visible = this.big.visible = snow > 0.005 && amount > 0.01;
+    if (!this.flakes.visible) return;
+    this.uniforms.uMany.value = snow;
     this.uniforms.uTime.value = elapsed;
     this.uniforms.uAmount.value = amount;
     this.uniforms.uLight.value = 1 - 0.45 * night;
@@ -316,7 +326,7 @@ export class Snowfall {
     const waits = fraction(pass * 0.381966 + 0.2) * (BIG_EVERY - BIG_CROSSES);
     this.bigUniforms.uAlong.value = (elapsed - pass * BIG_EVERY - waits) / BIG_CROSSES;
     this.bigUniforms.uOwn.value = fraction(pass * 0.618034 + 0.31);
-    this.bigUniforms.uAmount.value = amount;
+    this.bigUniforms.uAmount.value = amount * snow;
     this.bigUniforms.uLight.value = this.uniforms.uLight.value;
   }
 
