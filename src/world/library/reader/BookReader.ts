@@ -13,8 +13,6 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
-  Shape,
-  ShapeGeometry,
   SRGBColorSpace,
   type Texture,
   Vector3,
@@ -38,7 +36,7 @@ import {
   type ReaderCoverHandle,
 } from './readerAssets';
 import { bookById, type LibraryBook } from '../books';
-import { smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
+import { LIFT_SECONDS, liftCorner, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
 import { bookFaces, chapterBookFits, measureWords, PAGE_CANVAS_HEIGHT, PageArtist, type PageFace, type PaintedFace } from './pageFaces';
 import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
 import { READER_WORDS } from './readerWords';
@@ -82,18 +80,22 @@ import { notToon } from '../../../art/style/notToon';
  *   `InputSystem`; `Game.tick` hands it to {@link BookReader.steer} every
  *   frame. One push, one page; holding does not riffle.
  * - **A, Space, Enter**: {@link BookReader.pressFocused} — the button the
- *   controller last pointed at, the next page unless she moved it; it wears
- *   the HIGHLIGHT RULE's rainbow (`data-pad-focus`) so she can see which.
+ *   controller last pointed at, the next page unless she moved it; that
+ *   page's own corner lifts ({@link BookReader.pointedLeaf}) so she can see which.
  * - **Page Up / Page Down**: here, because no game action is bound to them.
  *
  * ## What you can press — the HIGHLIGHT RULE
  *
- * Every tappable thing is a real `<button>`, so the house rainbow outline,
- * pointer cursor and tap flash all come from the global rule in `style.css` and
- * `ui/TapBurst.ts` with nothing drawn here. The two page buttons are laid
- * exactly over the left and right pages as they appear on screen (measured by
- * projecting the pages' corners through this camera, every layout), so the
- * rainbow rings the very page you are about to turn.
+ * Every tappable thing is a real `<button>`. The ✕ and the chapters button take
+ * the house rainbow, pointer and tap flash from the global rule in `style.css`
+ * and `ui/TapBurst.ts`. The two page buttons lie exactly over the pages as they
+ * appear on screen (measured by projecting the pages' corners through this
+ * camera, every layout) and **draw nothing** (`data-no-ring`): a rectangle on
+ * the glass does not lie on a page that leans and bends (Jim, 27 Dec 2026).
+ * With a finger or a mouse she is already on the page. With keys or a
+ * controller, the page a press would turn lifts its corner, as a real one does;
+ * and where a press only moves across to the facing page (a tall screen), its
+ * round arrow, under the book, wears the rainbow instead.
  *
  * ## Paper
  *
@@ -168,6 +170,8 @@ const LONG_AROUND = 2;
 /** The ribbon: its width in the page's margin, and how far it hangs below the page, metres. */
 const RIBBON_WIDTH = (READER_PAGE_WIDTH * (PAGE_FRAME_INSET + 4)) / PAGE_CANVAS_WIDTH;
 const RIBBON_TAIL = READER_PAGE_HEIGHT * 0.07;
+/** How far it lies above the page: clear of the paper where a lifted corner rolls it up. */
+const RIBBON_ABOVE = SHEET * 3;
 
 let paper: Texture | null = null;
 
@@ -317,6 +321,10 @@ export class BookReader {
   private finishedThisOpening = false;
   /** False after a steer has turned a page, until the stick comes back towards the middle. */
   private steerArmed = true;
+  /** A finger or a mouse was the last thing used on the book. */
+  private byPointer = false;
+  /** The leaf whose corner is up, and how far, 0 to 1. */
+  private readonly lift = { leaf: -1, amount: 0 };
   /** A pointer pressed on the book, which may yet become a swipe. */
   private press: (TapCandidate & { readonly pointerId: number }) | null = null;
   /** Set by a swipe, so the click the same gesture ends in does not turn a second page. */
@@ -413,7 +421,7 @@ export class BookReader {
     this.root.append(this.prevButton, this.nextButton, this.uprightCard, this.contents.button, this.closeButton, this.contents.root);
     options.container.append(this.root);
 
-    // Swipes, and dropping the controller's rainbow the moment a finger or a
+    // Swipes, and letting go of what the controller pointed at the moment a finger or a
     // mouse takes over.
     this.root.addEventListener('pointerdown', this.onPointerDown);
     this.root.addEventListener('pointerup', this.onPointerUp);
@@ -553,7 +561,10 @@ export class BookReader {
     this.ensurePainted(left);
     this.ensurePainted(right);
     this.refreshButtons();
+    this.byPointer = false;
     this.nextButton.focus({ preventScroll: true });
+    // `ui/useKey.ts` keeps which device she is using on the page itself.
+    if (document.documentElement.dataset['input'] === 'gamepad') this.padFocus(this.nextButton);
     return true;
   }
 
@@ -780,6 +791,7 @@ export class BookReader {
       if (queued === 1) this.next();
       else if (queued === -1) this.previous();
     }
+    this.showPointed(dt);
     // One face a frame, never more, and never while a page is turning: a
     // picture is a render and a readback, and the rest of the book can wait
     // the few frames it takes to be read. A turn paints the faces it needs
@@ -861,6 +873,8 @@ export class BookReader {
     button.type = 'button';
     button.className = `book-turn book-turn--${which}`;
     button.setAttribute('aria-label', label);
+    // What it would do is shown on the book itself: see {@link showPointed}.
+    button.dataset.noRing = '';
     // The chevron inside is drawn by the stylesheet: a text ‹ › is a small
     // glyph that sits low in its circle, too faint for "tap here".
     const glyph = document.createElement('span');
@@ -880,17 +894,56 @@ export class BookReader {
   }
 
   /**
-   * The controller's rainbow: `data-pad-focus` is a term of the HIGHLIGHT
-   * RULE's shared selector (`style.css`), so the button a stick or d-pad last
-   * pointed at — the one A will press — is ringed whatever `:focus-visible`
-   * thinks of the last input. `null` takes it off everything.
+   * The button a stick or d-pad last pointed at, the one A will press, whatever
+   * `:focus-visible` thinks of the last input. `data-pad-focus` is a term of the
+   * HIGHLIGHT RULE's shared selector (`style.css`), which rings the round ones;
+   * a page shows it itself ({@link showPointed}). `null` takes it off everything.
    */
   private padFocus(button: HTMLButtonElement | null): void {
+    if (button) this.byPointer = false;
     for (const each of [this.prevButton, this.nextButton, this.closeButton, this.contents.button]) {
       if (each === button) each.dataset.padFocus = 'true';
       else delete each.dataset.padFocus;
     }
     button?.focus({ preventScroll: true });
+  }
+
+  /** The page button keys or a controller are on, or null: a finger or a mouse needs no telling. */
+  private pointedButton(): HTMLButtonElement | null {
+    if (this.byPointer || this.contents.isOpen) return null;
+    const button = [this.nextButton, this.prevButton].find((each) => each === document.activeElement);
+    return button && !button.disabled && (button.dataset.padFocus || button.matches(':focus-visible')) ? button : null;
+  }
+
+  /** The leaf a press of `button` would turn, or -1 where it only moves across to the facing page. */
+  private pointedLeaf(button: HTMLButtonElement): number {
+    const forward = button === this.nextButton;
+    if (this.framingMode === 'page' && (this.faceInView % 2 === 1) !== forward) return -1;
+    return forward ? this.spreadIndex : this.spreadIndex - 1;
+  }
+
+  /**
+   * What a press would do, for keys and a controller: the corner of the page it
+   * would turn comes up; with no page to turn, the round arrow is ringed.
+   */
+  private showPointed(dt: number): void {
+    const { lift } = this;
+    const button = this.turn || this.pan ? null : this.pointedButton();
+    const leaf = button ? this.pointedLeaf(button) : -1;
+    for (const each of [this.prevButton, this.nextButton]) {
+      const arrow = each.firstElementChild as HTMLElement;
+      if (each === button && leaf < 0) arrow.dataset.padFocus = 'true';
+      else delete arrow.dataset.padFocus;
+    }
+    if (lift.amount === 0) lift.leaf = leaf;
+    const to = leaf >= 0 && lift.leaf === leaf ? 1 : 0;
+    if (lift.amount === to) return;
+    const step = dt / LIFT_SECONDS;
+    lift.amount = to > lift.amount ? Math.min(to, lift.amount + step) : Math.max(to, lift.amount - step);
+    // A turning leaf is placed by its turn.
+    if (this.turn?.leaf !== lift.leaf) this.placeLeaf(lift.leaf, lift.leaf < this.spreadIndex ? 1 : 0);
+    // The ribbon may be lying on it.
+    if (this.ribbon?.visible) this.placeRibbon();
   }
 
   /**
@@ -899,6 +952,7 @@ export class BookReader {
    * them here as well would turn two pages a press. Escape is `Game.tick`'s.
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    this.byPointer = false;
     if (!this.open || this.contents.isOpen || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code === 'PageDown') {
       event.preventDefault();
@@ -911,8 +965,9 @@ export class BookReader {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (!this.open) return;
-    // A finger or a mouse has taken over: the controller's ring goes.
+    // A finger or a mouse has taken over: nothing is pointed at.
     this.padFocus(null);
+    this.byPointer = true;
     this.swiped = false;
     this.press = (event.target as Element | null)?.closest('.book-close, .book-contents-open, .book-contents')
       ? null
@@ -1028,7 +1083,7 @@ export class BookReader {
     const leaf = this.leaves[index];
     if (!leaf) return;
     const { right, left } = this.stackHeights(index);
-    writeLeaf(t, LEAF_GRID, right, left, leaf.positions);
+    writeLeaf(t, LEAF_GRID, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0);
     const position = leaf.geometry.getAttribute('position');
     position.needsUpdate = true;
     leaf.geometry.computeVertexNormals();
@@ -1385,6 +1440,8 @@ export class BookReader {
       if (mesh) (mesh.material as MeshToonMaterial).map = paperPlaceholder();
     });
     const { pages, at } = volume.near(page, LONG_AROUND);
+    // The leaves are other pages now.
+    this.lift.amount = 0;
     this.faces = pages.map((long, index): PageFace => ({ kind: long.blank ? 'blank' : 'story', page: -1, side: index % 2 === 0 ? 'left' : 'right', long }));
     this.fitLeaves();
     this.painted = pages.map((long) => kept.get(long) ?? null);
@@ -1464,20 +1521,14 @@ export class BookReader {
     });
   }
 
-  /** A strip with a swallow's tail, down the page's outer margin and out below it. */
+  /** A strip down the page's outer margin and out below it, cut across so it bends with the page. */
   private buildRibbon(): void {
-    const half = RIBBON_WIDTH / 2;
-    const shape = new Shape();
-    shape.moveTo(-half, READER_PAGE_HEIGHT);
-    shape.lineTo(half, READER_PAGE_HEIGHT);
-    shape.lineTo(half, -RIBBON_TAIL);
-    shape.lineTo(0, half - RIBBON_TAIL);
-    shape.lineTo(-half, -RIBBON_TAIL);
     // A page's own material, coloured, so it needs no shader of its own.
     const material = pageMaterial();
     material.color.setHex(PALETTE.flowerRed);
-    this.ribbon = new Mesh(new ShapeGeometry(shape), material);
+    this.ribbon = new Mesh(new PlaneGeometry(RIBBON_WIDTH, READER_PAGE_HEIGHT + RIBBON_TAIL, 2, LEAF_GRID.rows + 2), material);
     this.ribbon.name = 'reader.ribbon';
+    this.ribbon.frustumCulled = false;
     this.ribbon.visible = false;
     this.bookRoot.add(this.ribbon);
   }
@@ -1493,8 +1544,24 @@ export class BookReader {
     ribbon.visible = face !== undefined;
     if (face === undefined) return;
     const side = face === left ? -1 : 1;
-    const { right: rightTop, left: leftTop } = this.stackHeights(side < 0 ? this.spreadIndex - 1 : this.spreadIndex);
-    ribbon.position.set(side * (READER_PAGE_WIDTH - RIBBON_WIDTH * 0.75), 0, (side < 0 ? leftTop : rightTop) + SHEET);
+    const leaf = side < 0 ? this.spreadIndex - 1 : this.spreadIndex;
+    const { right: rightTop, left: leftTop } = this.stackHeights(leaf);
+    const z = (side < 0 ? leftTop : rightTop) + RIBBON_ABOVE;
+    const position = ribbon.geometry.getAttribute('position');
+    const rows = position.count / 3 - 1;
+    const step = READER_PAGE_HEIGHT / LEAF_GRID.rows;
+    for (let i = 0; i < position.count; i += 1) {
+      const across = (i % 3) - 1;
+      const row = Math.floor(i / 3);
+      // Cut where the page is, down to its foot; the tail's end is a swallow's.
+      const y = row < rows ? Math.max(READER_PAGE_HEIGHT - row * step, -RIBBON_TAIL / 2) : (across === 0 ? RIBBON_WIDTH / 2 : 0) - RIBBON_TAIL;
+      position.setXYZ(i, side * (READER_PAGE_WIDTH - RIBBON_WIDTH * 0.75) + (across * RIBBON_WIDTH) / 2, y, z);
+    }
+    if (leaf === this.lift.leaf) {
+      liftCorner(smootherstep(this.lift.amount), READER_PAGE_WIDTH, side, position.array as Float32Array, RIBBON_ABOVE);
+    }
+    position.needsUpdate = true;
+    ribbon.geometry.computeVertexNormals();
   }
 
   /** Throws away everything built for the open book. The picture cache is `close`'s to drop. */
@@ -1530,5 +1597,6 @@ export class BookReader {
     this.faces = [];
     this.turn = null;
     this.queued = 0;
+    this.lift.amount = 0;
   }
 }

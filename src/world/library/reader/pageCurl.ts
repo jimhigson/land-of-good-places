@@ -74,6 +74,37 @@ export function bendAt(t: number): number {
   return CURL_BEND * Math.sin(2 * Math.PI * x);
 }
 
+/**
+ * The lifted corner: how far in from it the paper is taken up, as a fraction of
+ * the page's width, and how far round it rolls, radians. Small enough that the
+ * last word of a full page is still there to read.
+ */
+const LIFT_REACH = 0.3;
+const LIFT_ROLL = 2.3;
+
+/** Seconds the corner takes to come up, and to go down again. */
+export const LIFT_SECONDS = 0.25;
+
+/**
+ * Rolls the free bottom corner of a page at rest up round a cylinder lying
+ * across it at a slant: paper past the fold goes round it, so it bends and does
+ * not stretch. `lift` is 0 to 1; `side` is 1 for a page on the right, -1 left.
+ * `out` is points on the page, or lying `above` it: the ribbon.
+ */
+export function liftCorner(lift: number, width: number, side: 1 | -1, out: Float32Array, above = 0): void {
+  const reach = LIFT_REACH * width * lift;
+  const radius = (LIFT_REACH * width) / LIFT_ROLL;
+  for (let i = 0; i < out.length; i += 3) {
+    // How far past the fold, square on to it.
+    const past = reach - (width - out[i]! * side + out[i + 1]!) * Math.SQRT1_2;
+    if (past <= 0) continue;
+    const back = (past - (radius - above) * Math.sin(past / radius)) * Math.SQRT1_2;
+    out[i]! -= back * side;
+    out[i + 1]! += back;
+    out[i + 2]! += (radius - above) * (1 - Math.cos(past / radius));
+  }
+}
+
 /** The grid a leaf is drawn on. Must match the `PlaneGeometry` it writes into. */
 export interface LeafGrid {
   /** Segments from the spine to the fore-edge. */
@@ -100,8 +131,11 @@ export interface LeafGrid {
  * `zRight` and `zLeft` are the height of the paper under the leaf on each side,
  * which is where its spine edge sits at t = 0 and t = 1; between, it slides
  * from one to the other on the same easing as the swing.
+ *
+ * `lift`, 0 to 1, takes up the free bottom corner of a leaf at rest, on
+ * whichever side it lies: the page a press would turn.
  */
-export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: number, out: Float32Array): void {
+export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: number, out: Float32Array, lift = 0): void {
   const { columns, rows, width, height } = grid;
   const theta = turnAngle(t);
   const bend = bendAt(t);
@@ -128,6 +162,7 @@ export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: numb
       z += step * Math.sin(phi);
     }
   }
+  if (lift > 0) liftCorner(lift, width, t < 0.5 ? 1 : -1, out);
 }
 
 /** The largest tangent angle any row reaches at `t`, and the smallest — for the test's "never into the stack". */
