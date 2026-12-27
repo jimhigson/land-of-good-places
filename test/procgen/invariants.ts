@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
@@ -12627,20 +12627,16 @@ const RING_TIGHTEST_BEND = 20;
 
 /**
  * The spacing Jim asked for, in metres — **deliberately a literal, and
- * deliberately not `SLEEPER_SPACING`.**
+ * deliberately not `SLEEPER_SPACING`.** Written against the imported constant,
+ * this check would double its own expectation whenever somebody doubled the
+ * constant: mutation-tested 7 August 2026, and it did.
  *
- * Mutation-tested 7 August 2026, and it failed: written against the imported
- * constant, this check doubled its own expectation the moment somebody doubled
- * the constant, so `SLEEPER_SPACING = 2` passed cleanly. That is this repo's own
- * "green can mean incapable of failing" in miniature — a check comparing the
- * builder to itself.
- *
- * The claim being guarded is not "the code did what the constant said", which is
- * a tautology. It is Jim's: "cross-bars like railway sleepers between the tracks
- * at about 1m intervals". So the metre is written here, once, and a constant
- * that walks away from it makes this go red.
+ * It was 1 ("about 1m intervals"). 26 December 2026: *"The sleepers on the
+ * racetrack could be spaced twice as far apart as they are no and still look
+ * fine."* Then, seeing 2 m: *"we can decrease the sleeper count by another
+ * third"*.
  */
-const ABOUT_A_METRE = 1;
+const SLEEPER_GAP = 3;
 
 /**
  * **Every one of the four tracks has a branch under it, and the tree really does
@@ -12848,10 +12844,11 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
 };
 
 /**
- * **The sleepers bridge both of their lane's rails, about a metre apart.**
+ * **The sleepers bridge both of their lane's rails, about two metres apart, in that lane's own colour.**
  *
- * Jim asked for "cross-bars like railway sleepers between the tracks at about 1m
- * intervals". Two claims, so two assertions.
+ * Jim asked for "cross-bars like railway sleepers between the tracks", since 26
+ * December 2026 two metres apart and "in the same colour as the track". Three
+ * claims, so three assertions.
  *
  * The bridging half is the `check:tie-frame` bug in a second ride: the Sky
  * Cruiser once oriented its sleepers by a *minimal* rotation onto the tangent,
@@ -12874,11 +12871,11 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     const byLane = railCentreLinesByLane(ring);
     const perLane = Math.floor(sleepers.count / lanes);
 
-    const expected = Math.floor(route.length / ABOUT_A_METRE);
+    const expected = Math.floor(route.length / SLEEPER_GAP);
     if (perLane !== expected) {
       complaints.push(
         `the ${ring.label} ring lays ${perLane} sleepers along a ${route.length.toFixed(1)} m lane — ` +
-          `expected ${expected}, one about every ${ABOUT_A_METRE} m`,
+          `expected ${expected}, one about every ${SLEEPER_GAP} m`,
       );
     }
 
@@ -12932,6 +12929,25 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       );
     }
 
+    // Colour: a lane's rails and its sleepers are one colour. Read off the drawn
+    // rail (any vertex: the black stretches are ink) and the drawn sleepers.
+    for (let lane = 0; lane < lanes; lane += 1) {
+      const rail = ring.group.getObjectByName(`railRace:rail-${lane}`) as Mesh | undefined;
+      const painted = rail?.geometry.getAttribute('color');
+      const own = new Set<string>();
+      const key = (r: number, g: number, b: number): string => [r, g, b].map((v) => v.toFixed(3)).join(',');
+      for (let v = 0; painted && v < painted.count; v += 1) own.add(key(painted.getX(v), painted.getY(v), painted.getZ(v)));
+      let wrong = 0;
+      const tint = new Color();
+      for (let i = lane * perLane; i < (lane + 1) * perLane; i += 1) {
+        const { mesh, row } = sleepers.locate(i);
+        if (!mesh.instanceColor) { wrong += 1; continue; }
+        mesh.getColorAt(row, tint);
+        if (!own.has(key(tint.r, tint.g, tint.b))) wrong += 1;
+      }
+      if (wrong > 0) complaints.push(`${wrong} of lane ${lane}'s ${perLane} sleepers on the ${ring.label} ring are not the colour of that lane's rails`);
+    }
+
     // Spacing, measured between consecutive sleepers of one lane.
     for (let i = 1; i < perLane; i += 1) {
       const a = new Vector3();
@@ -12940,9 +12956,9 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       a.setFromMatrixPosition(matrix);
       sleepers.getMatrixAt(i, matrix);
       b.setFromMatrixPosition(matrix);
-      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - ABOUT_A_METRE));
+      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - SLEEPER_GAP));
     }
-    // **How far "about a metre" is allowed to stray, and why it is not tight.**
+    // **How far a gap is allowed to stray, and why it is not tight.**
     //
     // (Since the structural-backtrack sleeper fix, sleepers are laid evenly
     // along each lane's own drawn rail — `stationsEvenlyAlongDrawn` — so the
@@ -12951,27 +12967,20 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     // failing seeds 1, 3, 8, 9 at 0.257–0.267 m because the bends there are
     // 17.7 m, not 20, while sleepers were still spaced by centre line.)
     //
-    // Sleepers used to be laid every `SLEEPER_SPACING` of *centre-line* distance, but
+    // Sleepers used to be laid evenly in *centre-line* distance, but
     // each one belongs to a lane offset up to `laneSpan / 2` from that centre —
     // and on a bend an outer lane covers more ground per metre of centre-line
     // than an inner one. The spread is therefore `spacing * halfSpan / bendRadius`
     // by construction, and this ring's tightest bend is about 20 m (measured, and
     // documented in `raceCameraNeverRunsBackwards`, which exists because a 27.5 m
-    // camera stand-off inverts on it). On the race ring that is
-    // `1 * 4.125 / 20` = 0.21 m, and the built rings measure 0.150–0.208 m across
-    // the five seeds — the arithmetic, not slop.
-    //
-    // Jim asked for "about 1m intervals", so what is worth asserting is that the
-    // *built* gap stays inside a band a person would still call about a metre,
-    // and that is what this does. A regression that mattered — sleepers at 2 m
-    // because someone doubled the constant to save triangles — is a mile outside
-    // it.
-    const spread = (ABOUT_A_METRE * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
+    // camera stand-off inverts on it). Sleepers back at 2 m, or out at 4, are a
+    // mile outside this.
+    const spread = (SLEEPER_GAP * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
     const stepTolerance = spread + 0.05;
     if (worstStep > stepTolerance) {
       complaints.push(
         `sleepers on the ${ring.label} ring sit up to ${worstStep.toFixed(3)} m away from the ` +
-          `${ABOUT_A_METRE} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
+          `${SLEEPER_GAP} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
           `${(route.laneSpan / 2).toFixed(2)} m off the centre line can pick up on this ring's ` +
           'tightest bend',
       );
