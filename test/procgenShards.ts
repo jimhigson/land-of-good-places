@@ -122,6 +122,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/library-card.test.ts',
     // The fountain's axolotl caught, saved and loaded again (#1070): milliseconds.
     'test/store/fountain-axolotl.test.ts',
+    'test/store/fountain-pool-waves.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',
     'test/arcade/wildKeebKerb.test.ts',

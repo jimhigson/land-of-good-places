@@ -217,7 +217,7 @@ vec3 poolFacing;
 float poolStar(vec2 p) {
   vec2 cell = floor(p);
   vec3 r = fract(sin(vec3(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.13)), dot(cell, vec2(73.16, 52.24)))) * 43758.55);
-  return smoothstep(0.16, 0.02, length(p - cell - 0.2 - 0.6 * r.xy)) * step(0.72, r.z);
+  return smoothstep(0.1, 0.03, length(p - cell - 0.2 - 0.6 * r.xy)) * step(0.72, r.z);
 }
 `;
 
@@ -235,7 +235,8 @@ if (poolNow.x > 0.0) {
 /**
  * In order: the look at the water, thrown back up; a little spread across the
  * pool, for the park's own camera has none and the whole of it would show one
- * spot of sky. The sky there, its stars, and after dark the lamplit plaza, low
+ * spot of sky. The sky there, some stars (not the real ones, which are too
+ * small and too many to know in a pool), and after dark the lamplit plaza, low
  * down, where a ripple's far side looks; then the fairy lights' colours where
  * the look meets them (`core/bulbLightShader.ts`'s picture). Then the things
  * by the pool over that; less of either by day, when the water itself is bright. Last the moon or the sun on a ripple's side.
@@ -245,11 +246,11 @@ if (poolNow.x > 0.0) {
   vec3 poolAt = (poolFrame * vec4(vPool.x, poolSize.y, vPool.y, 1.0)).xyz;
   vec3 poolLook = -geometryViewDir * mat3(viewMatrix);
   vec3 poolRay = reflect(poolLook, poolFacing);
-  float poolLean = smoothstep(0.03, 0.26, -poolLook.y - poolRay.y);
+  float poolLean = smoothstep(0.02, 0.17, -poolLook.y - poolRay.y);
   poolRay = normalize(poolRay + poolTurn * vec3(vPool.x, 0.0, vPool.y) * 0.06);
   float poolUp = clamp(poolRay.y, 0.05, 1.0);
   vec3 poolSky = mix(mix(uHorizonColour, uBottomColour, 0.6), uTopColour, pow(poolUp, 0.72));
-  if (uStarStrength > 0.0) poolSky += vec3(0.85, 0.9, 1.0) * poolStar(poolRay.xz / poolUp * 9.0) * uStarStrength * 0.8 * smoothstep(0.07, 0.025, length(poolSlope));
+  if (uStarStrength > 0.0) poolSky += vec3(0.85, 0.9, 1.0) * poolStar(vPool * 1.7 + poolSlope * 0.5) * uStarStrength * 0.7;
   if (bulbNow.x > 0.0) {
     poolSky += vec3(1.0, 0.72, 0.42) * 0.9 * bulbNow.x * poolLean;
     vec2 poolBulb = (poolAt.xz + poolRay.xz / poolUp * ${BULBS_AT.toFixed(1)} - bulbGround.xy) * bulbGround.zw;

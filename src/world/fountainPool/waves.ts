@@ -17,8 +17,8 @@ const STEP = 1 / 60;
 /** How fast a ripple runs, metres a second. */
 const SPEED = 1.9;
 /** Share of its movement left after a second, and how much sooner the finest ripples go. */
-const LASTS = 0.3;
-const FINE = 0.006;
+const LASTS = 0.5;
+const FINE = 0.003;
 /** The steepest slope the picture can hold. */
 export const STEEPEST = 0.8;
 /** Below this it is flat, metres. */
