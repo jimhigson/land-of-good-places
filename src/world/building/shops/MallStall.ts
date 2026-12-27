@@ -65,8 +65,8 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
     { count: 4, x: 0.42, y: BOARD_TOP + 0.5, z: SHELF_Z, apart: 0.58, tallest: 0.44, widest: 0.55, on: { what: 'stands', high: BOARD_TOP + 0.5 - SHELF_TOP } },
   ],
   stickerPet: [
-    { count: 3, x: 0.44, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.62, on: { what: 'grass', high: 0.15 } },
-    { count: 3, x: 0.44, y: BOARD_TOP + 0.15, z: COUNTER_Z - 0.04, apart: 0.72, tallest: 0.55, widest: 0.62, on: { what: 'grass', high: 0.15 } },
+    { count: 3, x: 0.52, y: BOARD_TOP + 0.6, z: SHELF_Z, apart: 0.72, tallest: 0.46, widest: 0.58, on: { what: 'grass', high: 0.15 } },
+    { count: 3, x: 0.52, y: BOARD_TOP + 0.15, z: COUNTER_Z - 0.04, apart: 0.72, tallest: 0.55, widest: 0.58, on: { what: 'grass', high: 0.15 } },
   ],
   surpriseEgg: [{ count: 1, x: -0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
@@ -339,7 +339,10 @@ export class MallStall {
   private keeperPart(): ShotPart {
     const { from, to, half } = KEEPER_SEEN;
     const { matrixWorld } = this.keeper.root;
-    return boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
+    const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
+    // The whole round of the face, so nothing on the counter so much as touches it.
+    const round = Array.from({ length: 8 }, (_, i) => new Vector3(Math.cos((i * Math.PI) / 4) * 0.36, 1.06 + Math.sin((i * Math.PI) / 4) * 0.3, 0.1).applyMatrix4(matrixWorld));
+    return { ...part, sight: round };
   }
 
   private good(item: ShopItem): Good {

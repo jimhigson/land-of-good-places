@@ -1,7 +1,7 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { OverlayPause } from './core/overlayPause';
 import { doorwayTapTarget } from './entities/doorwayTap';
-import { lerp, smoothstep } from './core/mathUtils';
+import { DEG, lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
 import { TimeWarp } from './entities/timeWarp';
 import { substepsFor } from './physics/Physics';
@@ -3684,7 +3684,8 @@ export class Game {
       const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
       this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
     }
-    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera);
+    const stallShot = this.stallWas?.looks?.shot;
+    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera, stallShot ? stallShot.yawDegrees * DEG : null);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides

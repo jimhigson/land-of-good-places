@@ -490,7 +490,6 @@ export class StallView<Thing extends StallThing = StallThing> {
   }
 
   private endHello(): void {
-    if (this.helloFor <= 0) return;
     this.helloFor = 0;
     this.closeHello = false;
     this.spec.hello?.bubble.setText(null);

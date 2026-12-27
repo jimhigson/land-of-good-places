@@ -68,6 +68,8 @@ export class HeldBalloons {
   private readonly held: Held[] = [];
   private readonly bunch = new BalloonBunch();
   private readonly strings = new BalloonStrings(MAX_HELD);
+  /** Which way they were last told to face. */
+  private faced = 0;
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
 
@@ -93,8 +95,8 @@ export class HeldBalloons {
     return arm.localToWorld(into.set(0, -KID_HAND_DROP, 0));
   }
 
-  /** `seenBy`: the camera of the frame about to be drawn. */
-  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera): void {
+  /** `seenBy`: the camera of the frame about to be drawn. `lookedAtFrom`: the bearing of a shot of her own, if there is one, radians. */
+  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera, lookedAtFrom: number | null = null): void {
     const { player, held } = this;
     player.stringHand = held.length === 0 ? 0 : this.freeHand();
     this.strings.mesh.visible = held.length > 0;
@@ -113,7 +115,10 @@ export class HeldBalloons {
     const head = player.model.head;
     head.getWorldPosition(air.head);
     air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
-    air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
+    air.facing = lookedAtFrom ?? Math.atan2(-cameraForward.x, -cameraForward.z);
+    // They turn to whoever is looking when that is somebody new.
+    if (air.facing !== this.faced) for (const { body } of held) body.face(air.facing);
+    this.faced = air.facing;
     air.wind.set(0, 0, 0);
     if (isOutdoors(air.hand.x, air.hand.z)) {
       windAt(air.hand.x, air.hand.z, elapsed, wind);

@@ -186,13 +186,20 @@ export class TetheredBalloon {
       line[i * 3 + 1] = hand.y + wy * along;
       line[i * 3 + 2] = hand.z + wz * along;
     }
-    this.rest = facing + Math.sin(this.seed * 3) * 0.5;
+    this.yaw = facing;
+    this.face(facing);
     this.yaw = this.rest;
     this.yawSpeed = 0;
     this.speed.fill(0);
     this.shutOff = 0;
     this.wallCount = 0;
     this.settle();
+  }
+
+  /** Which way it comes to rest looking: about `facing`, the short way round from here. */
+  face(facing: number): void {
+    const rest = facing + Math.sin(this.seed * 3) * 0.5;
+    this.rest = this.yaw + Math.atan2(Math.sin(rest - this.yaw), Math.cos(rest - this.yaw));
   }
 
   /** @internal Stopped where it is. */

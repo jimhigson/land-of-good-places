@@ -34,7 +34,7 @@ const FROM: Readonly<Record<SheHas, number>> = { choosing: 0.95, inHand: 0.5, on
 /** From the middle of her to the far side of a balloon over her hand, whichever that is. */
 const BALLOON_ASIDE = 1.35;
 /** The top of a balloon over its knot, metres: its ears and hat too. */
-const BALLOON_HIGH = ANIMAL_BALLOON.neck + ANIMAL_BALLOON.radius * 1.75;
+const BALLOON_HIGH = ANIMAL_BALLOON.neck + ANIMAL_BALLOON.radius * 1.3;
 /** The hand a string is in, over her feet. */
 const STRING_HAND = 1.05;
 

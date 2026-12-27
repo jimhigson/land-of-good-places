@@ -102,7 +102,7 @@ export class StallCamera {
       width,
       height,
       top: this.wanted === 'hello' ? BUBBLE_HIGH : words ? corner || CORNER : 0,
-      foot: this.wanted === 'hello' ? 0 : CHIP_FOOT,
+      foot: this.wanted === 'choose' ? CHIP_FOOT : 0,
       cornerWide: corner || CORNER,
       cornerHigh: corner || CORNER,
     };
