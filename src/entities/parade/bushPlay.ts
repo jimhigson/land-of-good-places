@@ -82,6 +82,7 @@ interface Playing {
 const _up = /* @__PURE__ */ new Vector3();
 const _at = /* @__PURE__ */ new Vector3();
 const _last = /* @__PURE__ */ new Vector3();
+const _under = /* @__PURE__ */ new Vector3();
 const _to = /* @__PURE__ */ new Vector3();
 
 export class BushPlay {
@@ -305,7 +306,8 @@ export class BushPlay {
 export function jumpAt(from: Readonly<Vector3>, to: Readonly<{ x: number; y: number; z: number }>, up: Readonly<Vector3>, high: number, t: number, out: Vector3): Vector3 {
   const across = 2 * t - 1;
   return out
-    .set(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)
+    .copy(from)
+    .lerp(to as Vector3, t)
     .addScaledVector(up, high * (1 - across * across));
 }
 
@@ -319,7 +321,8 @@ function clearJump(body: CrowdBody, to: { x: number; y: number; z: number }, hig
   _last.copy(feet).addScaledVector(up, lift);
   for (let i = 1; i <= 6; i += 1) {
     jumpAt(feet, to, up, high, i / 6, _at);
-    if (around.keepOff?.(feet.x + ((to.x - feet.x) * i) / 6, feet.y + ((to.y - feet.y) * i) / 6, feet.z + ((to.z - feet.z) * i) / 6, radius)) return false;
+    _under.copy(feet).lerp(to as Vector3, i / 6);
+    if (around.keepOff?.(_under.x, _under.y, _under.z, radius)) return false;
     _at.addScaledVector(up, lift);
     if (!physics.sweepClear(radius, _last.x, _last.y, _last.z, _at.x, _at.y, _at.z, asking)) return false;
     _last.copy(_at);
