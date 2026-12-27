@@ -121,7 +121,7 @@ export class ReptileStall {
 
     this.keeper = createKeeper({ look: KEEPER_LOOKS.reptile });
     this.keeper.root.scale.setScalar(0.9);
-    this.keeper.root.position.set(-0.6, 0.16, 0.36);
+    this.keeper.root.position.set(-0.62, 0.16, 0.36);
     group.add(this.keeper.root);
     this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
 
@@ -135,7 +135,7 @@ export class ReptileStall {
       const balloon = item.id === 'balloon.snake';
       const model = balloon ? createSnakeBalloon({ includeString: false }) : item.model();
       const onCounter = index < 3;
-      const x = onCounter ? [-1.15, 0, 0.62][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
+      const x = onCounter ? [-1.2, 0.1, 0.75][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
       // The balloon is on a string of its own, tied where the others stand.
       const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...SNAKE_BALLOON, string: STRING_LENGTH } }]) : null;
       const stood = tied?.group ?? model.root;

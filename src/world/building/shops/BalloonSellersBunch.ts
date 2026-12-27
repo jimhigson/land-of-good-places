@@ -22,6 +22,8 @@ const PLAIN = 10;
 const COLOURS = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerSky, PALETTE.markerMint, PALETTE.markerLilac];
 /** How big they are against the ones on the counter's own scale. */
 const SIZE = 0.46;
+/** How far a character's shape may stand from its model's, metres of the model: it is drawn at half the size of the ones for sale. */
+const FINE = 0.012;
 /** From the fist to a knot, metres: the shortest, and how much longer the longest is, so they lie in layers. */
 const STRING = 0.5;
 const LONGER = 0.6;
@@ -63,7 +65,7 @@ export class BalloonSellersBunch {
   constructor(hand: Vector3, head: Vector3) {
     this.group.name = 'balloon-sellers-bunch';
     const up = new Vector3(0, 1, 0); // flat-ok: the stall's own frame, which stands upright
-    this.air = { hand, up, wind: new Vector3(), head, headTop: head, headRadius: 0.36, her: null, facing: 0 };
+    this.air = { hand, up, wind: new Vector3(), head, headTop: head, headRadius: 0.4, her: null, facing: 0 };
     const count = PLAIN + BALLOON_KINDS.length;
     const colour = new Color();
     for (let i = 0; i < count; i += 1) {
@@ -84,7 +86,7 @@ export class BalloonSellersBunch {
         this.round.push(body);
         continue;
       }
-      const drawn = joinedGood(createBalloon(kind, { includeString: false }).root);
+      const drawn = joinedGood(createBalloon(kind, { includeString: false }).root, FINE);
       drawn.scale.multiplyScalar(SIZE);
       this.characters.push({ drawn, body });
       this.group.add(drawn);
