@@ -1587,6 +1587,7 @@ export class Game {
         this.tapNavigator.cancel();
         rideSweep(riding ? ride.camera : null);
       };
+      ride.onSwept = () => this.tapNavigator.cancel();
       ride.onCut = (showsHer) => {
         if (this.cameraOverride === ride.camera) this.player.group.visible = showsHer;
       };

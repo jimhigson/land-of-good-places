@@ -123,6 +123,15 @@ export const SECRETS: readonly Secret[] = [
     done: 'You watched the whole axolotl film!',
     model: 'axolotl',
   },
+  // Down the log flume's fall with no log under her (Jim, 27 Dec 2026).
+  // Awarded by `world/flume/footSlide.ts` as she hits the pool.
+  {
+    id: 'secret.flumeSlide',
+    name: 'Water slider',
+    icon: 'waterslide',
+    hint: 'Who says you need a log?',
+    done: 'You slid down the log flume with no log!',
+  },
 ];
 
 const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));

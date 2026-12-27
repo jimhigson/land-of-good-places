@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **8** secrets.
+There are **9** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -26,6 +26,7 @@ There are **8** secrets.
 | 📚 | Big reader | You read every chapter book! | The Library |
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
+| 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -40,6 +41,7 @@ do, never the exact action:
 | Big reader | One Library shelf is for very good readers. |
 | Dragon friend | One Library bookcase is not like the others. |
 | Axolotl fan | Something good is on the telly in the hotel. |
+| Water slider | Who says you need a log? |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
