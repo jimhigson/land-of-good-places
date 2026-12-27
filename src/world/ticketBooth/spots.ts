@@ -33,7 +33,7 @@ export type RideEdge =
 export const BOOTH_RIDES = {
   // The light posts round the rink (`minigames/dodgems/plot.ts`).
   dodgems: { kind: 'circle', radius: 9.45, gap: WALKABLE_GAP + 0.1 },
-  // The mown lawn (`minigames/waterFight/plot.ts`).
+  // The mown lawn (`world/mownLawn.ts`).
   waterFight: { kind: 'rect', halfX: 12, halfZ: 11, gap: 0.4 },
 } as const satisfies Record<string, RideEdge>;
 
