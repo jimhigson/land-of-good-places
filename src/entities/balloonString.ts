@@ -56,7 +56,7 @@ export class BalloonStrings {
   }
 
   /** `dot`: how big one dot of the screen is there, metres. */
-  draw(balloons: readonly TetheredBalloon[], dot = 0.006): void {
+  draw(balloons: readonly TetheredBalloon[], dot = 0.01): void {
     this.radius = Math.max(RADIUS, dot * RADIUS_DOTS);
     for (let s = 0; s < balloons.length; s += 1) this.write(s, balloons[s]!.string);
     this.geometry.setDrawRange(0, balloons.length * STRING_TRIANGLES * 3);
