@@ -1,6 +1,7 @@
 import { Vector3, type Quaternion } from 'three';
 import { RIDE_RECLINE } from '../../entities/ridePose';
-import { SlideFrame, type SlideRide } from '../building/SlideRide';
+import { SlideFrame } from '../building/SlideRide';
+import type { SlideWay } from './SlideBody';
 
 /**
  * **Where the pets ride while she goes down the ginormous slide** — issue #468.
@@ -337,7 +338,7 @@ const BEND_STEP = 0.05;
  * companion's are the same question asked at different distances, so they are
  * the same code. Leaves `tangent` at that place, which every caller then wants.
  */
-function chutePointAt(slide: SlideRide, distance: number, out: Vector3): void {
+function chutePointAt(slide: SlideWay, distance: number, out: Vector3): void {
   const t = Math.min(1, Math.max(0, distance) / slide.length);
   // **The chute's own cross-section, from its one owner.** This used to read
   // `pointAt`/`tangentAt` and then rebuild `across` out of `tangent x UP` — a
@@ -353,7 +354,7 @@ function chutePointAt(slide: SlideRide, distance: number, out: Vector3): void {
 }
 
 /** The raw seat point for an arc distance and slot, side-step included. */
-function seatPointFor(slide: SlideRide, distance: number, slot: number, out: Vector3): void {
+function seatPointFor(slide: SlideWay, distance: number, slot: number, out: Vector3): void {
   chutePointAt(slide, distance, out);
 
   // Left, right, left — see PET_SIDE_STEP. Across the chute is the frame's own
@@ -396,7 +397,7 @@ function seatPointFor(slide: SlideRide, distance: number, slot: number, out: Vec
  * are spent in are corrected, from metres-of-chute to metres.
  */
 function arcForChord(
-  slide: SlideRide,
+  slide: SlideWay,
   from: Vector3,
   fromArc: number,
   wanted: number,
@@ -452,7 +453,7 @@ function arcForChord(
  * by two numbers promising each other they still agree.
  */
 export function petSeatOnSlide(
-  slide: SlideRide,
+  slide: SlideWay,
   riderDistance: number,
   slot: number,
   seat: SlideSeat,

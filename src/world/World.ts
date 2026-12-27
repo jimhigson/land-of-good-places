@@ -1742,6 +1742,7 @@ export class World implements GameSystem {
     this.footprints.parade = parade;
     this.hotel.petParade = parade;
     this.building.petParade = parade;
+    for (const ride of this.thrillRides) ride.attachPets?.(parade);
     this.train.attachParade(parade);
     this.ferrisWheel.attachParade(parade);
     this.coaster.attachParade(parade);

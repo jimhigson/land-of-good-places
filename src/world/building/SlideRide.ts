@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
+import type { SlideWay } from '../slide/SlideBody';
 
 /**
  * Cross-section of a chute, as (across, up) pairs in metres. Exported for
@@ -441,34 +442,8 @@ export class SlideRide {
    * (one step along the tangent), read in *that* cross-section against
    * {@link troughFloorAt}, and the largest lift any of them needs is the answer.
    */
-  restLift(
-    here: SlideFrame,
-    t: number,
-    points: readonly { readonly across: number; readonly up: number; readonly along: number }[],
-    margin: number,
-  ): number {
-    let lift = -Infinity;
-    for (const point of points) {
-      _restPoint
-        .copy(here.position)
-        .addScaledVector(here.right, point.across)
-        .addScaledVector(here.up, point.up)
-        .addScaledVector(here.tangent, point.along);
-      let s = clamp01(t + point.along / this.length);
-      let there = this.frameAt(s, _restThere);
-      _restOffset.subVectors(_restPoint, there.position);
-      s = clamp01(s + _restOffset.dot(there.tangent) / this.length);
-      there = this.frameAt(s, _restThere);
-      _restOffset.subVectors(_restPoint, there.position);
-      const across = _restOffset.dot(there.right);
-      const up = _restOffset.dot(there.up);
-      // Raising her along `here.up` raises this point along `there.up` by the
-      // cosine between the two — near 1 on any chute a child can ride.
-      const gain = Math.max(0.5, here.up.dot(there.up));
-      const need = (troughFloorAt(across) + margin - up) / gain;
-      if (need > lift) lift = need;
-    }
-    return Number.isFinite(lift) ? lift : margin;
+  restLift(here: SlideFrame, t: number, points: readonly RestPointIn[], margin: number): number {
+    return liftClear(this, troughFloorAt, here, t, points, margin);
   }
 }
 
@@ -503,6 +478,46 @@ export class SlideFrame {
     _basis.makeBasis(_basisX, this.up, this.tangent);
     return target.setFromRotationMatrix(_basis);
   }
+}
+
+/** One point of a body, in the frame it lies in. */
+export interface RestPointIn {
+  readonly across: number;
+  readonly up: number;
+  readonly along: number;
+}
+
+/** {@link SlideRide.restLift}, for any slide whose floor is `floorAt` under or over its own line. */
+export function liftClear(
+  way: SlideWay,
+  floorAt: (across: number) => number,
+  here: SlideFrame,
+  t: number,
+  points: readonly RestPointIn[],
+  margin: number,
+): number {
+  let lift = -Infinity;
+  for (const point of points) {
+    _restPoint
+      .copy(here.position)
+      .addScaledVector(here.right, point.across)
+      .addScaledVector(here.up, point.up)
+      .addScaledVector(here.tangent, point.along);
+    let s = clamp01(t + point.along / way.length);
+    let there = way.frameAt(s, _restThere);
+    _restOffset.subVectors(_restPoint, there.position);
+    s = clamp01(s + _restOffset.dot(there.tangent) / way.length);
+    there = way.frameAt(s, _restThere);
+    _restOffset.subVectors(_restPoint, there.position);
+    const across = _restOffset.dot(there.right);
+    const up = _restOffset.dot(there.up);
+    // Raising her along `here.up` raises this point along `there.up` by the
+    // cosine between the two — near 1 on any chute a child can ride.
+    const gain = Math.max(0.5, here.up.dot(there.up));
+    const need = (floorAt(across) + margin - up) / gain;
+    if (need > lift) lift = need;
+  }
+  return Number.isFinite(lift) ? lift : margin;
 }
 
 const _basis = /* @__PURE__ */ new Matrix4();
