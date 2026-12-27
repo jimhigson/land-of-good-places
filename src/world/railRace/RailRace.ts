@@ -1211,6 +1211,7 @@ export class RailRace implements GameSystem {
     this.resultTimer = null;
     this.sincePress = 0;
     if (this.player) this.player.railRaceFrown = false;
+    for (const cart of this.carts) cart.cart.lightFace(true);
     // Whoever is far behind, up to the last stretch: see `lateRiderAt`.
     const finishAt = raceDistance(this.activeRing.route);
     this.carts
@@ -1555,6 +1556,7 @@ export class RailRace implements GameSystem {
     this.headlampsLit = false;
     for (const cart of this.carts) {
       cart.cart.setHeadlamps(false);
+      cart.cart.lightFace(false);
       Object.assign(cart.rider, riderOnGrid(cart.rider.lane, this.walkPastRing.route.scale));
     }
     // Back to the calm level-1 default between races — see `activeLevel`'s
