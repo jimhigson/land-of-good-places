@@ -39,6 +39,7 @@ import type { FallenChute, ParachuteJump, PetChuteLink } from './ParachuteJump';
 import { PARACHUTE } from './parachutePart';
 import { BalloonViews, type BalloonView } from './views';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
+import { buildStones } from './steppingStones';
 
 /**
  * **The hot air balloon ride** — Jim, 19 Dec 2026: *"hot air balloon rides.
@@ -229,6 +230,7 @@ export class BalloonRide implements GameSystem {
     this.group.add(this.booth.root);
     this.booth.root.updateMatrixWorld(true);
     this.booth.addSolids(physics);
+    if (site.stones.length > 0) this.group.add(buildStones(site.stones));
 
     this.group.add(this.chute.root);
     this.balloon = createHotAirBalloon();

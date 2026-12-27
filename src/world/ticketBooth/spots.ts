@@ -1,9 +1,10 @@
-import { CAMERA_FACING_YAW, DOORMAT_LEAD, PLAYER_RADIUS, SPUR_PAVED_REACH, WALKABLE_GAP } from '../../core/constants';
+import { CAMERA_FACING_YAW, DOORMAT_LEAD, PLAYER_RADIUS, SPUR_PAVED_REACH, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../core/constants';
 import type { Claim } from '../../boot/groundClaims';
 import {
   RIDE_SIGN_WIDTH,
   TICKET_BOOTH_AWNING,
   TICKET_BOOTH_DEPTH,
+  TICKET_BOOTH_LEDGE,
   TICKET_BOOTH_PLINTH_PROUD,
   TICKET_BOOTH_STAND,
   TICKET_BOOTH_WIDTH,
@@ -64,13 +65,13 @@ export function boothStand([x, z]: Point): Point {
   return [x + OUT[0] * TICKET_BOOTH_STAND, z + OUT[1] * TICKET_BOOTH_STAND];
 }
 
-/** How far a point is from the ground a booth at `at` fills, metres; 0 inside it. The awning counts as front. */
+/** How far a point is from the ground a booth at `at` fills, metres; 0 inside it. The ledge is its front: the awning is over her head. */
 export function distanceToBooth(at: Point, [x, z]: Point): number {
   const dx = x - at[0];
   const dz = z - at[1];
   const across = Math.abs(dx * OUT[1] - dz * OUT[0]) - TICKET_BOOTH_WIDTH / 2 - TICKET_BOOTH_PLINTH_PROUD;
   const out = dx * OUT[0] + dz * OUT[1];
-  const along = Math.max(out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_AWNING, -out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_PLINTH_PROUD);
+  const along = Math.max(out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_LEDGE, -out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_PLINTH_PROUD);
   return Math.hypot(Math.max(across, 0), Math.max(along, 0)); // flat-ok: a few metres of lawn
 }
 

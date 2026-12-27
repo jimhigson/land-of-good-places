@@ -61,26 +61,38 @@ function faceTexture(look: TicketBoothLook): ReturnType<typeof paintedTexture> {
     const rim = 16;
     ctx.fillStyle = css(look.colour);
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = css(PALETTE.signBoard);
+    ctx.fillStyle = css(PALETTE.buildingWall);
     ctx.beginPath();
     ctx.roundRect(rim, rim, width - 2 * rim, height - 2 * rim, 26);
     ctx.fill();
-    const icon = height - 5 * rim;
-    // A picture decodes a frame after it is first asked for: painted again then.
-    const picture = iconImage(look.icon, 256, () => (texture.needsUpdate = true));
-    if (picture) ctx.drawImage(picture, 2 * rim, 2.5 * rim, icon, icon);
-    const from = 3 * rim + icon;
-    const room = width - from - 2.5 * rim;
+    let from = 2 * rim;
+    if (look.icon) {
+      const size = Math.round(height * 0.66);
+      // A picture decodes a frame after it is first asked for: painted again then.
+      const picture = iconImage(look.icon, 256, () => (texture.needsUpdate = true));
+      if (picture) ctx.drawImage(picture, from, (height - size) / 2, size, size);
+      from += size + rim / 2;
+    }
+    // As big as the board holds, and heavy: read from the path, not from beside it.
+    const room = width - from - 2 * rim;
     const words = look.name.split(' ');
     const lines = words.length < 2 ? words : [words.slice(0, -1).join(' '), words[words.length - 1] as string];
+    const heavy = 0.06;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = css(PALETTE.ink);
-    let px = lines.length > 1 ? 104 : 150;
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = ctx.strokeStyle = css(PALETTE.ink);
+    const tallest = (height - 3 * rim) / (lines.length * 0.98);
+    ctx.font = paintedSignFont(100);
+    const widest = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    const px = Math.floor(Math.min(tallest, room / (widest / 100 + heavy)));
     ctx.font = paintedSignFont(px);
-    px = Math.floor(Math.min(px, (px * room) / Math.max(...lines.map((line) => ctx.measureText(line).width))));
-    ctx.font = paintedSignFont(px);
-    lines.forEach((line, i) => ctx.fillText(line, from + room / 2, height / 2 + (i - (lines.length - 1) / 2) * 1.02 * px + 4));
+    ctx.lineWidth = heavy * px;
+    lines.forEach((line, i) => {
+      const y = height / 2 + (i - (lines.length - 1) / 2) * 0.98 * px + 4;
+      ctx.strokeText(line, from + room / 2, y);
+      ctx.fillText(line, from + room / 2, y);
+    });
     return canvas;
   });
   return texture;

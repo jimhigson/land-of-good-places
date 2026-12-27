@@ -2,7 +2,7 @@ import { Group } from 'three';
 import { createKeeper } from '../../art/models/keeper';
 import type { StallProp } from '../../minigames/types';
 import { TICKET_BOOTHS, type TicketBoothId } from './booths';
-import { TICKET_BOOTH_FLOOR } from './dimensions';
+import { TICKET_BOOTH_KEEPER } from './dimensions';
 import { ticketBoothModel } from './model';
 
 /** A ride's ticket booth with its keeper at the window, solid as it is drawn: she cannot get in, or be shut in. */
@@ -12,7 +12,7 @@ export function createTicketBoothProp(id: TicketBoothId): StallProp {
   root.name = `stall:${id}`;
   const booth = ticketBoothModel().createTicketBooth(look);
   const keeper = createKeeper({ colour: look.keeper });
-  keeper.root.position.set(0, TICKET_BOOTH_FLOOR, -0.08);
+  keeper.root.position.set(0, TICKET_BOOTH_KEEPER, -0.08);
   root.add(booth.root, keeper.root);
   let previous = 0;
   return {

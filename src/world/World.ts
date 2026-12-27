@@ -102,6 +102,7 @@ import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
+import { STONE_RADIUS } from './balloon/steppingStones';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
 import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
@@ -684,6 +685,7 @@ export class World implements GameSystem {
       this.flowers.keepClearOfTapZones([
         { x, z, pickRadius: this.balloon.deckRadius },
         { x: boothX, z: boothZ, pickRadius: TICKET_BOOTH_STAND },
+        ...this.balloon.site.stones.map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ]);
     }
 
@@ -700,6 +702,7 @@ export class World implements GameSystem {
         ...lateTapTargets(this, tapZones),
         ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
         ...(this.balloon ? [{ x: this.balloon.site.booth[0], z: this.balloon.site.booth[1], pickRadius: TICKET_BOOTH_STAND }] : []),
+        ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     });
     this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;

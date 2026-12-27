@@ -1,12 +1,14 @@
 import type { GroundClaims } from '../../boot/groundClaims';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } from '../../art/models/hotAirBalloon';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { PLAYER_RADIUS, WALKABLE_GAP } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt } from '../terrain';
-import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, TICKET_BOOTH_WALL_TOP } from '../ticketBooth/dimensions';
+import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, TICKET_BOOTH_AWNING, TICKET_BOOTH_DEPTH, TICKET_BOOTH_WALL_TOP, TICKET_BOOTH_WIDTH } from '../ticketBooth/dimensions';
 import { boothOpenGround, boothStand, boothView, distanceToBooth } from '../ticketBooth/spots';
+import { STONE_RADIUS, stonesFor } from './steppingStones';
 import { SETS_OFF_AT, type ObstacleTops } from './route';
 
 /**
@@ -66,6 +68,8 @@ export interface BalloonSite {
   readonly facing: number;
   /** Its ticket booth's middle, beside the deck. */
   readonly booth: readonly [number, number];
+  /** The stepping stones from the path to it. */
+  readonly stones: readonly (readonly [number, number])[];
 }
 
 export interface SiteAsk {
@@ -107,7 +111,7 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
     tried += 1;
     const why = refusalAt(ask, spot.x, spot.z);
     const booth = why === null ? boothBeside(ask, spot.x, spot.z) : null;
-    if (booth) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z), booth }, tried, refusals };
+    if (booth) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z), booth, stones: stonesFor(boothStand(booth), [spot.x, spot.z], DECK_RADIUS, (at) => stoneMayLie(ask, booth, at)) }, tried, refusals };
     const said = why ?? 'no room for its booth';
     refusals[said] = (refusals[said] ?? 0) + 1;
   }
@@ -161,8 +165,16 @@ function boothMayStand(ask: SiteAsk, at: readonly [number, number], deck: readon
   return true;
 }
 
+function stoneMayLie(ask: SiteAsk, booth: readonly [number, number], at: readonly [number, number]): boolean {
+  return (
+    distanceToBooth(booth, at) > STONE_RADIUS &&
+    ask.physics.groundClear(at[0], at[1], PLAYER_RADIUS, KID_HEIGHT) &&
+    (!ask.claims || ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: STONE_RADIUS } }))
+  );
+}
+
 /** The booth's reach from its middle, awning and all, and its top, metres. */
-const BOOTH_REACH = 1.6;
+const BOOTH_REACH = Math.hypot(TICKET_BOOTH_DEPTH / 2 + TICKET_BOOTH_AWNING, TICKET_BOOTH_WIDTH / 2);
 const BOOTH_TOP = TICKET_BOOTH_WALL_TOP + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT;
 
 /** Why the deck may not stand at (x, z), or null if it may. */

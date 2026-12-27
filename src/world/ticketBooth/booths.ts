@@ -4,7 +4,8 @@ import { PALETTE } from '../../core/palette';
 /** What a ride's ticket booth and its name board show. */
 export interface TicketBoothLook {
   readonly name: string;
-  readonly icon: IconName;
+  /** Left out where the ride itself is the picture, and the name is long. */
+  readonly icon?: IconName;
   /** The awning's stripes, the panel under the window and the board's rim. */
   readonly colour: number;
   /** The keeper's jumper. */
@@ -22,7 +23,7 @@ export const TICKET_BOOTHS = {
   waterFight: { name: 'Water Fight', icon: 'drop', colour: PALETTE.markerSky, keeper: PALETTE.markerLemon },
   hotAirBalloon: { name: 'Hot Air Balloon', icon: 'balloon', colour: PALETTE.markerLilac, keeper: PALETTE.markerPink },
   /** Its own kiosk, built into the wheel, wears the board. */
-  spaceFerrisWheel: { name: 'Space Ferris Wheel', icon: 'ferris', colour: PALETTE.markerLilac, keeper: PALETTE.markerSky },
+  spaceFerrisWheel: { name: 'Space Ferris Wheel', colour: PALETTE.markerLilac, keeper: PALETTE.markerSky },
 } as const satisfies Record<string, TicketBoothLook>;
 
 export type TicketBoothId = keyof typeof TICKET_BOOTHS;
