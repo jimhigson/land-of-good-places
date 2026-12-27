@@ -437,7 +437,9 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // the same two figures. A child's bound cut to her own size would take the
   // 29 back.
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 6, offTris: 40_542 },
-  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 1, offTris: 159_617 },
+  // 1 -> 3 draws, exact (27 Dec 2026): one child at the edge of the view, whose
+  // 2 m ball reaches into it; three of her parts, 820 triangles.  Triangles: 118,598 and 5 %.
+  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 3, offTris: 124_528, headroom: 1 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
   // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
   // on the slide got its tumble damping 4 -> 10 (`slide/SlideBody.ts`, the

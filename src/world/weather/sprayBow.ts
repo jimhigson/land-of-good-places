@@ -1,4 +1,4 @@
-import { Group, Mesh, PlaneGeometry, ShaderMaterial, type Vector3 } from 'three';
+import { Group, Mesh, PlaneGeometry, ShaderMaterial, Sphere, type Vector3 } from 'three';
 import { notToon } from '../../art/style/notToon';
 import { BOW_COLOUR, BOW_DROPS } from '../bowColour';
 import { CULLS_ITSELF } from '../cullSquares';
@@ -70,8 +70,10 @@ export class SprayBows {
   constructor(sprays: readonly Spray[]) {
     this.group.name = 'spray-bows';
     this.group.userData[CULLS_ITSELF] = 'small rainbows: a draw each, only while there is sun on the water';
-    const quad = new PlaneGeometry(1, 1);
     for (const spray of sprays) {
+      const quad = new PlaneGeometry(1, 1);
+      // The shader stands it in the world itself: everywhere it can be, whichever way it turns. The middle is the water's own, so it goes where that goes.
+      quad.boundingSphere = new Sphere(spray.at, Math.hypot(spray.ahead, spray.radius, spray.radius));
       const mesh = new Mesh(quad, notToon('light', new ShaderMaterial({
         name: 'spray-bow', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
         defines: { PLANET: GROUND_SPHERE_RADIUS.toFixed(3) },
@@ -81,7 +83,6 @@ export class SprayBows {
         },
       })));
       mesh.name = 'spray-bow';
-      mesh.frustumCulled = false;
       mesh.renderOrder = 2;
       mesh.visible = false;
       this.group.add(mesh);
