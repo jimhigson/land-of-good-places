@@ -174,9 +174,9 @@ interface Scene {
  * measured on a phone.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 511, tris: 522_176 },
-  library: { path: '/library', space: 'library', draws: 327, tris: 487_633 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 591, tris: 295_352 },
+  park: { path: '/spawn', space: 'garden', draws: 263, tris: 179_602 },
+  library: { path: '/library', space: 'library', draws: 294, tris: 243_715 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 425, tris: 204_998 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -223,10 +223,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
   // With the drawn lines (26 Dec): **144 / 111,731**.
   arcade: { path: '/arcade', space: 'arcade', draws: 144, tris: 111_731, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 375, tris: 135_151 },
-  hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 108_897 },
+  castle: { path: '/castle', space: 'castle.', draws: 288, tris: 73_562 },
+  hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 61_919 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 997, tris: 1_801_557 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 771, tris: 847_389 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;

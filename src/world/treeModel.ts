@@ -95,7 +95,8 @@ export function icosahedronLevels(make: (detail: number) => BufferGeometry, deta
 
 export const FOLIAGE_GEOMETRY = {
   trunk: new CylinderGeometry(0.19, 0.3, 1, 8),
-  round: icosahedronLevels((detail) => new IcosahedronGeometry(1, detail), [2, 1, 0]),
+  // Two pixels out at most: leaves are lumpy, and there are a thousand of these.
+  round: icosahedronLevels((detail) => new IcosahedronGeometry(1, detail), [2, 1, 0], 2),
   cone: new ConeGeometry(1, 1, 10),
 };
 
