@@ -13,3 +13,5 @@ Small rainbows: only after rain for now; Jim has been asked whether he wants the
 **Rules**: test browsers silent; frame and memory timings under `lockf /tmp/lgp-measure.lock`; other heavy checks under the scratchpad's `check.lock`. Draft only: Jim decides.
 
 **Not done**: `test:procgen`, a real phone, WebKit.
+
+**Snow (feat/natural-snow)**: `mix.snow` falls, `mix.lying` lies; `snowy` is about one spell in ten, off at Christmas (always 1 there). `lyingSnow.ts` whitens the lawn in its one shader, and plain ground by colour. `?weather=snow` and `?weather=after-snow` hold it.

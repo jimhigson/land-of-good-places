@@ -10,6 +10,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import type { Glow } from '../BulbLight';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_HALL_Z, KEEB_HOUSE_WINDOW_LIGHT } from './dimensions';
+import { keebKerbShaders } from './standIn';
 
 /**
  * **Keeb-Kerb at his own front door** (Jim, 26 Dec 2026: *"On finding it,
@@ -87,7 +88,7 @@ export class KeebHouseHost {
     this.stalls = stalls;
     this.camera = camera;
     this.root.name = 'keeb-house-host';
-    this.root.add(this.bubble.sprite);
+    this.root.add(this.bubble.sprite, keebKerbShaders());
     this.follow();
   }
 
