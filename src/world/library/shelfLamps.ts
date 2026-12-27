@@ -64,8 +64,8 @@ type Space = 'room' | 'den' | 'older';
 const spaceAt = (x: number, z: number): Space => (libraryDenContains(x, z) ? 'den' : libraryOlderContains(x, z) ? 'older' : 'room');
 
 /** How bright its light is on the books, and on what stands in front of them: her, and the floor. */
-const ON_THE_BOOKS = 1.3;
-const IN_THE_AISLE = 0.8;
+const ON_THE_BOOKS = 0.95;
+const IN_THE_AISLE = 0.5;
 /** It is all on the books this far out from the case's front, past the big readable ones; on the aisle's by the next, and gone by the last. */
 const BOOKS_TO = 0.3;
 const AISLE_FROM = 0.65;
@@ -74,7 +74,7 @@ const AISLE_TO = 3.2;
 const LOW_REACH = 3.5;
 const LOW_FROM = 2.6;
 /** And it is brighter there, on her face as she comes in. */
-const LOW_AISLE = 0.8;
+const LOW_AISLE = 0.5;
 /** And gone this far past the glass's ends. */
 const PAST_THE_END = 2.6;
 /** How much of it is lost with each metre it falls, so the top shelf is the brightest and the floor has only a little. */
@@ -88,17 +88,17 @@ const PALE = 0.4;
 const PALE_FLOOR = 0.3;
 
 /** A floor lamp's: how bright, how far it goes, and the height it falls from, over her head so it lights her from above. */
-const FLOOR_LAMP = 1.2;
+const FLOOR_LAMP = 0.8;
 const FLOOR_LAMP_REACH = 4;
 const FLOOR_LAMP_FROM = 2.4;
 /** Over the den's books, and before them: cosier in there. */
-const DEN_AISLE = 0.65;
+const DEN_AISLE = 0.45;
 /** What all the lamps together leave everywhere, falling straight down: no floor is dark between two of them. */
-const EVERYWHERE = 0.6;
+const EVERYWHERE = 0.3;
 /** Away from the books it falls on everything alike, from over her head and a little to the camera's side: from the nearest lamp, the floor is in waves as the nearest changes. */
 const ASIDE = 2.6;
 /** No light in the picture is brighter than this, however many lamps meet. */
-const BRIGHTEST = 1.6;
+const BRIGHTEST = 1.2;
 
 /** Metres to a texel. */
 const TEXEL = 0.25;
