@@ -67,6 +67,8 @@ import {
   libraryCushion,
   libraryFacingStoryChair,
 } from '../src/world/library/layout.ts';
+import { DRAGONS_BOOK } from '../src/world/library/longBooks/index.ts';
+import { SHELF_BOOKS } from '../src/world/library/shelfBooks.ts';
 import { ARRIVAL_BEATS } from '../src/world/entrance/ArrivalSequence.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
@@ -354,6 +356,29 @@ const LIBRARY_SIT_PATH = `/library?sit=${LIBRARY_SIT_NUMBER}&story=now`;
 /** Where `/reptile-house?at=` is asked to stand, in the hall's own metres — inside the Hollow Log. */
 const REPTILE_AT = { x: REPTILE_LOG_CENTRE_X, z: 0 };
 
+const FIRST_SHELF_BOOK = SHELF_BOOKS[3]!;
+
+/** `/book?id=`: {@link libraryCheck}'s spot, the reader up with that book from the start (or not, `opens`), and her still there once it is shut. */
+function bookCheck(id: string, spot: { readonly x: number; readonly z: number; readonly facing: number }, what: string, opens: boolean): DeepLinkCheck {
+  const stands = libraryCheck(`/book?id=${id}`, spot, what, spot.facing, false);
+  return {
+    path: stands.path,
+    assert: async (page) => {
+      const up = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        return { open: g?.bookReader?.isOpen as boolean, id: g?.bookReader?.bookId as string | null };
+      });
+      if (up.open !== opens || (opens && up.id !== id)) return { ok: false, detail: `the reader is ${up.open ? `up with '${up.id}'` : 'not up'}, where it should ${opens ? `be, with '${id}'` : 'not be'}` };
+      const first = await stands.assert(page);
+      if (!first.ok || !opens) return first;
+      await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.leave());
+      await page.waitForFunction(() => (window as unknown as { game: any }).game.bookReader.isOpen === false, undefined, { timeout: GAME_READY_TIMEOUT_MS });
+      const after = await stands.assert(page);
+      return after.ok ? { ok: true, detail: `'${id}' is up; shut, she is ${after.detail}` } : { ok: false, detail: `with the book shut: ${after.detail}` };
+    },
+  };
+}
+
 const CHECKS: DeepLinkCheck[] = [
   // The arcade (#791): in at the door, at a spot in the room (Keeb-Kerb's
   // controls — which face 180°, the arrival's own bearing, so there the
@@ -392,6 +417,13 @@ const CHECKS: DeepLinkCheck[] = [
     ...libraryCheck(`/library?at=${LIBRARY_DESK_AT.x},${LIBRARY_DESK_AT.z}&facing=${LIBRARY_DESK_STAND.facing}`, LIBRARY_DESK_AT, LIBRARY_DESK_STAND.what, LIBRARY_DESK_STAND.facing),
     primerPath: '/library',
   },
+  // `/book` (#717): in the library, at that book's place on its shelf, with the
+  // book up; shut, it leaves her there. The dragon's own book does not say where
+  // the den is, and one the library has not got opens none. The returning run's
+  // save is of somewhere else in the room, and the link must still move her.
+  { ...bookCheck(FIRST_SHELF_BOOK.book.id, FIRST_SHELF_BOOK.slot.stand, 'in front of its shelf', true), primerPath: '/library' },
+  { ...bookCheck(DRAGONS_BOOK.id, LIBRARY_ARRIVAL, 'the arrival', true), primerPath: '/library-door' },
+  bookCheck('noSuchBook', LIBRARY_ARRIVAL, 'the arrival', false),
   {
     path: LIBRARY_STORY_PATH,
     primerPath: '/library',
