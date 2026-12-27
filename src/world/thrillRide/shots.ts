@@ -39,8 +39,8 @@ export interface ShotSubject {
   /** The object her eyes are fixed to, turned to look out along its −Z. */
   readonly eyeMount: Object3D;
   readonly eye: EyeOffset;
-  /** The car she sits in. */
-  readonly car: Object3D;
+  /** The car she sits in: asked, since a ride may have several she can get into. */
+  readonly car: () => Object3D;
   /** In the car's own frame: where the `her` camera is bolted, and what it looks at. */
   readonly herEye: readonly [number, number, number];
   readonly herAim: readonly [number, number, number];
@@ -101,6 +101,7 @@ export class RideShots {
   /** A frame, after the car has moved. `speed` is the car's, m/s. */
   update(dt: number, elapsed: number, speed: number): void {
     const { subject, camera, now } = this;
+    const car = subject.car();
     // Her eyes follow her thumb in every view, so the way she was looking is kept across a cut.
     this.eyes.update(dt, elapsed);
     let fov: number;
@@ -110,18 +111,18 @@ export class RideShots {
       eyes.getWorldQuaternion(camera.quaternion);
       fov = EYES_FOV + SPEED_FOV * Math.min(1, Math.max(0, speed - 5) / (FULL_SPEED - 5));
     } else if (now.view === 'her') {
-      subject.car.updateWorldMatrix(true, false);
-      subject.car.localToWorld(camera.position.fromArray(subject.herEye));
-      subject.car.localToWorld(this.aim.fromArray(subject.herAim));
+      car.updateWorldMatrix(true, false);
+      car.localToWorld(camera.position.fromArray(subject.herEye));
+      car.localToWorld(this.aim.fromArray(subject.herAim));
       // flat-ok: the car's own up, turned with the car as it is drawn.
-      this.up.set(0, 1, 0).applyQuaternion(subject.car.getWorldQuaternion(this.turn));
+      this.up.set(0, 1, 0).applyQuaternion(car.getWorldQuaternion(this.turn));
       camera.up.copy(this.up);
       camera.lookAt(this.aim);
       fov = HER_FOV;
     } else {
-      subject.car.updateWorldMatrix(true, false);
+      car.updateWorldMatrix(true, false);
       subject.place.world(this.at.fromArray(now.eye ?? [0, 5, 0]), camera.position);
-      subject.car.localToWorld(this.aim.set(0, 0.8, -1.5));
+      car.localToWorld(this.aim.set(0, 0.8, -1.5));
       upAt(camera.position.x, camera.position.y, camera.position.z, this.up);
       camera.up.copy(this.up);
       camera.lookAt(this.aim);

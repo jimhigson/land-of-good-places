@@ -635,6 +635,11 @@ export class IsoCamera {
     this.applyFrustum();
   }
 
+  /** {@link setZoomTarget} for a composed shot, as {@link snapShotZoom} is {@link snapZoomTarget}: travelled to. */
+  setShotZoomTarget(zoom: number): void {
+    this.zoomTarget = clamp(zoom, this.zoomMin, CAMERA_TINY_SHOT_ZOOM_MAX);
+  }
+
   /**
    * {@link snapZoomTarget} for a composed shot, which may frame tighter than
    * the pinch can (`CAMERA_TINY_SHOT_ZOOM_MAX`; each shot's solver holds it to its own ceiling): the zoom already arrived, this
