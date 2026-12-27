@@ -1,4 +1,5 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
+import { loadFarShapes } from './boot/farShapesFile';
 import { loadPhysics } from './physics/rapier';
 import { LOG_FLUME_PART } from './world/flume/part';
 import { WEATHER_PART } from './world/weather/part';
@@ -1073,6 +1074,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
+    loadFarShapes(),
     CRUISER_CAR_MODEL.load(),
     CRUISER_STATION_MODEL.load(),
     FERRIS_KIOSK_MODEL.load(),

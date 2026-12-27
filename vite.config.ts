@@ -375,7 +375,7 @@ export default defineConfig({
         // offline without solving.
         // …and Rapier's engine (`rapierWasmAsFilePlugin`), and every model
         // (`modelFilesPlugin`).
-        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json'],
+        globPatterns: ['**/*.{js,css,html,svg,ico,wasm,glb}', 'parks/*.json', 'assets/farShapes*.json'],
         // Raised from workbox's 2 MiB default so that a future asset cannot
         // silently drop out of the precache and break offline play. Owned by
         // `src/boot/precacheLimit.ts`, which says why it must not be raised

@@ -1,3 +1,4 @@
+import { farShapeKey, keptFarShape, noteFarShape } from './farShapes';
 import { BufferAttribute, BufferGeometry, type InterleavedBufferAttribute, type Matrix4 } from 'three';
 
 /**
@@ -400,10 +401,38 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     if ((targets?.length ?? 0) > 0) return null;
   }
   const index = source.index;
-  const vertexTotal = position.count;
   const sourceTriangles = triangleCount(source);
   if (sourceTriangles === 0) return null;
-  const corner = (i: number): number => (index ? index.getX(i) : i);
+
+  // Shipped with the game, for every model the park is built with.
+  const corners = Int32Array.from({ length: sourceTriangles * 3 }, (_, i) => (index ? index.getX(i) : i));
+  const names = Object.keys(source.attributes).sort().filter((name) => textured || name === 'position' || name === 'normal');
+  const key = farShapeKey([{ name: 'corners', array: corners }, ...names.map((name) => ({ name, array: plainArray(source.getAttribute(name)) }))], tolerance, textured);
+  let shape = keptFarShape(key, corners);
+  if (shape === undefined) {
+    shape = collapsed(source, corners, tolerance, textured);
+    noteFarShape(key, shape, corners);
+  }
+  return shape && shapeOf(source, shape);
+}
+
+/** An attribute's numbers as they stand, whatever they are kept in. */
+function plainArray(attribute: BufferAttribute | InterleavedBufferAttribute): ArrayLike<number> {
+  if (!('isInterleavedBufferAttribute' in attribute) && !attribute.normalized) return attribute.array;
+  const values = new Float32Array(attribute.count * attribute.itemSize);
+  for (let i = 0; i < values.length; i += 1) values[i] = attribute.getComponent(Math.floor(i / attribute.itemSize), i % attribute.itemSize);
+  return values;
+}
+
+/**
+ * {@link simplifyWithin}'s work: which of `source`'s vertices each corner of
+ * what is left takes, or -1 for a triangle that is gone. `null` when what is
+ * left is nothing much.
+ */
+function collapsed(source: BufferGeometry, corners: Int32Array, tolerance: number, textured: boolean): Int32Array | null {
+  const position = source.getAttribute('position');
+  const vertexTotal = position.count;
+  const sourceTriangles = corners.length / 3;
 
   // ---- Places: vertices that share a position are one point of the surface.
   let minX = Infinity, minY = Infinity, minZ = Infinity;
@@ -488,7 +517,7 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   const around: number[][] = [];
   for (let p = 0; p < placeTotal; p += 1) around.push([]);
   for (let t = 0; t < sourceTriangles; t += 1) {
-    const a = corner(t * 3), b = corner(t * 3 + 1), c = corner(t * 3 + 2);
+    const a = corners[t * 3]!, b = corners[t * 3 + 1]!, c = corners[t * 3 + 2]!;
     const pa = placeOf[a]!, pb = placeOf[b]!, pc = placeOf[c]!;
     tw[t * 3] = a;
     tw[t * 3 + 1] = b;
@@ -835,23 +864,29 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     }
   }
 
-  // ---- Write what is left, indexed, each kept corner with its own attributes.
-  const slotOf = new Int32Array(vertexTotal).fill(-1);
-  const keptVertices: number[] = [];
-  const faces: number[] = [];
+  let left = 0;
   for (let t = 0; t < sourceTriangles; t += 1) {
-    if (!live[t]) continue;
-    for (let k = 0; k < 3; k += 1) {
-      const w = tw[t * 3 + k]!;
-      if (slotOf[w]! < 0) {
-        slotOf[w] = keptVertices.length;
-        keptVertices.push(w);
-      }
-      faces.push(slotOf[w]!);
-    }
+    if (live[t]) left += 1;
+    else tw[t * 3] = tw[t * 3 + 1] = tw[t * 3 + 2] = -1;
   }
   // A part must never simplify away to nothing.
-  if (faces.length < 4 * 3) return null;
+  return left < 4 ? null : tw;
+}
+
+/** {@link collapsed}'s answer as a geometry. */
+function shapeOf(source: BufferGeometry, shape: Int32Array): BufferGeometry {
+  // ---- Write what is left, indexed, each kept corner with its own attributes.
+  const slotOf = new Int32Array(source.getAttribute('position').count).fill(-1);
+  const keptVertices: number[] = [];
+  const faces: number[] = [];
+  for (const w of shape) {
+    if (w < 0) continue;
+    if (slotOf[w]! < 0) {
+      slotOf[w] = keptVertices.length;
+      keptVertices.push(w);
+    }
+    faces.push(slotOf[w]!);
+  }
 
   const keptTotal = keptVertices.length;
   const low = new BufferGeometry();
