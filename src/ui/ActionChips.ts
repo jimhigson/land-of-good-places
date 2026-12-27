@@ -375,7 +375,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       x = width / 2;
       y = height - EDGE_MARGIN;
     } else {
-      const lift = Math.min(MAX_LIFT, Math.max(MIN_LIFT, 1.1 + zone.pickRadius * 0.3));
+      const lift = zone.chipLift ?? Math.min(MAX_LIFT, Math.max(MIN_LIFT, 1.1 + zone.pickRadius * 0.3));
       this.projected.set(zone.x, zone.chipY ?? zone.y + lift, zone.z).project(this.activeCamera());
       x = (this.projected.x * 0.5 + 0.5) * width;
       y = (1 - (this.projected.y * 0.5 + 0.5)) * height;

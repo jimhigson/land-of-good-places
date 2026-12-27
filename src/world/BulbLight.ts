@@ -50,6 +50,12 @@ const LAMP_LOOK = (60 * Math.PI) / 180;
 /** Metres over its lantern that a lamp's shadows are cast from: the lantern is hardly over her hat, and from there her shadow is three metres across. */
 const LAMP_OVER = 1.4;
 
+/** A light that never moves and casts no shadow of its own: a lit window. */
+export interface Glow {
+  readonly at: Vector3;
+  readonly colour: Color;
+}
+
 interface Source {
   readonly at: Vector3;
   readonly colour: Color;
@@ -109,8 +115,8 @@ export class BulbLight {
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
   private shown = new Float32Array(0);
 
-  /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. */
-  constructor({ bulbs, runs }: FairyBulbs, lanterns: readonly Vector3[], below: number) {
+  /** `lanterns`: the middle of every street lamp's housing, `below` metres over its underside. They light the ground themselves: only their shadows are here. `windows` only light. */
+  constructor({ bulbs, runs }: FairyBulbs, lanterns: readonly Vector3[], below: number, windows: readonly Glow[] = []) {
     const matrix = new Matrix4();
     let first = 0;
     for (const { points, lights } of runs) {
@@ -125,7 +131,7 @@ export class BulbLight {
       }
       first += points.length;
     }
-    this.paint();
+    this.paint([...this.sources, ...windows]);
     for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     this.shown = new Float32Array(this.sources.length);
     for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(shadowOnly(`bulb-shadow-${k}`, bulbShadowTargets[k]!, BULB_SHADOW_SIZE, 9, LOOK));
@@ -136,10 +142,10 @@ export class BulbLight {
     return bulbLight.field.image.width * bulbLight.field.image.height * 8 + BULB_SHADOWS * BULB_SHADOW_SIZE * BULB_SHADOW_SIZE * 12;
   }
 
-  private paint(): void {
-    if (this.sources.length === 0) return;
+  private paint(glows: readonly Glow[]): void {
+    if (glows.length === 0) return;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const { at } of this.sources) {
+    for (const { at } of glows) {
       x0 = Math.min(x0, at.x); x1 = Math.max(x1, at.x);
       z0 = Math.min(z0, at.z); z1 = Math.max(z1, at.z);
     }
@@ -148,7 +154,7 @@ export class BulbLight {
     const wide = Math.ceil((x1 + margin - x0) / TEXEL);
     const deep = Math.ceil((z1 + margin - z0) / TEXEL);
     const sum = new Float32Array(wide * deep * 8);
-    for (const { at, colour } of this.sources) {
+    for (const { at, colour } of glows) {
       const reach = Math.ceil(BULB_REACH / TEXEL) + 1;
       const cx = Math.floor((at.x - x0) / TEXEL), cz = Math.floor((at.z - z0) / TEXEL);
       for (let j = Math.max(0, cz - reach); j <= Math.min(deep - 1, cz + reach); j += 1) {
