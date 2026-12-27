@@ -373,14 +373,19 @@ const _look = /* @__PURE__ */ new Vector3();
 const _near = /* @__PURE__ */ new Vector3();
 
 /**
- * **The Rail Race's chip is a picture of a cart** (`ui/thingIcon.ts`): her
- * lane's colour, from the builder every cart on the track is built with.
+ * A cart in her lane's colour, from the builder every cart on the track is
+ * built with: what the ride's chip and the park map picture it as.
  */
+export function createOwnCart(): CartHandle {
+  return createCart(LANE_COLOURS[PLAYER_LANE] ?? PALETTE.markerMint);
+}
+
+/** **The Rail Race's chip is a picture of a cart** (`ui/thingIcon.ts`). */
 const RAIL_RACE_CART_THING: ModelThing = {
   kind: 'model',
   id: 'ride:railRace:cart',
   build: () => {
-    const cart = createCart(LANE_COLOURS[PLAYER_LANE] ?? PALETTE.markerMint);
+    const cart = createOwnCart();
     return { root: cart.root, height: 1, dispose: () => cart.dispose() };
   },
 };
