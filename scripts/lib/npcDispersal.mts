@@ -132,7 +132,7 @@ export async function npcDispersal(
     { what: 'climbing', most: MAX_CONCURRENT_CLIMBERS, busy: (d) => activitiesOf(d).climb.busy },
     { what: 'on the railway', most: MAX_CONCURRENT_RIDERS, busy: (d) => activitiesOf(d).train.busy },
     { what: 'on the Sky Cruiser', most: MAX_CONCURRENT_CRUISER_RIDERS, busy: (d) => activitiesOf(d).cruiser.busy },
-    ...THRILL_RIDES.map((ride) => ({ what: `on the ${ride}`, most: MAX_CONCURRENT_THRILL_RIDERS, busy: (d: WanderDriver) => activitiesOf(d).thrills[ride].busy })),
+    ...THRILL_RIDES.map((ride) => ({ what: `on the ${ride}`, most: MAX_CONCURRENT_THRILL_RIDERS[ride], busy: (d: WanderDriver) => activitiesOf(d).thrills[ride].busy })),
     { what: 'in the ball pit', most: MAX_CONCURRENT_BALL_PIT, busy: (d) => activitiesOf(d).ballPit.busy },
     { what: 'on the castle roof', most: MAX_ON_THE_ROOF, busy: (d) => activitiesOf(d).roof.busy },
     { what: 'being painted', most: MAX_CONCURRENT_PAINTED, busy: (d) => activitiesOf(d).paint.busy },

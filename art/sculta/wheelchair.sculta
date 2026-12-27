@@ -78,7 +78,8 @@ inst(_caster, at=[(FX, CY, CASTER_R), (-FX, CY, CASTER_R)], rot=_turns, name="ca
 # --- the frame ------------------------------------------------------------------
 TUBE = 0.034
 RAIL_Z = 0.17
-def side(s) = tube([(s * FX, 0.62, 0.8), (s * FX, 0.49, 0.8), (s * FX, 0.43, 0.75), (s * FX, 0.39, 0.25), (s * FX, 0.33, RAIL_Z), (s * FX, -0.12, RAIL_Z), (s * FX, CY, 0.13)], r=TUBE)
+# It starts just inside the grip (0.48 to 0.64), not through it: hidden, its faces lay along the grip's own.
+def side(s) = tube([(s * FX, 0.51, 0.8), (s * FX, 0.49, 0.8), (s * FX, 0.43, 0.75), (s * FX, 0.39, 0.25), (s * FX, 0.33, RAIL_Z), (s * FX, -0.12, RAIL_Z), (s * FX, CY, 0.13)], r=TUBE)
 def strut(s) = tube([(s * FX, AXLE_Y, RAIL_Z), (s * FX, AXLE_Y, AXLE_Z)], r=TUBE)
 def stub(s) = cyl(0.028, WX - FX, segs=12, axis=x, at=(s * (WX + FX) / 2, AXLE_Y, AXLE_Z))
 def fork(s, d) = box(0.018, 0.06, 0.1, at=(s * FX + d, CY, CASTER_R + 0.03)) | bevel(vertical, 0.008, segs=1)
