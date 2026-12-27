@@ -90,7 +90,7 @@ for (const id of rides) {
   if (!at) throw new Error(`refit-ticket-booths: no spot for ${id}`);
   const stand = boothStand(at);
   Object.assign(node, { x: stand[0], z: stand[1] });
-  const points = boothApproach(centre, entrance, at);
+  const points = boothApproach(BOOTH_RIDES[id], centre, entrance, at);
   const paved = !kept.some((e) => e.paved && pointsOf(e.route).some((p) => far(p, stand) < e.route.width / 2 + PLAYER_RADIUS / 2));
   graph.edges.push({ from: id, to: node.id, paved, route: { name: `approach-${node.id}`, width: BOOTH_PATH_WIDTH, closed: false, points: points as RouteDefinition['points'] } });
   const claims: Claim[] = [

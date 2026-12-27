@@ -4,17 +4,9 @@ import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrai
 import { createKeeper } from '../../art/models/keeper';
 import { PALETTE } from '../../core/palette';
 import type { StallProp } from '../types';
-import { CAMERA_FACING_YAW } from '../../core/constants';
-import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
-import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT } from '../../world/ticketBooth/dimensions';
-import { ticketBoothModel } from '../../world/ticketBooth/model';
-import { FERRIS_KIOSK_PLINTH, FERRIS_KIOSK_WALL_TOP } from './wheelPlan';
+import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
 import { FERRIS_KIOSK_MODEL } from './kioskModel';
-
-/** The board's posts on the roof's slope, clear of the mast behind them: forward of the middle, and over the walls' top. */
-const SIGN_FORWARD = 0.3;
-const SIGN_FOOT = 0.28;
 
 /**
  * **The Space Ferris Wheel's ticket kiosk, as its stall's booth** — built into
@@ -56,16 +48,11 @@ export function createFerrisKioskProp(): StallProp {
   keeper.root.position.set(0, FERRIS_KIOSK_PLINTH, -0.08);
   raised.add(keeper.root);
 
-  // The board every ride's booth wears, on the roof and turned to the camera
-  // (`stand`), whichever way the window looks.
-  const sign = ticketBoothModel().createRideSign(TICKET_BOOTHS.spaceFerrisWheel);
-  raised.add(sign.root);
-
   let previous = 0;
   return {
     root,
-    height: Math.max(kiosk.height, FERRIS_KIOSK_WALL_TOP + SIGN_FOOT + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT),
-    addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'hull', 'ferris kiosk'), physics.solid(sign.board, 'hull', 'ferris kiosk sign')]),
+    height: kiosk.height,
+    addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'hull', 'ferris kiosk')]),
     // **In the wheel's own frame, not leant onto its own patch.** The wheel's
     // plot leans once, at its middle (`AnchorPlots`), and the wheel with it;
     // a booth leant at its own spot 4 m away leans a degree further, which is
@@ -90,9 +77,6 @@ export function createFerrisKioskProp(): StallProp {
       const up = upAt(cx, cy, cz, new Vector3());
       root.position.set(x, cy - (up.x * (x - cx) + up.z * (z - cz)) / up.y, z);
       raised.position.set(0, ferrisDeckBase(wheel), 0);
-      const turn = CAMERA_FACING_YAW - facing;
-      sign.root.rotation.y = turn;
-      sign.root.position.set(Math.sin(turn) * SIGN_FORWARD, FERRIS_KIOSK_WALL_TOP + SIGN_FOOT, Math.cos(turn) * SIGN_FORWARD);
       // Yawed about its own up, then leant with the plot, as the wheel is.
       root.quaternion.setFromAxisAngle(INDOOR_UP, facing).premultiply(tilt);
     },

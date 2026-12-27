@@ -30,7 +30,7 @@ import {
 } from '../../src/world/pavingLegibility';
 import { edgeDistanceAlong } from './parkLayout';
 import { ANCHORS, ANCHORS_BY_ID } from '../../src/world/anchors';
-import { BOOTH_PATH_WIDTH, boothApproach, hasTicketBooth } from '../../src/world/ticketBooth/spots';
+import { BOOTH_PATH_WIDTH, BOOTH_RIDES, boothApproach, hasTicketBooth } from '../../src/world/ticketBooth/spots';
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
@@ -4456,7 +4456,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         from: ride.id,
         to: id,
         paved,
-        route: { name: `approach-${id}`, width: BOOTH_PATH_WIDTH, closed: false, points: boothApproach(ride.position, ride.entrance, at) },
+        route: { name: `approach-${id}`, width: BOOTH_PATH_WIDTH, closed: false, points: boothApproach(BOOTH_RIDES[stand.id], ride.position, ride.entrance, at) },
       });
       continue;
     }

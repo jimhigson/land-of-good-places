@@ -102,9 +102,29 @@ function* along(a: Point, b: Point): Generator<Point> {
   for (let i = 0; i <= steps; i += 1) yield [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps];
 }
 
-/** The paving to a booth: on from the end of the ride's path to abreast of the window, then across to where she stands. */
-export function boothApproach(centre: Point, entrance: Point, at: Point): readonly Point[] {
+/** How much of its paving may lap the ride's edge, metres: the pale kerb. */
+const KERB = 0.15;
+
+/** Is a walk's paving beside the ride all the way, never over it, and clear of the booth itself? */
+function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Point[]): boolean {
+  return route.every((p, i) => {
+    const from = route[i - 1];
+    if (from === undefined) return true;
+    for (const q of along(from, p)) {
+      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q) < PLAYER_RADIUS + 0.1) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * The paving to a booth: straight on from the end of the ride's path to where
+ * she stands at the window, or, where that would run over the ride or through
+ * the booth, on until abreast of the window and then across.
+ */
+export function boothApproach(edge: RideEdge, centre: Point, entrance: Point, at: Point): readonly Point[] {
   const stand = boothStand(at);
+  if (walkIsOpen(edge, centre, at, [entrance, stand])) return [entrance, stand];
   const inward = towards(entrance, centre);
   const ahead = (stand[0] - entrance[0]) * inward[0] + (stand[1] - entrance[1]) * inward[1];
   const abreast: Point = [entrance[0] + inward[0] * Math.max(ahead, 0), entrance[1] + inward[1] * Math.max(ahead, 0)];
@@ -131,17 +151,13 @@ function lengthOf(route: readonly Point[]): number {
 export function boothSpotCost(edge: RideEdge, centre: Point, entrance: Point, at: Point): number | null {
   const gap = boothToRide(edge, centre, at);
   if (gap < edge.gap || gap > BOOTH_NEAR_RIDE) return null;
-  const route = boothApproach(centre, entrance, at);
+  const route = boothApproach(edge, centre, entrance, at);
   const walk = lengthOf(route);
   if (walk > BOOTH_NEAR_PATH) return null;
-  // A wall is not walked over; a lawn is.
-  if (edge.kind === 'circle' && route.some((p) => outsideRide(edge, centre, p) < PLAYER_RADIUS + 0.1)) return null;
+  if (!walkIsOpen(edge, centre, at, route)) return null;
   const inward = towards(entrance, centre);
   const lead: Point = [entrance[0] - inward[0] * DOORMAT_LEAD, entrance[1] - inward[1] * DOORMAT_LEAD];
   for (const p of along(lead, centre)) if (distanceToBooth(at, p) < SPUR_PAVED_REACH) return null;
-  for (let i = 1; i < route.length; i += 1) {
-    for (const p of along(route[i - 1] as Point, route[i] as Point)) if (distanceToBooth(at, p) < PLAYER_RADIUS + 0.1) return null;
-  }
   // Level with the path's end or past it, where nothing else is laid, before anywhere behind.
   const behind = Math.max(0, (entrance[0] - at[0]) * inward[0] + (entrance[1] - at[1]) * inward[1]);
   return walk + 2 * gap + 2 * behind;

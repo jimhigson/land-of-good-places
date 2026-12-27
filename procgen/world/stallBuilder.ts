@@ -67,7 +67,7 @@ function claimsFor(id: string, placement: StallPlacement): Claim[] {
     { kind: 'walkable', shape: { shape: 'disc', x: sx, z: sz, radius: PLAYER_RADIUS } },
     // A ride's ticket booth is seen from the path, and the way to it is open.
     ...(hasTicketBooth(id)
-      ? boothOpenGround(placement.position, boothApproach(ANCHORS_BY_ID[id].position, ANCHORS_BY_ID[id].entrance, placement.position))
+      ? boothOpenGround(placement.position, boothApproach(BOOTH_RIDES[id], ANCHORS_BY_ID[id].position, ANCHORS_BY_ID[id].entrance, placement.position))
       : []),
   ];
 }
@@ -207,7 +207,7 @@ export function stallBuilder(
     if (!physics.groundClear(standX, standZ, PLAYER_RADIUS, KID_HEIGHT)) return false;
     // **Every booth, with no exception.** `spurEndFor` is total — see its own
     // comment for why the ferris kiosk is not the exception it looks like.
-    const walk = ride ? boothApproach(ride.position, ride.entrance, [x, z]) : [spurEndFor(id), [standX, standZ] as const];
+    const walk = ride && hasTicketBooth(id) ? boothApproach(BOOTH_RIDES[id], ride.position, ride.entrance, [x, z]) : [spurEndFor(id), [standX, standZ] as const];
     return walk.every((to, i) => {
       const from = walk[i - 1];
       return from === undefined || walkableStraightLine(physics, from[0], from[1], to[0], to[1]);
