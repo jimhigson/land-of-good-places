@@ -18,18 +18,8 @@ import type { Json } from './plainData';
  * says anything else; and a park file without the answer, or with one that
  * does not fit, runs it on the spot — slower to open, never a different park.
  */
-export type ParkAnswerKey =
-  | 'picnicSite'
-  | 'slideShots'
-  | 'treeline'
-  | 'farTrees'
-  | 'kidsLattice'
-  | 'herLattice'
-  | 'waypoints'
-  | 'flowers'
-  | 'balloonSite'
-  | 'railFence'
-  | 'raceBars';
+export const PARK_ANSWER_KEYS = ['picnicSite', 'slideShots', 'treeline', 'farTrees', 'kidsLattice', 'herLattice', 'waypoints', 'flowers', 'balloonSite', 'railFence', 'raceBars'] as const;
+export type ParkAnswerKey = (typeof PARK_ANSWER_KEYS)[number];
 
 /** While a tool is working the answers out: every one is computed, and noted here. */
 interface AnswerNotes {

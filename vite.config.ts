@@ -8,6 +8,7 @@ import { lazyChunkMapFile } from './src/world/lazyChunks';
 import { SUPPORTED_PARK_SEEDS, parkFileName } from './src/world/prebuilt/parkFileName';
 import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
+import { earlyGamePlugin } from './scripts/lib/earlyGamePlugin.mjs';
 import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
@@ -329,6 +330,7 @@ export default defineConfig({
   plugins: [
     versionFilePlugin(APP_VERSION),
     modelFilesPlugin(),
+    earlyGamePlugin(),
     lazyChunksPlugin(APP_VERSION),
     rapierWasmAsFilePlugin(),
     smallStringsPlugin(),
