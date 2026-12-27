@@ -67,8 +67,10 @@ export interface RidersDeps {
   seatAt(seat: number, at: Vector3, turn: Quaternion): number;
   /** The seat's place along the platform with the train standing in the station, and which side of the car it is on (1 the platform's). */
   seatAlong(seat: number): { readonly x: number; readonly near: boolean };
-  /** Is the train standing in the station, and may still be got into? */
-  open(): boolean;
+  /** Is the car with this seat standing in the station, and may still be got into? */
+  open(seat: number): boolean;
+  /** Which car a seat is in. */
+  carOf(seat: number): number;
   /** How whoever is in this seat feels just now. */
   mood(seat: number): RideMood;
   /** Her feet while she is on foot, or null. */
@@ -149,7 +151,17 @@ export class ThrillRiders implements CruiserService {
 
   /** Somebody is in the air, getting in or out: the train waits for them. */
   get settling(): boolean {
-    return this.riders.some((r) => r.phase === 'hopIn' || r.phase === 'hopOut' || (r.phase === 'riding' && r.ridden && this.deps.open()));
+    return this.riders.some((r) => r.phase === 'hopIn' || r.phase === 'hopOut' || (r.phase === 'riding' && r.ridden && this.deps.open(r.seat)));
+  }
+
+  /** Are there children in this car, to be let out where it next stops? */
+  isIn(car: number): boolean {
+    return this.riders.some((r) => r.phase === 'riding' && r.ridden && this.deps.carOf(r.seat) === car);
+  }
+
+  /** An empty seat in what is standing in the station, or -1. */
+  private freeSeat(): number {
+    return this.taken.findIndex((rider, seat) => rider === null && this.deps.open(seat));
   }
 
   /** The train is off: whoever is in it is on her way round. */
@@ -180,7 +192,7 @@ export class ThrillRiders implements CruiserService {
     }
     if (this.filling && crowd.length > 0) {
       this.filling = false;
-      if (this.deps.open() && !this.riders.some((r) => r.phase === 'waiting' || r.phase === 'toSpot')) this.summon(crowd);
+      if (!this.riders.some((r) => r.phase === 'waiting' || r.phase === 'toSpot')) this.summon(crowd);
     }
     for (let i = this.riders.length - 1; i >= 0; i -= 1) {
       const rider = this.riders[i]!;
@@ -228,7 +240,7 @@ export class ThrillRiders implements CruiserService {
       .sort((a, b) => a.reach - b.reach);
     let seated = 0;
     for (const { c } of near) {
-      const seat = this.taken.indexOf(null);
+      const seat = this.freeSeat();
       if (seated >= SUMMONED || seat < 0) return;
       const ticket = this.nextTicket;
       if (!(c.driver as unknown as ThrillBoarder).boardThrill(this.deps.name, ticket)) continue;
@@ -338,8 +350,9 @@ export class ThrillRiders implements CruiserService {
 
       case 'waiting': {
         this.stand(rider, { x: rider.at.x, z: 0 });
-        if (!this.deps.open() || this.riders.some((r) => r.phase === 'riding' && r.ridden)) return;
-        const seat = this.taken.indexOf(null);
+        // Whoever came round in it gets out first.
+        if (this.riders.some((r) => r.phase === 'riding' && r.ridden && this.deps.open(r.seat))) return;
+        const seat = this.freeSeat();
         if (seat < 0) return;
         this.taken[seat] = rider;
         rider.seat = seat;
@@ -357,7 +370,7 @@ export class ThrillRiders implements CruiserService {
         return;
 
       case 'riding': {
-        if (rider.ridden && this.deps.open()) {
+        if (rider.ridden && this.deps.open(rider.seat)) {
           const { x, near } = this.deps.seatAlong(rider.seat);
           const z = near ? station.landNear : station.landFar;
           this.deps.seatAt(rider.seat, rider.from, this.turn);
