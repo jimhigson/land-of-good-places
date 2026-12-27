@@ -69,14 +69,14 @@ export function flumePets(world: HeadlessPark['world'], ride: ThrillRide, place:
     });
     tellParade();
   };
-  const atTop = (n: number): void => {
+  const atTop = (n: number, stands = 1.5): void => {
     if (player.riding) player.letGo();
     out(n);
     FLUME_WAY.poseAt(FLUME_MARKS.lip - 11, { position: d, turn: new Quaternion() });
     place.world({ x: d.x, y: d.y + FLUME_FLOOR, z: d.z }, w);
     her.teleportTo(w.x, w.y, w.z);
     ride.setLap(20);
-    for (let k = 0; k < fps * 1.5; k += 1) frame(null);
+    for (let k = 0; k < fps * stands; k += 1) frame(null);
   };
   /** Along the trough from where she is, a stride on. */
   const down = (): { x: number; z: number } => {
@@ -123,7 +123,8 @@ export function flumePets(world: HeadlessPark['world'], ride: ThrillRide, place:
   for (const n of [1, 3, 8]) {
     for (const rate of [60, 30, 120]) {
       fps = rate;
-      atTop(n);
+      // Stood there long enough, once each, for a log to come up behind them all.
+      atTop(n, rate === 60 ? 26 : 1.5);
       costs.length = 0;
       const what = `${n} pets, ${rate} fps`;
       const began = new Map<object, number>();
