@@ -488,14 +488,10 @@ export class LongBookVolume {
     const { top, head } = this.contentsTop;
     const first = Math.floor((bottom - top - head) / (floor * ROW_LEAST));
     if (first >= rows) return [{ count: rows, h: Math.min(floor * ROW_MOST, (bottom - top - head) / rows) }];
-    const next = Math.floor((bottom - top) / (floor * ROW_LEAST));
-    const pages = [first];
-    let left = rows - first;
-    while (left > 0) {
-      pages.push(Math.min(next, left));
-      left -= next;
-    }
-    return pages.map((count) => ({ count, h: Math.min(floor * ROW_MOST, (bottom - top - head) / first) }));
+    // On two pages or more they are shared out evenly, so each has room to spare.
+    const count = Math.ceil(rows / Math.ceil(rows / first));
+    const h = Math.min(floor * ROW_MOST, (bottom - top - head) / count);
+    return Array.from({ length: Math.ceil(rows / count) }, (_, page) => ({ count: Math.min(count, rows - page * count), h }));
   }
 
   private get contentsTop(): { top: number; head: number } {
@@ -512,8 +508,8 @@ export class LongBookVolume {
       if (index === 0) {
         const px = Math.round(this.px * HEADING_SCALE);
         sheet.lines.push({ text: LONG_BOOK_CHIPS.contents, x: 0, centred: true, y: y + px * 0.6, px });
-        y += head;
       }
+      if (index === 0 || pages.length % 2 === 0) y += head;
       for (const entry of entries.splice(0, count)) {
         sheet.rows.push({ ...entry, y, h });
         y += h;

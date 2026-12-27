@@ -33,10 +33,10 @@ const FLOOR = 0.002;
 /** A stack's top is this far under the page lying on it. */
 const UNDER = 0.0003;
 /** How far a stack leans out for each metre of its height: at its outer edge, and at its head and foot. */
-const LEAN_OUT = 0.34;
-const LEAN_FOOT = 0.14;
+const LEAN_OUT = 0.42;
+const LEAN_FOOT = 0.24;
 /** The thickest a book is, and how thick a short one is: its boards' lining and so much a sheet. */
-const THICKEST = 0.06;
+const THICKEST = 0.08;
 const LINING = 0.004;
 const SHEET = 0.0018;
 /** One of the lines on a stack's edge, metres: a few pixels on a laptop. */
