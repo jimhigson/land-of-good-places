@@ -131,6 +131,15 @@ describe('the cover of a book', () => {
       const inside = spine.filter((each) => box.containsPoint(board.worldToLocal(each.clone())));
       expect(new Set(inside.map((each) => each.y.toFixed(4))).size, `${which}: joined at the head and at the foot`).toBe(2);
     }
+    // Every side of it faces outwards, so that what is seen of it is drawn: its faces wind round a volume, not round the outside of one.
+    const middle = new Box3().setFromPoints(spine).getCenter(new Vector3()); // flat-ok: a book's own frame
+    const order = spineMesh.geometry.getIndex()!;
+    let volume = 0;
+    for (let i = 0; i < order.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => spine[order.getX(i + k)]!.clone().sub(middle)) as [Vector3, Vector3, Vector3];
+      volume += a.dot(b.cross(c)) / 6;
+    }
+    expect(volume).toBeGreaterThan(1e-6);
     const tall = new Box3().setFromPoints(spine);
     expect(tall.min.y).toBeCloseTo(new Box3().setFromPoints(corners(body.board('back'))).min.y, 3); // flat-ok: a book's own frame
     // Looked at from in front where it shows past the pages, there is cover at every step from the one board to the other.
@@ -141,10 +150,6 @@ describe('the cover of a book', () => {
         for (let i = 0; i <= 40; i += 1) {
           const ray = new Raycaster(new Vector3(from + ((to - from) * i) / 40, y, 3), new Vector3(0, 0, -1));
           expect(ray.intersectObjects([spineMesh, body.board('front'), body.board('back')], false).length, `${i} of 40 across, at ${y.toFixed(3)}`).toBeGreaterThan(0);
-          // Its inside is the side drawn: seen from in front it is nearer than its back is, seen from behind.
-          const [near] = ray.intersectObject(spineMesh, false);
-          const [far] = new Raycaster(new Vector3(ray.ray.origin.x, y, -3), new Vector3(0, 0, 1)).intersectObject(spineMesh, false);
-          if (near && far) expect(near.point.z).toBeGreaterThan(far.point.z + 0.004);
         }
       }
     }
