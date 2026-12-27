@@ -232,3 +232,26 @@ export function duckBarIntrusions(route: RailRaceRoute, barLane: number, matrix:
   }
   return [...worst.values()];
 }
+
+/**
+ * Which lane a drawn bar crosses: the one it hangs over at a bar's height. By
+ * height as well as across, because in a lane swap (`laneSwaps.ts`) one lane runs
+ * straight over another.
+ */
+export function laneOfBar(route: RailRaceRoute, centre: Vector3): number {
+  const station = route.stationOf(centre);
+  const chart = route.unlean(station, centre, new Vector3());
+  const sample = route.path.sampleAt(station);
+  const offset = (chart.x - sample.x) * sample.normalX + (chart.z - sample.z) * sample.normalZ;
+  const rail = chart.y - DUCK_CLEARANCE_AT_PARK_SCALE * route.scale;
+  let best = 0;
+  let nearest = Infinity;
+  for (let lane = 0; lane < LANE_COUNT; lane += 1) {
+    const away = Math.hypot(offset - route.laneOffsetAt(lane, station), rail - route.heightAt(lane, station));
+    if (away < nearest) {
+      nearest = away;
+      best = lane;
+    }
+  }
+  return best;
+}

@@ -88,3 +88,34 @@ export function leaperAt(fromArch: number): { readonly lane: number; readonly si
   const along = fromArch - SWAP_CENTRES[lane]!;
   return { lane, side: along < 0 ? -1 : 1, weight: ease((RAMP_START - Math.abs(along)) / SWAP_RAMP) };
 }
+
+/**
+ * **Whether a duck bar may not hang here**, for the lane swaps' sake:
+ * bars stay off the bridges and their slopes, and she never meets one in the
+ * shade of a bridge, where it is hard to see.
+ *
+ * - Nobody's bar stands on the lane that is climbing, crossing or coming down.
+ * - `shaded` asks it for the lane she rides: none where the bridge is over her,
+ *   or stands between the bar and a camera looking down from outside the ring.
+ */
+export function swapRefusesBar(lane: number, fromArch: number, laneSpacing: number, barHeight: number, shaded: boolean): boolean {
+  const over = leaperAt(fromArch);
+  if (over.weight < 0.03) return false;
+  if (over.lane === lane) return true;
+  if (!shaded) return false;
+  const mine = laneState(lane, fromArch, { ..._mine });
+  const bridge = laneState(over.lane, fromArch, { ..._mine });
+  const out = (bridge.slot - mine.slot) * laneSpacing;
+  // The humps both lanes have left are less than the room this leaves.
+  const rise = (bridge.level - mine.level) * over.weight - barHeight;
+  if (rise < -SHADE_BAND) return false;
+  return Math.abs(out) < laneSpacing * SHADE_LANES || (out > 0 && Math.abs(rise - out * VIEW_SLOPE) < SHADE_BAND);
+}
+
+const _mine: LaneState = { slot: 0, slotSlope: 0, weight: 0, weightSlope: 0, level: 0 };
+/** How many lanes to the side a bridge still darkens the one beneath it. */
+const SHADE_LANES = 1.25;
+/** The slope the race camera looks down at (`camera.ts`'s tilt). */
+const VIEW_SLOPE = 11 / 30;
+/** How far above or below the line from the bar to the camera a bridge, and a cart on it, still gets in the way. */
+const SHADE_BAND = 1.8;

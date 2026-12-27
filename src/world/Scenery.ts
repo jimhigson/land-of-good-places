@@ -41,6 +41,7 @@ import { ASK_PAST_PEOPLE, type Collider, type Physics, type Solid } from '../phy
 // they live in a module neither scene owns and both ask.
 import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, icosahedronLevels, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { distanceToFarRoad } from './farRoadRoute';
+import { RAIL_RACE_PLAN } from './railRace/plan';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { BALL_PLANTED_AT, BUSH_GIVE, LEAVES_MARGIN, publishLeaves } from './leaves';
 import { ROAD_HALF_WIDTH } from './entrance/road';
@@ -996,6 +997,10 @@ function buildTreeline(): Group {
     // after every draw this tree takes, so a refusal moves no other tree.
     if (partOnTheFarRoad(trunkPart, trunk) || partOnTheFarRoad(canopyPart, canopy)) continue;
 
+    // **Nor in the Rail Race's track.** Where its lanes change places the outside
+    // one dips (`railRace/laneSwaps.ts`), low enough for a tall tree to stand in.
+    if (partInTheRailRace(trunkPart, trunk) || partInTheRailRace(canopyPart, canopy)) continue;
+
     const faces = treeFaces([
       [trunkPart, trunk],
       [canopyPart, canopy],
@@ -1176,6 +1181,16 @@ function partOnTheFarRoad(part: BufferGeometry, item: InstanceItem): boolean {
   }
   const keep = FAR_ROAD_KEEP_CLEAR + reach;
   return distanceToFarRoad(middle.x, middle.y, middle.z, keep + 1) < keep;
+}
+
+/** Does any drawn corner of `part` stand in a lane of the race ring, or in the supports beside one? */
+function partInTheRailRace(part: BufferGeometry, item: InstanceItem): boolean {
+  const position = part.getAttribute('position');
+  placementOf(item, _partMatrix);
+  for (let k = 0; k < position.count; k += 1) {
+    if (RAIL_RACE_PLAN.raceRing.tracksReach(_drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix))) return true;
+  }
+  return false;
 }
 
 const _partBox = new Box3();

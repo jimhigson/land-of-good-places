@@ -2120,6 +2120,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
           ...trestleClaims(
             {
               laneTops,
+              // High over any head: an arm claims no ground.
+              arm: [],
               forkNodes,
               trunkTop: trunk.to,
               trunkFoot: trunk.from,
@@ -3433,6 +3435,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const raceRing = world.railRace.group.getObjectByName('railRace:race-ring');
   const barsMesh = raceRing?.getObjectByName('railRace:duck-bars');
   const builtBarDistances: number[] = [];
+  const { laneOfBar, duckBarIntrusions } = await import('../../src/world/railRace/barReach.ts');
   /** Every race-ring bar, every lane — for `duckBarPlan`. */
   const builtBarsEveryLane: { lane: number; at: number }[] = [];
   if (barsMesh instanceof Instanced) {
@@ -3466,23 +3469,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // Unleaning removes the height entirely: in the chart a bar sits at
       // exactly its own lane's offset from the centre line, whatever it does
       // in the air.
-      const across = raceRoute.unlean(
-        raceRoute.wrap(raceRoute.startDistance + arch),
-        at,
-        new Vec3(),
-      );
-      const station = raceRoute.path.sampleAt(raceRoute.wrap(raceRoute.startDistance + arch));
-      const offset =
-        (across.x - station.x) * station.normalX + (across.z - station.z) * station.normalZ;
-      let onLane = 0;
-      let nearest = Infinity;
-      for (let lane = 0; lane < world.railRace.laneCount; lane += 1) {
-        const d = Math.abs(offset - (raceRoute.laneOffsets[lane] ?? 0));
-        if (d < nearest) {
-          nearest = d;
-          onLane = lane;
-        }
-      }
+      const onLane = laneOfBar(raceRoute, at);
       builtBarsEveryLane.push({ lane: onLane, at: arch });
       if (onLane !== PLAYER) continue;
       builtBarDistances.push(arch);
@@ -3566,7 +3553,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // Both rings, every drawn bar, off its own instance matrix. The lane is found
   // from the drawn centre in the chart (nearest lane offset), as the block above
   // finds it, never from the plan — this measures what was built.
-  const { duckBarIntrusions } = await import('../../src/world/railRace/barReach.ts');
   const duckBarReach: DuckBarReachFact[] = [];
   for (const [ringLabel, ringName, ringRoute] of [
     ['walk-past', 'railRace:walk-past-ring', world.railRace.walkPastRoute],
@@ -3576,23 +3562,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     if (!(ringBars instanceof Instanced)) continue;
     const matrix = new Mat4();
     const centre = new Vec3();
-    const chart = new Vec3();
     for (let i = 0; i < ringBars.count; i += 1) {
       ringBars.getMatrixAt(i, matrix);
       centre.setFromMatrixPosition(matrix);
       const station = ringRoute.stationOf(centre);
-      ringRoute.unlean(station, centre, chart);
-      const sample = ringRoute.path.sampleAt(station);
-      const offset = (chart.x - sample.x) * sample.normalX + (chart.z - sample.z) * sample.normalZ;
-      let lane = 0;
-      let nearest = Infinity;
-      for (let candidate = 0; candidate < ringRoute.laneOffsets.length; candidate += 1) {
-        const d = Math.abs(offset - (ringRoute.laneOffsets[candidate] ?? 0));
-        if (d < nearest) {
-          nearest = d;
-          lane = candidate;
-        }
-      }
+      const lane = laneOfBar(ringRoute, centre);
       duckBarReach.push({
         ring: ringLabel,
         index: i,
@@ -3755,7 +3729,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     if (band.length === 0) continue;
 
     for (let lane = 0; lane < world.railRace.laneCount; lane += 1) {
-      const laneAcross = ringRoute.laneOffsets[lane] ?? 0;
+      const laneAcross = ringRoute.laneOffsetAt(lane, start);
       const rail = ringRoute.pointAt(lane, start, new Vec3());
       let rainbowY = Infinity;
       for (const point of band) {

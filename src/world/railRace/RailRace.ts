@@ -359,6 +359,18 @@ const PLATFORM_STAND_RADIUS = 2.6;
 const PLATFORM_RING_RADIUS = 1.2;
 
 
+/** The middle of a seated rider's face over the rails, at park scale, and the arrow's place over her hat. */
+const FACE_UP = 2.2;
+const OVER_HER = 3.5;
+/** A rival hides what is behind his head, his body or his cart: balls of this size at these heights, at park scale. */
+const HIDING_UP: readonly number[] = [2.25, 1.5, 0.8];
+const HIDING_RADIUS = 0.5;
+/** How long she has to have been hidden, or in view, before the arrow follows. */
+const HIDDEN_MOMENT = 0.2;
+const _face = /* @__PURE__ */ new Vector3();
+const _look = /* @__PURE__ */ new Vector3();
+const _near = /* @__PURE__ */ new Vector3();
+
 /**
  * **The Rail Race's chip is a picture of a cart** (`ui/thingIcon.ts`): her
  * lane's colour, from the builder every cart on the track is built with.
@@ -470,6 +482,10 @@ export class RailRace implements GameSystem {
 
   /** Named `rideView` to match every other ride in `World`. */
   rideView: RaceCamera | null = null;
+  /** Told, while a rival is in front of her in the picture, the place over her head (screen, -1..1); `null` when she is in view. */
+  onHidden: ((at: Vector3 | null) => void) | null = null;
+  /** Above 0 while the arrow is up; how sure of it, in seconds. */
+  private hiddenFor = 0;
   /**
    * `Game`'s boarding wipe. `cut`, on the way on, is what must change only
    * once the iris is shut — `Game` runs it at the wipe's midpoint; with
@@ -1063,7 +1079,10 @@ export class RailRace implements GameSystem {
     this.confetti?.update(dt);
     this.exitCrowd.update(dt);
     if (this.phase === 'finishing') this.rideView?.showFinish();
-    else this.rideView?.update(this.me.rider.travelled, dt);
+    else {
+      this.rideView?.update(this.me.rider.travelled, dt);
+    }
+    this.pointAtHer(dt);
     this.poseRider();
   }
 
@@ -1311,6 +1330,40 @@ export class RailRace implements GameSystem {
       const at = route.wrap(route.startDistance + rider.travelled + past);
       placeRaceCart(route, cart.rider.lane, at, cart.group, cart);
     }
+  }
+
+  /**
+   * Shows where she is while a rival is in front of her: only a lane swap
+   * (`laneSwaps.ts`) puts one between her and the camera.
+   */
+  private pointAtHer(dt: number): void {
+    const camera = this.rideView?.camera;
+    if (!camera || !this.riding || this.phase !== 'racing') {
+      if (this.hiddenFor !== 0) this.onHidden?.(null);
+      this.hiddenFor = 0;
+      return;
+    }
+    const scale = this.activeRing.route.scale;
+    const overRail = (group: Group, up: number, into: Vector3): Vector3 =>
+      // flat-ok: the cart's own up, turned by its own quaternion
+      into.set(0, up * scale, 0).applyQuaternion(group.quaternion).add(group.position);
+    const face = overRail(this.me.group, FACE_UP, _face);
+    const look = _look.copy(face).sub(camera.position);
+    const far = look.length();
+    look.divideScalar(far);
+    const hidden = this.carts.some((cart) => {
+      if (cart === this.me) return false;
+      return HIDING_UP.some((up) => {
+        const near = overRail(cart.group, up, _near).sub(camera.position);
+        const along = near.dot(look);
+        return along > 0 && along < far - scale * 0.5 && near.addScaledVector(look, -along).length() < HIDING_RADIUS * scale;
+      });
+    });
+    // On after a moment and off after a moment, so a rival going by does not make it blink.
+    const was = this.hiddenFor > 0;
+    this.hiddenFor = hidden === was ? (was ? HIDDEN_MOMENT : -HIDDEN_MOMENT) : this.hiddenFor + (hidden ? dt : -dt);
+    if (this.hiddenFor > 0) this.onHidden?.(overRail(this.me.group, OVER_HER, _near).project(camera));
+    else if (was) this.onHidden?.(null);
   }
 
   private animate(dt: number, elapsed: number): void {

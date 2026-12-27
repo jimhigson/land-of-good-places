@@ -4,6 +4,7 @@ import { capHeight, terrainHeight, upAt } from '../terrain';
 import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
+  ARM_CLEAR,
   BASE_HEIGHT,
   CART_WIDTH_AT_PARK_SCALE,
   LANE_COUNT,
@@ -261,6 +262,13 @@ function undulation(lane: number, phase: number): number {
 const _up = /* @__PURE__ */ new Vector3();
 const _out = /* @__PURE__ */ new Vector3();
 const _along = /* @__PURE__ */ new Vector3();
+/** Past the middle of the outside lane, at race size: the arm of a lane swap, and room round it. */
+const TRACK_SIDE_ROOM = ARM_CLEAR + 0.4;
+/** Under the rails, at race size: the sleepers, and a hand's breadth. */
+const TRACK_UNDER_ROOM = 0.8;
+/** The most the ride's lean carries anything sideways, in metres. */
+const LEAN_REACH = 16;
+
 const _chart = /* @__PURE__ */ new Vector3();
 const _swap: LaneState = { slot: 0, slotSlope: 0, weight: 0, weightSlope: 0, level: 0 };
 const _station = /* @__PURE__ */ new Vector3();
@@ -532,6 +540,26 @@ export class RailRaceRoute {
       lane === over && weight > 0 ? side * LANE_COUNT : this.laneOffsetAt(lane, distance) / this.laneSpacing,
     );
     return at.map((_unused, lane) => lane).sort((a, b) => at[a]! - at[b]!);
+  }
+
+  /**
+   * Whether a drawn point is in the way of the tracks: between the inside and the
+   * outside of the lanes and what holds them up ({@link TRACK_SIDE_ROOM}), and not
+   * under the lowest of them.
+   */
+  tracksReach(drawn: { x: number; y: number; z: number }): boolean {
+    const near = RING_PATH.sampleAt(RING_PATH.distanceNear(drawn.x, drawn.z));
+    // A cheap no first: the lean moves nothing by more than this out here.
+    if (Math.hypot(drawn.x - near.x, drawn.z - near.z) > this.laneSpan + LEAN_REACH) return false;
+    const at = this.stationOf(drawn);
+    this.unlean(at, drawn, _station);
+    const sample = RING_PATH.sampleAt(at);
+    const across = (_station.x - sample.x) * sample.normalX + (_station.z - sample.z) * sample.normalZ;
+    if (Math.abs(across) > this.laneSpan / 2 + TRACK_SIDE_ROOM * (this.scale / RIDE_SCALE)) return false;
+    for (let lane = 0; lane < LANE_COUNT; lane += 1) {
+      if (_station.y > this.heightAt(lane, at) - TRACK_UNDER_ROOM * (this.scale / RIDE_SCALE)) return true;
+    }
+    return false;
   }
 
   /** The middle of the ring here, in the chart; `y` is whatever it was. */

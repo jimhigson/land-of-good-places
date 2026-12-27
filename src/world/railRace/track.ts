@@ -53,7 +53,7 @@ import { UNDULATION_REACH, type RailRaceRoute } from './route';
 // module-scope read through `./route` would land in `RIDE_SCALE`'s temporal
 // dead zone, and the leaf cannot. See `dimensions.ts` for why a re-export does
 // not escape a cycle and a direct leaf import does.
-import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
+import { ARM_CLEAR, LANE_COUNT, PLAYER_LANE, RIDE_SCALE } from './dimensions';
 import { withoutInk } from '../../core/inkLook';
 
 /**
@@ -1630,8 +1630,6 @@ const barOffset = new Vector3();
 
 /** A lane is carried on an arm once it is this far over its neighbour; below that its own branch still reaches it. */
 const ARM_FROM_RISE = 1.2;
-/** How far the arm's post stands from the middle of the lane it goes up beside, at race size: past the end of a duck bar over that lane, and its post. */
-const ARM_CLEAR = 3.3;
 /** The post's foot, below its neighbour's rails: under the sleepers. */
 const ARM_FOOT_DROP = 1.05;
 /** The post's top, below the rails it carries: the arm lies under the sleepers. */
