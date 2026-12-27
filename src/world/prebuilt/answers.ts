@@ -25,7 +25,11 @@ export type ParkAnswerKey =
   | 'farTrees'
   | 'kidsLattice'
   | 'herLattice'
-  | 'waypoints';
+  | 'waypoints'
+  | 'flowers'
+  | 'balloonSite'
+  | 'railFence'
+  | 'raceBars';
 
 /** While a tool is working the answers out: every one is computed, and noted here. */
 interface AnswerNotes {
