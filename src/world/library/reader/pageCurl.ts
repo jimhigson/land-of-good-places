@@ -80,7 +80,7 @@ export function bendAt(t: number): number {
  * last word of a full page is still there to read.
  */
 const LIFT_REACH = 0.2;
-const LIFT_ROLL = 2.2;
+const LIFT_ROLL = 2;
 
 /** Seconds the corner takes to come up, and to go down again. */
 export const LIFT_SECONDS = 0.25;
