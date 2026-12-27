@@ -141,6 +141,10 @@ describe('the cover of a book', () => {
         for (let i = 0; i <= 40; i += 1) {
           const ray = new Raycaster(new Vector3(from + ((to - from) * i) / 40, y, 3), new Vector3(0, 0, -1));
           expect(ray.intersectObjects([spineMesh, body.board('front'), body.board('back')], false).length, `${i} of 40 across, at ${y.toFixed(3)}`).toBeGreaterThan(0);
+          // Its inside is the side drawn: seen from in front it is nearer than its back is, seen from behind.
+          const [near] = ray.intersectObject(spineMesh, false);
+          const [far] = new Raycaster(new Vector3(ray.ray.origin.x, y, -3), new Vector3(0, 0, 1)).intersectObject(spineMesh, false);
+          if (near && far) expect(near.point.z).toBeGreaterThan(far.point.z + 0.004);
         }
       }
     }
