@@ -15378,7 +15378,10 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       half = Math.max(half, Math.abs(inBooth.x));
       nose = Math.max(nose, inBooth.z);
       // Its awning too: she and the step she takes do not fit under its edge.
-      if (inBooth.y < KID_HEIGHT + 0.5) body.push([v.x, v.z]);
+      // Set down on the ground under it, the way the booth leans.
+      if (inBooth.y >= KID_HEIGHT + 0.5) return;
+      booth.localToWorld(inBooth.setY(0));
+      body.push([inBooth.x, inBooth.z]);
     });
     const outline = hullOnTheGround(body);
     const ground: (readonly [number, number])[] = [];
@@ -15437,16 +15440,16 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
     if (hidden > 0) wrong.push(`seed ${facts.seed}: ${[...by].join(', ')} between the camera and ${hidden} of ${looked} points on the front of the ${id} booth`);
 
     // All the way round it, on her own feet.
-    let shut = 0;
+    const shut: string[] = [];
     const ROUND = 24;
     for (let k = 0; k < ROUND; k += 1) {
       const a = (k / ROUND) * Math.PI * 2;
       // Out on this bearing to where she is just clear of its own outline.
       let [x, z] = [middle.x, middle.z];
       while (distanceOutsideHull(x, z, outline) < PLAYER_RADIUS + 0.1) [x, z] = [x + Math.sin(a) * 0.05, z + Math.cos(a) * 0.05];
-      if (!standableOn(facts, x, groundHeightAt(facts, x, z), z)) shut += 1;
+      if (!standableOn(facts, x, groundHeightAt(facts, x, z), z)) shut.push(`(${x.toFixed(1)}, ${z.toFixed(1)})`);
     }
-    if (shut > 0) wrong.push(`seed ${facts.seed}: she cannot stand at ${shut} of ${ROUND} places round the ${id} booth`);
+    if (shut.length > 0) wrong.push(`seed ${facts.seed}: she cannot stand at ${shut.length} of ${ROUND} places round the ${id} booth: ${shut.join(' ')}`);
     said.push(`${id} ${gap.toFixed(2)} m from its ride, ${walk.toFixed(1)} m from its path's end, ${looked} points looked at`);
   }
   process.stderr.write(`  rideBoothsStandByTheirRides seed ${facts.seed}: ${said.join('; ')}\n`);
