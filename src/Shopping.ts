@@ -3,6 +3,7 @@ import type { CreatureHandle } from './art/style/asset';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
 import type { Player } from './entities/Player';
+import type { ChipStall } from './world/chipStall/ChipStall';
 import type { World } from './world';
 import type { PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
@@ -64,11 +65,30 @@ export class Shopping implements GameSystem {
     // rebuilding `player.model` in place never leaves them
     // reaching into a disposed hand.
     this.carried = new CarriedItem(() => player.model.holdAnchor);
+    world.chipStall.serveWith((stall, item) => this.chipActions(stall, item));
     world.building.shops.serveWith({
       actions: (stall, item) => this.stallActions(stall, item),
       onSale: (item) => onSale(item),
       owns: (item) => gameStore.get().inventory.some((owned) => owned.id === item.id),
     });
+  }
+
+  /** A carton of chips, and she eats it there and then: no further press. */
+  private chipActions(stall: ChipStall, item: ShopItem): readonly ZoneAction[] {
+    return pressAction(
+      `${shopWords().verb} the ${item.displayName}!`,
+      () => {
+        if (stall.busy || this.player.eating.active) return;
+        stall.handOver(item, () => {
+          const bought = gameStore.buy(specFor(item));
+          if (bought.outcome !== 'eaten') return;
+          this.player.eating.start(bought.id);
+          stall.view.show(false, this.player.eating.seconds);
+        });
+      },
+      item.icon,
+      { kind: 'item', item },
+    );
   }
 
   /** True while a shop panel owns the screen. */

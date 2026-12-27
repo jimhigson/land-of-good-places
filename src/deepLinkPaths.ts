@@ -88,6 +88,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // standing there is all "opening" it ever takes — see
   // `KeychainShop.requestOpen`.
   '/keychain-stall': 'keychainStall',
+  // The chips stall's counter.
+  '/chips': 'chipStall',
   // The face-painting stall's picker, open, with her at the counter — the
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).

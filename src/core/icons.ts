@@ -260,6 +260,13 @@ const DRAWINGS = {
     line('M9.500 15.500l3 2M12 12.500l2.500 4', INK, 1) +
     disc(12, 9.500, 5.500, BLOSSOM) +
     disc(12, 4.200, 1.600, RED),
+  chips:
+    box(6, 3.500, 3, 11, 0.600, YELLOW) +
+    box(9.300, 1.800, 3, 12, 0.600, WOOD_LIGHT) +
+    box(12.600, 3, 3, 11, 0.600, YELLOW) +
+    box(15.800, 5, 2.800, 10, 0.600, WOOD_LIGHT) +
+    shape('M4.500 10.500h15.500l-2.200 11h-11z', RED) +
+    line('M9.500 12.500l.8 7M15 12.500l-.8 7', SHINE, 1.800),
   crown:
     shape('M3 18.500 4 7l5 5 3-7 3 7 5-5 1 11.500z', YELLOW) +
     disc(12, 14.800, 1.300, RED) +

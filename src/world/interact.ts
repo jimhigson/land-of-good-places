@@ -315,6 +315,7 @@ const DEFAULT_VERBS: readonly (readonly [prefix: string, verb: string])[] = [
   ['stall:spaceFerrisWheel', 'Ride'],
   ['stall:spookyHouse', 'Enter'],
   ['stall:keebHouse', 'Eat dinner'],
+  ['stall:chips', 'Eat'],
   ['stall:', 'Play'], // waterFight, facePaint and any future stall
   ['frontDoor', 'Enter'],
   ['lift-', 'Ride'],

@@ -4,7 +4,7 @@ import { shapesOverlap } from '../boot/groundClaims';
 import { CAMERA_FACING_YAW } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
-import { boothBoxFor, boothCorners } from './boothFootprint';
+import { besideBooth, boothBoxFor, boothCorners } from './boothFootprint';
 import {
   FERRIS_KIOSK_LOCAL_X,
   FERRIS_KIOSK_LOCAL_Z,
@@ -13,6 +13,7 @@ import {
   ferrisWheelYaw,
 } from './ferrisWheel/wheelPlan';
 import { ferrisGroundPoint } from './ferrisWheel/approach';
+import { CHIP_STAND } from '../world/chipStall/dimensions';
 import { KEEB_HOUSE_DOOR_REACH } from '../world/keebHouse/layout';
 import { SPOOKY_HOUSE_DOOR_REACH } from '../world/spookyHouse/layout';
 import { TICKET_BOOTH_STAND } from '../world/ticketBooth/dimensions';
@@ -164,6 +165,7 @@ export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
   facePaint: 'stall.facePaint',
   keychain: 'stall.keychain',
   keebHouse: 'stall.keebHouse',
+  chips: 'stall.chips',
 };
 
 /**
@@ -219,6 +221,7 @@ function stallPlacementsNow() {
     keychain: shifted('keychain', placedStall('stall.keychain')),
     // A house too: she stands on its doormat.
     keebHouse: shifted('keebHouse', { ...placedStall('stall.keebHouse'), standDistance: KEEB_HOUSE_DOOR_REACH }),
+    chips: shifted('chips', { ...placedStall('stall.chips'), standDistance: CHIP_STAND }),
   } as const satisfies Record<string, StallPlacement>;
 }
 type StallPlacements = ReturnType<typeof stallPlacementsNow>;
@@ -297,6 +300,10 @@ export function distanceToBoothBodies(x: number, z: number, except?: string): nu
     const box = boothBoxFor(id);
     const c = boothCorners(placement.position[0], placement.position[1], placement.facing, box);
     best = Math.min(best, distanceToQuad(x, z, [c.frontLeft, c.frontRight, c.backRight, c.backLeft]) - box.wallHalfThickness);
+    if (box.beside) {
+      const at = besideBooth(placement.position[0], placement.position[1], placement.facing, box.beside);
+      best = Math.min(best, Math.hypot(x - at.x, z - at.z) - box.beside.radius); // flat-ok: a few metres, as the quad is
+    }
   }
   return best;
 }

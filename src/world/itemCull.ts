@@ -2232,6 +2232,7 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   for (const head of named(world.anchorPlots.getGroup('reptileHouse'), 'the-reptile-house-outside')) sweeps.push({ name: 'reptile house', root: head, reach: 2 });
   sweeps.push({ name: 'fountain', root: world.fountain.group, reach: 1 });
   sweeps.push({ name: 'face paint', root: world.facePaintStall.group, reach: 1 });
+  sweeps.push({ name: 'chip stall', root: world.chipStall.group, reach: 1 });
   sweeps.push({ name: 'keychain shop', root: world.keychainShop.group, reach: 1 });
   for (const sign of named(world.entrance.group, 'welcome-sign')) sweeps.push({ name: 'welcome sign', root: sign, reach: 1 });
   // Each booth's flags flutter, and the spooky house's ghosts float, inside the booth.

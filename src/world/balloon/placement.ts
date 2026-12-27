@@ -53,6 +53,7 @@ export interface BalloonPlacementWorld {
   readonly stalls: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
   readonly facePaintStall: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
   readonly keychainShop: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
+  readonly chipStall: Group & { interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
   readonly coaster: Group & { readonly route: RailRoute };
   readonly railRace: Group & { readonly walkPastRoute: LaneRoute; readonly raceRoute: LaneRoute; interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
   readonly entrance: Group;
@@ -83,6 +84,7 @@ export function readDrawnPark(world: BalloonPlacementWorld): DrawnPark {
       world.stalls.group,
       world.facePaintStall.group,
       world.keychainShop.group,
+      world.chipStall.group,
       // Not the railway's group: its train moves, so where it stands at build
       // is no obstacle anywhere; its fence, bridges and station are solid, so
       // the rays read them (`askSolids`), and its corridor is claimed ground.
@@ -123,6 +125,7 @@ export function lateTapTargets(
     ...world.stalls.interactZones(),
     ...world.facePaintStall.interactZones(),
     ...world.keychainShop.interactZones(),
+    ...world.chipStall.interactZones(),
     ...world.railRace.interactZones(),
   ];
 }

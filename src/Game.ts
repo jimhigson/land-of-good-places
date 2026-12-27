@@ -1848,6 +1848,7 @@ export class Game {
       // Not a ride either: the keychain stall's picker, for its own deep
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
+      if (stallId === 'chipStall') return this.world.chipStall.requestOpen();
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
       // …and the face-painting stall's picker, for `/face-paint`.
       if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
