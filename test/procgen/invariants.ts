@@ -15157,8 +15157,7 @@ const boothsFitTheirPlots: Invariant = (facts) => {
 const BOOTH_BESIDE_ITS_RIDE = 4;
 /** …and this far, walked, from the end of the ride's own path to the booth's window. */
 const BOOTH_FROM_ITS_PATH = 10;
-/** How far in front of a booth nothing may stand, and how high a thing must be to be in the way of it. */
-const BOOTH_FRONT = 5;
+/** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
 const BOOTH_FRONT_LOWEST = 0.35;
 /** The game camera's way of looking, from the booth to it, and how far that is asked. */
 const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
@@ -15259,14 +15258,15 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       return sphere !== undefined && sphere.distanceToPoint(middle) < CAMERA_REACH + 4;
     });
     const before = new Set<string>();
+    const front = Math.hypot(zone.standX - middle.x, zone.standZ - middle.z) + PLAYER_RADIUS;
     for (const mesh of others) {
       eachDrawnVertex(mesh, null, (v) => {
         if (v.distanceToSquared(middle) > 64) return;
         booth.worldToLocal(inBooth.copy(v));
-        if (Math.abs(inBooth.x) < 1.5 && inBooth.z > 1.4 && inBooth.z < BOOTH_FRONT && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < top) before.add(nameOf(mesh));
+        if (Math.abs(inBooth.x) < 1.5 && inBooth.z > 1.4 && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < top) before.add(nameOf(mesh));
       });
     }
-    if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${BOOTH_FRONT} m of the front of the ${id} booth`);
+    if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
     let hidden = 0;
     let looked = 0;
     const by = new Set<string>();

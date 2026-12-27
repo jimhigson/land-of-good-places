@@ -31,6 +31,8 @@ const SEED = 5;
 const SECTION: Readonly<Record<BoothRideId, number>> = { waterFight: 1, dodgems: 3 };
 /** The path the solver laid of its own accord, and only to the old Dodgems stall. */
 const OLD_SHORTCUT = 'desire-13';
+/** The same for a wall, from the middle of the path (`wallsRunAlongsideAPath`). */
+const WALL_BESIDE = 5.8;
 /** A lamp or a light pole within this of a path is that path's, metres; and of a path that stays, stays. */
 const BESIDE = 3.5;
 
@@ -43,6 +45,7 @@ interface Park {
     pathGraph: { graph: { nodes: { id: string; x: number; z: number }[]; edges: Edge[] } };
     built: { desirePaths: { edges: Edge[] } };
     world: {
+      walls: ({ from: Spot; to: Spot } | null)[];
       lamps: (Post | string)[];
       fairyPoles: { slots: (Post | null)[] }[];
       claims: [string, [number, { claims: unknown[] }][] | string][];
@@ -112,6 +115,19 @@ const idle = (post: Post): boolean => inTheWay(post.x, post.z) || (near(goneLine
 const taken: Record<string, Post[]> = { lamps: [], fairyLights: [] };
 world.lamps = world.lamps.map((lamp) => (typeof lamp !== 'string' && idle(lamp) ? (taken['lamps']?.push(lamp), 'forgone') : lamp));
 for (const run of world.fairyPoles) run.slots = run.slots.map((pole) => (pole && idle(pole) ? (taken['fairyLights']?.push(pole), null) : pole));
+// A wall is there for the path it runs along: one left in open grass goes with its path.
+let wallsGone = 0;
+const wallClaims = claimsOf('walls');
+world.walls = world.walls.map((wall, i) => {
+  if (!wall) return wall;
+  const steps = Array.from({ length: 13 }, (_, i): Spot => [wall.from[0] + ((wall.to[0] - wall.from[0]) * i) / 12, wall.from[1] + ((wall.to[1] - wall.from[1]) * i) / 12]);
+  if (steps.some((p) => keptLine.some((q) => far(p, q) < WALL_BESIDE)) || !steps.some((p) => goneLine.some((q) => far(p, q) < WALL_BESIDE))) return wall;
+  wallsGone += 1;
+  // A run given up keeps its place in both lists, empty.
+  const claimed = wallClaims[i];
+  if (claimed) claimed[1].claims = [];
+  return null;
+});
 for (const [feature, posts] of Object.entries(taken)) {
   const sections = claimsOf(feature);
   const left = sections.filter(([, c]) => {
@@ -130,5 +146,5 @@ const text = checkedInParkText(park);
 writeWhole(parkFilePath(root, SEED), text);
 writeParksManifest(root, { ...manifest, seeds: { ...manifest.seeds, [String(SEED)]: { ...line, file: parkFileSha(text) } } });
 console.log(
-  `refit-ticket-booths: took away ${gone.map((e) => e.route.name).join(', ')}, ${taken['lamps']?.length} lamps and ${taken['fairyLights']?.length} light poles. Now run validate:parks`,
+  `refit-ticket-booths: took away ${gone.map((e) => e.route.name).join(', ')}, ${wallsGone} walls, ${taken['lamps']?.length} lamps and ${taken['fairyLights']?.length} light poles. Now run validate:parks`,
 );

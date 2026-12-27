@@ -203,3 +203,14 @@ export function boothView(at: Point): { readonly from: Point; readonly to: Point
     half,
   };
 }
+
+/** How far in front of a booth something hung at the board's height still hides its front from the camera, metres. */
+const HIDES_WITHIN = 5;
+
+/** Would something hung over `p`, no higher than the booth's board, come between that booth and the camera? */
+export function hidesBooth(at: Point, p: Point): boolean {
+  const dx = p[0] - at[0];
+  const dz = p[1] - at[1];
+  const out = dx * OUT[0] + dz * OUT[1];
+  return out > 0 && out < HIDES_WITHIN && Math.abs(dx * OUT[1] - dz * OUT[0]) < RIDE_SIGN_WIDTH / 2 + 0.2;
+}
