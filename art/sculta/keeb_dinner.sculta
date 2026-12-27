@@ -1,0 +1,117 @@
+# Dinner at Keeb-Kerb's (Jim, 26 Dec 2026), in Sculta-Pipe (sculta-3d 0.4.7):
+# what stands in his round room, and everything there is to eat.
+#
+# Built by `pnpm run sculpt:keeb-house`, which writes the sizes in front of this
+# file from src/minigames/keebDinner/sizes.ts. Every part is `thing_colour`:
+# keebDinner/props.ts joins a thing's parts into one mesh and colours them.
+# Each thing's origin is the ground (or the table) under its middle; fronts are
+# towards -Y here, +Z in the game.
+
+def arched(half, high, low, n) = [(-half, low), (half, low)] + [(half * cos(pi * i / n), high - half + half * sin(pi * i / n)) for i in range(n + 1)]
+def stood(m) = m | rot(90, 0, 0)
+def disc(r, z0, z1, n) = cyl(r, z1 - z0, segs=n, z0=z0)
+def lump(r, sx, sy, sz) = sphere(r, segs=12, rings=7) | scale(sx, sy, sz)
+
+# ---- the table: a wooden top on one fat leg, and the cloth over it
+table_wood = union([disc(TABLE_R, TABLE_H - 0.12, TABLE_H, 28), cyl(0.28, TABLE_H - 0.1, segs=12, z0=0), disc(0.62, 0, 0.12, 16)])
+_cloth = [(0, TABLE_H + 0.005), (TABLE_R - 0.03, TABLE_H + 0.005), (TABLE_R + 0.02, TABLE_H - 0.03), (TABLE_R + 0.07, TABLE_H - 0.3), (TABLE_R + 0.1, TABLE_H - 0.3), (TABLE_R + 0.05, TABLE_H - 0.02), (TABLE_R, TABLE_H + 0.02), (0, TABLE_H + 0.02)]
+cloth_cream = revolve(_cloth, segs=28)
+cloth_pink = disc(TABLE_R - 0.2, TABLE_H + 0.01, TABLE_H + 0.03, 28) | cut(disc(TABLE_R - 0.34, 0, 3, 28))
+
+# ---- her chair, and his tall stool
+chair_wood = union([box(0.95, 0.85, 0.12, at=(0, 0, SEAT_H - 0.06))] + [box(0.12, 0.12, SEAT_H - 0.1, at=(x * 0.38, y * 0.33, (SEAT_H - 0.1) / 2)) for (x, y) in [(-1, -1), (-1, 1), (1, -1), (1, 1)]])
+chair_mint = stood(extrude2d(arched(0.46, 1.0, 0, 8), 0, 0.12)) | move(0, 0.5, SEAT_H - 0.02)
+stool_wood = union([disc(0.5, STOOL_H - 0.14, STOOL_H, 18), cyl(0.16, STOOL_H - 0.1, segs=10, z0=0), disc(0.42, 0, 0.1, 14)])
+stool_yellow = disc(0.44, STOOL_H - 0.01, STOOL_H + 0.05, 18)
+
+# ---- the room: an oven with a fire in it, a window, a shelf of jars, a rug, a lamp
+_mouth = stood(extrude2d(arched(0.5, 0.95, -1, 10), 0.3, 2)) | move(0, 0, 0.45)
+oven_plaster = revolve([(0, 0), (1.1, 0), (1.1, 0.35), (1.02, 0.9), (0.75, 1.5), (0.4, 1.75), (0.4, 6.4), (0, 6.4)], segs=18) | cut(_mouth)
+oven_stone = union([box(0.2, 0.3, 0.24, at=(0.62 * cos(pi * i / 6), -1.0, 0.9 + 0.62 * sin(pi * i / 6))) for i in range(7)]) | add(disc(1.24, 0, 0.3, 18))
+oven_glow = stood(extrude2d(arched(0.5, 0.95, 0, 10), 0.3, 0.36)) | move(0, 0, 0.45)
+oven_orange = union([cone(0.16, 0, 0.5, segs=5) | move(-0.2, -0.55, 0.42), cone(0.2, 0, 0.66, segs=5) | move(0.04, -0.6, 0.42), cone(0.13, 0, 0.42, segs=5) | move(0.27, -0.52, 0.42)])
+
+window_orange = stood(extrude2d(arched(0.85, 1.9, 0, 10), -0.1, 0.14) | cut(extrude2d(arched(0.68, 1.73, 0.17, 10), -1, 1))) | add(box(1.5, 0.1, 0.1, at=(0, -0.05, 0.9))) | add(box(0.1, 0.1, 1.7, at=(0, -0.05, 0.95)))
+window_sky = stood(extrude2d(arched(0.72, 1.77, 0.12, 10), -0.06, 0))
+
+def jar(x, r, h) = cyl(r, h, segs=10, z0=0.06) | move(x, -0.22, 0)
+shelf_wood = box(2.2, 0.5, 0.12, at=(0, -0.22, 0))
+shelf_mint = union([jar(-0.8, 0.17, 0.4), jar(0.42, 0.14, 0.32)])
+shelf_pink = union([jar(-0.38, 0.14, 0.3), jar(0.82, 0.17, 0.44)])
+shelf_yellow = jar(0.04, 0.17, 0.48)
+
+rug_pink = disc(2.75, 0, 0.03, 32)
+rug_cream = disc(2.45, 0.02, 0.045, 32)
+
+# Its middle is where it hangs from the beam, so it swings from there.
+lamp_stem = cyl(0.03, 1, segs=6, z0=-1)
+lamp_orange = revolve([(0, 0.36), (0.1, 0.36), (0.47, 0.04), (0.52, 0.04), (0.14, 0.42), (0, 0.42)], segs=16) | move(0, 0, -1.35)
+lamp_glow = sphere(0.17, segs=10, rings=6) | move(0, 0, 0.12) | move(0, 0, -1.35)
+# Two boxes: a lone box would share the shelf's shape, and be drawn in its place.
+beam_wood = union([box(10.4, 0.3, 0.34, at=(0, 0, 0.17)), box(0.4, 0.4, 0.44, at=(0, 0, 0.17))])
+
+# ---- to eat: each on its own dish
+def dish(r) = revolve([(0, 0), (r * 0.6, 0), (r, 0.06), (r, 0.085), (r * 0.62, 0.035), (0, 0.035)], segs=16)
+def bowl(r, h) = revolve([(0, 0), (r * 0.55, 0), (r * 0.92, h * 0.55), (r, h), (r - 0.04, h), (r * 0.84, h * 0.6), (0, h * 0.6)], segs=16)
+
+plate_cream = dish(0.38)
+plate_mint = disc(0.31, 0.05, 0.085, 16) | cut(disc(0.26, 0, 1, 16))
+
+burger_cream = dish(0.36)
+burger_bun = union([disc(0.25, 0.04, 0.14, 14), revolve([(0, 0.27), (0.27, 0.27), (0.25, 0.37), (0.14, 0.45), (0, 0.47)], segs=14)])
+burger_green = disc(0.3, 0.135, 0.17, 9)
+burger_meat = disc(0.26, 0.165, 0.235, 14)
+burger_yellow = box(0.4, 0.4, 0.03, at=(0, 0, 0.255)) | rot(0, 0, 20)
+
+pizza_bun = disc(0.44, 0, 0.09, 18)
+pizza_yellow = disc(0.37, 0.05, 0.105, 18)
+pizza_red = union([disc(0.075, 0.1, 0.125, 8) | move(0.22 * cos(2 * pi * i / 5), 0.22 * sin(2 * pi * i / 5), 0) for i in range(5)] + [disc(0.075, 0.1, 0.125, 8)])
+
+pie_mint = revolve([(0, 0), (0.27, 0), (0.36, 0.15), (0.32, 0.15), (0, 0.13)], segs=16)
+pie_bun = union([revolve([(0, 0.12), (0.36, 0.12), (0.37, 0.18), (0.22, 0.27), (0, 0.3)], segs=16)])
+pie_red = union([sphere(0.06, segs=8, rings=5) | move(0.17 * cos(2 * pi * i / 5), 0.17 * sin(2 * pi * i / 5), 0.26) for i in range(5)])
+
+cake_cream = union([dish(0.44), disc(0.35, 0.21, 0.28, 18), disc(0.22, 0.45, 0.51, 16)])
+cake_pink = union([disc(0.34, 0.04, 0.22, 18), disc(0.21, 0.27, 0.46, 16)])
+cake_red = sphere(0.08, segs=8, rings=5) | move(0, 0, 0.56)
+
+jelly_cream = dish(0.36)
+jelly_green = union([revolve([(0, 0.04), (0.27, 0.04), (0.24, 0.24), (0.17, 0.33), (0, 0.33)], segs=14)] + [cyl(0.055, 0.2, segs=6, z0=0.04) | move(0.24 * cos(2 * pi * i / 7), 0.24 * sin(2 * pi * i / 7), 0) for i in range(7)])
+
+roast_mint = dish(0.42)
+roast_meat = union([lump(0.27, 1.1, 0.86, 0.75) | move(0, 0, 0.23), lump(0.13, 1.5, 0.9, 0.9) | move(0.24, -0.16, 0.2), lump(0.13, 1.5, 0.9, 0.9) | move(0.24, 0.16, 0.2)])
+roast_cream = union([cyl(0.035, 0.22, segs=6, z0=0) | rot(0, 90, 0) | move(0.34, y, 0.2) for y in [-0.16, 0.16]] + [sphere(0.055, segs=6, rings=4) | move(0.56, y, 0.2) for y in [-0.16, 0.16]])
+
+noodles_mint = bowl(0.36, 0.24)
+noodles_yellow = union([torus(0.18, 0.06, segs=12, rings=6) | rot(12, 0, 0) | move(0, 0, 0.23), torus(0.12, 0.06, segs=10, rings=6) | rot(-14, 8, 0) | move(0.02, 0, 0.3), disc(0.28, 0.13, 0.22, 14)])
+noodles_meat = union([sphere(0.085, segs=8, rings=5) | move(x, y, 0.36) for (x, y) in [(-0.09, -0.07), (0.1, -0.04), (0, 0.1)]])
+
+berries_pink = bowl(0.3, 0.22)
+berries_red = union([cone(0.1, 0.02, 0.17, segs=7) | rot(180, 0, 0) | move(0.14 * cos(2 * pi * i / 5), 0.14 * sin(2 * pi * i / 5), 0.33) for i in range(5)] + [cone(0.1, 0.02, 0.17, segs=7) | rot(180, 0, 0) | move(0, 0, 0.42)])
+berries_green = union([disc(0.05, 0.325, 0.35, 5) | move(0.14 * cos(2 * pi * i / 5), 0.14 * sin(2 * pi * i / 5), 0) for i in range(5)] + [disc(0.05, 0.415, 0.44, 5)])
+
+melon_green = stood(extrude2d([(0.4 * cos(pi + pi * i / 10), 0.4 + 0.4 * sin(pi + pi * i / 10)) for i in range(11)], -0.08, 0.08))
+melon_red = stood(extrude2d([(0.33 * cos(pi + pi * i / 10), 0.41 + 0.33 * sin(pi + pi * i / 10)) for i in range(11)], -0.1, 0.1))
+
+corn_cream = dish(0.34)
+corn_yellow = union([lump(0.11, 0.9, 2.1, 0.9) | move(x, 0, 0.14) for x in [-0.13, 0.13]])
+corn_green = union([cone(0.09, 0, 0.26, segs=5) | rot(-90, 0, 0) | move(x, 0.12, 0.13) for x in [-0.13, 0.13]])
+
+loaf_bun = union([lump(0.22, 1.7, 0.95, 0.85) | move(0, 0, 0.17)])
+loaf_cream = union([box(0.05, 0.28, 0.03, at=(x, 0, 0.345)) | rot(0, 0, 0) for x in [-0.16, 0, 0.16]])
+
+sundae_mint = revolve([(0, 0), (0.16, 0), (0.16, 0.03), (0.04, 0.06), (0.04, 0.14), (0.2, 0.32), (0.16, 0.32), (0, 0.2)], segs=12)
+sundae_pink = sphere(0.15, segs=10, rings=6) | move(-0.08, 0, 0.38)
+sundae_cream = sphere(0.15, segs=10, rings=6) | move(0.1, 0, 0.39)
+sundae_red = sphere(0.06, segs=8, rings=5) | move(0.02, 0, 0.57)
+
+# ---- the biscuit he had hidden, in the two halves it snaps into
+_crack = [(0, -0.4), (0.05, -0.18), (-0.05, -0.04), (0.05, 0.1), (-0.03, 0.22), (0, 0.4)]
+_right = extrude2d([(0.5, -0.4), (0.5, 0.4), (0, 0.4), (-0.03, 0.22), (0.05, 0.1), (-0.05, -0.04), (0.05, -0.18), (0, -0.4)], -1, 1)
+_left = extrude2d(_crack + [(-0.5, 0.4), (-0.5, -0.4)], -1, 1)
+_biscuit = disc(0.3, 0, 0.08, 20) | bevel(top_rim, 0.025, segs=1)
+_chips = union([disc(0.045, 0.07, 0.1, 6) | move(x, y, 0) for (x, y) in [(0.13, 0.1), (0.2, -0.06), (0.1, -0.17), (-0.12, 0.14), (-0.2, 0), (-0.13, -0.16), (0.09, 0.22)]])
+righthalf_bun = _biscuit | cut(_left)
+righthalf_meat = _chips | cut(_left)
+lefthalf_bun = _biscuit | cut(_right)
+lefthalf_meat = _chips | cut(_right)
