@@ -364,6 +364,7 @@ export class JourneyPlanner implements RoutePlanner {
           PLAYER_PUT_DOWN,
           boundary,
           this.connectors,
+          { saved: 'kidsLattice' },
         )
       : null;
     this.grids.set(space, grid);

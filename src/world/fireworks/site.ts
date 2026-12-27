@@ -7,6 +7,7 @@ import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
+import { savedAnswer } from '../prebuilt/answers';
 import { groundRadiusAt, liftFromGround } from '../terrain';
 import { faceOnGround } from '../up';
 import { PICNIC_LAYOUTS, SKY_MIDDLE, type PicnicLayout } from './picnicPlan';
@@ -78,6 +79,19 @@ export let lastPicnicSearch: PicnicSearch | null = null;
 
 export function findPicnicSite(ask: PicnicAsk): PicnicSearch {
   return (lastPicnicSearch = search(ask));
+}
+
+/** Where this park's picnic area goes ({@link findPicnicSite}), saved with the park (`prebuilt/answers.ts`). */
+export function parkPicnicSite(ask: () => PicnicAsk): PicnicSite | null {
+  const saved = savedAnswer(
+    'picnicSite',
+    () => {
+      const { site } = findPicnicSite(ask());
+      return site ? { x: site.x, z: site.z, facing: site.facing, layout: PICNIC_LAYOUTS.indexOf(site.layout) } : null;
+    },
+    (answer) => answer === null || PICNIC_LAYOUTS[answer.layout] !== undefined,
+  );
+  return saved ? { ...saved, layout: PICNIC_LAYOUTS[saved.layout] as PicnicLayout } : null;
 }
 
 function search(ask: PicnicAsk): PicnicSearch {

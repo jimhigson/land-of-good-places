@@ -29,6 +29,7 @@ import {
   flowerReach,
 } from './flowerDimensions';
 import { ANCHORS } from './anchors';
+import { noteAnswer, readAnswer } from './prebuilt/answers';
 import { pressZone, type InteractZone } from './interact';
 import { highlightInstance } from './highlight';
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS } from '../minigames/stallPlacement';
@@ -97,6 +98,26 @@ export const FLOWER_POPULATION = 400;
  * few flowers bloom, then put it back before committing — see PROGRESS-FLOWERS.md.
  */
 const GROWTH_SECONDS = 165;
+
+/** How many places are tried for one flower. */
+const TRIES = 40;
+/** The letter for a flower that stood at its first try, and for one that is well where it is. */
+const FIRST_TRY = 48;
+const STAYS = '.';
+
+/**
+ * **The meadow as the park is built, saved with it** (`prebuilt/answers.ts`): a
+ * letter for each flower sown, which of its tries it stood at, and one for
+ * each looked at again once the park is finished. The dice are thrown as they
+ * always were; what is not done again is asking, of each place they fell,
+ * whether it is taken.
+ */
+interface Sowing {
+  readonly saved: string | null;
+  /** How far into {@link saved} it has got, and what it says itself. */
+  read: number;
+  said: string;
+}
 
 /** Real seconds a picked flower's slot waits before a new seedling appears. */
 const RESPAWN_DELAY_MIN = 5;
@@ -261,9 +282,12 @@ export class Flowers implements GameSystem {
    * their own owners in {@link pickSpawnPoint}, exactly as they always were.
    */
   private readonly physics: Physics;
+  /** Until the park is finished; a flower that comes up later asks for itself. */
+  private sowing: Sowing | null;
 
   constructor(physics: Physics) {
     this.physics = physics;
+    this.sowing = { saved: readAnswer<string>('flowers', (answer) => answer.length >= 2 * this.count) ?? null, read: 0, said: '' };
     this.group.name = 'flowers';
 
     // Which slots are large is settled before anything is planted, because the
@@ -551,7 +575,7 @@ export class Flowers implements GameSystem {
    * make a returning player's park quietly different from the one she left.
    */
   private spawnAt(index: number, initial: boolean): void {
-    const point = this.pickSpawnPoint(index);
+    const point = this.pickSpawnPoint(index, initial);
     this.posX[index] = point.x;
     this.posZ[index] = point.z;
     this.groundY[index] = terrainHeight(point.x, point.z);
@@ -653,8 +677,11 @@ export class Flowers implements GameSystem {
     return true;
   }
 
-  private pickSpawnPoint(index: number): { x: number; z: number } {
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+  private pickSpawnPoint(index: number, initial: boolean): { x: number; z: number } {
+    const sowing = initial ? this.sowing : null;
+    const saved = sowing?.saved ?? null;
+    const found = saved === null ? null : saved.charCodeAt(sowing!.read++) - FIRST_TRY;
+    for (let attempt = 0; attempt < TRIES; attempt += 1) {
       const angle = this.rng.range(0, TAU);
       // Scaled to the park's reach on this bearing rather than a fixed radius,
       // which on a boundary running 57-110 m would leave the wide side bare.
@@ -662,9 +689,11 @@ export class Flowers implements GameSystem {
         Math.sqrt(this.rng.unit()) * (edgeRadiusAt(PARK_BOUNDARY, angle) - FLOWER_MARGIN);
       const x = Math.cos(angle) * distance;
       const z = Math.sin(angle) * distance;
-      if (!this.acceptableSpot(index, x, z)) continue;
+      if (found === null ? !this.acceptableSpot(index, x, z) : attempt !== found) continue;
+      if (sowing) sowing.said += String.fromCharCode(FIRST_TRY + attempt);
       return { x, z };
     }
+    if (sowing) sowing.said += String.fromCharCode(FIRST_TRY + TRIES);
     // Fell through every attempt (shouldn't happen with this much open lawn) —
     // the plaza edge is always clear of both paths and plots.
     return { x: 0, z: 12 };
@@ -734,6 +763,8 @@ export class Flowers implements GameSystem {
    * entire park.
    */
   settleAgainstTheFinishedPark(): void {
+    const sowing = this.sowing;
+    const saved = sowing?.saved ?? null;
     for (let i = 0; i < this.count; i += 1) {
       const x = this.posX[i] ?? 0;
       const z = this.posZ[i] ?? 0;
@@ -741,11 +772,19 @@ export class Flowers implements GameSystem {
       // {@link acceptableSpot}. Paving in particular is laid after the meadow,
       // and the ground alone (paving is not solid, a child walks on it) could
       // never see a kerb built under a flower.
-      if (this.acceptableSpot(i, x, z)) continue;
+      if (saved === null ? this.acceptableSpot(i, x, z) : saved[sowing!.read] === STAYS) {
+        if (sowing) {
+          sowing.said += STAYS;
+          sowing.read += 1;
+        }
+        continue;
+      }
       this.spawnAt(i, true);
       this.writeMatrix(i);
     }
     this.flushMatrices();
+    if (sowing && saved === null) noteAnswer('flowers', sowing.said);
+    this.sowing = null;
   }
 
   private insideAnyAnchor(x: number, z: number, margin: number): boolean {

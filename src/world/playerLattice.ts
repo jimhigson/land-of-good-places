@@ -37,7 +37,7 @@ export interface PlayerLatticeWorld {
  * `NavGrid` reads it.
  */
 export function playerNavGrid(world: PlayerLatticeWorld): NavGrid {
-  return new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors, { roam: true });
+  return new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors, { roam: true, saved: 'herLattice' });
 }
 
 /**

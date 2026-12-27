@@ -6,6 +6,7 @@ import './style.css';
 import { startScreenLoop } from './core/input/screenLoop';
 import { setupUpdateGate } from './updateGateSetup';
 import { pathThisBuildAnswers } from './deepLinkPaths';
+import { loadFarShapes } from './boot/farShapesFile';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import { takeCrash } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
@@ -43,6 +44,8 @@ const uiRoot = document.getElementById('ui-root');
 // A link this build does not answer is a newer build's: wait longer for it.
 const updates = uiRoot ? setupUpdateGate(uiRoot, { linkUnanswered: !pathThisBuildAnswers(location.pathname) }) : null;
 
+// Wanted by the game itself, so on its way from now; `main.ts` waits for it.
+void loadFarShapes();
 await Promise.all([loadPrebuiltPark(), updates?.readyToBoot]);
 // No usable park file: say so now, before the game loads. Loading it would put
 // the character creator up first, and a character made for a park that cannot
