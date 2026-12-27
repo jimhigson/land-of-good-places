@@ -3570,7 +3570,9 @@ export class Game {
     }
     this.stallWas = stall;
     if (stall) {
-      this.camera.setZoomTarget(stall.viewZoom(this.camera));
+      const zoom = stall.viewZoom(this.camera);
+      if (stall.pose) this.camera.setShotZoomTarget(zoom);
+      else this.camera.setZoomTarget(zoom);
       if (stall.pose) this.camera.setShotOverride(stall.pose.yawDegrees, stall.pose.pitchDegrees, stall.pose.distance);
       focusClaim = stall.viewFocus;
     }

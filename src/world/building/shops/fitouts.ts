@@ -74,7 +74,7 @@ function balloonShop(): Fitout {
   const detail = new Group();
   // The weight that stops three balloons walking off with the counter.
   const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
-  weight.position.set(0, COUNTER_TOP_Y + 0.07, 0.95);
+  weight.position.set(0.35, 0.56, 0.52);
   detail.add(weight);
   return { detail, update: NO_UPDATE };
 }
@@ -86,16 +86,16 @@ function candyFlossShop(): Fitout {
 
   // The machine: a drum with a spinning head in the middle of a wide bowl.
   const bowl = fitting(new CylinderGeometry(0.42, 0.34, 0.22, 16), PALETTE.buildingWall);
-  bowl.position.set(-0.9, COUNTER_TOP_Y + 0.11, 0.95);
+  bowl.position.set(-1.12, COUNTER_TOP_Y + 0.11, 0.95);
   detail.add(bowl);
 
   const rim = fitting(new TorusGeometry(0.42, 0.045, 6, 16), PALETTE.blossomPink);
   rim.rotation.x = Math.PI / 2;
-  rim.position.set(-0.9, COUNTER_TOP_Y + 0.22, 0.95);
+  rim.position.set(-1.12, COUNTER_TOP_Y + 0.22, 0.95);
   detail.add(rim);
 
   const spinner = fitting(new CylinderGeometry(0.13, 0.13, 0.2, 10), PALETTE.markerPink);
-  spinner.position.set(-0.9, COUNTER_TOP_Y + 0.24, 0.95);
+  spinner.position.set(-1.12, COUNTER_TOP_Y + 0.24, 0.95);
   detail.add(spinner);
 
   const fluff = new Mesh(
@@ -104,7 +104,7 @@ function candyFlossShop(): Fitout {
   );
   fluff.castShadow = false;
   fluff.receiveShadow = false;
-  fluff.position.set(-0.9, COUNTER_TOP_Y + 0.3, 0.95);
+  fluff.position.set(-1.12, COUNTER_TOP_Y + 0.3, 0.95);
   fluff.scale.set(1, 0.6, 1);
   detail.add(fluff);
 
@@ -157,12 +157,12 @@ function surpriseEggShop(): Fitout {
 
   // The nest: a shallow basket of woven-looking rings.
   const basket = fitting(new CylinderGeometry(0.62, 0.46, 0.26, 16), PALETTE.wood);
-  basket.position.set(0.6, COUNTER_TOP_Y + 0.13, 0.98);
+  basket.position.set(1.0, COUNTER_TOP_Y + 0.13, 0.98);
   detail.add(basket);
 
   const basketRim = fitting(new TorusGeometry(0.62, 0.06, 6, 16), PALETTE.woodLight);
   basketRim.rotation.x = Math.PI / 2;
-  basketRim.position.set(0.6, COUNTER_TOP_Y + 0.26, 0.98);
+  basketRim.position.set(1.0, COUNTER_TOP_Y + 0.26, 0.98);
   detail.add(basketRim);
 
   // Six eggs in the nest as ONE instanced mesh with per-instance colour, and
@@ -179,7 +179,7 @@ function surpriseEggShop(): Fitout {
   const eggAt = (index: number, position: Vector3): void => {
     const angle = (index / shells.length) * TAU;
     const ring = index % 2 === 0 ? 0.3 : 0.16;
-    position.set(0.6 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
+    position.set(1.0 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
   };
 
   const eggs = colouredInstances(new SphereGeometry(0.115, 10, 5), shells, (index, position, scale, rotation) => {

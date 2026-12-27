@@ -1,4 +1,6 @@
-import { Group, Vector3, type Box3, type Mesh } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry } from 'three';
+import { toonMaterial } from '../../../art/style/materials';
+import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
 import { STRING_LENGTH } from '../../../art/models/balloons';
 import { PLAYER_RADIUS } from '../../../core/constants';
@@ -11,7 +13,7 @@ import { StallView, type StallThing } from '../../StallView';
 import { SHOP_SCALE_XZ, shopScaleY, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { boxOf, joinedGood, ownedTick } from './goods';
-import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z } from './stallShape';
+import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z, SHELF_Z } from './stallShape';
 
 /**
  * **One of the mall's stalls, looked into** (`StallView.ts`, as the key ring
@@ -29,6 +31,9 @@ import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z
 /** The top of the counter's board. */
 const BOARD_TOP = COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2;
 const COUNTER_FRONT = COUNTER_Z * SHOP_SCALE_XZ;
+/** The board behind it (`kiosk.ts`'s `SHELF_Y`, and half its thickness). */
+const SHELF_TOP = 0.765;
+const SHELF = SHELF_Z * SHOP_SCALE_XZ;
 
 /** A row of goods: how many, where, and the most each may be. */
 interface Row {
@@ -42,30 +47,43 @@ interface Row {
   readonly apart: number;
   readonly tallest: number;
   readonly widest: number;
+  /** Stood on stands of their own, or a strip of grass, this high off what is under them. */
+  readonly on?: { readonly what: 'stands' | 'grass'; readonly high: number };
 }
 
+/** The shopkeeper's end of the counter is the left; the goods have the rest. */
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
-  toy: [{ count: 4, x: 0, y: BOARD_TOP, z: COUNTER_FRONT, apart: 0.6, tallest: 0.56, widest: 0.5 }],
-  // At the size they are in her hand, on their strings.
-  balloon: [{ count: 3, x: 0.05, y: BOARD_TOP, z: COUNTER_FRONT + 0.12, apart: 0.72, tallest: STRING_LENGTH + 0.85, widest: 0.66 }],
-  candyFloss: [{ count: 3, x: 0.42, y: BOARD_TOP, z: COUNTER_FRONT, apart: 0.5, tallest: 0.62, widest: 0.44 }],
-  iceCream: [{ count: 4, x: 0, y: BOARD_TOP, z: COUNTER_FRONT + 0.16, apart: 0.58, tallest: 0.56, widest: 0.44 }],
+  toy: [{ count: 4, x: 0.3, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.49, tallest: 0.62, widest: 0.46 }],
+  // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
+  balloon: [{ count: 3, x: 0.28, y: BOARD_TOP - 0.55, z: 0.42, apart: 0.68, tallest: STRING_LENGTH + 0.85, widest: 0.64 }],
+  candyFloss: [{ count: 3, x: 0.35, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.58, tallest: 0.72, widest: 0.54 }],
+  iceCream: [{ count: 4, x: 0.3, y: BOARD_TOP, z: COUNTER_FRONT + 0.18, apart: 0.5, tallest: 0.72, widest: 0.47 }],
   hat: [
-    { count: 4, x: 0.08, y: BOARD_TOP + 0.1, z: COUNTER_FRONT + 0.06, apart: 0.6, tallest: 0.34, widest: 0.5 },
-    { count: 4, x: -0.08, y: BOARD_TOP + 0.34, z: 0.1, apart: 0.6, tallest: 0.34, widest: 0.5 },
+    { count: 4, x: 0.3, y: BOARD_TOP + 0.08, z: COUNTER_FRONT + 0.1, apart: 0.5, tallest: 0.36, widest: 0.48, on: { what: 'stands', high: 0.08 } },
+    { count: 4, x: 0.3, y: BOARD_TOP + 0.4, z: SHELF, apart: 0.5, tallest: 0.36, widest: 0.48, on: { what: 'stands', high: BOARD_TOP + 0.4 - SHELF_TOP } },
   ],
-  stickerPet: [{ count: 6, x: 0, y: BOARD_TOP + 0.045, z: COUNTER_FRONT - 0.04, apart: 0.42, tallest: 0.5, widest: 0.37 }],
-  surpriseEgg: [{ count: 1, x: -0.2, y: BOARD_TOP, z: COUNTER_FRONT, apart: 0, tallest: 0.5, widest: 0.5 }],
+  stickerPet: [
+    { count: 3, x: 0.3, y: BOARD_TOP + 0.38, z: SHELF, apart: 0.6, tallest: 0.4, widest: 0.5, on: { what: 'grass', high: 0.12 } },
+    { count: 3, x: 0.3, y: BOARD_TOP + 0.12, z: COUNTER_FRONT - 0.04, apart: 0.6, tallest: 0.44, widest: 0.5, on: { what: 'grass', high: 0.12 } },
+  ],
+  surpriseEgg: [{ count: 1, x: -0.03, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0, tallest: 0.52, widest: 0.5 }],
 };
+/**
+ * Where the shopkeeper stands, in the unit's own squeezed frame: behind the
+ * counter at its left end, high enough to look over it.
+ */
+export const KEEPER_AT = { x: -1.18, y: 0.42, z: 0.45 } as const;
+/** Her head, for the shot: its middle over her feet, and its half across. */
+const KEEPER_HEAD = { high: 1.12, half: 0.28 } as const;
 
 /** How she is looked at with the counter: square on, low enough to see under the roof. */
-const PITCH_DEGREES = 17;
+const PITCH_DEGREES = 9;
 const DISTANCE = 7;
 /** Beyond the end of the counter: her round, and air. */
-const STAND_X = COUNTER_HALF_WIDTH * SHOP_SCALE_XZ + PLAYER_RADIUS + 0.28;
+const STAND_X = COUNTER_HALF_WIDTH * SHOP_SCALE_XZ + PLAYER_RADIUS + 0.16;
 
 /** A good's way from the counter to her, seconds, and how high it hops. */
-const HAND_OVER_SECONDS = 0.55;
+const HAND_OVER_SECONDS = 0.75;
 const HAND_OVER_HOP = 0.45;
 /** An egg's wobble before it hatches, and how long what was in it is held up to be seen. */
 const HATCH_SECONDS = 1.1;
@@ -100,6 +118,28 @@ interface HandOver {
   time: number;
 }
 
+/** What a row stands on: a post and a foot for each hat, or one strip of grass for the pets. */
+function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): void {
+  const part = (geometry: BufferGeometry, colour: number, x: number, y: number): void => {
+    const mesh = new Mesh(geometry, toonMaterial(colour));
+    mesh.position.set(x, y, row.z);
+    to.add(mesh);
+  };
+  if (what === 'grass') {
+    part(new BoxGeometry(row.count * row.apart + 0.04, high, 0.42), PALETTE.grassLight, row.x, row.y - high / 2);
+    // On the shelf, a crate under the grass brings it up to where it can be seen.
+    const crate = row.y - high - SHELF_TOP;
+    if (row.z === SHELF) part(new BoxGeometry(row.count * row.apart, crate, 0.32), PALETTE.wood, row.x, SHELF_TOP + crate / 2);
+    return;
+  }
+  for (let i = 0; i < row.count; i += 1) {
+    const x = row.x + (i - (row.count - 1) / 2) * row.apart;
+    // Up into the hat, which is hollow.
+    part(new CylinderGeometry(0.028, 0.028, high + 0.05, 8), PALETTE.woodDark, x, row.y - high / 2 + 0.025);
+    part(new CylinderGeometry(0.1, 0.12, 0.04, 10), PALETTE.markerLilac, x, row.y - high + 0.02);
+  }
+}
+
 export class MallStall {
   readonly view: StallView<Good>;
   readonly unit: ShopUnitDefinition;
@@ -130,7 +170,7 @@ export class MallStall {
       group: this.root,
       basis: screenBasis3D(unit.yaw, PITCH_DEGREES * DEG),
       pose: { yawDegrees, pitchDegrees: PITCH_DEGREES, distance: DISTANCE },
-      margin: 0.12,
+      margin: 0.11,
       // Small: a good is picked by its own box, and this only fills in round it.
       pickRadius: 0.08,
       holding: `the ${unit.title} counter`,
@@ -138,7 +178,7 @@ export class MallStall {
       verb: 'Collect',
       // To the camera, with what she has been given in front of her.
       showFacing: unit.yaw,
-      centreOnBoth: true,
+      closeUp: { leastAcross: 1.7, apart: 0.5 },
       actions: (good) => (this.busy ? [] : (this.server()?.actions(this, good.item) ?? [])),
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
@@ -281,6 +321,7 @@ export class MallStall {
       one.copy.rotation.y += dt * 2.4;
       return;
     }
+    this.view.drawBack();
     const t = Math.min(1, one.time / HAND_OVER_SECONDS);
     const eased = t * t * (3 - 2 * t);
     const to = this.herHand(one.high);
@@ -338,6 +379,9 @@ export class MallStall {
         this.goods.push(this.place(item, row, row.x + (i - (row.count - 1) / 2) * row.apart));
       }
     }
+    const under = new Group();
+    for (const row of rows) if (row.on) addUnder(under, row, row.on);
+    if (under.children.length > 0) this.root.add(joinedGood(under));
     // One with nowhere to stand could not be had at all.
     if (next !== items.length) throw new Error(`MallStall: ${this.unit.id} sells ${items.length} things and has room for ${next}`);
   }
@@ -364,6 +408,8 @@ export class MallStall {
     const ownBox = box.clone();
     ownBox.min.multiplyScalar(scale).sub(middle);
     ownBox.max.multiplyScalar(scale).sub(middle);
+    // What hangs down behind the counter is not in the picture.
+    ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y);
     // The world parts are filled in by `compose`: the castle's floors are not
     // where they will be until it is built.
     return { item, drawn, tick, root, ownBox, zoneId: `shop-${this.unit.id}:${item.id}`, what: item.displayName, x: 0, y: 0, z: 0, standX: 0, standZ: 0 };
@@ -382,7 +428,10 @@ export class MallStall {
       });
       const stand = this.root.localToWorld(new Vector3(STAND_X, 0, COUNTER_FRONT + 0.1));
       const towards = this.root.localToWorld(new Vector3(0, 1, COUNTER_FRONT + 1.1));
-      this.view.compose(this.goods, stand, TALLEST_CHILD_HEIGHT, towards);
+      const keeper = [-1, 1].map((side) =>
+        this.root.localToWorld(new Vector3(KEEPER_AT.x * SHOP_SCALE_XZ + side * KEEPER_HEAD.half, KEEPER_AT.y + KEEPER_HEAD.high, KEEPER_AT.z * SHOP_SCALE_XZ)),
+      );
+      this.view.compose(this.goods, stand, TALLEST_CHILD_HEIGHT, towards, keeper);
     }
     this.refresh();
   }

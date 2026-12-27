@@ -611,7 +611,8 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
 
   // The swag: one parabola, and both the cord and the flags read it. Two curves
   // that had to agree would be the exact bug CLAUDE.md keeps a section about.
-  const sag = 0.34;
+  // Slight, and the flags small: the back row of pets stands under them.
+  const sag = 0.1;
   const flags = 9;
   const at = (t: number): Vector3 =>
     new Vector3(leftX + t * (rightX - leftX), poleTop - 0.06 - sag * 4 * t * (1 - t), poleZ);
@@ -639,11 +640,11 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
   );
   group.add(
     colouredInstances(
-      new ConeGeometry(0.19, 0.44, 3),
+      new ConeGeometry(0.16, 0.24, 3),
       flagColours,
       (index, position, _scale, rotation) => {
         const point = at((index + 0.5) / flags);
-        position.set(point.x, point.y - 0.24, point.z);
+        position.set(point.x, point.y - 0.14, point.z);
         rotation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
       },
     ),

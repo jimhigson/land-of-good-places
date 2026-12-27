@@ -59,6 +59,12 @@ const SHOW_SECONDS = 1.6;
  */
 const TAP_HEADROOM = 1.15;
 
+/** Two fingertips and a bit: things this far apart are easy to press and big enough to enjoy. */
+const ROOMY_PIXELS = 110;
+
+/** How much taller than the things a close-up is: the ✕ above them and the chip below, on a phone on its side. */
+const CLEAR_OF_BUTTONS = 1.4;
+
 const SPARKLE_COUNT = 6;
 const SPARKLE_SECONDS = 1.1;
 
@@ -114,8 +120,15 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly verb: string;
   /** The way she turns to show what she has just been given, radians. */
   readonly showFacing: number;
-  /** Centre the shot on her and the things together where they both fit; otherwise it is centred on the things and she is cropped first. */
-  readonly centreOnBoth?: true;
+  /**
+   * **The things fill the picture while she chooses**, she at its edge or out
+   * of it, and the camera draws back to have her in it while she is given one
+   * ({@link StallView.drawBack}). It is never closer than `leastAcross`
+   * metres, and what is `beside` them ({@link StallView.compose}) is in it
+   * wherever two things `apart` metres apart are still {@link ROOMY_PIXELS}
+   * apart on the screen. Omitted: she is in the shot throughout where there is room.
+   */
+  readonly closeUp?: { readonly leastAcross: number; readonly apart: number };
   /** Only there while the view is open: a screen behind the stall. */
   readonly backdrop?: Group;
   readonly actions: (thing: Thing) => readonly ZoneAction[];
@@ -135,6 +148,8 @@ export class StallView<Thing extends StallThing = StallThing> {
   private requiredContent: ContentFrame;
   private readonly thingsFocus = new Vector3();
   private readonly bothFocus = new Vector3();
+  private besideContent: ContentFrame;
+  private readonly besideFocus = new Vector3();
   private focus = this.thingsFocus;
   private readonly stand = new Vector3();
 
@@ -149,6 +164,8 @@ export class StallView<Thing extends StallThing = StallThing> {
   private facingTarget = 0;
   private restFacing = 0;
   private turnedAt: number | null = null;
+  /** See {@link drawBack}. */
+  private together = false;
   /** `FrameContext.elapsed` as of the last frame: a press comes between frames. */
   private elapsed = 0;
 
@@ -160,7 +177,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   constructor(spec: StallViewSpec<Thing>) {
     this.spec = spec;
-    this.content = this.requiredContent = contentFrame(spec.basis, []);
+    this.content = this.requiredContent = this.besideContent = contentFrame(spec.basis, []);
     // A look at a stall, not a ride: her line stays at her heels.
     this.holder = { holding: spec.holding, letGo: () => this.close(), companion: 'not a ride' };
     this.buildSparkles();
@@ -169,9 +186,10 @@ export class StallView<Thing extends StallThing = StallThing> {
   /**
    * What is on the stall, and where she stands for the shot. `height` is the
    * tallest she is framed to; `towards` is the point she looks at while she
-   * chooses, or the middle of the things.
+   * chooses, or the middle of the things. `beside` is what else belongs in a
+   * close-up: the shopkeeper.
    */
-  compose(things: readonly Thing[], stand: WorldPoint, height: number, towards?: WorldPoint): void {
+  compose(things: readonly Thing[], stand: WorldPoint, height: number, towards?: WorldPoint, beside: readonly WorldPoint[] = []): void {
     const { basis } = this.spec;
     this.things = things;
     this.stand.set(stand.x, stand.y, stand.z);
@@ -207,6 +225,8 @@ export class StallView<Thing extends StallThing = StallThing> {
     // may not, so tightening the shot must never push one off the far edge.
     focusForFrame(basis, this.requiredContent, { x, y, z }, this.thingsFocus);
     focusForFrame(basis, this.content, { x, y, z }, this.bothFocus);
+    this.besideContent = contentFrame(basis, [...this.requiredSubjects, { what: 'beside', points: beside }]);
+    focusForFrame(basis, this.besideContent, { x, y, z }, this.besideFocus);
     const at = towards ?? { x, y, z };
     this.restFacing = Math.atan2(at.x - stand.x, at.z - stand.z);
   }
@@ -280,18 +300,23 @@ export class StallView<Thing extends StallThing = StallThing> {
    * 3. she is in the shot too: wanted, and the first to give.
    */
   viewZoom(camera: ViewCamera): number {
-    const { margin, centreOnBoth } = this.spec;
+    const { margin, closeUp } = this.spec;
     const required = this.requiredContent;
+    if (closeUp) {
+      const fit = ({ halfWidth, halfHeight }: ContentFrame): number => camera.zoomToFit(Math.max(halfWidth, closeUp.leastAcross / 2), halfHeight * (this.together ? 1 : CLEAR_OF_BUTTONS), margin);
+      if (this.together) {
+        this.focus = this.bothFocus;
+        return fit(this.content);
+      }
+      if (fit(this.besideContent) >= camera.zoomForPixelSize(closeUp.apart, ROOMY_PIXELS)) {
+        this.focus = this.besideFocus;
+        return fit(this.besideContent);
+      }
+      this.focus = this.thingsFocus;
+      return fit(required);
+    }
     const ceiling = camera.zoomToFit(required.halfWidth, required.halfHeight, margin);
     const floor = Number.isFinite(this.closestGap) ? camera.zoomForPixelSize(this.closestGap, TAP_FINGER_PIXELS * TAP_HEADROOM) : 0;
-    this.focus = this.thingsFocus;
-    if (centreOnBoth) {
-      const both = camera.zoomToFit(this.content.halfWidth, this.content.halfHeight, margin);
-      if (both >= floor) {
-        this.focus = this.bothFocus;
-        return both;
-      }
-    }
     // About the same focus, so her being off to one side costs what it costs.
     const withHer = halfExtentsAbout(this.content, required.centreRight, required.centreUp);
     const wanted = camera.zoomToFit(withHer.halfWidth, withHer.halfHeight, margin);
@@ -324,6 +349,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     player.teleport(this.stand.x, this.stand.z);
     this.facing = this.facingTarget = this.restFacing;
     this.turnedAt = null;
+    this.together = false;
     player.setRidePose(player.position.x, player.position.y, player.position.z, this.facing);
   }
 
@@ -339,10 +365,16 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.spec.onClose?.();
   }
 
+  /** For a {@link StallViewSpec.closeUp} stall: she is in the shot too, until she has turned back from showing. */
+  drawBack(): void {
+    this.together = true;
+  }
+
   /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. */
   show(onHerBack = false): void {
     this.facingTarget = this.spec.showFacing + (onHerBack ? Math.PI : 0);
     this.turnedAt = this.elapsed;
+    this.together = true;
   }
 
   /** The little "got one!" burst, at a point of the stall's own frame. */
@@ -367,6 +399,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     if (this.turnedAt !== null && context.elapsed - this.turnedAt > SHOW_SECONDS) {
       this.facingTarget = this.restFacing;
       this.turnedAt = null;
+      this.together = false;
     }
     this.facing = turnTowards(this.facing, this.facingTarget, TURN_RATE * context.dt);
     player.setRidePose(player.position.x, player.position.y, player.position.z, this.facing);
