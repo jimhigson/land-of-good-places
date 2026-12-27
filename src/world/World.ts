@@ -112,6 +112,7 @@ import { STONE_RADIUS } from './balloon/steppingStones';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
 import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
+import { ParkWater } from './parkWater/ParkWater';
 import type { ThrillRideSystem } from './thrillRide/types';
 import { FireworksShow } from './fireworks/FireworksShow';
 import { findPicnicSite } from './fireworks/site';
@@ -272,6 +273,8 @@ export class World implements GameSystem {
   readonly coaster: Coaster;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  /** What the fountain's water and the log flume's reflect. */
+  readonly water: ParkWater;
   private readonly headlights: Headlights;
   readonly railRace: RailRace;
   /**
@@ -669,7 +672,8 @@ export class World implements GameSystem {
     this.scenery = new Scenery(this.physics, phase.scenery);
     this.softBushes = new SoftBushes(this.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
-    this.fountain.pool.surround({
+    this.water = new ParkWater(
+      {
       sky: sky.uniforms,
       shining: () => {
         const { sunDirectionVector: sun, moonDirectionVector: moon, sunLight, moonLight } = this.dayNight;
@@ -678,8 +682,11 @@ export class World implements GameSystem {
         return { from: byNight ? moon : sun, colour: light.color, strength: Math.min(0.8, light.intensity * 0.5) };
       },
       rain: () => this.weather.mix.rain,
+      her: () => this.her?.position ?? null,
       others: () => this.walkingAbout(),
-    });
+      },
+      [this.fountain.pool, ...this.thrillRides.flatMap((ride) => ride.waters ?? [])],
+    );
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
@@ -1245,6 +1252,7 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.water.update(context.dt, context.elapsed);
       this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else {
       this.balloon?.passUnseen();
@@ -1760,6 +1768,7 @@ export class World implements GameSystem {
     this.fountainAxolotl.dispose();
     this.keebHouse.dispose();
     this.fountain.dispose();
+    this.water.dispose();
     this.fairyLights.dispose();
     this.fairyBulbs.dispose();
     this.lampPosts.dispose();

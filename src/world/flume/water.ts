@@ -1,15 +1,21 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, Object3D, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3, type MeshToonMaterial } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ownTextures } from '../../art/style/materials';
 import { waterMaterial } from '../../art/style/water';
 import type { RidePlace } from '../thrillRide/frame';
+import { sphereTurnAt } from '../geo/warp';
+import { LivePool } from '../parkWater/LivePool';
+import type { WaterBody } from '../parkWater/ParkWater';
 import type { CoursePose } from '../thrillRide/types';
-import { FLUME_LENGTH, FLUME_MARKS, FLUME_TOP, FLUME_WATER, flumePartAt } from './circuit';
+import { FLUME_LENGTH, FLUME_MARKS, FLUME_POOL_TURN, FLUME_TOP, FLUME_WATER, flumePartAt } from './circuit';
 import { FLUME_CHANNEL_FROM, FLUME_CHANNEL_TO } from './channel';
 import { FLUME_WAY } from './course';
 import { FLUME_CHANNEL_HALF, FLUME_FLOOR } from './dimensions';
+import { FLUME_PLOT_CENTRE } from './plot';
+import { inPool, POOL_EDGE } from './pool';
 import { poolSurface } from './poolSurface';
+import { RunningWater } from './running';
 
 /**
  * **The flume's water**: painted, not see-through, so it costs what any solid
@@ -17,6 +23,9 @@ import { poolSurface } from './poolSurface';
  * steady rate, stretched where the water is quick: seconds, not metres, are
  * its length, so it dawdles along the top and pours down the drop. The pool's
  * is a second picture, wandering slowly.
+ *
+ * Over the paint both reflect what is about them: the pool as the fountain's
+ * does (`parkWater/LivePool.ts`), the channel its own way (`running.ts`).
  */
 /** Seconds of flow one length of the picture lasts, and metres of the pool one tile covers. */
 const TILE_SECONDS = 1.6;
@@ -26,6 +35,11 @@ const QUIET = [0.02, 0.48] as const;
 const WHITE = [0.52, 0.98] as const;
 
 export interface FlumeWater {
+  /** What moves in the pool, while it is seen: the logs'. */
+  stirred: ((dt: number) => void) | null;
+  readonly pool: LivePool;
+  readonly running: RunningWater;
+  readonly bodies: readonly WaterBody[];
   update(elapsed: number): void;
 }
 
@@ -49,12 +63,58 @@ export function buildWater(place: RidePlace): FlumeWater {
     mesh.receiveShadow = true;
     place.flat.add(mesh);
   }
-  return {
+  const live = livePool(place, pool, poolMaterial, (dt) => water.stirred?.(dt));
+  const running = new RunningWater(channel, material, TILE_SECONDS);
+  const water: FlumeWater = {
+    stirred: null,
+    pool: live,
+    running,
+    bodies: [live, running],
     update(elapsed) {
       stream.offset.y = -((elapsed / TILE_SECONDS) % 1);
       ripples.offset.set(Math.sin(elapsed * 0.13) * 0.16 + ((elapsed * 0.05) % 1), Math.sin(elapsed * 0.17) * 0.12);
     },
   };
+  return water;
+}
+
+/** The pool's middle, in the ride's design. */
+const POOL_X = [Math.min(...POOL_EDGE.map(([x]) => x)), Math.max(...POOL_EDGE.map(([x]) => x))] as const;
+const POOL_Z = [Math.min(...POOL_EDGE.map(([, z]) => z)), Math.max(...POOL_EDGE.map(([, z]) => z))] as const;
+const MIDDLE = { x: (POOL_X[0] + POOL_X[1]) / 2, y: FLUME_WATER, z: (POOL_Z[0] + POOL_Z[1]) / 2 } as const;
+/** One square of its ripples, metres, and how fast they run: a log's are longer than a child's. */
+const SQUARE = 0.2;
+const RIPPLES = 2.6;
+/** How quick the water goes round it, metres a second. */
+const ROUND = 0.9;
+
+function livePool(place: RidePlace, water: Mesh, material: MeshToonMaterial, stirred: (dt: number) => void): LivePool {
+  const frame = new Object3D();
+  frame.name = 'logFlume:pool frame';
+  place.bent(MIDDLE, frame.position);
+  sphereTurnAt({ x: MIDDLE.x - FLUME_PLOT_CENTRE.x, z: MIDDLE.z - FLUME_PLOT_CENTRE.z }, frame.quaternion);
+  place.root.add(frame);
+  // In by the drop's lane, round the far end, and out by the station's.
+  const turnsAt = (FLUME_POOL_TURN - MIDDLE.x).toFixed(2);
+  return new LivePool({
+    name: 'flume',
+    water,
+    material,
+    frame,
+    level: 0,
+    shape: {
+      halfX: (POOL_X[1] - POOL_X[0]) / 2,
+      halfZ: (POOL_Z[1] - POOL_Z[0]) / 2,
+      square: SQUARE,
+      has: (x, z) => inPool(x + MIDDLE.x, z + MIDDLE.z),
+      outline: POOL_EDGE.map(([x, z]) => [x - MIDDLE.x, z - MIDDLE.z] as const),
+    },
+    at: `uv * ${POOL_TILE.toFixed(1)} - vec2(${MIDDLE.x.toFixed(3)}, ${MIDDLE.z.toFixed(3)})`,
+    speed: RIPPLES,
+    flow: `vec2(p.y, max(${turnsAt} - p.x, 0.0)) * ${ROUND.toFixed(1)} / max(length(vec2(p.y, max(${turnsAt} - p.x, 0.0))), 1.5)`,
+    stirred: (_, dt) => stirred(dt),
+    also: (object) => object.name === 'logFlume:channel' || object.name.startsWith('logFlume-station'),
+  });
 }
 
 function ribbon(): BufferGeometry {
@@ -62,6 +122,9 @@ function ribbon(): BufferGeometry {
   const side = new Vector3();
   const at: number[] = [];
   const uvs: number[] = [];
+  /** Which way it runs there, and how far round: what `running.ts` goes by. */
+  const runs: number[] = [];
+  const along = new Vector3();
   const index: number[] = [];
   const step = 0.4;
   const count = Math.ceil((FLUME_CHANNEL_TO - FLUME_CHANNEL_FROM) / step);
@@ -85,12 +148,14 @@ function ribbon(): BufferGeometry {
     }
     const white = s > FLUME_MARKS.lip - 0.5 ? WHITE : QUIET;
     side.set(1, 0, 0).applyQuaternion(pose.turn);
+    along.set(0, 0, 1).applyQuaternion(pose.turn);
     const edge = FLUME_CHANNEL_HALF + 0.01;
     // The row where quiet water turns white is drawn twice, once in each.
     const turnsWhite = white === WHITE && s - (FLUME_CHANNEL_TO - FLUME_CHANNEL_FROM) / count <= FLUME_MARKS.lip - 0.5;
     for (const [from, to] of turnsWhite ? [QUIET, WHITE] : [white]) {
       at.push(pose.position.x - side.x * edge, y, pose.position.z - side.z * edge, pose.position.x + side.x * edge, y, pose.position.z + side.z * edge);
       uvs.push(from, flow / TILE_SECONDS, to, flow / TILE_SECONDS);
+      runs.push(along.x, along.y, along.z, s, along.x, along.y, along.z, s);
       const k = rows * 2;
       if (joined && !(turnsWhite && from === WHITE[0])) index.push(k - 2, k, k - 1, k - 1, k, k + 1);
       joined = true;
@@ -100,6 +165,7 @@ function ribbon(): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setAttribute('runs', new BufferAttribute(new Float32Array(runs), 4));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
   return geometry;
