@@ -70,7 +70,7 @@ describe('the sky from other places', () => {
     // Down the picture, on her screen, is towards his head.
     const { latitude } = SKY_PLACES.australia;
     const turn = starsToWorld(skyOver(SKY_PLACES.australia, null).meridian, new Matrix3(), latitude);
-    const up = new Vector3(0, 1, 0).applyQuaternion(show.camera.quaternion);
+    const up = new Vector3(0, 1, 0).applyQuaternion(show.camera.quaternion); // flat-ok: up in the show's own dome, not the park
     const at = (name: string): number => {
       const [, ra, dec] = HAND.find(([n]) => n === name) as (typeof HAND)[number];
       return equatorial(ra, dec).applyMatrix3(turn).dot(up);
