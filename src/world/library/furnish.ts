@@ -38,11 +38,11 @@ import {
   libraryReadingLampSize,
   librarySideTableSize,
   LIBRARY_BOOK_COLOURS,
-  libraryFloorLampBaked,
   type BakedModel,
   type BookShape,
   type LampHandle,
 } from '../../art/models/libraryRoomAssets';
+import { standingLampGeometry } from '../../art/models/shelfLamp';
 import { createDisplayBook } from '../../art/models/displayBook';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_SPINE, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
 import type { LibraryDenNiche } from '../../art/models/libraryDenKit';
@@ -820,7 +820,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
   }
   // The lamps that only stand and shine: one draw, each solid as drawn.
   const lampPlan = libraryFloorLampSize();
-  const standing = new InstancedMesh(libraryFloorLampBaked(), bodyMaterial, LIBRARY_STANDING_LAMPS.length);
+  const standing = new InstancedMesh(standingLampGeometry(), bodyMaterial, LIBRARY_STANDING_LAMPS.length);
   standing.name = 'library.standingLamps';
   const lampNames = LIBRARY_STANDING_LAMPS.map((_, i) => `floor lamp ${i + 1}`);
   LIBRARY_STANDING_LAMPS.forEach(({ x, z }, i) => {
@@ -830,7 +830,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
   standing.instanceMatrix.needsUpdate = true;
   standing.computeBoundingSphere();
   root.add(standing);
-  props.drawnInstanceParts(lampNames, standing, [libraryFloorLampBaked()], 'hull');
+  props.drawnInstanceParts(lampNames, standing, [standingLampGeometry()], 'hull');
 
   const shelfBooks = SHELF_BOOKS.map((entry) => {
     const placed = shelved.get(entry.slot.index);

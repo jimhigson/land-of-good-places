@@ -8,7 +8,7 @@ import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { kitBounds, kitTop, libraryPart, libraryPartNames } from './libraryKit';
 import { markShared } from '../style/materials';
-import { LAMP_GLASS, shelfLampGeometry } from './shelfLamp';
+import { shelfLampGeometry } from './shelfLamp';
 import { SHELF_LAMP_OUT } from './shelfLampPlan';
 import { LIBRARY_ROOM_PART_NAMES } from './libraryRoomKit';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial, type BakedModel } from '../style/bake';
@@ -479,23 +479,6 @@ export function bakedGlowMaterial(colour: number, intensity: number): Material {
 /** A bookcase baked with the lamps along its top, and the parts it is solid as: the case, and each lamp. */
 export interface BakedBookcase extends BakedModel {
   readonly parts: readonly BufferGeometry[];
-}
-
-/** A floor lamp as one coloured mesh, its shade's paint as bright as a bookcase lamp's glass: every one that only stands and shines is an instance of it. */
-let bakedFloorLamp: BufferGeometry | null = null;
-export function libraryFloorLampBaked(): BufferGeometry {
-  if (bakedFloorLamp) return bakedFloorLamp;
-  const baked = bakeModel(createLibraryFloorLamp().root);
-  const shades = baked.glows.map(({ geometry }) => {
-    const colours = geometry.getAttribute('color');
-    for (let i = 0; i < colours.count; i += 1) colours.setXYZ(i, colours.getX(i) * LAMP_GLASS, colours.getY(i) * LAMP_GLASS, colours.getZ(i) * LAMP_GLASS);
-    return geometry;
-  });
-  const whole = mergeGeometries([baked.body, ...shades]);
-  if (!whole) throw new Error('libraryRoomAssets: the floor lamp would not merge with its shade');
-  whole.computeBoundingSphere();
-  bakedFloorLamp = markShared(whole);
-  return bakedFloorLamp;
 }
 
 /** Every bookcase kind, baked once: with its lamp, in the same draw. */
