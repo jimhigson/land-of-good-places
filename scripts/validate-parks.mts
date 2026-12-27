@@ -93,6 +93,7 @@ if (count('accepted') === validations.length) {
     `validate:parks FAILED in ${took} s: ${count('accepted')} accepted` +
       (count('rejected') > 0 ? `, ${count('rejected')} REJECTED [seed ${seedsOf('rejected')}]` : '') +
       (count('restamp') > 0 ? `, ${count('restamp')} with placement moved [seed ${seedsOf('restamp')}]` : '') +
+      (count('answers') > 0 ? `, ${count('answers')} with saved answers out of date [seed ${seedsOf('answers')}]` : '') +
       (count('broken') > 0 ? `, ${count('broken')} could not be measured [seed ${seedsOf('broken')}]` : '') +
       '. Each is said above with what to do. `pnpm run build:parks` does all of it at once: it keeps every park this source ' +
       'accepts, re-stamps the moved ones and re-solves only the rejected ones — commit what it changes in parks/ with your change.',

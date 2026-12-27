@@ -3,6 +3,7 @@ import { registerPlanCache } from '../../boot/planCaches';
 import { Rng, clamp } from '../../core/mathUtils';
 import { RAIL_RACE_PLAN } from './plan';
 import { planPart } from '../parkPlan';
+import { savedAnswer } from '../prebuilt/answers';
 import { duckBarIntrusions, duckBarPose } from './barReach';
 import {
   BARS_FROM_LEVEL,
@@ -279,6 +280,7 @@ export const HAZARD_LAYOUT: HazardLayout = lazyView(
       RACE_LAPS,
       1,
       raceBarPlanDecision(),
+      parkBars,
     ).lap),
 );
 registerPlanCache(() => {
@@ -496,7 +498,12 @@ function firstClippedBar(route: RailRaceRoute, schedule: HazardSchedule, lane: n
  * idling rivals sit in between races.
  */
 export function scheduleForLevel(level: RaceLevel): HazardSchedule {
-  return planHazards(RAIL_RACE_PLAN.route.length, RACE_LAPS, level, raceBarPlanDecision());
+  return planHazards(RAIL_RACE_PLAN.route.length, RACE_LAPS, level, raceBarPlanDecision(), parkBars);
+}
+
+/** The decided park's own bars, saved with it (`prebuilt/answers.ts`): the search for them takes 70 ms. */
+function parkBars(search: () => readonly number[]): readonly number[] {
+  return savedAnswer('raceBars', () => [...search()]);
 }
 
 /** The finish line, in metres travelled. */

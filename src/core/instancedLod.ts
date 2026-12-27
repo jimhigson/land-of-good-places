@@ -1,3 +1,4 @@
+import { farShapeKey, keptFarShape, noteFarShape } from './farShapes';
 import { BufferAttribute, BufferGeometry, type InterleavedBufferAttribute, type Matrix4 } from 'three';
 
 /**
@@ -334,6 +335,13 @@ const FOLD_COS = 0.82;
 /** A collapse may turn a face by this much and no further (a cosine: ~78°). */
 const FLIP_COS = 0.2;
 
+/** Slots for an open hash of up to `most` things: a power of two, never more than half full. */
+function hashSlots(most: number): number {
+  let slots = 16;
+  while (slots < most * 2) slots *= 2;
+  return slots;
+}
+
 /**
  * Simplifies by **edge collapse under a distance bound**: repeatedly merges a
  * vertex into a neighbour, cheapest first, for as long as the vertex that is
@@ -393,10 +401,39 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     if ((targets?.length ?? 0) > 0) return null;
   }
   const index = source.index;
-  const vertexTotal = position.count;
   const sourceTriangles = triangleCount(source);
   if (sourceTriangles === 0) return null;
-  const corner = (i: number): number => (index ? index.getX(i) : i);
+
+  // Shipped with the game, for every model the park is built with.
+  const corners = new Int32Array(sourceTriangles * 3);
+  for (let i = 0; i < corners.length; i += 1) corners[i] = index ? index.getX(i) : i;
+  const names = Object.keys(source.attributes).sort().filter((name) => textured || name === 'position' || name === 'normal');
+  const key = farShapeKey([{ name: 'corners', array: corners }, ...names.map((name) => ({ name, array: plainArray(source.getAttribute(name)) }))], tolerance, textured);
+  let shape = keptFarShape(key, corners);
+  if (shape === undefined) {
+    shape = collapsed(source, corners, tolerance, textured);
+    noteFarShape(key, shape, corners);
+  }
+  return shape && shapeOf(source, shape);
+}
+
+/** An attribute's numbers as they stand, whatever they are kept in. */
+function plainArray(attribute: BufferAttribute | InterleavedBufferAttribute): ArrayLike<number> {
+  if (!('isInterleavedBufferAttribute' in attribute) && !attribute.normalized) return attribute.array;
+  const values = new Float32Array(attribute.count * attribute.itemSize);
+  for (let i = 0; i < values.length; i += 1) values[i] = attribute.getComponent(Math.floor(i / attribute.itemSize), i % attribute.itemSize);
+  return values;
+}
+
+/**
+ * {@link simplifyWithin}'s work: which of `source`'s vertices each corner of
+ * what is left takes, or -1 for a triangle that is gone. `null` when what is
+ * left is nothing much.
+ */
+function collapsed(source: BufferGeometry, corners: Int32Array, tolerance: number, textured: boolean): Int32Array | null {
+  const position = source.getAttribute('position');
+  const vertexTotal = position.count;
+  const sourceTriangles = corners.length / 3;
 
   // ---- Places: vertices that share a position are one point of the surface.
   let minX = Infinity, minY = Infinity, minZ = Infinity;
@@ -417,14 +454,25 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   const weld = diagonal * 1e-6;
   const placeOf = new Int32Array(vertexTotal);
   const xs: number[] = [], ys: number[] = [], zs: number[] = [];
-  const places = new Map<string, number>();
+  // An open hash of the places by their rounded position: which place a slot
+  // holds, and where that is. A name made of the numbers did the same, and was
+  // a fifth of this function.
+  const slots = hashSlots(vertexTotal);
+  const placeIn = new Int32Array(slots).fill(-1);
+  const keys: number[] = [];
   for (let i = 0; i < vertexTotal; i += 1) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-    const key = `${Math.round(x / weld)},${Math.round(y / weld)},${Math.round(z / weld)}`;
-    let place = places.get(key);
-    if (place === undefined) {
+    const kx = Math.round(x / weld), ky = Math.round(y / weld), kz = Math.round(z / weld);
+    let slot = (Math.imul(kx, 73856093) ^ Math.imul(ky, 19349663) ^ Math.imul(kz, 83492791)) & (slots - 1);
+    let place = placeIn[slot]!;
+    while (place >= 0 && !(keys[place * 3] === kx && keys[place * 3 + 1] === ky && keys[place * 3 + 2] === kz)) {
+      slot = (slot + 1) & (slots - 1);
+      place = placeIn[slot]!;
+    }
+    if (place < 0) {
       place = xs.length;
-      places.set(key, place);
+      placeIn[slot] = place;
+      keys.push(kx, ky, kz);
       xs.push(x);
       ys.push(y);
       zs.push(z);
@@ -470,7 +518,7 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   const around: number[][] = [];
   for (let p = 0; p < placeTotal; p += 1) around.push([]);
   for (let t = 0; t < sourceTriangles; t += 1) {
-    const a = corner(t * 3), b = corner(t * 3 + 1), c = corner(t * 3 + 2);
+    const a = corners[t * 3]!, b = corners[t * 3 + 1]!, c = corners[t * 3 + 2]!;
     const pa = placeOf[a]!, pb = placeOf[b]!, pc = placeOf[c]!;
     tw[t * 3] = a;
     tw[t * 3 + 1] = b;
@@ -501,13 +549,23 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     quadric[o + 9] = quadric[o + 9]! + d * d;
   };
   /** Edge → how many triangles use it, to find the open borders. */
-  const edgeUse = new Map<number, number>();
-  const edgeKey = (a: number, b: number): number => (a < b ? a * placeTotal + b : b * placeTotal + a);
+  const edgeSlots = hashSlots(sourceTriangles * 3);
+  const edgeKeys = new Float64Array(edgeSlots).fill(-1);
+  const edgeUse = new Uint32Array(edgeSlots);
+  /** Where in {@link edgeUse} the edge between two places is counted. */
+  const edgeSlot = (a: number, b: number): number => {
+    const low = a < b ? a : b, high = a < b ? b : a;
+    const key = low * placeTotal + high;
+    let slot = (Math.imul(low, 73856093) ^ Math.imul(high, 19349663)) & (edgeSlots - 1);
+    while (edgeKeys[slot] !== key && edgeKeys[slot] !== -1) slot = (slot + 1) & (edgeSlots - 1);
+    edgeKeys[slot] = key;
+    return slot;
+  };
   for (let t = 0; t < sourceTriangles; t += 1) {
     if (!live[t]) continue;
     for (let k = 0; k < 3; k += 1) {
-      const key = edgeKey(tp[t * 3 + k]!, tp[t * 3 + ((k + 1) % 3)]!);
-      edgeUse.set(key, (edgeUse.get(key) ?? 0) + 1);
+      const slot = edgeSlot(tp[t * 3 + k]!, tp[t * 3 + ((k + 1) % 3)]!);
+      edgeUse[slot] = edgeUse[slot]! + 1;
     }
   }
   for (let t = 0; t < sourceTriangles; t += 1) {
@@ -529,7 +587,7 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     // rim is held in place sideways as well as in depth.
     for (let k = 0; k < 3; k += 1) {
       const p = tp[t * 3 + k]!, q = tp[t * 3 + ((k + 1) % 3)]!;
-      if (edgeUse.get(edgeKey(p, q)) !== 1) continue;
+      if (edgeUse[edgeSlot(p, q)] !== 1) continue;
       const ex = xs[q]! - xs[p]!, ey = ys[q]! - ys[p]!, ez = zs[q]! - zs[p]!;
       let mx = ey * nz - ez * ny, my = ez * nx - ex * nz, mz = ex * ny - ey * nx;
       const m = Math.hypot(mx, my, mz);
@@ -597,44 +655,58 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   // once either end has absorbed something since it was priced.
   const stamp = new Int32Array(placeTotal);
   const gone = new Uint8Array(placeTotal);
-  const entryCost: number[] = [], entryFrom: number[] = [], entryTo: number[] = [];
+  const entryFrom: number[] = [], entryTo: number[] = [];
   const entryFromStamp: number[] = [], entryToStamp: number[] = [];
+  // The heap's entries and, beside them, what each costs: asked of the entries
+  // instead, every comparison was a walk to somewhere else in memory.
   const heap: number[] = [];
+  const heapCost: number[] = [];
   const push = (u: number, v: number): void => {
     const cost = costOf(u, v);
     if (!(cost <= limit)) return;
-    const e = entryCost.length;
-    entryCost.push(cost);
+    const e = entryFrom.length;
     entryFrom.push(u);
     entryTo.push(v);
     entryFromStamp.push(stamp[u]!);
     entryToStamp.push(stamp[v]!);
     let i = heap.length;
     heap.push(e);
+    heapCost.push(cost);
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (entryCost[heap[parent]!]! <= cost) break;
+      if (heapCost[parent]! <= cost) break;
       heap[i] = heap[parent]!;
+      heapCost[i] = heapCost[parent]!;
       i = parent;
     }
     heap[i] = e;
+    heapCost[i] = cost;
   };
   const pop = (): number => {
     const top = heap[0]!;
     const last = heap.pop()!;
+    const cost = heapCost.pop()!;
     const size = heap.length;
     if (size > 0) {
-      const cost = entryCost[last]!;
       let i = 0;
       for (;;) {
         let child = 2 * i + 1;
         if (child >= size) break;
-        if (child + 1 < size && entryCost[heap[child + 1]!]! < entryCost[heap[child]!]!) child += 1;
-        if (entryCost[heap[child]!]! >= cost) break;
+        let cheapest = heapCost[child]!;
+        if (child + 1 < size) {
+          const beside = heapCost[child + 1]!;
+          if (beside < cheapest) {
+            cheapest = beside;
+            child += 1;
+          }
+        }
+        if (cheapest >= cost) break;
         heap[i] = heap[child]!;
+        heapCost[i] = cheapest;
         i = child;
       }
       heap[i] = last;
+      heapCost[i] = cost;
     }
     return top;
   };
@@ -793,23 +865,29 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     }
   }
 
-  // ---- Write what is left, indexed, each kept corner with its own attributes.
-  const slotOf = new Int32Array(vertexTotal).fill(-1);
-  const keptVertices: number[] = [];
-  const faces: number[] = [];
+  let left = 0;
   for (let t = 0; t < sourceTriangles; t += 1) {
-    if (!live[t]) continue;
-    for (let k = 0; k < 3; k += 1) {
-      const w = tw[t * 3 + k]!;
-      if (slotOf[w]! < 0) {
-        slotOf[w] = keptVertices.length;
-        keptVertices.push(w);
-      }
-      faces.push(slotOf[w]!);
-    }
+    if (live[t]) left += 1;
+    else tw[t * 3] = tw[t * 3 + 1] = tw[t * 3 + 2] = -1;
   }
   // A part must never simplify away to nothing.
-  if (faces.length < 4 * 3) return null;
+  return left < 4 ? null : tw;
+}
+
+/** {@link collapsed}'s answer as a geometry. */
+function shapeOf(source: BufferGeometry, shape: Int32Array): BufferGeometry {
+  // ---- Write what is left, indexed, each kept corner with its own attributes.
+  const slotOf = new Int32Array(source.getAttribute('position').count).fill(-1);
+  const keptVertices: number[] = [];
+  const faces: number[] = [];
+  for (const w of shape) {
+    if (w < 0) continue;
+    if (slotOf[w]! < 0) {
+      slotOf[w] = keptVertices.length;
+      keptVertices.push(w);
+    }
+    faces.push(slotOf[w]!);
+  }
 
   const keptTotal = keptVertices.length;
   const low = new BufferGeometry();

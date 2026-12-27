@@ -69,7 +69,7 @@ import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { parkInterests, type Interest } from './entities/parade/interests';
 import { terrainHeight } from './world/terrain';
-import { catalogueThing, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
+import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
@@ -1205,6 +1205,7 @@ export class Game {
     // And every child's face on the map, for the same reason.
     queuePictureWarm(this.parkMap.faceJobs());
     let iconsMade = 0;
+    let iconsAskedFor = false;
     this.revealHold.setWork({
       get pending() {
         return !parkWarmup.ready || iconWarmPending() > 0;
@@ -1217,6 +1218,10 @@ export class Game {
       // park is lit (`parkWarmupCanRun`). Anywhere else this cover is not the
       // one for it, and a later one over the park will be.
       step: () => {
+        if (!iconsAskedFor) {
+          iconsAskedFor = true;
+          compileQueuedIcons();
+        }
         if (!(parkWarmup.ready || !this.parkWarmupCanRun() || parkWarmup.advance(HELD_WARMUP_BUDGET_MS))) return false;
         // The pictures need no park lighting, so any cover will do for them.
         const before = iconWarmPending();
@@ -4524,7 +4529,7 @@ export class Game {
       const air = pass !== null && this.world.layAir(true);
       if (pass) pass.keepFar = air;
       const backdrop = (): void => {
-        this.world.fountain.pool.beforeScreen(renderer, this.engine.scene, camera);
+        this.world.water.beforeScreen(renderer, this.engine.scene, camera);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) renderer.clear(true, true, true);
         this.sky.render(renderer);

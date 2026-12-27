@@ -261,7 +261,60 @@ export function pathCentreline(): readonly PathSample[] {
  * Negative means the point is on the paving.
  */
 export function distanceToPath(x: number, z: number): number {
-  return distanceToDrawnPaving(samples, x, z);
+  let best = Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.radius;
+  for (const block of sampleBlocks()) {
+    if (beyond(block, x, z, best + block.halfWidth)) continue;
+    best = nearerPaving(samples, block.from, block.to, x, z, best);
+  }
+  return best;
+}
+
+/** Neighbours in {@link samples}, and a circle round them and the sample before them, so the strip to the first is inside it too. */
+interface SampleBlock {
+  readonly from: number;
+  readonly to: number;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  /** The widest of them. */
+  readonly halfWidth: number;
+}
+
+const SAMPLES_TO_A_BLOCK = 24;
+let blocks: readonly SampleBlock[] | null = null;
+
+/**
+ * {@link samples} in stretches, so that a question asked tens of thousands of
+ * times as the park is built (`fireworks/site.ts`, `entrance/Entrance.ts`)
+ * looks only at the paving that could answer it. Forgotten whenever a sample
+ * is laid or the network is drawn again.
+ */
+function sampleBlocks(): readonly SampleBlock[] {
+  if (blocks) return blocks;
+  const made: SampleBlock[] = [];
+  for (let from = 0; from < samples.length; from += SAMPLES_TO_A_BLOCK) {
+    const to = Math.min(samples.length, from + SAMPLES_TO_A_BLOCK);
+    const held = samples.slice(Math.max(0, from - 1), to);
+    const x = held.reduce((sum, sample) => sum + sample.x, 0) / held.length;
+    const z = held.reduce((sum, sample) => sum + sample.z, 0) / held.length;
+    made.push({
+      from,
+      to,
+      x,
+      z,
+      radius: Math.max(...held.map((sample) => Math.hypot(sample.x - x, sample.z - z))),
+      halfWidth: Math.max(...held.map((sample) => sample.halfWidth)),
+    });
+  }
+  return (blocks = made);
+}
+
+/** Is everything within `reach` of (x, z) outside this block's circle, whatever the rounding? */
+function beyond(block: SampleBlock, x: number, z: number, reach: number): boolean {
+  const apart = reach + block.radius + 1e-6;
+  const dx = x - block.x;
+  const dz = z - block.z;
+  return apart < 0 || dx * dx + dz * dz > apart * apart;
 }
 
 /**
@@ -272,8 +325,13 @@ export function distanceToPath(x: number, z: number): number {
  */
 export function distanceToDrawnPaving(drawn: readonly PathSample[], x: number, z: number): number {
   const plazaDistance = Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.radius;
-  let best = plazaDistance;
-  for (const sample of drawn) {
+  return nearerPaving(drawn, 0, drawn.length, x, z, plazaDistance);
+}
+
+/** The nearest edge of `drawn` from `from` up to `to`, or `best` if none is nearer than that. */
+function nearerPaving(drawn: readonly PathSample[], from: number, to: number, x: number, z: number, best: number): number {
+  for (let i = from; i < to; i += 1) {
+    const sample = drawn[i]!;
     const dx = x - sample.x;
     const dz = z - sample.z;
     // Too far off to be nearer, whatever the rounding: no root is taken of it.
@@ -316,6 +374,7 @@ let kerbCover: KerbCover | null = null;
  */
 export function buildPaths(): Mesh[] {
   samples.length = 0;
+  blocks = null;
   nextRun = 0;
 
   const surface = new GeometryBuilder();
@@ -458,16 +517,19 @@ export function buildPaths(): Mesh[] {
     // than assuming the ribbons' reach applies here too.
     const plazaReach = PLAZA.radius + (layer === 'kerb' ? PATH_KERB_OVERHANG * 2 : 0);
     if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < plazaReach) return true;
-    for (let i = 1; i < samples.length; i += 1) {
-      const a = samples[i - 1] as PathSample;
-      const b = samples[i] as PathSample;
-      if (a.run !== b.run) continue;
-      const reach = a.halfWidth + overhang;
-      // Beside the segment's own box by more than it reaches: most of them are.
-      const near = reach + 1e-9;
-      if ((x > a.x + near && x > b.x + near) || (x < a.x - near && x < b.x - near)) continue;
-      if ((z > a.z + near && z > b.z + near) || (z < a.z - near && z < b.z - near)) continue;
-      if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
+    for (const block of sampleBlocks()) {
+      if (beyond(block, x, z, block.halfWidth + overhang)) continue;
+      for (let i = Math.max(1, block.from); i < block.to; i += 1) {
+        const a = samples[i - 1] as PathSample;
+        const b = samples[i] as PathSample;
+        if (a.run !== b.run) continue;
+        const reach = a.halfWidth + overhang;
+        // Beside the segment's own box by more than it reaches: most of them are.
+        const near = reach + 1e-9;
+        if ((x > a.x + near && x > b.x + near) || (x < a.x - near && x < b.x - near)) continue;
+        if ((z > a.z + near && z > b.z + near) || (z < a.z - near && z < b.z - near)) continue;
+        if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
+      }
     }
     return false;
   });
@@ -572,6 +634,7 @@ function recordSamples(curve: CatmullRomCurve3, divisions: number, halfWidth: nu
   const run = nextRun;
   nextRun += 1;
   for (const sample of sampleCurve(curve, divisions, halfWidth, run)) samples.push(sample);
+  blocks = null;
 }
 
 /**

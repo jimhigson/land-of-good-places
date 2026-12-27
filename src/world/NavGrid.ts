@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
-import type { ParkBoundary } from './boundary';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
+import { noteAnswer, peekAnswer, readAnswer } from './prebuilt/answers';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
 import { GRAVITY, JUMP_SPEED, MAIN_LOOP_WIDTH } from '../core/constants';
 import type { BodyShape, Physics } from '../physics/Physics';
@@ -696,6 +697,8 @@ interface Lay {
   /** Per cell of the whole grid: 1 where the space's edge takes the ground off the map (`stampBoundary`). */
   readonly edged: Uint8Array;
   count: number;
+  /** The stands as saved with the park, when they are read rather than worked out ({@link SavedLay}). */
+  codes: Uint8Array | null;
   readonly floors: number[];
   readonly pieces: number[];
 }
@@ -718,6 +721,8 @@ export interface NavGridOptions {
   readonly roam?: boolean;
   /** What walking costs on this map; everybody who walks the park goes by {@link WALKER_PRICES}. */
   readonly prices?: RoutePrices;
+  /** The answer this map of the garden is saved under with the park (`prebuilt/answers.ts`). */
+  readonly saved?: 'kidsLattice' | 'herLattice';
 }
 
 /** What a route is chosen by. A metre down the middle of a path is 1, always: the search's estimate is worked out on it. */
@@ -848,6 +853,7 @@ export class NavGrid {
     this.physics = physics;
     this.body = body;
     this.roam = options.roam === true;
+    this.saved = options.saved ?? null;
     const { grass, edge, leaves, cornerSlack } = options.prices ?? WALKER_PRICES;
     this.prices = [grass, edge, 1];
     this.leavesPrice = leaves;
@@ -1507,7 +1513,7 @@ export class NavGrid {
   private rebuild(boundary: ParkBoundary): void {
     this.pendingBuild = null;
     if (!this.frameLattice(boundary)) return;
-    const pending = { boundary, revision: this.revisionNow(), phase: 0, row: 0, lay: null };
+    const pending: PendingBuild = { boundary, revision: this.revisionNow(), phase: 0, row: 0, lay: null };
     this.advanceBuild(pending, Infinity);
   }
 
@@ -1515,6 +1521,7 @@ export class NavGrid {
     // The arrays below are about to be cleared and refilled: any search paused
     // over them is over a lattice that is going.
     this.generation += 1;
+    this.laidFrom = null;
     // Sized and centred on the boundary's own extent rather than on a radius
     // about a centre: the park's edge is neither circular nor, for the castle
     // interior, centred on the origin.
@@ -1568,6 +1575,7 @@ export class NavGrid {
    * at — a change after that is patched in once it is finished.
    */
   private pendingBuild: PendingBuild | null = null;
+  private readonly saved: 'kidsLattice' | 'herLattice' | null;
 
   /**
    * Lays this grid's lattice **a slice at a time**, at most about `budgetMs`
@@ -1645,8 +1653,28 @@ export class NavGrid {
         if (!lay) {
           lay = this.beginLay(shapes, 0, last, 0, last, this.edged);
           pending.lay = lay;
+          delete pending.from;
         }
-        if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
+        // Where she can stand on each level is the long half of the lay, and a
+        // fact about the park: saved with it, for a garden of these very solids.
+        const saved = this.saved !== null && boundary === GARDEN_PLAY_BOUNDARY ? this.saved : null;
+        if (saved !== null && pending.from === undefined && this.layStep(lay, shapes, deadline, 2)) {
+          const from = layFingerprint(lay, shapes);
+          let codes: Uint8Array | null = null;
+          readAnswer<SavedLay>(saved, (answer) => answer.from === from && (codes = readStands(saved, answer.stands, (lay as Lay).count)) !== null);
+          pending.from = from;
+          if (codes !== null) {
+            lay.codes = codes;
+            lay.phase = 6;
+          }
+        }
+        if (this.layStep(lay, shapes, deadline)) {
+          if (saved !== null && lay.codes === null && pending.from !== undefined) {
+            const codes = Uint8Array.from({ length: lay.count }, (_, level) => standCode(lay as Lay, level) + 1);
+            noteAnswer(saved, { from: pending.from, stands: writeStands(saved, codes) });
+          }
+          pending.phase = 2;
+        }
       } else if (pending.phase === 2) {
         this.flatCost = this.stampPaving() ? 1 : (this.prices[0] ?? 1);
         this.stampLeaves();
@@ -1662,6 +1690,7 @@ export class NavGrid {
         // patched in by the next ask.
         this.builtRevision = pending.revision;
         this.pendingBuild = null;
+        this.laidFrom = pending.from ?? null;
         NAV_GRID_BUILDS.full += 1;
         return true;
       }
@@ -1732,6 +1761,7 @@ export class NavGrid {
       stand: new Uint8Array(Math.max(64, width * depth + 64)),
       edged,
       count: 0,
+      codes: null,
       floors,
       pieces,
     };
@@ -1760,8 +1790,9 @@ export class NavGrid {
    *    nothing: the finer grid ({@link FINE}), against the pieces round it
    *    ({@link refineLevel}).
    */
-  private layStep(lay: Lay, shapes: RouteShapes, deadline: number): boolean {
+  private layStep(lay: Lay, shapes: RouteShapes, deadline: number, until = Infinity): boolean {
     for (;;) {
+      if (lay.phase >= until) return true;
       if (lay.phase === 0) {
         const stop = Math.min(lay.floors.length, lay.cursor + BUILD_LAY_ITEMS * 8);
         for (let i = lay.cursor; i < stop; i += 1) this.layFloor(lay, shapes, lay.floors[i] ?? 0);
@@ -2394,6 +2425,7 @@ export class NavGrid {
     const rects = this.patchRects;
     rects.length = 0;
     const revision = this.revisionNow();
+    this.laidFrom = null;
     if (!this.physics.forEachChangeSince(this.builtRevision, this.collectChange)) return false;
     this.coalesceRects();
     const side = this.cells;
@@ -3960,6 +3992,25 @@ export class NavGrid {
     return best ?? fallback;
   }
 
+  /**
+   * What the lattice in hand was laid from, when it is one that is saved with
+   * the park and nothing has been patched into it since; `null` otherwise. A
+   * node's number ({@link nodeAt}) means the same place on every lattice laid
+   * from the same.
+   */
+  laidFrom: string | null = null;
+
+  /** The number of the node standing at a spot {@link nearestStandable} gave. */
+  nodeAt(spot: { readonly x: number; readonly z: number; readonly y: number }): number {
+    const cell = this.cellAt(spot.x, spot.z);
+    return cell < 0 ? -1 : this.nodeNearest(cell, spot.y);
+  }
+
+  /** Where node `node` stands. */
+  standAt(node: number): { x: number; z: number; y: number } {
+    return { x: this.nodeX(node), z: this.nodeZ(node), y: this.nodeHeight[node] ?? 0 };
+  }
+
   /** The closest cell to `cell` a walker could stand in, or -1 if none is near. */
   private nearestFreeCell(cell: number): number {
     const cx = cell % this.cells;
@@ -4036,6 +4087,8 @@ interface PendingBuild {
   phase: number;
   row: number;
   lay: Lay | null;
+  /** What its stands are being worked out from ({@link layFingerprint}), when they are to be saved. */
+  from?: string;
 }
 
 /** No hops out of a node. */
@@ -4055,8 +4108,96 @@ function standOf(lay: Lay, level: number): number {
   return fine > 0 ? fine : -1;
 }
 
+/** A map's stands as they are saved with the park ({@link NavGridOptions.saved}). */
+type SavedLay = {
+  /** {@link layFingerprint} of what they were worked out from. */
+  readonly from: string;
+  /**
+   * A letter a level: its {@link standCode} from {@link FIRST_STAND} up, one
+   * more. On her map, {@link AS_THEIRS} where the children's says the same,
+   * which is nearly everywhere: the two are the same body, and differ only in
+   * what a closure shuts.
+   */
+  readonly stands: string;
+};
+/** The letter for nowhere to stand; every code's letter from here up is one JSON writes as it is. */
+const FIRST_STAND = 35;
+const AS_THEIRS = '!';
+/** The one letter past {@link FIRST_STAND} JSON does not write as it is, and what stands for it: past every code's. */
+const BACKSLASH = 92;
+const FOR_BACKSLASH = 126;
+
+function writeStands(key: 'kidsLattice' | 'herLattice', codes: Uint8Array): string {
+  const theirs = key === 'herLattice' ? theirStands(codes.length) : null;
+  let text = '';
+  for (let i = 0; i < codes.length; i += 1) {
+    const at = FIRST_STAND + (codes[i] ?? 0);
+    const letter = String.fromCharCode(at === BACKSLASH ? FOR_BACKSLASH : at);
+    text += letter === theirs?.[i] ? AS_THEIRS : letter;
+  }
+  return text;
+}
+
+/** {@link writeStands}'s codes back, or `null` where they are not for `count` levels. */
+function readStands(key: 'kidsLattice' | 'herLattice', text: string, count: number): Uint8Array | null {
+  const theirs = key === 'herLattice' ? theirStands(count) : null;
+  if (text.length !== count || (key === 'herLattice' && theirs === null)) return null;
+  const codes = new Uint8Array(count);
+  const same = AS_THEIRS.charCodeAt(0);
+  for (let i = 0; i < count; i += 1) {
+    let at = text.charCodeAt(i);
+    if (at === same && theirs !== null) at = theirs.charCodeAt(i);
+    codes[i] = (at === FOR_BACKSLASH ? BACKSLASH : at) - FIRST_STAND;
+  }
+  return codes;
+}
+
+/** The children's saved stands, for hers to be told against. */
+function theirStands(count: number): string | null {
+  const stands = (peekAnswer('kidsLattice') as SavedLay | undefined)?.stands;
+  return stands?.length === count ? stands : null;
+}
+
+/**
+ * The floors and pieces a lay is made of, and the levels they made, as one
+ * short word: the same for the same solids, whatever order they were built in
+ * (it is not the same everywhere), and wherever they were (a piece's place and
+ * size come out bit for bit alike in every browser; which way its frame is
+ * turned does not, in the last bit, and is not read).
+ */
+function layFingerprint(lay: Lay, shapes: RouteShapes): string {
+  const words = (data: Float32Array): Uint32Array => new Uint32Array(data.buffer, data.byteOffset, data.length);
+  const frame = words(shapes.frame.data);
+  const extent = words(shapes.extent.data);
+  const floor = words(shapes.floor.data);
+  /** One thing's numbers mixed into `h`. A nought of either sign is the same nought. */
+  const mix = (h: number, data: Uint32Array, from: number, count: number): number => {
+    for (let i = from; i < from + count; i += 1) {
+      const word = data[i] ?? 0;
+      h = Math.imul(h ^ (word === 0x80000000 ? 0 : word), 0x01000193);
+      h ^= h >>> 15;
+    }
+    return h;
+  };
+  let sum = 0;
+  let crossed = 0;
+  const take = (h: number): void => {
+    sum = (sum + h) | 0;
+    crossed ^= Math.imul(h, 0x85ebca6b);
+  };
+  for (const f of lay.floors) take(mix(shapes.floorLive.data[f] ?? 0, floor, f * 9, 9));
+  for (const p of lay.pieces) {
+    const about = 2 + (shapes.kind.data[p] ?? 0) * 4 + (shapes.live.data[p] ?? 0) * 2 + (shapes.floored.data[p] ?? 0);
+    take(mix(mix(about, frame, p * 12, 3), extent, p * 6, 6));
+  }
+  let levels = 0;
+  for (let at = 0; at < lay.start.length; at += 1) levels = Math.imul(levels ^ (lay.start[at] ?? 0) ^ (lay.edged[at] ?? 0), 0x01000193);
+  return [lay.pieces.length, lay.floors.length, sum >>> 0, crossed >>> 0, levels >>> 0].map((n) => n.toString(36)).join('.');
+}
+
 /** {@link standOf}, as a node keeps it: the stand point, with {@link CLOSED_NODE} on a closed level. */
 function standCode(lay: Lay, level: number): number {
+  if (lay.codes) return (lay.codes[level] ?? 0) - 1;
   const open = standOf(lay, level);
   if (open < 0) return open;
   return ((lay.shut[level] ?? 0) & CLOSED_LEVEL) !== 0 ? open | CLOSED_NODE : open;

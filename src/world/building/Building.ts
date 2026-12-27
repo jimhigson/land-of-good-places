@@ -21,7 +21,7 @@ import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
 import { CASTLE_SLIDE_STEPS, onStepsPlatform, ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint, stepsWalk } from '../slide/steps';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
-import { castleTowersAsDrawn, disposeOccluders, planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
+import { castleTowersAsDrawn, disposeOccluders, parkSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
 import {
   emptyRiderBody,
   petSeatOnSlide,
@@ -1188,16 +1188,16 @@ export class Building implements GameSystem {
     // The chute as **built**, so the placement search probes the real
     // geometry it has to see past rather than a model of it; and the castle's
     // towers as drawn, which stand where the castle will (`castleTowersAsDrawn`).
-    const towers = castleTowersAsDrawn();
+    let towers: Group | null = null;
     this.slideShots = new SlideShotDirector(
-      planSlideShots(
+      parkSlideShots(
         this.ginormousSlide,
         { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
-        [this.ginormousSlide.group, towers],
+        () => [this.ginormousSlide.group, (towers = castleTowersAsDrawn())],
         GIANT_SLIDE_SPEED,
       ),
     );
-    disposeOccluders(towers);
+    if (towers) disposeOccluders(towers);
 
     // Something to stand it on. ~95 m of chute with nothing under it reads as
     // floating, and this park's things are meant to look built — see
