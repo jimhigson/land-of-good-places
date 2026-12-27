@@ -31,7 +31,7 @@ const CORNERS = 12;
 /** Of 255: two roundings to a whole number. */
 const ROUNDING = 1;
 /** The most of a shadow that may come or go in one pixel, 8 cm of ground. */
-const MOST_STEP = 0.2;
+const MOST_STEP = 0.12;
 
 interface Edge { readonly step: number; readonly at: number; readonly deepest: number }
 interface Tools { corner(seed: number): Trial[]; edge(height: number, lamp: boolean): Edge; empty(): number }
