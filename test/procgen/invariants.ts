@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type Material, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type BufferGeometry, type Material, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
@@ -15721,6 +15721,12 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
     ride.traverseVisible((part) => {
       if (part instanceof Mesh) eachDrawnVertex(part, null, (v) => ground.push([v.x, v.z]));
     });
+    if (id === 'waterFight') {
+      // Its lawn is painted on the grass, not a mesh of its own (`world/mownLawn.ts`).
+      const lawn = (root.getObjectByName('terrain') as Mesh<BufferGeometry, Material> | undefined)?.material.userData['mownLawn'] as [number, number][] | undefined;
+      if (!lawn) wrong.push(`seed ${facts.seed}: no mown lawn is painted on the grass at the Water Fight`);
+      else ground.push(...lawn);
+    }
     const edge = hullOnTheGround(ground);
     const gap = Math.min(...outline.map(([x, z]) => Math.max(0, distanceOutsideHull(x, z, edge))));
     if (!(gap <= BOOTH_BESIDE_ITS_RIDE)) wrong.push(`seed ${facts.seed}: the ${id} booth stands ${gap.toFixed(1)} m from its ride, more than ${BOOTH_BESIDE_ITS_RIDE} m`);
