@@ -1770,7 +1770,7 @@ export class Player implements GameSystem {
     // room to fly: the hop that never came back down.
     const canFly = this.canFlyHere;
     let hopped = false;
-    if (input.justPressed('jump') && body.supported && !this.flying && !this.gettingUpNow) {
+    if ((input.justPressed('jump') || input.navigationHop) && body.supported && !this.flying && !this.gettingUpNow) {
       body.vUp = JUMP_SPEED;
       this.jumpHeldFor = 0;
       hopped = true;

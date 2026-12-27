@@ -20,6 +20,7 @@ import type { SlideSeat } from '../../world/slide/petRiders';
 import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
 import { faceOnGround, upFor } from '../../world/up';
+import { jumpAt } from './bushPlay';
 import { ASIDE_STEP, floorBeside, strollsTo, walksStraight } from './petFooting';
 import { choiceStream } from './personality';
 import { PetWander, type Surroundings } from './petWander';
@@ -570,6 +571,11 @@ export class ParadeMember {
   private leapTimer = -1;
   private readonly leapFrom = new Vector3();
   private readonly leapTo = new Vector3();
+  /** A jump of its own ({@link jumpTo}): how high, metres, and how long. 0 high for a leap over her. */
+  private jumpHigh = 0;
+  private jumpSeconds = 0;
+  /** Down from one, its body back in the world next frame. */
+  private landing = false;
   /**
    * **Its own stream of choices** — which way it gets out of her way, where it
    * potters to — seeded by its uid, so a companion's choices are its own and a
@@ -1490,6 +1496,7 @@ export class ParadeMember {
         if (!body.physics.sweepClear(radius, me.x + up.x * high, me.y + up.y * high, me.z + up.z * high, x + up.x * high, y + up.y * high, z + up.z * high, asking)) continue;
         if (!body.physics.sweepClear(radius, x + up.x * high, y + up.y * high, z + up.z * high, x + up.x * (radius + ASIDE_STEP), y + up.y * (radius + ASIDE_STEP), z + up.z * (radius + ASIDE_STEP), asking)) continue;
         this.leapTimer = 0;
+        this.jumpHigh = 0;
         this.leapFrom.copy(this.position);
         this.leapTo.set(x, y, z);
         this.target.copy(this.leapTo);
@@ -1506,15 +1513,60 @@ export class ParadeMember {
   /** How many times it has leapt over her, for the instruments. */
   leaps = 0;
 
-  /** One frame of a leap ({@link leapOver}): the one owner of its body until it is down. */
+  /** In the air on a leap or a jump, or only just down: aim it at nothing until it is on its feet. */
+  get leaping(): boolean {
+    return this.leapTimer >= 0 || this.landing;
+  }
+
+  /** Its body, for whoever looks where it could go (`bushPlay.ts`). */
+  get walker(): CrowdBody | null {
+    return this.body;
+  }
+
+  /** On its own feet, and nothing and nobody wanting it to move. */
+  get atLeisure(): boolean {
+    return this.followingFree && !this.leaping && !this.givingWay;
+  }
+
+  /** Getting out of her way, or somebody's. */
+  get givingWay(): boolean {
+    return this.yielding !== null || this.asideFor > 0;
+  }
+
+  /** Out on its own feet with nothing it was sent to do; it may be in the air. */
+  get about(): boolean {
+    return this.placed && !this.waiting && !this.leaving && !this.flying && !this.bed && !this.table && !this.riding && !this.bag;
+  }
+
+  /** Aims it at `spot`, at up to `pace` metres a second. */
+  goTo(spot: Readonly<Vector3>, pace: number): void {
+    this.forgetCut();
+    this.topPace = pace;
+    this.target.copy(spot);
+    this.linePlace.copy(spot);
+  }
+
+  /** A jump from where it stands to `to`, `high` metres up: the air and the landing proven by the caller. */
+  jumpTo(to: Readonly<Vector3>, high: number, seconds: number): void {
+    this.leapTimer = 0;
+    this.jumpHigh = high;
+    this.jumpSeconds = seconds;
+    this.leapFrom.copy(this.position);
+    this.leapTo.copy(to);
+    this.target.copy(to);
+    this.rejoice();
+  }
+
+  /** One frame of a leap ({@link leapOver}, {@link jumpTo}): the one owner of its body until it is down. */
   private updateLeap(dt: number, elapsed: number): void {
     this.updatePop(dt);
     this.leapTimer += dt;
-    const t = clamp01(this.leapTimer / LEAP_SECONDS);
+    const t = clamp01(this.leapTimer / (this.jumpHigh > 0 ? this.jumpSeconds : LEAP_SECONDS));
     const across = 2 * t - 1;
     const up = upFor(this.leapFrom.x, this.leapFrom.y, this.leapFrom.z, _leapUp);
     // Steep up and down, flat over her: clear of her head by the time it is above her.
-    this.position.lerpVectors(this.leapFrom, this.leapTo, t * t * (3 - 2 * t)).addScaledVector(up, LEAP_CLEAR * (1 - across * across * across * across));
+    if (this.jumpHigh > 0) jumpAt(this.leapFrom, this.leapTo, up, this.jumpHigh, t, this.position);
+    else this.position.lerpVectors(this.leapFrom, this.leapTo, t * t * (3 - 2 * t)).addScaledVector(up, LEAP_CLEAR * (1 - across * across * across * across));
     this.facing = turnTowards(this.facing, Math.atan2(this.leapTo.x - this.leapFrom.x, this.leapTo.z - this.leapFrom.z), TURN_SPEED * 2 * dt);
     this.root.position.copy(this.position);
     faceOnGround(this.root, this.facing);
@@ -1523,6 +1575,7 @@ export class ParadeMember {
     this.handle.update?.(dt, elapsed);
     if (t < 1) return;
     this.leapTimer = -1;
+    this.landing = true;
     this.velocity.set(0, 0, 0);
     this.position.copy(this.leapTo);
     this.wander.settle(this.position, 0.4);
@@ -2035,6 +2088,7 @@ export class ParadeMember {
       return;
     }
     this.leapTimer = -1;
+    this.landing = false;
 
     const bed = this.bed;
     // Past the run-up spot the bedtime routine owns this body outright — the

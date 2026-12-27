@@ -69,8 +69,8 @@ const input = {
   get moveY(): number {
     return this.manualMoveActive ? this.thumbY : this.navY;
   },
-  pressVirtual(action: string): void {
-    if (action === 'jump') this.jumpAsked = true;
+  hopForNavigation(): void {
+    this.jumpAsked = true;
   },
   beginFrame(): void {
     this.jumpNow = this.jumpAsked;

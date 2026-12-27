@@ -855,7 +855,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
     // `openMap` (the M key opens it the same way, and every case presses
     // that), the navigator's destination read at the moment of the tap, and
     // the walk then dropped so the next tap starts from the same spot.
-    const results = await page.evaluate((all) => {
+    const results = await page.evaluate(async (all) => {
+      const { terrainHeight } = (await import('/src/world/terrain.ts' as string)) as Any;
       const w = window as unknown as Any;
       const g = w.game;
       const out: Any[] = [];
@@ -864,11 +865,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         // this point: then she may be walked to its stand spot, by the door.
         // Either way she ends at the building's door; an attraction anywhere
         // else (behind the building, under the tip of its picture) is not it.
-        // The ground there as the MAP reads it (`ParkMap.floorAt`, the one owner: the physics world's floor under the tap from a
-        // step over the terrain): this ran `groundNear` — a node-side import — inside `page.evaluate`, a ReferenceError in the browser
-        // that failed every park tap, and then her own `groundSampler`, which is the terrain's height, not the map's: it asked the hotel's
-        // whole-tower entrance at the wrong height on 3 of 8 taps along its picture's top and called them 'not an attraction' (9 Dec 2026, seed 5).
-        const attraction = g.attractionNear(p.x, g.parkMap.floorAt(p.x, p.z, g.player.position.y), p.z) !== null;
+        // Asked at the ground under the finger, as the map asks it.
+        const attraction = g.attractionNear(p.x, terrainHeight(p.x, p.z), p.z) !== null;
         g.parkMap.openMap();
         const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;

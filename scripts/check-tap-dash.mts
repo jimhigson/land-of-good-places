@@ -473,9 +473,9 @@ async function child(seed: number): Promise<void> {
   /**
    * The input surface `Player` and `TapNavigator` use, with no devices behind
    * it. `setNavigationMove` clamps to the unit stick as `InputSystem`'s does.
-   * `pressVirtual('jump')` — the navigator hopping her onto its map — is seen
+   * `hopForNavigation()` — the navigator hopping her onto its map — is seen
    * by `justPressed` from the next frame's start, for that frame, as
-   * `InputSystem.update` turns a virtual press into an edge.
+   * `InputSystem.update` turns it into one frame's hop.
    */
   const input = {
     moveX: 0,
@@ -484,8 +484,8 @@ async function child(seed: number): Promise<void> {
     sprint: false,
     jumpAsked: false,
     jumpNow: false,
-    pressVirtual(action: string): void {
-      if (action === 'jump') this.jumpAsked = true;
+    hopForNavigation(): void {
+      this.jumpAsked = true;
     },
     /** A frame's start: `InputSystem.update`. */
     beginFrame(): void {
