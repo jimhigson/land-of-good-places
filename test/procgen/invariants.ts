@@ -5283,8 +5283,10 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
     const itsLamps = facts.world.railRace.lampFeet;
     const foreign = (c: Collider): boolean => {
       const what = physics.infoOf(c)?.what ?? '';
-      const { x, y, z } = c.translation();
-      return !ours.has(what) && !(what === 'lamp post' && itsLamps.some((foot) => Math.hypot(foot.x - x, foot.y - y, foot.z - z) < 0.5));
+      if (what !== 'lamp post') return !ours.has(what);
+      // Its hull's corners are where it is drawn.
+      const [x = 0, , z = 0] = c.vertices();
+      return !itsLamps.some((foot) => Math.hypot(foot.x - x - c.translation().x, foot.z - z - c.translation().z) < 1.5);
     };
     // The drawing's own frame, unwarped: its boxes are boxes there.
     const local = new Vector3();
