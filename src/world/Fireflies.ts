@@ -1,7 +1,6 @@
-import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, Matrix4, Sphere, Vector3 } from 'three';
+import { Color, DynamicDrawUsage, Group, InstancedBufferAttribute, Sphere, Vector3 } from 'three';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
-import type { TiledInstances } from '../core/tiledInstances';
 import type { FrameContext, GameSystem } from '../core/types';
 import { BulbGlow } from './bulbGlow';
 import { distanceToPath, pathCentreline } from './pathGraph';
@@ -75,11 +74,11 @@ export class Fireflies implements GameSystem {
   private readonly colours: InstancedBufferAttribute;
   private readonly glow: BulbGlow;
 
-  constructor(scenery: Scenery, strings: readonly TiledInstances[]) {
+  constructor(scenery: Scenery, bulbs: readonly Vector3[]) {
     this.group.name = 'fireflies';
     const rng = new Rng(0xf1efa1);
 
-    for (const { center: at, radius, byStrings } of bushesByPaths(scenery, strings)) {
+    for (const { center: at, radius, byStrings } of bushesByPaths(scenery, bulbs)) {
       const breath = rng.range(1.3, 1.9);
       const greens = byStrings ? 3 : 1;
       const up = upAt(at.x, at.y, at.z);
@@ -162,11 +161,10 @@ interface Home {
  * whose flies would go through the leaves of another bush or a tree, or up among
  * the bulbs of a string.
  */
-function bushesByPaths(scenery: Scenery, strings: readonly TiledInstances[]): Home[] {
+function bushesByPaths(scenery: Scenery, bulbs: readonly Vector3[]): Home[] {
   const leaves = scenery.bushes.map((_, i) => scenery.bushBounds(i, new Sphere()));
   const bushes = [...leaves];
   for (const { footX, footZ, centreY, radius } of scenery.foliageOccluders) leaves.push(new Sphere(new Vector3(footX, centreY, footZ), radius));
-  const bulbs = strings.flatMap((string) => Array.from({ length: string.count }, (_, i) => new Vector3().setFromMatrixPosition(string.getMatrixAt(i, new Matrix4()))));
 
   const flown = new Sphere();
   const homes = bushes.filter((bush) => {

@@ -197,6 +197,9 @@ const EXPECTED_FEATURES = [
   'fairyLights',
   'lamps',
   RAIL_RACE_FEATURE,
+  // `World` stands the statue's spotlights (`world/StatueLights.ts`) once all of
+  // the above is there, where nothing else has claimed.
+  'statueLights',
 ];
 const features = worldRegistry.committedFeatures();
 const strangers = features.filter((feature) => !EXPECTED_FEATURES.includes(feature));

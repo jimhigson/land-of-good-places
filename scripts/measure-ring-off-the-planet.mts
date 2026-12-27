@@ -61,7 +61,7 @@ for (const [name, ring] of [
     const sample = ring.path.sampleAt(s);
     // Every lane, because the outermost is the one that leaves the planet first.
     for (let lane = 0; lane < LANE_COUNT; lane += 1) {
-      const offset = ring.laneOffsets[lane] ?? 0;
+      const offset = ring.slotOffsets[lane] ?? 0;
       radii.push(
         Math.hypot(sample.x + sample.normalX * offset, sample.z + sample.normalZ * offset),
       );

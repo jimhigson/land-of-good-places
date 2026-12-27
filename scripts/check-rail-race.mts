@@ -200,7 +200,7 @@ const require = (ok: boolean, complaint: string): void => {
 // what differs is lane spread, and that is checked on its own at the bottom.
 const route = RAIL_RACE_PLAN.raceRing;
 const walkPast = RAIL_RACE_PLAN.walkPastRing;
-const LANE_OFFSETS = route.laneOffsets;
+const LANE_OFFSETS = route.slotOffsets;
 const SAMPLES = 1400;
 
 say(
@@ -238,13 +238,12 @@ for (let lane = 0; lane < LANE_COUNT; lane += 1) {
   // `simulate.ts` integrates (`slopeAt`). Every lane rides the same hills.
   // Before the sphere `baseAt` was the single number `route.base`, so this is the
   // quantity the clause always measured.
-  let previous = route.heightAt(lane, 0) - route.baseAt(0, lane);
   for (let i = 1; i <= SAMPLES; i += 1) {
     const distance = (i / SAMPLES) * route.length;
     const height = route.heightAt(lane, distance);
-    const rise = height - route.baseAt(distance, lane);
-    if (rise > previous) facts.climb += rise - previous;
-    previous = rise;
+    // The climb the physics pushes against: a lane's own humps, without the lane
+    // swaps' bridges, which it does not feel (`route.ts`'s `slopeAt`).
+    facts.climb += Math.max(0, route.slopeAt(lane, distance)) * (route.length / SAMPLES);
     facts.steepest = Math.max(facts.steepest, Math.abs(route.slopeAt(lane, distance)));
     // The flat point, so the ground is asked in the same column as `height`.
     route.flatPointAt(lane, distance, point);
@@ -371,7 +370,7 @@ for (const ring of rings) {
     const d = (i / steps) * ring.route.length;
     const sample = ring.route.path.sampleAt(d);
     for (const lane of [0, LANE_COUNT - 1]) {
-      const lateral = ring.route.laneOffsets[lane] ?? 0;
+      const lateral = ring.route.slotOffsets[lane] ?? 0;
       for (const edge of [lateral - ring.half, lateral + ring.half]) {
         const outset = -PARK_BOUNDARY.distanceToEdge(
           sample.x + sample.normalX * edge,

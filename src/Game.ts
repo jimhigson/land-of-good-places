@@ -26,6 +26,7 @@ import {
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
+import type { OpenStallView } from './world/StallView';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import {
@@ -460,8 +461,9 @@ export class Game {
    * only `Game` may read the camera at all (see `tick`'s own wiring, right
    * beside the cat-bus arrival's identical re-derive-every-frame zoom).
    */
-  private keychainShopWasOpen = false;
-  private zoomBeforeKeychainShop = 1;
+  /** The stall looked into last frame. */
+  private stallWas: OpenStallView | null = null;
+  private zoomBeforeStall = 1;
 
   /**
    * The owl's glance at the book she recommends (`world/library/bookGlance.ts`):
@@ -686,15 +688,13 @@ export class Game {
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
 
-    // Every balloon the player owns and has out with her, held above them on a
-    // bending string — see `entities/HeldBalloon.ts`'s doc comment for why
-    // this is not simply parented to the hand, and `entities/parade/Parade.ts`
+    // Every balloon the player owns and has out with her, on its string — see
+    // `entities/HeldBalloon.ts` for why it is not one of the systems, and `entities/parade/Parade.ts`
     // for the other half of the fix (balloons no longer join the walking
     // line). Built after the parade for no reason but reading order; the two
     // do not interact.
-    this.heldBalloons = new HeldBalloons(this.player);
+    this.heldBalloons = new HeldBalloons(this.player, this.world.physics);
     this.engine.scene.add(this.heldBalloons.group);
-    this.addSystem(this.heldBalloons);
 
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
     // `World`, because it bakes the *finished* park — everything solid is
@@ -1024,6 +1024,7 @@ export class Game {
       // this renderer the first time the map draws it.
       renderer: this.engine.renderer,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walkNear: (x, z) => this.tapNavigator.navigateNear(x, z),
       destination: () => this.tapNavigator.destination,
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
@@ -1033,8 +1034,7 @@ export class Game {
       blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active,
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
-      // on arrival, instead of the old flat refusal a solid collider used to
-      // get from `isReachable`. `attractionNear` is built once `selection`
+      // on arrival. `attractionNear` is built once `selection`
       // exists below (referenced through a closure for the same reason
       // `miniGames` is), and it is the *only* new "use this attraction" path —
       // everything it calls is the ordinary walk-up-and-press-E plumbing.
@@ -1053,13 +1053,13 @@ export class Game {
     this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
-    // The keyring rack is things in the world, not buttons: a direction chooses
-    // the next one that way, as a tap on it does, and the use button its chip.
+    // A stall is things in the world, not buttons: a direction chooses the
+    // next one that way, as a tap on it does, and the use button its chip.
     screens.add({
-      name: 'keyringRack',
+      name: 'stall',
       root: uiRoot,
-      isOpen: () => this.world.keychainShop.viewOpen,
-      back: () => this.world.keychainShop.closeView(),
+      isOpen: () => this.world.stallView !== null,
+      back: () => this.world.stallView?.close(),
       move: (dx, dy) => this.selection.step(dx, dy),
       press: () => {
         if (this.selection.selected) this.selection.handleInteractPress();
@@ -1702,6 +1702,7 @@ export class Game {
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
+        this.world.building.ballPit.chooseFor(camera);
         this.world.dayNight.fitFogTo(camera, 1);
         this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
@@ -1714,6 +1715,7 @@ export class Game {
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
+        this.world.building.ballPit.chooseFor(own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
@@ -1912,6 +1914,7 @@ export class Game {
     // drag-down-and-hold.
     this.world.railRace.takeTouchBoostPresses = () => this.raceHud.takeBoostPresses();
     this.world.railRace.touchDucking = () => this.raceHud.ducking;
+    this.world.railRace.onHidden = (at) => this.raceHud.pointAtHer(at);
     this.raceHud.onChooseLevel = (level) => this.world.railRace.chooseLevel(level);
     this.world.railRace.onRaceMoment = (moment) => {
       switch (moment.kind) {
@@ -2375,7 +2378,7 @@ export class Game {
       this.world.hotel.isNapping ||
       this.world.reptileHouse.babyCloseup.active ||
       this.invites.active ||
-      this.world.keychainShop.viewOpen ||
+      this.world.stallView !== null ||
       this.world.arcade.clawPlaying ||
       this.world.planetarium.watching ||
       this.world.rideLifts.onTrip ||
@@ -3044,6 +3047,21 @@ export class Game {
     return this.world.building.enterCastleSpawn(deck, at);
   }
 
+  /** `/castle?stall=toy`: at that mall stall's counter, looking into it. */
+  enterMallStall(id: string): boolean {
+    const { shops } = this.world.building;
+    const stand = shops.stands.find((one) => one.id === id);
+    const floor = stand && CASTLE_FLOORS[stand.deck];
+    if (!stand || !floor) return false;
+    if (!this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ })) return false;
+    this.whenThere = () => {
+      if (!this.world.building.playerIsInside || this.transitions.wiping) return false;
+      this.shopping.openShopById(id);
+      return shops.openStall !== null;
+    };
+    return true;
+  }
+
   /**
    * `/reptile-house?at=x,z&facing=deg` — inside the Reptile House's hall, on
    * that hall-local spot, on the first frame. Same shape as
@@ -3205,6 +3223,7 @@ export class Game {
     this.perfOverlay?.dispose();
     this.saveSystem.dispose();
     for (const system of this.systems) system.dispose?.();
+    this.heldBalloons.dispose();
     this.miniGames.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
@@ -3549,32 +3568,26 @@ export class Game {
     const inviteClaim = this.invites.applyCamera();
     if (inviteClaim) focusClaim = inviteClaim;
 
-    // The keychain rack's zoomed picker (#331): the camera orbits the centre of
-    // everything that must be in shot (`KeychainShop.viewFocus`) instead of the
-    // player while `viewOpen`, at whatever zoom actually holds it
-    // (`viewContent`, through `IsoCamera.zoomToFit`).
-    //
-    // This used to pass `KEYCHAIN_VIEW_ZOOM`, a constant tuned against a real
-    // screenshot of the composed shot — of a desktop window, which is #418: on
-    // a 390x844 phone in portrait the frame is less than half as wide and two
-    // of the six keyrings sat outside it. Asking the camera each frame means
-    // the answer is right on whatever viewport is actually there, and a child
-    // rotating her phone reframes for free. Re-asserted every frame for the
-    // same reason the arrival's zoom above is: see
-    // `IsoCamera.setFocusOverride`'s own doc comment.
-    const keychainShopOpen = this.world.keychainShop.viewOpen;
-    if (keychainShopOpen && !this.keychainShopWasOpen) {
-      this.zoomBeforeKeychainShop = this.camera.targetZoom;
-    } else if (!keychainShopOpen && this.keychainShopWasOpen) {
-      this.camera.setZoomTarget(this.zoomBeforeKeychainShop);
+    // A stall she is looking into (`world/StallView.ts`: the key ring stand and
+    // the mall's): the camera is on its goods, at the zoom that holds them on
+    // this screen, asked every frame so turning a phone reframes it (#418), and
+    // for a stall with an angle of its own, at that angle. **Claims, and
+    // wins**: she is being asked to choose, and must see what from.
+    const stall = this.world.stallView;
+    if (stall && !this.stallWas) this.zoomBeforeStall = this.camera.targetZoom;
+    if (!stall && this.stallWas) {
+      this.camera.setZoomTarget(this.zoomBeforeStall);
+      if (this.stallWas.pose) this.camera.clearPoseOverride();
     }
-    this.keychainShopWasOpen = keychainShopOpen;
-    if (keychainShopOpen) {
-      this.camera.setZoomTarget(this.world.keychainShop.viewZoom(this.camera));
-      // **Claims, and wins.** A modal picker she has opened outranks a
-      // cutscene: if both ever hold at once she is being asked to choose
-      // between six keyrings and must be able to see them.
-      focusClaim = this.world.keychainShop.viewFocus;
+    this.stallWas = stall;
+    // Nor one of her line between the camera and a counter it is that close to.
+    this.parade.group.visible = stall?.pose === undefined;
+    if (stall) {
+      const zoom = stall.viewZoom(this.camera);
+      if (stall.pose) this.camera.setShotZoomTarget(zoom);
+      else this.camera.setZoomTarget(zoom);
+      if (stall.pose) this.camera.setShotOverride(stall.pose.yawDegrees, stall.pose.pitchDegrees, stall.pose.distance);
+      focusClaim = stall.viewFocus;
     }
 
     // The single write. Everything above only ever *claims*.
@@ -3657,14 +3670,23 @@ export class Game {
       this.selfie.update(tick.dt);
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
+    // And after everything that poses her: the strings end in her hand as drawn.
+    // Put away where no hand of hers holds them: seen through her own eyes, on
+    // the stage of her wardrobe, up in the basket (they would float in the
+    // burner), and in the Rail Race, whose wind would lay them across her face.
+    // The telly's fade has its own say.
+    if (!this.tvWatchFade?.active) {
+      const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
+      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
+    }
+    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
     // which are drawn — after every system, against the camera about to draw.
-    this.world.labels.resolve(
-      { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height },
-      tick.dt,
-    );
+    const view = { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height };
+    this.player.keepNameInView(view);
+    this.world.labels.resolve(view, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
     // only for the drawing (`world/library/owlLensFade.ts`).
     (this.cameraOverride ?? this.camera.camera).getWorldPosition(this.drawnEye);
@@ -3774,6 +3796,7 @@ export class Game {
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
+    this.world.building.ballPit.chooseFor(camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
     this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
@@ -3817,7 +3840,7 @@ export class Game {
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
       !this.world.planetarium.watching &&
-      !this.world.keychainShop.viewOpen;
+      this.world.stallView === null;
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.
@@ -4295,8 +4318,6 @@ export class Game {
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
     if (!balloon) return;
-    // Toy balloons float where the basket's burner is: put away while she rides.
-    this.heldBalloons.group.visible = !balloon.isRiding;
     if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;

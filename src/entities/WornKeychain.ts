@@ -71,7 +71,7 @@ import { gameStore, type GameState } from '../state';
  *   check is needed; the physics already sees it as acceleration.
  *
  * A teleport (a ride's finish, a door, `/spawn`) is detected the same way
- * `PonytailChain`/`BalloonString` detect one — a one-frame jump bigger than
+ * `PonytailChain`/`BalloonBunch` detect one — a one-frame jump bigger than
  * any real footstep — and resets the spring to rest instead of flinging the
  * keyring across the anchor's stale-to-fresh gap.
  *
