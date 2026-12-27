@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
 import { isChristmas } from '../../core/season';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
@@ -7,6 +7,7 @@ import { addOutline, solid, toonMaterial } from '../style/materials';
 import { sharedFacePatch } from '../style/sharedFace';
 import type { Expression } from '../style/faces';
 import { blob, type CreatureHandle } from '../style/asset';
+import { HAT_ANCHOR_UP, SKULL_RADIUS } from './kid';
 import { createSantaHat } from './santaHat';
 
 /**
@@ -27,6 +28,8 @@ export interface KeeperOptions {
   /** Hair-tuft colour. */
   readonly hair?: number;
   readonly skin?: number;
+  /** A hat of the hat shop's to wear in place of the cap, fitted as it fits her: its origin on the crown. */
+  readonly hat?: Object3D;
 }
 
 export interface KeeperHandle extends CreatureHandle {
@@ -102,7 +105,15 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   );
   cap.position.set(-0.02, 0.3, 0.02);
   cap.rotation.z = 0.12;
-  if (isChristmas()) {
+  if (options.hat) {
+    const fitted = new Group();
+    // As big for this head as it is for hers, and down as far.
+    fitted.scale.setScalar(skullR / SKULL_RADIUS);
+    fitted.position.y = (HAT_ANCHOR_UP / SKULL_RADIUS) * skullR;
+    fitted.add(options.hat);
+    head.add(fitted);
+    tuft.visible = false;
+  } else if (isChristmas()) {
     // Everybody's December hat instead of the shop's cap, down over the tuft.
     const santa = createSantaHat(2 * skullR);
     santa.position.y = 0.2;

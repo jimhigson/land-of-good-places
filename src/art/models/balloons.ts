@@ -1,4 +1,7 @@
-import { CylinderGeometry, Group, Matrix4, Mesh, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, type BufferGeometry, type MeshToonMaterial, Vector2 } from 'three';
+import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
+import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
+import { simplifyWithin } from '../../core/instancedLod';
 import { modelBytes } from '../../core/modelFile';
 import toyBalloonsUrl from '../assets/toyBalloons.glb?url';
 import { type AssetHandle } from '../style/asset';
@@ -6,11 +9,12 @@ import { ART } from '../style/artPalette';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
 import { createFacePatch, type Expression } from '../style/faces';
 import { readGlbParts } from '../style/glb';
+import { visibleTop } from '../style/measure';
 import { decal, markShared, solid, toonMaterial } from '../style/materials';
 import { BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE } from './balloonShape';
 
 /**
- * The three balloons from the balloon shop: animal-shaped, blown up into a
+ * The balloons from the balloon shop: three animal-shaped, and Keeb-Kerb, blown up into a
  * teardrop, tied off in a knot. Modelled in Sculta
  * (`art/sculta/toy_balloons.sculta`, built by `scripts/build-toy-balloons.mts`)
  * and painted here: each animal is one mesh with its colours on its corners,
@@ -22,9 +26,9 @@ import { BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE } from './balloonShape';
  * origin is then the tie of its knot, where that string starts. The straight
  * string is for a picture, where nothing moves it.
  */
-export type BalloonKind = 'dalmatian' | 'corgi' | 'chicken';
+export type BalloonKind = 'dalmatian' | 'corgi' | 'chicken' | 'keebKerb';
 
-const BALLOON_KINDS: readonly BalloonKind[] = ['dalmatian', 'corgi', 'chicken'];
+export const BALLOON_KINDS: readonly BalloonKind[] = ['dalmatian', 'corgi', 'chicken', 'keebKerb'];
 
 /**
  * Recovers the balloon kind from its catalogue id (`balloon.dalmatian` →
@@ -77,10 +81,47 @@ export function skinOf(animal: Animal): BufferGeometry {
       if (!part) throw new Error(`balloons: toyBalloons.glb has no part '${name}'. Re-run scripts/build-toy-balloons.mts.`);
       whole.add(new Mesh(part.geometry, toonMaterial(colour)));
     }
-    skin = markShared(bakeModel(whole).body);
+    if (animal === 'keebKerb') whole.add(keebKerbHead());
+    const { body } = bakeModel(whole);
+    skin = markShared((animal === 'keebKerb' && simplifyWithin(outsideHead(body), KEEB_KERB_THINNED)) || body);
     skins.set(animal, skin);
   }
   return skin;
+}
+
+/** No more than this off Keeb-Kerb's own shape, metres: its figure is made for a closer look than a balloon gets. */
+const KEEB_KERB_THINNED = 0.004;
+
+/** `body` without what is wholly inside the ball: the backs of the eyes, the cheeks and the ears' tops. */
+function outsideHead(body: BufferGeometry): BufferGeometry {
+  const { radius, middle } = BALLOON_SHAPE;
+  const tall = radius * KEEB_KERB_LOOK.shape.bodyHeight;
+  const at = body.getAttribute('position');
+  const seen: number[] = [];
+  for (let i = 0; i < at.count; i += 3) {
+    const hidden = [i, i + 1, i + 2].every((k) => Math.hypot(at.getX(k) / radius, (at.getY(k) - middle) / tall, at.getZ(k) / radius) < 0.97);
+    if (!hidden) seen.push(i, i + 1, i + 2);
+  }
+  const out = body.clone();
+  out.setIndex(seen);
+  return out.toNonIndexed();
+}
+
+/**
+ * Keeb-Kerb's own head, face and all (`minigames/keebKerb/figure.ts`), blown up
+ * over a neck: whatever it looks like, its balloon looks like too.
+ */
+function keebKerbHead(): Group {
+  const { radius, middle } = BALLOON_SHAPE;
+  const { shape, checkB } = KEEB_KERB_LOOK;
+  const size = radius * 2;
+  const figure = createKeebKerbFigure({ size, detail: 'low', outlines: false, boots: false });
+  figure.pose({});
+  figure.root.position.y = middle - (shape.bootHeight * 0.55 + shape.bodyHeight / 2) * size;
+  const head = new Group();
+  const neck = [[0.026, 0.05], [0.07, 0.09], [0.125, 0.135], [0.19, 0.215]].map(([out, up]) => new Vector2(out, up));
+  head.add(figure.root, new Mesh(new LatheGeometry(neck, 12), toonMaterial(checkB)));
+  return head;
 }
 
 /** The straight string, for where nothing moves it. */
@@ -90,15 +131,14 @@ export function makeString(): Mesh {
   return string;
 }
 
-/** Where each one's eyes are, and how big: the rest of the face is the same for all three. */
-const FACES: Readonly<Record<BalloonKind, { animal: Animal; tilt: number; eyeY: number; eyeW: number; eyeH: number; blushR: number }>> = {
+/** Where each one's eyes are, and how big: the rest of the face is the same for all three. Keeb-Kerb's is Keeb-Kerb's own. */
+const FACES: Readonly<Record<Exclude<BalloonKind, 'keebKerb'>, { animal: Animal; tilt: number; eyeY: number; eyeW: number; eyeH: number; blushR: number }>> = {
   dalmatian: { animal: 'pup', tilt: 0.02, eyeY: 0.44, eyeW: 0.108, eyeH: 0.134, blushR: 0.092 },
   corgi: { animal: 'corgi', tilt: 0.05, eyeY: 0.47, eyeW: 0.106, eyeH: 0.13, blushR: 0.094 },
   chicken: { animal: 'chicken', tilt: 0, eyeY: 0.42, eyeW: 0.1, eyeH: 0.124, blushR: 0.092 },
 };
 
 export function createBalloon(kind: BalloonKind, { includeString = true }: BalloonOptions = {}): BalloonHandle {
-  const { animal, tilt, ...eyes } = FACES[kind];
   const root = new Group();
   root.name = `balloon.${kind}`;
   if (includeString) root.add(makeString());
@@ -108,10 +148,13 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   balloon.position.y = foot;
   balloon.scale.setScalar(BALLOON_SCALE);
   root.add(balloon);
-  const skin = solid(new Mesh(skinOf(animal), balloonPaint()));
+  const skin = solid(new Mesh(skinOf(kind === 'keebKerb' ? kind : FACES[kind].animal), balloonPaint()));
   skin.name = `balloon.${kind}.skin`;
   balloon.add(skin);
 
+  if (kind === 'keebKerb') return { root, balloon, height: visibleTop(root), setExpression: () => {} };
+
+  const { animal, tilt, ...eyes } = FACES[kind];
   const { radius, tall, middle } = BALLOON_SHAPE;
   const face = createFacePatch({ radius, spreadX: 1.6, spreadY: 1.5, tilt, size: 256, eyeGap: 0.44, mouth: 'none', blush: ART.blush, ...eyes });
   // The skin's own shape, in the patch's corners: nothing is left to scale as it moves.

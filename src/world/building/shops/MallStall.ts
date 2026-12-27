@@ -66,7 +66,11 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
     { count: 2, x: -0.76, y: BOARD_TOP + 0.56, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
   ],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: -0.45, y: BOARD_TOP - 0.62, z: 0.42, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64, on: { what: 'weights', high: BOARD_TOP - 0.62 } }],
+  // Two behind the counter, two over them, tied down on the shelf: every face shows, from the front and from the end.
+  balloon: [
+    { count: 2, x: -0.42, y: BOARD_TOP - 0.62, z: 0.46, apart: 0.9, tallest: STRING_LENGTH + 0.92, widest: 0.64, on: { what: 'weights', high: BOARD_TOP - 0.62 } },
+    { count: 2, x: -0.6, y: SHELF_TOP + 0.24, z: SHELF_Z, apart: 0.9, tallest: STRING_LENGTH + 0.92, widest: 0.64, on: { what: 'weights', high: 0.24 } },
+  ],
   candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
   iceCream: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
   // Up a stand of three steps, for the same reason.

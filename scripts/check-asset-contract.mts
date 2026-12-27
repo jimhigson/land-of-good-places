@@ -77,7 +77,7 @@ import { createKeeper } from '../src/art/models/keeper.ts';
 import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
 import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
-import { createBalloon } from '../src/art/models/balloons.ts';
+import { BALLOON_KINDS, createBalloon } from '../src/art/models/balloons.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
 import { createLollipopTree, createPinkWall, createWoodWall } from '../src/art/models/props.ts';
@@ -295,7 +295,7 @@ function collect(): Subject[] {
   // Same family as hats: origin is the point that mounts on the wearer
   // (`kid.glassesAnchor`), not the ground.
   for (const kind of GLASSES_KINDS) add(`glasses.${kind}`, createGlasses(kind), 'anchor');
-  for (const kind of ['dalmatian', 'corgi', 'chicken'] as const) {
+  for (const kind of BALLOON_KINDS) {
     add(`balloon.${kind}`, createBalloon(kind));
   }
 

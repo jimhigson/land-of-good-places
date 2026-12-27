@@ -23,7 +23,8 @@ import { KEEPER_AT, MallStall, type StallServer } from './MallStall';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
-import { rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import { joinedGood } from './goods';
+import { itemsForShop, rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
 import { SpeechBubble } from '../../../ui/SpeechBubble';
 import type { IconName } from '../../../core/icons';
 
@@ -92,6 +93,8 @@ interface Skin {
   readonly apron: number;
   readonly hair: number;
   readonly skin: number;
+  /** Something of the stall's own that they have on. */
+  readonly wears?: string;
 }
 
 const SKINS: Readonly<Record<ShopId, Skin>> = {
@@ -124,6 +127,7 @@ const SKINS: Readonly<Record<ShopId, Skin>> = {
     apron: PALETTE.markerSky,
     hair: PALETTE.flowerYellow,
     skin: ART.biscuitMuzzle,
+    wears: 'hat.puff',
   },
   stickerPet: {
     greeting: 'Welcome! Who would you like to take home?',
@@ -197,7 +201,8 @@ export class Shops {
       const detail = fitout.detail;
       detail.name = `shop-detail:${unit.id}`;
 
-      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin });
+      const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
+      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin, ...(worn && { hat: joinedGood(worn.model().root) }) });
       keeper.root.position.set(KEEPER_AT.x, KEEPER_AT.y, KEEPER_AT.z);
       detail.add(keeper.root);
 

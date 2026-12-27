@@ -418,6 +418,21 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     heldScale: 0.72,
     rare: false,
   },
+  {
+    id: 'balloon.keebKerb',
+    shopId: 'balloon',
+    displayName: 'Keeb-Kerb Balloon',
+    blurb: 'Puffier than ever!',
+    hint: 'Somebody puffy floats at the castle balloon stall.',
+    icon: 'leaf',
+    price: 30,
+    kind: 'balloon',
+    category: 'balloon',
+    carryable: true,
+    model: () => createBalloon('keebKerb'),
+    heldScale: 0.72,
+    rare: false,
+  },
 
   // ------------------------------------------------------------ candy floss
   {

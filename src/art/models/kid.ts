@@ -342,6 +342,9 @@ const HEAD_TILT = 0.17;
  * history (every hat sat at two thirds of its size for two days over one).
  */
 export const SKULL_RADIUS = 0.44 * HEAD;
+
+/** How far over the middle of the skull a hat's origin sits, in metres. */
+export const HAT_ANCHOR_UP = 0.42 * HEAD;
 const FACE_SQUASH: readonly [number, number, number] = [1, 0.95, 0.98];
 
 /**
@@ -1171,7 +1174,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   const hatAnchor = new Group();
   hatAnchor.name = 'hatAnchor';
-  hatAnchor.position.set(0, 0.42 * HEAD, 0);
+  hatAnchor.position.set(0, HAT_ANCHOR_UP, 0);
   crown.add(hatAnchor);
 
   // Tucked over the left bunch, clear of the hat anchor's crown-centre mount —

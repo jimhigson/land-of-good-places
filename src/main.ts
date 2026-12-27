@@ -1283,7 +1283,7 @@ function seatDebugWheelchair(search: string): void {
 }
 
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
-const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake'];
+const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
