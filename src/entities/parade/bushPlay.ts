@@ -50,6 +50,8 @@ const LOOK_SECONDS = 1;
 /** A bush this near her, metres, and no further from the pet. */
 const NEAR_HER = 8;
 const NEAR_PET = 8;
+/** She is this far from the bush, metres (a door, a ride's end, a good walk): the game is over. */
+const GONE = 20;
 /** Leaves reaching less than this hide nobody. */
 const LEAVES_LEAST = 0.7;
 const TIMES = 2;
@@ -121,9 +123,19 @@ export class BushPlay {
     if (this.playing.length === 0) this.bush = null;
   }
 
+  /** Everybody out of it: she is on a ride. */
+  stop(): void {
+    if (this.playing.length > 0) this.playing.length = 0;
+    this.bush = null;
+  }
+
   /** Once a frame, before anybody is aimed: begins a game when one is due. */
   update(dt: number, members: readonly ParadeMember[], around: Surroundings, taken: Taken): void {
-    for (const { member } of [...this.playing]) if (!member.about || !members.includes(member)) this.drop(member);
+    if (this.bush && Math.hypot(this.bush.x - around.her.x, this.bush.z - around.her.z) > GONE) this.stop();
+    for (let i = this.playing.length - 1; i >= 0; i -= 1) {
+      const { member } = this.playing[i]!;
+      if (!member.about || !members.includes(member)) this.drop(member);
+    }
     if (this.playing.length > 0) return;
     this.nextIn -= dt;
     if (this.nextIn > 0) return;

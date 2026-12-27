@@ -1135,7 +1135,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.readHerWay(dt);
     this.lookAbout(dt);
 
-    if (!this.aboard && dt > 0) this.bushPlay?.update(dt, this.members, this.around, this.taken);
+    if (this.aboard) this.bushPlay?.stop();
+    else if (dt > 0) this.bushPlay?.update(dt, this.members, this.around, this.taken);
 
     const her = this.player.position;
     for (const member of this.members) {
