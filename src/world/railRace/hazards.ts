@@ -296,6 +296,14 @@ export const CLOSING_RUN = 34;
 const GAP_MIN = 27;
 const GAP_MAX = 39;
 
+/**
+ * The most duck bars one lane has on a lap. The rhythm above asks for 13 on a
+ * 751 m lap, but since the lanes change places (`laneSwaps.ts`) no bar hangs on
+ * a bridge or its slopes, nor on her lane in a bridge's shade, and that leaves
+ * her lane room for no more than this.
+ */
+const BARS_PER_LANE = 11;
+
 /** How long a blackened stretch runs for. */
 const ZONE_MIN = 15;
 const ZONE_MAX = 23;
@@ -647,7 +655,7 @@ export function planHazards(
   // **Pass one: the rhythm.** Unchanged from before the bars were split per
   // lane — the same alternation, the same RNG draws in the same order, so the
   // zones this produces are bit-identical to the ones the ride was tuned with.
-  const barEvents: number[] = [];
+  const everyEvent: number[] = [];
   while (cursor < limit) {
     if (sinceZone >= 2 && cursor + ZONE_MAX < limit) {
       const to = cursor + rng.range(ZONE_MIN, ZONE_MAX);
@@ -655,11 +663,15 @@ export function planHazards(
       cursor = to;
       sinceZone = 0;
     } else {
-      barEvents.push(cursor);
+      everyEvent.push(cursor);
       sinceZone += 1;
     }
     cursor += rng.range(GAP_MIN, GAP_MAX);
   }
+
+  // Thinned evenly to what the lap has room for ({@link BARS_PER_LANE}).
+  const kept = Math.min(BARS_PER_LANE, everyEvent.length);
+  const barEvents = Array.from({ length: kept }, (_unused, i) => everyEvent[Math.floor(((i + 0.5) * everyEvent.length) / kept)]!);
 
   // **Pass two: one bar per lane per event.**
   //

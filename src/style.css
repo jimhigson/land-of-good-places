@@ -5709,6 +5709,18 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   opacity: 1;
 }
 
+/* Where she is, while a rival is in front of her (`RailRace.pointAtHer`). */
+.racehud-here {
+  position: absolute;
+  display: none;
+  font-size: 2.6rem;
+  transform: translate(-50%, -100%);
+}
+
+.racehud-here[data-shown='true'] {
+  display: block;
+}
+
 /* The 3-2-1-GO. Deliberately enormous — this is the one moment the whole
    screen is saying one thing, and a six-year-old should be able to read it
    from across the room. Sized as a multiple of the root scale like every

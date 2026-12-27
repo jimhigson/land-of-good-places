@@ -1916,6 +1916,7 @@ export class Game {
     // drag-down-and-hold.
     this.world.railRace.takeTouchBoostPresses = () => this.raceHud.takeBoostPresses();
     this.world.railRace.touchDucking = () => this.raceHud.ducking;
+    this.world.railRace.onHidden = (at) => this.raceHud.pointAtHer(at);
     this.raceHud.onChooseLevel = (level) => this.world.railRace.chooseLevel(level);
     this.world.railRace.onRaceMoment = (moment) => {
       switch (moment.kind) {
