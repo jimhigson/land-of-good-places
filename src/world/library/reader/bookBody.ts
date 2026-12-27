@@ -77,6 +77,7 @@ export class BookBody {
   readonly boardW: number;
   private readonly cover: ReaderCoverHandle;
   private readonly binding: Binding;
+  private readonly back: CaseSpine;
   /** How far shut it is: see {@link swing}. */
   private shut = 0;
   /** How high the paper on each side is, left then right. */
@@ -92,6 +93,10 @@ export class BookBody {
     this.binding = new Binding(this.paper, this.boardW);
     this.cover = createReaderCover(colour, { boardW: this.boardW, pageH, paperless: true });
     this.root = this.cover.root;
+    this.back = new CaseSpine(this.cover.boards[0].material as Material, this.cover.height, pageH);
+    this.cover.spine.removeFromParent();
+    this.cover.spine.geometry.dispose();
+    this.root.add(this.back.mesh);
     this.left = this.cover.left;
     this.right = this.cover.right;
     this.outside = this.cover.boards.map((slab) => {
@@ -192,19 +197,112 @@ export class BookBody {
       board.rotation.y = side * lies.slope;
       this.stacks[side < 0 ? 0 : 1].write(this.heights[side < 0 ? 0 : 1] - UNDER, lies, LEAN_OUT * squareness, LEAN_FOOT * squareness);
     }
-    // The spine joins the two hinges; shut, it stands square between the covers.
-    const { spine } = this.cover;
-    const shut = Math.abs(at);
-    const wide = (this.binding.spine / 2 + READER_BOARD_THICKNESS * 0.6) / 0.03;
-    const round = (hinge + READER_BOARD_THICKNESS) / 0.03;
-    spine.rotation.y = pose.lean * (1 - shut) - (at * Math.PI) / 2;
-    spine.position.z = ((pose.left.hingeZ + pose.right.hingeZ) / 2 - READER_BOARD_THICKNESS) * (1 - shut) + hinge * shut;
-    spine.scale.set(wide + (round - wide) * shut, 1, 0.4);
+    this.back.write(this.hinge(-1, pose.left), this.hinge(1, pose.right), READER_BOARD_THICKNESS * 0.5 * (1 - Math.abs(at)) + hinge * 0.4 * Math.abs(at));
+  }
+
+  /** A board's inner edge as it lies now, in the book's own frame. */
+  private hinge(side: -1 | 1, lies: SidePose): Hinge {
+    const half = side < 0 ? this.left : this.right;
+    const [cos, sin] = [Math.cos(half.rotation.y), Math.sin(half.rotation.y)];
+    const [out, down] = [Math.cos(lies.slope), Math.sin(lies.slope)];
+    const turned = (x: number, z: number): Flat => [x * cos + z * sin, z * cos - x * sin];
+    const [x, z] = turned(side * lies.hingeX, lies.hingeZ);
+    return { at: [half.position.x + x, half.position.z + z], along: turned(side * out, -down), under: turned(-side * down, -out) };
+  }
+
+  /** The strip of cover between the boards: for the checks. */
+  get spineMesh(): Mesh {
+    return this.back.mesh;
   }
 
   dispose(): void {
     this.root.removeFromParent();
     disposeTree(this.root);
+  }
+}
+
+/** Across the book and up off the table, metres: nothing about the spine changes down its length. */
+type Flat = readonly [number, number];
+
+/** The inner edge of a board: where it is hinged, and the ways its width and its thickness go from there. */
+interface Hinge {
+  readonly at: Flat;
+  readonly along: Flat;
+  readonly under: Flat;
+}
+
+/** How many flat pieces the spine is bent out of, and how far it runs on into each board, and lies under its face, metres. */
+const BENDS = 6;
+const INTO = 0.005;
+const SUNK = 0.0008;
+
+/**
+ * **The spine of the cover**: a strip of the same cloth as the boards, as
+ * thick and as tall, from the one's inner edge to the other's wherever the
+ * binding has them. It runs a little way into each, so there is no seam to see
+ * through, and bows out between them as it is shut.
+ */
+class CaseSpine {
+  readonly mesh: Mesh;
+  private readonly positions: BufferAttribute;
+  private readonly height: number;
+  private readonly foot: number;
+
+  constructor(cloth: Material, height: number, pageH: number) {
+    this.height = height;
+    this.foot = (pageH - height) / 2;
+    // Its inside, its outside, its foot and its head, each with corners of its own, so that each is flat to the light.
+    const rings = 4 * (BENDS + 1) * 2;
+    this.positions = new BufferAttribute(new Float32Array(rings * 3), 3);
+    const index: number[] = [];
+    for (let face = 0; face < 4; face += 1) {
+      for (let bend = 0; bend < BENDS; bend += 1) {
+        const a = (face * (BENDS + 1) + bend) * 2;
+        index.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', this.positions);
+    geometry.setIndex(index);
+    this.mesh = solid(new Mesh(geometry, cloth));
+    this.mesh.name = 'reader.spine';
+    this.mesh.frustumCulled = false;
+  }
+
+  /** Between the two hinges, its middle bowed out by `bow`. */
+  write(left: Hinge, right: Hinge, bow: number): void {
+    const inside: Flat[] = [];
+    const outside: Flat[] = [];
+    const [dx, dz] = [right.at[0] - left.at[0], right.at[1] - left.at[1]];
+    const wide = Math.max(1e-6, Math.hypot(dx, dz));
+    const out: Flat = [dz / wide, -dx / wide];
+    const push = (at: Flat, under: Flat): void => {
+      inside.push([at[0] + under[0] * SUNK, at[1] + under[1] * SUNK]);
+      outside.push([at[0] + under[0] * (READER_BOARD_THICKNESS - SUNK), at[1] + under[1] * (READER_BOARD_THICKNESS - SUNK)]);
+    };
+    const into = ({ at, along }: Hinge): Flat => [at[0] + along[0] * INTO, at[1] + along[1] * INTO];
+    push(into(left), left.under);
+    push(left.at, left.under);
+    for (let bend = 1; bend < BENDS - 2; bend += 1) {
+      const part = bend / (BENDS - 2);
+      const bowed = bow * Math.sin(Math.PI * part);
+      push([left.at[0] + dx * part + out[0] * bowed, left.at[1] + dz * part + out[1] * bowed], out);
+    }
+    push(right.at, right.under);
+    push(into(right), right.under);
+    const [foot, head] = [this.foot, this.foot + this.height];
+    let at = 0;
+    const line = (a: Flat, ay: number, b: Flat, by: number): void => {
+      this.positions.setXYZ(at, a[0], ay, a[1]);
+      this.positions.setXYZ(at + 1, b[0], by, b[1]);
+      at += 2;
+    };
+    inside.forEach((p) => line(p, foot, p, head));
+    outside.forEach((p) => line(p, head, p, foot));
+    inside.forEach((p, i) => line(outside[i]!, foot, p, foot));
+    inside.forEach((p, i) => line(p, head, outside[i]!, head));
+    this.positions.needsUpdate = true;
+    this.mesh.geometry.computeVertexNormals();
   }
 }
 

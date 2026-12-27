@@ -58,10 +58,15 @@ export class ContentsLines {
     button.dataset.chapter = String(row.chapter);
     button.setAttribute('aria-label', `${row.chapter === 'bookmark' ? LONG_BOOK_CHIPS.bookmark : row.text}, page ${number}`);
     const on = (): void => this.choose(row.chapter);
-    const off = (): void => this.choose(null);
+    // A mouse going off a line leaves the one the keys are on.
+    const off = (): void => {
+      const at = this.buttons.find((each) => each !== button && each === document.activeElement)?.dataset.chapter;
+      this.choose(at === undefined ? null : at === 'bookmark' ? at : Number(at));
+    };
     button.addEventListener('focus', on);
     button.addEventListener('blur', off);
-    button.addEventListener('pointerenter', on);
+    // Moved over, not come up under a mouse that is lying still.
+    button.addEventListener('pointermove', on);
     button.addEventListener('pointerleave', off);
     button.addEventListener('click', () => this.press(row.chapter));
     this.root.insertBefore(button, this.before);

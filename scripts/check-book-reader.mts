@@ -1310,6 +1310,9 @@ interface PaperLog {
   readonly rested: number;
   /** The most leaves in the air or yet to go at once. */
   readonly leaves: number;
+  /** The most different pages those leaves had on them at once, and the most with where she is going. */
+  readonly different: number;
+  readonly same: number;
   /** The deepest any page went into a board, metres, and what did. */
   readonly deepest: number;
   /** The paper on the left, and the spine's lean, each frame. */
@@ -1328,7 +1331,7 @@ async function watchPaper(page: Page, act: string): Promise<PaperLog> {
       mesh.geometry.computeBoundingBox();
       return { mesh, box: mesh.geometry.boundingBox, into: mesh.matrixWorld.clone() };
     });
-    const log = { moved: 0, rested: -1, leaves: 0, deepest: 0, left: [] as number[], lean: [] as number[] };
+    const log = { moved: 0, rested: -1, leaves: 0, different: 0, same: 0, deepest: 0, left: [] as number[], lean: [] as number[] };
     new Function('r', doing)(r);
     const from = performance.now();
     await new Promise<void>((done) => {
@@ -1345,6 +1348,13 @@ async function watchPaper(page: Page, act: string): Promise<PaperLog> {
               log.deepest = Math.max(log.deepest, Math.min(box.max.z - v.z, v.z - box.min.z));
             }
           }
+        }
+        if (r.leavesTurning > 1 && now > 300) {
+          const maps = r.pageMeshes().map((mesh: any) => mesh.material.map);
+          const count = new Map<unknown, number>();
+          for (const map of maps) count.set(map, (count.get(map) ?? 0) + 1);
+          log.different = Math.max(log.different, count.size);
+          log.same = Math.max(log.same, ...count.values());
         }
         log.left.push(r.paperHeights().left);
         log.lean.push(r.spineLean);
@@ -1479,11 +1489,53 @@ async function coverToCover(page: Page): Promise<void> {
     }
     await longBookPages(page, viewport.name);
   }
+  // Every other shape of screen with two pages on it.
+  for (const [name, width, height] of [['a small window', 1000, 640], ['phone-landscape', 812, 375], ['a small phone on its side', 667, 375]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    await page.evaluate(async () => {
+      const { saveFlags } = await import('/src/state/flags.ts');
+      saveFlags.hydrate({});
+    });
+    await openLong(page);
+    await noticeFacesTitle(page, name);
+    await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.close());
+  }
   const linked = (await links()).slice(linksBefore);
   assert(linked.length === 0, 'covers, paper, ribbon and contents link no shader program', linked.length === 0 ? 'none' : `${linked.length}, the last by ${linked.at(-1)}`);
   await page.setViewportSize({ width: first.width, height: first.height });
   await page.waitForTimeout(400);
   await nextFrames(page);
+}
+
+/** The one page that faces the long book's title has every word it owes him, on this screen. */
+async function noticeFacesTitle(page: Page, name: string): Promise<void> {
+  const seen = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const pages = r.volume.pages as any[];
+    const painted = (r.facesPainted() as any[]).find((each) => each?.face.long.kind === 'imprint');
+    const { marks, margins } = painted?.face.long ?? {};
+    let ink = 0;
+    if (marks) {
+      const { data } = (painted.texture.image as HTMLCanvasElement).getContext('2d')!.getImageData(margins.left, marks.y, marks.h * 3.4, marks.h);
+      for (let i = 0; i < data.length; i += 4) if (data[i]! + data[i + 1]! + data[i + 2]! < 480) ink += 1;
+      ink /= data.length / 4;
+    }
+    return {
+      notices: pages.filter((each) => each.kind === 'imprint').map((each) => each.index as number),
+      title: pages.findIndex((each) => each.kind === 'title'),
+      words: ((painted?.lines ?? []) as string[]).join(''),
+      ink,
+      size: ((painted?.fontPx ?? 0) / r.minFontPx) as number,
+    };
+  });
+  const words = seen.words.replaceAll(' ', '');
+  const missing = ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'creativecommons.org/licenses/by-sa/4.0', 'www.crimperbooks.co.uk/books/troll', 'Changed here'].filter((each) => !words.includes(each.replaceAll(' ', '')));
+  assert(
+    seen.title % 2 === 1 && seen.notices.join() === String(seen.title - 1) && missing.length === 0 && seen.ink > 0.1 && seen.size > 0.45,
+    `the long book ${name}: the one page facing its title has every word it owes, and the licence's marks`,
+    `${missing.length > 0 ? `missing: ${missing.join('; ')}` : 'all there'}, on page(s) ${seen.notices.join()}, the title on ${seen.title}; ${(seen.ink * 100).toFixed(0)}% ink where the marks are; its letters ${(seen.size * 100).toFixed(0)}% of the least anywhere else`,
+  );
 }
 
 /** What section 14 asks of the long book's own pages. */
@@ -1517,15 +1569,7 @@ async function longBookPages(page: Page, name: string): Promise<void> {
       });
     });
   const front = await shown();
-  const notice = front.filter((each) => each.page.kind === 'imprint');
-  const title = front.find((each) => each.page.kind === 'title');
-  const owed = notice.map((each) => each.words).join(' ').replaceAll(' ', '');
-  const missing = ['Copyright © 2014 Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'creativecommons.org/licenses/by-sa/4.0', 'www.crimperbooks.co.uk/books/troll', 'Changed for this game'].filter((each) => !owed.includes(each.replaceAll(' ', '')));
-  assert(
-    !!title && title.page.index % 2 === 1 && notice.at(-1)?.page.index === title.page.index - 1 && missing.length === 0 && notice.some((each) => each.page.marks),
-    `the long book ${name}: the page facing its title has every word it owes, and the licence's marks`,
-    missing.length > 0 ? `missing: ${missing.join('; ')}` : `${notice.length} page(s) of notice, the title on ${title?.page.number}`,
-  );
+  await noticeFacesTitle(page, name);
 
   // The contents, by its button; a line of it by the mouse, and by keys.
   await page.click('.book-contents-open');
@@ -1617,6 +1661,7 @@ async function longBookPages(page: Page, name: string): Promise<void> {
     const between = log.left.filter((each) => Math.abs(each - first) > 0.002 && Math.abs(each - last) > 0.002).length;
     const rocked = Math.abs(log.lean.at(-1)! - log.lean[0]!);
     assert(log.leaves >= 8 && log.leaves <= 14, `the long book ${name}: a long jump ${way} riffles a handful of pages`, `${log.leaves} of them`);
+    assert(log.different >= 5 && log.same <= 5, `the long book ${name}: different pages, not one over and over`, `${log.different} of them on ${log.leaves} leaves, the commonest on ${log.same}`);
     assert(between >= 5 && Math.sign(last - first) === (way === 'on' ? 1 : -1), `the long book ${name}: the paper flows across as they go`, `${log.left.length} frames, ${between} of them between ${first.toFixed(3)} and ${last.toFixed(3)} m`);
     assert(rocked > 0.8, `the long book ${name}: and the spine rocks over`, `${rocked.toFixed(2)} radians`);
     assert(log.rested >= 0 && log.rested - log.moved < 1500, `the long book ${name}: then it is still`, log.rested < 0 ? 'NEVER' : `${Math.round(log.rested - log.moved)} ms after the last page came down`);

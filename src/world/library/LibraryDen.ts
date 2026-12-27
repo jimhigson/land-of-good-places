@@ -17,7 +17,7 @@ import { LIBRARY_LINES } from './libraryLines';
 import { ARRIVE_RADIUS } from '../../entities/TapNavigator';
 import { DragonsBook } from './DragonsBook';
 import { LIBRARY_DRAGON_NEST, LIBRARY_DRAGON_STAND, LIBRARY_DRAGONS_BOOK_STAND, type LocalPoint } from './layout';
-import { DRAGON_REACH_RADIUS, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID } from './roomIds';
+import { DRAGON_FRIEND_SECRET, DRAGON_REACH_RADIUS, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID } from './roomIds';
 import type { Solid } from '../../physics/Physics';
 import { posedFootprint, sweep, type BoxFootprint, type LibraryProps } from './props';
 
@@ -165,8 +165,8 @@ const POSE_TURN_STEPS = 9;
 /** Its Say hi zone's id — `roomIds.ts`'s. */
 export { DRAGON_ZONE_ID };
 
-/** The Cute-o-dex card for meeting it — `state/secrets.ts`'s row. */
-export const DRAGON_FRIEND_SECRET = 'secret.babyDragon';
+/** The Cute-o-dex card for meeting it — `roomIds.ts`'s. */
+export { DRAGON_FRIEND_SECRET };
 
 /** The two solids' names — what `LIBRARY_CHECK_REMOVE` takes out by. */
 export const DRAGON_SOLID = 'the baby dragon';

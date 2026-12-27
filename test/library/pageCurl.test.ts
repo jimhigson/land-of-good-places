@@ -76,6 +76,22 @@ describe('a turning page', () => {
     expect(lowest).toBeGreaterThanOrEqual(Math.min(Z_LEFT, Z_RIGHT) - 1e-9);
   });
 
+  it('never goes through the page in the air before it, a tenth of a turn ahead', () => {
+    // Along the ray out from the spine at each angle, the one ahead is always past the one behind it.
+    let least = Infinity;
+    for (const t of STEPS.filter((each) => each >= 0.02 && each <= 0.88)) {
+      const [behind, ahead] = [leafAt(t), leafAt(t + 0.1)];
+      for (const iy of [0, GRID.rows / 2, GRID.rows]) {
+        for (let ix = 4; ix <= GRID.columns; ix += 1) {
+          const [bx, , bz] = vertex(behind, ix, iy);
+          const [ax, , az] = vertex(ahead, ix, iy);
+          least = Math.min(least, Math.atan2(az - Z_LEFT, ax) - Math.atan2(bz - Z_LEFT, bx));
+        }
+      }
+    }
+    expect(least).toBeGreaterThan(0);
+  });
+
   it('really curls mid-turn, and lifts the bottom corner first', () => {
     // A rigid swing would leave the fore-edge on the straight line through the
     // spine; paper bends away from it. Measured at the quarter turn.

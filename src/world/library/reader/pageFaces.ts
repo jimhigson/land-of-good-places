@@ -314,7 +314,7 @@ export class PageArtist {
       ctx.globalCompositeOperation = 'source-over';
     }
     const head = page.head === null ? null : paintSmall(ctx, page.head, page.small, margins, margins.headY, page.side);
-    const number = paintSmall(ctx, String(page.number), page.small, margins, margins.numberY, page.side);
+    const number = page.blank ? null : paintSmall(ctx, String(page.number), page.small, margins, margins.numberY, page.side);
     const sizes = [...page.lines.map((line) => line.px), ...page.rows.map(() => page.small)];
     return {
       face,
@@ -401,17 +401,16 @@ function paintSmall(ctx: CanvasRenderingContext2D, text: string, px: number, mar
 
 /**
  * A line of the contents: a chapter's name, dots, its page. The one a press
- * would take is marked as a reader would mark it, in ink: a line drawn under
- * it by hand, and an arrow beside it.
+ * would take is underlined in ink, by hand, and is otherwise the same to the dot.
  */
 function paintRow(ctx: CanvasRenderingContext2D, row: ContentsRow, margins: PageMargins, px: number, marks: ContentsMarks): void {
   const number = row.chapter === 'bookmark' ? marks.bookmark : row.number;
   if (number === null) return;
   const chosen = marks.chosen === row.chapter;
-  const left = margins.left + px * 0.9;
+  const { left } = margins;
   const right = PAGE_CANVAS_WIDTH - margins.right;
   const y = row.y + row.h / 2;
-  ctx.font = chosen ? font(px) : printFont(px);
+  ctx.font = printFont(px);
   ctx.fillStyle = hexToCss(PALETTE.ink);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -431,8 +430,6 @@ function paintRow(ctx: CanvasRenderingContext2D, row: ContentsRow, margins: Page
   const wave: [number, number][] = [];
   for (let i = 0; i <= 24; i += 1) wave.push([left + ((right - left) * i) / 24, under + Math.sin(i * 1.3) * px * 0.05]);
   inkStroke(ctx, PALETTE.flowerRed, px * 0.13, wave);
-  const tip = left - px * 0.25;
-  inkStroke(ctx, PALETTE.flowerRed, px * 0.13, [[tip - px * 0.35, y - px * 0.32], [tip, y], [tip - px * 0.35, y + px * 0.32]]);
 }
 
 function inkStroke(ctx: CanvasRenderingContext2D, colour: number, width: number, points: readonly (readonly [number, number])[]): void {

@@ -8,8 +8,8 @@ import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS } from './readerWords';
  * **A whole novel, set on the reader's pages the way a publisher sets one.**
  *
  * The notice of who made it, facing the title page; the contents; then the
- * chapters, each opening on a fresh page with its heading low down and white
- * above it. Every other left page carries the book's name at its head, every
+ * chapters, each opening on a right-hand page with its heading low down and
+ * white above it, and the page facing it bare. Every other left page carries the book's name at its head, every
  * other right page its chapter's, and
  * every page its number at the foot. A paragraph never leaves its first line
  * alone at the foot of a page, nor its last alone at the top of the next; and
@@ -272,7 +272,8 @@ export class LongBookVolume {
     if (this.width(word, px) <= room) return [word];
     let cut = word.length - 1;
     while (cut > 1 && this.measure(word.slice(0, cut), px) > room) cut -= 1;
-    const tidy = Math.max(...['–', '-', '/', '.'].map((mark) => word.lastIndexOf(mark, cut - 1))) + 1;
+    const after = (marks: readonly string[]): number => Math.max(...marks.map((mark) => word.lastIndexOf(mark, cut - 1))) + 1;
+    const tidy = after(['/']) > cut / 2 ? after(['/']) : after(['–', '-', '.']);
     if (tidy > 1) cut = tidy;
     return [word.slice(0, cut), ...this.pieces(word.slice(cut), px, room)];
   }
@@ -311,21 +312,23 @@ export class LongBookVolume {
     const add = (sheet: Sheet, more: Partial<LongPage> & { kind: LongPageKind }): void => {
       out.push({ small: floor, chapter: null, opener: false, head: null, endsChapter: false, blank: more.kind === 'blank', ...sheet, ...more });
     };
-    const notice = this.setNotice();
     // The title is a right-hand page with the notice facing it.
-    if (notice.length % 2 === 0) add(emptySheet(), { kind: 'blank' });
-    for (const sheet of notice) add(sheet, { kind: 'imprint' });
+    add(this.setNotice(), { kind: 'imprint' });
     add(this.setTitle(), { kind: 'title' });
     const story = this.chapters.map((paragraphs, chapter) => this.setChapter(paragraphs, chapter));
     const rows = this.contentsPages();
+    // A chapter opens on a right-hand page, with nothing at all on the one facing it.
+    const bare = (before: number): number => (before % 2 === 0 ? 1 : 2);
     let at = out.length + rows.length;
     const starts = story.map((sheets) => {
+      at += bare(at);
       const start = pageNumber(at);
       at += sheets.length;
       return start;
     });
     for (const sheet of this.setContents(rows, starts)) add(sheet, { kind: 'contents' });
     story.forEach((sheets, chapter) => {
+      for (let more = bare(out.length); more > 0; more -= 1) add(emptySheet(), { kind: 'blank' });
       sheets.forEach((sheet, index) => {
         const opener = index === 0;
         add(sheet, { kind: 'story', chapter, opener, head: opener ? null : out.length % 2 === 0 ? this.book.title : this.nameOf(chapter), endsChapter: index === sheets.length - 1 });
@@ -461,44 +464,53 @@ export class LongBookVolume {
     return sheet;
   }
 
-  /** The notice of who made it: as a printed one is, small, at the foot of its page. */
-  private setNotice(): Sheet[] {
-    const px = this.floor;
+  /**
+   * The notice of who made it: as a printed one is, small, at the foot of its
+   * page. All of it is on the one page that faces the title, so where that is
+   * too much for the TEXT RULE's letters it is the one thing in the book set
+   * smaller, by as little as will do.
+   */
+  private setNotice(): Sheet {
+    const least = 10;
+    let px = this.floor;
+    let sheet = this.noticeIn(px);
+    while (!sheet && px > least) sheet = this.noticeIn(--px);
+    if (px < this.floor) {
+      // Small already, it goes a little smaller still if that keeps its addresses whole.
+      const { width } = this.room;
+      const words = LONG_BOOK_WORDS.licence.flatMap(wordsOf);
+      let whole = px;
+      while (whole > px * 0.85 && words.some((word) => this.width(word, whole) > width - 1)) whole -= 1;
+      if (whole > px * 0.85) sheet = this.noticeIn(whole) ?? sheet;
+    }
+    return sheet ?? emptySheet();
+  }
+
+  /** The notice in letters `px` tall, or null if it takes more than a page. */
+  private noticeIn(px: number): Sheet | null {
     const { width, bottom } = this.room;
     const top = this.margins('chapter', 'left').top;
     const step = Math.round(px * 1.16);
     const gap = px * 0.42;
-    const marks = Math.round(px * 1.9);
-    const sheets: Sheet[] = [];
-    let sheet = emptySheet();
+    const sheet = emptySheet();
     let y = top;
-    const settle = (): void => {
-      const down = bottom - y;
-      sheet.lines = sheet.lines.map((line) => ({ ...line, y: line.y + down }));
-      if (sheet.marks) sheet.marks = { ...sheet.marks, y: sheet.marks.y + down };
-      sheets.push(sheet);
-      sheet = emptySheet();
-      y = top;
-    };
-    const need = (height: number): void => {
-      if (y + height > bottom + 0.5) settle();
-      if (y > top) y += gap;
-    };
     const say = (text: string): void => {
-      const lines = this.wrap(text, px, width - 1);
-      need(gap + lines.length * step);
-      for (const line of lines) {
+      for (const line of this.wrap(text, px, width - 1)) {
         sheet.lines.push({ text: line.text, x: 0, centred: false, y: y + step / 2, px });
         y += step;
       }
+      y += gap;
     };
     LONG_BOOK_WORDS.made.forEach(say);
-    need(gap + marks + gap + step * 2);
-    sheet.marks = { y, h: marks };
-    y += marks;
+    const marks = Math.round(px * 1.9);
+    sheet.marks = { y: y + gap / 2, h: marks };
+    y += marks + gap * 1.5;
     LONG_BOOK_WORDS.licence.forEach(say);
-    settle();
-    return sheets;
+    const down = bottom - (y - gap);
+    if (down < 0) return null;
+    sheet.lines = sheet.lines.map((line) => ({ ...line, y: line.y + down }));
+    sheet.marks = { ...sheet.marks, y: sheet.marks.y + down };
+    return sheet;
   }
 
   /** How the contents fall on their pages: how many rows each takes, and how tall a row is. */

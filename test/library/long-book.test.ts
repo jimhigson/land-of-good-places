@@ -66,7 +66,7 @@ describe('the long book', () => {
   });
 
   /** The least of a page left white: down its sides together, and at its head and foot together. A laptop's, a phone's upright, one's on its side. */
-  const WHITE = [[0.2, 0.2], [0.14, 0.2], [0.12, 0.2]] as const;
+  const WHITE = [[0.2, 0.3], [0.14, 0.29], [0.12, 0.25]] as const;
   it.each(FLOORS.map((floor, at) => [floor, ...WHITE[at]!] as const))('keeps every page in a printed book\'s margins (letters of %i)', (floor, sides, ends) => {
     const book = volume(floor);
     expect(book.pages.length % 2).toBe(0);
@@ -78,7 +78,7 @@ describe('the long book', () => {
       expect((left + right) / PAGE_CANVAS_WIDTH).toBeGreaterThanOrEqual(sides);
       expect((top + bottom) / PAGE_CANVAS_HEIGHT).toBeGreaterThanOrEqual(ends);
       for (const line of page.lines) {
-        expect(line.px).toBeGreaterThanOrEqual(floor);
+        if (page.kind !== 'imprint') expect(line.px).toBeGreaterThanOrEqual(floor);
         expect(line.x).toBeGreaterThanOrEqual(left);
         expect(line.x + measure(line.text, line.px)).toBeLessThanOrEqual(PAGE_CANVAS_WIDTH - right + 1);
         expect(line.y + (line.px * 1.15) / 2).toBeLessThanOrEqual(PAGE_CANVAS_HEIGHT - bottom + 1);
@@ -98,6 +98,20 @@ describe('the long book', () => {
       expect(rest.map((page) => page.head)).toEqual(rest.map((page) => (page.side === 'left' ? 'Do Not Feed The Troll!' : name)));
       expect(new Set(rest.map((page) => page.side)).size).toBe(2);
     });
+  });
+
+  it.each(FLOORS)('opens every chapter on a right-hand page, with nothing at all on the one facing it (letters of %i)', (floor) => {
+    const { pages } = volume(floor);
+    const openers = pages.filter((page) => page.opener);
+    expect(openers).toHaveLength(11);
+    for (const opener of openers) {
+      expect(opener.side).toBe('right');
+      const facing = pages[opener.index - 1]!;
+      expect([facing.kind, facing.blank, facing.head, facing.lines, facing.drawings, facing.rows]).toEqual(['blank', true, null, [], [], []]);
+      // The last words before it are at most a page further back.
+      expect([pages[opener.index - 2]!, pages[opener.index - 3]!].some((page) => !page.blank)).toBe(true);
+    }
+    expect(pages.filter((page) => page.blank && page.index < openers.at(-1)!.index).length).toBeLessThanOrEqual(22);
   });
 
   it.each(FLOORS)('leaves a clear gap between paragraphs, and no line of one alone on a page (letters of %i)', (floor) => {
@@ -157,11 +171,15 @@ describe('the long book', () => {
     const title = book.first('title');
     expect(title.side).toBe('right');
     expect(wordsOn([title])).toContain('by Ryan Cartwright');
-    const notice = book.pages.slice(0, title.index).filter((page) => page.kind === 'imprint');
-    expect(notice.at(-1)!.index).toBe(title.index - 1);
-    if (floor === FLOORS[0]) expect(notice).toHaveLength(1);
+    const notice = book.pages.filter((page) => page.kind === 'imprint');
+    expect(notice.map((page) => page.index), 'one page, the one facing it').toEqual([title.index - 1]);
+    // Set smaller than the rest of the book only where it has to be, and no smaller than half.
+    const sizes = new Set(notice[0]!.lines.map((line) => line.px));
+    expect(sizes.size).toBe(1);
+    expect([...sizes][0]!).toBeGreaterThan(floor * 0.45);
+    if (floor === FLOORS[0]) expect([...sizes][0]!).toBe(floor);
     const words = wordsOn(notice);
-    for (const each of ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Drawings by Yagoo876', 'Creative Commons BY-SA 4.0', 'Changed for this game', 'extra pages are left out', 'spelling corrected', 'one phrase in chapter 7']) expect(words).toContain(each);
+    for (const each of ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Drawings by Yagoo876', 'Creative Commons BY-SA 4.0', 'Changed here: spelling, a phrase in chapter 7', 'extra pages left out']) expect(words).toContain(each);
     for (const each of ['www.crimperbooks.co.uk/books/troll', 'creativecommons.org/licenses/by-sa/4.0']) expect(words.replaceAll(' ', '')).toContain(each);
     expect(notice.filter((page) => page.marks)).toHaveLength(1);
   });

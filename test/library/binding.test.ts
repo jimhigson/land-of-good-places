@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Box3, Raycaster, Vector3, type Mesh } from 'three';
+import { BookBody } from '../../src/world/library/reader/bookBody.ts';
 import { Binding, type BindingPose } from '../../src/world/library/reader/binding.ts';
 
 /** **Does an open book sit the way its pages' weight would have it?** (`binding.ts`) */
@@ -97,5 +99,51 @@ describe('an open book on its binding', () => {
         expect(outerEdge(side)).toBeGreaterThanOrEqual(-1e-9);
       }
     }
+  });
+});
+
+/**
+ * **The cover is one piece**: board, spine, board. The spine once blinked out
+ * whenever the book was open, since only its far side was drawn.
+ */
+describe('the cover of a book', () => {
+  const PAGE = 0.6;
+  /** Every corner of it, in the book's own frame. */
+  const corners = (mesh: Mesh): Vector3[] => {
+    mesh.updateWorldMatrix(true, false);
+    const position = mesh.geometry.getAttribute('position');
+    return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
+  };
+  const cases = [5, 60].flatMap((sheets) => [0, 0.1, 0.5, 0.9, 1].flatMap((read) => [-1, -0.6, -0.2, 0, 0.3, 1].map((shut) => [sheets, read, shut] as const)));
+
+  it.each(cases)('is joined and drawn from board to board (%i sheets, %f read, %f shut)', (sheets, read, shut) => {
+    const body = new BookBody(0x229944, sheets, PAGE);
+    body.bed(body.heightOf(read), body.heightOf(1 - read), 'rest');
+    body.swing(shut);
+    body.root.updateMatrixWorld(true);
+    const { spineMesh } = body;
+    expect(spineMesh.visible).toBe(true);
+    // Its two edges are inside the boards it joins, which are as tall as it is.
+    const spine = corners(spineMesh);
+    for (const which of ['front', 'back'] as const) {
+      const board = body.board(which);
+      const box = new Box3().setFromBufferAttribute(board.geometry.getAttribute('position') as never).expandByScalar(1e-4);
+      const inside = spine.filter((each) => box.containsPoint(board.worldToLocal(each.clone())));
+      expect(new Set(inside.map((each) => each.y.toFixed(4))).size, `${which}: joined at the head and at the foot`).toBe(2);
+    }
+    const tall = new Box3().setFromPoints(spine);
+    expect(tall.min.y).toBeCloseTo(new Box3().setFromPoints(corners(body.board('back'))).min.y, 3);
+    // Looked at from in front where it shows past the pages, there is cover at every step from the one board to the other.
+    if (shut === 0) {
+      const xs = spine.map((each) => each.x);
+      const [from, to] = [Math.min(...xs) - 0.01, Math.max(...xs) + 0.01];
+      for (const y of [tall.min.y + 0.006, tall.max.y - 0.006]) {
+        for (let i = 0; i <= 40; i += 1) {
+          const ray = new Raycaster(new Vector3(from + ((to - from) * i) / 40, y, 3), new Vector3(0, 0, -1));
+          expect(ray.intersectObjects([spineMesh, body.board('front'), body.board('back')], false).length, `${i} of 40 across, at ${y.toFixed(3)}`).toBeGreaterThan(0);
+        }
+      }
+    }
+    body.dispose();
   });
 });

@@ -17,6 +17,9 @@ export const OWL_ZONE_ID = 'library-owl';
 /** Its Say hi zone's id (`Library.ts` builds the zone) — the item the dragon's words' bubble answers. */
 export const DRAGON_ZONE_ID = 'library-dragon';
 
+/** The Cute-o-dex card for meeting it — `state/secrets.ts`'s row. */
+export const DRAGON_FRIEND_SECRET = 'secret.babyDragon';
+
 /** The zone of the long book the dragon guards. */
 export const DRAGONS_BOOK_ZONE_ID = 'library-dragons-book';
 

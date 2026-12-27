@@ -107,16 +107,18 @@ export function pageMargins(kind: 'picture' | 'chapter' | 'long', side: PageSide
   }
   // A laptop or a tablet; a phone upright; a phone on its side.
   const room = floor <= 38
-    ? { inner: 68, outer: 102, edge: 52, foot: 66, clear: 0.9 }
+    ? { inner: 68, outer: 102, edge: 52, foot: kind === 'long' ? 84 : 66, clear: 0.9, long: 2 }
     : floor <= 54
       ? kind === 'long'
-        ? { inner: 48, outer: 66, edge: 36, foot: 40, clear: 0.6 }
-        : { inner: 46, outer: 52, edge: 30, foot: 30, clear: 0.25 }
-      : { inner: 44, outer: 56, edge: 26, foot: 28, clear: 0.3 };
+        ? { inner: 48, outer: 66, edge: 40, foot: 52, clear: 0.6, long: 1.5 }
+        : { inner: 46, outer: 52, edge: 30, foot: 30, clear: 0.25, long: 0 }
+      : { inner: 44, outer: 56, edge: 26, foot: 28, clear: 0.3, long: 0.75 };
+  // Between the words and the head and the number; more in the long book.
+  const clear = kind === 'long' ? room.long : room.clear;
   return {
     ...sides(room.inner, room.outer),
-    top: Math.round(kind === 'long' ? room.edge + floor * (1 + room.clear) : room.edge * 1.3),
-    bottom: Math.round(room.foot + floor * (1 + room.clear)),
+    top: Math.round(kind === 'long' ? room.edge + floor * (1 + clear) : room.edge * 1.3),
+    bottom: Math.round(room.foot + floor * (1 + clear)),
     headY: room.edge + floor / 2,
     numberY: height - room.foot - floor / 2,
   };

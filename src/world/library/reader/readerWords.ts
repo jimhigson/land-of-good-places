@@ -31,8 +31,7 @@ export const LONG_BOOK_CHIPS = {
 export const LONG_BOOK_WORDS = {
   by: 'by Ryan Cartwright',
   made: [
-    'Do Not Feed The Troll!',
-    'by Ryan Cartwright',
+    'Do Not Feed The Troll! by Ryan Cartwright',
     'Copyright © 2014 Ryan P Cartwright',
     'Drawings by Yagoo876 and Ryan Cartwright, © Ryan Cartwright',
   ],
@@ -41,7 +40,6 @@ export const LONG_BOOK_WORDS = {
     'creativecommons.org/licenses/by-sa/4.0',
     'This book, and more of his stories:',
     'www.crimperbooks.co.uk/books/troll',
-    'Changed for this game: spelling corrected, and one phrase in chapter 7.',
-    'One drawing and his extra pages are left out.',
+    'Changed here: spelling, a phrase in chapter 7, and a drawing and extra pages left out.',
   ],
 } as const;
