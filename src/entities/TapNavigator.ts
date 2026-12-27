@@ -211,7 +211,7 @@ export const SHORTFALL_TOLERANCE = 1.6;
 export const MAX_TARGET_DISTANCE = 90;
 
 /** How long a walk asked for on the map waits for her route map to be laid over the frames before it is laid at once, seconds. */
-const NEAR_WAIT_SECONDS = 2;
+const NEAR_WAIT_SECONDS = 6;
 
 /**
  * A walk the game asked for rather than the player.
@@ -484,15 +484,21 @@ export class TapNavigator implements GameSystem {
   /**
    * **As near to a spot on the park map as she can get** (`ui/ParkMap.ts`):
    * the spot itself if she can stand there, else the nearest place beside it
-   * she can walk to (`NavGrid.nearestReachable`). Never refused. She sets off
-   * once her route map is laid from where she stands, which it nearly always
-   * is already; until then the walk waits ({@link update}) rather than cost a
-   * frame, and any other walk, or her hands, forget it.
+   * she can walk to (`NavGrid.nearestReachable`). Never refused.
+   *
+   * Her route map is nearly always laid from where she stands already. Just out
+   * of a door it is not: she sets off for the spot itself at once, and is
+   * turned to the place beside it, if that is not the same, when it is
+   * ({@link update}). Any other walk, or her hands, forget it.
    */
   navigateNear(x: number, z: number): void {
     if (this.player.riding || this.handsOff) return;
-    this.near = { x, z, waited: 0 };
+    const near = { x, z, waited: 0 };
+    this.near = near;
     this.setOffNear(0);
+    if (this.near !== near) return;
+    this.walkOn(x, terrainHeight(x, z), z);
+    this.near = near;
   }
 
   private setOffNear(dt: number): void {
@@ -504,6 +510,9 @@ export class TapNavigator implements GameSystem {
     const now = this.routes === null || near.waited > NEAR_WAIT_SECONDS;
     const spot = this.navGrid.nearestReachable(x, z, y, near.x, near.z, terrainHeight, now ? Infinity : performance.now());
     if (spot === 'wait') return;
+    this.near = null;
+    // Off to that very place already.
+    if (near.waited > 0 && this.active && (!spot || (spot.x === near.x && spot.z === near.z))) return;
     if (spot) this.walkOn(spot.x, spot.y, spot.z);
     else this.walkOn(near.x, terrainHeight(near.x, near.z), near.z);
   }
@@ -588,9 +597,9 @@ export class TapNavigator implements GameSystem {
     this.markerSeconds = 0;
   }
 
-  /** True while the character is walking somewhere it was told to. */
+  /** True while the character is walking somewhere it was told to, or about to ({@link navigateNear}). */
   get isNavigating(): boolean {
-    return this.active;
+    return this.active || this.near !== null;
   }
 
   /** Where she is walking to — the marker's spot — or `null` when she is not. */
