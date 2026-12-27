@@ -170,6 +170,8 @@ export class InputSystem {
   private readonly virtualPresses = new Map<GameAction, number>();
   /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
   private readonly virtualHolds = new Set<GameAction>();
+  /** The {@link tappedKeys} rule, for on-screen buttons: held since the last {@link update}, let go of or not. */
+  private readonly virtualTaps = new Set<GameAction>();
   private manualMoveActiveValue = false;
   /** See {@link anyPress}. */
   private anyPressValue = false;
@@ -381,13 +383,16 @@ export class InputSystem {
    * climb exactly as it stops the glow.
    */
   holdVirtual(action: InteractFreeAction, held: boolean): void {
-    if (held) this.virtualHolds.add(action);
-    else this.virtualHolds.delete(action);
+    if (held) {
+      this.virtualHolds.add(action);
+      this.virtualTaps.add(action);
+    } else this.virtualHolds.delete(action);
   }
 
   /** Lets go of every on-screen hold. Called when the buttons are hidden. */
   clearVirtualHolds(): void {
     this.virtualHolds.clear();
+    this.virtualTaps.clear();
   }
 
   /**
@@ -733,6 +738,10 @@ export class InputSystem {
     // Held buttons never expire on their own — the button that set one clears
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
+    // Nor is a tap that came and went between two frames lost: "jump out!" in
+    // the balloon did nothing for a quick finger on a slow frame (Jim, 26 Dec 2026).
+    for (const action of this.virtualTaps) this.down.add(action);
+    this.virtualTaps.clear();
 
     const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
     const pushed = pushing && !this.wasPushing;

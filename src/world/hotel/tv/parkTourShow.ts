@@ -78,6 +78,7 @@ const TOUR: readonly string[] = [
   'stall.keychain',
   'reptileHouse',
   'library',
+  'stall.keebHouse',
   'hotel',
 ];
 
@@ -101,6 +102,7 @@ const PLACE_LINES: Readonly<Record<string, readonly string[]>> = {
   'stall.keychain': ['Find cute keychains at the Keychain Stall.'],
   reptileHouse: ['The Reptile House!', 'Say hello to all the reptiles inside!'],
   library: ['The Library is full of stories.', 'Say hello to the owl!'],
+  'stall.keebHouse': ["Shhh... that's Keeb-Kerb's house!", 'He might ask you in for dinner.'],
   hotel: ['And this is the Land Hotel...', '...where you are right now!'],
 };
 

@@ -628,7 +628,7 @@ export function keebKerbPetFigures(kit: PetFigureKit, asset: KeebKerbAsset): Kee
  * here of `glbAsset.ts`, `glbFigure.ts` or `tuning.ts` would split them out of
  * the kit again; `check:boot-chunk`'s "lazy kits" clause fails if it does.
  */
-const FIGURE_KIT = chunkPart<typeof FigureKit>('keeb-kerb, the figure kit (pet)', 'src/minigames/keebKerb/figureKit.ts', () => import('../../minigames/keebKerb/figureKit'));
+export const FIGURE_KIT = chunkPart<typeof FigureKit>('keeb-kerb, the figure kit (pet)', 'src/minigames/keebKerb/figureKit.ts', () => import('../../minigames/keebKerb/figureKit'));
 
 /**
  * **Keeb-Kerb's body is a file** (#799): the Artist's `keebKerbLow.glb` and
