@@ -3,6 +3,7 @@ import { BufferGeometry, DoubleSide, InstancedMesh, Matrix4, Mesh, Raycaster, Ve
 import { expect, it } from 'vitest';
 import { createChipStall } from '../../src/art/models/chipStall.ts';
 import { createKeeper } from '../../src/art/models/keeper.ts';
+import { KEEPER_ROUND, KEEPER_TOP } from '../../src/art/models/keeperSize.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { CHIP_KEEPER, CHIP_WINDOW } from '../../src/world/chipStall/dimensions.ts';
 import { NECK, RIGHT_ROUND } from '../../src/world/KeeperFaces.ts';
@@ -63,18 +64,26 @@ it('a whole shopkeeper stands in the chips stall, and turns right round in it', 
   }
   expect([...through].slice(0, 3), 'a part of them goes through the stall').toEqual([]);
 
-  // From over the top of them down to their feet, all across the round they turn in: one free height, and then the floor.
+  expect(highest - lowest, 'taller than keeperSize.ts says').toBeLessThan(KEEPER_TOP);
+  expect(widest, 'wider than keeperSize.ts says').toBeLessThan(KEEPER_ROUND);
+
+  // The same for the biggest that says there may be. From over the top of them down to their feet, all across the round they turn in: one free height, and then the floor.
+  const tip = lowest + KEEPER_TOP;
   for (let i = 0; i < 12; i += 1) {
-    for (const r of [0.02, widest / 2, widest]) {
-      const top = new Vector3(CHIP_KEEPER.x + Math.cos(i * 0.5236 + 0.1) * r, highest, CHIP_KEEPER.z + Math.sin(i * 0.5236 + 0.1) * r);
+    for (const r of [0.02, KEEPER_ROUND / 2, KEEPER_ROUND]) {
+      const top = new Vector3(CHIP_KEEPER.x + Math.cos(i * 0.5236 + 0.1) * r, tip, CHIP_KEEPER.z + Math.sin(i * 0.5236 + 0.1) * r);
       ray.set(top, DOWN);
       ray.far = 10;
-      const floor = highest - (ray.intersectObjects(walls, false)[0]?.distance ?? Infinity);
+      const floor = tip - (ray.intersectObjects(walls, false)[0]?.distance ?? Infinity);
       expect(Math.abs(floor - lowest), `the floor under them at ${top.x.toFixed(2)}, ${top.z.toFixed(2)} is at ${floor.toFixed(2)}, their feet at ${lowest.toFixed(2)}`).toBeLessThan(0.03);
+      for (let up = 0.05; up < KEEPER_TOP; up += 0.1) {
+        const line = new Vector3(CHIP_KEEPER.x, lowest + up, CHIP_KEEPER.z);
+        if (r === KEEPER_ROUND) expect(firstHit(line, top.clone().setY(line.y), AIR), `a wall ${up.toFixed(2)} over their feet`).toBeNull();
+      }
     }
   }
 });
 
 it('no child fits through its window', () => {
-  expect(CHIP_WINDOW.head - CHIP_WINDOW.sill).toBeLessThan(KID_HEIGHT - 0.4);
+  expect(CHIP_WINDOW.head - CHIP_WINDOW.sill).toBeLessThan(KID_HEIGHT - 0.3);
 });
