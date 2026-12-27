@@ -4,5 +4,7 @@
   None at the Rail Race, Rollercoaster, Log Flume, Skyride or slide. Fireworks stays.
 - Rule: `src/world/ticketBooth/spots.ts`. More booths: a line in `booths.ts`, one in `BOOTH_RIDES`, and the stall's `prop`.
 - Invariant: `rideBoothsStandByTheirRides`. Model: `pnpm run sculpt:ticket-booth`.
-- parks/5.json: made by `scripts/refit-ticket-booths.mts` from main's; redo it from main's after #1178 (Keeb-Kerb's house) is in.
-- Do not merge; report to the Overseer.
+- Balloon: its booth is chosen with its deck in `src/world/balloon/site.ts` (what the camera sees, off the envelope), its stones in `steppingStones.ts`.
+- parks/5.json: made by `scripts/refit-ticket-booths.mts` from main's; redo it from main's whenever main changes the file, then `validate:parks`.
+- If the race lanes (#1202) land first: `LGP_SEED=5 pnpm run refit:race-bars` after the merge.
+- The Water Fight's flecks are main's (#1203). Do not merge; report to the Overseer.
