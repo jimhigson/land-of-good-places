@@ -92,6 +92,7 @@ import { dressForSeason } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
 import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
+import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KID_SKIN_TONES } from '../../art/models/kid';
 import { CharacterModel } from '../../entities/CharacterModel';
@@ -708,7 +709,9 @@ export const RECEPTION_Z = LOBBY_HALFZ_BEFORE_RECEPTION + RECEPTION_ROOM_DEPTH /
 /** Where the receptionist herself stands: behind her own desk, north of it —
  *  i.e. further from the front door, so a child walks up to the counter
  *  rather than past her. */
-const RECEPTIONIST_Z = RECEPTION_Z - 1.15;
+const RECEPTIONIST_Z = RECEPTION_Z - 0.98;
+/** What those behind the hotel's counters stand on, metres: they see over them, and are seen. */
+const KEEPER_STEP = 0.3;
 
 /**
  * Seat height of a breakfast chair — the asset's own 0.42 m.
@@ -1176,6 +1179,8 @@ export class HotelInterior {
   /** The glints and motes, stepped only while their own room is the one she is in. */
   private readonly sparkles: { room: HotelRoom; sparkle: DiscoSparkle }[] = [];
   private readonly keepers: KeeperHandle[] = [];
+  /** Where each of them looks. */
+  readonly keeperFaces: KeeperFace[] = [];
   private readonly chairs: Chair[] = [];
   private readonly beds: Bed[] = [];
   /**
@@ -4119,12 +4124,14 @@ export class HotelInterior {
       top: reception.height,
       solid: false,
     });
+    reception.root.position.y += KEEPER_STEP;
     this.keepers.push(reception);
+    this.keeperFaces.push(new KeeperFace({ ...reception, counter: 3 }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the
     // hotel; positioned once, here, rather than every frame.
-    this.receptionBubble.anchorAt(RECEPTION_X, reception.height + 0.42, RECEPTIONIST_Z);
+    this.receptionBubble.anchorAt(RECEPTION_X, KEEPER_STEP + reception.height + 0.42, RECEPTIONIST_Z);
     shell.add(this.receptionBubble.sprite);
 
     // **The axis.** A runner in two lengths — doors to the medallion, then
@@ -4435,7 +4442,9 @@ export class HotelInterior {
       top: server.height,
       solid: false,
     });
+    server.root.position.y += KEEPER_STEP;
     this.keepers.push(server);
+    this.keeperFaces.push(new KeeperFace({ ...server, turn: [-0.7, 0.7] }));
 
     // (Floor 1's windows are `BREAKFAST.windows` now — seven declared panes
     // along this same north wall, built by `glazeWall`. The single hand-built

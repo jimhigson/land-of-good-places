@@ -1,5 +1,4 @@
 import type { Group } from 'three';
-import { damp } from '../../../core/mathUtils';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
@@ -19,7 +18,8 @@ import {
 import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
-import { KEEPER_AT, MallStall, type StallServer } from './MallStall';
+import { keeperAt, KEEPER_TURN, MallStall, type StallServer } from './MallStall';
+import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
@@ -181,6 +181,9 @@ export class Shops {
   /** Whichever shopkeeper is talking. */
   readonly bubble = new SpeechBubble({ id: 'shopkeeper-says', item: '', kind: 'actionFeedback' }, PALETTE.markerPink, { overScenery: true });
 
+  /** Where each shopkeeper looks. */
+  readonly keeperFaces: KeeperFace[] = [];
+
   private readonly shops: FittedShop[] = [];
   private server: StallServer | null = null;
   private rainbowOn = false;
@@ -203,10 +206,19 @@ export class Shops {
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
       const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin, ...(worn && { hat: joinedGood(worn.model().root) }) });
-      keeper.root.position.set(KEEPER_AT.x, KEEPER_AT.y, KEEPER_AT.z);
+      keeper.root.position.copy(keeperAt(unit.id));
       detail.add(keeper.root);
 
       const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble }, () => this.server);
+      this.keeperFaces.push(
+        new KeeperFace({
+          ...keeper,
+          turn: KEEPER_TURN,
+          serving: () => stall.view.isOpen,
+          helloAge: () => stall.view.helloAge,
+          towardsCamera: () => stall.towardsCamera,
+        }),
+      );
       leaveTheShadowPass(detail);
       anchor.add(detail);
       // Gone, not hidden: this unit has a real shop in it now and the empty-unit
@@ -283,16 +295,11 @@ export class Shops {
 
     for (const shop of this.shops) {
       shop.fitout.update(dt, elapsed);
-      // The keeper sways, looks about and bobs — a shopkeeper standing perfectly
+      // The keeper sways and bobs — a shopkeeper standing perfectly
       // still reads as a mannequin, which is the opposite of what a shop wants.
       const t = elapsed + shop.seed;
       shop.keeper.body.rotation.z = Math.sin(t * 1.1) * 0.03;
-      const hello = shop.stall.view.helloAge;
-      const { head } = shop.keeper;
-      // Talking to her: straight at her, with a nod or two.
-      head.rotation.y = damp(head.rotation.y, hello === null ? Math.sin(t * 0.6) * 0.35 : shop.stall.towardsCamera, 0.12, dt);
-      head.rotation.x = damp(head.rotation.x, hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 0.05, dt);
-      head.rotation.z = Math.sin(t * 1.4) * 0.05;
+      shop.keeper.head.rotation.z = Math.sin(t * 1.4) * 0.05;
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
   }

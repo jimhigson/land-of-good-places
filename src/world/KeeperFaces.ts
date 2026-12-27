@@ -1,0 +1,216 @@
+import { Vector3, type Object3D } from 'three';
+import { clamp, TAU } from '../core/mathUtils';
+import { isDrawn } from '../core/drawn';
+
+/**
+ * **Where everyone behind a counter looks** — the one owner of it (Jim, 27 Dec
+ * 2026: *"make all stall keepers turn to face the closest child to them at all
+ * times"*). Each keeper is a {@link KeeperFace}, kept by whoever built them;
+ * {@link KeeperFaces} steps them all, once a frame, after everybody has moved.
+ */
+
+/** Nobody nearer than this: they face the front, metres. */
+export const KEEPER_SEES = 15;
+/** Another child must be this much nearer to be looked at instead, metres. */
+export const KEEPER_STAYS = 0.5;
+/** A child this much over or under them is on another floor, metres. */
+const SAME_FLOOR = 2.2;
+/** How often each of them looks round for who is nearest, seconds. */
+const LOOK_ROUND = 0.25;
+/** As far as a neck goes, radians. */
+export const NECK = 1.2;
+/** As far as a body turns where nobody has said it has more room, radians. */
+const BODY_TURN: Turn = [-0.35, 0.35];
+/** The head leads and the body comes after it: how quickly, 1/seconds. */
+const HEAD_QUICK = 6;
+const BODY_QUICK = 3.5;
+/** Where neither shoulder reaches, how much nearer the other must be before they turn to that one, radians. */
+const OTHER_SHOULDER = 0.35;
+
+/** How far round a body may go to its right and to its left (−X and +X), radians from the front. */
+export type Turn = readonly [number, number];
+/** With room all round them. */
+export const RIGHT_ROUND: Turn = [-Math.PI, Math.PI];
+
+/** Somebody to look at. */
+export interface Child {
+  readonly position: Readonly<Vector3>;
+}
+
+/** Everybody there is to look at, as it stands each frame. */
+export interface Children {
+  /** Her, once she is here. */
+  readonly player: () => Child | null;
+  readonly others: readonly Child[];
+  /** Not here, though they have a place in {@link others}. */
+  readonly isAway: (child: Child) => boolean;
+}
+
+export interface KeeperFaceOptions {
+  /** Their feet, facing +Z over the counter. */
+  readonly root: Object3D;
+  readonly body: Object3D;
+  /** Inside {@link body}. */
+  readonly head: Object3D;
+  /** How far their body may turn before it touches what is round them: `check:keepers-face` tries it. */
+  readonly turn?: Turn;
+  /** How far the player is from them at their counter, metres: that near, she is the one they serve. */
+  readonly counter?: number;
+  /** She is buying from them now. */
+  readonly serving?: () => boolean;
+  /** Their welcome to her: how long it has been going, seconds, or null. */
+  readonly helloAge?: () => number | null;
+  /** Which way her picture is taken from, from straight ahead: whom a welcome is said to. */
+  readonly towardsCamera?: () => number;
+}
+
+/** An angle on its way to another: it starts and stops gently, and is where it is by the clock, not by the frame. */
+class Swing {
+  at = 0;
+  private speed = 0;
+
+  to(target: number, quick: number, dt: number): void {
+    const off = this.at - target;
+    const push = (this.speed + quick * off) * dt;
+    const left = Math.exp(-quick * dt);
+    this.at = target + (off + push) * left;
+    this.speed = (this.speed - quick * push) * left;
+  }
+}
+
+let made = 0;
+
+export class KeeperFace {
+  /** Who they are looking at, or null. */
+  looking: Child | null = null;
+
+  private readonly head = new Swing();
+  private readonly body = new Swing();
+  private readonly nod = new Swing();
+  /** Spread about, so they do not all look round on the same frame. */
+  private wait = (made++ * 0.07) % LOOK_ROUND;
+  private drawn = false;
+  /** How far off a child was, by {@link distanceTo}, and which way. */
+  private ahead = 0;
+  private aside = 0;
+
+  readonly of: KeeperFaceOptions;
+
+  constructor(of: KeeperFaceOptions) {
+    this.of = of;
+  }
+
+  update(dt: number, children: Children): void {
+    this.wait -= dt;
+    if (this.wait <= 0) {
+      this.wait = Math.max(0, this.wait + LOOK_ROUND);
+      this.drawn = isDrawn(this.of.root);
+      if (this.drawn) this.lookRound(children);
+    }
+    if (!this.drawn || dt <= 0) return;
+    if (this.of.serving?.()) this.looking = children.player();
+
+    const hello = this.of.helloAge?.() ?? null;
+    const target = hello !== null && this.of.towardsCamera ? this.of.towardsCamera() : this.bearing();
+    const [from, to] = this.of.turn ?? BODY_TURN;
+    const way = this.inReach(target, from - NECK, to + NECK);
+    this.head.to(way, HEAD_QUICK, dt);
+    this.body.to(clamp(way, from, to), BODY_QUICK, dt);
+    this.nod.to(hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 14, dt);
+    this.of.body.rotation.y = this.body.at;
+    this.of.head.rotation.y = clamp(this.head.at - this.body.at, -NECK, NECK);
+    this.of.head.rotation.x = this.nod.at;
+  }
+
+  /** Whoever is nearest, but the one they have until another is clearly nearer. */
+  private lookRound(children: Children): void {
+    const { others } = children;
+    const player = children.player();
+    let best: Child | null = null;
+    let nearest = KEEPER_SEES;
+    if (player) {
+      const away = this.distanceTo(player);
+      if (away < (this.of.counter ?? 0)) {
+        this.looking = player;
+        return;
+      }
+      if (away < nearest) {
+        nearest = away;
+        best = player;
+      }
+    }
+    let kept = Infinity;
+    if (this.looking === player && player) kept = this.distanceTo(player);
+    for (const child of others) {
+      if (children.isAway(child)) continue;
+      const away = this.distanceTo(child);
+      if (child === this.looking) kept = away;
+      if (away >= nearest) continue;
+      nearest = away;
+      best = child;
+    }
+    if (this.looking && kept < Math.min(KEEPER_SEES, nearest) + KEEPER_STAYS) return;
+    this.looking = best;
+  }
+
+  /** Over the ground, metres, or infinitely far if on another floor. */
+  private distanceTo({ position }: Child): number {
+    const m = this.of.root.matrixWorld.elements;
+    const x = position.x - m[12]!;
+    const y = position.y - m[13]!;
+    const z = position.z - m[14]!;
+    const size = Math.hypot(m[4]!, m[5]!, m[6]!);
+    const up = (x * m[4]! + y * m[5]! + z * m[6]!) / size;
+    this.aside = (x * m[0]! + y * m[1]! + z * m[2]!) / size;
+    this.ahead = (x * m[8]! + y * m[9]! + z * m[10]!) / size;
+    return Math.abs(up) > SAME_FLOOR ? Infinity : Math.hypot(this.aside, this.ahead);
+  }
+
+  /** Which way whoever they look at is, from straight ahead: 0 when there is nobody. */
+  private bearing(): number {
+    if (!this.looking) return 0;
+    this.distanceTo(this.looking);
+    return Math.atan2(this.aside, this.ahead);
+  }
+
+  /** `way` as they can look it, whichever way round is the shorter from where they look now; or over the nearer shoulder. */
+  private inReach(way: number, from: number, to: number): number {
+    let best = 0;
+    let least = Infinity;
+    for (let turns = -1; turns <= 1; turns += 1) {
+      const at = way + turns * TAU;
+      const far = Math.abs(at - this.head.at);
+      if (at < from || at > to || far >= least) continue;
+      least = far;
+      best = at;
+    }
+    if (least < Infinity) return best;
+    const right = (((from - way) % TAU) + TAU) % TAU;
+    const left = (((way - to) % TAU) + TAU) % TAU;
+    const atRight = this.head.at - from < to - this.head.at;
+    return (atRight ? right - OTHER_SHOULDER < left : right + OTHER_SHOULDER < left) ? from : to;
+  }
+}
+
+/** Whoever keeps some keepers. A room not built yet has none. */
+export interface KeepsKeepers {
+  readonly keeperFaces: readonly KeeperFace[];
+}
+
+export class KeeperFaces {
+  private readonly kept: readonly KeepsKeepers[];
+  private readonly children: Children;
+
+  constructor(kept: readonly KeepsKeepers[], children: Children) {
+    this.kept = kept;
+    this.children = children;
+  }
+
+  get all(): readonly KeeperFace[] {
+    return this.kept.flatMap(({ keeperFaces }) => keeperFaces);
+  }
+
+  update(dt: number): void {
+    for (const { keeperFaces } of this.kept) for (const face of keeperFaces) face.update(dt, this.children);
+  }
+}

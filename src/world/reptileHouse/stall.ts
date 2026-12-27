@@ -5,6 +5,7 @@ import { STRING_LENGTH } from '../../art/models/balloons';
 import { SNAKE_BALLOON } from '../../art/models/balloonShape';
 import { createSnakeBalloon } from '../../art/models/snakeToys';
 import { TiedBalloons } from '../../entities/TiedBalloons';
+import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { createNoodleMeter, createReptileStallDressing } from '../../art/models/reptileStallAssets';
 import { solid } from '../../art/style/materials';
@@ -81,6 +82,8 @@ export class ReptileStall {
   readonly stands: readonly ShopStand[];
   private readonly ctx: HallContext;
   private readonly keeper: KeeperHandle;
+  /** Where she looks. */
+  readonly keeperFaces: readonly KeeperFace[];
   private readonly stallGroup: Group;
   private readonly meterGroup: Group;
   private readonly stock: { update?(dt: number, elapsed: number): void }[] = [];
@@ -116,8 +119,9 @@ export class ReptileStall {
     ctx.atlas.applyTo(dressing.sign);
 
     this.keeper = createKeeper({ colour: PALETTE.leafMid });
-    this.keeper.root.position.set(-0.9, 0.1, 0.45);
+    this.keeper.root.position.set(-0.72, 0.38, 0.4);
     group.add(this.keeper.root);
+    this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
 
     // The stock, on the counter and the shelf, from the catalogue's own models.
     // Three on the counter, the rest spread along the shelf — spaced to the
@@ -261,7 +265,6 @@ export class ReptileStall {
   update(dt: number, elapsed: number): void {
     const keeper = this.keeper;
     keeper.body.rotation.z = Math.sin(elapsed * 1.1) * 0.03;
-    keeper.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
     keeper.setWalkPhase((elapsed * 0.35) % 1, 0.5);
     for (const item of this.stock) item.update?.(dt, elapsed);
   }

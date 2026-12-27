@@ -151,7 +151,7 @@ for (const [x, z] of SPOTS) {
     for (let i = 0; i < 40; i += 1) step(0, 0);
   }
 }
-const share = insideFrames / (frames * 3);
+const share = insideFrames / (frames * BALLOON_KINDS.length);
 say(share < 0.01 && longest < 0.5, `${(share * 100).toFixed(1)}% of the time a balloon's middle is inside something solid (1 allowed), at most ${longest.toFixed(2)} s at a time (0.5 allowed: one that is caught is let through, back to her)${where}`);
 
 // Any pose there is: her arms anywhere, another each frame, as rides and naps leave them.
@@ -172,7 +172,7 @@ for (let i = 0; i < 40; i += 1) {
 
 say(off < 0.01, `the strings end ${(off * 100).toFixed(2)} cm from the middle of her fist at worst, 1 cm allowed, over ${frames} frames`);
 say(loose < 0.001, `and ${(loose * 100).toFixed(2)} cm from the balloon's knot, nought allowed`);
-const off2 = stretched / (frames * 3);
+const off2 = stretched / (frames * BALLOON_KINDS.length);
 say(off2 < 0.01 && ropes < 0.12, `a string is within 2% of its length but for ${(off2 * 100).toFixed(2)}% of the time (1 allowed), and ${(ropes * 100).toFixed(1)}% off at worst, her arms flung about (12 allowed)`);
 say(bad === 0, `${bad} frames with a number that is not one, must be 0`);
 

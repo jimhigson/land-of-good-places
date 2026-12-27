@@ -28,6 +28,7 @@ import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { terrainHeight } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
 import { LAZY_BODIES } from '../building/shops/catalogue';
+import type { KeeperFace } from '../KeeperFaces';
 import type { LazyPart } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
@@ -87,6 +88,8 @@ const HOTEL_PREFETCH_RADIUS = 24;
  * companion (`petBedFit`), so neither can be built from a body still on its
  * way. The boot preloads the same list for a save inside (`interiorsToPreload`).
  */
+const NOBODY: readonly KeeperFace[] = [];
+
 const HOTEL_PARTS: readonly LazyPart<unknown>[] = [HOTEL_INTERIOR, ...LAZY_BODIES];
 
 /** What the door says when the interior could not be fetched. */
@@ -555,6 +558,11 @@ export class Hotel implements GameSystem {
 
   get isNapping(): boolean {
     return this.interior?.isNapping ?? false;
+  }
+
+  /** Where the two behind the desk and the buffet look. */
+  get keeperFaces(): readonly KeeperFace[] {
+    return this.interior?.keeperFaces ?? NOBODY;
   }
 
   /** The guests, for `World`'s crowd — none until the interior is built (then {@link onLateResidents}). */

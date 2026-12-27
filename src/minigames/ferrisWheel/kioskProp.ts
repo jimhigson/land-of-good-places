@@ -2,6 +2,8 @@ import { Group, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createKeeper } from '../../art/models/keeper';
+import { KeeperFace } from '../../world/KeeperFaces';
+import { TICKET_BOOTH_STAND } from '../../world/ticketBooth/dimensions';
 import { PALETTE } from '../../core/palette';
 import type { StallProp } from '../types';
 import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
@@ -48,9 +50,11 @@ export function createFerrisKioskProp(): StallProp {
   keeper.root.position.set(0, FERRIS_KIOSK_PLINTH, -0.08);
   raised.add(keeper.root);
 
+  const keeperFace = new KeeperFace({ ...keeper, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
   let previous = 0;
   return {
     root,
+    keeperFace,
     height: kiosk.height,
     addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'hull', 'ferris kiosk')]),
     // **In the wheel's own frame, not leant onto its own patch.** The wheel's

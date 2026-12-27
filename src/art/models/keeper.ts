@@ -39,7 +39,7 @@ export interface KeeperHandle extends CreatureHandle {
 
 const HAND_GEOMETRY = new CylinderGeometry(0.085, 0.085, 0.16, 10);
 
-/** A shopkeeper. `update` is left to the caller — see `Shops.update`. */
+/** A shopkeeper. Where they look is `world/KeeperFaces.ts`'s. */
 export function createKeeper(options: KeeperOptions): KeeperHandle {
   const { colour, hair = PALETTE.hair, skin = PALETTE.skin } = options;
 
@@ -55,6 +55,9 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   stand.name = 'shopkeeper:stand';
   root.add(stand);
   const body = new Group();
+  // They turn to whoever is near (`world/KeeperFaces.ts`): the park's static
+  // passes leave a node with `userData`, and all under it, alone.
+  body.userData.turns = true;
   stand.add(body);
 
   const skinMat = toonMaterial(skin);
@@ -87,6 +90,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
 
   const head = new Group();
   head.position.y = 1.06;
+  head.userData.turns = true;
   body.add(head);
 
   const skullR = 0.32;

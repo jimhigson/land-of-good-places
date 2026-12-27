@@ -1,4 +1,5 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry } from 'three';
+import type { Turn } from '../../KeeperFaces';
 import type { KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
@@ -86,7 +87,12 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
 /** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
-export const KEEPER_AT = { x: 1.26, y: 0.5, z: 0.44 } as const;
+const KEEPER_AT = { x: 1.26, y: 0.5, z: 0.44 } as const;
+/** Two of the roofs come down where the others have their head: these stand clear of them. */
+const KEEPER_CLEAR: Partial<Record<string, { readonly x?: number; readonly z?: number }>> = { toy: { z: 0.57 }, candyFloss: { x: 1.14 } };
+export const keeperAt = (id: string): { readonly x: number; readonly y: number; readonly z: number } => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
+/** How far round they may turn: the stall's end post is just behind them, on their left. */
+export const KEEPER_TURN: Turn = [-2.2, 0.55];
 /** Her head and shoulders, over her feet. */
 const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 

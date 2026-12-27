@@ -2,7 +2,8 @@ import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { createKeeper } from '../../art/models/keeper';
-import { damp, DEG } from '../../core/mathUtils';
+import { KeeperFace } from '../KeeperFaces';
+import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { screenBasis3D } from '../../core/screenBasis';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -70,6 +71,16 @@ export class ChipStall implements GameSystem {
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
   private readonly keeper = createKeeper({ colour: PALETTE.markerSky });
+  /** Where the shopkeeper looks. */
+  readonly keeperFaces = [
+    new KeeperFace({
+      ...this.keeper,
+      turn: [-0.25, 0.25],
+      serving: () => this.view.isOpen,
+      helloAge: () => this.view.helloAge,
+      towardsCamera: () => this.towardsCamera,
+    }),
+  ];
   private readonly goods = new Group();
   private readonly cartons: Carton[] = [];
   private readonly stand: Vector3;
@@ -174,6 +185,12 @@ export class ChipStall implements GameSystem {
     return true;
   }
 
+  /** How far round from square on the camera is, radians. */
+  private get towardsCamera(): number {
+    const shot = this.view.isOpen ? this.view.looks?.shot : null;
+    return shot ? turnBetween(this.facing, shot.yawDegrees * DEG) : 0;
+  }
+
   private open(): void {
     playOpenChime();
     this.view.open();
@@ -198,15 +215,9 @@ export class ChipStall implements GameSystem {
 
   update({ dt, elapsed }: FrameContext): void {
     this.view.update({ dt, elapsed });
-    const { head } = this.keeper;
-    const hello = this.view.helloAge;
-    const shot = this.view.looks?.shot;
-    const towards = this.view.isOpen && shot ? turnBetween(this.facing, shot.yawDegrees * DEG) : 0;
-    head.rotation.y = damp(head.rotation.y, hello === null ? Math.sin(elapsed * 0.6) * 0.35 : towards, 0.12, dt);
-    head.rotation.x = damp(head.rotation.x, hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 0.05, dt);
     this.keeper.setWalkPhase((elapsed * 0.35) % 1, 0.5);
     if (!this.view.isOpen) return;
-    this.turned += (towards * 0.85 - this.turned) * Math.min(1, dt * 5);
+    this.turned += (this.towardsCamera * 0.85 - this.turned) * Math.min(1, dt * 5);
     this.cartons.forEach(({ drawn }, i) => (drawn.rotation.y = this.turned + Math.sin(elapsed * 0.9 + i * 1.3) * 0.18));
     const one = this.handing;
     if (!one) return;

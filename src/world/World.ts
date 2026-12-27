@@ -87,6 +87,8 @@ import {
   type SpaceId,
 } from './spaces';
 import type { IsoCamera } from '../core/IsoCamera';
+import { KeeperFaces } from './KeeperFaces';
+import type { NpcCharacter } from '../entities/npc/NpcCharacter';
 import { NpcSystem } from '../entities/npc';
 // Face painting stall (additive — see FacePaintStall.ts's own file-ownership
 // note). Not a mini-game, so it is wired in here rather than through
@@ -295,6 +297,8 @@ export class World implements GameSystem {
   readonly fireworks: FireworksShow | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
+  /** Everyone behind a counter, turning to whoever is nearest. */
+  readonly keeperFaces: KeeperFaces;
   /**
    * **The one owner of every text label drawn over the park** — chips, name
    * pills, speech bubbles. See `ui/LabelManager.ts` and `docs/design/LABELS.md`.
@@ -796,6 +800,15 @@ export class World implements GameSystem {
       this.building.shops.stands,
     );
 
+    this.keeperFaces = new KeeperFaces(
+      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],
+      {
+        player: () => this.her,
+        others: this.npcs.all,
+        isAway: (child) => this.npcs.isHeldStill(child as NpcCharacter),
+      },
+    );
+
     // A hotel interior fetched later, when she first walks in, brings its
     // guests then: they join the same crowd (`NpcSystem.addResidents`).
     this.hotel.onLateResidents = (residents) => this.npcs.addResidents(residents);
@@ -1293,6 +1306,9 @@ export class World implements GameSystem {
     } else {
       this.weatherShow.passUnseen();
     }
+
+    // After everybody has moved: they look at where she is, not where she was.
+    this.keeperFaces.update(context.dt);
 
     // The keychain rack's pop-up screen (`KeychainShop.buildViewBackdrop`)
     // only ever hides the world *behind* the cart — it cannot hide anything

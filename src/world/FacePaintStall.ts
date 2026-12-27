@@ -9,6 +9,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import { KeeperFace } from './KeeperFaces';
 import { lazyView } from '../boot/lazyView';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../core/palette';
@@ -166,6 +167,9 @@ export class FacePaintStall implements GameSystem {
 
   private readonly npcDecals: FacePaintOverlayHandle[] = [];
 
+  /** Where the painter stands, and where they look. */
+  private readonly painterStand = new Group();
+  readonly keeperFaces: KeeperFace[] = [];
   private readonly painterUpper: Group;
   /**
    * The booth's drawn parts it is solid as (#891), noted by {@link buildBooth}
@@ -682,22 +686,26 @@ export class FacePaintStall implements GameSystem {
     const beretMat = toonMaterial(ART.jumperRed);
 
     const upper = new Group();
-    upper.position.set(-0.55, 1.02, -0.35);
+    this.painterStand.position.set(-0.55, 0, -0.35);
+    upper.position.y = 1.02;
     // A handle on a driven node: the painter sways and leans every frame, and
     // a node carrying `userData` is left live, with all below it, by the
     // browser's static passes (`world/staticFreeze.ts`, `world/staticBatch.ts`).
     upper.userData.sways = true;
-    this.group.add(upper);
+    this.painterStand.add(upper);
+    this.group.add(this.painterStand);
 
     const torso = blob(0.24, smockMat, [1, 1.15, 0.9]);
     torso.position.y = 0.1;
     upper.add(torso);
     addOutline(torso, 0.014);
 
-    const head = blob(0.19, skinMat, [1, 0.98, 0.96]);
+    const head = new Group();
     head.position.y = 0.52;
     upper.add(head);
-    addOutline(head, 0.014);
+    const skull = blob(0.19, skinMat, [1, 0.98, 0.96]);
+    head.add(skull);
+    addOutline(skull, 0.014);
 
     const face = createFacePatch({
       radius: 0.19,
@@ -709,23 +717,22 @@ export class FacePaintStall implements GameSystem {
       mouth: 'smile',
       blush: ART.blush,
     });
-    face.mesh.position.y = 0.52;
-    upper.add(face.mesh);
+    head.add(face.mesh);
 
     const beret = solid(new Mesh(new SphereGeometry(0.15, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), beretMat));
-    beret.position.set(0.02, 0.66, -0.02);
+    beret.position.set(0.02, 0.14, -0.02);
     beret.scale.set(1.15, 0.7, 1.15);
     beret.rotation.z = 0.15;
-    upper.add(beret);
+    head.add(beret);
     const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 5), beretMat));
-    beretBobble.position.set(0.06, 0.74, -0.05);
-    upper.add(beretBobble);
+    beretBobble.position.set(0.06, 0.22, -0.05);
+    head.add(beretBobble);
     if (isChristmas()) {
       beret.visible = false;
       beretBobble.visible = false;
       const santa = createSantaHat(0.38);
-      santa.position.y = 0.52 + 0.12;
-      upper.add(santa);
+      santa.position.y = 0.12;
+      head.add(santa);
     }
 
     for (const side of [-1, 1] as const) {
@@ -736,6 +743,7 @@ export class FacePaintStall implements GameSystem {
       upper.add(arm);
     }
 
+    this.keeperFaces.push(new KeeperFace({ root: this.painterStand, body: upper, head, turn: [-1.2, 1.2], counter: 3, serving: () => this.uiOpen }));
     return upper;
   }
 
