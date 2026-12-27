@@ -1,13 +1,19 @@
 import {
+  Color,
+  CylinderGeometry,
   Group,
   InstancedBufferAttribute,
+  InstancedMesh,
   Matrix4,
   Mesh,
   MeshToonMaterial,
+  Quaternion,
+  ShaderMaterial,
   Vector3,
   type SpotLight,
 } from 'three';
 import { createStatueLights } from '../art/models/statueLight';
+import { notToon } from '../art/style/notToon';
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { bulbLight, SPOT_HALF_ANGLE, SPOT_SHADOW_SIZE, SPOTS, spotShadowTargets } from '../core/bulbLightShader';
 import { CAMERA_YAW_DEGREES } from '../core/constants';
@@ -89,6 +95,8 @@ export class StatueLights {
   private readonly lamps: readonly Lamp[];
   private readonly centre: Vector3;
   private readonly flare: BulbGlow;
+  private readonly beams: InstancedMesh;
+  private readonly beamMaterial: ShaderMaterial;
 
   constructor(physics: Physics, fountain: Fountain, claims: GroundClaims) {
     this.group.name = 'statue-lights';
@@ -98,6 +106,8 @@ export class StatueLights {
     const bodies = createStatueLights(places.length);
     const lenses = new Float32Array(places.length * 16);
     const matrix = new Matrix4();
+    const turn = new Quaternion();
+    const beamMatrices: Matrix4[] = [];
     this.lamps = places.map(({ x, z }, i) => {
       const body = bodies[i]!;
       body.name = `statue-light-${i}`;
@@ -109,6 +119,8 @@ export class StatueLights {
       const way = new Vector3(0, Math.sin(tilt), Math.cos(tilt)).applyQuaternion(body.quaternion);
       const at = new Vector3(0, pivot, 0).applyQuaternion(body.quaternion).add(body.position).addScaledVector(way, lens);
       matrix.makeTranslation(at).toArray(lenses, i * 16);
+      // flat-ok: the beam's own long axis, in the shape `beamGeometry` draws, turned onto the way the lamp points
+      beamMatrices.push(new Matrix4().compose(at, turn.setFromUnitVectors(new Vector3(0, 1, 0), way), new Vector3(1, 1, 1)));
       const reach = Math.hypot(x - PLAZA.x, z - PLAZA.z) - SHORT_OF_THE_STATUE;
       const light = shadowOnly(`statue-shadow-${i}`, spotShadowTargets[i]!, SPOT_SHADOW_SIZE, reach, SPOT_HALF_ANGLE);
       light.shadow.camera.near = FROM;
@@ -133,12 +145,21 @@ export class StatueLights {
     });
 
     this.flare = new BulbGlow('statue-light-flare', { instanceMatrix: new InstancedBufferAttribute(lenses, 16), instanceColor: null, count: places.length }, { reach: 1.7, middle: 0.4, front: 0.3 }, 0xffe6b0);
-    this.group.add(this.flare.mesh);
+    this.beamMaterial = beamMaterial();
+    this.beams = new InstancedMesh(beamGeometry(), this.beamMaterial, Math.max(1, places.length));
+    this.beams.name = 'statue-light-beams';
+    this.beams.count = places.length;
+    beamMatrices.forEach((each, i) => this.beams.setMatrixAt(i, each));
+    this.beams.castShadow = this.beams.receiveShadow = false;
+    this.beams.renderOrder = 2;
+    this.group.add(this.flare.mesh, this.beams);
   }
 
   /** `night`: the park's lights' own factor. `others`: the feet of everybody on foot but her. After `bulbLight.update`. */
   update(night: number, her: Readonly<Vector3>, others: () => Iterable<Readonly<Vector3>>, shadows: BulbLight): void {
     this.flare.update(night);
+    this.beams.visible = night > 0.004;
+    this.beamMaterial.uniforms['night']!.value = night;
     const near = night > 0 && her.distanceTo(this.centre) < SEEN_WITHIN;
     for (let i = 0; i < this.lamps.length; i += 1) {
       const lamp = this.lamps[i]!;
@@ -152,6 +173,8 @@ export class StatueLights {
 
   dispose(): void {
     this.flare.dispose();
+    this.beams.geometry.dispose();
+    this.beamMaterial.dispose();
     for (const { light } of this.lamps) light.dispose();
   }
 }
@@ -170,4 +193,47 @@ function inBeam({ at, way, reach }: Lamp, feet: Readonly<Vector3>): boolean {
   // flat-ok: only tells the plaza from another floor, 4 m off; the planet falls a few centimetres over these ten metres in its middle
   if (along < -BODY || along > reach + BODY || Math.abs(feet.y - at.y) > 4) return false;
   return Math.abs(x * way.z - z * way.x) / flat < BODY + Math.max(0, along) * 0.5;
+}
+
+const BEAM_LENGTH = 8.5;
+
+/** Open at both ends, along +y from its lamp. */
+function beamGeometry(): CylinderGeometry {
+  const wide = 0.2 + BEAM_LENGTH * Math.tan(SPOT_HALF_ANGLE - 0.05);
+  const cone = new CylinderGeometry(wide, 0.2, BEAM_LENGTH, 28, 1, true);
+  cone.translate(0, BEAM_LENGTH / 2, 0);
+  return cone;
+}
+
+/** Light in the air: thickest seen across its middle and near its lamp, nothing at its edge and its end. */
+function beamMaterial(): ShaderMaterial {
+  return notToon('light', new ShaderMaterial({
+    name: 'statue-light-beam',
+    transparent: true,
+    depthWrite: false,
+    uniforms: { night: { value: 0 }, colour: { value: new Color(0xffeab8) } },
+    vertexShader: /* glsl */ `
+      varying float along;
+      varying vec3 facing;
+      varying vec3 seen;
+      void main() {
+        along = position.y / ${BEAM_LENGTH.toFixed(1)};
+        vec4 at = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        facing = mat3(modelViewMatrix) * mat3(instanceMatrix) * normal;
+        seen = -at.xyz;
+        gl_Position = projectionMatrix * at;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float night;
+      uniform vec3 colour;
+      varying float along;
+      varying vec3 facing;
+      varying vec3 seen;
+      void main() {
+        float across = abs(dot(normalize(facing), normalize(seen)));
+        float fades = 1.0 - along;
+        gl_FragColor = vec4(colour, night * 0.3 * across * across * fades * fades);
+        #include <colorspace_fragment>
+      }`,
+  }));
 }
