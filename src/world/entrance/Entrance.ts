@@ -37,6 +37,7 @@ import {
   pathKerbMaterial,
   pathSurfaceMaterial,
 } from '../pathSurface';
+import { dustsKerb } from '../lyingSnow';
 
 import { type DrawnPathLayer, pointIsOnDrawnPath } from '../paving';
 import { ArrivalSequence, arrivalIsDue } from './ArrivalSequence';
@@ -863,6 +864,7 @@ function buildGatewayPath(
     const mesh = new Mesh(builder.build(), material);
     mesh.name = name;
     mesh.receiveShadow = true;
+    if (layer === 'kerb') dustsKerb(mesh);
     return mesh;
   };
 

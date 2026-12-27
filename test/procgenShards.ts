@@ -61,6 +61,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/stars/show.test.ts',
     'test/stars/places.test.ts',
     'test/stars/room.test.ts',
+    'test/weather.test.ts',
     'test/input/held-zoom.test.ts',
     'test/parade/personality.test.ts',
     'test/parade/trail.test.ts',
