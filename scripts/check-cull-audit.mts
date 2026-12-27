@@ -668,6 +668,7 @@ function tooSmallInPage([up, limit, unseen, tall]: [number, number, number, numb
       if (object.visible === false) return;
       if (object === game.player.group) never = 'her';
       if (object === game.parade.group) never = 'her pets';
+      if (object.name === 'heldBalloons') never = 'the balloons in her hand';
       if (object.name === 'railRace:cart') never = 'the riders';
       if (lit.has(object)) never = 'what the rainbow is round';
       if (object.name === 'kid') child = true;

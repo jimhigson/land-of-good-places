@@ -16,6 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
+import { HAND_UP, holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
@@ -39,6 +40,8 @@ import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRin
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
+import type { LabelView, ScreenRect } from '../ui/LabelManager';
+import { minTextPx, safeTopPx } from '../core/uiScale';
 import { CharacterBody } from '../physics/CharacterBody';
 import { gameStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
@@ -65,6 +68,15 @@ import type { WornJetpack } from './WornJetpack';
  * thing everywhere it is asked.
  */
 const DUST_SPEED = PLAYER_MAX_SPEED * 1.12;
+
+/** Clear air over her name at the top of the screen, in lines of text. */
+const NAME_MARGIN = 0.4;
+/** How far down over her hat it may come for that, metres. */
+const NAME_OVER_HAT = 0.5;
+const nameRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+const nameAt = new Vector3();
+const nameUpward = new Vector3();
+const nameAbove = new Vector3();
 
 /**
  * How much of the stride cycle one puff of dust covers.
@@ -1073,6 +1085,15 @@ export class Player implements GameSystem {
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
   umbrella = 0;
 
+  /** Which hand has balloon strings in it: 1 her right, -1 her left, 0 neither (`HeldBalloon.ts` says, every frame). */
+  stringHand: 1 | 0 | -1 = 0;
+  /** How far up that arm is, 0..1, and which it was: an arm lets go as gently as it took hold. */
+  /** The top of what she holds on a string, metres over her hand at rest: her name goes over it. */
+  stringTop = 0;
+  private nameUp = 0;
+  private stringArm = 0;
+  private stringArmSide: 1 | -1 = 1;
+
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
     return this.ridingFlag;
@@ -1895,6 +1916,30 @@ export class Player implements GameSystem {
     this.label.setName(gameStore.get().player.name);
   }
 
+  /**
+   * Her name whole on the screen `view` is about to draw, notch and all: lifted
+   * over her balloons, it comes back down from the top edge as far as it must,
+   * over the tip of her hat if she is seen very close.
+   */
+  keepNameInView(view: LabelView): void {
+    const { sprite } = this.label;
+    sprite.material.depthTest = true;
+    if (this.nameUp < 0.01) return;
+    sprite.updateWorldMatrix(true, false);
+    if (!this.label.measure(view, nameRect)) return;
+    const over = safeTopPx() + NAME_MARGIN * minTextPx() - nameRect.top;
+    // Brought down among her balloons, it is drawn in front of them.
+    sprite.material.depthTest = over <= 0;
+    if (over <= 0) return;
+    // A metre up her own body, in dots of the screen.
+    nameAt.setFromMatrixPosition(sprite.matrixWorld);
+    const upright = nameUpward.setFromMatrixColumn(this.group.matrixWorld, 1).normalize();
+    const above = nameAbove.copy(nameAt).add(upright).project(view.camera).y;
+    const here = nameAt.project(view.camera).y;
+    const dots = ((above - here) * view.height) / 2; // flat-ok: screen heights, not the world
+    if (dots > 1) sprite.position.y -= Math.min(this.nameUp + NAME_OVER_HAT, over / dots);
+  }
+
   dispose(): void {
     this.label.dispose();
     this.hopRings.root.removeFromParent();
@@ -2276,6 +2321,10 @@ export class Player implements GameSystem {
     // over her walking.
     this.animateWheelchair(gait, phase, breathe, dt);
     holdUmbrella(model, this.umbrella);
+    const raised = this.stringHand !== 0;
+    if (raised) this.stringArmSide = this.stringHand < 0 ? -1 : 1;
+    this.stringArm = damp(this.stringArm, raised ? 1 : 0, 0.08, dt);
+    holdStrings(model, this.stringArmSide, this.stringArm);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.
@@ -2358,7 +2407,10 @@ export class Player implements GameSystem {
     model.update(dt);
 
     // The name label counter-rotates so it never tips with the character.
-    this.label.sprite.position.y = this.labelTopHeight() + this.umbrella * UMBRELLA_TOPS + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
+    // Over her umbrella, or over her balloons, which are never quite straight up.
+    const nameTop = this.labelTopHeight();
+    this.nameUp = damp(this.nameUp, this.stringHand === 0 ? 0 : Math.max(0, HAND_UP + this.stringTop - 0.5 - nameTop), 0.12, dt);
+    this.label.sprite.position.y = nameTop + Math.max(this.umbrella * UMBRELLA_TOPS, this.nameUp) + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.
     // Distance is measured from what the camera is *looking at*, not from the
