@@ -23,7 +23,7 @@ Branch `fix/main-green-2`, PR #1135, on top of #1126. Every red on main's CI has
 | coplanar | wheelchair frame ran through its grips | `wheelchair.sculta` rebuilt |
 | book-reader | ran out of time on a slow runner | two halves, two shards |
 
-Still red, filed, not changed: exits (#1197, #1198), solids-park (#1169), rail-race length (#1190), undrawn-still (#1151), soft-bushes (#1205).
+Still red, filed, not changed: exits (#1197, #1198), exits-rides (#1206), solids-park (#1169), rail-race length (#1190), undrawn-still (#1151), soft-bushes (#1205).
 
 Broken on purpose and seen red: ground-claims (once its hole was mended), hotel, walking, selfie, map-indoors, Keeb-Kerb pet, park-map, dispersal, tap-dash.
 Shards: 24, cap 40 minutes. The cap is in `checks.yml`; the timings behind it are in the comment there.
