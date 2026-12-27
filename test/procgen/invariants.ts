@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type Material, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
@@ -200,6 +200,8 @@ import { visibleTop } from '../../src/art/style/measure.ts';
 import { bridgeShellModel } from '../../src/art/models/bridgeShell.ts';
 // Pure geometry over what it is handed (three's `Vector3` only), shared with
 // `check:bridge-shell` so the two cannot measure a bent bridge differently.
+import { DrawnGround, areaUnder, planArea, worldTriangles } from '../../scripts/lib/groundGap.mts';
+import { noInkOf } from '../../src/core/inkLook.ts';
 import { controlTheShellInstrument, measureBentShell } from '../../scripts/lib/bridge-shell-measure.mts';
 import {
   CHILD_FOOTPRINT,
@@ -9470,6 +9472,60 @@ const bridgesMatchTheirPathAndKeepTheRailClear: Invariant = (facts) => {
   return complaints;
 };
 
+/** The least a path may lie above anything drawn as ground under it, metres. The kerb is laid at {@link PATH_KERB_LIFT}, less a little sag between its corners. */
+const PATH_OVER_GROUND = 0.025;
+
+/**
+ * **No path goes under the ground**: every path and kerb lies at least
+ * {@link PATH_OVER_GROUND} above everything drawn as ground where they overlap,
+ * the park's own grass and any other lawn. Exact, triangle on triangle, off the
+ * built meshes. Jim, 27 Dec 2026: paths *"sometimes visually get put under the
+ * ground a little"*; the Water Fight's lawn was a slab lying over 35 m² of one.
+ *
+ * "Drawn as ground" is what the ink line goes by (`withoutInk(…, 'ground')`),
+ * so a new lawn is found without being named here.
+ */
+const noPathGoesUnderTheGround: Invariant = (facts) => {
+  const complaints: string[] = [];
+  let scene: Object3D = facts.world.garden.group;
+  while (scene.parent) scene = scene.parent;
+  scene.updateMatrixWorld(true);
+  const paths: Mesh[] = [];
+  const grounds: Mesh[] = [];
+  scene.traverseVisible((object) => {
+    if (!(object instanceof Mesh)) return;
+    if (/^path-(surface|kerb)$|^entrance-gateway-path/.test(object.name)) paths.push(object);
+    else if (([object.material].flat() as Material[]).some((material) => noInkOf(material) === 'ground')) grounds.push(object);
+  });
+  if (paths.length < 3 || !grounds.some((ground) => ground.name === 'terrain')) {
+    return [`found ${paths.length} path meshes and ${grounds.length} grounds: this measures nothing until it knows the park's own by name`];
+  }
+  let judged = 0;
+  for (const mesh of grounds) {
+    const ground = new DrawnGround(mesh);
+    const name = mesh.name || `${mesh.parent?.name ?? '?'}'s ground`;
+    for (const path of paths) {
+      let least = Infinity;
+      let at: readonly number[] = [];
+      let under = 0;
+      ground.eachPiece(worldTriangles(path), (piece) => {
+        if (mesh.name === 'terrain') judged += planArea(piece);
+        under += areaUnder(piece, PATH_OVER_GROUND);
+        for (const corner of piece) if (corner[2] < least) [least, at] = [corner[2], corner];
+      });
+      // Under a hundredth of a square metre is the hairline where two triangles only touch.
+      if (under < 0.01) continue;
+      complaints.push(
+        `${path.name} has ${under.toFixed(2)} m² under ${name} or less than ${PATH_OVER_GROUND * 1000} mm over it, ` +
+          `the worst ${(least * 1000).toFixed(0)} mm at (${fmt([at[0]!, at[1]!])})`,
+      );
+    }
+  }
+  process.stderr.write(`  noPathGoesUnderTheGround: ${judged.toFixed(0)} m² of path judged, against ${grounds.length} drawn grounds\n`);
+  if (judged < 1000) complaints.push(`only ${judged.toFixed(0)} m² of path was found over the park's grass`);
+  return complaints;
+};
+
 /**
  * **The park's own paving goes up and over every bridge — one continuous
  * path, never a second floor and never a ribbon left lying in the tunnel.**
@@ -17187,6 +17243,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every bridge is as wide as its own path, with the rail corridor open beneath',
     bridgesMatchTheirPathAndKeepTheRailClear,
   ],
+  ['no path goes under the ground, or under a lawn laid on it', noPathGoesUnderTheGround],
   [
     "the park's own paving rides over every bridge, and none is left in a tunnel",
     theDrawnPathRidesOverEveryBridge,
