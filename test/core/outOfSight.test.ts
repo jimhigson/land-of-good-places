@@ -60,6 +60,19 @@ describe('out of sight', () => {
     cull.restore();
   });
 
+  // The moon's map is drawn every other frame while the park's lights have maps of
+  // their own (`BulbLight`), and is read through this matrix until it is drawn again:
+  // moved with her as she hopped, it striped the ground every other frame.
+  it('leaves the matrix a shadow map is read through to whoever draws the map', () => {
+    const drawn = sun.shadow.matrix.clone();
+    sun.position.y += 0.1;
+    sun.updateMatrixWorld();
+    cull.apply(scene, camera, renderer);
+    (renderer.shadowMap.render as unknown as (lights: Light[], scene: Scene, camera: PerspectiveCamera) => void)([sun], scene, camera);
+    cull.restore();
+    expect(sun.shadow.matrix.elements).toEqual(drawn.elements);
+  });
+
   it('draws a group part by part once one of its parts has moved', () => {
     behind.children[0]!.position.set(0, 0, -40);
     scene.updateMatrixWorld();
