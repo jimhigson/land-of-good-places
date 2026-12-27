@@ -122,7 +122,7 @@ const BOOTH_BEARINGS = 32;
 /**
  * Where the balloon's ticket booth stands: a walk's width off the deck, on
  * open lawn, never behind the balloon as the camera sees it, and with its
- * window as near the deck as the lawn allows. Null if there is no such spot.
+ * window as near the path and the deck as the lawn allows. Null if there is no such spot.
  */
 function boothBeside(ask: SiteAsk, x: number, z: number): readonly [number, number] | null {
   const spots: { at: readonly [number, number]; walk: number }[] = [];
@@ -133,7 +133,8 @@ function boothBeside(ask: SiteAsk, x: number, z: number): readonly [number, numb
       const at = [x + Math.sin(a) * out, z + Math.cos(a) * out] as const;
       if (distanceToBooth(at, [x, z]) < DECK_RADIUS + DECK_TO_BOOTH) continue;
       const stand = boothStand(at);
-      spots.push({ at, walk: Math.hypot(stand[0] - x, stand[1] - z) });
+      // On the way she comes: off the path, and on to the deck.
+      spots.push({ at, walk: distanceToPath(stand[0], stand[1]) + Math.hypot(stand[0] - x, stand[1] - z) });
       break;
     }
   }

@@ -15237,7 +15237,10 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
     });
     const outline = hullOnTheGround(body);
     const ground: (readonly [number, number])[] = [];
-    eachDrawnVertex(ride, null, (v) => ground.push([v.x, v.z]));
+    // Not the plot's hidden placeholder, which is wider than the ride.
+    ride.traverseVisible((part) => {
+      if (part instanceof Mesh) eachDrawnVertex(part, null, (v) => ground.push([v.x, v.z]));
+    });
     const edge = hullOnTheGround(ground);
     const gap = Math.min(...outline.map(([x, z]) => Math.max(0, distanceOutsideHull(x, z, edge))));
     if (!(gap <= BOOTH_BESIDE_ITS_RIDE)) wrong.push(`seed ${facts.seed}: the ${id} booth stands ${gap.toFixed(1)} m from its ride, more than ${BOOTH_BESIDE_ITS_RIDE} m`);
