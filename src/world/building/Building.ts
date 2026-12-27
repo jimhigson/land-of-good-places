@@ -1504,8 +1504,8 @@ export class Building implements GameSystem {
   }
 
   /**
-   * She has chosen something to eat. A happy face, and the dish itself on the
-   * table in front of her.
+   * She has chosen something to eat. The dish itself on the table in front of
+   * her, and a piece of it in her hand, eaten.
    *
    * The hotel's `eat` puts a bowl of the cereal she picked in front of her for
    * the same reason: choosing is the one thing she came to the table to *do*,
@@ -1519,7 +1519,7 @@ export class Building implements GameSystem {
     const index = this.banquetSeat;
     const seat = index === null ? undefined : this.hallSeats()[index];
     if (!player || !seat) return;
-    player.model.setExpression('happy');
+    player.eating.start(`feast.${kind}`);
 
     const floor = this.shell.floorGroups[CASTLE_HALL.index];
     if (!floor || !this.castle) return;
@@ -1556,6 +1556,7 @@ export class Building implements GameSystem {
     this.feastDish = null;
     this.petParade?.callPetsBackFromTable();
     if (!player) return;
+    player.eating.stop();
     // **She steps back from the table as she gets up**, onto the same spot the
     // Sit chip walked her to: her seat is half inside the bench. (The hotel's
     // chairs once stood her up on the seat instead, on the theory that a hotel

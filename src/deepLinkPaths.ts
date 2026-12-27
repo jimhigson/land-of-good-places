@@ -201,6 +201,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/keeb-kerb',
   '/map',
   '/selfie',
+  '/eat',
   '/cute-o-dex',
   '/invite',
 ] as const;

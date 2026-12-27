@@ -521,18 +521,12 @@ function applySleepingRidePose(model: RidePoseTarget): void {
 }
 
 /**
- * How far the eating arm swings, from resting by the plate to the mouth.
- *
- * **Both ends measured on the real rig**, not chosen: at −1.15 the hand sits at
- * y = 0.59 m, just over a {@link CASTLE_TABLE_TOP} of 0.675 m and beside her own
- * plate; at −2.50 it is at y = 0.98 m, level with her chin. The sign is the
- * measured one — a *negative* `rotation.x` on an arm pivot swings the hand
- * forward and up (at −1.5 the hand moves to z = +0.32), which is the opposite
- * of what `body.rotation.x` does with the same sign. Reasoning about it was
- * never going to settle it; this file's own reclined pose says as much.
+ * Her arms, resting by the plate. **Measured on the real rig**: the hand sits at
+ * y = 0.59 m, beside her own plate on a {@link CASTLE_TABLE_TOP} of 0.675 m. The
+ * sign is the measured one: a *negative* `rotation.x` on an arm pivot swings the
+ * hand forward and up, the opposite of what `body.rotation.x` does with it.
  */
 const DINING_ARM_DOWN = -1.15;
-const DINING_ARM_TO_MOUTH = -2.5;
 
 /**
  * **She does not lean over her dinner, and the reason is her toes.**
@@ -589,13 +583,11 @@ const DINING_LEAN = 0;
  * the floor; a pose that rotates the leg throws that away. `check:castle`
  * measures every diner's feet against the floor for exactly this reason.
  *
- * ## The eating
+ * ## The eating is not here
  *
- * One arm rests by the plate; the other lifts to her mouth and comes back down,
- * with a small chew on the head at the top of the lift. `elapsed` is expected
- * to carry the diner's **own phase** already added in — the same trick
- * `CastleFire` uses to stop five storeys of flame pulsing in lockstep — so
- * twenty-four children at a table are not one child rendered twenty-four times.
+ * `eatingPose.ts` lays it over this, for her and for the two dozen beside her:
+ * the food in a hand, and the head that turns to it. `elapsed` is expected to
+ * carry the diner's **own phase** already added in.
  */
 export function applyDiningPose(model: RidePoseTarget, elapsed: number): void {
   // Upright, in case the last thing that posed this rig laid it down.
@@ -611,24 +603,14 @@ export function applyDiningPose(model: RidePoseTarget, elapsed: number): void {
   // wrote a walk cycle a moment ago left the gait's roll in here.
   model.body.rotation.z = 0;
 
-  // 0 at the plate, 1 at the mouth. Two frequencies with no common period, so
-  // the mouthful is never quite the same length twice and a row of children
-  // never falls into step.
-  const bite = (Math.sin(elapsed * 1.7) * 0.62 + Math.sin(elapsed * 0.9) * 0.38 + 1) / 2;
-
-  // The left hand stays by the plate, with the smallest counter-motion so she
-  // is not a statue with one moving part.
+  // Both hands by the plate, with the smallest motion so she is not a statue.
   model.leftArm.rotation.x = DINING_ARM_DOWN + Math.sin(elapsed * 1.3) * 0.06;
   model.leftArm.rotation.z = 0.2;
+  model.rightArm.rotation.x = DINING_ARM_DOWN + Math.sin(elapsed * 1.1) * 0.06;
+  model.rightArm.rotation.z = -0.15;
 
-  // The right one eats.
-  model.rightArm.rotation.x = lerp(DINING_ARM_DOWN, DINING_ARM_TO_MOUTH, bite);
-  // Tucked further across her chest the higher it goes, so the hand arrives at
-  // her mouth rather than beside her ear.
-  model.rightArm.rotation.z = lerp(-0.15, -0.45, bite);
-
-  // Chin down towards the plate, with a chew on top of it while the hand is up.
-  model.head.rotation.x = 0.16 + Math.sin(elapsed * 5.3) * 0.035 * bite;
+  // Chin down towards the plate.
+  model.head.rotation.x = 0.16;
   model.head.rotation.z = 0;
 }
 

@@ -164,6 +164,7 @@ export class StallView<Thing extends StallThing = StallThing> {
   private facingTarget = 0;
   private restFacing = 0;
   private turnedAt: number | null = null;
+  private showFor = SHOW_SECONDS;
   private words: HTMLElement | null = null;
   /** See {@link drawBack}. */
   private together = false;
@@ -372,8 +373,9 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.together = true;
   }
 
-  /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. */
-  show(onHerBack = false): void {
+  /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. `seconds`: how long she shows it. */
+  show(onHerBack = false, seconds = SHOW_SECONDS): void {
+    this.showFor = seconds;
     this.facingTarget = this.spec.showFacing + (onHerBack ? Math.PI : 0);
     this.turnedAt = this.elapsed;
     this.together = true;
@@ -398,7 +400,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     if (this.closeButton) setDataFlag(this.closeButton, 'show', this.opened ? 'true' : 'false');
     const player = this.player;
     if (!this.opened || !player || player.rideHolder !== this.holder) return;
-    if (this.turnedAt !== null && context.elapsed - this.turnedAt > SHOW_SECONDS) {
+    if (this.turnedAt !== null && context.elapsed - this.turnedAt > this.showFor) {
       this.facingTarget = this.restFacing;
       this.turnedAt = null;
       this.together = false;
