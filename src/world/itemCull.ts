@@ -3,6 +3,7 @@ import {
   Box3,
   DynamicDrawUsage,
   InstancedBufferAttribute,
+  Matrix4,
   Object3D,
   Sphere,
   Vector3,
@@ -857,6 +858,7 @@ function isDepthMaterial(material: Material): boolean {
 
 const instanceScratch = new Float64Array(6);
 const levelSphere = new Sphere();
+const shadowMatrix = new Matrix4();
 
 /** An instanced mesh, filed by instance. */
 class FiledInstances extends Filed {
@@ -1505,7 +1507,11 @@ export class ItemCull {
       const shadow = (light as DirectionalLight).shadow;
       if (!shadow.autoUpdate && !shadow.needsUpdate) continue;
       if ((light as { isPointLight?: boolean }).isPointLight) return null;
+      // Only to look through it: the map there is still read through its own matrix,
+      // and may not be drawn anew this frame (`BulbLight` takes turns with it).
+      shadowMatrix.copy(shadow.matrix);
       shadow.updateMatrices(light);
+      shadow.matrix.copy(shadowMatrix);
       const view = this.viewFor(shadow.camera);
       if (view === null) return null;
       views.push(view);
