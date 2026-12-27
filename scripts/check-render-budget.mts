@@ -180,9 +180,10 @@ interface Scene {
  * out (#1189) and far fewer triangles are drawn, so all but the arcade's draws fall: park
  * 264 / 180,002; library 294 / 243,715; reptile house 424 / 205,046; arcade
  * 164 / 89,722; castle 347 / 99,374; hotel 342 / 61,919; Rail Race 783 / 911,695.
+ * The ticket booths beside the rides (#1204, 700127e2b) take the park to 294 / 188,888.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 264, tris: 180_002 },
+  park: { path: '/spawn', space: 'garden', draws: 294, tris: 188_888 },
   library: { path: '/library', space: 'library', draws: 294, tris: 243_715 },
   'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 424, tris: 205_046 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
