@@ -15229,10 +15229,15 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
     // Everything of the booth as she could touch it, on the ground.
     const body: (readonly [number, number])[] = [];
     const inBooth = new Vector3();
+    // Its own size as drawn: how high, how wide, how far forward.
     let top = 0;
+    let half = 0;
+    let nose = 0;
     eachDrawnVertex(booth, null, (v) => {
       booth.worldToLocal(inBooth.copy(v));
       top = Math.max(top, inBooth.y);
+      half = Math.max(half, Math.abs(inBooth.x));
+      nose = Math.max(nose, inBooth.z);
       if (inBooth.y < KID_HEIGHT) body.push([v.x, v.z]);
     });
     const outline = hullOnTheGround(body);
@@ -15266,16 +15271,16 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       eachDrawnVertex(mesh, null, (v) => {
         if (v.distanceToSquared(middle) > 64) return;
         booth.worldToLocal(inBooth.copy(v));
-        if (Math.abs(inBooth.x) < 1.5 && inBooth.z > 1.4 && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < top) before.add(nameOf(mesh));
+        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < top) before.add(nameOf(mesh));
       });
     }
     if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
     let hidden = 0;
     let looked = 0;
     const by = new Set<string>();
-    for (let x = -1.4; x <= 1.4; x += 0.2) {
+    for (let x = 0.1 - half; x < half; x += 0.2) {
       for (let y = 1.2; y < top; y += 0.2) {
-        const face = booth.localToWorld(new Vector3(x, y, 1.35));
+        const face = booth.localToWorld(new Vector3(x, y, nose + 0.05));
         ray.set(face, TO_THE_CAMERA);
         ray.far = CAMERA_REACH;
         looked += 1;
