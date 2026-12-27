@@ -1,4 +1,4 @@
-import { BackSide, Matrix4, type Material, type Mesh, type Object3D } from 'three';
+import { BackSide, Matrix4, Vector3, type Material, type Mesh, type Object3D } from 'three';
 import { CREST_DEPTH, geometryTriangles, type TriangleSet } from '../measuredTop';
 
 /**
@@ -77,9 +77,21 @@ function thingTriangles(thing: Object3D, toCar: Matrix4): TriangleSet[] {
     for (let at: Object3D | null = mesh; at && at !== thing.parent; at = at.parent) if (!at.visible) return;
     const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[];
     if (materials.every((material) => material.side === BackSide)) return;
-    sets.push(geometryTriangles(mesh.geometry, new Matrix4().multiplyMatrices(toCar, mesh.matrixWorld)));
+    sets.push(carriedOnce(geometryTriangles(mesh.geometry, new Matrix4().multiplyMatrices(toCar, mesh.matrixWorld))));
   });
   return sets;
+}
+
+/** `set`, its corners carried into the car's frame now rather than each time it is read: it is read fifty times and more. */
+function carriedOnce(set: TriangleSet): TriangleSet {
+  const corners: number[] = [];
+  set((a, b, c) => corners.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z));
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  return (visit) => {
+    for (let i = 0; i < corners.length; i += 9) visit(a.fromArray(corners, i), b.fromArray(corners, i + 3), c.fromArray(corners, i + 6));
+  };
 }
 
 /** The plan extent of what is drawn at or above `cut`: every corner over it, and every edge crossing it. */

@@ -34,7 +34,7 @@ import { placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } f
 import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
-import { buildPaths } from './pathGraph';
+import { buildPaths, layPaths } from './pathGraph';
 import type { Physics } from '../physics/Physics';
 import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { parkEdgeLeash } from './parkEdgeLeash';
@@ -83,7 +83,6 @@ export class Garden {
    * and goes with the park without being read as part of it.
    */
   readonly farGround: FarGround;
-  private pathMeshes: Mesh[] = [];
 
   constructor(physics: Physics) {
     this.group.name = 'garden';
@@ -100,28 +99,13 @@ export class Garden {
       uvMetres: GRASS_TILE_METRES,
       colour: grassColour,
     });
-    this.drawPaths();
+    layPaths();
     this.group.add(buildBoundaryWall(physics));
   }
 
-  /**
-   * **Draw the network again, as the plan now has it.** Only the solver asks:
-   * its desire paving (`procgen/world/desirePaths.ts`) adds streets after this
-   * garden was built, and the park it goes on to decide must stand on the
-   * paving a hydrated park will draw from the start. The paving has no
-   * collider, so nothing but these meshes and the published paving changes.
-   */
-  redrawPaths(): void {
-    for (const mesh of this.pathMeshes) {
-      this.group.remove(mesh);
-      mesh.geometry.dispose();
-    }
-    this.drawPaths();
-  }
-
-  private drawPaths(): void {
-    this.pathMeshes = buildPaths();
-    for (const mesh of this.pathMeshes) this.group.add(mesh);
+  /** Draws the path network, once `World` has added the last street to it: until then it is only laid ({@link layPaths}). */
+  drawPaths(): void {
+    for (const mesh of buildPaths()) this.group.add(mesh);
   }
 }
 
