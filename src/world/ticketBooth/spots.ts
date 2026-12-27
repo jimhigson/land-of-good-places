@@ -44,7 +44,7 @@ export function hasTicketBooth(stallId: string): stallId is BoothRideId {
 }
 
 /** The farthest a booth may stand from its ride's drawn edge, metres. */
-export const BOOTH_NEAR_RIDE = 4.25;
+export const BOOTH_NEAR_RIDE = 4.1;
 /** The farthest she walks from the end of the ride's path to the booth's window, metres. */
 export const BOOTH_NEAR_PATH = 9;
 /** How far in front of the booth the lawn is kept clear, so the camera and she both see its window and its board. */
@@ -118,9 +118,6 @@ const PAVED_CLEAR = BOOTH_PATH_WIDTH / 2 + PATH_KERB_OVERHANG;
  */
 const ROUTER_CLEAR = TICKET_BOOTH_BOX.wallHalfThickness + BUILT_SOLID_MARGIN + 0.05;
 
-/** The room more where the ride's own path turns in: it bends there, and swings wide of its line, metres. */
-const TURN_ROOM = 0.4;
-
 /** Is a walk's paving beside the ride all the way, never over it, and clear of the booth itself? */
 function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Point[]): boolean {
   return route.every((p, i) => {
@@ -173,7 +170,6 @@ export function boothSpotCost(edge: RideEdge, centre: Point, entrance: Point, at
   if (!walkIsOpen(edge, centre, at, route)) return null;
   const inward = towards(entrance, centre);
   const lead: Point = [entrance[0] - inward[0] * DOORMAT_LEAD, entrance[1] - inward[1] * DOORMAT_LEAD];
-  if (distanceToBooth(at, lead) < SPUR_PAVED_REACH + ROUTER_CLEAR + TURN_ROOM) return null;
   for (const p of along(lead, centre)) if (distanceToBooth(at, p) < SPUR_PAVED_REACH + ROUTER_CLEAR) return null;
   // Level with the path's end or past it, where nothing else is laid, before anywhere behind.
   const behind = Math.max(0, (entrance[0] - at[0]) * inward[0] + (entrance[1] - at[1]) * inward[1]);
@@ -196,12 +192,23 @@ export function boothSpots(edge: RideEdge, centre: Point, entrance: Point): read
 
 /**
  * The ground a booth keeps open: in front of its window and board as far as
- * {@link BOOTH_VIEW}, and the walk to it from the end of the ride's path.
+ * {@link BOOTH_VIEW}, the walk to it from the end of the ride's path, and the
+ * way round it.
  * Paving is welcome on it, and nothing that stands is.
  */
 export function boothOpenGround(at: Point, route: readonly Point[]): readonly Claim[] {
   const view = boothView(at);
+  const clear = PLAYER_RADIUS + 0.1;
+  const side = TICKET_BOOTH_WIDTH / 2 + TICKET_BOOTH_PLINTH_PROUD + clear;
+  const front = TICKET_BOOTH_DEPTH / 2 + TICKET_BOOTH_AWNING + clear;
+  const back = -TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_PLINTH_PROUD - clear;
+  const corner = (s: number, l: number): Point => [at[0] + s * OUT[1] + l * OUT[0], at[1] - s * OUT[0] + l * OUT[1]];
+  const round = [corner(-side, front), corner(side, front), corner(side, back), corner(-side, back)];
   return [
+    ...round.map((a, i): Claim => {
+      const b = round[(i + 1) % 4] as Point;
+      return { kind: 'walkable', shape: { shape: 'capsule', x1: a[0], z1: a[1], x2: b[0], z2: b[1], halfWidth: PLAYER_RADIUS } };
+    }),
     { kind: 'walkable', shape: { shape: 'capsule', x1: view.from[0], z1: view.from[1], x2: view.to[0], z2: view.to[1], halfWidth: view.half } },
     ...route.slice(1).map((p, i): Claim => {
       const a = route[i] as Point;
