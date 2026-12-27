@@ -259,8 +259,8 @@ const VIEW_STAND_CLEARANCE = 0.55;
  * ({@link RACK_CENTRE_LOCAL_Z}) and only differ from the rack's centre by
  * this flag's sign along local X, so which side reads as "near" the fixed
  * camera is entirely this sign (the rest of the geometry — angle, zoom,
- * tightness — is untouched, per {@link facingTable} and {@link rackFocus}
- * both being solved generically off {@link viewStandX}/{@link viewStandZ}
+ * tightness — is untouched, as
+ * `StallView.compose` solves all of it off {@link viewStandX}/{@link viewStandZ}
  * rather than hard-coded per side).
  */
 const VIEW_STAND_SIDE = -1;

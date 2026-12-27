@@ -7,4 +7,5 @@
 - `/castle?stall=<id>` opens looking into a stall.
 - Found: `Shops.setVisibleDeck` had no caller since the floors were split, so all seven counters were bare.
 
-To do: look at the other six, stands for the hats, a check that every catalogue item can be taken, draws, checks.
+- `StallViewSpec.closeUp`: the goods fill the picture, she is at its edge, and the camera draws back for the hand-over. Her pets are not drawn meanwhile (`Game.tick`).
+- `pnpm run check:mall-stalls`: every catalogue item seen, pressed and had, without the panel. `MALL_STALLS_BREAK=lost|off|dead` turns it red.

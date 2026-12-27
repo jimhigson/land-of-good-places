@@ -323,7 +323,7 @@ export class MallStall {
       const up = Math.min(1, (one.time + PRIZE_SECONDS) / 0.3);
       one.copy.position.set(one.from.x, one.from.y + up * 0.08, one.from.z);
       one.copy.scale.setScalar(one.fromScale * up);
-      one.copy.rotation.y += dt * 2.4;
+      one.copy.rotation.y = Math.sin(one.time * 3) * 0.5;
       return;
     }
     this.view.drawBack();
