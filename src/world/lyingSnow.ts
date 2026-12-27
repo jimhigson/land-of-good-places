@@ -30,7 +30,8 @@ export function dustsKerb(kerb: Mesh<BufferGeometry, MeshToonMaterial>): void {
   if (!isChristmas()) whitens(kerb, 0.6);
 }
 
-const vec3 = ({ r, g, b }: Readonly<Color>): string => `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
+/** A colour as GLSL. */
+export const vec3 = ({ r, g, b }: Readonly<Color>): string => `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
 
 /** Soft round patches, 0..1, about a metre across: one number at each corner of a square, blended between them. */
 const DRIFTS = /* glsl */ `
