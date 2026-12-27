@@ -28,7 +28,7 @@ import { blob, type AssetHandle } from '../style/asset';
 /** Candy floss colours. The rainbow one is rare — see `rainbowFlossWindow`. */
 export type FlossFlavour = 'pink' | 'blue' | 'rainbow';
 
-const FLOSS_COLOURS: Readonly<Record<FlossFlavour, readonly number[]>> = {
+export const FLOSS_COLOURS: Readonly<Record<FlossFlavour, readonly number[]>> = {
   pink: [PALETTE.blossomPink, PALETTE.markerPink],
   blue: [PALETTE.markerSky, PALETTE.flowerBlue],
   rainbow: [PALETTE.markerPink, PALETTE.flowerYellow, PALETTE.markerMint, PALETTE.markerLilac],

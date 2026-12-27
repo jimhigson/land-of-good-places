@@ -130,7 +130,7 @@ export interface ShopItem {
   readonly body?: LazyPart<unknown>;
 }
 
-const ICE_SCOOPS = {
+export const ICE_SCOOPS = {
   bubblegum: [PALETTE.markerPink],
   custard: [PALETTE.flowerYellow],
   minty: [PALETTE.markerMint],
@@ -204,7 +204,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     category: 'candyfloss',
     carryable: true,
     model: () => createJellySnakes(),
-    heldScale: 0.9,
+    heldScale: 1,
     rare: false,
   },
   {
@@ -431,7 +431,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'candyfloss',
     carryable: true,
     model: () => createCandyFloss('pink'),
-    heldScale: 0.62,
+    heldScale: 1.2,
     rare: false,
   },
   {
@@ -446,7 +446,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'candyfloss',
     carryable: true,
     model: () => createCandyFloss('blue'),
-    heldScale: 0.62,
+    heldScale: 1.2,
     rare: false,
   },
   {
@@ -461,7 +461,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'candyfloss',
     carryable: true,
     model: () => createCandyFloss('rainbow'),
-    heldScale: 0.62,
+    heldScale: 1.2,
     rare: true,
   },
 
@@ -478,7 +478,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'icecream',
     carryable: true,
     model: () => createIceCream(ICE_SCOOPS.bubblegum),
-    heldScale: 0.62,
+    heldScale: 1.3,
     rare: false,
   },
   {
@@ -493,7 +493,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'icecream',
     carryable: true,
     model: () => createIceCream(ICE_SCOOPS.custard),
-    heldScale: 0.62,
+    heldScale: 1.3,
     rare: false,
   },
   {
@@ -508,7 +508,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'icecream',
     carryable: true,
     model: () => createIceCream(ICE_SCOOPS.minty),
-    heldScale: 0.62,
+    heldScale: 1.3,
     rare: false,
   },
   {
@@ -523,7 +523,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'icecream',
     carryable: true,
     model: () => createIceCream(ICE_SCOOPS.rainbow),
-    heldScale: 0.55,
+    heldScale: 1.05,
     rare: false,
   },
 

@@ -211,6 +211,10 @@ import { SuiteTv, type TvWatch } from './tv/SuiteTv';
 import type { ParkView } from './tv/shows';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { IconName } from '../../core/icons';
+import { Eating } from '../../entities/Eating';
+import { BOWL_REACH } from '../../entities/eatingPose';
+import type { Expression } from '../../art/style/faces';
+import { layBreakfast, type Breakfast } from './breakfast';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -784,6 +788,10 @@ const DINER_HAIR_STYLES = ['bunches', 'bob', 'short', 'bowl'] as const;
 
 /** How far a seated child rocks over her cereal, radians, and how fast. */
 const DINER_BOB = 0.055;
+/** Her arms, resting. */
+const DINER_ARMS = 0.25;
+/** Between one bowl and the next, seconds. */
+const DINER_REST = 3;
 const DINER_BOB_RATE = 1.6;
 
 /** Seen from the front, a little to one side: a person, a door. */
@@ -1218,7 +1226,7 @@ export class HotelInterior {
   private speech: { lines: readonly string[]; index: number; timer: number; cheerAt: number } | null =
     null;
   /** Guests sat at tables, bobbing over their breakfast. See {@link seatGuests}. */
-  private readonly diners: { model: CharacterModel; phase: number }[] = [];
+  private readonly diners: { model: CharacterModel; phase: number; eating: Eating; kind: BreakfastKind; bowl: Breakfast; rest: number; face: Expression }[] = [];
   /**
    * One small bed per pet the player owns, **in each of the three bedrooms**
    * — see {@link dressPetBeds}. Kept so {@link nap} (and its own end) can
@@ -2279,10 +2287,22 @@ export class HotelInterior {
       bathroom.routine.update(dt, elapsed, occupied);
     }
 
-    // Children at breakfast, rocking gently over their cereal. Three lines of
-    // motion is the difference between somebody eating and a mannequin.
+    // Children at breakfast, a spoonful at a time, and then another bowl.
     for (const diner of this.diners) {
-      diner.model.body.rotation.x = Math.sin(elapsed * DINER_BOB_RATE + diner.phase) * DINER_BOB;
+      const { model, eating, bowl } = diner;
+      model.body.rotation.x = Math.sin(elapsed * DINER_BOB_RATE + diner.phase) * DINER_BOB;
+      model.leftArm.rotation.x = DINER_ARMS;
+      model.rightArm.rotation.set(DINER_ARMS, 0, 0);
+      model.head.rotation.set(0, 0, 0);
+      if (!eating.active && (diner.rest -= dt) <= 0) {
+        diner.rest = DINER_REST;
+        bowl.eaten(0);
+        eating.start(`breakfast.${diner.kind}`, bowl.eaten);
+      }
+      eating.update(dt, true);
+      const face = eating.face ?? 'happy';
+      if (face !== diner.face) model.setExpression((diner.face = face));
+      eating.pose(true);
     }
 
     this.updateCinematic(dt);
@@ -2788,8 +2808,8 @@ export class HotelInterior {
       // four numbers — see this method's header.
       model.leftLeg.rotation.x = -1.25;
       model.rightLeg.rotation.x = -1.15;
-      model.leftArm.rotation.x = 0.25;
-      model.rightArm.rotation.x = 0.25;
+      model.leftArm.rotation.x = DINER_ARMS;
+      model.rightArm.rotation.x = DINER_ARMS;
       model.root.position.set(chair.x, CHAIR_SEAT_Y, chair.z);
       model.root.rotation.y = chair.facing;
       model.setExpression('happy');
@@ -2798,7 +2818,9 @@ export class HotelInterior {
       // that is what the interact zones need), and `hotelRoot` is the only node
       // in here with an identity transform. Same rule as the guests'.
       this.hotelRoot.add(model.root);
-      this.diners.push({ model, phase: rng.range(0, Math.PI * 2) });
+      const { kind } = BREAKFASTS[index % BREAKFASTS.length]!;
+      const bowl = this.layAt(chair, kind);
+      this.diners.push({ model, phase: rng.range(0, Math.PI * 2), eating: new Eating(() => model, { quiet: true }), kind, bowl, rest: index * 1.3, face: 'happy' });
     });
   }
 
@@ -2985,9 +3007,18 @@ export class HotelInterior {
    */
   private readonly bedHolder: RideHolder = { holding: 'a hotel bed', letGo: () => this.wakeNap(), companion: 'not a ride' };
 
+  /** A bowl on the table in front of a chair. */
+  private layAt(chair: Chair, kind: BreakfastKind): Breakfast {
+    const breakfast = layBreakfast(kind);
+    breakfast.root.position.set(chair.x + Math.sin(chair.facing) * BOWL_REACH, TABLE_TOP, chair.z + Math.cos(chair.facing) * BOWL_REACH);
+    this.hotelRoot.add(breakfast.root);
+    return breakfast;
+  }
+
   private standUp(): void {
     const player = this.player;
     if (!player) return;
+    player.eating.stop();
     const chair = this.chairs.find((seat) => seat.id === this.seatedAt);
     this.seatedAt = null;
     // Up where she sat, on the floor — and nothing breakfast-specific about
@@ -3033,20 +3064,13 @@ export class HotelInterior {
       this.player?.model.setExpression('happy');
       return;
     }
-    player.model.setExpression('happy');
 
-    // Her bowl, on the table in front of her — 0.42 m toward the table's
-    // middle, which is the chair's own facing. Rebuilt per cereal because
-    // which one she chose is the whole point of choosing.
+    // Rebuilt per cereal because which one she chose is the whole point of
+    // choosing, and it empties with every spoonful.
     this.feast?.bowl.removeFromParent();
-    const bowl = new Group();
-    bowl.add(createBreakfastBowl(kind).root);
-    bowl.position.set(
-      chair.x + Math.sin(chair.facing) * 0.42,
-      TABLE_TOP,
-      chair.z + Math.cos(chair.facing) * 0.42,
-    );
-    this.hotelRoot.add(bowl);
+    const breakfast = this.layAt(chair, kind);
+    const bowl = breakfast.root;
+    player.eating.start(`breakfast.${kind}`, breakfast.eaten);
 
     // The pet, and its own bowl, beside her chair and a little to one side so
     // it is not between her and the table.
@@ -6436,8 +6460,9 @@ export class HotelInterior {
     this.props.place(shell, room, table.root, { x, z, spin, radius: 0.6, top: TABLE_TOP });
     BREAKFASTS.forEach((food, index) => {
       const bowl = createBreakfastBowl(food.kind);
-      const angle = (index / BREAKFASTS.length) * Math.PI * 2 + 0.4 + spin;
-      bowl.root.position.set(x + Math.cos(angle) * 0.34, 0.74, z + Math.sin(angle) * 0.34);
+      // Turned so that neither chair has one where its own bowl goes.
+      const angle = (index / BREAKFASTS.length) * Math.PI * 2 - spin;
+      bowl.root.position.set(x + Math.cos(angle) * 0.3, 0.74, z + Math.sin(angle) * 0.3);
       shell.add(bowl.root);
     });
     [spin, spin + Math.PI].forEach((yaw, index) => {
