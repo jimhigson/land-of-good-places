@@ -1594,6 +1594,17 @@ async function quickTurns(page: Page, name: string): Promise<void> {
   for (const way of [1, 1, 1, -1, 1, -1, -1] as const) await press(way);
   await settleTurn(page);
   assert((await at()).at - start.at === 1, `the long book ${name}: four on and three back, at once, is one on`, `${(await at()).at - start.at}`);
+  await put('pages.find((each) => each.index >= 200 && !each.blank)');
+  const from = await at();
+  const held = Date.now();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction((index) => (window as unknown as { game: any }).game.bookReader.inner.longPage && (window as unknown as { game: any }).game.bookReader.inner.leavesTurning >= index, 2, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  await page.keyboard.up('ArrowRight');
+  const long = Date.now() - held;
+  await settleTurn(page);
+  const turns = (await at()).at - from.at;
+  assert(turns >= 3 && turns <= 1 + long / 200, `the long book ${name}: held down, a key turns page after page, no faster than she can see`, `${turns} turns in ${long} ms`);
   for (const [end, way, cover] of [['pages.at(-1).blank ? pages.at(-4) : pages.at(-3)', 1, 'back'], ['pages[2]', -1, 'front']] as const) {
     await put(end);
     for (let i = 0; i < 7; i += 1) await press(way);
@@ -1910,11 +1921,11 @@ async function theBooks(): Promise<void> {
   const settle = (): Promise<void> => settleTurn(page);
   const beforeHold = await spreadNow();
   await page.keyboard.down('ArrowRight');
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(250);
   await page.keyboard.up('ArrowRight');
   await settle();
   const afterHold = await spreadNow();
-  assert(afterHold === beforeHold + 1, 'holding → turns exactly one page', `spread ${beforeHold} → ${afterHold}, → held for 700 ms`);
+  assert(afterHold === beforeHold + 1, 'pressing → turns exactly one page', `spread ${beforeHold} → ${afterHold}, → down for 250 ms`);
   await page.waitForTimeout(400);
   await nextFrames(page);
   const pointed = await overTheBook(page);
