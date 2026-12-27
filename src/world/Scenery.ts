@@ -1198,13 +1198,33 @@ function partOnTheFarRoad(part: BufferGeometry, item: InstanceItem): boolean {
 
 /** Does any drawn corner of `part` stand in a lane of the race ring, or in the supports beside one? */
 function partInTheRailRace(part: BufferGeometry, item: InstanceItem): boolean {
-  const position = part.getAttribute('position');
   placementOf(item, _partMatrix);
-  for (let k = 0; k < position.count; k += 1) {
-    if (RAIL_RACE_PLAN.raceRing.tracksReach(_drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix))) return true;
+  for (const corner of cornersOf(part)) {
+    if (RAIL_RACE_PLAN.raceRing.tracksReach(_drawn.copy(corner).applyMatrix4(_partMatrix))) return true;
   }
   return false;
 }
+
+/**
+ * Where `part` has corners, each place once: its faces share none
+ * ({@link bareGeometry}), so its vertices are five or six to a corner, and the
+ * same question asked of each was most of a second of the park's build.
+ */
+function cornersOf(part: BufferGeometry): readonly Vector3[] {
+  let corners = _corners.get(part);
+  if (!corners) {
+    const position = part.getAttribute('position');
+    const places = new Map<string, Vector3>();
+    for (let k = 0; k < position.count; k += 1) {
+      const corner = new Vector3().fromBufferAttribute(position, k);
+      places.set(`${corner.x},${corner.y},${corner.z}`, corner);
+    }
+    corners = [...places.values()];
+    _corners.set(part, corners);
+  }
+  return corners;
+}
+const _corners = new WeakMap<BufferGeometry, readonly Vector3[]>();
 
 const _partBox = new Box3();
 const _partMiddle = new Vector3();
