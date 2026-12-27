@@ -68,7 +68,6 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   },
   picture: {
     'art/effects/puffSong.ts': 1,
-    'art/effects/waterSplash.ts': 1,
     'minigames/dodgems/giggles.ts': 1,
     'minigames/dodgems/tree.ts': 1,
     'minigames/waterFight/water.ts': 1,

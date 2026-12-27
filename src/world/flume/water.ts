@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { ownTextures, toonMaterial } from '../../art/style/materials';
+import { ownTextures } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import type { RidePlace } from '../thrillRide/frame';
 import type { CoursePose } from '../thrillRide/types';
 import { FLUME_LENGTH, FLUME_MARKS, FLUME_TOP, FLUME_WATER, flumePartAt } from './circuit';
@@ -31,8 +32,8 @@ export interface FlumeWater {
 export function buildWater(place: RidePlace): FlumeWater {
   const stream = streamTexture();
   const ripples = rippleTexture();
-  const material = toonMaterial(0xffffff, { map: stream });
-  const poolMaterial = toonMaterial(0xffffff, { map: ripples });
+  const material = waterMaterial(0xffffff, { map: stream, banded: true });
+  const poolMaterial = waterMaterial(0xffffff, { map: ripples, banded: true });
   ownTextures(material, [stream]);
   ownTextures(poolMaterial, [ripples]);
 

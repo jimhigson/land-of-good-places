@@ -24,6 +24,7 @@ import {
   solid,
   toonMaterial,
 } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { ARENA_HALF_X, ARENA_HALF_Z, HEDGES, POOLS, SPRINKLERS } from './arena';
 
 /**
@@ -59,8 +60,8 @@ export function createGarden(): Garden {
   const materials = {
     lawn: groundMaterial(PALETTE.grass),
     lawnMown: groundMaterial(PALETTE.grassLight),
-    water: groundMaterial(PALETTE.waterTop),
-    waterDeep: groundMaterial(PALETTE.waterDeep),
+    water: waterMaterial(PALETTE.waterTop),
+    waterDeep: waterMaterial(PALETTE.waterDeep),
     wood: toonMaterial(PALETTE.wood),
     woodDark: toonMaterial(PALETTE.woodDark),
     leaf: toonMaterial(PALETTE.leafMid),

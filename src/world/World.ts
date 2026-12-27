@@ -1153,7 +1153,6 @@ export class World implements GameSystem {
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
     const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
-    this.fountain.nightFactor = night;
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = eveningGlow;
     this.treeLights.nightFactor = eveningGlow;
