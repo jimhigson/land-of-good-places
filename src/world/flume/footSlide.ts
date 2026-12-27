@@ -29,7 +29,7 @@ export const FLUME_SLIDE_SECRET = 'secret.flumeSlide';
 
 /** Steeper than this the water has her feet, degrees. */
 const SLIPPY = 14;
-/** Metres over the channel's floor within which her feet are on it. */
+/** Metres over the channel's floor within which her feet are in the water: hopping or not, it has them. */
 const ON_IT = 0.3;
 /** What she slides along: from this far before the fall, where her pets are behind her, to this far past the splash, all of it in line with the fall. */
 const BEFORE = 14;
@@ -41,6 +41,8 @@ const POOL_DRAG = 0.34;
 /** Slower than this in the pool she is stopping, m/s, and gets up after so long of it, seconds. */
 const STOPPING = 1.1;
 const STOPPED_FOR = 0.25;
+/** Landing on the fall from a hop takes the rest of her speed out of her, m/s. */
+const FASTEST_IN = 6;
 /** Held up on the fall this long, seconds, or this far from it, metres, she is put in the pool instead. */
 const HELD_FOR = 2;
 const OFF_IT = 3;
@@ -161,7 +163,7 @@ export class FootSlide implements SlideWater {
 
   /** How far round she is if her feet are on the fall, or null. */
   private onFall(player: Player): number | null {
-    if (!player.onOwnFeet || player.verticalSpeed > 0.5) return null;
+    if (!player.onOwnFeet) return null;
     const her = this.place.design(player.position, this.at);
     if (Math.abs(her.z - FLUME_DROP_LANE) > FLUME_CHANNEL_HALF || her.y > FLUME_TOP + 1 || her.y < FLUME_WATER + FLUME_FLOOR) return null;
     for (let i = Math.floor(START / FLUME_CIRCUIT[1]!.s); i < FLUME_CIRCUIT.length; i += 1) {
@@ -186,7 +188,7 @@ export class FootSlide implements SlideWater {
     way.frameAt(t, this.frame);
     const { velocity, verticalSpeed } = player;
     upFor(player.position.x, player.position.y, player.position.z, this.at).multiplyScalar(verticalSpeed).add(velocity);
-    const speed = Math.max(0, this.at.dot(this.frame.tangent));
+    const speed = Math.min(FASTEST_IN, Math.max(0, this.at.dot(this.frame.tangent)));
     this.fromAt.copy(player.group.position);
     this.fromTurn.copy(player.group.quaternion);
     this.fromTop = FLUME_CIRCUIT.some((c) => c.s === s && c.p[1] > MOST);

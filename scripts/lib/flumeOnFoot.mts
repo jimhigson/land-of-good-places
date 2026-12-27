@@ -78,16 +78,26 @@ export function flumeOnFoot(world: HeadlessPark['world'], ride: ThrillRide, plac
     ride.setLap(lap);
     let t = 0;
     let still = 0;
+    let got = { s: 0, t: 0 };
     const was = new Vector3();
     let struck = '';
-    for (; t < 60 && !player.riding; t += 1 / fps) {
+    for (; t < 120 && !player.riding; t += 1 / fps) {
       const p = at();
       const { s, off } = roundAt();
       const inIt = off < 1.3;
       still = player.position.distanceTo(was) < 0.01 ? still + 1 : 0;
       was.copy(player.position);
+      if (!inIt && t > 2 && still === 0 && p.y < FLUME_STATION.deckY - 0.5) {
+        // Hopped out over the side: round to the platform again.
+        put(3, FLUME_STATION.deckY, FLUME_STATION.edgeZ + 1);
+        continue;
+      }
+      // Up against a log, or stood in one: over it, or out by one side and then the other.
+      if (s > got.s + 1 || s < got.s - 1) got = { s, t };
+      const stuckFor = Math.floor((t - got.t) / 2);
       if (inIt) FLUME_WAY.poseAt(s + 1.2, pose);
-      frame(inIt ? { x: pose.position.x, z: pose.position.z } : { x: Math.max(p.x, 3), z: FLUME_STATION_LANE }, still > 12);
+      if (stuckFor > 0) pose.position.add(new Vector3(stuckFor % 2 === 0 ? 3 : -3, 0, 0).applyQuaternion(pose.turn));
+      frame(inIt ? { x: pose.position.x, z: pose.position.z } : { x: Math.max(p.x, 3), z: FLUME_STATION_LANE }, still > 12 || (stuckFor > 0 && supported()));
       if (!inIt || player.riding) continue;
       for (let log = 0; log < ride.trainCount; log += 1) {
         const behind = (((s - ride.alongOf(log)) % FLUME_LENGTH) + FLUME_LENGTH) % FLUME_LENGTH;

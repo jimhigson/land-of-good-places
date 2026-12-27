@@ -199,6 +199,9 @@ class FlumeWorks {
     const her = this.whereSheIs();
     if (her === null) return false;
     return logs.some((log) => {
+      // Stood on a log on the fall: it goes from under her, and she slides after it.
+      const stoodOnIt = this.foot.along === null && her !== 'pool' && Math.abs(her - log) < LEVEL && log > FLUME_MARKS.lip && log < FLUME_MARKS.splash;
+      if (stoodOnIt) return false;
       if (her === 'pool') return log > FLUME_MARKS.lip - BEFORE_FALL && log < FLUME_MARKS.poolOut + LEVEL;
       const ahead = (((her - log + LEVEL) % FLUME_LENGTH) + FLUME_LENGTH) % FLUME_LENGTH;
       return ahead < LEVEL + NEAR_BEHIND;

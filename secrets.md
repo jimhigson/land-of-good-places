@@ -227,6 +227,26 @@ starts the film 8 seconds before its end (change the number to taste, or leave
 `filmEnd` empty for 8). It plays out for real from there, so the card comes
 after those 8 seconds.
 
+## 🛝 Water slider
+
+**Slide down the log flume's fall with no log.**
+
+1. Go up onto the Log Flume's platform and step straight off its edge into the
+   water. The logs wait for her: one behind her never runs into her.
+2. Walk along the channel, up the lift hill and round the top.
+3. Walk, run or hop onto the fall. The water takes her feet and down she slides
+   into the pool. The card comes as she hits the water.
+
+It has to be the fall from high up. Climbing in at the bottom from the pool only
+slides her back out, and riding down in a log doesn't count.
+
+To stand in the water just above the fall (it is ahead of her, to the left of
+the screen):
+https://landofgoodplaces.blockstack.ing/spawn?pos=79.09,-10.93,-79.15&facing=-40
+
+To stand on the platform beside the water:
+https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-136
+
 ---
 
 ## For testing
