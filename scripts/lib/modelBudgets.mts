@@ -40,6 +40,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'fastCar.glb': 150,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
+  // Seven foods, each in three or four bites.
+  'foods.glb': 220,
   'gateArch.glb': 120,
   'glasses.glb': 160,
   // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,

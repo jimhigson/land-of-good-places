@@ -1,0 +1,63 @@
+# Everything she eats, with the bites taken out of it.
+#
+# Jim, 27 December 2026: "we need animations of all the foods, which are just a
+# few meshes with bites taken out, for example, the triple ice cream could
+# disappear one scoop at a time, the candy floss would disappear one bite at a
+# time with the stick staying there".
+#
+# Run `pnpm run sculpt:foods`, never sculta by hand: the script puts the sizes
+# in front of this file, read from src/art/models/foodPlan.ts (the one owner).
+# `FOOD_CUT_n` there is every ball (x, y, z, r) that n bites have taken out.
+#
+# Z-up, exported as (x, z, -y). Named food_step, and what is never eaten
+# food_stick, food_bone, food_bag. `foods.ts` owns every colour.
+
+def balls(list, s, k) = union([sphere(r, segs=s, rings=k, at=(x, y, z)) for (x, y, z, r) in list])
+def bitten(food, list) = food | cut(balls(list, 7, 5)) | smooth(50)
+
+# ---- candy floss: one cloud, a mouthful fewer each time, and the stick
+_cloud = balls(FLOSS_LUMPS, 10, 7)
+floss_0 = _cloud | smooth(50)
+floss_1 = bitten(_cloud, FLOSS_CUT_1)
+floss_2 = bitten(_cloud, FLOSS_CUT_2)
+floss_3 = bitten(_cloud, FLOSS_CUT_3)
+floss_stick = cyl(STICK_R, STICK_HIGH, segs=8, z0=0) | smooth(50)
+
+# ---- ice cream: a scoop about its own middle, and a cone with what is left in it
+_scoop = sphere(SCOOP_R, segs=12, rings=8) | scale(1, 1, 0.92)
+scoop_0 = _scoop | smooth(50)
+scoop_1 = bitten(_scoop, SCOOP_CUT_1)
+_cone = cone(CONE_BOTTOM, CONE_TOP, CONE_HIGH, segs=10, z0=0)
+cone_0 = _cone | smooth(50)
+_rest = _scoop | move(0, 0, SCOOP_AT) | cut(balls(SCOOP_LAST, 10, 7))
+cone_1 = bitten(_cone, CONE_CUT_1)
+cherry = sphere(CHERRY_R, segs=8, rings=5) | smooth(80)
+rest_0 = _rest | cut(_cone) | smooth(50)
+rest_1 = bitten(_rest | cut(_cone), CONE_CUT_1)
+
+# ---- off the great hall's table: a long roll, a drumstick, a slice of pie
+_roll = sphere(ROLL_R, segs=12, rings=8) | scale(1, ROLL_THICK, ROLL_HIGH / (2 * ROLL_R)) | move(0, 0, ROLL_HIGH / 2)
+roll_0 = _roll | smooth(50)
+roll_1 = bitten(_roll, ROLL_CUT_1)
+roll_2 = bitten(_roll, ROLL_CUT_2)
+_meat = union([sphere(r, segs=12, rings=8) | scale(1, 1, MEAT_TALL) | move(x, y, z) for (x, y, z, r) in [MEAT]])
+meat_0 = _meat | smooth(50)
+meat_1 = bitten(_meat, MEAT_CUT_1)
+meat_2 = bitten(_meat, MEAT_CUT_2)
+meat_3 = bitten(_meat, MEAT_CUT_3)
+meat_bone = union([cyl(BONE_R, BONE_HIGH, segs=8, z0=0)] + [sphere(BONE_R * 1.5, segs=8, rings=5, at=(x, 0, z)) for (x, z) in [(-0.02, 0.005), (0.02, 0.005), (0, BONE_HIGH)]]) | smooth(50)
+_slice = extrude2d([(-PIE_HALF, PIE_CRUST - 0.01), (PIE_HALF, PIE_CRUST - 0.01), (0, PIE_HIGH)], -PIE_THICK / 2, PIE_THICK / 2) | rot(90, 0, 0)
+pie_0 = _slice | smooth(30)
+pie_1 = bitten(_slice, PIE_CUT_1)
+pie_2 = bitten(_slice, PIE_CUT_2)
+pie_crust = cyl(PIE_CRUST / 2 + 0.006, 2 * PIE_HALF + 0.03, segs=10, axis=x, at=(0, 0, PIE_CRUST / 2)) | scale(1, 1.9, 1) | smooth(50)
+
+# ---- a bag torn open, and one of the jelly snakes that look out of it
+snake_bag = loft([(z, [(-w, -t), (w, -t), (w, t), (-w, t)]) for (z, w, t) in [(0, BAG_HALF * 0.9, 0.012), (0.05, BAG_HALF, BAG_THICK), (BAG_HIGH * 0.8, BAG_HALF * 0.95, BAG_THICK), (BAG_HIGH, BAG_HALF * 1.12, BAG_THICK * 1.2)]]) | smooth(30)
+# Its head at the origin, its body down into the bag.
+_nape = [(0.013 * sin(i * 1.5), 0, -0.024 * i) for i in range(8)]
+snake_0 = union([tube(_nape, r=0.017), sphere(0.027, segs=10, rings=6) | scale(1, 1.15, 0.85)]) | smooth(60)
+
+# ---- a breakfast spoon, its bowl held level at the top, and what is in it
+spoon_metal = union([cyl(SPOON_R, SPOON_LONG, segs=6, z0=0), sphere(SPOON_BOWL, segs=12, rings=8) | scale(1, 1.25, 0.5) | cut(box(1, 1, 1, z0=0.008)) | move(0, -SPOON_BOWL, SPOON_LONG)]) | smooth(50)
+spoon_heap = sphere(SPOON_BOWL * 0.8, segs=10, rings=6) | scale(1, 1.2, 0.62) | intersect(box(1, 1, 1, z0=0.002)) | move(0, -SPOON_BOWL, SPOON_LONG) | smooth(50)

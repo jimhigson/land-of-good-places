@@ -1,0 +1,46 @@
+import type { BufferGeometry, MeshToonMaterial } from 'three';
+import type { Bite } from '../art/models/foodPlan';
+
+/** Everything anybody eats. What a shop sells goes by the catalogue's own id. */
+export const FOOD_IDS = [
+  'floss.pink',
+  'floss.blue',
+  'floss.rainbow',
+  'ice.bubblegum',
+  'ice.custard',
+  'ice.minty',
+  'ice.rainbowTriple',
+] as const;
+export type FoodId = (typeof FOOD_IDS)[number];
+
+export function isFoodId(id: string): id is FoodId {
+  return (FOOD_IDS as readonly string[]).includes(id);
+}
+
+/** A food, and how it goes. */
+export interface Food {
+  /** What is in her hand before each bite, and after the last. `null`: nothing. */
+  readonly stages: readonly (BufferGeometry | null)[];
+  /** Where each bite is taken, in the food's own frame, before {@link size}. */
+  readonly bites: readonly Bite[];
+  /** How big it is held. It never changes. */
+  readonly size: number;
+  /** From the middle of her hand up to its foot, metres. */
+  readonly lift: number;
+  /** Something is left that is not eaten: she puts it away. */
+  readonly left: boolean;
+}
+
+/** `art/models/foods.ts`, once a room with something to eat in it is here. */
+export interface Foods {
+  food(id: FoodId): Food;
+  readonly paint: MeshToonMaterial;
+}
+
+let here: Foods | null = null;
+export function provideFoods(foods: Foods): void {
+  here = foods;
+}
+export function foods(): Foods | null {
+  return here;
+}

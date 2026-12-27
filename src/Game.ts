@@ -2822,7 +2822,7 @@ export class Game {
    * ground moved:
    *
    * - `wornFlower`/`wornHat`/`wornJetpack`, `shopping`'s own
-   *   `CarriedItem`/`EatenTreat` and `parade`'s own `BackpackPeek` all get
+   *   `CarriedItem` and `parade`'s own `BackpackPeek` all get
    *   `.rebind()` — the model swap already left each one's own bookkeeping
    *   pointing at a mesh that no longer exists, so each forgets it and
    *   redraws from the current fact (worn hat, carried item, whatever) onto

@@ -10,6 +10,7 @@ import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
+import { FOOD_IDS, isFoodId } from './entities/food';
 import { PLANETARIUM_EXTERIOR_GLB } from './world/planetarium/exteriorModel';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -462,6 +463,8 @@ type DeepLink =
   | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
   /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
+  /** `/eat?food=ice.rainbowTriple` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
+  | { readonly kind: 'eat'; readonly food: string; readonly spawn: DebugSpawnParams | null }
   /**
    * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
@@ -529,6 +532,10 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/eat': (search) => {
+    const params = new URLSearchParams(search);
+    return { kind: 'eat', food: params.get('food') ?? 'floss.pink', spawn: params.has('pos') ? parseDebugSpawn(search) : null };
+  },
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
@@ -1968,6 +1975,18 @@ async function finishLaunch(
           if (!game.takeSelfie()) console.error('Land of Good Places: /selfie took no selfie — Game.takeSelfie refuses while something has her or the screen.');
         });
         break;
+      case 'eat': {
+        const { food, spawn } = deepLink;
+        if (!isFoodId(food)) console.error(`Land of Good Places: /eat has no food=${food}; it knows ${FOOD_IDS.join(', ')}.`);
+        if (spawn) game.enterDebugSpawn(spawn.x, spawn.z, spawn.y, spawn.facing, spawn.timeOfDay);
+        const { eating } = game.player;
+        const again = (): void => {
+          if (!eating.active) eating.start(food);
+          requestAnimationFrame(again);
+        };
+        void Promise.all([import('./art/models/foods'), firstFramesWarm]).then(again);
+        break;
+      }
       case 'bridge':
         // Fails *loud*, like `/rail-race` above and for the same reason (PR
         // #314): a park with no bridges is exactly the thing this link exists

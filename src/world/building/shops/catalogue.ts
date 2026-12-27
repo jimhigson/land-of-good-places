@@ -130,7 +130,7 @@ export interface ShopItem {
   readonly body?: LazyPart<unknown>;
 }
 
-const ICE_SCOOPS = {
+export const ICE_SCOOPS = {
   bubblegum: [PALETTE.markerPink],
   custard: [PALETTE.flowerYellow],
   minty: [PALETTE.markerMint],

@@ -1,3 +1,4 @@
+import '../../art/models/foods';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import {
   BoxGeometry,
