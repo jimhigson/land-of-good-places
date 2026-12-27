@@ -49,7 +49,7 @@
  * and is this process's exit code.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -180,6 +180,15 @@ const warmStarted = Date.now();
 say(`park seed ${CANONICAL_PARK_SEED} served from the checked-in parks in ${Date.now() - warmStarted} ms`);
 
 let exitCode = 0;
+/**
+ * This server's address, under every name a check asks for it by, read off the
+ * checks themselves. It was a list kept by hand, and three checks were left off
+ * it: each fell back to port 5173, where there is no server, or somebody else's.
+ */
+const addresses: Record<string, string> = {};
+for (const file of readdirSync(join(ROOT, 'scripts')).filter((name) => name.endsWith('.mts'))) {
+  for (const [name] of readFileSync(join(ROOT, 'scripts', file), 'utf8').matchAll(/\bCHECK_[A-Z_]+_URL\b/g)) addresses[name] = BASE;
+}
 const ledgers = mkdtempSync(join(tmpdir(), 'served-sockets-'));
 for (const [index, command] of commands.entries()) {
   say(`running: ${command.join(' ')}`);
@@ -191,26 +200,7 @@ for (const [index, command] of commands.entries()) {
     env: {
       ...process.env,
       [SOCKET_LEDGER_ENV]: ledger,
-      CHECK_WALKING_URL: BASE,
-      CHECK_DEEP_LINKS_URL: BASE,
-      CHECK_BOOK_READER_URL: BASE,
-      CHECK_KEEB_KERB_URL: BASE,
-      CHECK_MENU_REACH_URL: BASE,
-      CHECK_RENDER_BUDGET_URL: BASE,
-      CHECK_STATIC_FREEZE_URL: BASE,
-      // check:dom-churn reads this one; without it the check falls back to
-      // port 5173 and measures nothing, or somebody else's game.
-      CHECK_DOM_CHURN_URL: BASE,
-      // The same hole, found at integration: check:cull-audit reads this one.
-      CHECK_CULL_AUDIT_URL: BASE,
-      CHECK_NO_MIDWALK_LINKS_URL: BASE,
-      CHECK_TAP_OPEN_GROUND_URL: BASE,
-      CHECK_MAP_INDOORS_URL: BASE,
-      CHECK_MAP_WALK_ANYWHERE_URL: BASE,
-      CHECK_CAMERA_FRAMING_URL: BASE,
-      CHECK_CLAW_MACHINE_URL: BASE,
-      CHECK_SELFIE_URL: BASE,
-      CHECK_ICON_OUTLINES_URL: BASE,
+      ...addresses,
     },
   });
   if (result.status !== 0) {

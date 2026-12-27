@@ -43,11 +43,18 @@ const TOLERANCE = 0.25;
 /** The same for the shelf's live models, whose line is pushed out from their corners, and is a little off along a short side. */
 const TOLERANCE_LIVE = 0.4;
 
+/** Ink this deep, as a share of a picture's ink, is dark hair and not a line: Rosa's 0.64, the next darkest head 0.51 and measured clean, a line's 0. */
+const DARK_INSIDE = 0.58;
+/** As many dark-haired children as may happen by on the map before the rest are too few to go by. */
+const MOST_DARK = 3;
+
 interface Line {
   readonly what: string;
   /** Of the pixels round the edge, how many are ink. */
   readonly inked: number;
   readonly thick: number;
+  /** Of its ink-coloured pixels, how many are deeper in than a line half as thick again would reach: hair, never line. */
+  readonly deep: number;
   /** What the thickness should be, in the same pixels; `null` for the ruler. */
   readonly want: number | null;
 }
@@ -58,9 +65,11 @@ let measured = 0;
 function judge(where: string, lines: readonly Line[], atLeast: number, tolerance = TOLERANCE): void {
   measured += lines.length;
   if (lines.length < atLeast) failures.push(`${where}: only ${lines.length} pictures to measure, wanted ${atLeast}`);
-  // A child whose hair is all ink-dark: her line is there, and runs into her hair.
-  const dark = lines.filter(({ inked, thick }) => inked >= MIN_INKED && thick === 0);
-  if (dark.length > lines.length / 10) failures.push(`${where}: ${dark.length} of ${lines.length} too dark to measure`);
+  // A child whose hair is all ink-dark: her line is there, and runs into her hair. Either nothing measures, or
+  // the hair does, as line (Rosa, all round her face: 13 px for 10, 26 Dec 2026), and most of her ink is deep inside.
+  if (process.env.ICON_OUTLINES_DEEP) console.error(`${where}: deep ${lines.map((line) => line.deep.toFixed(2)).join(' ')}`);
+  const dark = lines.filter(({ inked, thick, deep }) => inked >= MIN_INKED && (thick === 0 || deep >= DARK_INSIDE));
+  if (dark.length > Math.max(MOST_DARK, lines.length / 10)) failures.push(`${where}: ${dark.length} of ${lines.length} too dark to measure`);
   if (dark.length > 0) console.error(`${where}: ${dark.length} as dark as ink all round, so its line's colour is checked and not its thickness`);
   const bad = lines.filter((line) => !dark.includes(line)).filter(({ inked, thick, want }) => !(inked >= MIN_INKED && want !== null && Math.abs(thick / want - 1) <= tolerance));
   for (const { what, inked, thick, want } of bad) {
@@ -98,7 +107,17 @@ window.__lines = (() => {
     const near = (t) => thick.reduce((n, other) => n + (Math.abs(other - t) <= 1 ? 1 : 0), 0);
     let commonest = 0, most = 0;
     for (const t of new Set(thick.map((each) => Math.round(each * 4) / 4))) { const n = near(t); if (n > most) [commonest, most] = [t, n]; }
-    return { inked: edge ? inked / edge : 0, thick: commonest };
+    // Every third pixel each way is plenty to tell a head of dark hair from a line.
+    const FAR = Math.ceil(want * 1.6);
+    let ink3 = 0, deep3 = 0;
+    for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) {
+      if (!solid(x, y) || !inky(x, y)) continue;
+      ink3 += 1;
+      let out = false;
+      for (let a = 0; a < 16 && !out; a += 1) for (let r = 1; r <= FAR && !out; r += 1) out = !solid(Math.round(x + Math.cos((a * Math.PI) / 8) * r), Math.round(y + Math.sin((a * Math.PI) / 8) * r));
+      if (!out) deep3 += 1;
+    }
+    return { inked: edge ? inked / edge : 0, thick: commonest, deep: ink3 ? deep3 / ink3 : 0 };
   };
   const canvasOf = (width, height, paint) => {
     const canvas = document.createElement('canvas');
@@ -206,6 +225,8 @@ async function shelf(page: Page, rule: { em: number; ink: number[] }, asIfFound:
       let unfoundInk = 0;
       const kept = { chosen: view.chosenId, specs: view.specs };
       view.setRunning(false);
+      // A book not running gives its picture back, down to one pixel (#1112): measured by hand here, it is wanted whole.
+      view.renderer.setSize(view.width, view.height);
       if (asIfFound) {
         view.setShelf((view.specs as ShelfSectionSpec[]).map((spec) => ({ ...spec, cubbies: spec.cubbies.map((each) => ({ ...each, label: each.id, found: true })) })));
         view.measure();

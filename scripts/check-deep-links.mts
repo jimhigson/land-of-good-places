@@ -287,7 +287,10 @@ function arcadeCheck(path: string, spot: { readonly x: number; readonly z: numbe
             return here && (!gameOpen || g?.miniGames?.hidesPark === true);
           },
           { x: want.x, z: want.z, tolerance: CASTLE_TOLERANCE, gameOpen },
-          { timeout: 15000 },
+          // As long as the boot itself gets, and for its reason: the shaders
+          // behind the door are built under the iris, and software drawing took
+          // 9 to 29 s over it (26 Dec 2026). The question is whether it opens.
+          { timeout: GAME_READY_TIMEOUT_MS },
         )
         .catch(() => {});
       const s = await page.evaluate(() => {

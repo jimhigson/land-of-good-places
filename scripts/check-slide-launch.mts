@@ -112,12 +112,14 @@ const RATES = [120] as const;
  */
 const PRESS_OVER = 0.5;
 /**
- * Was 0.1 until 26 December 2026. Park 5 is the only park kept, and there its
- * control was not thrown at that press: it rose 16 J of the 52 that is thrown
- * (0.15 m: 17 J, 0.2 m: 11 J). At 0.3 it rises 403 J at 120 fps, 484 at 60 and
- * 648 at 144, and the game as it is still must not.
+ * Under {@link THROWN_LIFT}: pressed in deeper than that, pushing her legs back
+ * out is itself more than the line. On park 5 at 120 fps, 26 December 2026, the
+ * game as it is against the control, in J (thrown past 52): 0.1 m 0 / 15,
+ * 0.15 m 4 / 113, 0.2 m 17 / 301, 0.25 m 73 / 528, 0.3 m 96 / 1760,
+ * 0.4 m 98 / 2714. It was 0.1 while the control was thrown there, and 0.3 for
+ * a day, which the game stayed under on that day's park only.
  */
-const PRESS_DEPTH = 0.3;
+const PRESS_DEPTH = 0.2;
 
 /**
  * **Thrown**: her energy risen above the least it has been since the mouth by

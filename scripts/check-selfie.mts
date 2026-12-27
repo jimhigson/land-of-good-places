@@ -33,7 +33,9 @@ const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
 const BOOT_MS = 240_000;
-const WAIT_MS = 60_000;
+// CI draws in software, and the picture is a whole frame at the photo's size: 60 s ran out there once the
+// lines were drawn over everything (#1136, job 160794061811). It asks what is in the photo, never how fast.
+const WAIT_MS = 180_000;
 const WIDTH = 2048;
 const HEIGHT = 1536;
 
@@ -199,7 +201,9 @@ try {
     for (const pet of seen.pets) {
       const share = (Math.min(1, pet.right) - Math.max(-1, pet.left)) / (pet.right - pet.left);
       const tall = (Math.min(1, pet.top) - Math.max(-1, pet.bottom)) / (pet.top - pet.bottom);
-      expect(share > 0.8 && tall > 0.75, `${name}: ${pet.uid} is cut off — ${(share * 100).toFixed(0)}% of its width and ${(tall * 100).toFixed(0)}% of its height in the photo`);
+      // Three quarters each way. The widest, the mouse, rocks from 78% to 88.5% of its width over 60 looks at one selfie,
+      // so at 80% it passed or failed by the moment it was looked at (27 Dec 2026).
+      expect(share > 0.75 && tall > 0.75, `${name}: ${pet.uid} is cut off — ${(share * 100).toFixed(0)}% of its width and ${(tall * 100).toFixed(0)}% of its height in the photo`);
       // The box of her eyes, nose and mouth.
       const { x, y, radius } = seen.face;
       const across = Math.min(pet.right, x + radius) - Math.max(pet.left, x - radius);

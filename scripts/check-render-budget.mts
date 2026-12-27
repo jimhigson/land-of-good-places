@@ -90,15 +90,16 @@ const SPAN_STEP = 0.25;
 /** A cold dev server builds the park and every lazy chunk on first ask. */
 const BOOT_TIMEOUT_MS = 240_000;
 /**
- * Measured + 10 % (the plan's own figure). It was set when the counts were
+ * Measured + 5 % (27 Dec 2026; the plan's own figure was 10 %, and it hid whole
+ * features going in). Ten was set when the counts were
  * not fixed — where she and the NPCs stood when the clock was frozen differed
  * between a GPU and CI's software renderer, by up to 2.8 % (castle, 399 vs
  * 410 draws). The span of world time ({@link SPAN_SECONDS}) has fixed them;
- * the ten per cent stays, as the slack a ceiling gives a PR, and is still far
+ * the rest is the slack a ceiling gives a PR, far
  * below any regression worth catching (one unculled crowd is 80 draws and
  * 1.7 M triangles).
  */
-const HEADROOM = 1.1;
+const HEADROOM = 1.05;
 
 interface Scene {
   /** A deep link from `main.ts`. */
@@ -172,11 +173,19 @@ interface Scene {
  * Pro in WebKit at phone size: on foot by day 6.5-7.4 ms on main, 5.5-6.8 here;
  * Rail Race by day 8.3-14.7 on main, 8.2-10.7 here (a busy machine). Not
  * measured on a phone.
+ *
+ * **Set again to what main draws** (27 Dec 2026: d17bc6636 with #1135, every
+ * space, the arcade's triangles still held exact), Metal; the park, the
+ * castle and the Rail Race the same on SwiftShader. Things under 4 px are left
+ * out (#1189) and far fewer triangles are drawn, so all but the arcade's draws fall: park
+ * 264 / 180,002; library 294 / 243,715; reptile house 424 / 205,046; arcade
+ * 164 / 89,722; castle 347 / 99,374; hotel 342 / 61,919; Rail Race 783 / 911,695.
+ * The ticket booths beside the rides (#1204, 700127e2b) take the park to 294 / 188,888.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 263, tris: 179_602 },
+  park: { path: '/spawn', space: 'garden', draws: 294, tris: 188_888 },
   library: { path: '/library', space: 'library', draws: 294, tris: 243_715 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 425, tris: 204_998 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 424, tris: 205_046 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -221,12 +230,14 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
   // this branch measures the same). Item culling: **106 / 99,244**. The grid
   // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
-  // With the drawn lines (26 Dec): **144 / 111,731**.
-  arcade: { path: '/arcade', space: 'arcade', draws: 144, tris: 111_731, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 288, tris: 73_562 },
+  // With the drawn lines (26 Dec): **144 / 111,731**. The rainbow band (#1153)
+  // draws each part of the lit Keeb-Kerb once more while it is lit, t = 1-2.75 s:
+  // **164** here and 165 on CI; with the band's picture off, 143 (27 Dec).
+  arcade: { path: '/arcade', space: 'arcade', draws: 164, tris: 89_722, triHeadroom: 1 },
+  castle: { path: '/castle', space: 'castle.', draws: 347, tris: 99_374 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 61_919 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 771, tris: 847_389 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 783, tris: 911_695 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;

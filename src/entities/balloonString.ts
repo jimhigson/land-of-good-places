@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, Sphere, Vector3, type Material } from 'three';
 import { ART } from '../art/style/artPalette';
 import { decal, toonMaterial } from '../art/style/materials';
 import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
@@ -28,6 +28,10 @@ export class BalloonStrings {
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
   private radius = RADIUS;
+  /** The box round every point of every string, and the ball round that: worked out as the points are written. */
+  private readonly low = new Vector3();
+  private readonly high = new Vector3();
+  private readonly bound = new Sphere();
 
   constructor(most: number) {
     this.position = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
@@ -51,14 +55,23 @@ export class BalloonStrings {
     this.mesh = decal(new Mesh(this.geometry, this.material));
     this.mesh.name = 'balloonStrings';
     this.mesh.renderOrder = -1;
-    // Every point of it moves every frame: a bound would be stale at once.
-    this.mesh.frustumCulled = false;
+    // Every point of it moves every frame, so its bound is written with them ({@link draw}).
+    this.geometry.boundingSphere = this.bound;
+    // Nothing to draw until there is a string: three spends a draw even on none of one.
+    this.mesh.visible = false;
   }
 
   /** `dot`: how big one dot of the screen is there, metres. */
   draw(balloons: readonly TetheredBalloon[], dot = 0.01): void {
     this.radius = Math.max(RADIUS, dot * RADIUS_DOTS);
+    this.low.setScalar(Infinity);
+    this.high.setScalar(-Infinity);
     for (let s = 0; s < balloons.length; s += 1) this.write(s, balloons[s]!.string);
+    this.mesh.visible = balloons.length > 0;
+    if (balloons.length > 0) {
+      this.bound.center.addVectors(this.low, this.high).multiplyScalar(0.5);
+      this.bound.radius = this.low.distanceTo(this.high) / 2 + this.radius;
+    }
     this.geometry.setDrawRange(0, balloons.length * STRING_TRIANGLES * 3);
     this.position.needsUpdate = true;
     this.normal.needsUpdate = true;
@@ -77,7 +90,13 @@ export class BalloonStrings {
     const at = this.position.array;
     const out = this.normal.array;
     let v = which * RINGS * SIDES * 3;
+    const { low, high } = this;
     for (let r = 0; r < RINGS; r += 1) {
+      const x = curve[r * 3]!;
+      const y = curve[r * 3 + 1]!;
+      const z = curve[r * 3 + 2]!;
+      low.set(Math.min(low.x, x), Math.min(low.y, y), Math.min(low.z, z));
+      high.set(Math.max(high.x, x), Math.max(high.y, y), Math.max(high.z, z));
       const a = Math.max(0, r - 1) * 3;
       const b = Math.min(RINGS - 1, r + 1) * 3;
       let tx = curve[b]! - curve[a]!;
@@ -111,9 +130,9 @@ export class BalloonStrings {
         out[v] = nx;
         out[v + 1] = ny;
         out[v + 2] = nz;
-        at[v] = curve[r * 3]! + nx * this.radius;
-        at[v + 1] = curve[r * 3 + 1]! + ny * this.radius;
-        at[v + 2] = curve[r * 3 + 2]! + nz * this.radius;
+        at[v] = x + nx * this.radius;
+        at[v + 1] = y + ny * this.radius;
+        at[v + 2] = z + nz * this.radius;
         v += 3;
       }
     }

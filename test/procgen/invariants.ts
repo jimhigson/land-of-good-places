@@ -13049,6 +13049,7 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
         const a = run[k - 1]!;
         const b = run[k]!;
         const t = b.station > a.station ? (station - a.station) / (b.station - a.station) : 0;
+        // flat-ok: a rail put back flat by `unlean`; its y is chart height, not world y
         return { station, across: a.across + (b.across - a.across) * t, y: a.y + (b.y - a.y) * t };
       });
     });
@@ -13069,10 +13070,12 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
           const other = chart[b]![i]!;
           // Side by side: the lanes stand exactly one cart apart.
           if (Math.abs(mine.across - other.across) > route.laneSpacing * 0.95) continue;
-          const room = Math.abs(mine.y - other.y) - needs;
+          // flat-ok: two rails put back flat by `unlean`; their y is chart height
+          const apart = Math.abs(mine.y - other.y);
+          const room = apart - needs;
           if (room < tightest.room) {
             const from = route.wrap(mine.station - route.startDistance);
-            tightest = { room, text: `lanes ${a} and ${b}, ${from.toFixed(0)} m from the arch, ${Math.abs(mine.y - other.y).toFixed(2)} m apart in height` };
+            tightest = { room, text: `lanes ${a} and ${b}, ${from.toFixed(0)} m from the arch, ${apart.toFixed(2)} m apart in height` };
           }
         }
       }
@@ -13096,6 +13099,7 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
     });
     const lengths = Array.from({ length: lanes }, (_unused, lane) => {
       const run = middles.get(lane)!;
+      // flat-ok: one side of a 3D length along the rail, not a height
       return run.reduce((sum, m, i) => sum + (i ? Math.hypot(m.x - run[i - 1]!.x, m.y - run[i - 1]!.y, m.z - run[i - 1]!.z) : 0), 0);
     });
     if (Math.min(...lengths) < Math.max(...lengths) * (1 - LANE_LENGTH_SPREAD)) {
@@ -13126,11 +13130,13 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
       const at = Math.round((route.wrap(bar.builtAt + route.startDistance) / route.length) * (steps - 1));
       const mine = chart[bar.lane]![at]!;
       const others = chart.filter((_unused, lane) => lane !== bar.lane).map((lane) => lane[at]!);
+      // flat-ok: two rails put back flat by `unlean`; their y is chart height
       if (others.every((other) => mine.y - other.y > BRIDGE_RISE)) {
         complaints.push(`a duck bar hangs on lane ${bar.lane}'s bridge, ${bar.builtAt.toFixed(0)} m from the arch (${ring.label} ring)`);
       }
       if (
         bar.lane === lanes - 1 &&
+        // flat-ok: two rails put back flat by `unlean`; their y is chart height
         others.some((other) => other.y - mine.y > BRIDGE_RISE && Math.abs(other.across - mine.across) < route.laneSpacing)
       ) {
         complaints.push(`she meets a duck bar in the shade of a bridge, ${bar.builtAt.toFixed(0)} m from the arch (${ring.label} ring)`);

@@ -88,6 +88,7 @@ import { BackSide, Group, InstancedMesh, Matrix4, Mesh, Box3, Vector3, type Buff
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Physics, Solid, type Collider } from '../src/physics/Physics.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
+import { upFor } from '../src/world/up.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { roomFor, standsAt, Walker, FEET_LIFT } from './lib/bodyProbe.mts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -740,14 +741,30 @@ console.log('\nFACADE — the shell is solid from 32 bearings but the doorway:')
   say(doorwaysIn > 0, `the doorway lets a body in: ${doorwaysIn} marches entered through it`);
   say(reachedShell >= 48, `${reachedShell} of 64 marches reached the shell (the rest met the tail or the sign)`);
   // A sprinter through the door stops on the back wall within two metres.
+  //
+  // **The wall as it is built, not as it is planned.** In the park the house is
+  // bent onto the planet and leans with it (16° on park 5), and its back wall,
+  // {@link REPTILE_BACK_WALL_ALONG} (7.22 m) on the flat plan, stands 6.45 m
+  // along at her waist. So: how far on from where she stopped is it, by a ray
+  // from her waist along the ground's slope, with her own body out of the way.
   const band = reptileEntryBand(frame, terrainHeight);
   const start = facadeToWorld(frame, REPTILE_DOOR_BAND_OUTER + 3, 0);
   const probe = new Vector3(start.x, terrainHeight(start.x, start.z) + 3, start.z);
   const end = march(physics, probe, new Vector3(frame.x, 0, frame.z), PLAYER_LONGEST_STEP, 8);
   const stoppedAt = alongOf(end.x, end.z);
+  putMarcherAway();
+  physics.stepWorld();
+  // Half her height up from her feet, along her own up there, and on towards
+  // the wall square to it.
+  const up = upFor(end.x, end.y, end.z, new Vector3());
+  const from = end.clone().addScaledVector(up, 2.12 / 2);
+  const way = new Vector3(-Math.sin(frame.yaw), 0, -Math.cos(frame.yaw));
+  way.addScaledVector(up, -way.dot(up)).normalize();
+  const wall = physics.world.castRay(new physics.R.Ray(from, way), 4, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS);
+  const clear = wall ? wall.timeOfImpact : Infinity;
   say(
-    stoppedAt > REPTILE_BACK_WALL_ALONG && stoppedAt < (REPTILE_BACK_WALL_ALONG + REPTILE_DOOR_BAND_OUTER) / 2 + 2,
-    `a sprinter through the door stops at ${stoppedAt.toFixed(2)} m along (back wall ${REPTILE_BACK_WALL_ALONG.toFixed(2)} m, band ${band.halfAlong.toFixed(2)} m deep)`,
+    clear > PLAYER_RADIUS / 2 && clear < PLAYER_RADIUS + 0.3 && stoppedAt < (REPTILE_BACK_WALL_ALONG + REPTILE_DOOR_BAND_OUTER) / 2 + 2,
+    `a sprinter through the door stops at ${stoppedAt.toFixed(2)} m along, ${clear.toFixed(2)} m short of the back wall as built (she is ${PLAYER_RADIUS} m round; on the flat plan it is at ${REPTILE_BACK_WALL_ALONG.toFixed(2)} m, band ${band.halfAlong.toFixed(2)} m deep)`,
   );
 }
 

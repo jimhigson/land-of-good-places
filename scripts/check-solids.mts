@@ -1921,6 +1921,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) {
               const heldUnder = heldRise(wall, -nx * side, -nz * side);
+              // Turned aside along the wall, the ray down onto it can miss it on one clock (the dodgems' round barrier, a
+              // sprint, 26 Dec 2026): no reading at all. Another clock's, of the same face, answers for it; with none, it fails.
+              if (heldUnder === null && tallerHeld.has(where)) continue;
               if (heldUnder !== null && heldUnder >= BUILDING_STEP_UP - 0.05) {
                 // Held at a face that, from where she stands at it, is no step: misjudged from the contact, not refused.
                 if (!tallerHeld.has(where)) tallerHeld.set(where, `${where}: ${heldUnder.toFixed(2)} m over the floor she is held on (${name}${sprint ? ', a sprint' : ''})`);
@@ -2319,6 +2322,13 @@ if (inPart('line')) {
   const parade = new Parade(player, world, camera);
   park.scene.add(parade.group);
   world.attachParade(parade);
+  // **Her waiting on a platform is off until the ride case**, which asks it
+  // (as clause 13 has it off, and why). Stood on Sunny Side's platform to see
+  // the red train leave, she was still there when the blue-and-yellow one came
+  // in and took her, and every case after was asked of a child in her seat: the
+  // red train "-117.95 m short of her", half the 235 m loop (main's CI, 26 Dec 2026).
+  const waitsForTheRide = train.platformWait;
+  train.platformWait = null;
   /** Her body, as her `Player` moves it. */
   const herBody = (player as unknown as { body: CharacterBody }).body;
   const trainSet = new Set<Collider>(trainColliders);
@@ -2825,6 +2835,7 @@ if (inPart('line')) {
   // **The ride** — the blocker this replaced: with a pet out, the train once
   // never left the platform with her aboard, and she could not get off.
   {
+    train.platformWait = waitsForTheRide;
     const before = parade.lineNow().out;
     // She steps onto a platform and the train takes her when it comes in
     // (`PlatformWait`): there is no chip to press any more.
@@ -3809,13 +3820,17 @@ if (inPart('line')) {
       }
       const where = `${drop.what} at ${here.name} (/spawn?pos=${x.toFixed(2)},${z.toFixed(2)}&seed=${seed}), dropped from ${altitudeAt(from.x, from.y, from.z).toFixed(2)} m`;
       if (deepest.depth > 0.03) badDrops.push(`${where}: ${deepest.depth.toFixed(2)} m inside ${deepest.what}`);
-      else if (landedIn < 0) badDrops.push(`${where}: never on her feet in 10 s, at ${herAt()}`);
+      else if (landedIn < 0 && walkedOut < 1) badDrops.push(`${where}: never on her feet in 10 s, resting at ${at3(rested)}, and a walk of 2 s from there takes her ${walkedOut.toFixed(2)} m`);
+      // Held in the air between the fence and the carriage, and free the moment
+      // she walks: not a trap, and nobody has got her in there by playing
+      // (#1157, coordinator's ruling, 26 Dec 2026). Said on every run.
+      else if (landedIn < 0) note(`clause 13, #1157: ${where}: never on her feet in 10 s, resting at ${at3(rested)}, but a walk of 2 s from there takes her ${walkedOut.toFixed(2)} m out — NOT failed`);
       else if (movedBeside > 0.01) badDrops.push(`${where}: the train moved ${movedBeside.toFixed(2)} m while she was beside it (first at ${movedFirst})`);
       else if (walkedOut < 1) badDrops.push(`${where}: from ${at3(rested)} no walk of 2 s either way along the line or off it took her a metre (${walkedOut.toFixed(2)} m at the most; round her at the end of the last walk: ${roundHerNow()})`);
       awayWithHerLine();
     }
     herLineOut(true);
-    say(dropsAsked === fromNose.length && badDrops.length === 0, `dropped into a slot beside it, her line in her backpack: ${dropsAsked} of ${fromNose.length} drops — the far side of every carriage and the gaps between its cars — each once its dwell is over, with nothing but her to hold it: never inside anything, on her feet, walking a metre out of it in 2 s, and the train standing all the while she is beside it${badDrops.length ? ` — ${badDrops.join('; ')}` : ''}`);
+    say(dropsAsked === fromNose.length && badDrops.length === 0, `dropped into a slot beside it, her line in her backpack: ${dropsAsked} of ${fromNose.length} drops — the far side of every carriage and the gaps between its cars — each once its dwell is over, with nothing but her to hold it: never inside anything, on her feet or free to walk (#1157), walking a metre out of it in 2 s, and the train standing all the while she is beside it${badDrops.length ? ` — ${badDrops.join('; ')}` : ''}`);
   }
   // --- under a station's canopy: everything she wears fits, and hopping she hops ---
   {

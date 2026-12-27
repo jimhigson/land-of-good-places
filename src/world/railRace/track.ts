@@ -1672,6 +1672,7 @@ export function trestleTreeAt(
   into.arm.length = 0;
   const tip = into.laneTops[leaper.side < 0 ? 0 : LANE_COUNT - 1]!;
   const beside = into.laneTops[leaper.side < 0 ? 1 : LANE_COUNT - 2]!;
+  // flat-ok: two tops of the flat solve (TrestleTree); their y is chart height, not world y
   if (order[leaper.side < 0 ? 0 : LANE_COUNT - 1] === leaper.lane && tip.y - beside.y > ARM_FROM_RISE) {
     const size = route.scale / RIDE_SCALE;
     const nextTo = route.laneOffsetAt(order[leaper.side < 0 ? 1 : LANE_COUNT - 2]!, at);

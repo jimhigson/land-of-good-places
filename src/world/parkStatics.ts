@@ -112,6 +112,8 @@ const BATCH_TILE_M = ONE_TILE;
  *   wheels spin, and stay.
  * - **Each rival rider a moving part at a time** — body, head, arms and legs,
  *   each in its own frame; the face, whose expression swaps its map, stays.
+ * - **The rollercoaster's and the log flume's stations** — deck, stairs, legs
+ *   and rails; nothing in them moves.
  * - **The Rail Race station, a fade group at a time** — each level, the
  *   bridge, the platform and the frame (`RAIL_RACE_STATION_FADE_GROUPS`),
  *   since each fades to glass apart (`buildingOccluder.ts`, gathered after
@@ -169,6 +171,12 @@ export function batchParkStatics(world: World): BatchCount[] {
   }
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));
+  // The rollercoaster's and the log flume's stations: deck, stairs, legs and
+  // rails. Their trains and lifts hang elsewhere, and move.
+  for (const ride of world.thrillRides) {
+    const station = ride.group.getObjectByName(`${ride.name}:station`);
+    if (station) counts.push(area(station, `${ride.name}-station`, ONE_TILE));
+  }
   // The movers, each merged in its own frame: the batches hang in the car and
   // go wherever it goes. Found by the names the builders give them.
   for (const car of world.train.group.children) {
