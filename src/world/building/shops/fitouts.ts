@@ -74,7 +74,7 @@ function balloonShop(): Fitout {
   const detail = new Group();
   // The weight that stops three balloons walking off with the counter.
   const weight = fitting(new CylinderGeometry(0.18, 0.22, 0.14, 10), PALETTE.markerSky);
-  weight.position.set(0.35, 0.56, 0.52);
+  weight.position.set(0.36, 0.26, 0.52);
   detail.add(weight);
   return { detail, update: NO_UPDATE };
 }
@@ -84,27 +84,29 @@ function balloonShop(): Fitout {
 function candyFlossShop(): Fitout {
   const detail = new Group();
 
-  // The machine: a drum with a spinning head in the middle of a wide bowl.
-  const bowl = fitting(new CylinderGeometry(0.42, 0.34, 0.22, 16), PALETTE.buildingWall);
-  bowl.position.set(-1.12, COUNTER_TOP_Y + 0.11, 0.95);
+  // The machine: a drum with a spinning head in the middle of a wide bowl. On
+  // the counter between the shopkeeper and the candy floss, in front of neither.
+  const at = { x: -0.5, z: 1.1 };
+  const bowl = fitting(new CylinderGeometry(0.29, 0.23, 0.2, 16), PALETTE.buildingWall);
+  bowl.position.set(at.x, COUNTER_TOP_Y + 0.1, at.z);
   detail.add(bowl);
 
-  const rim = fitting(new TorusGeometry(0.42, 0.045, 6, 16), PALETTE.blossomPink);
+  const rim = fitting(new TorusGeometry(0.29, 0.04, 6, 16), PALETTE.blossomPink);
   rim.rotation.x = Math.PI / 2;
-  rim.position.set(-1.12, COUNTER_TOP_Y + 0.22, 0.95);
+  rim.position.set(at.x, COUNTER_TOP_Y + 0.2, at.z);
   detail.add(rim);
 
-  const spinner = fitting(new CylinderGeometry(0.13, 0.13, 0.2, 10), PALETTE.markerPink);
-  spinner.position.set(-1.12, COUNTER_TOP_Y + 0.24, 0.95);
+  const spinner = fitting(new CylinderGeometry(0.09, 0.09, 0.18, 10), PALETTE.markerPink);
+  spinner.position.set(at.x, COUNTER_TOP_Y + 0.21, at.z);
   detail.add(spinner);
 
   const fluff = new Mesh(
-    new SphereGeometry(0.2, 10, 5),
+    new SphereGeometry(0.17, 10, 5),
     toonMaterial(PALETTE.blossomPink, { transparent: true, opacity: 0.75, depthWrite: false }),
   );
   fluff.castShadow = false;
   fluff.receiveShadow = false;
-  fluff.position.set(-1.12, COUNTER_TOP_Y + 0.3, 0.95);
+  fluff.position.set(at.x, COUNTER_TOP_Y + 0.27, at.z);
   fluff.scale.set(1, 0.6, 1);
   detail.add(fluff);
 
@@ -133,16 +135,18 @@ function iceCreamShop(): Fitout {
     PALETTE.markerSky,
     PALETTE.markerLilac,
   ];
-  const tubX = (index: number): number => -1.32 + index * 0.66;
+  // From beside the shopkeeper to the end of the counter, behind the cones.
+  const tubX = (index: number): number => -0.58 + index * 0.52;
+  const tubZ = 0.92;
 
   detail.add(
-    colouredInstances(new CylinderGeometry(0.27, 0.24, 0.2, 10), tubColours, (index, position) => {
-      position.set(tubX(index), COUNTER_TOP_Y + 0.02, 0.98);
+    colouredInstances(new CylinderGeometry(0.21, 0.19, 0.2, 10), tubColours, (index, position) => {
+      position.set(tubX(index), COUNTER_TOP_Y + 0.02, tubZ);
     }),
   );
   detail.add(
-    colouredInstances(new SphereGeometry(0.22, 10, 5), scoopColours, (index, position, scale) => {
-      position.set(tubX(index), COUNTER_TOP_Y + 0.14, 0.98);
+    colouredInstances(new SphereGeometry(0.17, 10, 5), scoopColours, (index, position, scale) => {
+      position.set(tubX(index), COUNTER_TOP_Y + 0.13, tubZ);
       scale.set(1, 0.66, 1);
     }),
   );

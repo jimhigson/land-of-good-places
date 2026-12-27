@@ -1060,8 +1060,11 @@ export class Game {
       root: uiRoot,
       isOpen: () => this.world.stallView !== null,
       back: () => this.world.stallView?.close(),
-      move: (dx, dy) => this.selection.step(dx, dy),
+      move: (dx, dy) => {
+        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
+      },
       press: () => {
+        if (this.world.stallView?.hurry()) return;
         if (this.selection.selected) this.selection.handleInteractPress();
         else this.selection.step(0, 0);
       },
@@ -3569,25 +3572,27 @@ export class Game {
     if (inviteClaim) focusClaim = inviteClaim;
 
     // A stall she is looking into (`world/StallView.ts`: the key ring stand and
-    // the mall's): the camera is on its goods, at the zoom that holds them on
-    // this screen, asked every frame so turning a phone reframes it (#418), and
-    // for a stall with an angle of its own, at that angle. **Claims, and
+    // the mall's): a mall stall has a camera of its own (`StallCamera.ts`); the
+    // stand is looked at from the park's angle, at the zoom that holds its
+    // things on this screen, asked every frame (#418). **Claims, and
     // wins**: she is being asked to choose, and must see what from.
     const stall = this.world.stallView;
     if (stall && !this.stallWas) this.zoomBeforeStall = this.camera.targetZoom;
     if (!stall && this.stallWas) {
       this.camera.setZoomTarget(this.zoomBeforeStall);
-      if (this.stallWas.pose) this.camera.clearPoseOverride();
+      if (this.stallWas.looks) this.camera.clearPoseOverride();
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = stall?.pose === undefined;
+    this.parade.group.visible = !stall?.looks;
     if (stall) {
-      const zoom = stall.viewZoom(this.camera);
-      if (stall.pose) this.camera.setShotZoomTarget(zoom);
-      else this.camera.setZoomTarget(zoom);
-      if (stall.pose) this.camera.setShotOverride(stall.pose.yawDegrees, stall.pose.pitchDegrees, stall.pose.distance);
-      focusClaim = stall.viewFocus;
+      // She knows who she is, and her name is in the way of what she is choosing.
+      this.player.label.withhold();
+      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt) ?? focusClaim;
+      else {
+        this.camera.setZoomTarget(stall.viewZoom(this.camera));
+        focusClaim = stall.viewFocus;
+      }
     }
 
     // The single write. Everything above only ever *claims*.

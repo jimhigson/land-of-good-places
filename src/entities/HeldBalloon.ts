@@ -13,6 +13,7 @@ import { windAt, type Wind } from '../world/wind';
 import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 import { holdStrings } from './balloonPose';
+import { HELD_STRING, STRING_VARIES } from './heldString';
 import { KidShape } from './kidShape';
 import { findWalls } from './balloonWalls';
 import type { Player } from './Player';
@@ -33,10 +34,6 @@ import type { Player } from './Player';
 
 /** How many are out at once. Beyond this a bouquet reads as clutter. */
 export const MAX_HELD = 6;
-/** Hand to knot, metres: from the raised hand, a balloon clear over the tip of the tallest hat (`TALLEST_CHILD_HEIGHT`). */
-export const HELD_STRING = 2.6;
-/** Each a little longer or shorter than the next, so a bunch is not a tray. */
-const STRING_VARIES = 0.14;
 /** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
 const HEAD_ROOM = 0.7;
 /** How much of the park's wind there is down among the people. */

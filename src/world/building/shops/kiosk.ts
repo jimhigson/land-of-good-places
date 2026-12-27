@@ -20,6 +20,7 @@ import {
   BACK_PANEL_Z,
   COUNTER_BOARD_THICKNESS,
   COUNTER_BOARD_Y,
+  COUNTER_DEPTH,
   COUNTER_HALF_WIDTH,
   COUNTER_Z,
   SHELF_HALF_WIDTH,
@@ -43,8 +44,7 @@ export { COUNTER_TOP_Y, COUNTER_Z, SHELF_HALF_WIDTH, SHELF_Z } from './stallShap
  * built here, once, for all seven.
  *
  * **What makes each stall different is in `stallShape.ts`** — its skirt, its
- * legs, the shape of its canopy and the giant piece of its own stock standing
- * on top of it. Until #444 there was no such file: the awning and the valance
+ * legs, the shape of its canopy and the board over it. Until #444 there was no such file: the awning and the valance
  * were built here too, identically, and the seven stalls differed only by an
  * accent colour. Jim's verdict on that was *"they were better before"*, and he
  * was right — see that file's own note for what went missing and when.
@@ -77,7 +77,10 @@ export { COUNTER_TOP_Y, COUNTER_Z, SHELF_HALF_WIDTH, SHELF_Z } from './stallShap
  * So: one shelf, the counter top, and nothing over 1.3 m at the back. Both were
  * tried the other way round first, and the toys vanished.
  */
-const SHELF_Y = [0.72] as const;
+const SHELF_Y = [0.58] as const;
+
+/** The counter's body, up inside the board across it. */
+const COUNTER_BOX = COUNTER_BOARD_Y - 0.03;
 
 function fitting(geometry: BoxGeometry, material: Material): Mesh {
   const mesh = new Mesh(geometry, material);
@@ -101,8 +104,8 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   const cream = lit(cloneMaterial(interiorMaterial(PALETTE.buildingWall, 0.7)));
 
   // --- counter ------------------------------------------------------------
-  const counter = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, 0.95, 0.7), accent);
-  counter.position.set(0, 0.475, COUNTER_Z);
+  const counter = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, COUNTER_BOX, COUNTER_DEPTH), accent);
+  counter.position.set(0, COUNTER_BOX / 2, COUNTER_Z);
   group.add(counter);
 
   // A pale top plank, overhanging a little. It is the one edge the player's eye
@@ -116,11 +119,6 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   markSolid(top, 'box', 'shop counter');
 
   // --- shelving -----------------------------------------------------------
-  // 1.5 m, not the 1.8 it was: the canopies now have something standing on
-  // them (see `stallShape.ts`), and the 30 cm this gives back is 30 cm of
-  // emblem. Nothing stands higher than 1.3 m on these shelves anyway — see the
-  // note on `SHELF_Y` — so the top of the old panel was holding up nothing but
-  // the roof it forced upwards.
   const back = fitting(
     new BoxGeometry(COUNTER_HALF_WIDTH * 2, BACK_PANEL_HEIGHT, BACK_PANEL_THICKNESS),
     cream,
@@ -150,14 +148,14 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   group.add(boards);
 
   const uprights = new InstancedMesh(
-    new BoxGeometry(0.14, 1.45, 0.5),
+    new BoxGeometry(0.14, BACK_PANEL_HEIGHT - 0.05, 0.5),
     interiorMaterial(PALETTE.woodDark, 0.74),
     2,
   );
   uprights.castShadow = false;
   uprights.receiveShadow = true;
   [-1, 1].forEach((side, index) => {
-    position.set(side * (SHELF_HALF_WIDTH + 0.07), 0.725, SHELF_Z);
+    position.set(side * (SHELF_HALF_WIDTH + 0.07), (BACK_PANEL_HEIGHT - 0.05) / 2, SHELF_Z);
     matrix.compose(position, rotation, scale);
     uprights.setMatrixAt(index, matrix);
   });
@@ -165,15 +163,8 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   group.add(uprights);
 
   // --- what makes this stall itself ---------------------------------------
-  // Skirt, legs, canopy and the giant piece of its own stock on top. There used
-  // to be one awning and one scalloped valance built right here, the same on
-  // all seven; that is what #444 replaced.
+  // Skirt, legs, canopy and the board with its name.
   group.add(buildStallDress(unit));
-
-  // The hanging name board is gone (family ruling, 28 July 2026: signs in the
-  // world are hard to read). The shop's name and its line of patter travel on
-  // its `shop-<id>` interact zone instead — see `building/interactZones.ts` —
-  // which also gives the stock back the shelf-width the board used to cover.
 
   return { group, shelfY: SHELF_Y };
 }

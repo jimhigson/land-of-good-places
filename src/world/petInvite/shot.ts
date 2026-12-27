@@ -1,4 +1,4 @@
-import { FrontSide, InstancedMesh, Line3, Matrix4, Mesh, Triangle, Vector3, type BufferGeometry, type Material, type Object3D, type Scene } from 'three';
+import { FrontSide, InstancedMesh, Line3, Matrix4, Mesh, Triangle, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { containZoom, shotAngles } from '../reptileHouse/exhibitCamera';
 import { isOutdoors, upFor } from '../up';
@@ -89,7 +89,7 @@ function seeThrough(material: Material | Material[]): boolean {
 }
 
 /** Copies what is drawn within `reach` of `about`. Yields as it goes. */
-export function* gather(scene: Scene, about: Readonly<Vector3>, ignore: readonly (Object3D | null)[], reach = REACH): Generator<void, Surroundings> {
+export function* gather(scene: Object3D, about: Readonly<Vector3>, ignore: readonly (Object3D | null)[], reach = REACH): Generator<void, Surroundings> {
   const skip = new Set(ignore);
   const meshes: Mesh[] = [];
   const visit = (object: Object3D): void => {
@@ -204,7 +204,7 @@ const _triangle = /* @__PURE__ */ new Triangle();
 const _nearest = /* @__PURE__ */ new Vector3();
 
 /** Whether anything drawn is within `clear` of `eye`. */
-function crowded(around: Surroundings, eye: Readonly<Vector3>, clear: number): boolean {
+export function crowded(around: Surroundings, eye: Readonly<Vector3>, clear: number): boolean {
   const { corners, count } = around;
   for (let t = 0, i = 0; t < count; t += 1, i += 9) {
     if (Math.min(corners[i]!, corners[i + 3]!, corners[i + 6]!) > eye.x + clear || Math.max(corners[i]!, corners[i + 3]!, corners[i + 6]!) < eye.x - clear) continue;
