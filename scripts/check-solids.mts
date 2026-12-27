@@ -859,7 +859,7 @@ if (inPart('core')) {
 /** What a floor is: where she stands that is the floor of somewhere, not a top she got up onto. Clause 2 measures tops. */
 const FLOOR_KINDS = new Set([
   'ground', 'castle floor', 'hotel floor', 'library floor', 'reptile hall floor', 'castle plaza', 'castle courtyard floor', 'library den floor',
-  'water fight lawn', 'dodgems rink', 'ball pit floor', 'station platform', 'railway bridge', 'ferris deck', 'castle lift car floor', 'hotel gallery deck', 'hotel landing',
+  'dodgems rink', 'ball pit floor', 'station platform', 'railway bridge', 'ferris deck', 'castle lift car floor', 'hotel gallery deck', 'hotel landing',
 ]);
 /** A stand on a solid, and where: what clauses 2, 6, 9 and 11 measure. */
 interface TopStand {
