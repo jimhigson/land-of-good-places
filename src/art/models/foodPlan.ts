@@ -51,7 +51,7 @@ export const FLOSS_LUMPS: readonly Ball[] = [
   [0.01, 0.47, 0.02, 0.085],
 ];
 export const FLOSS_BITES: readonly Mouthful[] = [
-  { at: [0.01, 0.52, 0.07], from: [0, 0.6, 0.8], r: 0.15 },
+  { at: [0, 0.45, 0.125], from: [0, 0.5, 0.87], r: 0.165 },
   { at: [0.17, 0.37, -0.03], from: [0.94, 0.33, 0], r: 0.175 },
   { at: [-0.165, 0.35, 0.03], from: [-0.94, 0.33, 0.1], r: 0.17 },
 ];
@@ -72,7 +72,7 @@ export const CONE_BITES: readonly Mouthful[] = [{ at: [0, 0.215, 0.085], from: [
 export const ROLL = { r: 0.075, high: 0.27, thick: 0.85 } as const;
 export const ROLL_BITES: readonly Mouthful[] = [
   { at: [0, 0.262, 0.015], from: [0, 0.9, 0.42], r: 0.085 },
-  { at: [0.005, 0.2, 0.01], from: [0.1, 0.95, 0.3], r: 0.115 },
+  { at: [0.005, 0.2, 0.04], from: [0.1, 0.9, 0.42], r: 0.135 },
 ];
 export const DRUMSTICK = { meat: [0, 0.23, 0, 0.088] as Ball, tall: 1.3, bone: 0.021, high: 0.31 } as const;
 export const DRUMSTICK_BITES: readonly Mouthful[] = [
@@ -84,11 +84,11 @@ export const DRUMSTICK_BITES: readonly Mouthful[] = [
 export const PIE = { high: 0.27, half: 0.095, thick: 0.085, crust: 0.05 } as const;
 export const PIE_BITES: readonly Mouthful[] = [
   { at: [0, 0.268, 0], from: [0, 0.98, 0.2], r: 0.115 },
-  { at: [0, 0.165, 0.005], from: [0, 0.98, 0.2], r: 0.11 },
+  { at: [0, 0.17, 0.035], from: [0, 0.94, 0.34], r: 0.125 },
 ];
 
-export const ROLL_LAST: Bite = { at: [0, 0.11, 0.04], from: [0, 0.6, 0.8] };
-export const DRUMSTICK_LAST: Bite = { at: [0, 0.23, 0.05], from: [0, 0.35, 0.94] };
+export const ROLL_LAST: Bite = { at: [0, 0.11, 0.062], from: [0, 0.4, 0.92] };
+export const DRUMSTICK_LAST: Bite = { at: [0, 0.23, 0.08], from: [0, 0.35, 0.94] };
 export const PIE_LAST: Bite = { at: [0, 0.075, 0.045], from: [0, 0.6, 0.8] };
 
 // ---- from the Reptile House, and the breakfast room

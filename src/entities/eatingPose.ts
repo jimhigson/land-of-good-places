@@ -19,18 +19,18 @@ import type { Food } from './food';
  */
 
 /** Her right arm: what she is looking at in her hand, and brought to her mouth. */
-const HELD = { x: -1.02, z: 0.16 } as const;
+const HELD = { x: -0.92, z: 0.34 } as const;
 /** Sat at a table: her fist over its edge, not in it. */
 const AT_TABLE = { x: -1.2, z: 0.1 } as const;
 const RAISED = { x: -1.5, z: -0.08 } as const;
 /** The food tipped away from her face: carried, and where the search for a bite's own tip starts. */
-const TIP_HELD = 0.62;
+const TIP_HELD = 0.95;
 const TIP_RAISED = 0.55;
 /** A spoon, down in a bowl this far in front of her. */
 const DIPPED = { x: -1, z: -0.45, tip: 1.7 } as const;
 export const BOWL_REACH = 0.58;
 /** Between her lips and the food, metres: touching, not through. */
-export const LIPS = 0.004;
+const LIPS = 0.012;
 
 /** One bite's times, seconds: up to her mouth, the bite, down, and chewing till the next. */
 const UP = 0.42;

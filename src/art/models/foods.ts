@@ -151,7 +151,7 @@ function iceCream(scoops: readonly number[]): Shape {
   const eaten = top > 0
     ? scoops.map((_, n) => joined([cone, ...whole.slice(0, scoops.length - n), ...(n === 0 ? [cherry] : [])]))
     : [joined([cone, whole[0]!, cherry]), joined([cone, { part: 'scoop_1', colour: first, skins: round(first), cuts: ballsOf(plan.SCOOP_BITES, 1), inside: paler(first), at: at(0) }])];
-  const from: plan.Vec3 = [0, 0.55, 0.83];
+  const from: plan.Vec3 = [0, 0.2, 0.98];
   const onScoop = (i: number): plan.Bite => {
     const [x, y, z] = at(i);
     return { at: [x + from[0] * SCOOP.r, y + from[1] * SCOOP.r, z + from[2] * SCOOP.r], from };
