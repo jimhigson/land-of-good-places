@@ -108,7 +108,7 @@ const ABOVE_AFTER = 4;
 
 const ENVELOPE_UP = BALLOON_THROAT_Y + BALLOON_ENVELOPE_RADIUS * 1.25;
 /** How far short of the balloon's own cloth a sweep stops, metres: it leans. */
-const LEANS = 2.6;
+const LEANS = 4;
 /** The ball swept for what is in the way, metres. */
 const SWEPT = 0.4;
 

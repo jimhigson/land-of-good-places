@@ -183,6 +183,7 @@ question asked is whether the bytes still match.
 | `reptileNoodle.glb` | `pnpm run blend:reptile-noodle` | 112 KB | Noodle the python and her rock — 8 nodes, 4 982 triangles |
 | `reptileStall.glb` | `pnpm run blend:reptile-stall` | 73 KB | Scales & Tails' dressing and the Noodle-o-meter — 17 nodes, 2 449 triangles |
 | `library.glb` | `pnpm run blend:library` | 439 KB | the Library kit (#715): building, furniture, books, owl, dragon, cat — 65 nodes, 18 568 triangles |
+| `displayBook.glb` | `pnpm run sculpt:display-book` (Sculta, not Blender) | 183 KB | a big book on its stand, cover out, for the Library's shelves — 5 nodes, 124 triangles, and one sheet of every book's cover, bright and as it looks once read |
 | `storyProps.glb` | `pnpm run blend:story-props` | 449 KB | the story-props kit: every prop the six chapter books' pictures need that the park had no model for — 31 assets, 61 nodes, 17 232 triangles |
 | `libraryDen.glb` | `pnpm run blend:library-den` | 80 KB | the Library's secret den kit (#719, Library v2): the den's room, a wall lantern, the pull book — 14 nodes, 2 748 triangles |
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
@@ -191,9 +192,12 @@ question asked is whether the bytes still match.
 | `fastCar.glb` | `node … scripts/build-fast-car.mts` (Sculta, not Blender) | 81 KB | the fast rollercoaster's train (#61) — 10 nodes, 2 414 triangles |
 | `logFlume.glb` | `pnpm run sculpt:log-flume` (Sculta, not Blender) | 211 KB | the log flume's kit (#62): the log, its duck, a length of channel, the lift's belt, the winding house, the beaver and its post — 22 nodes |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
+| `dragonsBook.glb` | `pnpm run sculpt:dragons-book` (Sculta) | 221 KB | the dragon's long book on its stand, and eleven small things from its story — 31 nodes |
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
+| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
@@ -1703,6 +1707,17 @@ and the pole. The same builder stands them on the castle in the park and in the
 roof garden, at `src/world/slide/steps.ts`'s one height. Sizes:
 `src/world/slide/stepsSize.ts`. The flight is solid as its hull, a smooth slope.
 
+### 61 — The dragon's long book (`src/art/models/dragonsBook.ts`, `art/sculta/dragons_book.sculta`)
+
+The one very long book in the library's secret den, shut on a sloping stand with
+gold corners and a ring to lift, and one small thing for each chapter she
+finishes: a sign, a cheese roll, a ball of blue wool, a lunch box, a tin of
+beans, a telephone, a hay bale, a toy hang-glider, a plan, a tray of chips and a
+small spaceship. Every part and its paint: `dragonsBookParts.ts`; where each
+stands: `library/layout.ts`. All solid as drawn, and all but the book lower than
+a step. The things are our own models of objects the story names; whatever in
+them counts as adapted from the book is shared under its licence (CC BY-SA 4.0).
+
 ### 60 — The fireworks' picnic area, authored in Sculta (`src/art/models/picnicArea.ts`)
 
 Jim, 25 December 2026: *"in a new outside seated area with picknic benches,
@@ -1722,6 +1737,23 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
   (`userData.smoothShell`).
 
 ---
+
+## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebDinner/`)
+
+Jim, 26 December 2026: *"A new building please - Keeb-Kirb's house"*, a round
+white house after a picture he sent, in our own shapes and colours, and *"this
+house scene should be a non-interactive scripted event that happens inside"*.
+
+- **Outside**: `art/sculta/keeb_house.sculta`, sizes in
+  `src/world/keebHouse/dimensions.ts`, colours in `keebHouseStyles.ts`. The dome
+  is cut away behind the arch and the ring behind the hall's back, so that no two
+  faces lie on one plane.
+- **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
+  `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
+  in the castle's chunk, which dinner does not otherwise need.
+- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
+  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+  every dish goes in through it, and that her biscuit is in her palms.
 
 ## Santa hat (#1042)
 
@@ -1813,3 +1845,18 @@ mirrored, and the same painted face as the other pets baked into the head. There
 are no bones; the wave of the tail, the walk and the flutter of the gills bend
 the geometry itself. It is not the telly's axolotl
 (`src/art/models/axolotl.ts`), which is made for a film's close-ups.
+
+### 63 — The Library's big books, modelled in Sculta (`src/art/models/displayBook.ts`)
+
+Every book she can read stands cover out on a little wooden stand, 1.1 m by
+1.35 m: far bigger than a real book, on purpose, so a child sees from across
+the room which ones are hers. `art/sculta/display_book.sculta` is the shape,
+its sizes from `src/art/models/displayBookPlan.ts`.
+
+The covers are not painted by hand: `pnpm run sculpt:display-book` opens the
+game in a silent browser and has the picture-book reader draw each book's own
+title picture (`scripts/lib/coverSheetPage.ts`), bright on the left of one
+sheet and grey with a gold star and ribbon on the right. Reading a book to its
+end moves its picture to the right half: one mesh, one draw, no new shader.
+**Run it again when a book is added or its cover or title picture changes**;
+`check:library` goes red until you do.

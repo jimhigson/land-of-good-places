@@ -96,7 +96,9 @@ import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
+import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
+import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import { PerfProbe, perfRequested } from './core/perfProbe';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
@@ -131,6 +133,7 @@ import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import type { ItemCull } from './world/itemCull';
+import { ShadowJoin } from './world/shadowJoin';
 import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { chooseFarScenery } from './world/farScenery';
@@ -177,7 +180,7 @@ const WARDROBE_SWEEP_FROM_REACH = 6;
  * wheel, dodgems and water fight are open frames she is seen through already,
  * and the ball pit is low.
  */
-const BUILDINGS_THAT_FADE: readonly AnchorId[] = ['hotel', 'building', 'library', 'reptileHouse', 'arcade'];
+const BUILDINGS_THAT_FADE: readonly AnchorId[] = ['hotel', 'building', 'library', 'reptileHouse', 'arcade', 'planetarium'];
 
 /**
  * **The Skyride's close shot of her getting in and out**: about this much of
@@ -341,6 +344,8 @@ export class Game {
    * frames, which are drawn whole, as `?itemCull=0` draws.
    */
   itemCull: ItemCull | null = null;
+  /** The culler's, made here so the warm-up has its shaders however late the culler's own chunk lands. */
+  private readonly shadowJoin = new ShadowJoin();
   readonly camera: IsoCamera;
   readonly input: InputSystem;
   readonly sky: Sky;
@@ -524,6 +529,7 @@ export class Game {
     this.camera = new IsoCamera();
     this.input = new InputSystem();
     this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
+    this.sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
 
     // The building needs a way to move the camera, the clock and the screen
     // wipe when a child walks through its front door into its own space. It is
@@ -582,6 +588,7 @@ export class Game {
     this.world.library.adoptRestoredPlayer();
     // …and the arcade's room (#791).
     this.world.arcade.adoptRestoredPlayer();
+    this.world.planetarium.adoptRestoredPlayer();
     // …and the castle's decks.
     this.world.building.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
@@ -757,6 +764,9 @@ export class Game {
       player: this.player,
       physics: this.world.physics,
       labels: this.world.labels,
+      holdButtons: () => {
+        this.uiRoot.inert = true;
+      },
       walk: (x, y, z, done) => {
         this.tapNavigator.cancel();
         return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
@@ -780,6 +790,11 @@ export class Game {
     });
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
+    // With her own Keeb-Kerb out behind her, that one asks her in for dinner.
+    this.world.keebHouse.hers = () => {
+      const pet = this.parade.companions.find((one) => one.itemId === KEEB_KERB_PET.id && one.placed && !one.waiting);
+      return pet ? pet.root.position : null;
+    };
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {
@@ -1169,6 +1184,7 @@ export class Game {
       lightings: this.world.parkLightings(),
       variants: [this.foliageFade.fadedVariant()],
       shadows: true,
+      casters: this.shadowJoin.casters,
       finish: true,
       draw: true,
     });
@@ -1658,6 +1674,21 @@ export class Game {
       if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
+    // The planetarium's show: her view goes up into the dome, and comes back
+    // to her when she gets up. Behind a link's iris it cuts.
+    this.world.planetarium.onWatch = (camera) => {
+      if (camera) {
+        this.tapNavigator.cancel();
+        if (this.transitions.wiping) {
+          this.cameraOverride = camera;
+          this.player.group.visible = false;
+        } else this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
+        return;
+      }
+      this.selection.clearCursor();
+      if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      else this.player.group.visible = true;
+    };
     // The park tour on that telly is the real park, drawn live: the sky, then
     // the world, through the show's camera — culled for it, then put back for
     // the game's own view, which is drawn straight after.
@@ -1857,6 +1888,7 @@ export class Game {
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
+      if (stallId === 'planetariumDoor') return this.world.planetarium.requestEnterDoor();
       // Not rides either: the bottom door of the lift up to each ride's deck
       // (`/skyride-lift`, `/rail-race-lift`).
       if (stallId === 'skyrideLift') return this.world.rideLifts.requestAtLift(this.world.coaster.lifts.entry);
@@ -1904,8 +1936,10 @@ export class Game {
         case 'bonk':
           this.raceHud.flashBonk();
           break;
-        case 'result':
+        case 'finish':
           this.raceHud.setLap(null);
+          break;
+        case 'result':
           this.raceHud.setBanner(moment.won ? 'won' : 'lost');
           break;
         case 'end':
@@ -2340,6 +2374,7 @@ export class Game {
       this.invites.active ||
       this.world.keychainShop.viewOpen ||
       this.world.arcade.clawPlaying ||
+      this.world.planetarium.watching ||
       this.world.rideLifts.onTrip ||
       (arrival && !arrival.finished)
     );
@@ -2429,10 +2464,10 @@ export class Game {
         // the controller points at. See `BookReader`'s "every way to turn a page".
         name: 'bookReader',
         control: (input) => {
-          if (!this.bookReader.isOpen) return false;
+          if (!this.bookReader.isOpen || this.bookReader.showingChapters) return false;
           if (leaves(input)) this.bookReader.close();
           else {
-            this.bookReader.steer(input.moveX);
+            this.bookReader.steer(input.moveX, input.moveY);
             if (input.justPressed('jump')) this.bookReader.pressFocused();
           }
           return true;
@@ -2497,7 +2532,7 @@ export class Game {
     }
     // Escape is a mini-game's way out, and the claw machine's, which read it
     // later this frame; the park must not pause behind them as well.
-    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying) {
+    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying && !this.world.planetarium.watching) {
       gameStore.setPaused(!gameStore.get().paused);
     }
   }
@@ -3085,6 +3120,11 @@ export class Game {
 
   /** What `/invite` does once she is through the door; tried each frame until it says it is done. */
   private whenThere: (() => boolean) | null = null;
+
+  /** `/planetarium`, and `/star-show` with `seat`. */
+  enterPlanetariumSpawn(at?: PlanetariumPlace, seat = false, from?: string): boolean {
+    return this.world.planetarium.requestEnter(at, seat, from);
+  }
 
   /**
    * `/arcade` and `/arcade?at=x,z&facing=deg` (#791): into the arcade's room,
@@ -3747,6 +3787,8 @@ export class Game {
     return camera;
   }
 
+  private footTaken = 0;
+
   private updateHud(tick: LoopTick): void {
     this.hud.setFps(tick.fps);
     this.hud.setGamepadConnected(this.input.gamepadConnected);
@@ -3764,9 +3806,15 @@ export class Game {
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
-    mouseLook.hold(this.panelIsOpen() || gameStore.get().paused);
+    mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
+    // Words at the foot of the screen stand over the buttons there, never under them.
+    const footTaken = Math.round(Math.max(this.actionChips.footTaken, this.screenControls.footTaken));
+    if (footTaken !== this.footTaken) {
+      this.footTaken = footTaken;
+      this.uiRoot.style.setProperty('--foot-taken', `${footTaken}px`);
+    }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
       !onRide &&
@@ -3775,6 +3823,7 @@ export class Game {
       !this.miniGames.active &&
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
+      !this.world.planetarium.watching &&
       !this.world.keychainShop.viewOpen;
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
@@ -3782,6 +3831,8 @@ export class Game {
     const tvArrived = this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera;
     this.tvWatch?.viewArrived(tvArrived);
     this.tvSubtitles.update(tvArrived);
+    const starShow = this.world.planetarium.show;
+    if (starShow) this.world.planetarium.viewArrived(this.cameraOverride === starShow.camera);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is
@@ -3810,6 +3861,7 @@ export class Game {
           undefined,
           () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }),
           this.checkClock !== null,
+          this.shadowJoin,
         );
         // The culler itself, for a harness to time in a loop on a held frame.
         if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;

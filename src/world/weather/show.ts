@@ -5,6 +5,7 @@ import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
 import { Mist } from './mist';
+import { Pollen } from './pollen';
 import { Parting } from './parting';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
@@ -12,7 +13,7 @@ import { PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom 
 import { smoothstep } from '../../core/mathUtils';
 import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
-import { sunOnWet, type WeatherMix } from './weather';
+import { sunOnWet, sunShines, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
 export { Weather } from './weather';
@@ -68,6 +69,7 @@ export class WeatherShow {
   private readonly bows: SprayBows;
   private readonly mist = new Mist();
   private readonly parting = new Parting();
+  readonly pollen = new Pollen();
   private readonly train: readonly Object3D[];
   private readonly holders: Holder[] = [];
   private out = false;
@@ -83,7 +85,7 @@ export class WeatherShow {
     this.umbrellas = new Umbrellas(crowd.length + 1);
     this.steam = new Steam(physics);
     this.bows = new SprayBows(sprays);
-    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group];
+    this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group, this.pollen.group];
   }
 
   attachPlayer(player: Player): void {
@@ -146,13 +148,16 @@ export class WeatherShow {
   updateSunlit(dt: number, elapsed: number, mix: Readonly<WeatherMix>, sun: Readonly<Vector3>, light: Color, middle: Vector3): void {
     const up = smoothstep(0.03, 0.2, sun.y);
     this.steam.update(elapsed, sunOnWet(mix) * up, middle, light);
-    // Only after rain, as the big one.
-    this.bows.update(dt, elapsed, sunOnWet(mix) * up, sun);
+    // All day, not only after rain: "rainbows all day" (Jim, 26 Dec 2026).
+    this.bows.update(dt, elapsed, sunShines(mix) * up);
   }
 
-  /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`). */
-  update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number): void {
-    const falling = mix.rain * (1 - Math.min(1, space * 2.5));
+  /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`); `snowing`, 0..1, is how much snow falls. */
+  update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number, snowing: number): void {
+    const here = 1 - Math.min(1, space * 2.5);
+    // On clear nights and misty ones. None while snow is falling, which it would be taken for.
+    this.pollen.update(elapsed, (1 - snowing) * night * here * (1 - Math.min(1, mix.rain * 3)) * (1 - smoothstep(0.5, 0.8, mix.cloud)));
+    const falling = mix.rain * here;
     this.rain.update(elapsed, falling, night);
     if (falling > 0) this.roof.update(this.rain.middle);
     if (falling > UP_ABOVE) this.out = true;
@@ -180,5 +185,6 @@ export class WeatherShow {
     this.steam.dispose();
     this.bows.dispose();
     this.mist.dispose();
+    this.pollen.dispose();
   }
 }

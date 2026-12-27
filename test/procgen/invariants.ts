@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
@@ -225,10 +225,10 @@ import {
 } from '../../src/world/train/trainDimensions.ts';
 import {
   FENCE_OFFSET,
-  PLATFORM_LENGTH,
   RIDER_HEADROOM,
   STATION_GAP,
   TRAIN_CLEARANCE_Y,
+  stationSpread,
 } from '../../src/world/train/clearance.ts';
 // A leaf module (imports nothing), so it cannot pin the park's seed the way a
 // static import of `train/route.ts` would — see that constant's own note.
@@ -266,7 +266,17 @@ import { CLAIM_COMPATIBILITY, distanceOutside, shapesOverlap, type Claim } from 
 import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
 // Space ids and `spaceAt` only — `spaces.ts` imports the constants, the castle's
 // floor table and two leaf layouts, nothing that reads the park's seed.
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import {
+  PLANETARIUM_BASE_RADIUS,
+  PLANETARIUM_DOOR_HALF,
+  PLANETARIUM_DRUM_RADIUS,
+  PLANETARIUM_DRUM_Z,
+  PLANETARIUM_LEAVES_Z,
+  PLANETARIUM_PORCH_FRONT_Z,
+  PLANETARIUM_PORCH_HALF_X,
+} from '../../src/world/planetarium/dimensions.ts';
+import type { BuildingFrame } from '../../src/world/buildingFrame.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
 import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
 
@@ -1565,6 +1575,7 @@ const drawnPavingReachesEveryDoor: Invariant = (facts) => {
     // The arcade's coin-door (#791): its front is the door frame, the only
     // thing at child height proud of the facade (`ARCADE_CONTRACT.md`).
     { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' },
+    { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' },
   ];
   let overlapsMeasured = 0;
   for (const { band, front } of bands) {
@@ -1734,7 +1745,7 @@ const UNDER_A_SOLID_TOLERANCE = PAVING_CELL / 2;
  * (`wallsRunAlongsideAPath`), the fountain's rim stands on the plaza, and a
  * lamp may stand at a path's edge; those are counted on every run, not judged.
  */
-const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'booth', 'boundary wall']);
+const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'planetarium', 'booth', 'boundary wall']);
 
 /**
  * **No drawn paving lies under a building, a booth or the boundary wall.**
@@ -6004,6 +6015,50 @@ const flowersClearTheRailway: Invariant = (facts) => {
   if (measured === 0) {
     return ['the meadow reported no flowers at all — this invariant measured nothing'];
   }
+  return fouls;
+};
+
+/**
+ * **No flower grows into another.** Measured on the drawn blooms: each head and
+ * petal ring's own size in the built meadow, never the scatter's rule.
+ */
+const flowersClearEachOther: Invariant = (facts) => {
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  const scale = new Vector3();
+  const blooms: { x: number; z: number; reach: number }[] = [];
+  facts.world.flowers.group.updateMatrixWorld(true);
+  facts.world.flowers.group.traverse((object) => {
+    if (!(object instanceof InstancedMesh)) return;
+    if (object.name !== 'living-flower-heads' && object.name !== 'living-flower-petals') return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox;
+    if (!box) return;
+    const unit = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+    for (let index = 0; index < object.count; index += 1) {
+      object.getMatrixAt(index, matrix);
+      scale.setFromMatrixScale(matrix);
+      const reach = unit * Math.max(scale.x, scale.z);
+      if (reach <= 0) continue;
+      at.setFromMatrixPosition(matrix).applyMatrix4(object.matrixWorld);
+      blooms.push({ x: at.x, z: at.z, reach });
+    }
+  });
+  if (blooms.length === 0) {
+    return ['the meadow reported no blooms at all — this invariant measured nothing'];
+  }
+  const fouls: string[] = [];
+  blooms.forEach((a, i) => {
+    for (const b of blooms.slice(i + 1)) {
+      const apart = Math.hypot(a.x - b.x, a.z - b.z);
+      // A large flower's head and petals are one flower, on one stem.
+      if (apart < 0.01 || apart >= a.reach + b.reach) continue;
+      fouls.push(
+        `flowers at ${fmt([a.x, a.z])} and ${fmt([b.x, b.z])} are ${apart.toFixed(2)} m apart ` +
+          `with blooms reaching ${a.reach.toFixed(2)} and ${b.reach.toFixed(2)} m — one grows into the other`,
+      );
+    }
+  });
   return fouls;
 };
 
@@ -10387,58 +10442,29 @@ function isCarriedName(route: string, carried: ReadonlySet<number>, nameOf: (own
  * rules instead of the park.
  */
 /**
- * **No two stations stand in each other.**
- *
- * The stations used to be planned independently — one scored search per seed
- * bearing, neither aware of the other — and on seeds 3 and 23 both searches
- * converged on the same stretch of loop. The park was built with Sunny Side and
- * Bluebell Halt interpenetrating: two decks in one plane over 18 m², two
- * canopy roofs over another 9 m², one smeared station where a child expected
- * two. Nothing caught it. `check:coplanar` found it, which is a rendering check
- * finding a placement bug — so the placement gets its own assertion here, where
- * it belongs.
- *
- * Measured on the park that was built (`facts.world.train.stations`), never on
- * the rule that built it, and the threshold is the game's own: `fence.ts`
- * leaves the lineside fence open for `STATION_GAP` either side of a platform,
- * so two stands closer than a platform's length plus two of those windows are
- * sharing one opening. That is `plan.ts`'s `STATION_SEPARATION`, and it is read
- * from `clearance.ts` rather than restated.
- *
- * Deliberately generous-side-of-honest: the assertion is that they do not
- * *crowd*, at the same distance the planner is scored against, not merely that
- * they do not touch. Two stations 8 m apart would pass a bare overlap test and
- * still be one station as far as a six-year-old is concerned.
+ * **The railway's stations stand well apart**: along the track and in a straight
+ * line, by the least `clearance.ts` allows (`stationSpread`). Jim, 26 December
+ * 2026: *"two stations far too close together - let's have a new rule"*. The
+ * shipped park had them 19 m apart on a loop of 235 m. Asked of the stations as
+ * built, not of the plan.
  */
-const stationsDoNotCrowdEachOther: Invariant = (facts) => {
+const stationsStandWellApart: Invariant = (facts) => {
   const complaints: string[] = [];
-  const stations = facts.world.train.stations;
-  const needed = PLATFORM_LENGTH + STATION_GAP * 2;
-
-  for (let i = 0; i < stations.length; i += 1) {
-    for (let j = i + 1; j < stations.length; j += 1) {
-      const a = stations[i];
-      const b = stations[j];
-      if (!a || !b) continue;
-      const gap = Math.hypot(a.standX - b.standX, a.standZ - b.standZ);
-      if (gap < needed) {
-        complaints.push(
-          `${a.name} at (${fmt([a.standX, a.standZ])}) and ${b.name} at ` +
-            `(${fmt([b.standX, b.standZ])}) stand ${gap.toFixed(1)} m apart — ` +
-            `closer than the ${needed.toFixed(1)} m two platforms need before their ` +
-            'fence openings stop being one opening',
-        );
-      }
+  const { stations, route } = facts.world.train;
+  const standing = stations.map((s) => ({ name: s.name, distance: s.distance, x: s.standX, z: s.standZ }));
+  if (standing.length < 2) return [`the park has ${standing.length} station(s), and a train needs two to go between`];
+  standing.forEach((a, i) => {
+    for (const b of standing.slice(i + 1)) {
+      const spread = stationSpread(a, b, route.length, standing.length);
+      if (spread >= 1) continue;
+      const ahead = route.wrap(a.distance - b.distance);
+      complaints.push(
+        `${a.name} at (${fmt([a.x, a.z])}) and ${b.name} at (${fmt([b.x, b.z])}) are ` +
+          `${Math.min(ahead, route.length - ahead).toFixed(1)} m apart along a loop of ${route.length.toFixed(1)} m and ` +
+          `${Math.hypot(a.x - b.x, a.z - b.z).toFixed(1)} m in a straight line — ${(spread * 100).toFixed(0)}% of the least they may be`,
+      );
     }
-  }
-
-  if (stations.length < 2) {
-    process.stderr.write(
-      `stationsDoNotCrowdEachOther: only ${stations.length} station(s) in this park — ` +
-        'asserts nothing\n',
-    );
-  }
-
+  });
   return complaints;
 };
 
@@ -12601,20 +12627,16 @@ const RING_TIGHTEST_BEND = 20;
 
 /**
  * The spacing Jim asked for, in metres — **deliberately a literal, and
- * deliberately not `SLEEPER_SPACING`.**
+ * deliberately not `SLEEPER_SPACING`.** Written against the imported constant,
+ * this check would double its own expectation whenever somebody doubled the
+ * constant: mutation-tested 7 August 2026, and it did.
  *
- * Mutation-tested 7 August 2026, and it failed: written against the imported
- * constant, this check doubled its own expectation the moment somebody doubled
- * the constant, so `SLEEPER_SPACING = 2` passed cleanly. That is this repo's own
- * "green can mean incapable of failing" in miniature — a check comparing the
- * builder to itself.
- *
- * The claim being guarded is not "the code did what the constant said", which is
- * a tautology. It is Jim's: "cross-bars like railway sleepers between the tracks
- * at about 1m intervals". So the metre is written here, once, and a constant
- * that walks away from it makes this go red.
+ * It was 1 ("about 1m intervals"). 26 December 2026: *"The sleepers on the
+ * racetrack could be spaced twice as far apart as they are no and still look
+ * fine."* Then, seeing 2 m: *"we can decrease the sleeper count by another
+ * third"*.
  */
-const ABOUT_A_METRE = 1;
+const SLEEPER_GAP = 3;
 
 /**
  * **Every one of the four tracks has a branch under it, and the tree really does
@@ -12822,10 +12844,11 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
 };
 
 /**
- * **The sleepers bridge both of their lane's rails, about a metre apart.**
+ * **The sleepers bridge both of their lane's rails, about two metres apart, in that lane's own colour.**
  *
- * Jim asked for "cross-bars like railway sleepers between the tracks at about 1m
- * intervals". Two claims, so two assertions.
+ * Jim asked for "cross-bars like railway sleepers between the tracks", since 26
+ * December 2026 two metres apart and "in the same colour as the track". Three
+ * claims, so three assertions.
  *
  * The bridging half is the `check:tie-frame` bug in a second ride: the Sky
  * Cruiser once oriented its sleepers by a *minimal* rotation onto the tangent,
@@ -12848,11 +12871,11 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     const byLane = railCentreLinesByLane(ring);
     const perLane = Math.floor(sleepers.count / lanes);
 
-    const expected = Math.floor(route.length / ABOUT_A_METRE);
+    const expected = Math.floor(route.length / SLEEPER_GAP);
     if (perLane !== expected) {
       complaints.push(
         `the ${ring.label} ring lays ${perLane} sleepers along a ${route.length.toFixed(1)} m lane — ` +
-          `expected ${expected}, one about every ${ABOUT_A_METRE} m`,
+          `expected ${expected}, one about every ${SLEEPER_GAP} m`,
       );
     }
 
@@ -12906,6 +12929,25 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       );
     }
 
+    // Colour: a lane's rails and its sleepers are one colour. Read off the drawn
+    // rail (any vertex: the black stretches are ink) and the drawn sleepers.
+    for (let lane = 0; lane < lanes; lane += 1) {
+      const rail = ring.group.getObjectByName(`railRace:rail-${lane}`) as Mesh | undefined;
+      const painted = rail?.geometry.getAttribute('color');
+      const own = new Set<string>();
+      const key = (r: number, g: number, b: number): string => [r, g, b].map((v) => v.toFixed(3)).join(',');
+      for (let v = 0; painted && v < painted.count; v += 1) own.add(key(painted.getX(v), painted.getY(v), painted.getZ(v)));
+      let wrong = 0;
+      const tint = new Color();
+      for (let i = lane * perLane; i < (lane + 1) * perLane; i += 1) {
+        const { mesh, row } = sleepers.locate(i);
+        if (!mesh.instanceColor) { wrong += 1; continue; }
+        mesh.getColorAt(row, tint);
+        if (!own.has(key(tint.r, tint.g, tint.b))) wrong += 1;
+      }
+      if (wrong > 0) complaints.push(`${wrong} of lane ${lane}'s ${perLane} sleepers on the ${ring.label} ring are not the colour of that lane's rails`);
+    }
+
     // Spacing, measured between consecutive sleepers of one lane.
     for (let i = 1; i < perLane; i += 1) {
       const a = new Vector3();
@@ -12914,9 +12956,9 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
       a.setFromMatrixPosition(matrix);
       sleepers.getMatrixAt(i, matrix);
       b.setFromMatrixPosition(matrix);
-      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - ABOUT_A_METRE));
+      worstStep = Math.max(worstStep, Math.abs(a.distanceTo(b) - SLEEPER_GAP));
     }
-    // **How far "about a metre" is allowed to stray, and why it is not tight.**
+    // **How far a gap is allowed to stray, and why it is not tight.**
     //
     // (Since the structural-backtrack sleeper fix, sleepers are laid evenly
     // along each lane's own drawn rail — `stationsEvenlyAlongDrawn` — so the
@@ -12925,27 +12967,20 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
     // failing seeds 1, 3, 8, 9 at 0.257–0.267 m because the bends there are
     // 17.7 m, not 20, while sleepers were still spaced by centre line.)
     //
-    // Sleepers used to be laid every `SLEEPER_SPACING` of *centre-line* distance, but
+    // Sleepers used to be laid evenly in *centre-line* distance, but
     // each one belongs to a lane offset up to `laneSpan / 2` from that centre —
     // and on a bend an outer lane covers more ground per metre of centre-line
     // than an inner one. The spread is therefore `spacing * halfSpan / bendRadius`
     // by construction, and this ring's tightest bend is about 20 m (measured, and
     // documented in `raceCameraNeverRunsBackwards`, which exists because a 27.5 m
-    // camera stand-off inverts on it). On the race ring that is
-    // `1 * 4.125 / 20` = 0.21 m, and the built rings measure 0.150–0.208 m across
-    // the five seeds — the arithmetic, not slop.
-    //
-    // Jim asked for "about 1m intervals", so what is worth asserting is that the
-    // *built* gap stays inside a band a person would still call about a metre,
-    // and that is what this does. A regression that mattered — sleepers at 2 m
-    // because someone doubled the constant to save triangles — is a mile outside
-    // it.
-    const spread = (ABOUT_A_METRE * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
+    // camera stand-off inverts on it). Sleepers back at 2 m, or out at 4, are a
+    // mile outside this.
+    const spread = (SLEEPER_GAP * (route.laneSpan / 2)) / RING_TIGHTEST_BEND;
     const stepTolerance = spread + 0.05;
     if (worstStep > stepTolerance) {
       complaints.push(
         `sleepers on the ${ring.label} ring sit up to ${worstStep.toFixed(3)} m away from the ` +
-          `${ABOUT_A_METRE} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
+          `${SLEEPER_GAP} m Jim asked for, over the ${stepTolerance.toFixed(3)} m a lane ` +
           `${(route.laneSpan / 2).toFixed(2)} m off the centre line can pick up on this ring's ` +
           'tightest bend',
       );
@@ -13551,6 +13586,7 @@ const tapTargetsKeepTheirDistance: Invariant = (facts) => {
     ...(reptileFront ? [reptileFront] : []),
     ...(libraryFront ? [libraryFront] : []),
     ...(arcadeFront ? [arcadeFront] : []),
+    ...facts.world.planetarium.doorBands().slice(0, 1),
   ];
   for (const zone of zones) {
     for (const band of bands) {
@@ -15753,34 +15789,77 @@ const ARCADE_PROBE_BEARINGS = 48;
 const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) =>
   withWalker(facts, 'arcade walk', (walker) => arcadeWalks(facts, walker));
 
+/** What a walk at a building asks of its shape, in the building's own plan. */
+interface WalkedBuilding {
+  readonly name: string;
+  readonly building: { readonly doormat: { readonly x: number; readonly z: number }; readonly frame: BuildingFrame; doorBands(): PortalBand[] };
+  /** The plan z the walks aim at, how far out they start, and how far forward the drawn front comes. */
+  readonly middleZ: number;
+  readonly reach: number;
+  readonly frontZ: number;
+  /** How deep a point is inside what is solid (0 outside it). */
+  depth(x: number, z: number): number;
+  /** How far outside it a point is (0 in it). */
+  clear(x: number, z: number): number;
+}
+
+/** How deep a point is inside a plan box. */
+const inPlanBox = (x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): number =>
+  Math.max(0, Math.min(x - minX, maxX - x, z - minZ, maxZ - z));
+
 function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
-  const arcade = facts.world.arcade;
-  const band = arcade.doorBands()[0];
-  if (!band) return ["the arcade offers no front door band — this asserts nothing"];
-  const frame = arcade.frame;
-  const fouls: string[] = [];
-  const local = new Vector3();
   const body = ARCADE_BODY;
   const vest = ARCADE_VESTIBULE;
   const post = ARCADE_FRAME_POST;
-  /** Building-local plan of a world point. */
+  return buildingWalks(facts, walker, {
+    name: 'arcade',
+    building: facts.world.arcade,
+    middleZ: (body.minZ + body.maxZ) / 2,
+    // 3 m outside the farthest corner of what is solid, measured from the body's middle.
+    reach: Math.hypot(body.maxX, (body.maxZ - body.minZ) / 2 + (post.maxZ - body.maxZ)) + 3,
+    frontZ: post.maxZ,
+    depth: (x, z) => {
+      const inBody = inPlanBox(x, z, body.minX, body.maxX, body.minZ, body.maxZ);
+      const inVestibule = inPlanBox(x, z, vest.minX, vest.maxX, vest.minZ, vest.maxZ + 1e-6);
+      return Math.max(inVestibule > 0 ? 0 : inBody, inPlanBox(x, z, post.minX, post.maxX, post.minZ, post.maxZ), inPlanBox(x, z, -post.maxX, -post.minX, post.minZ, post.maxZ));
+    },
+    clear: (x, z) => Math.hypot(Math.max(body.minX - x, x - body.maxX, 0), Math.max(body.minZ - z, z - body.maxZ, 0)),
+  });
+}
+
+/** **The same walks at the planetarium**: in through its porch, and at no bearing into its round wall or the porch's sides. */
+const aChildWalksIntoThePlanetariumAndNowhereElse: Invariant = (facts) =>
+  withWalker(facts, 'planetarium walk', (walker) =>
+    buildingWalks(facts, walker, {
+      name: 'planetarium',
+      building: facts.world.planetarium,
+      middleZ: PLANETARIUM_DRUM_Z,
+      reach: PLANETARIUM_PORCH_FRONT_Z - PLANETARIUM_DRUM_Z + 3,
+      frontZ: PLANETARIUM_PORCH_FRONT_Z,
+      depth: (x, z) => {
+        const porch = inPlanBox(x, z, -PLANETARIUM_PORCH_HALF_X, PLANETARIUM_PORCH_HALF_X, 0, PLANETARIUM_PORCH_FRONT_Z);
+        const open = inPlanBox(x, z, -PLANETARIUM_DOOR_HALF, PLANETARIUM_DOOR_HALF, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z + 1);
+        return open > 0 ? 0 : Math.max(porch, PLANETARIUM_DRUM_RADIUS - Math.hypot(x, z - PLANETARIUM_DRUM_Z), 0);
+      },
+      clear: (x, z) => Math.max(0, Math.hypot(x, z - PLANETARIUM_DRUM_Z) - PLANETARIUM_BASE_RADIUS),
+    }),
+  );
+
+function buildingWalks(facts: ParkFacts, walker: Walker, at: WalkedBuilding): string[] {
+  const { building, name } = at;
+  const band = building.doorBands()[0];
+  if (!band) return [`the ${name} offers no front door band — this asserts nothing`];
+  const frame = building.frame;
+  const fouls: string[] = [];
+  const local = new Vector3();
   const toLocal = (x: number, z: number): Vector3 => frame.toLocal(x, terrainHeight(x, z), z, local);
-  /** How deep her centre is inside the solid body, building-local metres (0 when outside it). */
   const depthInSolid = (x: number, z: number): number => {
-    const at = toLocal(x, z);
-    const inBox = (minX: number, maxX: number, minZ: number, maxZ: number): number =>
-      Math.max(0, Math.min(at.x - minX, maxX - at.x, at.z - minZ, maxZ - at.z));
-    const inBody = inBox(body.minX, body.maxX, body.minZ, body.maxZ);
-    const inVestibule = inBox(vest.minX, vest.maxX, vest.minZ, vest.maxZ + 1e-6);
-    const bodyDepth = inVestibule > 0 ? 0 : inBody;
-    return Math.max(bodyDepth, inBox(post.minX, post.maxX, post.minZ, post.maxZ), inBox(-post.maxX, -post.minX, post.minZ, post.maxZ));
+    const here = toLocal(x, z);
+    return at.depth(here.x, here.z);
   };
-  /** Clearance of her centre from the body's outline, building-local (negative inside it). */
   const clearOfBody = (x: number, z: number): number => {
-    const at = toLocal(x, z);
-    const dx = Math.max(body.minX - at.x, at.x - body.maxX, 0);
-    const dz = Math.max(body.minZ - at.z, at.z - body.maxZ, 0);
-    return Math.hypot(dx, dz);
+    const here = toLocal(x, z);
+    return at.clear(here.x, here.z);
   };
   interface Walk {
     readonly crossed: boolean;
@@ -15820,19 +15899,18 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
   };
 
   // 1. From the doormat, at the door.
-  const front = walk(arcade.doormat.x, arcade.doormat.z, band.centreX, band.centreZ, FINE_STRIDE, 20);
-  if (front.started === false) fouls.push("nowhere to stand on the arcade's doormat — the walk in from the path was not taken");
+  const front = walk(building.doormat.x, building.doormat.z, band.centreX, band.centreZ, FINE_STRIDE, 20);
+  if (front.started === false) fouls.push(`nowhere to stand on the ${name}'s doormat — the walk in from the path was not taken`);
   else if (!front.crossed) {
     fouls.push(
-      `a child walking from the arcade's doormat ${fmt([arcade.doormat.x, arcade.doormat.z])} at its door stopped ` +
+      `a child walking from the ${name}'s doormat ${fmt([building.doormat.x, building.doormat.z])} at its door stopped ` +
         `${front.short.toFixed(2)} m short of ${band.what} — something stands between the path and the door`,
     );
   }
 
   // 2. Every bearing, both strides.
-  const centre = frame.foot(0, (body.minZ + body.maxZ) / 2);
-  // 3 m outside the farthest corner of what is solid, measured from the body's middle.
-  const reach = Math.hypot(body.maxX, (body.maxZ - body.minZ) / 2 + (post.maxZ - body.maxZ)) + 3;
+  const centre = frame.foot(0, at.middleZ);
+  const { reach } = at;
   let reachedFace = 0;
   let worst = { deepest: 0, bearing: 0, stride: 0 };
   const sideCrossings: string[] = [];
@@ -15843,14 +15921,14 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
       const bearing = (i / ARCADE_PROBE_BEARINGS) * Math.PI * 2;
       // Building-local bearing: 0 is straight out of the door (+Z).
       const startLocalX = Math.sin(bearing) * reach;
-      const startLocalZ = (body.minZ + body.maxZ) / 2 + Math.cos(bearing) * reach;
+      const startLocalZ = at.middleZ + Math.cos(bearing) * reach;
       const start = frame.foot(startLocalX, startLocalZ);
       const result = walk(start.x, start.z, centre.x, centre.z, stride, reach + 2);
       if (result.nearest <= PLAYER_RADIUS + 0.1) reachedFace += 1;
       if (result.deepest > worst.deepest) worst = { deepest: result.deepest, bearing: (bearing * 180) / Math.PI, stride };
       // Only a walk that starts in front of the facade — of the door frame's
       // front — may cross the band; from beside or behind, never.
-      const fromTheFront = startLocalZ > post.maxZ;
+      const fromTheFront = startLocalZ > at.frontZ;
       if (!fromTheFront) sideOrBack += 1;
       if (i === 0 && result.crossed) straightOnCrossed = true;
       if (result.crossed && !fromTheFront) sideCrossings.push(`${((bearing * 180) / Math.PI).toFixed(1)}° at ${stride.toFixed(3)} m strides`);
@@ -15858,19 +15936,19 @@ function arcadeWalks(facts: ParkFacts, walker: Walker): string[] {
   }
   if (worst.deepest > 1e-3) {
     fouls.push(
-      `walking at the arcade from ${worst.bearing.toFixed(1)}° (0° = out of its door) at ${worst.stride.toFixed(3)} m strides, ` +
+      `walking at the ${name} from ${worst.bearing.toFixed(1)}° (0° = out of its door) at ${worst.stride.toFixed(3)} m strides, ` +
         `her centre went ${worst.deepest.toFixed(3)} m inside its solid body — its collider has a hole there`,
     );
   }
-  if (sideCrossings.length > 0) fouls.push(`the arcade's door was crossed by a walk from beside or behind it: ${sideCrossings.join(', ')}`);
-  if (sideOrBack === 0) fouls.push('no probe at the arcade started beside or behind it — the "nowhere else" clause asserts nothing');
+  if (sideCrossings.length > 0) fouls.push(`the ${name}'s door was crossed by a walk from beside or behind it: ${sideCrossings.join(', ')}`);
+  if (sideOrBack === 0) fouls.push(`no probe at the ${name} started beside or behind it — the "nowhere else" clause asserts nothing`);
   if (!straightOnCrossed) {
-    fouls.push(`CONTROL: the straight-on probe at the arcade's door never crossed ${band.what} — the probe is not measuring the door (or something stands in front of it)`);
+    fouls.push(`CONTROL: the straight-on probe at the ${name}'s door never crossed ${band.what} — the probe is not measuring the door (or something stands in front of it)`);
   }
-  if (reachedFace === 0) fouls.push("no probe at the arcade reached its face — this asserts nothing about its walls");
-  if (unstood > ARCADE_PROBE_BEARINGS) fouls.push(`${unstood} of the arcade's ${ARCADE_PROBE_BEARINGS * 2 + 1} probes had nowhere to stand at the start — most of this measured nothing`);
+  if (reachedFace === 0) fouls.push(`no probe at the ${name} reached its face — this asserts nothing about its walls`);
+  if (unstood > ARCADE_PROBE_BEARINGS) fouls.push(`${unstood} of the ${name}'s ${ARCADE_PROBE_BEARINGS * 2 + 1} probes had nowhere to stand at the start — most of this measured nothing`);
   process.stderr.write(
-    `  aChildWalksIntoTheArcadeAndNowhereElse: seed ${facts.seed}, doormat to door in ${front.steps} frames of ${FINE_STRIDE.toFixed(3)} m, ${front.crossed ? 'in' : 'NOT in'}; ` +
+    `  aChildWalksIn: the ${name}, seed ${facts.seed}, doormat to door in ${front.steps} frames of ${FINE_STRIDE.toFixed(3)} m, ${front.crossed ? 'in' : 'NOT in'}; ` +
       `${ARCADE_PROBE_BEARINGS * 2} probes (two strides) from ${reach.toFixed(1)} m out, ${reachedFace} reached its face, ` +
       `deepest into the body ${worst.deepest.toFixed(3)} m; ${sideOrBack} from beside or behind, none of which may cross; ` +
       `straight-on ${straightOnCrossed ? 'in' : 'NOT in'}; ${unstood} probe(s) with nowhere to stand at the start; ` +
@@ -15957,6 +16035,7 @@ function wayOutIsAtItsDoor(facts: ParkFacts, building: LeavableBuilding, out: Wa
     : building === facts.world.library ? { band: facts.world.library.doorBands()[0] ?? null, front: 'shell-steps' }
     : building === facts.world.reptileHouse ? { band: facts.world.reptileHouse.doorBands()[0] ?? null, front: 'rh-mouth' }
     : building === facts.world.arcade ? { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' }
+    : building === facts.world.planetarium ? { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' }
     : null;
   if (!door) return [`${at}: no walk-in door is known for this building, so "at its door" is unmeasured`];
   const { band, front } = door;
@@ -15999,6 +16078,7 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
     SPACE_LIBRARY,
     SPACE_REPTILE_HOUSE,
     SPACE_ARCADE,
+    SPACE_PLANETARIUM,
   ];
   const spacesOf = new Map<LeavableBuilding, string[]>();
   for (const space of owned) {
@@ -16366,11 +16446,12 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every wall run goes alongside a path, and some stand flush against one', wallsRunAlongsideAPath],
   ['no tree stands on the railway', treesClearTheRailway],
   ['no flower grows on the railway', flowersClearTheRailway],
+  ['no flower grows into another', flowersClearEachOther],
   ['no entrance prop stands on the railway', entrancePropsClearTheRailway],
   ['the train runs through no plot and no stall', trainClearsEveryPlotAndStall],
   ['the park train keeps its turning circle', trainKeepsItsTurningCircle],
   ['no two plots overlap', plotsDoNotOverlap],
-  ['no two stations stand in each other', stationsDoNotCrowdEachOther],
+  ['the stations stand well apart', stationsStandWellApart],
   ['every entrance has standable ground', entrancesAreUsable],
   [
     'the park gate arch stands over its gateway, and the gateway stays open',
@@ -16557,6 +16638,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['nothing is planted in the road the cat bus drives', nothingIsPlantedInTheBusRoad],
   ["a child walks up the Library's steps and in through its door, and nowhere else", aChildWalksUpTheLibraryStepsAndIn],
   ["a child walks into the arcade through its coin-door, and from no other bearing", aChildWalksIntoTheArcadeAndNowhereElse],
+  ["a child walks into the planetarium through its porch, and from no other bearing", aChildWalksIntoThePlanetariumAndNowhereElse],
   ['every park has its picnic area, solid, off the paths, and every seat walked to from the gate', everyParkHasItsPicnicArea],
   ["every building's way out is somewhere she can stand, in the park, and walk away from", everyBuildingsWayOutIsUsable],
 ];

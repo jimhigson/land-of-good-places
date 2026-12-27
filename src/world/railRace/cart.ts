@@ -242,6 +242,16 @@ const HEADLAMP_DECAY = 1.4;
 const HEADLAMP_INTENSITY = 90;
 
 /**
+ * **The light on her face at the finish** ({@link CartHandle.lightFace}): where
+ * it hangs, in the cart's frame — ahead of her and a little over her — what it
+ * points at, and how bright. One of the cart's own two lamps, turned round: a
+ * light more would be a new light count, and so every shader in the park again.
+ */
+const FACE_LIGHT_AT = new Vector3(0.5, 2.7, 3);
+const FACE_LIGHT_AIM = new Vector3(0, 1.9, 0);
+const FACE_LIGHT_INTENSITY = 45;
+
+/**
  * **The flat-bed cart's deck**: the top a wheelchair rolls onto, in the cart's
  * own frame (before the ring's scale). Jim, 19 Dec 2026: *"on riding the rail
  * race there shuld be a special flat-bed cart that the wheelchair can ride
@@ -327,6 +337,8 @@ export interface CartHandle {
    * the park. See {@link HEADLAMP_RANGE}'s note.
    */
   setHeadlamps(on: boolean): void;
+  /** Turns one lamp round onto whoever is aboard, for the finish seen from the front; `false` puts it back. */
+  lightFace(on: boolean): void;
   dispose(): void;
 }
 
@@ -414,6 +426,12 @@ export function createCart(colour: number, options: CartOptions = {}): CartHandl
     root.add(beam);
     beams.push(beam);
   }
+
+  const faceAim = new Object3D();
+  faceAim.position.copy(FACE_LIGHT_AIM);
+  root.add(faceAim);
+  const faceBeam = beams[1]!;
+  const lampAt = faceBeam.position.clone();
 
   // --- wheels ---------------------------------------------------------------
   // Gauge matches `RAIL_GAUGE` exactly (see the file header): baked into the
@@ -519,6 +537,12 @@ export function createCart(colour: number, options: CartOptions = {}): CartHandl
 
     setHeadlamps(on: boolean): void {
       for (const beam of beams) beam.visible = on;
+    },
+
+    lightFace(on: boolean): void {
+      faceBeam.position.copy(on ? FACE_LIGHT_AT : lampAt);
+      faceBeam.target = on ? faceAim : lampAim;
+      faceBeam.intensity = on ? FACE_LIGHT_INTENSITY : HEADLAMP_INTENSITY;
     },
 
     dispose(): void {

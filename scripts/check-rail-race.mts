@@ -116,7 +116,7 @@ import {
   measureRiderFace,
   POSES,
 } from './lib/raceCameraFindings.mts';
-import { DUCK_CLEARANCE_AT_PARK_SCALE } from '../src/world/railRace/hazards.ts';
+import { DUCK_CLEARANCE_AT_PARK_SCALE, RIDER_HEAD_TOP_AT_PARK_SCALE } from '../src/world/railRace/hazards.ts';
 import {
   BONK_SWAY,
   poseRailRaceRider,
@@ -133,6 +133,7 @@ import { createKid, kidEyeCentre } from '../src/art/models/kid.ts';
 import { createCart } from '../src/world/railRace/cart.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { Box3, DoubleSide, Group, Matrix4, Mesh, Object3D, Raycaster } from 'three';
+import { rollOut } from '../src/world/railRace/finishShot.ts';
 import { placeRaceCart, seatRaceRider, type CartHeading } from '../src/world/railRace/seat.ts';
 import { Player } from '../src/entities/Player.ts';
 import { Physics } from '../src/physics/Physics.ts';
@@ -1474,6 +1475,42 @@ require(
   `being sloppy finishes in ${sloppy.seconds.toFixed(1)} s, which is not between playing well ` +
     `(${perfect.seconds.toFixed(1)} s) and mashing through everything (${mashThrough.seconds.toFixed(1)} s).`,
 );
+// **All four are in the finish picture**, whole heads and hats, on a tall phone,
+// a tablet and a wide one (`finishShot.ts`, Jim, 26 December 2026: "showing the
+// reactions of all players"). Read off the game's own camera and the places the
+// carts really stop at, five seconds after the line.
+{
+  const finishRig = new RaceCamera(route);
+  const shown: string[] = [];
+  for (const [width, height] of [[390, 844], [820, 1180], [1280, 800], [844, 390]] as const) {
+    finishRig.resize(width, height);
+    finishRig.reset(0);
+    finishRig.showFinish();
+    let furthest = 0;
+    for (let lane = 0; lane < LANE_COUNT; lane += 1) {
+      const cart = new Object3D();
+      const at = route.wrap(route.startDistance + rollOut(lane, route.scale, 20, 5));
+      placeRaceCart(route, lane, at, cart, { yaw: 0, pitch: 0 });
+      cart.scale.setScalar(route.scale);
+      cart.updateMatrixWorld();
+      for (const x of [-0.75, 0.75]) {
+        for (const y of [1, RIDER_HEAD_TOP_AT_PARK_SCALE]) {
+          const seen = cart.localToWorld(new Vector3(x, y, 0)).project(finishRig.camera);
+          const off = Math.max(Math.abs(seen.x), Math.abs(seen.y));
+          furthest = Math.max(furthest, off);
+          require(
+            seen.z < 1 && off < 1,
+            `the finish picture at ${width}x${height} leaves out lane ${lane}'s rider: her head reaches ` +
+              `${(off * 100).toFixed(0)}% of the way from the middle to the edge.`,
+          );
+        }
+      }
+    }
+    shown.push(`${width}x${height} ${(furthest * 100).toFixed(0)}%`);
+  }
+  console.log(`finish picture, furthest any head is towards an edge: ${shown.join(', ')}`);
+}
+
 // Cheerful and forgiving: nobody should be out there for two minutes.
 require(
   mashThrough.seconds < 105,

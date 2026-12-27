@@ -146,6 +146,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/spooky-house': 'spookyHouse',
   // The other two curtain games (#749): each is a lazy chunk fetched behind
   // its curtain, and a link straight to it is how that is seen working.
+  // Dinner at Keeb-Kerb's, and the doormat of his house (Jim, 26 Dec 2026).
+  '/keeb-dinner': 'keebHouse',
+  '/keeb-house': 'keebHouseDoor',
   '/dodgems': 'dodgems',
   '/water-fight': 'waterFight',
   // The Reptile House's front door from outside (issue: Jim, 2 Oct 2026): she
@@ -168,6 +171,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // the coin-door — `Arcade.requestEnterDoor`. The room itself is `/arcade`,
   // its own `DeepLink` kind below.
   '/arcade-door': 'arcadeDoor',
+  // The planetarium from outside. Its room is `/planetarium`, and the show `/star-show`.
+  '/planetarium-door': 'planetariumDoor',
   // The lift up to each ride's deck (Jim, 25 Dec 2026): stood at its bottom
   // door, facing it — `RideLifts.requestAtLift`. `?wheelchair=1` for her in
   // her wheelchair, who is taken up and down by it on her own.
@@ -190,6 +195,8 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/library',
   '/book',
   '/arcade',
+  '/planetarium',
+  '/star-show',
   '/claw-machine',
   '/keeb-kerb',
   '/map',

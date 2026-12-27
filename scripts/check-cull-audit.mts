@@ -703,7 +703,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
       if (t < 0) return { draws: 0, tris: 0, trisPerInstanceSet: 0 };
       return { draws: passes(material), tris: t * passes(material), trisPerInstanceSet: t * passes(material) };
     };
-    /** Draw items for a mesh the culler draws in ranges: one draw per run (or one multi-draw after the first), the runs' triangles. */
+    /** Draw items for a mesh the culler draws in ranges: one draw per run (or one multi-draw after the first; of instances, as many as they are packed into), the runs' triangles. */
     const plannedItems = (object: Any, plan: Any): { draws: number; tris: number; trisPerInstanceSet: number } => {
       const material = object.material;
       if (plan.kind === 'none' || !material || !material.visible) return { draws: 0, tris: 0, trisPerInstanceSet: 0 };
@@ -717,7 +717,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
       if (plan.kind === 'instances') {
         const geometry = object.geometry;
         const corners = geometry.index ? geometry.index.count : geometry.attributes.position.count;
-        const draws = plan.n === 1 && plan.start[0] === 0 ? 1 : plan.n;
+        const draws = plan.draws;
         // Each run at its own level of detail, where the shape has levels.
         let tris = 0;
         for (let i = 0; i < plan.n; i += 1) tris += ((plan.corners ? plan.corners[i] : corners) / 3) * plan.count[i] * p;
@@ -759,6 +759,9 @@ function auditInPage(oversizedRadius: number): Audit[] {
             drawnTris += items.tris;
           }
         } else if (object.isMesh || object.isLine || object.isPoints) {
+          // The joined shadows (`world/shadowJoin.ts`) draw into the shadow map only: nothing in the picture.
+          // CONTROL below would be out by their draws if that stopped being so.
+          if (cull?.shadowJoin.owns(object)) return;
           if (object.isBatchedMesh) throw new Error(`BatchedMesh ${nameOf(object)} — the audit does not model it yet`);
           let drawn = !object.frustumCulled;
           if (!drawn) {

@@ -7,7 +7,6 @@ import {
   Mesh,
   Quaternion,
   Vector3,
-  type BufferAttribute,
   type BufferGeometry,
   type Material,
   type MeshBasicMaterial,
@@ -30,7 +29,6 @@ import {
   createLibraryRug,
   createLibrarySconce,
   createLibrarySideTable,
-  createShelfBook,
   libraryArmchairParts,
   libraryBookcaseBaked,
   libraryBookMaterial,
@@ -38,13 +36,14 @@ import {
   libraryDeskSize,
   libraryFloorLampSize,
   libraryReadingLampSize,
-  libraryShelfBookShape,
   librarySideTableSize,
   LIBRARY_BOOK_COLOURS,
   type BakedModel,
   type BookShape,
   type LampHandle,
 } from '../../art/models/libraryRoomAssets';
+import { createDisplayBook } from '../../art/models/displayBook';
+import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_SPINE, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
 import type { LibraryDenNiche } from '../../art/models/libraryDenKit';
 import { KID_REACH_HEIGHT } from '../../art/models/kid';
 import type { LibraryProps } from './props';
@@ -94,25 +93,16 @@ const SPINE_INSET = 0.01;
  */
 const ROW_END_GAP = 0.05;
 
-/** The gap left on a shelf for a readable book's slot (#718), either side of its middle. */
+/** The gap left on a shelf for the secret shelf's pull book, either side of its middle. */
 const SLOT_HALF = 0.1;
 
-/**
- * **How far a readable book (#718) stands proud of its row, at most**, metres:
- * its spine this far in front of the row's spines, so a child spots it. "At
- * most" because the whole book stays inside its case's drawn front
- * ({@link readableProud}): drawn implies solid, and the case's collider stops
- * at that face.
- */
-export const READABLE_PROUD = 0.03;
+/** How far the secret shelf's gold book stands proud of its row, at most, metres ({@link bookSpot} keeps it inside its case). */
+export const PULL_BOOK_PROUD = 0.03;
 
-/**
- * **How far a readable book leans out of its row**, radians, about the middle
- * of its base: its top towards her — the plainest "this one is different" a
- * shelf can say — and the front edge of its base a centimetre down into the
- * board, where nobody can see it.
- */
-export const READABLE_LEAN = 0.1;
+/** What a book she can read leans on stands this far in front of the boards' edge, so no two faces share a plane. */
+const BOOK_CLEAR = 0.004;
+/** How far in from a readable book's edges the row behind it stops: nobody sees behind it, and nothing there is drawn. */
+const BEHIND_BOOK = 0.08;
 
 /** Room-local: a case's or a piece's transform. */
 function placement(x: number, y: number, z: number, facingDegrees: number): Matrix4 {
@@ -172,8 +162,8 @@ export interface PlacedBook {
  * front of the row's spines — which stand {@link SPINE_INSET} behind the
  * boards' front edge. `proud` is clipped so the spine never passes the case's
  * drawn front: drawn implies solid, and the case's collider stops at that face.
- * The readable books and the secret shelf's pull book both stand here; a shelf
- * the case does not have throws.
+ * The secret shelf's pull book stands here; a shelf the case does not have
+ * throws.
  */
 export function bookSpot(kind: BookcaseKind, shelf: number, along: number, bookDepth: number, proud: number): Vector3 {
   const size = libraryBookcaseSize(kind);
@@ -202,15 +192,23 @@ export interface ShelfRows {
  * The books on one face of one case, in the case's own frame (front +Z).
  * `back` puts them on the far face, spines out the other way. `pullBookGap`
  * leaves the secret shelf's pull book (#719, `LIBRARY_SECRET_BOOK`) its gap in
- * the row, exactly as every readable slot gets one. Exported, with
+ * the row. Exported, with
  * {@link bookInstances}, for the reader's picture bookcase
  * (`reader/pagePictures.ts`), so a shelf in a storybook is stocked by the
  * room's one rule rather than a copy of it.
  */
 export function shelveFace(spec: BookcaseSpec, back: boolean, rng: Rng, shapes: readonly BookShape[], pullBookGap = false): PlacedBook[] {
   const slots = back ? [] : LIBRARY_READABLE_SLOTS.filter((slot) => slot.bookcase === spec.id);
-  return shelveRows(libraryBookcaseSize(spec.kind), back, rng, shapes, (shelf) => {
-    const gaps = slots.filter((slot) => slot.shelf === shelf).map((slot) => [slot.along - SLOT_HALF, slot.along + SLOT_HALF] as const);
+  const size = libraryBookcaseSize(spec.kind);
+  const tall = DISPLAY_BOOK_HEIGHT * Math.cos(DISPLAY_BOOK_LEAN);
+  const half = DISPLAY_BOOK_WIDTH / 2 - BEHIND_BOOK;
+  return shelveRows(size, back, rng, shapes, (shelf) => {
+    // The rows a readable book hides whole: its own, and those above it up to its top.
+    const hides = (slot: (typeof slots)[number]): boolean => {
+      const top = size.shelfTops[slot.shelf]! + tall;
+      return shelf >= slot.shelf && size.shelfTops[shelf]! + size.shelfClear[shelf]! < top;
+    };
+    const gaps = slots.filter(hides).map((slot) => [slot.along - half, slot.along + half] as const);
     if (pullBookGap && shelf === LIBRARY_SECRET_BOOK.shelf) gaps.push([LIBRARY_SECRET_BOOK.along - SLOT_HALF, LIBRARY_SECRET_BOOK.along + SLOT_HALF] as const);
     return gaps;
   });
@@ -294,81 +292,24 @@ export function shelveDenNiches(niches: readonly LibraryDenNiche[], floorTop: nu
 }
 
 /**
- * How far the leaning readable book reaches from the middle of its base,
- * measured off the shape's own vertices turned by {@link READABLE_LEAN}:
- * forward (+Z, out of the case), up, and down (negative: into the board).
- */
-function leaningReach(): { readonly forward: number; readonly top: number; readonly bottom: number } {
-  const shape = libraryShelfBookShape();
-  const lean = new Matrix4().makeRotationX(READABLE_LEAN);
-  const position = shape.geometry.getAttribute('position') as BufferAttribute;
-  const point = new Vector3();
-  let forward = -Infinity;
-  let top = -Infinity;
-  let bottom = Infinity;
-  for (let i = 0; i < position.count; i += 1) {
-    point.fromBufferAttribute(position, i).applyMatrix4(lean);
-    forward = Math.max(forward, point.z);
-    top = Math.max(top, point.y);
-    bottom = Math.min(bottom, point.y);
-  }
-  return { forward, top, bottom };
-}
-
-/**
- * **How far a readable book stands proud of its row on a case of this kind**:
- * {@link READABLE_PROUD}, or less if the lean would carry its top past the
- * case's drawn front — the face the case's collider stops at — so no part of a
- * book she can see stands where she could walk. Measured: the row's spines,
- * the book's depth, the case's front, the lean's reach.
- *
- * Measured on 16 Oct 2026 off the kit's wall case and stack alike: the case's
- * front stands 6 cm in front of the row's spines and the lean carries the
- * book's top 4.1 cm forward, so a book stands 1.9 cm proud at its base and its
- * top meets the case's front face. Throws if a case leaves no room at all: a
- * readable book must stand at least as far out as its row.
- */
-function readableProud(kind: BookcaseKind): number {
-  const size = libraryBookcaseSize(kind);
-  const shape = libraryShelfBookShape();
-  const spine = size.boardFront - SPINE_INSET;
-  const room = size.depth / 2 - (spine - shape.depth / 2) - leaningReach().forward;
-  if (room < 0) {
-    throw new Error(
-      `Library: a readable book leaning ${READABLE_LEAN} rad cannot stay inside a ${kind} case: its top would stand ${(-room).toFixed(3)} m past the case's front even level with its row`,
-    );
-  }
-  return Math.min(READABLE_PROUD, room);
-}
-
-/**
  * **A readable book on its shelf** (#718), in its case's own frame (front
- * +Z): `slot.along` across, its base on the slot's board, its spine
- * {@link readableProud} in front of the row's, leaning {@link READABLE_LEAN}.
- * `shelveFace` left the gap for it ({@link SLOT_HALF} either side), and the
- * build throws if the book does not fit there — through a side panel, or
- * through the board above.
+ * +Z): `slot.along` across, its stand on the slot's board and reaching out of
+ * it, the book leaning on the boards' front edge (`displayBook.ts`). The build
+ * throws if it would stand past the case's side or over its top.
  */
-function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Mesh {
+function shelfBookMesh(entry: ShelfBook, spec: BookcaseSpec): Pick<FurnishedShelfBook, 'mesh' | 'setRead' | 'setGlow'> {
   const size = libraryBookcaseSize(spec.kind);
-  const shape = libraryShelfBookShape();
   const shelfY = size.shelfTops[entry.slot.shelf];
-  const clear = size.shelfClear[entry.slot.shelf];
   const where = `'${entry.book.id}' (readable slot ${entry.slot.index + 1}, ${spec.id} shelf ${entry.slot.shelf})`;
-  if (shelfY === undefined || clear === undefined) throw new Error(`Library: ${where} names a shelf the case does not have`);
-  const reach = leaningReach();
-  if (reach.top >= clear) throw new Error(`Library: ${where} stands ${reach.top.toFixed(3)} m tall leaning, but the board above is ${clear.toFixed(3)} m over it`);
-  if (Math.abs(entry.slot.along) + shape.thickness / 2 > size.innerHalf) {
-    throw new Error(`Library: ${where} is ${entry.slot.along} m along, through the case's side (${size.innerHalf.toFixed(3)} m from its middle)`);
+  if (shelfY === undefined) throw new Error(`Library: ${where} names a shelf the case does not have`);
+  if (shelfY + DISPLAY_BOOK_HEIGHT > size.height) throw new Error(`Library: ${where} stands taller than its case`);
+  if (Math.abs(entry.slot.along) + DISPLAY_BOOK_WIDTH / 2 > size.length / 2) {
+    throw new Error(`Library: ${where} is ${entry.slot.along} m along, past the case's side (${(size.length / 2).toFixed(3)} m from its middle)`);
   }
-  if (shape.thickness / 2 >= SLOT_HALF) throw new Error(`Library: ${where} is ${shape.thickness.toFixed(3)} m thick, wider than the gap its row leaves (${(SLOT_HALF * 2).toFixed(2)} m)`);
-  const mesh = createShelfBook(PALETTE[entry.book.cover]);
+  const { mesh, setRead, setGlow } = createDisplayBook(PALETTE[entry.book.cover], entry.slot.index);
   mesh.name = `library.book.${entry.book.id}`;
-  const outline = mesh.children[0];
-  if (outline) outline.name = `${mesh.name}.outline`;
-  mesh.position.copy(bookSpot(spec.kind, entry.slot.shelf, entry.slot.along, shape.depth, readableProud(spec.kind)));
-  mesh.rotation.x = READABLE_LEAN;
-  return mesh;
+  mesh.position.set(entry.slot.along, shelfY, size.boardFront + BOOK_CLEAR);
+  return { mesh, setRead, setGlow };
 }
 
 /**
@@ -433,6 +374,8 @@ export class StackFader {
   readonly height: number;
   private readonly materials: (MeshToonMaterial | MeshBasicMaterial | Material)[];
   private alphaNow = 1;
+  /** What is drawn in its place once it is quite gone: the line on the floor where it still stands. */
+  private stump: Object3D | null = null;
 
   constructor(id: string, group: Group, centre: LocalPoint, facing: number, size: { length: number; depth: number; height: number }, materials: Material[]) {
     this.id = id;
@@ -484,6 +427,12 @@ export class StackFader {
     return true;
   }
 
+  /** Draws `stump` whenever this has faded right away, so what still stops her can be seen. */
+  leaveStump(stump: Object3D): void {
+    this.stump = stump;
+    stump.visible = false;
+  }
+
   /** Ease towards `target` opacity. */
   fadeTowards(target: number, dt: number): void {
     if (this.alphaNow === target) return;
@@ -495,6 +444,8 @@ export class StackFader {
     const wasOpaque = this.alphaNow >= 0.999;
     this.alphaNow = alpha;
     const opaque = alpha >= 0.999;
+    this.group.visible = alpha > 0;
+    if (this.stump) this.stump.visible = alpha <= 0;
     for (const material of this.materials) {
       material.opacity = alpha;
       if (opaque !== wasOpaque) {
@@ -506,18 +457,25 @@ export class StackFader {
   }
 }
 
+/** What a readable book's own solid is called. */
+export const shelfBookSolid = (bookId: string): string => `the book '${bookId}'`;
+
 /** One readable book (#718) as furnished: its book and slot (`shelfBooks.ts`'s pairing), and what was drawn. */
 export interface FurnishedShelfBook extends ShelfBook {
   /**
-   * `library.book.<bookId>`, its outline `library.book.<bookId>.outline`: in a
+   * `library.book.<bookId>`, the book and its stand in one: in a
    * stack, under the stack's group (it fades with the stack); on a wall case,
    * under the room with its case's transform composed.
    */
   readonly mesh: Mesh;
   /** Its own paint, nobody else's — the recommendation's glow (#718, Step 6) lights exactly this book. */
   readonly material: MeshToonMaterial;
-  /** Where the mesh's origin — the middle of the book's base — stands, room-local. */
+  /** Where the mesh's origin — the middle of the edge the book leans on — stands, room-local. */
   readonly local: LocalPoint;
+  /** Grey with its ribbon once she has read it, or bright (`displayBook.ts`). */
+  readonly setRead: (read: boolean) => void;
+  /** Lit up by this much more than it is at rest: the owl's pick, and nobody else's. */
+  readonly setGlow: (more: number) => void;
 }
 
 /**
@@ -626,10 +584,20 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     // The readable books standing in this case's gaps (#718), each in its own
     // case-local place; where each goes in the scene is the case kind's own.
     const readable = SHELF_BOOKS.filter((entry) => entry.slot.bookcase === spec.id).map((entry) => {
-      const mesh = shelfBookMesh(entry, spec);
+      const { mesh, setRead, setGlow } = shelfBookMesh(entry, spec);
       const at = mesh.position.clone().applyMatrix4(transform);
-      const placed: FurnishedShelfBook = { ...entry, mesh, material: mesh.material as MeshToonMaterial, local: { x: at.x, z: at.z } };
+      const placed: FurnishedShelfBook = { ...entry, mesh, setRead, setGlow, material: mesh.material as MeshToonMaterial, local: { x: at.x, z: at.z } };
       shelved.set(entry.slot.index, placed);
+      // It stands out past its case, so it is solid itself: held clear of her stands here, and made solid as drawn below.
+      const yaw = (spec.facing * Math.PI) / 180;
+      const out = { x: Math.sin(yaw) * DISPLAY_BOOK_REACH, z: Math.cos(yaw) * DISPLAY_BOOK_REACH };
+      const top = mesh.position.y + DISPLAY_BOOK_HEIGHT * Math.cos(DISPLAY_BOOK_LEAN);
+      props.box(
+        shelfBookSolid(entry.book.id),
+        { x: at.x + out.x / 2, z: at.z + out.z / 2, facing: spec.facing, halfLength: DISPLAY_BOOK_WIDTH / 2 + DISPLAY_BOOK_SPINE, halfDepth: DISPLAY_BOOK_REACH / 2 },
+        top,
+        DISPLAY_BOOK_THICKNESS / 2,
+      );
       return placed;
     });
     if (spec.secret && readable.length > 0) {
@@ -658,6 +626,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       for (const placed of readable) {
         placed.mesh.applyMatrix4(transform);
         root.add(placed.mesh);
+        props.drawn(shelfBookSolid(placed.book.id), placed.mesh, 'hull');
       }
       continue;
     }
@@ -679,9 +648,8 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     const fading: Material[] = [body, outline, bookMaterial];
     for (const placed of readable) {
       group.add(placed.mesh);
-      placed.mesh.traverse((part) => {
-        if (part instanceof Mesh) fading.push(part.material as Material);
-      });
+      props.drawn(shelfBookSolid(placed.book.id), placed.mesh, 'hull');
+      fading.push(placed.material);
     }
     root.add(group);
     pieces.set(spec.id, group);
