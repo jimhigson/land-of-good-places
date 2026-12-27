@@ -193,7 +193,7 @@ export function createBiscuit(): BiscuitHandle {
     spreadX: 1.8,
     spreadY: 1.8,
     tilt: 0.12,
-    size: 512,
+    size: 256,
     eyeY: 0.4,
     eyeGap: 0.46,
     eyeW: 0.115,

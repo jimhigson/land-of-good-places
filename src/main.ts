@@ -1268,6 +1268,43 @@ function seatDebugWheelchair(search: string): void {
   gameStore.setWheelchair(on);
 }
 
+/** What `?balloons=` hands her, in turn: every kind the shops sell. */
+const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake'];
+
+/**
+ * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
+ * link: `/spawn?pos=0,30&balloons=3`. Bought through the store's own door, and
+ * never saved, as `?pets=` is not. With this link she has these and no others.
+ */
+function grantDebugBalloons(search: string): void {
+  const value = new URLSearchParams(search).get('balloons');
+  if (value === null) return;
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 6) {
+    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.quietly(() => {
+    for (const owned of gameStore.get().inventory) if (owned.kind === 'balloon' && owned.following) gameStore.setFollowing(owned.uid, false);
+    for (let i = 0; i < count; i += 1) {
+      const id = DEBUG_BALLOONS[i % DEBUG_BALLOONS.length]!;
+      const item = DEX_ITEMS.find((one) => one.id === id);
+      if (!item) continue;
+      gameStore.buy({
+        id: item.id,
+        kind: item.kind,
+        displayName: item.displayName,
+        icon: item.icon,
+        category: item.category,
+        shopId: item.shopId,
+        price: 0,
+        carryable: item.carryable,
+      });
+    }
+  });
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1415,6 +1452,7 @@ function launchGame(
   // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
+  grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
