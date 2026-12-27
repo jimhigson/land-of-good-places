@@ -567,7 +567,8 @@ export function poseRailRaceRider(target: Duckable, pose: RiderPose): void {
  * the boost rock, the cheer — is the ride's, as it is for everybody.
  */
 export function keepInWheelchair(target: Duckable): void {
-  target.body.position.y += SIT_HIP_DROP;
+  // Never above it: a hop would lift her out of the chair, so she cheers with her arms.
+  target.body.position.y = Math.min(0, target.body.position.y + SIT_HIP_DROP);
   const leftLeg = target.limbs?.leftLeg ?? target.leftLeg;
   const rightLeg = target.limbs?.rightLeg ?? target.rightLeg;
   if (leftLeg && rightLeg) sitLegsInWheelchair({ leftLeg, rightLeg });
