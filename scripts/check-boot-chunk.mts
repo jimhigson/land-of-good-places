@@ -62,6 +62,8 @@ const LAZY_MODULES = [
   'src/selfie/Selfie.ts',
   // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
   'src/art/models/petClothesKit.ts',
+  // Everything anybody eats, bite by bite — with the rooms that have it (the castle, the hotel, the Reptile House).
+  'src/art/models/foods.ts',
   // The book reader and its pictures — on opening a book (`LazyBookReader`).
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/owlBook.ts',

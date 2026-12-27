@@ -5,6 +5,7 @@ import { KEEB_KERB_PET_BODY } from '../art/models/pets';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import { castleFloorFor } from './building/floors';
+import type * as FoodsModule from '../art/models/foods';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as FireworksShowModule from './fireworks/show';
@@ -31,8 +32,11 @@ import type * as FountainAxolotlModule from './fountainAxolotl';
  * it, and the boot must not pay for a building to ask whether a room is in.
  */
 
+/** Everything anybody eats, bite by bite: each room that has some waits for it. */
+export const FOODS = chunkPart<typeof FoodsModule>('the foods', 'src/art/models/foods.ts', () => import('../art/models/foods'));
+
 /** The Reptile House's hall floor: cases, enclosures, planting, the stall and the tortoise. */
-export const REPTILE_HALL = chunkPart<typeof ReptileHallModule>('the Reptile House hall', 'src/world/reptileHouse/hall.ts', () => import('./reptileHouse/hall'));
+export const REPTILE_HALL = chunkPart<typeof ReptileHallModule>('the Reptile House hall', 'src/world/reptileHouse/hall.ts', () => import('./reptileHouse/hall'), FOODS);
 
 /** The Space Ferris Wheel's sky show: clouds, space, the four friends and the sparks — built on boarding. */
 export const FERRIS_SHOW = chunkPart<typeof FerrisShowModule>('the ferris wheel sky show', 'src/world/ferrisWheel/show.ts', () => import('./ferrisWheel/show'));
@@ -53,10 +57,10 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
-export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'));
+export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS);
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
-export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'));
+export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS);
 
 /** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not got it (`fountainAxolotlHome.ts`). */
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));

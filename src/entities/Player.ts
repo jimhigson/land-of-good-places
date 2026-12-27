@@ -16,6 +16,7 @@ import {
 import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/mathUtils';
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
+import { Eating } from './Eating';
 import { HAND_UP, holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
@@ -686,6 +687,8 @@ export class Player implements GameSystem {
   private scriptedWalkSpeed = 0;
   /** Blinks, on the beat every face in the game shares. See `faceLife.ts`. */
   private readonly face: FaceLife;
+  /** What is in her hand on its way to her mouth, whoever gave it to her. */
+  readonly eating: Eating;
   private ridingFlag = false;
   /** Who has her while {@link ridingFlag} is up — see {@link RideHolder}. */
   private holder: RideHolder | null = null;
@@ -896,6 +899,7 @@ export class Player implements GameSystem {
     const playerState = gameStore.get().player;
     this.model = this.buildModel(playerState);
     // One blink clock, shared with every other face in the game.
+    this.eating = new Eating(() => this.model);
     this.face = createFaceLife((expression) => this.model.setExpression(expression));
     this.group.add(this.model.root);
 
@@ -960,7 +964,7 @@ export class Player implements GameSystem {
    * `glassesAnchor` and every other anchor on it are gone the moment this
    * returns, which is why every system that reached into one of them at
    * construction time (`WornFlower`, `WornHat`, `WornJetpack`, the shop's
-   * `CarriedItem`/`EatenTreat`, the parade's `BackpackPeek`, the face-paint
+   * `CarriedItem`, the parade's `BackpackPeek`, the face-paint
    * stall) has to be told to do it again afterwards — see
    * `Game.applyClothes`, which is the only caller and owns that list.
    *
@@ -968,6 +972,7 @@ export class Player implements GameSystem {
    */
   replaceModel(playerState: PlayerState): void {
     const old = this.model;
+    this.eating.stop();
     this.group.remove(old.root);
     disposeTree(old.root);
 
@@ -1093,6 +1098,12 @@ export class Player implements GameSystem {
   private nameUp = 0;
   private stringArm = 0;
   private stringArmSide: 1 | -1 = 1;
+
+  /** Her hands and her face are free to eat with: not asleep, on the slide, up in the air or in the Rail Race. */
+  private get canEat(): boolean {
+    if (this.sleeping || this.flying || this.railRaceRide !== null) return false;
+    return !this.ridingFlag || this.ridePosture === 'walking' || this.ridePosture === 'seated' || this.ridePosture === 'dining';
+  }
 
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
@@ -2355,10 +2366,13 @@ export class Player implements GameSystem {
     // mood, but a blink still outranks the lot — `faceLife` punches one
     // through whatever resting face it is handed, so the ordinary blink cycle
     // keeps interrupting a held frown exactly as it does a held smile.
+    this.eating.update(dt, this.canEat);
     this.face.update(
       dt,
       this.sleeping
         ? 'blink'
+        : this.eating.face !== null
+          ? this.eating.face
         : this.railRaceFrown
           ? 'frown'
           : (this.rideFace ?? (this.waterHappy || this.beaming || this.smelling ? 'happy' : 'neutral')),
@@ -2388,6 +2402,8 @@ export class Player implements GameSystem {
     // writer added below here fails the build rather than the family.
     // A ride carrying her in her chair keeps her chair's pose, not its seat's.
     if (this.ridingFlag && !this.ridesInChair) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+    // Over all of those, sat down or walking: the hand with the food in it, and her head.
+    this.eating.pose(this.ridingFlag && this.ridePosture !== 'walking');
 
     // The Rail Race's own pose, last of all — everything above has just
     // finished writing `body.rotation.x`, `body.scale` and `head.rotation.x`,

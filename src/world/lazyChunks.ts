@@ -87,6 +87,7 @@ export async function refetchChunk<T>(source: string, attempt: number): Promise<
  * call of this in `src/` and fails if the two disagree, or if the build wrote
  * no chunk for `source`.
  */
-export function chunkPart<T>(name: string, source: string, loader: () => Promise<T>): LazyPart<T> {
-  return new LazyPart(name, loader, { refetch: (attempt) => refetchChunk<T>(source, attempt) });
+export function chunkPart<T>(name: string, source: string, loader: () => Promise<T>, needs?: LazyPart<unknown>): LazyPart<T> {
+  const whole = async (module: Promise<T>): Promise<T> => (await Promise.all([module, needs?.load()]))[0];
+  return new LazyPart(name, () => whole(loader()), { refetch: (attempt) => whole(refetchChunk<T>(source, attempt)) });
 }

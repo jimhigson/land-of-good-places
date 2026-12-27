@@ -102,6 +102,10 @@ export const KID_SHOULDER_HEIGHT = 0.99;
  */
 export const KID_HAND_RADIUS = 0.135;
 export const KID_HAND_DROP = 0.32;
+/** Her shoulder pivots, in her body's frame: this far out to each side, and up. */
+export const KID_ARM = { out: 0.38, up: 0.72 } as const;
+/** Where what she carries hangs, down her right arm. */
+export const KID_HOLD = [0, -0.42, 0.1] as const;
 
 /**
  * **Height of the hip pivot above the feet, in metres** — and therefore the
@@ -482,6 +486,15 @@ export function kidEyeOutline(side: -1 | 1, t: number, scale = 1): Vector3 {
     SKULL_RADIUS * Math.cos(theta) * FACE_SQUASH[1],
     SKULL_RADIUS * Math.sin(phi) * Math.sin(theta) * FACE_SQUASH[2],
   );
+}
+
+/**
+ * **The middle of her painted mouth**, in the frame of her `head` (the crown's
+ * tilt is in it), from the same {@link KID_FACE} numbers it is painted by.
+ */
+export function kidMouthCentre(): Vector3 {
+  const theta = Math.PI / 2 - KID_FACE.spreadY / 2 + KID_FACE.tilt + (KID_FACE.eyeY + KID_FACE.mouthDrop) * KID_FACE.spreadY;
+  return new Vector3(0, SKULL_RADIUS * Math.cos(theta) * FACE_SQUASH[1], SKULL_RADIUS * Math.sin(theta) * FACE_SQUASH[2]).applyAxisAngle(new Vector3(1, 0, 0), -HEAD_TILT);
 }
 
 /**
@@ -1017,7 +1030,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // Shoulders set wide and low so the arms swing clear of the skull, and wider
     // than the skirt hem (0.32) so the hands are not swallowed by it — with a
     // torso this short, an arm tucked inside the silhouette simply disappears.
-    pivot.position.set(side * 0.38, 0.72, 0);
+    pivot.position.set(side * KID_ARM.out, KID_ARM.up, 0);
     body.add(pivot);
 
     // The one part that wears `outfitArmsMat` rather than `outfitMat` — see
@@ -1046,7 +1059,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   const holdAnchor = new Group();
   holdAnchor.name = 'holdAnchor';
-  holdAnchor.position.set(0, -0.42, 0.1);
+  holdAnchor.position.set(...KID_HOLD);
   limbs.rightArm.add(holdAnchor);
 
   // --- legs ---------------------------------------------------------------------
