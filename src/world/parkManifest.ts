@@ -537,22 +537,6 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     solveOrder: 99,
     door: { reach: KEEB_HOUSE_DOOR_REACH, pavedTo: KEEB_HOUSE_ARCH_FRONT_Z, apronWalked: true },
   },
-  {
-    id: 'stall.waterFight',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: PLOT_RADII['stall.waterFight'],
-    band: { min: 13, max: 90 },
-    near: { id: 'waterFight', min: 17, max: 22 },
-  },
-  {
-    id: 'stall.dodgems',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: PLOT_RADII['stall.dodgems'],
-    band: { min: 13, max: 90 },
-    near: { id: 'dodgems', min: 17, max: 22 },
-  },
   // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
   // with a staircase that goes back-and-forth to get up to it"; no booth, 17
   // Dec: "just walking up the steps and onto the platform should provide a

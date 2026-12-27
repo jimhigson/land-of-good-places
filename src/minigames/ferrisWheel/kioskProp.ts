@@ -3,7 +3,7 @@ import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createKeeper } from '../../art/models/keeper';
 import { PALETTE } from '../../core/palette';
-import type { StallProp } from '../stallProp';
+import type { StallProp } from '../types';
 import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
 import { FERRIS_KIOSK_MODEL } from './kioskModel';

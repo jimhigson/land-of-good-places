@@ -202,7 +202,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/minigames/spookyHouse/face.ts::FLAT_DISC::pivot.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/spookyHouse/room.ts::FLAT_DISC::rib.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/spookyHouse/room.ts::FLAT_DISC::rugRing.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/minigames/stallProp.ts::FLAT_DISC::ring.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/waterFight/WaterFight.ts::FLAT_DISC::this.aimRing.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/waterFight/child.ts::FLAT_DISC::band.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/waterFight/child.ts::FLAT_DISC::barrel.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },

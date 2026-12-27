@@ -103,10 +103,12 @@ import { drapePathsOverBridges, layStationApproaches, settlePaths } from './path
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
+import { TICKET_BOOTH_STAND } from './ticketBooth/dimensions';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
+import { STONE_RADIUS } from './balloon/steppingStones';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
 import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
@@ -133,6 +135,14 @@ function weatherKit(): typeof import('./weather/show') {
   if (!WEATHER_PART.loaded) throw new Error('World: the weather is not loaded');
   return WEATHER_PART.loaded;
 }
+
+/** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
+const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
+  dodgems: 'stall:dodgems',
+  waterFight: 'stall:waterFight',
+  ferrisWheel: 'stall:spaceFerrisWheel',
+  hotAirBalloon: 'hotAirBalloon-booth',
+};
 
 /**
  * The park itself: ground, scenery, fountain, lights, reserved plots and the
@@ -692,7 +702,12 @@ export class World implements GameSystem {
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
       const { x, z } = this.balloon.site;
-      this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+      const [boothX, boothZ] = this.balloon.site.booth;
+      this.flowers.keepClearOfTapZones([
+        { x, z, pickRadius: this.balloon.deckRadius },
+        { x: boothX, z: boothZ, pickRadius: TICKET_BOOTH_STAND },
+        ...this.balloon.site.stones.map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
+      ]);
     }
 
     // The fireworks' picnic area, on the best lawn left once the balloon has
@@ -707,6 +722,8 @@ export class World implements GameSystem {
       targets: [
         ...lateTapTargets(this, tapZones),
         ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
+        ...(this.balloon ? [{ x: this.balloon.site.booth[0], z: this.balloon.site.booth[1], pickRadius: TICKET_BOOTH_STAND }] : []),
+        ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     });
     this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;
@@ -1456,10 +1473,15 @@ export class World implements GameSystem {
     return board ? board() : null;
   }
 
-  /** Where she stands to board a ride that is boarded from a deck up its stairs or its lift, by its id on the park map; null for any other. */
+  /**
+   * Where she goes to get on a ride, by its id on the park map: a deck up its
+   * stairs or its lift, or the ticket booth beside it. Null for anything else.
+   */
   rideDeck(id: string): { readonly x: number; readonly y: number; readonly z: number } | null {
     if (id === 'railRace') return this.railRace.platform;
-    return id === 'skyCruiser' ? this.coaster.boardingSpot() : null;
+    if (id === 'skyCruiser') return this.coaster.boardingSpot();
+    const booth = BOOTH_ON_THE_MAP[id];
+    return booth === undefined ? null : (this.interactZones().find((zone) => zone.id === booth) ?? null);
   }
 
   /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */

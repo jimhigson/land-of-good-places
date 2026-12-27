@@ -23,10 +23,9 @@ import { RAIL_RACE_STATION_FADE_GROUPS } from '../art/models/railRaceStation';
  *   decisions. A scenery child that holds an instanced mesh is skipped whole:
  *   that is the foliage, whose instances are hidden and felled at runtime and
  *   whose culling has its own owner.
- * - **Stalls** — the booths' shells. Their flags flutter (`stallProp.ts`
- *   drives them through `userData`), and a node carrying `userData` is left
- *   live by `staticFreeze` itself, so the flags keep moving under a frozen
- *   booth. `check:static-freeze` is what proves that stays true.
+ * - **Stalls** — the booths' shells. Their keepers bob, and a node carrying
+ *   `userData` is left live by `staticFreeze` itself. `check:static-freeze` is
+ *   what proves that stays true.
  *
  * **Not here, on purpose:** the anchor plots. Their content groups are handed
  * out (`AnchorPlots.getGroup`) to the dodgems, the wheel, the water fight and
@@ -70,7 +69,7 @@ const BATCH_TILE_M = ONE_TILE;
  * the played park was watched for a change of transform, `visible`, material
  * or geometry, walking, riding the Rail Race, and across dusk into night.
  * `check:static-freeze` holds that to be true on every run. The handles: the
- * stall flags (`stallProp.ts`), the dodgems' and the welcome sign's bulbs, the
+ * dodgems' and the welcome sign's bulbs, the
  * arrival's cat bus, the hotel's sliding door leaves, the reptile house's
  * head, tongue and dusk-lit windows, the ferris wheel's turning wheel, the
  * face painter, the rival riders and the cart wheels, the train's cars, axles

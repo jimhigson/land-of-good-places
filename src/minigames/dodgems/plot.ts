@@ -16,6 +16,8 @@ import { addOutline, decal, groundMaterial, solid, toonMaterial, GLOW } from '..
 import { revolvedSolid } from '../../art/style/shapes';
 import { bendOntoSphere, keepRigidOnSphere, SPHERE_WARP_MAX_SEGMENT } from '../../world/geo/warp';
 import { ANCHORS_BY_ID } from '../../world/anchors';
+import { hidesBooth } from '../../world/ticketBooth/spots';
+import { STALL_PLACEMENTS } from '../stallPlacement';
 import type { AnchorPlots } from '../../world/AnchorPlots';
 import type { Physics } from '../../physics/Physics';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -63,6 +65,7 @@ const FAKE_TREE_PLINTH_TOP = 0.4;
 /** The light posts round the rink: their height (the flag sits on top) and their foot's radius. */
 const POST_HEIGHT = 3.4;
 const POST_FOOT_RADIUS = 0.14;
+const POSTS = 8;
 
 export function buildDodgemsPlot(
   anchorPlots: AnchorPlots,
@@ -172,8 +175,18 @@ export function buildDodgemsPlot(
   const postGeometry = new CylinderGeometry(0.11, POST_FOOT_RADIUS, POST_HEIGHT, 8);
   const bulbs: Mesh[] = [];
 
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i / 8) * TAU + 0.4;
+  // The string hangs post to post, and is left out of any span that would hang
+  // between the ride's ticket booth and the camera.
+  const booth = STALL_PLACEMENTS.dodgems.position;
+  const postAngle = (i: number): number => (i / POSTS) * TAU + 0.4;
+  const open = Array.from({ length: POSTS }, (_, i) =>
+    Array.from({ length: 13 }, (__, k) => postAngle(i) + ((k / 12) * TAU) / POSTS).some((angle) =>
+      hidesBooth(booth, [centreX + Math.cos(angle) * (RINK_RADIUS + 0.9), centreZ + Math.sin(angle) * (RINK_RADIUS + 0.9)]),
+    ),
+  );
+  for (let i = 0; i < POSTS; i += 1) {
+    const angle = postAngle(i);
+    if (open[i] && open[(i + POSTS - 1) % POSTS]) continue;
     if (Math.abs(shortestAngle(angle - gapAngle)) < GAP_HALF_ANGLE) continue;
     const x = Math.cos(angle) * (RINK_RADIUS + 0.9);
     const z = Math.sin(angle) * (RINK_RADIUS + 0.9);
@@ -189,15 +202,25 @@ export function buildDodgemsPlot(
     root.add(flag);
   }
 
-  const wire = decal(
-    new Mesh(new TorusGeometry(RINK_RADIUS + 0.9, 0.035, 5, 72), toonMaterial(PALETTE.woodDark)),
-  );
-  wire.rotation.x = Math.PI / 2;
-  wire.position.y = 3.3;
-  root.add(wire);
+  const wireMaterial = toonMaterial(PALETTE.woodDark);
+  const wireOver = (start: number, arc: number): void => {
+    const wire = decal(new Mesh(new TorusGeometry(RINK_RADIUS + 0.9, 0.035, 5, Math.ceil((arc / TAU) * 72), arc).rotateZ(start), wireMaterial));
+    wire.rotation.x = Math.PI / 2;
+    wire.position.y = 3.3;
+    root.add(wire);
+  };
+  if (!open.includes(true)) wireOver(0, TAU);
+  // One run from each span that is hung and follows one that is not.
+  open.forEach((left, i) => {
+    if (left || !open[(i + POSTS - 1) % POSTS]) return;
+    let spans = 1;
+    while (!open[(i + spans) % POSTS]) spans += 1;
+    wireOver(postAngle(i), (spans * TAU) / POSTS);
+  });
 
   for (let i = 0; i < 22; i += 1) {
     const angle = (i / 22) * TAU;
+    if (open[Math.floor((((angle - 0.4 + TAU) % TAU) / TAU) * POSTS)]) continue;
     const material = bulbMaterials[i % bulbMaterials.length];
     if (!material) continue;
     const bulb = decal(new Mesh(bulbGeometry, material));
