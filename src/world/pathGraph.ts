@@ -50,6 +50,7 @@ import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { planPart } from './parkPlan';
 import { publishDrawnPath, publishPaving } from './paving';
+import { savedAnswer } from './prebuilt/answers';
 
 /**
  * **The solved walk network and everything drawn from it.**
@@ -113,7 +114,7 @@ function graphNow(): PathGraph {
 /** A view: the park's driver decides the graph, and may re-decide it. */
 export const PATH_GRAPH: PathGraph = lazyView(graphNow);
 
-/** **Add the Sky Cruiser's approaches to the network** ({@link approaches}); drawing it is the caller's (`Garden.redrawPaths`). */
+/** **Add the Sky Cruiser's approaches to the network** ({@link approaches}); laying it again is the caller's ({@link layPaths}). */
 export function layStationApproaches(nodes: readonly PathNode[], edges: readonly PathEdge[]): void {
   approaches = { on: planPart('pathGraph'), nodes: [...nodes], edges: [...edges] };
   graphMemo = null;
@@ -124,8 +125,8 @@ export function layStationApproaches(nodes: readonly PathNode[], edges: readonly
 /**
  * **Add the desire streets to the network** — every street laid so far (the
  * list replaces the last). Everything this module derived from the network is
- * forgotten, so the next {@link buildPaths} draws and publishes the network
- * with them; drawing it is the caller's (`Garden.redrawPaths`).
+ * forgotten, so the next {@link layPaths} publishes the network
+ * with them; laying it again is the caller's ({@link layPaths}).
  */
 export function layDesireStreets(edges: readonly PathEdge[]): void {
   desire = { on: planPart('pathGraph'), edges: [...edges] };
@@ -369,13 +370,39 @@ let drawnLayers: DrawnLayer[] = [];
 let kerbCover: KerbCover | null = null;
 
 /**
- * Builds the whole path network as two meshes: a cream kerb and the sandy
- * surface sitting a few centimetres proud of it.
+ * **Where the paths run, without drawing them** — what every question about
+ * paving is answered from. `World` adds streets to the network up to twice as
+ * it builds the park, and draws it once, when it has them all.
  */
-export function buildPaths(): Mesh[] {
+export function layPaths(): void {
+  layRoutes();
+  layDoorAprons();
+  publishPaths();
+}
+
+function layRoutes(): void {
   samples.length = 0;
   blocks = null;
   nextRun = 0;
+  for (const route of ROUTES) laySamples(route, route.width);
+}
+
+function layDoorAprons(): void {
+  for (const apron of doorAprons()) if (apron.walkable) laySamples(apron, apron.width);
+}
+
+function laySamples(points: Parameters<typeof routeCurve>[0], width: number): void {
+  const curve = routeCurve(points);
+  recordSamples(curve, pathDivisions(curve), width / 2);
+}
+
+/**
+ * Builds the whole path network as two meshes: a cream kerb and the sandy
+ * surface sitting a few centimetres proud of it. Lays it too ({@link layPaths}).
+ */
+export function buildPaths(): Mesh[] {
+  // The junctions are read off the routes alone, so the doors' come after.
+  layRoutes();
 
   const surface = new GeometryBuilder();
   const kerb = new GeometryBuilder();
@@ -402,7 +429,6 @@ export function buildPaths(): Mesh[] {
     own(surfaceOwners, surface, owner);
     addRibbonKerb(kerb, curve, route.width, PATH_KERB_OVERHANG, divisions, PATH_KERB_LIFT);
     own(kerbOwners, kerb, owner);
-    recordSamples(curve, divisions, route.width / 2);
   });
 
   addDisc(surface, PLAZA.x, PLAZA.z, PLAZA.radius, 48, 5, PATH_SURFACE_LIFT);
@@ -452,8 +478,10 @@ export function buildPaths(): Mesh[] {
     own(surfaceOwners, surface, DOOR_APRON_OWNER_BASE - k);
     addRibbonKerb(kerb, curve, apron.width, PATH_KERB_OVERHANG, divisions, PATH_KERB_LIFT);
     own(kerbOwners, kerb, DOOR_APRON_OWNER_BASE - k);
-    if (apron.walkable) recordSamples(curve, divisions, apron.width / 2);
   });
+
+  layDoorAprons();
+  publishPaths();
 
   const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
   surfaceMesh.name = 'path-surface';
@@ -477,8 +505,12 @@ export function buildPaths(): Mesh[] {
 
   drawnLayers = [drawnLayer(kerbMesh), drawnLayer(surfaceMesh)];
   kerbCover = new KerbCover(surface, surfaceOwners, kerb, kerbOwners, kerbMesh, surfaceMesh);
-  kerbCover.apply();
 
+  return [kerbMesh, surfaceMesh];
+}
+
+/** Says where the paths lie, to whoever asks `world/paving.ts`. */
+function publishPaths(): void {
   // Tell the router where the paving went (issue #416, `world/paving.ts`).
   // The same `samples` and the same `PLAZA` disc `distanceToPath` answers
   // from — read live rather than copied, so a re-drape over a bridge, or a
@@ -533,8 +565,6 @@ export function buildPaths(): Mesh[] {
     }
     return false;
   });
-
-  return [kerbMesh, surfaceMesh];
 }
 
 /** Distance from a point to a line segment, in the ground plane. */
@@ -619,9 +649,7 @@ export function drapePathsOverBridges(
 }
 
 /**
- * **The paths are drawn as they will stay**: decide which kerb the paving
- * hides. `World` draws the network up to three times as streets are added to
- * it, and this is most of the work of drawing it, so it waits for the last.
+ * **The paths are drawn as they will stay**: decide which kerb the paving hides.
  */
 export function settlePaths(): void {
   kerbCover?.settle();
@@ -1296,10 +1324,11 @@ interface KerbCandidate {
  */
 class KerbCover {
   private all: number[] = [];
+  private settled = false;
   private readonly candidates: KerbCandidate[] = [];
   private readonly kerbMesh: Mesh;
   private readonly surfaceMesh: Mesh;
-  /** What {@link settle} has yet to read; null once it has. */
+  /** What {@link find} has yet to read; null once it has. */
   private laid: { surface: GeometryBuilder; surfaceOwners: readonly number[]; kerb: GeometryBuilder; kerbOwners: readonly number[] } | null;
 
   constructor(
@@ -1315,12 +1344,22 @@ class KerbCover {
     this.laid = { surface, surfaceOwners, kerb, kerbOwners };
   }
 
-  /** The plan half, and the first {@link apply}: once, when the paths are drawn for the last time. */
+  /** Which kerb the paths, drawn for the last time, bury: read from the park file, or worked out. */
   settle(): void {
+    if (this.settled || !this.laid) return;
+    this.settled = true;
+    this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
+    const triangles = this.laid.kerb.triangleCount;
+    // Its first number says how much kerb it was asked of.
+    const [, ...buried] = savedAnswer('buriedKerb', () => [triangles, ...this.buried()], (saved) => saved[0] === triangles);
+    this.leaveOut(new Set(buried));
+  }
+
+  /** The plan half: once, and only if {@link buried} is asked. */
+  private find(): void {
     if (!this.laid) return;
     const { surface, surfaceOwners, kerb, kerbOwners } = this.laid;
     this.laid = null;
-    this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
 
     // The paving, in a plan grid.
     const paving: { owner: number; corners: [number, number, number]; plan: PlanPolygon; box: Box }[] = [];
@@ -1384,12 +1423,15 @@ class KerbCover {
         this.candidates.push({ triangle: t, corners, plan, sight, deepSight, covers });
       }
     }
-    this.apply();
   }
 
   /** Re-decide which candidates are buried, from the meshes' current heights, and rewrite the kerb's index. Nothing until {@link settle}. */
   apply(): void {
-    if (this.laid) return;
+    if (this.settled) this.leaveOut(this.buried());
+  }
+
+  private buried(): Set<number> {
+    this.find();
     const kerbY = this.kerbMesh.geometry.getAttribute('position');
     const surfaceY = this.surfaceMesh.geometry.getAttribute('position');
     const kerbAt = (corners: readonly [number, number, number], plan: PlanPolygon) =>
@@ -1427,6 +1469,11 @@ class KerbCover {
         dropped.add(candidate.triangle);
       }
     }
+    return dropped;
+  }
+
+  /** Rewrites the kerb's index without `dropped`. */
+  private leaveOut(dropped: ReadonlySet<number>): void {
     const index: number[] = [];
     for (let t = 0; t < this.all.length / 3; t += 1) {
       if (dropped.has(t)) continue;
