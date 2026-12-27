@@ -11,6 +11,7 @@ import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { FOOD_IDS, isFoodId } from './entities/food';
+import { CAMERA_FACING_YAW } from './core/constants';
 import { PLANETARIUM_EXTERIOR_GLB } from './world/planetarium/exteriorModel';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -1979,7 +1980,8 @@ async function finishLaunch(
         const { food, spawn } = deepLink;
         if (!isFoodId(food)) console.error(`Land of Good Places: /eat has no food=${food}; it knows ${FOOD_IDS.join(', ')}.`);
         if (spawn) game.enterDebugSpawn(spawn.x, spawn.z, spawn.y, spawn.facing, spawn.timeOfDay);
-        const { eating } = game.player;
+        const { eating, position } = game.player;
+        if (!spawn) game.enterDebugSpawn(position.x, position.z, undefined, CAMERA_FACING_YAW);
         const again = (): void => {
           if (!eating.active) eating.start(food);
           requestAnimationFrame(again);

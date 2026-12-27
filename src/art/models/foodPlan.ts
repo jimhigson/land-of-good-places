@@ -52,8 +52,8 @@ export const FLOSS_LUMPS: readonly Ball[] = [
 ];
 export const FLOSS_BITES: readonly Mouthful[] = [
   { at: [0.01, 0.52, 0.07], from: [0, 0.6, 0.8], r: 0.15 },
-  { at: [0.165, 0.39, -0.035], from: [0.94, 0.33, 0], r: 0.155 },
-  { at: [-0.155, 0.38, 0.03], from: [-0.94, 0.33, 0.1], r: 0.15 },
+  { at: [0.17, 0.37, -0.03], from: [0.94, 0.33, 0], r: 0.175 },
+  { at: [-0.165, 0.35, 0.03], from: [-0.94, 0.33, 0.1], r: 0.17 },
 ];
 export const FLOSS_LAST: Bite = { at: [0, 0.36, 0.1], from: [0, 0.3, 0.95] };
 
@@ -66,7 +66,7 @@ export const SCOOP_BITES: readonly Mouthful[] = [{ at: [0, 0.055, 0.075], from: 
 export const SCOOP_LAST: Ball = [0, 0.385, 0.045, 0.155];
 export const CHERRY = { r: 0.032, down: 0.03 } as const;
 /** Out of the cone, and what is left of the scoop in it. */
-export const CONE_BITES: readonly Mouthful[] = [{ at: [0, 0.215, 0.05], from: [0, 0.6, 0.8], r: 0.09 }];
+export const CONE_BITES: readonly Mouthful[] = [{ at: [0, 0.215, 0.085], from: [0, 0.4, 0.92], r: 0.13 }];
 
 // ---- off the great hall's table
 export const ROLL = { r: 0.085, high: 0.21, thick: 0.8 } as const;
