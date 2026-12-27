@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { Box3, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { farLevels, isCloseUp, levelShape } from '../../core/detail';
 import { isChristmas } from '../../core/season';
 import { visibleBounds } from '../style/measure';
@@ -32,6 +32,8 @@ export interface KeeperHandle extends CreatureHandle {
   readonly handUp: Readonly<Vector3> | null;
   /** Holds the other hand out to her, 0 to 1 of the way. */
   offer(on: number): void;
+  /** What a picture of them has to show, over their feet: from the shoulders to the top of the hat, and half the width of it. */
+  readonly seen: { readonly from: number; readonly to: number; readonly half: number };
   /** Their eyes, a frame on. */
   blink(dt: number): void;
 }
@@ -41,8 +43,8 @@ const TRUNK = { wide: 1.1, tall: 1.62, up: 0.18 } as const;
 const HEAD_SIZE = 0.72;
 /** The middle of their head, metres. */
 export const KEEPER_HEAD_HEIGHT = 1.78;
-/** What a picture of them has to show, metres over their feet: from the shoulders to the hair, and half the width of it. */
-export const KEEPER_SEEN = { from: 1.35, to: 2.36, half: 0.5 } as const;
+/** The foot of what a picture of them has to show: their shoulders, metres. */
+const SHOULDERS = 1.35;
 const HIP = { out: 0.17, up: 0.72 } as const;
 /** How much longer a leg is than a child's, metres. */
 const LONGER_LEG = HIP.up - 0.36;
@@ -273,6 +275,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
 
   const { bottom, top } = visibleBounds(body);
   stand.position.y = -bottom;
+  const { min, max } = new Box3().setFromObject(head);
 
   const clock = createBlinkClock();
   let resting: Expression = 'neutral';
@@ -289,6 +292,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     offer: (on) => pose(handUp ? -1 : 1, AT_REST, HELD_OUT, on),
     blink: (dt) => show(clock.expressionFor(dt, resting)),
     limbs: null,
+    seen: { from: SHOULDERS, to: top - bottom + 0.02, half: Math.max(max.x, -min.x) + 0.02 },
     height: top - bottom,
     setExpression: (name: Expression) => show((resting = name)),
     // Shopkeepers never walk, but the contract says every creature can, and a

@@ -4140,6 +4140,10 @@ export class HotelInterior {
       top: reception.height,
       solid: false,
     });
+    // On a step: their hands clear of the counter, their hair of the keys.
+    reception.root.scale.setScalar(0.9);
+    reception.root.position.y += 0.2;
+    reception.root.position.z += 0.15;
     this.keepers.push(reception);
     this.keeperFaces.push(new KeeperFace({ ...reception, counter: 3 }));
     this.receptionist = reception;
@@ -4457,6 +4461,8 @@ export class HotelInterior {
       top: server.height,
       solid: false,
     });
+    server.root.position.y += 0.08;
+    server.root.position.z -= 0.05;
     this.keepers.push(server);
     this.keeperFaces.push(new KeeperFace({ ...server, turn: [-0.7, 0.7] }));
 

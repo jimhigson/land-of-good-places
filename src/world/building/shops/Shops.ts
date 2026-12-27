@@ -18,7 +18,7 @@ import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
 import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
-import { keeperAt, KEEPER_SCALE, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
+import { keeperAt, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
 import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
@@ -226,8 +226,10 @@ export class Shops {
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
       const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
-      keeper.root.position.copy(keeperAt(unit.id));
-      keeper.root.scale.setScalar(KEEPER_SCALE);
+      const at = keeperAt(unit.id);
+      keeper.root.position.copy(at);
+      // They are in metres, and their stall is not.
+      keeper.root.scale.setScalar(at.tall / SHOP_SCALE);
       detail.add(keeper.root);
 
       const held = skin.holdsBunch ? new HeldUp(keeper) : null;

@@ -1,6 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Object3D } from 'three';
 import type { Turn } from '../../KeeperFaces';
-import { KEEPER_HEAD_HEIGHT, KEEPER_SEEN, type KeeperHandle } from '../../../art/models/keeper';
+import { KEEPER_HEAD_HEIGHT, type KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
@@ -86,13 +86,11 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   ],
   surpriseEgg: [{ count: 1, x: 0.04, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0, tallest: 0.66, widest: 0.62 }],
 };
-/** Where the shopkeeper stands: behind the counter at her end of it, high enough to look over it. */
-const KEEPER_AT = { x: 1.2, y: 0.12, z: 0.34 } as const;
-/** They are in metres, and their stall is not. */
-export const KEEPER_SCALE = 1 / SHOP_SCALE;
+/** Where the shopkeeper stands: behind the counter at her end of it, on a step, `tall` of a keeper's own size. */
+const KEEPER_AT = { x: 1.2, y: 0.2, z: 0.46, tall: 0.9 } as const;
 /** Two of the roofs come down where the others have their head: these stand clear of them. */
-const KEEPER_CLEAR: Partial<Record<string, { readonly x?: number; readonly z?: number }>> = { toy: { z: 0.57 }, candyFloss: { x: 1.14 } };
-export const keeperAt = (id: string): { readonly x: number; readonly y: number; readonly z: number } => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
+const KEEPER_CLEAR: Partial<Record<string, Partial<Record<keyof typeof KEEPER_AT, number>>>> = { toy: { y: 0.24, z: 0.53, tall: 0.85 }, candyFloss: { x: 1.06, z: 0.42 } };
+export const keeperAt = (id: string): Readonly<Record<keyof typeof KEEPER_AT, number>> => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
 /** How far round they may turn: the stall's end post is just behind them, on their left. */
 export const KEEPER_TURN: Turn = [-2.2, 0.55];
 /** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
@@ -272,7 +270,7 @@ export class MallStall {
           const floor = detail.parent!.parent!.parent!;
           // One bubble for all seven, on the floor they stand on.
           if (bubble.sprite.parent !== floor) floor.add(bubble.sprite);
-          return floor.worldToLocal(keeper.root.localToWorld(this.scratch.set(0, KEEPER_SEEN.to, 0)));
+          return floor.worldToLocal(keeper.root.localToWorld(this.scratch.set(0, keeper.seen.to, 0)));
         },
       },
       looks: {
@@ -423,7 +421,7 @@ export class MallStall {
 
   /** The shopkeeper's head and shoulders. */
   private keeperPart(): ShotPart {
-    const { from, to, half } = KEEPER_SEEN;
+    const { from, to, half } = this.keeper.seen;
     const { matrixWorld } = this.keeper.root;
     const part = boxPart('the shopkeeper', matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
     // The whole round of the face, so nothing on the counter so much as touches it.

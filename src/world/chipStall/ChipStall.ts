@@ -2,7 +2,7 @@ import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
-import { createKeeper, KEEPER_SEEN } from '../../art/models/keeper';
+import { createKeeper } from '../../art/models/keeper';
 import { KeeperFace } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
@@ -115,7 +115,7 @@ export class ChipStall implements GameSystem {
       closeLabel: 'Close the chips stall',
       verb: 'Collect',
       showFacing: this.facing,
-      hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + KEEPER_SEEN.to) },
+      hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + this.keeper.seen.to) },
       looks: {
         yawDegrees: this.facing / DEG,
         key: (look) => (look === 'hello' ? '' : herSize(this.player)),
@@ -267,7 +267,7 @@ export class ChipStall implements GameSystem {
   }
 
   private keeperPart(): ShotPart {
-    const { from, to, half } = KEEPER_SEEN;
+    const { from, to, half } = this.keeper.seen;
     return boxPart('the shopkeeper', this.keeper.root.matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.9, false);
   }
 

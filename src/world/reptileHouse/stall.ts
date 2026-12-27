@@ -120,12 +120,13 @@ export class ReptileStall {
     ctx.atlas.applyTo(dressing.sign);
 
     this.keeper = createKeeper({ look: KEEPER_LOOKS.reptile });
-    this.keeper.root.position.set(-0.72, 0, 0.4);
+    this.keeper.root.scale.setScalar(0.9);
+    this.keeper.root.position.set(-0.6, 0.16, 0.36);
     group.add(this.keeper.root);
     this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
 
     // The stock, on the counter and the shelf, from the catalogue's own models.
-    // Three on the counter, the rest spread along the shelf — spaced to the
+    // Three on the counter, with a gap for the keeper's hands, the rest spread along the shelf — spaced to the
     // shelf's own width, so a fifth item (the snake egg) sits on wood rather
     // than floating off its end.
     const items = itemsForShop(REPTILE_STALL_SHOP);
@@ -134,7 +135,7 @@ export class ReptileStall {
       const balloon = item.id === 'balloon.snake';
       const model = balloon ? createSnakeBalloon({ includeString: false }) : item.model();
       const onCounter = index < 3;
-      const x = onCounter ? -1.1 + index * 0.75 : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
+      const x = onCounter ? [-1.15, 0, 0.62][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
       // The balloon is on a string of its own, tied where the others stand.
       const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...SNAKE_BALLOON, string: STRING_LENGTH } }]) : null;
       const stood = tied?.group ?? model.root;

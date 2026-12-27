@@ -14,7 +14,7 @@ export function createTicketBoothProp(id: TicketBoothId): StallProp {
   root.name = `stall:${id}`;
   const booth = ticketBoothModel().createTicketBooth(look);
   const keeper = createKeeper({ look: KEEPER_LOOKS[id] });
-  keeper.root.position.set(0, TICKET_BOOTH_FLOOR, -0.08);
+  keeper.root.position.set(0, TICKET_BOOTH_FLOOR + 0.05, 0.02);
   root.add(booth.root, keeper.root);
   const keeperFace = new KeeperFace({ ...keeper, turn: RIGHT_ROUND, counter: TICKET_BOOTH_STAND + 0.6 });
   let previous = 0;

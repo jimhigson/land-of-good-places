@@ -679,7 +679,9 @@ export class FacePaintStall implements GameSystem {
   /** The painter, standing behind the counter. */
   private buildPainter(): Group {
     const painter = createKeeper({ look: KEEPER_LOOKS.painter });
-    painter.root.position.set(-0.55, 0, -0.35);
+    // As tall as there is room for under the awning, beret and all.
+    painter.root.scale.setScalar(0.85);
+    painter.root.position.set(-0.6, 0, -0.26);
     this.group.add(painter.root);
     this.keeperFaces.push(new KeeperFace({ ...painter, turn: [-1.2, 1.2], counter: 3, serving: () => this.uiOpen }));
     return painter.body as Group;
