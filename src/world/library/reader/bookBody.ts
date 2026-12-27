@@ -2,7 +2,8 @@ import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, type MeshT
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { disposeTree, solid, toonMaterial } from '../../../art/style/materials';
-import { dipAt } from './pageCurl';
+import { Binding, type SidePose } from './binding';
+import { dipAt, type LeafRest } from './pageCurl';
 import {
   BOARD_OUTSIDE,
   createReaderCover,
@@ -22,6 +23,10 @@ import {
  * bottom sheet, as an open book's does, so the edges of the pages show down the
  * outside and along the foot, as a few lines.
  *
+ * How the boards and the spine lie under that paper is the binding's to say
+ * (`binding.ts`): everything that lies on a board asks {@link BookBody.rest}
+ * how it lies.
+ *
  * Shutting it swings one half, cover and stack and all, over the other about
  * the middle of the spine ({@link BookBody.swing}): −1 is shut with the front
  * cover showing, 0 lies open, 1 is shut with the back cover showing.
@@ -40,6 +45,8 @@ const LINING = 0.004;
 const SHEET = 0.0018;
 /** One of the lines on a stack's edge, metres: a few pixels on a laptop. */
 const LINE = 0.0075;
+/** How hard a cover comes down, in widths of the spine a second. */
+const LANDING = 1.6;
 /** The most a page slopes down into the spine. */
 const DEEPEST_DIP = 0.012;
 /** Where the profile of a stack's foot is bent to follow the page above it, as shares of its width. */
@@ -50,9 +57,14 @@ export function paperThickness(sheets: number): number {
   return Math.min(THICKEST, LINING + SHEET * sheets);
 }
 
-/** How far down into the spine a page lying `z` above the boards slopes. */
-export function dipOf(z: number): number {
+/** How far down into the spine a page lying `z` above its board bends. */
+function dipOf(z: number): number {
   return Math.min(DEEPEST_DIP, Math.max(0, z - FLOOR) * 0.8);
+}
+
+/** How high the pages are `x` metres out from the middle, lying as `rest` says. */
+export function restAt(rest: LeafRest, x: number): number {
+  return rest.z - Math.abs(x) * Math.tan(rest.slope ?? 0) - (rest.dip ?? 0) * dipAt(x, READER_PAGE_WIDTH);
 }
 
 export class BookBody {
@@ -64,13 +76,20 @@ export class BookBody {
   /** One cover, spine to outer edge. */
   readonly boardW: number;
   private readonly cover: ReaderCoverHandle;
+  private readonly binding: Binding;
+  /** How far shut it is: see {@link swing}. */
+  private shut = 0;
+  /** How high the paper on each side is, left then right. */
+  private heights: readonly [number, number] = [0, 0];
   private readonly outside: [MeshToonMaterial, MeshToonMaterial];
   private readonly stacks: [PageStack, PageStack];
 
   /** For `sheets` sheets, `pageH` tall. */
   constructor(colour: number, sheets: number, pageH: number) {
     this.paper = paperThickness(sheets);
-    this.boardW = READER_PAGE_WIDTH + this.paper * LEAN_OUT + READER_BOARD_OVERHANG * 0.6;
+    // A board slides out from the middle a little as its half of the book thins, so it need not reach quite so far.
+    this.boardW = READER_PAGE_WIDTH + this.paper * (LEAN_OUT - 0.08) + READER_BOARD_OVERHANG * 0.6;
+    this.binding = new Binding(this.paper, this.boardW);
     this.cover = createReaderCover(colour, { boardW: this.boardW, pageH, paperless: true });
     this.root = this.cover.root;
     this.left = this.cover.left;
@@ -111,26 +130,71 @@ export class BookBody {
     return FLOOR + this.paper * share;
   }
 
-  /** The two stacks' heights, each the height of the page lying on it. */
-  lay(left: number, right: number): void {
-    this.stacks[0].write(left - UNDER);
-    this.stacks[1].write(right - UNDER);
+  /** The most of either half there is to see, from the middle of the book to its cover's outer edge. */
+  get reach(): number {
+    return this.boardW + this.binding.spine / 2;
   }
 
-  /** Swings one half over the other. */
+  /** Nothing about how it sits will change until the paper moves, or a cover does. */
+  get still(): boolean {
+    return this.binding.still;
+  }
+
+  /** The paper on each side comes to be so high, and the binding gives under it for `dt` seconds; or it is found at rest. */
+  bed(left: number, right: number, dt: number | 'rest'): void {
+    this.heights = [left, right];
+    // A cover in the air has no weight on the table.
+    const share = (height: number, away: number): number => ((height - FLOOR) / this.paper) * (1 - Math.min(1, Math.max(0, away)));
+    const [l, r] = [share(left, -this.shut), share(right, this.shut)];
+    if (dt === 'rest') this.binding.settle(l, r);
+    else this.binding.step(dt, l, r);
+  }
+
+  /** Lets go of a shut book, lying on its back cover (1) or its front (−1): it falls open from there. */
+  letGo(lyingOn: 1 | -1): void {
+    this.binding.hold(lyingOn);
+  }
+
+  /** A cover has come down on the table. */
+  land(side: 'left' | 'right'): void {
+    this.binding.knock(side, LANDING);
+  }
+
+  /** How a page lies on one side with paper `height` high under it. */
+  rest(side: -1 | 1, height: number): LeafRest {
+    const at = this.pose()[side < 0 ? 'left' : 'right'];
+    return { z: at.hingeZ + at.hingeX * Math.tan(at.slope) + height / Math.cos(at.slope), slope: at.slope, dip: dipOf(height) };
+  }
+
+  private pose(): ReturnType<Binding['pose']> {
+    return this.binding.pose(1 - Math.abs(this.shut));
+  }
+
+  /** Puts the covers, the spine and the paper where they are, `at` of the way shut. */
   swing(at: number): void {
+    this.shut = at;
+    const pose = this.pose();
     const hinge = FLOOR + this.paper / 2;
-    for (const [half, angle] of [[this.left, Math.max(0, -at) * Math.PI], [this.right, -Math.max(0, at) * Math.PI]] as const) {
+    const squareness = 1 - 0.6 * Math.abs(at);
+    for (const [side, half, angle, lies] of [[-1, this.left, Math.max(0, -at) * Math.PI, pose.left], [1, this.right, -Math.max(0, at) * Math.PI, pose.right]] as const) {
       half.rotation.y = angle;
       half.position.set(-hinge * Math.sin(angle), 0, hinge * (1 - Math.cos(angle)));
+      const board = this.cover.boards[side < 0 ? 0 : 1];
+      const [cos, sin] = [Math.cos(lies.slope), Math.sin(lies.slope)];
+      const out = lies.hingeX + (cos * this.boardW) / 2 - (sin * READER_BOARD_THICKNESS) / 2;
+      board.position.x = side * out;
+      board.position.z = lies.hingeZ - (sin * this.boardW) / 2 - (cos * READER_BOARD_THICKNESS) / 2;
+      board.rotation.y = side * lies.slope;
+      this.stacks[side < 0 ? 0 : 1].write(this.heights[side < 0 ? 0 : 1] - UNDER, lies, LEAN_OUT * squareness, LEAN_FOOT * squareness);
     }
-    // The spine goes half as far, and stands up between the covers as it goes.
+    // The spine joins the two hinges; shut, it stands square between the covers.
     const { spine } = this.cover;
     const shut = Math.abs(at);
+    const wide = (this.binding.spine / 2 + READER_BOARD_THICKNESS * 0.6) / 0.03;
     const round = (hinge + READER_BOARD_THICKNESS) / 0.03;
-    spine.rotation.y = (-at * Math.PI) / 2;
-    spine.position.z = -READER_BOARD_THICKNESS + (hinge + READER_BOARD_THICKNESS) * shut;
-    spine.scale.set(round, 1, round + (0.4 - round) * shut);
+    spine.rotation.y = pose.lean * (1 - shut) - (at * Math.PI) / 2;
+    spine.position.z = ((pose.left.hingeZ + pose.right.hingeZ) / 2 - READER_BOARD_THICKNESS) * (1 - shut) + hinge * shut;
+    spine.scale.set(wide + (round - wide) * shut, 1, 0.4);
   }
 
   dispose(): void {
@@ -138,6 +202,9 @@ export class BookBody {
     disposeTree(this.root);
   }
 }
+
+/** A board flat on the table. */
+const FLAT: SidePose = { hingeX: 0, hingeZ: 0, slope: 0 };
 
 /** The paper lying on one cover: only its edges, since a page always lies on top. */
 class PageStack {
@@ -175,22 +242,28 @@ class PageStack {
     this.mesh = solid(new Mesh(geometry, [toonMaterial(PALETTE.signBoard), toonMaterial(ART.creamDark)]));
     this.mesh.name = side < 0 ? 'reader.paper.left' : 'reader.paper.right';
     this.mesh.frustumCulled = false;
-    this.write(0);
+    this.write(0, FLAT, LEAN_OUT, LEAN_FOOT);
   }
 
-  write(height: number): void {
+  /** `height` of paper, on a board that `lies` so, each sheet out over the one above by so much of the height between them. */
+  write(height: number, lies: SidePose, leanOut: number, leanFoot: number): void {
     const { side, positions } = this;
     const h = Math.max(0, height);
     this.mesh.visible = h > FLOOR;
     const dip = dipOf(height);
+    const [cos, tan] = [Math.cos(lies.slope), Math.tan(lies.slope)];
     const point = (at: number, share: number, foot: boolean, z: number): void => {
       const out = h - z;
-      const x = share * READER_PAGE_WIDTH;
+      const up = h > 0 ? z / h : 0;
+      // The bottom sheet starts at the hinge, the top one at the middle of the book.
+      const under = lies.hingeX + share * (READER_PAGE_WIDTH - lies.hingeX);
+      const x = under + (share * READER_PAGE_WIDTH * cos - under) * up + (share === 1 ? out * leanOut : 0);
+      const board = lies.hingeZ - (x - lies.hingeX) * tan;
       positions.setXYZ(
         at,
-        side * (x + (share === 1 ? out * LEAN_OUT : 0)),
-        foot ? -out * LEAN_FOOT : this.pageH + out * LEAN_FOOT,
-        h > 0 ? z - (dip * dipAt(x, READER_PAGE_WIDTH) * z) / h : 0,
+        side * x,
+        foot ? -out * leanFoot : this.pageH + out * leanFoot,
+        board + z / cos - dip * dipAt(share * READER_PAGE_WIDTH, READER_PAGE_WIDTH) * up,
       );
     };
     const round: [number, boolean][] = [[0, false], ...ACROSS.map((share): [number, boolean] => [share, true]), ...[...ACROSS].reverse().map((share): [number, boolean] => [share, false])];
@@ -209,68 +282,5 @@ class PageStack {
     }
     positions.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
-  }
-}
-
-/** Points down one side of the edge of a wad of pages as it turns. */
-const WAD_LINES = 4;
-
-/**
- * **The edges of many pages turning as one**: the paper between the wad's top
- * page and its bottom one, whose grids it is told each frame.
- */
-export class WadEdge {
-  readonly mesh: Mesh;
-  private readonly path: number[] = [];
-  private readonly positions: BufferAttribute;
-
-  /** `columns` and `rows` are the leaves' own grid. */
-  constructor(columns: number, rows: number) {
-    const at = (row: number, column: number): number => row * (columns + 1) + column;
-    for (let column = 0; column <= columns; column += 1) this.path.push(at(rows, column));
-    for (let row = rows - 1; row >= 0; row -= 1) this.path.push(at(row, columns));
-    for (let column = columns - 1; column >= 0; column -= 1) this.path.push(at(0, column));
-    const around = this.path.length;
-    this.positions = new BufferAttribute(new Float32Array(around * WAD_LINES * 2 * 3), 3);
-    const geometry = new BufferGeometry();
-    const index: number[] = [];
-    for (const shade of [0, 1]) {
-      const start = index.length;
-      for (let line = shade; line < WAD_LINES; line += 2) {
-        for (let i = 0; i + 1 < around; i += 1) {
-          const top = line * 2 * around + i;
-          const low = top + around;
-          index.push(low, low + 1, top, top, low + 1, top + 1);
-        }
-      }
-      geometry.addGroup(start, index.length - start, shade);
-    }
-    geometry.setAttribute('position', this.positions);
-    geometry.setIndex(index);
-    this.mesh = new Mesh(geometry, [toonMaterial(PALETTE.signBoard), toonMaterial(ART.creamDark)]);
-    this.mesh.name = 'reader.wad';
-    this.mesh.frustumCulled = false;
-  }
-
-  write(top: Float32Array, bottom: Float32Array): void {
-    let to = 0;
-    for (let line = 0; line < WAD_LINES; line += 1) {
-      for (const share of [line / WAD_LINES, (line + 1) / WAD_LINES]) {
-        for (const from of this.path) {
-          for (let axis = 0; axis < 3; axis += 1) {
-            this.positions.array[to] = top[from * 3 + axis]! * (1 - share) + bottom[from * 3 + axis]! * share;
-            to += 1;
-          }
-        }
-      }
-    }
-    this.positions.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
-  }
-
-  dispose(): void {
-    this.mesh.removeFromParent();
-    this.mesh.geometry.dispose();
-    for (const each of this.mesh.material as Material[]) each.dispose();
   }
 }

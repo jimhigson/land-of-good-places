@@ -13,6 +13,7 @@ import {
   PAGE_FRAME_INSET,
   PAGE_FRAME_STROKE,
   PAGE_GAP,
+  type PageSide,
   pageMargins,
   pageNumber,
   PICTURE_HEIGHT,
@@ -172,8 +173,10 @@ export interface PaintedFace {
   readonly pictureScale: number | null;
   /** The number at its foot, as painted, or null for a face with none. */
   readonly number: SmallLine | null;
-  /** The chapter's name at its head, or null for a face with none. */
+  /** The book's name or the chapter's at its head, or null for a face with none. */
   readonly head: SmallLine | null;
+  /** Its margins leave room for one. */
+  readonly headed: boolean;
 }
 
 /** A line out in the page's margin. */
@@ -235,7 +238,9 @@ export class PageArtist {
     if (!ctx) throw new Error('PageArtist: no 2D context to paint a page into.');
 
     const numbered = request.numbered ?? true;
-    const plain = pageMargins(book.kind, face.side, request.minFontPx);
+    const small = Math.ceil(request.minFontPx);
+    const headed = numbered && chapterBookHeaded(book, request.minFontPx);
+    const plain = pageMargins(headed ? 'long' : book.kind, face.side, request.minFontPx);
     const margins = numbered ? plain : { ...plain, bottom: PAGE_MARGIN_BOTTOM };
     paintPaper(ctx, face.side, book.kind === 'picture' ? PALETTE[book.cover] : null);
     let painted: Painted = { fontPx: 0, lines: [], words: null, pictureBox: null, pictureScale: null };
@@ -261,9 +266,10 @@ export class PageArtist {
       paintEndpaper(ctx, PALETTE[book.cover]);
     }
     const { fontPx, lines, words, pictureBox: drawnPicture, pictureScale } = painted;
-    const number = numbered ? paintSmall(ctx, String(pageNumber(faceIndex)), Math.ceil(request.minFontPx), margins, margins.numberY) : null;
+    const number = numbered ? paintSmall(ctx, String(pageNumber(faceIndex)), small, margins, margins.numberY, book.kind === 'chapter' ? face.side : null) : null;
+    const head = headed && face.kind === 'story' && face.side === 'left' ? paintSmall(ctx, book.title, small, margins, margins.headY, 'left') : null;
     const texture = pageTexture(canvas, `book:${book.id}:face${faceIndex}`);
-    return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale, number, head: null };
+    return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale, number, head, headed };
   }
 
   /** The book's own picture with nothing behind it, for the outside of its cover. */
@@ -307,8 +313,8 @@ export class PageArtist {
       ctx.drawImage(image, each.x, each.y, each.w, each.h);
       ctx.globalCompositeOperation = 'source-over';
     }
-    const head = page.head === null ? null : paintSmall(ctx, page.head, page.small, margins, margins.headY);
-    const number = paintSmall(ctx, String(page.number), page.small, margins, margins.numberY);
+    const head = page.head === null ? null : paintSmall(ctx, page.head, page.small, margins, margins.headY, page.side);
+    const number = paintSmall(ctx, String(page.number), page.small, margins, margins.numberY, page.side);
     const sizes = [...page.lines.map((line) => line.px), ...page.rows.map(() => page.small)];
     return {
       face,
@@ -322,6 +328,7 @@ export class PageArtist {
       pictureScale: null,
       number,
       head,
+      headed: true,
     };
   }
 
@@ -364,16 +371,32 @@ interface Painted {
   readonly pictureScale: number | null;
 }
 
-/** A running head or a page number: small, in the middle of the page's words, a shade lighter than they are. */
-function paintSmall(ctx: CanvasRenderingContext2D, text: string, px: number, margins: PageMargins, y: number): SmallLine {
+/** `text`, or as many of its words as there is room for. */
+function shortened(ctx: CanvasRenderingContext2D, text: string, room: number): string {
+  let short = text;
+  for (const words = text.split(' '); words.length > 1 && ctx.measureText(short).width > room; ) {
+    words.pop();
+    short = `${words.join(' ').replace(/[^\p{L}\p{N}]+$/u, '')}…`;
+  }
+  return short;
+}
+
+/**
+ * A running head or a page number: small, a shade lighter than the page's
+ * words, and out against the edge of them that is away from the spine — or in
+ * the middle, for a page in a frame.
+ */
+function paintSmall(ctx: CanvasRenderingContext2D, text: string, px: number, margins: PageMargins, y: number, side: PageSide | null): SmallLine {
   ctx.font = printFont(px);
   ctx.fillStyle = hexToCss(mix(PALETTE.ink, PALETTE.signBoard, 0.2));
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const x = (margins.left + PAGE_CANVAS_WIDTH - margins.right) / 2;
-  ctx.fillText(text, x, y);
-  const half = ctx.measureText(text).width / 2;
-  return { text, px, box: { left: x - half, right: x + half, top: y - px / 2, bottom: y + px / 2 } };
+  const short = shortened(ctx, text, widthOf(margins));
+  const width = ctx.measureText(short).width;
+  const spare = widthOf(margins) - width;
+  const left = margins.left + (side === null ? spare / 2 : side === 'left' ? 0 : spare);
+  ctx.fillText(short, left, y);
+  return { text: short, px, box: { left, right: left + width, top: y - px / 2, bottom: y + px / 2 } };
 }
 
 /**
@@ -652,12 +675,27 @@ let measuring: CanvasRenderingContext2D | null = null;
  * sentence fits any page the reader draws).
  */
 export function chapterBookFits(book: LibraryBook, minFontPx: number): boolean {
-  if (book.kind !== 'chapter') return true;
+  return book.kind !== 'chapter' || smallestPicture(book, minFontPx, 'chapter') > 0;
+}
+
+/** A chapter book has its name at the head of its left pages where that leaves its pictures no smaller than this. */
+const HEADED_PICTURE_SCALE = 0.5;
+
+/** Its chapters have no names: they are a page each. */
+export function chapterBookHeaded(book: LibraryBook, minFontPx: number): boolean {
+  return book.kind === 'chapter' && smallestPicture(book, minFontPx, 'long') >= HEADED_PICTURE_SCALE;
+}
+
+/** The scale of the smallest picture in a chapter book with these margins; 0 if a page of it does not fit. */
+function smallestPicture(book: LibraryBook, minFontPx: number, kind: 'chapter' | 'long'): number {
   if (!measuring) measuring = document.createElement('canvas').getContext('2d');
   const ctx = measuring;
-  if (!ctx) return true;
-  const margins = pageMargins('chapter', 'left', minFontPx);
-  return book.pages.every((page) => chapterLayout(ctx, page.text, minFontPx, margins).fits);
+  if (!ctx) return 1;
+  const margins = pageMargins(kind, 'left', minFontPx);
+  return Math.min(...book.pages.map((page) => {
+    const { fits, scale } = chapterLayout(ctx, page.text, minFontPx, margins);
+    return fits ? scale : 0;
+  }));
 }
 
 /**

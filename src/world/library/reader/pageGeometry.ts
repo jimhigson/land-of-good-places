@@ -37,11 +37,10 @@ export const MIN_PICTURE_SCALE = 0.4;
  * **The least a chapter page draws its picture.** Smaller than a picture
  * book's: on a chapter page the paragraph is the point, and on the smallest
  * phone held upright a forty-word page set in a wide fallback font needs the
- * room (measured: the drafts' longest pages wrap to 11 lines at the 375 x 667
- * floor in Verdana-wide type, which leaves 0.43 of the picture; 40 plain words
- * leave about 0.33). A smaller picture beats asking her to turn a phone that is
- * already upright. A chapter page that would need less still does not fit
- * (`pageFaces.ts`'s `chapterLayout`).
+ * room (measured: at the 375 x 667 floor, in type a third wider than this
+ * Mac's, every book still fits). A smaller picture beats asking her to turn a
+ * phone that is already upright. A chapter page that would need less still
+ * does not fit (`pageFaces.ts`'s `chapterLayout`).
  */
 export const CHAPTER_MIN_PICTURE_SCALE = 0.24;
 
@@ -88,7 +87,7 @@ const NUMBER_CLEAR = 5;
  * **The margins of a page whose least letters are `floor`.** A page of a book
  * with chapters is a printed novel's: narrowest at the spine, wider at the top
  * and the outside, widest at the foot, with the running head and the number
- * out in them. The smaller the screen, the bigger `floor` is against the page,
+ * out in them, away from the spine. The smaller the screen, the bigger `floor` is against the page,
  * and the closer they draw in. A picture book keeps its frame, and its number
  * is a line of its own inside the frame's foot. The long book's page may be
  * taller than the others' ({@link TALLEST_PAGE}): `height`, canvas pixels.

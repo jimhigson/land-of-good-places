@@ -212,7 +212,7 @@ export class OwlBook {
     this.hang(this.back, first + 2);
     const position = this.front.geometry.getAttribute('position') as BufferAttribute;
     const height = READER_BLOCK_THICKNESS + 2 * LIFT;
-    writeLeaf(this.turn, LEAF_GRID, height, height, position.array as Float32Array);
+    writeLeaf(this.turn, LEAF_GRID, { z: height }, { z: height }, position.array as Float32Array);
     position.needsUpdate = true;
     this.front.geometry.computeVertexNormals();
     this.back.geometry.computeVertexNormals();

@@ -9,7 +9,8 @@ import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS } from './readerWords';
  *
  * The notice of who made it, facing the title page; the contents; then the
  * chapters, each opening on a fresh page with its heading low down and white
- * above it. Every other page of a chapter carries its name at the head, and
+ * above it. Every other left page carries the book's name at its head, every
+ * other right page its chapter's, and
  * every page its number at the foot. A paragraph never leaves its first line
  * alone at the foot of a page, nor its last alone at the top of the next; and
  * where a gap between paragraphs is a whole line, the lines of two facing pages
@@ -327,7 +328,7 @@ export class LongBookVolume {
     story.forEach((sheets, chapter) => {
       sheets.forEach((sheet, index) => {
         const opener = index === 0;
-        add(sheet, { kind: 'story', chapter, opener, head: opener ? null : this.nameOf(chapter), endsChapter: index === sheets.length - 1 });
+        add(sheet, { kind: 'story', chapter, opener, head: opener ? null : out.length % 2 === 0 ? this.book.title : this.nameOf(chapter), endsChapter: index === sheets.length - 1 });
       });
     });
     if (out.length % 2 === 1) add(emptySheet(), { kind: 'blank' });

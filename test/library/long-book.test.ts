@@ -87,7 +87,7 @@ describe('the long book', () => {
     }
   });
 
-  it.each(FLOORS)('numbers every page, left even and right odd, and heads all but a chapter\'s first with its name (letters of %i)', (floor) => {
+  it.each(FLOORS)('numbers every page, left even and right odd, and heads all but a chapter\'s first: the book on the left, the chapter on the right (letters of %i)', (floor) => {
     const book = volume(floor);
     expect(book.pages.map((page) => page.number)).toEqual(book.pages.map((_, index) => index + 2));
     for (const page of book.pages) expect(page.number % 2 === 0).toBe(page.side === 'left');
@@ -95,7 +95,8 @@ describe('the long book', () => {
     names.forEach((name, chapter) => {
       const [first, ...rest] = storyPages(book).filter((page) => page.chapter === chapter);
       expect([first!.opener, first!.head, first!.lines[0]!.text]).toEqual([true, null, name]);
-      expect(new Set(rest.map((page) => page.head))).toEqual(new Set([name]));
+      expect(rest.map((page) => page.head)).toEqual(rest.map((page) => (page.side === 'left' ? 'Do Not Feed The Troll!' : name)));
+      expect(new Set(rest.map((page) => page.side)).size).toBe(2);
     });
   });
 

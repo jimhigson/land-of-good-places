@@ -1,7 +1,7 @@
 import { type BufferAttribute, Mesh, type MeshToonMaterial, PlaneGeometry } from 'three';
 import { PALETTE } from '../../../core/palette';
-import { dipAt, smootherstep } from './pageCurl';
-import { READER_BOARD_OVERHANG, READER_PAGE_WIDTH } from './readerAssets';
+import { smootherstep } from './pageCurl';
+import { READER_BOARD_OVERHANG } from './readerAssets';
 
 /**
  * **The ribbon sewn into the head of the long book's spine.**
@@ -58,15 +58,15 @@ export class Ribbon {
     return this.at;
   }
 
-  /** Moves it on, over a page of side `side` lying at `z` that slopes `dip` into the spine. */
-  update(dt: number, side: -1 | 1, z: number, dip: number, top: number): void {
+  /** Moves it on, over the page on side `side`: `lie` is how high the pages are `x` metres from the spine, `top` the highest there. */
+  update(dt: number, side: -1 | 1, lie: (x: number) => number, top: number): void {
     const to = this.up ? 1 : 0;
     const step = dt / RIBBON_SECONDS;
     this.at = to > this.at ? Math.min(to, this.at + step) : Math.max(to, this.at - step);
-    this.write(side, z, dip, top);
+    this.write(side, lie, top);
   }
 
-  private write(side: -1 | 1, z: number, dip: number, top: number): void {
+  private write(side: -1 | 1, lie: (x: number) => number, top: number): void {
     const { at } = this;
     const position = this.mesh.geometry.getAttribute('position') as BufferAttribute;
     const length = (this.pageH + TAIL) * (1 + (SEEN_UP - 1) * at);
@@ -82,8 +82,8 @@ export class Ribbon {
       const upward = (Math.PI / 2) * (1 - corner) + Math.sin(along * 15) * 0.16 * corner;
       const heading = -Math.PI / 2 + (upward + Math.PI / 2) * swung;
       const [ax, ay] = [-Math.sin(heading), Math.cos(heading)];
-      const lying = z - dip * dipAt(x, READER_PAGE_WIDTH) + ABOVE;
-      const height = lying + (Math.max(top, z) + ABOVE - lying) * swung + Math.sin(Math.PI * swung) * 0.05;
+      const lying = lie(x) + ABOVE;
+      const height = lying + (top + ABOVE - lying) * swung + Math.sin(Math.PI * swung) * 0.05;
       for (let across = -1; across <= 1; across += 1) {
         // The end is cut to a swallow's tail.
         const cut = row === ROWS && across !== 0 ? WIDTH * 0.6 : 0;

@@ -766,7 +766,7 @@ interface WordsMeasure {
  * asked directly. A picture book's stop at its cover-coloured frame; a chapter
  * book has none.
  */
-function inkBands(kind: LibraryBook['kind'], side: 'left' | 'right', floor: number): { left: number; right: number; top: number; bottom: number; edge: number } {
+function inkBands(kind: LibraryBook['kind'] | 'long', side: 'left' | 'right', floor: number): { left: number; right: number; top: number; bottom: number; edge: number } {
   const margins = pageMargins(kind, side, floor);
   return {
     left: margins.left - 6,
@@ -781,7 +781,7 @@ const INK_RGB = [(PALETTE.ink >> 16) & 0xff, (PALETTE.ink >> 8) & 0xff, PALETTE.
 async function measureWords(page: Page): Promise<WordsMeasure[]> {
   const faces = await page.evaluate(() => {
     const r = (window as unknown as { game: any }).game.bookReader;
-    return (r.facesPainted() as any[]).map((painted) => ({ kind: r.inner.book.kind as LibraryBook['kind'], side: painted.face.side as 'left' | 'right', floor: (painted.number?.px ?? 0) as number }));
+    return (r.facesPainted() as any[]).map((painted) => ({ kind: (painted.headed ? 'long' : r.inner.book.kind) as LibraryBook['kind'] | 'long', side: painted.face.side as 'left' | 'right', floor: (painted.number?.px ?? 0) as number }));
   });
   return page.evaluate(
     ({ bands, ink }) => {
@@ -1450,7 +1450,7 @@ async function longBookPages(page: Page, name: string): Promise<void> {
           return dark;
         };
         return {
-          page: { index: long.index, number: long.number, kind: long.kind, opener: long.opener, chapter: long.chapter, marks: long.marks },
+          page: { index: long.index, number: long.number, kind: long.kind, opener: long.opener, side: long.side, chapter: long.chapter, marks: long.marks },
           number: painted.number,
           head: painted.head,
           words: (painted.lines as string[]).join(' '),
@@ -1531,9 +1531,9 @@ async function longBookPages(page: Page, name: string): Promise<void> {
   const wrong = read.filter(({ page: each, number, head, ink }) => {
     const named = each.kind === 'story' && !each.opener;
     const chapter = each.chapter === 10 ? 'Epilogue' : `Chapter ${each.chapter + 1}`;
-    return !number || number.text !== String(each.number) || number.px < floor - 1 || (named ? head?.text !== chapter || head.px < floor - 1 : head !== null) || ink < 15;
+    return !number || number.text !== String(each.number) || number.px < floor - 1 || (named ? head?.text !== (each.side === 'left' ? 'Do Not Feed The Troll!' : chapter) || head.px < floor - 1 : head !== null) || ink < 15;
   });
-  assert(wrong.length === 0, `the long book ${name}: every page has its number painted, and all but a chapter's first its chapter's name`, wrong.length > 0 ? JSON.stringify(wrong.slice(0, 2)) : `${read.length} pages`);
+  assert(wrong.length === 0, `the long book ${name}: every page has its number painted, and all but a chapter's first the book's name on the left or the chapter's on the right`, wrong.length > 0 ? JSON.stringify(wrong.slice(0, 2)) : `${read.length} pages`);
 
   await page.keyboard.press('ArrowUp', { delay: 60 });
   await page.evaluate(() => (document.querySelector('.book-contents-open') as HTMLElement).focus());

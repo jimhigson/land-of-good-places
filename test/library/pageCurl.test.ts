@@ -17,7 +17,7 @@ const Z_LEFT = 0.015;
 
 function leafAt(t: number): Float32Array {
   const out = new Float32Array((GRID.columns + 1) * (GRID.rows + 1) * 3);
-  writeLeaf(t, GRID, Z_RIGHT, Z_LEFT, out);
+  writeLeaf(t, GRID, { z: Z_RIGHT }, { z: Z_LEFT }, out);
   return out;
 }
 
@@ -94,7 +94,7 @@ describe('a turning page', () => {
     for (const [t, base] of [[0, Z_RIGHT], [1, Z_LEFT]] as const) {
       const flat = leafAt(t);
       const leaf = new Float32Array(flat.length);
-      writeLeaf(t, GRID, Z_RIGHT, Z_LEFT, leaf, 1);
+      writeLeaf(t, GRID, { z: Z_RIGHT }, { z: Z_LEFT }, leaf, 1);
       const [, , corner] = vertex(leaf, GRID.columns, GRID.rows);
       expect(corner, 'the corner is well off the paper').toBeGreaterThan(base + 0.03);
       let longest = 0;
@@ -115,23 +115,30 @@ describe('a turning page', () => {
     }
   });
 
-  it('slopes down into the spine at rest, never stretching, and a wad\'s two pages keep their distance', () => {
-    const at = (t: number, offset = 0, rest = {}): Float32Array => {
+  it('lies along sloping boards and bends into the spine at rest, never stretching on its way between them', () => {
+    const right = { z: Z_RIGHT, slope: -0.02, dip: 0.01 };
+    const left = { z: Z_LEFT, slope: 0.15, dip: 0.01 };
+    const at = (t: number): Float32Array => {
       const out = new Float32Array((GRID.columns + 1) * (GRID.rows + 1) * 3);
-      writeLeaf(t, GRID, Z_RIGHT, Z_LEFT, out, 0, { ...rest, offset });
+      writeLeaf(t, GRID, right, left, out);
       return out;
     };
-    for (const [t, base] of [[0, Z_RIGHT], [1, Z_LEFT]] as const) {
-      const leaf = at(t, 0, { dipRight: 0.01, dipLeft: 0.01 });
-      expect(vertex(leaf, 0, 5)[2]).toBeCloseTo(base - 0.01, 6);
-      expect(vertex(leaf, GRID.columns, 5)[2]).toBeCloseTo(base, 6);
+    for (const [t, side, rest] of [[0, 1, right], [1, -1, left]] as const) {
+      const leaf = at(t);
+      expect(vertex(leaf, 0, 5)[2]).toBeCloseTo(rest.z - rest.dip, 6);
+      const [x, , z] = vertex(leaf, GRID.columns, 5);
+      expect(x).toBeCloseTo(side * GRID.width * Math.cos(rest.slope), 5);
+      expect(z).toBeCloseTo(rest.z - GRID.width * Math.sin(rest.slope), 5);
     }
     for (const t of STEPS) {
-      const [top, bottom] = [at(t, 0.02), at(t, -0.02)];
-      for (let ix = 0; ix <= GRID.columns; ix += 1) {
-        const [a, b] = [vertex(top, ix, 5), vertex(bottom, ix, 5)];
-        expect(Math.hypot(a[0] - b[0], a[2] - b[2]), `at t=${t}, column ${ix}`).toBeCloseTo(0.04, 3);
+      const out = new Float32Array((GRID.columns + 1) * (GRID.rows + 1) * 3);
+      writeLeaf(t, GRID, { z: right.z, slope: right.slope }, { z: left.z, slope: left.slope }, out);
+      let length = 0;
+      for (let ix = 0; ix < GRID.columns; ix += 1) {
+        const [a, b] = [vertex(out, ix, 5), vertex(out, ix + 1, 5)];
+        length += Math.hypot(a[0] - b[0], a[2] - b[2]);
       }
+      expect(length, `at t=${t}`).toBeCloseTo(GRID.width, 5);
     }
   });
 });

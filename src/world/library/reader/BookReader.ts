@@ -34,10 +34,10 @@ import {
   READER_PAGE_WIDTH,
 } from './readerAssets';
 import { bookById, type LibraryBook } from '../books';
-import { BookBody, dipOf, WadEdge } from './bookBody';
+import { BookBody, restAt } from './bookBody';
 import { ContentsLines, type LineOnShow } from './contentsLines';
 import { paintCover, type PaintedCover } from './coverFaces';
-import { dipAt, LIFT_SECONDS, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
+import { LIFT_SECONDS, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
 import { Ribbon, RIBBON_ROOM } from './ribbon';
 import { bookFaces, chapterBookFits, measureWords, PAGE_CANVAS_HEIGHT, PageArtist, type ContentsMarks, type PageFace, type PaintedFace } from './pageFaces';
 import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
@@ -155,7 +155,7 @@ import { notToon } from '../../../art/style/notToon';
  * are hung as leaves: `faces` is a window on the book, moved along with her as
  * each turn settles ({@link hang}), and everything above works on it unchanged.
  * Its contents page is pressed line by line (`contentsLines.ts`), and going
- * from it to a chapter turns every page between as one wad ({@link turnTo}).
+ * from it to a chapter riffles the pages between over ({@link turnTo}).
  */
 
 /** Vertical field of view of the reader's camera, degrees. Long, so the pages are not distorted. */
@@ -243,16 +243,41 @@ interface Pan {
   readonly seconds: number;
 }
 
-/** The turn in progress: which leaf, how far, which way. */
+/** The turn in progress: which leaf, how far, which way — or a riffle of them, one after another. */
 interface Turn {
+  /** The first of them, from the front of the book, and how many. */
   readonly leaf: number;
-  /** 0 lying on the right, 1 lying on the left. */
-  t: number;
+  readonly count: number;
   readonly direction: 1 | -1;
-  /** How many leaves go together: 1, or the top and bottom of a wad. */
-  readonly count: 1 | 2;
+  /** Seconds gone, of all there are; each leaf takes `each`, and starts `apart` after the last. */
+  at: number;
+  readonly seconds: number;
+  readonly each: number;
+  readonly apart: number;
   /** She is being taken somewhere, not reading on. */
   readonly jump: boolean;
+}
+
+/** How far leaf `index` has turned: 0 lying on the right, 1 lying on the left. */
+function turnedBy(turn: Turn, index: number): number {
+  const order = turn.direction > 0 ? index - turn.leaf : turn.leaf + turn.count - 1 - index;
+  const gone = Math.min(1, Math.max(0, (turn.at - order * turn.apart) / turn.each));
+  return turn.direction > 0 ? gone : 1 - gone;
+}
+
+/** How much of the turn a leaf is off the paper it lay on, and off the paper it comes to: its weight is on neither side between. */
+const TAKEN_UP = 0.3;
+/** A riffle: the fewest leaves and the most that are drawn however far it goes, and how long each is over. */
+const RIFFLE_FEWEST = 8;
+const RIFFLE_MOST = 14;
+const RIFFLE_EACH = 0.45;
+const RIFFLE_SECONDS = 1.15;
+
+/** The leaves between each two of these spreads. */
+const betweenSpreads = (spreads: readonly number[]): (readonly [number, number])[] => spreads.slice(1).map((to, index) => [spreads[index]!, to]);
+
+function riffle(leaves: number): number {
+  return leaves < RIFFLE_FEWEST ? leaves : Math.min(RIFFLE_MOST, Math.round(5.5 + 1.2 * Math.log2(leaves)));
 }
 
 /** A cover on its way: −1 shut on the front, 0 open, 1 shut on the back (`bookBody.ts`). */
@@ -333,12 +358,14 @@ export class BookReader {
   private ajar = 0;
   /** She has pressed ✕: it is shutting, and then it goes. */
   private leavingNow = false;
-  /** Which of the whole book's spreads each one hung is, and which of its leaves each leaf. */
+  /**
+   * Which of the whole book's spreads each one hung is, and which of its leaves
+   * each leaf stands for: from the first, up to but not the second.
+   */
   private spreadsAt: number[] = [];
-  private leafAt: number[] = [];
+  private leafAt: (readonly [number, number])[] = [];
   /** How many spreads the whole book has. */
   private wholeBook = 1;
-  private wad: WadEdge | null = null;
   private leftBase: Mesh | null = null;
   private rightBase: Mesh | null = null;
   private leaves: Leaf[] = [];
@@ -622,7 +649,7 @@ export class BookReader {
     this.leavingNow = false;
     this.wholeBook = this.faces.length / 2;
     this.spreadsAt = Array.from({ length: this.wholeBook }, (_, spread) => spread);
-    this.leafAt = this.spreadsAt.slice(0, -1);
+    this.leafAt = betweenSpreads(this.spreadsAt);
     this.finishedThisOpening = false;
     this.look = readerLookFromPlayer(gameStore.get());
     // On a tall screen, the book opens on its first page with anything on it.
@@ -709,6 +736,7 @@ export class BookReader {
    */
   next(): void {
     if (!this.open || this.leavingNow) return;
+    if (this.hurryRiffle()) return;
     if (this.turning) {
       if (this.queued === 0) this.queued = 1;
       return;
@@ -739,6 +767,7 @@ export class BookReader {
   /** Turns back a spread — or on a tall screen, a page. Mid-move, it is asked for next. */
   previous(): void {
     if (!this.open || this.leavingNow) return;
+    if (this.hurryRiffle()) return;
     if (this.turning) {
       if (this.queued === 0) this.queued = -1;
       return;
@@ -766,6 +795,14 @@ export class BookReader {
     this.refreshButtons();
   }
 
+  /** A press while she is being taken somewhere takes her there at once. */
+  private hurryRiffle(): boolean {
+    if (!this.turn || this.turn.count === 1) return false;
+    this.turn.at = this.turn.seconds;
+    if (this.pan) this.pan.t = 1;
+    return true;
+  }
+
   /** Starts a cover on its way: shut on the front (−1), open (0), or shut on the back (1). */
   private startSwing(to: -1 | 0 | 1): void {
     if (to === 0) {
@@ -776,6 +813,7 @@ export class BookReader {
       this.ensureCover(to < 0 ? 'front' : 'back');
       if (this.ribbon) this.ribbon.up = false;
     }
+    if (to === 0 && Math.abs(this.shutAt) === 1) this.body?.letGo(this.shutAt < 0 ? 1 : -1);
     this.swing = { from: this.shutAt, to, t: 0 };
     this.shutTo = to;
     this.refreshButtons();
@@ -789,14 +827,13 @@ export class BookReader {
       this.ensurePainted(leaf * 2 + 1);
       this.ensurePainted(leaf * 2 + 2);
       this.ensurePainted(leaf * 2 + 3);
-      this.turn = { leaf, t: 0, direction: 1, count: 1, jump };
+      this.turn = { leaf, count: 1, direction: 1, at: 0, seconds: TURN_SECONDS, each: TURN_SECONDS, apart: 0, jump };
     } else {
       const leaf = this.spreadIndex - 1;
       this.ensurePainted(leaf * 2);
       this.ensurePainted(leaf * 2 + 1);
-      this.turn = { leaf, t: 1, direction: -1, count: 1, jump };
+      this.turn = { leaf, count: 1, direction: -1, at: 0, seconds: TURN_SECONDS, each: TURN_SECONDS, apart: 0, jump };
     }
-    this.layPaper();
   }
 
   /** The first face from `face` on with something on it — an endpaper is never stopped at. */
@@ -825,7 +862,7 @@ export class BookReader {
 
   /** What a tall screen frames of the book: a page, the edges of those under it, and a little of the cover. */
   private get pageBox(): number {
-    return (this.body?.boardW ?? READER_PAGE_WIDTH) - READER_BOARD_OVERHANG * 0.6 + PAGE_BEYOND;
+    return (this.body?.reach ?? READER_PAGE_WIDTH) - READER_BOARD_OVERHANG * 0.6 + PAGE_BEYOND;
   }
 
   /** Where the camera stands sideways to frame the face in view (0 for the whole spread). */
@@ -901,10 +938,8 @@ export class BookReader {
     const quick = this.leavingNow ? dt * LEAVING_RATE : dt;
     const turn = this.turn;
     if (turn) {
-      turn.t += (turn.direction * quick) / TURN_SECONDS;
-      const done = turn.direction > 0 ? turn.t >= 1 : turn.t <= 0;
-      this.placeTurning(turn, Math.min(1, Math.max(0, turn.t)));
-      if (done) {
+      turn.at = Math.min(turn.seconds, turn.at + quick);
+      if (turn.at >= turn.seconds) {
         this.turn = null;
         this.spreadIndex += turn.direction * turn.count;
         settled = true;
@@ -923,7 +958,6 @@ export class BookReader {
         this.placeButtons();
       }
     }
-    this.moveRibbon(dt);
     const swing = this.swing;
     // It shuts on pages that lie flat, with the ribbon down.
     if (swing && !this.turn && !this.pan && (swing.to === 0 || !this.ribbon || this.ribbon.settled)) {
@@ -932,9 +966,16 @@ export class BookReader {
       if (swing.t >= 1) {
         this.swing = null;
         settled = true;
+        // A cover has come down: the one that was on top.
+        if (swing.to === 0) this.body?.land(swing.from < 0 ? 'left' : 'right');
       }
-      this.placeShut();
     }
+    if (turn || swing || !this.body?.still) {
+      this.placeBook(dt);
+      // The pages move a little under their buttons until it is at rest.
+      if (!this.turning) this.placeButtons();
+    }
+    this.moveRibbon(dt);
     if (settled && !this.turning) {
       if (this.leavingNow) {
         this.close();
@@ -1096,7 +1137,7 @@ export class BookReader {
     const up = opens ? 1 : 0;
     if (this.ajar !== up && !this.swing) {
       this.ajar = up > this.ajar ? Math.min(1, this.ajar + dt / LIFT_SECONDS) : Math.max(0, this.ajar - dt / LIFT_SECONDS);
-      this.placeShut();
+      this.placeBook(dt);
     }
     const leaf = button ? this.pointedLeaf(button) : -1;
     for (const each of [this.prevButton, this.nextButton]) {
@@ -1110,7 +1151,7 @@ export class BookReader {
     const step = dt / LIFT_SECONDS;
     lift.amount = to > lift.amount ? Math.min(to, lift.amount + step) : Math.max(to, lift.amount - step);
     // A turning leaf is placed by its turn.
-    if (this.turn?.leaf !== lift.leaf) this.placeLeaf(lift.leaf, lift.leaf < this.spreadIndex ? 1 : 0);
+    if (!this.turn) this.placeLeaf(lift.leaf);
   }
 
   /**
@@ -1226,7 +1267,7 @@ export class BookReader {
     this.dropPainted();
     this.takeApart();
     this.build(this.book);
-    this.settleLeaves();
+    this.placeBook('rest');
   }
 
   /** One leaf between every two spreads there are. */
@@ -1247,7 +1288,6 @@ export class BookReader {
       back.frustumCulled = false;
       this.bookRoot.add(front, back);
       this.leaves.push({ geometry, positions, front, back });
-      this.placeLeaf(index, 0);
     }
   }
 
@@ -1259,97 +1299,73 @@ export class BookReader {
     return mesh;
   }
 
-  /** Lays a fixed page `z` above the boards, sloping into the spine as every page does. */
-  private layFlat(mesh: Mesh | null, z: number): void {
-    if (!mesh || mesh.position.z === z) return;
+  /** Lays a fixed page on its board, bending into the spine as every page does. */
+  private layFlat(mesh: Mesh | null, side: -1 | 1, share: number): void {
+    if (!mesh || !this.body) return;
+    const rest = this.body.rest(side, this.body.heightOf(share));
+    const cos = Math.cos(rest.slope ?? 0);
     const position = mesh.geometry.getAttribute('position');
     for (let i = 0; i < position.count; i += 1) {
-      position.setZ(i, -dipOf(z) * dipAt(position.getX(i) + mesh.position.x, READER_PAGE_WIDTH));
+      // Its own columns run from its left edge: from the spine, on the right.
+      const across = (i % (LEAF_GRID.columns + 1)) / LEAF_GRID.columns;
+      const x = (side > 0 ? across : 1 - across) * READER_PAGE_WIDTH * cos;
+      position.setXYZ(i, side * (x - READER_PAGE_WIDTH / 2), position.getY(i), restAt(rest, x));
     }
     position.needsUpdate = true;
-    mesh.position.z = z;
   }
 
-  /** How high leaf `index` lies on each side: so much of the whole book is under it there. */
-  private stackHeights(index: number): { right: number; left: number } {
-    const at = this.leafAt[index] ?? 0;
-    const leaves = Math.max(1, this.wholeBook - 1);
-    const body = this.body!;
-    return { right: body.heightOf((leaves - at) / leaves), left: body.heightOf((at + 1) / leaves) };
-  }
-
-  /** Writes leaf `index`'s shape at turn progress `t` (0 right, 1 left), `offset` from the middle of a wad. */
-  private placeLeaf(index: number, t: number, heights = this.stackHeights(index), offset = 0): void {
+  /** Writes leaf `index`'s shape, wherever it is in its turn. */
+  private placeLeaf(index: number): void {
     const leaf = this.leaves[index];
-    if (!leaf || !this.body) return;
-    const { right, left } = heights;
-    writeLeaf(t, this.grid, right, left, leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0, {
-      dipRight: dipOf(right),
-      dipLeft: dipOf(left),
-      offset,
-    });
-    const position = leaf.geometry.getAttribute('position');
-    position.needsUpdate = true;
+    const { body, turn } = this;
+    if (!leaf || !body) return;
+    const [from, to] = this.leafAt[index] ?? [0, 1];
+    const leaves = Math.max(1, this.wholeBook - 1);
+    const turning = turn !== null && index >= turn.leaf && index < turn.leaf + turn.count;
+    const t = turning ? turnedBy(turn, index) : index < this.spreadIndex ? 1 : 0;
+    writeLeaf(t, this.grid, body.rest(1, body.heightOf((leaves - from) / leaves)), body.rest(-1, body.heightOf(to / leaves)), leaf.positions, index === this.lift.leaf ? smootherstep(this.lift.amount) : 0);
+    leaf.geometry.getAttribute('position').needsUpdate = true;
     leaf.geometry.computeVertexNormals();
     leaf.geometry.computeBoundingSphere();
   }
 
-  /** The leaf that is turning, or the wad: its top page and its bottom one, and the edges of all between. */
-  private placeTurning(turn: Turn, t: number): void {
-    if (turn.count === 1) {
-      this.placeLeaf(turn.leaf, t);
-      return;
-    }
-    const [top, bottom] = [this.stackHeights(turn.leaf), this.stackHeights(turn.leaf + 1)];
-    const middle = { right: (top.right + bottom.right) / 2, left: (top.left + bottom.left) / 2 };
-    const half = (top.right - bottom.right) / 2;
-    this.placeLeaf(turn.leaf, t, middle, half);
-    this.placeLeaf(turn.leaf + 1, t, middle, -half);
-    this.wad?.write(this.leaves[turn.leaf]!.positions, this.leaves[turn.leaf + 1]!.positions);
-  }
-
-  /** Where the paper under each open page reaches: whatever is in the air is on neither side. */
+  /** How high the paper under each open page is: a leaf in the air is on neither side. */
   private restingHeights(): { left: number; right: number } {
-    const turn = this.turn;
-    const here = this.spreadsAt[this.spreadIndex] ?? 0;
-    const there = turn ? (this.spreadsAt[this.spreadIndex + turn.direction * turn.count] ?? here) : here;
+    const { turn } = this;
     const leaves = Math.max(1, this.wholeBook - 1);
-    const body = this.body!;
-    return { left: body.heightOf(Math.min(here, there) / leaves), right: body.heightOf((leaves - Math.max(here, there)) / leaves) };
-  }
-
-  private layPaper(): void {
-    if (!this.body) return;
-    const { left, right } = this.restingHeights();
-    this.body.lay(left, right);
-    const leaves = Math.max(1, this.wholeBook - 1);
-    this.layFlat(this.leftBase, this.body.heightOf((this.spreadsAt[0] ?? 0) / leaves));
-    this.layFlat(this.rightBase, this.body.heightOf((leaves - (this.spreadsAt.at(-1) ?? 0)) / leaves));
-  }
-
-  /** Puts every leaf where the current spread says it lies. */
-  private settleLeaves(): void {
-    this.dropWad();
-    for (let index = 0; index < this.leaves.length; index += 1) {
-      this.placeLeaf(index, index < this.spreadIndex ? 1 : 0);
+    let left = this.spreadsAt[turn ? turn.leaf : this.spreadIndex] ?? 0;
+    let right = leaves - (this.spreadsAt[turn ? turn.leaf + turn.count : this.spreadIndex] ?? 0);
+    if (turn) {
+      for (let index = turn.leaf; index < turn.leaf + turn.count; index += 1) {
+        const [from, to] = this.leafAt[index]!;
+        const t = turnedBy(turn, index);
+        left += (to - from) * smootherstep((t - 1 + TAKEN_UP) / TAKEN_UP);
+        right += (to - from) * smootherstep((TAKEN_UP - t) / TAKEN_UP);
+      }
     }
-    this.layPaper();
+    const body = this.body!;
+    return { left: body.heightOf(left / leaves), right: body.heightOf(right / leaves) };
   }
 
-  private dropWad(): void {
-    this.wad?.dispose();
-    this.wad = null;
-  }
-
-  /** Swings the covers to where they are, every page going with the cover it lies on. */
-  private placeShut(): void {
+  /**
+   * Puts the whole book where it is: the paper's weight on each side, how the
+   * covers and the spine give under it in `dt` seconds (or once they are at
+   * rest), and every page as it lies on them.
+   */
+  private placeBook(dt: number | 'rest'): void {
     const { body } = this;
     if (!body) return;
+    const { left, right } = this.restingHeights();
+    body.bed(left, right, dt);
+    const leaves = Math.max(1, this.wholeBook - 1);
+    body.swing(this.shutAt - Math.sign(this.shutAt) * AJAR * smootherstep(this.ajar));
     this.leaves.forEach((leaf, index) => {
       const half = index < this.spreadIndex ? body.left : body.right;
       if (leaf.front.parent !== half) half.add(leaf.front, leaf.back);
+      this.placeLeaf(index);
     });
-    body.swing(this.shutAt - Math.sign(this.shutAt) * AJAR * smootherstep(this.ajar));
+    this.layFlat(this.leftBase, -1, (this.spreadsAt[0] ?? 0) / leaves);
+    this.layFlat(this.rightBase, 1, (leaves - (this.spreadsAt.at(-1) ?? 0)) / leaves);
     this.bookRoot.rotation.y = -this.shutAt * SHUT_YAW;
     this.placeCamera();
   }
@@ -1365,9 +1381,9 @@ export class BookReader {
     const { ribbon, body } = this;
     if (!ribbon || !body) return;
     const side = this.ribbonSide();
-    const heights = this.restingHeights();
-    const z = side < 0 ? heights.left : heights.right;
-    ribbon.update(dt, side, z, dipOf(z), Math.max(heights.left, heights.right));
+    const { left, right } = this.restingHeights();
+    const rests = [body.rest(-1, left), body.rest(1, right)] as const;
+    ribbon.update(dt, side, (x) => restAt(rests[x < 0 ? 0 : 1], x), Math.max(rests[0].z, rests[1].z));
     // Down, it goes with the cover its page lies on; up, it is over the whole book.
     const on = ribbon.raised > 0 ? body.root : side < 0 ? body.left : body.right;
     if (ribbon.mesh.parent !== on) on.add(ribbon.mesh);
@@ -1465,7 +1481,7 @@ export class BookReader {
       this.setPageHeight(Math.min(TALLEST_PAGE, Math.max(PAGE_CANVAS_HEIGHT, tall)));
     }
     const boxHeight = this.grid.height + around;
-    const aspect = (framing === 'page' ? this.pageBox : this.body!.boardW * 2) / boxHeight;
+    const aspect = (framing === 'page' ? this.pageBox : this.body!.reach * 2) / boxHeight;
     const tallBand = Math.min(height - 2 * band, (width * (framing === 'page' ? PAGE_SHARE : 0.96)) / aspect);
     const wideBand = Math.min(height * 0.94, (width - 2 * band) / aspect);
     // One page at a time always keeps the band below it clear: the arrows live there.
@@ -1482,14 +1498,14 @@ export class BookReader {
     // Measured lying open, however it is now.
     const at = this.shutAt;
     this.shutAt = 0;
-    this.placeShut();
+    this.placeBook(0);
     this.scene.updateMatrixWorld(true);
 
     // The TEXT rule's floor at this layout, in page-canvas pixels.
     const pageScreen = this.pageScreenHeight();
     const floor = Math.ceil((minTextPx() * this.canvasHeight) / Math.max(1, pageScreen)) + 1;
     this.shutAt = at;
-    this.placeShut();
+    this.placeBook(0);
     this.scene.updateMatrixWorld(true);
     this.placeButtons();
     // A chapter book whose paragraphs do not fit this screen at that floor
@@ -1755,7 +1771,7 @@ export class BookReader {
 
   /** With no turn running, every leaf is put exactly where the spread says. */
   private settleIfIdle(): void {
-    if (!this.turn) this.settleLeaves();
+    if (!this.turn) this.placeBook(0);
   }
 
   private dropLeaf(leaf: Leaf): void {
@@ -1779,15 +1795,15 @@ export class BookReader {
     const first = Math.max(0, here - LONG_AROUND);
     const last = Math.min(volume.spreads - 1, here + LONG_AROUND);
     const spreads = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-    this.hangPages(volume.pages.slice(first * 2, last * 2 + 2), spreads, spreads.slice(0, -1));
+    this.hangPages(volume.pages.slice(first * 2, last * 2 + 2), spreads);
     const at = page.index - first * 2;
     this.longPage = page;
     this.faceInView = this.readableFrom(at);
     this.spreadIndex = Math.floor(at / 2);
   }
 
-  /** Hangs exactly `pages`, keeping what is painted of them: which of the book's spreads and leaves they are. */
-  private hangPages(pages: readonly LongPage[], spreads: number[], leaves: number[]): void {
+  /** Hangs exactly `pages`, keeping what is painted of them: which of the book's spreads they are. */
+  private hangPages(pages: readonly LongPage[], spreads: number[]): void {
     const kept = new Map<LongPage, PaintedFace>();
     this.painted.forEach((painted, index) => {
       const long = this.faces[index]?.long;
@@ -1799,7 +1815,7 @@ export class BookReader {
     this.lift.amount = 0;
     this.wholeBook = this.volume!.spreads;
     this.spreadsAt = spreads;
-    this.leafAt = leaves;
+    this.leafAt = betweenSpreads(spreads);
     this.faces = pages.map((long): PageFace => ({ kind: long.blank ? 'blank' : 'story', page: -1, side: long.side, long }));
     this.fitLeaves();
     this.painted = pages.map((long) => kept.get(long) ?? null);
@@ -1818,13 +1834,14 @@ export class BookReader {
    */
   private goToPage(page: LongPage): void {
     if (this.leavingNow) return;
+    this.hurryRiffle();
     if (this.turning) {
       this.wanted = page;
       return;
     }
     if (this.shutTo !== 0) {
       this.hang(page);
-      this.settleLeaves();
+      this.placeBook('rest');
       this.panX = this.panTarget();
       this.startSwing(0);
       return;
@@ -1847,22 +1864,22 @@ export class BookReader {
     } else {
       const forward = there > here;
       const [low, high] = forward ? [here, there] : [there, here];
-      const page_ = (index: number): LongPage => volume.pages[index]!;
-      this.hangPages(
-        [low * 2, low * 2 + 1, low * 2 + 2, high * 2 - 1, high * 2, high * 2 + 1].map(page_),
-        [low, low + 1, high],
-        [low, high - 1],
-      );
-      this.spreadIndex = forward ? 0 : 2;
-      for (const face of [0, 1, 4, 5]) this.ensurePainted(face);
-      this.settleLeaves();
-      this.wad = new WadEdge(LEAF_GRID.columns, LEAF_GRID.rows);
-      this.body!.root.add(this.wad.mesh);
-      this.turn = { leaf: 0, t: forward ? 0 : 1, direction: forward ? 1 : -1, count: 2, jump: true };
-      this.placeTurning(this.turn, this.turn.t);
-      this.layPaper();
-      this.faceInView = (forward ? 4 : 0) + side;
-      this.startPan(TURN_SECONDS);
+      const count = riffle(high - low);
+      const spreads = Array.from({ length: count + 1 }, (_, at) => Math.round(low + ((high - low) * at) / count));
+      this.hangPages(spreads.flatMap((each) => [volume.pages[each * 2]!, volume.pages[each * 2 + 1]!]), spreads);
+      this.spreadIndex = forward ? 0 : count;
+      for (const face of [0, 1, count * 2, count * 2 + 1]) this.ensurePainted(face);
+      // What flies past is too quick to read: the pages she is going to stand in for all of them.
+      const end = forward ? count * 2 : 0;
+      this.leaves.forEach((leaf, index) => {
+        if (!this.painted[index * 2 + 1]) (leaf.front.material as MeshToonMaterial).map = this.painted[end + 1]!.texture;
+        if (!this.painted[index * 2 + 2]) (leaf.back.material as MeshToonMaterial).map = this.painted[end]!.texture;
+      });
+      const seconds = count === 1 ? TURN_SECONDS : Math.min(RIFFLE_SECONDS, RIFFLE_EACH + count * 0.07);
+      this.turn = { leaf: 0, count, direction: forward ? 1 : -1, at: 0, seconds, each: RIFFLE_EACH, apart: (seconds - RIFFLE_EACH) / (count - 1), jump: true };
+      this.placeBook(0);
+      this.faceInView = end + side;
+      this.startPan(seconds);
       if (this.ribbon) this.ribbon.up = true;
     }
     this.refreshButtons();
@@ -1881,8 +1898,11 @@ export class BookReader {
         if (number === null) return [];
         const left = long!.side === 'left';
         const heights = this.restingHeights();
-        const at = (x: number, y: number): { x: number; y: number } =>
-          this.toScreen(new Vector3((x / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH, (1 - y / long!.height) * this.grid.height, left ? heights.left : heights.right));
+        const rest = this.body!.rest(left ? -1 : 1, left ? heights.left : heights.right);
+        const at = (across: number, y: number): { x: number; y: number } => {
+          const x = (across / PAGE_CANVAS_WIDTH - (left ? 1 : 0)) * READER_PAGE_WIDTH;
+          return this.toScreen(new Vector3(x, (1 - y / long!.height) * this.grid.height, restAt(rest, x)));
+        };
         const from = at(long!.margins.left / 2, row.y);
         const to = at(PAGE_CANVAS_WIDTH - long!.margins.right / 2, row.y + row.h);
         return [{ row, number, left: from.x - origin.left, top: from.y - origin.top, width: to.x - from.x, height: to.y - from.y }]; // flat-ok: CSS pixels on screen, not metres
@@ -2021,7 +2041,6 @@ export class BookReader {
   private takeApart(): void {
     for (const leaf of this.leaves) this.dropLeaf(leaf);
     this.leaves = [];
-    this.dropWad();
     this.ribbon?.dispose();
     this.ribbon = null;
     for (const which of ['front', 'back'] as const) {
