@@ -5,6 +5,9 @@
 import { Quaternion, Vector3 } from 'three';
 import { RealPlayer } from '../realPlayer.mts';
 import { quietly, type HeadlessPark } from '../park-harness.mts';
+import { PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 import { gameStore } from '../../src/state/store.ts';
 import { SECRETS } from '../../src/state/secrets.ts';
 import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_STATION_LANE, FLUME_WATER } from '../../src/world/flume/circuit.ts';
@@ -68,6 +71,79 @@ export function flumeOnFoot(world: HeadlessPark['world'], ride: ThrillRide, plac
   };
   const supported = (): boolean => her.insides.body.supported;
   const found = (): boolean => gameStore.get().collection[FLUME_SLIDE_SECRET]?.discovered === true;
+
+  // ---- under it and beside it (Jim, 27 Dec 2026: "stand under the log flume slice and jump - it will teleport to sliding on it")
+  const KID = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+  const taken: string[] = [];
+  let jumps = 0;
+  let noRoom = 0;
+  let lowest = Infinity;
+  /** One jump from the lawn, `beside` metres out from the trough's middle: she goes up and comes down, and that is all. */
+  const jumpUnder = (c: (typeof FLUME_CIRCUIT)[number], beside: number, how: 'standing' | 'running' | 'hopping' | 'off a trampoline', look: string): boolean => {
+    const x = c.p[0] + c.t[2] * beside;
+    const z = c.p[2] - c.t[0] * beside;
+    place.world({ x, y: 0, z }, w);
+    const ground = terrainHeight(w.x, w.z);
+    if (!physics.standsClear(KID, w.x, ground + 0.03, w.z, { people: false } as never)) {
+      return false;
+    }
+    if (player.riding) player.letGo();
+    her.teleportTo(w.x, ground, w.z);
+    const from = at().clone();
+    lowest = Math.min(lowest, c.p[1] + FLUME_FLOOR - from.y);
+    ride.setLap(20);
+    jumps += 1;
+    const name = `${look}, ${how}, ${beside} m out, ${c.s.toFixed(0)} m round, ${fps} fps`;
+    const on = how === 'running' || how === 'hopping' ? { x: c.t[0], z: c.t[2] } : null;
+    const last = player.position.clone();
+    for (let k = 0; k < fps * 1.3; k += 1) {
+      const logs = [0, 1, 2].map((log) => ride.alongOf(log));
+      if (how === 'off a trampoline' && k === 2) player.launch(17);
+      const p = at();
+      frame(on ? { x: p.x + on.x, z: p.z + on.z } : null, how !== 'off a trampoline' && supported() && (how === 'hopping' || k === 2));
+      const moved = player.position.distanceTo(last);
+      last.copy(player.position);
+      const wrong = player.riding
+        ? 'the fall took her'
+        : moved > Math.max(0.7, 24 / fps) // a step up, or as fast as she ever goes
+          ? `she was moved ${moved.toFixed(1)} m in a frame`
+          : !on && Math.hypot(at().x - from.x, at().z - from.z) > 0.6
+            ? 'she came down somewhere else'
+            : found()
+              ? 'she was given the secret'
+              : // Every log waits for whoever is in the water: none moving is one waiting for her. (Out on the lawn: running, she may have hopped into the pool.)
+                !on && logs.every((was, log) => ride.alongOf(log) === was)
+                ? 'the logs stopped'
+                : null;
+      if (wrong) {
+        taken.push(`${name}: ${wrong}`);
+        break;
+      }
+    }
+    return true;
+  };
+  for (const [look, size] of [['small', 0.85], ['tall', 1.15]] as const) {
+    come(false, size);
+    let turn = 0;
+    for (let s = 0; s < FLUME_LENGTH; s += 1) {
+      const c = FLUME_CIRCUIT[Math.round(s / FLUME_CIRCUIT[1]!.s) % FLUME_CIRCUIT.length]!;
+      const onFall = s > FLUME_MARKS.lip - 1 && s < FLUME_MARKS.splash - 3;
+      for (const how of ['standing', 'running', 'hopping', 'off a trampoline'] as const) {
+        // Under the fall, every way at every rate; elsewhere they take turns.
+        for (const rate of onFall ? [60, 120, 30] : [[60, 120, 30][turn % 3]!]) {
+          fps = rate;
+          // Where it runs too low to stand under, up against its sides.
+          const beside = c.p[1] < 2 ? [2, -2][turn % 2]! : [0, 0.9, -0.9, 1.9, -1.9][turn % 5]!;
+          // A trestle's foot there, or the trough itself: a little further out, on one side or the other.
+          if (![onFall ? beside * 0.5 : beside, 2.6, -2.6].some((out) => jumpUnder(c, out, how, look))) noRoom += 1;
+          turn += 1;
+        }
+      }
+    }
+  }
+  fps = 60;
+  come(false, 1);
+  say(taken.length === 0 && jumps > 900, `jumping under it and beside it, ${jumps} jumps from under every metre of it (${noRoom} more places had no room to stand, most of them the pool; the lowest trough jumped under, ${lowest.toFixed(1)} m over her feet): she goes up and comes down, and no log waits for her${taken.length > 0 ? `; but ${taken.length} did not: ${taken.slice(0, 6).join('; ')}` : ''}`);
 
   // ---- in from the platform, up the lift and along the top, on her own feet, with the logs running
   const NEAREST = FLUME_LOG_HALF_LENGTH + 0.2;
