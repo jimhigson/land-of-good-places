@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { Box3, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { farLevels, isCloseUp, levelShape } from '../../core/detail';
 import { isChristmas } from '../../core/season';
 import { visibleBounds } from '../style/measure';
@@ -46,8 +46,9 @@ export const KEEPER_HEAD_HEIGHT = 1.78;
 /** The foot of what a picture of them has to show: their shoulders, metres. */
 const SHOULDERS = 1.35;
 const HIP = { out: 0.17, up: 0.72 } as const;
-/** How much longer a leg is than a child's, metres. */
+/** How much longer a leg is than a child's, metres, and down to the ankle. */
 const LONGER_LEG = HIP.up - 0.36;
+const LEG = HIP.up - 0.12;
 const SHOULDER = { out: KID_ARM.out * TRUNK.wide - 0.02, up: 1.35 } as const;
 /** Shoulder to hand, metres, and how much bigger than a child's the hand is. */
 const ARM_LONG = 0.56;
@@ -203,7 +204,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     trunk.updateMatrixWorld(true);
     const cloth = toonMaterial(look.apron);
     const apron = new Mesh(apronOver(clothes), cloth);
-    const tie = new Mesh(new TorusGeometry(0.335, 0.026, 5, 20), cloth);
+    const tie = new Mesh(new TorusGeometry(0.335, 0.03, 4, 14), cloth);
     tie.rotation.x = Math.PI / 2;
     tie.scale.set(1.06, 0.95, 1);
     tie.position.y = 0.555;
@@ -212,22 +213,20 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     trunk.position.y = TRUNK.up;
     whole.add(trunk);
     const trousers = toonMaterial(look.trousers);
-    const hips = new Mesh(new SphereGeometry(1, 14, 7), trousers);
+    const hips = new Mesh(new SphereGeometry(1, 12, 5), trousers);
     hips.scale.set(0.355, 0.21, 0.31);
     hips.position.y = HIP.up - 0.05;
     whole.add(hips);
     for (const [side, tag] of [[-1, 'l'], [1, 'r']] as const) {
       const hip = new Group();
       hip.position.set(side * HIP.out, HIP.up, 0);
-      const long = new Group();
-      long.scale.set(1.25, 1 + LONGER_LEG / 0.28, 1.25);
-      const leg = part(`leg-upper-${tag}`) as Mesh;
-      leg.material = trousers;
-      long.add(leg);
+      // Both ends of a trouser leg are out of sight: in the hips, and in the shoe.
+      const leg = new Mesh(new CylinderGeometry(0.15, 0.14, LEG, 9, 1, true), trousers);
+      leg.position.y = -LEG / 2;
       const ankle = new Group();
       ankle.position.y = -LONGER_LEG;
       ankle.add(part(`foot-${tag}`));
-      hip.add(long, ankle);
+      hip.add(leg, ankle);
       whole.add(hip);
     }
     return whole;
