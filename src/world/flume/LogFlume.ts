@@ -27,7 +27,7 @@ import { buildWater, type FlumeWater } from './water';
 /** How many seconds behind the first each log is as the park opens: with that at the platform, the others are on level water. */
 export const FLUME_LAGS = [0, 10, 33.5] as const;
 /** The hole a log knocks in the pool as it lands, and how deep one pushes it as it floats on, metres. */
-const HIT = { wide: 1.3, depth: 0.5 } as const;
+const HIT = { wide: 1.1, depth: 0.75 } as const;
 const HULL = 0.07;
 /** The ride's name, which its solids are built under too. */
 const NAME = 'logFlume';

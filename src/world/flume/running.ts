@@ -128,7 +128,7 @@ if (runNow.x > 0.0) {
   vec3 runLook = -geometryViewDir * mat3(viewMatrix);
   vec3 runRay = reflect(runLook, runFacing);
   float runRise = dot(runRay, runFrame[1]);
-  vec3 runSky = waterSky(runRay, runRise, vRunAt, vec2(vRun.x, vRun.z) * 1.7 + runSlope * 0.5, smoothstep(0.02, 0.17, -dot(runLook, runFrame[1]) - runRise));
+  vec3 runSky = waterSky(runRay, runRise, vRunAt, vec2(vRun.x, vRun.z) * 1.7 + runSlope * 0.5, 0.4 * smoothstep(0.02, 0.17, -dot(runLook, runFrame[1]) - runRise));
   // The same look in the channel's own frame: across, up and along.
   vec3 go = runRay * runFrame;
   float up = max(go.y, 0.0);

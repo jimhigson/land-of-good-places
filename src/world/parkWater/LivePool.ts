@@ -44,6 +44,10 @@ export interface LivePoolPlan {
   readonly speed?: number;
   /** Its water goes round: a GLSL expression for metres a second at `p`. */
   readonly flow?: string;
+  /** How lamplit the ground about it is after dark, 0 to 1, which a ripple's far side shows. */
+  readonly lamplit?: number;
+  /** How much a ripple's near side is shaded and its far side lit, for water whose paint has hard steps and shows none. */
+  readonly relief?: number;
   /** Large things to reflect too. */
   readonly also?: (object: Object3D) => boolean;
   /** What else stirs it, each frame that it is seen. */
@@ -95,7 +99,7 @@ export class LivePool implements WaterBody {
       vertex: `vPool = ${plan.at};`,
       declare: `${DECLARE}${plan.flow ? flowing(plan.flow) : ''}`,
       facing: FACING(plan.flow !== undefined),
-      reflect: REFLECT(spread),
+      reflect: REFLECT(spread, plan.lamplit ?? 1, plan.relief ?? 0),
     });
   }
 
@@ -231,17 +235,17 @@ if (poolNow.x > 0.0) {
  * the park's own camera has none and the whole of it would show one spot of
  * sky. The things by the pool go over the sky.
  */
-const REFLECT = (spread: number): string => /* glsl */ `
+const REFLECT = (spread: number, lamplit: number, relief: number): string => /* glsl */ `
 if (poolNow.x > 0.0) {
   vec3 poolAt = (poolFrame * vec4(vPool.x, poolSize.y, vPool.y, 1.0)).xyz;
   vec3 poolLook = -geometryViewDir * mat3(viewMatrix);
   vec3 poolRay = reflect(poolLook, poolFacing);
   // Up here: the planet curves.
   vec3 poolUp = poolTurn[1];
-  float poolLean = smoothstep(0.02, 0.17, -dot(poolLook, poolUp) - dot(poolRay, poolUp));
+  float poolLean = ${lamplit.toFixed(2)} * smoothstep(0.02, 0.17, -dot(poolLook, poolUp) - dot(poolRay, poolUp));
   poolRay = normalize(poolRay + poolTurn * vec3(vPool.x, 0.0, vPool.y) * ${spread.toFixed(4)});
   vec3 poolSky = waterSky(poolRay, dot(poolRay, poolUp), poolAt, vPool * 1.7 + poolSlope * 0.5, poolLean);
-  vec4 poolThing = vec4(0.0);
+${relief > 0 ? `  outgoingLight *= 1.0 + clamp(${relief.toFixed(2)} * dot(poolSlope, normalize((poolLook * poolTurn).xz + 1e-4)), -0.3, 0.35);\n` : ''}  vec4 poolThing = vec4(0.0);
   if (poolNow.y > 0.0) {
     vec4 poolSpot = poolToMirror * vec4(vPool.x + poolSlope.x * ${THROWN.toFixed(1)}, poolSize.y, vPool.y + poolSlope.y * ${THROWN.toFixed(1)}, 1.0);
     poolSpot.xy = clamp(poolSpot.xy / poolSpot.w, vec2(0.0), vec2(1.0));

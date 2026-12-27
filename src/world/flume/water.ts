@@ -111,6 +111,8 @@ function livePool(place: RidePlace, water: Mesh, material: MeshToonMaterial, sti
     },
     at: `uv * ${POOL_TILE.toFixed(1)} - vec2(${MIDDLE.x.toFixed(3)}, ${MIDDLE.z.toFixed(3)})`,
     speed: RIPPLES,
+    lamplit: 0.4,
+    relief: 3.2,
     flow: `vec2(p.y, max(${turnsAt} - p.x, 0.0)) * ${ROUND.toFixed(1)} / max(length(vec2(p.y, max(${turnsAt} - p.x, 0.0))), 1.5)`,
     stirred: (_, dt) => stirred(dt),
     also: (object) => object.name === 'logFlume:channel' || object.name.startsWith('logFlume-station'),
