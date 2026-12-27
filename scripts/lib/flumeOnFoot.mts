@@ -169,7 +169,18 @@ export function flumeOnFoot(world: HeadlessPark['world'], ride: ThrillRide, plac
     frame({ x: 10, z: -3 }, !player.riding && supported());
     highest = Math.max(highest, at().y);
   }
-  say(highest < FLUME_WATER + 4, `she cannot run up it from the pool: ${highest.toFixed(1)} m up at most, and down again`);
+  say(highest < FLUME_WATER + 2, `she cannot run up it from the pool: ${highest.toFixed(1)} m up at most, and down again`);
+
+  // ---- hopping about in the pool, with a log coming to the fall
+  put(-6, FLUME_WATER + FLUME_FLOOR, 0);
+  ride.setLap(20);
+  let creeping = 0;
+  for (let t = 0; t < 40; t += 1 / fps) {
+    const logs = [...Array(ride.trainCount).keys()].map((log) => ride.alongOf(log));
+    frame(null, supported());
+    for (const [log, was] of logs.entries()) if (was > FLUME_MARKS.lip && was < FLUME_MARKS.poolOut && ride.alongOf(log) !== was && t > 1) creeping += 1;
+  }
+  say(creeping === 0, `and with her hopping about in the pool for 40 s, no log comes down on her${creeping > 0 ? `, but one moved on the fall or in the pool in ${creeping} frames` : ''}`);
 
   // ---- never for good
   const trapped: string[] = [];

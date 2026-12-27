@@ -2,7 +2,7 @@ import { Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { FrameContext } from '../../core/types';
 import { PALETTE } from '../../core/palette';
 import { addSmoothOutline, inkTint, solid } from '../../art/style/materials';
-import type { Player } from '../../entities/Player';
+import { JUMP_APEX_HEIGHT, type Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import type { PetSlideLink } from '../slide/petRiders';
 import { RidePlace } from '../thrillRide/frame';
@@ -210,7 +210,8 @@ class FlumeWorks {
     if (!player || player.riding) return null;
     const her = this.place.design(player.position, this.at);
     if (Math.hypot(her.x - FLUME_PLOT_CENTRE.x, her.z - FLUME_PLOT_CENTRE.z) > FLUME_FOOTPRINT_RADIUS) return null;
-    if (her.y < FLUME_WATER + 0.25 && her.y > FLUME_WATER - 0.6 && inPool(her.x, her.z)) return 'pool';
+    // Hopping about in it too.
+    if (her.y < FLUME_WATER + JUMP_APEX_HEIGHT && her.y > FLUME_WATER - 0.6 && inPool(her.x, her.z)) return 'pool';
     for (let i = 0; i < FLUME_CIRCUIT.length; i += 3) {
       const { s, p } = FLUME_CIRCUIT[i]!;
       if (Math.abs(her.y - p[1]) < 1.1 && Math.hypot(her.x - p[0], her.z - p[2]) < FLUME_CHANNEL_HALF + 0.1) return s;
