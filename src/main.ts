@@ -465,7 +465,7 @@ type DeepLink =
   | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
   /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
-  /** `/eat?food=ice.rainbowTriple` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
+  /** `/eat?food=ice.rainbowTriple`, `/eat?food=chips` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'eat'; readonly food: string; readonly spawn: DebugSpawnParams | null }
   /**
    * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
@@ -536,7 +536,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
     const params = new URLSearchParams(search);
-    return { kind: 'eat', food: params.get('food') ?? 'floss.pink', spawn: params.has('pos') ? parseDebugSpawn(search) : null };
+    return { kind: 'eat', food: params.get('food') === 'chips' ? 'chips.ketchup' : (params.get('food') ?? 'floss.pink'), spawn: params.has('pos') ? parseDebugSpawn(search) : null };
   },
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);

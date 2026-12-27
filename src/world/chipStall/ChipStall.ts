@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, Vector3 } from 'three';
+import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { createKeeper } from '../../art/models/keeper';
 import { damp, DEG } from '../../core/mathUtils';
@@ -64,6 +64,9 @@ export class ChipStall implements GameSystem {
   readonly view: StallView<Carton>;
   readonly bubble = new SpeechBubble({ id: 'chips-says', item: '', kind: 'actionFeedback' }, PALETTE.markerPink, { overScenery: true });
 
+  /** `Game`'s: what is drawn round it that its camera must see past, and what of that comes and goes. */
+  among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
+
   private readonly facing = STALL_PLACEMENTS.chips.facing;
   private readonly keeper = createKeeper({ colour: PALETTE.markerSky });
   private readonly goods = new Group();
@@ -90,6 +93,7 @@ export class ChipStall implements GameSystem {
     chipItems().forEach((item, i) => this.cartons.push(this.place(item, GOODS_AT[i]!)));
     this.stand = this.group.localToWorld(new Vector3(STAND.x, 0, STAND.z));
 
+    const notScenery = (): readonly Object3D[] => [this.goods, this.keeper.root, this.bubble.sprite, ...(this.among?.ignore ?? [])];
     this.view = new StallView<Carton>({
       group: this.group,
       basis: screenBasis3D(this.facing, 0),
@@ -104,8 +108,12 @@ export class ChipStall implements GameSystem {
         yawDegrees: this.facing / DEG,
         key: (look) => (look === 'hello' ? '' : herSize(this.player)),
         parts: (look) => this.parts(look),
-        scenery: () => this.group,
-        notScenery: [this.goods, this.keeper.root],
+        // A park stall has more near it than its own roof: a bridge, trees.
+        scenery: () => this.among?.scene ?? this.group,
+        reach: 9,
+        get notScenery() {
+          return notScenery();
+        },
       },
       actions: ({ item }) => this.server?.(this, item) ?? [],
       onClose: () => this.finish(),
@@ -230,9 +238,15 @@ export class ChipStall implements GameSystem {
   private parts(look: StallLook): ShotPart[] {
     if (look === 'hello') return [this.keeperPart()];
     const { player } = this;
-    if (look === 'given') return player ? herParts(player, this.stand, 'inHand') : [];
+    if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand'), this.air()] : [];
     const goods = this.cartons.map(({ what, root, ownBox: { min, max } }) => boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, true));
     return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+  }
+
+  /** The air round her as she eats: with the park's bridge between it and the camera she is seen, and little else is. */
+  private air(): ShotPart {
+    const sight = [1.4, 2.4, 3.3].flatMap((y) => [-1.5, -0.9, 0.9, 1.5].map((x) => this.group.localToWorld(new Vector3(STAND.x + x, y, STAND.z + 0.5))));
+    return { what: 'the air round her', frame: [], sight, seen: 0.99, bulks: [] };
   }
 
   private keeperPart(): ShotPart {

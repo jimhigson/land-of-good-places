@@ -762,6 +762,8 @@ export class Game {
       walking: () => this.tapNavigator.isNavigating,
     };
     // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
+    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group];
+    this.world.chipStall.among = { scene: this.engine.scene, ignore: comesAndGoes };
     this.invites = new PetInvites({
       scene: this.engine.scene,
       camera: this.camera,
@@ -787,7 +789,7 @@ export class Game {
       },
       clear: () => this.parade.stageClear && this.world.npcs.stageClear,
       people: () => this.world.npcs.standingStill(),
-      ignore: [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group],
+      ignore: comesAndGoes,
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),

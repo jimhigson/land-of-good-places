@@ -4,7 +4,7 @@ import { ART } from '../style/artPalette';
 /** What colour each part of `chipStall.glb` is, and so which parts it must have. */
 export const CHIP_STALL_COLOURS = {
   box: 0xe0393f,
-  inside: 0x4a2b33,
+  inside: 0xa8604c,
   stripe_blue: 0x3f7fd0,
   stripe_white: ART.cream,
   counter: PALETTE.woodLight,

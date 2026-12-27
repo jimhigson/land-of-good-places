@@ -22,11 +22,11 @@ const CHEW = 0.42;
 const SWALLOW = 0.16;
 
 /** Her right hand under the carton's side, and the carton's foot from there. */
-const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.58, 0.24);
-const CARTON: Readonly<Vector3> = new Vector3(-0.255, -0.09, 0.115);
+const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.55, 0.24);
+const CARTON: Readonly<Vector3> = new Vector3(-0.255, -0.145, 0.14);
 /** Her left hand once a chip is out, and over the pot. */
-const CLEAR: Readonly<Vector3> = new Vector3(-0.24, 0.98, 0.22);
-const OVER_POT: Readonly<Vector3> = new Vector3(-0.27, 0.9, 0.25);
+const CLEAR: Readonly<Vector3> = new Vector3(-0.36, 0.72, 0.3);
+const OVER_POT: Readonly<Vector3> = new Vector3(-0.31, 0.8, 0.3);
 /** From the middle of her fist to the end of the chip in it. */
 const HELD = 0.03;
 /** Her arm for each bite, as if it were her right: the second is nearer. */
@@ -107,7 +107,7 @@ const FULL: Readonly<Vector3> = new Vector3(0, 1, 0); // flat-ok: her own body's
 const AHEAD: Readonly<Vector3> = new Vector3(-0.35, 0.1, 1);
 const DOWN: Readonly<Vector3> = new Vector3(0.12, -1, 0.3).normalize();
 /** Looking at what is in the carton. */
-const LOOKS = /* @__PURE__ */ new Quaternion().setFromEuler(new Euler(0.4, -0.1, 0, 'YXZ'));
+const LOOKS = /* @__PURE__ */ new Quaternion().setFromEuler(new Euler(0.14, -0.1, 0, 'YXZ'));
 
 const way = new Vector3();
 const goal = new Vector3();

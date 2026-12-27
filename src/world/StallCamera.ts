@@ -29,6 +29,8 @@ export interface StallLooks {
   /** Everything about the stall that could be in the way, and the things in it that are {@link parts}. */
   readonly scenery: () => Object3D;
   readonly notScenery: readonly Object3D[];
+  /** How far off something may be and still be in the way, metres: further, for a stall with a park round it. */
+  readonly reach?: number;
 }
 
 const FANS = { hello: HELLO, choose: CHOOSING, given: GIVEN } as const;
@@ -160,7 +162,7 @@ export class StallCamera {
       const middle = new Vector3();
       const points = looks.parts('choose').flatMap(({ frame }) => frame);
       for (const point of points) middle.addScaledVector(point, 1 / points.length);
-      this.scenery = yield* gather(looks.scenery(), middle, looks.notScenery, SCENERY_REACH);
+      this.scenery = yield* gather(looks.scenery(), middle, looks.notScenery, looks.reach ?? SCENERY_REACH);
     }
     const fan: ShotFan = { ...FANS[look], yaw: looks.yawDegrees };
     return yield* solveStallShot(screen, parts, this.scenery, fan);

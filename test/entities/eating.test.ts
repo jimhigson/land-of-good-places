@@ -2,12 +2,14 @@ import '../../scripts/headless-canvas.mjs';
 import { BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import '../../src/art/models/foods.ts';
+import '../../src/art/models/chipStall.ts';
+import { CHIP, CHIP_HALF } from '../../src/art/models/chipsPlan.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
 import { createHat, HAT_KINDS } from '../../src/art/models/hats.ts';
 import { KID_HAND_RADIUS, kidMouthCentre, type KidOptions } from '../../src/art/models/kid.ts';
 import { CharacterModel } from '../../src/entities/CharacterModel.ts';
 import { Eating } from '../../src/entities/Eating.ts';
-import { FOOD_IDS, foods, type FoodId } from '../../src/entities/food.ts';
+import { FOOD_IDS as ALL_FOOD_IDS, foods, makerOf, type FoodId } from '../../src/entities/food.ts';
 import { layBreakfast } from '../../src/world/hotel/breakfast.ts';
 
 /**
@@ -16,6 +18,8 @@ import { layBreakfast } from '../../src/world/hotel/breakfast.ts';
  * on a meal as it is played: every food, from the first bite to the last.
  */
 const FRAME = 1 / 60;
+/** Bitten where it is held. What comes out of a carton is at the end of this file. */
+const FOOD_IDS = ALL_FOOD_IDS.filter((id) => !id.startsWith('chips.'));
 
 interface Moment {
   readonly mesh: Mesh;
@@ -210,3 +214,56 @@ it('a bowl empties, a spoonful at a time', () => {
   }
 });
 
+
+const CARTONS = ALL_FOOD_IDS.filter((id) => id.startsWith('chips.'));
+
+it.each(CARTONS.flatMap((id) => [0.86, 1.04].map((size) => [id, size] as const)))('%s, on a child of size %s: a chip at a time from the carton to her mouth, never shrunk, until it is empty', (id, size) => {
+  const { picks, stages } = makerOf(id)!.food(id);
+  expect(picks, 'it is eaten out of a carton').toBeDefined();
+  // Fewer in it each time.
+  const corners = stages.map((stage) => stage?.getAttribute('position').count ?? 0);
+  expect(stages.length).toBe(picks!.places.length + 1);
+  for (let i = 1; i < corners.length; i += 1) expect(corners[i], `corners of the carton after ${i} chips: ${corners.join(', ')}`).toBeLessThan(corners[i - 1]!);
+  const rim = Math.max(...cornersOf(stages.at(-1)!).map((corner) => corner.y));
+  expect(rim, 'nothing stands out of the empty carton').toBeLessThan(0.24);
+
+  const lips = kidMouthCentre();
+  const sizes = new Set<string>();
+  const seen: number[] = [];
+  let bites = 0;
+  let dips = 0;
+  let deepest = Infinity;
+  const [scale, at, turn, end] = [new Vector3(), new Vector3(), new Quaternion(), new Vector3()];
+  eat(
+    id,
+    ({ mesh, kid, bite, time }) => {
+      const picked = kid.leftArm.children.find((child) => child.name === `picked:${id}`) as Mesh;
+      for (const one of [mesh, picked]) {
+        one.matrixWorld.decompose(at, turn, scale);
+        sizes.add(scale.toArray().map((v) => v.toFixed(3)).join());
+      }
+      if (mesh.visible) {
+        const left = corners.indexOf(mesh.geometry.getAttribute('position').count);
+        if (seen.at(-1) !== left) seen.push(left);
+      }
+      if (bite !== null) {
+        bites += 1;
+        const mouth = kid.head.localToWorld(lips.clone());
+        // The first is off the end of a whole one, the second off what that left.
+        picked.localToWorld(end.set(0, bite % 2 === 1 ? CHIP.long : CHIP_HALF, 0));
+        expect(mouth.distanceTo(end), `bite ${bite}: from her mouth to the end of the chip, metres`).toBeLessThan(0.05 * size);
+      }
+      if (picked.visible && picked.geometry === picks!.dipped) dips += 1;
+      if (Math.round(time / FRAME) % 4 !== 0) return;
+      for (const arm of [kid.leftArm, kid.rightArm]) expect(outOfHead(kid, arm.localToWorld(new Vector3(0, -0.32, 0))), `a fist and her chin at ${time.toFixed(2)} s`).toBeGreaterThan(KID_HAND_RADIUS * size * 0.7);
+      if (picked.visible) for (const corner of cornersOf(picked.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, picked.localToWorld(corner)));
+      if (mesh.visible) for (const corner of cornersOf(mesh.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, mesh.localToWorld(corner)));
+    },
+    { size },
+  );
+  expect(sizes.size, `sizes they were drawn at: ${[...sizes].join(' | ')}`).toBe(1);
+  expect(seen, 'chips gone from the carton, as it goes').toEqual(stages.map((_, i) => i));
+  expect(bites).toBe(2 * picks!.places.length);
+  expect(dips > 0, 'she dips some, where there is ketchup').toBe(picks!.pot !== null);
+  expect(deepest, 'the furthest any of it is in through her skin').toBeGreaterThan(-0.06 * size);
+});

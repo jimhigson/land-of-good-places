@@ -182,6 +182,7 @@ const LAZY_MODULES = [
   // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
   'src/art/models/spookyHouse.ts',
   'src/art/models/keebHouse.ts',
+  'src/art/models/chipStall.ts',
   'src/art/models/welcomeSign.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
@@ -214,6 +215,7 @@ const LAZY_MODELS = [
   'hotelInside.glb',
   'keebDinner.glb',
   'keebHouse.glb',
+  'chipStall.glb',
   'keebKerb.glb',
   'keebKerbLow.glb',
   'libraryDen.glb',
