@@ -334,6 +334,13 @@ const FOLD_COS = 0.82;
 /** A collapse may turn a face by this much and no further (a cosine: ~78°). */
 const FLIP_COS = 0.2;
 
+/** Slots for an open hash of up to `most` things: a power of two, never more than half full. */
+function hashSlots(most: number): number {
+  let slots = 16;
+  while (slots < most * 2) slots *= 2;
+  return slots;
+}
+
 /**
  * Simplifies by **edge collapse under a distance bound**: repeatedly merges a
  * vertex into a neighbour, cheapest first, for as long as the vertex that is
@@ -417,14 +424,25 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   const weld = diagonal * 1e-6;
   const placeOf = new Int32Array(vertexTotal);
   const xs: number[] = [], ys: number[] = [], zs: number[] = [];
-  const places = new Map<string, number>();
+  // An open hash of the places by their rounded position: which place a slot
+  // holds, and where that is. A name made of the numbers did the same, and was
+  // a fifth of this function.
+  const slots = hashSlots(vertexTotal);
+  const placeIn = new Int32Array(slots).fill(-1);
+  const keys: number[] = [];
   for (let i = 0; i < vertexTotal; i += 1) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-    const key = `${Math.round(x / weld)},${Math.round(y / weld)},${Math.round(z / weld)}`;
-    let place = places.get(key);
-    if (place === undefined) {
+    const kx = Math.round(x / weld), ky = Math.round(y / weld), kz = Math.round(z / weld);
+    let slot = (Math.imul(kx, 73856093) ^ Math.imul(ky, 19349663) ^ Math.imul(kz, 83492791)) & (slots - 1);
+    let place = placeIn[slot]!;
+    while (place >= 0 && !(keys[place * 3] === kx && keys[place * 3 + 1] === ky && keys[place * 3 + 2] === kz)) {
+      slot = (slot + 1) & (slots - 1);
+      place = placeIn[slot]!;
+    }
+    if (place < 0) {
       place = xs.length;
-      places.set(key, place);
+      placeIn[slot] = place;
+      keys.push(kx, ky, kz);
       xs.push(x);
       ys.push(y);
       zs.push(z);
@@ -501,13 +519,23 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     quadric[o + 9] = quadric[o + 9]! + d * d;
   };
   /** Edge → how many triangles use it, to find the open borders. */
-  const edgeUse = new Map<number, number>();
-  const edgeKey = (a: number, b: number): number => (a < b ? a * placeTotal + b : b * placeTotal + a);
+  const edgeSlots = hashSlots(sourceTriangles * 3);
+  const edgeKeys = new Float64Array(edgeSlots).fill(-1);
+  const edgeUse = new Uint32Array(edgeSlots);
+  /** Where in {@link edgeUse} the edge between two places is counted. */
+  const edgeSlot = (a: number, b: number): number => {
+    const low = a < b ? a : b, high = a < b ? b : a;
+    const key = low * placeTotal + high;
+    let slot = (Math.imul(low, 73856093) ^ Math.imul(high, 19349663)) & (edgeSlots - 1);
+    while (edgeKeys[slot] !== key && edgeKeys[slot] !== -1) slot = (slot + 1) & (edgeSlots - 1);
+    edgeKeys[slot] = key;
+    return slot;
+  };
   for (let t = 0; t < sourceTriangles; t += 1) {
     if (!live[t]) continue;
     for (let k = 0; k < 3; k += 1) {
-      const key = edgeKey(tp[t * 3 + k]!, tp[t * 3 + ((k + 1) % 3)]!);
-      edgeUse.set(key, (edgeUse.get(key) ?? 0) + 1);
+      const slot = edgeSlot(tp[t * 3 + k]!, tp[t * 3 + ((k + 1) % 3)]!);
+      edgeUse[slot] = edgeUse[slot]! + 1;
     }
   }
   for (let t = 0; t < sourceTriangles; t += 1) {
@@ -529,7 +557,7 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
     // rim is held in place sideways as well as in depth.
     for (let k = 0; k < 3; k += 1) {
       const p = tp[t * 3 + k]!, q = tp[t * 3 + ((k + 1) % 3)]!;
-      if (edgeUse.get(edgeKey(p, q)) !== 1) continue;
+      if (edgeUse[edgeSlot(p, q)] !== 1) continue;
       const ex = xs[q]! - xs[p]!, ey = ys[q]! - ys[p]!, ez = zs[q]! - zs[p]!;
       let mx = ey * nz - ez * ny, my = ez * nx - ex * nz, mz = ex * ny - ey * nx;
       const m = Math.hypot(mx, my, mz);
@@ -597,44 +625,58 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   // once either end has absorbed something since it was priced.
   const stamp = new Int32Array(placeTotal);
   const gone = new Uint8Array(placeTotal);
-  const entryCost: number[] = [], entryFrom: number[] = [], entryTo: number[] = [];
+  const entryFrom: number[] = [], entryTo: number[] = [];
   const entryFromStamp: number[] = [], entryToStamp: number[] = [];
+  // The heap's entries and, beside them, what each costs: asked of the entries
+  // instead, every comparison was a walk to somewhere else in memory.
   const heap: number[] = [];
+  const heapCost: number[] = [];
   const push = (u: number, v: number): void => {
     const cost = costOf(u, v);
     if (!(cost <= limit)) return;
-    const e = entryCost.length;
-    entryCost.push(cost);
+    const e = entryFrom.length;
     entryFrom.push(u);
     entryTo.push(v);
     entryFromStamp.push(stamp[u]!);
     entryToStamp.push(stamp[v]!);
     let i = heap.length;
     heap.push(e);
+    heapCost.push(cost);
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (entryCost[heap[parent]!]! <= cost) break;
+      if (heapCost[parent]! <= cost) break;
       heap[i] = heap[parent]!;
+      heapCost[i] = heapCost[parent]!;
       i = parent;
     }
     heap[i] = e;
+    heapCost[i] = cost;
   };
   const pop = (): number => {
     const top = heap[0]!;
     const last = heap.pop()!;
+    const cost = heapCost.pop()!;
     const size = heap.length;
     if (size > 0) {
-      const cost = entryCost[last]!;
       let i = 0;
       for (;;) {
         let child = 2 * i + 1;
         if (child >= size) break;
-        if (child + 1 < size && entryCost[heap[child + 1]!]! < entryCost[heap[child]!]!) child += 1;
-        if (entryCost[heap[child]!]! >= cost) break;
+        let cheapest = heapCost[child]!;
+        if (child + 1 < size) {
+          const beside = heapCost[child + 1]!;
+          if (beside < cheapest) {
+            cheapest = beside;
+            child += 1;
+          }
+        }
+        if (cheapest >= cost) break;
         heap[i] = heap[child]!;
+        heapCost[i] = cheapest;
         i = child;
       }
       heap[i] = last;
+      heapCost[i] = cost;
     }
     return top;
   };
