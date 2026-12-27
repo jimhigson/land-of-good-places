@@ -10,7 +10,7 @@ export const CARTON = { foot: { x: 0.075, z: 0.045 }, rim: { x: 0.105, z: 0.065 
 /** Held by one end, which is its origin, and as long as this up +Y. */
 export const CHIP = { long: 0.3, thick: 0.038 } as const;
 /** What a first bite leaves of one. */
-export const CHIP_HALF = 0.17;
+export const CHIP_HALF = 0.2;
 /** A little pot of ketchup on the carton's rim, by the hand that takes the chips. */
 export const POT = { at: [-0.1, 0.165, 0.08] as Vec3, r: 0.042, high: 0.05 } as const;
 

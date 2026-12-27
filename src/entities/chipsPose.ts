@@ -22,15 +22,15 @@ const CHEW = 0.42;
 const SWALLOW = 0.16;
 
 /** Her right hand under the carton's side, and the carton's foot from there. */
-const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.55, 0.24);
-const CARTON: Readonly<Vector3> = new Vector3(-0.255, -0.145, 0.14);
+const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.41, 0.24);
+const CARTON: Readonly<Vector3> = new Vector3(-0.265, -0.1, 0.12);
 /** Her left hand once a chip is out, and over the pot. */
-const CLEAR: Readonly<Vector3> = new Vector3(-0.36, 0.72, 0.3);
-const OVER_POT: Readonly<Vector3> = new Vector3(-0.31, 0.8, 0.3);
+const CLEAR: Readonly<Vector3> = new Vector3(-0.34, 0.78, 0.28);
+const OVER_POT: Readonly<Vector3> = new Vector3(-0.32, 0.77, 0.28);
 /** From the middle of her fist to the end of the chip in it. */
 const HELD = 0.03;
-/** Her arm for each bite, as if it were her right: the second is nearer. */
-const RAISED = [{ x: -1.62, z: -0.1 }, { x: -2, z: -0.22 }] as const;
+/** Her arm for each bite, as if it were her right: the second is lower: there is less of it. */
+const RAISED = [{ x: -1.62, z: -0.1 }, { x: -1.5, z: -0.2 }] as const;
 
 export interface ChipMeal extends Meal {
   /** Which chip, and how far into it, seconds. */
@@ -156,11 +156,28 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
 
   // Her hand: from the last bite, or her side, to the chip, clear of the carton, over the pot, and up.
   goal.set(...place.at).add(out.at);
-  if (u < TAKEN) goal.lerpVectors(chip > 0 ? bites[1]!.hand : CLEAR, goal, smoothstep(0, TAKEN, u));
-  else if (u < lifted) goal.lerp(CLEAR, smoothstep(TAKEN, lifted, u));
-  else if (u < dipped) goal.lerpVectors(CLEAR, OVER_POT, Math.sin(smoothstep(lifted, dipped, u) * Math.PI));
-  else if (u < first) goal.lerpVectors(CLEAR, bites[0]!.hand, smoothstep(dipped, first, u));
-  else goal.lerpVectors(bites[0]!.hand, bites[1]!.hand, smoothstep(first + BITE + 0.05, first + BITE + CHEW - 0.05, u));
+  // Out round her chin on every way past it.
+  let aside = 0;
+  if (u < TAKEN) {
+    const t = smoothstep(0, TAKEN, u);
+    goal.lerpVectors(chip > 0 ? bites[1]!.hand : CLEAR, goal, t);
+    aside = Math.sin(t * Math.PI) * 0.14;
+  } else if (u < lifted) {
+    const t = smoothstep(TAKEN, lifted, u);
+    goal.lerp(CLEAR, t);
+    aside = Math.sin(t * Math.PI) * 0.1;
+  } else if (u < dipped) goal.lerpVectors(CLEAR, OVER_POT, Math.sin(smoothstep(lifted, dipped, u) * Math.PI));
+  else if (u < first) {
+    const t = smoothstep(dipped, first, u);
+    goal.lerpVectors(CLEAR, bites[0]!.hand, t);
+    aside = Math.sin(t * Math.PI) * 0.09;
+  }
+  else {
+    const t = smoothstep(first + BITE + 0.05, first + BITE + CHEW - 0.05, u);
+    goal.lerpVectors(bites[0]!.hand, bites[1]!.hand, t);
+    aside = Math.sin(t * Math.PI) * 0.05;
+  }
+  goal.x -= aside;
   reach(rig.leftArm, -1, chip < places.length ? goal : CLEAR, on, from);
 
   // The chip: as it stood, hanging, its end in the pot, and round to her mouth.

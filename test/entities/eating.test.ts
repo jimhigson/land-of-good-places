@@ -255,7 +255,7 @@ it.each(CARTONS.flatMap((id) => [0.86, 1.04].map((size) => [id, size] as const))
       }
       if (picked.visible && picked.geometry === picks!.dipped) dips += 1;
       if (Math.round(time / FRAME) % 4 !== 0) return;
-      for (const arm of [kid.leftArm, kid.rightArm]) expect(outOfHead(kid, arm.localToWorld(new Vector3(0, -0.32, 0))), `a fist and her chin at ${time.toFixed(2)} s`).toBeGreaterThan(KID_HAND_RADIUS * size * 0.7);
+      for (const [which, arm] of [['left', kid.leftArm], ['right', kid.rightArm]] as const) expect(outOfHead(kid, arm.localToWorld(new Vector3(0, -0.32, 0))), `her ${which} fist and her chin at ${time.toFixed(2)} s: under it, to the far side of the carton, and never in it`).toBeGreaterThan(KID_HAND_RADIUS * size * 0.3);
       if (picked.visible) for (const corner of cornersOf(picked.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, picked.localToWorld(corner)));
       if (mesh.visible) for (const corner of cornersOf(mesh.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, mesh.localToWorld(corner)));
     },

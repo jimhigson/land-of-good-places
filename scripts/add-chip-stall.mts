@@ -1,7 +1,7 @@
 /**
  * **Puts the chips stall into a solved park and leaves everything else where it
  * is**, as `add-keeb-house.mts` did the house: a plot on free lawn by the way
- * in from the gate, a few metres of path to it. Nothing had to go.
+ * in from the gate, a few metres of path to it. One tree had to go.
  *
  * ```
  * node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/add-chip-stall.mts parks/5.json
@@ -21,11 +21,14 @@ import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeP
 
 const SEED = 5;
 const PLOT = 'stall.chips';
-const AT = { x: 4, z: 41 };
+/** Back from the bridge, which would stand between her and the camera. */
+const AT = { x: 2.2, z: 39.7 };
+/** The one tree on the plot. */
+const TREE = { x: -2.283, z: 40.683 };
 /** Off the way in from the gate, short of the water fight's bridge. The door is added below. */
 const PATH: readonly (readonly [number, number])[] = [
   [-1.7, 47.41],
-  [4.6, 47],
+  [3.2, 46.9],
 ];
 const PATH_WIDTH = 2.6;
 /** The plots stand their doors this far past their ground (`procgen/world/parkLayout.ts`). */
@@ -60,6 +63,9 @@ pathGraph.graph.edges.push({
   route: { name: `spur-${PLOT}`, width: PATH_WIDTH, closed: false, points: [...PATH, door] },
 } as { to: string });
 
+const trees = world.trees.length;
+world.trees = world.trees.filter(([x, z]) => Math.hypot(x - TREE.x, z - TREE.z) > 0.01); // flat-ok: the same tree
+if (world.trees.length !== trees - 1) throw new Error('add-chip-stall: the tree on the plot is not where it was');
 const inTheWay = [...world.trees, ...world.bushes].filter(([x, z]) => Math.hypot(x - AT.x, z - AT.z) < plot.boundingRadius + 0.9); // flat-ok: a few metres of lawn, and validate:parks measures the result on the sphere
 if (inTheWay.length > 0) throw new Error(`add-chip-stall: ${inTheWay.length} trees or bushes stand on the plot`);
 

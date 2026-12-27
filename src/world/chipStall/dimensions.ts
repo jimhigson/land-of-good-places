@@ -30,7 +30,7 @@ export const CHIP_PARASOL = { r: 1.2, edge: 2.72, top: 3.35 } as const;
 /** Under its own ground line, for the planet's curve. */
 export const CHIP_SKIRT = 0.3;
 
-/** She is served this far out from the middle: a step back from the counter. */
-export const CHIP_STAND = 3.25;
+/** Where she is sent to, out from the middle: at the end of its path. */
+export const CHIP_STAND = 4.4;
 export const CHIP_FOOTPRINT_RADIUS = 4.75;
 export const CHIP_BOUNDING_RADIUS = 4.9;

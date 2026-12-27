@@ -238,7 +238,7 @@ export class ChipStall implements GameSystem {
   private parts(look: StallLook): ShotPart[] {
     if (look === 'hello') return [this.keeperPart()];
     const { player } = this;
-    if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand'), this.air()] : [];
+    if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand').map((part, i) => (i === 0 ? { ...part, sight: [...part.sight, ...this.down()] } : part)), this.air()] : [];
     const goods = this.cartons.map(({ what, root, ownBox: { min, max } }) => boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, true));
     return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
   }
@@ -247,6 +247,11 @@ export class ChipStall implements GameSystem {
   private air(): ShotPart {
     const sight = [1.4, 2.4, 3.3].flatMap((y) => [-1.5, -0.9, 0.9, 1.5].map((x) => this.group.localToWorld(new Vector3(STAND.x + x, y, STAND.z + 0.5))));
     return { what: 'the air round her', frame: [], sight, seen: 0.99, bulks: [] };
+  }
+
+  /** From her chin to her knees: she has the carton there, and no wall may be in front of it. */
+  private down(): Vector3[] {
+    return [0.4, 0.7, 1].flatMap((y) => [-0.3, 0.3].map((x) => this.group.localToWorld(new Vector3(STAND.x + x, y, STAND.z))));
   }
 
   private keeperPart(): ShotPart {
