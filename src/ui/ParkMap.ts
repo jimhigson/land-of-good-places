@@ -101,7 +101,9 @@ import { iconEl, iconSvg } from '../core/icons';
  * map button switching first to the map, then game with map showing, then game
  * only"*, and *"The focused one outlined while the map is open"*). See
  * {@link ParkMap.press} and {@link ParkMap.control}. A mouse and fingers act on
- * whatever is under them, and pressing a half gives it the controls.
+ * whatever is under them, and pressing a half gives it the controls. Drawn only
+ * while the map was opened with a controller's button (Jim, 27 December 2026:
+ * *"otherwise, it should have no border"*): see {@link ParkMap.openMap}.
  *
  * **It pauses nothing.** The park plays on beside it — she can walk, hop and
  * tap in her half while her marker moves on the map (redrawn only when it has
@@ -607,8 +609,8 @@ export class ParkMap implements ControlOwner {
   }
 
   /** The map button on a pad or a keyboard, in turn: the map, the game with the map showing, the game alone. */
-  press(): void {
-    if (!this.open) this.openMap();
+  press(byController: boolean): void {
+    if (!this.open) this.openMap(byController);
     else if (this.mapHasControls) this.focus(false);
     else this.close();
   }
@@ -698,10 +700,12 @@ export class ParkMap implements ControlOwner {
     return target instanceof Node && this.root.contains(target);
   }
 
-  openMap(): void {
+  /** `byController`: a controller's button opened it, so the half with the controls is outlined until it shuts. */
+  openMap(byController = false): void {
     if (this.open || this.mustShut()) return;
 
     this.open = true;
+    this.root.dataset.outlined = String(byController);
     this.root.dataset.open = 'true';
     this.focus(true);
     this.button.dataset.active = 'true';

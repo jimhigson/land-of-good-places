@@ -62,6 +62,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'petClothes.glb': 224,
   // In the starting download, and quantized (`art/blend/glb_quantize.py`).
   'pets.glb': 112,
+  'olderRoom.glb': 95,
+  'shelfLamp.glb': 16,
   'picnicArea.glb': 220,
   'railRaceStation.glb': 170,
   'railwayTrackPieces.glb': 40,

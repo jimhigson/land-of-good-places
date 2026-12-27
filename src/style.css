@@ -3498,7 +3498,8 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
-/* **Which half has the controls**, outlined while the map is open: the
+/* **Which half has the controls**, outlined while the map is open, if a
+   controller opened it (`ParkMap.openMap`): the
    HIGHLIGHT RULE's rainbow, its bands and its speed. Four strips along the
    edges, each sliding a rainbow twice its length by `transform`, so it costs
    the compositor a little and the page's own thread nothing; the button ring's
@@ -3512,8 +3513,8 @@ body:has(.parkmap[data-open='true']) #app {
   display: none;
 }
 
-.parkmap[data-open='true'][data-focus='map'] .focus-ring,
-body:has(.parkmap[data-open='true'][data-focus='game']) #app > .focus-ring {
+.parkmap[data-open='true'][data-outlined='true'][data-focus='map'] .focus-ring,
+body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']) #app > .focus-ring {
   display: block;
 }
 
