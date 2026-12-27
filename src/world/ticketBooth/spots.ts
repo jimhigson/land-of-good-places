@@ -43,7 +43,7 @@ export function hasTicketBooth(stallId: string): stallId is BoothRideId {
 }
 
 /** The farthest a booth may stand from its ride's drawn edge, metres. */
-export const BOOTH_NEAR_RIDE = 3.5;
+export const BOOTH_NEAR_RIDE = 4;
 /** The farthest she walks from the end of the ride's path to the booth's window, metres. */
 export const BOOTH_NEAR_PATH = 9;
 /** How far in front of the booth the lawn is kept clear, so the camera and she both see its window and its board. */
@@ -66,12 +66,12 @@ export function boothStand([x, z]: Point): Point {
 }
 
 /** How far a point is from the ground a booth at `at` fills, metres; 0 inside it. The ledge is its front: the awning is over her head. */
-export function distanceToBooth(at: Point, [x, z]: Point): number {
+export function distanceToBooth(at: Point, [x, z]: Point, front = TICKET_BOOTH_LEDGE): number {
   const dx = x - at[0];
   const dz = z - at[1];
   const across = Math.abs(dx * OUT[1] - dz * OUT[0]) - TICKET_BOOTH_WIDTH / 2 - TICKET_BOOTH_PLINTH_PROUD;
   const out = dx * OUT[0] + dz * OUT[1];
-  const along = Math.max(out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_LEDGE, -out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_PLINTH_PROUD);
+  const along = Math.max(out - TICKET_BOOTH_DEPTH / 2 - front, -out - TICKET_BOOTH_DEPTH / 2 - TICKET_BOOTH_PLINTH_PROUD);
   return Math.hypot(Math.max(across, 0), Math.max(along, 0)); // flat-ok: a few metres of lawn
 }
 
@@ -106,7 +106,7 @@ function* along(a: Point, b: Point): Generator<Point> {
 /** How much of its paving may lap the ride's edge, metres: the pale kerb. */
 const KERB = 0.15;
 
-/** From the middle of a walk to the booth: half its paving, pale kerb and all, so none of it runs in under the booth. */
+/** From the middle of a walk to the booth: half its paving, pale kerb and all, so none of it runs in under the booth or its awning. */
 const PAVED_CLEAR = BOOTH_PATH_WIDTH / 2 + PATH_KERB_OVERHANG;
 
 /** Is a walk's paving beside the ride all the way, never over it, and clear of the booth itself? */
@@ -115,7 +115,7 @@ function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Po
     const from = route[i - 1];
     if (from === undefined) return true;
     for (const q of along(from, p)) {
-      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q) < PAVED_CLEAR) return false;
+      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q, TICKET_BOOTH_AWNING) < PAVED_CLEAR) return false;
     }
     return true;
   });

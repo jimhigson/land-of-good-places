@@ -15294,14 +15294,13 @@ const boothsFitTheirPlots: Invariant = (facts) => {
 };
 
 /** A child looking for the way onto a ride looks beside it: this far from the ride's drawn edge at most, metres. */
-const BOOTH_BESIDE_ITS_RIDE = 4;
+const BOOTH_BESIDE_ITS_RIDE = 4.5;
 /** …and this far, walked, from the end of the ride's own path to the booth's window. */
 const BOOTH_FROM_ITS_PATH = 10;
 /** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
 const BOOTH_FRONT_LOWEST = 0.35;
-/** The game camera's way of looking, from the booth to it, and how far that is asked. */
+/** How far towards the camera a booth's front is looked for from. */
 const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
-const TO_THE_CAMERA = new Vector3(Math.sin(CAMERA_FACING_YAW) * Math.cos(CAMERA_PITCH), Math.sin(CAMERA_PITCH), Math.cos(CAMERA_FACING_YAW) * Math.cos(CAMERA_PITCH));
 const CAMERA_REACH = 18;
 
 /** The ground rides that are got onto at a booth, and the drawn group each ride is. */
@@ -15415,13 +15414,16 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       });
     }
     if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
+    // The way to the camera, which leans with the planet as the booth does.
+    const up = upAt(middle.x, middle.y, middle.z, new Vector3());
+    const toCamera = new Vector3(Math.sin(CAMERA_FACING_YAW), 0, Math.cos(CAMERA_FACING_YAW)).projectOnPlane(up).setLength(Math.cos(CAMERA_PITCH)).addScaledVector(up, Math.sin(CAMERA_PITCH));
     let hidden = 0;
     let looked = 0;
     const by = new Set<string>();
     for (let x = 0.1 - half; x < half; x += 0.2) {
       for (let y = 1.2; y < top; y += 0.2) {
         const face = booth.localToWorld(new Vector3(x, y, nose + 0.05));
-        ray.set(face, TO_THE_CAMERA);
+        ray.set(face, toCamera);
         ray.far = CAMERA_REACH;
         looked += 1;
         const hit = ray.intersectObjects(others, false)[0];
@@ -15435,11 +15437,12 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
 
     // All the way round it, on her own feet.
     let shut = 0;
-    const reach = Math.max(...outline.map(([x, z]) => Math.hypot(x - middle.x, z - middle.z))) + PLAYER_RADIUS + 0.1;
     const ROUND = 24;
     for (let k = 0; k < ROUND; k += 1) {
       const a = (k / ROUND) * Math.PI * 2;
-      const [x, z] = [middle.x + Math.sin(a) * reach, middle.z + Math.cos(a) * reach];
+      // Out on this bearing to where she is just clear of its own outline.
+      let [x, z] = [middle.x, middle.z];
+      while (distanceOutsideHull(x, z, outline) < PLAYER_RADIUS + 0.1) [x, z] = [x + Math.sin(a) * 0.05, z + Math.cos(a) * 0.05];
       if (!standableOn(facts, x, groundHeightAt(facts, x, z), z)) shut += 1;
     }
     if (shut > 0) wrong.push(`seed ${facts.seed}: she cannot stand at ${shut} of ${ROUND} places round the ${id} booth`);

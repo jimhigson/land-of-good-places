@@ -18,7 +18,7 @@ export const TICKET_BOOTH_LEDGE = 0.3;
 /** The step its keeper stands on: her chin just over the ledge, whatever the sill. */
 export const TICKET_BOOTH_KEEPER = TICKET_BOOTH_SILL - 0.88;
 /** How far the awning reaches out of the front wall. */
-export const TICKET_BOOTH_AWNING = 0.75;
+export const TICKET_BOOTH_AWNING = 0.6;
 
 /** The name board over the roof, or over any ride's own way in. */
 export const RIDE_SIGN_WIDTH = 3.7;
@@ -27,5 +27,5 @@ export const RIDE_SIGN_THICKNESS = 0.14;
 /** The board's foot over the booth's roof, on its two short posts. */
 export const RIDE_SIGN_LIFT = 0.22;
 
-/** How far in front of the booth's middle she stands: clear of the ledge, with room for the paving that ends there. */
-export const TICKET_BOOTH_STAND = 2.8;
+/** How far in front of the booth's middle she stands: clear of the awning, with room for the paving that ends there. */
+export const TICKET_BOOTH_STAND = 2.9;
