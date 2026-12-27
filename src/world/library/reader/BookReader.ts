@@ -409,6 +409,8 @@ export class BookReader {
   private longPage: LongPage | null = null;
   private readonly bookmark = new LongBookmark();
   private readonly drawings = new LongBookDrawings((file) => this.repaintDrawing(file));
+  /** She asked for the contents by key or controller: its first line is the one a press takes, once it is there. */
+  private toLines = false;
   /** The page asked for while something was still moving. */
   private wanted: LongPage | null = null;
   private readonly contentsButton: HTMLButtonElement;
@@ -487,9 +489,11 @@ export class BookReader {
     this.contentsButton.innerHTML = iconSvg('books');
     this.contentsButton.addEventListener('click', () => {
       this.contentsButton.blur();
+      this.toLines = !this.byPointer;
       if (!this.volume) return;
       this.bookmark.lookAt();
       this.goToPage(this.volume.first('contents'));
+      this.goToLines();
     });
 
     this.root.append(this.prevButton, this.nextButton, this.uprightCard, this.contentsButton, this.closeButton);
@@ -1004,6 +1008,7 @@ export class BookReader {
       }
       if (this.volume && this.shutTo === 0) this.settleLong(turn !== null && !turn.jump, turn !== null);
       this.refreshButtons();
+      this.goToLines();
       this.noteIfFinished();
       const wanted = this.wanted;
       const queued = this.queued;
@@ -1130,6 +1135,13 @@ export class BookReader {
       else delete each.dataset.padFocus;
     }
     button?.focus({ preventScroll: true });
+  }
+
+  /** See {@link toLines}. */
+  private goToLines(): void {
+    if (!this.toLines || this.turning || this.wanted) return;
+    this.toLines = false;
+    if (this.lines.buttons[0]) this.padFocus(this.lines.buttons[0]);
   }
 
   /** The page button keys or a controller are on, or null: a finger or a mouse needs no telling. */

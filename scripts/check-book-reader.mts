@@ -1598,6 +1598,7 @@ async function longBookPages(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Enter', { delay: 60 });
   await settleTurn(page);
   await waitPainted(page);
+  assert((await chosen()) === lines[0]!.chapter, `the long book ${name}: opened by a key, the contents has its first line chosen`, `on ${await chosen()}`);
   for (let guard = 0; guard < 14 && (await chosen()) !== lines[1]!.chapter; guard += 1) {
     const now = await chosen();
     await page.keyboard.press(now !== null && Number(now) < Number(lines[1]!.chapter) ? 'ArrowDown' : 'ArrowUp', { delay: 60 });
@@ -2273,24 +2274,28 @@ async function theBooks(): Promise<void> {
     `geometries ${memoryBefore.geometries} → ${memoryAfter.geometries}, textures ${memoryBefore.textures} → ${memoryAfter.textures}`,
   );
 
-  // 7b. Nor does the long one, opened, turned and read about in.
-  const longLeak = await page.evaluate(() => {
-    const memory = (window as unknown as { game: any }).game.engine.renderer.info.memory;
-    return { geometries: memory.geometries as number, textures: memory.textures as number };
-  });
-  await openLong(page);
-  await page.evaluate(() => {
-    const { inner } = (window as unknown as { game: any }).game.bookReader;
-    inner.goToPage(inner.volume.pages.at(-3));
-  });
-  await settleTurn(page);
-  await page.waitForTimeout(300);
-  const longAfter = await page.evaluate(() => {
-    const g = (window as unknown as { game: any }).game;
-    g.bookReader.close();
-    const { memory } = g.engine.renderer.info;
-    return { geometries: memory.geometries as number, textures: memory.textures as number };
-  });
+  // 7b. Nor does the long one, opened, riffled through and read about in. The
+  // first time through puts the blank paper every book shares on the GPU for good.
+  const readLong = async (): Promise<{ before: { geometries: number; textures: number }; after: { geometries: number; textures: number } }> => {
+    const memory = (): Promise<{ geometries: number; textures: number }> =>
+      page.evaluate(() => {
+        const g = (window as unknown as { game: any }).game;
+        g.bookReader.close();
+        const { memory: now } = g.engine.renderer.info;
+        return { geometries: now.geometries as number, textures: now.textures as number };
+      });
+    const before = await memory();
+    await openLong(page);
+    await page.evaluate(() => {
+      const { inner } = (window as unknown as { game: any }).game.bookReader;
+      inner.goToPage(inner.volume.pages.at(-3));
+    });
+    await settleTurn(page);
+    await page.waitForTimeout(300);
+    return { before, after: await memory() };
+  };
+  await readLong();
+  const { before: longLeak, after: longAfter } = await readLong();
   assert(
     longAfter.geometries === longLeak.geometries && longAfter.textures === longLeak.textures,
     'the long book leaves nothing on the GPU, covers, ribbon, riffle and all',
