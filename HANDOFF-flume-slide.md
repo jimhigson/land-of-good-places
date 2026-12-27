@@ -7,4 +7,6 @@ Engineer: Opus 5.6. Jim, 27 Dec 2026: running in the flume and onto the fall, sh
 - `LogFlume.ts` `sheIsInTheWay`: the logs wait only while one is behind her and near, or beside her; in the pool, only one about to come down on her. It was: all stop wherever she is in the water.
 - Before this: she could already walk in off the platform and all the way round; on the fall she ran down and up it like a hill.
 - Tests: `scripts/lib/flumeOnFoot.mts`, run by `check:log-flume` (seed 5).
-- Expect conflicts in `LogFlume.ts` with feat/flume-reflections (#1220): its `splashAt` wants calling from `FootSlide.splash`.
+- #1220 is merged in: she knocks a hole in the pool's waves as she lands (`HER_HIT`).
+- Seen by eye in WebKit: on foot, wheelchair, three balloons, rain, pets, and tapping (both into the channel off the platform and onto the fall).
+- The local check locks were held for hours on 27 Dec, so CI is what runs `check:log-flume` for this branch.
