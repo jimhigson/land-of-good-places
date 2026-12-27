@@ -28,4 +28,4 @@ export const RIDE_SIGN_THICKNESS = 0.14;
 export const RIDE_SIGN_LIFT = 0.22;
 
 /** How far in front of the booth's middle she stands: clear of the awning, with room for the paving that ends there. */
-export const TICKET_BOOTH_STAND = 2.9;
+export const TICKET_BOOTH_STAND = 3.05;

@@ -1,5 +1,6 @@
-import { CAMERA_FACING_YAW, DOORMAT_LEAD, PLAYER_RADIUS, SPUR_PAVED_REACH, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../core/constants';
+import { BUILT_SOLID_MARGIN, CAMERA_FACING_YAW, DOORMAT_LEAD, PLAYER_RADIUS, SPUR_PAVED_REACH, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../core/constants';
 import type { Claim } from '../../boot/groundClaims';
+import { TICKET_BOOTH_BOX } from '../../minigames/boothFootprint';
 import {
   RIDE_SIGN_WIDTH,
   TICKET_BOOTH_AWNING,
@@ -43,7 +44,7 @@ export function hasTicketBooth(stallId: string): stallId is BoothRideId {
 }
 
 /** The farthest a booth may stand from its ride's drawn edge, metres. */
-export const BOOTH_NEAR_RIDE = 4;
+export const BOOTH_NEAR_RIDE = 4.25;
 /** The farthest she walks from the end of the ride's path to the booth's window, metres. */
 export const BOOTH_NEAR_PATH = 9;
 /** How far in front of the booth the lawn is kept clear, so the camera and she both see its window and its board. */
@@ -109,6 +110,14 @@ const KERB = 0.15;
 /** From the middle of a walk to the booth: half its paving, pale kerb and all, so none of it runs in under the booth or its awning. */
 const PAVED_CLEAR = BOOTH_PATH_WIDTH / 2 + PATH_KERB_OVERHANG;
 
+/**
+ * What the router keeps between any paving's edge and a booth's walls
+ * (`paths.ts`'s `distanceToBuiltSolids`), metres. A spot that leaves less is
+ * refused by the router every time, and the whole layout with it.
+ * The 5 cm is how far the drawn curve cuts a corner of the walk.
+ */
+const ROUTER_CLEAR = TICKET_BOOTH_BOX.wallHalfThickness + BUILT_SOLID_MARGIN + 0.05;
+
 /** The room more where the ride's own path turns in: it bends there, and swings wide of its line, metres. */
 const TURN_ROOM = 0.4;
 
@@ -118,7 +127,7 @@ function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Po
     const from = route[i - 1];
     if (from === undefined) return true;
     for (const q of along(from, p)) {
-      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q, TICKET_BOOTH_AWNING) < PAVED_CLEAR) return false;
+      if (outsideRide(edge, centre, q) < BOOTH_PATH_WIDTH / 2 - KERB || distanceToBooth(at, q, TICKET_BOOTH_AWNING) < PAVED_CLEAR || distanceToBooth(at, q) < PAVED_CLEAR + ROUTER_CLEAR) return false;
     }
     return true;
   });
@@ -164,8 +173,8 @@ export function boothSpotCost(edge: RideEdge, centre: Point, entrance: Point, at
   if (!walkIsOpen(edge, centre, at, route)) return null;
   const inward = towards(entrance, centre);
   const lead: Point = [entrance[0] - inward[0] * DOORMAT_LEAD, entrance[1] - inward[1] * DOORMAT_LEAD];
-  if (distanceToBooth(at, lead) < SPUR_PAVED_REACH + TURN_ROOM) return null;
-  for (const p of along(lead, centre)) if (distanceToBooth(at, p) < SPUR_PAVED_REACH) return null;
+  if (distanceToBooth(at, lead) < SPUR_PAVED_REACH + ROUTER_CLEAR + TURN_ROOM) return null;
+  for (const p of along(lead, centre)) if (distanceToBooth(at, p) < SPUR_PAVED_REACH + ROUTER_CLEAR) return null;
   // Level with the path's end or past it, where nothing else is laid, before anywhere behind.
   const behind = Math.max(0, (entrance[0] - at[0]) * inward[0] + (entrance[1] - at[1]) * inward[1]);
   return walk + 2 * gap + 2 * behind;
