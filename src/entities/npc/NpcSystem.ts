@@ -85,7 +85,7 @@ export const MAX_CONCURRENT_RIDERS = 4;
  */
 export const MAX_CONCURRENT_CRUISER_RIDERS = 6;
 /** Children on each of the two big rides at once, on its stairs, waiting or riding: the rollercoaster has three trains to fill. */
-export const MAX_CONCURRENT_THRILL_RIDERS = { fastCoaster: 14, logFlume: 6 } as const;
+export const MAX_CONCURRENT_THRILL_RIDERS = { fastCoaster: 8, logFlume: 6 } as const;
 
 /**
  * How long a child stays in the castle when the player is not in there with
