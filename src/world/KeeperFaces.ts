@@ -25,6 +25,8 @@ const BODY_TURN: Turn = [-0.35, 0.35];
 /** The head leads and the body comes after it: how quickly, 1/seconds. */
 const HEAD_QUICK = 6;
 const BODY_QUICK = 3.5;
+/** …and a hand that is held out. */
+const GIVE_QUICK = 12;
 /** Where neither shoulder reaches, how much nearer the other must be before they turn to that one, radians. */
 const OTHER_SHOULDER = 0.35;
 
@@ -61,6 +63,9 @@ export interface KeeperFaceOptions {
   readonly serving?: () => boolean;
   /** Their welcome to her: how long it has been going, seconds, or null. */
   readonly helloAge?: () => number | null;
+  /** They are handing her something: `offer` holds a hand out, 0 to 1. */
+  readonly handing?: () => boolean;
+  readonly offer?: (on: number) => void;
   /** Which way her picture is taken from, from straight ahead: whom a welcome is said to, and who sees their face as they serve. */
   readonly towardsCamera?: () => number;
 }
@@ -91,6 +96,7 @@ export class KeeperFace {
   private readonly head = new Swing();
   private readonly body = new Swing();
   private readonly nod = new Swing();
+  private readonly gives = new Swing();
   /** Spread about, so they do not all look round on the same frame. */
   private wait = (made++ * 0.07) % LOOK_ROUND;
   /** How far off a child was, by {@link distanceTo}, and which way. */
@@ -123,6 +129,14 @@ export class KeeperFace {
     this.head.to(way, HEAD_QUICK, dt);
     this.body.to(clamp(way, from, to), BODY_QUICK, dt);
     this.nod.to(hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 14, dt);
+    const { offer, handing } = this.of;
+    if (offer && handing) {
+      const to = handing() ? 1 : 0;
+      if (Math.abs(this.gives.at - to) > 1e-3) {
+        this.gives.to(to, GIVE_QUICK, dt);
+        offer(clamp(this.gives.at, 0, 1));
+      }
+    }
     this.of.body.rotation.y = this.body.at;
     this.of.head.rotation.y = clamp(this.head.at - this.body.at, -NECK, NECK);
     this.of.head.rotation.x = this.nod.at;

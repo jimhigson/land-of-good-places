@@ -29,7 +29,7 @@ import {
 import { Rng } from '../core/mathUtils';
 import { ART } from '../art/style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../art/style/materials';
-import { blob, stub } from '../art/style/asset';
+import { blob } from '../art/style/asset';
 import { createFacePatch } from '../art/style/faces';
 import {
   createFacePaintOverlay,
@@ -38,7 +38,7 @@ import {
   type FacePaintControl,
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
-import { attachFacePaint, KID_FACE } from '../art/models/kid';
+import { attachFacePaint, hangArm, KID_FACE, reachWith } from '../art/models/kid';
 import { createSantaHat } from '../art/models/santaHat';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
@@ -735,11 +735,13 @@ export class FacePaintStall implements GameSystem {
       head.add(santa);
     }
 
+    const goal = new Vector3();
     for (const side of [-1, 1] as const) {
-      const arm = stub(0.07, 0.22, skinMat);
-      arm.position.set(side * 0.26, 0.18, 0.12);
-      arm.rotation.z = side * 0.5;
-      arm.rotation.x = -0.3;
+      const arm = new Group();
+      arm.scale.setScalar(0.7);
+      arm.position.set(side * 0.18, 0.21, 0.02);
+      hangArm(arm, side, smockMat, skinMat);
+      reachWith(arm, goal.set(side * 0.34, 0.12, 0.2), 1);
       upper.add(arm);
     }
 

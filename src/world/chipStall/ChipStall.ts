@@ -77,6 +77,7 @@ export class ChipStall implements GameSystem {
       ...this.keeper,
       turn: [-0.25, 0.25],
       serving: () => this.view.isOpen,
+      handing: () => this.busy,
       helloAge: () => this.view.helloAge,
       towardsCamera: () => this.towardsCamera,
     }),

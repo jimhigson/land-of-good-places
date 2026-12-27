@@ -1,13 +1,15 @@
-import { CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
+import { CylinderGeometry, Group, InstancedMesh, Mesh, Object3D, Sphere, Vector3, type BufferGeometry } from 'three';
+import { farLevels } from '../../core/detail';
 import { isChristmas } from '../../core/season';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds } from '../style/measure';
-import { addOutline, solid, toonMaterial } from '../style/materials';
+import { bakedBodyMaterial, bakeModel } from '../style/bake';
+import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { sharedFacePatch } from '../style/sharedFace';
 import type { Expression } from '../style/faces';
 import { blob, type CreatureHandle } from '../style/asset';
-import { HAT_ANCHOR_UP, SKULL_RADIUS } from './kid';
+import { hangArm, HAT_ANCHOR_UP, KID_HAND_DROP, KID_HAND_RADIUS, reachWith, SKULL_RADIUS } from './kid';
 import { createSantaHat } from './santaHat';
 
 /**
@@ -35,14 +37,34 @@ export interface KeeperOptions {
 }
 
 export interface KeeperHandle extends CreatureHandle {
-  /** Both hands, so a shop can wave one. Instanced, hence one group. */
-  readonly hands: Group;
+  /** The middle of the hand that is held up, in the body's own frame. */
+  readonly handUp: Readonly<Vector3> | null;
+  /** Holds the other hand out to her, 0 to 1 of the way. */
+  offer(on: number): void;
 }
 
-/** The middle of a left hand held up, in the body's own frame: clear of the head, so what is in it is too. */
-export const KEEPER_HAND_UP = new Vector3(0.5, 0.98, 0.14);
+/** Their shoulders, in the body's own frame: hers, drawn in to a rounder body. */
+const SHOULDER = { out: 0.27, up: 0.74 } as const;
+/** How big their arms are against hers. */
+const ARM = 0.85;
+/** Where a hand is, for the one at +X: at rest on the counter, held up with something in it, and held out over the counter to her. */
+const AT_REST: Readonly<Vector3> = new Vector3(0.39, 0.62, 0.2);
+const HELD_UP: Readonly<Vector3> = new Vector3(0.52, 0.86, 0.16);
+const HELD_OUT: Readonly<Vector3> = new Vector3(0.24, 0.7, 0.4);
 
-const HAND_GEOMETRY = new CylinderGeometry(0.085, 0.085, 0.16, 10);
+const arms = new Map<string, BufferGeometry>();
+/** An arm like a child's (`kid.ts`), sleeve and hand in one shape: both of a keeper's are drawn at once. */
+function armShape(sleeve: number, skin: number): BufferGeometry {
+  const key = `${sleeve}:${skin}`;
+  let shape = arms.get(key);
+  if (!shape) {
+    const arm = new Group();
+    hangArm(arm, 1, toonMaterial(sleeve), toonMaterial(skin));
+    shape = markShared(farLevels(bakeModel(arm).body));
+    arms.set(key, shape);
+  }
+  return shape;
+}
 
 /** A shopkeeper. Where they look is `world/KeeperFaces.ts`'s. */
 export function createKeeper(options: KeeperOptions): KeeperHandle {
@@ -74,28 +96,34 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   body.add(torso);
   addOutline(torso, 0.016);
 
-  const hands = new Group();
-  body.add(hands);
-  const handMesh = new InstancedMesh(HAND_GEOMETRY, skinMat, 2);
-  handMesh.castShadow = false;
-  handMesh.receiveShadow = true;
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const axis = new Vector3(0, 0, 1);
-  const scale = new Vector3(1, 1, 1);
-  const position = new Vector3();
-  [-1, 1].forEach((side, index) => {
-    rotation.setFromAxisAngle(axis, side * 0.5);
-    position.set(side * 0.37, 0.62, 0.1);
-    if (side > 0 && options.leftHandUp) {
-      position.copy(KEEPER_HAND_UP);
-      rotation.identity();
-    }
-    matrix.compose(position, rotation, scale);
-    handMesh.setMatrixAt(index, matrix);
+  // At the shoulder, and never drawn: what the two in the one mesh are placed by.
+  const shoulders = [-1, 1].map((side) => {
+    const shoulder = new Object3D();
+    shoulder.position.set(side * SHOULDER.out, SHOULDER.up, 0);
+    shoulder.scale.setScalar(ARM);
+    return shoulder;
   });
-  handMesh.instanceMatrix.needsUpdate = true;
-  hands.add(handMesh);
+  const armMesh = solid(new InstancedMesh(armShape(colour, skin), bakedBodyMaterial(), 2));
+  armMesh.name = 'shopkeeper:arms';
+  body.add(armMesh);
+  const goal = new Vector3();
+  /** The one at `side`, `on` of the way from `from` to `to`. */
+  const pose = (side: -1 | 1, from: Readonly<Vector3>, to: Readonly<Vector3>, on: number, hand?: Vector3): void => {
+    const index = side < 0 ? 0 : 1;
+    const shoulder = shoulders[index]!;
+    goal.lerpVectors(from, to, on);
+    goal.x *= side;
+    reachWith(shoulder, goal, 1, hand);
+    shoulder.updateMatrix();
+    armMesh.setMatrixAt(index, shoulder.matrix);
+    armMesh.instanceMatrix.needsUpdate = true;
+  };
+  pose(-1, AT_REST, AT_REST, 0);
+  const handUp = options.leftHandUp ? new Vector3() : null;
+  if (handUp) pose(1, HELD_UP, HELD_UP, 0, handUp);
+  else pose(1, AT_REST, AT_REST, 0);
+  // Round all that they do, so they are not left out of the picture half way.
+  armMesh.boundingSphere = new Sphere(new Vector3(0, SHOULDER.up, 0), SHOULDER.out + (KID_HAND_DROP + KID_HAND_RADIUS) * ARM);
 
   const head = new Group();
   head.position.y = 1.06;
@@ -165,7 +193,8 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     root,
     body,
     head,
-    hands,
+    handUp,
+    offer: (on) => pose(handUp ? -1 : 1, AT_REST, HELD_OUT, on),
     limbs: null,
     height: top - bottom,
     setExpression: (name: Expression) => face.setExpression(name),

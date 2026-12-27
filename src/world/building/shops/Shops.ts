@@ -1,7 +1,7 @@
 import { Vector3, type Group, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
-import { createKeeper, KEEPER_HAND_UP, type KeeperHandle } from '../../../art/models/keeper';
+import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
 import {
   SHOP_RECESS_DEPTH,
@@ -204,7 +204,7 @@ export class HeldUp {
   /** In the stall's own frame, a step up from the seller's root at a time: nothing above that moves. */
   private find(): void {
     const { root, body, head } = this.keeper;
-    this.fist.copy(KEEPER_HAND_UP);
+    this.fist.copy(this.keeper.handUp!);
     this.head.copy(head.position);
     for (let node: Object3D | null = body; node; node = node.parent) {
       node.updateMatrix();
@@ -258,12 +258,13 @@ export class Shops {
         this.held = held;
         detail.add(held.bunch.group);
       }
-      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble, holds: held?.bunch.group ?? null }, () => this.server);
+      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble, holds: held?.bunch ?? null }, () => this.server);
       this.keeperFaces.push(
         new KeeperFace({
           ...keeper,
           turn: skin.holdsBunch ? KEEPER_TURN_WITH_BUNCH : KEEPER_TURN,
           serving: () => stall.view.isOpen,
+          handing: () => stall.busy,
           helloAge: () => stall.view.helloAge,
           towardsCamera: () => stall.towardsCamera,
         }),

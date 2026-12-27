@@ -124,7 +124,7 @@ export interface Greeter {
   readonly words: string;
   readonly bubble: SpeechBubble;
   /** What they have in their hand: it gives way, so the camera need not. */
-  readonly holds: Object3D | null;
+  readonly holds: { readonly group: Object3D; part(): ShotPart } | null;
 }
 
 /** What a stall asks before it says anything about a good. */
@@ -231,6 +231,7 @@ export class MallStall {
   private player: Player | null = null;
   private readonly server: () => StallServer | null;
   private readonly keeper: KeeperHandle;
+  private readonly holds: Greeter['holds'];
   /** What she is being given, or an egg that is about to be something. */
   private giving: SheHas | 'egg' = 'inHand';
 
@@ -248,6 +249,7 @@ export class MallStall {
     this.unit = unit;
     this.server = server;
     this.keeper = keeper;
+    this.holds = holds;
     this.root.name = `goods:${unit.id}`;
     detail.add(this.root);
     this.stock();
@@ -279,7 +281,7 @@ export class MallStall {
         parts: (look) => this.parts(look),
         // The whole floor: the stall's own roof and posts, and its neighbours'.
         scenery: () => detail.parent!.parent!.parent!,
-        notScenery: holds ? [this.root, keeper.root, holds] : [this.root, keeper.root],
+        notScenery: holds ? [this.root, keeper.root, holds.group] : [this.root, keeper.root],
       },
       actions: (good) => this.server()?.actions(this, good.item) ?? [],
       onOpen: () => this.compose(),
@@ -404,7 +406,9 @@ export class MallStall {
 
   /** What the camera has to show (`stallShot.ts`). */
   private parts(look: StallLook): ShotPart[] {
-    if (look === 'hello') return [this.keeperPart()];
+    // What they hold is to be seen as well, from the welcome on.
+    const seller = this.holds ? [this.keeperPart(), this.holds.part()] : [this.keeperPart()];
+    if (look === 'hello') return seller;
     const player = this.player;
     if (look === 'given' && this.giving !== 'egg') return player ? herParts(player, this.stand, this.giving) : [];
     const goods = this.goods.filter((good) => good.root.visible).map((good) => {
@@ -414,7 +418,7 @@ export class MallStall {
     });
     // An egg, with room over it for what comes out.
     if (look === 'given') return goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) }));
-    return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+    return [...goods, ...seller, ...(player ? herParts(player, this.stand, 'choosing') : [])];
   }
 
   /** The shopkeeper's head and shoulders. */

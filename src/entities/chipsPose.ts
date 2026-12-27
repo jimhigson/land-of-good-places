@@ -1,6 +1,6 @@
 import { Euler, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { CHIP, CHIP_HALF } from '../art/models/chipsPlan';
-import { KID_ARM, KID_HAND_DROP, KID_HEAD_HEIGHT } from '../art/models/kid';
+import { KID_HEAD_HEIGHT, reachWith } from '../art/models/kid';
 import { lerp, smoothstep } from '../core/mathUtils';
 import { handAt, newMeal, PUTS_IT_AWAY, solveBite, TAKES_IT, type EatingRig, type Meal } from './eatingPose';
 import type { Food, Picks } from './food';
@@ -118,17 +118,6 @@ const from = new Vector3();
 const back = new Quaternion();
 const headTurn = new Quaternion();
 
-/** Turns `arm` until its hand is as near `to` as it goes; `side` 1 is her right. */
-function reach(arm: Object3D, side: 1 | -1, to: Readonly<Vector3>, on: number, hand: Vector3): void {
-  way.copy(to);
-  way.x -= side * KID_ARM.out;
-  way.y -= KID_ARM.up;
-  way.normalize();
-  const turn = arm.rotation;
-  turn.set(lerp(turn.x, Math.atan2(-way.z, -way.y), on), 0, lerp(turn.z, Math.asin(way.x), on));
-  hand.set(0, -KID_HAND_DROP, 0).applyEuler(turn).add(way.set(side * KID_ARM.out, KID_ARM.up, 0));
-}
-
 /** Where the carton and the chip in her other hand go, in her body's frame. */
 export interface ChipPlaces {
   readonly at: Vector3;
@@ -142,7 +131,7 @@ export const newChipPlaces = (): ChipPlaces => ({ at: new Vector3(), turn: new Q
 export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: ChipPlaces): void {
   const { on, chip, u, dips, away } = meal;
   const { places } = picks;
-  reach(rig.rightArm, 1, HOLDS, on, carton);
+  reachWith(rig.rightArm, HOLDS, on, carton);
   rig.rightArm.rotation.x += Math.sin(away * Math.PI) * 0.7;
   out.at.copy(carton.add(CARTON));
   out.turn.identity();
@@ -178,7 +167,7 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
     aside = Math.sin(t * Math.PI) * 0.05;
   }
   goal.x -= aside;
-  reach(rig.leftArm, -1, chip < places.length ? goal : CLEAR, on, from);
+  reachWith(rig.leftArm, chip < places.length ? goal : CLEAR, on, from);
 
   // The chip: as it stood, hanging, its end in the pot, and round to her mouth.
   along.set(...place.to).sub(way.set(...place.at)).normalize();
