@@ -1922,11 +1922,14 @@ export class Player implements GameSystem {
    * over the tip of her hat if she is seen very close.
    */
   keepNameInView(view: LabelView): void {
-    if (this.nameUp < 0.01) return;
     const { sprite } = this.label;
+    sprite.material.depthTest = true;
+    if (this.nameUp < 0.01) return;
     sprite.updateWorldMatrix(true, false);
     if (!this.label.measure(view, nameRect)) return;
     const over = safeTopPx() + NAME_MARGIN * minTextPx() - nameRect.top;
+    // Brought down among her balloons, it is drawn in front of them.
+    sprite.material.depthTest = over <= 0;
     if (over <= 0) return;
     // A metre up her own body, in dots of the screen.
     nameAt.setFromMatrixPosition(sprite.matrixWorld);
