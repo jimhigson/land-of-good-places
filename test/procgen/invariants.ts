@@ -12985,6 +12985,8 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
   return complaints;
 };
 
+/** Further out than this from the middle of the ring, lean and all, nothing is near a lane. */
+const TREE_NEAR_THE_RING = 30;
 /** The widest the lower fork of a support with an arm may open, from upright. */
 const ARMED_LOWER_FORK = (56 * Math.PI) / 180;
 
@@ -13088,6 +13090,25 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
     if (Math.min(...lengths) < Math.max(...lengths) * (1 - LANE_LENGTH_SPREAD)) {
       complaints.push(`the ${ring.label} ring's lanes are ${lengths.map((l) => l.toFixed(0)).join(', ')} m round: one is a short cut`);
     }
+
+    // **No tree of the woodland stands in a lane**, which dips by the outside
+    // of the ring under a swap's bridge: not in the cart, nor the rider, nor her hat.
+    if (facts.treelineCorners.length === 0) complaints.push('no woodland was found to hold against the Rail Race');
+    const inTheWay = new Set<string>();
+    for (const corner of facts.treelineCorners) {
+      const station = route.stationOf(corner);
+      const sample = route.path.sampleAt(station);
+      if (Math.hypot(corner.x - sample.x, corner.z - sample.z) > TREE_NEAR_THE_RING) continue;
+      route.unlean(station, point.set(corner.x, corner.y, corner.z), point);
+      const across = (point.x - sample.x) * sample.normalX + (point.z - sample.z) * sample.normalZ;
+      const at = Math.round((route.wrap(station) / route.length) * (steps - 1));
+      chart.forEach((lane, index) => {
+        const rail = lane[at]!;
+        if (Math.abs(across - rail.across) > route.laneSpacing / 2 || point.y < rail.y - under || point.y > rail.y + needs) return;
+        inTheWay.add(`lane ${index}, ${route.wrap(station - route.startDistance).toFixed(0)} m from the arch`);
+      });
+    }
+    if (inTheWay.size > 0) complaints.push(`a woodland tree stands in the ${ring.label} ring's track: ${[...inTheWay].join('; ')}`);
 
     for (const bar of facts.duckBarReach) {
       if (bar.ring !== ring.label) continue;

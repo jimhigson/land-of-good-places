@@ -1173,6 +1173,8 @@ export interface ParkFacts {
   readonly treesInTheBusRoad: readonly TreeInTheRoadFact[];
   /** How many treeline/foliage instances (and parts of a plant drawn as its own mesh) were examined to fill it. */
   readonly plantedInstancesSwept: number;
+  /** Every drawn corner of the woodland round the park, in the world. */
+  readonly treelineCorners: readonly { readonly x: number; readonly y: number; readonly z: number }[];
   /**
    * **Everything standing in the journey lane's carriageway**, measured off the
    * built `BusJourney` scene in world space.
@@ -2681,6 +2683,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const hidingTheArrivingBus: HidingFact[] = [];
   const treesInTheBusRoad: TreeInTheRoadFact[] = [];
   let plantedInstancesSwept = 0;
+  const treelineCorners: { x: number; y: number; z: number }[] = [];
   {
     // Only the two groups the scatter owns. The boundary wall and the Rail
     // Race's trestles also cross this corridor — 20 wall blocks and 40-odd
@@ -2725,6 +2728,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
               drawn.push(vertex.fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(object.matrixWorld).clone());
             }
             if (drawn.length === 0) continue;
+            if (object.name === 'treeline-tree') for (const corner of drawn) treelineCorners.push(corner);
             partBox.setFromPoints(drawn);
             partBox.getCenter(at);
             const reach = Math.max(...drawn.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
@@ -4445,6 +4449,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     hidingTheArrivingBus,
     treesInTheBusRoad,
     plantedInstancesSwept,
+    treelineCorners,
     exits,
     pathNodes,
     pathEdges,
