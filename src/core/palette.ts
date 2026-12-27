@@ -243,6 +243,13 @@ export const PALETTE = {
   spookyPurpleDeep: 0x56478a,
   spookyWindow: 0xffc54d,
 
+  // Keeb-Kerb's house (`art/models/keebHouse.ts`): soft mint plaster, a lighter
+  // arch, and the warm wood of its door and window.
+  keebPlaster: 0xd3efcf,
+  keebPlasterLight: 0xeaf8dd,
+  keebHouseDoor: 0xc97a45,
+  keebHouseOrange: 0xf0914a,
+
   // ui / markers
   markerPink: 0xff8fc0,
   markerMint: 0x7fe3c0,
