@@ -66,6 +66,10 @@ const DOORMAT_LOOK = 1.5;
 const PROJECTOR_PICK_RADIUS = 1.1;
 /** How near her place her walk must have ended for her to have got there: a walk's own arrival, and a bit. */
 const THERE = 0.8;
+/** Stopped this long, seconds, on her way: held up by somebody, not gone off elsewhere. */
+const HELD_UP = 0.3;
+/** Held up this near her place, metres, she takes it: somebody is stood just there. */
+const NEARLY_THERE = 2;
 /** Seconds to turn round in a space, wheels and all. */
 const TURN_SECONDS = 0.7;
 /** Seconds for the house lights to go down, or come up. */
@@ -104,6 +108,8 @@ export class Planetarium implements GameSystem {
   private seat: PlanetariumSeat | null = null;
   /** The place she is on her way to, having asked for the show. */
   private going: PlanetariumSeat | null = null;
+  /** Where she last got on, for how long she has not, and how often she has set off again. */
+  private held = { x: 0, z: 0, for: 0, tries: 0 };
   /** Turning round in her space, before the show: 0 to 1, from where she stopped. */
   private turn: { readonly x: number; readonly z: number; readonly yaw: number; done: number } | null = null;
   /** Who walks her to her place: `Game`'s tap navigator. Without one (a check) she is there at once. */
@@ -330,7 +336,7 @@ export class Planetarium implements GameSystem {
   private placeForHer(): PlanetariumSeat {
     const { player } = this;
     const at = player?.position ?? { x: PLANETARIUM_ORIGIN_X, z: PLANETARIUM_ORIGIN_Z };
-    return freePlaceNear(player?.usesWheelchair ? 'space' : 'chair', at.x - PLANETARIUM_ORIGIN_X, at.z - PLANETARIUM_ORIGIN_Z);
+    return freePlaceNear(player?.usesWheelchair ? 'space' : 'chair', at.x - PLANETARIUM_ORIGIN_X, at.z - PLANETARIUM_ORIGIN_Z, this.room?.audience.walking.filter(({ doing }) => doing !== 'sat'));
   }
 
   /** The projector pressed: off to her place, and the show begins when she is there. */
@@ -342,16 +348,34 @@ export class Planetarium implements GameSystem {
       return;
     }
     this.going = place;
-    this.walker.walkTo(PLANETARIUM_ORIGIN_X + place.standX, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.standZ);
+    this.held = { x: Infinity, z: Infinity, for: 0, tries: 0 };
+    this.walkToPlace(place);
+  }
+
+  private walkToPlace(place: PlanetariumSeat): void {
+    this.walker?.walkTo(PLANETARIUM_ORIGIN_X + place.standX, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.standZ);
   }
 
   /** On her way: there, or gone off somewhere else of her own accord. */
-  private updateGoing(player: Player): void {
+  private updateGoing(player: Player, dt: number): void {
     const place = this.going;
-    if (!place || this.walker?.walking()) return;
-    this.going = null;
+    if (!place) return;
+    const { held } = this;
+    if (Math.hypot(player.position.x - held.x, player.position.z - held.z) > 0.1) Object.assign(held, { x: player.position.x, z: player.position.z, for: 0 });
+    else held.for += dt;
     const off = Math.hypot(player.position.x - PLANETARIUM_ORIGIN_X - place.standX, player.position.z - PLANETARIUM_ORIGIN_Z - place.standZ);
-    if (!player.riding && !this.spaces.isChanging && off < THERE) this.watchFromPlace(place);
+    const near = off < THERE || (held.for > HELD_UP && off < NEARLY_THERE);
+    if (this.walker?.walking() && !(near && off >= THERE)) return;
+    this.going = null;
+    if (player.riding || this.spaces.isChanging) return;
+    if (near) this.watchFromPlace(place);
+    else if (held.for > HELD_UP && held.tries < 4) {
+      // Not of her own accord: somebody was in her way, and is stepping out of it.
+      held.tries += 1;
+      held.for = 0;
+      this.going = place;
+      this.walkToPlace(place);
+    }
   }
 
   private watchFromPlace(place: PlanetariumSeat, atOnce = false): void {
@@ -480,7 +504,8 @@ export class Planetarium implements GameSystem {
     const seen = !(this.watching && this.arrived);
     audience.root.visible = seen;
     if (!seen) return;
-    audience.update(dt, this.watching ? null : { x: player.position.x - PLANETARIUM_ORIGIN_X, z: player.position.z - PLANETARIUM_ORIGIN_Z });
+    const [x, z] = [player.position.x - PLANETARIUM_ORIGIN_X, player.position.z - PLANETARIUM_ORIGIN_Z];
+    audience.update(dt, this.watching ? null : { x, z, heading: this.going ? Math.atan2(this.going.standX - x, this.going.standZ - z) : null });
   }
 
   // --------------------------------------------------------------- a frame
@@ -503,7 +528,7 @@ export class Planetarium implements GameSystem {
       });
     }
     if (this.inside && this.room) {
-      this.updateGoing(player);
+      this.updateGoing(player, context.dt);
       this.updateShow(this.room, context.dt);
       this.updateAudience(this.room.audience, player, context.dt);
     }

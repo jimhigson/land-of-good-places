@@ -120,8 +120,9 @@ const free = (places: readonly PlanetariumSeat[]): readonly PlanetariumSeat[] =>
 const FREE = { chair: free(PLANETARIUM_SEATS), space: free(PLANETARIUM_SPACES) };
 
 /** The nearest place nobody has, of the kind she wants, to a point in the room. */
-export function freePlaceNear(kind: PlanetariumSeat['kind'], x: number, z: number): PlanetariumSeat {
-  return FREE[kind].reduce((best, place) => (Math.hypot(place.standX - x, place.standZ - z) < Math.hypot(best.standX - x, best.standZ - z) ? place : best));
+export function freePlaceNear(kind: PlanetariumSeat['kind'], x: number, z: number, people: readonly { readonly x: number; readonly z: number }[] = []): PlanetariumSeat {
+  const clear = FREE[kind].filter((place) => people.every((one) => Math.hypot(one.x - place.standX, one.z - place.standZ) > 2.2 * PLAYER_RADIUS));
+  return (clear.length > 0 ? clear : FREE[kind]).reduce((best, place) => (Math.hypot(place.standX - x, place.standZ - z) < Math.hypot(best.standX - x, best.standZ - z) ? place : best));
 }
 
 /** Every spot she must be able to stand on in here: the put-down rule and the checks ask this. */
