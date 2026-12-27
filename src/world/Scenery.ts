@@ -342,6 +342,19 @@ export class Scenery {
     }
   }
 
+  /** Every bush standing: its middle, and how far its leaves reach from there. */
+  forEachBush(visit: (x: number, z: number, leaves: number) => void): void {
+    this.bushesMutable.forEach(({ x, z }, i) => {
+      const { instanceStart, instanceCount } = this.bushColliders[i]!;
+      let leaves = 0;
+      for (let at = instanceStart; at < instanceStart + instanceCount; at += 1) {
+        const e = this.bushMesh.getMatrixAt(at, ballMatrix).elements;
+        leaves = Math.max(leaves, Math.hypot(e[12]! - x, e[14]! - z) + Math.hypot(e[0]!, e[1]!, e[2]!));
+      }
+      visit(x, z, leaves);
+    });
+  }
+
   /**
    * **A stem stands only where she can walk all the way round it.** Any other
    * is taken out, and its bush is all leaves: in a thicket two stems can be

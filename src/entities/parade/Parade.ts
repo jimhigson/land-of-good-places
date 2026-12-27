@@ -22,6 +22,7 @@ import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIP
 import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
 import { HerWay } from './herWay';
+import { BushPlay, type BushesNear } from './bushPlay';
 import type { Interest } from './interests';
 import { segmentDistance } from './petFooting';
 import { OFF_STAGE_BY, type Surroundings } from './petWander';
@@ -252,6 +253,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   get stageClear(): boolean {
     return this.members.every((m) => m.waiting || !m.placed || !this.onStage(m.root.position.x, m.root.position.z, PARADE_MEMBER_RADIUS));
   }
+
+  /** The bushes some of her pets play in ({@link BushPlay}), told once by `World`. */
+  playInBushes(bushes: BushesNear): void {
+    this.bushPlay = new BushPlay(bushes);
+  }
+  bushPlay: BushPlay | null = null;
 
   private stage: { readonly points: readonly number[]; readonly radius: number } | null = null;
   private readonly onStage = (x: number, z: number, radius: number): boolean => {
@@ -1128,6 +1135,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.readHerWay(dt);
     this.lookAbout(dt);
 
+    if (!this.aboard && dt > 0) this.bushPlay?.update(dt, this.members, this.around, this.taken);
+
     const her = this.player.position;
     for (const member of this.members) {
       member.setFlying(flying);
@@ -1198,15 +1207,17 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         if (member.wander.follows(dt, member.root.position, this.around) || member.wander.coming) {
           if (member.replan) this.routes.get(member.uid)?.clear();
           member.replan = false;
+          this.bushPlay?.drop(member);
           member.catchUp(pace);
           member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
         } else {
           this.routes.get(member.uid)?.clear();
-          member.stroll(dt, this.around, this.taken);
+          if (this.bushPlay?.has(member)) this.bushPlay.step(dt, member, this.around, this.members, this.taken);
+          if (!this.bushPlay?.has(member)) member.stroll(dt, this.around, this.taken);
         }
         // A scene's floor has her on it: they are off that already.
         if (this.stage) member.stopYielding();
-        else member.giveWay(dt, this.herWay, this.offLimits, this.notHere, this.taken);
+        else if (!this.bushPlay?.hiding(member)) member.giveWay(dt, this.herWay, this.offLimits, this.notHere, this.taken);
       }
       // Out of anybody's way first: where it stands aside is where it aims.
       // Going to its bed or its bowl, that is where it is going; otherwise its
