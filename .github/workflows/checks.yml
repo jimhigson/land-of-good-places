@@ -89,16 +89,14 @@ jobs:
     # `timeout-minutes` reports as `cancelled`, which reads identically to a
     # concurrency kill and so fails silently.
     #
-    # **50, from 30, on 26 Dec 2026: the park has 1.54 times the ground.** The
-    # rollercoaster and the log flume grew the planet from 220 m to 272.9 m
-    # (#1073), and the checks that go everywhere she can go in it grew with it:
-    # `check:solids-park`'s census took 17m18s against 8m07s (job 160620980842
-    # against run 49128913452) and the job ran out nine minutes into the clause
-    # after it, `check:exits` ran out at 26m24s (21m10s before), and 6 ran out
-    # one step short. 18's 18 minutes and 3's 21 at 1.54 to 2 times are 28-36
-    # and 33-42. Those two are single checks over the 60% rule above; the fix it
-    # asks for, splitting each into parts, is still to do.
-    timeout-minutes: 50
+    # **40, from 30, on 27 Dec 2026: the park has 1.54 times the ground** (#1073),
+    # so every check that goes everywhere she can go in it grew, and the
+    # outlines (#1136) draw it twice on a runner with no GPU. The longest single
+    # check, `check:solids-park`, takes 24 minutes, and nearly all of it is her
+    # walking; no other shard was over 21 once 9, 11 and 17 were shared out
+    # (the jobs of dd392a62e). It was 50 while they were measured. A runner half
+    # as fast as the rest still runs out: shard 9 did, whole, at 46 minutes.
+    timeout-minutes: 40
     strategy:
       # Every shard runs to its own verdict. With fail-fast one red shard
       # cancels the rest, and a cancelled shard says nothing about its steps.
