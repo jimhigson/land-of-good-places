@@ -1688,9 +1688,9 @@ export function trestleTreeAt(
   for (let half = 0; half < 2; half += 1) {
     const a = into.laneTops[half * 2]!;
     const b = into.laneTops[half * 2 + 1]!;
-    // An arm's foot is already below its neighbour's rails: it needs no more drop of its own.
-    const low = into.arm.length > 0 && (a === tip || b === tip) ? (a === tip ? b.y : a.y) : Math.min(a.y, b.y);
-    into.forkNodes[half]!.copy(a).lerp(b, 0.5).setY(low - plan.upper);
+    // The arm's post stands further out than its lane, so its pair opens wider: deeper too, at the same angle.
+    const wide = Math.hypot(a.x - b.x, a.z - b.z) / route.laneSpacing;
+    into.forkNodes[half]!.copy(a).lerp(b, 0.5).setY(Math.min(a.y, b.y) - plan.upper * wide);
   }
   into.trunkTop
     .copy(route.centreAt(at, treeScratch))

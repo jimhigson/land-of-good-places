@@ -12799,8 +12799,21 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
           angles: Array.from({ length: lanes }, (_u, k) => angleOf(upper, trestle * lanes + k)),
         },
       ];
+      // **A support with an arm** (a lane going over the others) stands that
+      // lane's post out past its neighbour's bars, so the lower branch to that
+      // pair leans further: held under a bound of its own, not to the plan.
+      const armed = [0, lanes - 1].some((k) => {
+        const { top } = strutEnds(upper, trestle * lanes + k);
+        return armEnd(ring, top) !== top;
+      });
       for (const generation of generations) {
         const widest = Math.max(...generation.angles);
+        if (armed && generation.name === 'lower' && widest > plan.angle) {
+          if (widest > ARMED_LOWER_FORK) {
+            complaints.push(`the lower fork of trestle ${trestle} on the ${ring.label} ring, which holds a lane swap's bridge, opens ${((widest * 180) / Math.PI).toFixed(1)}° from upright`);
+          }
+          continue;
+        }
         const missed = Math.abs(widest - plan.angle);
         if (missed > worstAngleError) {
           worstAngleError = missed;
@@ -12972,6 +12985,9 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
   return complaints;
 };
 
+/** The widest the lower fork of a support with an arm may open, from upright. */
+const ARMED_LOWER_FORK = (56 * Math.PI) / 180;
+
 /** Room for the hat on the head on the lane below, at park scale, as `finishShot.ts` allows for one. */
 const HAT_ROOM_AT_PARK_SCALE = 0.55;
 /** A lane this much shorter than the longest, as a share of a lap, is a short cut. */
@@ -12998,17 +13014,33 @@ const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
     const lanes = race.laneCount;
     const middles = laneRailMiddles(ring);
     const point = new Vector3();
-    const chart = Array.from({ length: lanes }, (_unused, lane) =>
-      (middles.get(lane) ?? []).map((m) => {
-        const station = m.u * route.length;
+    // Each lane's rails run at their own length round the lap, so the four are
+    // read off at the same places round the ring, not at the same share of a rail.
+    const steps = Math.round(route.length * 2) + 1;
+    const chart = Array.from({ length: lanes }, (_unused, lane) => {
+      const run = (middles.get(lane) ?? []).map((m) => {
+        const station = route.stationOf(m);
         const sample = route.path.sampleAt(station);
         route.unlean(station, point.set(m.x, m.y, m.z), point);
         return { station, across: (point.x - sample.x) * sample.normalX + (point.z - sample.z) * sample.normalZ, y: point.y };
-      }),
-    );
-    const steps = chart[0]!.length;
-    if (steps < 100 || chart.some((lane) => lane.length !== steps)) {
-      complaints.push(`the ${ring.label} ring has no four matching lanes of rail to measure`);
+      }).sort((a, b) => a.station - b.station);
+      if (run.length < 100) return [];
+      const first = run[0]!;
+      const last = run[run.length - 1]!;
+      run.unshift({ ...last, station: last.station - route.length });
+      run.push({ ...first, station: first.station + route.length });
+      let k = 1;
+      return Array.from({ length: steps }, (_u, i) => {
+        const station = (i / (steps - 1)) * route.length;
+        while (k < run.length - 1 && run[k]!.station < station) k += 1;
+        const a = run[k - 1]!;
+        const b = run[k]!;
+        const t = b.station > a.station ? (station - a.station) / (b.station - a.station) : 0;
+        return { station, across: a.across + (b.across - a.across) * t, y: a.y + (b.y - a.y) * t };
+      });
+    });
+    if (chart.some((lane) => lane.length !== steps)) {
+      complaints.push(`the ${ring.label} ring has no four lanes of rail to measure`);
       continue;
     }
     const under = (RAIL_RADIUS_AT_PARK_SCALE + SLEEPER_THICKNESS / RIDE_SCALE) * ring.scale;
