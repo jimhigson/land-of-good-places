@@ -1678,6 +1678,7 @@ export class Game {
     };
     // The planetarium's show: her view goes up into the dome, and comes back
     // to her when she gets up. Behind a link's iris it cuts.
+    this.world.planetarium.walker = this.world.rideLifts.walker;
     this.world.planetarium.onWatch = (camera) => {
       if (camera) {
         this.tapNavigator.cancel();
@@ -1940,8 +1941,10 @@ export class Game {
         case 'bonk':
           this.raceHud.flashBonk();
           break;
-        case 'result':
+        case 'finish':
           this.raceHud.setLap(null);
+          break;
+        case 'result':
           this.raceHud.setBanner(moment.won ? 'won' : 'lost');
           break;
         case 'end':
