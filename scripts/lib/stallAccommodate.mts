@@ -22,6 +22,12 @@ import { isRefusal } from '../../procgen/boot/featureBuilder.ts';
 import { shapesOverlap, type Claim } from '../../src/boot/groundClaims.ts';
 import { boothBoxFor } from '../../src/minigames/boothFootprint.ts';
 import {
+  KEEB_HOUSE_ARCH_FRONT_Z,
+  KEEB_HOUSE_DOME_RADIUS,
+  KEEB_HOUSE_DOOR_Z,
+  KEEB_HOUSE_RING_RADIUS,
+} from '../../src/world/keebHouse/dimensions.ts';
+import {
   STALL_PLACEMENTS,
   STALL_STANDS_BY_ID,
   setStallShift,
@@ -29,6 +35,15 @@ import {
 } from '../../src/minigames/stallPlacement.ts';
 import type { ClauseKind } from './checkScope.mts';
 
+
+/**
+ * How far inside its claim a booth's own walls stand, metres, where they are not on
+ * its outline. Keeb-Kerb's house is claimed out to its low ring of stone, which is a
+ * step and not a wall; its dome stands inside that, and its door back in its arch.
+ */
+const WALL_SET_BACK: Readonly<Record<string, number>> = {
+  keebHouse: Math.max(KEEB_HOUSE_RING_RADIUS - KEEB_HOUSE_DOME_RADIUS, KEEB_HOUSE_ARCH_FRONT_Z - KEEB_HOUSE_DOOR_Z),
+};
 
 export interface SimFindings {
   /** The instrument could not measure — a void, never a restart. */
@@ -213,14 +228,15 @@ export async function stallAccommodate(
     /**
      * Is the booth solid where this wall claim says it is: a booth's own
      * physics solid (made from its drawing) in a column the claim's width,
-     * a child's height tall, on the middle of the claim?
+     * a child's height tall, on the middle of the claim — or as far in from it
+     * as this booth's walls stand ({@link WALL_SET_BACK})?
      */
-    function hasMatchingCollider(claim: Claim): boolean {
+    function hasMatchingCollider(id: string, claim: Claim): boolean {
       const shape = claim.shape;
       if (shape.shape !== 'capsule') return false;
       const x = (shape.x1 + shape.x2) / 2;
       const z = (shape.z1 + shape.z2) / 2;
-      const near = physics.groundBlockers(x, z, shape.halfWidth, KID_HEIGHT) ?? [];
+      const near = physics.groundBlockers(x, z, shape.halfWidth + (WALL_SET_BACK[id] ?? 0), KID_HEIGHT) ?? [];
       return near.some((c) => physics.infoOf(c)?.owner === 'booth');
     }
 
@@ -279,7 +295,7 @@ export async function stallAccommodate(
             `'${id}' refused to move and the booths went from ${wallsBefore} solids to ${wallCount()} — ` +
               'its solids were taken out and not put back',
           );
-        } else if (!mine.every(({ claim }) => hasMatchingCollider(claim))) {
+        } else if (!mine.every(({ claim }) => hasMatchingCollider(id, claim))) {
           fail(`'${id}' refused to move and one of its original walls is no longer solid`);
         } else {
           pass(`'${id}' refused and is exactly where it was: ${wallsBefore} booth solids, all four sides still solid`);
@@ -312,7 +328,7 @@ export async function stallAccommodate(
 
       // 3. mesh, collider and claim moved together
       const nowWalls = outcome.claims.filter((claim) => claim.kind === 'footprint');
-      const unsolid = nowWalls.filter((claim) => !hasMatchingCollider(claim));
+      const unsolid = nowWalls.filter((claim) => !hasMatchingCollider(id, claim));
       if (unsolid.length > 0) {
         fail(`'${id}' moved and ${unsolid.length} of its four new sides have no solid under them — drawn but not solid`);
       } else {
