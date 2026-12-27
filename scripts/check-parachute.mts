@@ -498,9 +498,9 @@ function jump(label: string, pets: number, steer: Steer, when: number | 'auto'):
   let parkedIn = 0;
   tick(plan.seconds + 40, () => {
     parkedIn += 1 / 30;
-    return !balloon!.isRiding && balloon!.interactZones().length === 1;
+    return !balloon!.isRiding && balloon!.interactZones().some((zone) => zone.id === 'hotAirBalloon-basket');
   });
-  if (balloon!.interactZones().length !== 1) faults.push('the balloon never came back to its deck');
+  if (!balloon!.interactZones().some((zone) => zone.id === 'hotAirBalloon-basket')) faults.push('the balloon never came back to its deck');
   if (!throughSolids && solid) throughSolids += 1;
   const line =
     `${label}: jumped ${from.height.toFixed(1)} m up, ${from.outside > 0 ? `${from.outside.toFixed(1)} m outside the wall` : `${(-from.outside).toFixed(1)} m inside it`}; ` +

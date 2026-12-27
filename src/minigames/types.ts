@@ -1,6 +1,7 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
-import type { StallProp } from './stallProp';
+import type { Group } from 'three';
+import type { Physics, Solid } from '../physics/Physics';
 import type { Object3D } from 'three';
 import type { IconThing } from '../ui/thingIcon';
 import type { AnchorId } from '../world/anchors';
@@ -129,16 +130,35 @@ export interface MiniGame {
  */
 export type MiniGameFactory = () => Promise<MiniGame>;
 
+/** The group the park built in an anchor plot, or `null` before the park is up. */
+export type LiveModels = (anchor: AnchorId) => Object3D | null;
+
+/** A booth as built: drawn, and solid as it is drawn. */
+export interface StallProp {
+  readonly root: Group;
+  /** Total height in metres, sign bobble and all. */
+  readonly height: number;
+  /**
+   * **Makes the booth solid as it is drawn** (#891), from its own meshes —
+   * called by `minigames/stalls.ts` when the booth is built and again after it
+   * steps aside, so its solids always follow its drawing. Owned `'booth'`.
+   * Meshes, never a group: the park's static batching takes a merged mesh off
+   * its parent, and a group walked afterwards would come back empty.
+   */
+  addSolids(physics: Physics): Solid[];
+  /**
+   * Stands the booth at `(x, z)`, turned to `facing`, when it is not simply
+   * leant onto its own patch of the planet (`standOnSphere`, the default in
+   * `minigames/stalls.ts`): the ferris kiosk stands in the wheel's own frame,
+   * because it is built into the wheel (`ferrisWheel/kioskProp.ts`).
+   */
+  stand?(x: number, z: number, facing: number): void;
+  update(elapsed: number): void;
+  dispose(): void;
+}
+
 /**
- * A stall in the garden: a cute striped booth, a tap target, and the game
- * behind it.
- *
- * `position` and `facing` are world-space; keep clear of the reserved anchor
- * plots in `world/anchors.ts` (the wall pass trims anything crossing them, and
- * the scenery scatter refuses to plant inside them).
- */
-/**
- * A stall in the garden.
+ * A stall in the garden: a booth, a tap target, and the ride or game behind it.
  *
  * `title`, `glyph` and `accent` used to be painted onto a wooden board over the
  * booth, then (28 July 2026) became the stall's `InteractZone.sign`. Since the
@@ -146,12 +166,9 @@ export type MiniGameFactory = () => Promise<MiniGame>;
  * is the only thing shown over the booth, and for a *ride* the family's follow-up
  * (11 August) is that its **name is call to action enough** — "Dodgems!",
  * "Water Fight!", "Space Ferris Wheel" all say what they are without a
- * manufactured verb. So `title` is what the chip shows; `glyph` and `accent`
- * still colour the awning.
+ * manufactured verb. So `title` is what the chip shows. The booth's own name
+ * board is `world/ticketBooth/booths.ts`'s.
  */
-/** The group the park built in an anchor plot, or `null` before the park is up. */
-export type LiveModels = (anchor: AnchorId) => Object3D | null;
-
 export interface StallDefinition {
   readonly id: string;
   /** The stall's name — and, since it names an obvious-purpose ride, its chip. */
@@ -203,9 +220,9 @@ export interface StallDefinition {
    */
   readonly firstPerson?: boolean;
   /**
-   * Builds this stall's own booth, in place of the striped games booth —
-   * the ferris wheel's ticket kiosk, built into the wheel
-   * (`ferrisWheel/kioskProp.ts`). Absent for every games booth.
+   * Builds this stall's booth: a ride's ticket booth (`world/ticketBooth/prop.ts`),
+   * or the kiosk built into the ferris wheel (`ferrisWheel/kioskProp.ts`).
+   * Absent for the Spooky House, a house of its own.
    */
   readonly prop?: () => StallProp;
 }

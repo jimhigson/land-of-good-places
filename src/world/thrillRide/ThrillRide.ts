@@ -15,12 +15,22 @@ import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
 import type { CoursePose, RideCourse, RideEnvelope, RideShot, ShotCut, ThrillRideSystem } from './types';
 
-/** One place to sit: which car, and where its rider's feet go in that car's frame. */
+/** One place to sit: which car of the train, and where its rider's feet go in that car's frame. */
 export interface RideSeat {
   readonly car: number;
   readonly x: number;
   readonly y: number;
   readonly z: number;
+}
+
+/** How several trains share one track, in seconds: see {@link ThrillRide}. */
+export interface RideTiming {
+  /** How long after the first each comes to the platform, as the park opens. */
+  readonly lags: readonly number[];
+  /** The least time between one leaving the platform and the next stopping there. */
+  readonly clear: number;
+  /** How long one stands there with nobody getting on, when they are evenly spread. */
+  readonly stand: number;
 }
 
 export interface ThrillRideOptions {
@@ -30,17 +40,19 @@ export interface ThrillRideOptions {
   readonly place: RidePlace;
   /** As designed; the ride curves it with the ground. */
   readonly course: RideCourse;
-  /** The cars, first to last, and metres from one to the next. */
-  readonly cars: readonly Object3D[];
+  /**
+   * **The trains, each its cars from first to last** (the flume's are one log
+   * each), and metres from one car to the next. Any of them may be ridden, so
+   * {@link seats} are those of every one.
+   */
+  readonly trains: readonly (readonly Object3D[])[];
   readonly pitch: number;
+  /** How the trains share the one track. One train alone needs none. */
+  readonly timing?: RideTiming;
   /** The space a full car sweeps. */
   readonly envelope: RideEnvelope;
-  /**
-   * Where a car is, metres round the course, for cars that go round apart (the
-   * flume's logs) and not as a train: `lap` is the first's, null in the
-   * station. Asked every frame, and once at 0 for where children get in.
-   */
-  readonly carAlong?: (car: number, lap: number | null) => number;
+  /** How many children each train should have in it. Left out, whoever comes by. */
+  readonly company?: number;
   /** Where riders gasp and cheer. Left out, the train's own tilt says. */
   readonly thrills?: readonly RideThrill[];
   /** While true, and with her not riding, everything stands still: she is in its way. */
@@ -65,6 +77,27 @@ const LONGEST_WAIT = 30;
 const PET_BOUNCE = 0.16;
 /** How long pulling away and rolling in take: the course is run at its own pace between. */
 const PULL_AWAY = 1.6;
+const ROLL_IN = 0.8;
+const CREEP = 0.06;
+/** A train always stands this long at least: time for whoever came round in it to hop out. */
+const LEAST_STAND = 3;
+/** …and nobody starts to hop into one that must go sooner than this. */
+const HOP_ROOM = 1;
+
+/** Seconds until a train with `left` of its lap to run stands at the platform, rolling in and all. */
+const untilStopped = (left: number): number => {
+  const rolling = ROLL_IN * (1 - CREEP);
+  const roll = (from: number): number => ROLL_IN * Math.log((CREEP + from / ROLL_IN) / CREEP);
+  return left > rolling ? left - rolling + roll(rolling) : roll(Math.max(0, left));
+};
+
+/** One train's own clock. */
+interface Run {
+  /** Seconds into its lap, or null standing at the platform. */
+  lap: number | null;
+  /** How long it has stood there. */
+  stood: number;
+}
 const REACH = 9;
 
 /**
@@ -72,11 +105,20 @@ const REACH = 9;
  * the front of it, and the view cut between her eyes, her face and the train
  * going by (`shots.ts`). The rollercoaster and the log flume are this with
  * their own course, cars and station.
+ *
+ * **Several trains share the track by time alone.** Every lap is run the same,
+ * so two that leave the platform far enough apart in time are apart all the way
+ * round, and the platform is the only place one could meet another. So one
+ * standing there goes, whoever is still on the platform, in time for it to be
+ * clear when the next comes in ({@link RideTiming.clear}). No train ever waits
+ * anywhere else, and nothing holds up her own ride.
  */
 export class ThrillRide implements ThrillRideSystem {
   readonly name: ThrillRideName;
   readonly group: Group;
   readonly shots: RideShots;
+  /** All that moves round the track: the culler follows each. */
+  readonly cars: readonly Object3D[];
   onRideChange: ((riding: boolean) => void) | null = null;
   onCut: ShotCut | null = null;
 
@@ -84,12 +126,16 @@ export class ThrillRide implements ThrillRideSystem {
   private readonly course: RideCourse;
   private player: Player | null = null;
   private riding = false;
-  /** Seconds into the lap, or null standing in the station. */
-  private lap: number | null = null;
-  private stood = 0;
+  private readonly runs: readonly Run[];
+  /** The train she is in, or else the last that stopped at the platform. */
+  private front = 0;
+  /** Seconds since a train last left the platform. */
+  private sinceLeft = Infinity;
   private readonly riders: ThrillRiders;
-  /** One for a train, one a car for cars that go round apart. */
+  /** One for each train. */
   private readonly moods: readonly RideMoods[];
+  /** Her eyes' mount, in whichever car she gets into. */
+  private readonly eyes: Group;
   private elapsed = 0;
   private readonly pose: CoursePose = { position: new Vector3(), turn: new Quaternion() };
   private readonly at = new Vector3();
@@ -102,28 +148,31 @@ export class ThrillRide implements ThrillRideSystem {
     this.group = options.place.root;
     this.course = options.place.curvedCourse(options.course);
     // Whole on the track, wherever they are on it: never curved with what stands still.
-    for (const car of options.cars) this.group.add(keepRigidOnSphere(car));
+    this.cars = options.trains.flat();
+    for (const car of this.cars) this.group.add(keepRigidOnSphere(car));
+    this.runs = options.trains.map((_, train) => ({ lap: train === 0 ? null : options.course.seconds - options.timing!.lags[train]!, stood: 0 }));
     const seat = options.seats[0]!;
-    const car = options.cars[seat.car]!;
+    const car = this.carOf(seat);
     // A camera looks down its own −Z and a car goes along its +Z.
     const eyes = new Group();
     eyes.position.set(seat.x, seat.y, seat.z);
     eyes.rotation.y = Math.PI;
     car.add(eyes);
+    this.eyes = eyes;
     this.shots = new RideShots(options.shots, {
       eyeMount: eyes,
       eye: { x: 0, y: KID_EYE_HEIGHT, z: 0 },
-      car,
+      car: () => this.carOf(seat),
       herEye: options.herEye,
       herAim: [seat.x * 0.45, seat.y + KID_EYE_HEIGHT * 0.82, seat.z],
       place: options.place,
     });
-    this.moods = (options.carAlong ? options.cars : [0]).map(() => new RideMoods(options.thrills));
+    this.moods = options.trains.map(() => new RideMoods(options.thrills));
     this.place();
-    // Everybody else's seats: hers and her pet's are the first two.
-    const crowd = options.seats.slice(2);
+    // Everybody else's seats: hers and her pet's are the first two. Every train has them.
+    const crowd = options.trains.flatMap((_, train) => options.seats.slice(2).map((each) => ({ ...each, train })));
     const along = crowd.map((each) => {
-      options.course.poseAt(this.alongOf(each.car), this.pose);
+      options.course.poseAt(this.aheadOf(each.car), this.pose);
       const seatAt = new Vector3(each.x, each.y, each.z).applyQuaternion(this.pose.turn).add(this.pose.position);
       return { x: seatAt.x, near: seatAt.z > this.pose.position.z };
     });
@@ -133,16 +182,24 @@ export class ThrillRide implements ThrillRideSystem {
       station: options.station,
       lift: options.lift,
       seats: crowd.length,
+      trains: options.trains.length,
+      company: options.company ?? 0,
       seatAt: (index, at, turn) => {
         const each = crowd[index]!;
-        const in_ = options.cars[each.car]!;
+        const in_ = options.trains[each.train]![each.car]!;
         in_.updateWorldMatrix(true, false);
         in_.localToWorld(at.set(each.x, each.y, each.z));
         return this.yawOf(in_.getWorldQuaternion(turn));
       },
       seatAlong: (index) => along[index]!,
-      open: () => this.lap === null && this.stood < (this.riding ? HER_WAIT : LONGEST_WAIT),
-      mood: (index) => this.moodOf(crowd[index]!.car),
+      open: (index) => {
+        const { train } = crowd[index]!;
+        const { lap, stood } = this.runs[train]!;
+        return lap === null && stood < (this.riding && train === this.front ? HER_WAIT : LONGEST_WAIT) && this.untilNext() > this.clear + HOP_ROOM;
+      },
+      trainOf: (index) => crowd[index]!.train,
+      standing: (index) => this.runs[crowd[index]!.train]!.lap === null,
+      mood: (index) => this.moodOf(crowd[index]!.train),
       herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
     });
     setThrillRideService(options.name, this.riders);
@@ -158,17 +215,26 @@ export class ThrillRide implements ThrillRideSystem {
     return this.riders.phases();
   }
 
+  /** The first car of every train: what its headlights are on. */
+  get frontCars(): readonly Object3D[] {
+    return this.options.trains.map((cars) => cars[0]!);
+  }
+
+  get trainCount(): number {
+    return this.runs.length;
+  }
+
+  /** How many of the crowd's children are sat in a train. */
+  childrenIn(train: number): number {
+    return this.riders.in(train);
+  }
+
   get camera(): PerspectiveCamera {
     return this.shots.camera;
   }
 
   get vehicle(): Object3D {
-    return this.options.cars[0]!;
-  }
-
-  /** All that moves round the track: the culler follows each. */
-  get cars(): readonly Object3D[] {
-    return this.options.cars;
+    return this.cars[0]!;
   }
 
   get isRiding(): boolean {
@@ -184,15 +250,20 @@ export class ThrillRide implements ThrillRideSystem {
     return this.options.lift;
   }
 
-  /** How far round the course the middle of the train is, metres. */
+  /** How far round the course the middle of her train is, or else of the last that stopped at the platform, metres. */
   get along(): number {
-    return this.lap === null ? 0 : this.course.distanceAt(this.lap);
+    return this.alongOf(this.front);
   }
 
-  /** Puts the train at a moment of its lap — for a check or a picture. */
+  /** Puts that train at a moment of its lap, and the others as far from it as they began — for a check or a picture. */
   setLap(seconds: number): void {
-    if (this.lap === null) this.riders.depart();
-    this.lap = seconds;
+    const { lags } = this.options.timing ?? { lags: [0] };
+    const lap = this.course.seconds;
+    this.runs.forEach((run, train) => {
+      if (run.lap === null) this.riders.depart(train);
+      run.lap = (((seconds - lags[train]! + lags[this.front]!) % lap) + lap) % lap;
+    });
+    this.sinceLeft = Math.min(...this.runs.map((run) => run.lap!));
   }
 
   attachPlayer(player: Player): void {
@@ -201,6 +272,11 @@ export class ThrillRide implements ThrillRideSystem {
 
   resize(width: number, height: number): void {
     this.shots.resize(width, height);
+  }
+
+  lampFeet(): Vector3[] {
+    const { lamps, deckY } = this.options.station;
+    return lamps.map(({ x, z }) => this.options.place.world({ x, y: deckY, z }, new Vector3()));
   }
 
   stationAt(): { readonly x: number; readonly z: number } {
@@ -244,10 +320,10 @@ export class ThrillRide implements ThrillRideSystem {
   private companionSeat(seat: CompanionSeat): boolean {
     const place = this.options.seats[1];
     if (!this.riding || !place) return false;
-    const car = this.options.cars[place.car]!;
+    const car = this.carOf(place);
     car.updateWorldMatrix(true, false);
     // A pet stands on the cushion she would sit on.
-    const { posture, face } = this.moodOf(place.car);
+    const { posture, face } = this.moodOf(this.front);
     const bounce = posture === 'thrilled' ? Math.abs(Math.sin(this.elapsed * 11)) * PET_BOUNCE : 0;
     car.localToWorld(this.at.set(place.x, place.y + KID_HIP_HEIGHT + bounce, place.z));
     seat.mood = face;
@@ -273,15 +349,40 @@ export class ThrillRide implements ThrillRideSystem {
     return local.y > station.deckY - 0.5 && station.onDeck(local.x, local.z);
   }
 
-  private get inTheStation(): boolean {
-    return this.lap === null;
+  /** Is she there, or on her way up the stairs? A train that is in waits for her, as long as it can. */
+  private get isComing(): boolean {
+    if (this.onPlatform()) return true;
+    const player = this.player;
+    if (!player || player.riding) return false;
+    const { station, place } = this.options;
+    const local = place.design(player.position, this.at);
+    // flat-ok: in the ride's own frame, off the lawn and on a step.
+    return local.y > station.foot.y + 0.1 && local.y < station.deckY + 1 && station.onStairs(local.x, local.z);
+  }
+
+  /** The train at the platform, or -1. */
+  private get standing(): number {
+    return this.runs.findIndex((run) => run.lap === null);
+  }
+
+  private get clear(): number {
+    return this.options.timing?.clear ?? 0;
+  }
+
+  /** Seconds until the next train stops at the platform. */
+  private untilNext(): number {
+    let least = Infinity;
+    for (const { lap } of this.runs) if (lap !== null) least = Math.min(least, untilStopped(this.course.seconds - lap));
+    return least;
   }
 
   interactZones(): InteractZone[] {
-    if (!this.inTheStation || this.riding || !this.onPlatform()) return [];
-    const { station, cars, title, name } = this.options;
+    const { standing } = this;
+    if (standing < 0 || this.riding || !this.onPlatform()) return [];
+    const { station, trains, title, name } = this.options;
     const stand = this.world(station.enter, new Vector3());
-    const car = cars[0]!.getWorldPosition(new Vector3());
+    const first = trains[standing]![0]!;
+    const car = first.getWorldPosition(new Vector3());
     return [
       {
         id: `${name}-train`,
@@ -296,7 +397,7 @@ export class ThrillRide implements ThrillRideSystem {
         standRadius: REACH,
         selectRank: 1,
         verb: 'Ride',
-        highlight: highlightObject(cars[0]!),
+        highlight: highlightObject(first),
         actions: () => pressAction(`Ride ${title}`, () => void this.board(), 'lift'),
       },
     ];
@@ -309,16 +410,25 @@ export class ThrillRide implements ThrillRideSystem {
       const spot = this.world(this.options.station.enter, this.at);
       player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);
     }
-    // Asked for by name: the train is brought in for her.
-    this.lap = null;
+    // Asked for by name: the next train is brought in for her, and the rest as much further round.
+    if (this.standing < 0) {
+      const left = this.runs.map(({ lap }) => this.course.seconds - lap!);
+      const soonest = Math.min(...left);
+      this.runs.forEach((run, train) => {
+        if (left[train] === soonest) this.stop(train);
+        else run.lap! += soonest;
+      });
+    }
     return this.board();
   }
 
   private board(): boolean {
     const player = this.player;
-    if (!player || player.riding || !this.inTheStation) return false;
-    this.stood = 0;
+    if (!player || player.riding || this.standing < 0) return false;
+    this.front = this.standing;
+    this.runs[this.front]!.stood = 0;
     this.riding = true;
+    this.carOf(this.options.seats[0]!).add(this.eyes);
     player.beginRide(this.holder);
     this.riders.fillTrain();
     this.shots.begin();
@@ -345,38 +455,78 @@ export class ThrillRide implements ThrillRideSystem {
     this.onRideChange?.(false);
   }
 
-  /** Where a car is just now, metres round the course: about the train's middle, unless the ride says. */
-  private alongOf(car: number): number {
-    const { cars, pitch, carAlong } = this.options;
-    return carAlong ? carAlong(car, this.lap) : this.along + ((cars.length - 1) / 2 - car) * pitch;
+  /** How far round the course the middle of a train is, metres. */
+  alongOf(train: number): number {
+    const { lap } = this.runs[train]!;
+    return lap === null ? 0 : this.course.distanceAt(lap);
   }
 
-  private moodOf(car: number): RideMood {
-    return (this.moods[car] ?? this.moods[0]!).now;
+  /** How far a car is ahead of the middle of its train. */
+  private aheadOf(car: number): number {
+    return ((this.options.trains[0]!.length - 1) / 2 - car) * this.options.pitch;
+  }
+
+  /** The car she is in or may get into, for one of her own seats. */
+  private carOf(seat: RideSeat): Object3D {
+    return this.options.trains[this.front]![seat.car]!;
+  }
+
+  /** Which train she is in, if she is riding. */
+  protected get herTrain(): number | null {
+    return this.riding ? this.front : null;
+  }
+
+  private moodOf(train: number): RideMood {
+    return this.moods[train]!.now;
   }
 
   /** The cars, where they are on the course just now. */
   private place(): void {
-    const { cars } = this.options;
-    for (let i = 0; i < cars.length; i += 1) {
-      this.course.poseAt(this.alongOf(i), this.pose);
-      cars[i]!.position.copy(this.pose.position);
-      cars[i]!.quaternion.copy(this.pose.turn);
-    }
+    this.options.trains.forEach((cars, train) => {
+      const along = this.alongOf(train);
+      cars.forEach((car, i) => {
+        this.course.poseAt(along + this.aheadOf(i), this.pose);
+        car.position.copy(this.pose.position);
+        car.quaternion.copy(this.pose.turn);
+      });
+    });
   }
 
   private seatHer(): void {
     const player = this.player;
     const seat = this.options.seats[0]!;
     if (!player) return;
-    const car = this.options.cars[seat.car]!;
+    const car = this.carOf(seat);
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.at.set(seat.x, seat.y, seat.z));
     car.getWorldQuaternion(this.turn);
     player.setRideFrame(this.at, this.turn, this.yawOf(this.turn));
-    const mood = this.moodOf(seat.car);
+    const mood = this.moodOf(this.front);
     player.ridePosture = mood.posture;
     player.rideFace = mood.face;
+  }
+
+  private stop(train: number): void {
+    const run = this.runs[train]!;
+    run.lap = null;
+    run.stood = 0;
+    if (!this.riding) this.front = train;
+  }
+
+  /** Is it time for the train at the platform to go? */
+  private due(train: number): boolean {
+    const { stood } = this.runs[train]!;
+    const next = this.untilNext();
+    // Whatever else: the platform must be clear for the next.
+    if (next <= this.clear) return true;
+    if (this.riders.settling || stood < Math.min(LEAST_STAND, HER_WAIT)) return false;
+    if (this.runs.length > 1 && this.sinceLeft < this.clear + LEAST_STAND) return false;
+    if (this.riding && train === this.front) return stood >= HER_WAIT;
+    // Soon enough that she may still get in as it is about to go.
+    if (this.isComing) return stood >= LONGEST_WAIT || next <= this.clear + HER_WAIT;
+    const { timing } = this.options;
+    if (!timing) return stood >= EMPTY_WAIT;
+    return stood >= LEAST_STAND && this.sinceLeft >= (this.course.seconds + timing.stand) / this.runs.length;
   }
 
   update(context: FrameContext): void {
@@ -384,33 +534,35 @@ export class ThrillRide implements ThrillRideSystem {
     const { course } = this;
     this.elapsed = elapsed;
     if (!this.riding && this.options.hold?.()) return;
-    if (this.lap === null) {
-      this.stood += dt;
-      const due = this.riding ? this.stood >= HER_WAIT : this.stood >= LONGEST_WAIT || (this.stood >= EMPTY_WAIT && !this.onPlatform());
-      if (due && !this.riders.settling) {
-        this.lap = 0;
-        this.riders.depart();
+    this.sinceLeft += dt;
+    let arrived = false;
+    this.runs.forEach((run, train) => {
+      if (run.lap === null) {
+        run.stood += dt;
+        if (!this.due(train)) return;
+        run.lap = 0;
+        this.sinceLeft = 0;
+        this.riders.depart(train);
+        return;
       }
-    } else {
       // Pulling away gently and rolling in to a stop; at the ride's own pace between.
-      const pace = Math.min(1, 0.12 + this.lap / PULL_AWAY, 0.06 + (course.seconds - this.lap) / 0.8);
-      this.lap += dt * pace;
-      if (this.lap >= course.seconds - 0.004) {
-        this.lap = null;
-        this.stood = 0;
-      }
-    }
-    const along = this.along;
+      const pace = Math.min(1, 0.12 + run.lap / PULL_AWAY, CREEP + (course.seconds - run.lap) / ROLL_IN);
+      run.lap += dt * pace;
+      if (run.lap < course.seconds - 0.004) return;
+      this.stop(train);
+      arrived ||= train === this.front;
+    });
+    const { along } = this;
     this.place();
-    for (let i = 0; i < this.moods.length; i += 1) this.moods[i]!.update(this.options.cars[i]!.quaternion, this.alongOf(i), this.lap !== null, dt);
+    this.moods.forEach((moods, train) => moods.update(this.options.trains[train]![0]!.quaternion, this.alongOf(train), this.runs[train]!.lap !== null, dt));
     if (!this.riding) return;
     this.seatHer();
     const cut = this.shots.choose(along);
-    const speed = this.lap === null ? 0 : course.speedAt(along);
+    const speed = this.runs[this.front]!.lap === null ? 0 : course.speedAt(along);
     this.shots.update(dt, elapsed, speed);
     this.options.sound?.update(speed, dt);
     if (cut) this.onCut?.(this.showsHer);
-    if (this.lap === null && this.stood === 0 && dt > 0) this.letHerOff();
+    if (arrived) this.letHerOff();
   }
 
   dispose(): void {

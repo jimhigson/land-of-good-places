@@ -165,7 +165,7 @@ export function encodeParkFile(seed: number, restart: number, plan: DecidedPlan,
 }
 
 
-function writeClaim(claim: Claim, path: string): Json {
+export function writeClaim(claim: Claim, path: string): Json {
   const kind = CLAIM_KINDS.indexOf(claim.kind);
   if (kind < 0) throw new Error(`park file: ${path} has claim kind '${claim.kind}' the format does not know`);
   const shape = claim.shape;

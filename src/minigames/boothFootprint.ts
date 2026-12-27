@@ -20,6 +20,7 @@
 
 import type { Claim } from '../boot/groundClaims';
 import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
+import { TICKET_BOOTH_DEPTH, TICKET_BOOTH_LEDGE, TICKET_BOOTH_WIDTH } from '../world/ticketBooth/dimensions';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_RING_RADIUS } from '../world/keebHouse/dimensions';
 import {
   SPOOKY_HOUSE_GROUND_REACH,
@@ -38,39 +39,6 @@ export interface BoothBox {
   readonly back: number;
   readonly wallHalfThickness: number;
 }
-
-/**
- * The mini-game stall's parts (`stallProp.ts` builds them from these): the
- * counter's top board, the side panels, the back wall, and the striped awning
- * — its pivot height and depth, its tilt, and how far its scalloped valance
- * hangs below the cloth's front edge.
- */
-/** The counter's top board: its centre's height, and half its thickness. */
-export const MINI_GAME_COUNTER_BOARD_Y = 1.08;
-export const MINI_GAME_COUNTER_BOARD_HALF = 0.07;
-export const MINI_GAME_COUNTER_TOP = MINI_GAME_COUNTER_BOARD_Y + MINI_GAME_COUNTER_BOARD_HALF;
-export const MINI_GAME_SIDE_PANEL_HEIGHT = 2.3;
-/** The side panels' middle and depth, booth-local `z` — they stop 0.6 m short of the counter's line. */
-export const MINI_GAME_SIDE_PANEL_Z = -0.2;
-export const MINI_GAME_SIDE_PANEL_DEPTH = 1.9;
-/** How thick the back wall and the side panels are drawn. */
-export const MINI_GAME_PANEL_THICKNESS = 0.18;
-export const MINI_GAME_BACK_WALL_HEIGHT = 2.5;
-export const MINI_GAME_AWNING_Y = 2.72;
-export const MINI_GAME_AWNING_Z = 0.15;
-export const MINI_GAME_AWNING_DEPTH = 1.85;
-export const MINI_GAME_AWNING_TILT = 0.22;
-/** The cloth's thickness and the valance's lowest reach below the cloth's front edge (its drop plus its radius). */
-export const MINI_GAME_AWNING_CLOTH = 0.11;
-export const MINI_GAME_AWNING_VALANCE = 0.2;
-
-/** The six mini-game booths (`minigames/stalls.ts`). */
-export const MINI_GAME_BOOTH_BOX: BoothBox = {
-  halfWidth: 2.1,
-  front: 1.35,
-  back: -1.3,
-  wallHalfThickness: 0.3,
-};
 
 /**
  * The Spooky House (`art/models/spookyHouse.ts`), a whole house since Jim's
@@ -160,6 +128,14 @@ export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
   wallHalfThickness: 0.25,
 };
 
+/** The shared ticket booth (`world/ticketBooth/`): its plinth, and its ledge in front. The awning is over her head's reach of the ground. */
+export const TICKET_BOOTH_BOX: BoothBox = {
+  halfWidth: TICKET_BOOTH_WIDTH / 2,
+  front: TICKET_BOOTH_DEPTH / 2 + TICKET_BOOTH_LEDGE,
+  back: -TICKET_BOOTH_DEPTH / 2,
+  wallHalfThickness: 0.2,
+};
+
 /**
  * Which box each stall id in {@link STALL_PLACEMENTS} uses. Keyed by the same
  * ids, so a stall added to the placement table with no box here fails loudly
@@ -167,9 +143,9 @@ export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
  */
 const BOX_BY_ID: Readonly<Record<string, BoothBox>> = {
   spookyHouse: SPOOKY_HOUSE_BOOTH_BOX,
-  waterFight: MINI_GAME_BOOTH_BOX,
+  waterFight: TICKET_BOOTH_BOX,
   spaceFerrisWheel: FERRIS_KIOSK_BOOTH_BOX,
-  dodgems: MINI_GAME_BOOTH_BOX,
+  dodgems: TICKET_BOOTH_BOX,
   facePaint: FACE_PAINT_BOOTH_BOX,
   keychain: KEYCHAIN_BOOTH_BOX,
   keebHouse: KEEB_HOUSE_BOOTH_BOX,

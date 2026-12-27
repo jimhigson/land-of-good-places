@@ -943,6 +943,9 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     for (const [name, group] of scatterers) {
       const offenders = new Map<string, number>();
       for (const lump of lumpsUnder(group)) {
+        // A lamp up on a ride's own platform is the ride's, and in its plot on purpose
+        // (`platformLampsAreInNobodysWay` has those). A lamp's middle leans off its foot.
+        if (name === 'lampPosts' && world.lampPosts.raised.some((foot) => Math.hypot(foot.x - lump.x, foot.z - lump.z) < 1.5)) continue;
         for (const plot of footprints) {
           // The lump's *centre* rather than its extent: a canopy may legitimately
           // overhang a plot edge, and only a thing actually standing in the plot

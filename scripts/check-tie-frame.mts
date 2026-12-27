@@ -348,7 +348,7 @@ if (worstDeviation > EPSILON_M) {
     // asks, `stationsEvenlyAlongDrawn`, over the same lane sampler. Only the
     // *station* is shared; the rail direction there is still this check's own
     // finite difference of the drawn points.
-    const stationsByLane = Array.from({ length: route.laneOffsets.length }, (_u, lane) =>
+    const stationsByLane = Array.from({ length: route.slotOffsets.length }, (_u, lane) =>
       stationsEvenlyAlongDrawn({ length: route.length, pointAt: (d, t) => route.pointAt(lane, d, t) }, perLane),
     );
     results.push({

@@ -38,6 +38,8 @@ html {
 }
 
 :root {
+  /* Read by `safeTopPx` (core/uiScale.ts), for what the canvas draws near the top edge. */
+  --lgp-safe-top: env(safe-area-inset-top, 0px);
   /* The floor from the TEXT RULE. Never write a font-size below this, and
      never write one in px. */
   --lgp-text-min: 1rem;
@@ -1458,6 +1460,8 @@ kbd {
   opacity: 1;
 }
 
+/* And at a stall in the mall, what came out of an egg (`world/StallView.ts`). */
+.stall-says,
 .claw-say {
   position: absolute;
   top: calc(1rem + env(safe-area-inset-top));
@@ -1475,6 +1479,12 @@ kbd {
   box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
 }
 
+.stall-says {
+  margin: 0;
+  pointer-events: none;
+}
+
+.stall-says[data-show='false'],
 .claw-say[data-empty='true'] {
   display: none;
 }
@@ -5699,6 +5709,18 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .racehud-lap[data-shown='true'] {
   opacity: 1;
+}
+
+/* Where she is, while a rival is in front of her (`RailRace.pointAtHer`). */
+.racehud-here {
+  position: absolute;
+  display: none;
+  font-size: 2.6rem;
+  transform: translate(-50%, -100%);
+}
+
+.racehud-here[data-shown='true'] {
+  display: block;
 }
 
 /* The 3-2-1-GO. Deliberately enormous — this is the one moment the whole

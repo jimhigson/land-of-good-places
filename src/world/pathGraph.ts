@@ -14,6 +14,7 @@ import {
   ribbonEdges,
   ribbonStations,
 } from './pathSurface';
+import { dustsKerb } from './lyingSnow';
 import { terrainHeight } from './terrain';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, DOOR_PAVING_OVERLAP } from '../core/constants';
 import { cameraOffset } from '../core/cameraRig';
@@ -402,6 +403,7 @@ export function buildPaths(): Mesh[] {
   const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
   kerbMesh.name = 'path-kerb';
   kerbMesh.receiveShadow = true;
+  dustsKerb(kerbMesh);
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
   // ({@link PLAZA_OWNER}) or a junction apron ({@link JUNCTION_OWNER_BASE}).

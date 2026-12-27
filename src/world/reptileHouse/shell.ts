@@ -5,7 +5,7 @@ import { DOOR_HALF, WALL_HALF_DEPTH } from '../hotel/layout';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import type { PortalBand } from '../tapSpacing';
 import { PALETTE } from '../../core/palette';
-import { isChristmas } from '../../core/season';
+import { whitens } from '../lyingSnow';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { solid, decal, groundMaterial, toonMaterial } from '../../art/style/materials';
 import {
@@ -148,7 +148,8 @@ const FORECOURT_EDGE_HEIGHT = 4;
  * park there is no ground under it.
  */
 export function buildForecourt(root: Group, physics: Physics, originX: number, originZ: number, frame: FacadeFrame): void {
-  const lawn = new Mesh(new CircleGeometry(REPTILE_FORECOURT_RADIUS, 48), groundMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass));
+  const lawn = new Mesh(new CircleGeometry(REPTILE_FORECOURT_RADIUS, 48), groundMaterial(PALETTE.grass));
+  whitens(lawn);
   lawn.rotation.x = -Math.PI / 2; // flat-ok: the forecourt lawn on its flat plate; the reptile house is its own flat space at x 600, floor y 0, off the sphere
   lawn.receiveShadow = true;
   lawn.name = 'reptile-forecourt-lawn';

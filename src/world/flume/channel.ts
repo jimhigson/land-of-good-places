@@ -6,6 +6,7 @@ import type { StationPlan } from '../thrillRide/station';
 import type { CoursePose } from '../thrillRide/types';
 import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_STATION_LANE, FLUME_WATER } from './circuit';
 import { FLUME_WAY } from './course';
+import { NOT_GROUND } from '../measuredTop';
 import {
   FLUME_BAY,
   FLUME_DECK_DEPTH,
@@ -255,6 +256,8 @@ export function buildChannel(physics: Physics, place: RidePlace): { readonly bea
 
   const mesh = new Mesh(joined(pieces, 'channel'), paintedMaterial());
   mesh.name = 'logFlume:channel';
+  // A trough on posts all round its circuit, not the ground it stands over (see NOT_GROUND).
+  mesh.userData[NOT_GROUND] = true;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   place.flat.add(mesh);

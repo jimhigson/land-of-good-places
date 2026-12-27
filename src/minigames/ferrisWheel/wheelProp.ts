@@ -13,6 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CAMERA_FACING_YAW } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { TAU, clamp01 } from '../../core/mathUtils';
 import { addOutline, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
@@ -20,6 +21,9 @@ import { gameStore } from '../../state';
 import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
+import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
+import { RIDE_SIGN_HEIGHT } from '../../world/ticketBooth/dimensions';
+import { ticketBoothModel } from '../../world/ticketBooth/model';
 import type { Physics } from '../../physics/Physics';
 import {
   FERRIS_DECK_HEIGHT as DECK_HEIGHT,
@@ -45,8 +49,8 @@ import {
  * see from the fountain, turning slowly against the sky, that lights up at
  * dusk and tells a child there is something over there worth walking to.
  *
- * It lives in `minigames/ferrisWheel/` rather than in `world/` for the same
- * reason `minigames/stallProp.ts` does: the booth and the game behind it are
+ * It lives in `minigames/ferrisWheel/` rather than in `world/` because
+ * the booth and the game behind it are
  * one feature, and splitting them across two folders only means two places to
  * look when the ride changes.
  *
@@ -78,6 +82,9 @@ import {
  * ground clearance, and at 9.9 that comes out at about 80 cm.
  */
 const HUB_Y = 9.9;
+/** The cross-braces between the feet: their height and thickness. */
+const BRACE_Y = 2.4;
+const BRACE_R = 0.13;
 
 /** Radius out to the rim the gondolas hang from. */
 const RIM_R = 7;
@@ -238,13 +245,29 @@ export function createFerrisWheelProp(
   // kiosk's side, from the kiosk's back wall, which it runs into.
   for (const sz of [-1, 1] as const) {
     const braceStart = sz === kioskSide ? FERRIS_KIOSK_BRACE_END_X : -footSpreadX;
-    const brace = solid(new Mesh(new CylinderGeometry(0.13, 0.13, footSpreadX - braceStart, 8), frameDeep));
+    const brace = solid(new Mesh(new CylinderGeometry(BRACE_R, BRACE_R, footSpreadX - braceStart, 8), frameDeep));
     brace.rotation.z = Math.PI / 2;
-    brace.position.set((braceStart + footSpreadX) / 2, 2.4, sz * (footSpreadZ * 0.62));
+    brace.position.set((braceStart + footSpreadX) / 2, BRACE_Y, sz * (footSpreadZ * 0.62));
     root.add(brace);
     // Over her head where the grass is level, but a bar she can see (#891).
     physics.solid(brace, 'hull', 'ferris wheel brace');
   }
+
+  // Its name, on the brace on the side the camera sees: in front of the cars,
+  // which would go round across it anywhere nearer the kiosk.
+  const sign = ticketBoothModel().createRideSign(TICKET_BOOTHS.spaceFerrisWheel);
+  const seen = Math.cos(CAMERA_FACING_YAW - wheelYaw) >= 0 ? 1 : -1;
+  // Between the legs as the camera sees them: they stand out in front of the
+  // brace, so slantwise they cross it to one side.
+  const slant = Math.tan(CAMERA_FACING_YAW - wheelYaw);
+  const signY = BRACE_Y + RIDE_SIGN_HEIGHT / 2;
+  const legsInFront = axleHalf + (footSpreadZ - axleHalf) * (1 - signY / HUB_Y) - footSpreadZ * 0.62;
+  sign.root.position.set(-seen * slant * legsInFront, BRACE_Y + BRACE_R - 0.02, seen * footSpreadZ * 0.62);
+  // As wide as the gap between them there.
+  sign.root.scale.setScalar(0.85);
+  sign.root.rotation.y = seen > 0 ? 0 : Math.PI;
+  root.add(sign.root);
+  physics.solid(sign.board, 'hull', 'ferris wheel sign');
 
   // --- axle, hub and the star on top ----------------------------------------
   const axle = solid(new Mesh(new CylinderGeometry(0.34, 0.34, axleHalf * 2 + 0.5, 10), cream));

@@ -936,6 +936,8 @@ export interface ParkFacts {
    */
   readonly cruiserPylonTops: readonly { readonly x: number; readonly y: number; readonly z: number }[];
   readonly walls: readonly WallFact[];
+  /** Metres from (x, z) to the nearest paving; below nothing on it (`pathGraph.ts`). */
+  readonly pavingGap: (x: number, z: number) => number;
   readonly trees: readonly TreeFact[];
   /** Every bush clump standing in the park. See {@link BushFact}. */
   readonly bushes: readonly BushFact[];
@@ -1173,6 +1175,8 @@ export interface ParkFacts {
   readonly treesInTheBusRoad: readonly TreeInTheRoadFact[];
   /** How many treeline/foliage instances (and parts of a plant drawn as its own mesh) were examined to fill it. */
   readonly plantedInstancesSwept: number;
+  /** Every drawn corner of the woodland round the park, in the world. */
+  readonly treelineCorners: readonly { readonly x: number; readonly y: number; readonly z: number }[];
   /**
    * **Everything standing in the journey lane's carriageway**, measured off the
    * built `BusJourney` scene in world space.
@@ -2120,6 +2124,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
           ...trestleClaims(
             {
               laneTops,
+              // High over any head: an arm claims no ground.
+              arm: [],
               forkNodes,
               trunkTop: trunk.to,
               trunkFoot: trunk.from,
@@ -2679,6 +2685,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const hidingTheArrivingBus: HidingFact[] = [];
   const treesInTheBusRoad: TreeInTheRoadFact[] = [];
   let plantedInstancesSwept = 0;
+  const treelineCorners: { x: number; y: number; z: number }[] = [];
   {
     // Only the two groups the scatter owns. The boundary wall and the Rail
     // Race's trestles also cross this corridor — 20 wall blocks and 40-odd
@@ -2723,6 +2730,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
               drawn.push(vertex.fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(object.matrixWorld).clone());
             }
             if (drawn.length === 0) continue;
+            if (object.name === 'treeline-tree') for (const corner of drawn) treelineCorners.push(corner);
             partBox.setFromPoints(drawn);
             partBox.getCenter(at);
             const reach = Math.max(...drawn.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
@@ -3185,8 +3193,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
    * stepped aside is exactly the case where the table and the scene could
    * disagree, and that disagreement is what the invariant is for.
    *
-   * Group names are the booths' own: the six mini-game booths name their prop
-   * `stall:<id>` (`minigames/stallProp.ts`), and the two one-off shops name
+   * Group names are the booths' own: the rides' booths name their prop
+   * `stall:<id>` (`world/ticketBooth/prop.ts`), and the two one-off shops name
    * theirs after themselves. A stall whose group cannot be found is left out
    * of the list and the invariant fails on the count, rather than being
    * quietly unmeasured.
@@ -3433,6 +3441,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const raceRing = world.railRace.group.getObjectByName('railRace:race-ring');
   const barsMesh = raceRing?.getObjectByName('railRace:duck-bars');
   const builtBarDistances: number[] = [];
+  const { laneOfBar, duckBarIntrusions } = await import('../../src/world/railRace/barReach.ts');
   /** Every race-ring bar, every lane — for `duckBarPlan`. */
   const builtBarsEveryLane: { lane: number; at: number }[] = [];
   if (barsMesh instanceof Instanced) {
@@ -3466,23 +3475,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // Unleaning removes the height entirely: in the chart a bar sits at
       // exactly its own lane's offset from the centre line, whatever it does
       // in the air.
-      const across = raceRoute.unlean(
-        raceRoute.wrap(raceRoute.startDistance + arch),
-        at,
-        new Vec3(),
-      );
-      const station = raceRoute.path.sampleAt(raceRoute.wrap(raceRoute.startDistance + arch));
-      const offset =
-        (across.x - station.x) * station.normalX + (across.z - station.z) * station.normalZ;
-      let onLane = 0;
-      let nearest = Infinity;
-      for (let lane = 0; lane < world.railRace.laneCount; lane += 1) {
-        const d = Math.abs(offset - (raceRoute.laneOffsets[lane] ?? 0));
-        if (d < nearest) {
-          nearest = d;
-          onLane = lane;
-        }
-      }
+      const onLane = laneOfBar(raceRoute, at);
       builtBarsEveryLane.push({ lane: onLane, at: arch });
       if (onLane !== PLAYER) continue;
       builtBarDistances.push(arch);
@@ -3566,7 +3559,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // Both rings, every drawn bar, off its own instance matrix. The lane is found
   // from the drawn centre in the chart (nearest lane offset), as the block above
   // finds it, never from the plan — this measures what was built.
-  const { duckBarIntrusions } = await import('../../src/world/railRace/barReach.ts');
   const duckBarReach: DuckBarReachFact[] = [];
   for (const [ringLabel, ringName, ringRoute] of [
     ['walk-past', 'railRace:walk-past-ring', world.railRace.walkPastRoute],
@@ -3576,23 +3568,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     if (!(ringBars instanceof Instanced)) continue;
     const matrix = new Mat4();
     const centre = new Vec3();
-    const chart = new Vec3();
     for (let i = 0; i < ringBars.count; i += 1) {
       ringBars.getMatrixAt(i, matrix);
       centre.setFromMatrixPosition(matrix);
       const station = ringRoute.stationOf(centre);
-      ringRoute.unlean(station, centre, chart);
-      const sample = ringRoute.path.sampleAt(station);
-      const offset = (chart.x - sample.x) * sample.normalX + (chart.z - sample.z) * sample.normalZ;
-      let lane = 0;
-      let nearest = Infinity;
-      for (let candidate = 0; candidate < ringRoute.laneOffsets.length; candidate += 1) {
-        const d = Math.abs(offset - (ringRoute.laneOffsets[candidate] ?? 0));
-        if (d < nearest) {
-          nearest = d;
-          lane = candidate;
-        }
-      }
+      const lane = laneOfBar(ringRoute, centre);
       duckBarReach.push({
         ring: ringLabel,
         index: i,
@@ -3755,7 +3735,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     if (band.length === 0) continue;
 
     for (let lane = 0; lane < world.railRace.laneCount; lane += 1) {
-      const laneAcross = ringRoute.laneOffsets[lane] ?? 0;
+      const laneAcross = ringRoute.laneOffsetAt(lane, start);
       const rail = ringRoute.pointAt(lane, start, new Vec3());
       let rainbowY = Infinity;
       for (const point of band) {
@@ -4448,6 +4428,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     axolotlAsk,
     world,
     walls,
+    pavingGap: distanceToPath,
     trees,
     bushes,
     bushLegalM2: bushGround.legalM2,
@@ -4471,6 +4452,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     hidingTheArrivingBus,
     treesInTheBusRoad,
     plantedInstancesSwept,
+    treelineCorners,
     exits,
     pathNodes,
     pathEdges,

@@ -147,11 +147,13 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { withoutInk } from './lib/withoutInk.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { dashCruiseSpeed } from '../src/entities/tapDash.ts';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 
 const BASE = (process.env.CHECK_MAP_INDOORS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -175,13 +177,14 @@ const FAR_METRES = 20;
 /** World seconds between samples of her walk. */
 const WALK_SAMPLE_SECONDS = 0.5;
 /**
- * The most a half second of walking may cover: a dash's top speed
- * (`tapDash.ts` — `PLAYER_MAX_SPEED` × sprint × the cadence's 1.35, boosted
- * so any route takes at most `DASH_MAX_SECONDS`) is a route of the whole park
- * in four seconds; 200 m across in 4 s is 25 m in half of one. Anything over
- * that is a jump, not a walk.
+ * The most a half second of a walk of `metres` may cover: the game's own dash
+ * speed for a route that long (`tapDash.ts`, which runs the faster the further
+ * she has to go), and a fifth over: the sixteen walks of a run measured 0.99 to
+ * 1.10 of it. Anything over that is a jump, not a walk. It was a flat 25 m, worked out for a park 200 m across;
+ * the hotel's 143 m walk to the gate runs at 24.7 to 25.0 m (main's CI, 26 Dec
+ * 2026), so on the bigger planet it was a coin toss.
  */
-const MAX_HALF_SECOND = 25;
+const mostInHalfSecond = (metres: number): number => dashCruiseSpeed(metres) * WALK_SAMPLE_SECONDS * 1.2;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
 /** Which part runs — see "Two parts" above. Empty: both. */
@@ -431,6 +434,8 @@ async function openPark(first: boolean): Promise<Park> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS },
   );
+  // Nothing here looks at the park's drawing, only at the map's own canvas.
+  await withoutInk(page);
   // `spaceAt` — the one owner of which space a point is in — from the module
   // the game itself runs (the dev server serves it at this path).
   await page.evaluate(async () => {
@@ -855,7 +860,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
     // `openMap` (the M key opens it the same way, and every case presses
     // that), the navigator's destination read at the moment of the tap, and
     // the walk then dropped so the next tap starts from the same spot.
-    const results = await page.evaluate((all) => {
+    const results = await page.evaluate(async (all) => {
+      const { terrainHeight } = (await import('/src/world/terrain.ts' as string)) as Any;
       const w = window as unknown as Any;
       const g = w.game;
       const out: Any[] = [];
@@ -864,11 +870,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         // this point: then she may be walked to its stand spot, by the door.
         // Either way she ends at the building's door; an attraction anywhere
         // else (behind the building, under the tip of its picture) is not it.
-        // The ground there as the MAP reads it (`ParkMap.floorAt`, the one owner: the physics world's floor under the tap from a
-        // step over the terrain): this ran `groundNear` — a node-side import — inside `page.evaluate`, a ReferenceError in the browser
-        // that failed every park tap, and then her own `groundSampler`, which is the terrain's height, not the map's: it asked the hotel's
-        // whole-tower entrance at the wrong height on 3 of 8 taps along its picture's top and called them 'not an attraction' (9 Dec 2026, seed 5).
-        const attraction = g.attractionNear(p.x, g.parkMap.floorAt(p.x, p.z, g.player.position.y), p.z) !== null;
+        // Asked at the ground under the finger, as the map asks it.
+        const attraction = g.attractionNear(p.x, terrainHeight(p.x, p.z), p.z) !== null;
         g.parkMap.openMap();
         const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;
@@ -1346,8 +1349,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     state = next;
     if (!state.navigating) break;
   }
-  if (longestHalfSecond > MAX_HALF_SECOND) {
-    fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second — faster than any dash, so not a walk`);
+  if (longestHalfSecond > mostInHalfSecond(travelled)) {
+    fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second of a ${travelled.toFixed(0)} m walk — faster than its dash (${mostInHalfSecond(travelled).toFixed(1)} m), so not a walk`);
   }
   const short = Math.hypot(state.x - destination.x, state.z - destination.z);
   const programsAfter = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);

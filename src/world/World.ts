@@ -19,11 +19,16 @@ import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { KeebHouseHost } from './keebHouse/host';
 import { FountainAxolotlHome } from './fountainAxolotlHome';
+import { Headlights } from './fastCoaster/headlights';
+import { StatueLights } from './StatueLights';
+import { woundRuns } from './woundTrees';
+import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
 import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
+import { lyingSnow } from './lyingSnow';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
@@ -89,6 +94,7 @@ import { NpcSystem } from '../entities/npc';
 import { FacePaintStall } from './FacePaintStall';
 // The keychain stall (#119/#225) — FacePaintStall's sibling, wired the same way.
 import { KeychainShop } from './KeychainShop';
+import type { OpenStallView } from './StallView';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
@@ -97,10 +103,12 @@ import { drapePathsOverBridges, layStationApproaches, settlePaths } from './path
 import type { Claim, GroundClaims } from '../boot/groundClaims';
 import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
+import { TICKET_BOOTH_STAND } from './ticketBooth/dimensions';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
+import { STONE_RADIUS } from './balloon/steppingStones';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
 import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
@@ -127,6 +135,14 @@ function weatherKit(): typeof import('./weather/show') {
   if (!WEATHER_PART.loaded) throw new Error('World: the weather is not loaded');
   return WEATHER_PART.loaded;
 }
+
+/** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
+const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
+  dodgems: 'stall:dodgems',
+  waterFight: 'stall:waterFight',
+  ferrisWheel: 'stall:spaceFerrisWheel',
+  hotAirBalloon: 'hotAirBalloon-booth',
+};
 
 /**
  * The park itself: ground, scenery, fountain, lights, reserved plots and the
@@ -185,6 +201,9 @@ export class World implements GameSystem {
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
+  /** The bulbs of every string of fairy lights, wherever it hangs. */
+  readonly fairyBulbs: FairyBulbs;
+  readonly statueLights: StatueLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
@@ -193,10 +212,10 @@ export class World implements GameSystem {
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
   readonly weatherShow: WeatherShow;
-  /** The Christmas snow, or `null` for the rest of the year. */
-  readonly snowfall: Snowfall | null = isChristmas() ? new (weatherKit().Snowfall)() : null;
+  /** The snow falling, whenever the weather has any. */
+  readonly snowfall: Snowfall = new (weatherKit().Snowfall)();
   /** Her footprints in it, and her pets'. */
-  readonly footprints: Footprints | null = isChristmas() ? new Footprints() : null;
+  readonly footprints = new Footprints();
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -253,6 +272,7 @@ export class World implements GameSystem {
   readonly coaster: Coaster;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  private readonly headlights: Headlights;
   readonly railRace: RailRace;
   /**
    * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
@@ -465,6 +485,7 @@ export class World implements GameSystem {
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
+    this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
@@ -651,8 +672,9 @@ export class World implements GameSystem {
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
-    this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // Up on the platforms too, the Rail Race's first: those on its platform go when it does (`update`).
+    this.lampPosts = new LampPosts(this.physics, phase.lamps, [...this.railRace.lampFeet, ...this.coaster.lampFeet(), ...this.thrillRides.flatMap((ride) => ride.lampFeet())]);
     // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
     this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
@@ -660,8 +682,17 @@ export class World implements GameSystem {
     this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
-    this.fireflies = new Fireflies(this.scenery, [this.fairyLights.bulbs, this.treeLights.bulbs]);
-    this.bulbLight = new BulbLight([this.fairyLights.bulbs, this.treeLights.bulbs], this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
+    this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
+    this.fairyBulbs = new FairyBulbs([
+      { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
+      { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      ...this.treeLights.wound.flatMap(woundRuns),
+      ...this.arcade.bulbs,
+    ]);
+    this.fairyLights.group.add(this.fairyBulbs.group);
+    this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
+    this.fairyLights.group.add(this.statueLights.group);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -671,7 +702,12 @@ export class World implements GameSystem {
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
       const { x, z } = this.balloon.site;
-      this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+      const [boothX, boothZ] = this.balloon.site.booth;
+      this.flowers.keepClearOfTapZones([
+        { x, z, pickRadius: this.balloon.deckRadius },
+        { x: boothX, z: boothZ, pickRadius: TICKET_BOOTH_STAND },
+        ...this.balloon.site.stones.map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
+      ]);
     }
 
     // The fireworks' picnic area, on the best lawn left once the balloon has
@@ -686,6 +722,8 @@ export class World implements GameSystem {
       targets: [
         ...lateTapTargets(this, tapZones),
         ...(this.balloon ? [{ x: this.balloon.site.x, z: this.balloon.site.z, pickRadius: this.balloon.deckRadius }] : []),
+        ...(this.balloon ? [{ x: this.balloon.site.booth[0], z: this.balloon.site.booth[1], pickRadius: TICKET_BOOTH_STAND }] : []),
+        ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     });
     this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;
@@ -785,7 +823,7 @@ export class World implements GameSystem {
 
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
-    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyLights.bulbs, this.treeLights.bulbs]);
+    this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
@@ -820,8 +858,8 @@ export class World implements GameSystem {
       ...(this.balloon ? [this.balloon.group] : []),
       ...(this.fireworks ? [this.fireworks.group] : []),
       ...this.thrillRides.map((ride) => ride.group),
-      ...(this.snowfall ? [this.snowfall.group] : []),
-      ...(this.footprints ? [this.footprints.mesh] : []),
+      this.snowfall.group,
+      this.footprints.group,
       ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
@@ -1062,6 +1100,12 @@ export class World implements GameSystem {
     );
   }
 
+  /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
+  get stallView(): OpenStallView | null {
+    if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
+    return this.building.shops.openStall?.view ?? null;
+  }
+
   /**
    * Every shop counter in the game, for `Shopping.openShopById` — the castle's
    * seven and the Reptile House's stall and nursery. One list, so a chip in
@@ -1101,6 +1145,7 @@ export class World implements GameSystem {
       this.fireworks?.showing ? 1 : 0,
       !this.parkDrawn,
     );
+    lyingSnow.value = this.weather.mix.lying;
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
@@ -1114,7 +1159,8 @@ export class World implements GameSystem {
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
-    this.fireflies.nightFactor = night;
+    // None in the snow, but in the Christmas snow, which is every night's.
+    this.fireflies.nightFactor = isChristmas() ? night : night * (1 - Math.max(this.weather.mix.snow, this.weather.mix.lying));
 
     this.train.nightFactor = night;
 
@@ -1144,12 +1190,15 @@ export class World implements GameSystem {
       this.fountainAxolotl.update(context);
       this.keebHouse.update(context);
       this.fairyLights.update(context);
+      for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
+      this.fairyBulbs.update(eveningGlow, context);
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
+      this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
-      this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
-      this.footprints?.update(context.playerPosition);
+      this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
+      this.footprints.update(context.playerPosition);
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
@@ -1186,9 +1235,11 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
+      this.bulbLight.beams.fill(0);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1206,7 +1257,7 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
-      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall?.falling ?? 0);
+      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
@@ -1235,9 +1286,11 @@ export class World implements GameSystem {
     // is the wrong fix — two named systems, each found by actually looking
     // at the rendered shot, not guessed in advance.
     const hideBehindKeychainView = this.keychainShop.viewOpen;
+    // Nor a shopper between her and a mall counter.
+    const lookingIn = this.stallView !== null;
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
-    this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
+    this.npcs.group.visible = !lookingIn && !fireworksOn;
     // Nor over a big ride's own shots: a name on the child behind her covers her pet.
     this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
@@ -1420,10 +1473,15 @@ export class World implements GameSystem {
     return board ? board() : null;
   }
 
-  /** Where she stands to board a ride that is boarded from a deck up its stairs or its lift, by its id on the park map; null for any other. */
+  /**
+   * Where she goes to get on a ride, by its id on the park map: a deck up its
+   * stairs or its lift, or the ticket booth beside it. Null for anything else.
+   */
   rideDeck(id: string): { readonly x: number; readonly y: number; readonly z: number } | null {
     if (id === 'railRace') return this.railRace.platform;
-    return id === 'skyCruiser' ? this.coaster.boardingSpot() : null;
+    if (id === 'skyCruiser') return this.coaster.boardingSpot();
+    const booth = BOOTH_ON_THE_MAP[id];
+    return booth === undefined ? null : (this.interactZones().find((zone) => zone.id === booth) ?? null);
   }
 
   /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */
@@ -1580,6 +1638,7 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    this.building.shops.mountUi(uiRoot);
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
     this.planetarium.mountUi(uiRoot);
@@ -1609,6 +1668,7 @@ export class World implements GameSystem {
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
+    this.building.shops.attachPlayer(player);
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
@@ -1663,7 +1723,7 @@ export class World implements GameSystem {
   attachParade(parade: Parade): void {
     this.parade = parade;
     this.weatherShow.attachPets(parade.group.children);
-    if (this.footprints) this.footprints.parade = parade;
+    this.footprints.parade = parade;
     this.hotel.petParade = parade;
     this.building.petParade = parade;
     this.train.attachParade(parade);
@@ -1674,6 +1734,7 @@ export class World implements GameSystem {
     this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     this.reptileHouse.attachCompanions(parade.group);
+    parade.playInBushes(this.softBushes);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 
@@ -1688,13 +1749,15 @@ export class World implements GameSystem {
     this.keebHouse.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
+    this.fairyBulbs.dispose();
     this.lampPosts.dispose();
     this.treeLights.dispose();
+    this.statueLights.dispose();
     this.bulbLight.dispose();
     this.fireflies.dispose();
-    this.snowfall?.dispose();
+    this.snowfall.dispose();
     this.weatherShow.dispose();
-    this.footprints?.dispose();
+    this.footprints.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();
@@ -1705,6 +1768,7 @@ export class World implements GameSystem {
     this.ferrisWheel.dispose();
     this.balloon?.dispose();
     this.fireworks?.dispose();
+    this.headlights.dispose();
     for (const ride of this.thrillRides) ride.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();

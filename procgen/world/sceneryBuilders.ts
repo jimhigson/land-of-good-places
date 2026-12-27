@@ -1,5 +1,5 @@
 import { GROWTH_AT_REFERENCE, PARK_GROWTH } from '../../src/world/parkSize';
-import { STALL_STANDS } from '../../src/minigames/stallPlacement';
+import { STALL_STANDS, hangsBeforeABooth } from '../../src/minigames/stallPlacement';
 import { Vector3 } from 'three';
 import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
@@ -310,6 +310,7 @@ export function treeBuilder(
       if (Math.hypot(x - bush.x, z - bush.z) < reach + BUSH_COLLIDER) return null;
     }
     if (!clearOfCruiser(x, z, reach, TREE_TOP[kind])) return null;
+    if (hangsBeforeABooth(x, z, x, z, reach)) return null;
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
     // The real world as it stands: fixed structures' solids (a bridge ramp,
     // a stall) and every claim any feature has committed.

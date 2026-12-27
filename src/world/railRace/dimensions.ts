@@ -167,3 +167,10 @@ export const RIDE_SCALE = 2.5;
  * against the ground it crosses by `scripts/check-rail-race.mts`.
  */
 export const BASE_HEIGHT = 9.5;
+
+/**
+ * How far the post of a lane swap's arm (`track.ts`) stands from the middle of the
+ * lane it goes up beside, at race size: past the end of a duck bar over that lane,
+ * and the bar's own post.
+ */
+export const ARM_CLEAR = 3.3;

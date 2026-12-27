@@ -6,6 +6,7 @@ import { planPart } from '../parkPlan';
 import { duckBarIntrusions, duckBarPose } from './barReach';
 import {
   BARS_FROM_LEVEL,
+  DUCK_CLEARANCE_AT_PARK_SCALE,
   DuckBarRefusal,
   TRESTLE_SPACING,
   planHazards,
@@ -16,7 +17,8 @@ import {
   type RaceLevel,
 } from './hazards';
 import { LANE_COUNT, PLAYER_LANE, type RailRaceRoute } from './route';
-import { LANE_SPACING_AT_PARK_SCALE } from './dimensions';
+import { LANE_SPACING_AT_PARK_SCALE, RIDE_SCALE } from './dimensions';
+import { swapRefusesBar } from './laneSwaps';
 import { CHILD_FOOTPRINT } from '../../art/models/kid';
 
 /**
@@ -445,9 +447,16 @@ export function reachRefusedSlots(
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
     for (let slot = 0; slot < count; slot += 1) {
       const at = (slot / count) * loopLength;
-      const reaches = drawnOn.some(
-        (ring) => duckBarIntrusions(ring, lane, duckBarPose(ring, lane, at).matrix).length > 0,
-      );
+      const reaches =
+        // The race ring's own sizes: a bridge's shade matters on the ring she races on.
+        swapRefusesBar(
+          lane,
+          at,
+          LANE_SPACING_AT_PARK_SCALE * RIDE_SCALE,
+          DUCK_CLEARANCE_AT_PARK_SCALE * RIDE_SCALE,
+          lane === PLAYER_LANE,
+        ) ||
+        drawnOn.some((ring) => duckBarIntrusions(ring, lane, duckBarPose(ring, lane, at).matrix).length > 0);
       if (!reaches) continue;
       const laneRefused = refused.get(lane) ?? new Set<number>();
       laneRefused.add(slot);

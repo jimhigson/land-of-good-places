@@ -14,6 +14,7 @@ import { basename, resolve } from 'node:path';
 export const MODEL_DIR = 'src/art/assets';
 
 export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
+  'statueLight.glb': 30,
   'arcade.glb': 240,
   'arcadeRoom.glb': 340,
   'axolotlPet.glb': 150,
@@ -38,6 +39,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'duckbar.glb': 150,
   'fastCar.glb': 150,
   'ferrisKiosk.glb': 60,
+  'ticketBooth.glb': 20,
   'gateArch.glb': 120,
   'glasses.glb': 160,
   // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,
@@ -81,6 +83,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.
   'storyProps.glb': 480,
+  'toyBalloons.glb': 100,
   'welcomeSign.glb': 150,
   // Sculta writes 32-bit positions and normals; each wheel is one mesh, placed twice.
   'wheelchair.glb': 160,

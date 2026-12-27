@@ -1,228 +1,225 @@
-import { Group, Vector3 } from 'three';
-import { clamp, damp } from '../core/mathUtils';
+import { Group, Vector3, type Camera, type Object3D } from 'three';
+import { KID_HAND_DROP } from '../art/models/kid';
+import { ANIMAL_BALLOON, SNAKE_BALLOON } from '../art/models/balloonShape';
+import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
+import { createSnakeBalloon } from '../art/models/snakeToys';
+import type { AssetHandle } from '../art/style/asset';
 import { disposeTree } from '../art/style/materials';
-import type { FrameContext, GameSystem } from '../core/types';
-import {
-  balloonKindFromItemId,
-  createBalloon,
-  STRING_LENGTH,
-  type BalloonHandle,
-} from '../art/models/balloons';
-import { BalloonString } from './balloonString';
+import type { FrameContext } from '../core/types';
+import type { Physics } from '../physics/Physics';
 import { gameStore, type GameState, type InventoryItem } from '../state';
+import { isOutdoors, upFor } from '../world/up';
+import { windAt, type Wind } from '../world/wind';
+import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
+import { BalloonStrings } from './balloonString';
+import { holdStrings } from './balloonPose';
+import { KidShape } from './kidShape';
+import { findWalls } from './balloonWalls';
 import type { Player } from './Player';
 
 /**
- * Every balloon the player owns and has out with her, held above them on a
- * bending string.
+ * Every balloon the player owns and has out with her, on its string in her
+ * hand. A balloon is *held*, not a pet that follows (a family complaint, when
+ * they walked in the parade), so this owns each one that is out whatever
+ * `carriedUid` says, and `CarriedItem.ts` and the parade leave them alone.
  *
- * A bought balloon used to end up in the parade once something newer took
- * over the player's hands (see `entities/parade/Parade.ts`'s `isOut`, which
- * now excludes `kind: 'balloon'` outright) — walking along the ground on a
- * fixed-height float, exactly like Biscuit or RiPika. A family complaint: a
- * balloon is *held*, not a pet that follows. This system is the fix, and it
- * owns every balloon out with her regardless of `carriedUid` — buy three and
- * all three stay up, splayed apart, not just whichever one is "in your
- * hands" this moment (see `CarriedItem.ts`'s balloon carve-out).
+ * How they move is `balloonBunch.ts`; this says what is round them (her hand,
+ * her head, the wind, what is solid) and draws them where the physics has them.
  *
- * **Not parented to the hand.** A `holdAnchor.add(balloon.root)` would rotate
- * the balloon with every arm swing of the walk cycle, which reads as the
- * balloon being nailed to the fist rather than floating at the end of a
- * string. Instead every balloon lives in world space (`this.group`, added to
- * the scene once like `Parade.group`), aimed each frame at a float point
- * above the player's head and eased there with `damp()` — the same "gentle
- * lag" the parade's own follow-spring uses — so the balloon visibly catches
- * up rather than teleporting when the child sets off, stops or turns. The
- * gap between the literal (jittery, arm-swinging) hand position and that
- * smoothed float point is exactly what the dynamic string in
- * `balloonString.ts` bends across every frame.
+ * **Asked for last of all, just before the frame is drawn** (`Game.tick`), not
+ * with the other systems: a ride, a nap and a selfie each pose her arm after
+ * she has moved, and the string ends in the hand that is about to be drawn.
  */
 
-/** How many balloons show at once. Beyond this a bouquet reads as clutter. */
-const MAX_HELD = 6;
+/** How many are out at once. Beyond this a bouquet reads as clutter. */
+export const MAX_HELD = 6;
+/** Hand to knot, metres: from the raised hand, a balloon clear over the tip of the tallest hat (`TALLEST_CHILD_HEIGHT`). */
+export const HELD_STRING = 2.6;
+/** Each a little longer or shorter than the next, so a bunch is not a tray. */
+const STRING_VARIES = 0.14;
+/** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
+const HEAD_ROOM = 0.7;
+/** How much of the park's wind there is down among the people. */
+const WIND_AT_HER = 0.3;
 
-/** Metres between the centres of two adjacent splayed balloons. */
-const SPLAY_X = 0.34;
-
-/** How far behind the hand the float point sits, so a balloon never sits in front of the face. */
-const BEHIND_OFFSET = -0.22;
-
-/** How far above the model's own height the knot floats at rest. */
-/** How far to her right they float while she has an umbrella up. */
-const UMBRELLA_ROOM = 1.9;
-
-const HEAD_CLEARANCE = 0.3;
-
-/** Seconds for the float point's follow-lag to close most of the gap. */
-const FOLLOW_HALF_LIFE = 0.22;
-
-/** Slightly floatier on the vertical axis — helium does not snap to height. */
-const VERTICAL_HALF_LIFE = 0.3;
-
-/** Metres of gentle independent wander, so a bouquet of balloons is not a rigid block. */
-const DRIFT = 0.06;
-
-/** How strongly the knot's lag behind its float point tips the balloon — a drag lean. */
-const LEAN_GAIN = 0.9;
-
-/** Radians either way the lean is clamped to — enough to read, never a cartwheel. */
-const MAX_LEAN = 0.5;
-
-/** Hand-to-knot rest length for the dynamic string — longer than the shelf's rigid one (`STRING_LENGTH`) because the knot floats well above the head, not just above the fist. */
-const HELD_STRING_LENGTH = STRING_LENGTH * 1.7;
-
-interface HeldEntry {
+interface Held {
   readonly uid: string;
-  readonly handle: BalloonHandle;
-  readonly string: BalloonString;
-  readonly position: Vector3;
-  /** Per-balloon phase offset for the idle drift, seeded from the uid. */
-  readonly seed: number;
-  placed: boolean;
+  readonly handle: AssetHandle;
+  readonly body: TetheredBalloon;
 }
 
-const handWorld = new Vector3();
-const targetScratch = new Vector3();
+const air = {
+  hand: new Vector3(),
+  up: new Vector3(),
+  wind: new Vector3(),
+  head: new Vector3(),
+  headTop: new Vector3(),
+  headRadius: HEAD_ROOM,
+  her: new KidShape(),
+  facing: 0,
+};
+const eye = new Vector3();
+const wind: Wind = { x: 0, z: 0 };
 
-export class HeldBalloons implements GameSystem {
-  readonly name = 'heldBalloons';
-
+export class HeldBalloons {
   /** Add this to the scene once. Balloons live in world space inside it. */
   readonly group = new Group();
 
   private readonly player: Player;
+  private readonly physics: Physics;
   private readonly unsubscribe: () => void;
-  private readonly balloons = new Map<string, HeldEntry>();
+  private readonly held: Held[] = [];
+  private readonly bunch = new BalloonBunch();
+  private readonly strings = new BalloonStrings(MAX_HELD);
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
 
-  constructor(player: Player) {
+  constructor(player: Player, physics: Physics) {
     this.player = player;
+    this.physics = physics;
     this.group.name = 'heldBalloons';
+    this.group.add(this.strings.mesh);
     this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.sync(gameStore.get());
   }
 
-  update({ dt, elapsed }: FrameContext): void {
-    if (this.balloons.size === 0) return;
+  /** The bodies, for the checks. */
+  get bodies(): readonly TetheredBalloon[] {
+    return this.bunch.balloons;
+  }
 
-    const hand = this.player.model.holdAnchor;
-    hand.updateWorldMatrix(true, false);
-    hand.getWorldPosition(handWorld);
+  /** Where the strings end: the middle of the fist that has them, as drawn. */
+  palm(into: Vector3): Vector3 {
+    const { model, stringHand } = this.player;
+    const arm: Object3D = stringHand < 0 ? model.leftArm : model.rightArm;
+    arm.updateWorldMatrix(true, false);
+    return arm.localToWorld(into.set(0, -KID_HAND_DROP, 0));
+  }
 
-    const count = this.balloons.size;
-    let index = 0;
-    for (const entry of this.balloons.values()) {
-      this.updateOne(entry, index, count, dt, elapsed);
-      index += 1;
+  /** `seenBy`: the camera of the frame about to be drawn. */
+  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera): void {
+    const { player, held } = this;
+    player.stringHand = held.length === 0 ? 0 : this.freeHand();
+    this.strings.mesh.visible = held.length > 0;
+    // Put away with her, they start afresh when she is next seen.
+    if (held.length === 0 || !this.group.visible) {
+      this.bunch.restart();
+      return;
     }
+
+    // A ride's own pose has both hands in her lap, and strings from there go up
+    // across her face: the hand that has them is held out here as on foot.
+    if (player.riding) holdStrings(player.model, player.stringHand < 0 ? -1 : 1, 1);
+    this.palm(air.hand);
+    upFor(air.hand.x, air.hand.y, air.hand.z, air.up);
+    air.her.pose(player.model, player.stringHand < 0 ? -1 : 1, KID_HAND_DROP);
+    const head = player.model.head;
+    head.getWorldPosition(air.head);
+    air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
+    air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
+    air.wind.set(0, 0, 0);
+    if (isOutdoors(air.hand.x, air.hand.z)) {
+      windAt(air.hand.x, air.hand.z, elapsed, wind);
+      air.wind.set(wind.x * WIND_AT_HER, 0, wind.z * WIND_AT_HER);
+      air.wind.addScaledVector(air.up, -air.wind.dot(air.up));
+    }
+
+    if (dt > 0) findWalls(this.physics, this.bunch.balloons, air.hand, air.up, dt);
+    this.bunch.update(dt, air, this.roomOver);
+    for (const { handle, body } of held) {
+      handle.root.position.copy(body.knot);
+      handle.root.quaternion.copy(body.turn);
+      handle.update?.(dt, elapsed);
+    }
+    // How big a dot of the screen is at her hand, metres: a string is never thinner than one can be drawn.
+    const away = eye.setFromMatrixPosition(seenBy.matrixWorld).distanceTo(air.hand);
+    this.strings.draw(this.bunch.balloons, (2 * away) / (seenBy.projectionMatrix.elements[5]! * window.innerHeight));
   }
 
   dispose(): void {
     this.unsubscribe();
-    for (const entry of this.balloons.values()) this.disposeEntry(entry);
-    this.balloons.clear();
+    for (const entry of this.held) disposeHeld(entry);
+    this.held.length = 0;
+    this.strings.dispose();
   }
 
   // -------------------------------------------------------------- internals
 
-  private updateOne(entry: HeldEntry, index: number, count: number, dt: number, elapsed: number): void {
-    const player = this.player;
-    const facing = player.group.rotation.y;
-    const cos = Math.cos(facing);
-    const sin = Math.sin(facing);
+  /** Room over her hand before a ceiling, metres. */
+  private readonly roomOver = (): number => {
+    const { hand, up } = air;
+    const most = HELD_STRING * 2;
+    return (this.physics.stillBelow(hand.x, hand.y, hand.z, up.x, up.y, up.z, most) ?? most) - 0.35;
+  };
 
-    // Fan out sideways relative to the way the child is FACING, not a fixed
-    // world direction — otherwise turning around would sweep the whole
-    // bouquet through the player's own head.
-    const spread = count > 1 ? (index - (count - 1) / 2) * SPLAY_X : 0;
-    const drift = entry.seed;
-    // Out to her right, clear of an umbrella over her head.
-    const localX = spread + player.umbrella * UMBRELLA_ROOM + Math.sin(elapsed * 0.5 + drift) * DRIFT;
-    const localZ = BEHIND_OFFSET + Math.cos(elapsed * 0.43 + drift * 1.7) * DRIFT;
-
-    targetScratch.set(
-      player.position.x + localX * cos + localZ * sin,
-      player.position.y + player.model.height + HEAD_CLEARANCE + Math.sin(elapsed * 0.6 + drift) * DRIFT,
-      player.position.z - localX * sin + localZ * cos,
-    );
-
-    if (!entry.placed) {
-      entry.placed = true;
-      entry.position.copy(targetScratch);
-    } else {
-      entry.position.x = damp(entry.position.x, targetScratch.x, FOLLOW_HALF_LIFE, dt);
-      entry.position.y = damp(entry.position.y, targetScratch.y, VERTICAL_HALF_LIFE, dt);
-      entry.position.z = damp(entry.position.z, targetScratch.z, FOLLOW_HALF_LIFE, dt);
-    }
-
-    // Lean: how far behind its own float point the knot currently lags,
-    // tipped into a rotation — a balloon dragged forward tips its top back,
-    // exactly like a helium balloon towed by its string.
-    const lagX = targetScratch.x - entry.position.x;
-    const lagZ = targetScratch.z - entry.position.z;
-    entry.handle.root.rotation.z = clamp(lagX * LEAN_GAIN, -MAX_LEAN, MAX_LEAN);
-    entry.handle.root.rotation.x = clamp(-lagZ * LEAN_GAIN, -MAX_LEAN, MAX_LEAN);
-    entry.handle.root.position.copy(entry.position);
-
-    // The balloon's own idle bob/sway, same as ever (see `balloons.ts`'s `bobber`).
-    entry.handle.update?.(dt, elapsed);
-
-    entry.string.update(handWorld, entry.position, dt);
+  /**
+   * The hand the strings are in: her right; the left while the right has a toy
+   * or a treat in it; and with an umbrella up in the left as well, round the
+   * right wrist, as a child's balloon is tied. On a ride a pet may sit at her
+   * right, so it is the left there.
+   */
+  private freeHand(): 1 | -1 {
+    const { model, umbrella, riding } = this.player;
+    return umbrella < 0.05 && (riding || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
   private sync(state: GameState): void {
-    const owned = state.inventory
-      .filter((item) => isHeldBalloon(item))
-      .slice(0, MAX_HELD);
-
+    const owned = state.inventory.filter(isHeldBalloon).slice(0, MAX_HELD);
     const signature = owned.map((item) => item.uid).join(',');
     if (signature === this.signature) return;
     this.signature = signature;
 
-    const keep = new Set(owned.map((item) => item.uid));
-    for (const [uid, entry] of this.balloons) {
-      if (keep.has(uid)) continue;
-      this.disposeEntry(entry);
-      this.balloons.delete(uid);
+    for (let i = this.held.length - 1; i >= 0; i -= 1) {
+      const entry = this.held[i]!;
+      if (owned.some((item) => item.uid === entry.uid)) continue;
+      disposeHeld(entry);
+      this.held.splice(i, 1);
     }
-
     for (const item of owned) {
-      if (this.balloons.has(item.uid)) continue;
-      const kind = balloonKindFromItemId(item.id);
-      if (!kind) continue;
-      const handle = createBalloon(kind, { includeString: false });
-      this.group.add(handle.root);
-      this.balloons.set(item.uid, {
-        uid: item.uid,
-        handle,
-        string: new BalloonString(HELD_STRING_LENGTH),
-        position: new Vector3(),
-        seed: hashSeed(item.uid),
-        placed: false,
-      });
-      this.group.add(this.balloons.get(item.uid)!.string.group);
+      if (this.held.some((entry) => entry.uid === item.uid)) continue;
+      const made = makeBalloon(item.id);
+      if (!made) continue;
+      const seed = hashSeed(item.uid);
+      const body = new TetheredBalloon({ ...made.size, string: HELD_STRING + Math.sin(seed * 5) * STRING_VARIES }, seed);
+      this.group.add(made.handle.root);
+      this.held.push({ uid: item.uid, handle: made.handle, body });
     }
-  }
-
-  private disposeEntry(entry: HeldEntry): void {
-    entry.handle.root.removeFromParent();
-    if (entry.handle.dispose) entry.handle.dispose();
-    else disposeTree(entry.handle.root);
-    entry.string.group.removeFromParent();
-    entry.string.dispose();
+    this.bunch.balloons.length = 0;
+    this.player.stringTop = 0;
+    for (const { body, handle } of this.held) {
+      this.bunch.balloons.push(body);
+      this.player.stringTop = Math.max(this.player.stringTop, HELD_STRING + handle.height);
+    }
+    // All up together: one that has just been bought joins the rest over her hand.
+    this.bunch.restart();
   }
 }
 
 // ------------------------------------------------------------------ helpers
+
+const isShown = (object: Object3D): boolean => object.visible;
+
+function disposeHeld({ handle }: Held): void {
+  handle.root.removeFromParent();
+  if (handle.dispose) handle.dispose();
+  else disposeTree(handle.root);
+}
+
+/** A balloon with no string of its own, stood on its knot, and how big it is. */
+function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
+  if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: SNAKE_BALLOON };
+  const kind = balloonKindFromItemId(id);
+  return kind && { handle: createBalloon(kind, { includeString: false }), size: ANIMAL_BALLOON };
+}
 
 /** Owned, not tucked away, and actually a balloon. */
 function isHeldBalloon(item: InventoryItem): boolean {
   return item.kind === 'balloon' && item.following;
 }
 
-/** A small, stable per-balloon phase, so a bouquet does not drift in lockstep. */
+/** A small, stable number of its own, so no two balloons in a bunch are alike. */
 function hashSeed(uid: string): number {
   let hash = 0;
   for (let i = 0; i < uid.length; i += 1) hash = (hash * 31 + uid.charCodeAt(i)) >>> 0;
-  return (hash % 1000) / 1000 * Math.PI * 2;
+  return ((hash % 1000) / 1000) * Math.PI * 2;
 }

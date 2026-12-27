@@ -5,7 +5,7 @@ import { glowTexture } from '../core/textures';
 import { BulbGlow } from './bulbGlow';
 import { toonMaterial } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import { placeOnSphere, upAt, terrainHeight } from './terrain';
+import { terrainHeight, tiltToSphere, upAt } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -168,6 +168,8 @@ export class LampPosts implements GameSystem {
   nightFactor = 0;
 
   private readonly lampPositions: Vector3[] = [];
+  /** Every lamp's foot: {@link lampPositions}, then {@link raised}. */
+  private readonly feet: readonly Vector3[];
   /**
    * Where every lamp actually stands.
    *
@@ -182,6 +184,10 @@ export class LampPosts implements GameSystem {
 
   /** The middle of every lantern: where its light comes from. */
   readonly lanterns: Vector3[] = [];
+  /** The feet of the lamps up on the rides' platforms: they come after the park's own in every list of lamps here. */
+  readonly raised: readonly Vector3[];
+  private readonly posts: TiledInstances;
+  private readonly standing: Matrix4[];
 
   private readonly flare: BulbGlow;
   private readonly groundGlow: Group;
@@ -199,14 +205,16 @@ export class LampPosts implements GameSystem {
   private assigned = 0;
 
   /** Draws the lamps the world phase decided (`worldPhase.ts`, {@link lampBuilder}). */
-  constructor(physics: Physics, positions: readonly (readonly [number, number])[]) {
+  constructor(physics: Physics, positions: readonly (readonly [number, number])[], raised: readonly Vector3[] = []) {
     this.group.name = 'lamp-posts';
 
     for (const [x, z] of positions) {
       const ground = terrainHeight(x, z);
       this.lampPositions.push(new Vector3(x, ground, z));
     }
-    const count = this.lampPositions.length;
+    this.raised = raised;
+    this.feet = [...this.lampPositions, ...raised];
+    const count = this.feet.length;
 
     // --- the lamp: its body and its glow -------------------------------------
     //
@@ -235,26 +243,24 @@ export class LampPosts implements GameSystem {
       { shape: tiny.body, below: 32 },
     ]);
 
-    for (const foot of this.lampPositions) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(LANTERN_Y).add(foot));
-    const lamps = this.lampPositions.map((foot) => {
-      placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
-      return new Matrix4().compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
-    });
-    const tiled = (name: string, geometry: BufferGeometry, material: Material, shadows: boolean): TiledInstances => {
+    for (const foot of this.feet) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(LANTERN_Y).add(foot));
+    const lamps = this.feet.map((foot) => new Matrix4().compose(foot, tiltToSphere(foot.x, foot.y, foot.z, scratchQuaternion), UNIT_SCALE));
+    this.standing = lamps;
+    const tiled = (name: string, geometry: BufferGeometry, material: Material, shadows: boolean, matrices = lamps): TiledInstances => {
       const tiles = new TiledInstances({
         name,
         geometry,
         material,
-        matrices: lamps,
+        matrices,
         castShadow: shadows,
         receiveShadow: shadows,
       });
       this.group.add(tiles.group);
       return tiles;
     };
-    const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
+    this.posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
     // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
-    this.flare = new BulbGlow('lamp-flare', posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: LANTERN_Y, strength: 0.95 }, PALETTE.fairyWarm);
+    this.flare = new BulbGlow('lamp-flare', this.posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: LANTERN_Y, strength: 0.95 }, PALETTE.fairyWarm);
     this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
@@ -262,7 +268,7 @@ export class LampPosts implements GameSystem {
     // Solid to the top of its finial, a ball too round to stand on: far over
     // her reach, and never the first step of a chain of tops she could hop
     // along across the park.
-    for (const tile of posts.tiles) physics.solidInstanceParts(tile, near.solid, 'hull', 'lamp post');
+    for (const tile of this.posts.tiles) physics.solidInstanceParts(tile, near.solid, 'hull', 'lamp post');
 
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
@@ -284,7 +290,8 @@ export class LampPosts implements GameSystem {
     // flat-ok: laid and lifted in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
     glowPlane.rotateX(-Math.PI / 2).translate(0, GLOW_LIFT, 0);
     const glowGeometry = bendGeometryOntoSphere(glowPlane);
-    this.groundGlow = tiled('lamp-ground-glow', glowGeometry, this.groundGlowMaterial, false).group;
+    // None for a lamp on a platform: its pool would hang in the air past the platform's edges.
+    this.groundGlow = tiled('lamp-ground-glow', glowGeometry, this.groundGlowMaterial, false, lamps.slice(0, this.lampPositions.length)).group;
 
     // --- the real lights: a small fixed pool, handed to whichever lamps are
     // nearest the player each frame (see `update`). -------------------------
@@ -378,6 +385,18 @@ export class LampPosts implements GameSystem {
     }
   }
 
+  /** Takes raised lamp `index` out of the park, or puts it back: the platform it is on comes and goes (`RailRace.platformShown`). */
+  setRaisedShown(index: number, shown: boolean): void {
+    if (this.away.has(index) !== shown) return;
+    if (shown) this.away.delete(index);
+    else this.away.add(index);
+    const lamp = this.lampPositions.length + index;
+    this.posts.setMatrixAt(lamp, shown ? this.standing[lamp]! : NOT_THERE);
+    this.posts.commit();
+    this.flare.setShown(this.posts.locate(lamp).row, shown);
+  }
+  private readonly away = new Set<number>();
+
   dispose(): void {
     this.groundGlowMaterial.dispose();
     this.flare.dispose();
@@ -391,8 +410,8 @@ export class LampPosts implements GameSystem {
     const bestDist = this.nearestDistance;
     let filled = 0;
 
-    for (let i = 0; i < this.lampPositions.length; i += 1) {
-      const lamp = this.lampPositions[i] as Vector3;
+    for (let i = 0; i < this.feet.length; i += 1) {
+      const lamp = this.feet[i] as Vector3;
       const dx = lamp.x - playerPosition.x;
       const dz = lamp.z - playerPosition.z;
       const distSq = dx * dx + dz * dz;
@@ -416,7 +435,7 @@ export class LampPosts implements GameSystem {
     this.assigned = filled;
     for (let i = 0; i < filled; i += 1) {
       const light = this.lights[i];
-      const lamp = this.lampPositions[bestIndex[i] as number];
+      const lamp = this.feet[bestIndex[i] as number];
       if (!light || !lamp) continue;
       light.position.set(lamp.x, lamp.y + LIGHT_HEIGHT, lamp.z);
     }
@@ -462,7 +481,7 @@ export type LampDecision = { readonly x: number; readonly z: number } | 'forgone
 // ------------------------------------------------------------------ helpers
 
 const UNIT_SCALE = new Vector3(1, 1, 1);
-const scratchPosition = new Vector3();
+const NOT_THERE = new Matrix4().makeScale(0, 0, 0);
 const scratchQuaternion = new Quaternion();
 
 const CURL_QUATERNION = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);

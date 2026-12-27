@@ -1,0 +1,68 @@
+# The three animal balloons, and the knot of the snake one: a fire pup, a flying corgi and a chicken-looter.
+#
+# Jim, 26 December 2026: "baloon strings and balloons themselves need better
+# modelling". Each is one skin blown up into a true teardrop, drawn in to a neck
+# and tied off in a knot with a lip under it, and what makes it that animal.
+#
+# Built, measured and packed by `scripts/build-toy-balloons.mts`; the numbers in
+# capitals come from `toy_balloons_constants.sculta`, which that script writes
+# from the game. The game paints each part (`src/art/models/balloons.ts`), a part
+# to a colour, and lays the painted face on.
+#
+# Z-up, facing -Y; the .glb is Y-up and faces +Z. **The origin is the tie of the
+# knot, where the string starts**, and the balloon stands up over it.
+
+C = MIDDLE          # the middle of the skin, over the knot
+R = RADIUS          # how far round the middle it is
+T = R * TALL        # and from the middle to the top
+
+DEG = 0.01745329  # the sines here take radians, the turns degrees
+
+def ball(r, sx, sy, sz, x, y, z, segs=10, rings=6) = sphere(r, segs=segs, rings=rings) | scale(sx, sy, sz) | move(x, 0 - z, y + C)
+
+# --- the skin and its knot ------------------------------------------------------
+# A whole round from the top to under the face, then in to the neck.
+_round = [(R * cos((a) * DEG), C + T * sin((a) * DEG)) for a in [-38, -18, 4, 26, 48, 70]]
+_skin = revolve([(0, 0.07), (0.03, 0.07), (0.078, 0.092), (0.13, 0.125), (0.176, 0.172)] + _round + [(0, C + T)], segs=14)
+_tie = revolve([(0, -0.05), (0.052, -0.06), (0.046, -0.038), (0.016, -0.004), (0.036, 0.024), (0.026, 0.05), (0.036, 0.085), (0, 0.085)], segs=8)
+body = _skin | add(_tie) | smooth(60) | mat("body", color=PUP_WHITE)
+
+# The same knot by itself, for the snake balloon, whose body the game makes.
+knot = _tie | smooth(60) | mat("knot", color=SNAKE)
+
+# --- the fire pup ------------------------------------------------------------------
+def spot(r, lon, lat) = sphere(r, segs=8, rings=3) | scale(1, 1, 0.3) | rot(0, 90 - lat, 0) | rot(0, 0, lon - 90) | move(R * cos((lat) * DEG) * sin((lon) * DEG), 0 - R * cos((lat) * DEG) * cos((lon) * DEG), C + T * sin((lat) * DEG))
+pup_spots = union([spot(0.058, -126, 20), spot(0.05, 120, -9), spot(0.05, -66, -34), spot(0.062, 62, 14), spot(0.056, 178, 3), ball(0.045, 1.25, 0.8, 0.9, 0, -0.078, 0.292, segs=8, rings=5)]) | smooth(80) | mat("spot", color=PUP_SPOT)
+pup_ears = union([ball(0.1, 0.55, 0.72, 1.5, 0, 0, 0, segs=8, rings=6) | move(0, 0, 0 - C) | rot(0, 0 - 14 * s, 0) | move(s * 0.255, 0.02, C + 0.005) for s in [-1, 1]]) | smooth(80) | mat("ear", color=PUP_EAR)
+pup_muzzle = ball(0.11, 1.2, 0.8, 0.82, 0, -0.11, 0.21) | smooth(80) | mat("body", color=PUP_WHITE)
+# The helmet: dome and brim in one, tipped back, a crest over the top and the badge.
+def helmet(m) = m | rot(-7, 0, 0) | move(0, 0.01, C + 0.17)
+pup_helmet = helmet(union([revolve([(0, -0.03), (0.335, -0.05), (0.325, -0.028), (0.238, 0.012), (0.215, 0.085), (0.145, 0.155), (0, 0.186)], segs=14) | scale(1, 1.1, 1), tube([(0, 0.13 * cos((a) * DEG), 0.09 + 0.125 * sin((a) * DEG)) for a in [15, 60, 105, 165]], r=0.027, segs=6)])) | smooth(60) | mat("helmet", color=HELMET)
+_star = [((0.034 + 0.041 * ((i + 1) % 2)) * sin((36 * i) * DEG), (0.034 + 0.041 * ((i + 1) % 2)) * cos((36 * i) * DEG)) for i in range(10)]
+pup_badge = helmet(extrude2d(_star, 0, 0.02) | rot(62, 0, 0) | move(0, -0.216, 0.098)) | mat("badge", color=BADGE)
+
+# --- the flying corgi -----------------------------------------------------------------
+def ear(r, h, deep, out, s) = cone(r, 0.012, h, segs=8) | scale(1, deep, 1) | move(0, 0 - out, h * 0.5 - 0.03) | rot(0, s * 17, 0) | move(s * 0.185, 0.01, C + 0.175)
+corgi_ears = union([ear(0.098, 0.27, 0.62, 0, s) for s in [-1, 1]]) | smooth(60) | mat("body", color=CORGI_TAN)
+corgi_inner = union([ear(0.062, 0.19, 0.3, 0.05, s) for s in [-1, 1]]) | smooth(60) | mat("blush", color=BLUSH)
+corgi_cream = union([ball(0.105, 1.2, 0.8, 0.84, 0, -0.11, 0.215), ball(0.125, 1.0, 0.4, 1.3, 0, -0.17, 0.185, segs=8)]) | decimate(faces=130) | smooth(80) | mat("cream", color=CORGI_CREAM)
+corgi_nose = ball(0.044, 1.25, 0.85, 0.9, 0, -0.072, 0.3, segs=8, rings=5) | smooth(80) | mat("nose", color=NOSE)
+# A wing is three feathers, longest at the top.
+def feather(k, s) = sphere(1, segs=6, rings=4) | scale(0.13 - 0.024 * k, 0.03, 0.05) | move(0.1 - 0.018 * k, 0, 0) | rot(0, 24 * k - 34, 0) | rot(0, 0, 32) | scale(s, 1, 1) | move(s * 0.225, 0.1, C + 0.035 - 0.05 * k)
+corgi_wings = union([union([feather(k, 1) for k in range(3)]), union([feather(k, 1) for k in range(3)]) | mirror(x)]) | decimate(faces=170) | smooth(80) | mat("wing", color=WING)
+# Flying glasses, pushed up on its forehead, and the strap round behind.
+corgi_goggles = union([torus(0.26, 0.024, segs=14, rings=4) | rot(-14, 0, 0) | move(0, 0, C + 0.12)] + [torus(0.084, 0.026, segs=10, rings=4) | rot(74, 0, 0) | move(s * 0.1, -0.268, C + 0.165) for s in [-1, 1]]) | decimate(faces=300) | smooth(80) | mat("goggle", color=GOGGLE)
+corgi_glass = union([sphere(0.078, segs=8, rings=3) | scale(1, 1, 0.32) | rot(74, 0, 0) | move(s * 0.1, -0.268, C + 0.165) for s in [-1, 1]]) | smooth(80) | mat("glass", color=GLASS)
+
+# --- the chicken-looter ------------------------------------------------------------------
+chicken_red = union([ball(0.066 - 0.012 * k * k, 0.6, 1, 1.3, 0, 0.312 - 0.022 * k * k, 0.08 * k, segs=8, rings=5) for k in [-1, 0, 1]] + [ball(0.036, 0.8, 0.8, 1.4, s * 0.042, -0.165, 0.235, segs=6, rings=4) for s in [-1, 1]] + [torus(0.042, 0.017, segs=8, rings=4) | move(0.19, -0.1, C - 0.165)]) | decimate(faces=220) | smooth(80) | mat("red", color=COMB)
+chicken_beak = union([cone(0.064, 0.008, 0.15, segs=8) | scale(1.1, 0.75, 1) | rot(96, 0, 0) | move(0, -0.325, C - 0.05), cone(0.046, 0.008, 0.1, segs=8) | scale(1.1, 0.7, 1) | rot(80, 0, 0) | move(0, -0.29, C - 0.1)]) | smooth(60) | mat("beak", color=BEAK)
+_tail = [sphere(1, segs=6, rings=5) | scale(0.034, 0.07, 0.125) | move(0, 0, 0.09) | rot(0, 26 * k, 0) | rot(-42, 0, 0) | move(0.045 * k, 0.235, C + 0.02) for k in [-1, 0, 1]]
+_wings = [sphere(1, segs=6, rings=5) | scale(0.034, 0.125, 0.092) | rot(18, 0, 0) | rot(0, 0 - 10 * s, 0) | move(s * 0.268, 0.02, C - 0.045) for s in [-1, 1]]
+chicken_shade = union(_tail + _wings) | smooth(80) | mat("shade", color=CHICKEN_SHADE)
+# The loot, in a sack tied at the neck.
+chicken_sack = revolve([(0, -0.1), (0.075, -0.085), (0.112, -0.02), (0.095, 0.05), (0.035, 0.1), (0.062, 0.145), (0, 0.13)], segs=9) | move(0.19, -0.1, C - 0.265) | smooth(60) | mat("sack", color=SACK)
+
+# --- the shine ---------------------------------------------------------------------------
+# One soft light up on its right, lying just proud of the skin.
+shine = sphere(1, segs=8, rings=3) | scale(0.05, 0.028, 0.02) | rot(0, 0, 62) | rot(0, 90 - 36, 0) | rot(0, 0, -28) | move(R * 0.99 * cos(36 * DEG) * cos(28 * DEG), 0 - R * 0.99 * cos(36 * DEG) * sin(28 * DEG), C + T * 0.99 * sin(36 * DEG)) | smooth(80) | mat("shine", color=(1, 1, 1))

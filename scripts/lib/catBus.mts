@@ -615,6 +615,9 @@ export async function catBus(
     for (let kidIndex = 0; kidIndex < kids.length; kidIndex += 1) {
       const kid = kids[kidIndex]!;
       const previous = lastPosition[kidIndex]!;
+      // **Until the bus lets her go, and never after.** The Sky Cruiser scripts the children it takes on too, and one
+      // from the bus, let go and then walked up its stairs, was read as the bus walking her through them (27 Dec 2026).
+      const byTheBus = kid.scripted && Number.isNaN(releasedAt[kidIndex]);
       const moved = Math.hypot(kid.position.x - previous.x, kid.position.z - previous.z);
 
       // **Outside the bus, geometrically.** Two earlier versions of this got it
@@ -645,7 +648,7 @@ export async function catBus(
       // door is asked of the bus rather than of a world coordinate written down
       // once — the same cure the seat-distance measurement was given when the
       // bus started driving a curve (#488).
-      if (kid.scripted && busRoot !== null) {
+      if (byTheBus && busRoot !== null) {
         const door = busRoot.localToWorld(SCRATCH_DOOR.set(CAT_BUS_DOOR_DROP.x, 0, CAT_BUS_DOOR_DROP.z));
         const toDoor = Math.hypot(kid.position.x - door.x, kid.position.z - door.z);
         if (toDoor < atDoorDistance[kidIndex]!) {
@@ -653,13 +656,13 @@ export async function catBus(
           atDoorAt[kidIndex] = elapsed;
         }
       }
-      if (Number.isNaN(releasedAt[kidIndex]) && !kid.scripted) releasedAt[kidIndex] = elapsed;
-      if (scriptedLastFrame[kidIndex] && !kid.scripted) {
+      if (scriptedLastFrame[kidIndex] && !kid.scripted && Number.isNaN(releasedAt[kidIndex])) {
         const frame = entranceGateFrame(kid.position.x, kid.position.z);
         letGoAt[kidIndex] =
           `let go at t ${elapsed.toFixed(2)} s, x ${kid.position.x.toFixed(2)}, z ${kid.position.z.toFixed(2)} ` +
           `(${frame.along.toFixed(2)} m along the way in)`;
       }
+      if (Number.isNaN(releasedAt[kidIndex]) && !kid.scripted) releasedAt[kidIndex] = elapsed;
       scriptedLastFrame[kidIndex] = kid.scripted;
 
       // Distance and speed are only meaningful while the script owns them; after
@@ -670,7 +673,7 @@ export async function catBus(
       // and reported the whole crowd sprinting.
       const wasOnFoot = onFootLastFrame[kidIndex]!;
       onFootLastFrame[kidIndex] = onFoot;
-      if (kid.scripted && onFoot && wasOnFoot && !Number.isNaN(leftSeatAt[kidIndex])) {
+      if (byTheBus && onFoot && wasOnFoot && !Number.isNaN(leftSeatAt[kidIndex])) {
         walkedDistance[kidIndex] += moved;
         if (moved > 1e-4) walkingFrames[kidIndex] += 1;
       }
@@ -702,7 +705,7 @@ export async function catBus(
       // radius round and a child's height up (`Physics.groundBlockers`), but the
       // park's edge, which the way in crosses at the gate. Below, separately,
       // she must have gone **under the arch** rather than round it.
-      if (kid.scripted && onFoot && walkedThroughSolid[kidIndex] === undefined) {
+      if (byTheBus && onFoot && walkedThroughSolid[kidIndex] === undefined) {
         const inTheWay = world.physics.groundBlockers(kid.position.x, kid.position.z, NPC_RADIUS, KID_HEIGHT)?.filter((c) => world.physics.infoOf(c)?.what !== PARK_EDGE_SOLID) ?? null;
         if (inTheWay === null || inTheWay.length > 0) {
           walkedThroughSolid[kidIndex] =
@@ -712,13 +715,13 @@ export async function catBus(
               : `overlapping ${inTheWay.map((c) => { const info = world.physics.infoOf(c); return info ? `${info.owner}: ${info.what}` : 'an unnamed solid'; }).join(', ')}`);
         }
       }
-      if (kid.scripted && onFoot) scriptedOnFootFrames += 1;
+      if (byTheBus && onFoot) scriptedOnFootFrames += 1;
 
       // **Under the arch**, measured on the line between its piers: the first
       // frame a scripted child goes from the road side of it to the park side,
       // interpolated to the line itself so a 2.6 m/s stride cannot hide an
       // off-centre crossing.
-      if (kid.scripted && Number.isNaN(underArchAcross[kidIndex])) {
+      if (byTheBus && Number.isNaN(underArchAcross[kidIndex])) {
         const before = entranceGateFrame(previous.x, previous.z);
         const after = entranceGateFrame(kid.position.x, kid.position.z);
         if (before.along < 0 && after.along >= 0) {
@@ -871,7 +874,7 @@ export async function catBus(
       '2 m or, for a pinned child riding the bus, as her own attached, visible model',
   );
 
-  const stillScripted = kids.filter((kid) => kid.scripted).length;
+  const stillScripted = kids.filter((kid, index) => kid.scripted && Number.isNaN(releasedAt[index])).length;
   check(
     stillScripted === 0,
     `${stillScripted} of the ${ARRIVAL_KID_COUNT} bus children are still frozen under scripted control ` +

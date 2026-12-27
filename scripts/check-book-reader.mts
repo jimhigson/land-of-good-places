@@ -201,6 +201,14 @@ if (!FIRST_BOOK) throw new Error('check:book-reader: the library has no books at
  */
 const PARK_SHOWN = process.env.CHECK_BOOK_READER_PARK === 'shown';
 
+/**
+ * Which half to run, for two CI shards: `books` (1 to 9), `shelf` (10 to 13),
+ * or both. Whole, it took 24 minutes on one runner and ran out of 46 on
+ * another half as fast (27 Dec 2026).
+ */
+const PART = process.env.CHECK_BOOK_READER_PART ?? '';
+if (!['', 'books', 'shelf'].includes(PART)) throw new Error(`CHECK_BOOK_READER_PART=${PART}: 'books' or 'shelf'`);
+
 const VIEWPORTS = [
   { name: 'laptop', width: 1280, height: 800 },
   { name: 'phone-landscape', width: 812, height: 375 },
@@ -1111,8 +1119,10 @@ function watchPage(target: Page): void {
   });
 }
 const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
-try {
-  const first = VIEWPORTS[0];
+const first = VIEWPORTS[0];
+
+/** 1 to 9: the books opened, measured and read to the end, on one page. */
+async function theBooks(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: first.width, height: first.height } });
   page.on('pageerror', (error) => pageErrors.push(String((error as Error)?.stack ?? error)));
   watchPage(page);
@@ -1773,6 +1783,11 @@ try {
   const afterBoth = await openPrizes(page);
   assert(afterBoth.length === 0, 'and then the park is back', `showing ${JSON.stringify(afterBoth)}`);
 
+  await page.close();
+}
+
+/** 10 to 13: a book off its shelf, her card, and the Cute-o-dex, on a page and a save of their own. */
+async function theShelf(): Promise<void> {
   // 10. A book straight off the shelf (#718; plan Step 5's served item).
   const shelf = SHELF_BOOKS[0];
   if (!shelf) throw new Error('check:book-reader: SHELF_BOOKS is empty — no readable book stands on a shelf to take down');
@@ -1780,9 +1795,7 @@ try {
   const shelfPath = `/library?at=${stand.x},${stand.z}&facing=${shelf.slot.stand.facing}&seed=${SEED}`;
   const zoneId = shelfBookZoneId(shelf.book.id);
   said.push(`\n${shelfPath} — '${shelf.book.id}' taken down off ${shelf.slot.bookcase}:`);
-  // The sections above are done with their page. This one gets a fresh
-  // profile, so nothing they saved (every entry found, both prizes seen) rides in.
-  await page.close();
+  // A fresh profile, so nothing the books saved (every entry found, both prizes seen) rides in.
   const shelfContext = await browser.newContext({ viewport: { width: first.width, height: first.height } });
   try {
     const shelfPage = await shelfContext.newPage();
@@ -1887,6 +1900,14 @@ try {
       "CONTROL: the same space painted as 'not found yet' reads as faded to the same instrument",
       `strength ${cardSpace?.faded?.toFixed(3) ?? '?'} painted with found=false`,
     );
+
+    // The book's cards and shelves are pictures of their own from here on: the
+    // park under them is not looked at, and is most of every frame's cost.
+    if (!PARK_SHOWN) {
+      await shelfPage.evaluate(() => {
+        (window as unknown as { game: any }).game.engine.scene.visible = false;
+      });
+    }
 
     // 12. Something she already has shows nothing.
     said.push('\ncollecting the same thing again:');
@@ -2040,6 +2061,11 @@ try {
   } finally {
     await shelfContext.close();
   }
+}
+
+try {
+  if (PART !== 'shelf') await theBooks();
+  if (PART !== 'books') await theShelf();
 } catch (error) {
   fouls.push(`threw — ${String((error as Error)?.stack ?? error).slice(0, 600)}`);
 } finally {
@@ -2067,4 +2093,4 @@ if (fouls.length > 0) {
   for (const line of pageLog) console.error(`  ${line}`);
   process.exit(1);
 }
-console.log('\ncheck:book-reader passed');
+console.log(`\ncheck:book-reader passed${PART ? ` — part ${PART} only` : ''}`);

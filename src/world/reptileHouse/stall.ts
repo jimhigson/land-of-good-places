@@ -1,6 +1,10 @@
-import { BoxGeometry, Group, Mesh } from 'three';
+import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';
+import { STRING_LENGTH } from '../../art/models/balloons';
+import { SNAKE_BALLOON } from '../../art/models/balloonShape';
+import { createSnakeBalloon } from '../../art/models/snakeToys';
+import { TiedBalloons } from '../../entities/TiedBalloons';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { createNoodleMeter, createReptileStallDressing } from '../../art/models/reptileStallAssets';
 import { solid } from '../../art/style/materials';
@@ -120,14 +124,19 @@ export class ReptileStall {
     const items = itemsForShop(REPTILE_STALL_SHOP);
     const onShelf = Math.max(1, items.length - 3);
     items.forEach((item, index) => {
-      const model = item.model();
+      const balloon = item.id === 'balloon.snake';
+      const model = balloon ? createSnakeBalloon({ includeString: false }) : item.model();
       const onCounter = index < 3;
       const x = onCounter ? -1.1 + index * 0.75 : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
-      model.root.position.set(x, onCounter ? COUNTER_TOP_Y + 0.02 : 0.77, onCounter ? COUNTER_Z : SHELF_Z);
-      model.root.scale.setScalar(0.5);
-      model.root.rotation.y = 0.2 * index;
-      group.add(model.root);
-      if (model.update) this.stock.push({ update: model.update.bind(model) });
+      // The balloon is on a string of its own, tied where the others stand.
+      const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...SNAKE_BALLOON, string: STRING_LENGTH } }]) : null;
+      const stood = tied?.group ?? model.root;
+      stood.position.set(x, onCounter ? COUNTER_TOP_Y + 0.02 : 0.77, onCounter ? COUNTER_Z : SHELF_Z);
+      stood.scale.setScalar(0.5);
+      stood.rotation.y = 0.2 * index;
+      group.add(stood);
+      const update = tied?.update.bind(tied) ?? model.update?.bind(model);
+      if (update) this.stock.push({ update });
     });
 
     // Colliders: the counter one thick wall, the back panel another, in the hall's frame.

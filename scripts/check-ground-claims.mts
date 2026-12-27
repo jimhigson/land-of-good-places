@@ -197,6 +197,9 @@ const EXPECTED_FEATURES = [
   'fairyLights',
   'lamps',
   RAIL_RACE_FEATURE,
+  // `World` stands the statue's spotlights (`world/StatueLights.ts`) once all of
+  // the above is there, where nothing else has claimed.
+  'statueLights',
 ];
 const features = worldRegistry.committedFeatures();
 const strangers = features.filter((feature) => !EXPECTED_FEATURES.includes(feature));
@@ -229,16 +232,40 @@ if (outOfOrder.length > 0) {
       'ground before the one it was meant to defer to has skipped the negotiation',
   );
 }
-const silent = EXPECTED_FEATURES.filter((feature) => !features.includes(feature));
+// A placer that commits an empty list is in `committedFeatures()` and holds no
+// ground: counted as covered until 26 Dec 2026, when the big rides' claims were
+// taken out to see this check go red and it passed.
+const silent = EXPECTED_FEATURES.filter((feature) => worldRegistry.claimsOf(feature).length === 0);
 said.push(
-  `${features.length} of ${EXPECTED_FEATURES.length} declared placers committed ground, in ` +
+  `${EXPECTED_FEATURES.length - silent.length} of ${EXPECTED_FEATURES.length} declared placers hold ground, in ` +
     `declared order` +
     (silent.length === 0
       ? ' — every declared placer is covered on this seed'
-      : `; this probe asserts NOTHING about [${silent.join(', ')}], which committed no claim at ` +
+      : `; this probe asserts NOTHING about [${silent.join(', ')}], which claimed nothing at ` +
         'all on this seed (a placer that places nothing is indistinguishable here from one that ' +
         'has silently stopped claiming)'),
 );
+
+// Probe 2a: the rollercoaster and the log flume hold the plots the layout gave
+// them, so nothing is planted there (#1073).
+{
+  const { PARK_LAYOUT } = await import('../src/world/parkLayout.ts');
+  const held = worldRegistry.claimsOf('thrillRides');
+  const plots = (['fastCoaster', 'logFlume'] as const).flatMap((id) => {
+    const plot = PARK_LAYOUT.entries.get(id);
+    return plot ? [{ id, plot }] : [];
+  });
+  for (const { id, plot } of plots) {
+    const covered = held.some(({ shape: s }) => s.shape === 'disc' && Math.hypot(s.x - plot.x, s.z - plot.z) + plot.boundingRadius <= s.radius + 1e-6);
+    if (!covered) {
+      fouls.push(
+        `${id} stands on a plot ${plot.boundingRadius.toFixed(1)} m round at (${plot.x.toFixed(1)}, ${plot.z.toFixed(1)}) and none of the ` +
+          `${held.length} claim(s) under "thrillRides" covers it, so scenery may be planted on the ride`,
+      );
+    }
+  }
+  said.push(plots.length > 0 ? `the plots of ${plots.map(({ id }) => id).join(' and ')} are asked for in the registry` : 'this park has neither big ride: probe 2a asserts NOTHING');
+}
 const roadClaims = worldRegistry.claimsOf(ROAD_FEATURE);
 const notCorridor = roadClaims.filter((claim) => claim.kind !== 'corridor');
 if (notCorridor.length > 0) {

@@ -180,6 +180,8 @@ export const STRUT_RADII = {
     from: POST_TOP_RADIUS * BRANCH_TAPER * BRANCH_TAPER,
     to: POST_TOP_RADIUS * BRANCH_TAPER * BRANCH_TAPER * BRANCH_TAPER,
   },
+  // As thick at both ends, so the post and the arm meet as one bent pole.
+  arms: { from: POST_TOP_RADIUS * BRANCH_TAPER * BRANCH_TAPER, to: POST_TOP_RADIUS * BRANCH_TAPER * BRANCH_TAPER },
 } as const;
 
 /**

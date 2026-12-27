@@ -23,10 +23,9 @@ import { RAIL_RACE_STATION_FADE_GROUPS } from '../art/models/railRaceStation';
  *   decisions. A scenery child that holds an instanced mesh is skipped whole:
  *   that is the foliage, whose instances are hidden and felled at runtime and
  *   whose culling has its own owner.
- * - **Stalls** — the booths' shells. Their flags flutter (`stallProp.ts`
- *   drives them through `userData`), and a node carrying `userData` is left
- *   live by `staticFreeze` itself, so the flags keep moving under a frozen
- *   booth. `check:static-freeze` is what proves that stays true.
+ * - **Stalls** — the booths' shells. Their keepers bob, and a node carrying
+ *   `userData` is left live by `staticFreeze` itself. `check:static-freeze` is
+ *   what proves that stays true.
  *
  * **Not here, on purpose:** the anchor plots. Their content groups are handed
  * out (`AnchorPlots.getGroup`) to the dodgems, the wheel, the water fight and
@@ -70,7 +69,7 @@ const BATCH_TILE_M = ONE_TILE;
  * the played park was watched for a change of transform, `visible`, material
  * or geometry, walking, riding the Rail Race, and across dusk into night.
  * `check:static-freeze` holds that to be true on every run. The handles: the
- * stall flags (`stallProp.ts`), the dodgems' and the welcome sign's bulbs, the
+ * dodgems' and the welcome sign's bulbs, the
  * arrival's cat bus, the hotel's sliding door leaves, the reptile house's
  * head, tongue and dusk-lit windows, the ferris wheel's turning wheel, the
  * face painter, the rival riders and the cart wheels, the train's cars, axles
@@ -113,6 +112,8 @@ const BATCH_TILE_M = ONE_TILE;
  *   wheels spin, and stay.
  * - **Each rival rider a moving part at a time** — body, head, arms and legs,
  *   each in its own frame; the face, whose expression swaps its map, stays.
+ * - **The rollercoaster's and the log flume's stations** — deck, stairs, legs
+ *   and rails; nothing in them moves.
  * - **The Rail Race station, a fade group at a time** — each level, the
  *   bridge, the platform and the frame (`RAIL_RACE_STATION_FADE_GROUPS`),
  *   since each fades to glass apart (`buildingOccluder.ts`, gathered after
@@ -170,6 +171,12 @@ export function batchParkStatics(world: World): BatchCount[] {
   }
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));
+  // The rollercoaster's and the log flume's stations: deck, stairs, legs and
+  // rails. Their trains and lifts hang elsewhere, and move.
+  for (const ride of world.thrillRides) {
+    const station = ride.group.getObjectByName(`${ride.name}:station`);
+    if (station) counts.push(area(station, `${ride.name}-station`, ONE_TILE));
+  }
   // The movers, each merged in its own frame: the batches hang in the car and
   // go wherever it goes. Found by the names the builders give them.
   for (const car of world.train.group.children) {

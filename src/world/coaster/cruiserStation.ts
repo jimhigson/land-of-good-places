@@ -250,6 +250,17 @@ export const STATION_FOOT = STATION_WAY_UP[0]!;
  */
 export const STATION_DOOR: StationWaypoint = { x: -(STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, z: 0 };
 
+/**
+ * **The street lamps on the platforms** (Jim, 26 Dec 2026: *"the rides with
+ * raised platforms should have street lamps at the top of the platforms"*): at
+ * both ends of each platform's edge along the track, out of the way of the
+ * lift, the stairs' head, the gate and the crowd's places to wait, and clear of
+ * the cars.
+ */
+export const STATION_LAMPS: readonly StationWaypoint[] = STATION_SIDES.flatMap((side) =>
+  [-1, 1].map((end) => ({ x: SIDE_SIGN[side] * (STATION_PLATFORM_INNER_X + 0.5), z: end * (STATION_PLATFORM_HALF_LENGTH - 0.35) })),
+);
+
 /** The exit staircase, foot to head. */
 const EXIT_STAIRS = stairsOf('exit');
 

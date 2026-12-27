@@ -372,12 +372,17 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
 
   // 1. Fresh profile, outside the door.
+  // **Outside the door, and the boot's cover off**: the game holds one frame
+  // while it makes its first shaders, 20 to 26 s of it on this software-drawn
+  // browser on a busy machine (26 Dec 2026). Pressed before that, the walk in
+  // spent its {@link WALK_IN_MS} on it: 3 runs of 6 took 29.6 s or never got in,
+  // and all 8 watched were in within 5.2 s once it was over.
   console.log(`check:keeb-kerb-pet-browser — ${BASE}, seed ${SEED}, fresh profile`);
   await page.goto(`${BASE}/arcade-door?seed=${SEED}`);
   await page.waitForFunction(
     () => {
       const g = (globalThis as { game?: any }).game;
-      return !!g?.world?.arcade && !!g.player && !!g.world.arcadeWildlife && !g.world.arcade.isChanging;
+      return !!g?.world?.arcade && !!g.player && !!g.world.arcadeWildlife && !g.world.arcade.isChanging && !g.transitions.wiping && !g.revealHold.holding;
     },
     undefined,
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
