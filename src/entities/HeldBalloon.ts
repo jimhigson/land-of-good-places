@@ -99,10 +99,11 @@ export class HeldBalloons {
   /** `seenBy`: the camera of the frame about to be drawn. */
   update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera): void {
     const { player, held } = this;
-    player.stringHand = held.length === 0 ? 0 : this.freeHand();
+    const out = held.length > 0 && this.group.visible;
+    player.stringHand = out ? this.freeHand() : 0;
     this.strings.mesh.visible = held.length > 0;
     // Put away with her, they start afresh when she is next seen.
-    if (held.length === 0 || !this.group.visible) {
+    if (!out) {
       this.bunch.restart();
       return;
     }

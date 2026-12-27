@@ -39,7 +39,7 @@ export const biscuitStorm: LibraryBook = {
   id: 'biscuitStorm',
   kind: 'chapter',
   title: 'Biscuit and the Storm',
-  hint: "There is wild weather on the big readers' shelf.",
+  hint: "There is wild weather in the older readers' room.",
   cover: 'grownUpCoat',
   titlePicture: {
     cast: [

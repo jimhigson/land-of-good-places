@@ -816,6 +816,27 @@ const LINEAR_TO_SRGB = (() => {
  * changes on the renderer.
  */
 export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): RenderedPicture {
+  const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
+  const target = drawPicture(renderer, picture, look);
+  renderer.readRenderTargetPixels(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
+  target.dispose();
+  return developPicture(pixels);
+}
+
+/** The same picture without waiting for the GPU to finish it: for one drawn while the park goes on (the owl's book). */
+export async function renderPictureLater(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): Promise<RenderedPicture> {
+  const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
+  const target = drawPicture(renderer, picture, look);
+  try {
+    await renderer.readRenderTargetPixelsAsync(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
+  } finally {
+    target.dispose();
+  }
+  return developPicture(pixels);
+}
+
+/** Draws `picture` on the GPU. The caller reads and disposes the target. */
+function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): WebGLRenderTarget {
   const scene = new Scene();
   addLights(scene, picture);
 
@@ -858,17 +879,14 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
   const previousClear = renderer.getClearColor(new Color());
   const previousAlpha = renderer.getClearAlpha();
   const ink = inkOf(renderer);
-  const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
   try {
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
     ink.render(renderer, scene, camera);
-    renderer.readRenderTargetPixels(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
   } finally {
     renderer.setRenderTarget(previousTarget);
     renderer.setClearColor(previousClear, previousAlpha);
-    target.dispose();
     // Out of the scene before the scene is let go, or its shaders would go too.
     ink.rest();
     // Everything in the scene — the cast *and* the hill, which is scenery and
@@ -877,7 +895,11 @@ export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, loo
     disposeTree(scene);
     for (const handle of handles) handle.dispose?.();
   }
+  return target;
+}
 
+/** The canvas a page is painted from, out of a drawn picture's pixels. */
+function developPicture(pixels: Uint8Array): RenderedPicture {
   const canvas = document.createElement('canvas');
   canvas.width = PICTURE_WIDTH;
   canvas.height = PICTURE_HEIGHT;

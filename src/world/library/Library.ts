@@ -44,6 +44,10 @@ import { DISPLAY_BOOK_HEIGHT } from '../../art/models/displayBookPlan';
 import { gameStore } from '../../state';
 import { isBookRead } from './readBooks';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
+import { StoryBook } from './storyBook';
+import type { LibraryBook } from './books';
+import type { OwlBook } from './reader/owlBook';
+import type { BulbPicture } from '../BulbLight';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
 import type { LibraryKidDriver } from './libraryKidDriver';
 import type { SecretLeaf } from './secretShelf';
@@ -60,6 +64,7 @@ import {
 } from './shell';
 import {
   libraryDenContains,
+  libraryOlderContains,
   LIBRARY_ARRIVAL,
   LIBRARY_BOUNDING_RADIUS,
   LIBRARY_CAT_PILE,
@@ -191,6 +196,8 @@ export interface LibraryBookOpener {
   /** Opens a book at its title page; false for an id that is not a book. */
   open(bookId: string): boolean;
   isOpen(): boolean;
+  /** `book` for the owl to hold open at story time, as soon as its chunk is in ({@link StoryBook}). */
+  owlBook?(book: LibraryBook): Promise<OwlBook>;
 }
 
 /**
@@ -199,6 +206,8 @@ export interface LibraryBookOpener {
  */
 interface FurnishedRoom extends LibraryRoomContent {
   readonly storyTime: StoryTime;
+  /** The open book she reads it from (`storyBook.ts`). */
+  readonly storyBook: StoryBook;
   /** The owl's Talk zone, built once: offered only while she is at her desk (`Selection` caches her box there). */
   readonly owlZone: InteractZone;
   /** One "Read it!" zone per readable book, built once: the books never move. */
@@ -576,6 +585,7 @@ export class Library implements GameSystem {
     this.room = {
       ...content,
       storyTime,
+      storyBook: new StoryBook(this.roomRoot, content.owl, this.physics),
       owlZone: this.buildOwlZone(content),
       bookZones: content.shelfBooks.map((placed) => this.shelfBookZone(content, placed)),
       pullZone: this.secretBookZone(content),
@@ -736,6 +746,11 @@ export class Library implements GameSystem {
   /** In the reading room: the sky's lights go off and the room lights itself. */
   get playerIsInside(): boolean {
     return this.inside;
+  }
+
+  /** The light of the lamps along the bookcases while she is in here, or null (`shelfLamps.ts`). */
+  get shelfLight(): BulbPicture | null {
+    return this.inside ? (this.room?.shelfLight ?? null) : null;
   }
 
   /** Where story time is: `'idle'`, `'gathering'`, `'reading'` or `'dispersing'`. */
@@ -1069,6 +1084,7 @@ export class Library implements GameSystem {
       // a story begun this frame flies this frame; then the owl (her words, her
       // shush, her life and the recommended book's glow), then the seat.
       room.storyTime.update(dt, this.inside);
+      room.storyBook.update(dt, room.storyTime, this.bookOpener);
       // In the den the owl cannot see her, so no "Shhh!" there (plan item 8);
       // story time goes on regardless — its clock counts in the room or the den.
       if (this.inside) room.owl.update(dt, context.elapsed, player, this.spaces.isChanging, this.deps.camera, this.playerInDen(player));
@@ -1235,6 +1251,8 @@ export class Library implements GameSystem {
       console.warn('Library: she was in the secret den with the shelf shut — the guard opened it (nobody is ever sealed in)');
     }
     this.syncDen(room, player);
+    room.eastWallFader.fadeTowards(this.playerInOlderRoom(player) ? 1 : 0, dt);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
     // In the den, the wall and the open leaf are both between her and the
     // camera all the time: not see-through, but gone, each leaving its line on
     // the floor (26 Dec 2026).
@@ -1286,6 +1304,11 @@ export class Library implements GameSystem {
     this.creatureLineFor = 0;
     this.room?.den.leave();
     this.room?.cat.leave();
+  }
+
+  /** Is she in the older readers' room? `libraryOlderContains`, asked of her room-local feet. */
+  private playerInOlderRoom(player: Player): boolean {
+    return libraryOlderContains(player.position.x - LIBRARY_ORIGIN_X, player.position.z - LIBRARY_ORIGIN_Z);
   }
 
   /** Is she in the secret den? `libraryDenContains`, asked of her room-local feet. */
@@ -1387,6 +1410,8 @@ export class Library implements GameSystem {
     for (const fader of room.faders) fader.setAlpha(1);
     this.dressBooks(room);
     room.westWallFader.setAlpha(1);
+    room.eastWallFader.setAlpha(this.player && this.playerInOlderRoom(this.player) ? 1 : 0);
+    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
     if (arriving) room.owl.enter();
   }
 
@@ -1452,6 +1477,12 @@ export class Library implements GameSystem {
     return true;
   }
 
+  /** The owl's open book, for story time's camera, or null when she is not reading (`storyBook.ts`). */
+  get storyBook(): StoryBook | null {
+    const book = this.room?.storyBook ?? null;
+    return book?.showing ? book : null;
+  }
+
   /**
    * The room as she leaves it: story time over, the owl back at her desk,
    * every visit starting with the leaf shut (a restore into the den opens it
@@ -1461,6 +1492,7 @@ export class Library implements GameSystem {
     const room = this.room;
     if (room) {
       room.storyTime.abort();
+      room.storyBook.putAway();
       room.owl.leave();
       room.secretShelf.closeInstantly();
       this.syncDen(room, null);

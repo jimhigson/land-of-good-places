@@ -6,6 +6,7 @@
  * pnpm run check:library
  * LIBRARY_CHECK_REMOVE='stack-2-3' pnpm run check:library    # take a room solid out: must go red
  * LIBRARY_CHECK_OPEN_SHELL=1 pnpm run check:library          # take the drawn building's one solid out (#891): FACADE and STEPS must go red
+ * LIBRARY_CHECK_MUTATE=lamps-out pnpm run check:library       # the floor lamps and the den's bookcase lamps give no light: LAMPS must go red
  * LIBRARY_CHECK_DARK=1 pnpm run check:library                # the room's fill and key turned off: must go red
  * LIBRARY_CHECK_MUTATE=faces-upside-down pnpm run check:library  # the creatures' faces flipped: must go red
  * LIBRARY_CHECK_MUTATE=shift-books pnpm run check:library   # expect slot i to hold BOOKS[i+1]: must go red, naming the books
@@ -39,6 +40,7 @@
  * LIBRARY_CHECK_MUTATE=story-breath-off pnpm run check:library     # the camera held dead still (`IsoCamera.breath` still): STORY CAMERA's breathing floor must go red
  * LIBRARY_CHECK_MUTATE=story-breath-wild pnpm run check:library    # the breath ten times over: STORY CAMERA's breathing ceiling must go red
  * LIBRARY_CHECK_MUTATE=owl-no-fade pnpm run check:library          # the owl never fades at the lens (before 11 Nov): STORY CAMERA's "never over the screen" must go red
+ * LIBRARY_CHECK_MUTATE=owl-book-late pnpm run check:library       # her book a line behind her: THE OWL'S BOOK must go red
  * LIBRARY_CHECK_MUTATE=nav-whole-rebuilds pnpm run check:library  # every collider change rebuilds the lattice whole (before step 1 of the 120 fps plan): NAV REBUILDS must go red
  * LIBRARY_CHECK_MUTATE=nav-short-patch pnpm run check:library     # patches cut to the change's bare footprint: NAV REBUILDS' whole-vs-patched proof must go red
  * LIBRARY_CHECK_MUTATE=story-stage-as-it-was pnpm run check:library  # the stand-ins as they happened to be (before 26 Oct): STORY CAMERA's "the same stage at every sit" must go red
@@ -177,6 +179,10 @@
  * 20. THE DEN AT STORY TIME (#719, the join) — a story called with her in the
  *     den is read to its end and the clock counts there; a jump and a sprint
  *     in the den never get a "Shhh!" (CONTROL: the same jump in the room does).
+ * 21. THE OWL'S BOOK — she holds it open while she reads, at the page she is on;
+ *     the camera comes in to it now and then, all of it on screen on a laptop and
+ *     a phone, and lets go when she gets up. Its painting needs a screen, so the
+ *     book here is a stand-in of the same size.
  *
  * **One seed, and why that is the whole of it.** The reading room stands at its
  * own origin, built from `layout.ts`'s tables and the kit's meshes, and nothing
@@ -189,12 +195,13 @@
  * Coverage notes go to stderr, so a passing run says what it measured.
  */
 import './headless-canvas.mjs';
-import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, Color, DataUtils, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, PointLight, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
-import { LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
+import { shelfLightPicture } from '../src/world/library/shelfLamps.ts';
+import { LIBRARY_DEN_PLAN, LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
 import type { WornHat } from '../src/entities/WornHat.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
@@ -258,6 +265,10 @@ import {
   SHUSH_WING_X,
   type LibraryOwl,
 } from '../src/world/library/LibraryOwl.ts';
+import { bookFaces } from '../src/world/library/reader/pageFaces.ts';
+import { spreadOfLine } from '../src/world/library/reader/owlBookPages.ts';
+import { READER_BLOCK_THICKNESS, READER_PAGE_HEIGHT, READER_PAGE_WIDTH } from '../src/world/library/reader/readerAssets.ts';
+import type { OwlBook } from '../src/world/library/reader/owlBook.ts';
 import { GATHER_TIMEOUT, STORY_EVERY, STORY_FIRST_AFTER, STORY_LISTENER_SECRET_ID, STORY_SIT_SECONDS, StoryTime, type StoryPhase } from '../src/world/library/storyTime.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { STEP_ASIDE } from '../src/entities/parade/ParadeMember.ts';
@@ -279,6 +290,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { END_HALF, LibraryProps, libraryKeepOuts, segmentDistance, type BoxFootprint, type LibraryFootprint, type LibrarySolid } from '../src/world/library/props.ts';
 import { bookcaseCentre, shelfBookSolid } from '../src/world/library/furnish.ts';
 import { BOOK_REST_GLOW, COVER_SHEET_STAMP, readBookGrey } from '../src/art/models/displayBook.ts';
+import { SHELF_LAMP_LENGTH, SHELF_LAMP_OUT, SHELF_LAMP_TOP } from '../src/art/models/shelfLampPlan.ts';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_WIDTH, DISPLAY_STAND_BOARD } from '../src/art/models/displayBookPlan.ts';
 import { coverStamp } from './lib/coverStamp.mts';
 import { SHELF_BOOK_ZONE_PREFIX, SHELF_BOOKS, shelfBookZoneId } from '../src/world/library/shelfBooks.ts';
@@ -310,6 +322,10 @@ import {
 import {
   bookcaseFrontOut,
   libraryDenContains,
+  libraryOlderContains,
+  LIBRARY_OLDER_DOOR_HALF,
+  LIBRARY_OLDER_DOOR_Z,
+  LIBRARY_OLDER_INNER,
   LIBRARY_AISLES,
   LIBRARY_ARRIVAL,
   LIBRARY_BOOKCASES,
@@ -325,6 +341,7 @@ import {
   LIBRARY_DRAGON_STAND,
   LIBRARY_FLOOR_Y,
   LIBRARY_FURNITURE,
+  LIBRARY_STANDING_LAMPS,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
   LIBRARY_INNER_X,
@@ -429,6 +446,9 @@ const MUTATIONS = [
   'no-story',
   'no-lintel',
   'seal-den',
+  'seal-older',
+  'east-wall-stays',
+  'lamps-out',
   'open-leaf-hollow',
   'resident-in-den',
   'block-walk',
@@ -447,6 +467,7 @@ const MUTATIONS = [
   'story-breath-wild',
   'story-stage-as-it-was',
   'owl-no-fade',
+  'owl-book-late',
   'nav-whole-rebuilds',
   'nav-short-patch',
   'chair-mesh-slips',
@@ -492,9 +513,10 @@ interface Fill {
 const key = (cx: number, cz: number): string => `${cx},${cz}`;
 const cellOf = (x: number, z: number): [number, number] => [Math.round((x - OX) / CELL), Math.round((z - OZ) / CELL)];
 
-/** On the walkable plate: the floor inside the walls, plus the doorway's threshold. */
+/** On the walkable plate: the floor inside the walls, the older readers' room open off it (`libraryOlderContains`), plus the doorway's threshold. */
 function onPlate(localX: number, localZ: number): boolean {
   if (Math.abs(localX) <= LIBRARY_INNER_X && Math.abs(localZ) <= LIBRARY_INNER_Z) return true;
+  if (libraryOlderContains(localX, localZ)) return true;
   return Math.abs(localX - LIBRARY_DOOR_X) <= LIBRARY_DOOR_HALF && localZ > LIBRARY_INNER_Z && localZ <= LIBRARY_HALF_Z + 0.55;
 }
 
@@ -523,9 +545,9 @@ function cellCentre(k: string): LocalPoint {
  */
 function fill(physics: Physics, fromX: number, fromZ: number, radius = PLAYER_RADIUS, people = false): Fill {
   const clear = new Set<string>();
-  // West as far as the den's west wall and a metre past it; the rest the plate's own reach.
+  // West as far as the den's west wall and a metre past it, east as far as the older readers' room's; the rest the plate's own reach.
   const fromCX = Math.floor((LIBRARY_DEN_INNER.west - 1) / CELL);
-  const toCX = Math.ceil((LIBRARY_HALF_X + 1) / CELL);
+  const toCX = Math.ceil((LIBRARY_OLDER_INNER.east + 1) / CELL);
   const reachZ = Math.ceil((LIBRARY_HALF_Z + 1) / CELL);
   for (let cx = fromCX; cx <= toCX; cx += 1) {
     for (let cz = -reachZ; cz <= reachZ; cz += 1) {
@@ -1279,10 +1301,51 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
       const lx = end.x - OX;
       const lz = end.z - OZ;
       const throughDoor = Math.abs(lx - LIBRARY_DOOR_X) < LIBRARY_DOOR_HALF && lz > LIBRARY_INNER_Z;
-      if ((Math.abs(lx) > LIBRARY_HALF_X + 0.05 || Math.abs(lz) > LIBRARY_HALF_Z + 0.05) && !throughDoor) escaped += 1;
+      if ((Math.abs(lx) > LIBRARY_HALF_X + 0.05 || Math.abs(lz) > LIBRARY_HALF_Z + 0.05) && !throughDoor && !libraryOlderContains(lx, lz)) escaped += 1;
     }
   }
   say(escaped === 0 && wallSkipped < 24, `the walls hold: ${escaped} of ${48 - wallSkipped} marches left the room other than through the door (${wallSkipped} of 48 starts inside a solid, skipped)`);
+}
+
+console.log("\nOLDER READERS' ROOM — in through its doorway, and its walls marched at:");
+{
+  const inner = LIBRARY_OLDER_INNER;
+  const middle = { x: (inner.west + inner.east) / 2, z: LIBRARY_OLDER_DOOR_Z };
+  if (mutating('seal-older')) {
+    blockSegment(OX + LIBRARY_HALF_X, OZ + LIBRARY_OLDER_DOOR_Z - LIBRARY_OLDER_DOOR_HALF, OX + LIBRARY_HALF_X, OZ + LIBRARY_OLDER_DOOR_Z + LIBRARY_OLDER_DOOR_HALF, LIBRARY_WALL_HALF, 'seal-older');
+    note("WALLED the older readers' doorway up on purpose — this run must go red");
+  }
+  // The doorway, both ways, down its middle and a body's width inside each post, at both strides.
+  let through = 0;
+  let tries = 0;
+  const side = LIBRARY_OLDER_DOOR_HALF - PLAYER_RADIUS - 0.35;
+  for (const off of [-side, 0, side]) {
+    for (const step of [0.05, PLAYER_LONGEST_STEP]) {
+      for (const inwards of [true, false]) {
+        tries += 1;
+        const z = OZ + LIBRARY_OLDER_DOOR_Z + off;
+        const reading = new Vector3(OX + 15.4, 0, z);
+        const older = new Vector3(OX + 20.6, 0, z);
+        const end = march(physics, inwards ? reading : older, inwards ? older : reading, step, 5.4);
+        if (Math.abs(end.x - (inwards ? older : reading).x) < 0.5) through += 1;
+      }
+    }
+  }
+  say(through === tries, `${through} of ${tries} walks through the older readers' doorway (its middle and ${side.toFixed(2)} m either side, in and out, both strides) came out the other end`);
+
+  // Its walls: sixteen bearings from its middle, both strides, none of them out but by the doorway.
+  let escaped = 0;
+  let marches = 0;
+  for (let b = 0; b < 16; b += 1) {
+    const angle = (b / 16) * Math.PI * 2;
+    for (const step of [0.05, PLAYER_LONGEST_STEP]) {
+      marches += 1;
+      const from = new Vector3(OX + middle.x, 0, OZ + middle.z);
+      const end = march(physics, from, new Vector3(from.x + Math.cos(angle) * 40, 0, from.z + Math.sin(angle) * 40), step, 30);
+      if (!onPlate(end.x - OX, end.z - OZ)) escaped += 1;
+    }
+  }
+  say(escaped === 0, `the older readers' room's walls hold: ${escaped} of ${marches} marches from its middle left the library's floor`);
 }
 
 /** Her body from `from` along (dx, dz) in `step`s: walked from the floor, or held at its height (a flier's, {@link fly}); returns where her feet ended. */
@@ -1402,7 +1465,7 @@ console.log("\nTHE DEN, DRAWN — the Artist's den, every drawn wall on its body
   for (const root of [model.root, model.lintel]) {
     root.traverse((part) => {
       if (!(part instanceof Mesh)) return;
-      if (part === shellOfDen.books) return;
+      if (part === shellOfDen.books || part.name === 'library.den.shelfLamps') return;
       if (isOutlineMesh(part)) {
         outlines += 1;
         return;
@@ -1675,12 +1738,12 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   const atLintel = -LIBRARY_INNER_X + PLAYER_RADIUS - RESOLVER_SLACK;
   /** Where the shut shelf's front stops a walker, less the slack: a flier ending west of this cleared the shelf. */
   const atShelf = LIBRARY_SECRET_BOOKCASE.at.x + bookcaseFrontOut(LIBRARY_SECRET_BOOKCASE) + PLAYER_RADIUS - RESOLVER_SLACK;
-  const flier = caseTop + 0.8;
+  const flier = caseTop + SHELF_LAMP_TOP + 0.8;
   for (const step of [0.05, PLAYER_LONGEST_STEP]) {
     const end = westAt(flier, step);
     say(
       end >= atLintel && end < atShelf,
-      `a flier at ${flier.toFixed(2)} m (the shut shelf's top + 0.8), marched west at ${step.toFixed(2)} m a step from x −16, stops at x ${end.toFixed(2)}: ` +
+      `a flier at ${flier.toFixed(2)} m (0.8 over the lamp on the shut shelf's top), marched west at ${step.toFixed(2)} m a step from x −16, stops at x ${end.toFixed(2)}: ` +
         `at the lintel (at least ${atLintel.toFixed(2)}), and past where the shut shelf stops a walker (${atShelf.toFixed(2)}) — so she cleared the shelf and met the lintel`,
     );
   }
@@ -1793,6 +1856,18 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
   const firstMiss: string[] = [];
   const firstControl: string[] = [];
   const standables = library.standables;
+  /** Where a bookcase's own lamp is, along its top and out over its books: a foot put down there meets the lamp first. */
+  const atItsLamp = (what: string, u: number, v: number): boolean => {
+    const spec = LIBRARY_BOOKCASES.find((candidate) => what === `bookcase ${candidate.id}`);
+    if (!spec) return false;
+    const yaw = (spec.facing * Math.PI) / 180;
+    const along = Math.abs((u - spec.at.x) * Math.cos(yaw) - (v - spec.at.z) * Math.sin(yaw));
+    const out = (u - spec.at.x) * Math.sin(yaw) + (v - spec.at.z) * Math.cos(yaw) - bookcaseFrontOut(spec);
+    const reach = (at: number): boolean => at > -0.16 && at < 0.56;
+    // A stack's lamp is along its middle.
+    return along < SHELF_LAMP_LENGTH / 2 + 0.01 && reach(spec.kind === 'stack' ? out + bookcaseFrontOut(spec) + SHELF_LAMP_OUT : out);
+  };
+  let lamps = 0;
   /**
    * **Where the DRAWING is over a point**: the height of the highest drawn triangle of `what`'s body mesh straight
    * over room-local `(u, v)`, or `null` with none — a rolled chair's footprint is its plan box, and the box's edges and
@@ -1820,7 +1895,16 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         shared += 1;
         continue;
       }
+      if (atItsLamp(standable.what, u, v)) {
+        lamps += 1;
+        continue;
+      }
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
+      // The night window's sill stands out over the back of the seat under it, and her feet meet it first.
+      if (standable.what === 'window seat' && under.what === 'night window') {
+        shared += 1;
+        continue;
+      }
       // A piece standing on this one that nobody can stand on (a lamp, its crown a finial's point,
       // so it is no `standable` and covers no footprint above) is met first by a foot put down over
       // it: left to it, as a standable lamp would be.
@@ -1845,7 +1929,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     }
     // The control: a ring just outside the drawn footprint is not the piece's own solid.
     for (const [u, v] of grid(standable.footprint, 0.1)) {
-      if (coveredByAnother(u, v, standable)) continue;
+      if (coveredByAnother(u, v, standable) || atItsLamp(standable.what, u, v)) continue;
       controls += 1;
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
       // On the piece's own solid over its own drawing (another part of the same chair: its arm, its back) is right.
@@ -1870,7 +1954,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     shutTop && !openTop && openRegistered,
     `the secret shelf's shut top is in the world and its open one (registered: ${openRegistered}) is not — only the state the leaf is in is somewhere to land`,
   );
-  note(`${undrawn} point(s) over a chair's plan box where nothing is drawn (its rounded edges), left to the floor; ${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
+  note(`${undrawn} point(s) over a chair's plan box where nothing is drawn (its rounded edges), left to the floor; ${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; ${lamps} point(s) at a bookcase's own lamp, left to it; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
 }
 
 /**
@@ -2320,7 +2404,31 @@ console.log('\nDOORS — both ways, on the real building:');
   say(faded.length === 0, `CONTROL: in the open central aisle no stack fades (${faded.length === 0 ? 'none' : faded.join(', ')})`);
 }
 
-console.log('\nLIGHT — dim, warm, never black:');
+console.log('\nLAMPS — one on every bookcase, floor lamps standing about, and no dark floor between them:');
+{
+  const denLamps = library.denShell.lamps;
+  say(denLamps.length === LIBRARY_DEN_PLAN.niches.length, `${denLamps.length} lamps on the den's ${LIBRARY_DEN_PLAN.niches.length} bookcases`);
+  const solids = library.solids.filter(({ what }) => /^floor lamp \d+$/.test(what)).length;
+  say(solids === LIBRARY_STANDING_LAMPS.length && solids >= 10, `${solids} floor lamps standing about, each solid (${LIBRARY_STANDING_LAMPS.length} laid out)`);
+  const picture = shelfLightPicture(denLamps);
+  // The lamps' light over the floor, at every metre she can stand on in the three rooms.
+  let dimmest = { at: [0, 0], value: Infinity };
+  let cells = 0;
+  for (let x = Math.ceil(LIBRARY_DEN_INNER.west); x < LIBRARY_OLDER_INNER.east; x += 1) {
+    for (let z = -Math.floor(LIBRARY_INNER_Z); z < LIBRARY_INNER_Z; z += 1) {
+      const inRoom = Math.abs(x) < LIBRARY_INNER_X;
+      if (!inRoom && !libraryDenContains(x, z) && !libraryOlderContains(x, z)) continue;
+      cells += 1;
+      const i = Math.floor((OX + x - picture.x0) / picture.texel);
+      const j = Math.floor((OZ + z - picture.z0) / picture.texel);
+      const value = mutating('lamps-out') ? 0 : DataUtils.fromHalfFloat(picture.data[(j * picture.wide + i) * 4]!);
+      if (value < dimmest.value) dimmest = { at: [x, z], value };
+    }
+  }
+  say(cells > 700 && dimmest.value >= 0.25, `the lamps' light at its dimmest, (${dimmest.at[0]}, ${dimmest.at[1]}), is ${dimmest.value.toFixed(2)} (0.25 wanted; ${cells} places in the three rooms)`);
+}
+
+console.log('\nLIGHT — warm, never black:');
 {
   const lights = library.lighting.lights;
   if (process.env['LIBRARY_CHECK_DARK']) {
@@ -2421,7 +2529,7 @@ console.log(`\nREADABLE — the ${BOOKS.length} readable books: within her reach
   const wrongKind = BOOKS.map((book, index) => ({ book, slot: LIBRARY_READABLE_SLOTS[index] })).filter(({ book, slot }) => slot?.kind !== book.kind);
   say(
     ordered && wrongKind.length === 0,
-    `every one of the ${BOOKS.length} books stands on a slot of its own kind: ${pictureSlots.length} picture-book slots, then ${chapterSlots.length} on the big readers' shelf` +
+    `every one of the ${BOOKS.length} books stands on a slot of its own kind: ${pictureSlots.length} picture-book slots, then ${chapterSlots.length} in the older readers' room` +
       (wrongKind.length > 0 ? ` — wrong: ${wrongKind.map(({ book, slot }) => `${book.id} (${book.kind}) on ${slot ? `a ${slot.kind} slot` : 'no slot'}`).join(', ')}` : ''),
   );
   say(pictureSlots.length === PICTURE_BOOKS.length, `${pictureSlots.length} picture-book slots for the ${PICTURE_BOOKS.length} picture books`);
@@ -5097,12 +5205,25 @@ function owlBubbleBehindTheRoom(): { points: number; behind: number; first: stri
   // Which bubble was measured: hers, over her head and drawn — never a stale sprite left somewhere else.
   return { points, behind, first, depthTested: sprite.material.depthTest, offHerHead: owlBubbleOffHerHead(), drawn: sprite.visible };
 }
-console.log("\nSHELF WALK — the real child walks the big readers' shelf stand to stand, both ways, in one session, and presses E at every stand; taps a neighbour's book; sways midway between two stands (QA, PR #734):");
+console.log("\nEAST WALL — the wall between the reading room and the older readers' room is drawn only while she is in the second:");
+{
+  const wall = library.roomRoot.getObjectByName('library.eastWall');
+  const drawnFrom = (x: number, z: number): boolean => {
+    child.stand(x, z, 180);
+    child.run(1);
+    if (wall && mutating('east-wall-stays')) wall.visible = true;
+    return wall?.visible === true;
+  };
+  const fromReading = drawnFrom(LIBRARY_DESK_STAND.x, LIBRARY_DESK_STAND.z);
+  const fromOlder = drawnFrom((LIBRARY_OLDER_INNER.west + LIBRARY_OLDER_INNER.east) / 2, LIBRARY_OLDER_DOOR_Z);
+  say(wall !== undefined && !fromReading && fromOlder, `the wall is ${fromReading ? 'DRAWN' : 'not drawn'} while she is at the desk (the camera looks in over it), and ${fromOlder ? 'drawn' : 'NOT drawn'} while she is in the older readers' room`);
+}
+console.log("\nSHELF WALK — the real child walks the older readers' shelves stand to stand, both ways, in one session, and presses E at every stand; taps a neighbour's book; sways midway between two stands (QA, PR #734):");
 {
   const player = child.player;
   const input = child.input;
   /**
-   * The six chapter books on west-4, in shelf order, and their stands (room-local). Read off
+   * The six chapter books in the older readers' room, in shelf order, and their stands (room-local). Read off
    * `SHELF_BOOKS`, the pairing the game itself builds the shelf from — never typed here.
    */
   const shelf = SHELF_BOOKS.filter((entry) => entry.book.kind === 'chapter').map((entry) => ({
@@ -5242,13 +5363,13 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
   const { PARK_SEED_ASKED, PARK_RESTART } = await import('../src/world/parkManifest.ts');
   const gaps = shelf.slice(1).map((stand, i) => Math.hypot(stand.x - shelf[i]!.x, stand.z - shelf[i]!.z));
   note(
-    `SHELF WALK geometry: seed ${PARK_SEED_ASKED} restart ${PARK_RESTART}, the reading room at (${OX}, ${OZ}); west-4's stands, room-local, facing ${shelf[0]?.facing}: ` +
+    `SHELF WALK geometry: seed ${PARK_SEED_ASKED} restart ${PARK_RESTART}, the reading room at (${OX}, ${OZ}); the chapter books' stands, room-local, facing ${shelf[0]?.facing}: ` +
       shelf.map((stand) => `${stand.id} (${stand.x.toFixed(2)}, ${stand.z.toFixed(2)})`).join(', ') +
       `; gaps ${gaps.map((gap) => gap.toFixed(3)).join(', ')} m; the selection's band between neighbours ` +
       shelf.slice(1).map((stand, i) => bandText(band(shelf[i]!.zoneId, stand.zoneId))).join(', ') +
       `; stand radius ${zoneOf(shelf[0]!.zoneId) ? standRadiusOf(zoneOf(shelf[0]!.zoneId)!) : '?'} m; the stick's light touch ${touch.toFixed(3)} (coast ${COAST} m)`,
   );
-  say(shelf.length === 6 && shelf.every((stand) => zoneOf(stand.zoneId) !== undefined), `six chapter books on the big readers' shelf, each with a Read zone (${shelf.length} found)`);
+  say(shelf.length === 6 && shelf.every((stand) => zoneOf(stand.zoneId) !== undefined), `six chapter books on the older readers' shelves, each with a Read zone (${shelf.length} found)`);
 
   // 1. North, on foot: onto the first stand (the PR's own link stands her there), then walked to each next one.
   const first = shelf[0]!;
@@ -5268,7 +5389,8 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
   const aisleOut = 1.5;
   for (let i = 1; i < shelf.length; i += 1) {
     const from = shelf[i - 1]!;
-    const out = { x: from.x + aisleOut, z: from.z };
+    const facing = (from.facing * Math.PI) / 180;
+    const out = { x: from.x - Math.sin(facing) * aisleOut, z: from.z - Math.cos(facing) * aisleOut };
     const outClear = roomFor(physics, OX + out.x, OZ + out.z, LIBRARY_FLOOR_Y);
     walkTo(out.x, out.z);
     const heldOut = selection.selected?.id ?? 'nothing';
@@ -5327,8 +5449,8 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
   say(taps === 8 && tapsOk === taps, `${tapsOk} of ${taps} taps on a neighbour's book selected that book, and E opened it`);
 
   // 6. Midway between two stands, swaying a hand's breadth either side: the selection holds still.
-  const north = shelf[2]!;
-  const south = shelf[3]!;
+  const north = shelf[1]!;
+  const south = shelf[2]!;
   const mid = { x: (north.x + south.x) / 2, z: (north.z + south.z) / 2 };
   /** A hand's breadth either side of the midpoint: well inside the band the rule keeps for a shelf like this (a quarter of the gap). */
   const SWAY = 0.08;
@@ -5500,6 +5622,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const offSeat = kids.map(() => 0);
   const worstPose = { floor: 0, soles: 0, seat: 0 };
   let maxStep = 0;
+  let longest = '';
   const last = kids.map((kid) => ({ x: kid.body.position.x, z: kid.body.position.z }));
   const anchor: (Vector3 | null)[] = kids.map(() => null);
   const readingDrift = kids.map(() => 0);
@@ -5631,7 +5754,11 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
       petsSeatedMost = Math.max(petsSeatedMost, line.seated);
     }
     kids.forEach((kid, i) => {
-      maxStep = Math.max(maxStep, Math.hypot(kid.body.position.x - last[i]!.x, kid.body.position.z - last[i]!.z));
+      const went = Math.hypot(kid.body.position.x - last[i]!.x, kid.body.position.z - last[i]!.z);
+      if (went > maxStep) {
+        maxStep = went;
+        longest = `${kid.plan.name}, ${t.toFixed(2)} s, ${library.storyPhase}, from (${(last[i]!.x - OX).toFixed(2)}, ${(last[i]!.z - OZ).toFixed(2)}) to (${(kid.body.position.x - OX).toFixed(2)}, ${(kid.body.position.z - OZ).toFixed(2)})`;
+      }
       last[i] = { x: kid.body.position.x, z: kid.body.position.z };
       const sitting = kid.driver.seated && kid.body.seated && !kid.body.hopping;
       if (sitting) {
@@ -5724,7 +5851,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const HOP_STEP = 0.1;
   say(
     maxStep <= HOP_STEP,
-    `sitting down and getting up are hops (${STORY_SIT_SECONDS} s), never snaps: the longest step any child took through the story was ${maxStep.toFixed(3)} m (${HOP_STEP} allowed; her walk ends a metre out)`,
+    `sitting down and getting up are hops (${STORY_SIT_SECONDS} s), never snaps: the longest step any child took through the story was ${maxStep.toFixed(3)} m (${HOP_STEP} allowed; her walk ends a metre out): ${longest}`,
   );
   say(
     readingDrift.every((drift) => drift <= 0.05) && anchor.some((at) => at !== null),
@@ -7793,9 +7920,9 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
           covered += 1;
           continue;
         }
-        // The lintel over the doorway (3.20 m, a solid of its own that nobody stands on) is met first by a foot put down in its span.
+        // The lintel over the doorway (3.20 m, a solid of its own that nobody stands on) or the leaf's own lamp is met first by a foot put down in its span.
         const metFirst = physics.groundBelow(OX + u, LIBRARY_FLOOR_Y + standable.top + 0.1, OZ + v, standable.top + 2);
-        if (metFirst && physics.infoOf(metFirst.collider)?.what === 'library lintel') {
+        if (metFirst && ['library lintel', "the secret shelf's lamp"].includes(physics.infoOf(metFirst.collider)?.what ?? '')) {
           covered += 1;
           continue;
         }
@@ -7804,7 +7931,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
         if (Math.abs(y) > FEET_TOLERANCE) controlWrong += 1;
       }
       say(
-        !shutStill && points > 100 && missed === 0 && controls > 40 && controlWrong === 0,
+        !shutStill && points > 100 && missed === 0 && controls > 30 && controlWrong === 0,
         `her feet find the open leaf's top (${standable.top.toFixed(2)} m) at ${points - missed} of ${points} landings across its footprint, and the floor at ${controls - controlWrong} of ${controls} ` +
           `points 0.1 m outside it (${covered} under another top or the lintel, left to it); the shut case's top is ${shutStill ? 'STILL' : 'no longer'} somewhere to land`,
       );
@@ -7830,7 +7957,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
         const inDen = libraryDenContains(lx, lz);
         const throughDoor = Math.abs(lx - LIBRARY_DOOR_X) < LIBRARY_DOOR_HALF && lz > LIBRARY_INNER_Z;
         if (inDen) intoDen += 1;
-        if (!inRoom && !inDen && !throughDoor) escaped += 1;
+        if (!inRoom && !inDen && !throughDoor && !libraryOlderContains(lx, lz)) escaped += 1;
       }
     }
     // The control that the instrument can see an open door: the doorway is 4 m wide (LIBRARY_DEN_DOOR_HALF 2) and the 12 stripes above are 2.08 m apart, one of them at the leaf,
@@ -8918,6 +9045,106 @@ console.log('\nTHE DEN AT STORY TIME — a story read to its end while she is in
   child.enter();
   child.run(0.5);
 }
+
+console.log("\nTHE OWL'S BOOK — she holds it open while she reads, at the page she is on, and the camera comes in to it now and then:");
+for (const [label, wide, tall] of [['laptop', 16, 9], ['phone upright', 390, 844]] as const) {
+  const aspectWas = camera.camera.aspect;
+  camera.camera.aspect = wide / tall;
+  camera.camera.updateProjectionMatrix();
+  const lines: number[] = [];
+  let disposed = 0;
+  let asked: LibraryBook | null = null;
+  library.attachBookReader({
+    open: () => false,
+    isOpen: () => false,
+    owlBook: (book) => {
+      asked = book;
+      const root = new Group();
+      const slab = new Mesh(new BoxGeometry(READER_PAGE_WIDTH * 2, READER_PAGE_HEIGHT, READER_BLOCK_THICKNESS));
+      slab.position.set(0, READER_PAGE_HEIGHT / 2, READER_BLOCK_THICKNESS / 2);
+      root.add(slab);
+      const stand = { root, ready: true, update: (_dt: number, line: number) => void lines.push(line), dispose: () => { disposed += 1; root.removeFromParent(); } };
+      return Promise.resolve(stand as unknown as OwlBook);
+    },
+  });
+  child.enter();
+  child.step();
+  untilQuiet(10);
+  for (let i = 0; i < Math.round(30 / CHILD_DT) && !owl.atDesk; i += 1) child.step();
+  const seat = LIBRARY_PLAYER_SEATS[0]!;
+  library.requestStoryTime();
+  child.step();
+  await Promise.resolve();
+  quietly(() => library.requestEnter(undefined, seat));
+  camera.snapTo(child.player.position);
+  for (let i = 0; i < Math.round(120 / CHILD_DT) && library.storyPhase !== 'reading'; i += 1) child.step();
+  const book = asked as LibraryBook | null;
+  if (!book) throw new Error("THE OWL'S BOOK: no book was ever asked for");
+  const faces = bookFaces(book);
+  const corner = new Vector3();
+  let wrongPage = 0;
+  let lastReading = -1;
+  let pagesRead = 0;
+  let comings = 0;
+  let wasClose = false;
+  let closeFrames = 0;
+  let furthest = 0;
+  let across = 0;
+  let missing = 0;
+  let letGo = Number.NaN;
+  for (let i = 0; i < Math.round(60 / CHILD_DT) && library.storyPhase === 'reading'; i += 1) {
+    child.step();
+    const held = library.storyBook;
+    if (!held?.showing) {
+      if (library.storyPhase === 'reading') missing += 1;
+      continue;
+    }
+    const line = lines.at(-1)! - (mutating('owl-book-late') ? 1 : 0);
+    // The book follows her within a frame: she goes on to her next line after it is asked.
+    const reading = lastReading;
+    lastReading = owl.scriptLine;
+    if (reading >= 1 && reading <= book.pages.length) {
+      pagesRead += 1;
+      const first = spreadOfLine(book.pages.length, line) * 2;
+      if (![faces[first], faces[first + 1]].some((face) => face?.kind === 'story' && face.page === reading - 1)) wrongPage += 1;
+    }
+    const close = held.close >= 1;
+    if (close && !wasClose) comings += 1;
+    wasClose = close;
+    if (close) {
+      closeFrames += 1;
+      camera.camera.updateMatrixWorld(true);
+      let left = Infinity;
+      let right = -Infinity;
+      for (const x of [-READER_PAGE_WIDTH, READER_PAGE_WIDTH]) {
+        for (const y of [0, READER_PAGE_HEIGHT]) {
+          held.drawn.localToWorld(corner.set(x, y, READER_BLOCK_THICKNESS)).project(camera.camera);
+          furthest = Math.max(furthest, Math.abs(corner.x), Math.abs(corner.y));
+          left = Math.min(left, corner.x);
+          right = Math.max(right, corner.x);
+        }
+      }
+      across = (right - left) / 2;
+      // The second time in, she gets up in the middle of it.
+      if (comings === 2 && Number.isNaN(letGo)) {
+        library.standUp();
+        for (let n = 1; n <= Math.round((HOME_WITHIN_CANCEL + 1) / CHILD_DT); n += 1) {
+          child.step();
+          if (storyClaimed) letGo = n * CHILD_DT;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < Math.round(60 / CHILD_DT) && library.storyPhase !== 'idle'; i += 1) child.step();
+  say(missing === 0 && pagesRead > 0 && wrongPage === 0, `${label}: her book ('${book.id}') is open in her hands all the reading (${missing} frames without it), at the page she is on (${wrongPage} of ${pagesRead} frames at another)`);
+  say(comings === 2 && furthest < 1 && across >= 0.35, `${label}: the camera came in to the pages ${comings} times (2 looked for), ${(closeFrames * CHILD_DT).toFixed(1)} s in all, every corner of them on screen (the furthest at ${furthest.toFixed(2)} of the way to its edge), ${(across * 100).toFixed(0)}% of its width (35% at least)`);
+  say(letGo <= HOME_WITHIN_CANCEL, `${label}: she got up with the camera at the pages, and it let go of her ${letGo.toFixed(2)} s after (within ${HOME_WITHIN_CANCEL.toFixed(2)} s)`);
+  say(disposed === 1 && library.storyBook === null, `${label}: and the book is put away at the end (${disposed} thrown away, in her hands: ${library.storyBook !== null})`);
+  camera.camera.aspect = aspectWas;
+  camera.camera.updateProjectionMatrix();
+}
+child.enter();
+child.run(0.5);
 
 console.log('\nHOUSEKEEPING:');
 {
