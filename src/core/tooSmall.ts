@@ -20,7 +20,7 @@ import { LEVEL_SLACK } from './detail';
  *   their pets. `NpcSystem` then steps a hidden one as it does one off the
  *   screen, and does not pose her.
  *
- * Never hidden: her, her pets, the riders in the race, and whatever the rainbow
+ * Never hidden: her, her pets, the balloons in her hand, the riders in the race, and whatever the rainbow
  * is round. `check:cull-audit` fails on anything smaller than this that is
  * drawn and is not one of those.
  */

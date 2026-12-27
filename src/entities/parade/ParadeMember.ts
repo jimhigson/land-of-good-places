@@ -42,7 +42,7 @@ import type { BodyShape, HeldUp, Physics } from '../../physics/Physics';
  *
  * There used to be a third, **floater**, for balloons — riding along above the
  * line on their string. Balloons no longer walk at all: they are *held*, above
- * the player, on a bending string (see `entities/HeldBalloon.ts` and
+ * the player, on a string (see `entities/HeldBalloon.ts` and
  * `Parade.ts`'s `isOut`, which excludes them outright), so a balloon never
  * reaches a `ParadeMember` to need a style in the first place.
  */

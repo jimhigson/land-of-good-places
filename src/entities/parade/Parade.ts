@@ -38,7 +38,7 @@ import type { RouteScheduler } from '../../world/routeScheduler';
  * The family's favourite feature, and the point of the whole shopping trip:
  * everything you own that can walk falls in behind you in a single file line,
  * and everything else waits on her Cute-o-dex shelf and pops its head out of her bag now and
- * then. Balloons are the one exception: they are *held*, on a bending string
+ * then. Balloons are the one exception: they are *held*, on a string
  * above the player, not walked — see `entities/HeldBalloon.ts` and this
  * file's own `isOut`, which excludes them outright.
  *
