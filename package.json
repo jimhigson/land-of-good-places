@@ -126,6 +126,7 @@
     "blend:rail-race-station": "blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_export.py && pnpm run models",
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
     "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
+    "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:older-room": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-older-room.mts",
     "sculpt:shelf-lamp": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-shelf-lamp.mts",

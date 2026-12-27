@@ -96,6 +96,7 @@ import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
+import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
@@ -791,6 +792,11 @@ export class Game {
     });
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
+    // With her own Keeb-Kerb out behind her, that one asks her in for dinner.
+    this.world.keebHouse.hers = () => {
+      const pet = this.parade.companions.find((one) => one.itemId === KEEB_KERB_PET.id && one.placed && !one.waiting);
+      return pet ? pet.root.position : null;
+    };
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {
@@ -1672,6 +1678,7 @@ export class Game {
     };
     // The planetarium's show: her view goes up into the dome, and comes back
     // to her when she gets up. Behind a link's iris it cuts.
+    this.world.planetarium.walker = this.world.rideLifts.walker;
     this.world.planetarium.onWatch = (camera) => {
       if (camera) {
         this.tapNavigator.cancel();
@@ -1932,8 +1939,10 @@ export class Game {
         case 'bonk':
           this.raceHud.flashBonk();
           break;
-        case 'result':
+        case 'finish':
           this.raceHud.setLap(null);
+          break;
+        case 'result':
           this.raceHud.setBanner(moment.won ? 'won' : 'lost');
           break;
         case 'end':

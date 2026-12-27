@@ -1,3 +1,4 @@
+import { placeFinishCamera } from './finishShot';
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { angleDelta, clamp, damp } from '../../core/mathUtils';
 import { PLAYER_LANE, type RailRaceRoute } from './route';
@@ -658,6 +659,9 @@ export class RaceCamera {
    */
   private readonly lookahead: readonly { readonly along: number; readonly out: number }[];
 
+  /** The side-on lens for this window, which {@link showFinish}'s is not. */
+  private sideFov = 45;
+
   /** The arc distance the framing is anchored to, and what it takes to get there. */
   private anchor = 0;
   private lastTravelled = 0;
@@ -776,6 +780,8 @@ export class RaceCamera {
     this.lastTravelled = travelled;
     this.speed = speed;
     this.zoom = zoomAtSpeed(speed);
+    this.camera.fov = this.sideFov;
+    this.camera.updateProjectionMatrix();
     this.place();
   }
 
@@ -952,6 +958,15 @@ export class RaceCamera {
     this.camera.updateMatrixWorld();
   }
 
+  /**
+   * The race is over: head on to the four of them past the line instead
+   * (`finishShot.ts`), in place of {@link update}. {@link reset} is what goes
+   * back to the side of the track.
+   */
+  showFinish(): void {
+    placeFinishCamera(this.camera, this.route, (s, out, along, up) => this.rigBasis(s, out, along, up));
+  }
+
   resize(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;
@@ -959,7 +974,8 @@ export class RaceCamera {
     // The lens is fixed horizontally; the vertical field is whatever that comes
     // to at this shape, up to the fisheye guard, which lengthens it instead.
     const tanH = Math.min(TAN_HALF_H_FOV, Math.tan(MAX_V_FOV / 2) * aspect);
-    this.camera.fov = (2 * Math.atan(tanH / aspect) * 180) / Math.PI;
+    this.sideFov = (2 * Math.atan(tanH / aspect) * 180) / Math.PI;
+    this.camera.fov = this.sideFov;
     this.camera.updateProjectionMatrix();
 
     const riderX = ramp(
