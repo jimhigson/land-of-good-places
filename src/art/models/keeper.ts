@@ -53,8 +53,6 @@ const SHOULDER = { out: KID_ARM.out * TRUNK.wide - 0.02, up: 1.35 } as const;
 const ARM_LONG = 0.56;
 const HAND = 1.05;
 const ARM = ARM_LONG / KID_HAND_DROP;
-/** As far as any part of them reaches from the line they turn on, metres. */
-export const KEEPER_REACH = 0.85;
 
 /** Where a hand is, for the one at +X: at rest before them, held up with something in it, and held out over the counter to her. */
 const AT_REST: Readonly<Vector3> = new Vector3(0.26, 1.16, 0.46);

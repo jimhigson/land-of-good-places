@@ -15,7 +15,6 @@ export const CHIP_STALL_COLOURS = {
   chips_pale: 0xffdc74,
   chips_brown: 0xf2ae2e,
   chips_bed: 0xd99a24,
-  heap_ketchup: 0xd8232c,
   table_top: ART.cream,
   table_post: PALETTE.wood,
   parasol_red: 0xe0393f,

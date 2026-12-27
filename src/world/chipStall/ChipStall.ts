@@ -3,7 +3,7 @@ import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { createKeeper } from '../../art/models/keeper';
-import { KeeperFace } from '../KeeperFaces';
+import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { screenBasis3D } from '../../core/screenBasis';
@@ -41,8 +41,8 @@ const ID = 'chips';
 const REACH = 3.3;
 /** The size a carton stands on the counter: seen from the path. It is handed over at its own. */
 const SHOWN = 1.9 / CARTON_SIZE;
-const GOODS_AT = [-0.74, -0.16] as const;
-const GOODS_Z = 1.42;
+const GOODS_AT = [-0.78, -0.22] as const;
+const GOODS_Z = CHIP_COUNTER.front - 0.3;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
 /** Where she stands to choose: past the end of the counter, clear of the box. */
 const STAND = { x: 1.95, z: 2.02 } as const;
@@ -74,7 +74,7 @@ export class ChipStall implements GameSystem {
   readonly keeperFaces = [
     new KeeperFace({
       ...this.keeper,
-      turn: [-0.25, 0.25],
+      turn: RIGHT_ROUND,
       serving: () => this.view.isOpen,
       handing: () => this.busy,
       helloAge: () => this.view.helloAge,
