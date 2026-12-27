@@ -1,10 +1,9 @@
-# Handoff: more lights (branch `feat/more-lights`)
+# More lights (feat/more-lights)
 
-Jim, 26 Dec 2026: lamps on the raised ride platforms, fairy lights on the arcade, headlights on the Rollercoaster, fairy lights wound round some trees.
+Jim, 26 Dec 2026: platform lamps, arcade strings, headlights, some trees, statue spotlights.
 
-1. **Platform lamps**: done. `LampPosts` takes `raised` feet; each station owns its spots (`STATION_LAMPS`, `railRaceStationLamps`, `StationSpots.lamps`). The Rail Race's two platform lamps go with the platform in a race.
-2. Arcade strings.
-3. Headlights on `fastCoaster` ("Rollercoaster"; the code's sky cruiser is the Skyride).
-4. Tree spirals.
-
-Dev server port 6590. Pictures: `shot.mjs` in the scratchpad's `more-lights/`.
+- Platform lamps: `LampPosts` takes `raised` feet from the rides (`lampFeet`). The Rail Race's go when its platform does.
+- One owner of fairy bulbs: `world/FairyBulbs.ts` (one mesh, one flare). Fed by `FairyLights`, `TreeLights`, `woundTrees.ts`, `arcade/lights.ts`.
+- Headlights: `fastCoaster/headlights.ts`, per train (`ThrillRide.frontCars`); the beam is a cone in `core/bulbLightShader.ts`, for the 2 trains nearest her. feat/coaster-trains builds on it.
+- Statue: `world/StatueLights.ts`; light only on materials defined `STATUE_SPOTS`; a shadow map a lamp, drawn while somebody is in its beam. The lamp is `art/sculta/statue_light.sculta` (`pnpm run sculpt:statue-light`).
+- Invariants (`test/procgen/invariants.ts`): platformLampsAreInNobodysWay, theStatueHasItsSpotlights, woundLightsLieOnTheirTrees.

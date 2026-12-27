@@ -52,6 +52,8 @@ import { describe, it, beforeAll, expect } from 'vitest';
 import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
+import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
+import type { StationSpots } from '../../src/world/thrillRide/station.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -14698,6 +14700,134 @@ const theRoadClaimCoversTheBusRun: Invariant = (facts) => {
 };
 
 /**
+ * **The street lamps on the rides' platforms are in nobody's way** (Jim, 26 Dec
+ * 2026: *"The rides with raised platforms should have street lamps at the top of
+ * the platforms"*). A child, `PLAYER_RADIUS` wide, passes every one of them on
+ * each big ride's own ways up and down, stands clear of it where she queues,
+ * gets on and is put down, and no car's sweep comes near it. (The Skyride's cars
+ * are swept against everything in the park by `cruiserStrikes`.)
+ */
+const platformLampsAreInNobodysWay: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { lampPosts, thrillRides, railRace, coaster } = facts.world;
+  const post = 0.23; // the base of a lamp as drawn: the widest it is where she walks
+  const need = PLAYER_RADIUS + post;
+  const flat = (a: Vector3, b: Vector3): number => (Math.abs(a.y - b.y) > 2 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z));
+  let closest = Infinity;
+  const clear = (lamp: Vector3, at: Vector3, what: string, bar = need): void => {
+    const gap = flat(lamp, at);
+    closest = Math.min(closest, gap - bar);
+    if (gap < bar) complaints.push(`a platform lamp at (${fmt([lamp.x, lamp.z])}) stands ${gap.toFixed(2)} m from ${what}; it must be ${bar.toFixed(2)} m clear`);
+  };
+  let ways = 0;
+  for (const ride of thrillRides) {
+    const { place, station } = (ride as unknown as { options: { place: RidePlace; station: StationSpots } }).options;
+    const stood = ({ x, z }: { x: number; z: number }): Vector3 => place.world({ x, y: station.floor(x, z), z }, new Vector3());
+    const lamps = ride.lampFeet();
+    if (lamps.length < 2) complaints.push(`${ride.name}'s platform has ${lamps.length} street lamp(s)`);
+    for (const lamp of lamps) {
+      for (const [name, way] of [['its way up', station.wayUp], ['its way down', station.wayDown]] as const) {
+        for (let i = 1; i < way.length; i += 1) {
+          const from = way[i - 1]!;
+          const to = way[i]!;
+          for (let t = 0; t <= 1; t += 0.05) {
+            ways += 1;
+            clear(lamp, stood({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t }), `${ride.name}: ${name}`);
+          }
+        }
+      }
+      for (const spot of station.queue) clear(lamp, stood(spot), `a place in the queue for ${ride.name}`);
+      clear(lamp, stood(station.enter), `where she gets on ${ride.name}`);
+      clear(lamp, stood(station.leave), `where ${ride.name} puts her down`);
+      for (const pose of ride.sweep(0.5)) clear(lamp, pose.position, `the middle of ${ride.name}'s track`, ride.envelope.halfWidth + post);
+    }
+  }
+  if (railRace.lampFeet.length < 4) complaints.push(`the Rail Race's station has ${railRace.lampFeet.length} street lamps`);
+  for (const lamp of railRace.lampFeet) clear(lamp, new Vector3(railRace.platform.x, railRace.platform.y, railRace.platform.z), 'where she stands on the Rail Race platform');
+  const skyride = coaster.lampFeet();
+  if (skyride.length < 4) complaints.push(`the Skyride's platforms have ${skyride.length} street lamps`);
+  const boards = coaster.boardingSpot();
+  for (const lamp of skyride) if (boards) clear(lamp, boards, 'where she gets on the Skyride');
+  const all = thrillRides.flatMap((ride) => ride.lampFeet()).length + railRace.lampFeet.length + skyride.length;
+  if (lampPosts.raised.length !== all) complaints.push(`${all} platform lamps are asked for and ${lampPosts.raised.length} stand`);
+  process.stderr.write(`[platform lamps] seed ${facts.seed}: ${all} lamps, ${ways} steps of the rides' ways walked past them, the closest ${closest.toFixed(2)} m more than it must be\n`);
+  return complaints;
+};
+
+/**
+ * **The statue has its spotlights, off the paths and with nothing in them**
+ * (Jim, 26 Dec 2026). At least one of the two on the side the camera sees, each
+ * on the grass, a child's width from every lamp, pole, bush and tree by it, and
+ * looking at the statue.
+ */
+const theStatueHasItsSpotlights: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { statueLights, fountain } = facts.world;
+  const middle = new Vector3(facts.world.fountain.statueOccluder.x, facts.world.fountain.statueOccluder.centreY, facts.world.fountain.statueOccluder.z);
+  if (statueLights.feet.length < 2) complaints.push(`${statueLights.feet.length} spotlight(s) round the statue`);
+  const near: (readonly [string, number, number, number])[] = [
+    ...facts.lamps.map(([x, z]) => ['a street lamp', x, z, 0.23] as const),
+    ...facts.fairyLights.polesDrawn.map(({ name, at }) => [name, at.x, at.z, facts.fairyLights.poleRadius] as const),
+    ...facts.world.scenery.bushes.map(({ x, z }) => ['a bush', x, z, 0] as const),
+    ...facts.world.scenery.foliageOccluders.map(({ footX, footZ }) => ['a tree', footX, footZ, 0.3] as const),
+  ];
+  statueLights.feet.forEach((foot, i) => {
+    const paving = facts.pavingGap(foot.x, foot.z);
+    if (paving < 0.3) complaints.push(`statue light ${i} stands ${paving.toFixed(2)} m from the paving`);
+    for (const [what, x, z, radius] of near) {
+      const gap = Math.hypot(foot.x - x, foot.z - z) - radius - 0.3;
+      if (gap < 0) complaints.push(`statue light ${i} stands in ${what} at (${fmt([x, z])})`);
+    }
+    const { at, way } = (statueLights as unknown as { lamps: readonly { at: Vector3; way: Vector3 }[] }).lamps[i]!;
+    const off = (way.angleTo(middle.clone().sub(at)) * 180) / Math.PI;
+    if (off > 8) complaints.push(`statue light ${i} looks ${off.toFixed(1)} degrees past the middle of the statue`);
+  });
+  process.stderr.write(`[statue lights] seed ${facts.seed}: ${statueLights.feet.length} stand, ${statueLights.feet.map((foot) => Math.hypot(foot.x - fountain.centre.x, foot.z - fountain.centre.z).toFixed(1)).join(', ')} m from the statue\n`);
+  return complaints;
+};
+
+/**
+ * **Every bulb wound round a tree lies on that tree, and the tree still stands**
+ * (Jim, 26 Dec 2026). Measured against the tree as it is drawn: each bulb is put
+ * into every part's own unit shape by the inverse of its drawn matrix, and must be
+ * by the skin of one. A tree felled after its lights were hung would leave them in the air.
+ */
+const woundLightsLieOnTheirTrees: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { treeLights, scenery } = facts.world;
+  const drawn = (scenery as unknown as { hideableInstances: readonly (readonly { readonly mesh: { readonly geometry: { readonly type: string } }; readonly matrix: Matrix4 }[])[] }).hideableInstances;
+  let worst = 0;
+  let bulbs = 0;
+  const unit = new Vector3();
+  const scale = new Vector3();
+  for (const { tree, points } of treeLights.wound) {
+    const index = scenery.foliageOccluders.indexOf(tree);
+    if (index < 0) {
+      complaints.push(`the tree at (${fmt([tree.footX, tree.footZ])}) is gone and its fairy lights still hang there`);
+      continue;
+    }
+    if (points.length < 12) complaints.push(`the tree at (${fmt([tree.footX, tree.footZ])}) has only ${points.length} bulbs round it`);
+    for (const point of points) {
+      bulbs += 1;
+      let off = Infinity;
+      tree.parts.forEach(({ kind }, k) => {
+        const { matrix } = drawn[index]![k]!;
+        unit.copy(point).applyMatrix4(matrix.clone().invert());
+        scale.setFromMatrixScale(matrix);
+        const out = Math.hypot(unit.x, unit.z);
+        if (kind === 'round') off = Math.min(off, Math.abs(unit.length() - 1) * scale.x);
+        else if (Math.abs(unit.y) <= 0.5) off = Math.min(off, Math.abs(out - (kind === 'cone' ? 0.5 - unit.y : 0.25)) * scale.x);
+      });
+      worst = Math.max(worst, off);
+      if (off > 0.2) complaints.push(`a bulb is ${off.toFixed(2)} m off the tree at (${fmt([tree.footX, tree.footZ])})`);
+    }
+  }
+  if (treeLights.wound.length < 5) complaints.push(`only ${treeLights.wound.length} trees have fairy lights round them`);
+  process.stderr.write(`[wound trees] seed ${facts.seed}: ${treeLights.wound.length} of ${scenery.foliageOccluders.length} trees, ${bulbs} bulbs, the furthest ${worst.toFixed(3)} m from its tree\n`);
+  return complaints;
+};
+
+/**
  * **Every scattered feature actually put something in the park.**
  *
  * This exists because the fairy lights were *absent for months* and nothing
@@ -16565,6 +16695,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every bridge is one closed piece of masonry, bent without a fold', everyBridgeIsOneClosedShell],
   ['a child can walk between any two fairy poles, and none stands on a bridge', fairyPolesStandWalkablyApart],
   ['no fairy-light string doubles back through its neighbour', fairyStringsNeverDoubleBack],
+  ['no street lamp on a ride\'s platform is in anybody\'s way', platformLampsAreInNobodysWay],
+  ['the statue has its spotlights, clear of the paths and of everything by them', theStatueHasItsSpotlights],
+  ['fairy lights wound round a tree lie on it, and it still stands', woundLightsLieOnTheirTrees],
   [
     'no bridge parapet can be seen through — its outer face reaches the wall top',
     noBridgeParapetCanBeSeenThrough,

@@ -263,7 +263,7 @@ export class TreeLights implements GameSystem {
 
     this.wound = windTrees(trees);
     for (const { points } of this.wound) {
-      if (points.length > 2) wireTubes.push(new TubeGeometry(new CatmullRomCurve3([...points]), points.length * 2, WIRE_RADIUS, 3, false));
+      if (points.length > 2) wireTubes.push(new TubeGeometry(new CatmullRomCurve3([...points]), points.length, WIRE_RADIUS, 3, false));
     }
 
     // --- the wires: one merged Mesh for the whole park ------------------------

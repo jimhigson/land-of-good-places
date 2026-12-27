@@ -3,8 +3,7 @@
  * it is. May only shrink: a line here is one somebody looked at.
  */
 export const TRIANGLE_DEBTS: Readonly<Record<string, { triangles: number; why: string }>> = {
-  "tree-lights > tree-light-bulbs:tiles > tree-light-bulbs": { triangles: 80, why: "The drawn line round a bulb beside her must read as a circle; 48 and then 20 further off." },
-  "fairy-lights > fairy-bulbs:tiles > fairy-bulbs": { triangles: 80, why: "The drawn line round a bulb beside her must read as a circle; 48 and then 20 further off." },
+  "fairy-lights > fairy-bulbs > fairy-bulbs:tiles > fairy-bulbs": { triangles: 80, why: "The drawn line round a bulb beside her must read as a circle; 48 and then 20 further off." },
   "far-scenery > far-trees-canopies": { triangles: 80, why: "Spread round the whole planet; the horizon hides all but about a hundred at once." },
   "arcade-claw-machine > claw-machine > claw": { triangles: 732, why: "The model, of 40 parts in one: it needs a lighter one." },
   "rr-tortoise-shell > baby-snake.coral > baby-snake-coil": { triangles: 1088, why: "The model, simplified as far as its coil keeps its curve." },
