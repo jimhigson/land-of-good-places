@@ -18,7 +18,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
+import { castingLevel, CASTS_CLOSE, GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
 import { isLit } from '../core/rainbowBand';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
@@ -228,6 +228,8 @@ class View {
   readonly w = new Float64Array(4);
   lens = 1;
   horizon: boolean;
+  /** A lamp's, close over what it lights ({@link CASTS_CLOSE}). */
+  close = false;
   squareStamp = new Uint32Array(0);
   squareState = new Uint8Array(0);
 
@@ -571,7 +573,7 @@ abstract class Filed implements Drawn {
           runs.cellLevel[c] = NOT_DRAWN;
           continue;
         }
-        if (levels) level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixels) : levels.shadow;
+        if (levels) level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixels) : view.close ? Math.max(0, levels.shadow - 1) : levels.shadow;
         runs.cellLevel[c] = level;
         if (levels?.count[level] === 0) continue;
       }
@@ -977,8 +979,9 @@ class FiledInstances extends Filed {
     const range = geometry.drawRange;
     if (cull.joins(camera, material)) {
       const corners = (index ?? geometry.attributes['position'] as BufferAttribute).count;
-      const from = levels?.start[levels.shadow] ?? 0;
-      const count = levels?.count[levels.shadow] ?? corners;
+      const casts = levels ? castingLevel(levels, camera) : 0;
+      const from = levels?.start[casts] ?? 0;
+      const count = levels?.count[casts] ?? corners;
       if (cull.shadowJoin.takeInstances(geometry, levels?.index ?? index, material, mesh, runs.n, runs.start, runs.count, from, count)) return;
     }
     if (levels) geometry.index = levels.index;
@@ -1617,6 +1620,7 @@ export class ItemCull {
     if (view === undefined) {
       if (this.otherViews.size >= 16) return null;
       view = new View(this.otherViews.size + 1, false);
+      view.close = camera.userData[CASTS_CLOSE] === true;
       this.otherViews.set(camera, view);
     }
     this.setView(view, camera, false);
@@ -1824,7 +1828,7 @@ export class ItemCull {
   private readonly levelOfThing = new WeakMap<Object3D, number>();
 
   private levelAsOne(camera: Camera, geometry: BufferGeometry, object: Mesh, levels: Levels): number {
-    if (camera !== this.mainCamera) return levels.shadow;
+    if (camera !== this.mainCamera) return castingLevel(levels, camera);
     const own = geometry.boundingSphere!;
     const world = object.matrixWorld;
     let biggest = own.radius * maxScaleOf(world.elements);

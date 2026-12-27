@@ -311,11 +311,14 @@ function countSunShadow(): void {
 /**
  * **No shadow leaves a point brighter than it is without one, in any colour.** Taking light away is not enough: the
  * tone mapping first takes off what red, green and blue have in common, so a shadow that takes the blue of the
- * moonlight from warm ground leaves more red on the screen, not less. So a shadowed point is never more than it would be unshadowed.
+ * moonlight from warm ground leaves more red on the screen, not less. So after dark, where shadows of many lights
+ * cross, a point is what it would be on the screen unshadowed, times the share of its light that is left. By day
+ * there is only the sun's: it is as it always was, but never more than unshadowed.
  */
 const DARKER = /* glsl */ `
 #if defined( TONE_MAPPING ) && defined( SHADOW_TOOK )
-  gl_FragColor.rgb = min( toneMapping( gl_FragColor.rgb ), toneMapping( gl_FragColor.rgb + shadowTook ) );
+  vec3 shadowLeft = gl_FragColor.rgb, shadowNone = toneMapping( gl_FragColor.rgb + shadowTook );
+  gl_FragColor.rgb = mix( min( toneMapping( shadowLeft ), shadowNone ), shadowNone * shadowLeft / max( shadowLeft + shadowTook, vec3( 1e-5 ) ), bulbNow.x );
 #elif defined( TONE_MAPPING )
   gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );
 #endif

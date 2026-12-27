@@ -1,5 +1,6 @@
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
 import { BEAMS, BULB_REACH, BULB_SEES, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { CASTS_CLOSE } from '../core/detail';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
@@ -94,6 +95,7 @@ export function shadowOnly(name: string, map: WebGLRenderTarget, size: number, r
   const shadow = light.shadow;
   shadow.mapSize.set(size, size);
   shadow.camera.near = 0.25;
+  shadow.camera.userData[CASTS_CLOSE] = true;
   shadow.radius = 4;
   // The sun's own count: another would make three compile its blur again for every map.
   shadow.blurSamples = 10;
