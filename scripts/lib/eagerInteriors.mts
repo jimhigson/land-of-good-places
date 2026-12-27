@@ -18,6 +18,7 @@
 // companion, and the arcade's wild one is a Keeb-Kerb, so a room furnished
 // here before that body is provided would throw.
 import './keebKerbPetBody.mts';
+import '../../src/art/models/foods.ts';
 import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, FIREWORKS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
 import { LAZY_BODIES } from '../../src/world/building/shops/catalogue.ts';
 import * as reptileHall from '../../src/world/reptileHouse/hall.ts';

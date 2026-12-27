@@ -1911,3 +1911,32 @@ its bookcase, so no lamp is a draw of its own. The floor lamps standing about
 are in the same file: the nook lamp's outline in 180 triangles for its 676. The light it gives is not a
 light either: `src/world/library/shelfLamps.ts` works out one picture of them
 all, the den's and the floor lamps standing about (`LIBRARY_STANDING_LAMPS`) with them, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.
+
+### 67 — Everything anybody eats, bitten away in Sculta (`src/art/models/foods.ts`)
+
+Jim, 27 December 2026: *"we need animations of all the foods, which are just a
+few meshes with bites taken out, for example, the triple ice cream could
+disappear one scoop at a time, the candy floss would disappear one bite at a
+time with the stick staying there"*. `art/sculta/foods.sculta` cuts the bites,
+`foodPlan.ts` owns the sizes and where each bite is, `pnpm run sculpt:foods`
+builds `src/art/assets/foods.glb`. One mesh in the hand at a time, never scaled,
+its flavour in its corners. Triangles before each bite, and after the last:
+
+| Food | Triangles, step by step |
+| --- | --- |
+| `floss.pink` | 490 → 558 → 558 → 540 → 28 |
+| `ice.minty` | 268 → 342 → 224 → 280 → gone |
+| `ice.rainbowTriple` | 604 → 372 → 204 → 224 → 280 → gone |
+| `candy.jellySnakes` | 934 → 632 → 330 → 28 |
+| `feast.roast` | 222 → 330 → 442 → 552 → 132 |
+| `feast.pie` | 44 → 80 → 150 → gone |
+| `feast.loaf` | 168 → 242 → 200 → gone |
+| `breakfast.cheerios` | 216 → 216 → 216 → 216 → 158 |
+
+The other flavours are the same shapes. A spoon goes full, empty, full; what
+is in the bowl goes with it (`src/world/hotel/breakfast.ts`; a bowl being eaten holds 240 of
+hearts or 252 of squares, against 600 and 396 on the tables): the cereals lose
+their own hearts and squares, the top ones first, and yoghurt stands lower at
+108 triangles a level. Keeb-Kerb's shared biscuit has the same kind of steps in
+`keeb_dinner.sculta` (each half 144–164, 140–174, 120–130).
+`src/entities/eatingPose.ts` is how everybody eats them.

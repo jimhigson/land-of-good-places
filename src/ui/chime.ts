@@ -92,15 +92,7 @@ export function playPurr(): void {
 
 // ------------------------------------------------------------------ eating
 
-/**
- * How long the whole munch lasts, in seconds, and how many bites it takes.
- *
- * Exported because `entities/EatenTreat.ts` chews the model down on exactly
- * this clock: the sound schedules its bites ahead of time in the audio graph
- * and the model shrinks on the frame clock, and the two only stay in step if
- * they are counting the same bites over the same seconds. Two hand-tuned
- * numbers in two files drifted apart the moment either was adjusted.
- */
+/** Three bites in a row, as Keeb-Kerb's dinner film has them: how long they take, and when each is. */
 export const EAT_SECONDS = 2.2;
 export const EAT_BITES = 3;
 
@@ -141,20 +133,26 @@ function crunch(at: number, gain: number): void {
   source.stop(start + 0.2);
 }
 
-/**
- * Eating something: three happy little bites, then a satisfied "mmm!".
- *
- * The whole sound is scheduled in one go — the browser's audio clock is far
- * steadier than a frame, and a chomp that arrives a stuttering frame late
- * stops sounding like a chomp. `EatenTreat` takes the matching visual bite out
- * of the model at each {@link biteAt}.
- */
+/** Three happy little bites, then a satisfied "mmm!", all scheduled at once: for a film whose bites are {@link biteAt}. */
 export function playEatingSound(): void {
   for (let n = 0; n < EAT_BITES; n += 1) crunch(biteAt(n), 0.06 - n * 0.008);
-  // The "mmm!" — two notes rising, right after the last bite.
-  const after = biteAt(EAT_BITES - 1) + 0.34;
-  note(587.33, after, 0.16, 0.045); // D5
-  note(880, after + 0.11, 0.3, 0.04); // A5
+  yum(biteAt(EAT_BITES - 1) + 0.34);
+}
+
+/** One bite, now. */
+export function playBite(): void {
+  crunch(0, 0.055);
+}
+
+/** The "mmm!", now: it is all gone. */
+export function playYum(): void {
+  yum(0);
+}
+
+/** Two notes rising. */
+function yum(at: number): void {
+  note(587.33, at, 0.16, 0.045); // D5
+  note(880, at + 0.11, 0.3, 0.04); // A5
 }
 
 // ------------------------------------------------------------------ water

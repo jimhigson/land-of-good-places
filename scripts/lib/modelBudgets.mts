@@ -31,7 +31,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Nearly all of it the eighteen covers' pictures, bright and read.
   'displayBook.glb': 200,
   'doorframes.glb': 400,
-  'keebDinner.glb': 300,
+  'keebDinner.glb': 320,
   'keebHouse.glb': 100,
   // The long book on its stand, and eleven small things from its story: 29
   // parts of 32-bit positions and normals, as Sculta writes them.
@@ -40,6 +40,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'fastCar.glb': 150,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
+  // Seven foods, each in three or four bites.
+  'foods.glb': 220,
   'gateArch.glb': 120,
   'glasses.glb': 160,
   // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,

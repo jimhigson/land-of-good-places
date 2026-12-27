@@ -2,7 +2,6 @@ import { Vector3 } from 'three';
 import type { CreatureHandle } from './art/style/asset';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
-import { EatenTreat } from './entities/EatenTreat';
 import type { Player } from './entities/Player';
 import type { World } from './world';
 import type { PetGuest } from './world/petInvite/invites';
@@ -19,7 +18,7 @@ import {
 } from './world/building/shops/catalogue';
 import { gameStore, type PurchaseSpec } from './state';
 import { ShopPanel, type ShopPanelItem } from './ui/ShopPanel';
-import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } from './ui/chime';
+import { playOpenChime, playPurchaseChime, playSurpriseChime } from './ui/chime';
 
 /**
  * Buying things.
@@ -44,7 +43,6 @@ export class Shopping implements GameSystem {
   private readonly world: World;
   private readonly panel: ShopPanel;
   private readonly carried: CarriedItem;
-  private readonly eating: EatenTreat;
 
   /** The middle of the counter the open panel is for. */
   private counter: { readonly x: number; readonly z: number } | null = null;
@@ -66,9 +64,6 @@ export class Shopping implements GameSystem {
     // rebuilding `player.model` in place never leaves them
     // reaching into a disposed hand.
     this.carried = new CarriedItem(() => player.model.holdAnchor);
-    // The same hand: a treat is eaten out of it, and whatever she was already
-    // holding steps aside for a couple of seconds — see `CarriedItem.setVisible`.
-    this.eating = new EatenTreat(() => player.model.holdAnchor);
     world.building.shops.serveWith({
       actions: (stall, item) => this.stallActions(stall, item),
       onSale: (item) => onSale(item),
@@ -87,32 +82,27 @@ export class Shopping implements GameSystem {
    * covering (the munch would freeze under its pause).
    */
   get busy(): boolean {
-    return this.world.building.shops.openStall?.busy || (this.uiOpen && this.panel.isRevealing) || this.eating.active;
+    return this.world.building.shops.openStall?.busy || (this.uiOpen && this.panel.isRevealing) || this.player.eating.active;
   }
 
   /**
    * Her wardrobe, by way of `Game.applyClothes`: `player.model` has
-   * just been rebuilt, so whatever `carried`/`eating` had reached into the
-   * old `holdAnchor` is gone with it. Neither needs reconstructing — each
-   * already reads the anchor live (see the constructor's own doc comment) —
-   * they just need telling, since neither can tell on its own that the mesh
-   * it was tracking has already been disposed out from under it.
+   * just been rebuilt, so what `carried` had hung on the old `holdAnchor` is
+   * gone with it, and it cannot tell that on its own.
    */
   rebindPlayerModel(): void {
     this.carried.rebind();
-    this.eating.rebind();
   }
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
 
     this.carried.update(dt, elapsed);
-    this.eating.update(dt, elapsed);
     // Re-derived every frame rather than toggled at the start and end of a
     // munch, the same way `syncPaused` below re-derives the pause: there is
     // then no path — a swapped item, a finished treat, a disposed system —
     // that can leave her holding an invisible teddy.
-    this.carried.setVisible(!this.eating.active);
+    this.carried.setVisible(!this.player.eating.active);
     this.syncPaused();
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's
@@ -148,7 +138,6 @@ export class Shopping implements GameSystem {
   dispose(): void {
     this.panel.dispose();
     this.carried.dispose();
-    this.eating.dispose();
   }
 
   // -------------------------------------------------------------- internals
@@ -246,13 +235,14 @@ export class Shopping implements GameSystem {
       const bought = gameStore.buy(specFor(item));
       if (bought.outcome === 'refused') return;
       if (bought.outcome === 'eaten') {
-        this.eating.start(bought.id);
-        playEatingSound();
-      } else {
-        // On her head at once: she can see it, and it is what a hat is for.
-        if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
-        playPurchaseChime();
+        this.player.eating.start(bought.id);
+        // Seen to the last bite.
+        stall.show(item, this.player.eating.seconds);
+        return;
       }
+      // On her head at once: she can see it, and it is what a hat is for.
+      if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
+      playPurchaseChime();
       stall.show(item);
     });
   }
@@ -300,8 +290,7 @@ export class Shopping implements GameSystem {
       // leaving it up would hide the one thing the family asked to be shown
       // and freeze the munch under it while the sound played on regardless.
       this.closeUi();
-      this.eating.start(bought.id);
-      playEatingSound();
+      this.player.eating.start(bought.id);
       return;
     }
     playPurchaseChime();

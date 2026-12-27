@@ -292,9 +292,9 @@ export class MallStall {
   }
 
   /** She turns to show what she has: to be asked once it is hers. */
-  show(item: ShopItem): void {
+  show(item: ShopItem, seconds?: number): void {
     this.give(item);
-    this.view.show(item.kind === 'jetpack');
+    this.view.show(item.kind === 'jetpack', seconds);
   }
 
   /** "Not that one": it shakes where it stands. */

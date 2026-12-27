@@ -184,8 +184,14 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
   });
 
   // ---- the biscuit, and the air rushing in
-  const left = put('lefthalf', 0, 0, 0);
-  const right = put('righthalf', 0, 0, 0);
+  /** A half: whole, with one bite out of it, and with two. */
+  const biscuit = (name: string): Group => {
+    const half = put(name, 0, 0, 0);
+    half.add(props.make(`${name}1`), props.make(`${name}2`));
+    return half;
+  };
+  const left = biscuit('lefthalf');
+  const right = biscuit('righthalf');
   const streaks = new InstancedMesh(own(new ConeGeometry(0.011, 1, 5)), own(toonMaterial(0xffffff, { glow: 0.85 })), STREAKS);
   streaks.frustumCulled = false;
   scene.add(streaks);
@@ -339,8 +345,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
     // her half over to her two hands; then each to its own mouth.
     const found = MathUtils.smootherstep(at, AT.hidden, AT.hidden + 0.7);
     const bitten = at < AT.munch ? 0 : bites.filter((bite) => at >= bite).length;
-    const kept = [1, 0.66, 0.36, 0][bitten]!;
-    left.visible = right.visible = found > 0 && kept > 0;
+    left.visible = right.visible = found > 0 && bitten < EAT_BITES;
     if (left.visible) {
       const parted = MathUtils.smoothstep(at, AT.snap, AT.snap + 0.25);
       hisHand.getWorldPosition(palm);
@@ -359,9 +364,8 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
       left.position.addScaledVector(mouth.across, -parted * 0.1 * (1 - over));
       left.position.y += parted * 0.1 * (1 - over);
       for (const half of [left, right]) {
-        half.scale.set(found, found, found * kept);
-        // Bitten from the far end: the end that is held stays in the hand.
-        half.position.addScaledVector(at3.set(0, 0, 1).applyQuaternion(half.quaternion), -0.2 * (1 - kept));
+        half.scale.setScalar(found);
+        half.children.forEach((step, i) => (step.visible = i === bitten));
       }
     }
 

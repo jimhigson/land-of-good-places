@@ -72,7 +72,7 @@ export class CarriedItem {
    *
    * There is one hand and it can only hold one thing at a time, but *two*
    * systems parent models to `holdAnchor`: this one, and
-   * `entities/EatenTreat.ts` while a treat is being eaten. Without this a
+   * `entities/Eating.ts` while she is eating. Without this a
    * child holding her teddy who then eats an ice cream would hold both, in the
    * same fist, overlapping. Deliberately a visibility flag rather than
    * `setCarried(null)`: what she is carrying has not changed, and she should

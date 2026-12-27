@@ -26,8 +26,8 @@ export type SheHas =
 
 /** Half across her head with its hair, metres. */
 const HEAD_WIDE = 0.68;
-/** How far a hand, and a toy in it, reaches to either side, and in front, metres. */
-const HAND_REACH = 0.9;
+/** How far a hand, and candy floss held out in it, reaches to either side, and in front, metres. */
+const HAND_REACH = 1.15;
 const HAND_AHEAD = 0.45;
 /** From the middle of her to the far side of a balloon over her hand, whichever that is. */
 const BALLOON_ASIDE = 1.35;
