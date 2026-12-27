@@ -344,6 +344,15 @@ export class NpcCharacter {
       this.avatar.rig.root.position.copy(this.position);
       return;
     }
+    // Somebody may have stopped there while she was on her way (a pet, after
+    // the library's story): then on to the next place she fits, walked too.
+    const still = this.body.physics.standingSpot(this.body.shape, this.escortTo.x, this.escortTo.y, this.escortTo.z, BACK_REACH);
+    if (still && Math.hypot(still.x - this.escortTo.x, still.y - this.escortTo.y, still.z - this.escortTo.z) > most) { // flat-ok: how far apart two places are, whichever way up is
+      this.position.copy(this.escortTo);
+      this.avatar.rig.root.position.copy(this.position);
+      this.escortTo.set(still.x, still.y, still.z);
+      return;
+    }
     this.escorting = false;
     this.body.setEnabled(true);
     this.position.copy(this.body.putDown(this.escortTo.x, this.escortTo.y, this.escortTo.z));
