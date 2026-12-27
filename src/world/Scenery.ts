@@ -1569,6 +1569,11 @@ function withoutBoxTop(geometry: BoxGeometry): BoxGeometry {
 /** **How far a stone wall's coping runs past each end of the wall.** */
 const COPING_END_OVERHANG = 0.1;
 
+/** A wall ball's collar: a sphere's radius, how much wider it is drawn, and the stone left showing past it at the wall's end. */
+const COLLAR_RADIUS = 0.13;
+const COLLAR_WIDEN = 1.45;
+const COLLAR_EDGE = 0.01;
+
 /** A wooden wall's boards, front to back; a stone wall's coping stone, its thickness and its depth. */
 const WOOD_BOARD_DEPTH = 0.28;
 const COPING_HEIGHT = 0.16;
@@ -1654,8 +1659,8 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
   // wall look cared for rather than extruded. Instanced, because two extra draw
   // calls for the whole park is affordable and thirty-two is not.
   const placed = runs;
-  const finials: InstanceItem[] = [];
-  const collars: InstanceItem[] = [];
+  const finials: Matrix4[] = [];
+  const collars: Matrix4[] = [];
 
   for (const run of placed) {
     const [x1, z1] = run.from;
@@ -1679,6 +1684,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     // the coping sits centred on its wall wherever the park leans.
     const wall = new Mesh(geometry, wallMaterial);
     placeOnSphere(new Vector3(midX, base + run.height / 2, midZ), -angle, wall.position, wall.quaternion);
+    wall.name = 'stone-wall';
     wall.castShadow = true;
     wall.receiveShadow = true;
     group.add(wall);
@@ -1686,6 +1692,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     // A rounded coping stone along the top — reads as "sit on me".
     const coping = new Mesh(new BoxGeometry(length + 2 * COPING_END_OVERHANG, COPING_HEIGHT, COPING_DEPTH), copingMaterial);
     placeCoping(run, coping);
+    coping.name = 'stone-wall-coping';
     coping.castShadow = true;
     coping.receiveShadow = true;
     group.add(coping);
@@ -1695,34 +1702,44 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
 
     // Seated so the ball OVERLAPS its collar and the collar overlaps the
     // coping. Floating them clear leaves a visible gap between ball and wall.
-    const copingTop = base + run.height + COPING_HEIGHT;
-    for (const [px, pz] of [run.from, run.to]) {
-      collars.push({
-        position: new Vector3(px, copingTop + 0.02, pz),
-        scale: new Vector3(1.45, 0.55, 1.45),
-        rotationY: -angle,
-        colour: PALETTE.stonePinkLight,
-        shade: 1,
-      });
-      finials.push({
-        position: new Vector3(px, copingTop + 0.16, pz),
-        scale: new Vector3(1, 1.15, 1),
-        rotationY: -angle,
-        colour: PALETTE.stonePink,
-        shade: 1,
-      });
+    //
+    // **Placed in the coping's own frame**, never from the ground at the wall's
+    // end: the wall is one straight piece leaning with the planet at its
+    // middle, so its end is not above the ground there by the height it is
+    // built at, and balls placed that way floated up to 80 cm off it.
+    coping.updateMatrix();
+    const onCoping = (x: number, height: number, scale: Vector3): Matrix4 =>
+      new Matrix4().compose(new Vector3(x, COPING_HEIGHT / 2 + height, 0).applyMatrix4(coping.matrix), coping.quaternion, scale);
+    // In from the coping's end by the collar's own reach, so all of the collar is on the stone.
+    const seat = length / 2 + COPING_END_OVERHANG - COLLAR_RADIUS * COLLAR_WIDEN - COLLAR_EDGE;
+    for (const end of [-seat, seat]) {
+      // The collar is a half ball, open underneath: its rim goes just inside the stone.
+      collars.push(onCoping(end, -0.005, new Vector3(COLLAR_WIDEN, 0.55, COLLAR_WIDEN)));
+      finials.push(onCoping(end, 0.16, new Vector3(1, 1.15, 1)));
     }
 
     built.push({ ...run, halfWidth: WALL_HALF_WIDTH[run.kind] });
   }
 
-  const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 10, 5), finialMaterial, finials, true));
-  group.add(
-    // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
+  // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
+  const finialTiles = new TiledInstances({
+    name: 'wall-finials',
+    geometry: new SphereGeometry(0.19, 10, 5),
+    material: finialMaterial,
+    matrices: finials,
+    colors: finials.map(() => new Color(PALETTE.stonePink)),
+    castShadow: true,
+    receiveShadow: true,
+  });
+  const collarTiles = new TiledInstances({
+    name: 'wall-collars',
     // A half ball of three rows with its top row left out: that row is wholly inside the finial, so it was never seen.
-    TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 10, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 3), copingMaterial, collars, false)).group,
-    finialTiles.group,
-  );
+    geometry: new SphereGeometry(COLLAR_RADIUS, 10, 2, 0, Math.PI * 2, Math.PI / 6, Math.PI / 3),
+    material: copingMaterial,
+    matrices: collars,
+    colors: collars.map(() => new Color(PALETTE.stonePinkLight)),
+  });
+  group.add(collarTiles.group, finialTiles.group);
   // The ball at each end of the coping is solid too; its collar sits inside it and the coping.
   for (const tile of finialTiles.tiles) physics.solidInstances(tile, 'hull', 'stone garden wall finial');
 

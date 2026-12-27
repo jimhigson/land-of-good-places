@@ -10,6 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, groundMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { buildWaterGun, waterGunMaterials } from './waterGun';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
@@ -124,7 +125,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
 
   const materials = {
     grass: withoutInk(groundMaterial(PALETTE.grassLight), 'ground'),
-    water: withoutInk(groundMaterial(PALETTE.waterTop), 'water'),
+    water: withoutInk(waterMaterial(PALETTE.waterTop), 'water'),
     hedge: toonMaterial(PALETTE.leafMid),
     hedgeLight: toonMaterial(PALETTE.leafLight),
     pipe: toonMaterial(PALETTE.markerMint),

@@ -18,6 +18,7 @@ import { BALL_LEAST, sphere } from '../../core/detail';
 import { glowTexture } from '../../core/textures';
 import { ART } from '../../art/style/artPalette';
 import { decal, markShared, solid, toonMaterial } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { glassMaterial } from '../building/parts';
 import { highlightObject } from '../highlight';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
@@ -785,14 +786,14 @@ export class Exhibits {
   }
 
   /** A stadium's inside, as a flat shape at `y` — the lagoon's water, the tortoise garden's soil. */
-  private stadiumFloor(shape: ExhibitShape, inset: number, y: number, colour: number, emissive = 0): Mesh {
+  private stadiumFloor(shape: ExhibitShape, inset: number, y: number, material: MeshToonMaterial): Mesh {
     if (shape.kind !== 'stadium') throw new Error('not a stadium');
     const halfLength = Math.abs(shape.b.x - shape.a.x) / 2;
     const r = shape.half - inset;
     const outline = new Shape();
     outline.absarc(-halfLength, 0, r, Math.PI / 2, (Math.PI * 3) / 2, false);
     outline.absarc(halfLength, 0, r, (Math.PI * 3) / 2, Math.PI / 2 + Math.PI * 2, false);
-    const mesh = decal(new Mesh(new ShapeGeometry(outline, 24), toonMaterial(colour, emissive ? { emissive: colour, emissiveIntensity: emissive } : {})));
+    const mesh = decal(new Mesh(new ShapeGeometry(outline, 24), material));
     mesh.rotation.x = -Math.PI / 2; // flat-ok: a floor decal laid flat in the hall; the reptile house is its own flat space at x 600, floor y 0, off the sphere
     mesh.position.y = y;
     return mesh;
@@ -898,7 +899,7 @@ export class Exhibits {
 
   private buildTortoiseGarden(placement: ExhibitPlacement): Exhibit {
     const group = this.buildWall(placement, 'rc-tortoise-wall');
-    group.add(this.stadiumFloor(placement.shape, 0.4, 0.1, PALETTE.barkDark));
+    group.add(this.stadiumFloor(placement.shape, 0.4, 0.1, toonMaterial(PALETTE.barkDark)));
     const tock = createTortoise(1000);
     group.add(tock.root);
     const sleepers: TortoiseHandle[] = [];
@@ -964,7 +965,7 @@ export class Exhibits {
 
   private buildLagoon(placement: ExhibitPlacement): Exhibit {
     const group = this.buildWall(placement, 'rc-lagoon-wall');
-    group.add(this.stadiumFloor(placement.shape, 0.4, 0.3, PALETTE.waterTop, 0.15));
+    group.add(this.stadiumFloor(placement.shape, 0.4, 0.3, waterMaterial(PALETTE.waterTop, { banded: true })));
     const island = reptilePlantMesh('rp-rock-a');
     island.position.set(0.5, 0.05, -0.8);
     group.add(island);
@@ -1180,7 +1181,7 @@ export class Exhibits {
     glass.castShadow = false;
     group.add(glass);
     const floor = REPTILE_JAR_BASE_HEIGHT;
-    const water = decal(new Mesh(new CylinderGeometry(REPTILE_JAR_RADIUS - 0.08, REPTILE_JAR_RADIUS - 0.08, 0.04, 32), toonMaterial(PALETTE.waterTop, { emissive: PALETTE.waterTop, emissiveIntensity: 0.15 })));
+    const water = decal(new Mesh(new CylinderGeometry(REPTILE_JAR_RADIUS - 0.08, REPTILE_JAR_RADIUS - 0.08, 0.04, 32), waterMaterial(PALETTE.waterTop, { banded: true })));
     water.position.y = floor + 0.04;
     group.add(water);
     const twig = reptilePlantMesh('rp-branch');
@@ -1402,10 +1403,10 @@ export class Exhibits {
     // The pool basin and the waterfall lip, where the kit puts them (local).
     const basinX = GROTTO_BASIN.x;
     const basinZ = GROTTO_BASIN.z;
-    const pool = decal(new Mesh(new CylinderGeometry(1.15, 1.15, 0.04, 16), toonMaterial(PALETTE.waterTop, { emissive: PALETTE.waterTop, emissiveIntensity: 0.15 })));
+    const pool = decal(new Mesh(new CylinderGeometry(1.15, 1.15, 0.04, 16), waterMaterial(PALETTE.waterTop, { banded: true })));
     pool.position.set(basinX, 0.3, basinZ);
     group.add(pool);
-    const sheet = decal(new Mesh(new PlaneGeometry(0.5, 1.75), toonMaterial(PALETTE.waterFoam, { transparent: true, opacity: 0.7 })));
+    const sheet = decal(new Mesh(new PlaneGeometry(0.5, 1.75), waterMaterial(PALETTE.waterFoam, { banded: true, transparent: true, opacity: 0.7 })));
     sheet.position.set(basinX, 1.25, 0.47);
     group.add(sheet);
     group.add(...instancedPlant('rp-lily-pad', [0, 1, 2, 3, 4, 5].map((i) => ({ x: basinX + Math.cos(i * 1.1) * 0.7, y: 0.32, z: basinZ + Math.sin(i * 1.1) * 0.7, yaw: i, scale: 0.7 }))));
