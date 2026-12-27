@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  type Camera,
   Color,
   CylinderGeometry,
   Group,
@@ -13,9 +14,10 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { heapedBallLevels, NOT_IN_SHADOW_MAP } from '../../core/detail';
+import { heapedBallLevels, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
+import { FarHeap } from './ballPitFar';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
 import {
   BALL_PIT_DEPTH,
@@ -127,6 +129,15 @@ const RING_SECTORS = 8;
 const BALL_WEDGES = RING_SECTORS * 2;
 /** How many balls each patch draws (the last, any fewer). */
 const WEDGE_BALLS = Math.ceil(BALL_PIT_COUNT / BALL_WEDGES);
+
+/**
+ * **How big a ball is on screen where the heap turns into one painted dome**
+ * ({@link FarHeap}): from the first radius down the dome fades in over the
+ * balls, and under the second it is drawn alone. In the pixels of
+ * `core/detail.ts`, like every other size on screen.
+ */
+const FAR_FADE_FROM_PX = 9;
+const FAR_ALONE_BELOW_PX = 6.5;
 
 const COLOURS = [
   PALETTE.ballPitA,
@@ -273,6 +284,11 @@ export class BallPit {
   /** How far one ball's drawn sphere reaches from its centre, as three bounds it. */
   private readonly ballReach: number;
   private readonly floor: Mesh;
+  private readonly farHeap: FarHeap;
+  /** The balls moved since {@link farHeap} was last laid over them. */
+  private farStale = false;
+  /** How much of the dome shows: 0 the balls alone, 1 the dome alone. */
+  private farShare = 0;
   private readonly wall: Mesh;
   private readonly rim: Mesh;
 
@@ -369,6 +385,34 @@ export class BallPit {
     for (const wedge of this.wedges) wedge.instanceMatrix.needsUpdate = true;
     this.moved.fill(1);
     this.fitBounds();
+    this.farHeap = new FarHeap(this.local, BALL_RADIUS, COLOURS);
+    this.group.add(this.farHeap.mesh);
+  }
+
+  /**
+   * **The balls, the dome that stands for them, or one fading into the other**,
+   * for the draw about to happen through `camera`. By the nearest a ball of the
+   * heap could be. Nothing is fetched or built the frame she comes near: the
+   * balls' places are kept up to date all along.
+   */
+  chooseFor(camera: Camera): void {
+    if (!isDrawn(this.group)) return;
+    camera.updateWorldMatrix(true, false);
+    const at = _v.setFromMatrixPosition(this.group.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    const lens = camera.projectionMatrix.elements;
+    // Clip-space w: the depth through a lens, 1 through a flat one.
+    const w = lens[11]! * (at.z + BALL_PIT_RIM_RING) + lens[15]!;
+    const px = w > 1e-6 ? (BALL_RADIUS * lens[5]! * pictureShare() * REFERENCE_HEIGHT_PX) / 2 / w : Infinity;
+    const share = Math.min(1, Math.max(0, (FAR_FADE_FROM_PX - px) / (FAR_FADE_FROM_PX - FAR_ALONE_BELOW_PX)));
+    if (share === this.farShare) return;
+    if (this.farShare === 0 && this.farStale) {
+      this.farStale = false;
+      this.farHeap.lay();
+    }
+    if (share < 1 && this.farShare === 1 && this.moved.includes(1)) this.redraw();
+    this.farShare = share;
+    this.farHeap.fade(share);
+    for (const wedge of this.wedges) wedge.visible = share < 1;
   }
 
   /**
@@ -729,7 +773,7 @@ export class BallPit {
     this.soundHits();
 
     if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome(stirring === 0);
-    if (this.moved.includes(1) && isDrawn(this.group)) this.redraw();
+    if (this.farShare < 1 && this.moved.includes(1) && isDrawn(this.group)) this.redraw();
   }
 
   /**
@@ -851,6 +895,7 @@ export class BallPit {
 
   /** Writes the matrices of every wedge a ball of moved in, from {@link local}, and fits the bounds. */
   private redraw(): void {
+    this.farStale = true;
     for (let w = 0; w < BALL_WEDGES; w += 1) {
       if (!this.moved[w]) continue;
       const wedge = this.wedges[w]!;
