@@ -1928,13 +1928,14 @@ its flavour in its corners. Triangles before each bite, and after the last:
 | `ice.minty` | 268 → 342 → 224 → 280 → gone |
 | `ice.rainbowTriple` | 604 → 372 → 204 → 224 → 280 → gone |
 | `candy.jellySnakes` | 934 → 632 → 330 → 28 |
-| `feast.roast` | 386 → 526 → 676 → 788 → 218 |
+| `feast.roast` | 222 → 330 → 442 → 552 → 132 |
 | `feast.pie` | 44 → 80 → 150 → gone |
 | `feast.loaf` | 168 → 242 → 200 → gone |
 | `breakfast.cheerios` | 216 → 216 → 216 → 216 → 158 |
 
 The other flavours are the same shapes. A spoon goes full, empty, full; what
-is in the bowl goes with it (`src/world/hotel/breakfast.ts`): the cereals lose
+is in the bowl goes with it (`src/world/hotel/breakfast.ts`; a bowl being eaten holds 240 of
+hearts or 252 of squares, against 600 and 396 on the tables): the cereals lose
 their own hearts and squares, the top ones first, and yoghurt stands lower at
 108 triangles a level. Keeb-Kerb's shared biscuit has the same kind of steps in
 `keeb_dinner.sculta` (each half 144–164, 140–174, 120–130).
