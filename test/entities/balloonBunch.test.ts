@@ -1,7 +1,10 @@
-import { Vector3 } from 'three';
+import { BoxGeometry, Mesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ANIMAL_BALLOON } from '../../src/art/models/balloonShape';
 import { BalloonBunch, CARRIED_OVER, STRING_POINTS, TetheredBalloon, type BunchAir } from '../../src/entities/balloonBunch';
+import { findWalls } from '../../src/entities/balloonWalls';
+import type { Solid } from '../../src/entities/kidShape';
+import { Physics } from '../../src/physics/Physics';
 
 /**
  * The balloons in her hand, on their own: a hand is led about, and what the
@@ -144,5 +147,58 @@ describe('balloons on strings', () => {
       most = Math.max(most, balloon.middle(new Vector3()).x);
     }
     expect(most, 'metres into the wall').toBeLessThan(1.5 - ANIMAL_BALLOON.radius + 0.02);
+  });
+
+  // 27 Dec 2026: pulled into a castle tower as she ran past it, one stayed in it for as long as she stood there.
+  it('let through a wall she then stands beside, it does not stay inside it', () => {
+    const physics = new Physics();
+    const block = new Mesh(new BoxGeometry(4, 6, 6));
+    block.position.set(2.2, 5, 0.7);
+    physics.solid(block, 'box', 'a tower');
+    physics.step();
+    const { bunch, air } = bunchOf(1);
+    const balloon = bunch.balloons[0]!;
+    put(air, 0);
+    air.wind.set(2, 0, 0);
+    for (let i = 0; i < 240; i += 1) bunch.update(1 / 60, air, room);
+    const depth = (): number => balloon.middle(new Vector3()).x - 0.2;
+    expect(depth(), 'metres into the tower to begin with').toBeGreaterThan(0.05);
+    // Let through already, as one is that has been out of the hand's sight.
+    balloon.shutOff = 1;
+    let fastest = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const before = depth();
+      findWalls(physics, bunch.balloons, air.hand, air.up, 1 / 60);
+      bunch.update(1 / 60, air, room);
+      fastest = Math.max(fastest, before - depth());
+    }
+    expect(depth(), 'metres into the tower a second later').toBeLessThan(0);
+    expect(fastest, 'metres in one frame').toBeLessThan(0.12);
+  });
+
+  it('a string that comes off her is its own length on that very frame', () => {
+    const { bunch, air } = bunchOf(1);
+    // Something round in the way of the string, 1.6 m across, and then not.
+    const middle = new Vector3();
+    const round: Solid = {
+      shift: () => {},
+      clear: (line, i) => {
+        const off = new Vector3().fromArray(line as unknown as number[], i).sub(middle);
+        if (off.length() >= 0.8) return false;
+        off.setLength(0.8).add(middle).toArray(line as unknown as number[], i);
+        return true;
+      },
+    };
+    put(air, 0);
+    let worst = 0;
+    for (let i = 0; i < 180; i += 1) {
+      middle.copy(air.hand).add(bunch.balloons[0]!.knot).multiplyScalar(0.5).add(new Vector3(0.1, 0, 0.05)); // flat-ok: a hand on its own, with no ground
+      // A step a frame, so each one is seen.
+      bunch.update(1 / 120, { ...air, her: i % 60 < 50 ? round : null }, room);
+      let long = 0;
+      for (let k = 1; k < STRING_POINTS; k += 1) long += stringOf(bunch.balloons[0]!, k).distanceTo(stringOf(bunch.balloons[0]!, k - 1));
+      if (i % 60 >= 50) worst = Math.max(worst, Math.abs(long / STRING - 1));
+    }
+    expect(worst, 'change of length').toBeLessThan(0.02);
   });
 });
