@@ -875,6 +875,9 @@ function companionsAboard(holder: RideHolder, before: number): void {
   } else if (ride === 'every one carried by the ride') {
     ok = line.out === before && line.seated === before && line.unseen === 0;
     wanted = `all ${before} of her line out, each in a seat of its own under its own chute (jumping out of the hot air balloon)`;
+  } else if (ride === 'each after her, by the ride') {
+    ok = line.out === before && line.seated === 0;
+    wanted = `all ${before} of her line out, to come down after her one at a time`;
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -2491,6 +2494,8 @@ if (inPart('rides')) {
     SPACES.find((candidate) => candidate.space === SPACE_GARDEN)!.enter();
     const at = place.world({ x: top.p[0], y: top.p[1] + FLUME_FLOOR, z: top.p[2] }, new Vector3());
     const down = place.world({ x: top.p[0] - 3, y: top.p[1], z: top.p[2] }, new Vector3());
+    // No log where she is stood: she would be put on the grass under it instead.
+    (world.thrillRides.find((ride) => ride.name === 'logFlume') as unknown as { setLap(s: number): void }).setLap(20);
     player.teleportTo(at.x, at.y, at.z);
     for (let t = 0; t < 4 && !player.riding; t += 1 / 30) tick(1 / 30, stickAlong(down.x - at.x, down.z - at.z));
     if (!player.riding) {
@@ -2503,6 +2508,8 @@ if (inPart('rides')) {
       tick(0.7);
       player.letGo();
     } else for (let t = 0; t < 15 && player.riding; t += 0.1) tick(0.1);
+    // Her line comes down after her, one at a time.
+    for (let t = 0; t < 12 && parade.lineNow().sliding > 0; t += 0.1) tick(0.1);
     if (player.riding) fail(`${label}: it never let her go`);
     else judge(label, startedAt, holding, how, 0);
   }
