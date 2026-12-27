@@ -875,6 +875,9 @@ function companionsAboard(holder: RideHolder, before: number): void {
   } else if (ride === 'every one carried by the ride') {
     ok = line.out === before && line.seated === before && line.unseen === 0;
     wanted = `all ${before} of her line out, each in a seat of its own under its own chute (jumping out of the hot air balloon)`;
+  } else if (ride === 'each after her, by the ride') {
+    ok = line.out === before && line.seated === 0;
+    wanted = `all ${before} of her line out, to come down after her one at a time`;
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -2503,6 +2506,8 @@ if (inPart('rides')) {
       tick(0.7);
       player.letGo();
     } else for (let t = 0; t < 15 && player.riding; t += 0.1) tick(0.1);
+    // Her line comes down after her, one at a time.
+    for (let t = 0; t < 12 && parade.lineNow().sliding > 0; t += 0.1) tick(0.1);
     if (player.riding) fail(`${label}: it never let her go`);
     else judge(label, startedAt, holding, how, 0);
   }
