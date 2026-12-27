@@ -95,6 +95,7 @@ import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
 import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -711,8 +712,6 @@ export const RECEPTION_Z = LOBBY_HALFZ_BEFORE_RECEPTION + RECEPTION_ROOM_DEPTH /
  *  i.e. further from the front door, so a child walks up to the counter
  *  rather than past her. */
 const RECEPTIONIST_Z = RECEPTION_Z - 0.98;
-/** What those behind the hotel's counters stand on, metres: they see over them, and are seen. */
-const KEEPER_STEP = 0.3;
 
 /**
  * Seat height of a breakfast chair — the asset's own 0.42 m.
@@ -4130,7 +4129,7 @@ export class HotelInterior {
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
     });
-    const reception = createKeeper({ colour: PALETTE.flowerRed, hair: PALETTE.markerPink });
+    const reception = createKeeper({ look: KEEPER_LOOKS.reception });
     // The receptionist is a person, and people in this park are scenery-soft
     // (see `NpcSystem.separate` for the one exception, which is a push rather
     // than a wall). She stands behind her own solid desk regardless.
@@ -4141,14 +4140,13 @@ export class HotelInterior {
       top: reception.height,
       solid: false,
     });
-    reception.root.position.y += KEEPER_STEP;
     this.keepers.push(reception);
     this.keeperFaces.push(new KeeperFace({ ...reception, counter: 3 }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the
     // hotel; positioned once, here, rather than every frame.
-    this.receptionBubble.anchorAt(RECEPTION_X, KEEPER_STEP + reception.height + 0.42, RECEPTIONIST_Z);
+    this.receptionBubble.anchorAt(RECEPTION_X, reception.height + 0.42, RECEPTIONIST_Z);
     shell.add(this.receptionBubble.sprite);
 
     // **The axis.** A runner in two lengths — doors to the medallion, then
@@ -4451,7 +4449,7 @@ export class HotelInterior {
     });
     this.layBuffet(shell, 1.5, -7.4, 14);
 
-    const server = createKeeper({ colour: PALETTE.flowerRed, hair: PALETTE.markerPink });
+    const server = createKeeper({ look: KEEPER_LOOKS.breakfast });
     this.props.place(shell, BREAKFAST, server.root, {
       x: 1.5,
       z: -8.25,
@@ -4459,7 +4457,6 @@ export class HotelInterior {
       top: server.height,
       solid: false,
     });
-    server.root.position.y += KEEPER_STEP;
     this.keepers.push(server);
     this.keeperFaces.push(new KeeperFace({ ...server, turn: [-0.7, 0.7] }));
 

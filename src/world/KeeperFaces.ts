@@ -66,6 +66,8 @@ export interface KeeperFaceOptions {
   /** They are handing her something: `offer` holds a hand out, 0 to 1. */
   readonly handing?: () => boolean;
   readonly offer?: (on: number) => void;
+  /** Their eyes, a frame on. */
+  readonly blink?: (dt: number) => void;
   /** Which way her picture is taken from, from straight ahead: whom a welcome is said to, and who sees their face as they serve. */
   readonly towardsCamera?: () => number;
 }
@@ -137,6 +139,7 @@ export class KeeperFace {
         offer(clamp(this.gives.at, 0, 1));
       }
     }
+    this.of.blink?.(dt);
     this.of.body.rotation.y = this.body.at;
     this.of.head.rotation.y = clamp(this.head.at - this.body.at, -NECK, NECK);
     this.of.head.rotation.x = this.nod.at;

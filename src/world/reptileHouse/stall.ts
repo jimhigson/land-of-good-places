@@ -6,6 +6,7 @@ import { SNAKE_BALLOON } from '../../art/models/balloonShape';
 import { createSnakeBalloon } from '../../art/models/snakeToys';
 import { TiedBalloons } from '../../entities/TiedBalloons';
 import { KeeperFace } from '../KeeperFaces';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { createNoodleMeter, createReptileStallDressing } from '../../art/models/reptileStallAssets';
 import { solid } from '../../art/style/materials';
@@ -118,8 +119,8 @@ export class ReptileStall {
     group.add(dressing.root);
     ctx.atlas.applyTo(dressing.sign);
 
-    this.keeper = createKeeper({ colour: PALETTE.leafMid });
-    this.keeper.root.position.set(-0.72, 0.38, 0.4);
+    this.keeper = createKeeper({ look: KEEPER_LOOKS.reptile });
+    this.keeper.root.position.set(-0.72, 0, 0.4);
     group.add(this.keeper.root);
     this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
 

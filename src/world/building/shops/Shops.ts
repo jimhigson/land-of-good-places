@@ -1,6 +1,5 @@
 import { Vector3, type Group, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
-import { ART } from '../../../art/style/artPalette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
 import {
@@ -18,7 +17,8 @@ import {
 import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
-import { keeperAt, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
+import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
+import { keeperAt, KEEPER_SCALE, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
 import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
@@ -88,12 +88,9 @@ interface FittedShop {
   readonly seed: number;
 }
 
-/** A line of patter and a keeper's colours for each shop. */
+/** What each shop's keeper says and has with them. */
 interface Skin {
   readonly greeting: string;
-  readonly apron: number;
-  readonly hair: number;
-  readonly skin: number;
   /** Something of the stall's own that they have on. */
   readonly wears?: string;
   /** They hold a big bunch of balloons. */
@@ -103,47 +100,26 @@ interface Skin {
 const SKINS: Readonly<Record<ShopId, Skin>> = {
   toy: {
     greeting: 'Welcome to my toy stall! Choose one you like.',
-    apron: PALETTE.markerSky,
-    hair: PALETTE.hair,
-    skin: PALETTE.skin,
   },
   balloon: {
     greeting: 'Welcome! Which balloon would you like?',
-    apron: PALETTE.markerLemon,
-    hair: ART.ripikaTip,
-    skin: ART.biscuitMuzzle,
     holdsBunch: true,
   },
   candyFloss: {
     greeting: 'Welcome! Choose your candy floss.',
-    apron: PALETTE.markerMint,
-    hair: PALETTE.markerLilac,
-    skin: ART.corgiTanDark,
   },
   iceCream: {
     greeting: 'Welcome! Which ice cream would you like?',
-    apron: PALETTE.markerPink,
-    hair: ART.ripikaTip,
-    skin: PALETTE.skin,
   },
   hat: {
     greeting: 'Welcome to my hat stall! Try one on.',
-    apron: PALETTE.markerSky,
-    hair: PALETTE.flowerYellow,
-    skin: ART.biscuitMuzzle,
     wears: 'hat.puff',
   },
   stickerPet: {
     greeting: 'Welcome! Who would you like to take home?',
-    apron: PALETTE.markerLilac,
-    hair: PALETTE.hair,
-    skin: ART.corgiTanDark,
   },
   surpriseEgg: {
     greeting: 'Welcome! What is inside? Nobody knows!',
-    apron: PALETTE.blossomPink,
-    hair: PALETTE.markerMint,
-    skin: PALETTE.skin,
   },
 };
 
@@ -249,8 +225,9 @@ export class Shops {
       detail.name = `shop-detail:${unit.id}`;
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
-      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin, leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
+      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
       keeper.root.position.copy(keeperAt(unit.id));
+      keeper.root.scale.setScalar(KEEPER_SCALE);
       detail.add(keeper.root);
 
       const held = skin.holdsBunch ? new HeldUp(keeper) : null;

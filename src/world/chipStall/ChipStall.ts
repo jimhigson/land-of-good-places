@@ -1,7 +1,8 @@
 import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
-import { createKeeper } from '../../art/models/keeper';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
+import { createKeeper, KEEPER_SEEN } from '../../art/models/keeper';
 import { KeeperFace } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
@@ -47,8 +48,6 @@ const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
 const STAND = { x: 1.95, z: 2.02 } as const;
 const HAND_OVER_SECONDS = 0.7;
 const HAND_OVER_HOP = 0.35;
-/** The shopkeeper's head and shoulders, over the step they stand on. */
-const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 /** Out of the window at night, and warm. */
 const WINDOW_LIGHT = /* @__PURE__ */ new Color(1, 0.72, 0.4);
 
@@ -70,7 +69,7 @@ export class ChipStall implements GameSystem {
   among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
-  private readonly keeper = createKeeper({ colour: PALETTE.markerSky });
+  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips });
   /** Where the shopkeeper looks. */
   readonly keeperFaces = [
     new KeeperFace({
