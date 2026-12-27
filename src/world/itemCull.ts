@@ -396,6 +396,8 @@ const NOT_DRAWN = 255;
 
 /** The roamers that are never too small to draw: her, her pets, and the race's riders. */
 const NEVER_HIDDEN: ReadonlySet<string> = new Set(['her', 'parade', 'rail race cart']);
+/** Nor the balloons in her hand (`entities/HeldBalloon.ts`): a string would end in the air. */
+const HELD = 'heldBalloons';
 
 /** What {@link ItemCull.isTooSmall} remembers of a thing. */
 interface Sized {
@@ -1695,7 +1697,7 @@ export class ItemCull {
     let never = false;
     for (let at: Object3D | null = object; at; at = at.parent) {
       if (at.name === 'kid') child = at;
-      if (NEVER_HIDDEN.has(this.roamers.get(at)?.name ?? '')) never = true;
+      if (at.name === HELD || NEVER_HIDDEN.has(this.roamers.get(at)?.name ?? '')) never = true;
     }
     if (child && !never && !this.children.has(child)) {
       const box = new Box3();

@@ -75,6 +75,7 @@ export class RaceHud {
   private readonly banner: HTMLElement;
   private readonly bonk: HTMLElement;
   private readonly controlsTip: HTMLElement;
+  private readonly here = iconEl('down');
 
   private readonly pointers = new Map<number, RacePointer>();
   private pendingBoostPresses = 0;
@@ -91,6 +92,14 @@ export class RaceHud {
 
   /** Fires the moment a level card is tapped or clicked. Wired by `Game`. */
   onChooseLevel: ((level: RaceLevel) => void) | null = null;
+
+  /** Puts the arrow over her, at a place on the screen in -1..1 — or away, for `null`. */
+  pointAtHer(at: { readonly x: number; readonly y: number } | null): void {
+    this.here.dataset.shown = String(at !== null);
+    if (!at) return;
+    this.here.style.left = `${((at.x + 1) * 50).toFixed(2)}%`;
+    this.here.style.top = `${((1 - at.y) * 50).toFixed(2)}%`;
+  }
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -178,7 +187,8 @@ export class RaceHud {
     }
     this.controlsTip.append(boostLine, duckLine);
 
-    this.root.append(this.pad, this.levels, this.lap, this.count, this.banner, this.bonk, this.controlsTip);
+    this.here.classList.add('racehud-here');
+    this.root.append(this.here, this.pad, this.levels, this.lap, this.count, this.banner, this.bonk, this.controlsTip);
     container.append(this.root);
   }
 

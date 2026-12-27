@@ -31,7 +31,7 @@ import { addOutline, solid } from '../style/materials';
  *    set of capsules built once, with each frame writing only a `position` and
  *    a `quaternion` on each. **Nothing in `update()` allocates.**
  *
- *    (`BalloonString` used to rebuild a `CatmullRomCurve3` and a `TubeGeometry`
+ *    (The balloon string used to rebuild a `CatmullRomCurve3` and a `TubeGeometry`
  *    every frame, and this file was written to avoid copying that. It has since
  *    been brought over to this approach instead — see its own header.)
  *
@@ -214,7 +214,7 @@ export class PonytailChain {
       // Culled like any mesh: each segment is a rigid capsule posed by its own
       // position and quaternion (`place`), never a geometry rewritten, so the
       // sphere three takes off the capsule once moves with it. (It was opted
-      // out as a `BalloonString` is, whose vertices do move — and every child's
+      // out as `BalloonStrings` are, whose vertices do move — and every child's
       // ponytail was drawn off the screen: `check:cull-audit`, #792's slide.)
       addOutline(mesh, outlineThickness);
       this.group.add(mesh);

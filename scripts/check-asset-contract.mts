@@ -219,8 +219,6 @@ const KNOWN_DRIFT: Readonly<Record<string, Recorded>> = {
   // ---- off, and no one number is worth a visual change on its own.
   'toy.star': { height: 0.021, why: 'Hand-written 0.36; builds 0.38.' },
   'egg.prize.star': { height: 0.021, why: 'Hand-written 0.36; builds 0.38.' },
-  'balloon.dalmatian': { height: 0.037, why: 'Ears clear the declared tip by 37 mm.' },
-  'balloon.corgi': { height: 0.077, why: 'The flying goggles clear the declared tip by 77 mm.' },
   'ice.*': { height: -0.018, why: 'The scoop stack is 18 mm shorter than the formula claims.' },
   // ---- Every `hat.*` entry has gone — crown −20 mm, sun −24 mm, flower
   // ---- −38 mm and the RiPika hat −28 mm. All four were hand-written numbers

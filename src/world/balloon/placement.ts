@@ -34,7 +34,7 @@ interface RailRoute {
 }
 interface LaneRoute {
   readonly length: number;
-  readonly laneOffsets: readonly number[];
+  readonly slotOffsets: readonly number[];
   pointAt(lane: number, distance: number): { readonly x: number; readonly y: number; readonly z: number };
 }
 type Group = { readonly group: Object3D };
@@ -103,7 +103,7 @@ export function readDrawnPark(world: BalloonPlacementWorld): DrawnPark {
   }
   for (const ride of world.thrillRides) for (const p of ride.tops()) drawn.addPoint(p.x, p.z, p.y);
   for (const ring of [world.railRace.walkPastRoute, world.railRace.raceRoute]) {
-    for (let lane = 0; lane < ring.laneOffsets.length; lane += 1) {
+    for (let lane = 0; lane < ring.slotOffsets.length; lane += 1) {
       for (let d = 0; d < ring.length; d += RAIL_STEP) {
         const p = ring.pointAt(lane, d);
         drawn.addPoint(p.x, p.z, p.y + RAIL_RACE_CART_TOP);
