@@ -29,8 +29,6 @@ const HEAD_WIDE = 0.68;
 /** How far a hand, and a toy in it, reaches to either side, and in front, metres. */
 const HAND_REACH = 0.9;
 const HAND_AHEAD = 0.45;
-/** The lowest of what each needs, over her feet, metres. */
-const FROM: Readonly<Record<SheHas, number>> = { choosing: 0.95, inHand: 0.5, onString: 0.8, onHead: 0.9, onBack: 0.4 };
 /** From the middle of her to the far side of a balloon over her hand, whichever that is. */
 const BALLOON_ASIDE = 1.35;
 /** The top of a balloon over its knot, metres: its ears and hat too. */
@@ -47,16 +45,21 @@ const _in = /* @__PURE__ */ new Matrix4();
 function headWide(player: Player): number {
   const hat = player.hatShape;
   if (!hat) return HEAD_WIDE;
+  // It pops up from nothing as it goes on, which is just when this is asked: measured at its full size.
+  const now = hat.scale.x;
+  hat.scale.setScalar(1);
   _box.setFromObject(hat);
+  hat.scale.setScalar(now);
+  hat.updateMatrixWorld(true);
   _in.copy(player.group.matrixWorld).invert();
   let wide = HEAD_WIDE;
   for (const x of [_box.min.x, _box.max.x]) {
     for (const z of [_box.min.z, _box.max.z]) {
       _corner.set(x, _box.min.y, z).applyMatrix4(_in); // flat-ok: a corner of a box
-      wide = Math.max(wide, Math.abs(_corner.x) * 0.8, Math.abs(_corner.z) * 0.8);
+      wide = Math.max(wide, Math.abs(_corner.x), Math.abs(_corner.z));
     }
   }
-  return Math.min(wide, 1.1);
+  return Math.min(wide, 1.3);
 }
 
 /** She changes size when this does. */
@@ -79,7 +82,7 @@ export function herParts(player: Player, feet: Readonly<Vector3>, has: SheHas): 
         has === 'choosing'
           ? // Her face, the way she looks at the counter: she may stand partly out of the picture, and the goods be bigger for it.
             [...round(KID_HEAD_HEIGHT - 0.35, 0.45), ...round(KID_HEAD_HEIGHT + 0.5, 0.45)]
-          : [...round(FROM[has], wide), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
+          : [...round(0, 0.4), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
       sight: has === 'onBack' ? [at(0, 0.7, 0), at(0, 1, 0), ...round(0.85, 0.3)] : face,
       seen: 0.99,
       bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), HEAD_WIDE, 0.66), ballAt(at(0, (KID_HEAD_HEIGHT + 0.3 + top) / 2, 0), wide * 0.75, Math.max(0.3, (top - KID_HEAD_HEIGHT - 0.3) / 2)), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
