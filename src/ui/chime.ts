@@ -268,3 +268,51 @@ export function playShutter(): void {
   note(2093, 0, 0.05, 0.035); // C7
   note(1396.9, 0.09, 0.07, 0.035); // F6
 }
+
+// ------------------------------------------------------------------ dinner at Keeb-Kerb's
+
+/** A breath in: air rushing past, higher and higher. */
+export function playBreathIn(seconds: number): void {
+  water({ at: 0, duration: seconds, gain: 0.05, fromHz: 420, toHz: 1500, q: 1.1, attack: 0.5 });
+}
+
+/** One swallow, each a little higher than the last. */
+export function playGulp(n: number): void {
+  const pitch = 300 * Math.pow(2, n / 12);
+  note(pitch, 0, 0.09, 0.05);
+  note(pitch * 1.5, 0.06, 0.12, 0.045);
+}
+
+/** A round, polite sort of burp. */
+export function playBurp(): void {
+  const ctx = audioContext();
+  if (!ctx) return;
+  const start = ctx.currentTime;
+  const voice = ctx.createOscillator();
+  voice.type = 'sawtooth';
+  voice.frequency.setValueAtTime(96, start);
+  voice.frequency.linearRampToValueAtTime(128, start + 0.16);
+  voice.frequency.linearRampToValueAtTime(74, start + 0.6);
+  // The gargle in it.
+  const wobble = ctx.createOscillator();
+  wobble.frequency.value = 23;
+  const depth = ctx.createGain();
+  depth.gain.value = 16;
+  wobble.connect(depth);
+  depth.connect(voice.frequency);
+  const mouth = ctx.createBiquadFilter();
+  mouth.type = 'lowpass';
+  mouth.frequency.value = 620;
+  const envelope = ctx.createGain();
+  envelope.gain.setValueAtTime(0.0001, start);
+  envelope.gain.exponentialRampToValueAtTime(0.09, start + 0.04);
+  envelope.gain.setValueAtTime(0.09, start + 0.4);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.66);
+  voice.connect(mouth);
+  mouth.connect(envelope);
+  envelope.connect(ctx.destination);
+  for (const one of [voice, wobble]) {
+    one.start(start);
+    one.stop(start + 0.7);
+  }
+}

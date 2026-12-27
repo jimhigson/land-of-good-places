@@ -106,6 +106,8 @@ export interface MiniGame {
    * Omitted: B leaves the game, as in every other.
    */
   readonly ownsPadStartAndBack?: boolean;
+  /** True: a scene she only watches, so no "hold to go" pad is drawn. */
+  readonly watched?: boolean;
   /** Drawn by the framework every frame while the game is on screen. */
   readonly scene: Scene;
   readonly camera: Camera;
@@ -166,6 +168,10 @@ export interface StallDefinition {
    * with the park's own groups to hand for a ride too big to build twice.
    */
   readonly thing: (live: LiveModels) => IconThing | null;
+  /** What its chip says, where the title is a place's name and not an invitation. Omitted: the title. */
+  readonly chip?: string;
+  /** Metres over the ground its chip hangs, for a building whose door must stay in sight. Omitted: the usual height. */
+  readonly chipLift?: number;
   /** Awning stripe + trim colour. From PALETTE. */
   readonly accent: number;
   /** The other stripe. From PALETTE. */
