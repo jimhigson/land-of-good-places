@@ -760,6 +760,11 @@ export class World implements GameSystem {
     // so it has guests to offer by the time the crowd is made.
     // Every solid is in, and nobody has planned a walk yet.
     this.scenery.clearTightStems();
+    // The ball pit's heap, laid clear of every solid: the slide's chute comes
+    // in low over it (`BallPit.fitToWorld`). Before the crowd: each child put
+    // down steps the engine, and eleven hundred balls still awake took longer
+    // over it than she did.
+    this.building.ballPit.fitToWorld();
     this.npcs = new NpcSystem(
       this.physics,
       camera,
@@ -918,9 +923,6 @@ export class World implements GameSystem {
     // was drawn in, and a solid read from it after that would be built from
     // nothing, or at the wrong place.
     this.physics.flush();
-    // The ball pit's heap, laid clear of every solid just built: the slide's
-    // chute comes in low over it (`BallPit.fitToWorld`).
-    this.building.ballPit.fitToWorld();
   }
 
   /**
