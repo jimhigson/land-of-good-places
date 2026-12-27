@@ -48,6 +48,9 @@ export interface PetPromptDeps {
   readonly parade: { eachHandy(visit: (pet: HandyPet) => void): void; putInBackpack(uid: string): void };
 }
 
+/** A companion as {@link PetPrompt.pointedAt} says it: kept, and moved along with it. */
+type PointedZone = { -readonly [K in keyof InteractZone]: InteractZone[K] };
+
 export class PetPrompt {
   private readonly deps: PetPromptDeps;
   private looking: string | null = null;
@@ -112,23 +115,52 @@ export class PetPrompt {
     }
   };
 
+  /**
+   * Every companion that could be put away, for a mouse to point at: a click on
+   * one does what a tap on it does. The same list and the same zones each time.
+   */
+  pointedAt(): readonly InteractZone[] {
+    this.inView.length = 0;
+    const { player, parade } = this.deps;
+    if (!player.riding && !player.isFlying) parade.eachHandy(this.point);
+    return this.inView;
+  }
+
+  private readonly inView: PointedZone[] = [];
+  private readonly pointed = new Map<string, PointedZone>();
+  private readonly point = (pet: HandyPet): void => {
+    let zone = this.pointed.get(pet.uid);
+    if (!zone || zone.highlight?.object !== pet.root) {
+      const { root } = pet;
+      // Picked by a ball round it: a box would be measured again at every step it takes.
+      zone = { ...this.zoneFor(pet), pickRadius: Math.max(0.35, pet.height * 0.6), pickParts: [], highlight: { object: root } };
+      this.pointed.set(pet.uid, zone);
+    }
+    const { player } = this.deps;
+    zone.x = pet.root.position.x;
+    zone.y = pet.root.position.y;
+    zone.z = pet.root.position.z;
+    zone.standX = player.position.x;
+    zone.standZ = player.position.z;
+    this.inView.push(zone);
+  };
+
+  private putAway(pet: HandyPet): readonly ZoneAction[] {
+    return [
+      {
+        id: 'pet-in-backpack',
+        label: `${pet.displayName} return!`,
+        glyph: 'paw',
+        thing: catalogueThing(pet.itemId),
+        priority: ACTION_PRIORITY.low,
+        run: () => this.deps.parade.putInBackpack(pet.uid),
+      },
+    ];
+  }
+
   private zoneFor(pet: HandyPet): InteractZone {
     const { position } = this.deps.player;
-    if (this.action?.uid !== pet.uid) {
-      this.action = {
-        uid: pet.uid,
-        list: [
-          {
-            id: 'pet-in-backpack',
-            label: `${pet.displayName} return!`,
-            glyph: 'paw',
-            thing: catalogueThing(pet.itemId),
-            priority: ACTION_PRIORITY.low,
-            run: () => this.deps.parade.putInBackpack(pet.uid),
-          },
-        ],
-      };
-    }
+    if (this.action?.uid !== pet.uid) this.action = { uid: pet.uid, list: this.putAway(pet) };
     const actions = this.action.list;
     return {
       id: `pet:${pet.uid}`,

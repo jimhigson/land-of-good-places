@@ -258,6 +258,8 @@
     "check:served-shadows-darken": "pnpm run with-dev-server pnpm run check:shadows-darken",
     "check:served-icon-outlines": "pnpm run with-dev-server pnpm run check:icon-outlines",
     "check:served-map-outline": "pnpm run with-dev-server pnpm run check:map-outline",
+    "check:mouse-hover": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-mouse-hover.mts",
+    "check:served-mouse-hover": "pnpm run with-dev-server pnpm run check:mouse-hover",
     "check:served-menu-reach": "pnpm run with-dev-server pnpm run check:menu-reach",
     "check:map-indoors": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-map-indoors.mts",
     "check:served-map-indoors": "pnpm run with-dev-server pnpm run check:map-indoors",

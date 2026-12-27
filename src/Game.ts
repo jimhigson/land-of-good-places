@@ -857,6 +857,11 @@ export class Game {
           if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
           return;
         }
+        // A click of a mouse does what the mouse is on: she has seen it lit and named.
+        if (point.mouse && this.selection.handleClick(point.ndcX, point.ndcY)) {
+          this.input.takePointerPress();
+          return;
+        }
         if (this.parade.handleTap(point)) {
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
@@ -866,7 +871,7 @@ export class Game {
         // walk — and that is exactly what makes a distant thing take two taps
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
-        if (this.selection.handleTap(point.ndcX, point.ndcY)) {
+        if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
@@ -945,8 +950,9 @@ export class Game {
       // the picking on the next frame rather than here, so a mouse waggled
       // about cannot cost more than one ray a frame. `selection` is built
       // further down; the closure only runs once play has started.
-      onHover: (point) => {
-        if (point) this.selection.setCursor(point.ndcX, point.ndcY);
+      onHover: (point, onto) => {
+        if (point && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
+        else if (this.actionChips.holds(onto)) this.selection.holdCursor();
         else this.selection.clearCursor();
         // And the telly remote's buttons, sat watching: they light up under it.
         this.tvWatch?.hover(point);
@@ -1066,7 +1072,7 @@ export class Game {
       isOpen: () => this.world.stallView !== null,
       back: () => this.world.stallView?.close(),
       move: (dx, dy) => {
-        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
+        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy, this.input.lastDevice === 'keyboard');
       },
       press: () => {
         if (this.world.stallView?.hurry()) return;
@@ -1293,6 +1299,10 @@ export class Game {
       walking: () => this.tapNavigator.isNavigating || this.world.rideLifts.onTrip,
       flash: (zone) => this.highlights.flashZone(zone),
       pointsAtOther: () => this.tvWatch?.pointing() === true,
+      view: () => this.cameraOverride ?? this.camera.camera,
+      choosing: () => this.world.stallView !== null,
+      pointedAtOnly: () => this.petPrompt.pointedAt(),
+      hides: ({ origin, direction }, reach, thing) => this.world.physics.hides(origin, direction, reach, thing),
     });
     this.addSystem(this.selection);
 
@@ -3338,6 +3348,9 @@ export class Game {
     if (this.input.justPressed('map')) this.parkMap.press(this.input.gamepadFrame?.held.has('map') === true);
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
+    // A mouse left lying points at nothing while she uses something else.
+    if (this.input.lastDevice === 'gamepad' && !this.input.mouseInUse) this.selection.restPointer();
+    else if (this.input.manualMoveActive) this.selection.restPointerWalking();
 
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.

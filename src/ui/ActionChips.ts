@@ -247,6 +247,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.apply();
   }
 
+  /** Is this one of the chips, or part of one? */
+  holds(target: EventTarget | null | undefined): boolean {
+    return target instanceof Node && this.root.contains(target);
+  }
+
   /** True while the chips are on screen — the manager's verdict, applied. */
   get drawn(): boolean {
     return this.shown;
