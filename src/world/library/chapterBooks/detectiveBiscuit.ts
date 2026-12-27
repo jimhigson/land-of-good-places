@@ -19,7 +19,7 @@ export const detectiveBiscuit: LibraryBook = {
   id: 'detectiveBiscuit',
   kind: 'chapter',
   title: 'Detective Biscuit',
-  hint: "A detective is on the big readers' shelf.",
+  hint: "A detective is in the older readers' room.",
   cover: 'wood',
   titlePicture: {
     cast: [

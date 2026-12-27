@@ -1,5 +1,6 @@
 import { Color, CylinderGeometry, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
@@ -7,6 +8,8 @@ import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { kitBounds, kitTop, libraryPart, libraryPartNames } from './libraryKit';
 import { markShared } from '../style/materials';
+import { shelfLampGeometry } from './shelfLamp';
+import { SHELF_LAMP_OUT } from './shelfLampPlan';
 import { LIBRARY_ROOM_PART_NAMES } from './libraryRoomKit';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial, type BakedModel } from '../style/bake';
 import {
@@ -430,10 +433,10 @@ export function librarySideTableSize(): { readonly top: number; readonly radius:
  * floor. The story rug is pink with a sunny border; the doormat inside the way
  * out is cream with a sky-blue one.
  */
-export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' = 'story'): AssetHandle {
+export function createLibraryRug(width: number, depth: number, kind: 'story' | 'doormat' | 'older' = 'story'): AssetHandle {
   const root = new Group();
-  root.name = kind === 'story' ? 'library.rug' : 'library.doormat';
-  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : [OWN.doormatField, OWN.doormatBorder];
+  root.name = { story: 'library.rug', doormat: 'library.doormat', older: 'library.older.rug' }[kind];
+  const [fieldStyle, borderStyle] = kind === 'story' ? [OWN.rugField, OWN.rugBorder] : kind === 'older' ? [OWN.olderRugField, OWN.olderRugBorder] : [OWN.doormatField, OWN.doormatBorder];
   // A border a quarter of a metre wide on the story rug, half that on a doormat.
   const rim = Math.min(0.25, Math.min(width, depth) / 8);
   const border = decal(ownPart('rug-border', new RoundedBoxGeometry(width, 0.02, depth, 1, 0.009), borderStyle));
@@ -473,12 +476,24 @@ export function bakedGlowMaterial(colour: number, intensity: number): Material {
   return paint(intensity >= 0.9 ? { colour, glow: true } : { colour, lift: intensity });
 }
 
-/** Every bookcase kind, baked once. */
-const bakedCases = new Map<BookcaseKind, BakedModel>();
-export function libraryBookcaseBaked(kind: BookcaseKind): BakedModel {
+/** A bookcase baked with the lamps along its top, and the parts it is solid as: the case, and each lamp. */
+export interface BakedBookcase extends BakedModel {
+  readonly parts: readonly BufferGeometry[];
+}
+
+/** Every bookcase kind, baked once: with its lamp, in the same draw. */
+const bakedCases = new Map<BookcaseKind, BakedBookcase>();
+export function libraryBookcaseBaked(kind: BookcaseKind): BakedBookcase {
   let baked = bakedCases.get(kind);
   if (!baked) {
-    baked = bakeModel(buildBookcase(kind));
+    const bare = bakeModel(buildBookcase(kind));
+    const { height, depth } = libraryBookcaseSize(kind);
+    // One to a case: over the books' front, or along the middle of a stack, for both its faces.
+    const parts = [bare.body, shelfLampGeometry().clone().translate(0, height, kind === 'stack' ? -SHELF_LAMP_OUT : depth / 2)];
+    const body = mergeGeometries(parts);
+    if (!body) throw new Error(`libraryRoomAssets: the ${kind} case would not merge with its lamps`);
+    body.computeBoundingSphere();
+    baked = { ...bare, body, parts };
     bakedCases.set(kind, baked);
   }
   return baked;

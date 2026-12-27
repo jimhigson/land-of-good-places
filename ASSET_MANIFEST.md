@@ -1896,3 +1896,18 @@ triangles without its keeper; the ferris wheel wears the same board on its front
 brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
 `src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
 Names, icons and colours are `src/world/ticketBooth/booths.ts`.
+
+### 66 — The older readers' room and the bookcase lamps, modelled in Sculta (`src/art/models/olderRoom.ts`, `shelfLamp.ts`)
+
+The room off the reading room where the chapter books live has three pieces of
+its own: a window seat, a tall night window and a globe on a stand.
+`art/sculta/older_room.sculta` is their source, `olderRoomPlan.ts` their sizes;
+`pnpm run sculpt:older-room` builds `src/art/assets/olderRoom.glb`.
+
+Every bookcase has a slim dark brass lamp along its top, its glass showing as a
+glowing line along both edges (down the middle of a free-standing one): `art/sculta/shelf_lamp.sculta`, `shelfLampPlan.ts`,
+`pnpm run sculpt:shelf-lamp`, `src/art/assets/shelfLamp.glb`. It is baked into
+its bookcase, so no lamp is a draw of its own. The floor lamps standing about
+are in the same file: the nook lamp's outline in 180 triangles for its 676. The light it gives is not a
+light either: `src/world/library/shelfLamps.ts` works out one picture of them
+all, the den's and the floor lamps standing about (`LIBRARY_STANDING_LAMPS`) with them, and the fairy lights' shader (`BulbLight.ts`) shows it while she is inside.

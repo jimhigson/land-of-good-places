@@ -1,14 +1,15 @@
-import type { Mesh, PerspectiveCamera, WebGLRenderer } from 'three';
+import type { Camera, Mesh, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { bookById, type LibraryBook } from '../books';
 import type { BookReader, BookReaderOptions, ReaderFraming } from './BookReader';
-import type * as BookReaderModule from './BookReader';
+import type * as ReaderChunk from './readerChunk';
+import type { PaintedFace } from './pageFaces';
+import type { LongPlace } from './longBook';
+import type { OwlBook } from './owlBook';
 import { chunkPart } from '../../lazyChunks';
 import { LIBRARY_ROOM } from '../../interiors';
 
-/** The reader's chunk — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
-const READER = chunkPart<typeof BookReaderModule>('the book reader', 'src/world/library/reader/BookReader.ts', () => import('./BookReader'));
-import type { PaintedFace } from './pageFaces';
-import type { LongPlace } from './longBook';
+/** The reader's chunk, the owl's book in it — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
+const READER = chunkPart<typeof ReaderChunk>('the book reader', 'src/world/library/reader/readerChunk.ts', () => import('./readerChunk'));
 
 /**
  * **The book reader, fetched the first time a book is opened** — never at boot.
@@ -139,6 +140,12 @@ export class LazyBookReader {
     this.pendingBook = book;
     void this.load();
     return true;
+  }
+
+  /** `book`, for the owl to hold open and turn the pages of — once the reader, whose painting it is, is in. */
+  async owlBook(book: LibraryBook, scene: Scene, camera: () => Camera): Promise<OwlBook> {
+    const [{ OwlBook }, reader] = await Promise.all([READER.load(), this.load()]);
+    return new OwlBook(this.options.renderer, book, () => reader.warmStep(), scene, camera);
   }
 
   /** Opens it, once its words are here if it is the long book. The park is held meanwhile, as for the chunk. */

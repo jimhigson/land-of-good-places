@@ -1,0 +1,45 @@
+# The older readers' room in the Library: its window seat, night window and
+# globe. The authoring source.
+#
+# Run `pnpm run sculpt:older-room`, never sculta by hand: the script puts the
+# sizes in front of this file, read from src/art/models/olderRoomPlan.ts:
+#   SW SD ST  the seat's width, depth and top    NW NF NT  the window's width, foot and crown
+#   GR GM     the globe's radius and middle
+#
+# Z-up, exported as (x, z, -y): -y here is out into the room, +Z in the game.
+# Seat and window: origin on the floor at the wall, y = 0 the wall's face. The
+# globe's: on the floor under its middle. Shape only: olderRoom.ts owns every colour.
+
+# ---- the window seat: a panelled box with a fat buttoned cushion on it
+_box = box(SW, SD - 0.06, ST - 0.16, at=(0, -(SD - 0.06) / 2, 0), z0=0)
+_panels = union([box(SW / 3 - 0.16, 0.08, ST - 0.36, at=((i - 1) * SW / 3, -(SD - 0.06), 0), z0=0.1) for i in range(3)])
+seat_box = _box | cut(_panels)
+seat_lid = box(SW + 0.08, SD, 0.06, at=(0, -SD / 2, 0), z0=ST - 0.17) | bevel(top_rim, 0.02)
+seat_cushion = box(SW - 0.06, SD - 0.08, 0.14, at=(0, -SD / 2 + 0.01, 0), z0=ST - 0.12) | bevel(vertical, 0.08) | bevel(top_rim, 0.045)
+_pillow = box(0.52, 0.17, 0.5) | bevel(vertical, 0.05) | bevel(top_rim, 0.05)
+seat_pillow_a = _pillow | rot(-18, 0, 0) | rot(0, 8, 0) | move(-0.72, -0.24, ST + 0.22)
+seat_pillow_b = _pillow | rot(-20, 0, 0) | rot(0, -10, 0) | move(0.74, -0.25, ST + 0.21)
+
+# ---- the night window: an arch of wood, two bars, the sky behind them
+_spring = NT - NW / 2
+def arch(w, foot, k) = [(-w / 2, foot), (w / 2, foot)] + [(w / 2 * cos(pi * i / k), _spring + w / 2 * sin(pi * i / k)) for i in range(k + 1)]
+_hole = extrude2d(arch(NW - 0.3, NF + 0.15, 16), -0.2, 0.6) | rot(90, 0, 0)
+window_frame = union([
+  (extrude2d(arch(NW, NF, 20), -0.05, 0.16) | rot(90, 0, 0)) | cut(_hole),
+  box(0.09, 0.1, NT - NF - 0.12, at=(0, -0.06, 0), z0=NF + 0.06),
+  box(NW - 0.12, 0.1, 0.09, at=(0, -0.06, 0), z0=_spring - 0.045),
+  box(NW + 0.2, 0.3, 0.1, at=(0, -0.12, 0), z0=NF - 0.05),
+])
+window_night = extrude2d(arch(NW - 0.24, NF + 0.1, 16), -0.02, 0.02) | rot(90, 0, 0)
+window_moon = (cyl(0.3, 0.05, segs=22, axis=y) | cut(cyl(0.27, 0.2, segs=22, axis=y, at=(0.14, 0, 0.07)))) | move(-0.5, -0.03, _spring + 0.42)
+def star(r, n) = [(r * (1 - 0.55 * (i % 2)) * cos(pi / 2 + pi * i / n), r * (1 - 0.55 * (i % 2)) * sin(pi / 2 + pi * i / n)) for i in range(2 * n)]
+window_stars = union([extrude2d(star(r, 5), 0.0, 0.045) | rot(90, 0, 0) | move(x, 0, z) for (x, z, r) in [(0.42, _spring + 0.5, 0.13), (0.74, _spring - 0.35, 0.1), (0.32, _spring - 0.85, 0.12), (-0.36, _spring - 0.4, 0.09), (-0.72, _spring - 1.0, 0.13), (0.78, NF + 0.55, 0.09), (-0.3, NF + 0.62, 0.1)]])
+
+# ---- the globe: a big ball in a wooden ring on three splayed legs
+globe_sea = sphere(GR, segs=18, rings=11, at=(0, 0, GM))
+def land(a, b, r) = cyl(r, GR * 1.2, segs=7, z0=0) | rot(0, a, b)
+_lands = union([land(70, 20, 0.2), land(52, 45, 0.24), land(95, 60, 0.17), land(75, 150, 0.27), land(48, 175, 0.18), land(105, 190, 0.16), land(80, 270, 0.24), land(55, 292, 0.19), land(100, 320, 0.15), land(20, 100, 0.17)])
+globe_land = sphere(GR + 0.022, segs=18, rings=11) | intersect(_lands) | move(0, 0, GM)
+_ring = cyl(GR + 0.13, 0.08, segs=20, z0=GM - 0.04) | cut(cyl(GR + 0.035, 0.4, segs=20, z0=GM - 0.2))
+_leg = cyl(0.05, GM + 0.02, segs=8, z0=0) | rot(0, 9, 0) | move(GR - 0.09, 0, 0)
+globe_stand = union([_ring, cyl(0.045, GM * 0.42, segs=10, z0=GM - GR - 0.16), cyl(0.2, 0.06, segs=14, z0=0.3)] + [_leg | rot(0, 0, i * 120) for i in range(3)] + [box(0.4, 0.05, 0.05, at=(0.24, 0, 0), z0=0.305) | rot(0, 0, i * 120) for i in range(3)])
