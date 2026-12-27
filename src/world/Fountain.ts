@@ -22,6 +22,7 @@ import {
   playPloosh,
   type WaterSplashEffects,
 } from '../art/effects/waterSplash';
+import { FountainPool, poolLookAsked } from './fountainPool/FountainPool';
 import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -122,6 +123,9 @@ export class Fountain implements GameSystem {
   private readonly waterGeometry: RingGeometry;
   private readonly waterBase: Float32Array;
   private readonly waterMaterial: MeshToonMaterial;
+  private readonly bowlMaterial: MeshToonMaterial;
+  /** The basin's ripples and reflections. */
+  readonly pool: FountainPool;
   private readonly jets: Mesh[] = [];
   /** The grey-stone RiPika standing on the upper bowl — issue #121. */
   readonly statue: RipikaStatueHandle;
@@ -134,7 +138,7 @@ export class Fountain implements GameSystem {
    * because the fade system owns "what is hiding the child" for the whole park.
    */
   readonly statueOccluder: SightlineOccluder;
-  private readonly splashEffects: WaterSplashEffects = createWaterSplashEffects();
+  private readonly splashEffects: WaterSplashEffects;
 
   /** Set once by `attachPlayer`. Read from `update()` — see the class doc. */
   private player: Player | null = null;
@@ -215,6 +219,10 @@ export class Fountain implements GameSystem {
     water.position.y = WATER_HEIGHT;
     water.receiveShadow = true;
     this.group.add(water);
+    this.pool = new FountainPool(water, this.waterMaterial, this.group, WATER_HEIGHT, this.basinInnerRadius, COLUMN_FOOT_RADIUS, this.waterRadius);
+    if (typeof location !== 'undefined') this.pool.look = poolLookAsked(location.search);
+    // Its ripples are the water's own, not rings painted over it.
+    this.splashEffects = createWaterSplashEffects(this.pool.look === 'off');
 
     // --- pedestal and upper bowl -----------------------------------------
     const column = new Mesh(new CylinderGeometry(0.42, COLUMN_FOOT_RADIUS, 1.7, 16), stoneMaterial);
@@ -231,9 +239,10 @@ export class Fountain implements GameSystem {
     this.group.add(bowl);
     physics.solid(bowl, 'hull', 'fountain centrepiece');
 
+    this.bowlMaterial = waterMaterial(PALETTE.waterTop, { transparent: true, depthWrite: true, opacity: 0.86 });
     const bowlWater = new Mesh(
       new CylinderGeometry(1.2, 1.2, 0.06, 16),
-      this.waterMaterial,
+      this.bowlMaterial,
     );
     bowlWater.position.y = 2.14;
     this.group.add(bowlWater);
@@ -336,6 +345,7 @@ export class Fountain implements GameSystem {
 
   /** A splash on the water at a spot in the fountain's own frame: a proper one, or a ripple. */
   splashAt(x: number, z: number, big: boolean): void {
+    this.pool.splash(x, z, big);
     if (big) this.splashEffects.splash(x, WATER_HEIGHT, z);
     else this.splashEffects.footSplash(x, WATER_HEIGHT, z);
   }
@@ -379,6 +389,7 @@ export class Fountain implements GameSystem {
   update({ dt, elapsed }: FrameContext): void {
     this.splashEffects.update(dt);
     this.wade(dt);
+    this.pool.update(dt, elapsed, this.player?.position ?? null);
 
     // The statue turns on its plinth (Jim, 5 Aug). One line, because the asset
     // owns the behaviour and the rate — see `STATUE_TURN_SECONDS`. Nothing here
@@ -459,6 +470,7 @@ export class Fountain implements GameSystem {
     // Landed in the water from a jump: the proper splash.
     if (this.wasAirborne && !airborne && inWater) {
       this.splashEffects.splash(splashX, localY, splashZ);
+      this.pool.splash(splashX, splashZ, true);
       playPloosh();
     }
 
@@ -496,6 +508,8 @@ export class Fountain implements GameSystem {
   dispose(): void {
     this.waterGeometry.dispose();
     this.waterMaterial.dispose();
+    this.bowlMaterial.dispose();
+    this.pool.dispose();
     this.splashEffects.dispose();
     this.statue.dispose?.();
   }

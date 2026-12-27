@@ -89,4 +89,29 @@ describe('a turning page', () => {
     const [, , topZ] = vertex(leaf, GRID.columns, 0);
     expect(bottomZ, 'the bottom corner is higher than the top one').toBeGreaterThan(topZ);
   });
+
+  it('bends without stretching when only its corner is lifted, on either side, and stays above the paper', () => {
+    for (const [t, base] of [[0, Z_RIGHT], [1, Z_LEFT]] as const) {
+      const flat = leafAt(t);
+      const leaf = new Float32Array(flat.length);
+      writeLeaf(t, GRID, Z_RIGHT, Z_LEFT, leaf, 1);
+      const [, , corner] = vertex(leaf, GRID.columns, GRID.rows);
+      expect(corner, 'the corner is well off the paper').toBeGreaterThan(base + 0.03);
+      let longest = 0;
+      let shortest = Infinity;
+      for (let iy = 0; iy <= GRID.rows; iy += 1) {
+        for (let ix = 0; ix < GRID.columns; ix += 1) {
+          const [ax, ay, az] = vertex(leaf, ix, iy);
+          const [bx, by, bz] = vertex(leaf, ix + 1, iy);
+          const length = Math.hypot(bx - ax, by - ay, bz - az) / (GRID.width / GRID.columns);
+          longest = Math.max(longest, length);
+          shortest = Math.min(shortest, length);
+          expect(bz).toBeGreaterThanOrEqual(base - 1e-7);
+        }
+      }
+      expect(longest).toBeLessThan(1.001);
+      // A straight edge across a bend is a little shorter than the paper.
+      expect(shortest).toBeGreaterThan(0.99);
+    }
+  });
 });

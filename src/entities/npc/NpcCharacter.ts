@@ -76,8 +76,8 @@ const ESCORT_SPEED = 3;
 /** How far from where she is let go a floor she fits on is looked for, metres. */
 const BACK_REACH = 2;
 const _spot = new Vector3();
-/** Places she is walked to, each taken before she gets there, until she is simply put down: she is never walked about for ever. */
-const ESCORT_PLACES = 4;
+/** Places she is walked to, each taken before she gets there, until she is simply put down: she is never walked about for ever. Four were too few: a pet going her way took all four, and she jumped 0.25 m. */
+const ESCORT_PLACES = 12;
 /**
  * How far from her spot a child new to the park is looked a standing place for,
  * metres. Wide enough to get her out from under a bridge: on park 5 one's spot
