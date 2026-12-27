@@ -171,6 +171,10 @@ import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
 import { colliderBounds } from '../src/physics/colliderOutline.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import type { RideHolder } from '../src/entities/Player.ts';
+import { FLUME_CIRCUIT, FLUME_MARKS } from '../src/world/flume/circuit.ts';
+import { FLUME_FLOOR } from '../src/world/flume/dimensions.ts';
+import { FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
+import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { WornJetpack } from '../src/entities/WornJetpack.ts';
 
@@ -2477,6 +2481,33 @@ if (inPart('rides')) {
   }
 }
 
+// The log flume's fall, on foot: down it into the pool, and let go half way.
+if (inPart('rides')) {
+  const place = new RidePlace('logFlume', FLUME_PLOT_CENTRE);
+  const top = FLUME_CIRCUIT.find((c) => c.s > FLUME_MARKS.lip - 1)!;
+  for (const how of ['its own landing', 'Player.letGo'] as const) {
+    const label = `the log flume's fall, on foot (${how})`;
+    settle();
+    SPACES.find((candidate) => candidate.space === SPACE_GARDEN)!.enter();
+    const at = place.world({ x: top.p[0], y: top.p[1] + FLUME_FLOOR, z: top.p[2] }, new Vector3());
+    const down = place.world({ x: top.p[0] - 3, y: top.p[1], z: top.p[2] }, new Vector3());
+    player.teleportTo(at.x, at.y, at.z);
+    for (let t = 0; t < 4 && !player.riding; t += 1 / 30) tick(1 / 30, stickAlong(down.x - at.x, down.z - at.z));
+    if (!player.riding) {
+      fail(`${label}: it never took her`);
+      continue;
+    }
+    const holding = player.rideHolder?.holding ?? '?';
+    const startedAt = player.putDowns;
+    if (how === 'Player.letGo') {
+      tick(0.7);
+      player.letGo();
+    } else for (let t = 0; t < 15 && player.riding; t += 0.1) tick(0.1);
+    if (player.riding) fail(`${label}: it never let her go`);
+    else judge(label, startedAt, holding, how, 0);
+  }
+}
+
 // ------------------------------------------------------------------ 4b. lifts, the train, ride ends, backstops
 
 /**
@@ -3108,6 +3139,8 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.beginRide(this.holder);': 'rides',
   'src/world/fireworks/FireworksShow.ts: this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });': 'rides',
+  'src/world/flume/footSlide.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/flume/footSlide.ts: player.endRide({ x: floor.x, y: floor.y, z: floor.z, facing: this.heading() });': 'rides',
   'src/world/fountainAxolotlHome.ts: player.teleport(centre.x + Math.sin(bearing) * out, centre.z + Math.cos(bearing) * out, bearing + Math.PI);': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(bed.x, BED_MATTRESS_TOP, bed.z + NAP_FEET_Z, 0);': 'ends',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX, 0, room.originZ, Math.PI);': 'places',

@@ -97,12 +97,13 @@ export function flumeOnFoot(world: HeadlessPark['world'], ride: ThrillRide, plac
       const stuckFor = Math.floor((t - got.t) / 2);
       if (inIt) FLUME_WAY.poseAt(s + 1.2, pose);
       if (stuckFor > 0) pose.position.add(new Vector3(stuckFor % 2 === 0 ? 3 : -3, 0, 0).applyQuaternion(pose.turn));
+      const logsWere = [...Array(ride.trainCount).keys()].map((log) => ride.alongOf(log));
       frame(inIt ? { x: pose.position.x, z: pose.position.z } : { x: Math.max(p.x, 3), z: FLUME_STATION_LANE }, still > 12 || (stuckFor > 0 && supported()));
       if (!inIt || player.riding) continue;
       for (let log = 0; log < ride.trainCount; log += 1) {
         const behind = (((s - ride.alongOf(log)) % FLUME_LENGTH) + FLUME_LENGTH) % FLUME_LENGTH;
-        // Only the logs that come up behind her: one in front she may climb on as she likes.
-        if (behind > 1 && behind < NEAREST) struck ||= `a log came within ${behind.toFixed(1)} m behind her ${s.toFixed(0)} m round`;
+        // Only a log that comes up behind her: one in front she may climb on, and one waiting she may step off in front of.
+        if (ride.alongOf(log) !== logsWere[log] && behind > 1 && behind < NEAREST) struck ||= `a log came within ${behind.toFixed(1)} m behind her ${s.toFixed(0)} m round`;
       }
     }
     longest = Math.max(longest, t);
