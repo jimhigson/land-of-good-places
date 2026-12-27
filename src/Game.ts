@@ -3577,6 +3577,8 @@ export class Game {
       if (this.stallWas.pose) this.camera.clearPoseOverride();
     }
     this.stallWas = stall;
+    // Nor one of her line between the camera and a counter it is that close to.
+    this.parade.group.visible = stall?.pose === undefined;
     if (stall) {
       const zoom = stall.viewZoom(this.camera);
       if (stall.pose) this.camera.setShotZoomTarget(zoom);

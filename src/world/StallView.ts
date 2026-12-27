@@ -164,6 +164,7 @@ export class StallView<Thing extends StallThing = StallThing> {
   private facingTarget = 0;
   private restFacing = 0;
   private turnedAt: number | null = null;
+  private words: HTMLElement | null = null;
   /** See {@link drawBack}. */
   private together = false;
   /** `FrameContext.elapsed` as of the last frame: a press comes between frames. */
@@ -363,6 +364,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     }
     this.turnedAt = null;
     this.spec.onClose?.();
+    this.say(null);
   }
 
   /** For a {@link StallViewSpec.closeUp} stall: she is in the shot too, until she has turned back from showing. */
@@ -400,13 +402,27 @@ export class StallView<Thing extends StallThing = StallThing> {
       this.facingTarget = this.restFacing;
       this.turnedAt = null;
       this.together = false;
+      this.say(null);
     }
     this.facing = turnTowards(this.facing, this.facingTarget, TURN_RATE * context.dt);
     player.setRidePose(player.position.x, player.position.y, player.position.z, this.facing);
   }
 
+  /** A name, until she has turned back from showing it or left: at the top, where the claw machine's words are. */
+  say(words: string | null): void {
+    if (!this.uiRoot || (words === null && !this.words)) return;
+    if (!this.words) {
+      this.words = document.createElement('p');
+      this.words.className = 'stall-says';
+      this.uiRoot.append(this.words);
+    }
+    if (words !== null) this.words.textContent = words;
+    setDataFlag(this.words, 'show', words === null ? 'false' : 'true');
+  }
+
   dispose(): void {
     this.closeButton?.remove();
+    this.words?.remove();
   }
 
   // -------------------------------------------------------------- internals

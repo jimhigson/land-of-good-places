@@ -16,6 +16,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bakedBodyMaterial } from '../../../art/style/bake';
+import { cloneMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { levelShape } from '../../../core/detail';
 
@@ -28,7 +29,19 @@ import { levelShape } from '../../../core/detail';
 
 /** One material for every good's plain parts, so they are one program. */
 let plain: MeshToonMaterial | null = null;
-const plainMaterial = (): MeshToonMaterial => (plain ??= bakedBodyMaterial());
+const plainMaterial = (): MeshToonMaterial => (plain ??= lit(bakedBodyMaterial()));
+
+/**
+ * How much brighter than its paint a thing on a counter is: it stands in the
+ * shade of its stall's roof, and there is no lamp under there to pay for.
+ */
+const UNDER_THE_ROOF = 1.28;
+
+/** `material`, a fresh one, as lit by a stall that is open. */
+export function lit(material: MeshToonMaterial): MeshToonMaterial {
+  material.color.multiplyScalar(UNDER_THE_ROOF);
+  return material;
+}
 
 /** Paint and nothing else: what a vertex colour can say. */
 function isPlain(material: Material): material is MeshToonMaterial {
@@ -107,7 +120,7 @@ export function joinedGood(model: Object3D): Group {
   const body: BufferGeometry[] = [];
   for (const { geometry, material, colour } of partsOf(model)) {
     if (isPlain(material)) body.push(painted(geometry, colour));
-    else group.add(new Mesh(geometry, material));
+    else group.add(new Mesh(geometry, material instanceof MeshToonMaterial ? lit(cloneMaterial(material)) : material));
   }
   if (body.length > 0) {
     const joined = mergeGeometries(body, false);

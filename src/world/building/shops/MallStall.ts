@@ -53,21 +53,23 @@ interface Row {
 
 /** The shopkeeper's end of the counter is the left; the goods have the rest. */
 const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
-  toy: [{ count: 4, x: 0.3, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.49, tallest: 0.62, widest: 0.46 }],
+  toy: [{ count: 4, x: 0.2, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.46, tallest: 0.58, widest: 0.42 }],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: 0.28, y: BOARD_TOP - 0.55, z: 0.42, apart: 0.68, tallest: STRING_LENGTH + 0.85, widest: 0.64 }],
-  candyFloss: [{ count: 3, x: 0.35, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.58, tallest: 0.72, widest: 0.54 }],
-  iceCream: [{ count: 4, x: 0.3, y: BOARD_TOP, z: COUNTER_FRONT + 0.18, apart: 0.5, tallest: 0.72, widest: 0.47 }],
+  balloon: [{ count: 3, x: 0.2, y: BOARD_TOP - 0.55, z: 0.42, apart: 0.65, tallest: STRING_LENGTH + 0.8, widest: 0.6 }],
+  candyFloss: [{ count: 3, x: 0.35, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0.56, tallest: 0.7, widest: 0.52 }],
+  iceCream: [{ count: 4, x: 0.2, y: BOARD_TOP, z: COUNTER_FRONT + 0.18, apart: 0.46, tallest: 0.68, widest: 0.43 }],
   hat: [
-    { count: 4, x: 0.3, y: BOARD_TOP + 0.08, z: COUNTER_FRONT + 0.1, apart: 0.5, tallest: 0.36, widest: 0.48, on: { what: 'stands', high: 0.08 } },
-    { count: 4, x: 0.3, y: BOARD_TOP + 0.4, z: SHELF, apart: 0.5, tallest: 0.36, widest: 0.48, on: { what: 'stands', high: BOARD_TOP + 0.4 - SHELF_TOP } },
+    { count: 4, x: 0.2, y: BOARD_TOP + 0.08, z: COUNTER_FRONT + 0.1, apart: 0.47, tallest: 0.36, widest: 0.45, on: { what: 'stands', high: 0.08 } },
+    { count: 4, x: 0.2, y: BOARD_TOP + 0.4, z: SHELF, apart: 0.47, tallest: 0.36, widest: 0.45, on: { what: 'stands', high: BOARD_TOP + 0.4 - SHELF_TOP } },
   ],
   stickerPet: [
-    { count: 3, x: 0.3, y: BOARD_TOP + 0.38, z: SHELF, apart: 0.6, tallest: 0.4, widest: 0.5, on: { what: 'grass', high: 0.12 } },
-    { count: 3, x: 0.3, y: BOARD_TOP + 0.12, z: COUNTER_FRONT - 0.04, apart: 0.6, tallest: 0.44, widest: 0.5, on: { what: 'grass', high: 0.12 } },
+    { count: 3, x: 0.22, y: BOARD_TOP + 0.38, z: SHELF, apart: 0.58, tallest: 0.4, widest: 0.5, on: { what: 'grass', high: 0.12 } },
+    { count: 3, x: 0.22, y: BOARD_TOP + 0.12, z: COUNTER_FRONT - 0.04, apart: 0.58, tallest: 0.44, widest: 0.5, on: { what: 'grass', high: 0.12 } },
   ],
   surpriseEgg: [{ count: 1, x: -0.03, y: BOARD_TOP, z: COUNTER_FRONT + 0.06, apart: 0, tallest: 0.52, widest: 0.5 }],
 };
+/** Air past each end of the goods in the picture, so the last one is well inside it. */
+const PAST_THE_ENDS = 0.12;
 /**
  * Where the shopkeeper stands, in the unit's own squeezed frame: behind the
  * counter at its left end, high enough to look over it.
@@ -179,7 +181,7 @@ export class MallStall {
       // To the camera, with what she has been given in front of her.
       showFacing: unit.yaw,
       closeUp: { leastAcross: 1.7, apart: 0.5 },
-      actions: (good) => (this.busy ? [] : (this.server()?.actions(this, good.item) ?? [])),
+      actions: (good) => this.server()?.actions(this, good.item) ?? [],
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
     });
@@ -224,7 +226,10 @@ export class MallStall {
         const box = boxOf(model);
         const scale = 0.42 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x);
         model.scale.setScalar(scale);
+        // Its middle where the egg's was, whatever its own origin.
+        model.position.y = -((box.max.y + box.min.y) / 2) * scale;
         cracked();
+        this.view.say(won.displayName);
         this.view.sparkle(good.root.position);
         this.fly(model, good.root.position, won, then, PRIZE_SECONDS);
         good.drawn.visible = false;
@@ -316,7 +321,7 @@ export class MallStall {
     if (waiting && one.time < 0) {
       // Held up where it hatched.
       const up = Math.min(1, (one.time + PRIZE_SECONDS) / 0.3);
-      one.copy.position.set(one.from.x, one.from.y + up * 0.22, one.from.z);
+      one.copy.position.set(one.from.x, one.from.y + up * 0.08, one.from.z);
       one.copy.scale.setScalar(one.fromScale * up);
       one.copy.rotation.y += dt * 2.4;
       return;
@@ -410,6 +415,8 @@ export class MallStall {
     ownBox.max.multiplyScalar(scale).sub(middle);
     // What hangs down behind the counter is not in the picture.
     ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y);
+    ownBox.min.x -= PAST_THE_ENDS;
+    ownBox.max.x += PAST_THE_ENDS;
     // The world parts are filled in by `compose`: the castle's floors are not
     // where they will be until it is built.
     return { item, drawn, tick, root, ownBox, zoneId: `shop-${this.unit.id}:${item.id}`, what: item.displayName, x: 0, y: 0, z: 0, standX: 0, standZ: 0 };

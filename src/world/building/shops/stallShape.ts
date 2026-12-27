@@ -669,7 +669,9 @@ function sawtoothCanopy(accent: Material, trim: Material): Canopy {
   // which is how the first attempt at this managed to look like a plain slab.
   // Their number comes from the header's width, so a wider header grows more
   // teeth rather than stretching a fixed nine.
-  const toothSide = 0.41;
+  // Small enough to hang clear of the egg and the shopkeeper's face, seen
+  // square on (`MallStall.ts`).
+  const toothSide = 0.24;
   // A square stood on its corner is `√2` times as wide as its side, and that is
   // what has to fit — the first version spaced the teeth on their *sides* and
   // the outermost one hung 2 cm past the header into the gap a child walks
@@ -687,7 +689,7 @@ function sawtoothCanopy(accent: Material, trim: Material): Canopy {
       (index, position, _scale, rotation) => {
         position.set(
           -span + step * index,
-          headerY - 0.13 - halfDiagonal + 0.06,
+          headerY - 0.13 - halfDiagonal + 0.1,
           headerZ + 0.74,
         );
         rotation.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 4);

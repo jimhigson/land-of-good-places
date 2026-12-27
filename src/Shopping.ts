@@ -184,7 +184,9 @@ export class Shopping implements GameSystem {
   private stallActions(stall: MallStall, item: ShopItem): readonly ZoneAction[] {
     if (!onSale(item)) return [];
     const name = item.displayName;
-    const press = (label: string, run: () => void, glyph = item.icon): readonly ZoneAction[] => pressAction(label, run, glyph, { kind: 'item', item });
+    const press = (label: string, run: () => void, glyph = item.icon): readonly ZoneAction[] => 
+      // One at a time; the thing stays lit meanwhile, so the next press is for it too.
+      pressAction(label, () => (stall.busy ? undefined : run()), glyph, { kind: 'item', item });
     if (item.kind === 'hat' || item.kind === 'jetpack') {
       const state = gameStore.get();
       const wornUid = item.kind === 'hat' ? state.wornHatUid : state.wornJetpackUid;
@@ -234,6 +236,7 @@ export class Shopping implements GameSystem {
         () => {
           gameStore.buy(specFor(prize));
           stall.view.show();
+          playPurchaseChime();
         },
         () => playSurpriseChime(),
       );
