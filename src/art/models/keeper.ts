@@ -1,5 +1,6 @@
 import { Box3, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { farLevels, isCloseUp, levelShape } from '../../core/detail';
+import { simplifyWithin } from '../../core/instancedLod';
 import { isChristmas } from '../../core/season';
 import { visibleBounds } from '../style/measure';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
@@ -60,11 +61,31 @@ const AT_REST: Readonly<Vector3> = new Vector3(0.26, 1.16, 0.46);
 const HELD_UP: Readonly<Vector3> = new Vector3(0.8, 1.6, 0.26);
 const HELD_OUT: Readonly<Vector3> = new Vector3(0.2, 1.32, 0.9);
 
+/** How far any part of their shape may stand from a child's, metres of the child's: hers is for a head that fills the screen. */
+const THINNED = 0.01;
+
 const shapes = new Map<string, BufferGeometry>();
 function shapeOf(key: string, build: () => Object3D): BufferGeometry {
   let shape = shapes.get(key);
-  if (!shape) shapes.set(key, (shape = markShared(farLevels(bakeModel(build()).body))));
+  if (!shape) {
+    const whole = build();
+    whole.traverse((node) => {
+      if (node instanceof Mesh) node.geometry = simplifyWithin(node.geometry, THINNED) ?? node.geometry;
+    });
+    shapes.set(key, (shape = markShared(farLevels(bakeModel(whole).body))));
+  }
   return shape;
+}
+
+/** What a child's `part` is, with the corners a thing half hidden needs: a ring round them, or a ball. */
+function plainer(part: Object3D, as: 'ring' | 'ball'): Object3D {
+  const mesh = part as Mesh;
+  mesh.geometry.computeBoundingBox();
+  const { x, y, z } = mesh.geometry.boundingBox!.getSize(new Vector3()).divideScalar(2);
+  const middle = mesh.geometry.boundingBox!.getCenter(new Vector3());
+  // A ring lies in its own shape's X and Y, and the part turns it down round them.
+  mesh.geometry = (as === 'ball' ? new SphereGeometry(1, 10, 6).scale(x, y, z) : new TorusGeometry(x - z, z, 4, 12).scale(1, y / x, 1)).translate(middle.x, middle.y, middle.z);
+  return mesh;
 }
 
 /** An arm like a child's, as long as theirs; both are drawn at once, {@link ARM} times the size. */
@@ -108,7 +129,7 @@ function apronOver(clothes: readonly Object3D[]): BufferGeometry {
       from.copy(inward).multiplyScalar(-1).setY(y);
       ray.set(from, inward);
       const hit = ray.intersectObjects(clothes as Object3D[], false)[0];
-      const out = (last = hit ? 1 - hit.distance : last) + 0.022;
+      const out = (last = hit ? 1 - hit.distance : last) + 0.032;
       points.push(-inward.x * out, y, -inward.z * out);
       if (row && i) {
         const at = row * (across + 1) + i;
@@ -199,13 +220,13 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   const bodyMesh = solid(new Mesh(shapeOf(`body:${key}`, () => {
     const whole = new Group();
     const trunk = new Group();
-    const clothes = ['torso', 'collar', 'hem'].map(part);
+    const clothes = [part('torso'), plainer(part('collar'), 'ring'), plainer(part('hem'), 'ring')];
     trunk.add(...clothes);
     trunk.updateMatrixWorld(true);
     const cloth = toonMaterial(look.apron);
     const apron = new Mesh(apronOver(clothes), cloth);
-    const tie = new Mesh(new TorusGeometry(0.335, 0.03, 4, 14), cloth);
-    tie.rotation.x = Math.PI / 2;
+    const tie = new Mesh(new TorusGeometry(0.352, 0.03, 4, 14), cloth);
+    tie.rotation.x = Math.PI / 2; // flat-ok: round their own waist
     tie.scale.set(1.06, 0.95, 1);
     tie.position.y = 0.555;
     trunk.add(apron, tie);
@@ -225,7 +246,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
       leg.position.y = -LEG / 2;
       const ankle = new Group();
       ankle.position.y = -LONGER_LEG;
-      ankle.add(part(`foot-${tag}`));
+      ankle.add(plainer(part(`foot-${tag}`), 'ball'));
       hip.add(leg, ankle);
       whole.add(hip);
     }

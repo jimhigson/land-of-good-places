@@ -87,7 +87,7 @@ it('a whole shopkeeper stands in the chips stall, and turns right round in it', 
   const { lowest, highest, widest, through } = sweep(...RIGHT_ROUND, 0);
   expect(through, 'a part of them goes through the stall').toEqual([]);
 
-  expect(highest - lowest, 'taller than keeperSize.ts says').toBeLessThan(KEEPER_TOP);
+  expect(highest - lowest, 'taller than keeperSize.ts says').toBeLessThan(KEEPER_TOP); // flat-ok: the stall's own frame
   expect(widest, 'wider than keeperSize.ts says').toBeLessThan(KEEPER_ROUND);
 
   // The same for the biggest that says there may be. From over the top of them down to their feet, all across the round they turn in: one free height, and then the floor.
@@ -95,7 +95,7 @@ it('a whole shopkeeper stands in the chips stall, and turns right round in it', 
   for (let i = 0; i < 12; i += 1) {
     for (const r of [0.02, KEEPER_ROUND / 2, KEEPER_ROUND]) {
       const top = new Vector3(CHIP_KEEPER.x + Math.cos(i * 0.5236 + 0.1) * r, tip, CHIP_KEEPER.z + Math.sin(i * 0.5236 + 0.1) * r);
-      ray.set(top, DOWN);
+      ray.set(top, DOWN); // flat-ok: the stall's own frame
       ray.far = 10;
       const floor = tip - (ray.intersectObjects(walls, false)[0]?.distance ?? Infinity);
       expect(Math.abs(floor - lowest), `the floor under them at ${top.x.toFixed(2)}, ${top.z.toFixed(2)} is at ${floor.toFixed(2)}, their feet at ${lowest.toFixed(2)}`).toBeLessThan(0.03);
