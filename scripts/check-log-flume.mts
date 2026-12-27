@@ -32,6 +32,7 @@ import { FLUME_HER_EYE, FLUME_LAGS, FLUME_SHOTS } from '../src/world/flume/LogFl
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
 import { inPool } from '../src/world/flume/pool.ts';
 import type { CompanionSeat, RideHolder } from '../src/entities/Player.ts';
+import { runTrains } from './lib/trainsApart.mts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { thrillRideService } from '../src/world/thrillRide/service.ts';
 import type { ThrillRide } from '../src/world/thrillRide/ThrillRide.ts';
@@ -473,6 +474,11 @@ for (const [name, x, y, z] of [['on the platform', 0, FLUME_STATION.deckY, FLUME
   run(1);
   say(ride.along > was, `and go on with her ${name}`);
 }
+
+// An hour of it, with her on and off as she likes.
+const ran = runTrains(ride, FLUME_LENGTH, place.world({ x: 0, y: FLUME_STATION.deckY, z: FLUME_STATION.edgeZ + 1.3 }, new Vector3()), 3600, 5);
+const ends = ran.nearest - 2 * FLUME_LOG_HALF_LENGTH;
+say(ran.laps > 90 && ran.rides > 15 && ends > 2 && ran.problems.length === 0, `an hour of it, ${ran.laps.toFixed(0)} laps and ${ran.rides} rides: no two logs nearer than ${ends.toFixed(1)} m, end to end, and none stops but at the platform${ran.problems.length > 0 ? `; ${ran.problems.slice(0, 5).join('; ')}` : ''}`);
 
 if (problems.length > 0) {
   console.error(`check:log-flume: ${problems.length} problem(s)`);

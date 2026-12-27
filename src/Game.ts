@@ -1704,6 +1704,7 @@ export class Game {
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
+        this.world.building.ballPit.chooseFor(camera);
         this.world.dayNight.fitFogTo(camera, 1);
         this.world.dayNight.fitShadowsTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
@@ -1716,6 +1717,7 @@ export class Game {
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
+        this.world.building.ballPit.chooseFor(own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
@@ -3785,6 +3787,7 @@ export class Game {
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
+    this.world.building.ballPit.chooseFor(camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
     this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);

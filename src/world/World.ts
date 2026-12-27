@@ -24,6 +24,7 @@ import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
+import { lyingSnow } from './lyingSnow';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
@@ -194,10 +195,10 @@ export class World implements GameSystem {
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
   readonly weatherShow: WeatherShow;
-  /** The Christmas snow, or `null` for the rest of the year. */
-  readonly snowfall: Snowfall | null = isChristmas() ? new (weatherKit().Snowfall)() : null;
+  /** The snow falling, whenever the weather has any. */
+  readonly snowfall: Snowfall = new (weatherKit().Snowfall)();
   /** Her footprints in it, and her pets'. */
-  readonly footprints: Footprints | null = isChristmas() ? new Footprints() : null;
+  readonly footprints = new Footprints();
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -821,8 +822,8 @@ export class World implements GameSystem {
       ...(this.balloon ? [this.balloon.group] : []),
       ...(this.fireworks ? [this.fireworks.group] : []),
       ...this.thrillRides.map((ride) => ride.group),
-      ...(this.snowfall ? [this.snowfall.group] : []),
-      ...(this.footprints ? [this.footprints.mesh] : []),
+      this.snowfall.group,
+      this.footprints.group,
       ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
@@ -1108,6 +1109,7 @@ export class World implements GameSystem {
       this.fireworks?.showing ? 1 : 0,
       !this.parkDrawn,
     );
+    lyingSnow.value = this.weather.mix.lying;
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
@@ -1121,7 +1123,8 @@ export class World implements GameSystem {
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
-    this.fireflies.nightFactor = night;
+    // None in the snow, but in the Christmas snow, which is every night's.
+    this.fireflies.nightFactor = isChristmas() ? night : night * (1 - Math.max(this.weather.mix.snow, this.weather.mix.lying));
 
     this.train.nightFactor = night;
 
@@ -1155,8 +1158,8 @@ export class World implements GameSystem {
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
       this.fireflies.update(context);
-      this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
-      this.footprints?.update(context.playerPosition);
+      this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
+      this.footprints.update(context.playerPosition);
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
@@ -1213,7 +1216,7 @@ export class World implements GameSystem {
 
     this.npcs.update(context);
     if (parkDrawn) {
-      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall?.falling ?? 0);
+      this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
@@ -1674,7 +1677,7 @@ export class World implements GameSystem {
   attachParade(parade: Parade): void {
     this.parade = parade;
     this.weatherShow.attachPets(parade.group.children);
-    if (this.footprints) this.footprints.parade = parade;
+    this.footprints.parade = parade;
     this.hotel.petParade = parade;
     this.building.petParade = parade;
     this.train.attachParade(parade);
@@ -1703,9 +1706,9 @@ export class World implements GameSystem {
     this.treeLights.dispose();
     this.bulbLight.dispose();
     this.fireflies.dispose();
-    this.snowfall?.dispose();
+    this.snowfall.dispose();
     this.weatherShow.dispose();
-    this.footprints?.dispose();
+    this.footprints.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();
