@@ -16,6 +16,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { savedAnswer } from './prebuilt/answers';
 import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
@@ -835,31 +836,68 @@ function bushStem(physics: Physics, clump: BushDecision, ball: TileSlot): Collid
   return physics.addStatic(desc, 'bush', { drawn: [{ object: ball.mesh, instance: ball.row }] });
 }
 
-/**
- * A dense band of woodland outside the boundary wall.
- *
- * Its job is to hide the edge of the terrain disc (see `buildTerrain`) so that
- * the ground appears to disappear into trees rather than simply stopping in
- * mid-air. Nothing here is reachable, so none of it registers collision and the
- * trees are cheap: trunk plus one blob.
- *
- * The band starts at {@link TREELINE_INNER_RADIUS} rather than a metre outside
- * the park, because the apron outside the wall is no longer empty — the Rail
- * Race's two rings stand on it (2 August 2026). The count went up with the band:
- * the annulus is about 60% larger in area than the one 340 trees used to fill,
- * and a treeline that thins out is a treeline you can see the edge of the world
- * through, which is the one thing it exists to prevent.
- */
-function buildTreeline(): Group {
-  const group = new Group();
-  group.name = 'treeline';
+/** How many trees the band tries to stand. */
+const TREELINE_TRIES = 540;
+/** What became of a try: refused before its last draws, refused after them, or planted. */
+const EARLY = '0';
+const LATE = '1';
+const PLANTED = '2';
 
+/**
+ * The band's trees, a letter a try in `verdicts` saying what became of each.
+ * With `answered` (a scatter's own `verdicts`, saved with the park) nothing is
+ * asked again: the same draws are taken, and the letters say which trees stand.
+ */
+function scatterTreeline(
+  { trunk: trunkPart, canopy: canopyPart }: ReturnType<typeof treelineTreeParts>,
+  answered: string | null,
+): { readonly trunks: InstanceItem[]; readonly canopies: InstanceItem[]; readonly verdicts: string } {
   const rng = new Rng(0x7e3711);
   const trunks: InstanceItem[] = [];
   const canopies: InstanceItem[] = [];
-  const { trunk: trunkPart, canopy: canopyPart } = treelineTreeParts();
+  let verdicts = '';
   /** Every planted tree's faces, as drawn, for the next to be held against. */
   const plantedFaces: TreeFaces[] = [];
+
+  /** Whether this tree may stand, with every draw it takes taken; if so, the next is held against it. */
+  const standsClear = (trunk: InstanceItem, canopy: InstanceItem): boolean => {
+    // **No face of this tree in another tree's plane.** Scattered at random,
+    // two canopies that overlap can land with a facet each in one plane: on
+    // seed 15 two 3.8 mm apart, on seed 14 two 4.4 mm apart, a seam that
+    // shimmers as the camera moves (`check:coplanar`, #946). It was there
+    // while the band was instanced too, only unmeasured — the sweep never
+    // holds one instanced mesh's instances against each other. So a tree is
+    // refused if any face of it, as drawn, would share a plane with a planted
+    // tree's: the sweep's own question (`treeFacesSharePlane`). The test comes
+    // after every draw this tree takes, so a refusal does not shift the
+    // stream, and every other tree stands exactly where it did.
+    // **And no part of it, as drawn, in the bus's road.** The gate above asks
+    // the corridor about the canopy's centre and its radius; out here the
+    // planet leans a tree by as much as 37 degrees, so a trunk four metres
+    // tall spreads over two of ground and a canopy stretched up by its roll
+    // spreads wider than its radius. `parkFacts.ts`'s sweep measures each part
+    // from its drawn vertices — its middle and its reach round that — and so
+    // does this, after the draws, so a refusal moves no other tree.
+    if (partInTheBusRoad(trunkPart, trunk) || partInTheBusRoad(canopyPart, canopy)) return false;
+    // **Nor on the road where it carries on past the tails** (`farRoadRoute.ts`):
+    // the same move for the same reason — the road round the planet is a pure
+    // plan, made before any tree exists, so the woodland gives way to it. Asked
+    // after every draw this tree takes, so a refusal moves no other tree.
+    if (partOnTheFarRoad(trunkPart, trunk) || partOnTheFarRoad(canopyPart, canopy)) return false;
+
+    // **Nor in the Rail Race's track.** Where its lanes change places the outside
+    // one dips (`railRace/laneSwaps.ts`), low enough for a tall tree to stand in.
+    if (partInTheRailRace(trunkPart, trunk) || partInTheRailRace(canopyPart, canopy)) return false;
+
+    const faces = treeFaces([
+      [trunkPart, trunk],
+      [canopyPart, canopy],
+    ]);
+    if (plantedFaces.some((planted) => treeFacesSharePlane(faces, planted))) return false;
+
+    plantedFaces.push(faces);
+    return true;
+  };
 
   // The band is a distance *beyond the park's edge*, not a pair of radii. It
   // has to sit the same way relative to the cut on every bearing, or it screens
@@ -871,7 +909,7 @@ function buildTreeline(): Group {
   const colours = TREELINE_TREE.canopyColours;
   const { height: heightRoll, radius: radiusRoll } = TREELINE_TREE;
 
-  for (let i = 0; i < 540; i += 1) {
+  for (let i = 0; i < TREELINE_TRIES; i += 1) {
     const angle = rng.range(0, TAU);
     const outset = rng.range(bandInner, bandOuter);
     const distance = edgeRadiusAt(PARK_BOUNDARY, angle) + outset;
@@ -909,7 +947,10 @@ function buildTreeline(): Group {
     // The canopy's own top, not the trunk's: `top = ground + height + radius *
     // 0.35` is where the blob's centre goes and it stands `radius * 1.15` up
     // from there at its tallest roll.
-    if (hidesTheArrivingBus(x, z, ground + height + radius * 1.5, radius)) continue;
+    if (answered === null && hidesTheArrivingBus(x, z, ground + height + radius * 1.5, radius)) {
+      verdicts += EARLY;
+      continue;
+    }
 
     // **And nothing stands in the road.** Jim, 3 September 2026: the bus drives
     // through trees on its final approach. It does, and structurally rather
@@ -967,9 +1008,16 @@ function buildTreeline(): Group {
     // same reason and with the same call; its comment has said "at the park's
     // edge that is over a metre sideways" all along. The gate simply never had
     // it.
-    canopyFlat.set(x, canopyCentreY, z);
-    placeOnSphere(canopyFlat, 0, canopyDrawn, canopySpin);
-    if (distanceToEntranceCorridor(canopyDrawn.x, canopyDrawn.z) < radius) continue;
+    if (answered === null) {
+      canopyFlat.set(x, canopyCentreY, z);
+      placeOnSphere(canopyFlat, 0, canopyDrawn, canopySpin);
+      if (distanceToEntranceCorridor(canopyDrawn.x, canopyDrawn.z) < radius) {
+        verdicts += EARLY;
+        continue;
+      }
+    } else if (answered[i] === EARLY) {
+      continue;
+    }
 
     const trunk: InstanceItem = {
       position: new Vector3(x, ground + height / 2, z),
@@ -986,44 +1034,41 @@ function buildTreeline(): Group {
       shade: rng.range(TREELINE_TREE.canopyShade.min, TREELINE_TREE.canopyShade.max),
     };
 
-    // **No face of this tree in another tree's plane.** Scattered at random,
-    // two canopies that overlap can land with a facet each in one plane: on
-    // seed 15 two 3.8 mm apart, on seed 14 two 4.4 mm apart, a seam that
-    // shimmers as the camera moves (`check:coplanar`, #946). It was there
-    // while the band was instanced too, only unmeasured — the sweep never
-    // holds one instanced mesh's instances against each other. So a tree is
-    // refused if any face of it, as drawn, would share a plane with a planted
-    // tree's: the sweep's own question (`treeFacesSharePlane`). The test comes
-    // after every draw this tree takes, so a refusal does not shift the
-    // stream, and every other tree stands exactly where it did.
-    // **And no part of it, as drawn, in the bus's road.** The gate above asks
-    // the corridor about the canopy's centre and its radius; out here the
-    // planet leans a tree by as much as 37 degrees, so a trunk four metres
-    // tall spreads over two of ground and a canopy stretched up by its roll
-    // spreads wider than its radius. `parkFacts.ts`'s sweep measures each part
-    // from its drawn vertices — its middle and its reach round that — and so
-    // does this, after the draws, so a refusal moves no other tree.
-    if (partInTheBusRoad(trunkPart, trunk) || partInTheBusRoad(canopyPart, canopy)) continue;
-    // **Nor on the road where it carries on past the tails** (`farRoadRoute.ts`):
-    // the same move for the same reason — the road round the planet is a pure
-    // plan, made before any tree exists, so the woodland gives way to it. Asked
-    // after every draw this tree takes, so a refusal moves no other tree.
-    if (partOnTheFarRoad(trunkPart, trunk) || partOnTheFarRoad(canopyPart, canopy)) continue;
-
-    // **Nor in the Rail Race's track.** Where its lanes change places the outside
-    // one dips (`railRace/laneSwaps.ts`), low enough for a tall tree to stand in.
-    if (partInTheRailRace(trunkPart, trunk) || partInTheRailRace(canopyPart, canopy)) continue;
-
-    const faces = treeFaces([
-      [trunkPart, trunk],
-      [canopyPart, canopy],
-    ]);
-    if (plantedFaces.some((planted) => treeFacesSharePlane(faces, planted))) continue;
-
-    plantedFaces.push(faces);
+    if (answered === null ? !standsClear(trunk, canopy) : answered[i] !== PLANTED) {
+      verdicts += LATE;
+      continue;
+    }
+    verdicts += PLANTED;
     trunks.push(trunk);
     canopies.push(canopy);
   }
+  return { trunks, canopies, verdicts };
+}
+
+/**
+ * A dense band of woodland outside the boundary wall.
+ *
+ * Its job is to hide the edge of the terrain disc (see `buildTerrain`) so that
+ * the ground appears to disappear into trees rather than simply stopping in
+ * mid-air. Nothing here is reachable, so none of it registers collision and the
+ * trees are cheap: trunk plus one blob.
+ *
+ * The band starts at {@link TREELINE_INNER_RADIUS} rather than a metre outside
+ * the park, because the apron outside the wall is no longer empty — the Rail
+ * Race's two rings stand on it (2 August 2026). The count went up with the band:
+ * the annulus is about 60% larger in area than the one 340 trees used to fill,
+ * and a treeline that thins out is a treeline you can see the edge of the world
+ * through, which is the one thing it exists to prevent.
+ */
+function buildTreeline(): Group {
+  const group = new Group();
+  group.name = 'treeline';
+  const parts = treelineTreeParts();
+  const { trunk: trunkPart, canopy: canopyPart } = parts;
+  // Which trees stand clear of the road, the track and each other is a fact
+  // about the park, saved with it (`prebuilt/answers.ts`).
+  const verdicts = savedAnswer('treeline', () => scatterTreeline(parts, null).verdicts, (saved) => saved.length === TREELINE_TRIES);
+  const { trunks, canopies } = scatterTreeline(parts, verdicts);
 
   // **One mesh a tree, trunk and canopy together**, each part placed as
   // `makeInstanced` places it and coloured in its vertices, all under one

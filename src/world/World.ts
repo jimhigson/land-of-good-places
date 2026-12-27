@@ -114,7 +114,7 @@ import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
 import type { ThrillRideSystem } from './thrillRide/types';
 import { FireworksShow } from './fireworks/FireworksShow';
-import { findPicnicSite } from './fireworks/site';
+import { parkPicnicSite } from './fireworks/site';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
@@ -712,7 +712,7 @@ export class World implements GameSystem {
 
     // The fireworks' picnic area, on the best lawn left once the balloon has
     // its deck. Chosen the same way: see `fireworks/site.ts`.
-    const picnic = findPicnicSite({
+    const picnicSite = parkPicnicSite(() => ({
       physics: this.physics,
       claims: this.groundClaims,
       drawn: drawnPark.drawn,
@@ -725,10 +725,10 @@ export class World implements GameSystem {
         ...(this.balloon ? [{ x: this.balloon.site.booth[0], z: this.balloon.site.booth[1], pickRadius: TICKET_BOOTH_STAND }] : []),
         ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
-    });
-    this.fireworks = picnic.site ? new FireworksShow(this.physics, this.dayNight, picnic.site) : null;
-    if (picnic.site) {
-      this.flowers.keepClearOfTapZones([{ x: picnic.site.x, z: picnic.site.z, pickRadius: picnic.site.layout.radius }]);
+    }));
+    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, picnicSite) : null;
+    if (picnicSite) {
+      this.flowers.keepClearOfTapZones([{ x: picnicSite.x, z: picnicSite.z, pickRadius: picnicSite.layout.radius }]);
     }
 
     // The other children in the park. Built last, because the waypoint graph
