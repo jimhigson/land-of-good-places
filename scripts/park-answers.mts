@@ -11,7 +11,12 @@ const notes = new Map<string, Json>();
 (globalThis as { __LGP_PARK_ANSWERS__?: Map<string, Json> }).__LGP_PARK_ANSWERS__ = notes;
 
 const { buildHeadlessPark } = await import('./park-harness.mts');
-buildHeadlessPark();
+const { world } = buildHeadlessPark();
+// Hers is laid by the boot once the world stands (`Game.layNavigationNow`).
+const { layHerLatticeNow, playerNavGrid } = await import('../src/world/playerLattice.ts');
+const { GARDEN_PLAY_BOUNDARY } = await import('../src/world/boundary.ts');
+const garden = () => GARDEN_PLAY_BOUNDARY;
+layHerLatticeNow(playerNavGrid({ physics: world.physics, spaceBounds: garden, routeConnectors: () => world.building.connectors.all }), garden);
 
 for (const [key, answer] of notes) {
   // What the game would read back must be what was worked out: JSON turns -0
@@ -19,5 +24,5 @@ for (const [key, answer] of notes) {
   const { deepStrictEqual } = await import('node:assert');
   deepStrictEqual(JSON.parse(JSON.stringify(answer)), answer, `answer '${key}' does not survive being saved`);
 }
-console.log(ANSWERS_LINE + JSON.stringify(Object.fromEntries([...notes].sort(([a], [b]) => (a < b ? -1 : 1)))));
-process.exit(0);
+const text = JSON.stringify(Object.fromEntries([...notes].sort(([a], [b]) => (a < b ? -1 : 1))));
+process.stdout.write(`${ANSWERS_LINE}${text}\n`, () => process.exit(0));

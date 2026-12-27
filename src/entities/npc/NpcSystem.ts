@@ -772,7 +772,7 @@ export class NpcSystem implements GameSystem {
     // planner comes first and the graph asks it for the garden's grid.
     const gardenGrid = this.planner.grid(SPACE_GARDEN);
     if (!gardenGrid) throw new Error('NpcSystem: the garden has no NavGrid to stand waypoints on');
-    this.graph = new PoiGraph({ grid: gardenGrid, sample: this.planner.groundSampler });
+    this.graph = new PoiGraph({ grid: gardenGrid, sample: this.planner.groundSampler, saved: true });
 
     this.kids = new KidCrowd(NPC_COUNT, { wheelchairs: true });
     this.group.add(this.kids.crowd.group);

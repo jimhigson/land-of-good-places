@@ -22,7 +22,10 @@ export type ParkAnswerKey =
   | 'picnicSite'
   | 'slideShots'
   | 'treeline'
-  | 'farTrees';
+  | 'farTrees'
+  | 'kidsLattice'
+  | 'herLattice'
+  | 'waypoints';
 
 /** While a tool is working the answers out: every one is computed, and noted here. */
 interface AnswerNotes {
@@ -40,16 +43,30 @@ export const PARK_ANSWERS = { read: [] as string[], computed: [] as string[] };
  * afresh. It is a cheap look, not the proof: that is `validate:parks`.
  */
 export function savedAnswer<T extends Json>(key: ParkAnswerKey, compute: () => T, fits: (saved: T) => boolean = () => true): T {
-  const notes = (globalThis as AnswerNotes).__LGP_PARK_ANSWERS__;
-  if (!notes) {
-    const saved = offeredParkFile()?.answers?.[key] as T | undefined;
-    if (saved !== undefined && fits(saved)) {
-      PARK_ANSWERS.read.push(key);
-      return saved;
-    }
-  }
+  const saved = readAnswer(key, fits);
+  if (saved !== undefined) return saved;
   const answer = compute();
-  PARK_ANSWERS.computed.push(key);
-  notes?.set(key, answer);
+  noteAnswer(key, answer);
   return answer;
+}
+
+/** The read half of {@link savedAnswer}, for a question worked out a slice at a time: `undefined` says to work it out. */
+export function readAnswer<T extends Json>(key: ParkAnswerKey, fits: (saved: T) => boolean): T | undefined {
+  if ((globalThis as AnswerNotes).__LGP_PARK_ANSWERS__) return undefined;
+  const saved = offeredParkFile()?.answers?.[key] as T | undefined;
+  if (saved === undefined || !fits(saved)) return undefined;
+  PARK_ANSWERS.read.push(key);
+  return saved;
+}
+
+/** …and the other: what working it out said. */
+export function noteAnswer(key: ParkAnswerKey, answer: Json): void {
+  PARK_ANSWERS.computed.push(key);
+  (globalThis as AnswerNotes).__LGP_PARK_ANSWERS__?.set(key, answer);
+}
+
+/** An answer as it is saved, or as a tool has just worked it out: for one that is written as its difference from another. */
+export function peekAnswer(key: ParkAnswerKey): Json | undefined {
+  const notes = (globalThis as AnswerNotes).__LGP_PARK_ANSWERS__;
+  return notes ? notes.get(key) : offeredParkFile()?.answers?.[key];
 }
