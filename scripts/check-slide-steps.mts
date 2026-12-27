@@ -247,8 +247,8 @@ async function measure(): Promise<Park> {
     manualMoveActive: false,
     sprint: false,
     jumps: 0,
-    pressVirtual(action: string): void {
-      if (action === 'jump') this.jumps += 1;
+    hopForNavigation(): void {
+      this.jumps += 1;
     },
     setNavigationMove(x: number, y: number): void {
       const length = Math.max(1, Math.hypot(x, y));

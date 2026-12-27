@@ -467,6 +467,9 @@ const MAX_EXPANSIONS = 160_000;
  */
 const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
 
+/** How much further off, metres, the ground beside something may be and still be chosen over the top of it ({@link NavGrid.nearestReachable}). */
+const TOP_RANK = 3;
+
 /** {@link NavGrid.canReach}'s flood, laid a slice at a time: done when `top` is 0. */
 interface ReachFlood {
   readonly generation: number;
@@ -1195,6 +1198,57 @@ export class NavGrid {
     if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
     const flood = this.advanceReach(fromX, fromZ, fromY, Infinity);
     return flood !== null && flood.reached[node] === 1;
+  }
+
+  /**
+   * **The nearest place to `(x, z)` she can get to and stand**, however far off
+   * it is: what a tap on the park map walks her to. The spot itself where there
+   * is somewhere to stand in its cell, else the middle of the nearest cell.
+   * Never ground a closure keeps routes off (the railway), and not up on
+   * something (a slide, a ride's track) when there is ground (`groundAt`) under
+   * or beside it ({@link TOP_RANK}), but for a path's bridge. On two floors of
+   * one cell, the lower.
+   *
+   * `'wait'` while the lattice or {@link canReach}'s flood is still being laid
+   * and `deadline` has passed — the frames' own budget is laying it
+   * ({@link warmReach}), so ask again next frame; `null` when she is nowhere a
+   * walk could start.
+   */
+  nearestReachable(fromX: number, fromZ: number, fromY: number, x: number, z: number, groundAt: (x: number, z: number) => number, deadline = Infinity): { x: number; y: number; z: number } | null | 'wait' {
+    if (deadline === Infinity ? !this.ensureLattice() : !this.latticeReady()) return deadline === Infinity ? null : 'wait';
+    const fromCell = this.cellAt(fromX, fromZ);
+    if (fromCell < 0 || this.startNodeNear(fromCell, fromY, true) < 0) return null;
+    const flood = this.advanceReach(fromX, fromZ, fromY, deadline);
+    if (!flood) return 'wait';
+    const cx = this.columnOf(x);
+    const cz = this.rowOf(z);
+    let best = -1;
+    let bestScore = Infinity;
+    for (let ring = 0; ring <= this.cells * 2 && (ring - 1) * CELL <= bestScore; ring += 1) {
+      for (let dz = -ring; dz <= ring; dz += 1) {
+        const row = cz + dz;
+        if (row < 0 || row >= this.cells) continue;
+        for (let dx = -ring; dx <= ring; dx += Math.abs(dz) === ring || ring === 0 ? 1 : 2 * ring) {
+          const column = cx + dx;
+          if (column < 0 || column >= this.cells) continue;
+          const cell = row * this.cells + column;
+          for (let node = this.levelStart[cell] ?? 0; node < (this.levelStart[cell + 1] ?? 0); node += 1) {
+            if (flood.reached[node] !== 1 || this.isClosed(node)) continue;
+            const nodeX = this.nodeX(node);
+            const nodeZ = this.nodeZ(node);
+            const height = this.nodeHeight[node] ?? 0;
+            const up = this.paved[cell] === 0 && height - groundAt(nodeX, nodeZ) > MAX_LEVEL_GAP;
+            const score = (ring === 0 ? 0 : Math.hypot(nodeX - x, nodeZ - z)) + (up ? TOP_RANK : 0);
+            if (score > bestScore || (score === bestScore && height >= (this.nodeHeight[best] ?? 0))) continue;
+            best = node;
+            bestScore = score;
+          }
+        }
+      }
+    }
+    if (best < 0) return null;
+    const own = this.nodeCell[best] === cz * this.cells + cx;
+    return { x: own ? x : this.nodeX(best), y: this.nodeHeight[best] ?? 0, z: own ? z : this.nodeZ(best) };
   }
 
   /**

@@ -28,6 +28,7 @@
 export const FALLBACK_UNIT_PX = 20;
 
 let cached: number | null = null;
+let safeTop: number | null = null;
 
 /**
  * One "UI unit" in CSS pixels: the computed root font size, i.e. `1rem`.
@@ -58,6 +59,15 @@ export function minTextPx(): number {
   return uiUnitPx();
 }
 
+/** The screen's top edge a notch or a status bar covers, in CSS pixels. */
+export function safeTopPx(): number {
+  if (safeTop === null) {
+    const inset = typeof document === 'undefined' ? NaN : Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lgp-safe-top'));
+    safeTop = Number.isFinite(inset) ? inset : 0;
+  }
+  return safeTop;
+}
+
 /**
  * How much bigger the UI currently is than at its smallest (1 on a phone,
  * up to 1.9 on a very large monitor). For sizes that are naturally expressed
@@ -70,8 +80,10 @@ export function uiScale(): number {
 if (typeof window !== 'undefined') {
   window.addEventListener('resize', () => {
     cached = null;
+    safeTop = null;
   });
   window.addEventListener('orientationchange', () => {
     cached = null;
+    safeTop = null;
   });
 }

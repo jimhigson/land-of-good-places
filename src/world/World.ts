@@ -1710,6 +1710,7 @@ export class World implements GameSystem {
     this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     this.reptileHouse.attachCompanions(parade.group);
+    parade.playInBushes(this.softBushes);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 

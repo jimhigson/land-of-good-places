@@ -4,6 +4,7 @@ import { toonMaterial } from '../art/style/materials';
 import { clamp01, damp, smoothstep, TAU } from '../core/mathUtils';
 import { Spring } from '../core/Spring';
 import type { Player } from '../entities/Player';
+import type { Bush, BushesNear } from '../entities/parade/bushPlay';
 import { BALL_PLANTED_AT, BUSH_GIVE } from './leaves';
 import { playRustle } from './leafSound';
 import type { Scenery } from './Scenery';
@@ -68,6 +69,11 @@ const FLY_RUN = 5;
 const FLY_JUMP = 20;
 /** How far round her they come from, metres. */
 const FLY_FROM_M = 0.75;
+/** A pet jumping in (`bushPlay.ts`): as if falling at this, metres a second, throwing this many leaves, this loud beside her and silent this far off. */
+const PET_THUMP = 5;
+const FLY_PET = 6;
+const PET_LOUD = 0.4;
+const PET_HEARD_M = 16;
 /** People further off than this from her push nothing: nobody would see it. */
 const SEEN_WITHIN_M = 30;
 /** The most balls moving at once. Past it, a ball just does not give until one has settled. */
@@ -105,7 +111,7 @@ function leafGeometry(): BufferGeometry {
   return leaf;
 }
 
-export class SoftBushes {
+export class SoftBushes implements BushesNear {
   private readonly scenery: Scenery;
   private table: Map<number, number[]> | null = null;
   /** Per ball: its middle, its radius, and half its height. */
@@ -117,6 +123,8 @@ export class SoftBushes {
   private instance = new Uint32Array(0);
   private readonly moving = new Map<number, Moving>();
   private readonly spare: Moving[] = [];
+  private bushes: Bush[] | null = null;
+  private readonly stirred: { readonly feet: Vector3; hard: number }[] = [];
   private depth = 0;
   private readonly herLast = new Vector3();
   private sinceRustle = 0;
@@ -149,6 +157,18 @@ export class SoftBushes {
     return this.depth;
   }
 
+  near(x: number, z: number, reach: number, out: Bush[]): void {
+    if (!this.bushes) {
+      const all: Bush[] = (this.bushes = []);
+      this.scenery.forEachBush((bx, bz, leaves) => all.push({ x: bx, z: bz, leaves }));
+    }
+    for (const bush of this.bushes) if (Math.hypot(bush.x - x, bush.z - z) < reach) out.push(bush);
+  }
+
+  stir(feet: Readonly<Vector3>, hard: number): void {
+    this.stirred.push({ feet: _from.copy(feet).clone(), hard });
+  }
+
   /** One frame, after everybody has walked. `others`: the feet of anybody else who may be in the leaves. */
   update(dt: number, her: Player | null, others: Iterable<Readonly<Vector3>>): void {
     if (dt <= 0) return;
@@ -166,6 +186,12 @@ export class SoftBushes {
       this.depth = depth;
       her.leafDrag = damp(her.leafDrag, 1 - DRAG * depth, DRAG_EASE, dt);
       this.rustle(at, depth, her.isAirborne ? -her.verticalSpeed : 0, dt);
+      for (const { feet, hard } of this.stirred) {
+        if (this.push(feet, PET_THUMP * hard) === 0) continue;
+        this.throwLeaves(feet, Math.ceil(FLY_PET * hard), false, this.deepestBall);
+        playRustle(PET_LOUD * hard * clamp01(1 - feet.distanceTo(at) / PET_HEARD_M));
+      }
+      this.stirred.length = 0;
       for (const other of others) {
         if (other !== at && Math.abs(other.x - at.x) < SEEN_WITHIN_M && Math.abs(other.z - at.z) < SEEN_WITHIN_M) this.push(other, 0);
       }
@@ -176,6 +202,7 @@ export class SoftBushes {
 
   /** She is somewhere the park is not drawn: no leaves there. */
   notHere(her: Player | null): void {
+    this.stirred.length = 0;
     this.depth = 0;
     if (her) her.leafDrag = 1;
   }
@@ -309,9 +336,9 @@ export class SoftBushes {
     this.wasIn = isIn;
   }
 
-  private throwLeaves(at: Readonly<Vector3>, count: number, jumped: boolean): void {
-    if (this.herBall < 0) return;
-    const { mesh, row } = this.scenery.bushMesh.locate(this.instance[this.herBall]!);
+  private throwLeaves(at: Readonly<Vector3>, count: number, jumped: boolean, ball = this.herBall): void {
+    if (ball < 0) return;
+    const { mesh, row } = this.scenery.bushMesh.locate(this.instance[ball]!);
     mesh.getColorAt(row, _green);
     // Paler than the leaves it came off, and deeper: its own green against itself is not seen.
     this.greens[0] = _green.offsetHSL(0, 0, 0.18).getHex();

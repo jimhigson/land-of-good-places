@@ -1,9 +1,6 @@
 import { NORTH } from '../world/stars/compass';
 import { PARK_MAP_FRAME } from './parkMapProjection';
 import { Vector3, type Object3D, type WebGLRenderer } from 'three';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
-import { KID_HEIGHT } from '../art/models/kidHeight';
-import { DEFAULT_RULES } from '../physics/CharacterBody';
 import { terrainHeight } from '../world/terrain';
 import { PALETTE, hexToCss } from '../core/palette';
 import { ART } from '../art/style/artPalette';
@@ -11,6 +8,7 @@ import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { gameStore } from '../state';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { PARK_BOUNDARY } from '../world/boundary';
+import { PARK_LAYOUT } from '../world/parkLayout';
 import { PLAZA, type RouteDefinition } from '../world/paths';
 import { ROUTES, routeCurve } from '../world/pathGraph';
 import { STALLS } from '../minigames';
@@ -87,19 +85,17 @@ import { iconEl, iconSvg } from '../core/icons';
  * through its own front door (`ParkMapDeps.leaveBuilding`: the door's own
  * change of space, behind its iris), and the walk starts from the doormat once
  * that iris has opened on her. A
- * tap on a wall or off the edge of the park politely refuses with a little
- * wobble instead of doing something odd — decided before she is taken out, so a
- * refused pick never moves her.
+ * tap off the edge of the park politely refuses with a little wobble — decided
+ * before she is taken out, so a refused pick never moves her. **Nothing inside
+ * the park is refused** (Jim, 26 December 2026: *"There should be almost nowhere
+ * that's not walkable"*): on a wall, a tree or the railway she walks to the
+ * nearest place beside it she can get to; on a ride's picture, to its way in.
  *
- * **A tap that lands on an attraction is the one exception** (GitHub issue
- * #309): a ride, a stall, the hotel lobby, a garden cart — every one of them
- * has a collision footprint, which used to be indistinguishable from a wall as
- * far as this map was concerned, so tapping a ride's plot got the same
- * "can't walk there" refusal as tapping its fence. `Game.attractionNear` is
- * tried before the plain reachability check: if the tap lands on a
- * registered `InteractZone`, she walks to its stand point and uses it on
- * arrival — the ordinary walk-up-and-press-E flow, not a second one — and
- * only a tap that names nothing at all falls through to the old rule.
+ * **A tap that lands on an attraction uses it** (GitHub issue #309): a ride, a
+ * stall, the hotel lobby, a garden cart. `Game.attractionNear` is tried first:
+ * if the tap lands on a registered `InteractZone`, she walks to its stand point
+ * and uses it on arrival — the ordinary walk-up-and-press-E flow, not a second
+ * one.
  *
  * **One half has the controls, and it is outlined** (Jim, 25 December 2026: *"the
  * map button switching first to the map, then game with map showing, then game
@@ -116,12 +112,6 @@ import { iconEl, iconSvg } from '../core/icons';
  */
 
 const PLAYER_MARKER_COLOUR = PALETTE.markerPink;
-/** Her body, as the map asks whether she fits somewhere: as wide as she is, as tall as a child. */
-const HER_BODY = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
-
-/** How far down from over her own level (or the hill's) the floor under a tapped point is looked for, metres. */
-const FLOOR_REACH = 60;
-
 
 /**
  * Names for the two booths whose own copy lives inside a three.js module
@@ -275,6 +265,8 @@ export interface ParkMapDeps {
   readonly renderer: WebGLRenderer;
   /** Walk the character to a world point — wraps `TapNavigator.navigateTo`. */
   walkTo(x: number, y: number, z: number): void;
+  /** Walks her to the spot, or to the nearest place to it she can get to (`TapNavigator.navigateNear`). */
+  walkNear(x: number, z: number): void;
   /** True while something else already owns the screen (a ride, a mini-game). */
   blocked(): boolean;
   /**
@@ -282,7 +274,7 @@ export interface ParkMapDeps {
    * cart…) a tap landed on, as **what using it does** — walk her to its stand
    * point and use it on arrival, the same walk-up-and-press-E plumbing a chip
    * commit already uses — or `null` for anything that isn't a real, usable
-   * attraction, so the ordinary reachability check and plain walk below still
+   * attraction, so the ordinary walk and plain walk below still
    * run for open ground. Not run here: from inside a building it is run once
    * she is out of the door (#789). Wraps `Game.attractionNear`.
    */
@@ -984,12 +976,10 @@ export class ParkMap implements ControlOwner {
     // in her wheelchair (`world/lift/RideLifts.ts`). On a ride with a ticket
     // booth it is a tap on the booth.
     const deck = tapped ? null : this.rideDeckTapped(px, py);
-    const y = this.floorAt(wx, wz, from.y);
-    // Issue #309: an attraction's stand point may sit inside its own collision
-    // footprint — a shop counter, a booth — which is exactly what `isReachable`
-    // exists to reject for open ground. Try the attraction first, so a tap that
-    // lands on one walks her there and uses it rather than being told "can't
-    // walk there" for standing on solid scenery. A building's own entrance is
+    // Issue #309: the attraction first, so a tap that lands on one walks her
+    // there and uses it. **Asked at the ground under the finger**: her own
+    // height is no guide to it, the park's edge being 25 m lower than its
+    // middle on the planet's curve. A building's own entrance is
     // one (the hotel's covers its whole tower): she walks up and goes in.
     // Elsewhere on a building, she walks to its doormat — its `wayOut`, the
     // spot its door puts her on — never to the tapped point inside its shell,
@@ -1001,11 +991,13 @@ export class ParkMap implements ControlOwner {
     const door = tapped?.building.wayOut() ?? null;
     const go =
       (deck ? (this.deps.attractionAt(deck.x, deck.y, deck.z) ?? (() => this.deps.walkTo(deck.x, deck.y, deck.z))) : null) ??
-      (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, y, wz)) ??
+      (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, terrainHeight(wx, wz), wz)) ??
       (door
         ? () => this.deps.walkTo(door.x, door.y, door.z)
-        : !tapped && this.isReachable(wx, y, wz)
-          ? () => this.deps.walkTo(wx, y, wz)
+        : null) ??
+      (tapped ? null : this.toEntrance(px, py)) ??
+      (PARK_BOUNDARY.contains(wx, wz)
+          ? () => this.deps.walkNear(wx, wz)
           : null);
     if (!go) {
       this.showRefusal(clientX, clientY, "Can't walk there!");
@@ -1073,6 +1065,22 @@ export class ParkMap implements ControlOwner {
     return null;
   }
 
+  /** What a tap on the picture of a ride, a stall or a station does: use it, or walk to its way in. `null` for any other picture. */
+  private toEntrance(px: number, py: number): (() => void) | null {
+    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
+      const picture = this.pictures[i];
+      if (!picture?.silhouette.contains(px, py, pictureTapSlop())) continue;
+      const feature = this.features().find((each) => each.id === picture.id);
+      const use = feature ? this.deps.attractionAt(feature.x, terrainHeight(feature.x, feature.z), feature.z) : null;
+      if (use) return use;
+      const entry = PARK_LAYOUT.entries.get(picture.id);
+      if (!entry) return null;
+      const { entranceX: x, entranceZ: z } = entry;
+      return this.deps.attractionAt(x, terrainHeight(x, z), z) ?? (() => this.deps.walkNear(x, z));
+    }
+    return null;
+  }
+
   /** Where she boards the ride whose picture is on top under the finger, from a deck or at its ticket booth; else `null`. */
   private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
@@ -1113,35 +1121,6 @@ export class ParkMap implements ControlOwner {
   private leavableOn(feature: MapFeature): LeavableBuilding | null {
     if (feature.kind !== 'castle' && feature.kind !== 'anchor') return null;
     return this.deps.world.leavableBuildings.find((each) => each.anchor === feature.id)?.building ?? null;
-  }
-
-  /**
-   * **The floor under a tapped park point**: the first solid straight down
-   * from a step over her own level, or over the hill there if that is higher
-   * (asked of the physics world, people aside) — the floor she would stand on,
-   * never the roof over it. With none, her own level.
-   */
-  private floorAt(x: number, z: number, fromY: number): number {
-    const from = Math.max(fromY, terrainHeight(x, z)) + BUILDING_STEP_UP;
-    return this.deps.world.physics.groundBelow(x, from, z, FLOOR_REACH)?.y ?? fromY;
-  }
-
-  /**
-   * "Would she fit here?" — asked of the physics world her body walks in:
-   * does her body rest on the floor at the tapped point, touching nothing but
-   * people (`Physics.restsAt`)? A wall, a ride's fence, a tree, a bush, the
-   * park's edge: no. The same answer from a hotel room as from the lawn
-   * beside the spot (#789): the park's solids are the park's wherever she is.
-   *
-   * **Asked at the floor's own height, `y`.** Out in the park the ground
-   * stands around 14 m below y = 0 on the planet's curve — a probe at y = 0
-   * would be ten metres above every bench and wall in the park.
-   */
-  private isReachable(x: number, y: number, z: number): boolean {
-    // A building's ground is not open ground, whatever the probe says:
-    // between its walls the probe is pushed nowhere (#810).
-    if (this.onBuildingGround(x, z)) return false;
-    return this.deps.world.physics.restsAt(HER_BODY, x, y, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false }) !== null;
   }
 
   private showRefusal(clientX: number, clientY: number, message: string): void {

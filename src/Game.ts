@@ -688,15 +688,13 @@ export class Game {
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
 
-    // Every balloon the player owns and has out with her, held above them on a
-    // bending string — see `entities/HeldBalloon.ts`'s doc comment for why
-    // this is not simply parented to the hand, and `entities/parade/Parade.ts`
+    // Every balloon the player owns and has out with her, on its string — see
+    // `entities/HeldBalloon.ts` for why it is not one of the systems, and `entities/parade/Parade.ts`
     // for the other half of the fix (balloons no longer join the walking
     // line). Built after the parade for no reason but reading order; the two
     // do not interact.
-    this.heldBalloons = new HeldBalloons(this.player);
+    this.heldBalloons = new HeldBalloons(this.player, this.world.physics);
     this.engine.scene.add(this.heldBalloons.group);
-    this.addSystem(this.heldBalloons);
 
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
     // `World`, because it bakes the *finished* park — everything solid is
@@ -1026,6 +1024,7 @@ export class Game {
       // this renderer the first time the map draws it.
       renderer: this.engine.renderer,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walkNear: (x, z) => this.tapNavigator.navigateNear(x, z),
       destination: () => this.tapNavigator.destination,
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
@@ -1035,8 +1034,7 @@ export class Game {
       blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active,
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
-      // on arrival, instead of the old flat refusal a solid collider used to
-      // get from `isReachable`. `attractionNear` is built once `selection`
+      // on arrival. `attractionNear` is built once `selection`
       // exists below (referenced through a closure for the same reason
       // `miniGames` is), and it is the *only* new "use this attraction" path —
       // everything it calls is the ordinary walk-up-and-press-E plumbing.
@@ -3225,6 +3223,7 @@ export class Game {
     this.perfOverlay?.dispose();
     this.saveSystem.dispose();
     for (const system of this.systems) system.dispose?.();
+    this.heldBalloons.dispose();
     this.miniGames.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
@@ -3671,14 +3670,23 @@ export class Game {
       this.selfie.update(tick.dt);
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
+    // And after everything that poses her: the strings end in her hand as drawn.
+    // Put away where no hand of hers holds them: seen through her own eyes, on
+    // the stage of her wardrobe, up in the basket (they would float in the
+    // burner), and in the Rail Race, whose wind would lay them across her face.
+    // The telly's fade has its own say.
+    if (!this.tvWatchFade?.active) {
+      const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
+      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
+    }
+    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
     // which are drawn — after every system, against the camera about to draw.
-    this.world.labels.resolve(
-      { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height },
-      tick.dt,
-    );
+    const view = { camera: this.cameraOverride ?? this.camera.camera, width: this.engine.width, height: this.engine.height };
+    this.player.keepNameInView(view);
+    this.world.labels.resolve(view, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
     // only for the drawing (`world/library/owlLensFade.ts`).
     (this.cameraOverride ?? this.camera.camera).getWorldPosition(this.drawnEye);
@@ -4310,8 +4318,6 @@ export class Game {
   private advanceBalloonShot(dt: number): void {
     const balloon = this.world.balloon;
     if (!balloon) return;
-    // Toy balloons float where the basket's burner is: put away while she rides.
-    this.heldBalloons.group.visible = !balloon.isRiding;
     if (this.balloonShot === null) return;
     const glide = this.balloonGlide;
     const eye = balloon.rideView?.camera ?? null;

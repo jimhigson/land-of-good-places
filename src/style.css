@@ -38,6 +38,8 @@ html {
 }
 
 :root {
+  /* Read by `safeTopPx` (core/uiScale.ts), for what the canvas draws near the top edge. */
+  --lgp-safe-top: env(safe-area-inset-top, 0px);
   /* The floor from the TEXT RULE. Never write a font-size below this, and
      never write one in px. */
   --lgp-text-min: 1rem;
