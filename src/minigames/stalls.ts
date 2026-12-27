@@ -12,9 +12,12 @@ import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import { createTicketBoothProp } from '../world/ticketBooth/prop';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
+import { KEEB_HOUSE_TOP_Y } from '../world/keebHouse/dimensions';
+import { KEEB_HOUSE_MODEL } from '../world/keebHouse/model';
 import { SPOOKY_HOUSE_MODEL } from '../world/spookyHouse/model';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
+import type * as KeebDinnerModule from './keebDinner/KeebDinner';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
 import type * as WaterFightModule from './waterFight/WaterFight';
 
@@ -27,6 +30,7 @@ import type * as WaterFightModule from './waterFight/WaterFight';
  */
 const DODGEMS = chunkPart<typeof DodgemsModule>('the dodgems', 'src/minigames/dodgems/Dodgems.ts', () => import('./dodgems/Dodgems'));
 const SPOOKY_HOUSE = chunkPart<typeof SpookyHouseModule>('the spooky house', 'src/minigames/spookyHouse/SpookyHouse.ts', () => import('./spookyHouse/SpookyHouse'));
+const KEEB_DINNER = chunkPart<typeof KeebDinnerModule>("dinner at Keeb-Kerb's", 'src/minigames/keebDinner/KeebDinner.ts', () => import('./keebDinner/KeebDinner'));
 const WATER_FIGHT = chunkPart<typeof WaterFightModule>('the water fight', 'src/minigames/waterFight/WaterFight.ts', () => import('./waterFight/WaterFight'));
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stallPlacement';
 import type { LiveModels, StallDefinition } from './types';
@@ -134,6 +138,29 @@ function stallsNow(): readonly StallDefinition[] {
     // only one that needs iOS asked about the motion sensors while the opening
     // press is still a gesture. See `StallDefinition.firstPerson`.
     firstPerson: true,
+  },
+  {
+    id: 'keebHouse',
+    // A house in the wood (Jim, 26 Dec 2026): he asks her in at the door
+    // (`world/keebHouse/host.ts`), and dinner is behind the curtain.
+    title: "Keeb-Kerb's House",
+    chip: 'Come in!',
+    chipLift: KEEB_HOUSE_TOP_Y + 1.1,
+    glyph: 'house',
+    thing: () => ({
+      kind: 'model',
+      id: 'stall:keebHouse',
+      build: () => {
+        const model = KEEB_HOUSE_MODEL.loaded;
+        if (!model) throw new Error(`${KEEB_HOUSE_MODEL.name} has not loaded`);
+        return handle(model.createKeebHouseExterior());
+      },
+      view: { yaw: 0.35, pitch: 0.2 },
+    }),
+    accent: PALETTE.markerPink,
+    stripe: PALETTE.markerLemon,
+    ...STALL_PLACEMENTS.keebHouse,
+    create: () => KEEB_DINNER.load().then((m) => m.createKeebDinner()),
   },
   {
     id: 'dodgems',
@@ -348,13 +375,14 @@ export class MiniGameStalls implements GameSystem {
         y: terrainHeight(stall.x, stall.z),
         z: stall.z,
         pickRadius: STALL_PICK_RADIUS,
+        ...(stall.definition.chipLift === undefined ? {} : { chipLift: stall.definition.chipLift }),
         standX: stall.standX,
         standZ: stall.standZ,
         // The whole booth lights up in rainbow when it is selected — see
         // GAME_DESIGN.md's HIGHLIGHT RULE and `world/highlight.ts`. `props` is
         // filled in step with `stalls` in the constructor above, one prop per
         // instance, in order.
-        highlight: highlightObject(stall.booth),
+        highlight: highlightObject(this.props[index]?.lit ?? stall.booth),
       };
       // **A booth with a door has no chip**: walking into the door is the only
       // way in (Jim, 17 Dec 2026: *"should be only the door to use this
@@ -366,10 +394,15 @@ export class MiniGameStalls implements GameSystem {
         zone,
         () => this.onEnter?.(stall.definition.id),
         stall.definition.glyph,
-        stall.definition.title,
+        stall.definition.chip ?? stall.definition.title,
         () => stall.definition.thing(this.live),
       );
     });
+  }
+
+  /** Swings the door of a booth that has one: 0 shut, 1 wide open. */
+  openDoor(id: string, share: number): void {
+    this.props[this.stalls.findIndex((stall) => stall.definition.id === id)]?.openDoor?.(share);
   }
 
   attachPlayer(player: Player): void {
@@ -447,6 +480,10 @@ interface BoothProp {
   /** Stands the booth itself, when it is not simply leant onto its own patch of the planet (`StallProp.stand`). */
   stand?(x: number, z: number, facing: number): void;
   /** A booth with a door she walks into: its band, where the booth stands. */
+  /** What lights up when it may be used, where that is not the whole of {@link root}. */
+  readonly lit?: Group;
+  /** A booth with a door that opens (Keeb-Kerb's house): 0 shut, 1 wide open. */
+  readonly openDoor?: (share: number) => void;
   readonly doorBand?: (x: number, z: number, facing: number, y: number) => PortalBand;
 }
 
@@ -474,6 +511,22 @@ function boothPropFor(definition: StallDefinition): BoothProp {
       addSolids: (physics) =>
         physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),
       doorBand: spookyHouseDoorBand,
+    };
+  }
+  if (definition.id === 'keebHouse') {
+    const model = KEEB_HOUSE_MODEL.loaded;
+    if (!model) {
+      throw new Error(`boothPropFor: ${KEEB_HOUSE_MODEL.name} has not loaded — main.ts's loadGame() fetches it, and scripts/lib/eagerInteriors.mts provides it in Node`);
+    }
+    const house = model.createKeebHouseExterior();
+    return {
+      root: house.root,
+      lit: house.house,
+      update: () => {},
+      dispose: () => house.dispose(),
+      addSolids: (physics) =>
+        physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),
+      openDoor: (share) => house.openDoor(share),
     };
   }
   if (!definition.prop) throw new Error(`boothPropFor: '${definition.id}' has no booth of its own`);

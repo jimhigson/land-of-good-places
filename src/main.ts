@@ -79,6 +79,7 @@ import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type Othe
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
+import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
 import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
@@ -1073,6 +1074,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     FERRIS_KIOSK_MODEL.load(),
     TICKET_BOOTH_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
+    KEEB_HOUSE_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
@@ -1865,6 +1867,8 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
+        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
+        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

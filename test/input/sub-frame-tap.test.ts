@@ -82,6 +82,33 @@ describe('a press shorter than one frame', () => {
     expect(input.justPressed('jump')).toBe(true);
   });
 
+  it('a quick tap on an on-screen button is a jump too, for exactly one frame', () => {
+    const { input } = fresh();
+    input.holdVirtual('jump', true);
+    input.holdVirtual('jump', false);
+    input.update();
+    expect(input.justPressed('jump')).toBe(true);
+    input.update();
+    expect(input.isDown('jump')).toBe(false);
+  });
+
+  it('a held on-screen button is one press, however long; and a button put away takes its tap with it', () => {
+    const { input } = fresh();
+    input.holdVirtual('jump', true);
+    input.update();
+    expect(input.justPressed('jump')).toBe(true);
+    input.update();
+    expect(input.justPressed('jump')).toBe(false);
+    expect(input.isDown('jump')).toBe(true);
+    input.holdVirtual('jump', false);
+    input.update();
+    expect(input.isDown('jump')).toBe(false);
+    input.holdVirtual('jump', true);
+    input.clearVirtualHolds();
+    input.update();
+    expect(input.justPressed('jump')).toBe(false);
+  });
+
   it('a held key behaves exactly as before: down every frame, pressed only on the first', () => {
     const { input, target } = fresh();
     key(target, 'keydown', 'Escape');

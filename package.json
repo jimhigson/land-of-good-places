@@ -127,6 +127,7 @@
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
     "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
     "sculpt:ticket-booth": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ticket-booth.mts",
+    "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:planetarium": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-planetarium.mts",
     "sculpt:log-flume": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-log-flume.mts",

@@ -35,6 +35,8 @@ import * as ferrisKiosk from '../../src/art/models/ferrisKiosk.ts';
 import * as ticketBooth from '../../src/art/models/ticketBooth.ts';
 import { TICKET_BOOTH_MODEL } from '../../src/world/ticketBooth/model.ts';
 import { FERRIS_KIOSK_MODEL } from '../../src/minigames/ferrisWheel/kioskModel.ts';
+import * as keebHouse from '../../src/art/models/keebHouse.ts';
+import { KEEB_HOUSE_MODEL } from '../../src/world/keebHouse/model.ts';
 import * as spookyHouse from '../../src/art/models/spookyHouse.ts';
 import { SPOOKY_HOUSE_MODEL } from '../../src/world/spookyHouse/model.ts';
 import * as welcomeSign from '../../src/art/models/welcomeSign.ts';
@@ -76,6 +78,7 @@ CRUISER_STATION_MODEL.provide(cruiserStation);
 FERRIS_KIOSK_MODEL.provide(ferrisKiosk);
 TICKET_BOOTH_MODEL.provide(ticketBooth);
 SPOOKY_HOUSE_MODEL.provide(spookyHouse);
+KEEB_HOUSE_MODEL.provide(keebHouse);
 WELCOME_SIGN_MODEL.provide(welcomeSign);
 // The rollercoaster and the log flume, which `new World` stands on their plots.
 LOG_FLUME_PART.provide(logFlume);
@@ -86,7 +89,7 @@ PARACHUTE.provide(parachuteKit);
 
 // The model files (`GLASSES_GLB` and its like) are read from the disk, so they
 // are always here (`src/core/modelFile.ts`); asked below all the same.
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, KEEB_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

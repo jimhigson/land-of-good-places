@@ -5743,9 +5743,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 
 /* The result card. Never a scoreboard — one line that is kind either way. */
+/* Clear of the four faces of the finish picture (`railRace/finishShot.ts`):
+   over them on a wide screen, under them on a tall one. */
 .racehud-banner {
   position: absolute;
-  top: 34%;
+  top: 16%;
+  width: max-content;
   left: 50%;
   transform: translate(-50%, -50%) scale(0.8);
   display: none;
@@ -5758,6 +5761,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   box-shadow: var(--lgp-shadow);
   text-align: center;
   max-width: min(24rem, 88vw);
+}
+
+@media (orientation: portrait) {
+  .racehud-banner {
+    top: 85%;
+  }
 }
 
 .racehud-banner[data-shown='true'] {

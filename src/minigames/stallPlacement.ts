@@ -13,6 +13,7 @@ import {
   ferrisWheelYaw,
 } from './ferrisWheel/wheelPlan';
 import { ferrisGroundPoint } from './ferrisWheel/approach';
+import { KEEB_HOUSE_DOOR_REACH } from '../world/keebHouse/layout';
 import { SPOOKY_HOUSE_DOOR_REACH } from '../world/spookyHouse/layout';
 import { TICKET_BOOTH_STAND } from '../world/ticketBooth/dimensions';
 import { BOOTH_FACING, BOOTH_RIDES, boothSpots, boothView, hasTicketBooth, type BoothRideId } from '../world/ticketBooth/spots';
@@ -162,6 +163,7 @@ export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
   spookyHouse: 'stall.spookyHouse',
   facePaint: 'stall.facePaint',
   keychain: 'stall.keychain',
+  keebHouse: 'stall.keebHouse',
 };
 
 /**
@@ -215,6 +217,8 @@ function stallPlacementsNow() {
     dodgems: shifted('dodgems', ticketBooth('dodgems')),
     facePaint: shifted('facePaint', facePaintStall()),
     keychain: shifted('keychain', placedStall('stall.keychain')),
+    // A house too: she stands on its doormat.
+    keebHouse: shifted('keebHouse', { ...placedStall('stall.keebHouse'), standDistance: KEEB_HOUSE_DOOR_REACH }),
   } as const satisfies Record<string, StallPlacement>;
 }
 type StallPlacements = ReturnType<typeof stallPlacementsNow>;
