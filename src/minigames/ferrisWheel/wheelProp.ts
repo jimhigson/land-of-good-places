@@ -22,6 +22,7 @@ import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
 import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
+import { RIDE_SIGN_HEIGHT } from '../../world/ticketBooth/dimensions';
 import { ticketBoothModel } from '../../world/ticketBooth/model';
 import type { Physics } from '../../physics/Physics';
 import {
@@ -256,7 +257,14 @@ export function createFerrisWheelProp(
   // which would go round across it anywhere nearer the kiosk.
   const sign = ticketBoothModel().createRideSign(TICKET_BOOTHS.spaceFerrisWheel);
   const seen = Math.cos(CAMERA_FACING_YAW - wheelYaw) >= 0 ? 1 : -1;
-  sign.root.position.set(0, BRACE_Y + BRACE_R - 0.02, seen * footSpreadZ * 0.62);
+  // Between the legs as the camera sees them: they stand out in front of the
+  // brace, so slantwise they cross it to one side.
+  const slant = Math.tan(CAMERA_FACING_YAW - wheelYaw);
+  const signY = BRACE_Y + RIDE_SIGN_HEIGHT / 2;
+  const legsInFront = axleHalf + (footSpreadZ - axleHalf) * (1 - signY / HUB_Y) - footSpreadZ * 0.62;
+  sign.root.position.set(-seen * slant * legsInFront, BRACE_Y + BRACE_R - 0.02, seen * footSpreadZ * 0.62);
+  // As wide as the gap between them there.
+  sign.root.scale.setScalar(0.85);
   sign.root.rotation.y = seen > 0 ? 0 : Math.PI;
   root.add(sign.root);
   physics.solid(sign.board, 'hull', 'ferris wheel sign');

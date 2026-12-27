@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry, Color, Group, Matrix4, Mesh, PlaneGeometry } from 'three';
+import { BufferAttribute, type BufferGeometry, Color, Group, Matrix4, Mesh, PlaneGeometry, SRGBColorSpace } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { iconImage } from '../../core/icons';
 import { modelBytes } from '../../core/modelFile';
@@ -95,6 +95,8 @@ function faceTexture(look: TicketBoothLook): ReturnType<typeof paintedTexture> {
     });
     return canvas;
   });
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
