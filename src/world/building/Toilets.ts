@@ -11,6 +11,7 @@ import { BUILDING_FADE_SECONDS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { playFlush, playHandwash } from '../../ui/chime';
 import { castAndReceive, interiorMaterial, softMaterial } from './parts';
+import { waterMaterial } from '../../art/style/water';
 import { roundTopHalf, type PropPart } from '../measuredTop';
 import {
   TOILET_BASIN_X,
@@ -564,7 +565,7 @@ export function buildPan(x: number, z: number): PanParts {
 
   const swirl = new Mesh(
     new CylinderGeometry(0.27, 0.2, 0.1, 10),
-    interiorMaterial(PALETTE.waterTop, 0.3),
+    waterMaterial(PALETTE.waterTop, { banded: true }),
   );
   swirl.position.y = 0.62;
   swirl.visible = false;
@@ -639,7 +640,7 @@ export function buildBasin(x: number, z: number): BasinParts {
 
   const stream = new Mesh(
     new CylinderGeometry(0.035, 0.05, 0.36, 8),
-    interiorMaterial(PALETTE.waterTop, 0.3),
+    waterMaterial(PALETTE.waterTop, { banded: true }),
   );
   stream.position.set(0, 0.94, -0.08);
   stream.visible = false;
