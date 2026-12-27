@@ -1,0 +1,65 @@
+# Keeb-Kerb's house (Jim and Eleri, 26 Dec 2026), in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Built by `pnpm run sculpt:keeb-house`, which writes the sizes in front of this
+# file from src/world/keebHouse/dimensions.ts. Colours are the game's
+# (src/art/models/keebHouseStyles.ts).
+#
+# Sculta is Z-up; the .glb is Y-up with [x, z, -y], so the front is towards -Y
+# here and +Z in the game.
+
+# An arched doorway's outline: straight sides, a round top. `n` steps round it.
+def arched(half, high, low, n) = [(-half, low), (half, low)] + [(half * cos(pi * i / n), high - half + half * sin(pi * i / n)) for i in range(n + 1)]
+# Something modelled lying down, front up, stood up with its front at y = -front.
+def stood(m, front) = m | rot(90, 0, 0) | move(0, -front, 0)
+
+# ---- the stone ring round its foot, cut away at the door
+_ring = revolve([(0, -SKIRT), (RING_R - 0.12, -SKIRT), (RING_R - 0.02, 0.1), (RING_R, RING_H - 0.1), (RING_R - 0.12, RING_H), (0, RING_H)], segs=28)
+# ...with the hall's floor boards where the cut was.
+ring = _ring | cut(box(2 * ARCH_X - 0.2, 4, 3, at=(0, -(HALL_Z + 1.95), 0))) | add(box(2 * ARCH_X - 0.1, DOOR_Z - HALL_Z + 0.3, SKIRT + 0.07, at=(0, -(DOOR_Z + HALL_Z - 0.2) / 2, (0.07 - SKIRT) / 2)))
+
+# ---- the dome, with a hall cut in behind the door
+_dome = revolve([(0, 0.1)] + [(DOME_R * cos(pi / 2 * i / 9), 0.1 + (DOME_H - 0.1) * sin(pi / 2 * i / 9)) for i in range(9)] + [(0, DOME_H)], segs=32)
+_way_in = stood(extrude2d(arched(DOOR_X, DOOR_H, -1, 10), HALL_Z, ARCH_Z + 1), 0)
+# ...and nothing of the dome behind the arch, whose own walls line the hall there.
+# The hall in the dome is a hand wider than the arch's, so the two linings do not lie on one plane.
+dome = _dome | cut(stood(extrude2d(arched(DOOR_X + 0.04, DOOR_H + 0.04, -1, 10), HALL_Z, ARCH_Z + 1), 0)) | cut(stood(extrude2d(arched(ARCH_X - 0.15, ARCH_H - 0.3, -1, 14), HALL_Z + 0.35, ARCH_Z + 1), 0))
+# The hall's lit back wall and its floor.
+_back = stood(extrude2d(arched(DOOR_X + 0.06, DOOR_H + 0.06, 0, 10), HALL_Z - 0.1, HALL_Z + 0.02), 0)
+hall = _back
+
+# ---- the thick rounded arch round the door
+_arch = extrude2d(arched(ARCH_X, ARCH_H, -SKIRT, 14), HALL_Z + 0.2, ARCH_Z) | bevel(top_rim, 0.24, segs=3)
+arch = stood(_arch, 0) | cut(_way_in | move(0, -0.03, 0))
+
+# ---- a stubby chimney with a wide checked top
+CAP = TOP_Y - 0.62
+chimney = cyl(0.6, CAP - 1.6, segs=14, z0=1.7) | move(CHIM_X, -CHIM_Z, 0)
+def wedge(i) = extrude2d([(0.3 * cos(2 * pi * i / 14), 0.3 * sin(2 * pi * i / 14)), (1.02 * cos(2 * pi * i / 14), 1.02 * sin(2 * pi * i / 14)), (1.02 * cos(2 * pi * (i + 1) / 14), 1.02 * sin(2 * pi * (i + 1) / 14)), (0.3 * cos(2 * pi * (i + 1) / 14), 0.3 * sin(2 * pi * (i + 1) / 14))], 0, 0.31)
+def cap(odd) = [wedge(2 * i + odd) | move(0, 0, CAP) for i in range(7)] + [wedge(2 * i + 1 - odd) | move(0, 0, CAP + 0.31) for i in range(7)]
+cap_a = union(cap(0)) | move(CHIM_X, -CHIM_Z, 0)
+cap_b = union(cap(1)) | move(CHIM_X, -CHIM_Z, 0)
+
+# ---- an arched window in the dome's right cheek, leant back with it
+WX = 0.82
+WH = 1.8
+_frame = extrude2d(arched(WX, WH, 0, 10), -0.3, 0.16) | cut(extrude2d(arched(WX - 0.17, WH - 0.17, 0.17, 10), -0.02, 1))
+_bars = union([box(2 * WX - 0.2, 0.11, 0.09, at=(0, 0.86, 0.06)), box(0.11, WH - 0.2, 0.09, at=(0, WH / 2, 0.06))])
+def in_cheek(m) = m | move(0, -WH / 2, 0) | rot(90, 0, 0) | rot(-31, 0, 0) | move(0, -DOME_R * 0.86, DOME_H * 0.51) | rot(0, 0, 56)
+frame = in_cheek(union([_frame, _bars]))
+glass = in_cheek(extrude2d(arched(WX - 0.12, WH - 0.12, 0.12, 10), -0.2, 0.02))
+
+# ---- a sprout on the roof, like the one on his head
+stem = tube([(0, 0, DOME_H - 0.15), (0.03, 0, DOME_H + 0.25), (0, 0, DOME_H + 0.55)], r=0.07)
+_leaf = sphere(0.34, segs=10, rings=6) | scale(1, 0.55, 0.26) | move(0.32, 0, 0) | rot(0, -28, 0)
+leaf = union([_leaf, _leaf | rot(0, 0, 180)]) | move(0, 0, DOME_H + 0.5)
+
+# ---- tufts of grass against the ring
+def tuft(a, s) = union([cone(0.1 * s, 0, 0.42 * s, segs=4) | rot(0, l * 16, 0) | move(l * 0.12 * s, 0, -0.04) for l in [-1, 0, 1]]) | rot(0, 0, a) | move((RING_R + 0.06) * sin(a * pi / 180), -(RING_R + 0.06) * cos(a * pi / 180), 0)
+grass = union([tuft(a, s) for (a, s) in [(28, 1.7), (36, 1.2), (62, 1.5), (84, 1.2), (-29, 1.6), (-52, 1.2), (-59, 1.7), (-92, 1.4), (128, 1.5), (180, 1.5), (-140, 1.4)]])
+
+# ---- the door, hung on its left edge: its own origin is the hinge
+_leaf_door = extrude2d(arched(DOOR_X - 0.02, DOOR_H - 0.02, 0.04, 10), -0.12, 0)
+_lines = union([box(0.05, 6, 0.1, at=(x, 0, 0.02)) for x in [-0.5, 0, 0.5]])
+door = _leaf_door | cut(_lines) | rot(90, 0, 0) | move(DOOR_X, 0, 0)
+def star5(r) = [(-r * (1 - 0.5 * (i % 2)) * sin(pi * i / 5), r * (1 - 0.5 * (i % 2)) * cos(pi * i / 5)) for i in range(10)]
+star = extrude2d(star5(0.26), -0.05, 0.14) | rot(90, 0, 0) | move(2 * DOOR_X - 0.4, 0, 1.15)

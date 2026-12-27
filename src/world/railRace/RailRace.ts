@@ -16,7 +16,7 @@ import {
   poseRailRaceRider,
   setRiderLegsVisible,
   riderLegsShow,
-  cheerAt,
+  finishReaction,
   RESULT_SECONDS,
   type RidePhase,
 } from './duckPose';
@@ -31,6 +31,7 @@ import {
 } from './track';
 import type { Claim, GroundClaims } from '../../boot/groundClaims';
 import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route';
+import { finishSeen, finishSkips, lateRiderAt, LATE_RIDER_SPEED, rollOut } from './finishShot';
 import { createCart, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
@@ -52,6 +53,7 @@ import {
   PLAYER_BOOST_ADVANTAGE,
   RIVAL_SKILL,
   riderOnGrid,
+  raceDistance,
   rivalBand,
   rivalInput,
   scheduleForLevel,
@@ -273,6 +275,8 @@ export type RaceMoment =
   | { readonly kind: 'lap'; readonly lap: number; readonly of: number }
   /** The player hit a duck bar. Never raised for a rival's bonk — see `driveRiders`. */
   | { readonly kind: 'bonk' }
+  /** She is over the line: the head-on shot (`finishShot.ts`) is up, and the card comes after it. */
+  | { readonly kind: 'finish' }
   | { readonly kind: 'result'; readonly won: boolean }
   | { readonly kind: 'end' };
 
@@ -540,7 +544,10 @@ export class RailRace implements GameSystem {
   private countdown = 0;
   private countHold = 0;
   private raceTime = 0;
-  private resultTimer = 0;
+  /** Seconds left of the result card, or `null` while everybody is still being shown past the line. */
+  private resultTimer: number | null = null;
+  /** Seconds since anything was last pressed, for {@link finishSkips}. */
+  private sincePress = 0;
   private finishedCount = 0;
   private confetti: Confetti | null = null;
   private ducking = false;
@@ -1011,11 +1018,26 @@ export class RailRace implements GameSystem {
       }
 
       case 'finishing': {
-        // The rivals carry on across the line behind the card — a race that
+        // The rivals carry on across the line into the picture — a race that
         // freezes the moment you finish feels like it was never really running.
         this.raceTime += dt;
+        const { input } = context;
+        const pressed =
+          (this.takeTouchBoostPresses?.() ?? 0) > 0 || input.anyPress || input.pointerPress !== null;
         this.driveRiders(context, false);
         this.updateStandings();
+        if (this.resultTimer === null) {
+          const since = this.raceTime - this.me.rider.finishTime;
+          const everybodyIn = this.carts.every((cart) => cart.rider.finished);
+          const lastIn = everybodyIn
+            ? this.raceTime - Math.max(...this.carts.map((cart) => cart.rider.finishTime))
+            : null;
+          if (finishSeen(since, lastIn) || (pressed && finishSkips(since, this.sincePress))) {
+            this.showResult();
+          }
+          this.sincePress = pressed ? 0 : this.sincePress + dt;
+          break;
+        }
         this.resultTimer -= dt;
         if (this.resultTimer <= 0) {
           this.onRaceMoment?.({ kind: 'end' });
@@ -1040,7 +1062,8 @@ export class RailRace implements GameSystem {
     // has handed control back and the phase is `'waiting'` again.
     this.confetti?.update(dt);
     this.exitCrowd.update(dt);
-    this.rideView?.update(this.me.rider.travelled, dt);
+    if (this.phase === 'finishing') this.rideView?.showFinish();
+    else this.rideView?.update(this.me.rider.travelled, dt);
     this.poseRider();
   }
 
@@ -1110,8 +1133,20 @@ export class RailRace implements GameSystem {
         this.finishedCount += 1;
         rider.place = this.finishedCount;
         rider.finishTime = this.raceTime;
+        this.overTheLine(cart);
       }
     }
+  }
+
+  /** Paper for everybody as they cross, three times as much for whoever won — and nobody takes a bonk past the line. */
+  private overTheLine(cart: Cart): void {
+    const { rider } = cart;
+    rider.wobble = 0;
+    rider.sparking = false;
+    rider.ducking = false;
+    const at = cart.group.position;
+    const won = rider.place === 1;
+    this.confetti?.burst(at.x, at.y + 1.6, at.z, won ? 90 : 30, won ? 1.2 : 0.9);
   }
 
   /**
@@ -1166,23 +1201,45 @@ export class RailRace implements GameSystem {
     if (!me.finished) {
       // Ran out of time. Give her the line rather than the clock.
       me.finished = true;
+      me.travelled = raceDistance(this.activeRing.route);
       this.finishedCount += 1;
       me.place = this.finishedCount;
       me.finishTime = this.raceTime;
+      this.overTheLine(this.me);
     }
     this.phase = 'finishing';
+    this.resultTimer = null;
+    this.sincePress = 0;
+    if (this.player) this.player.railRaceFrown = false;
+    // Whoever is far behind, up to the last stretch: see `lateRiderAt`.
+    const finishAt = raceDistance(this.activeRing.route);
+    this.carts
+      .map((cart) => cart.rider)
+      .filter((rider) => !rider.finished)
+      .sort((a, b) => b.travelled - a.travelled)
+      .forEach((rider, index) => {
+        const at = lateRiderAt(finishAt, index + 1);
+        if (rider.travelled >= at) return;
+        rider.travelled = at;
+        rider.speed = Math.max(rider.speed, LATE_RIDER_SPEED);
+        // The bars she never got to are not all hers at once.
+        const bars = this.activeSchedule.barCrossingsByLane[rider.lane] ?? [];
+        while (rider.barCursor < bars.length && (bars[rider.barCursor] ?? Infinity) <= at) rider.barCursor += 1;
+      });
+    this.onRaceMoment?.({ kind: 'finish' });
+  }
+
+  /** Everybody has been seen: the card, over the same picture. */
+  private showResult(): void {
     this.resultTimer = RESULT_SECONDS;
-    const won = me.place === 1;
+    const won = this.me.rider.place === 1;
     this.onRaceMoment?.({ kind: 'result', won });
-    if (won) {
-      discoverSecret(RACE_SECRET);
-      const at = this.me.group.position;
-      this.confetti?.burst(at.x, at.y + 1.6, at.z, 90, 1.2);
-      this.confetti?.burst(at.x, at.y + 2.2, at.z, 60, 0.9);
-    } else {
-      const at = this.me.group.position;
-      this.confetti?.burst(at.x, at.y + 1.8, at.z, 30, 0.9);
-    }
+    if (won) discoverSecret(RACE_SECRET);
+  }
+
+  /** Seconds since this rider crossed the line in the race that is finishing, or `null`. */
+  private sinceFinish(rider: Rider): number | null {
+    return this.phase === 'finishing' && rider.finished ? this.raceTime - rider.finishTime : null;
   }
 
   /** Raises a countdown digit and starts its clock. */
@@ -1199,29 +1256,6 @@ export class RailRace implements GameSystem {
    */
   private get legsShow(): boolean {
     return riderLegsShow(this.phase);
-  }
-
-  /**
-   * **How far through a celebration jump she is, 0..1** — derived every frame
-   * from the ride's own state, never held in a timer of its own.
-   *
-   * Jim: the win wants the camera to hold on her for a few seconds while she
-   * *jumps in the cart*, with her legs showing. The hold was already there —
-   * finishing freezes `Rider.travelled` (`stepRider` returns early), so
-   * `RaceCamera` settles on her and {@link RESULT_SECONDS} keeps the phase
-   * alive for five seconds — and {@link legsShow} already turns the legs back
-   * on for `'finishing'`. What was missing was the jump.
-   *
-   * The curve is {@link cheerAt}, in `duckPose.ts`, so the check can drive the
-   * real one through the real pose. This decides only *whether* she is
-   * celebrating and how far in she is.
-   *
-   * Zero unless she actually won: fourth place gets confetti and a kind
-   * sentence (see this file's header), not a victory jump.
-   */
-  private get cheer(): number {
-    if (this.phase !== 'finishing' || this.me.rider.place !== 1) return 0;
-    return cheerAt(RESULT_SECONDS - this.resultTimer);
   }
 
   /**
@@ -1271,7 +1305,10 @@ export class RailRace implements GameSystem {
   private placeCarts(): void {
     const route = this.activeRing.route;
     for (const cart of this.carts) {
-      const at = route.wrap(route.startDistance + cart.rider.travelled);
+      const { rider } = cart;
+      const since = this.sinceFinish(rider);
+      const past = since === null ? 0 : rollOut(rider.lane, route.scale, rider.speed, since);
+      const at = route.wrap(route.startDistance + rider.travelled + past);
       placeRaceCart(route, cart.rider.lane, at, cart.group, cart);
     }
   }
@@ -1347,15 +1384,16 @@ export class RailRace implements GameSystem {
       // arms while she is upright; the fold takes them over when it happens.
       // The pump rock rivals get too — a child reads the rhythm of the control
       // off the cart beside her as much as off her own.
-      poseRailRaceRider(kid, { duck: fold, pump: cart.rider.bob, cheer: 0 });
+      const since = this.sinceFinish(cart.rider);
+      const reaction = since === null ? null : finishReaction(cart.rider.place, since);
+      poseRailRaceRider(kid, { duck: fold, pump: cart.rider.bob, cheer: 0, ...reaction });
       setRiderLegsVisible(kid, this.legsShow);
+      if (reaction) {
+        kid.setExpression(reaction.face);
+        continue;
+      }
       if (fold > 0) {
         // Folded: `poseRailRaceRider` owns the whole pose, arms included.
-      } else if (cart.rider.finished) {
-        // Arms up, cheering.
-        const flap = Math.sin(elapsed * 11) * 0.3;
-        limbs.rightArm.rotation.x = -2.5 + flap;
-        limbs.leftArm.rotation.x = -2.5 - flap;
       } else if (knockdown(cart.rider.wobble) > 0) {
         // Just bonked: hands over the head, chin tucked. Reads as "ow" from
         // the far side of the ring, which is where a child watching a rival
@@ -1429,11 +1467,15 @@ export class RailRace implements GameSystem {
     // Everything her body is doing, stated at once. See `RiderPose` — four
     // things want `body.rotation.x` and handing them over one at a time is how
     // they end up fighting.
+    const since = this.sinceFinish(rider);
+    const reaction = since === null ? null : finishReaction(rider.place, since);
     this.player.railRaceRide = {
       duck: Math.max(this.ducking && this.phase === 'racing' ? 1 : 0, knockdown(rider.wobble)),
       pump: rider.bob,
-      cheer: this.cheer,
+      cheer: 0,
+      ...reaction,
     };
+    this.player.rideFace = reaction?.face ?? null;
     // Sideways across the tub, bounded by {@link BONK_SWAY} — she must not be
     // shaken out through the side of the cart she is sitting in.
     const wobble =
