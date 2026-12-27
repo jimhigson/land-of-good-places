@@ -5612,6 +5612,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const offSeat = kids.map(() => 0);
   const worstPose = { floor: 0, soles: 0, seat: 0 };
   let maxStep = 0;
+  let longest = '';
   const last = kids.map((kid) => ({ x: kid.body.position.x, z: kid.body.position.z }));
   const anchor: (Vector3 | null)[] = kids.map(() => null);
   const readingDrift = kids.map(() => 0);
@@ -5743,7 +5744,11 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
       petsSeatedMost = Math.max(petsSeatedMost, line.seated);
     }
     kids.forEach((kid, i) => {
-      maxStep = Math.max(maxStep, Math.hypot(kid.body.position.x - last[i]!.x, kid.body.position.z - last[i]!.z));
+      const went = Math.hypot(kid.body.position.x - last[i]!.x, kid.body.position.z - last[i]!.z);
+      if (went > maxStep) {
+        maxStep = went;
+        longest = `${kid.plan.name}, ${t.toFixed(2)} s, ${library.storyPhase}, from (${(last[i]!.x - OX).toFixed(2)}, ${(last[i]!.z - OZ).toFixed(2)}) to (${(kid.body.position.x - OX).toFixed(2)}, ${(kid.body.position.z - OZ).toFixed(2)})`;
+      }
       last[i] = { x: kid.body.position.x, z: kid.body.position.z };
       const sitting = kid.driver.seated && kid.body.seated && !kid.body.hopping;
       if (sitting) {
@@ -5836,7 +5841,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const HOP_STEP = 0.1;
   say(
     maxStep <= HOP_STEP,
-    `sitting down and getting up are hops (${STORY_SIT_SECONDS} s), never snaps: the longest step any child took through the story was ${maxStep.toFixed(3)} m (${HOP_STEP} allowed; her walk ends a metre out)`,
+    `sitting down and getting up are hops (${STORY_SIT_SECONDS} s), never snaps: the longest step any child took through the story was ${maxStep.toFixed(3)} m (${HOP_STEP} allowed; her walk ends a metre out): ${longest}`,
   );
   say(
     readingDrift.every((drift) => drift <= 0.05) && anchor.some((at) => at !== null),
