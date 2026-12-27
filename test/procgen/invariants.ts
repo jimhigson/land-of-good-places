@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
@@ -1961,6 +1961,137 @@ function solidAbove(facts: ParkFacts, x: number, z: number, accept: (info: Solid
   );
   return hit ? (physics.infoOf(hit.collider) ?? null) : null;
 }
+/** How far a wall's ball may stand off the wall's middle line, or off its collar's, metres: float32 instances 150 m out, and no more. */
+const WALL_BALL_OFF_CENTRE = 0.005;
+/** The most stone that may show past a ball's collar at the coping's end, metres. */
+const WALL_BALL_FROM_END = 0.03;
+/** How much of a wall ball, of its own height, may be seated in the coping. */
+const WALL_BALL_SEATED = 0.2;
+
+/**
+ * **Every pink ball sits on the end of its stone wall**: one at each end,
+ * upright on the coping's middle line, touching its top without sinking into
+ * it, its collar wholly on the stone and right up to its end — and run into by
+ * nothing else solid. All read off the drawn meshes, in the coping's
+ * own frame. Balls were once placed from the ground at the wall's end, not
+ * from the wall: 23 of 50 floated, by up to 80 cm.
+ */
+const wallBallsSitOnTheirWalls: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const group = facts.world.scenery.group.getObjectByName('stone-walls');
+  if (!group) return ['the park has no stone-walls group, so no wall ball was measured'];
+  group.updateWorldMatrix(true, true);
+  const meshes: Mesh[] = [];
+  group.traverse((object) => {
+    if (object instanceof Mesh) meshes.push(object);
+  });
+  const boxOf = (mesh: Mesh): Box3 => new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as BufferAttribute);
+  const walls = meshes.filter((mesh) => mesh.name === 'stone-wall');
+  const copings = meshes.filter((mesh) => mesh.name === 'stone-wall-coping');
+  const instances = (name: string): { mesh: InstancedMesh; index: number; matrix: Matrix4; centre: Vector3 }[] =>
+    meshes
+      .filter((mesh): mesh is InstancedMesh => mesh instanceof InstancedMesh && mesh.name === name)
+      .flatMap((mesh) =>
+        Array.from({ length: mesh.count }, (_, index) => {
+          const matrix = new Matrix4();
+          mesh.getMatrixAt(index, matrix);
+          matrix.premultiply(mesh.matrixWorld);
+          return { mesh, index, matrix, centre: new Vector3().setFromMatrixPosition(matrix) };
+        }),
+      );
+  const balls = instances('wall-finials');
+  const collars = instances('wall-collars');
+  const runs = facts.walls.filter((wall) => wall.kind === 'stone').length;
+  if (runs === 0 || walls.length !== runs || copings.length !== runs || balls.length !== 2 * runs || collars.length !== 2 * runs) {
+    complaints.push(`${runs} stone walls are drawn as ${walls.length} walls, ${copings.length} copings, ${balls.length} balls and ${collars.length} collars`);
+    return complaints;
+  }
+
+  const physics = facts.world.physics;
+  physics.flush();
+  const ballSolids: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === 'stone garden wall finial') ballSolids.push(c);
+  });
+
+  const vertex = new Vector3();
+  const drawnBox = (mesh: Mesh, toCoping: Matrix4): Box3 => {
+    const position = mesh.geometry.getAttribute('position');
+    const box = new Box3();
+    for (let v = 0; v < position.count; v += 1) box.expandByPoint(vertex.fromBufferAttribute(position, v).applyMatrix4(toCoping));
+    return box;
+  };
+  const used = new Set<number>();
+  walls.forEach((wall, i) => {
+    const coping = copings[i]!;
+    const stone = boxOf(coping);
+    const top = stone.max.y;
+    const toCoping = coping.matrixWorld.clone().invert();
+    for (const side of [-1, 1]) {
+      const seat = new Vector3(side < 0 ? stone.min.x : stone.max.x, top, 0).applyMatrix4(coping.matrixWorld);
+      const where = `the ball at the wall's end (${seat.x.toFixed(1)}, ${seat.z.toFixed(1)})`;
+      let nearest = 0;
+      balls.forEach((ball, b) => {
+        if (ball.centre.distanceTo(seat) < balls[nearest]!.centre.distanceTo(seat)) nearest = b;
+      });
+      if (used.has(nearest)) complaints.push(`${where} is another end's ball too`);
+      used.add(nearest);
+      const ball = balls[nearest]!;
+      const collar = collars.reduce((a, b) => (b.centre.distanceTo(seat) < a.centre.distanceTo(seat) ? b : a));
+      for (const [what, piece] of [['', ball], ["'s collar", collar]] as const) {
+        const frame = toCoping.clone().multiply(piece.matrix);
+        const centre = new Vector3().setFromMatrixPosition(frame);
+        const drawn = drawnBox(piece.mesh, frame);
+        const low = drawn.min.y - top;
+        const height = 2 * (centre.y - top - low);
+        // `NaN` fails every one of these.
+        if (!(Math.abs(centre.z) <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where}${what} is ${(centre.z * 100).toFixed(1)} cm off the wall's middle line`);
+        if (what === '') {
+          const apart = Math.abs(centre.x - new Vector3().setFromMatrixPosition(toCoping.clone().multiply(collar.matrix)).x);
+          if (!(apart <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where} is ${(apart * 100).toFixed(1)} cm off its collar's middle`);
+        } else {
+          const edge = side < 0 ? drawn.min.x - stone.min.x : stone.max.x - drawn.max.x;
+          if (!(edge >= 0)) complaints.push(`${where}${what} hangs ${(-edge * 100).toFixed(1)} cm past the end of the coping`);
+          if (!(edge <= WALL_BALL_FROM_END)) complaints.push(`${where}${what} is ${(edge * 100).toFixed(1)} cm in from the end of the coping`);
+          if (!(drawn.min.z >= stone.min.z && drawn.max.z <= stone.max.z)) complaints.push(`${where}${what} hangs over the side of the coping`);
+        }
+        if (!(low <= 0)) complaints.push(`${where}${what} floats ${(low * 100).toFixed(1)} cm over the coping`);
+        if (what === '' && !(-low <= height * WALL_BALL_SEATED)) complaints.push(`${where} is sunk ${(-low * 100).toFixed(1)} cm into the coping`);
+        const lean = new Vector3().setFromMatrixColumn(frame, 1).normalize().y;
+        if (!(lean > 0.99999)) complaints.push(`${where}${what} leans ${((Math.acos(Math.min(1, lean)) * 180) / Math.PI).toFixed(1)} degrees from the wall`);
+      }
+
+      const buried = groundHeightAt(facts, ball.centre.x, ball.centre.z) - ball.centre.y;
+      if (!(buried <= 0)) complaints.push(`${where} has its middle ${(buried * 100).toFixed(1)} cm under the ground`);
+
+      const solid = ballSolids.find((c) => physics.infoOf(c)?.drawn?.some((d) => d.object === ball.mesh && d.instance === ball.index));
+      if (!solid) {
+        complaints.push(`${where} is not solid`);
+        continue;
+      }
+      physics.world.intersectionsWithShape(
+        solid.translation(),
+        solid.rotation(),
+        solid.shape,
+        (c) => {
+          const info = physics.infoOf(c);
+          const own = info?.drawn?.some((d) => d.object === wall || d.object === coping) ?? false;
+          // The ground is held below instead: a wall stands level, so its uphill end may be banked up to its coping.
+          if (!own && info?.what !== 'ground') complaints.push(`${where} runs into ${info?.what ?? 'an unnamed solid'}`);
+          return true;
+        },
+        physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+        ASK,
+        solid,
+        undefined,
+        (c) => !isPerson(facts, c),
+      );
+    }
+  });
+  process.stderr.write(`[wall balls] seed ${facts.seed}: ${balls.length} balls measured on ${walls.length} stone walls\n`);
+  return complaints;
+};
+
 /** How far over the ground the up ray starts, and how far it looks: a hand's width, and past the castle's tallest tower. */
 const UP_START = 0.02;
 const UP_REACH = 60;
@@ -16988,6 +17119,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the ball pit opens four balls deep, domed, at rest, every ball in the open', theBallPitHeapIsDeepDomedAndClear],
   ["the giant slide's mouth has room ahead of it to land in the balls", theSlideMouthHasRoomToLand],
   ["the giant slide runs out onto the ball pit's floor, a step from it", theSlideRunsOutOnThePitFloor],
+  ['every pink ball sits on the end of its garden wall', wallBallsSitOnTheirWalls],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],

@@ -128,6 +128,7 @@ import './art/models/reptiles';
 import './minigames/ferrisWheel/friends';
 import './world/ceilings';
 import { markBookRead } from './world/library/readBooks';
+import type { LibraryBook } from './world/library/books';
 import { BookGlance } from './world/library/bookGlance';
 import { StoryCamera } from './world/library/storyCamera';
 import { OwlLensFade } from './world/library/owlLensFade';
@@ -996,6 +997,7 @@ export class Game {
     const bookOpener = {
       open: (bookId: string) => this.bookReader.openBook(bookId),
       isOpen: () => this.bookReader.isOpen,
+      owlBook: (book: LibraryBook) => this.bookReader.owlBook(book, this.engine.scene, () => this.camera.camera),
     };
     this.cuteODex.setBookReader(bookOpener);
     this.world.library.attachBookReader(bookOpener);

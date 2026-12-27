@@ -41,7 +41,6 @@ const PARTS = { person: 1.5, pet: 0.7, car: 3.5 } as const;
 type Body = Player | NpcCharacter;
 
 class Holder implements UmbrellaHolder {
-  up = 0;
   readonly body: Body;
   /** Read live: her model is rebuilt when she changes how she looks. */
   private readonly arm: () => Object3D;
@@ -51,6 +50,17 @@ class Holder implements UmbrellaHolder {
     this.body = body;
     this.arm = arm;
     this.past = past;
+  }
+  /** The one number both what is drawn and how her arm is posed are made from. */
+  get up(): number {
+    return this.body.umbrella;
+  }
+  set up(up: number) {
+    this.body.umbrella = up;
+  }
+  /** On a ride, or through a door, it is simply not there. */
+  get mayHold(): boolean {
+    return this.body.onOwnFeet && isOutdoors(this.body.position.x, this.body.position.z);
   }
   get leftArm(): Object3D {
     return this.arm();
@@ -166,16 +176,25 @@ export class WeatherShow {
 
     this.anyUp = false;
     for (const holder of this.holders) {
-      const { body } = holder;
-      const { x, y, z } = body.position;
-      const wants = this.out && body.onOwnFeet && isOutdoors(x, z) && !this.roof.covers(x, y, z, ROOF_OVER);
-      holder.up = Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN));
-      // On a ride, or through a door, it is simply not there.
-      if (!body.onOwnFeet || !isOutdoors(x, z)) holder.up = 0;
-      body.umbrella = holder.up;
+      const { x, y, z } = holder.body.position;
+      const may = holder.mayHold;
+      const wants = this.out && may && !this.roof.covers(x, y, z, ROOF_OVER);
+      holder.up = may ? Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN)) : 0;
       if (holder.up > 0) this.anyUp = true;
     }
     this.umbrellas.update(this.holders);
+  }
+
+  /** While the park is not drawn: whoever has come indoors has put hers away, and her arm is her own again. */
+  passUnseen(): void {
+    if (!this.anyUp) return;
+    let away = false;
+    for (const holder of this.holders) {
+      if (holder.up <= 0 || holder.mayHold) continue;
+      holder.up = 0;
+      away = true;
+    }
+    if (away) this.umbrellas.update(this.holders);
   }
 
   dispose(): void {

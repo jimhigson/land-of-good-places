@@ -16,6 +16,10 @@
  *   covers, against `NPC_WALK_SPEED` times the time — the quick path and the
  *   controller alike.
  *
+ * - **put back on her feet** where she does not fit, with the place she is
+ *   walked to taken just before she arrives: she walks on to the next, never
+ *   jumps, and is not walked about for ever.
+ *
  * Open ground is found, not assumed: at each radius the first bearing where a
  * body three and a half metres round stands clear of everything but the
  * ground, with room to walk six metres outward and six round from it. The
@@ -293,6 +297,72 @@ for (const d of RADII) {
   }
 }
 
+// ------------------------------------------------- put back on her feet
+/**
+ * **Let go somewhere she does not fit, she is walked to where she does, and
+ * never jumps**, even when somebody stops there just before she arrives: the
+ * way every child gets off a big ride (`beginScripted` … `endScripted`) and up
+ * from a seat. Forced, not waited for: a body is held on the very place she is
+ * making for, on the frame before she gets there. `takings` places are taken
+ * so, one after another; taken for ever, she must still be on her feet soon.
+ */
+function putBack(spot: { x: number; z: number }, takings: number): { taken: number; longest: number; from: string; up: number } {
+  const { npc } = child(spot.x, spot.z);
+  const inside = npc as unknown as { escorting: boolean; escortTo: Vector3 };
+  const standing: NpcCharacter[] = [];
+  const standAt = (at: Vector3): void => {
+    const other = new NpcCharacter(stubAvatar(), new TestDriver(), physics, at.x, at.z, 0, 'npc-hop other');
+    other.beginSeated(at.x, at.y, at.z, 0, 0);
+    standing.push(other);
+    made.push(other);
+  };
+  npc.beginScripted();
+  npc.setScriptedPose(npc.position.x, npc.position.y, npc.position.z, 0);
+  standAt(npc.position);
+  for (const other of standing) other.update(DT, elapsed, nobody, false);
+  physics.step(DT);
+  npc.endScripted();
+  let taken = 0;
+  const lastTaken = new Vector3(Infinity, 0, 0);
+  let longest = 0;
+  let from = 'nowhere';
+  let up = Number.NaN;
+  const last = new Vector3().copy(npc.position);
+  for (let frame = 0; frame < 1200; frame += 1) {
+    if (taken < takings && inside.escorting && !inside.escortTo.equals(lastTaken) && npc.position.distanceTo(inside.escortTo) <= 3 * DT * 1.5) {
+      standAt(inside.escortTo);
+      lastTaken.copy(inside.escortTo);
+      taken += 1;
+    }
+    for (const other of standing) other.update(DT, elapsed, nobody, false);
+    step(npc);
+    const went = npc.position.distanceTo(last);
+    if (went > longest) {
+      longest = went;
+      from = `frame ${frame}, after ${taken} taken`;
+    }
+    last.copy(npc.position);
+    if (Number.isNaN(up) && frame > 1 && npc.onOwnFeet) up = frame * DT;
+  }
+  return { taken, longest, from, up };
+}
+/** Her walk to it is 3 m/s, 0.05 m a frame; twice that is a jump. */
+const PUT_BACK_STEP = 0.1;
+const putBackSpot = [...spots.values()][0] ?? origin;
+note('');
+for (const takings of [0, 1, 2]) {
+  const back = putBack(putBackSpot, takings);
+  const bad = back.taken !== takings || back.longest > PUT_BACK_STEP || !(back.up < 5);
+  note(`  put back on her feet, ${back.taken} of ${takings} places taken as she got there: longest step ${back.longest.toFixed(3)} m (${PUT_BACK_STEP} allowed; ${back.from}), on her own feet after ${back.up.toFixed(2)} s (5 allowed)` + (bad ? '   <-- FAILED' : ''));
+  if (bad) failed = true;
+}
+{
+  const back = putBack(putBackSpot, Infinity);
+  const bad = back.taken < 3 || !(back.up < 5);
+  note(`  every place taken as she got there: she gives up after ${back.taken} and is on her own feet after ${back.up.toFixed(2)} s (at least 3, and 5 s allowed); longest step ${back.longest.toFixed(3)} m (${back.from})` + (bad ? '   <-- FAILED' : ''));
+  if (bad) failed = true;
+}
+
 note('');
 note(
   `Worst apex error ${worstApex.toFixed(4)} m (tolerance ${APEX_TOLERANCE}); worst sideways error ` +
@@ -301,7 +371,7 @@ note(
 );
 note(
   'What this check does NOT cover: an NPC meeting a solid mid-hop, a deck, an interior, or the ' +
-    "crowd's stepping aside — every run here is one child alone on open ground. A landing's " +
+    "crowd's stepping aside — every hop and walk here is one child alone on open ground. A landing's " +
     'give-back onto the radial line is the controller\'s (her body\'s), not measured here.',
 );
 if (failed) {

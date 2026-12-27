@@ -42,6 +42,7 @@ import {
   type BookShape,
   type LampHandle,
 } from '../../art/models/libraryRoomAssets';
+import { standingLampGeometry } from '../../art/models/shelfLamp';
 import { createDisplayBook } from '../../art/models/displayBook';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_SPINE, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
 import type { LibraryDenNiche } from '../../art/models/libraryDenKit';
@@ -57,6 +58,7 @@ import {
   LIBRARY_READABLE_SLOTS,
   LIBRARY_SCONCE_HEIGHT,
   LIBRARY_SECRET_BOOK,
+  LIBRARY_STANDING_LAMPS,
   type BookcaseSpec,
   type FurnitureSpec,
   type LocalPoint,
@@ -510,6 +512,8 @@ const CHAIR_CLOTH: Readonly<Record<string, number>> = {
   'story-armchair-east': PALETTE.markerMint,
   'nook-armchair': PALETTE.markerSky,
   'east-armchair': PALETTE.markerPink,
+  'older-armchair-west': PALETTE.waterDeep,
+  'older-armchair-east': ART.castleTapestry,
 };
 const CUSHION_CLOTH = [PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerSky, PALETTE.markerPink, PALETTE.markerLilac] as const;
 
@@ -636,9 +640,10 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     group.applyMatrix4(transform);
     const body = bakedBodyMaterial();
     const outline = bakedOutlineMaterial();
-    const caseBody = addBaked(group, libraryBookcaseBaked('stack'), body, outline);
-    // Solid as drawn (#891): the case, its shelves filled.
-    props.drawn(`bookcase ${spec.id}`, caseBody, 'box');
+    const bakedStack = libraryBookcaseBaked('stack');
+    const caseBody = addBaked(group, bakedStack, body, outline);
+    // Solid as drawn (#891): the case, its shelves filled, and the lamps along its top.
+    props.drawnParts(`bookcase ${spec.id}`, caseBody, bakedStack.parts, 'box');
     const bookMaterial = libraryBookMaterial().clone();
     const instanced = bookInstances(books, shapes, bookMaterial);
     instanced.name = `${group.name}.books`;
@@ -663,8 +668,8 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     cases.instanceMatrix.needsUpdate = true;
     cases.computeBoundingSphere();
     root.add(cases);
-    // Solid as drawn (#891): each case its own box, its shelves filled.
-    for (const [index, id] of (fixedIds.get(kind) ?? []).entries()) props.drawnInstance(`bookcase ${id}`, cases, index, 'box');
+    // Solid as drawn (#891): each case its own box, its shelves filled, and the lamp along its top.
+    props.drawnInstanceParts((fixedIds.get(kind) ?? []).map((id) => `bookcase ${id}`), cases, baked.parts, 'box');
     if (baked.outline) {
       const shells = new InstancedMesh(baked.outline, outlineMaterial, matrices.length);
       shells.name = `library.cases.${kind}.outline`;
@@ -813,6 +818,20 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       }
     }
   }
+  // The lamps that only stand and shine: one draw, each solid as drawn.
+  const lampPlan = libraryFloorLampSize();
+  const standing = new InstancedMesh(standingLampGeometry(), bodyMaterial, LIBRARY_STANDING_LAMPS.length);
+  standing.name = 'library.standingLamps';
+  const lampNames = LIBRARY_STANDING_LAMPS.map((_, i) => `floor lamp ${i + 1}`);
+  LIBRARY_STANDING_LAMPS.forEach(({ x, z }, i) => {
+    standing.setMatrixAt(i, placement(x, 0, z, 0));
+    props.disc(lampNames[i]!, x, z, lampPlan.radius, lampPlan.height, lampPlan.topHalf);
+  });
+  standing.instanceMatrix.needsUpdate = true;
+  standing.computeBoundingSphere();
+  root.add(standing);
+  props.drawnInstanceParts(lampNames, standing, [standingLampGeometry()], 'hull');
+
   const shelfBooks = SHELF_BOOKS.map((entry) => {
     const placed = shelved.get(entry.slot.index);
     if (!placed) throw new Error(`Library: readable book '${entry.book.id}' names case '${entry.slot.bookcase}', which the room does not build`);

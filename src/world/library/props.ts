@@ -1,4 +1,4 @@
-import type { InstancedMesh, Object3D } from 'three';
+import type { BufferGeometry, InstancedMesh, Mesh, Object3D } from 'three';
 import type { Mover, Physics, Solid, SolidShape } from '../../physics/Physics';
 import { FOOT_HALF_WIDTH } from '../measuredTop';
 import { BUILDING_STEP_UP } from '../../core/constants';
@@ -236,12 +236,16 @@ export class LibraryProps {
     return solid;
   }
 
-  /** {@link drawn} for one instance of an instanced drawing (a wall bookcase among twelve). */
-  drawnInstance(what: string, drawing: InstancedMesh, index: number, shape: SolidShape): Solid {
-    const [solid] = this.physics.solidInstances(drawing, shape, what, [index]);
-    if (!solid) throw new Error(`Library: ${what} is instance ${index} of '${drawing.name}', which made no solid`);
-    this.solids.push({ what, solid });
-    return solid;
+  /** {@link drawn} for a mesh of several parts baked into one draw (a bookcase and its lamps): a solid to each part, all by one name. */
+  drawnParts(what: string, drawing: Mesh, parts: readonly BufferGeometry[], shape: SolidShape): void {
+    for (const part of parts) this.solids.push({ what, solid: this.physics.solidPart(drawing, part, shape, what) });
+  }
+
+  /** {@link drawnParts} for every instance of an instanced drawing (the wall bookcases), each by its own name. */
+  drawnInstanceParts(whats: readonly string[], drawing: InstancedMesh, parts: readonly BufferGeometry[], shape: SolidShape): void {
+    if (whats.length !== drawing.count) throw new Error(`Library: ${whats.length} names for the ${drawing.count} instances of '${drawing.name}'`);
+    const solids = this.physics.solidInstanceParts(drawing, parts, shape, (instance) => whats[instance]!);
+    for (const solid of solids) this.solids.push({ what: solid.what, solid });
   }
 
   /** Throws with every solid found inside a keep-out — call once, after everything is placed. */
