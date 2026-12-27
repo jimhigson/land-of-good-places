@@ -423,7 +423,7 @@ const CHECKS: DeepLinkCheck[] = [
   // save is of somewhere else in the room, and the link must still move her.
   { ...bookCheck(FIRST_SHELF_BOOK.book.id, FIRST_SHELF_BOOK.slot.stand, 'in front of its shelf', true), primerPath: '/library' },
   { ...bookCheck(DRAGONS_BOOK.id, LIBRARY_ARRIVAL, 'the arrival', true), primerPath: '/library-door' },
-  bookCheck('noSuchBook', LIBRARY_ARRIVAL, 'the arrival', false),
+  { ...bookCheck('noSuchBook', LIBRARY_ARRIVAL, 'the arrival', false), primerPath: '/library-door' },
   {
     path: LIBRARY_STORY_PATH,
     primerPath: '/library',

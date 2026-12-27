@@ -7,6 +7,8 @@ import { saveFlags } from '../../src/state/flags.ts';
 import { gameStore } from '../../src/state/index.ts';
 import { loadSave, SAVE_VERSION, writeSave, type SavedFlags, type SavedLongBook } from '../../src/state/save.ts';
 import { isBookRead, markBookRead } from '../../src/world/library/readBooks.ts';
+import { LIBRARY_ARRIVAL, libraryDenContains } from '../../src/world/library/layout.ts';
+import { readingSpot, SHELF_BOOKS } from '../../src/world/library/shelfBooks.ts';
 import { LongBookmark } from '../../src/world/library/reader/longBookmark.ts';
 import { curly, LongBookVolume, wordsOf, type LongPage, type LongPlace } from '../../src/world/library/reader/longBook.ts';
 import { PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH } from '../../src/world/library/reader/pageGeometry.ts';
@@ -188,6 +190,16 @@ describe('the long book', () => {
 const kept = new Map<string, string>();
 const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
 (globalThis as { window?: unknown }).window = { localStorage: storage, sessionStorage: storage };
+
+describe('where /book stands her', () => {
+  it("is at that book's place on its shelf, and in the secret den only once she has found it", () => {
+    for (const { book, slot } of SHELF_BOOKS) expect(readingSpot(book.id, false)).toEqual(slot.stand);
+    expect(readingSpot(DRAGONS_BOOK.id, false)).toEqual(LIBRARY_ARRIVAL);
+    expect(readingSpot(null, true)).toEqual(LIBRARY_ARRIVAL);
+    const den = readingSpot(DRAGONS_BOOK.id, true);
+    expect(libraryDenContains(den.x, den.z)).toBe(true);
+  });
+});
 
 describe("her ribbon in the long book", () => {
   const start = (): LongBookmark => {
