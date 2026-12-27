@@ -3,6 +3,7 @@ import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES } from '../core/constants';
 import { createCatBus } from '../world/entrance/catBus';
 import { createHotAirBalloon } from '../art/models/hotAirBalloon';
 import { createPicnicPiece } from '../art/models/picnicArea';
+import { createOwnCart } from '../world/railRace/RailRace';
 import type { World } from '../world/World';
 import type { AnchorId } from '../world/anchors';
 import { renderModelIcon, type BatchedSources, type ModelIcon, type ModelIconView } from './modelIcon';
@@ -55,6 +56,9 @@ const BUS_VIEW: ModelIconView = { yaw: -Math.PI / 2, pitch: MAP_PICTURE_PITCH, f
 /** A big ride's car or log, from over its front corner, whichever way it stands on its track. */
 const VEHICLE_VIEW: ModelIconView = { yaw: 0.85, pitch: 0.42, frame: 'model' };
 
+/** The Rail Race's cart, further round and from higher: into its open tub, its four dark wheels in two pairs. */
+const RACE_CART_VIEW: ModelIconView = { yaw: 1.1, pitch: 0.55, frame: 'model' };
+
 export interface MapModel {
   readonly root: Object3D;
   readonly view: ModelIconView;
@@ -96,7 +100,11 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
       if (feature.id === 'keychain') return live(world.keychainShop.group);
       return live(world.stalls.group.getObjectByName(`stall:${feature.id}`));
     case 'ride':
-      if (feature.id === 'railRace') return live(world.railRace.station);
+      if (feature.id === 'railRace') {
+        // One of its carts (Jim, 27 December 2026: *"a cart from that race, not the stairs"*).
+        const cart = createOwnCart();
+        return { root: cart.root, view: RACE_CART_VIEW, dispose: () => cart.dispose() };
+      }
       if (feature.id === 'hotAirBalloon') {
         // Pictured as built, like the cat bus: the park's own balloon spends
         // half its time up in the sky, away from the deck the map marks.
