@@ -15365,7 +15365,7 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       wrong.push(`seed ${facts.seed}: ${id} has ${!booth ? 'no booth' : !ride ? `no '${rideName}'` : 'nothing to press at its booth'} in the built park`);
       continue;
     }
-    // Everything of the booth as she could touch it, on the ground.
+    // Everything of the booth she goes round, on the ground.
     const body: (readonly [number, number])[] = [];
     const inBooth = new Vector3();
     // Its own size as drawn: how high, how wide, how far forward.
@@ -15377,7 +15377,8 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       top = Math.max(top, inBooth.y);
       half = Math.max(half, Math.abs(inBooth.x));
       nose = Math.max(nose, inBooth.z);
-      if (inBooth.y < KID_HEIGHT) body.push([v.x, v.z]);
+      // Its awning too: she and the step she takes do not fit under its edge.
+      if (inBooth.y < KID_HEIGHT + 0.5) body.push([v.x, v.z]);
     });
     const outline = hullOnTheGround(body);
     const ground: (readonly [number, number])[] = [];

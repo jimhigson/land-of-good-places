@@ -109,6 +109,9 @@ const KERB = 0.15;
 /** From the middle of a walk to the booth: half its paving, pale kerb and all, so none of it runs in under the booth or its awning. */
 const PAVED_CLEAR = BOOTH_PATH_WIDTH / 2 + PATH_KERB_OVERHANG;
 
+/** The room more where the ride's own path turns in: it bends there, and swings wide of its line, metres. */
+const TURN_ROOM = 0.4;
+
 /** Is a walk's paving beside the ride all the way, never over it, and clear of the booth itself? */
 function walkIsOpen(edge: RideEdge, centre: Point, at: Point, route: readonly Point[]): boolean {
   return route.every((p, i) => {
@@ -161,6 +164,7 @@ export function boothSpotCost(edge: RideEdge, centre: Point, entrance: Point, at
   if (!walkIsOpen(edge, centre, at, route)) return null;
   const inward = towards(entrance, centre);
   const lead: Point = [entrance[0] - inward[0] * DOORMAT_LEAD, entrance[1] - inward[1] * DOORMAT_LEAD];
+  if (distanceToBooth(at, lead) < SPUR_PAVED_REACH + TURN_ROOM) return null;
   for (const p of along(lead, centre)) if (distanceToBooth(at, p) < SPUR_PAVED_REACH) return null;
   // Level with the path's end or past it, where nothing else is laid, before anywhere behind.
   const behind = Math.max(0, (entrance[0] - at[0]) * inward[0] + (entrance[1] - at[1]) * inward[1]);
