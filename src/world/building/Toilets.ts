@@ -278,6 +278,7 @@ export class Toilets {
   readonly standX = TOILET_STAND_X;
   readonly standZ = TOILET_STAND_Z;
 
+  readonly pan: Group;
   /** The flush-wash-roof behaviour, shared with the hotel suite's bathroom. */
   private readonly routine: ToiletRoutine;
 
@@ -332,6 +333,7 @@ export class Toilets {
     basin.group.rotation.y = facing;
     const roof = buildPrivacyRoof(centreX, centreZ, width, depth);
     room.add(pan.group, basin.group, roof.group);
+    this.pan = pan.group;
     this.routine = new ToiletRoutine(pan, basin, roof);
 
     // The "Toilets / wash your hands!" board over the door is gone with every

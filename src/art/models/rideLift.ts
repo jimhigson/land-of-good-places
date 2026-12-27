@@ -1,5 +1,6 @@
 import { Box3, BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Sphere, SphereGeometry, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { highlightInstance, type HighlightTarget } from '../../world/highlight';
 import { PALETTE } from '../../core/palette';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
@@ -155,6 +156,8 @@ export interface RideLiftModel {
   readonly solids: { readonly box: BufferGeometry; readonly ball: BufferGeometry };
   /** The car, its origin on its own floor: `position.y` is the floor's height in the shaft. */
   readonly car: Group;
+  /** The two leaves of each stop's doors, as drawn. */
+  readonly leaves: readonly [readonly HighlightTarget[], readonly HighlightTarget[]];
   /** The doors at the bottom stop and at the top one. */
   readonly doors: readonly [RideLiftDoors, RideLiftDoors];
   /** The top of the shaft's posts, over the bottom stop's floor. */
@@ -317,5 +320,6 @@ export function createRideLift(rise: number): RideLiftModel {
   car.add(baked(carParts, 'ride-lift-car-body'));
   root.add(car);
 
-  return { root, shaft, solids: { box: boxPart, ball: ballPart }, car, doors, top };
+  const leavesAt = (stop: 0 | 1): HighlightTarget[] => [0, 1].map((i) => highlightInstance(leaves, stop * 2 + i));
+  return { root, shaft, leaves: [leavesAt(0), leavesAt(1)], solids: { box: boxPart, ball: ballPart }, car, doors, top };
 }

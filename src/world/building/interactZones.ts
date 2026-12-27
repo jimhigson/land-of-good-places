@@ -34,6 +34,7 @@ import {
   worldX,
   worldZ,
 } from './layout';
+import { highlightObject } from '../highlight';
 import { SHOP_STAND_Z } from './shops/Shops';
 import { COUNTER_Z } from './shops/stallShape';
 import { SHOP_ITEMS } from './shops/catalogue';
@@ -102,6 +103,10 @@ export interface BuildingZoneState {
   readonly inside: boolean;
   /** Current top surface of the trampoline pad, in world units. */
   readonly trampolineSurfaceY: number;
+  /** What is drawn of a stall, of a floor's lift doors, and of the toilet: {@link InteractZone.outline}. */
+  shopFront(unitId: string): Object3D;
+  liftDoors(floor: number): readonly Object3D[];
+  readonly toilet: Object3D;
   /** Ground height at the facade's front door, out in the garden. */
   readonly doorstepY: number;
   /** "Come here, please." The lift's own summon — see `liftRide.ts`. */
@@ -188,6 +193,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       pickRadius: 2.8,
       standX: floorX(floor, LIFT_STAND_X),
       standZ: floorZ(floor, LIFT_DOOR_Z),
+      outline: state.liftDoors(floor.index).map(highlightObject),
       actions: () => callAction,
     });
 
@@ -234,6 +240,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         pickRadius: 3.2,
         standX: worldX(TOILET_STAND_X),
         standZ: worldZ(TOILET_STAND_Z),
+        outline: [highlightObject(state.toilet)],
       },
       () => state.useToilets(),
       'toilet',
@@ -246,7 +253,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // *that* counter on arrival — the chip names the unit, so the walk and the
   // key press cannot end up at different tills (issue #122).
   //
-  // The chip says what the stall *sells* ("Toys", "Pets") rather than "Go
+  // The chip says what the stall *sells* ("See the toys!") rather than "Go
   // shopping!": seven stalls in a row all offering the same three words told a
   // child nothing about which one she was standing at. The words come from the
   // shop's own definition (`unit.sells`), so a new stall arrives with its own
@@ -267,10 +274,11 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
           pickRadius: SHOP_PICK_RADIUS,
           standX: worldX(standX),
           standZ: worldZ(standZ),
+          outline: [highlightObject(state.shopFront(unit.id))],
         },
         () => state.openShop(unit.id),
         'bag',
-        unit.sells,
+        `See the ${unit.sells.toLowerCase()}!`,
         // The chip shows what the shop sells, as itself: the Ice Cream
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
         () => (unit.showcase ? catalogueThing(unit.showcase) : null) ?? firstOnSale(unit.id),
@@ -345,6 +353,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         // Stand in front of them rather than inside them.
         standX: worldX(GROWN_UP_X),
         standZ: worldZ(GROWN_UP_Z + 1.4),
+        outline: [highlightObject(state.grownUp)],
       },
       () => state.askGrownUp(),
       'kid',

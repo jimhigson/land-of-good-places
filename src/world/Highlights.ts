@@ -70,6 +70,8 @@ const FROZEN_DT = 1 / 60;
 export interface HighlightSources {
   /** The one selected thing, from `world/Selection.ts`, or null. */
   selected(): InteractZone | null;
+  /** Is it selected by a mouse on it ({@link InteractZone.outline})? */
+  pointedAt(): boolean;
   /** True while something else owns the screen — a shop, the book, the map, a sign. */
   blocked(): boolean;
 }
@@ -82,7 +84,7 @@ export class Highlights implements GameSystem {
   private readonly ringGeometry: RingGeometry;
   /** The fallback, for what has nothing to draw round. */
   private readonly ring: Mesh;
-  private lit: { readonly id: string; readonly highlight: HighlightTarget | null } | null = null;
+  private lit: { readonly id: string } | null = null;
   private targets: readonly HighlightTarget[] = [];
 
   /**
@@ -174,11 +176,10 @@ export class Highlights implements GameSystem {
 
   private showZone(picked: InteractZone | null): void {
     const zone = picked?.unringed ? null : picked;
-    const solid = zone?.highlight && hasMesh(zone.highlight.object) ? zone.highlight : null;
-    if (zone?.id !== this.lit?.id || solid !== this.lit?.highlight) {
-      this.lit = zone && { id: zone.id, highlight: solid };
-      this.targets = solid ? [solid] : [];
-    }
+    const first = zone?.highlight ?? (this.sources.pointedAt() ? zone?.outline?.[0] : undefined);
+    const solid = first && hasMesh(first.object) ? first : null;
+    if (zone?.id !== this.lit?.id) this.lit = zone && { id: zone.id };
+    if (solid !== (this.targets[0] ?? null)) this.targets = !solid ? [] : zone?.highlight ? [solid] : (zone?.outline ?? []);
     lightUp(this.name, this.targets);
     // No object named, or nothing drawn under it: the ring is the guarantee that
     // every registered interactable is highlighted regardless.

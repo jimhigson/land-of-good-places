@@ -71,7 +71,7 @@ interface Peek {
     camera: { camera: object };
     player: { riding: boolean; position: { x: number; z: number; constructor: new (x: number, y: number, z: number) => { x: number; y: number; z: number; project(camera: object): { x: number; y: number; z: number } } } };
     selection: { selected: Zone | null; deps: { zones(): Zone[]; pointedAtOnly?(): Zone[] } };
-    highlights: { lit: { id: string } | null };
+    highlights: { lit: { id: string } | null; ring: { visible: boolean } };
     world: { stallView: { greeting?: boolean; looks?: { arrived: boolean } | null } | null };
   };
   ran: string[];
@@ -91,6 +91,7 @@ interface Shown {
   lit: string | null;
   chip: string;
   wants: string;
+  ring: boolean;
   hand: boolean;
   ran: string[];
 }
@@ -125,6 +126,7 @@ const shown = (page: Page): Promise<Shown> =>
       lit: game.highlights.lit?.id ?? null,
       chip: document.querySelector('.action-chips[data-show="true"] .action-chip')?.getAttribute('aria-label') ?? '',
       wants: zone?.actions?.()[0]?.label ?? '',
+      ring: game.highlights.ring.visible,
       hand: getComputedStyle(canvas).cursor === 'pointer',
       ran,
     };
@@ -177,6 +179,7 @@ function lacks(now: Shown, id: string): string[] {
   const out: string[] = [];
   if (now.selected !== id) out.push(`${now.selected ?? 'nothing'} is chosen instead`);
   if (now.lit !== id) out.push(`the outline is round ${now.lit ?? 'nothing'}`);
+  if (now.ring) out.push('there is a ring on the floor and no outline round it');
   if (now.chip === '' || now.chip !== now.wants) out.push(`the button says "${now.chip}", not "${now.wants}"`);
   if (!now.hand) out.push('the cursor is no hand');
   return out;

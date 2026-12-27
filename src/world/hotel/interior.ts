@@ -46,6 +46,7 @@ import {
   TOILET_THING,
   ToiletRoutine,
 } from '../building/Toilets';
+import { highlightObject, type HighlightTarget } from '../highlight';
 import { livePicture, type ModelThing } from '../../ui/thingIcon';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
@@ -919,7 +920,13 @@ function assertStairMatches(room: HotelRoom, plan: Mezzanine): void {
   }
 }
 
+/** For a mouse ({@link InteractZone.outline}). */
+function outlineOf(object: Object3D | null): readonly HighlightTarget[] {
+  return object ? [highlightObject(object)] : [];
+}
+
 interface Chair {
+  readonly model: Object3D;
   readonly x: number;
   readonly z: number;
   readonly facing: number;
@@ -938,6 +945,7 @@ interface Chair {
 }
 
 interface Bed {
+  readonly model: Object3D;
   readonly x: number;
   readonly z: number;
   readonly id: string;
@@ -1068,6 +1076,7 @@ export interface PetParadeLink extends PetWardrobeParade {
  */
 interface Bathroom {
   readonly routine: ToiletRoutine;
+  readonly pan: Object3D;
   /** The room-local rectangle the privacy roof covers and the roof-approach
    *  test ({@link Hotel.bathroomOccupied}) is measured against. */
   readonly rect: ClearRect;
@@ -1215,6 +1224,7 @@ export class HotelInterior {
   private readonly guests: readonly ResidentSpec[];
   private seatedAt: string | null = null;
   /** The person behind the desk, who does the talking. See {@link checkIn}. */
+  private receptionDesk: Object3D | null = null;
   private receptionist: KeeperHandle | null = null;
   /**
    * Her script answers a press at the desk ("Check in here!", "Say hello!"),
@@ -1862,6 +1872,7 @@ export class HotelInterior {
         // in the east bay now and nothing stands between her and the lens.
         standX: x,
         standZ: z + 2.4,
+        outline: outlineOf(this.receptionDesk),
         verb: 'Check in',
         actions: () =>
           saveFlags.hasHotelKey()
@@ -1893,6 +1904,7 @@ export class HotelInterior {
         standX: CORRIDOR.originX + CORRIDOR.halfX - 2.4,
         standZ: CORRIDOR.originZ,
         standRadius: 2.6,
+        outline: outlineOf(this.yoursDoor),
         verb: hasKey ? 'Go in' : 'Locked',
         actions: () =>
           hasKey
@@ -1915,6 +1927,7 @@ export class HotelInterior {
         standX: art.x + art.normalX * 1.9,
         standZ: art.z + art.normalZ * 1.9,
         standRadius: 2.4,
+        outline: outlineOf(art.painting),
         verb: 'Look',
         actions: () => pressAction('See the painting', () => this.lookAtArt(art), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
@@ -2025,6 +2038,7 @@ export class HotelInterior {
         standX: chair.x - Math.sin(chair.facing) * 0.9,
         standZ: chair.z - Math.cos(chair.facing) * 0.9,
         standRadius: 2.2,
+        outline: outlineOf(chair.model),
         // Sitting is a ride as far as the engine cares, and a zone is not
         // selectable while riding unless it says so — the train's own 'Get
         // off' precedent. Without this, sitting down eats every chip
@@ -2073,6 +2087,7 @@ export class HotelInterior {
         standX: room.originX + bathroom.standX,
         standZ: room.originZ + bathroom.standZ,
         standRadius: 2.2,
+        outline: outlineOf(bathroom.pan),
         verb: 'Use',
         actions: () =>
           bathroom.routine.busy
@@ -2095,6 +2110,7 @@ export class HotelInterior {
         standX: bed.x,
         standZ: bed.z + 1.5,
         standRadius: 2.4,
+        outline: outlineOf(bed.model),
         verb: 'Sleep',
         actions: () =>
           this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), 'zzz'),
@@ -4099,6 +4115,7 @@ export class HotelInterior {
     // lobby) and the front door holds nothing else, so the desk is the one
     // and only thing a child sees stepping in.
     const desk = createReceptionDesk();
+    this.receptionDesk = desk.root;
     this.props.place(shell, LOBBY, desk.root, {
       x: RECEPTION_X,
       z: RECEPTION_Z,
@@ -5015,7 +5032,7 @@ export class HotelInterior {
       blanket.position.set(x, 0, z);
       blanket.visible = false;
       shell.add(blanket);
-      this.beds.push({ x: SUITE.originX + x, z: SUITE.originZ + z, id, blanket, bedIndex: index });
+      this.beds.push({ model: bed.root, x: SUITE.originX + x, z: SUITE.originZ + z, id, blanket, bedIndex: index });
     });
 
     // A bedside table and its little crystal lamp beside each bed, solid
@@ -5767,6 +5784,7 @@ export class HotelInterior {
 
     this.bathrooms.set(room, {
       routine: new ToiletRoutine(pan, basin, roof),
+      pan: pan.group,
       rect,
       panX,
       panZ,
@@ -6481,6 +6499,7 @@ export class HotelInterior {
         top: CHAIR_SEAT_Y,
       });
       this.chairs.push({
+        model: chair.root,
         x: room.originX + cx,
         z: room.originZ + cz,
         facing: yaw + Math.PI,

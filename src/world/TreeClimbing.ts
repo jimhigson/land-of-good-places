@@ -191,6 +191,7 @@ export class TreeClimbing implements GameSystem {
           // runs this zone's own action, so there is no second margin for it to
           // disagree with (issue #122).
           standRadius: tree.trunkRadius + INTERACT_MARGIN,
+          outline: tree.drawn,
         },
         // This tree, and no other. `Selection` has already established that it
         // is the selected thing and that she is standing within `standRadius`

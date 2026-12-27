@@ -13,7 +13,7 @@ import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon
  * the possible actions show over the item itself"*.
  *
  * Little buttons floating over the selected thing: "Race the carts!", "Pick the
- * flower!", "Toys". They are plain `<button>`s, mounted in the ordinary
+ * flower!", "See the toys!". They are plain `<button>`s, mounted in the ordinary
  * UI root, so the HIGHLIGHT RULE's rainbow hover/focus outline, the pointer
  * cursor and the activation flash all arrive for free from `style.css`'s global
  * rule and `ui/TapBurst.ts` — nothing here draws feedback of its own.

@@ -1423,6 +1423,7 @@ export class Game {
     // somewhere different from the chips naming the action.
     this.highlights = new Highlights(this.engine.scene, {
       selected: () => this.selection.selected,
+      pointedAt: () => this.selection.pointedAtSelected,
       blocked: () => this.selectionBlocked(),
     });
     this.addSystem(this.highlights);

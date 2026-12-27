@@ -237,6 +237,7 @@ export class Selection implements GameSystem {
   private quietFor = 0;
   /** Seconds the low priority action on show has been up; 0 when none is. */
   private lowShownFor = 0;
+  private byMouse = false;
 
   private readonly player: Player;
   private readonly camera: IsoCamera;
@@ -268,6 +269,11 @@ export class Selection implements GameSystem {
   /** The one selected thing, or null. Read by `Highlights` and `ActionChips`. */
   get selected(): InteractZone | null {
     return this.current;
+  }
+
+  /** Is it selected by a mouse on it, or by a click she is still walking to? */
+  get pointedAtSelected(): boolean {
+    return this.current !== null && this.byMouse;
   }
 
   /** Its actions this frame, in chip order. Empty whenever nothing is selected. */
@@ -505,7 +511,9 @@ export class Selection implements GameSystem {
     if (this.hovered && this.deps.choosing?.() && this.hovered.id !== this.sticky?.id) this.choose(this.hovered);
     this.refreshSticky(zones);
 
-    let chosen = this.hovered ?? this.walkingTo(zones) ?? this.sticky ?? this.proximity;
+    const pointed = this.hovered ?? this.walkingTo(zones);
+    this.byMouse = pointed !== null;
+    let chosen = pointed ?? this.sticky ?? this.proximity;
     let actions = chosen ? actionsOnShow(chosen.actions?.() ?? []) : [];
     const low = chosen !== null && topPriority(actions) < ACTION_PRIORITY.ordinary;
     // On a ride, or with anything better to offer, the wait has not begun.
@@ -821,16 +829,16 @@ export class Selection implements GameSystem {
   private pointedAt(zones: readonly InteractZone[]): InteractZone | null {
     this.raycaster.setFromCamera(this.ndc, this.view());
     const { ray } = this.raycaster;
-    let zone = this.pickRay(ray, zones);
+    let zone = this.pickRay(ray, zones, 'mouse');
     let reach = this.pickedReach;
     const other = this.deps.pointedAtOnly?.();
-    const companion = other && other.length > 0 ? this.pickRay(ray, other, true) : null;
+    const companion = other && other.length > 0 ? this.pickRay(ray, other, 'companion') : null;
     if (companion && (!zone || this.pickedReach < reach)) {
       zone = companion;
       reach = this.pickedReach;
     }
     if (!zone) return null;
-    const thing = zone.highlight?.object ?? null;
+    const thing = (zone.highlight ?? zone.outline?.[0])?.object ?? null;
     return (thing && !shown(thing)) || this.deps.hides?.(ray, reach, thing) ? null : zone;
   }
 
@@ -842,7 +850,7 @@ export class Selection implements GameSystem {
    * says what that box covers — and against the zone's own `pickRadius` sphere
    * otherwise. Nearest hit along the ray wins.
    */
-  private pickRay(ray: Ray, zoneList?: readonly InteractZone[], low = false): InteractZone | null {
+  private pickRay(ray: Ray, zoneList?: readonly InteractZone[], by: 'tap' | 'mouse' | 'companion' = 'tap'): InteractZone | null {
     const zones = zoneList ?? this.deps.zones();
     const { position } = this.player;
     let best: InteractZone | null = null;
@@ -855,8 +863,8 @@ export class Selection implements GameSystem {
       // metres away in its own space — out of the park's picking.
       if (dx * dx + dz * dz > MAX_PICK_DISTANCE * MAX_PICK_DISTANCE) continue;
 
-      const hit = this.intersect(ray, zone);
-      if (hit === null || hit >= bestDistance || !this.selectable(zone) || (!low && onlyLowPriority(zone))) continue;
+      const hit = this.intersect(ray, zone, by !== 'tap');
+      if (hit === null || hit >= bestDistance || !this.selectable(zone) || (by !== 'companion' && onlyLowPriority(zone))) continue;
       best = zone;
       bestDistance = hit;
     }
@@ -867,11 +875,13 @@ export class Selection implements GameSystem {
   /**
    * Distance along the ray to this zone, or null for a miss: to the nearest of
    * its {@link InteractZone.pickParts}' boxes where it names them, else to its
-   * highlight's box, else into its own sphere.
+   * highlight's box, else into its own sphere. A mouse goes by its
+   * {@link InteractZone.outline} before the sphere.
    */
-  private intersect(ray: Ray, zone: InteractZone): number | null {
-    if (zone.pickParts) {
-      const hit = this.pickBoxes.nearestHit(ray, zone.pickParts);
+  private intersect(ray: Ray, zone: InteractZone, byMouse: boolean): number | null {
+    const parts = zone.pickParts ?? (byMouse && !zone.highlight ? zone.outline : undefined);
+    if (parts) {
+      const hit = this.pickBoxes.nearestHit(ray, parts);
       if (hit !== undefined) return hit;
     } else {
       const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
