@@ -678,7 +678,14 @@ export async function validatePark(root: string, seed: number, options: { readon
   if (verdict.broken !== null) return { ...measured, status: 'broken' };
   if (!verdict.accepted || verdict.layout === null) return { ...measured, status: 'rejected' };
   // The park is good; are the answers saved with it still this source's?
-  const staleAnswers = answersApart(file.answers, await freshParkAnswers(root, seed, path));
+  const fresh = await freshParkAnswers(root, seed, path);
+  const madeFrom = (answer: unknown): unknown => (answer as { from?: unknown } | undefined)?.from;
+  const apart = answersApart(file.answers, fresh);
+  // One that says which solids it was made from is not read once they are others, so it cannot
+  // make another park: `pnpm run build` saves it again (`scripts/save-start.mts`).
+  const outgrown = apart.filter((key) => madeFrom(fresh[key]) !== undefined && madeFrom(file.answers?.[key]) !== madeFrom(fresh[key]));
+  if (outgrown.length > 0) process.stderr.write(`validate:parks NOTE: seed ${seed}'s saved ${outgrown.join(', ')} are of other solids than this source's; the next build saves them again.\n`);
+  const staleAnswers = apart.filter((key) => !outgrown.includes(key));
   if (staleAnswers.length > 0) return { ...measured, status: 'answers', staleAnswers };
   // A verdict is about exactly the source it was measured at: remembered only
   // if nothing changed underneath it, and only outside CI.

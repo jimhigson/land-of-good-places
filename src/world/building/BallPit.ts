@@ -35,6 +35,7 @@ import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../..
 import { colliderFor, drawnPieces } from '../../physics/solids';
 import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
+import { noteAnswer, readAnswer } from '../prebuilt/answers';
 import { BOPS_PER_FRAME, ballVolumeAt, playBallBops, playBallKick } from './ballPitSound';
 
 /** The bowl takes light but does not cast: it sits in its own hole. */
@@ -257,6 +258,8 @@ export class BallPit {
   private readonly moved = new Uint8Array(BALL_WEDGES);
   /** Every ball's centre in the group's own frame, as last drawn. */
   private readonly local = new Float32Array(BALL_PIT_COUNT * 3);
+  /** The heap clear of the park's solids, as the park file has it; null to lay it ({@link layClear}). */
+  private readonly savedPile: string | null;
   /** Whether each ball has left the bowl (and is waiting to be put back). */
   private readonly away = new Uint8Array(BALL_PIT_COUNT);
   /** Every ball's velocity in the world when {@link update} last read it (or a kick or going home set it): what tells a hit. */
@@ -372,9 +375,9 @@ export class BallPit {
 
     // The pile as it lies when the park opens: a dome, stacked the way balls
     // stack (`layPile`), so it is at rest as laid and nothing settles at boot.
-    // Then numbered by where they lie, so each patch's balls lie together.
-    layPile(this.local, BALL_RADIUS, PILE_SEED);
-    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    this.savedPile = readAnswer<string>('ballPile', (answer) => atob(answer).length === this.local.byteLength) ?? null;
+    if (this.savedPile === null) this.lay();
+    else new Uint8Array(this.local.buffer).set(Uint8Array.from(atob(this.savedPile), (c) => c.charCodeAt(0)));
     const matrix = new Matrix4();
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       this.wedges[Math.floor(i / WEDGE_BALLS)]!.setMatrixAt(
@@ -525,18 +528,7 @@ export class BallPit {
   fitToWorld(): void {
     const physics = this.physics;
     if (!physics) return;
-    const R = physics.R;
-    const ball = new R.Ball(BALL_RADIUS);
-    const still = { x: 0, y: 0, z: 0, w: 1 };
-    const flags =
-      R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
-    const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
-    const blocked = (x: number, y: number, z: number): boolean => {
-      _v.set(x, y, z).applyMatrix4(this.toWorld);
-      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
-    };
-    layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
-    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    if (this.savedPile === null) this.layClear(physics);
     // Moved, and stopped: the step that built the park's solids found the
     // balls laid inside them and threw them out, and a ball moved on with
     // that speed knocked the whole heap down (parks 0, 5 and 9, where the
@@ -575,6 +567,28 @@ export class BallPit {
     this.restAt = 0;
     this.moved.fill(1);
     this.redraw();
+  }
+
+  /** The heap laid where no ball meets a solid that stands still, but the bowl. */
+  private layClear(physics: Physics): void {
+    const R = physics.R;
+    const ball = new R.Ball(BALL_RADIUS);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags =
+      R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
+    const blocked = (x: number, y: number, z: number): boolean => {
+      _v.set(x, y, z).applyMatrix4(this.toWorld);
+      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
+    };
+    this.lay(blocked);
+    noteAnswer('ballPile', btoa(String.fromCharCode(...new Uint8Array(this.local.buffer))));
+  }
+
+  private lay(blocked?: Blocked): void {
+    layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
+    // Numbered by where they lie, so each patch's balls lie together.
+    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
   }
 
   /**
