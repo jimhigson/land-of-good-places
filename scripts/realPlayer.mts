@@ -87,6 +87,12 @@ export class RealPlayer {
    * if `jump`.
    */
   step(dt: number, dirX: number, dirZ: number, sprint: boolean, jump = false): void {
+    this.push(dt, dirX, dirZ, sprint, jump);
+    this.physics.step(dt);
+  }
+
+  /** {@link step} without the world's own: for a caller with a ride to run between the two, as the game does. */
+  push(dt: number, dirX: number, dirZ: number, sprint: boolean, jump = false): void {
     const length = Math.hypot(dirX, dirZ);
     if (length > 1e-9) {
       // Solve stick · basis = direction, in plan: the camera's right and
@@ -117,7 +123,6 @@ export class RealPlayer {
       cameraForward: this.camera.forward,
       frame: this.frame,
     } as never);
-    this.physics.step(dt);
   }
 }
 

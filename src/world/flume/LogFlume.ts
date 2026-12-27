@@ -2,8 +2,9 @@ import { Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { FrameContext } from '../../core/types';
 import { PALETTE } from '../../core/palette';
 import { addSmoothOutline, inkTint, solid } from '../../art/style/materials';
-import type { Player } from '../../entities/Player';
+import { JUMP_APEX_HEIGHT, type Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
+import type { PetSlideLink } from '../slide/petRiders';
 import { RidePlace } from '../thrillRide/frame';
 import { buildStation } from '../thrillRide/station';
 import { ThrillRide, type ThrillRideOptions } from '../thrillRide/ThrillRide';
@@ -13,22 +14,30 @@ import { keepRigidOnSphere } from '../geo/warp';
 import type { RideLifts } from '../lift/RideLifts';
 import { waterLookAsked, type WaterBody } from '../parkWater/ParkWater';
 import { buildChannel, FLUME_STATION } from './channel';
-import { FLUME_CIRCUIT, FLUME_MARKS, FLUME_WATER } from './circuit';
+import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_WATER } from './circuit';
 import { FLUME_WAY, flumeCourse, type FlumeClock } from './course';
 import { FLUME_CHANNEL_HALF, FLUME_ENVELOPE, FLUME_FEET, FLUME_LOG_DRAUGHT, FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_LOG_SIDE, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
 import { FaceLight } from './faceLight';
 import { flumePiece, joined, paintedMaterial } from './kit';
 import { inPool } from './pool';
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE, FLUME_PLOT_ID } from './plot';
+import { FootSlide } from './footSlide';
 import { FlumeSound } from './sound';
 import { FlumeSplash, PLOUGH } from './splash';
 import { buildWater, type FlumeWater } from './water';
 
 /** How many seconds behind the first each log is as the park opens: with that at the platform, the others are on level water. */
 export const FLUME_LAGS = [0, 10, 33.5] as const;
+/** With her on foot in the channel, the logs wait while one is this near behind her, or nearly level with her, metres from its middle. */
+const NEAR_BEHIND = 8;
+const LEVEL = 1.9;
+/** …and with her in the pool, one waits this far before the top of the fall. */
+const BEFORE_FALL = 5;
 /** The hole a log knocks in the pool as it lands, and how deep one pushes it as it floats on, metres. */
 const HIT = { wide: 1.1, depth: 0.75 } as const;
 const HULL = 0.07;
+/** …and the hole she knocks in it, without one. */
+const HER_HIT = { wide: 0.7, depth: 0.5 } as const;
 /** The ride's name, which its solids are built under too. */
 const NAME = 'logFlume';
 /** Which log the duck rides, sat on its stern behind the seats, and how big it is beside the one modelled. */
@@ -83,12 +92,22 @@ class LogFlume extends ThrillRide {
   override attachPlayer(player: Player): void {
     super.attachPlayer(player);
     this.works.player = player;
+    this.works.foot.attachPlayer(player);
+  }
+
+  attachPets(pets: PetSlideLink): void {
+    this.works.foot.pets = pets;
+  }
+
+  set onSwept(swept: () => void) {
+    this.works.foot.onSwept = swept;
   }
 
   override update(context: FrameContext): void {
     const { works } = this;
     works.clock.now = context.elapsed;
-    works.sound.onLift = this.along > FLUME_MARKS.liftFoot && this.along < FLUME_MARKS.liftTop;
+    works.foot.update(context.dt);
+    works.sound.onLift = this.isRiding && this.along > FLUME_MARKS.liftFoot && this.along < FLUME_MARKS.liftTop;
     super.update(context);
     FLUME_LAGS.forEach((_, log) => (works.along[log] = this.alongOf(log)));
     works.update(context, this.herTrain);
@@ -105,6 +124,8 @@ class FlumeWorks {
   readonly along: number[] = FLUME_LAGS.map(() => 0);
   readonly sound = new FlumeSound();
   readonly splash: FlumeSplash;
+  /** Her, down the fall without a log. */
+  readonly foot: FootSlide;
   player: Player | null = null;
   private readonly place: RidePlace;
   private readonly logs: readonly Mesh[];
@@ -117,7 +138,8 @@ class FlumeWorks {
   private readonly up = new Vector3(0, 1, 0);
   private readonly hit = { position: new Vector3(), quaternion: new Quaternion(), into: 0, speed: 0 };
 
-  constructor(place: RidePlace, logs: readonly Mesh[], water: FlumeWater, beaver: Group) {
+  constructor(physics: Physics, place: RidePlace, logs: readonly Mesh[], water: FlumeWater, beaver: Group) {
+    this.foot = new FootSlide(physics, place, this.sound, (at) => this.disturb(at, HER_HIT.wide, HER_HIT.depth));
     this.place = place;
     this.logs = logs;
     this.water = water;
@@ -154,7 +176,7 @@ class FlumeWorks {
       this.hit.speed = FLUME_WAY.speedAt(this.along[i]!);
       ploughing = this.hit;
     }
-    this.splash.update(dt, ploughing, this.up);
+    this.splash.update(dt, this.foot.splashing ?? ploughing, this.up);
   }
 
   /** Each log pushes the pool's water out of its way, in two places along it: `LivePool`'s to ask, while the pool is seen. */
@@ -181,18 +203,39 @@ class FlumeWorks {
     return 0.6 * Math.max(0, 1 - away / 45);
   }
 
-  /** Is she paddling in the channel or the pool? Then every log waits until she is out. */
-  sheIsIn(): boolean {
+  /** How far round she is on foot in the channel, or sliding down it, metres; in the pool; or not in the water at all. */
+  private whereSheIs(): number | 'pool' | null {
     const { player } = this;
-    if (!player || player.riding) return false;
+    if (this.foot.along !== null) return this.foot.along;
+    if (!player || player.riding) return null;
     const her = this.place.design(player.position, this.at);
-    if (Math.hypot(her.x - FLUME_PLOT_CENTRE.x, her.z - FLUME_PLOT_CENTRE.z) > FLUME_FOOTPRINT_RADIUS) return false;
-    if (her.y < FLUME_WATER + 0.25 && her.y > FLUME_WATER - 0.6 && inPool(her.x, her.z)) return true;
+    if (Math.hypot(her.x - FLUME_PLOT_CENTRE.x, her.z - FLUME_PLOT_CENTRE.z) > FLUME_FOOTPRINT_RADIUS) return null;
+    // Hopping about in it too.
+    if (her.y < FLUME_WATER + JUMP_APEX_HEIGHT && her.y > FLUME_WATER - 0.6 && inPool(her.x, her.z)) return 'pool';
     for (let i = 0; i < FLUME_CIRCUIT.length; i += 3) {
-      const { p } = FLUME_CIRCUIT[i]!;
-      if (Math.abs(her.y - p[1]) < 1.1 && Math.hypot(her.x - p[0], her.z - p[2]) < FLUME_CHANNEL_HALF + 0.1) return true;
+      const { s, p } = FLUME_CIRCUIT[i]!;
+      if (Math.abs(her.y - p[1]) < 1.1 && Math.hypot(her.x - p[0], her.z - p[2]) < FLUME_CHANNEL_HALF + 0.1) return s;
     }
-    return false;
+    return null;
+  }
+
+  /**
+   * **Would a log run into her?** Then every one waits until she has moved on.
+   * One in front of her floats on out of her way, so it is never the ride that
+   * keeps her from the fall, nor she that keeps the ride from running unless
+   * she stands in it.
+   */
+  sheIsInTheWay(logs: readonly number[]): boolean {
+    const her = this.whereSheIs();
+    if (her === null) return false;
+    return logs.some((log) => {
+      // Stood on a log on the fall: it goes from under her, and she slides after it.
+      const stoodOnIt = this.foot.along === null && her !== 'pool' && Math.abs(her - log) < LEVEL && log > FLUME_MARKS.lip && log < FLUME_MARKS.splash;
+      if (stoodOnIt) return false;
+      if (her === 'pool') return log > FLUME_MARKS.lip - BEFORE_FALL && log < FLUME_MARKS.poolOut + LEVEL;
+      const ahead = (((her - log + LEVEL) % FLUME_LENGTH) + FLUME_LENGTH) % FLUME_LENGTH;
+      return ahead < LEVEL + NEAR_BEHIND;
+    });
   }
 }
 
@@ -221,11 +264,11 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
 
     const lift = lifts.build(physics, station.lift);
     const logs = FLUME_LAGS.map((_, i) => createLog(i));
-    const works = new FlumeWorks(place, logs, water, beaver);
+    const works = new FlumeWorks(physics, place, logs, water, beaver);
     water.stirred = (dt) => works.plough(dt);
     // Hers on the platform's side, her pet's beside her; two children behind.
     const seats = FLUME_ROWS.flatMap((z) => [-1, 1].map((side) => ({ car: 0, x: side * FLUME_SEAT_X, y: FLUME_FEET, z })));
-    const ride = new LogFlume(
+    const ride: LogFlume = new LogFlume(
       {
         name: NAME,
         title: 'Log Flume',
@@ -237,7 +280,7 @@ export function createLogFlume(physics: Physics, lifts: RideLifts): ThrillRideSy
         // Slow past the platform, so a log takes a while to be out of the next one's way.
         timing: { lags: FLUME_LAGS, clear: 8, stand: 12 },
         thrills: THRILLS,
-        hold: () => works.sheIsIn(),
+        hold: () => works.sheIsInTheWay(logs.map((_, i) => ride.alongOf(i))),
         seats,
         station: station.spots,
         lift,
