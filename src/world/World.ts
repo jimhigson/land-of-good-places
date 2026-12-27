@@ -1155,7 +1155,6 @@ export class World implements GameSystem {
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
     const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
-    this.fountain.nightFactor = night;
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = eveningGlow;
     this.treeLights.nightFactor = eveningGlow;
@@ -1205,7 +1204,7 @@ export class World implements GameSystem {
     } else {
       this.fountain.wade(context.dt);
       this.softBushes.notHere(this.her);
-      this.bulbLight.rest();
+      this.bulbLight.rest(this.library.shelfLight);
     }
     this.building.update(context);
     this.hotel.update(context);
@@ -1270,6 +1269,8 @@ export class World implements GameSystem {
       this.keychainShop.update(context);
       this.flowers.update(context);
       this.dodgems.update(context);
+    } else {
+      this.weatherShow.passUnseen();
     }
 
     // The keychain rack's pop-up screen (`KeychainShop.buildViewBackdrop`)

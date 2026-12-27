@@ -25,6 +25,7 @@ import { hexToCss, PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, isOutlineMesh, solid, toonMaterial } from '../../art/style/materials';
+import { waterMaterial } from '../../art/style/water';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
 import {
   BEDSIDE_TABLE_HALF_X,
@@ -1461,7 +1462,7 @@ export function lilyPond(radius: number, seed: number, tier = 0): Group {
   const water = decal(
     new Mesh(
       new CylinderGeometry(radius - 0.26, radius - 0.26, 2 * DECAL_STEP, 32),
-      toonMaterial(PALETTE.waterTop, { emissive: PALETTE.waterTop, emissiveIntensity: 0.32 }),
+      waterMaterial(PALETTE.waterTop, { banded: true }),
     ),
   );
   water.position.y = rimTop;

@@ -64,6 +64,7 @@ const LAZY_MODULES = [
   'src/art/models/petClothesKit.ts',
   // The book reader and its pictures — on opening a book (`LazyBookReader`).
   'src/world/library/reader/BookReader.ts',
+  'src/world/library/reader/owlBook.ts',
   'src/world/library/reader/pagePictures.ts',
   'src/world/library/reader/storyProps.ts',
   // The dragon's long book: its words, its drawings and its pages, on opening it (`longBookFiles.ts`).

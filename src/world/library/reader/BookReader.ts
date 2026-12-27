@@ -148,7 +148,7 @@ const READER_FOV = 28;
 /** How far the book leans back, radians — enough to read as lying open, not enough to foreshorten words. */
 const READER_TILT = 0.2;
 /** The grid a leaf is drawn on: enough columns for a smooth curl, enough rows for the corner lift. */
-const LEAF_GRID: LeafGrid = { columns: 28, rows: 10, width: READER_PAGE_WIDTH, height: READER_PAGE_HEIGHT };
+export const LEAF_GRID: LeafGrid = { columns: 28, rows: 10, width: READER_PAGE_WIDTH, height: READER_PAGE_HEIGHT };
 /** The height of one sheet of paper in a stack, metres. Only big enough to keep the stack in order. */
 const SHEET = 0.0016;
 /** One page and the board beyond its fore-edge — what a tall screen frames. */
@@ -197,8 +197,8 @@ function leafMaterials(): [MeshToonMaterial, MeshToonMaterial] {
   ];
 }
 
-/** A fixed page's material. */
-function pageMaterial(): MeshToonMaterial {
+/** A fixed page's material — the owl's own book's too (`owlBook.ts`). */
+export function pageMaterial(): MeshToonMaterial {
   return toonMaterial(0xffffff, { map: paperPlaceholder() });
 }
 

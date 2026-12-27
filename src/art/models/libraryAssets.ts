@@ -214,6 +214,8 @@ export const OWN = {
   binBack: { colour: PALETTE.woodDark },
   rugField: { colour: PALETTE.markerPink },
   rugBorder: { colour: PALETTE.flowerYellow },
+  olderRugField: { colour: PALETTE.spookyPurpleLight },
+  olderRugBorder: { colour: PALETTE.markerLemon },
   // The doormat inside the way out: daylight cream edged in sky blue, the
   // lightest thing on the dim floor, so the door reads from across the room.
   doormatField: { colour: ART.cream, lift: 0.35 },
@@ -323,10 +325,10 @@ export function ownPart(name: string, geometry: BufferGeometry, style: PartStyle
   return dress(mesh, style);
 }
 
-/** A rounded box with its base at `base`, centred on X and Z there — chunky-toy edges. */
-export function boxAt(name: string, style: PartStyle, w: number, h: number, d: number, x: number, base: number, z: number, radius = 0.05): Mesh {
+/** A rounded box with its base at `base`, centred on X and Z there — chunky-toy edges. 300 triangles at two `steps` round each edge, 108 at one, enough where the rounding is a few centimetres. */
+export function boxAt(name: string, style: PartStyle, w: number, h: number, d: number, x: number, base: number, z: number, radius = 0.05, steps = 2): Mesh {
   const r = Math.max(0.001, Math.min(radius, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
-  const mesh = ownPart(name, new RoundedBoxGeometry(w, h, d, 2, r), style);
+  const mesh = ownPart(name, new RoundedBoxGeometry(w, h, d, steps, r), style);
   mesh.position.set(x, base + h / 2, z);
   return mesh;
 }
@@ -581,12 +583,12 @@ function buildBin(): Group {
   const panel = 0.12;
   const board = 0.06;
   for (const side of [-1, 1]) {
-    root.add(boxAt(`bin-side-${side < 0 ? 'left' : 'right'}`, OWN.binFrame, panel, height - 0.1, depth, side * (length / 2 - panel / 2), 0, 0, 0.03));
+    root.add(boxAt(`bin-side-${side < 0 ? 'left' : 'right'}`, OWN.binFrame, panel, height - 0.1, depth, side * (length / 2 - panel / 2), 0, 0, 0.03, 1));
   }
   // The top spans the panels, so no face of it shares a plane with theirs.
-  root.add(boxAt('bin-top', OWN.binFrame, length, 0.1, depth, 0, height - 0.1, 0, 0.04));
-  [0.1, 0.52].forEach((y, i) => root.add(boxAt(`bin-shelf-${i}`, OWN.binBoard, length - panel * 2, board, depth - 0.06, 0, y - board, 0.01, 0.012)));
-  root.add(boxAt('bin-back', OWN.binBack, length - panel * 2, height - 0.1, 0.04, 0, 0, -depth / 2 + 0.035, 0.01));
+  root.add(boxAt('bin-top', OWN.binFrame, length, 0.1, depth, 0, height - 0.1, 0, 0.04, 1));
+  [0.1, 0.52].forEach((y, i) => root.add(boxAt(`bin-shelf-${i}`, OWN.binBoard, length - panel * 2, board, depth - 0.06, 0, y - board, 0.01, 0.012, 1)));
+  root.add(boxAt('bin-back', OWN.binBack, length - panel * 2, height - 0.1, 0.04, 0, 0, -depth / 2 + 0.035, 0.01, 1));
   return root;
 }
 

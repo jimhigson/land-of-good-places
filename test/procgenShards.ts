@@ -158,6 +158,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',
+    'test/library/owlBook.test.ts',
     'test/library/long-book.test.ts',
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',

@@ -48,7 +48,7 @@ export const sirHopsalot: LibraryBook = {
   id: 'sirHopsalot',
   kind: 'chapter',
   title: 'Duck, Sir Hopsalot!',
-  hint: "The big readers' shelf has a story about a knight.",
+  hint: "A knight's story is in the older readers' room.",
   cover: 'markerSky',
   titlePicture: {
     cast: [

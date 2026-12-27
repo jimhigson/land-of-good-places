@@ -2,7 +2,7 @@ import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type WebGLRend
 import { hexToCss, PALETTE } from '../../../core/palette';
 import { Rng } from '../../../core/mathUtils';
 import { BOOK_MOST_PAGES, type LibraryBook, type PagePicture, type PictureDecor } from '../books';
-import { lookKey, renderPicture, type ReaderLook, type RenderedPicture } from './pagePictures';
+import { lookKey, renderPicture, renderPictureLater, type ReaderLook, type RenderedPicture } from './pagePictures';
 import {
   CHAPTER_DESIGN_SCALE,
   CHAPTER_LINE_HEIGHT,
@@ -240,6 +240,14 @@ export class PageArtist {
     return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale };
   }
 
+  /** Draws `faceIndex`'s picture ahead of {@link paint}, without waiting for the GPU: resolved, painting that face only prints it. */
+  async prepare(book: LibraryBook, faceIndex: number, look: ReaderLook): Promise<void> {
+    const face = bookFaces(book)[faceIndex];
+    const picture = face?.kind === 'title' ? book.titlePicture : face?.kind === 'story' ? book.pages[face.page]?.picture : undefined;
+    if (!face || !picture) return;
+    this.keep(`${book.id}:${face.page}:${lookKey(look)}`, await renderPictureLater(this.renderer, picture, look));
+  }
+
   /** Paints a page of the long book. `drawing` gives the author's picture, or null while it is on its way. */
   paintLong(face: PageFace, page: LongPage, cover: number, drawing: (file: string) => HTMLImageElement | null): PaintedFace {
     const canvas = document.createElement('canvas');
@@ -291,7 +299,10 @@ export class PageArtist {
       this.pictures.set(key, cached);
       return cached;
     }
-    const rendered = renderPicture(this.renderer, picture, look);
+    return this.keep(key, renderPicture(this.renderer, picture, look));
+  }
+
+  private keep(key: string, rendered: RenderedPicture): RenderedPicture {
     this.pictures.set(key, rendered);
     while (this.pictures.size > PICTURE_CACHE_SIZE) {
       const oldest = this.pictures.keys().next().value;

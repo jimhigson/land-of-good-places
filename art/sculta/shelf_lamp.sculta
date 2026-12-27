@@ -1,0 +1,21 @@
+# The lamp along the top of a library bookcase: a slim brass hood on two
+# slanting brackets, a line of glowing glass showing along both its edges, shining down over the books. The authoring source; run
+# `pnpm run sculpt:shelf-lamp`, never sculta by hand: the script puts the sizes
+# in front of this file, read from src/art/models/shelfLampPlan.ts:
+#   LW  the shade's length    LO  how far out its middle stands from the case's front
+#   LT  the lamp's top over the case's top
+#
+# Z-up, exported as (x, z, -y): origin on the front edge of the case's top, at
+# the lamp's middle, -y out over the books, +Z in the game.
+
+_hood = [(-0.04, 0), (-0.025, 0.03), (0.025, 0.03), (0.04, 0)]
+_bar = extrude2d(_hood, -LW / 2, LW / 2) | rot(90, 0, 0) | rot(0, 0, 90) | move(0, -LO, LT - 0.03)
+lamp_shade = box(LW - 0.08, 0.2, 0.08, at=(0, -LO, 0), z0=LT - 0.11)
+_neck = extrude2d([(0.07, 0), (0.13, 0), (0.035 - LO, LT - 0.005), (-LO - 0.02, LT - 0.005)], -0.025, 0.025) | rot(90, 0, 0) | rot(0, 0, 90)
+lamp_brass = _bar | add(_neck | move(-LW * 0.36, 0, 0)) | add(_neck | move(LW * 0.36, 0, 0))
+
+# The floor lamp that stands about the room, seventeen times: the reading nook's
+# own lamp (libraryRoom.glb's floorLamp, the same outline) in a quarter of its triangles.
+floor_base = revolve([(0, 0), (0.33, 0), (0.3, 0.07), (0, 0.11)], segs=10) | smooth(50)
+floor_stem = revolve([(0, 0.08), (0.12, 0.08), (0.107, 0.9), (0.15, 1), (0.104, 1.1), (0.09, 2), (0, 2)], segs=6) | add(revolve([(0, 2.33), (0.045, 2.36), (0, 2.4)], segs=4)) | smooth(70)
+floor_shade = revolve([(0, 1.93), (0.35, 1.93), (0.4, 1.985), (0.27, 2.35), (0, 2.36)], segs=12) | smooth(50)

@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, type InstancedMesh, type MeshToonMaterial } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type MeshToonMaterial } from 'three';
 import type { Physics, Solid } from '../../physics/Physics';
 import { segmentsMinusGaps, cornerClosedSpans } from '../wallRuns';
 import { PALETTE } from '../../core/palette';
@@ -6,6 +6,9 @@ import { solid, toonMaterial } from '../../art/style/materials';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { createLibraryDen, createLibraryDenLantern, type LibraryDenHandle } from '../../art/models/libraryDenAssets';
 import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../../art/models/libraryDenKit';
+import { shelfLampGeometry } from '../../art/models/shelfLamp';
+import { SHELF_LAMP_LENGTH } from '../../art/models/shelfLampPlan';
+import { bakedBodyMaterial } from '../../art/style/bake';
 import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
 import { shelveDenNiches } from './furnish';
 import { LIBRARY_INTERIOR_LIFT } from './lighting';
@@ -18,6 +21,9 @@ import {
   LIBRARY_DEN_INNER,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
+  LIBRARY_OLDER_DOOR_HALF,
+  LIBRARY_OLDER_DOOR_Z,
+  LIBRARY_OLDER_LIFT,
   LIBRARY_SCONCE_HEIGHT,
   LIBRARY_SECRET_BOOKCASE,
   LIBRARY_WALL_HALF,
@@ -79,6 +85,13 @@ export interface ReadingRoomShell {
   /** The west wall's material: the walls' green, cloned, so fading it fades nothing else. */
   readonly westMaterial: MeshToonMaterial;
   readonly fabric: ReadingRoomFabric;
+  /**
+   * **The east wall, as one group in a paint of its own** (the older readers'
+   * room's): hidden while she is in the reading room, so the camera can look
+   * in, and shown while she is in the older readers' room behind it.
+   */
+  readonly eastWall: Group;
+  readonly eastMaterial: MeshToonMaterial;
 }
 
 /**
@@ -122,13 +135,19 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
   const westWall = new Group();
   westWall.name = 'library.westWall';
   root.add(westWall);
+  const eastMaterial = toonMaterial(PALETTE.spookyPurpleLight, { emissive: PALETTE.spookyPurpleLight, emissiveIntensity: LIBRARY_OLDER_LIFT });
+  const eastWall = new Group();
+  eastWall.name = 'library.eastWall';
+  eastWall.visible = false;
+  root.add(eastWall);
+  const olderGap = [LIBRARY_OLDER_DOOR_Z - LIBRARY_OLDER_DOOR_HALF, LIBRARY_OLDER_DOOR_Z + LIBRARY_OLDER_DOOR_HALF] as const;
   const denGap = libraryDenGap();
   const walls: Solid[] = [];
   for (const { side, x1, z1, x2, z2, hidden } of sides) {
     const along = side === 'north' || side === 'south' ? 'x' : 'z';
     const from = along === 'x' ? x1 : z1;
     const to = along === 'x' ? x2 : z2;
-    const gaps: (readonly [number, number])[] = side === 'south' ? [libraryDoorGap()] : side === 'west' ? [denGap] : [];
+    const gaps: (readonly [number, number])[] = side === 'south' ? [libraryDoorGap()] : side === 'west' ? [denGap] : side === 'east' ? [olderGap] : [];
     const spans = segmentsMinusGaps(from, to, gaps);
     // North and south take the corners; east and west stop short of them by
     // the wall's depth, so no two boxes share a corner column (the reptile
@@ -139,8 +158,9 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
         : spans.map(([a, b]): [number, number] => [a <= from + 1e-6 ? a + LIBRARY_WALL_HALF : a, b >= to - 1e-6 ? b - LIBRARY_WALL_HALF : b]);
     // The south wall is drawn back from the way out by the doorway frame's
     // posts, which stand where its ends were (`doorFrames.ts`).
-    const drawn = side === 'south' ? drawnClearOfFrame(cornered, libraryDoorGap(), 'library') : cornered;
+    const drawn = side === 'south' ? drawnClearOfFrame(cornered, libraryDoorGap(), 'library') : side === 'east' ? drawnClearOfFrame(cornered, olderGap, 'library') : cornered;
     const west = side === 'west';
+    const east = side === 'east';
     for (const [index, [a, b]] of spans.entries()) {
       if (b - a < 0.05) continue;
       const [drawnA, drawnB] = drawn[index] ?? [a, b];
@@ -151,14 +171,15 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
           along === 'x'
             ? new BoxGeometry(length, LIBRARY_WALL_HEIGHT, LIBRARY_WALL_HALF * 2)
             : new BoxGeometry(LIBRARY_WALL_HALF * 2, LIBRARY_WALL_HEIGHT, length),
-          west ? westMaterial : material,
+          west ? westMaterial : east ? eastMaterial : material,
         ),
       );
       box.name = `library.wall.${side}`;
       box.position.set(along === 'x' ? mid : x1, LIBRARY_WALL_HEIGHT / 2, along === 'x' ? z1 : mid);
       // Hidden, not shortened: its solid is the same either way.
-      if (hidden) box.visible = false;
-      (west ? westWall : root).add(box);
+      // The east wall's is its group's: the older readers' room shows it.
+      if (hidden && !east) box.visible = false;
+      (west ? westWall : east ? eastWall : root).add(box);
       // Solid as drawn (#891), hidden or not; the doorway's posts are the
       // frame's (`doorFrames.ts`), drawn where the south wall's ends were.
       walls.push(physics.solid(box, 'box', `library room wall (${side})`));
@@ -171,7 +192,14 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
   const exitFrame = buildDoorFrame('library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
   root.add(exitFrame.group);
   const exitFrameSolid = doorFrameSolid(physics, exitFrame);
-  return { walls, floor: floorSolid, westWall, westMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
+  // The bookcases' own lamp along its top as well, shining on the floor she first walks in on (`shelfLamps.ts`).
+  const lamp = new Mesh(shelfLampGeometry(), bakedBodyMaterial());
+  lamp.name = 'library.exitLamp';
+  lamp.position.set((doorMin + doorMax) / 2, exitFrame.lintelTop, LIBRARY_HALF_Z - exitFrame.lintelHalfZ);
+  lamp.rotation.y = Math.PI; // flat-ok: room-local yaw in the library's own flat space, off the sphere
+  root.add(lamp);
+  physics.solid(lamp, 'box', 'the lamp over the way out');
+  return { walls, floor: floorSolid, westWall, westMaterial, eastWall, eastMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
 }
 
 // ---------------------------------------------------------------------------
@@ -281,6 +309,19 @@ export function libraryDenLanternSpots(plan: LibraryDenPlan = LIBRARY_DEN_PLAN):
   ];
 }
 
+/** Where one of the den's bookcase lamps hangs: the middle of its wall's face, turned out of it, `half` its glass's half length, `y` its case's top over the floor. */
+export interface DenLamp {
+  readonly x: number;
+  readonly z: number;
+  readonly facing: number;
+  readonly half: number;
+  readonly y: number;
+}
+
+/** The den's lamps: how far over their niches they hang, and how far out as a share of a room case's. */
+const DEN_LAMP_UP = 0.25;
+const DEN_LAMP_OUT = 0.5;
+
 /** What {@link buildLibraryDenShell} built. */
 export interface LibraryDenShell {
   /**
@@ -304,6 +345,8 @@ export interface LibraryDenShell {
   readonly books: InstancedMesh;
   /** The two lanterns, each `library.denLantern` ({@link libraryDenLanternSpots}). */
   readonly lanterns: readonly Group[];
+  /** The lamp along the top of each of its bookcases, room-local: `shelfLamps.ts` lights the den with them. */
+  readonly lamps: readonly DenLamp[];
   /** Each lantern's solid, as drawn: hung out of a walker's and a jumper's reach, so only a jet-pack flier meets one. */
   readonly lanternSolids: readonly Solid[];
 }
@@ -381,7 +424,27 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, room: 
   const south = props.drawn('den wall (south)', model.walls.south, 'box');
   const lintel = props.drawn('library lintel', model.lintel, 'box');
   const lanternSolids = lanterns.map((lantern) => props.drawn('library den lantern', lantern, 'box'));
-  return { model, walls: [west, north, south], lintel, floor, books, lanterns, lanternSolids };
+  // A lamp along the top of every one of its bookcases, all one draw. On the
+  // wall over the niche, and closer to it than a room case's lamp: out over
+  // the dragon's corner it stopped a jump short and stood her on the dragon.
+  const spots = plan.niches.map((niche) => {
+    const top = plan.floorTop + niche.shelfTops.at(-1)! + niche.shelfClear.at(-1)! + DEN_LAMP_UP;
+    const long = Math.min(1, (niche.length + 0.1) / SHELF_LAMP_LENGTH);
+    const yaw = (niche.facing * Math.PI) / 180;
+    return { niche, top, long, matrix: new Matrix4().compose(new Vector3(niche.centre.x, top, niche.centre.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(long, 1, DEN_LAMP_OUT)) }; // flat-ok: turned out of its wall, in the den kit's own frame
+  });
+  const shelfLamps = new InstancedMesh(shelfLampGeometry(), bakedBodyMaterial(), spots.length);
+  shelfLamps.name = 'library.den.shelfLamps';
+  spots.forEach(({ matrix }, i) => shelfLamps.setMatrixAt(i, matrix));
+  shelfLamps.instanceMatrix.needsUpdate = true;
+  shelfLamps.computeBoundingSphere();
+  model.root.add(shelfLamps);
+  props.drawnInstanceParts(spots.map((_, i) => `den bookcase lamp ${i + 1}`), shelfLamps, [shelfLampGeometry()], 'box');
+  const lamps = spots.map(({ niche, top, long }): DenLamp => {
+    const at = place.toRoom(niche.centre.x, niche.centre.z);
+    return { x: at.x, z: at.z, facing: niche.facing + (place.yaw * 180) / Math.PI, half: (long * SHELF_LAMP_LENGTH) / 2, y: top - plan.floorTop };
+  });
+  return { model, walls: [west, north, south], lintel, floor, books, lanterns, lanternSolids, lamps };
 }
 
 /**
