@@ -152,6 +152,7 @@ import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { ANCHORS_BY_ID, anchorGroupName, type AnchorId } from '../src/world/anchors.ts';
 import { Vector3, type Object3D } from 'three';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
+import { OutlinedPicture } from '../src/ui/inkOutline.ts';
 import { ParkMap } from '../src/ui/ParkMap.ts';
 import { NAMES_FROM_ZOOM, NAMES_UNTIL_ZOOM } from '../src/ui/parkMapChildren.ts';
 import { minTextPx } from '../src/core/uiScale.ts';
@@ -1205,6 +1206,11 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
     readonly painted: Painted[];
     readonly tag?: string;
   }
+  const onePicture = (painted: readonly Painted[]): string | null => {
+    const first = painted[0];
+    if (first?.kind !== 'image' || painted.length < 2) return null; // once is a layer with one thing on it, not a thing stamped round itself
+    return painted.every((each) => each.kind === 'image' && each.tag === first.tag) ? first.tag : null;
+  };
   const recordingCanvas = (): RecordingCanvas => {
     let width = 1;
     let height = 1;
@@ -1222,18 +1228,22 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
       getTransform: () => ({}),
       clearRect: () => void (painted.length = 0),
       fillRect: ((x: number, y: number, w: number, h: number) => {
-        if (x === 0 && y === 0 && w >= width && h >= height) cover();
+        // `source-in` colours what is there already, and covers nothing.
+        if (state.globalCompositeOperation !== 'source-in' && x === 0 && y === 0 && w >= width && h >= height) cover();
       }) as never,
       arc: ((_x: number, _y: number, radius: number) => void painted.push({ kind: 'arc', radius })) as never,
       fillText: ((text: string, x: number, y: number) =>
         void painted.push({ kind: 'text', text, x, y, alpha: state.globalAlpha as number })) as never,
       drawImage: ((image: RecordingCanvas, left: number, top: number, w: number, h: number) => {
         if (image.tag !== undefined) painted.push({ kind: 'image', tag: image.tag, left, top, right: left + w, bottom: top + h });
+        // A picture's black line is its own shape stamped round itself (`inkOutline.ts`): a canvas
+        // holding one picture and nothing else is that picture, once, where the canvas is drawn.
+        else if (onePicture(image.painted)) painted.push({ kind: 'image', tag: onePicture(image.painted)!, left, top, right: left + w, bottom: top + h });
         else for (const each of image.painted) each.kind === 'cover' ? cover() : painted.push(each);
       }) as never,
     };
-    const ctx = new Proxy(state, { get: (_o, key) => methods[String(key)] ?? state[String(key)] ?? (() => undefined) });
-    return {
+    const ctx = new Proxy(state, { get: (_o, key) => (key === 'canvas' ? canvas : methods[String(key)] ?? state[String(key)] ?? (() => undefined)) });
+    const canvas = {
       get width() { return width; },
       set width(next) { width = next; painted.length = 0; },
       get height() { return height; },
@@ -1244,6 +1254,7 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
       dataset: {},
       addEventListener() {},
     } as RecordingCanvas;
+    return canvas;
   };
 
   const globals = globalThis as any;
@@ -1281,7 +1292,8 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
     whereInPark: () => her,
     faceOf: (child: { name: string }) => {
       facesMade.push(child.name);
-      return { width: 100, height: 100, tag: `face:${mutation === 'child-face' ? nextAfter(child.name) : child.name}` };
+      const face = { width: 100, height: 100, tag: `face:${mutation === 'child-face' ? nextAfter(child.name) : child.name}` };
+      return { width: 100, height: 100, outlined: new OutlinedPicture(face as unknown as HTMLCanvasElement) };
     },
   } as any) as any;
   for (const feature of map.features()) {

@@ -1148,7 +1148,7 @@ export class Physics {
    * is not flat under a whole body — terrain rises a millimetre or two across
    * a child's width — and a body a skin over the floor under its middle was
    * within most of a skin of it on one point in forty of the park's open
-   * ground for her width (`scripts/physics/park-map-reach.mts`, 8 Dec 2026).
+   * ground for her width (measured 8 Dec 2026).
    * A body let down instead (a shape cast) is exact, and costs twice the ray
    * (11 µs against 6: ~160 µs a frame for the crowd).
    *

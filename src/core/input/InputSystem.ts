@@ -177,6 +177,8 @@ export class InputSystem {
   private anyPressValue = false;
   private wasPushing = false;
   private navigationSprintValue = false;
+  private navigationHopAsked = false;
+  private navigationHopValue = false;
   /** See {@link holdMovement}. */
   private movementHeld = false;
 
@@ -425,6 +427,20 @@ export class InputSystem {
   }
 
   /**
+   * One hop on the tap-navigator's behalf, on the next frame. Not a press of
+   * `jump`: the open map walks her and takes that button to pick a place, so it
+   * would hear her hop as a tap and she would never leave the ground.
+   */
+  hopForNavigation(): void {
+    this.navigationHopAsked = true;
+  }
+
+  /** True for the frame of a {@link hopForNavigation}. */
+  get navigationHop(): boolean {
+    return this.navigationHopValue;
+  }
+
+  /**
    * **While `held`, the keys and the stick move nothing** — the game is
    * walking her somewhere and her hands must not fight it (the Skyride's walk
    * down its exit stairs, `TapNavigator.walkFor`). Tap-to-move's own push
@@ -597,6 +613,8 @@ export class InputSystem {
    */
   update(): void {
     this.silenced = false;
+    this.navigationHopValue = this.navigationHopAsked;
+    this.navigationHopAsked = false;
     this.frame += 1;
     this.padPull.clear();
     this.downPrevious.clear();

@@ -64,8 +64,8 @@ import { notToon } from '../art/style/notToon';
  * `World.ts`, one additive block in `entities/npc/wanderDriver.ts`, and the
  * additive `PlayerState.facePaint` field. Nothing else.
  *
- * This is deliberately NOT a mini-game (contrast `minigames/stallProp.ts` +
- * `stalls.ts`, which this file borrows *placement conventions* from — facing
+ * This is deliberately NOT a mini-game (contrast
+ * `minigames/stalls.ts`, which this file borrows *placement conventions* from — facing
  * the counter down +Z, staying clear of anchor plots, a straight-line stand
  * point — but not one line of code, since importing from `minigames/` into
  * `world/` would be a backwards layering dependency). Walking up / tapping
@@ -556,8 +556,8 @@ export class FacePaintStall implements GameSystem {
     // faces *up* into it (`check:coplanar`: `facePaintStall | terrain`,
     // 0.028 m² at a 7.8 mm stand-off on seed 2 at its recorded restart, where
     // the booth is seated on ground that lies flat under a post). A hidden face
-    // is deleted, never nudged (ART_DIRECTION §7) — the same fix
-    // `minigames/stallProp.ts`'s posts and the rail race's trestle trunk took.
+    // is deleted, never nudged (ART_DIRECTION §7) — the same fix the rail
+    // race's trestle trunk took.
     // The top cap stays: it is buried in the knob, so it fights nothing.
     // three.js builds the torso, then the top cap, then the bottom cap, one
     // triangle per radial segment; the cut is made before `addOutline`, which

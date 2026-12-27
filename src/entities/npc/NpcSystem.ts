@@ -84,8 +84,8 @@ export const MAX_CONCURRENT_RIDERS = 4;
  * its deck (room for four to wait) never fills up with the crowd.
  */
 export const MAX_CONCURRENT_CRUISER_RIDERS = 6;
-/** Children on each of the two big rides at once, on its stairs, waiting or riding. */
-export const MAX_CONCURRENT_THRILL_RIDERS = 6;
+/** Children on each of the two big rides at once, on its stairs, waiting or riding: the rollercoaster has three trains to fill. */
+export const MAX_CONCURRENT_THRILL_RIDERS = { fastCoaster: 8, logFlume: 6 } as const;
 
 /**
  * How long a child stays in the castle when the player is not in there with
@@ -782,8 +782,8 @@ export class NpcSystem implements GameSystem {
     const riderBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_RIDERS };
     const cruiserBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_CRUISER_RIDERS };
     const thrillBudgets = {
-      fastCoaster: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS },
-      logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS },
+      fastCoaster: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.fastCoaster },
+      logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.logFlume },
     };
     const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
 
@@ -1114,7 +1114,7 @@ export class NpcSystem implements GameSystem {
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.
-    const playerHopped = context.input.justPressed('jump');
+    const playerHopped = context.input.justPressed('jump') || context.input.navigationHop;
 
     // Chatting (additive): how long the player has stood still, and whether
     // they have a hat on — computed once per frame here, rather than in every
@@ -1146,7 +1146,7 @@ export class NpcSystem implements GameSystem {
       // A child nobody can see steers every other frame and is posed every
       // fourth, with the time in between banked and handed to her next step
       // whole (`simLod.ts`). Everybody else is stepped every frame.
-      const plan = this.simLod.plan(i, dt, playerHopped, this.steppedEveryFrame(character, i));
+      const plan = this.simLod.plan(i, dt, playerHopped, this.steppedEveryFrame(character, i), this.undrawn(character));
       this.commitSkipped[i] = plan & SIM_POSE ? 0 : 1;
       if (plan === 0) continue;
 
@@ -1196,6 +1196,12 @@ export class NpcSystem implements GameSystem {
     this.updateLabels();
   }
 
+  /** Whether she was left out of the last draw for being too small on the screen: the crowd's own verdict. */
+  private undrawn(character: NpcCharacter): boolean {
+    const member = character.avatar.member;
+    return member !== undefined && this.view.known && this.kids.crowd.isTooSmall(member);
+  }
+
   /**
    * **Whether child `index` must be stepped every frame** — the one place
    * that decides who simulation LOD may throttle. Anything a player can see,
@@ -1208,8 +1214,8 @@ export class NpcSystem implements GameSystem {
    * - **she is in the air** — a hop or a drop is integrated a frame at a time.
    * - **she is talking**, bubble up.
    * - **she is near the player** ({@link EVERY_FRAME_NEAR_PLAYER}), seen or not.
-   * - **the camera sees her**, or could see her shadow: `NpcView.onScreen`,
-   *   the single owner of "on screen" for NPC simulation.
+   * - **the camera sees her** big enough to be drawn (`core/tooSmall.ts`), or
+   *   could see her shadow: `NpcView.onScreen`, the single owner of "on screen" for NPC simulation.
    *
    * Everybody else — a child walking a path on the far side of the park — is
    * throttled, on banked time.
@@ -1229,6 +1235,7 @@ export class NpcSystem implements GameSystem {
     if (this.speechTextOf(index) !== null) return true;
     const at = character.position;
     if (at.distanceToSquared(this.playerPosition) < EVERY_FRAME_NEAR_PLAYER * EVERY_FRAME_NEAR_PLAYER) return true;
+    if (this.undrawn(character)) return false;
     const half = character.avatar.height / 2;
     return this.view.onScreen(at.x, at.y + half, at.z, half);
   }

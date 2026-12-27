@@ -18,11 +18,17 @@ import { PARK_BOUNDARY } from '../../src/world/boundary.ts';
 import {
   MAX_CONCURRENT_CHATTERS,
   MAX_CONCURRENT_CLIMBERS,
+  MAX_CONCURRENT_CRUISER_RIDERS,
   MAX_CONCURRENT_RIDERS,
+  MAX_CONCURRENT_THRILL_RIDERS,
 } from '../../src/entities/npc/NpcSystem.ts';
 import { MAX_CONCURRENT_PAINTED } from '../../src/entities/npc/activities/facePaintVisit.ts';
+import { MAX_CONCURRENT_BALL_PIT } from '../../src/entities/npc/activities/ballPitPlay.ts';
+import { THRILL_RIDES } from '../../src/world/thrillRide/service.ts';
+import { MAX_ON_THE_ROOF } from '../../src/world/slide/roofService.ts';
 import { MAX_INSIDE } from '../../src/entities/npc/journey.ts';
-import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
+import { SPACE_GARDEN, spaceAt, type SpaceId } from '../../src/world/spaces.ts';
+import { castleFloorFor } from '../../src/world/building/floors.ts';
 import { PARK_SEED } from '../../src/world/parkManifest.ts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { ClauseKind } from './checkScope.mts';
@@ -109,33 +115,29 @@ export async function npcDispersal(
    * run averages **1**, and the five real seeds average 7–8 of 10.
    */
   const MIN_DESTINATION_POOL_FRACTION = 0.4;
+  /** The driver's own activities, by name. */
+  const activitiesOf = (driver: WanderDriver): Record<'climb' | 'train' | 'cruiser' | 'ballPit' | 'roof' | 'paint' | 'chat', { busy: boolean }> & { thrills: Record<string, { busy: boolean }> } => driver as never;
+
   /**
-   * The fewest children that can be out in the garden and free while every
-   * whole-park cap is simultaneously full — **derived from those caps**, never
-   * chosen.
+   * **Nobody is held past a limit.** Each activity the crowd shares, with the
+   * most the game lets into it at once: every one is counted in every sample.
    *
-   * This is assertion 4, and it is what stops "measure only the free children in
-   * the garden" from becoming a way to excuse a parked crowd. The earlier version
-   * was a flat half of the crowd, which a review pointed out had **one child of
-   * headroom** (the caps then summed to 13 against a bar of 12) in a check that
-   * blocks the build — and adding the castle would have made it unsatisfiable
-   * outright.
-   *
-   * Deriving it fixes both problems at once. If somebody raises a cap, this moves
-   * with it instead of going red for a reason that has nothing to do with
-   * dispersal; and if the caps are ever raised past the crowd itself, the
-   * assertion below says so in those words rather than failing obscurely.
-   *
-   * It still has real teeth: it is precisely "no more children are held or indoors
-   * than the caps allow", so a regression parking twenty of the twenty-four on a
-   * station platform fails it.
+   * It was one sum — the limits added up, and at least the rest of the crowd
+   * free — until 26 Dec 2026. The sum had the first five of these and not the
+   * Sky Cruiser, the two big rides, the ball pit or the roof, so 19 children
+   * busy within their limits read as a fault; and with all of them in it comes
+   * to more than the crowd, so it could not have failed at all.
    */
-  const HELD_AT_MOST =
-    MAX_CONCURRENT_CLIMBERS +
-    MAX_CONCURRENT_RIDERS +
-    MAX_CONCURRENT_PAINTED +
-    MAX_CONCURRENT_CHATTERS +
-    MAX_INSIDE;
+  const LIMITS: readonly { readonly what: string; readonly most: number; readonly busy: (driver: WanderDriver) => boolean }[] = [
+    { what: 'climbing', most: MAX_CONCURRENT_CLIMBERS, busy: (d) => activitiesOf(d).climb.busy },
+    { what: 'on the railway', most: MAX_CONCURRENT_RIDERS, busy: (d) => activitiesOf(d).train.busy },
+    { what: 'on the Sky Cruiser', most: MAX_CONCURRENT_CRUISER_RIDERS, busy: (d) => activitiesOf(d).cruiser.busy },
+    ...THRILL_RIDES.map((ride) => ({ what: `on the ${ride}`, most: MAX_CONCURRENT_THRILL_RIDERS[ride], busy: (d: WanderDriver) => activitiesOf(d).thrills[ride].busy })),
+    { what: 'in the ball pit', most: MAX_CONCURRENT_BALL_PIT, busy: (d) => activitiesOf(d).ballPit.busy },
+    { what: 'on the castle roof', most: MAX_ON_THE_ROOF, busy: (d) => activitiesOf(d).roof.busy },
+    { what: 'being painted', most: MAX_CONCURRENT_PAINTED, busy: (d) => activitiesOf(d).paint.busy },
+    { what: 'chatting', most: MAX_CONCURRENT_CHATTERS, busy: (d) => activitiesOf(d).chat.busy },
+  ];
 
   // ---------------------------------------------------------------- the park
 
@@ -204,6 +206,8 @@ export async function npcDispersal(
     readonly largestClump: number;
     readonly distinctDestinations: number;
     readonly free: number;
+    /** How many are in each of {@link LIMITS}, in its order. */
+    readonly held: readonly number[];
   }
 
   /**
@@ -234,6 +238,7 @@ export async function npcDispersal(
 
   function measure(t: number): Sample {
     const free = measuredKids();
+    const held = LIMITS.map(({ busy }) => kids.filter((k) => busy(k.driver as WanderDriver)).length);
     if (free.length === 0) {
       return {
         t,
@@ -242,6 +247,7 @@ export async function npcDispersal(
         largestClump: 0,
         distinctDestinations: 0,
         free: 0,
+        held,
       };
     }
 
@@ -269,6 +275,7 @@ export async function npcDispersal(
       largestClump: largestClump(free),
       distinctDestinations: destinations.size,
       free: free.length,
+      held,
     };
   }
 
@@ -364,20 +371,19 @@ export async function npcDispersal(
   const meanVariety =
     samples.reduce((total, sample) => total + sample.distinctDestinations, 0) / samples.length;
   /**
-   * How many places there are to go from the garden.
+   * How many places there are to go from the garden **whoever is indoors**: the
+   * castle's shops not counted.
    *
-   * **State-dependent, and worth knowing about.** `destinationsIn` filters the
-   * castle's shops out while the castle is full, so this reads 10 or 17 depending
-   * on what the last frame happened to look like, which moves the variety bar
-   * between 4 and 6. It changes no verdict today — the five seeds average 7.8–8.9
-   * — but it means this is a *snapshot* of the pool rather than the fixed size of
-   * it, and a future change that made the castle full more often would quietly
-   * raise the bar rather than lower it. Sampled after the run for that reason:
-   * the bar should never be read from a frame in the middle of one.
+   * `destinationsIn` takes the castle's shops away while the castle is full, so
+   * asked on whatever the last frame was this read 14 or 21, and the bar 5 or 8:
+   * main passed on a mean of 7.3 and a branch failed on 7.7 (26 Dec 2026). What
+   * is always open is the same on every frame.
    */
   const destinationPool = (
-    world.npcs as unknown as { planner: { destinationsIn: (s: string) => unknown[] } }
-  ).planner.destinationsIn(SPACE_GARDEN).length;
+    world.npcs as unknown as { planner: { destinationsIn: (s: string) => { space: SpaceId }[] } }
+  ).planner
+    .destinationsIn(SPACE_GARDEN)
+    .filter((place) => castleFloorFor(place.space) === null).length;
   const worstFree = samples.reduce((a, b) => (b.free < a.free ? b : a));
 
   check(
@@ -391,22 +397,21 @@ export async function npcDispersal(
     'decision',
   );
 
-  const minimumFree = kids.length - HELD_AT_MOST;
+  LIMITS.forEach(({ what, most }, i) => {
+    const worst = samples.reduce((x, y) => (y.held[i]! > x.held[i]! ? y : x));
+    check(worst.held[i]! <= most, `${worst.held[i]} children were ${what} at t=${worst.t.toFixed(0)}s, and the game lets in ${most}`, 'code');
+  });
+  const mostIndoors = samples.reduce((x, y) => (y.inside > x.inside ? y : x));
+  check(mostIndoors.inside <= MAX_INSIDE, `${mostIndoors.inside} children were in the castle at t=${mostIndoors.t.toFixed(0)}s, and the game lets in ${MAX_INSIDE}`, 'code');
+
+  // And enough are left to measure: with no more free than may clump, no clump
+  // could be too big, and the spread is of a handful.
+  const maximumClump = Math.floor(kids.length * MAX_CLUMP_FRACTION);
+  const telling = samples.filter(({ free }) => free > maximumClump).length;
   check(
-    minimumFree > 0,
-    `the whole-park caps now sum to ${HELD_AT_MOST}, which is not fewer than the ${kids.length} ` +
-      'children in the park, so every child could legitimately be held or indoors at once and this ' +
-      'check can no longer prove anything about dispersal. Lower a cap, or raise NPC_DENSITY',
-    'code',
-  );
-  check(
-    minimumFree <= 0 || worstFree.free >= minimumFree,
-    `only ${worstFree.free} of ${kids.length} children were out in the garden and free to walk at ` +
-      `t=${worstFree.t.toFixed(0)}s, fewer than the ${minimumFree} that must be, given the whole-park ` +
-      `caps allow at most ${HELD_AT_MOST} to be held or indoors (${MAX_CONCURRENT_CLIMBERS} climbing, ` +
-      `${MAX_CONCURRENT_RIDERS} on the railway, ${MAX_CONCURRENT_PAINTED} being painted, ` +
-      `${MAX_CONCURRENT_CHATTERS} chatting, ${MAX_INSIDE} in the castle). Something is holding children ` +
-      'past its own cap, or the dispersal numbers below are about a handful of children and mean nothing',
+    telling * 2 > samples.length,
+    `only ${telling} of ${samples.length} samples had more than ${maximumClump} children free in the garden (fewest ${worstFree.free} at ` +
+      `t=${worstFree.t.toFixed(0)}s), so the clump below could hardly have failed and the spread is of a handful`,
     'decision',
   );
 
@@ -423,7 +428,6 @@ export async function npcDispersal(
     'decision',
   );
 
-  const maximumClump = Math.floor(kids.length * MAX_CLUMP_FRACTION);
   check(
     worstClump.largestClump <= maximumClump,
     `${worstClump.largestClump} of ${worstClump.free} free children were within ${CLUMP_RADIUS.toFixed(1)} m of ` +
@@ -437,7 +441,7 @@ export async function npcDispersal(
     meanVariety >= minimumDestinations,
     `the crowd averaged only ${meanVariety.toFixed(1)} distinct attractions across the run ` +
       `(fewest ${worstVariety.distinctDestinations} at t=${worstVariety.t.toFixed(0)}s), below the ` +
-      `${minimumDestinations} expected of a ${destinationPool}-destination park — they may be spread ` +
+      `${minimumDestinations} expected of a park with ${destinationPool} places always open — they may be spread ` +
       'out, but not because each is going somewhere of their own, so the mechanism this check exists ' +
       'for is not what did it',
     'decision',
@@ -463,7 +467,7 @@ export async function npcDispersal(
     `worst clump: ${worstClump.largestClump} children at t=${worstClump.t.toFixed(0)}s (allows <= ${maximumClump})`,
   );
   notes.push(
-    `destination variety: mean ${meanVariety.toFixed(1)} of ${destinationPool} available ` +
+    `destination variety: mean ${meanVariety.toFixed(1)} for ${destinationPool} always open ` +
       `(needs >= ${minimumDestinations}); fewest ${worstVariety.distinctDestinations} at ` +
       `t=${worstVariety.t.toFixed(0)}s`,
   );
@@ -473,8 +477,8 @@ export async function npcDispersal(
   );
   notes.push(
     `fewest measured (in the garden, no activity holding them): ${worstFree.free} at ` +
-      `t=${worstFree.t.toFixed(0)}s (needs >= ${minimumFree} of ${kids.length}; caps allow ` +
-      `${HELD_AT_MOST} held or indoors)`,
+      `t=${worstFree.t.toFixed(0)}s; more than ${maximumClump} of ${kids.length} in ${telling} of ${samples.length} samples`,
+    `most held at once: ${LIMITS.map(({ what, most }, i) => `${Math.max(...samples.map(({ held }) => held[i]!))} of ${most} ${what}`).join(', ')}`,
   );
   return { voids: [], decisions, code, notes: notes.map((note, i) => (i === 0 ? note : `  ${note}`)) };
 }

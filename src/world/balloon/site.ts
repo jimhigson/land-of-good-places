@@ -1,10 +1,16 @@
+import { Object3D, Vector3 } from 'three';
 import type { GroundClaims } from '../../boot/groundClaims';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } from '../../art/models/hotAirBalloon';
-import { PLAYER_RADIUS } from '../../core/constants';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
+import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, PLAYER_RADIUS, WALKABLE_GAP } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
-import { groundRadiusAt } from '../terrain';
+import { groundRadiusAt, terrainHeight } from '../terrain';
+import { faceOnGround } from '../up';
+import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, RIDE_SIGN_WIDTH, TICKET_BOOTH_AWNING, TICKET_BOOTH_DEPTH, TICKET_BOOTH_LEDGE, TICKET_BOOTH_PLINTH_PROUD, TICKET_BOOTH_SILL, TICKET_BOOTH_WALL_TOP, TICKET_BOOTH_WIDTH, TICKET_BOOTH_WINDOW_TOP } from '../ticketBooth/dimensions';
+import { BOOTH_FACING, boothOpenGround, boothStand, boothView, distanceToBooth } from '../ticketBooth/spots';
+import { STONE_RADIUS, stonesFor } from './steppingStones';
 import { SETS_OFF_AT, type ObstacleTops } from './route';
 
 /**
@@ -62,6 +68,10 @@ export interface BalloonSite {
   readonly z: number;
   /** Which way the parked basket faces, radians as `Player.facing`: towards the park's middle. */
   readonly facing: number;
+  /** Its ticket booth's middle, beside the deck. */
+  readonly booth: readonly [number, number];
+  /** The stepping stones from the path to it. */
+  readonly stones: readonly (readonly [number, number])[];
 }
 
 export interface SiteAsk {
@@ -102,11 +112,112 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
   for (const spot of spots) {
     tried += 1;
     const why = refusalAt(ask, spot.x, spot.z);
-    if (why === null) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z) }, tried, refusals };
-    refusals[why] = (refusals[why] ?? 0) + 1;
+    const booth = why === null ? boothBeside(ask, spot.x, spot.z) : null;
+    if (booth) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z), booth, stones: stonesFor(boothStand(booth), [spot.x, spot.z], DECK_RADIUS, (at) => stoneMayLie(ask, booth, at)) }, tried, refusals };
+    const said = why ?? 'no room for its booth';
+    refusals[said] = (refusals[said] ?? 0) + 1;
   }
   return { site: null, tried, refusals };
 }
+
+const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
+
+/** Clear walking between the deck and the booth, metres. */
+const DECK_TO_BOOTH = WALKABLE_GAP + 0.1;
+/** The bearings round the deck the booth is tried at. */
+const BOOTH_BEARINGS = 64;
+/**
+ * How far the envelope overlaps the booth's board on screen, metres; 0 clear.
+ * The camera is so far off (`CAMERA_DISTANCE`) that a thing's place on screen
+ * is its way across, and its height less its way out towards the camera.
+ */
+function hiddenByEnvelope(dx: number, dz: number): number {
+  const across = Math.abs(dx * Math.cos(BOOTH_FACING) - dz * Math.sin(BOOTH_FACING)) - RIDE_SIGN_WIDTH / 2;
+  const out = dx * Math.sin(BOOTH_FACING) + dz * Math.cos(BOOTH_FACING);
+  const board = (BOOTH_TOP - RIDE_SIGN_HEIGHT / 2) * Math.cos(CAMERA_PITCH) - out * Math.sin(CAMERA_PITCH);
+  const envelope = (DECK_HEIGHT + BALLOON_HEIGHT - BALLOON_ENVELOPE_RADIUS) * Math.cos(CAMERA_PITCH);
+  const up = Math.abs(board - envelope) - (RIDE_SIGN_HEIGHT / 2) * Math.cos(CAMERA_PITCH);
+  return Math.max(0, BALLOON_ENVELOPE_RADIUS + 0.3 - Math.hypot(Math.max(across, 0), Math.max(up, 0)));
+}
+
+/** How much farther out than it need be the booth may stand, metres. */
+const BOOTH_SLACK = 3;
+
+const _booth = new Object3D();
+const _from = new Vector3();
+const _sight = new Vector3();
+
+/**
+ * Where the balloon's ticket booth stands: a walk's width off the deck, on
+ * open lawn, never behind the balloon as the camera sees it, and with its
+ * window as near the path and the deck as the lawn allows. Null if there is no such spot.
+ */
+function boothBeside(ask: SiteAsk, x: number, z: number): readonly [number, number] | null {
+  const spots: { at: readonly [number, number]; walk: number }[] = [];
+  for (let k = 0; k < BOOTH_BEARINGS; k += 1) {
+    const a = (k / BOOTH_BEARINGS) * Math.PI * 2;
+    // Out along the bearing from where the whole of it is clear of the deck.
+    let nearest = Infinity;
+    for (let out = DECK_RADIUS + DECK_TO_BOOTH; out < Math.min(nearest + BOOTH_SLACK, DECK_RADIUS + DECK_TO_BOOTH + 2.5 + BOOTH_SLACK); out += 0.25) {
+      const at = [x + Math.sin(a) * out, z + Math.cos(a) * out] as const;
+      if (distanceToBooth(at, [x, z]) < DECK_RADIUS + DECK_TO_BOOTH) continue;
+      nearest = Math.min(nearest, out);
+      const stand = boothStand(at);
+      // On the way she comes, off the path and on to the deck; and out from
+      // behind the envelope as the camera sees it, before either.
+      const behind = hiddenByEnvelope(at[0] - x, at[1] - z);
+      spots.push({ at, walk: 4 * behind + distanceToPath(stand[0], stand[1]) + Math.hypot(stand[0] - x, stand[1] - z) });
+    }
+  }
+  spots.sort((a, b) => a.walk - b.walk);
+  return spots.find(({ at }) => boothMayStand(ask, at, [x, z]))?.at ?? null;
+}
+
+function boothMayStand(ask: SiteAsk, at: readonly [number, number], deck: readonly [number, number]): boolean {
+  if (PARK_BOUNDARY.distanceToEdge(at[0], at[1]) < BOOTH_REACH + ROOM_ROUND_IT) return false;
+  if (distanceToPath(at[0], at[1]) < BOOTH_REACH) return false;
+  const [body, ...open] = [{ kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: BOOTH_REACH } } as const, ...boothOpenGround(at, [])];
+  if (ask.claims && ![body, ...open].every((claim) => claim && ask.claims?.allows(BALLOON_FEATURE, claim))) return false;
+  if (!ask.physics.groundClear(at[0], at[1], BOOTH_REACH + ROOM_ROUND_IT, BOOTH_TOP)) return false;
+  if (ask.drawn.topNear(at[0], at[1], BOOTH_REACH) > groundRadiusAt(at[0], at[1]) + 1) return false;
+  // Where she stands at its window.
+  const stand = boothStand(at);
+  if (!ask.physics.groundClear(stand[0], stand[1], ROOM_ROUND_IT / 2, KID_HEIGHT)) return false;
+  // The balloon itself never stands between the booth and the camera.
+  const view = boothView(at);
+  for (const [x, z] of [view.from, view.to]) if (Math.hypot(x - deck[0], z - deck[1]) < DECK_RADIUS + view.half) return false;
+  // Nor does anything else that stands: a line of sight to the camera from
+  // each corner and the middle of its window and its board.
+  // Asked in the booth's own frame, which leans with the planet as the camera does.
+  _booth.position.set(at[0], terrainHeight(at[0], at[1]), at[1]);
+  faceOnGround(_booth, BOOTH_FACING);
+  _booth.updateMatrixWorld(true);
+  _sight.set(0, Math.sin(CAMERA_PITCH), Math.cos(CAMERA_PITCH)).transformDirection(_booth.matrixWorld);
+  for (const [half, heights] of [
+    [TICKET_BOOTH_WIDTH / 2, [TICKET_BOOTH_SILL, TICKET_BOOTH_WINDOW_TOP]],
+    [view.half, [BOOTH_TOP - RIDE_SIGN_HEIGHT, BOOTH_TOP]],
+  ] as const) {
+    for (const across of [-half, 0, half]) {
+      for (const height of heights) {
+        _from.set(across, height, TICKET_BOOTH_DEPTH / 2 + TICKET_BOOTH_AWNING + 0.1).applyMatrix4(_booth.matrixWorld);
+        if (ask.physics.stillBelow(_from.x, _from.y, _from.z, _sight.x, _sight.y, _sight.z, CAMERA_DISTANCE) !== null) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function stoneMayLie(ask: SiteAsk, booth: readonly [number, number], at: readonly [number, number]): boolean {
+  return (
+    distanceToBooth(booth, at) > STONE_RADIUS &&
+    ask.physics.groundClear(at[0], at[1], PLAYER_RADIUS, KID_HEIGHT) &&
+    (!ask.claims || ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: STONE_RADIUS } }))
+  );
+}
+
+/** The booth's reach from its middle on the ground (its awning is over her head), and its top, metres. */
+const BOOTH_REACH = Math.hypot(TICKET_BOOTH_DEPTH / 2 + TICKET_BOOTH_LEDGE, TICKET_BOOTH_WIDTH / 2 + TICKET_BOOTH_PLINTH_PROUD);
+const BOOTH_TOP = TICKET_BOOTH_WALL_TOP + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT;
 
 /** Why the deck may not stand at (x, z), or null if it may. */
 function refusalAt(ask: SiteAsk, x: number, z: number): string | null {

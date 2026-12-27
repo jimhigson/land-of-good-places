@@ -339,6 +339,24 @@ export function railRaceStationPlatform(
   return { x: at.x, y: at.y, z: at.z, facing: placement.yaw };
 }
 
+/** How far a lamp's middle stands in from the edges of the landing or platform it is on, metres. */
+const LAMP_IN = 0.35;
+
+/**
+ * **The feet of the station's street lamps**, in the world: two in the back
+ * corners of the top landing, either side of the bridge, and two on the
+ * platform over the wall, in its corners beside the bridge: she walks between
+ * them, and the end by the track is left open.
+ */
+export function railRaceStationLamps(pier: StationFit, placement: StationPlacement = railRaceStationPlacement()): { readonly landing: Vector3[]; readonly platform: Vector3[] } {
+  const { top, bridgeFrom, edge } = RAIL_RACE_STATION_DECK;
+  const pair = (x: number, y: number, z: number): Vector3[] => [-1, 1].map((side) => placed(placement, { x: side * x, y, z }, new Vector3()));
+  return {
+    landing: pair(RAIL_RACE_STATION_TOWER_PLAN.halfX - LAMP_IN, TOP_LANDING_Y, bridgeFrom + LAMP_IN),
+    platform: pair(STATION_PLATFORM_WIDTH / 2 - LAMP_IN, top + pier.lift, edge - LAMP_IN),
+  };
+}
+
 /**
  * **Is this point on the platform, inside the walls that hold her there?** —
  * the one place past the park's edge she may be ({@link holdHerOnThePlatform}).

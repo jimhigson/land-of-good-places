@@ -28,7 +28,7 @@ class StubElement {
     this.tagName = String(tag).toUpperCase();
     this.className = '';
     this.id = '';
-    this.style = new Proxy({}, { get: (o, k) => o[k] ?? '', set: (o, k, v) => ((o[k] = v), true) });
+    this.style = new Proxy({ setProperty(name, value) { this[name] = value; } }, { get: (o, k) => o[k] ?? '', set: (o, k, v) => ((o[k] = v), true) });
     this.dataset = {};
     this.children = [];
     this.parent = null;

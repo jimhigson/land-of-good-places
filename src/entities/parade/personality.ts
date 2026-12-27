@@ -95,6 +95,14 @@ const BY_KIND: readonly (readonly [RegExp, Personality])[] = [
 ];
 const EVERYBODY: readonly Personality[] = [EXPLORER, ALOOF, SHADOW, BOUNCER, DREAMER, FRIENDLY, BASKER, PADDLER];
 
+/** Which kinds play in bushes ({@link jumpsInBushes}): small, furry and quick. Not the snakes, the puff, the star or the axolotl. */
+const IN_THE_BUSHES = /bunny|kitten|mouse|biscuit|ripika|keebKerb/i;
+
+/** Is it in character for this one to jump in and out of a bush (`bushPlay.ts`)? */
+export function jumpsInBushes(itemId: string): boolean {
+  return IN_THE_BUSHES.test(itemId);
+}
+
 /** What the pet with this catalogue id is like: the same answer every time. */
 export function personalityOf(itemId: string): Personality {
   for (const [kind, personality] of BY_KIND) if (kind.test(itemId)) return personality;

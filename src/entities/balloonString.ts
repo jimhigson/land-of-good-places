@@ -1,221 +1,140 @@
-import { CapsuleGeometry, Group, Mesh, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, Sphere, Vector3, type Material } from 'three';
 import { ART } from '../art/style/artPalette';
 import { decal, toonMaterial } from '../art/style/materials';
+import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
 
 /**
- * A short verlet chain strung between two moving world-space points — the
- * player's hand and a held balloon's knot — drawn as a fixed set of thin
- * capsules. See `entities/HeldBalloon.ts` for the system that owns one of
- * these per balloon.
+ * **The strings of a bunch, drawn**: one mesh for all of them, a thin
+ * three-sided tube through each string's points (`balloonBunch.ts`). Written over in place each frame; nothing is made.
  *
- * Deliberately **not** part of the balloon model (`art/models/balloons.ts`'s
- * own `makeString` draws a rigid cylinder, still used on the shop shelf): a
- * held balloon's string has to sag and catch up as the child walks, stops and
- * turns, which a fixed-length mesh parented rigidly to the hand cannot do. A
- * handful of point masses connected by distance constraints, with a light
- * gravity and drag, is the cheapest thing that visibly lags rather than
- * teleporting when either end moves — and it costs nothing when both ends
- * are still, since the chain settles and stops changing shape.
- *
- * ## Why it is capsules and not a tube
- *
- * It used to build a fresh `CatmullRomCurve3` **and** a fresh `TubeGeometry`
- * every frame and throw the previous one away: two geometry objects plus their
- * buffers, per held balloon, per frame — twelve a frame for a bouquet of six —
- * against a game with a standing GC-pause complaint (ARCHITECTURE-REVIEW.md).
- *
- * `art/models/ponytail.ts` had already solved exactly this problem for exactly
- * this kind of object — a springy chain hanging off a moving anchor — by
- * drawing pre-built segment meshes and writing only a `position`, a
- * `quaternion` and a scale onto them each frame. This is now that same
- * solution rather than a second one; read that file's header if this is
- * unfamiliar. **Nothing in `update()` allocates.**
- *
- * The look is meant to be unchanged. It very nearly is by construction: the
- * old tube resampled the same five points onto a Catmull-Rom spline, and this
- * string is in practice pulled taut — `HeldBalloon.ts` floats the knot a good
- * 2.1 m above a hand whose rest length to it is 1.6 m — so the curve it was
- * interpolating was a straight line. The capsules overlap (each one's
- * cylindrical part is shortened by its own radius, the ponytail's trick), so
- * where the chain does bend the joints round off instead of showing a notch.
+ * It carries no transform: the points are in the space the bunch is simulated
+ * in, and so must whatever it is added to be.
  */
+const SIDES = 3;
+const RINGS = STRING_POINTS;
+/** Half its thickness close to, metres; and never less than this many dots of the screen. */
+const RADIUS = 0.0115;
+const RADIUS_DOTS = 1.9;
+/** Triangles one string costs. */
+export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 
-/** Points along the chain, ends included. Five is enough to read as a curve. */
-const POINTS = 5;
+const COS = Array.from({ length: SIDES }, (_, i) => Math.cos((i / SIDES) * Math.PI * 2));
+const SIN = Array.from({ length: SIDES }, (_, i) => Math.sin((i / SIDES) * Math.PI * 2));
 
-/** A gentle sag, not a real rope's — this is a party balloon's string. */
-const GRAVITY = 0.55;
-
-/** Per-substep velocity retention. Lower = the string settles faster. */
-const DRAG = 0.965;
-
-/** Distance-constraint relaxation passes per frame. More = stiffer string. */
-const CONSTRAINT_ITERATIONS = 4;
-
-const RADIUS = 0.012;
-
-/**
- * Faces around the string, matching the old tube's `radialSegments` exactly —
- * this is a 1.2 cm thread and a pentagon reads as round at that size.
- */
-const RADIAL_SEGMENTS = 5;
-
-/** Rings across each rounded end. Two, because nobody can see a 12 mm cap. */
-const CAP_SEGMENTS = 2;
-
-// --- scratch. Module-level and reused: `update` must allocate nothing. -------
-
-const UP = new Vector3(0, 1, 0);
-const scratchDelta = new Vector3();
-const scratchDirection = new Vector3();
-
-export class BalloonString {
-  /**
-   * Add this to the scene. It carries no transform of its own, and neither do
-   * the segments' parents — the chain is simulated in world space and written
-   * onto the segments in world space, exactly as the old rebuilt tube's
-   * vertices were, so whatever this is added to must be untransformed.
-   * `HeldBalloons.group` is.
-   */
-  readonly group = new Group();
-
-  private readonly segments: readonly Mesh[];
+export class BalloonStrings {
+  readonly mesh: Mesh;
+  private readonly geometry = new BufferGeometry();
   private readonly material: Material;
-  private readonly points: Vector3[];
-  private readonly previous: Vector3[];
-  private readonly segmentLength: number;
-  private initialised = false;
+  private readonly position: BufferAttribute;
+  private readonly normal: BufferAttribute;
+  private radius = RADIUS;
+  /** The box round every point of every string, and the ball round that: worked out as the points are written. */
+  private readonly low = new Vector3();
+  private readonly high = new Vector3();
+  private readonly bound = new Sphere();
 
-  /** `length` is the string's rest length, hand to knot, in metres. */
-  constructor(length: number) {
-    this.segmentLength = length / (POINTS - 1);
-    this.points = Array.from({ length: POINTS }, () => new Vector3());
-    this.previous = Array.from({ length: POINTS }, () => new Vector3());
-
-    this.group.name = 'balloonString';
-    this.material = toonMaterial(ART.balloonString);
-
-    const segments: Mesh[] = [];
-    for (let i = 0; i < POINTS - 1; i += 1) {
-      const segment = decal(
-        new Mesh(
-          // Authored at the rest length, so `place()`'s stretch scale is ~1 in
-          // the ordinary case and the numbers here mean what they say. The
-          // cylindrical part is shortened by the radius so that consecutive
-          // segments overlap into one continuous thread rather than a row of
-          // beads with notches between them.
-          new CapsuleGeometry(
-            RADIUS,
-            Math.max(0.001, this.segmentLength - RADIUS),
-            CAP_SEGMENTS,
-            RADIAL_SEGMENTS,
-          ),
-          this.material,
-        ),
-      );
-      // Both endpoints move every frame, so a once-computed bounding sphere
-      // would be stale immediately — cheaper to just never cull a thread this
-      // small. (Same reasoning the tube version had.)
-      segment.frustumCulled = false;
-      this.group.add(segment);
-      segments.push(segment);
-    }
-    this.segments = segments;
-  }
-
-  /** Snaps the whole chain straight between the two points — no catch-up. */
-  reset(from: Vector3, to: Vector3): void {
-    for (let i = 0; i < POINTS; i += 1) {
-      const t = i / (POINTS - 1);
-      this.points[i]!.lerpVectors(from, to, t);
-      this.previous[i]!.copy(this.points[i]!);
-    }
-    this.initialised = true;
-    this.place();
-  }
-
-  /** Relaxes the chain towards the two (moved) endpoints for one frame. */
-  update(from: Vector3, to: Vector3, dt: number): void {
-    if (!this.initialised) {
-      this.reset(from, to);
-      return;
-    }
-    // Capped so a stutter (a tab losing focus, a slow phone) cannot fling the
-    // free points across the park in one giant verlet step.
-    const step = Math.min(dt, 1 / 30);
-
-    for (let i = 1; i < POINTS - 1; i += 1) {
-      const point = this.points[i]!;
-      const prev = this.previous[i]!;
-      const vx = (point.x - prev.x) * DRAG;
-      const vy = (point.y - prev.y) * DRAG;
-      const vz = (point.z - prev.z) * DRAG;
-      prev.copy(point);
-      point.x += vx;
-      point.y += vy - GRAVITY * step * step;
-      point.z += vz;
-    }
-
-    this.points[0]!.copy(from);
-    this.points[POINTS - 1]!.copy(to);
-
-    for (let iteration = 0; iteration < CONSTRAINT_ITERATIONS; iteration += 1) {
-      for (let i = 0; i < POINTS - 1; i += 1) {
-        const a = this.points[i]!;
-        const b = this.points[i + 1]!;
-        scratchDelta.subVectors(b, a);
-        const distance = scratchDelta.length() || 0.0001;
-        const diff = (distance - this.segmentLength) / distance;
-        const pinnedA = i === 0;
-        const pinnedB = i + 1 === POINTS - 1;
-        if (pinnedA && pinnedB) continue;
-        scratchDelta.multiplyScalar(diff * 0.5);
-        if (!pinnedA) a.add(scratchDelta);
-        if (!pinnedB) b.sub(scratchDelta);
+  constructor(most: number) {
+    this.position = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
+    this.normal = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
+    const index: number[] = [];
+    for (let s = 0; s < most; s += 1) {
+      for (let r = 0; r < RINGS - 1; r += 1) {
+        for (let k = 0; k < SIDES; k += 1) {
+          const a = (s * RINGS + r) * SIDES + k;
+          const b = (s * RINGS + r) * SIDES + ((k + 1) % SIDES);
+          index.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
+        }
       }
-      // Constraints on the free points can nudge a pinned end off its exact
-      // target by a hair; re-pin every pass rather than let it drift.
-      this.points[0]!.copy(from);
-      this.points[POINTS - 1]!.copy(to);
     }
+    this.geometry.setAttribute('position', this.position);
+    this.geometry.setAttribute('normal', this.normal);
+    this.geometry.setIndex(index);
+    this.geometry.setDrawRange(0, 0);
+    // Among the see-through things, though nothing shows through it: they are drawn over the ink line and have none, and a thread between two lines is a wire.
+    this.material = toonMaterial(ART.balloonString, { transparent: true, glow: 0.35 });
+    this.mesh = decal(new Mesh(this.geometry, this.material));
+    this.mesh.name = 'balloonStrings';
+    this.mesh.renderOrder = -1;
+    // Every point of it moves every frame, so its bound is written with them ({@link draw}).
+    this.geometry.boundingSphere = this.bound;
+    // Nothing to draw until there is a string: three spends a draw even on none of one.
+    this.mesh.visible = false;
+  }
 
-    this.place();
+  /** `dot`: how big one dot of the screen is there, metres. */
+  draw(balloons: readonly TetheredBalloon[], dot = 0.01): void {
+    this.radius = Math.max(RADIUS, dot * RADIUS_DOTS);
+    this.low.setScalar(Infinity);
+    this.high.setScalar(-Infinity);
+    for (let s = 0; s < balloons.length; s += 1) this.write(s, balloons[s]!.string);
+    this.mesh.visible = balloons.length > 0;
+    if (balloons.length > 0) {
+      this.bound.center.addVectors(this.low, this.high).multiplyScalar(0.5);
+      this.bound.radius = this.low.distanceTo(this.high) / 2 + this.radius;
+    }
+    this.geometry.setDrawRange(0, balloons.length * STRING_TRIANGLES * 3);
+    this.position.needsUpdate = true;
+    this.normal.needsUpdate = true;
   }
 
   dispose(): void {
-    for (const segment of this.segments) segment.geometry.dispose();
+    this.geometry.dispose();
     this.material.dispose();
   }
 
-  // -------------------------------------------------------------- internals
-
-  /**
-   * Writes the chain's points onto the segment meshes. Four midpoints, four
-   * `setFromUnitVectors` and four scales — no allocation anywhere in here.
-   *
-   * The scale is not optional decoration. `HeldBalloon.ts` pins the ends to
-   * the player's hand and to a knot floating above her head, which are further
-   * apart than the string's rest length essentially all of the time, so the
-   * links are routinely stretched by a third. Fixed-length segments would
-   * leave the string in four visibly separate pieces. Only Y is scaled, along
-   * the capsule's own axis, so the thread never gets fatter or thinner.
-   */
-  private place(): void {
-    for (let i = 0; i < POINTS - 1; i += 1) {
-      const segment = this.segments[i];
-      if (!segment) continue;
-      const a = this.points[i]!;
-      const b = this.points[i + 1]!;
-      segment.position.addVectors(a, b).multiplyScalar(0.5);
-      scratchDirection.subVectors(b, a);
-      const length = scratchDirection.length();
-      if (length < 1e-6) continue;
-      segment.scale.y = length / this.segmentLength;
-      scratchDirection.multiplyScalar(1 / length);
-      // The capsule's own axis is +Y and the chain hangs downwards, so this is
-      // usually close to a half turn. `setFromUnitVectors` has its own branch
-      // for the antiparallel case and allocates nothing.
-      segment.quaternion.setFromUnitVectors(UP, scratchDirection);
+  private write(which: number, curve: Float64Array): void {
+    // A side of the tube carried along the string, so it never twists.
+    let sx = 1;
+    let sy = 0;
+    let sz = 0;
+    const at = this.position.array;
+    const out = this.normal.array;
+    let v = which * RINGS * SIDES * 3;
+    const { low, high } = this;
+    for (let r = 0; r < RINGS; r += 1) {
+      const x = curve[r * 3]!;
+      const y = curve[r * 3 + 1]!;
+      const z = curve[r * 3 + 2]!;
+      low.set(Math.min(low.x, x), Math.min(low.y, y), Math.min(low.z, z));
+      high.set(Math.max(high.x, x), Math.max(high.y, y), Math.max(high.z, z));
+      const a = Math.max(0, r - 1) * 3;
+      const b = Math.min(RINGS - 1, r + 1) * 3;
+      let tx = curve[b]! - curve[a]!;
+      let ty = curve[b + 1]! - curve[a + 1]!;
+      let tz = curve[b + 2]! - curve[a + 2]!;
+      const long = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+      tx /= long;
+      ty /= long;
+      tz /= long;
+      let along = sx * tx + sy * ty + sz * tz;
+      if (Math.abs(along) > 0.95) {
+        sx = 0;
+        sy = Math.abs(ty) < 0.9 ? 1 : 0;
+        sz = 1 - sy;
+        along = sy * ty + sz * tz;
+      }
+      sx -= tx * along;
+      sy -= ty * along;
+      sz -= tz * along;
+      const size = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1;
+      sx /= size;
+      sy /= size;
+      sz /= size;
+      const ux = ty * sz - tz * sy;
+      const uy = tz * sx - tx * sz;
+      const uz = tx * sy - ty * sx;
+      for (let k = 0; k < SIDES; k += 1) {
+        const nx = sx * COS[k]! + ux * SIN[k]!;
+        const ny = sy * COS[k]! + uy * SIN[k]!;
+        const nz = sz * COS[k]! + uz * SIN[k]!;
+        out[v] = nx;
+        out[v + 1] = ny;
+        out[v + 2] = nz;
+        at[v] = x + nx * this.radius;
+        at[v + 1] = y + ny * this.radius;
+        at[v + 2] = z + nz * this.radius;
+        v += 3;
+      }
     }
   }
 }

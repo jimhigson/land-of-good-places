@@ -89,16 +89,14 @@ jobs:
     # `timeout-minutes` reports as `cancelled`, which reads identically to a
     # concurrency kill and so fails silently.
     #
-    # **50, from 30, on 26 Dec 2026: the park has 1.54 times the ground.** The
-    # rollercoaster and the log flume grew the planet from 220 m to 272.9 m
-    # (#1073), and the checks that go everywhere she can go in it grew with it:
-    # `check:solids-park`'s census took 17m18s against 8m07s (job 160620980842
-    # against run 49128913452) and the job ran out nine minutes into the clause
-    # after it, `check:exits` ran out at 26m24s (21m10s before), and 6 ran out
-    # one step short. 18's 18 minutes and 3's 21 at 1.54 to 2 times are 28-36
-    # and 33-42. Those two are single checks over the 60% rule above; the fix it
-    # asks for, splitting each into parts, is still to do.
-    timeout-minutes: 50
+    # **40, from 30, on 27 Dec 2026: the park has 1.54 times the ground** (#1073),
+    # so every check that goes everywhere she can go in it grew, and the
+    # outlines (#1136) draw it twice on a runner with no GPU. The longest single
+    # check, `check:solids-park`, takes 24 minutes, and nearly all of it is her
+    # walking; no other shard was over 21 once 9, 11 and 17 were shared out
+    # (the jobs of dd392a62e). It was 50 while they were measured. A runner half
+    # as fast as the rest still runs out: shard 9 did, whole, at 46 minutes.
+    timeout-minutes: 40
     strategy:
       # Every shard runs to its own verdict. With fail-fast one red shard
       # cancels the rest, and a cancelled shard says nothing about its steps.
@@ -243,7 +241,21 @@ jobs:
         # on 48019962858. Pruned, `check:hotel` still took 991 s on
         # 48842264206 and shard 4 22m52s, so `check:library` (5 min there)
         # went to the end of 7 (6 min on the same run).
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        #
+        # 21-23 (26 Dec 2026), for a park of 1.54 times the ground (the cap's
+        # note above). `check:exits` was one check of 21 minutes and is three,
+        # by what it drives (`--part=` in `check-exits.mts`): the places in 3,
+        # the rides in 21, and the rides ridden to their end in 22. 23 is
+        # `check:prebuilt-park` (9m30s), out of 6, where `check:climb-wave`
+        # (14m30s) before it left it one step short of the watchdog.
+        #
+        # 24 (the same day) is `check:pet-slide` (19m38s, job 160710588082),
+        # out of 2, which had not reached its last three steps. The same run
+        # put 9 at 30 minutes and 14 at 25 with a dozen steps still to go, so
+        # `check:served-selfie` (7m20s) and `check:served-invite-pets` went
+        # from 9 to 8 (6 min), and `check:parachute` (14m15s) from 14 to 21
+        # (5 min).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

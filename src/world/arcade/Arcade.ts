@@ -12,6 +12,8 @@ import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { terrainHeight } from '../terrain';
+import type { BulbRun } from '../FairyBulbs';
+import { arcadeBulbs, arcadeWires } from './lights';
 import { BuildingFrame } from '../buildingFrame';
 import type { Player } from '../../entities/Player';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -92,6 +94,8 @@ export class Arcade implements GameSystem {
   readonly parkRoot = new Group();
   /** The building's frame: its plot's centre and the door's bearing, leant to the sphere. */
   readonly frame: BuildingFrame;
+  /** The fairy lights hung on it, for `FairyBulbs.ts` to draw. */
+  readonly bulbs: readonly BulbRun[];
 
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
@@ -129,10 +133,11 @@ export class Arcade implements GameSystem {
     // Set down so the vestibule's front meets the lawn, and the paving runs in flat.
     const sink = arcadeBaseSink(new BuildingFrame(plot.x, plot.z, yaw, centreGround));
     this.frame = new BuildingFrame(plot.x, plot.z, yaw, centreGround + sink);
+    this.bulbs = arcadeBulbs(this.frame);
     const exterior = createArcadeExterior(arcadeSkirtDepth(this.frame));
     const group = deps.anchorPlots.getGroup('arcade');
     this.parkRoot.name = 'the-arcade-outside';
-    this.parkRoot.add(exterior.root);
+    this.parkRoot.add(exterior.root, arcadeWires());
     // Big enough for Jim's 13 cm rule (`geo/warp.ts`): its long faces cut so
     // the warp has vertices to bend, then stood last, once assembled — standing
     // it warps it onto the planet.

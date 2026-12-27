@@ -97,8 +97,8 @@ interface CreatureHandle extends AssetHandle {
 | 1 | **Player kid** (`createKid`) | M | Already exists as `src/entities/CharacterModel.ts`. Artist proposes a **restyle in place** (toon material + canvas face + outline), same public API, plus `setSkinColour`, `setExpression`. 1.86 m. |
 | 2 | **RiPika** | M | Electric yellow mouse. 1.05 m. Roams the park, rides dodgems, joins the parade, has a Space variant (helmet + tiny jetpack). |
 | 3 | **Biscuit** | M | Teddy bear, red jumper, two hearts. 0.95 m. Parade + toy shop shelf + bedroom shelf. |
-| 4 | **Balloon: dalmatian pup** | S | 0.62 m balloon body + 1.4 m string. Held: `attachTo(hand)`. |
-| 5 | **Balloon: flying corgi** | S | Pink flying goggles, tiny wings. Grants high jump + slow fall. |
+| 4 | **Balloon: dalmatian pup** | S | A teardrop of 0.93 m with a tied knot, stood on the knot; string separate. See 64. |
+| 5 | **Balloon: flying corgi** | S | Pink flying goggles, tiny wings; the same teardrop. Grants high jump + slow fall. |
 | 6 | **Balloon: Chicken-looter** | S | White + red chicken. Also needs a **walking** variant for Mayhem (P1). |
 | 7 | **Mini** (Mayhem) | S | Lilac gremlin, 0.55 m. Needs `leg-grab` pose + a shout expression. |
 | 8 | **Lollipop tree** | S | Exists in `src/world/Scenery.ts`. Artist proposes a variant set: `plain`, `blossom`, `fruit`, `tall`. Seeded. |
@@ -1846,6 +1846,17 @@ are no bones; the wave of the tail, the walk and the flutter of the gills bend
 the geometry itself. It is not the telly's axolotl
 (`src/art/models/axolotl.ts`), which is made for a film's close-ups.
 
+## Statue spotlight
+
+Jim, 26 December 2026: *"Around the central statue there should be a spotlight
+aimed at it to illuminate it"*.
+
+**Sculta.** `art/sculta/statue_light.sculta` is the source; its sizes are read
+from `src/world/statueLightSize.ts`. `pnpm run sculpt:statue-light` builds, checks
+and packs it into `src/art/assets/statueLight.glb` (22 KB, 576 triangles).
+`src/art/models/statueLight.ts` colours it; `src/world/StatueLights.ts` stands it
+on the grass round the plaza and lights the statue.
+
 ### 63 — The Library's big books, modelled in Sculta (`src/art/models/displayBook.ts`)
 
 Every book she can read stands cover out on a little wooden stand, 1.1 m by
@@ -1861,7 +1872,32 @@ end moves its picture to the right half: one mesh, one draw, no new shader.
 **Run it again when a book is added or its cover or title picture changes**;
 `check:library` goes red until you do.
 
-### 64 — The older readers' room and the bookcase lamps, modelled in Sculta (`src/art/models/olderRoom.ts`, `shelfLamp.ts`)
+### 64 — The toy balloons, modelled in Sculta (`src/art/models/balloons.ts`)
+
+One teardrop with a neck and a tied knot, and each animal's own ears, beret,
+goggles, wings, comb and tail, from `art/sculta/toy_balloons.sculta`; its
+sizes are `src/art/models/balloonShape.ts`, the one owner, written out for it
+by `pnpm run sculpt:toy-balloons`, which packs `src/art/assets/toyBalloons.glb`.
+The snake balloon (`snakeToys.ts`) is tied off with the same knot. Each balloon
+is two draws, a baked skin and its painted face, and 1200 to 1456 triangles.
+
+A balloon's origin is its **knot**. The string is not part of it: every string
+in a bunch is one mesh (`src/entities/balloonString.ts`, 96 triangles each)
+through the points the physics has it at (`src/entities/balloonBunch.ts`), and
+it lies against a child as she is drawn (`src/entities/kidShape.ts`, measured
+off the model, so a new hat or hair style needs nothing).
+
+### 65 — The ticket booth and the ride's name board (`src/art/models/ticketBooth.ts`)
+
+Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
+a ticket booth and right next to the attraction itself."* One booth for the
+Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
+triangles without its keeper; the ferris wheel wears the same board on its front
+brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+`src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
+Names, icons and colours are `src/world/ticketBooth/booths.ts`.
+
+### 66 — The older readers' room and the bookcase lamps, modelled in Sculta (`src/art/models/olderRoom.ts`, `shelfLamp.ts`)
 
 The room off the reading room where the chapter books live has three pieces of
 its own: a window seat, a tall night window and a globe on a stand.

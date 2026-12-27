@@ -1,3 +1,5 @@
+import { cloneMaterial } from '../../../art/style/materials';
+import { lit } from './goods';
 import {
   BoxGeometry,
   Group,
@@ -96,7 +98,7 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   group.name = `kiosk:${unit.id}`;
 
   const accent = interiorMaterial(unit.accent, 0.66);
-  const cream = interiorMaterial(PALETTE.buildingWall, 0.7);
+  const cream = lit(cloneMaterial(interiorMaterial(PALETTE.buildingWall, 0.7)));
 
   // --- counter ------------------------------------------------------------
   const counter = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, 0.95, 0.7), accent);

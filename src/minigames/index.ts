@@ -14,7 +14,7 @@
  */
 export { MiniGameHost, type MiniGameHostOptions, type OpenableGame } from './MiniGameHost';
 export { MiniGameStalls, STALLS, type StallInstance } from './stalls';
-export { createStallProp, type StallProp } from './stallProp';
+export type { StallProp } from './types';
 export type {
   MiniGame,
   MiniGameContext,

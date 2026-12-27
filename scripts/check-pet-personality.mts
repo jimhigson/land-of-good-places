@@ -431,17 +431,27 @@ function describe(place: string, count: number, r: Tally): string {
 }
 process.stdout.write(`the parade with 8 out: ${(costSeconds / Math.max(1, costFrames)).toFixed(3)} ms a frame, mean of ${String(costFrames)}\n`);
 // A scene with her in it (`Parade.keepOffStage`): she faces somebody, the camera off to one side.
+/** The longest a scene waits for one of her pets to be on its floor before it begins, seconds. */
+const SCENE_WAIT = 30;
 const scenes: { place: string; onIt: number; clearIn: number; backOn: number; cameBack: boolean }[] = [];
 if (typeof (parade as { keepOffStage?: unknown }).keepOffStage === 'function') {
   for (const place of [lawn, lobby]) {
     t = tally();
     await start(place, 0.3, 8);
     run(2, false);
+    const stage = parade as unknown as { keepOffStage(stage: { points: number[]; radius: number } | null): void; stageClear: boolean };
     const { x, z } = player.position;
     const f = player.facing;
     const points = [x + Math.sin(f) * 2.5, z + Math.cos(f) * 2.5, x, z, x + Math.sin(f + 1.2) * 4, z + Math.cos(f + 1.2) * 4];
-    const stage = parade as unknown as { keepOffStage(stage: { points: number[]; radius: number } | null): void; stageClear: boolean };
     stage.keepOffStage({ points, radius: 1.2 });
+    // Begun with one of hers on its floor, or it is asked to clear nothing. Where they stand two seconds in is
+    // chance, and moved with the lawn when the park grew (nobody there, main's CI, 26 Dec 2026): so it waits for
+    // one to stroll onto it, {@link SCENE_WAIT} at most, and fails below if none does.
+    for (let waited = 0; stage.stageClear && waited < SCENE_WAIT; waited += 0.25) {
+      stage.keepOffStage(null);
+      run(0.25, false);
+      stage.keepOffStage({ points, radius: 1.2 });
+    }
     const onIt = stage.stageClear ? 0 : 1;
     let clearIn = Infinity;
     let backOn = 0;

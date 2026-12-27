@@ -370,20 +370,28 @@ interface Answer {
   readonly endY: number;
   readonly out: Float32Array;
   readonly free: boolean;
+  /** Asked to leave room for the visitors about (#1108), and the cells it marked for them as it began. */
+  readonly passing: boolean;
+  readonly busy: readonly (readonly [cell: number, as: number])[];
   readonly jumps: Uint8Array;
+}
+interface Marks {
+  busy: Uint8Array;
+  readonly busyCells: number[];
 }
 const answers: Answer[] = [];
 let compared = 0;
 let uncomparable = 0;
 const mismatches: string[] = [];
 const scratch = new Float32Array(256 * 2);
-type GridInsides = { generation: number; latticeReady(): boolean };
+type GridInsides = { generation: number; latticeReady(): boolean; readonly queuedSearch: Marks | null };
 const timedAdvance = navProto['advanceRequest'] as (...args: unknown[]) => unknown;
 navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unknown {
   const request = args[0] as RouteRequest;
   const deadline = MUTATE === 'deadline' ? Infinity : (args[1] as number);
   const answered = timedAdvance.call(this, request, deadline) as boolean;
   if (answered) {
+    const marks = (this as unknown as GridInsides).queuedSearch;
     answers.push({
       grid: this,
       generation: (this as unknown as GridInsides).generation,
@@ -394,15 +402,38 @@ navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unkno
       endY: request.endY,
       out: request.out.slice(0, request.count * 2),
       free: request.free,
+      passing: request.passing,
+      busy: request.passing && marks ? marks.busyCells.map((cell) => [cell, marks.busy[cell] ?? 0] as const) : [],
       jumps: request.jumps.slice(0, request.count),
     });
   }
   return answered;
 };
 
-/** Asks every answer of the last frame again, whole, and compares. */
+/**
+ * Asks every answer of the last frame again, whole, and compares.
+ *
+ * **Of the same visitors**: a walk leaves room for whoever was about as its
+ * search *began* (`NavGrid.markVisitors`, #1108), and a sliced one began frames
+ * ago — they have walked on. So the whole search is given the very marks the
+ * sliced one had, in place of looking round again. Asked with no visitors at
+ * all, as this once did, it finds another way past them (17 waypoints against
+ * 15, main's CI, 26 Dec 2026).
+ */
+let passingCompared = 0;
+const ownMarkVisitors = navProto['markVisitors'] as (...args: unknown[]) => unknown;
 const verifyAnswers = (): void => {
   paused += 1;
+  let marked: Answer['busy'] = [];
+  navProto['markVisitors'] = function (this: { cells: number }, search: Marks): void {
+    for (const cell of search.busyCells) search.busy[cell] = 0;
+    search.busyCells.length = 0;
+    if (marked.length > 0 && search.busy.length !== this.cells * this.cells) search.busy = new Uint8Array(this.cells * this.cells);
+    for (const [cell, as] of marked) {
+      search.busy[cell] = as;
+      search.busyCells.push(cell);
+    }
+  };
   try {
     for (const answer of answers) {
       const insides = answer.grid as unknown as GridInsides;
@@ -410,11 +441,13 @@ const verifyAnswers = (): void => {
         uncomparable += 1;
         continue;
       }
+      marked = answer.busy;
       const [sx, sz, sy] = answer.start;
       const [gx, gz, gy] = answer.goal;
       // Asked as it was asked: her own routes may hop (`free`), and say where.
-      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch, answer.free);
+      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch, answer.free, answer.passing);
       compared += 1;
+      if (answer.busy.length > 0) passingCompared += 1;
       let same = count === answer.count && answer.grid.lastRouteReachedGoal === answer.reachedGoal && Object.is(answer.grid.lastRouteEndY, answer.endY);
       for (let i = 0; same && i < count * 2; i += 1) same = Object.is(scratch[i], answer.out[i]);
       for (let i = 0; same && i < count; i += 1) same = answer.grid.lastRouteJumps[i] === answer.jumps[i];
@@ -426,6 +459,7 @@ const verifyAnswers = (): void => {
       }
     }
   } finally {
+    navProto['markVisitors'] = ownMarkVisitors;
     paused -= 1;
     answers.length = 0;
   }
@@ -467,7 +501,7 @@ if (sliced) world.npcs.useRouteScheduler(routes);
 
 /**
  * The input surface the navigator and her body use, with no devices behind
- * it — as `check:tap-dash` builds it, `pressVirtual('jump')` (the navigator
+ * it — as `check:tap-dash` builds it, `hopForNavigation()` (the navigator
  * hopping her onto its map) included: an edge from the next frame's start.
  */
 const input = {
@@ -477,8 +511,8 @@ const input = {
   sprint: false,
   jumpAsked: false,
   jumpNow: false,
-  pressVirtual(action: string): void {
-    if (action === 'jump') this.jumpAsked = true;
+  hopForNavigation(): void {
+    this.jumpAsked = true;
   },
   /** A frame's start: `InputSystem.update`. */
   beginFrame(): void {
@@ -970,7 +1004,7 @@ for (const f of [...frames].sort((a, b) => b.cpuMs - a.cpuMs).slice(0, 6)) note(
 
 say(
   compared > 0 && mismatches.length === 0,
-  `every answer is the whole search's route, float for float (${compared} compared, ${uncomparable} whose lattice had moved on before they could be)${mismatches.length ? `: ${mismatches.join(' | ')}` : ''}`,
+  `every answer is the whole search's route, float for float (${compared} compared, ${passingCompared} of them with visitors to leave room for, ${uncomparable} whose lattice had moved on before they could be)${mismatches.length ? `: ${mismatches.join(' | ')}` : ''}`,
 );
 if (!sliced) note('no route went through the scheduler (sync), so the comparison above compared nothing');
 // What booting with no bus (#883) took away, said on every run.

@@ -1351,7 +1351,7 @@ export class Building implements GameSystem {
   }
 
   interactZones(): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.buildingZones(), ...this.ballPitZones()];
+    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones()];
   }
 
   /**

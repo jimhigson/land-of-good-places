@@ -775,7 +775,7 @@ function addPlushEars(
 
 /** RiPika's face, appliquéd. Its own disc cheeks, cocoa nose and "w" mouth. */
 export const RIPIKA_HOOD_FACE: FacePaintOptions = {
-  size: 512,
+  size: 256,
   eyeY: 0.46,
   // Much wider than RiPika's own 0.46, because the window this is mapped onto
   // is wider than it is tall — a cap's front panel is, and the eyes have to

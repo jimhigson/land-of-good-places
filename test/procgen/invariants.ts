@@ -52,6 +52,8 @@ import { describe, it, beforeAll, expect } from 'vitest';
 import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
+import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
+import type { StationSpots } from '../../src/world/thrillRide/station.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -90,7 +92,8 @@ import {
   upAt as planetUpAt,
 } from './farSceneryFacts.ts';
 import { STATION_PLATFORM_WIDTH, STATION_RISER as RAIL_RACE_STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
-import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
+import { CART_WIDTH_AT_PARK_SCALE, RIDE_SCALE } from '../../src/world/railRace/dimensions.ts';
+import { RIDER_HEAD_TOP_AT_PARK_SCALE } from '../../src/world/railRace/hazards.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
 import {
   SPHERE_WARP_CHORD_TOLERANCE,
@@ -142,6 +145,7 @@ import {
 import {
   BUILDING_STEP_UP,
   CAMERA_FACING_YAW,
+  CAMERA_PITCH_DEGREES,
   CLIMBABLE_TREE_FLOOR,
   COPLANAR_SEAM_BAND,
   FALL_THRESHOLD,
@@ -5277,7 +5281,15 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
     const still = { x: 0, y: 0, z: 0, w: 1 };
     const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
     const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
-    const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
+    // Its own street lamps stand on it (`platformLampsAreInNobodysWay` has those).
+    const itsLamps = facts.world.railRace.lampFeet;
+    const foreign = (c: Collider): boolean => {
+      const what = physics.infoOf(c)?.what ?? '';
+      if (what !== 'lamp post') return !ours.has(what);
+      // Its hull's corners are where it is drawn.
+      const [x = 0, , z = 0] = c.vertices();
+      return !itsLamps.some((foot) => Math.hypot(foot.x - x - c.translation().x, foot.z - z - c.translation().z) < 1.5);
+    };
     // The drawing's own frame, unwarped: its boxes are boxes there.
     const local = new Vector3();
     let back = Infinity;
@@ -12057,33 +12069,24 @@ function samplePolyline(
 }
 
 /**
- * The middle of a lane's track, **in three dimensions**, taken from the built
- * rails.
- *
- * {@link railCentreLinesByLane} flattens to the
- * ground — `point.set(x, 0, z)` — and that is not a detail. **Every support
- * check in this file was a plan-view measurement**, and in plan view a post that
- * stops four metres under the track is indistinguishable from one welded to it.
- * That is the whole reason the supports could be confirmed to exist, to be the
- * right thickness, to fork at the right angle and to be spaced correctly, while
- * not one of them reached the track — the fault Jim found by riding it on
- * 7 August after the checks had all gone green.
- *
- * So this keeps `y`, and it is the *middle* of the track rather than a rail:
- * both rails of a lane are meshes named `railRace:rail-{lane}`, and averaging
- * every vertex sharing a `uv.x` across both of them lands exactly halfway
- * between them, at rail-centre height. That is "the middle of the track" as a
- * measurement of the built geometry, not as a restatement of the rule that
- * placed it — `route.pointAt` is the rule, and this file's first commandment is
- * to measure what was built.
- *
- * Returned as **segments**, for the reason {@link railCentreLines} gives: the
- * cross-section rings sit up to ~0.83 m apart along the track, so measuring to
- * the nearest *vertex ring* would report up to 0.42 m of pure resolution noise
- * on a perfectly-placed branch — larger than the tolerance being asserted.
+ * Where a branch's top is really carried to: its own top, or, for the lane going
+ * over the others in a swap, the end of the arm that stands on it.
  */
-function trackMiddleByLane(ring: BuiltRing): Map<number, Map<string, Segment3[]>> {
-  const byLane = new Map<number, Map<string, Segment3[]>>();
+function armEnd(ring: BuiltRing, top: Vector3): Vector3 {
+  const arms = ring.group.getObjectByName('railRace:trestle-arms');
+  if (!(arms instanceof InstancedMesh)) return top;
+  const matrix = new Matrix4();
+  const from = new Vector3();
+  let at = top;
+  for (let i = 0; i < arms.count; i += 1) {
+    arms.getMatrixAt(i, matrix);
+    if (from.set(0, -0.5, 0).applyMatrix4(matrix).distanceTo(at) < 1e-3) at = new Vector3(0, 0.5, 0).applyMatrix4(matrix);
+  }
+  return at;
+}
+
+/** The middle between each lane's two built rails, all the way round, with how far round it is (0..1). */
+function laneRailMiddles(ring: BuiltRing): Map<number, { u: number; x: number; y: number; z: number }[]> {
   const point = new Vector3();
 
   // lane -> uv.x key -> running sum, accumulated across *both* of the lane's
@@ -12120,10 +12123,46 @@ function trackMiddleByLane(ring: BuiltRing): Map<number, Map<string, Segment3[]>
     }
   });
 
-  for (const [lane, laneRings] of rings) {
-    const centres = [...laneRings.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([, e]) => [e.x / e.n, e.y / e.n, e.z / e.n] as const);
+  return new Map(
+    [...rings].map(([lane, laneRings]) => [
+      lane,
+      [...laneRings.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([key, e]) => ({ u: key / 1e6, x: e.x / e.n, y: e.y / e.n, z: e.z / e.n })),
+    ]),
+  );
+}
+
+/**
+ * The middle of a lane's track, **in three dimensions**, taken from the built
+ * rails.
+ *
+ * {@link railCentreLinesByLane} flattens to the
+ * ground — `point.set(x, 0, z)` — and that is not a detail. **Every support
+ * check in this file was a plan-view measurement**, and in plan view a post that
+ * stops four metres under the track is indistinguishable from one welded to it.
+ * That is the whole reason the supports could be confirmed to exist, to be the
+ * right thickness, to fork at the right angle and to be spaced correctly, while
+ * not one of them reached the track — the fault Jim found by riding it on
+ * 7 August after the checks had all gone green.
+ *
+ * So this keeps `y`, and it is the *middle* of the track rather than a rail:
+ * both rails of a lane are meshes named `railRace:rail-{lane}`, and averaging
+ * every vertex sharing a `uv.x` across both of them lands exactly halfway
+ * between them, at rail-centre height. That is "the middle of the track" as a
+ * measurement of the built geometry, not as a restatement of the rule that
+ * placed it — `route.pointAt` is the rule, and this file's first commandment is
+ * to measure what was built.
+ *
+ * Returned as **segments**, for the reason {@link railCentreLines} gives: the
+ * cross-section rings sit up to ~0.83 m apart along the track, so measuring to
+ * the nearest *vertex ring* would report up to 0.42 m of pure resolution noise
+ * on a perfectly-placed branch — larger than the tolerance being asserted.
+ */
+function trackMiddleByLane(ring: BuiltRing): Map<number, Map<string, Segment3[]>> {
+  const byLane = new Map<number, Map<string, Segment3[]>>();
+  for (const [lane, middles] of laneRailMiddles(ring)) {
+    const centres = middles.map((m) => [m.x, m.y, m.z] as const);
     const grid = new Map<string, Segment3[]>();
     byLane.set(lane, grid);
     for (let i = 0; i < centres.length; i += 1) {
@@ -12268,7 +12307,7 @@ const supportsMeetWhatTheyCarry: Invariant = (facts) => {
       for (let i = 0; i < branches.count; i += 1) {
         branches.getMatrixAt(i, matrix);
         // The top of a unit-height cylinder, which is where the branch ends.
-        const top = new Vector3(0, 0.5, 0).applyMatrix4(matrix);
+        const top = armEnd(ring, new Vector3(0, 0.5, 0).applyMatrix4(matrix));
         let nearest = Infinity;
         for (const grid of middles.values()) {
           nearest = Math.min(nearest, nearestTrackMiddle(grid, top));
@@ -12526,51 +12565,6 @@ const riderFaceStaysInView: Invariant = (facts) => {
 // ---------------------------------------------------------- supports & sleepers
 
 /**
- * Which lane a drawn thing belongs to, **by its offset across the ring**.
- *
- * The question {@link nearestLane} cannot answer for anything that is not
- * *on* the rails. A duck bar hangs a rider's height above its lane, so the
- * nearest rail centre line to it in space is whichever lane happens to be
- * riding highest nearby — the lanes undulate on their own phases and stand up
- * to 4.38 m apart in height at one station, which is further than they are
- * apart sideways. Measured on the canonical seed, that filed the race ring's
- * 40 bars as 6/13/15/6 across four lanes when the ring lays **10 a lane**, and
- * the fairness clause faithfully reported a race that is in fact fair.
- *
- * Two quantities, and they are easy to mix up — 6+13+15+6 is 40, so any
- * per-lane figure the clause quotes has to divide 40. **10 bars a lane per
- * lap** is what this counts, off the drawn ring. `barCrossingsByLane` is the
- * other one, 20 a lane, because it is the whole race and `RACE_LAPS` is 2.
- * Both were measured on the base, all five seeds, before this clause changed:
- * the race was already fair in the plan, in the schedule and in the geometry.
- *
- * Unleaning removes the height from the question: in the chart every part of
- * a bar's gantry sits at its own lane's offset from the centre line, whatever
- * it does in the air.
- */
-function laneAcrossTheRing(
-  route: ParkFacts['world']['railRace']['raceRoute'],
-  drawn: Vector3,
-  lanes: number,
-): number {
-  const at = route.stationOf(drawn);
-  const chart = route.unlean(at, drawn, new Vector3());
-  const station = route.path.sampleAt(at);
-  const offset =
-    (chart.x - station.x) * station.normalX + (chart.z - station.z) * station.normalZ;
-  let best = 0;
-  let nearest = Infinity;
-  for (let lane = 0; lane < lanes; lane += 1) {
-    const d = Math.abs(offset - (route.laneOffsets[lane] ?? 0));
-    if (d < nearest) {
-      nearest = d;
-      best = lane;
-    }
-  }
-  return best;
-}
-
-/**
  * Which lane's rails a point is nearest to, and how far — **in three
  * dimensions**, see {@link RailSegment} for why it cannot be asked in plan.
  */
@@ -12731,7 +12725,7 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
       const covered = new Set<number>();
       let worstLaneMiss = 0;
       for (let k = 0; k < lanes; k += 1) {
-        const { top } = strutEnds(upper, trestle * lanes + k);
+        const top = armEnd(ring, strutEnds(upper, trestle * lanes + k).top);
         const near = nearestLane(byLane, top.x, top.y, top.z);
         covered.add(near.lane);
         // On the lane's centre line: half a gauge from either of its rails.
@@ -12816,8 +12810,21 @@ const railRaceTrestlesCarryEveryTrack: Invariant = (facts) => {
           angles: Array.from({ length: lanes }, (_u, k) => angleOf(upper, trestle * lanes + k)),
         },
       ];
+      // **A support with an arm** (a lane going over the others) stands that
+      // lane's post out past its neighbour's bars, so the lower branch to that
+      // pair leans further: held under a bound of its own, not to the plan.
+      const armed = [0, lanes - 1].some((k) => {
+        const { top } = strutEnds(upper, trestle * lanes + k);
+        return armEnd(ring, top) !== top;
+      });
       for (const generation of generations) {
         const widest = Math.max(...generation.angles);
+        if (armed && generation.name === 'lower' && widest > plan.angle) {
+          if (widest > ARMED_LOWER_FORK) {
+            complaints.push(`the lower fork of trestle ${trestle} on the ${ring.label} ring, which holds a lane swap's bridge, opens ${((widest * 180) / Math.PI).toFixed(1)}° from upright`);
+          }
+          continue;
+        }
         const missed = Math.abs(widest - plan.angle);
         if (missed > worstAngleError) {
           worstAngleError = missed;
@@ -12989,6 +12996,156 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
   return complaints;
 };
 
+/** Further out than this from the middle of the ring, lean and all, nothing is near a lane. */
+const TREE_NEAR_THE_RING = 30;
+/** The widest the lower fork of a support with an arm may open, from upright. */
+const ARMED_LOWER_FORK = (56 * Math.PI) / 180;
+
+/** Room for the hat on the head on the lane below, at park scale, as `finishShot.ts` allows for one. */
+const HAT_ROOM_AT_PARK_SCALE = 0.55;
+/** A lane this much shorter than the longest, as a share of a lap, is a short cut. */
+const LANE_LENGTH_SPREAD = 0.03;
+/** A lane this far over all the others is on a swap's bridge: their own humps never put one there. */
+const BRIDGE_RISE = 5;
+
+/**
+ * **The lanes change places round the lap, over and under each other, never
+ * through — and are home again at the line.** Jim, 26 December 2026: *"The
+ * railway lanes should also switch over at certain places along the track so
+ * that the track on the inside could switch to be in the middle or maybe later
+ * switch to be on the outside. Of course, they should all resolve back to their
+ * original positions by the time they get back to the start line"*.
+ *
+ * Read off the built rails of both rings, put back flat with the ring's own
+ * `unlean`.
+ */
+const railRaceLanesSwapAndComeHome: Invariant = (facts) => {
+  const complaints: string[] = [];
+  for (const ring of builtRings(facts)) {
+    const race = facts.world.railRace;
+    const route = ring.label === 'race' ? race.raceRoute : race.walkPastRoute;
+    const lanes = race.laneCount;
+    const middles = laneRailMiddles(ring);
+    const point = new Vector3();
+    // Each lane's rails run at their own length round the lap, so the four are
+    // read off at the same places round the ring, not at the same share of a rail.
+    const steps = Math.round(route.length * 2) + 1;
+    const chart = Array.from({ length: lanes }, (_unused, lane) => {
+      const run = (middles.get(lane) ?? []).map((m) => {
+        const station = route.stationOf(m);
+        const sample = route.path.sampleAt(station);
+        route.unlean(station, point.set(m.x, m.y, m.z), point);
+        return { station, across: (point.x - sample.x) * sample.normalX + (point.z - sample.z) * sample.normalZ, y: point.y };
+      }).sort((a, b) => a.station - b.station);
+      if (run.length < 100) return [];
+      const first = run[0]!;
+      const last = run[run.length - 1]!;
+      run.unshift({ ...last, station: last.station - route.length });
+      run.push({ ...first, station: first.station + route.length });
+      let k = 1;
+      return Array.from({ length: steps }, (_u, i) => {
+        const station = (i / (steps - 1)) * route.length;
+        while (k < run.length - 1 && run[k]!.station < station) k += 1;
+        const a = run[k - 1]!;
+        const b = run[k]!;
+        const t = b.station > a.station ? (station - a.station) / (b.station - a.station) : 0;
+        // flat-ok: a rail put back flat by `unlean`; its y is chart height, not world y
+        return { station, across: a.across + (b.across - a.across) * t, y: a.y + (b.y - a.y) * t };
+      });
+    });
+    if (chart.some((lane) => lane.length !== steps)) {
+      complaints.push(`the ${ring.label} ring has no four lanes of rail to measure`);
+      continue;
+    }
+    const under = (RAIL_RADIUS_AT_PARK_SCALE + SLEEPER_THICKNESS / RIDE_SCALE) * ring.scale;
+    const needs = (RIDER_HEAD_TOP_AT_PARK_SCALE + HAT_ROOM_AT_PARK_SCALE) * ring.scale + under;
+    let tightest = { room: Infinity, text: '' };
+    const visited = Array.from({ length: lanes }, () => new Set<number>());
+    for (let i = 0; i < steps; i += 1) {
+      for (let a = 0; a < lanes; a += 1) {
+        const mine = chart[a]![i]!;
+        const slot = mine.across / route.laneSpacing + (lanes - 1) / 2;
+        if (Math.abs(slot - Math.round(slot)) < 0.02) visited[a]!.add(Math.round(slot));
+        for (let b = a + 1; b < lanes; b += 1) {
+          const other = chart[b]![i]!;
+          // Side by side: the lanes stand exactly one cart apart.
+          if (Math.abs(mine.across - other.across) > route.laneSpacing * 0.95) continue;
+          // flat-ok: two rails put back flat by `unlean`; their y is chart height
+          const apart = Math.abs(mine.y - other.y);
+          const room = apart - needs;
+          if (room < tightest.room) {
+            const from = route.wrap(mine.station - route.startDistance);
+            tightest = { room, text: `lanes ${a} and ${b}, ${from.toFixed(0)} m from the arch, ${apart.toFixed(2)} m apart in height` };
+          }
+        }
+      }
+    }
+    if (tightest.room < 0) {
+      complaints.push(
+        `the ${ring.label} ring's lanes run through each other's riders: ${tightest.text}, where a rider and her hat need ${needs.toFixed(2)} m`,
+      );
+    }
+    visited.forEach((slots, lane) => {
+      if (slots.size !== lanes) {
+        complaints.push(`lane ${lane} of the ${ring.label} ring is only ever in ${slots.size} of the ${lanes} places across the track`);
+      }
+    });
+    const atArch = Math.round((route.startDistance / route.length) * (steps - 1));
+    chart.forEach((lane, index) => {
+      const slot = lane[atArch]!.across / route.laneSpacing + (lanes - 1) / 2;
+      if (Math.abs(slot - index) > 0.02) {
+        complaints.push(`lane ${index} of the ${ring.label} ring is in place ${slot.toFixed(2)} at the start line, not its own`);
+      }
+    });
+    const lengths = Array.from({ length: lanes }, (_unused, lane) => {
+      const run = middles.get(lane)!;
+      // flat-ok: one side of a 3D length along the rail, not a height
+      return run.reduce((sum, m, i) => sum + (i ? Math.hypot(m.x - run[i - 1]!.x, m.y - run[i - 1]!.y, m.z - run[i - 1]!.z) : 0), 0);
+    });
+    if (Math.min(...lengths) < Math.max(...lengths) * (1 - LANE_LENGTH_SPREAD)) {
+      complaints.push(`the ${ring.label} ring's lanes are ${lengths.map((l) => l.toFixed(0)).join(', ')} m round: one is a short cut`);
+    }
+
+    // **No tree of the woodland stands in a lane**, which dips by the outside
+    // of the ring under a swap's bridge: not in the cart, nor the rider, nor her hat.
+    if (facts.treelineCorners.length === 0) complaints.push('no woodland was found to hold against the Rail Race');
+    const inTheWay = new Set<string>();
+    for (const corner of facts.treelineCorners) {
+      const station = route.stationOf(corner);
+      const sample = route.path.sampleAt(station);
+      if (Math.hypot(corner.x - sample.x, corner.z - sample.z) > TREE_NEAR_THE_RING) continue;
+      route.unlean(station, point.set(corner.x, corner.y, corner.z), point);
+      const across = (point.x - sample.x) * sample.normalX + (point.z - sample.z) * sample.normalZ;
+      const at = Math.round((route.wrap(station) / route.length) * (steps - 1));
+      chart.forEach((lane, index) => {
+        const rail = lane[at]!;
+        if (Math.abs(across - rail.across) > route.laneSpacing / 2 || point.y < rail.y - under || point.y > rail.y + needs) return;
+        inTheWay.add(`lane ${index}, ${route.wrap(station - route.startDistance).toFixed(0)} m from the arch`);
+      });
+    }
+    if (inTheWay.size > 0) complaints.push(`a woodland tree stands in the ${ring.label} ring's track: ${[...inTheWay].join('; ')}`);
+
+    for (const bar of facts.duckBarReach) {
+      if (bar.ring !== ring.label) continue;
+      const at = Math.round((route.wrap(bar.builtAt + route.startDistance) / route.length) * (steps - 1));
+      const mine = chart[bar.lane]![at]!;
+      const others = chart.filter((_unused, lane) => lane !== bar.lane).map((lane) => lane[at]!);
+      // flat-ok: two rails put back flat by `unlean`; their y is chart height
+      if (others.every((other) => mine.y - other.y > BRIDGE_RISE)) {
+        complaints.push(`a duck bar hangs on lane ${bar.lane}'s bridge, ${bar.builtAt.toFixed(0)} m from the arch (${ring.label} ring)`);
+      }
+      if (
+        bar.lane === lanes - 1 &&
+        // flat-ok: two rails put back flat by `unlean`; their y is chart height
+        others.some((other) => other.y - mine.y > BRIDGE_RISE && Math.abs(other.across - mine.across) < route.laneSpacing)
+      ) {
+        complaints.push(`she meets a duck bar in the shade of a bridge, ${bar.builtAt.toFixed(0)} m from the arch (${ring.label} ring)`);
+      }
+    }
+  }
+  return complaints;
+};
+
 /**
  * **Every racer meets the same number of duck bars, and no two bars touch.**
  *
@@ -13034,7 +13191,7 @@ const duckBarsAreOnePerLaneAndNeverTouch: Invariant = (facts) => {
     }
     if (bars.count === 0) continue;
     const lanes = facts.world.railRace.laneCount;
-    const route = ring.label === 'race' ? facts.world.railRace.raceRoute : facts.world.railRace.walkPastRoute;
+    const laneOf = facts.duckBarReach.filter((bar) => bar.ring === ring.label);
 
     const matrix = new Matrix4();
     const centres: Vector3[] = [];
@@ -13043,7 +13200,7 @@ const duckBarsAreOnePerLaneAndNeverTouch: Invariant = (facts) => {
       bars.getMatrixAt(i, matrix);
       const centre = new Vector3().setFromMatrixPosition(matrix);
       centres.push(centre);
-      const lane = laneAcrossTheRing(route, centre, lanes);
+      const lane = laneOf[i]?.lane ?? -1;
       perLane.set(lane, (perLane.get(lane) ?? 0) + 1);
     }
 
@@ -14707,6 +14864,135 @@ const theRoadClaimCoversTheBusRun: Invariant = (facts) => {
 };
 
 /**
+ * **The street lamps on the rides' platforms are in nobody's way** (Jim, 26 Dec
+ * 2026: *"The rides with raised platforms should have street lamps at the top of
+ * the platforms"*). A child, `PLAYER_RADIUS` wide, passes every one of them on
+ * each big ride's own ways up and down, stands clear of it where she queues,
+ * gets on and is put down, and no car's sweep comes near it. (The Skyride's cars
+ * are swept against everything in the park by `cruiserStrikes`.)
+ */
+const platformLampsAreInNobodysWay: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { lampPosts, thrillRides, railRace, coaster } = facts.world;
+  const post = 0.23; // the base of a lamp as drawn: the widest it is where she walks
+  const need = PLAYER_RADIUS + post;
+  // flat-ok: only tells the platform from the ground under it; both points are within a metre or so in plan where it matters
+  const flat = (a: Vector3, b: Vector3): number => (Math.abs(a.y - b.y) > 2 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z));
+  let closest = Infinity;
+  const clear = (lamp: Vector3, at: Vector3, what: string, bar = need): void => {
+    const gap = flat(lamp, at);
+    closest = Math.min(closest, gap - bar);
+    if (gap < bar) complaints.push(`a platform lamp at (${fmt([lamp.x, lamp.z])}) stands ${gap.toFixed(2)} m from ${what}; it must be ${bar.toFixed(2)} m clear`);
+  };
+  let ways = 0;
+  for (const ride of thrillRides) {
+    const { place, station } = (ride as unknown as { options: { place: RidePlace; station: StationSpots } }).options;
+    const stood = ({ x, z }: { x: number; z: number }): Vector3 => place.world({ x, y: station.floor(x, z), z }, new Vector3());
+    const lamps = ride.lampFeet();
+    if (lamps.length < 2) complaints.push(`${ride.name}'s platform has ${lamps.length} street lamp(s)`);
+    for (const lamp of lamps) {
+      for (const [name, way] of [['its way up', station.wayUp], ['its way down', station.wayDown]] as const) {
+        for (let i = 1; i < way.length; i += 1) {
+          const from = way[i - 1]!;
+          const to = way[i]!;
+          for (let t = 0; t <= 1; t += 0.05) {
+            ways += 1;
+            clear(lamp, stood({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t }), `${ride.name}: ${name}`);
+          }
+        }
+      }
+      for (const spot of station.queue) clear(lamp, stood(spot), `a place in the queue for ${ride.name}`);
+      clear(lamp, stood(station.enter), `where she gets on ${ride.name}`);
+      clear(lamp, stood(station.leave), `where ${ride.name} puts her down`);
+      for (const pose of ride.sweep(0.5)) clear(lamp, pose.position, `the middle of ${ride.name}'s track`, ride.envelope.halfWidth + post);
+    }
+  }
+  if (railRace.lampFeet.length < 4) complaints.push(`the Rail Race's station has ${railRace.lampFeet.length} street lamps`);
+  for (const lamp of railRace.lampFeet) clear(lamp, new Vector3(railRace.platform.x, railRace.platform.y, railRace.platform.z), 'where she stands on the Rail Race platform');
+  const skyride = coaster.lampFeet();
+  if (skyride.length < 4) complaints.push(`the Skyride's platforms have ${skyride.length} street lamps`);
+  const boards = coaster.boardingSpot();
+  for (const lamp of skyride) if (boards) clear(lamp, boards, 'where she gets on the Skyride');
+  const all = thrillRides.flatMap((ride) => ride.lampFeet()).length + railRace.lampFeet.length + skyride.length;
+  if (lampPosts.raised.length !== all) complaints.push(`${all} platform lamps are asked for and ${lampPosts.raised.length} stand`);
+  process.stderr.write(`[platform lamps] seed ${facts.seed}: ${all} lamps, ${ways} steps of the rides' ways walked past them, the closest ${closest.toFixed(2)} m more than it must be\n`);
+  return complaints;
+};
+
+/**
+ * **The statue has its spotlights, off the paths and with nothing in them**
+ * (Jim, 26 Dec 2026). At least one of the two on the side the camera sees, each
+ * on the grass, a child's width from every lamp, pole, bush and tree by it, and
+ * looking at the statue.
+ */
+const theStatueHasItsSpotlights: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { statueLights, fountain } = facts.world;
+  const middle = new Vector3(facts.world.fountain.statueOccluder.x, facts.world.fountain.statueOccluder.centreY, facts.world.fountain.statueOccluder.z);
+  if (statueLights.feet.length < 2) complaints.push(`${statueLights.feet.length} spotlight(s) round the statue`);
+  const near: (readonly [string, number, number, number])[] = [
+    ...facts.lamps.map(([x, z]) => ['a street lamp', x, z, 0.23] as const),
+    ...facts.fairyLights.polesDrawn.map(({ name, at }) => [name, at.x, at.z, facts.fairyLights.poleRadius] as const),
+    ...facts.world.scenery.bushes.map(({ x, z }) => ['a bush', x, z, 0] as const),
+    ...facts.world.scenery.foliageOccluders.map(({ footX, footZ }) => ['a tree', footX, footZ, 0.3] as const),
+  ];
+  statueLights.feet.forEach((foot, i) => {
+    const paving = facts.pavingGap(foot.x, foot.z);
+    if (paving < 0.3) complaints.push(`statue light ${i} stands ${paving.toFixed(2)} m from the paving`);
+    for (const [what, x, z, radius] of near) {
+      const gap = Math.hypot(foot.x - x, foot.z - z) - radius - 0.3;
+      if (gap < 0) complaints.push(`statue light ${i} stands in ${what} at (${fmt([x, z])})`);
+    }
+    const { at, way } = (statueLights as unknown as { lamps: readonly { at: Vector3; way: Vector3 }[] }).lamps[i]!;
+    const off = (way.angleTo(middle.clone().sub(at)) * 180) / Math.PI;
+    if (off > 8) complaints.push(`statue light ${i} looks ${off.toFixed(1)} degrees past the middle of the statue`);
+  });
+  process.stderr.write(`[statue lights] seed ${facts.seed}: ${statueLights.feet.length} stand, ${statueLights.feet.map((foot) => Math.hypot(foot.x - fountain.centre.x, foot.z - fountain.centre.z).toFixed(1)).join(', ')} m from the statue\n`);
+  return complaints;
+};
+
+/**
+ * **Every bulb wound round a tree lies on that tree, and the tree still stands**
+ * (Jim, 26 Dec 2026). Measured against the tree as it is drawn: each bulb is put
+ * into every part's own unit shape by the inverse of its drawn matrix, and must be
+ * by the skin of one. A tree felled after its lights were hung would leave them in the air.
+ */
+const woundLightsLieOnTheirTrees: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { treeLights, scenery } = facts.world;
+  const drawn = (scenery as unknown as { hideableInstances: readonly (readonly { readonly mesh: { readonly geometry: { readonly type: string } }; readonly matrix: Matrix4 }[])[] }).hideableInstances;
+  let worst = 0;
+  let bulbs = 0;
+  const unit = new Vector3();
+  const scale = new Vector3();
+  for (const { tree, points } of treeLights.wound) {
+    const index = scenery.foliageOccluders.indexOf(tree);
+    if (index < 0) {
+      complaints.push(`the tree at (${fmt([tree.footX, tree.footZ])}) is gone and its fairy lights still hang there`);
+      continue;
+    }
+    if (points.length < 12) complaints.push(`the tree at (${fmt([tree.footX, tree.footZ])}) has only ${points.length} bulbs round it`);
+    for (const point of points) {
+      bulbs += 1;
+      let off = Infinity;
+      tree.parts.forEach(({ kind }, k) => {
+        const { matrix } = drawn[index]![k]!;
+        unit.copy(point).applyMatrix4(matrix.clone().invert());
+        scale.setFromMatrixScale(matrix);
+        const out = Math.hypot(unit.x, unit.z);
+        if (kind === 'round') off = Math.min(off, Math.abs(unit.length() - 1) * scale.x);
+        else if (Math.abs(unit.y) <= 0.5) off = Math.min(off, Math.abs(out - (kind === 'cone' ? 0.5 - unit.y : 0.25)) * scale.x);
+      });
+      worst = Math.max(worst, off);
+      if (off > 0.2) complaints.push(`a bulb is ${off.toFixed(2)} m off the tree at (${fmt([tree.footX, tree.footZ])})`);
+    }
+  }
+  if (treeLights.wound.length < 5) complaints.push(`only ${treeLights.wound.length} trees have fairy lights round them`);
+  process.stderr.write(`[wound trees] seed ${facts.seed}: ${treeLights.wound.length} of ${scenery.foliageOccluders.length} trees, ${bulbs} bulbs, the furthest ${worst.toFixed(3)} m from its tree\n`);
+  return complaints;
+};
+
+/**
  * **Every scattered feature actually put something in the park.**
  *
  * This exists because the fairy lights were *absent for months* and nothing
@@ -15151,6 +15437,188 @@ const boothsFitTheirPlots: Invariant = (facts) => {
   );
   return wrong;
 };
+
+/** A child looking for the way onto a ride looks beside it: this far from the ride's drawn edge at most, metres. */
+const BOOTH_BESIDE_ITS_RIDE = 4.5;
+/** …and this far, walked, from the end of the ride's own path to the booth's window. */
+const BOOTH_FROM_ITS_PATH = 10;
+/** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
+const BOOTH_FRONT_LOWEST = 0.35;
+/** How far towards the camera a booth's front is looked for from. */
+const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
+const CAMERA_REACH = 18;
+
+/** The ground rides that are got onto at a booth, and the drawn group each ride is. */
+const BOOTH_RIDE_GROUPS: Readonly<Record<string, string>> = {
+  dodgems: 'anchor:dodgems',
+  waterFight: 'anchor:waterFight',
+  hotAirBalloon: 'hotAirBalloon:deck',
+};
+
+/** The convex hull of some points on the ground, in order round it. */
+function hullOnTheGround(points: readonly (readonly [number, number])[]): readonly (readonly [number, number])[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: readonly (readonly [number, number])[]): (readonly [number, number])[] => {
+    const out: (readonly [number, number])[] = [];
+    for (const p of list) {
+      while (out.length > 1) {
+        const [a, b] = [out[out.length - 2] as readonly [number, number], out[out.length - 1] as readonly [number, number]];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
+
+/**
+ * **A ground ride's ticket booth stands beside its ride, in plain sight.**
+ *
+ * Jim, 26 Dec 2026: *"A lot of the attractions have stalls that are used to
+ * access them quite far from the attraction itself... If there's an entrance it
+ * needs to be more obvious like a ticket booth and right next to the attraction
+ * itself."* The Dodgems' was 22 m off behind the rink and the Water Fight's 20.
+ *
+ * Measured off the drawn park: the booth's body to the ride's drawn edge, the
+ * end of the ride's path to where she stands at the window, the ground in front
+ * of the window and the board, and both as the game's camera sees them. And she
+ * can walk all the way round it.
+ */
+const rideBoothsStandByTheirRides: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const said: string[] = [];
+  let root: Object3D = facts.world.anchorPlots.group;
+  while (root.parent) root = root.parent;
+  root.updateMatrixWorld(true);
+  const scenery: Mesh[] = [];
+  root.traverseVisible((object) => {
+    if (object instanceof Mesh) scenery.push(object);
+  });
+  const zones = facts.world.interactZones();
+  const ray = new Raycaster();
+  for (const [id, rideName] of Object.entries(BOOTH_RIDE_GROUPS)) {
+    if (id === 'hotAirBalloon' && !facts.world.balloon) {
+      said.push('no balloon in this park');
+      continue;
+    }
+    const booth = root.getObjectByName(`stall:${id}`);
+    const ride = root.getObjectByName(rideName);
+    const zone = zones.find((one) => one.id === `stall:${id}` || one.id === `${id}-booth`);
+    if (!booth || !ride || !zone) {
+      wrong.push(`seed ${facts.seed}: ${id} has ${!booth ? 'no booth' : !ride ? `no '${rideName}'` : 'nothing to press at its booth'} in the built park`);
+      continue;
+    }
+    // Everything of the booth she goes round, on the ground.
+    const body: (readonly [number, number])[] = [];
+    const inBooth = new Vector3();
+    // Its own size as drawn: how high, how wide, how far forward.
+    let tall = 0;
+    let half = 0;
+    let nose = 0;
+    eachDrawnVertex(booth, null, (v) => {
+      booth.worldToLocal(inBooth.copy(v));
+      tall = Math.max(tall, inBooth.y);
+      half = Math.max(half, Math.abs(inBooth.x));
+      nose = Math.max(nose, inBooth.z);
+      // Its awning too: she and the step she takes do not fit under its edge.
+      // Set down on the ground under it, the way the booth leans.
+      if (inBooth.y >= KID_HEIGHT + 0.5) return;
+      booth.localToWorld(inBooth.setY(0));
+      body.push([inBooth.x, inBooth.z]);
+    });
+    const outline = hullOnTheGround(body);
+    const ground: (readonly [number, number])[] = [];
+    // Not the plot's hidden placeholder, which is wider than the ride.
+    ride.traverseVisible((part) => {
+      if (part instanceof Mesh) eachDrawnVertex(part, null, (v) => ground.push([v.x, v.z]));
+    });
+    const edge = hullOnTheGround(ground);
+    const gap = Math.min(...outline.map(([x, z]) => Math.max(0, distanceOutsideHull(x, z, edge))));
+    if (!(gap <= BOOTH_BESIDE_ITS_RIDE)) wrong.push(`seed ${facts.seed}: the ${id} booth stands ${gap.toFixed(1)} m from its ride, more than ${BOOTH_BESIDE_ITS_RIDE} m`);
+
+    const anchor = ride.userData.anchor as { readonly entrance: readonly [number, number] } | undefined;
+    const walk = anchor ? Math.hypot(anchor.entrance[0] - zone.standX, anchor.entrance[1] - zone.standZ) : 0;
+    if (!(walk <= BOOTH_FROM_ITS_PATH)) wrong.push(`seed ${facts.seed}: the ${id} booth's window is ${walk.toFixed(1)} m from where the ride's path ends, more than ${BOOTH_FROM_ITS_PATH} m`);
+
+    // What stands before it, and what comes between it and the camera.
+    const mine = new Set<Object3D>();
+    booth.traverse((object) => void mine.add(object));
+    const middle = booth.getWorldPosition(new Vector3());
+    const others = scenery.filter((mesh) => {
+      if (mine.has(mesh)) return false;
+      if (mesh instanceof InstancedMesh) return true;
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      const sphere = mesh.geometry.boundingSphere?.clone().applyMatrix4(mesh.matrixWorld);
+      return sphere !== undefined && sphere.distanceToPoint(middle) < CAMERA_REACH + 4;
+    });
+    const before = new Set<string>();
+    const front = Math.hypot(zone.standX - middle.x, zone.standZ - middle.z) + PLAYER_RADIUS;
+    for (const mesh of others) {
+      eachDrawnVertex(mesh, null, (v) => {
+        if (v.distanceToSquared(middle) > 64) return;
+        booth.worldToLocal(inBooth.copy(v));
+        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
+      });
+    }
+    if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
+    // The way to the camera, which leans with the planet as the booth does.
+    const up = upAt(middle.x, middle.y, middle.z, new Vector3());
+    const toCamera = new Vector3(Math.sin(CAMERA_FACING_YAW), 0, Math.cos(CAMERA_FACING_YAW)).projectOnPlane(up).setLength(Math.cos(CAMERA_PITCH)).addScaledVector(up, Math.sin(CAMERA_PITCH));
+    let hidden = 0;
+    let looked = 0;
+    const by = new Set<string>();
+    for (let x = 0.1 - half; x < half; x += 0.2) {
+      for (let y = 1.2; y < tall; y += 0.2) {
+        const face = booth.localToWorld(new Vector3(x, y, nose + 0.05));
+        ray.set(face, toCamera);
+        ray.far = CAMERA_REACH;
+        looked += 1;
+        const hit = ray.intersectObjects(others, false)[0];
+        if (hit) {
+          hidden += 1;
+          by.add(nameOf(hit.object));
+        }
+      }
+    }
+    if (hidden > 0) wrong.push(`seed ${facts.seed}: ${[...by].join(', ')} between the camera and ${hidden} of ${looked} points on the front of the ${id} booth`);
+
+    // All the way round it, on her own feet.
+    const shut: string[] = [];
+    const ROUND = 24;
+    for (let k = 0; k < ROUND; k += 1) {
+      const a = (k / ROUND) * Math.PI * 2;
+      // Out on this bearing to where she is just clear of its own outline.
+      let [x, z] = [middle.x, middle.z];
+      while (distanceOutsideHull(x, z, outline) < PLAYER_RADIUS + 0.1) [x, z] = [x + Math.sin(a) * 0.05, z + Math.cos(a) * 0.05];
+      if (!standableOn(facts, x, groundHeightAt(facts, x, z), z)) shut.push(`(${x.toFixed(1)}, ${z.toFixed(1)})`);
+    }
+    if (shut.length > 0) wrong.push(`seed ${facts.seed}: she cannot stand at ${shut.length} of ${ROUND} places round the ${id} booth: ${shut.join(' ')}`);
+    said.push(`${id} ${gap.toFixed(2)} m from its ride, ${walk.toFixed(1)} m from its path's end, ${looked} points looked at`);
+  }
+  process.stderr.write(`  rideBoothsStandByTheirRides seed ${facts.seed}: ${said.join('; ')}\n`);
+  return wrong;
+};
+
+function nameOf(object: Object3D): string {
+  for (let up: Object3D | null = object; up; up = up.parent) if (up.name) return `'${up.name}'`;
+  return 'something unnamed';
+}
+
+/** How far a point is outside a convex outline on the ground, metres; negative inside. */
+function distanceOutsideHull(x: number, z: number, hull: readonly (readonly [number, number])[]): number {
+  let best = Infinity;
+  let inside = true;
+  hull.forEach(([ax, az], i) => {
+    const [bx, bz] = hull[(i + 1) % hull.length] as readonly [number, number];
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+    if (dx * (z - az) - dz * (x - ax) < 0) inside = false;
+  });
+  return inside ? -best : best;
+}
 
 /**
  * **Every stall is drawn, claimed and solid in the same place, and its counter
@@ -16426,6 +16894,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ],
   ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
+  ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],
@@ -16495,6 +16964,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every racer meets the same number of duck bars, and no two bars touch',
     duckBarsAreOnePerLaneAndNeverTouch,
   ],
+  ['the Rail Race lanes change places clear of each other and are home at the line', railRaceLanesSwapAndComeHome],
   ['the Sky Cruiser stands on its own supports', skyCruiserStandsOnItsOwnSupports],
   ['the Rail Race camera never runs backwards', raceCameraNeverRunsBackwards],
   ['the Rail Race camera frames the ride as its rig promises', raceCameraFramesTheRide],
@@ -16574,6 +17044,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every bridge is one closed piece of masonry, bent without a fold', everyBridgeIsOneClosedShell],
   ['a child can walk between any two fairy poles, and none stands on a bridge', fairyPolesStandWalkablyApart],
   ['no fairy-light string doubles back through its neighbour', fairyStringsNeverDoubleBack],
+  ['no street lamp on a ride\'s platform is in anybody\'s way', platformLampsAreInNobodysWay],
+  ['the statue has its spotlights, clear of the paths and of everything by them', theStatueHasItsSpotlights],
+  ['fairy lights wound round a tree lie on it, and it still stands', woundLightsLieOnTheirTrees],
   [
     'no bridge parapet can be seen through — its outer face reaches the wall top',
     noBridgeParapetCanBeSeenThrough,
