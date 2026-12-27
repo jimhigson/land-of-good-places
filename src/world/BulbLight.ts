@@ -1,5 +1,6 @@
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
-import { BEAMS, BULB_REACH, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { BEAMS, BULB_REACH, BULB_SEES, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets } from '../core/bulbLightShader';
+import { CASTS_CLOSE } from '../core/detail';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
@@ -94,6 +95,7 @@ export function shadowOnly(name: string, map: WebGLRenderTarget, size: number, r
   const shadow = light.shadow;
   shadow.mapSize.set(size, size);
   shadow.camera.near = 0.25;
+  shadow.camera.userData[CASTS_CLOSE] = true;
   shadow.radius = 4;
   // The sun's own count: another would make three compile its blur again for every map.
   shadow.blurSamples = 10;
@@ -149,7 +151,7 @@ export class BulbLight {
     this.paint([...this.sources, ...windows]);
     for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     this.shown = new Float32Array(this.sources.length);
-    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(shadowOnly(`bulb-shadow-${k}`, bulbShadowTargets[k]!, BULB_SHADOW_SIZE, 9, LOOK));
+    for (let k = 0; k < BULB_SHADOWS; k += 1) this.lights.push(shadowOnly(`bulb-shadow-${k}`, bulbShadowTargets[k]!, BULB_SHADOW_SIZE, BULB_SEES, LOOK));
   }
 
   /** The bytes this keeps on the graphics card. */

@@ -32,6 +32,7 @@ import { FLUME_HER_EYE, FLUME_LAGS, FLUME_SHOTS } from '../src/world/flume/LogFl
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
 import { inPool } from '../src/world/flume/pool.ts';
 import type { CompanionSeat, RideHolder } from '../src/entities/Player.ts';
+import { flumeOnFoot } from './lib/flumeOnFoot.mts';
 import { runTrains } from './lib/trainsApart.mts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { thrillRideService } from '../src/world/thrillRide/service.ts';
@@ -456,18 +457,30 @@ player.position.set(0, -500, 0);
 const home = withChild(150, () => ticket === null);
 say(childOff && another && together && home, `a child in another log is let out after her ride (away ${childOff}, she boards the next ${another}, both out ${together}, child home ${home})`);
 
-// She paddles: every log waits. She climbs out: they go on.
-ride.setLap(20);
-player.position.set(0, -500, 0);
-run(1);
+// She stands about in the water: whatever comes up behind her waits, clear of her, and the rest float on.
 const paddling: string[] = [];
-for (const [name, x, y, z] of spots) {
+let nearestLog = Infinity;
+for (const [name, x, y, z] of spots.slice(0, -1)) {
+  player.position.set(0, -500, 0);
+  ride.setLap(20);
   place.world({ x, y: y - 0.7, z }, player.position);
-  const was = ride.along;
-  run(1);
-  if (ride.along !== was) paddling.push(name);
+  const inPoolNow = inPool(x, z) && y < FLUME_WATER + 1;
+  const her = FLUME_CIRCUIT.reduce((a, b) => (Math.hypot(x - b.p[0], z - b.p[2], y - 0.5 - b.p[1]) < Math.hypot(x - a.p[0], z - a.p[2], y - 0.5 - a.p[1]) ? b : a)).s;
+  const behind = (log: number): number => (((her - ride.alongOf(log)) % FLUME_LENGTH) + FLUME_LENGTH) % FLUME_LENGTH;
+  let before = [0, 1, 2].map((log) => (inPoolNow ? ride.alongOf(log) : behind(log)));
+  const start = [...before];
+  for (let t = 0; t < 90; t += 0.5) {
+    run(0.5);
+    before = before.map((was, log) => {
+      const now = inPoolNow ? ride.alongOf(log) : behind(log);
+      if (inPoolNow ? was < FLUME_MARKS.lip && now > FLUME_MARKS.lip : was < 60 && now > was + 60) paddling.push(`${name}: log ${log} went ${inPoolNow ? 'down the fall at' : 'through'} her`);
+      return now;
+    });
+  }
+  if (!inPoolNow) for (const [log, now] of before.entries()) if (start[log]! > 2) nearestLog = Math.min(nearestLog, now);
 }
-say(paddling.length === 0, `the logs stand still while she is in the water${paddling.length > 0 ? `, but not in ${paddling.join(', ')}` : ''}`);
+player.position.set(0, -500, 0);
+say(paddling.length === 0 && nearestLog > FLUME_LOG_HALF_LENGTH + 1, `standing in the water, no log ever comes down on her or up behind her: they wait ${nearestLog.toFixed(1)} m off${paddling.length > 0 ? `, but ${paddling.join('; ')}` : ''}`);
 for (const [name, x, y, z] of [['on the platform', 0, FLUME_STATION.deckY, FLUME_STATION.edgeZ + 1], ['on the lawn', 10, 0, -2], ['under the top', 0, 0, -7.5]] as const) {
   place.world({ x, y, z }, player.position);
   const was = ride.along;
@@ -479,6 +492,8 @@ for (const [name, x, y, z] of [['on the platform', 0, FLUME_STATION.deckY, FLUME
 const ran = runTrains(ride, FLUME_LENGTH, place.world({ x: 0, y: FLUME_STATION.deckY, z: FLUME_STATION.edgeZ + 1.3 }, new Vector3()), 3600, 5);
 const ends = ran.nearest - 2 * FLUME_LOG_HALF_LENGTH;
 say(ran.laps > 90 && ran.rides > 15 && ends > 2 && ran.problems.length === 0, `an hour of it, ${ran.laps.toFixed(0)} laps and ${ran.rides} rides: no two logs nearer than ${ends.toFixed(1)} m, end to end, and none stops but at the platform${ran.problems.length > 0 ? `; ${ran.problems.slice(0, 5).join('; ')}` : ''}`);
+
+flumeOnFoot(world, ride, place, say);
 
 if (problems.length > 0) {
   console.error(`check:log-flume: ${problems.length} problem(s)`);

@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **8** secrets.
+There are **9** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -26,6 +26,7 @@ There are **8** secrets.
 | 📚 | Big reader | You read every chapter book! | The Library |
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
+| 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -40,6 +41,7 @@ do, never the exact action:
 | Big reader | One Library shelf is for very good readers. |
 | Dragon friend | One Library bookcase is not like the others. |
 | Axolotl fan | Something good is on the telly in the hotel. |
+| Water slider | Who says you need a log? |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -224,6 +226,26 @@ https://landofgoodplaces.blockstack.ing/hotel-tv?filmEnd=8
 starts the film 8 seconds before its end (change the number to taste, or leave
 `filmEnd` empty for 8). It plays out for real from there, so the card comes
 after those 8 seconds.
+
+## 🛝 Water slider
+
+**Slide down the log flume's fall with no log.**
+
+1. Go up onto the Log Flume's platform and step straight off its edge into the
+   water. The logs wait for her: one behind her never runs into her.
+2. Walk along the channel, up the lift hill and round the top.
+3. Walk, run or hop onto the fall. The water takes her feet and down she slides
+   into the pool. The card comes as she hits the water.
+
+It has to be the fall from high up. Climbing in at the bottom from the pool only
+slides her back out, and riding down in a log doesn't count.
+
+To stand in the water just above the fall (it is ahead of her, to the left of
+the screen):
+https://landofgoodplaces.blockstack.ing/spawn?pos=79.09,-10.93,-79.15&facing=-40
+
+To stand on the platform beside the water:
+https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-136
 
 ---
 

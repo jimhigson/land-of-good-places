@@ -288,7 +288,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         edges.push(edge);
         laidEnds.push([from, to]);
         layDesireStreets(edges);
-        view.redraw();
+        view.relay();
         streets.push(
           `${name} for ${line.walkers} walk(s) over ${line.grass.toFixed(1)} m of grass, ` +
             `(${from[0].toFixed(1)}, ${from[1].toFixed(1)}) -> (${to[0].toFixed(1)}, ${to[1].toFixed(1)})` +
