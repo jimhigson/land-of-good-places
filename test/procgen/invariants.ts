@@ -5279,7 +5279,13 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
     const still = { x: 0, y: 0, z: 0, w: 1 };
     const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
     const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
-    const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
+    // Its own street lamps stand on it (`platformLampsAreInNobodysWay` has those).
+    const itsLamps = facts.world.railRace.lampFeet;
+    const foreign = (c: Collider): boolean => {
+      const what = physics.infoOf(c)?.what ?? '';
+      const { x, y, z } = c.translation();
+      return !ours.has(what) && !(what === 'lamp post' && itsLamps.some((foot) => Math.hypot(foot.x - x, foot.y - y, foot.z - z) < 0.5));
+    };
     // The drawing's own frame, unwarped: its boxes are boxes there.
     const local = new Vector3();
     let back = Infinity;

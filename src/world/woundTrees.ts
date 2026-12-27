@@ -3,7 +3,7 @@ import { Rng, TAU } from '../core/mathUtils';
 import type { BulbRun } from './FairyBulbs';
 import { distanceToPath } from './pathGraph';
 import type { FoliageOccluder } from './Scenery';
-import { placeOnSphere } from './terrain';
+import { placeOnSphere, terrainHeight } from './terrain';
 import type { TreePart } from './treeModel';
 
 /**
@@ -63,23 +63,35 @@ export function woundRuns({ points }: WoundTree): BulbRun[] {
   ];
 }
 
-function wind({ footX, footZ, parts }: FoliageOccluder): Vector3[] {
+function wind({ footX, footZ, parts: designed }: FoliageOccluder): Vector3[] {
+  // The tree's own frame: its foot, and the up it was rolled to. Each part is put on
+  // the planet from its own foot, so where it is drawn is brought back into that frame.
+  const foot = new Vector3();
+  const lean = new Quaternion();
+  placeOnSphere({ x: footX, y: terrainHeight(footX, footZ), z: footZ }, 0, foot, lean);
+  const back = lean.clone().invert();
+  const own = new Quaternion();
+  const parts = designed.map((part) => {
+    const position = new Vector3();
+    placeOnSphere(part.position, 0, position, own);
+    return { kind: part.kind, scale: part.scale, position: position.sub(foot).applyQuaternion(back) };
+  });
   const trunk = parts.find((part) => part.kind === 'trunk')!;
   const crown = parts.filter((part) => part.kind !== 'trunk');
   const ground = trunk.position.y - trunk.scale.y / 2;
   const points: Vector3[] = [];
-  const flat = new Vector3();
-  const lean = new Quaternion();
   const top = Math.max(...crown.map((part) => part.position.y + halfHeight(part)));
   // In small steps up the spiral, a bulb whenever the string has run far enough.
   let y = ground + FOOT;
   let angle = (footX * 1.7 + footZ * 2.3) % TAU;
   let run = Infinity;
   let last = 0;
+  let inLeaves = false;
   const step = 0.06;
   while (y < top) {
-    const leaves = reachOf(crown, footX, footZ, y, angle);
-    const inLeaves = leaves > 0.7;
+    const leaves = reachOf(crown, y, angle);
+    // Once out in the leaves it stays there, up to where they are too narrow.
+    inLeaves = leaves > (inLeaves ? 0 : 0.7);
     if (!inLeaves && y > ground + trunk.scale.y) {
       // Out of the top of it.
       if (points.length > 0 && y > top - 0.6) break;
@@ -92,8 +104,7 @@ function wind({ footX, footZ, parts }: FoliageOccluder): Vector3[] {
     last = radius;
     if (run >= apart) {
       run = 0;
-      placeOnSphere(flat.set(footX + Math.cos(angle) * radius, y, footZ + Math.sin(angle) * radius), 0, flat, lean);
-      points.push(flat.clone());
+      points.push(new Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius).applyQuaternion(lean).add(foot));
     }
     angle += step;
     y += (turn * step) / TAU;
@@ -101,10 +112,12 @@ function wind({ footX, footZ, parts }: FoliageOccluder): Vector3[] {
   return points;
 }
 
-const halfHeight = ({ kind, scale }: TreePart): number => (kind === 'round' ? scale.y : scale.y / 2);
+type Placed = Pick<TreePart, 'kind' | 'position' | 'scale'>;
+
+const halfHeight = ({ kind, scale }: Placed): number => (kind === 'round' ? scale.y : scale.y / 2);
 
 /** How far out from the tree's middle its crown reaches at a height, one way round: 0 where there is none. */
-function reachOf(crown: readonly TreePart[], footX: number, footZ: number, y: number, angle: number): number {
+function reachOf(crown: readonly Placed[], y: number, angle: number): number {
   let reach = 0;
   for (const { kind, position, scale } of crown) {
     const up = y - position.y;
@@ -114,8 +127,7 @@ function reachOf(crown: readonly TreePart[], footX: number, footZ: number, y: nu
     }
     const slice = 1 - (up / scale.y) ** 2;
     if (slice <= 0) continue;
-    const x = position.x - footX;
-    const z = position.z - footZ;
+    const { x, z } = position;
     const along = x * Math.cos(angle) + z * Math.sin(angle);
     const inside = scale.x * scale.x * slice - (x * x + z * z - along * along);
     if (inside > 0) reach = Math.max(reach, along + Math.sqrt(inside));
