@@ -14,12 +14,14 @@ export const CHIP_BOX_HIGH = 3.3;
 /** How much of each corner is slanted off. */
 export const CHIP_BOX_CORNER = 0.42;
 /** The serving window, and the counter under it. */
-export const CHIP_WINDOW = { half: 1.02, sill: 1.16, head: 2.3 } as const;
+export const CHIP_WINDOW = { half: 1.06, sill: 0.94, head: 2.3 } as const;
 export const CHIP_COUNTER = { half: 1.2, front: 1.72, thick: 0.1 } as const;
 export const CHIP_AWNING = { half: 1.3, top: 2.68, drop: 0.32, out: 0.62 } as const;
 export const CHIP_SIGN = { width: 2.3, height: 0.62, thick: 0.1, foot: 2.74, z: 1.56 } as const;
-/** The shopkeeper stands on a step, so far back from the middle. */
-export const CHIP_KEEPER = { x: 0.52, y: CHIP_WINDOW.sill - 0.62, z: 0.62 } as const;
+/** The room behind the window, up to the lid the chips stand on: half its width, and how far it goes to the front and the back. */
+export const CHIP_ROOM = { half: 1.15, front: 0.95, back: -0.95, floor: 0.5, ceiling: 2.75 } as const;
+/** The shopkeeper stands on its floor with room to turn right round, the counter at their waist. */
+export const CHIP_KEEPER = { x: 0.48, y: CHIP_ROOM.floor, z: 0.3 } as const;
 /** The top of the tallest chip. */
 export const CHIP_HEAP_TOP = 6.1;
 

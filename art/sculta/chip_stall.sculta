@@ -13,16 +13,18 @@ def ring(z, out) = [(sx * (half(FOOT_X, RIM_X, z) + out - dx * CORNER * k), sy *
 _solid = loft([(-SKIRT, ring(-SKIRT, 0)), (HIGH, ring(HIGH, 0))])
 # Up to the lid the chips stand on, a hand under the rim.
 _hollow = loft([(HIGH - 0.3, ring(HIGH - 0.3, -0.12)), (HIGH + 0.1, ring(HIGH + 0.1, -0.12))])
-_room = box(2 * WIN_X, 3, HEAD - SILL, at=(0, -1.75, 0), z0=SILL)
-box = _solid | cut(_hollow) | cut(_room)
-inside = box(2 * WIN_X - 0.01, 0.04, HEAD - SILL - 0.01, at=(0, -0.27, 0), z0=SILL + 0.005)
+# A whole room for the shopkeeper, lined, and the window into it.
+def room(in) = box(2 * (ROOM_X - in), ROOM_FRONT - ROOM_BACK - 2 * in, CEILING - FLOOR - 2 * in, at=(0, -(ROOM_FRONT + ROOM_BACK) / 2, 0), z0=FLOOR + in)
+_window = box(2 * WIN_X, 2, HEAD - SILL, at=(0, -(ROOM_FRONT + 0.9), 0), z0=SILL)
+box = _solid | cut(_hollow) | cut(room(0)) | cut(_window)
+inside = room(0) | cut(room(0.02)) | cut(_window)
 
 # ---- its stripes: up both sides, and up the slanted corners at the front
 def side(sx, a, b) = loft([(z, [(sx * (half(FOOT_X, RIM_X, z) - 0.03), a * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) + 0.025), a * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) + 0.025), b * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) - 0.03), b * (half(FOOT_Y, RIM_Y, z) - CORNER))]) for z in [-SKIRT, HIGH - 0.02]])
 stripe_blue = union([side(sx, a, b) for (sx, a, b) in [(1, -0.94, -0.42), (1, 0.42, 0.94), (-1, -0.94, -0.42), (-1, 0.42, 0.94)]])
 stripe_white = union([side(sx, -0.26, 0.26) for sx in [-1, 1]])
 
-counter = box(2 * COUNTER_X, COUNTER_Y - 0.9, THICK, at=(0, -(COUNTER_Y + 0.9) / 2, 0), z0=SILL - THICK + 0.02)
+counter = box(2 * COUNTER_X, COUNTER_Y - ROOM_FRONT, THICK, at=(0, -(COUNTER_Y + ROOM_FRONT) / 2, 0), z0=SILL - THICK + 0.02)
 
 # ---- the awning: seven strips of cloth, in three colours
 _strip = 2 * AWN_X / 7
@@ -46,9 +48,6 @@ chips_pale = stand(_pale)
 chips_brown = stand(_brown)
 # What is under them all.
 chips_bed = loft([(HIGH - 0.29, ring(HIGH - 0.29, -0.13)), (HIGH - 0.06, ring(HIGH - 0.06, -0.13))])
-# ---- ketchup, run down over some of them: from here to there along the chip
-_sauce = [(-0.4, -0.4, -9, 10, 2.3, 3.24, 40), (0.85, -0.8, 17, 24, 1.75, 2.64, 30), (-0.8, -0.85, -15, 27, 1.2, 1.9, 50), (0.42, 0.2, 9, -5, 2.5, 3.34, 60), (-1.2, 0.3, -27, -8, 1.9, 2.69, 70), (0.3, -0.88, 6, 28, 0.9, 1.4, 65), (-1.4, -0.2, -36, 6, 1.4, 1.9, 45)]
-heap_ketchup = union([lean(box(SIDE + 0.07, SIDE + 0.07, to - from, z0=from), x, y, ax, ay, turn) for (x, y, ax, ay, from, to, turn) in _sauce])
 
 # ---- the table beside it, under its parasol
 def spot(m) = m | move(TABLE_X, -TABLE_Y, 0)

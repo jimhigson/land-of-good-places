@@ -72,7 +72,7 @@ export function createChipStall(): ChipStallBuilding {
   const solids = [
     piece('box', 'mesh', ['box', 'inside', 'stripe_blue', 'stripe_white', 'counter']),
     piece('awning', 'hull', ['awning_red', 'awning_white', 'awning_blue']),
-    piece('chips', 'mesh', ['chips_gold', 'chips_pale', 'chips_brown', 'chips_bed', 'heap_ketchup']),
+    piece('chips', 'mesh', ['chips_gold', 'chips_pale', 'chips_brown', 'chips_bed']),
     piece('table', 'mesh', ['table_top', 'table_post']),
     piece('parasol', 'hull', ['parasol_red', 'parasol_white']),
   ];

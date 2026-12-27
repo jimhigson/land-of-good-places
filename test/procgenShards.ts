@@ -52,6 +52,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
     // Every food eaten through, on its own.
+    'test/entities/chipStallRoom.test.ts',
     'test/entities/eating.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',

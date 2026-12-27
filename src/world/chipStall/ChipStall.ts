@@ -2,7 +2,7 @@ import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { createKeeper } from '../../art/models/keeper';
-import { KeeperFace } from '../KeeperFaces';
+import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { screenBasis3D } from '../../core/screenBasis';
@@ -47,7 +47,7 @@ const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
 const STAND = { x: 1.95, z: 2.02 } as const;
 const HAND_OVER_SECONDS = 0.7;
 const HAND_OVER_HOP = 0.35;
-/** The shopkeeper's head and shoulders, over the step they stand on. */
+/** The shopkeeper's head and shoulders, over the floor they stand on. */
 const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 /** Out of the window at night, and warm. */
 const WINDOW_LIGHT = /* @__PURE__ */ new Color(1, 0.72, 0.4);
@@ -75,7 +75,7 @@ export class ChipStall implements GameSystem {
   readonly keeperFaces = [
     new KeeperFace({
       ...this.keeper,
-      turn: [-0.25, 0.25],
+      turn: RIGHT_ROUND,
       serving: () => this.view.isOpen,
       helloAge: () => this.view.helloAge,
       towardsCamera: () => this.towardsCamera,
