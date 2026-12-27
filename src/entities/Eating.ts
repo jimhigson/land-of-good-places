@@ -110,6 +110,8 @@ export class Eating {
     // The walk writes the rest of her head's turn afresh each frame, and never this.
     model.head.rotation.y = 0;
     if (sat) {
+      // Upright, or what is in her hand goes into the table.
+      model.body.rotation.x *= 1 - meal.on;
       model.leftArm.rotation.x = lerp(model.leftArm.rotation.x, -1.15, meal.on);
       model.leftArm.rotation.z = lerp(model.leftArm.rotation.z, 0.2, meal.on);
     }

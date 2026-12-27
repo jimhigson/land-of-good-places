@@ -26,8 +26,9 @@ const RAISED = { x: -1.5, z: -0.08 } as const;
 /** The food tipped away from her face: carried, and where the search for a bite's own tip starts. */
 const TIP_HELD = 0.62;
 const TIP_RAISED = 0.55;
-/** A spoon, down in the bowl. */
-const TIP_DIPPED = 2.3;
+/** A spoon, down in a bowl this far in front of her. */
+const DIPPED = { x: -1, z: -0.45, tip: 1.7 } as const;
+export const BOWL_REACH = 0.58;
 /** Between her lips and the food, metres: touching, not through. */
 export const LIPS = 0.004;
 
@@ -59,15 +60,16 @@ function handAt(x: number, z: number, out: Vector3): Vector3 {
   return out;
 }
 
-const away = new Vector3();
 const axis = new Vector3();
 const spun = new Quaternion();
 const long = new Vector3();
-/** The food's foot and turn, for her hand at `hand`. */
-function foodAt(hand: Vector3, tip: number, spin: number, lift: number, at: Vector3, turn: Quaternion): void {
-  away.set(hand.x, 0, hand.z).normalize();
-  axis.crossVectors(UPWARD, away);
-  turn.setFromAxisAngle(axis, tip).multiply(spun.setFromAxisAngle(UPWARD, spin));
+/** The food's turn, tipped towards `(x, z)`. */
+function tipped(x: number, z: number, tip: number, spin: number, turn: Quaternion): Quaternion {
+  axis.crossVectors(UPWARD, long.set(x, 0, z).normalize());
+  return turn.setFromAxisAngle(axis, tip).multiply(spun.setFromAxisAngle(UPWARD, spin));
+}
+/** Its foot, for her hand at `hand`. */
+function footAt(hand: Vector3, turn: Quaternion, lift: number, at: Vector3): void {
   at.copy(hand).addScaledVector(long.copy(UPWARD).applyQuaternion(turn), lift);
 }
 
@@ -80,7 +82,7 @@ export function solveBite(food: Food, bite: Bite): BitePose {
   // The bite's own side, turned to face her neck.
   const spin = Math.atan2(-hand.x, -hand.z) - Math.atan2(bite.from[0], bite.from[2]);
   const gap = (tip: number): number => {
-    foodAt(hand, tip, spin, food.lift, at, turn);
+    footAt(hand, tipped(hand.x, hand.z, tip, spin, turn), food.lift, at);
     lips.set(...bite.at).multiplyScalar(food.size).applyQuaternion(turn).add(at).sub(NECK);
     return lips.length() - mouthOut - LIPS;
   };
@@ -175,6 +177,7 @@ export interface EatingRig {
   readonly rightArm: Object3D;
 }
 
+const back = new Quaternion();
 const hand = new Vector3();
 const headTurn = new Quaternion();
 const NO_TURN = new Quaternion();
@@ -189,7 +192,8 @@ export function poseEating(rig: EatingRig, food: Food, meal: Meal, sat: boolean,
   const pose = poses[Math.min(meal.bite, poses.length - 1)]!;
   const next = poses[Math.min(meal.bite + 1, poses.length - 1)]!;
   const spin = pose.spin + meal.round * Math.atan2(Math.sin(next.spin - pose.spin), Math.cos(next.spin - pose.spin));
-  const held = sat ? AT_TABLE : HELD;
+  const dips = sat && food.emptied !== undefined;
+  const held = dips ? DIPPED : sat ? AT_TABLE : HELD;
   const arm = rig.rightArm.rotation;
   arm.x = lerp(arm.x, lerp(held.x, RAISED.x, up), on);
   arm.y = 0;
@@ -202,10 +206,12 @@ export function poseEating(rig: EatingRig, food: Food, meal: Meal, sat: boolean,
   rig.head.rotation.x += chew * 0.045 * on;
   rig.head.position.y = lerp(rig.head.position.y, KID_HEAD_HEIGHT, on * up);
   handAt(arm.x, arm.z, hand);
-  foodAt(hand, lerp(food.emptied && sat ? TIP_DIPPED : TIP_HELD, pose.tip, up), spin, food.lift, at, turn);
+  if (dips) tipped(-hand.x, BOWL_REACH - hand.z, DIPPED.tip, Math.atan2(hand.x, hand.z - BOWL_REACH), turn);
+  else tipped(hand.x, hand.z, TIP_HELD, spin, turn);
+  turn.slerp(tipped(hand.x, hand.z, pose.tip, spin, back), up);
+  footAt(hand, turn, food.lift, at);
 }
 
-const back = new Quaternion();
 /** The same place, for something hung on her right hand's own anchor. */
 export function onHerHand(rig: EatingRig, food: Object3D, at: Vector3, turn: Quaternion): void {
   back.copy(rig.rightArm.quaternion).invert();

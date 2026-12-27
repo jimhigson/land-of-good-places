@@ -213,6 +213,7 @@ import type { ParkView } from './tv/shows';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { IconName } from '../../core/icons';
 import { Eating } from '../../entities/Eating';
+import { BOWL_REACH } from '../../entities/eatingPose';
 import type { Expression } from '../../art/style/faces';
 import { layBreakfast, type Breakfast } from './breakfast';
 
@@ -792,8 +793,6 @@ const DINER_BOB = 0.055;
 const DINER_ARMS = 0.25;
 /** Between one bowl and the next, seconds. */
 const DINER_REST = 3;
-/** From a chair to the bowl in front of whoever sits on it: on the table, clear of the ones laid out. */
-const BOWL_REACH = 0.56;
 const DINER_BOB_RATE = 1.6;
 
 /** Seen from the front, a little to one side: a person, a door. */
@@ -6464,7 +6463,7 @@ export class HotelInterior {
       const bowl = createBreakfastBowl(food.kind);
       // Turned so that neither chair has one where its own bowl goes.
       const angle = (index / BREAKFASTS.length) * Math.PI * 2 - spin;
-      bowl.root.position.set(x + Math.cos(angle) * 0.34, 0.74, z + Math.sin(angle) * 0.34);
+      bowl.root.position.set(x + Math.cos(angle) * 0.3, 0.74, z + Math.sin(angle) * 0.3);
       shell.add(bowl.root);
     });
     [spin, spin + Math.PI].forEach((yaw, index) => {

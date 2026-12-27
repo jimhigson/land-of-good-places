@@ -210,7 +210,7 @@ function spoonfuls(colour: number): Shape {
   const metal: Piece = { part: 'spoon_metal', colour: PALETTE.markerLemon };
   const full = joined([metal, { part: 'spoon_heap', colour }]);
   const empty = joined([metal]);
-  return { stages: [full, full, full, full, empty], bites: [0, 1, 2, 3].map(() => plan.SPOON_BITE), lift: 0, left: true, emptied: empty };
+  return { stages: [full, full, full, full, empty], bites: [0, 1, 2, 3].map(() => plan.SPOON_BITE), lift: -0.02, left: true, emptied: empty };
 }
 
 /** A food before anybody has said how big it is held. */
@@ -242,7 +242,7 @@ provideFoods({
     let food = made.get(id);
     if (!food) {
       // What a shop sells is held at the size the shop hands it over.
-      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? 1 };
+      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1) };
       made.set(id, food);
     }
     return food;
