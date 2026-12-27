@@ -191,10 +191,10 @@ export class Weather {
     this.wanted.sun = lerp(from.sun, to.sun, turned) * there;
     this.wanted.cloud = lerp(from.cloud, to.cloud, turned) * there;
     this.wanted.mist = lerp(from.mist, to.mist, turned) * there;
-    // Between rain and snow, the one is over before the other begins, under cloud.
-    const swaps = from.rain * to.snow + from.snow * to.rain > 0;
-    const goes = swaps ? 1 - smoothstep(0, 0.4, turned) : 1 - turned;
-    const comes = swaps ? smoothstep(0.6, 1, turned) : turned;
+    // Snow has the sky covered before it and after it. Between it and rain, the one is over before the other begins.
+    const snows = from.snow + to.snow > 0;
+    const goes = snows ? 1 - smoothstep(0, 0.4, turned) : 1 - turned;
+    const comes = snows ? smoothstep(0.6, 1, turned) : turned;
     this.wanted.rain = isChristmas() ? 0 : (from.rain * goes + to.rain * comes) * there;
     this.wanted.snow = isChristmas() ? 1 : (from.snow * goes + to.snow * comes) * there;
     this.wanted.lying = isChristmas() ? 1 : lies;

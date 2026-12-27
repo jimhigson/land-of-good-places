@@ -16,9 +16,6 @@ export const lyingSnow = { value: isChristmas() ? 1 : 0 };
 const SNOW = /* @__PURE__ */ new Color(PALETTE.snow);
 const SHADE = /* @__PURE__ */ new Color(PALETTE.snowShade);
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
-/** The lawn as it is seen: its texture and its own tint are both the grass's green. */
-const LAWN = /* @__PURE__ */ new Color(PALETTE.grass).multiply(GRASS);
-const PRINT = /* @__PURE__ */ new Color(PALETTE.snowPrint);
 
 /** Has ground of one plain colour whiten: it is drawn as snowy as it is now, `most` of the way at the most. */
 export function whitens(ground: Mesh<BufferGeometry, MeshToonMaterial>, most = 1): void {
@@ -26,11 +23,6 @@ export function whitens(ground: Mesh<BufferGeometry, MeshToonMaterial>, most = 1
   ground.onBeforeRender = () => {
     ground.material.color.copy(bare).lerp(SNOW, lyingSnow.value * most);
   };
-}
-
-/** A footprint's: trodden snow while it lies thick, and the grass showing through first where it is thin. */
-export function printColour(out: Color): Color {
-  return out.copy(LAWN).lerp(PRINT, Math.min(1, Math.max(0, (lyingSnow.value - 0.45) / 0.45)));
 }
 
 /** A light fall on a path's kerb, so the white does not stop dead at the paving. The Christmas park's kerbs are bare. */

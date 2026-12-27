@@ -2,7 +2,7 @@ import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, type M
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
 import { CULLS_ITSELF } from './cullSquares';
-import { lyingSnow, printColour } from './lyingSnow';
+import { lyingSnow } from './lyingSnow';
 import { pointIsOnDrawnPath } from './paving';
 import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
 import { groundMaterial } from '../art/style/materials';
@@ -25,9 +25,9 @@ const ON_THE_GROUND = 0.16;
 const TOO_FAR = 3;
 /** Clear of the lawn, metres; the material's offset does the rest at a distance. */
 const LIFT = 0.012;
-/** There has to be this much snow lying for a foot to leave a print in it; with less than the second, the last are gone. */
-const ENOUGH = 0.5;
-const GONE = 0.12;
+/** There has to be this much snow lying for a foot to leave a print in it. As it melts they go one by one, the last with this little. */
+const ENOUGH = 0.9;
+const GONE = 0.45;
 
 /** A pair of feet: how far apart its prints are, how far each is to its side, and how big. Metres. */
 interface Feet {
@@ -59,6 +59,8 @@ export class Footprints {
 
   private readonly trails = new WeakMap<Readonly<Vector3>, Trail>();
   private next = 0;
+  /** How many there are, of which the thinning snow still shows some. */
+  private made = 0;
 
   constructor() {
     // Lying in its own x/z plane, a metre long and wide, facing +y.
@@ -77,11 +79,12 @@ export class Footprints {
   }
 
   update(player: Readonly<Vector3>): void {
-    if (lyingSnow.value < GONE) this.mesh.count = this.next = 0;
+    const lying = lyingSnow.value;
+    if (lying <= GONE) this.made = this.next = 0;
+    this.mesh.count = Math.ceil(this.made * Math.min(1, (lying - GONE) / (ENOUGH - GONE)));
     // The mesh's own, never the group's: see `Snowfall.update`.
     this.mesh.visible = this.mesh.count > 0;
-    if (this.mesh.visible) printColour(this.mesh.material.color);
-    if (lyingSnow.value < ENOUGH) return;
+    if (lying < ENOUGH) return;
     this.follow(player, HERS);
     if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
   }
@@ -124,7 +127,7 @@ export class Footprints {
     this.mesh.instanceMatrix.addUpdateRange(this.next * 16, 16);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.next = (this.next + 1) % MAX_PRINTS;
-    if (this.mesh.count < MAX_PRINTS) this.mesh.count += 1;
+    if (this.made < MAX_PRINTS) this.made += 1;
   }
 
   dispose(): void {

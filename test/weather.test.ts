@@ -37,7 +37,7 @@ describe('the weather', () => {
         weather.update(1, clock, 0, false);
         const { rain, snow, cloud, lying, mist, sun } = weather.mix;
         expect(rain * snow).toBe(0);
-        if (snow > 0.5 && step < 1) expect(cloud).toBeGreaterThan(0.4);
+        if (snow > 0.02 && step < 1) expect(cloud).toBeGreaterThan(0.4);
         if (clock > 0) expect(Math.abs(lying - last)).toBeLessThan(0.13);
         for (const each of [rain, snow, cloud, lying, mist, sun]) expect(each).toBeGreaterThanOrEqual(0);
         last = lying;
