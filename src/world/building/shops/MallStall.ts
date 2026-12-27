@@ -5,6 +5,7 @@ import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
 import { STRING_LENGTH } from '../../../art/models/balloons';
 import { PLAYER_RADIUS } from '../../../core/constants';
+import { levelShape } from '../../../core/detail';
 import { DEG } from '../../../core/mathUtils';
 import { screenBasis3D } from '../../../core/screenBasis';
 import type { SpeechBubble } from '../../../ui/SpeechBubble';
@@ -49,8 +50,8 @@ interface Row {
   readonly apart: number;
   readonly tallest: number;
   readonly widest: number;
-  /** Stood on a step, on stands of their own as well, or on a strip of grass, this high off what is under them. */
-  readonly on?: { readonly what: 'stands' | 'step' | 'grass'; readonly high: number };
+  /** Stood on a step, on stands of their own as well, on a strip of grass, or tied to a weight each, this high off what is under them. */
+  readonly on?: { readonly what: 'stands' | 'step' | 'grass' | 'weights'; readonly high: number };
 }
 
 /**
@@ -65,7 +66,7 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
     { count: 2, x: -0.76, y: BOARD_TOP + 0.56, z: 0.76, apart: 0.72, tallest: 0.6, widest: 0.6, on: { what: 'step', high: 0 } },
   ],
   // On their strings, tied down behind the counter, so it is the balloons that fill the picture.
-  balloon: [{ count: 3, x: -0.5, y: BOARD_TOP - 0.62, z: 0.52, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64 }],
+  balloon: [{ count: 3, x: -0.45, y: BOARD_TOP - 0.62, z: 0.42, apart: 0.84, tallest: STRING_LENGTH + 0.92, widest: 0.64, on: { what: 'weights', high: BOARD_TOP - 0.62 } }],
   candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
   iceCream: [{ count: 4, x: -0.42, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.58, tallest: 0.8, widest: 0.5 }],
   // Up a stand of three steps, for the same reason.
@@ -135,8 +136,44 @@ interface HandOver {
   time: number;
 }
 
-/** What a row stands on: a post and a foot for each hat, on a step, or one strip of grass for the pets. */
-function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): void {
+/** No more than this off a stand's shape, metres: what is on it touches it. */
+const UNDER_THINNED = 0.002;
+
+/** The block on a hat's post, metres: flat on top, and sloping out to where a ring of flowers rests on it. */
+const BLOCK = { top: 0.1, bottom: 0.25, high: 0.06 } as const;
+
+/**
+ * How far over its lowest point a hat rests on {@link BLOCK}, from its own
+ * mesh: the first of it to touch, whichever way the hat has turned.
+ */
+export function hatRests(hat: Group): number {
+  const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
+  const at = new Vector3();
+  let lowest = Infinity;
+  let rests = Infinity;
+  hat.updateMatrix();
+  for (const child of hat.children) {
+    const shape = levelShape((child as Mesh).geometry, 0);
+    const points = shape.getAttribute('position');
+    const count = shape.index?.count ?? points.count;
+    for (let i = 0; i < count; i += 3) {
+      corners.forEach((corner, k) => corner.fromBufferAttribute(points, shape.index?.getX(i + k) ?? i + k).applyMatrix4(hat.matrix));
+      for (const corner of corners) lowest = Math.min(lowest, corner.y);
+      // Over the whole of each face: a big one can touch by its middle.
+      for (let a = 0; a <= 8; a += 1) {
+        for (let b = 0; b <= 8 - a; b += 1) {
+          at.set(0, 0, 0).addScaledVector(corners[0], a / 8).addScaledVector(corners[1], b / 8).addScaledVector(corners[2], (8 - a - b) / 8);
+          const out = Math.hypot(at.x, at.z);
+          if (out <= BLOCK.bottom) rests = Math.min(rests, at.y + (Math.max(0, out - BLOCK.top) / (BLOCK.bottom - BLOCK.top)) * BLOCK.high);
+        }
+      }
+    }
+  }
+  return rests - lowest;
+}
+
+/** What a row stands on: a post for each hat, as tall as that hat is deep, on a step; a weight for each balloon; or one strip of grass for the pets. */
+function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>, goods: readonly Good[]): void {
   const part = (geometry: BufferGeometry, colour: number, x: number, y: number): void => {
     const mesh = new Mesh(geometry, toonMaterial(colour));
     mesh.position.set(x, y, row.z);
@@ -149,6 +186,10 @@ function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): 
     if (row.z === SHELF_Z) part(new BoxGeometry(row.count * row.apart, crate, 0.32), PALETTE.wood, row.x, SHELF_TOP + crate / 2);
     return;
   }
+  if (what === 'weights') {
+    for (const { root } of goods) part(new CylinderGeometry(0.12, 0.16, high, 10), PALETTE.markerSky, root.position.x, row.y - high / 2);
+    return;
+  }
   // The step they are all on, down to the counter; the back one is behind it.
   const step = row.y - high - BOARD_TOP;
   if (step > 0.01) {
@@ -157,10 +198,11 @@ function addUnder(to: Group, row: Row, { what, high }: NonNullable<Row['on']>): 
     part(new BoxGeometry(row.count === 2 && what === 'stands' ? 2.1 : row.count * row.apart, tall, what === 'step' ? 0.4 : 0.3), PALETTE.woodLight, row.x, foot + tall / 2);
   }
   if (what === 'step') return;
-  for (let i = 0; i < row.count; i += 1) {
-    const x = row.x + (i - (row.count - 1) / 2) * row.apart;
-    // Up into the hat, which is hollow.
-    part(new CylinderGeometry(0.028, 0.028, high + 0.05, 8), PALETTE.woodDark, x, row.y - high / 2 + 0.025);
+  for (const { root, drawn } of goods) {
+    const { x } = root.position;
+    const top = row.y + hatRests(drawn);
+    part(new CylinderGeometry(BLOCK.top, BLOCK.bottom, BLOCK.high, 12), PALETTE.markerLilac, x, top - BLOCK.high / 2);
+    part(new CylinderGeometry(0.04, 0.04, top - BLOCK.high - (row.y - high), 8), PALETTE.woodDark, x, (top - BLOCK.high + row.y - high) / 2);
     part(new CylinderGeometry(0.1, 0.12, 0.04, 10), PALETTE.markerLilac, x, row.y - high + 0.02);
   }
 }
@@ -468,18 +510,19 @@ export class MallStall {
   private stock(): void {
     const items = itemsForShop(this.unit.id as ShopId);
     const rows = ROWS[this.unit.id as ShopId];
+    const under = new Group();
     let next = 0;
     for (const row of rows) {
+      const first = this.goods.length;
       for (let i = 0; i < row.count; i += 1) {
         const item = items[next];
         next += 1;
         if (!item) break;
         this.goods.push(this.place(item, row, row.x + (i - (row.count - 1) / 2) * row.apart));
       }
+      if (row.on) addUnder(under, row, row.on, this.goods.slice(first));
     }
-    const under = new Group();
-    for (const row of rows) if (row.on) addUnder(under, row, row.on);
-    if (under.children.length > 0) this.root.add(joinedGood(under));
+    if (under.children.length > 0) this.root.add(joinedGood(under, UNDER_THINNED));
     // One with nowhere to stand could not be had at all.
     if (next !== items.length) throw new Error(`MallStall: ${this.unit.id} sells ${items.length} things and has room for ${next}`);
   }
