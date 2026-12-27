@@ -9,9 +9,10 @@
  * stood and walked round them: who they look at, that they do not dither
  * between two, that the player has them while she is served, that they turn at
  * the same speed whatever the frame rate, and that no hand or head goes
- * through anything on the way round.
+ * through anything on the way round. And the bunch of balloons one of them
+ * has in a fist.
  *
- * `KEEPERS_BREAK=still|dither|rude|through` breaks it on purpose.
+ * `KEEPERS_BREAK=still|dither|rude|through|loose` breaks it on purpose.
  */
 import './headless-dom.mjs';
 import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Scene, Vector3, type Object3D } from 'three';
@@ -144,6 +145,12 @@ for (const stall of world.building.shops.stalls) say(typeof stall.view.isOpen ==
   const welcomed = new KeeperFace({ ...first!.of, serving: () => true, helloAge: () => 0.2, towardsCamera: () => -0.9 });
   run(welcomed, 2);
   say(off(looks(welcomed), -0.9) < 0.03 && first!.of.head.rotation.x > 0.05, `the welcome: ${looks(welcomed).toFixed(2)} rad round, to the camera at -0.90, with a nod`);
+  // Then they serve her, at the end of the counter: turned to her, and their face still in the picture.
+  put(first!, her, 1.4, 1.1);
+  const serves = new KeeperFace({ ...first!.of, serving: () => true, helloAge: () => null, towardsCamera: () => -0.9 });
+  run(serves, 2);
+  const seen = off(looks(serves), -0.9);
+  say(seen > 0.3 && seen < 0.8, `serving her: ${seen.toFixed(2)} rad from the camera towards her, who is 2.00 from it (0.3 to 0.8: turned to her, the face still seen)`);
 }
 
 // The same at any frame rate, and no quicker than a person.
@@ -177,11 +184,12 @@ for (const stall of world.building.shops.stalls) say(typeof stall.view.isOpen ==
 }
 
 /** Everything round `face`, as one soup of triangles, and what each came from. */
-function surroundings(face: KeeperFace): { readonly soup: Mesh; readonly from: string[] } {
+function surroundings(face: KeeperFace, reach = 0.6): { readonly soup: Mesh; readonly from: string[] } {
   const { root } = face.of;
   const mine = new Set<Object3D>();
   root.traverse((node) => mine.add(node));
-  const box = new Box3().setFromObject(root).expandByScalar(0.6);
+  if (nameOf(face).endsWith(':balloon')) world.building.shops.held!.bunch.group.traverse((node) => mine.add(node));
+  const box = new Box3().setFromObject(root).expandByScalar(reach);
   let top = root;
   while (top.parent) top = top.parent;
   const corners: number[] = [];
@@ -279,6 +287,91 @@ for (const face of faces) {
   }
   body.rotation.y = head.rotation.y = 0;
   say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} and the neck past that, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
+}
+
+// The balloon seller's bunch: every string from the fist, nothing through the stall, still when the air is, and cheap.
+{
+  const { held } = world.building.shops;
+  const face = faces.find((one) => nameOf(one).endsWith(':balloon'))!;
+  const { bunch, fist } = held!;
+  const { balloons } = bunch.bunch;
+  const { soup, from } = surroundings(face, 3.2);
+  const step = (dt: number, elapsed: number, way: number): void => {
+    clear();
+    put(face, others[0]!, 4, way);
+    face.update(dt, children);
+    held!.update(dt, elapsed, null);
+    if (BREAK === 'loose') fist.x += 0.05;
+  };
+  /** At their worst, over some seconds of children walking round. */
+  let atFist = 0;
+  let through = '';
+  let quickest = 0;
+  const [a, b, middle] = [new Vector3(), new Vector3(), new Vector3()];
+  const was = balloons.map(() => new Vector3());
+  const looksAt = (i: number): void => {
+    bunch.group.updateWorldMatrix(true, false);
+    for (const [k, balloon] of balloons.entries()) {
+      const { string } = balloon;
+      atFist = Math.max(atFist, a.fromArray(string).distanceTo(fist));
+      balloon.middle(middle);
+      if (i > 0) quickest = Math.max(quickest, middle.distanceTo(was[k]!));
+      was[k]!.copy(middle);
+      if (i % 10 !== 0) continue;
+      for (let p = 3; p + 3 < string.length; p += 3) {
+        bunch.group.localToWorld(a.fromArray(string, p));
+        bunch.group.localToWorld(b.fromArray(string, p + 3));
+        const long = b.sub(a).length();
+        ray.set(a, b.normalize());
+        ray.far = long;
+        const [hit] = ray.intersectObject(soup, false);
+        if (hit) through ||= `a string through ${from[hit.faceIndex!]}`;
+      }
+      // Its skin, felt for from its middle.
+      const size = bunch.group.getWorldScale(b).x * balloon.size.radius;
+      bunch.group.localToWorld(middle);
+      for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [-0.7, -0.7, 0], [-0.7, 0, 0.7], [-0.7, 0, -0.7]] as const) {
+        ray.set(middle, a.set(x, y, z).normalize());
+        ray.far = size * 0.95;
+        const [hit] = ray.intersectObject(soup, false);
+        if (hit) through ||= `a balloon ${((size - hit.distance) * 100).toFixed(1)} cm into ${from[hit.faceIndex!]}`;
+      }
+    }
+  };
+  for (let i = 0; i < 60 * 24; i += 1) {
+    step(1 / 60, i / 60, Math.sin(i / 90) * 2.4);
+    looksAt(i);
+  }
+  say(balloons.length >= 12 && balloons.length <= 18, `the balloon seller holds ${balloons.length} balloons (12 to 18)`);
+  say(atFist < 0.01, `their strings end ${(atFist * 100).toFixed(2)} cm from the middle of the fist at worst (1 allowed), the seller turning all the while`);
+  say(!through && from.length > 100, `against ${from.length} triangles of the stall and what is round it: ${through || 'nothing goes through anything'}`);
+
+  // The same air for a while: they hang still.
+  for (let i = 0; i < 60 * 12; i += 1) step(1 / 60, 0, 0);
+  quickest = 0;
+  for (let i = 0; i < 60; i += 1) {
+    step(1 / 60, 0, 0);
+    looksAt(i);
+  }
+  say(quickest * 60 < 0.02, `in still air they move ${(quickest * 6000).toFixed(2)} cm a second at most (2 allowed)`);
+
+  // A long frame, or a tab come back to.
+  const before = balloons.map((balloon) => balloon.middle(new Vector3()));
+  step(30, 0, 0);
+  const jumped = Math.max(...balloons.map((balloon, i) => balloon.middle(middle).distanceTo(before[i]!)));
+  say(jumped < 0.02, `a frame of half a minute moves them ${(jumped * 100).toFixed(2)} cm (2 allowed)`);
+
+  const from60 = cpuMs();
+  for (let i = 0; i < 3000; i += 1) step(1 / 120, i / 120, Math.sin(i / 90));
+  const each = (cpuMs() - from60) / 3000;
+  let triangles = 0;
+  bunch.group.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    const { index, drawRange } = node.geometry as BufferGeometry;
+    const corners = Math.min(index?.count ?? (node.geometry as BufferGeometry).getAttribute('position').count, drawRange.count);
+    triangles += (corners / 3) * (node instanceof InstancedMesh ? node.count : 1);
+  });
+  say(each < 0.3 && triangles < 8000, `it costs ${each.toFixed(3)} ms a frame at 120 (0.3 allowed) and ${Math.round(triangles)} triangles close to (8000 allowed)`);
 }
 
 // What it costs: the park's own crowd, all of the keepers, a frame at 120.

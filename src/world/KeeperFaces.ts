@@ -1,3 +1,4 @@
+import { turnBetween } from './shotPose';
 import { Vector3, type Object3D } from 'three';
 import { clamp, TAU } from '../core/mathUtils';
 import { isDrawn } from '../core/drawn';
@@ -60,7 +61,7 @@ export interface KeeperFaceOptions {
   readonly serving?: () => boolean;
   /** Their welcome to her: how long it has been going, seconds, or null. */
   readonly helloAge?: () => number | null;
-  /** Which way her picture is taken from, from straight ahead: whom a welcome is said to. */
+  /** Which way her picture is taken from, from straight ahead: whom a welcome is said to, and who sees their face as they serve. */
   readonly towardsCamera?: () => number;
 }
 
@@ -78,6 +79,9 @@ class Swing {
   }
 }
 
+/** In her picture at their counter they turn from the camera to her no further than this: past it she would be looking at the back of a head. Radians. */
+const FACE_SEEN = 0.6;
+
 let made = 0;
 
 export class KeeperFace {
@@ -89,7 +93,6 @@ export class KeeperFace {
   private readonly nod = new Swing();
   /** Spread about, so they do not all look round on the same frame. */
   private wait = (made++ * 0.07) % LOOK_ROUND;
-  private drawn = false;
   /** How far off a child was, by {@link distanceTo}, and which way. */
   private ahead = 0;
   private aside = 0;
@@ -101,17 +104,20 @@ export class KeeperFace {
   }
 
   update(dt: number, children: Children): void {
+    const drawn = isDrawn(this.of.root);
     this.wait -= dt;
     if (this.wait <= 0) {
       this.wait = Math.max(0, this.wait + LOOK_ROUND);
-      this.drawn = isDrawn(this.of.root);
-      if (this.drawn) this.lookRound(children);
+      if (drawn) this.lookRound(children);
     }
-    if (!this.drawn || dt <= 0) return;
-    if (this.of.serving?.()) this.looking = children.player();
+    if (!drawn || dt <= 0) return;
+    const serving = this.of.serving?.() ?? false;
+    if (serving) this.looking = children.player();
 
     const hello = this.of.helloAge?.() ?? null;
-    const target = hello !== null && this.of.towardsCamera ? this.of.towardsCamera() : this.bearing();
+    let target = this.bearing();
+    const camera = hello !== null || serving ? this.of.towardsCamera?.() : undefined;
+    if (camera !== undefined) target = camera + (hello === null ? clamp(turnBetween(camera, target), -FACE_SEEN, FACE_SEEN) : 0);
     const [from, to] = this.of.turn ?? BODY_TURN;
     const way = this.inReach(target, from - NECK, to + NECK);
     this.head.to(way, HEAD_QUICK, dt);

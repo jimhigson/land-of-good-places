@@ -90,7 +90,7 @@ export function skinOf(animal: Animal): BufferGeometry {
 }
 
 /** No more than this off Keeb-Kerb's own shape, metres: its figure is made for a closer look than a balloon gets. */
-const KEEB_KERB_THINNED = 0.004;
+const KEEB_KERB_THINNED = 0.005;
 
 /** `body` without what is wholly inside the ball: the backs of the eyes, the cheeks and the ears' tops. */
 function outsideHead(body: BufferGeometry): BufferGeometry {

@@ -30,12 +30,17 @@ export interface KeeperOptions {
   readonly skin?: number;
   /** A hat of the hat shop's to wear in place of the cap, fitted as it fits her: its origin on the crown. */
   readonly hat?: Object3D;
+  /** Their left hand is held up, with something in it. */
+  readonly leftHandUp?: boolean;
 }
 
 export interface KeeperHandle extends CreatureHandle {
   /** Both hands, so a shop can wave one. Instanced, hence one group. */
   readonly hands: Group;
 }
+
+/** The middle of a left hand held up, in the body's own frame: clear of the head, so what is in it is too. */
+export const KEEPER_HAND_UP = new Vector3(0.5, 0.98, 0.14);
 
 const HAND_GEOMETRY = new CylinderGeometry(0.085, 0.085, 0.16, 10);
 
@@ -82,6 +87,10 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   [-1, 1].forEach((side, index) => {
     rotation.setFromAxisAngle(axis, side * 0.5);
     position.set(side * 0.37, 0.62, 0.1);
+    if (side > 0 && options.leftHandUp) {
+      position.copy(KEEPER_HAND_UP);
+      rotation.identity();
+    }
     matrix.compose(position, rotation, scale);
     handMesh.setMatrixAt(index, matrix);
   });

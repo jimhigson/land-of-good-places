@@ -1,0 +1,123 @@
+import { Color, Group, InstancedMesh, LatheGeometry, Matrix4, Sphere, Vector2, Vector3, type Object3D } from 'three';
+import { BALLOON_KINDS, createBalloon } from '../../../art/models/balloons';
+import { ANIMAL_BALLOON, BALLOON_SCALE, BALLOON_SHAPE } from '../../../art/models/balloonShape';
+import { toonMaterial } from '../../../art/style/materials';
+import { PALETTE } from '../../../core/palette';
+import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from '../../../entities/balloonBunch';
+import { BalloonStrings } from '../../../entities/balloonString';
+import { joinedGood, lit } from './goods';
+
+/**
+ * **The big bunch the balloon seller has in one fist** (Jim, 27 Dec 2026: *"the
+ * baloon salesperson should be holding a large collection of balloons, modelled
+ * with physics"*): plain round ones, and one of each of those that are sold.
+ *
+ * The same physics as the balloons in her own hand (`entities/balloonBunch.ts`),
+ * with a shopkeeper's hand for hers, in the stall's own metres. Not for sale.
+ */
+
+/** How many of them are plain; with one of each character that makes the bunch. */
+const PLAIN = 10;
+const COLOURS = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerSky, PALETTE.markerMint, PALETTE.markerLilac];
+/** How big they are against the ones on the counter's own scale. */
+const SIZE = 0.56;
+/** From the fist to a knot, metres: the shortest, and how much longer the longest is, so they lie in layers. */
+const STRING = 1.35;
+const LONGER = 0.6;
+/** The air over the mall, metres a second. */
+const DRAUGHT = 0.45;
+/** The name board ends here, along the counter: they keep to the outside of it. */
+export const BUNCH_KEEPS_PAST = 1.78;
+/** Tenths of a second it has hung there before it is first seen. */
+const SETTLING = 20;
+/** She is further than this from it: it hangs as it is, metres. */
+const ASLEEP = 30;
+
+/** Bound to hold it whatever it does: every string pulled out straight, any way. */
+const REACH = STRING + LONGER + 2 * ANIMAL_BALLOON.radius;
+
+function plainShape(): LatheGeometry {
+  const { radius, middle, tall } = BALLOON_SHAPE;
+  const round = [0.32, 0.95, 1.6, 2.35].map((a) => new Vector2(Math.sin(a) * radius, middle - Math.cos(a) * radius * tall));
+  const shape = new LatheGeometry([new Vector2(0.06, 0), new Vector2(0.03, 0.045), ...round, new Vector2(0, middle + radius * tall)], 9);
+  shape.scale(BALLOON_SCALE * SIZE, BALLOON_SCALE * SIZE, BALLOON_SCALE * SIZE);
+  return shape;
+}
+
+export class BalloonSellersBunch {
+  readonly group = new Group();
+  readonly bunch = new BalloonBunch();
+
+  private readonly plain = new InstancedMesh(plainShape(), lit(toonMaterial(0xffffff)), PLAIN);
+  private readonly round: TetheredBalloon[] = [];
+  private readonly characters: { readonly drawn: Object3D; readonly body: TetheredBalloon }[] = [];
+  private readonly strings = new BalloonStrings(PLAIN + BALLOON_KINDS.length);
+  private readonly air: BunchAir;
+  private readonly matrix = new Matrix4();
+  private settled = false;
+  private readonly one = new Vector3(1, 1, 1);
+
+  /** `hand`: the fist, in the space this group is put in; whoever moves it moves the vector. `head`: the seller's, which they keep off. */
+  constructor(hand: Vector3, head: Vector3) {
+    this.group.name = 'balloon-sellers-bunch';
+    const up = new Vector3(0, 1, 0); // flat-ok: the stall's own frame, which stands upright
+    this.air = { hand, up, wind: new Vector3(), head, headTop: head, headRadius: 0.36, her: null, facing: 0 };
+    const count = PLAIN + BALLOON_KINDS.length;
+    const colour = new Color();
+    for (let i = 0; i < count; i += 1) {
+      const size: BalloonSize = {
+        radius: ANIMAL_BALLOON.radius * SIZE,
+        neck: ANIMAL_BALLOON.neck * SIZE,
+        string: STRING + (((i * 5) % count) / count) * LONGER,
+      };
+      const body = new TetheredBalloon(size, i * 2.1);
+      const wall = body.walls[0]!;
+      Object.assign(wall, { x: BUNCH_KEEPS_PAST, y: 0, z: 0, nx: 1, ny: 0, nz: 0 });
+      this.bunch.balloons.push(body);
+      // Every third one is a character, so they are all through the bunch.
+      const kind = i % 3 === 1 ? BALLOON_KINDS[this.characters.length] : undefined;
+      if (!kind) {
+        this.plain.setColorAt(this.round.length, colour.setHex(COLOURS[this.round.length % COLOURS.length]!));
+        this.round.push(body);
+        continue;
+      }
+      const drawn = joinedGood(createBalloon(kind, { includeString: false }).root);
+      drawn.scale.multiplyScalar(SIZE);
+      this.characters.push({ drawn, body });
+      this.group.add(drawn);
+    }
+    this.plain.name = 'balloon-sellers-bunch:plain';
+    this.plain.boundingSphere = new Sphere(hand.clone(), REACH);
+    this.group.add(this.plain, this.strings.mesh);
+  }
+
+  /** `away`: how far off she is, metres. */
+  update(dt: number, elapsed: number, away: number): void {
+    if (away > ASLEEP) return;
+    const { air, bunch, plain, matrix } = this;
+    if (!this.settled) {
+      this.settled = true;
+      for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
+    }
+    air.wind.set(Math.sin(elapsed * 0.7) * DRAUGHT, 0, Math.sin(elapsed * 0.43 + 1) * DRAUGHT);
+    this.step(dt);
+    for (let i = 0; i < PLAIN; i += 1) {
+      const { knot, turn } = this.round[i]!;
+      plain.setMatrixAt(i, matrix.compose(knot, turn, this.one));
+    }
+    plain.instanceMatrix.needsUpdate = true;
+    for (const { drawn, body } of this.characters) {
+      drawn.position.copy(body.knot);
+      drawn.quaternion.copy(body.turn);
+    }
+    this.strings.draw(bunch.balloons);
+  }
+
+  private step(dt: number): void {
+    // Put up afresh, a balloon forgets what it was up against.
+    for (const balloon of this.bunch.balloons) balloon.wallCount = 1;
+    this.bunch.update(dt, this.air, roomEnough);
+  }
+}
+
+const roomEnough = (): number => 10;

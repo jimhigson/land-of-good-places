@@ -75,7 +75,7 @@ export interface Wall {
   nz: number;
 }
 /** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
-export const CAUGHT = 0.25;
+export const CAUGHT = 0.15;
 /** How upright its string is (the cosine) when something has held it back too far, about 32 degrees, and when it is over her again. */
 const HELD_OVER = 0.85;
 const OVER_HER = 0.93;

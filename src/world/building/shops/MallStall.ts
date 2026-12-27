@@ -1,4 +1,4 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Object3D } from 'three';
 import type { Turn } from '../../KeeperFaces';
 import type { KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
@@ -93,6 +93,8 @@ const KEEPER_CLEAR: Partial<Record<string, { readonly x?: number; readonly z?: n
 export const keeperAt = (id: string): { readonly x: number; readonly y: number; readonly z: number } => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
 /** How far round they may turn: the stall's end post is just behind them, on their left. */
 export const KEEPER_TURN: Turn = [-2.2, 0.55];
+/** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
+export const KEEPER_TURN_WITH_BUNCH: Turn = [-0.5, 0.55];
 /** Her head and shoulders, over her feet. */
 const KEEPER_SEEN = { from: 0.72, to: 1.5, half: 0.4 } as const;
 
@@ -121,6 +123,8 @@ export interface Greeter {
   readonly keeper: KeeperHandle;
   readonly words: string;
   readonly bubble: SpeechBubble;
+  /** What they have in their hand: it gives way, so the camera need not. */
+  readonly holds: Object3D | null;
 }
 
 /** What a stall asks before it says anything about a good. */
@@ -240,7 +244,7 @@ export class MallStall {
   private readonly stand = new Vector3();
   private readonly scratch = new Vector3();
 
-  constructor(unit: ShopUnitDefinition, detail: Group, { keeper, words, bubble }: Greeter, server: () => StallServer | null) {
+  constructor(unit: ShopUnitDefinition, detail: Group, { keeper, words, bubble, holds }: Greeter, server: () => StallServer | null) {
     this.unit = unit;
     this.server = server;
     this.keeper = keeper;
@@ -275,7 +279,7 @@ export class MallStall {
         parts: (look) => this.parts(look),
         // The whole floor: the stall's own roof and posts, and its neighbours'.
         scenery: () => detail.parent!.parent!.parent!,
-        notScenery: [this.root, keeper.root],
+        notScenery: holds ? [this.root, keeper.root, holds] : [this.root, keeper.root],
       },
       actions: (good) => this.server()?.actions(this, good.item) ?? [],
       onOpen: () => this.compose(),

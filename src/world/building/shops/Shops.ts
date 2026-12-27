@@ -1,7 +1,7 @@
-import type { Group } from 'three';
+import { Vector3, type Group, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
-import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
+import { createKeeper, KEEPER_HAND_UP, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
 import {
   SHOP_RECESS_DEPTH,
@@ -18,11 +18,12 @@ import {
 import type { ShopUnits } from '../ShopUnits';
 import { buildKiosk } from './kiosk';
 import { buildFitout, type Fitout } from './fitouts';
-import { keeperAt, KEEPER_TURN, MallStall, type StallServer } from './MallStall';
+import { keeperAt, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
 import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
+import { BalloonSellersBunch } from './BalloonSellersBunch';
 import { joinedGood } from './goods';
 import { itemsForShop, rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
 import { SpeechBubble } from '../../../ui/SpeechBubble';
@@ -95,6 +96,8 @@ interface Skin {
   readonly skin: number;
   /** Something of the stall's own that they have on. */
   readonly wears?: string;
+  /** They hold a big bunch of balloons. */
+  readonly holdsBunch?: true;
 }
 
 const SKINS: Readonly<Record<ShopId, Skin>> = {
@@ -109,6 +112,7 @@ const SKINS: Readonly<Record<ShopId, Skin>> = {
     apron: PALETTE.markerLemon,
     hair: ART.ripikaTip,
     skin: ART.biscuitMuzzle,
+    holdsBunch: true,
   },
   candyFloss: {
     greeting: 'Welcome! Choose your candy floss.',
@@ -176,6 +180,43 @@ function leaveTheShadowPass(root: Group): void {
   });
 }
 
+/** The balloon seller's bunch, and the hand it is in. */
+export class HeldUp {
+  readonly bunch: BalloonSellersBunch;
+  private readonly keeper: KeeperHandle;
+  /** Where the strings end, in the stall's own frame. */
+  readonly fist = new Vector3();
+  private readonly head = new Vector3();
+
+  constructor(keeper: KeeperHandle) {
+    this.keeper = keeper;
+    this.find();
+    this.bunch = new BalloonSellersBunch(this.fist, this.head);
+  }
+
+  update(dt: number, elapsed: number, player: Player | null): void {
+    if (!isDrawn(this.bunch.group)) return;
+    this.find();
+    const away = player ? this.bunch.group.getWorldPosition(_at).distanceTo(player.position) : 0;
+    this.bunch.update(dt, elapsed, away);
+  }
+
+  /** In the stall's own frame, a step up from the seller's root at a time: nothing above that moves. */
+  private find(): void {
+    const { root, body, head } = this.keeper;
+    this.fist.copy(KEEPER_HAND_UP);
+    this.head.copy(head.position);
+    for (let node: Object3D | null = body; node; node = node.parent) {
+      node.updateMatrix();
+      this.fist.applyMatrix4(node.matrix);
+      this.head.applyMatrix4(node.matrix);
+      if (node === root) break;
+    }
+  }
+}
+
+const _at = new Vector3();
+
 export class Shops {
   readonly stands: readonly ShopStand[];
   /** Whichever shopkeeper is talking. */
@@ -187,6 +228,9 @@ export class Shops {
   private readonly shops: FittedShop[] = [];
   private server: StallServer | null = null;
   private rainbowOn = false;
+  /** The balloon seller's bunch. */
+  held: HeldUp | null = null;
+  private player: Player | null = null;
 
   constructor(units: ShopUnits) {
     const stands: ShopStand[] = [];
@@ -205,15 +249,20 @@ export class Shops {
       detail.name = `shop-detail:${unit.id}`;
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
-      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin, ...(worn && { hat: joinedGood(worn.model().root) }) });
+      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin, leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
       keeper.root.position.copy(keeperAt(unit.id));
       detail.add(keeper.root);
 
-      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble }, () => this.server);
+      const held = skin.holdsBunch ? new HeldUp(keeper) : null;
+      if (held) {
+        this.held = held;
+        detail.add(held.bunch.group);
+      }
+      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble, holds: held?.bunch.group ?? null }, () => this.server);
       this.keeperFaces.push(
         new KeeperFace({
           ...keeper,
-          turn: KEEPER_TURN,
+          turn: skin.holdsBunch ? KEEPER_TURN_WITH_BUNCH : KEEPER_TURN,
           serving: () => stall.view.isOpen,
           helloAge: () => stall.view.helloAge,
           towardsCamera: () => stall.towardsCamera,
@@ -256,6 +305,7 @@ export class Shops {
   }
 
   attachPlayer(player: Player): void {
+    this.player = player;
     for (const { stall } of this.shops) stall.attachPlayer(player);
   }
 
@@ -302,6 +352,7 @@ export class Shops {
       shop.keeper.head.rotation.z = Math.sin(t * 1.4) * 0.05;
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
+    this.held?.update(dt, elapsed, this.player);
   }
 
   /** The shop counter the player is standing at, or null. */
