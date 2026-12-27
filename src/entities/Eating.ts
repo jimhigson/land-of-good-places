@@ -1,16 +1,16 @@
 import { Mesh, Quaternion, Vector3 } from 'three';
 import type { Expression } from '../art/style/faces';
 import { solid } from '../art/style/materials';
-import { damp, lerp, smoothstep } from '../core/mathUtils';
+import { lerp } from '../core/mathUtils';
 import { playBite, playYum } from '../ui/chime';
 import type { CharacterModel } from './CharacterModel';
-import { BITE_SECONDS, mouthfulAt, onHerHand, poseEating, solveBite, type BitePose } from './eatingPose';
-import { foods, isFoodId, type Food, type FoodId } from './food';
+import { mealAt, mealSeconds, newMeal, onHerHand, poseEating } from './eatingPose';
+import { foods, isFoodId, type Food } from './food';
 
-/** Into her hand, and out of it again. */
-const TAKES_IT = 0.3;
-/** After the last bite: her arm goes down, and what is left (a stick) goes behind her. */
-const PUTS_IT_AWAY = 0.75;
+export interface EatingOptions {
+  /** No crunch: another child, across the room. */
+  readonly quiet?: boolean;
+}
 
 /**
  * **What she is eating, for as long as it lasts.**
@@ -26,19 +26,19 @@ const PUTS_IT_AWAY = 0.75;
  */
 export class Eating {
   private readonly model: () => CharacterModel;
+  private readonly quiet: boolean;
   private mesh: Mesh | null = null;
   private food: Food | null = null;
-  private poses: readonly BitePose[] = [];
-  private readonly solved = new Map<FoodId, readonly BitePose[]>();
+  private onBite: ((bitten: number) => void) | null = null;
+  private readonly meal = newMeal();
   private time = 0;
-  private spin = 0;
-  private bitten = 0;
   private wasTurned = false;
   private readonly at = new Vector3();
   private readonly turn = new Quaternion();
 
-  constructor(model: () => CharacterModel) {
+  constructor(model: () => CharacterModel, options: EatingOptions = {}) {
     this.model = model;
+    this.quiet = options.quiet ?? false;
   }
 
   /** Something is being eaten. `CarriedItem` steps aside for it. */
@@ -46,19 +46,16 @@ export class Eating {
     return this.food !== null;
   }
 
-  /** A second thing takes the first one's place: one mouth, one hand. */
-  start(id: string): void {
+  /** A second thing takes the first one's place: one mouth, one hand. `onBite` hears how many have been taken. */
+  start(id: string, onBite?: (bitten: number) => void): void {
     const kit = foods();
     if (!kit || !isFoodId(id)) return;
     this.stop();
     const food = kit.food(id);
-    let poses = this.solved.get(id);
-    if (!poses) this.solved.set(id, (poses = food.bites.map((bite) => solveBite(food, bite))));
     this.food = food;
-    this.poses = poses;
+    this.onBite = onBite ?? null;
     this.time = 0;
-    this.bitten = 0;
-    this.spin = poses[0]!.spin;
+    mealAt(food, 0, this.meal);
     const mesh = solid(new Mesh(food.stages[0]!, kit.paint));
     mesh.name = `eating:${id}`;
     mesh.scale.setScalar(food.size);
@@ -70,45 +67,39 @@ export class Eating {
     this.mesh?.removeFromParent();
     this.mesh = null;
     this.food = null;
+    this.onBite = null;
   }
 
   /** Her face while she eats, or null when it is her own. */
   get face(): Expression | null {
     if (!this.food) return null;
-    const { bite, open } = mouthfulAt(this.time, this.poses.length);
-    if (bite >= this.poses.length) return 'happy';
-    return open ? 'surprised' : 'neutral';
+    if (this.meal.bite >= this.food.bites.length) return 'happy';
+    return this.meal.open ? 'surprised' : 'neutral';
   }
 
   /** `can`: her hands are her own. When they are not, it is finished at once. */
   update(dt: number, can: boolean): void {
-    const { food, mesh } = this;
+    const { food, mesh, meal } = this;
     if (!food || !mesh) return;
     this.time += dt;
-    const all = this.poses.length;
-    if (!can || this.time >= all * BITE_SECONDS + PUTS_IT_AWAY) {
+    if (!can || this.time >= mealSeconds(food)) {
       this.stop();
       return;
     }
-    const { bite, taken } = mouthfulAt(this.time, all);
-    const bitten = Math.min(all, bite + (taken ? 1 : 0));
-    if (bitten !== this.bitten) {
-      this.bitten = bitten;
-      playBite();
-      const left = food.stages[bitten];
-      if (left) mesh.geometry = left;
-      mesh.visible = !!left;
+    const { bitten, bite } = meal;
+    mealAt(food, this.time, meal);
+    mesh.visible = meal.shape !== null;
+    if (meal.shape) mesh.geometry = meal.shape;
+    if (meal.bitten !== bitten) {
+      if (!this.quiet) playBite();
+      this.onBite?.(meal.bitten);
     }
-    if (bite >= all && this.time - dt < all * BITE_SECONDS) playYum();
-    // Turned round in her fingers for the next bite, once this one is on its way down.
-    const next = this.poses[Math.min(all - 1, bitten)]!.spin;
-    const apart = Math.atan2(Math.sin(next - this.spin), Math.cos(next - this.spin));
-    if (!taken || mouthfulAt(this.time, all).up < 0.5) this.spin = damp(this.spin, this.spin + apart, 0.07, dt);
+    if (!this.quiet && meal.bite !== bite && meal.bite === food.bites.length) playYum();
   }
 
   /** Over whatever else posed her this frame. `sat`: her other hand rests in front of her. */
   pose(sat: boolean): void {
-    const { food, mesh } = this;
+    const { food, mesh, meal } = this;
     const model = this.model();
     if (!food || !mesh) {
       if (this.wasTurned) model.head.rotation.y = 0;
@@ -118,20 +109,11 @@ export class Eating {
     this.wasTurned = true;
     // The walk writes the rest of her head's turn afresh each frame, and never this.
     model.head.rotation.y = 0;
-    const all = this.poses.length;
-    const { bite, up, chew } = mouthfulAt(this.time, all);
-    const over = smoothstep(0, PUTS_IT_AWAY, this.time - all * BITE_SECONDS);
-    const on = smoothstep(0, TAKES_IT, this.time) * (1 - over);
     if (sat) {
-      model.leftArm.rotation.x = lerp(model.leftArm.rotation.x, -0.9, on);
-      model.leftArm.rotation.z = lerp(model.leftArm.rotation.z, 0.1, on);
+      model.leftArm.rotation.x = lerp(model.leftArm.rotation.x, -1.15, meal.on);
+      model.leftArm.rotation.z = lerp(model.leftArm.rotation.z, 0.2, meal.on);
     }
-    poseEating(model, food, this.poses[Math.min(bite, all - 1)]!, on, up, chew, this.spin, this.at, this.turn);
+    poseEating(model, food, meal, sat, this.at, this.turn);
     onHerHand(model, mesh, this.at, this.turn);
-    if (over > 0) {
-      // Down and round behind her, and it is gone once it is out of sight.
-      model.rightArm.rotation.x += Math.sin(over * Math.PI) * 0.7;
-      if (over > 0.55) mesh.visible = false;
-    }
   }
 }

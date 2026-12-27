@@ -35,6 +35,8 @@ interface Piece {
   readonly part: string;
   /** What it is where none of its {@link skins} are. */
   readonly colour: number;
+  /** Its front and back, if they are another colour than its edges. */
+  readonly faces?: number;
   readonly skins?: readonly Skin[];
   /** What bites have taken out of it so far, and the colour in there. */
   readonly cuts?: readonly plan.Ball[];
@@ -95,7 +97,7 @@ function joined(pieces: readonly Piece[]): BufferGeometry {
       face.subVectors(b, a).cross(edge.subVectors(c, a)).normalize();
       const bite = surfaceOf(cuts, true);
       const skin = bite ?? surfaceOf(piece.skins ?? [], false);
-      colour.set(skin?.colour ?? piece.colour);
+      colour.set(skin?.colour ?? (piece.faces !== undefined && Math.abs(face.z) > 0.9 ? piece.faces : piece.colour));
       corners.forEach((corner, k) => {
         colour.toArray(colours, (i + k) * 3);
         if (!skin) return;
@@ -166,10 +168,55 @@ function iceCream(scoops: readonly number[]): Shape {
   };
 }
 
+function snakes(): Shape {
+  const bag: Piece = { part: 'snake_bag', colour: PALETTE.markerLemon };
+  const colours = [PALETTE.markerMint, ART.snakeCoral, PALETTE.markerLilac];
+  const all = plan.SNAKES.map((at, i): Piece => ({ part: 'snake_0', colour: colours[i]!, at }));
+  return { stages: [0, 1, 2, 3].map((gone) => joined([bag, ...all.slice(gone)])), bites: plan.SNAKE_BITES, lift: -0.03, left: true };
+}
+
+function drumstick(): Shape {
+  const bone: Piece = { part: 'meat_bone', colour: ART.cream };
+  const meat = (taken: number): Piece => ({
+    part: `meat_${taken}`,
+    colour: ART.biscuitFurDark,
+    skins: [{ ball: plan.DRUMSTICK.meat, tall: plan.DRUMSTICK.tall, colour: ART.biscuitFurDark }],
+    cuts: ballsOf(plan.DRUMSTICK_BITES, taken),
+    inside: paler(ART.biscuitFurDark),
+  });
+  return { stages: [...[0, 1, 2, 3].map((taken) => joined([bone, meat(taken)])), joined([bone])], bites: [...plan.DRUMSTICK_BITES, plan.DRUMSTICK_LAST], lift: 0.03, left: true };
+}
+
+function slice(): Shape {
+  const crust: Piece = { part: 'pie_crust', colour: ART.creamDark };
+  const filling = (taken: number): Piece => ({ part: `pie_${taken}`, colour: PALETTE.flowerRed, faces: ART.creamDark, cuts: ballsOf(plan.PIE_BITES, taken), inside: PALETTE.flowerRed });
+  return { stages: [...[0, 1, 2].map((taken) => joined([crust, filling(taken)])), null], bites: [...plan.PIE_BITES, plan.PIE_LAST], lift: 0.13, left: false };
+}
+
+function roll(): Shape {
+  const { r, high, thick } = plan.ROLL;
+  const bread = (taken: number): Piece => ({
+    part: `roll_${taken}`,
+    colour: ART.biscuitFur,
+    skins: [{ ball: [0, high / 2, 0, r], tall: high / (2 * r), deep: thick, colour: ART.biscuitFur }],
+    cuts: ballsOf(plan.ROLL_BITES, taken),
+    inside: ART.cream,
+  });
+  return { stages: [...[0, 1, 2].map((taken) => joined([bread(taken)])), null], bites: [...plan.ROLL_BITES, plan.ROLL_LAST], lift: 0.09, left: false };
+}
+
+/** Four spoonfuls. */
+function spoonfuls(colour: number): Shape {
+  const metal: Piece = { part: 'spoon_metal', colour: PALETTE.markerLemon };
+  const full = joined([metal, { part: 'spoon_heap', colour }]);
+  const empty = joined([metal]);
+  return { stages: [full, full, full, full, empty], bites: [0, 1, 2, 3].map(() => plan.SPOON_BITE), lift: 0, left: true, emptied: empty };
+}
+
 /** A food before anybody has said how big it is held. */
 type Shape = Omit<Food, 'size'>;
 
-const MAKE: Readonly<Partial<Record<FoodId, () => Shape>>> = {
+const MAKE: Readonly<Record<FoodId, () => Shape>> = {
   'floss.pink': () => candyFloss(FLOSS_COLOURS.pink),
   'floss.blue': () => candyFloss(FLOSS_COLOURS.blue),
   'floss.rainbow': () => candyFloss(FLOSS_COLOURS.rainbow),
@@ -177,22 +224,37 @@ const MAKE: Readonly<Partial<Record<FoodId, () => Shape>>> = {
   'ice.custard': () => iceCream(ICE_SCOOPS.custard),
   'ice.minty': () => iceCream(ICE_SCOOPS.minty),
   'ice.rainbowTriple': () => iceCream(ICE_SCOOPS.rainbow),
+  'candy.jellySnakes': snakes,
+  'feast.roast': drumstick,
+  'feast.pie': slice,
+  'feast.loaf': roll,
+  'breakfast.cheerios': () => spoonfuls(PALETTE.markerPink),
+  'breakfast.shreddies': () => spoonfuls(ART.biscuitFurDark),
+  'breakfast.yoghurt': () => spoonfuls(ART.cream),
 };
 
 const made = new Map<FoodId, Food>();
+const yoghurts = new Map<number, BufferGeometry>();
 let paint: MeshToonMaterial | null = null;
 
 provideFoods({
   food(id) {
     let food = made.get(id);
     if (!food) {
-      const make = MAKE[id];
-      if (!make) throw new Error(`foods: nobody has said how '${id}' is eaten`);
       // What a shop sells is held at the size the shop hands it over.
-      food = { ...make(), size: shopItem(id)?.heldScale ?? 1 };
+      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? 1 };
       made.set(id, food);
     }
     return food;
+  },
+  yoghurt(spoonfuls) {
+    if (spoonfuls > plan.YOGHURT.length) return null;
+    let level = yoghurts.get(spoonfuls);
+    if (!level) {
+      const honey: readonly Piece[] = spoonfuls === 1 ? [{ part: 'honey_1', colour: PALETTE.markerLemon }] : [];
+      yoghurts.set(spoonfuls, (level = joined([{ part: `yoghurt_${spoonfuls}`, colour: ART.cream }, ...honey])));
+    }
+    return level;
   },
   get paint() {
     return (paint ??= markShared(toonMaterial(0xffffff, { vertexColors: true })));

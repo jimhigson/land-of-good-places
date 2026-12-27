@@ -35,11 +35,12 @@ cherry = sphere(CHERRY_R, segs=8, rings=5) | smooth(80)
 rest_0 = _rest | cut(_cone) | smooth(50)
 rest_1 = bitten(_rest | cut(_cone), CONE_CUT_1)
 
+# Nothing is left hanging above a second bite (`*_ABOVE`).
 # ---- off the great hall's table: a long roll, a drumstick, a slice of pie
 _roll = sphere(ROLL_R, segs=12, rings=8) | scale(1, ROLL_THICK, ROLL_HIGH / (2 * ROLL_R)) | move(0, 0, ROLL_HIGH / 2)
 roll_0 = _roll | smooth(50)
 roll_1 = bitten(_roll, ROLL_CUT_1)
-roll_2 = bitten(_roll, ROLL_CUT_2)
+roll_2 = bitten(_roll | cut(box(1, 1, 1, z0=ROLL_ABOVE)), ROLL_CUT_2)
 _meat = union([sphere(r, segs=12, rings=8) | scale(1, 1, MEAT_TALL) | move(x, y, z) for (x, y, z, r) in [MEAT]])
 meat_0 = _meat | smooth(50)
 meat_1 = bitten(_meat, MEAT_CUT_1)
@@ -49,7 +50,7 @@ meat_bone = union([cyl(BONE_R, BONE_HIGH, segs=8, z0=0)] + [sphere(BONE_R * 1.5,
 _slice = extrude2d([(-PIE_HALF, PIE_CRUST - 0.01), (PIE_HALF, PIE_CRUST - 0.01), (0, PIE_HIGH)], -PIE_THICK / 2, PIE_THICK / 2) | rot(90, 0, 0)
 pie_0 = _slice | smooth(30)
 pie_1 = bitten(_slice, PIE_CUT_1)
-pie_2 = bitten(_slice, PIE_CUT_2)
+pie_2 = bitten(_slice | cut(box(1, 1, 1, z0=PIE_ABOVE)), PIE_CUT_2)
 pie_crust = cyl(PIE_CRUST / 2 + 0.006, 2 * PIE_HALF + 0.03, segs=10, axis=x, at=(0, 0, PIE_CRUST / 2)) | scale(1, 1.9, 1) | smooth(50)
 
 # ---- a bag torn open, and one of the jelly snakes that look out of it
@@ -61,3 +62,10 @@ snake_0 = union([tube(_nape, r=0.017), sphere(0.027, segs=10, rings=6) | scale(1
 # ---- a breakfast spoon, its bowl held level at the top, and what is in it
 spoon_metal = union([cyl(SPOON_R, SPOON_LONG, segs=6, z0=0), sphere(SPOON_BOWL, segs=12, rings=8) | scale(1, 1.25, 0.5) | cut(box(1, 1, 1, z0=0.008)) | move(0, -SPOON_BOWL, SPOON_LONG)]) | smooth(50)
 spoon_heap = sphere(SPOON_BOWL * 0.8, segs=10, rings=6) | scale(1, 1.2, 0.62) | intersect(box(1, 1, 1, z0=0.002)) | move(0, -SPOON_BOWL, SPOON_LONG) | smooth(50)
+
+# ---- a bowl of yoghurt going down, the last spoonful's hollow in it, and a drip of honey
+def yoghurt_at(high, r, x) = cyl(r, 0.02, segs=14, z0=high - 0.02) | cut(sphere(0.055, segs=9, rings=6) | scale(1, 1.3, 0.35) | move(x, -x, high + 0.004)) | smooth(40)
+yoghurt_1 = yoghurt_at(YOGHURT_HIGH_1, YOGHURT_R_1, 0.02)
+yoghurt_2 = yoghurt_at(YOGHURT_HIGH_2, YOGHURT_R_2, -0.01)
+yoghurt_3 = yoghurt_at(YOGHURT_HIGH_3, YOGHURT_R_3, 0)
+honey_1 = tube([(-0.075, 0.02, 0.086), (-0.055, 0.055, 0.088), (-0.01, 0.07, 0.088), (0.04, 0.065, 0.086)], r=0.009, segs=5) | smooth(60)

@@ -10,6 +10,13 @@ export const FOOD_IDS = [
   'ice.custard',
   'ice.minty',
   'ice.rainbowTriple',
+  'candy.jellySnakes',
+  'feast.roast',
+  'feast.pie',
+  'feast.loaf',
+  'breakfast.cheerios',
+  'breakfast.shreddies',
+  'breakfast.yoghurt',
 ] as const;
 export type FoodId = (typeof FOOD_IDS)[number];
 
@@ -29,11 +36,15 @@ export interface Food {
   readonly lift: number;
   /** Something is left that is not eaten: she puts it away. */
   readonly left: boolean;
+  /** A spoon: what it is once she has had what was in it. It fills again down in the bowl. */
+  readonly emptied?: BufferGeometry;
 }
 
 /** `art/models/foods.ts`, once a room with something to eat in it is here. */
 export interface Foods {
   food(id: FoodId): Food;
+  /** What is left of a bowl of yoghurt after `spoonfuls`: `null` once it is empty. */
+  yoghurt(spoonfuls: number): BufferGeometry | null;
   readonly paint: MeshToonMaterial;
 }
 

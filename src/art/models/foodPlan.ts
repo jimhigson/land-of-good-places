@@ -69,10 +69,10 @@ export const CHERRY = { r: 0.032, down: 0.03 } as const;
 export const CONE_BITES: readonly Mouthful[] = [{ at: [0, 0.215, 0.085], from: [0, 0.4, 0.92], r: 0.13 }];
 
 // ---- off the great hall's table
-export const ROLL = { r: 0.085, high: 0.21, thick: 0.8 } as const;
+export const ROLL = { r: 0.075, high: 0.27, thick: 0.85 } as const;
 export const ROLL_BITES: readonly Mouthful[] = [
-  { at: [-0.035, 0.2, 0.03], from: [-0.35, 0.75, 0.6], r: 0.075 },
-  { at: [0.045, 0.165, 0.03], from: [0.45, 0.7, 0.6], r: 0.085 },
+  { at: [0, 0.262, 0.015], from: [0, 0.9, 0.42], r: 0.085 },
+  { at: [0.005, 0.2, 0.01], from: [0.1, 0.95, 0.3], r: 0.115 },
 ];
 export const DRUMSTICK = { meat: [0, 0.23, 0, 0.088] as Ball, tall: 1.3, bone: 0.021, high: 0.31 } as const;
 export const DRUMSTICK_BITES: readonly Mouthful[] = [
@@ -81,11 +81,15 @@ export const DRUMSTICK_BITES: readonly Mouthful[] = [
   { at: [-0.08, 0.24, -0.01], from: [-0.95, 0.25, 0], r: 0.095 },
 ];
 /** A slice, its point up and its crust in her hand. */
-export const PIE = { high: 0.24, half: 0.095, thick: 0.085, crust: 0.05 } as const;
+export const PIE = { high: 0.27, half: 0.095, thick: 0.085, crust: 0.05 } as const;
 export const PIE_BITES: readonly Mouthful[] = [
-  { at: [0, 0.23, 0.01], from: [0, 0.8, 0.6], r: 0.075 },
-  { at: [0, 0.155, 0.02], from: [0, 0.75, 0.66], r: 0.1 },
+  { at: [0, 0.268, 0], from: [0, 0.98, 0.2], r: 0.115 },
+  { at: [0, 0.165, 0.005], from: [0, 0.98, 0.2], r: 0.11 },
 ];
+
+export const ROLL_LAST: Bite = { at: [0, 0.11, 0.04], from: [0, 0.6, 0.8] };
+export const DRUMSTICK_LAST: Bite = { at: [0, 0.23, 0.05], from: [0, 0.35, 0.94] };
+export const PIE_LAST: Bite = { at: [0, 0.075, 0.045], from: [0, 0.6, 0.8] };
 
 // ---- from the Reptile House, and the breakfast room
 /** A bag, torn open, and three jelly snakes looking out of it. */
@@ -95,4 +99,12 @@ export const SNAKES: readonly Vec3[] = [
   [0.062, 0.28, -0.008],
   [-0.062, 0.285, 0],
 ];
+export const SNAKE_BITES: readonly Bite[] = SNAKES.map(([x, y, z]) => ({ at: [x, y + 0.012, z + 0.024], from: [0, 0.45, 0.9] }));
 export const SPOON = { long: 0.3, r: 0.014, bowl: 0.05 } as const;
+export const SPOON_BITE: Bite = { at: [0, 0.312, 0.095], from: [0, 0.3, 0.95] };
+/** What is left of a bowl of yoghurt after each spoonful but the last: how high it stands, and how wide the bowl is there. */
+export const YOGHURT: readonly { readonly high: number; readonly r: number }[] = [
+  { high: 0.086, r: 0.104 },
+  { high: 0.069, r: 0.094 },
+  { high: 0.053, r: 0.08 },
+];

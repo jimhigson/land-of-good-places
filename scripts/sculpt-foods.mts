@@ -48,6 +48,7 @@ const sizes = [
   `ROLL_HIGH = ${ROLL.high}`,
   `ROLL_THICK = ${ROLL.thick}`,
   cuts('ROLL', plan.ROLL_BITES),
+  `ROLL_ABOVE = ${plan.ROLL_BITES[1]!.at[1] - 0.01}`,
   `MEAT = ${ball(DRUMSTICK.meat)}`,
   `MEAT_TALL = ${DRUMSTICK.tall}`,
   `BONE_R = ${DRUMSTICK.bone}`,
@@ -58,12 +59,14 @@ const sizes = [
   `PIE_THICK = ${PIE.thick}`,
   `PIE_CRUST = ${PIE.crust}`,
   cuts('PIE', plan.PIE_BITES),
+  `PIE_ABOVE = ${plan.PIE_BITES[1]!.at[1]}`,
   `BAG_HALF = ${BAG.half}`,
   `BAG_THICK = ${BAG.thick}`,
   `BAG_HIGH = ${BAG.high}`,
   `SPOON_LONG = ${SPOON.long}`,
   `SPOON_R = ${SPOON.r}`,
   `SPOON_BOWL = ${SPOON.bowl}`,
+  ...plan.YOGHURT.map(({ high, r }, i) => `YOGHURT_HIGH_${i + 1} = ${high}\nYOGHURT_R_${i + 1} = ${r}`),
 ].join('\n');
 
 const source = `# Sizes from src/art/models/foodPlan.ts\n${sizes}\n\n${readFileSync(resolve(repo, 'art/sculta/foods.sculta'), 'utf8')}`;

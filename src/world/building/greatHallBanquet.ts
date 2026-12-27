@@ -1,5 +1,7 @@
-import type { Group, Object3D } from 'three';
+import { InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Group, type Object3D } from 'three';
 import { Rng } from '../../core/mathUtils';
+import { mealAt, mealSeconds, newMeal, poseEating } from '../../entities/eatingPose';
+import { foods, type Food, type FoodId } from '../../entities/food';
 import { applyRidePose } from '../../entities/ridePose';
 import { KidCrowd, type KidAvatar, type KidColours } from '../../entities/npc/kidCrowd';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
@@ -138,9 +140,22 @@ export interface Diner {
  */
 const BANQUET_SEED = 0x413;
 
+/** What they eat, one after another, and how long each of them sits between two. */
+const FEAST: readonly FoodId[] = ['feast.roast', 'feast.loaf', 'feast.pie'];
+const BETWEEN = 1.6;
+
 export class GreatHallBanquet {
   private crowd: KidCrowd | null = null;
   private readonly diners: Diner[] = [];
+  private feast: readonly Food[] = [];
+  private round = 0;
+  /** One for each shape a food is ever in, a place in it for every diner. */
+  private readonly held = new Map<BufferGeometry, InstancedMesh>();
+  private readonly meal = newMeal();
+  private readonly at = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly size = new Vector3();
+  private readonly place = new Matrix4();
 
   /**
    * Seats the banquet on `deck`, if `deck` is the great hall.
@@ -198,6 +213,19 @@ export class GreatHallBanquet {
     });
 
     floor.add(crowd.crowd.group);
+    const kit = foods();
+    if (kit) {
+      this.feast = FEAST.map((id) => kit.food(id));
+      this.round = this.feast.reduce((all, food) => all + mealSeconds(food) + BETWEEN, 0);
+      for (const shape of new Set(this.feast.flatMap((food) => food.stages))) {
+        if (!shape) continue;
+        const mesh = new InstancedMesh(shape, kit.paint, seats.length);
+        // Spread down the whole hall: always some of them in view.
+        mesh.frustumCulled = false;
+        this.held.set(shape, mesh);
+        crowd.crowd.group.add(mesh);
+      }
+    }
     // Posed and committed once here as well as every frame, so a scene built by
     // a check — which never calls `update` — measures children who are sitting
     // down rather than children frozen in the prototype's T-pose.
@@ -207,19 +235,52 @@ export class GreatHallBanquet {
   /**
    * One frame of dinner.
    *
-   * Twenty-four skeletons posed and committed, then one flush. The pose itself
-   * is `ridePose.ts`'s `'dining'` posture rather than anything written here —
-   * see `applyDiningPose` for why a second private definition of "sitting down"
-   * is the one thing this file must not contain.
+   * Twenty-four skeletons posed and committed, then one flush. Sitting is
+   * `ridePose.ts`'s `'dining'` and eating is `eatingPose.ts`'s, the same two
+   * the player has when she sits down with them.
    */
   update(elapsed: number): void {
     const crowd = this.crowd;
     if (!crowd) return;
+    for (const mesh of this.held.values()) mesh.count = 0;
     for (const diner of this.diners) {
-      applyRidePose(diner.avatar.rig, 0, elapsed + diner.phase, 'dining');
-      crowd.crowd.commit(diner.avatar.member);
+      const { rig, member } = diner.avatar;
+      applyRidePose(rig, 0, elapsed + diner.phase, 'dining');
+      rig.head.rotation.y = 0;
+      this.eat(diner, elapsed);
+      crowd.crowd.commit(member);
+    }
+    for (const mesh of this.held.values()) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
     }
     crowd.crowd.flush();
+  }
+
+  /** What she has in her hand now, her own way into the round of foods. */
+  private eat({ avatar, phase }: Diner, elapsed: number): void {
+    if (this.round === 0) return;
+    const { meal, at, turn } = this;
+    let t = (elapsed + phase * 7) % this.round;
+    for (const food of this.feast) {
+      const long = mealSeconds(food);
+      if (t < long) {
+        mealAt(food, t, meal);
+        poseEating(avatar.rig, food, meal, true, at, turn);
+        avatar.setExpression(meal.open ? 'surprised' : 'happy');
+        const mesh = meal.shape && this.held.get(meal.shape);
+        if (!mesh) return;
+        const { root, body } = avatar.rig;
+        root.updateMatrix();
+        body.updateMatrix();
+        this.place.compose(at, turn, this.size.setScalar(food.size)).premultiply(body.matrix).premultiply(root.matrix);
+        mesh.setMatrixAt(mesh.count++, this.place);
+        return;
+      }
+      t -= long + BETWEEN;
+      if (t < 0) break;
+    }
+    avatar.setExpression('happy');
   }
 
   /** Every child at the table, for anything that wants to measure one. */
@@ -241,6 +302,8 @@ export class GreatHallBanquet {
   }
 
   dispose(): void {
+    for (const mesh of this.held.values()) mesh.dispose();
+    this.held.clear();
     this.crowd?.dispose();
     this.crowd = null;
     this.diners.length = 0;
