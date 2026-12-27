@@ -43,7 +43,8 @@ export function earlyGamePlugin() {
           ...[...wanted]
             .filter((name) => !html.includes(name))
             .map((name) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${name}` }, injectTo: /** @type {const} */ ('head') })),
-          { tag: 'link', attrs: { rel: 'preload', as: 'fetch', crossorigin: true, href: `/${engine}` }, injectTo: /** @type {const} */ ('head') },
+          // Without `crossorigin`: see `src/core/modelFile.ts`'s AS_PRELOADED.
+          { tag: 'link', attrs: { rel: 'preload', as: 'fetch', href: `/${engine}` }, injectTo: /** @type {const} */ ('head') },
         ];
       },
     },

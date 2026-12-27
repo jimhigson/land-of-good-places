@@ -204,7 +204,7 @@ function rapierWasmAsFilePlugin(): Plugin {
       if (!/@dimforge[\\/]rapier3d-compat[\\/]dist[\\/]rapier\.mjs$/.test(id.split('?')[0] ?? '')) return null;
       const found = code.match(embedded)?.length ?? 0;
       if (found !== 1) this.error(`rapier-wasm-as-file: expected Rapier's engine embedded once in ${id}, found ${found}`);
-      return { code: code.replace(embedded, 'new URL("./rapier_wasm3d_bg.wasm", import.meta.url)'), map: null };
+      return { code: code.replace(embedded, 'new Request(new URL("./rapier_wasm3d_bg.wasm", import.meta.url), { mode: "no-cors", credentials: "include" })'), map: null };
     },
   };
 }
