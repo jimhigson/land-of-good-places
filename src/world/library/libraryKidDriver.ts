@@ -639,15 +639,8 @@ export class LibraryKidDriver implements CharacterDriver, ActivityHost {
   /** The last target reached: at the seat's edge on the way there, back on the aisle on the way back. */
   private endRoute(context: DriverContext): void {
     if (this.modeValue === 'walking') {
-      // Never nearer the seat than its edge: she walks on a little over the
-      // rim, and stood up there she does not fit, so she was put down 0.25 m
-      // off, up on her own cushion.
-      const dx = context.position.x - this.seat.x;
-      const dz = context.position.z - this.seat.z;
-      const off = Math.hypot(dx, dz);
-      const out = off > 0 ? Math.max(1, this.seatArrive / off) : 1;
-      this.standingSpotValue.x = this.seat.x + dx * out;
-      this.standingSpotValue.z = this.seat.z + dz * out;
+      this.standingSpotValue.x = context.position.x;
+      this.standingSpotValue.z = context.position.z;
       this.modeValue = 'arrived';
       return;
     }
