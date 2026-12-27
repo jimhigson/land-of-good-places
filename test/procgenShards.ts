@@ -60,6 +60,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/stars/stars.test.ts',
     'test/stars/show.test.ts',
     'test/stars/places.test.ts',
+    'test/stars/room.test.ts',
     'test/input/held-zoom.test.ts',
     'test/parade/personality.test.ts',
     'test/parade/trail.test.ts',
@@ -96,6 +97,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/procgen/gridAxes.test.ts',
     'test/procgen/pavingLegibility.test.ts',
     'test/spookyJumpscare.test.ts',
+    'test/keebDinner.test.ts',
+    'test/keebDinnerFits.test.ts',
     'test/pickBox.test.ts',
     // A drawn solid is where its mesh is, on the physics world and the bare planet: milliseconds.
     'test/collision/drawnSolids.test.ts',
