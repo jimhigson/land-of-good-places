@@ -18,7 +18,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bakedBodyMaterial } from '../../../art/style/bake';
 import { cloneMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
-import { levelShape } from '../../../core/detail';
+import { farLevels, levelShape } from '../../../core/detail';
+import { simplifyWithin } from '../../../core/instancedLod';
 
 /**
  * **A good on a counter, in as few draws as it can be.** Its painted parts are
@@ -114,18 +115,36 @@ function partsOf(root: Object3D): { readonly geometry: BufferGeometry; readonly 
   return parts;
 }
 
+/**
+ * How far a good's shape may stand from its model's, as a share of its radius:
+ * two of a phone's pixels where she looks into the stall. Its models are made
+ * for a head filling the screen.
+ */
+const THINNED = 0.015;
+
+/**
+ * No finer than it is looked at, and cheaper again from across the mall. Not a
+ * hood close to: it is two skins, and thinned they meet in one plane.
+ */
+function thinned(geometry: BufferGeometry, hood: boolean): BufferGeometry {
+  if (hood) return farLevels(geometry);
+  geometry.computeBoundingSphere();
+  return farLevels(simplifyWithin(geometry, geometry.boundingSphere!.radius * THINNED) ?? geometry);
+}
+
 /** `model`, as it stands, joined up. The meshes own their geometry; `model` is done with. */
 export function joinedGood(model: Object3D): Group {
   const group = new Group();
   const body: BufferGeometry[] = [];
+  const hood = model.getObjectByName('hoodShell') !== undefined;
   for (const { geometry, material, colour } of partsOf(model)) {
     if (isPlain(material)) body.push(painted(geometry, colour));
-    else group.add(new Mesh(geometry, material instanceof MeshToonMaterial ? lit(cloneMaterial(material)) : material));
+    else group.add(new Mesh(thinned(geometry, hood), material instanceof MeshToonMaterial ? lit(cloneMaterial(material)) : material));
   }
   if (body.length > 0) {
     const joined = mergeGeometries(body, false);
     if (!joined) throw new Error(`joinedGood: ${model.name} would not join`);
-    group.add(new Mesh(joined, plainMaterial()));
+    group.add(new Mesh(thinned(joined, hood), plainMaterial()));
   }
   return group;
 }
