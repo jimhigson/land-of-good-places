@@ -245,30 +245,30 @@ async function stall(browser: Browser, name: string, link: string): Promise<void
 async function thing(browser: Browser, { name, link, id: begins, from }: (typeof THINGS)[number]): Promise<void> {
   const page = await open(browser, link);
   await page.waitForTimeout(3000);
-  if (from !== undefined) {
-    const put = await page.evaluate(({ begins, from }) => {
-      const { game } = window as unknown as Peek;
-      const zone = game.currentZones().find((one) => one.id.startsWith(begins) && (one.actions?.().length ?? 0) > 0);
-      if (!zone) return false;
-      const dx = zone.standX - zone.x || 0.01;
-      const dz = zone.standZ - zone.z || 0.01;
-      const long = Math.hypot(dx, dz);
-      game.enterDebugSpawn(zone.x + (dx / long) * from, zone.z + (dz / long) * from);
-      return true;
-    }, { begins, from });
-    if (!put) {
-      problems.push(`${name}: this park has nothing whose id begins "${begins}"`);
-      return;
-    }
-    await page.waitForTimeout(2500);
-  }
   await listenIn(page);
   let on: Awaited<ReturnType<typeof pointAt>> = null;
   let id = '';
-  for (const one of (await things(page, begins)).slice(0, 4)) {
-    id = one.id;
-    on = await pointAt(page, id);
-    if (on) break;
+  // The first of them she can see: one may stand behind a hedge, or a ride's trestles.
+  for (let nth = 0; nth < (from === undefined ? 1 : 6) && !on; nth += 1) {
+    if (from !== undefined) {
+      const there = await page.evaluate(({ begins, from, nth }) => {
+        const { game } = window as unknown as Peek;
+        const zone = game.currentZones().filter((one) => one.id.startsWith(begins) && (one.actions?.().length ?? 0) > 0)[nth];
+        if (!zone) return false;
+        const dx = zone.standX - zone.x || 0.01;
+        const dz = zone.standZ - zone.z || 0.01;
+        const long = Math.hypot(dx, dz);
+        game.enterDebugSpawn(zone.x + (dx / long) * from, zone.z + (dz / long) * from);
+        return true;
+      }, { begins, from, nth });
+      if (!there) break;
+      await page.waitForTimeout(2500);
+    }
+    for (const one of (await things(page, begins)).slice(0, 4)) {
+      id = one.id;
+      on = await pointAt(page, id);
+      if (on) break;
+    }
   }
   if (!on) {
     problems.push(`${name}: nothing whose id begins "${begins}" lights up under the mouse (last tried ${id || 'none: not one on the screen'})`);

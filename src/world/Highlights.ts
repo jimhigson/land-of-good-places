@@ -8,7 +8,7 @@ import {
   type RainbowSparks,
 } from '../art/effects/rainbowRing';
 import { SWEEP_SPEED } from '../art/effects/rainbowOutline';
-import { lightUp, rainbowSweep } from '../core/rainbowBand';
+import { keepShader, lightUp, rainbowSweep } from '../core/rainbowBand';
 import { decal } from '../art/style/materials';
 import type { InteractZone } from './interact';
 import type { HighlightTarget } from './highlight';
@@ -118,6 +118,7 @@ export class Highlights implements GameSystem {
     this.ring.visible = false;
     this.ring.renderOrder = 3;
     this.ring.rotation.x = -Math.PI / 2;
+    this.ring.onBeforeRender = (renderer) => keepShader(renderer, this.ringMaterial);
     this.group.add(this.ring);
 
     scene.add(this.group);
