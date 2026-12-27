@@ -1,17 +1,23 @@
 import type { LibraryBook } from '../books';
 import { DRAGONS_BOOK_CHAPTERS } from '../longBooks';
 import { COVER_DRAWING, DRAWINGS, VERSE_LINES } from '../longBooks/trollLayout';
-import { CHAPTER_DESIGN_SCALE, CHAPTER_LINE_HEIGHT, PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH, PAGE_GAP, PAGE_MARGIN_BOTTOM, PAGE_MARGIN_TOP, PAGE_MARGIN_X } from './pageGeometry';
-import { LONG_BOOK_WORDS } from './readerWords';
+import { CHAPTER_DESIGN_SCALE, PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH, pageMargins, pageNumber, type PageMargins, type PageSide } from './pageGeometry';
+import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS } from './readerWords';
 
 /**
- * **A whole novel, laid out on the reader's pages a chapter at a time.**
+ * **A whole novel, set on the reader's pages the way a publisher sets one.**
  *
- * The book is a row of sections: its title page, the chapters, and the credit
- * page. A section is laid out the first time somebody comes near it, on whole
- * spreads (its last page blank if it must be), so any chapter can be opened
- * without laying out the ones before it. No page has a number that means
- * anything: a place in the book is a {@link LongPlace}, in the text.
+ * The notice of who made it, facing the title page; the contents; then the
+ * chapters, each opening on a fresh page with its heading low down and white
+ * above it. Every other page of a chapter carries its name at the head, and
+ * every page its number at the foot. A paragraph never leaves its first line
+ * alone at the foot of a page, nor its last alone at the top of the next; and
+ * where a gap between paragraphs is a whole line, the lines of two facing pages
+ * are level.
+ *
+ * It is all laid out at once, since the contents page must know where each
+ * chapter falls. A page number means nothing from one screen to the next, so a
+ * place in the book is a {@link LongPlace}, in the text.
  *
  * No drawing here and no DOM, so Node can lay the book out and count its words.
  */
@@ -31,11 +37,7 @@ export interface LongParagraph {
   readonly tight: boolean;
   /** Set in the middle of the page. */
   readonly centred: boolean;
-  /** Times the page's letters. */
-  readonly scale: number;
 }
-
-type Block = LongParagraph | { readonly drawing: string; readonly size: readonly [number, number] };
 
 export interface LongLine {
   readonly text: string;
@@ -54,13 +56,41 @@ export interface LongDrawing {
   readonly h: number;
 }
 
+/** One line of the contents page: a chapter, or the way back to her bookmark. */
+export interface ContentsRow {
+  readonly chapter: number | 'bookmark';
+  readonly text: string;
+  /** The number of the page it goes to; the bookmark's is known only when it is painted. */
+  readonly number: number;
+  /** The top of the row and its height, canvas pixels. */
+  readonly y: number;
+  readonly h: number;
+}
+
+export type LongPageKind = 'blank' | 'imprint' | 'title' | 'contents' | 'story';
+
 /** One page, laid out. */
 export interface LongPage {
-  /** Its section and its place in it: 0 the title page, then the chapters, then the credits. */
-  readonly section: number;
+  /** Its place in the whole book, from 0; even is a left-hand page. */
   readonly index: number;
+  /** What is printed at its foot. */
+  readonly number: number;
+  readonly kind: LongPageKind;
+  readonly side: PageSide;
+  readonly margins: PageMargins;
+  /** The least letters on it: the running head's and the number's. */
+  readonly small: number;
+  /** Its chapter, from 0, or null for a page before the story. */
+  readonly chapter: number | null;
+  /** Its chapter's first page. */
+  readonly opener: boolean;
+  /** The running head, or null for a page with none. */
+  readonly head: string | null;
   readonly lines: readonly LongLine[];
   readonly drawings: readonly LongDrawing[];
+  readonly rows: readonly ContentsRow[];
+  /** Where the licence's marks are drawn, or null. */
+  readonly marks: { readonly y: number; readonly h: number } | null;
   /** The first word on it, or null for a page with none of the story on it. */
   readonly from: LongPlace | null;
   /** The last page of its chapter with anything on it. */
@@ -86,12 +116,12 @@ export function readChapters(text: string): LongParagraph[][] {
     if (line === '') return;
     const after = nextGap(at);
     if (/^(\d+|Epilogue)$/.test(line)) {
-      chapters.push([{ text: line, verse: false, tight: false, centred: true, scale: 1.4 }]);
+      chapters.push([{ text: line, verse: false, tight: false, centred: true }]);
       wasVerse = false;
     } else {
       const verse = marksItsRhymes() ? gapBefore === 1 || after === 1 : inVerse(at + 1);
       const tight = verse && wasVerse && gapBefore === 1;
-      chapters.at(-1)?.push({ text: line, verse, tight, centred: line === 'The End', scale: 1 });
+      chapters.at(-1)?.push({ text: line, verse, tight, centred: line === 'The End' });
       wasVerse = verse;
     }
     gapBefore = after;
@@ -104,54 +134,71 @@ export function wordsOf(text: string): string[] {
   return text.split(/\s+/).filter((word) => word.length > 0);
 }
 
-const isDrawing = (block: Block): block is Extract<Block, { drawing: string }> => 'drawing' in block;
+/** What a chapter goes by: he gave them numbers and no names, all but the epilogue. */
+export function chapterName(heading: string): string {
+  return /^\d+$/.test(heading) ? `${LONG_BOOK_CHIPS.chapter} ${heading}` : heading;
+}
 
-const WIDTH = PAGE_CANVAS_WIDTH - PAGE_MARGIN_X * 2;
-const BOTTOM = PAGE_CANVAS_HEIGHT - PAGE_MARGIN_BOTTOM;
-/** How far a rhyme is set in, and the gap between paragraphs, in letters' heights. */
+/** How far a rhyme is set in, in letters' heights. */
 const VERSE_IN = 0.9;
-const PARAGRAPH_GAP = 0.45;
 /** A drawing goes to the next page rather than be drawn narrower than this share of the page's width. */
 const LEAST_DRAWING = 0.62;
 /** Letters no bigger than this for comfort's sake alone: only the TEXT RULE's floor takes them over it. */
 const COMFORTABLE_PX = 46;
+/** The heading's letters, and how far down the page a chapter opens. */
+const HEADING_SCALE = 1.5;
+const HEADING_SINK = 0.2;
+/** A line of the contents, in the least letters' heights: enough for a finger, and at most. */
+const ROW_LEAST = 1.9;
+const ROW_MOST = 2.5;
 
 /** How wide `text` is at `px`, in the page's own letters. */
 export type MeasureWords = (text: string, px: number) => number;
+
+interface SetLine {
+  readonly text: string;
+  readonly paragraph: number;
+  readonly word: number;
+  readonly indent: number;
+  readonly centred: boolean;
+}
+
+/** A page while it is being filled: `x` from the text's own left edge. */
+interface Sheet {
+  lines: { text: string; x: number; centred: boolean; y: number; px: number }[];
+  drawings: { file: string; x: number; y: number; w: number; h: number }[];
+  rows: ContentsRow[];
+  marks: { y: number; h: number } | null;
+  from: LongPlace | null;
+}
+
+const emptySheet = (): Sheet => ({ lines: [], drawings: [], rows: [], marks: null, from: null });
 
 export class LongBookVolume {
   readonly book: LibraryBook;
   readonly chapters: readonly (readonly LongParagraph[])[];
   private readonly measure: MeasureWords;
-  private readonly blocks: readonly (readonly Block[])[];
-  private readonly laid = new Map<number, readonly LongPage[]>();
   private readonly widths = new Map<string, number>();
+  private laid: LongPage[] = [];
+  private floor = 0;
   private px = 0;
 
   constructor(book: LibraryBook, text: string, measure: MeasureWords) {
     this.book = book;
     this.measure = measure;
     this.chapters = readChapters(text);
-    const ours = (line: string, scale = 1): LongParagraph => ({ text: line, verse: false, tight: false, centred: true, scale });
-    const cover: Block = { drawing: COVER_DRAWING.file, size: COVER_DRAWING.size };
-    this.blocks = [
-      [ours(book.title, 1.3), ours(LONG_BOOK_WORDS.by), cover, ours(LONG_BOOK_WORDS.drawingsBy)],
-      ...this.chapters.map((paragraphs, chapter) => {
-        const blocks: Block[] = [...paragraphs];
-        for (const spot of DRAWINGS) {
-          if (spot.chapter !== chapter) continue;
-          const at = blocks.findIndex((block) => !isDrawing(block) && block.text.endsWith(spot.after));
-          if (at < 0) throw new Error(`long book: nothing in chapter ${chapter + 1} ends “${spot.after}”`);
-          blocks.splice(at + 1, 0, { drawing: spot.file, size: spot.size });
-        }
-        return blocks;
-      }),
-      LONG_BOOK_WORDS.credits.map((line) => ({ ...ours(line), centred: false })),
-    ];
+    for (const spot of DRAWINGS) {
+      if (!this.chapters[spot.chapter]?.some((each) => each.text.endsWith(spot.after))) throw new Error(`long book: nothing in chapter ${spot.chapter + 1} ends “${spot.after}”`);
+    }
   }
 
-  get sections(): number {
-    return this.blocks.length;
+  /** Every page of the book, in order: an even number of them. */
+  get pages(): readonly LongPage[] {
+    return this.laid;
+  }
+
+  get spreads(): number {
+    return this.laid.length / 2;
   }
 
   /** The letters' height, canvas pixels. */
@@ -159,80 +206,40 @@ export class LongBookVolume {
     return this.px;
   }
 
-  /** Sets the letters for a screen whose floor is `floor`. True if every page must be laid out again. */
+  /** Sets the letters for a screen whose floor is `floor`. True if every page was laid out again. */
   setFloor(floor: number): boolean {
-    const px = Math.max(Math.ceil(floor), Math.min(COMFORTABLE_PX, Math.round(floor * CHAPTER_DESIGN_SCALE)));
-    if (px === this.px) return false;
-    this.px = px;
-    this.laid.clear();
+    const least = Math.ceil(floor);
+    if (least === this.floor) return false;
+    this.floor = least;
+    this.px = Math.max(least, Math.min(COMFORTABLE_PX, Math.round(floor * CHAPTER_DESIGN_SCALE)));
     this.widths.clear();
+    this.laid = this.layOut();
     return true;
-  }
-
-  /** How many sections have been laid out so far. */
-  get laidOut(): number {
-    return this.laid.size;
-  }
-
-  /** Section `section`'s pages: an even number of them, laid out now if they were not. */
-  pages(section: number): readonly LongPage[] {
-    const known = this.laid.get(section);
-    if (known) return known;
-    const pages = this.layOut(section);
-    this.laid.set(section, pages);
-    return pages;
   }
 
   /** The page with `place` on it, however the pages fall on this screen. */
   pageAt(place: LongPlace): LongPage {
     const chapter = Math.min(this.chapters.length - 1, Math.max(0, place.chapter));
-    const pages = this.pages(chapter + 1);
-    let found = pages[0]!;
-    for (const page of pages) {
+    let found: LongPage | null = null;
+    for (const page of this.laid) {
+      if (page.chapter !== chapter) continue;
+      found ??= page;
       if (page.from && (page.from.paragraph < place.paragraph || (page.from.paragraph === place.paragraph && page.from.word <= place.word))) found = page;
     }
-    return found;
+    return found!;
   }
 
   /** The page nearest what `old` showed, `old` being from before the pages were laid out again. */
   same(old: LongPage): LongPage {
-    const pages = this.pages(old.section);
     if (old.from) return this.pageAt(old.from);
     // A page of our own, or one with only a drawing on it.
     const file = old.drawings[0]?.file;
-    return pages.find((page) => file !== undefined && page.drawings.some((each) => each.file === file)) ?? pages.find((page) => !page.blank) ?? pages[0]!;
+    return this.laid.find((page) => file !== undefined && page.drawings.some((each) => each.file === file)) ?? this.first(old.kind);
   }
 
-  /**
-   * The pages from `around` spreads before `page`'s spread to as many after it,
-   * fewer at the covers, and which of them is `page`.
-   */
-  near(page: LongPage, around: number): { readonly pages: readonly LongPage[]; readonly at: number } {
-    const out: LongPage[] = [];
-    let section = page.section;
-    let spread = Math.floor(page.index / 2);
-    for (let back = 0; back < around; back += 1) {
-      if (spread > 0) spread -= 1;
-      else if (section > 0) {
-        section -= 1;
-        spread = this.pages(section).length / 2 - 1;
-      } else break;
-    }
-    let after = -1;
-    while (after < around && section < this.sections) {
-      const pages = this.pages(section);
-      const left = pages[spread * 2];
-      const right = pages[spread * 2 + 1];
-      if (!left || !right) {
-        section += 1;
-        spread = 0;
-        continue;
-      }
-      out.push(left, right);
-      if (after >= 0 || (section === page.section && spread === Math.floor(page.index / 2))) after += 1;
-      spread += 1;
-    }
-    return { pages: out, at: out.findIndex((each) => each.section === page.section && each.index === page.index) };
+  /** The first page of its kind: where the contents button goes, and where the book opens the first time. */
+  first(kind: LongPageKind): LongPage {
+    return this.laid.find((page) => page.kind === kind) ?? this.laid.find((page) => !page.blank)!;
   }
 
   private width(word: string, px: number): number {
@@ -255,72 +262,14 @@ export class LongBookVolume {
     return [word.slice(0, cut), ...this.pieces(word.slice(cut), px, room)];
   }
 
-  private layOut(section: number): LongPage[] {
-    const story = section > 0 && section <= this.chapters.length;
-    const chapter = section - 1;
-    const pages: { lines: LongLine[]; drawings: LongDrawing[]; from: LongPlace | null }[] = [];
-    let page = { lines: [] as LongLine[], drawings: [] as LongDrawing[], from: null as LongPlace | null };
-    let y = PAGE_MARGIN_TOP;
-    const empty = (): boolean => page.lines.length === 0 && page.drawings.length === 0;
-    const turn = (): void => {
-      if (empty()) return;
-      pages.push(page);
-      page = { lines: [], drawings: [], from: null };
-      y = PAGE_MARGIN_TOP;
-    };
-    let paragraph = -1;
-    const blocks = this.blocks[section] ?? [];
-    blocks.forEach((block, at) => {
-      if (isDrawing(block)) {
-        const [w, h] = block.size;
-        // Room kept under it for the lines that must share its page (the title page's last).
-        const under = story ? 0 : blocks.slice(at + 1).reduce((sum, each) => sum + (isDrawing(each) ? 0 : (this.linesOf(each).length + PARAGRAPH_GAP) * this.px * each.scale * CHAPTER_LINE_HEIGHT), PAGE_GAP);
-        const gap = empty() ? 0 : PAGE_GAP;
-        const full = Math.min(WIDTH / w, (BOTTOM - PAGE_MARGIN_TOP) / h);
-        let scale = Math.min(full, (BOTTOM - y - gap - under) / h);
-        const least = story ? Math.min(full, (WIDTH * LEAST_DRAWING) / w) : full * 0.3;
-        if (scale < least) {
-          turn();
-          scale = full;
-        }
-        const top = empty() ? PAGE_MARGIN_TOP : y + gap;
-        page.drawings.push({ file: block.drawing, x: (PAGE_CANVAS_WIDTH - w * scale) / 2, y: top, w: w * scale, h: h * scale });
-        y = top + h * scale + PAGE_GAP;
-        return;
-      }
-      paragraph += 1;
-      const px = Math.round(this.px * block.scale);
-      const step = px * CHAPTER_LINE_HEIGHT;
-      if (!empty() && !block.tight) y += px * PARAGRAPH_GAP;
-      for (const line of this.linesOf(block)) {
-        if (y + step > BOTTOM + 0.5) turn();
-        page.lines.push({ text: line.text, x: PAGE_MARGIN_X + (block.verse ? px * VERSE_IN : 0), centred: block.centred, y: y + step / 2, px });
-        if (story && !page.from) page.from = { chapter, paragraph, word: line.word };
-        y += step;
-      }
-    });
-    turn();
-    const last = pages.length - 1;
-    const out = pages.map((each, index): LongPage => ({ ...each, section, index, endsChapter: story && index === last, blank: false }));
-    if (out.length % 2 === 1) {
-      const blank: LongPage = { section, index: 0, lines: [], drawings: [], from: null, endsChapter: false, blank: true };
-      // The title page is a right-hand page, as a printed book's is.
-      if (section === 0) return [blank, ...out.map((each) => ({ ...each, index: each.index + 1 }))];
-      out.push({ ...blank, index: out.length });
-    }
-    return out;
-  }
-
-  /** A paragraph's lines, each with the number of its first word. */
-  private linesOf(block: LongParagraph): { text: string; word: number }[] {
-    const px = Math.round(this.px * block.scale);
-    const room = WIDTH - (block.verse ? px * VERSE_IN : 0) - 1;
+  /** `text` broken into lines no wider than `room`, each with the number of its first word. */
+  private wrap(text: string, px: number, room: number): { text: string; word: number }[] {
     const space = this.width(' ', px);
     const lines: { text: string; word: number }[] = [];
     let line = '';
     let width = 0;
     let first = 0;
-    wordsOf(block.text).forEach((word, index) => {
+    wordsOf(text).forEach((word, index) => {
       this.pieces(word, px, room).forEach((piece, part) => {
         const wide = this.width(piece, px);
         if (line !== '' && (part > 0 || width + space + wide > room)) {
@@ -339,5 +288,237 @@ export class LongBookVolume {
     });
     if (line !== '') lines.push({ text: line, word: first });
     return lines;
+  }
+
+  private layOut(): LongPage[] {
+    const { floor } = this;
+    const out: Omit<LongPage, 'index' | 'number' | 'side' | 'margins'>[] = [];
+    const add = (sheet: Sheet, more: Partial<LongPage> & { kind: LongPageKind }): void => {
+      out.push({ small: floor, chapter: null, opener: false, head: null, endsChapter: false, blank: more.kind === 'blank', ...sheet, ...more });
+    };
+    const notice = this.setNotice();
+    // The title is a right-hand page with the notice facing it.
+    if (notice.length % 2 === 0) add(emptySheet(), { kind: 'blank' });
+    for (const sheet of notice) add(sheet, { kind: 'imprint' });
+    add(this.setTitle(), { kind: 'title' });
+    const story = this.chapters.map((paragraphs, chapter) => this.setChapter(paragraphs, chapter));
+    const rows = this.contentsPages();
+    let at = out.length + rows.length;
+    const starts = story.map((sheets) => {
+      const start = pageNumber(at);
+      at += sheets.length;
+      return start;
+    });
+    for (const sheet of this.setContents(rows, starts)) add(sheet, { kind: 'contents' });
+    story.forEach((sheets, chapter) => {
+      sheets.forEach((sheet, index) => {
+        const opener = index === 0;
+        add(sheet, { kind: 'story', chapter, opener, head: opener ? null : this.nameOf(chapter), endsChapter: index === sheets.length - 1 });
+      });
+    });
+    if (out.length % 2 === 1) add(emptySheet(), { kind: 'blank' });
+    return out.map((page, index): LongPage => {
+      const side: PageSide = index % 2 === 0 ? 'left' : 'right';
+      const margins = pageMargins('long', side, floor);
+      return {
+        ...page,
+        index,
+        number: pageNumber(index),
+        side,
+        margins,
+        lines: page.lines.map((line) => ({ ...line, x: line.x + margins.left })),
+        drawings: page.drawings.map((each) => ({ ...each, x: each.x + margins.left })),
+      };
+    });
+  }
+
+  private nameOf(chapter: number): string {
+    return chapterName(this.chapters[chapter]?.[0]?.text ?? '');
+  }
+
+  /** The room for words: how wide, and from where to where down the page. */
+  private get room(): { width: number; top: number; bottom: number } {
+    const { left, right, top, bottom } = pageMargins('long', 'left', this.floor);
+    return { width: PAGE_CANVAS_WIDTH - left - right, top, bottom: PAGE_CANVAS_HEIGHT - bottom };
+  }
+
+  /** A chapter, opened a little way down a fresh page. */
+  private setChapter(paragraphs: readonly LongParagraph[], chapter: number): Sheet[] {
+    const { px } = this;
+    const { width, top, bottom } = this.room;
+    // Open lines and a whole line between paragraphs where there is room for them.
+    const roomy = this.floor <= 54;
+    const step = Math.round(px * (this.floor <= 38 ? 1.42 : roomy ? 1.34 : 1.24));
+    const gap = roomy ? step : step * 0.8;
+    const sheets: Sheet[] = [];
+    let sheet = emptySheet();
+    let y = top;
+    const rowsLeft = (from: number): number => Math.floor((bottom - from) / step + 0.02);
+    const turn = (): void => {
+      sheets.push(sheet);
+      sheet = emptySheet();
+      y = top;
+    };
+    const fresh = (): boolean => sheet.lines.length === 0 && sheet.drawings.length === 0;
+
+    const big = Math.round(px * HEADING_SCALE);
+    y += Math.round(((bottom - top) * HEADING_SINK) / step) * step;
+    sheet.lines.push({ text: this.nameOf(chapter), x: 0, centred: true, y: y + step, px: big });
+    sheet.from = { chapter, paragraph: 0, word: 0 };
+    y += step * 3 - gap;
+
+    const place = (lines: readonly SetLine[]): void => {
+      for (const line of lines) {
+        sheet.lines.push({ text: line.text, x: line.indent, centred: line.centred, y: y + step / 2, px });
+        sheet.from ??= { chapter, paragraph: line.paragraph, word: line.word };
+        y += step;
+      }
+    };
+    for (let at = 1; at < paragraphs.length; at += 1) {
+      const first = at;
+      // The lines of one rhyme are kept together as one paragraph's are.
+      let lines: SetLine[] = [];
+      for (;;) {
+        const { text, verse, centred } = paragraphs[at]!;
+        const indent = verse ? px * VERSE_IN : 0;
+        const paragraph = at;
+        lines.push(...this.wrap(text, px, width - indent - 1).map((line) => ({ ...line, paragraph, indent, centred })));
+        if (!paragraphs[at + 1]?.tight) break;
+        at += 1;
+      }
+      if (!fresh()) y += gap;
+      while (lines.length > 0) {
+        const room = Math.max(0, rowsLeft(y));
+        let take = Math.min(lines.length, room);
+        // Never one line of it alone, at the foot or over the page.
+        if (take < lines.length && lines.length - take === 1) take -= 1;
+        if (take < lines.length && take < 2) take = 0;
+        if (take === 0 && fresh()) take = Math.max(1, room);
+        place(lines.slice(0, take));
+        lines = lines.slice(take);
+        if (lines.length > 0) turn();
+      }
+      for (const spot of DRAWINGS) {
+        if (spot.chapter !== chapter) continue;
+        const last = paragraphs.slice(first, at + 1).some((each) => each.text.endsWith(spot.after));
+        if (!last) continue;
+        const [w, h] = spot.size;
+        // Half a line of air above it and below, over whatever is left of its last line.
+        const air = step;
+        const full = Math.min(width / w, (bottom - top - air) / h);
+        let scale = Math.min(full, (rowsLeft(y) * step - air) / h);
+        if (scale < Math.min(full, (width * LEAST_DRAWING) / w)) {
+          turn();
+          scale = full;
+        }
+        const slot = Math.ceil((h * scale + air) / step - 0.01) * step;
+        sheet.drawings.push({ file: spot.file, x: (width - w * scale) / 2, y: y + (slot - h * scale) / 2, w: w * scale, h: h * scale });
+        y += slot - gap;
+      }
+    }
+    if (!fresh()) turn();
+    return sheets;
+  }
+
+  private setTitle(): Sheet {
+    const { width, bottom } = this.room;
+    const top = pageMargins('chapter', 'right', this.floor).top;
+    const sheet = emptySheet();
+    const line = (text: string, scale: number, y: number): number => {
+      const px = Math.round(this.px * scale);
+      for (const each of this.wrap(text, px, width - 1)) {
+        sheet.lines.push({ text: each.text, x: 0, centred: true, y: y + px * 0.6, px });
+        y += px * 1.2;
+      }
+      return y;
+    };
+    let y = line(this.book.title, HEADING_SCALE, top);
+    y = line(LONG_BOOK_WORDS.by, 1, y + this.px * 0.3) + this.px * 0.5;
+    const [w, h] = COVER_DRAWING.size;
+    const scale = Math.min(width / w, (bottom - y) / h);
+    sheet.drawings.push({ file: COVER_DRAWING.file, x: (width - w * scale) / 2, y, w: w * scale, h: h * scale });
+    return sheet;
+  }
+
+  /** The notice of who made it: as a printed one is, small, at the foot of its page. */
+  private setNotice(): Sheet[] {
+    const px = this.floor;
+    const { width, bottom } = this.room;
+    const top = pageMargins('chapter', 'left', px).top;
+    const step = Math.round(px * 1.16);
+    const gap = px * 0.42;
+    const marks = Math.round(px * 1.9);
+    const sheets: Sheet[] = [];
+    let sheet = emptySheet();
+    let y = top;
+    const settle = (): void => {
+      const down = bottom - y;
+      sheet.lines = sheet.lines.map((line) => ({ ...line, y: line.y + down }));
+      if (sheet.marks) sheet.marks = { ...sheet.marks, y: sheet.marks.y + down };
+      sheets.push(sheet);
+      sheet = emptySheet();
+      y = top;
+    };
+    const need = (height: number): void => {
+      if (y + height > bottom + 0.5) settle();
+      if (y > top) y += gap;
+    };
+    const say = (text: string): void => {
+      const lines = this.wrap(text, px, width - 1);
+      need(gap + lines.length * step);
+      for (const line of lines) {
+        sheet.lines.push({ text: line.text, x: 0, centred: false, y: y + step / 2, px });
+        y += step;
+      }
+    };
+    LONG_BOOK_WORDS.made.forEach(say);
+    need(gap + marks + gap + step * 2);
+    sheet.marks = { y, h: marks };
+    y += marks;
+    LONG_BOOK_WORDS.licence.forEach(say);
+    settle();
+    return sheets;
+  }
+
+  /** How the contents fall on their pages: how many rows each takes, and how tall a row is. */
+  private contentsPages(): { count: number; h: number }[] {
+    const rows = this.chapters.length + 1;
+    const { floor } = this;
+    const bottom = PAGE_CANVAS_HEIGHT - pageMargins('long', 'left', floor).bottom;
+    const { top, head } = this.contentsTop;
+    const first = Math.floor((bottom - top - head) / (floor * ROW_LEAST));
+    if (first >= rows) return [{ count: rows, h: Math.min(floor * ROW_MOST, (bottom - top - head) / rows) }];
+    const next = Math.floor((bottom - top) / (floor * ROW_LEAST));
+    const pages = [first];
+    let left = rows - first;
+    while (left > 0) {
+      pages.push(Math.min(next, left));
+      left -= next;
+    }
+    return pages.map((count) => ({ count, h: Math.min(floor * ROW_MOST, (bottom - top - head) / first) }));
+  }
+
+  private get contentsTop(): { top: number; head: number } {
+    return { top: pageMargins('chapter', 'left', this.floor).top, head: Math.round(this.px * HEADING_SCALE * 1.5) };
+  }
+
+  private setContents(pages: readonly { count: number; h: number }[], starts: readonly number[]): Sheet[] {
+    const { top, head } = this.contentsTop;
+    const entries: { chapter: ContentsRow['chapter']; text: string; number: number }[] = this.chapters.map((_, chapter) => ({ chapter, text: this.nameOf(chapter), number: starts[chapter]! }));
+    entries.push({ chapter: 'bookmark', text: LONG_BOOK_CHIPS.bookmark, number: 0 });
+    return pages.map(({ count, h }, index) => {
+      const sheet = emptySheet();
+      let y = top;
+      if (index === 0) {
+        const px = Math.round(this.px * HEADING_SCALE);
+        sheet.lines.push({ text: LONG_BOOK_CHIPS.contents, x: 0, centred: true, y: y + px * 0.6, px });
+        y += head;
+      }
+      for (const entry of entries.splice(0, count)) {
+        sheet.rows.push({ ...entry, y, h });
+        y += h;
+      }
+      return sheet;
+    });
   }
 }

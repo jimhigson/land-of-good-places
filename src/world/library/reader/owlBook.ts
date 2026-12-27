@@ -194,7 +194,7 @@ export class OwlBook {
     }
     this.drawn = false;
     this.paintIn = PAINT_EVERY;
-    this.textures[this.painted] = this.artist.paint({ book: this.book, faceIndex: this.painted, look, minFontPx: MIN_FONT_PX }).texture;
+    this.textures[this.painted] = this.artist.paint({ book: this.book, faceIndex: this.painted, look, minFontPx: MIN_FONT_PX, numbered: false }).texture;
     this.painted += 1;
     this.show();
   }

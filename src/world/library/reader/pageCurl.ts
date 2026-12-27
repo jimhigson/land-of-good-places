@@ -89,20 +89,37 @@ export const LIFT_SECONDS = 0.25;
  * Rolls the free bottom corner of a page at rest up round a cylinder lying
  * across it at a slant: paper past the fold goes round it, so it bends and does
  * not stretch. `lift` is 0 to 1; `side` is 1 for a page on the right, -1 left.
- * `out` is points on the page, or lying `above` it: the ribbon.
  */
-export function liftCorner(lift: number, width: number, side: 1 | -1, out: Float32Array, above = 0): void {
+export function liftCorner(lift: number, width: number, side: 1 | -1, out: Float32Array): void {
   const reach = LIFT_REACH * width * lift;
   const radius = (LIFT_REACH * width) / LIFT_ROLL;
   for (let i = 0; i < out.length; i += 3) {
     // How far past the fold, square on to it.
     const past = reach - (width - out[i]! * side + out[i + 1]!) * Math.SQRT1_2;
     if (past <= 0) continue;
-    const back = (past - (radius - above) * Math.sin(past / radius)) * Math.SQRT1_2;
+    const back = (past - radius * Math.sin(past / radius)) * Math.SQRT1_2;
     out[i]! -= back * side;
     out[i + 1]! += back;
-    out[i + 2]! += (radius - above) * (1 - Math.cos(past / radius));
+    out[i + 2]! += radius * (1 - Math.cos(past / radius));
   }
+}
+
+/** How far out from the spine a page goes on sloping down into it, as a fraction of its width. */
+const DIP_REACH = 0.14;
+
+/** How much of its dip a page still has `x` metres out from the spine: 1 at the spine, 0 where it lies flat. */
+export function dipAt(x: number, width: number): number {
+  const left = 1 - Math.abs(x) / (width * DIP_REACH);
+  return left > 0 ? left * left : 0;
+}
+
+/** What a leaf lies on, and which side of a turning wad it is: all metres. */
+export interface LeafRest {
+  /** How far below its page the leaf's spine edge is, on the right and on the left. */
+  readonly dipRight?: number;
+  readonly dipLeft?: number;
+  /** Off the middle of the wad it turns with, out of its front face: nothing for a leaf on its own. */
+  readonly offset?: number;
 }
 
 /** The grid a leaf is drawn on. Must match the `PlaneGeometry` it writes into. */
@@ -135,12 +152,14 @@ export interface LeafGrid {
  * `lift`, 0 to 1, takes up the free bottom corner of a leaf at rest, on
  * whichever side it lies: the page a press would turn.
  */
-export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: number, out: Float32Array, lift = 0): void {
+export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: number, out: Float32Array, lift = 0, rest: LeafRest = {}): void {
   const { columns, rows, width, height } = grid;
   const theta = turnAngle(t);
   const bend = bendAt(t);
   const baseZ = zRight + (zLeft - zRight) * smootherstep(t);
   const step = width / columns;
+  const { dipRight = 0, dipLeft = 0, offset = 0 } = rest;
+  const dip = dipRight + (dipLeft - dipRight) * smootherstep(t);
   let index = 0;
   for (let iy = 0; iy <= rows; iy += 1) {
     const y = height - (iy / rows) * height;
@@ -150,9 +169,11 @@ export function writeLeaf(t: number, grid: LeafGrid, zRight: number, zLeft: numb
     let x = 0;
     let z = baseZ;
     for (let ix = 0; ix <= columns; ix += 1) {
-      out[index] = x;
+      const s = ix * step;
+      const here = theta + rowBend * (s / width) * (s / width);
+      out[index] = x - Math.sin(here) * offset;
       out[index + 1] = y;
-      out[index + 2] = z;
+      out[index + 2] = z + Math.cos(here) * offset - dip * dipAt(s, width);
       index += 3;
       // Step to the next vertex along the tangent at the *middle* of the step
       // (midpoint rule), so the arc length of each step is exactly `step`.

@@ -13,14 +13,16 @@ import {
   PAGE_FRAME_INSET,
   PAGE_FRAME_STROKE,
   PAGE_GAP,
-  PAGE_MARGIN_BOTTOM,
-  PAGE_MARGIN_TOP,
-  PAGE_MARGIN_X,
+  pageMargins,
+  pageNumber,
   PICTURE_HEIGHT,
   PICTURE_WIDTH,
+  type PageMargins,
 } from './pageGeometry';
+import { PAGE_MARGIN_BOTTOM } from './pageGeometry';
+import { drawCcMarks } from './ccMarks';
 import { READER_WORDS } from './readerWords';
-import type { LongPage } from './longBook';
+import type { ContentsRow, LongPage } from './longBook';
 
 export { CHAPTER_DESIGN_SCALE, CHAPTER_LINE_HEIGHT, CHAPTER_MIN_PICTURE_SCALE, MIN_PICTURE_SCALE, PAGE_CANVAS_HEIGHT, PAGE_CANVAS_WIDTH };
 
@@ -120,6 +122,8 @@ export interface FaceRequest {
   readonly look: ReaderLook;
   /** The smallest font, in canvas pixels, that still meets the TEXT rule on screen. */
   readonly minFontPx: number;
+  /** False for the book the owl holds, whose few words are set for across a room. */
+  readonly numbered?: boolean;
 }
 
 /** A rectangle on the page canvas, in canvas pixels from its top left. */
@@ -166,6 +170,27 @@ export interface PaintedFace {
   readonly pictureBox: CanvasRect | null;
   /** How big the picture was drawn against its full size (1), or null for a face with none. */
   readonly pictureScale: number | null;
+  /** The number at its foot, as painted, or null for a face with none. */
+  readonly number: SmallLine | null;
+  /** The chapter's name at its head, or null for a face with none. */
+  readonly head: SmallLine | null;
+}
+
+/** A line out in the page's margin. */
+export interface SmallLine {
+  readonly text: string;
+  readonly px: number;
+  readonly box: CanvasRect;
+}
+
+/** What the contents page shows besides its lines: hers, not the book's. */
+export interface ContentsMarks {
+  /** The line a press would take, or null. */
+  readonly chosen: ContentsRow['chapter'] | null;
+  /** The chapters she has read to their end. */
+  readonly done: readonly number[];
+  /** The number of the page her bookmark is kept at, or null for a book with none to go back to. */
+  readonly bookmark: number | null;
 }
 
 /**
@@ -180,10 +205,7 @@ const PICTURE_CACHE_SIZE = 1 + BOOK_MOST_PAGES;
 const LINE_HEIGHT = 1.2;
 
 
-/** The page's margins and the gap between picture and words, in canvas pixels — `pageGeometry.ts`'s. */
-const MARGIN_X = PAGE_MARGIN_X;
-const MARGIN_TOP = PAGE_MARGIN_TOP;
-const MARGIN_BOTTOM = PAGE_MARGIN_BOTTOM;
+/** The gap between picture and words, in canvas pixels. */
 const GAP = PAGE_GAP;
 
 /**
@@ -212,7 +234,10 @@ export class PageArtist {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('PageArtist: no 2D context to paint a page into.');
 
-    paintPaper(ctx, face.side, PALETTE[book.cover]);
+    const numbered = request.numbered ?? true;
+    const plain = pageMargins(book.kind, face.side, request.minFontPx);
+    const margins = numbered ? plain : { ...plain, bottom: PAGE_MARGIN_BOTTOM };
+    paintPaper(ctx, face.side, book.kind === 'picture' ? PALETTE[book.cover] : null);
     let painted: Painted = { fontPx: 0, lines: [], words: null, pictureBox: null, pictureScale: null };
     let coverage: number | null = null;
 
@@ -224,20 +249,27 @@ export class PageArtist {
       const seed = `${book.id}#${face.page}`;
       painted =
         book.kind === 'chapter'
-          ? paintChapter(ctx, page.text, page.picture, picture, request.minFontPx, seed)
-          : paintStory(ctx, page.text, page.picture, picture, request.minFontPx, seed);
+          ? paintChapter(ctx, page.text, page.picture, picture, request.minFontPx, seed, margins)
+          : paintStory(ctx, page.text, page.picture, picture, request.minFontPx, seed, margins);
     } else if (face.kind === 'title') {
       const picture = this.picture(book, -1, book.titlePicture, request.look);
       coverage = picture.coverage;
-      painted = paintTitle(ctx, book.title, book.titlePicture, picture, request.minFontPx, book.id);
+      painted = paintTitle(ctx, book.title, book.titlePicture, picture, request.minFontPx, book.id, margins);
     } else if (face.kind === 'end') {
-      painted = paintEnd(ctx, request.minFontPx, PALETTE[book.cover]);
+      painted = paintEnd(ctx, request.minFontPx, PALETTE[book.cover], margins);
     } else {
       paintEndpaper(ctx, PALETTE[book.cover]);
     }
     const { fontPx, lines, words, pictureBox: drawnPicture, pictureScale } = painted;
+    const number = numbered ? paintSmall(ctx, String(pageNumber(faceIndex)), Math.ceil(request.minFontPx), margins, margins.numberY) : null;
     const texture = pageTexture(canvas, `book:${book.id}:face${faceIndex}`);
-    return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale };
+    return { face, texture, fontPx, canvasHeight: PAGE_CANVAS_HEIGHT, lines, coverage, words, pictureBox: drawnPicture, pictureScale, number, head: null };
+  }
+
+  /** The book's own picture with nothing behind it, for the outside of its cover. */
+  coverPicture(book: LibraryBook, look: ReaderLook): RenderedPicture {
+    const { ground: _ground, ...picture } = book.titlePicture;
+    return this.picture(book, -2, picture, look);
   }
 
   /** Draws `faceIndex`'s picture ahead of {@link paint}, without waiting for the GPU: resolved, painting that face only prints it. */
@@ -249,21 +281,24 @@ export class PageArtist {
   }
 
   /** Paints a page of the long book. `drawing` gives the author's picture, or null while it is on its way. */
-  paintLong(face: PageFace, page: LongPage, cover: number, drawing: (file: string) => HTMLImageElement | null): PaintedFace {
+  paintLong(face: PageFace, page: LongPage, marks: ContentsMarks, drawing: (file: string) => HTMLImageElement | null): PaintedFace {
     const canvas = document.createElement('canvas');
     canvas.width = PAGE_CANVAS_WIDTH;
     canvas.height = PAGE_CANVAS_HEIGHT;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('PageArtist: no 2D context to paint a page into.');
-    paintPaper(ctx, face.side, cover);
-    if (page.blank) paintEndpaper(ctx, cover);
+    paintPaper(ctx, face.side, null);
+    const { margins } = page;
+    const middle = (margins.left + PAGE_CANVAS_WIDTH - margins.right) / 2;
     ctx.fillStyle = hexToCss(PALETTE.ink);
     ctx.textBaseline = 'middle';
     for (const line of page.lines) {
-      ctx.font = font(line.px);
+      ctx.font = printFont(line.px);
       ctx.textAlign = line.centred ? 'center' : 'left';
-      ctx.fillText(line.text, line.centred ? PAGE_CANVAS_WIDTH / 2 : line.x, line.y);
+      ctx.fillText(line.text, line.centred ? middle : line.x, line.y);
     }
+    if (page.marks) drawCcMarks(ctx, margins.left, page.marks.y, page.marks.h);
+    for (const row of page.rows) paintRow(ctx, row, margins, page.small, marks);
     // Black lines on white paper: multiplied, the white is our paper.
     for (const each of page.drawings) {
       const image = drawing(each.file);
@@ -272,16 +307,21 @@ export class PageArtist {
       ctx.drawImage(image, each.x, each.y, each.w, each.h);
       ctx.globalCompositeOperation = 'source-over';
     }
+    const head = page.head === null ? null : paintSmall(ctx, page.head, page.small, margins, margins.headY);
+    const number = paintSmall(ctx, String(page.number), page.small, margins, margins.numberY);
+    const sizes = [...page.lines.map((line) => line.px), ...page.rows.map(() => page.small)];
     return {
       face,
-      texture: pageTexture(canvas, `book:long:${page.section}:${page.index}`),
-      fontPx: page.lines.reduce((least, line) => Math.min(least, line.px), page.lines.length > 0 ? Infinity : 0),
+      texture: pageTexture(canvas, `book:long:${page.index}`),
+      fontPx: sizes.length > 0 ? Math.min(...sizes) : 0,
       canvasHeight: PAGE_CANVAS_HEIGHT,
-      lines: page.lines.map((line) => line.text),
+      lines: [...page.lines.map((line) => line.text), ...page.rows.map((row) => row.text)],
       coverage: null,
       words: null,
       pictureBox: null,
       pictureScale: null,
+      number,
+      head,
     };
   }
 
@@ -324,7 +364,65 @@ interface Painted {
   readonly pictureScale: number | null;
 }
 
-function pageTexture(canvas: HTMLCanvasElement, name: string): CanvasTexture {
+/** A running head or a page number: small, in the middle of the page's words, a shade lighter than they are. */
+function paintSmall(ctx: CanvasRenderingContext2D, text: string, px: number, margins: PageMargins, y: number): SmallLine {
+  ctx.font = printFont(px);
+  ctx.fillStyle = hexToCss(mix(PALETTE.ink, PALETTE.signBoard, 0.2));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const x = (margins.left + PAGE_CANVAS_WIDTH - margins.right) / 2;
+  ctx.fillText(text, x, y);
+  const half = ctx.measureText(text).width / 2;
+  return { text, px, box: { left: x - half, right: x + half, top: y - px / 2, bottom: y + px / 2 } };
+}
+
+/**
+ * A line of the contents: a chapter's name, dots, its page. The one a press
+ * would take is marked as a reader would mark it, in ink: a line drawn under
+ * it by hand, and an arrow beside it.
+ */
+function paintRow(ctx: CanvasRenderingContext2D, row: ContentsRow, margins: PageMargins, px: number, marks: ContentsMarks): void {
+  const number = row.chapter === 'bookmark' ? marks.bookmark : row.number;
+  if (number === null) return;
+  const chosen = marks.chosen === row.chapter;
+  const left = margins.left + px * 0.9;
+  const right = PAGE_CANVAS_WIDTH - margins.right;
+  const y = row.y + row.h / 2;
+  ctx.font = chosen ? font(px) : printFont(px);
+  ctx.fillStyle = hexToCss(PALETTE.ink);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(row.text, left, y);
+  let end = left + ctx.measureText(row.text).width + px * 0.35;
+  if (row.chapter !== 'bookmark' && marks.done.includes(row.chapter)) {
+    inkStroke(ctx, PALETTE.leafDeep, px * 0.13, [[end, y], [end + px * 0.25, y + px * 0.25], [end + px * 0.7, y - px * 0.35]]);
+    end += px * 1.05;
+  }
+  ctx.textAlign = 'right';
+  ctx.fillText(String(number), right, y);
+  const stop = right - ctx.measureText(String(number)).width - px * 0.35;
+  ctx.textAlign = 'center';
+  for (let x = stop; x > end; x -= px * 0.45) ctx.fillText('.', x, y);
+  if (!chosen) return;
+  const under = y + px * 0.72;
+  const wave: [number, number][] = [];
+  for (let i = 0; i <= 24; i += 1) wave.push([left + ((right - left) * i) / 24, under + Math.sin(i * 1.3) * px * 0.05]);
+  inkStroke(ctx, PALETTE.flowerRed, px * 0.13, wave);
+  const tip = left - px * 0.25;
+  inkStroke(ctx, PALETTE.flowerRed, px * 0.13, [[tip - px * 0.35, y - px * 0.32], [tip, y], [tip - px * 0.35, y + px * 0.32]]);
+}
+
+function inkStroke(ctx: CanvasRenderingContext2D, colour: number, width: number, points: readonly (readonly [number, number])[]): void {
+  ctx.strokeStyle = hexToCss(colour);
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.stroke();
+}
+
+export function pageTexture(canvas: HTMLCanvasElement, name: string): CanvasTexture {
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
@@ -335,20 +433,25 @@ function pageTexture(canvas: HTMLCanvasElement, name: string): CanvasTexture {
   return texture;
 }
 
-/** How wide `text` is in the page's own letters. */
+/** How wide `text` is in the long book's letters. */
 export function measureWords(text: string, px: number): number {
   if (!measuring) measuring = document.createElement('canvas').getContext('2d');
   if (!measuring) return text.length * px;
-  measuring.font = font(px);
+  measuring.font = printFont(px);
   return measuring.measureText(text).width;
 }
 
-function font(px: number): string {
+export function font(px: number): string {
   return `700 ${Math.round(px)}px ${FONT_STACK}`;
 }
 
+/** The long book's letters, and every running head's and page number's: no heavier than print. */
+function printFont(px: number): string {
+  return `400 ${Math.round(px)}px ${FONT_STACK}`;
+}
+
 /** Mixes two hex colours, `t` of the way from `a` to `b`. */
-function mix(a: number, b: number, t: number): number {
+export function mix(a: number, b: number, t: number): number {
   const ar = (a >> 16) & 0xff;
   const ag = (a >> 8) & 0xff;
   const ab = a & 0xff;
@@ -369,8 +472,8 @@ function cssAlpha(hex: number, alpha: number): string {
   return `${hexToCss(hex)}${a}`;
 }
 
-/** Cream paper, a soft shadow in the gutter, and a thin border in the cover colour. */
-function paintPaper(ctx: CanvasRenderingContext2D, side: 'left' | 'right', cover: number): void {
+/** Cream paper, a soft shadow in the gutter, and for a picture book a thin border in the cover's colour. */
+function paintPaper(ctx: CanvasRenderingContext2D, side: 'left' | 'right', border: number | null): void {
   const w = PAGE_CANVAS_WIDTH;
   const h = PAGE_CANVAS_HEIGHT;
   ctx.fillStyle = hexToCss(PALETTE.signBoard);
@@ -382,8 +485,8 @@ function paintPaper(ctx: CanvasRenderingContext2D, side: 'left' | 'right', cover
   gutter.addColorStop(1, cssAlpha(PALETTE.ink, 0));
   ctx.fillStyle = gutter;
   ctx.fillRect(side === 'right' ? 0 : w - 90, 0, 90, h);
-  // A hairline frame in the cover's colour, the way a printed book has one.
-  ctx.strokeStyle = cssAlpha(cover, 0.45);
+  if (border === null) return;
+  ctx.strokeStyle = cssAlpha(border, 0.45);
   ctx.lineWidth = PAGE_FRAME_STROKE;
   roundRect(ctx, PAGE_FRAME_INSET, PAGE_FRAME_INSET, w - PAGE_FRAME_INSET * 2, h - PAGE_FRAME_INSET * 2, 26);
   ctx.stroke();
@@ -400,7 +503,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** Greedy word wrap at `maxWidth`, in the current font. */
-function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+export function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const words = text.split(/\s+/).filter((word) => word.length > 0);
   const lines: string[] = [];
   let line = '';
@@ -422,7 +525,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
  * `maxHeight`. If even `floor` does not fit, `floor` — never smaller — and
  * the caller makes room by shrinking the picture instead.
  */
-function fitText(
+export function fitText(
   ctx: CanvasRenderingContext2D,
   text: string,
   design: number,
@@ -442,12 +545,17 @@ function fitText(
   return { px: floor, lines: wrap(ctx, text, maxWidth) };
 }
 
-/** The picture box at `scale` of full size, centred under the top margin. */
-function pictureBox(scale: number): { x: number; y: number; w: number; h: number } {
+/** The picture box at `scale` of full size, centred between the margins, under the top one. */
+function pictureBox(scale: number, margins: PageMargins): { x: number; y: number; w: number; h: number } {
   const w = PICTURE_WIDTH * scale;
   const h = PICTURE_HEIGHT * scale;
-  return { x: (PAGE_CANVAS_WIDTH - w) / 2, y: MARGIN_TOP, w, h };
+  return { x: middleOf(margins) - w / 2, y: margins.top, w, h };
 }
+
+const middleOf = (margins: PageMargins): number => (margins.left + PAGE_CANVAS_WIDTH - margins.right) / 2;
+const widthOf = (margins: PageMargins): number => PAGE_CANVAS_WIDTH - margins.left - margins.right;
+/** The biggest a picture goes: as wide as the words. */
+const fullScale = (margins: PageMargins): number => Math.min(1, widthOf(margins) / PICTURE_WIDTH);
 
 function rectOf(box: { x: number; y: number; w: number; h: number }): CanvasRect {
   return { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h };
@@ -461,9 +569,10 @@ function paintStory(
   picture: RenderedPicture,
   minFontPx: number,
   seed: string,
+  margins: PageMargins,
 ): Painted {
-  const maxWidth = PAGE_CANVAS_WIDTH - MARGIN_X * 2;
-  const textRoom = PAGE_CANVAS_HEIGHT - MARGIN_TOP - PICTURE_HEIGHT - GAP - MARGIN_BOTTOM;
+  const maxWidth = widthOf(margins);
+  const textRoom = PAGE_CANVAS_HEIGHT - margins.top - PICTURE_HEIGHT - GAP - margins.bottom;
   // A picture book's words are big: half as big again as the floor, the way
   // the stylesheet's `--lgp-text-xl` is to `--lgp-text-min`.
   let fit = fitText(ctx, text, minFontPx * 1.55, minFontPx, maxWidth, textRoom);
@@ -472,14 +581,14 @@ function paintStory(
   if (needed > textRoom) {
     // The floor did not fit under a full-size picture: the picture gives way,
     // never the words.
-    scale = Math.max(MIN_PICTURE_SCALE, (PAGE_CANVAS_HEIGHT - MARGIN_TOP - GAP - MARGIN_BOTTOM - needed) / PICTURE_HEIGHT);
-    fit = fitText(ctx, text, fit.px, minFontPx, maxWidth, PAGE_CANVAS_HEIGHT - MARGIN_TOP - PICTURE_HEIGHT * scale - GAP - MARGIN_BOTTOM);
+    scale = Math.max(MIN_PICTURE_SCALE, (PAGE_CANVAS_HEIGHT - margins.top - GAP - margins.bottom - needed) / PICTURE_HEIGHT);
+    fit = fitText(ctx, text, fit.px, minFontPx, maxWidth, PAGE_CANVAS_HEIGHT - margins.top - PICTURE_HEIGHT * scale - GAP - margins.bottom);
   }
-  const box = pictureBox(scale);
+  const box = pictureBox(scale, margins);
   paintPicture(ctx, box, spec, picture, seed);
   const blockTop = box.y + box.h + GAP;
-  const blockHeight = PAGE_CANVAS_HEIGHT - MARGIN_BOTTOM - blockTop;
-  const block = paintLines(ctx, fit.lines, fit.px, blockTop, blockHeight, PALETTE.ink);
+  const blockHeight = PAGE_CANVAS_HEIGHT - margins.bottom - blockTop;
+  const block = paintLines(ctx, fit.lines, fit.px, blockTop, blockHeight, PALETTE.ink, { margins });
   return {
     fontPx: fit.px,
     lines: fit.lines,
@@ -487,7 +596,7 @@ function paintStory(
       font: font(fit.px),
       lineHeight: fit.px * LINE_HEIGHT,
       align: 'center',
-      area: { left: MARGIN_X, top: blockTop, right: PAGE_CANVAS_WIDTH - MARGIN_X, bottom: PAGE_CANVAS_HEIGHT - MARGIN_BOTTOM },
+      area: { left: margins.left, top: blockTop, right: PAGE_CANVAS_WIDTH - margins.right, bottom: PAGE_CANVAS_HEIGHT - margins.bottom },
       block,
     },
     pictureBox: rectOf(box),
@@ -514,20 +623,22 @@ export function chapterLayout(
   ctx: CanvasRenderingContext2D,
   text: string,
   minFontPx: number,
+  margins: PageMargins,
 ): { px: number; lines: string[]; scale: number; fits: boolean } {
-  const maxWidth = PAGE_CANVAS_WIDTH - MARGIN_X * 2;
+  const maxWidth = widthOf(margins);
   const floor = Math.ceil(minFontPx);
   const design = Math.max(floor, Math.round(minFontPx * CHAPTER_DESIGN_SCALE));
-  const fullRoom = PAGE_CANVAS_HEIGHT - MARGIN_TOP - PICTURE_HEIGHT - GAP - MARGIN_BOTTOM;
+  const full = fullScale(margins);
+  const fullRoom = PAGE_CANVAS_HEIGHT - margins.top - PICTURE_HEIGHT * full - GAP - margins.bottom;
   for (let px = design; px >= floor; px -= 1) {
     ctx.font = font(px);
     const lines = wrap(ctx, text, maxWidth);
-    if (lines.length * px * CHAPTER_LINE_HEIGHT <= fullRoom) return { px, lines, scale: 1, fits: true };
+    if (lines.length * px * CHAPTER_LINE_HEIGHT <= fullRoom) return { px, lines, scale: full, fits: true };
   }
   ctx.font = font(floor);
   const lines = wrap(ctx, text, maxWidth);
   const needed = lines.length * floor * CHAPTER_LINE_HEIGHT;
-  const scale = Math.min(1, (PAGE_CANVAS_HEIGHT - MARGIN_TOP - GAP - MARGIN_BOTTOM - needed) / PICTURE_HEIGHT);
+  const scale = Math.min(full, (PAGE_CANVAS_HEIGHT - margins.top - GAP - margins.bottom - needed) / PICTURE_HEIGHT);
   if (scale >= CHAPTER_MIN_PICTURE_SCALE) return { px: floor, lines, scale, fits: true };
   return { px: floor, lines, scale: CHAPTER_MIN_PICTURE_SCALE, fits: false };
 }
@@ -545,7 +656,8 @@ export function chapterBookFits(book: LibraryBook, minFontPx: number): boolean {
   if (!measuring) measuring = document.createElement('canvas').getContext('2d');
   const ctx = measuring;
   if (!ctx) return true;
-  return book.pages.every((page) => chapterLayout(ctx, page.text, minFontPx).fits);
+  const margins = pageMargins('chapter', 'left', minFontPx);
+  return book.pages.every((page) => chapterLayout(ctx, page.text, minFontPx, margins).fits);
 }
 
 /**
@@ -561,15 +673,16 @@ function paintChapter(
   picture: RenderedPicture,
   minFontPx: number,
   seed: string,
+  margins: PageMargins,
 ): Painted {
-  const layout = chapterLayout(ctx, text, minFontPx);
-  const box = pictureBox(layout.scale);
+  const layout = chapterLayout(ctx, text, minFontPx, margins);
+  const box = pictureBox(layout.scale, margins);
   paintPicture(ctx, box, spec, picture, seed);
   const lineHeight = layout.px * CHAPTER_LINE_HEIGHT;
-  const area: CanvasRect = { left: MARGIN_X, top: box.y + box.h + GAP, right: PAGE_CANVAS_WIDTH - MARGIN_X, bottom: PAGE_CANVAS_HEIGHT - MARGIN_BOTTOM };
+  const area: CanvasRect = { left: margins.left, top: box.y + box.h + GAP, right: PAGE_CANVAS_WIDTH - margins.right, bottom: PAGE_CANVAS_HEIGHT - margins.bottom };
   const height = layout.lines.length * lineHeight;
   const top = Math.max(area.top, area.top + (area.bottom - area.top - height) / 2);
-  const block = paintLines(ctx, layout.lines, layout.px, top, height, PALETTE.ink, { align: 'left', lineHeight: CHAPTER_LINE_HEIGHT });
+  const block = paintLines(ctx, layout.lines, layout.px, top, height, PALETTE.ink, { margins, align: 'left', lineHeight: CHAPTER_LINE_HEIGHT });
   return {
     fontPx: layout.px,
     lines: layout.lines,
@@ -587,15 +700,16 @@ function paintTitle(
   picture: RenderedPicture,
   minFontPx: number,
   seed: string,
+  margins: PageMargins,
 ): Painted {
-  const maxWidth = PAGE_CANVAS_WIDTH - MARGIN_X * 2;
+  const maxWidth = widthOf(margins);
   const titleRoom = 280;
   const fit = fitText(ctx, title, minFontPx * 2.2, minFontPx, maxWidth, titleRoom);
   const titleHeight = fit.lines.length * fit.px * LINE_HEIGHT;
-  const block = paintLines(ctx, fit.lines, fit.px, MARGIN_TOP + 20, titleHeight, PALETTE.ink);
-  const top = MARGIN_TOP + 20 + titleHeight + GAP;
-  const scale = Math.max(MIN_PICTURE_SCALE, Math.min(1, (PAGE_CANVAS_HEIGHT - MARGIN_BOTTOM - top) / PICTURE_HEIGHT));
-  const box = { ...pictureBox(scale), y: top };
+  const block = paintLines(ctx, fit.lines, fit.px, margins.top + 20, titleHeight, PALETTE.ink, { margins });
+  const top = margins.top + 20 + titleHeight + GAP;
+  const scale = Math.max(MIN_PICTURE_SCALE, Math.min(fullScale(margins), (PAGE_CANVAS_HEIGHT - margins.bottom - top) / PICTURE_HEIGHT));
+  const box = { ...pictureBox(scale, margins), y: top };
   paintPicture(ctx, box, spec, picture, seed);
   return {
     fontPx: fit.px,
@@ -604,7 +718,7 @@ function paintTitle(
       font: font(fit.px),
       lineHeight: fit.px * LINE_HEIGHT,
       align: 'center',
-      area: { left: MARGIN_X, top: MARGIN_TOP, right: PAGE_CANVAS_WIDTH - MARGIN_X, bottom: top - GAP },
+      area: { left: margins.left, top: margins.top, right: PAGE_CANVAS_WIDTH - margins.right, bottom: top - GAP },
       block,
     },
     pictureBox: rectOf(box),
@@ -613,16 +727,16 @@ function paintTitle(
 }
 
 /** "The End", in the middle, with a little flourish of hearts. */
-function paintEnd(ctx: CanvasRenderingContext2D, minFontPx: number, cover: number): Painted {
+function paintEnd(ctx: CanvasRenderingContext2D, minFontPx: number, cover: number, margins: PageMargins): Painted {
   const px = Math.max(minFontPx * 2.2, minFontPx);
   ctx.font = font(px);
   const lines = [THE_END];
   const blockHeight = px * LINE_HEIGHT;
   const top = (PAGE_CANVAS_HEIGHT - blockHeight) / 2 - 40;
-  const block = paintLines(ctx, lines, px, top, blockHeight, PALETTE.ink);
+  const block = paintLines(ctx, lines, px, top, blockHeight, PALETTE.ink, { margins });
   const rng = new Rng(0x7e4d);
   for (let i = 0; i < 5; i += 1) {
-    const x = PAGE_CANVAS_WIDTH / 2 + (i - 2) * 92;
+    const x = middleOf(margins) + (i - 2) * 92;
     const y = top + blockHeight + 90 + (i % 2) * 22;
     drawHeart(ctx, x, y, 26 + rng.range(-4, 6), i % 2 === 0 ? PALETTE.markerPink : cover);
   }
@@ -633,7 +747,7 @@ function paintEnd(ctx: CanvasRenderingContext2D, minFontPx: number, cover: numbe
       font: font(px),
       lineHeight: px * LINE_HEIGHT,
       align: 'center',
-      area: { left: MARGIN_X, top: MARGIN_TOP, right: PAGE_CANVAS_WIDTH - MARGIN_X, bottom: PAGE_CANVAS_HEIGHT - MARGIN_BOTTOM },
+      area: { left: margins.left, top: margins.top, right: PAGE_CANVAS_WIDTH - margins.right, bottom: PAGE_CANVAS_HEIGHT - margins.bottom },
       block,
     },
     pictureBox: null,
@@ -666,7 +780,7 @@ function paintLines(
   top: number,
   height: number,
   colour: number,
-  options: { readonly align?: 'center' | 'left'; readonly lineHeight?: number } = {},
+  options: { readonly margins: PageMargins; readonly align?: 'center' | 'left'; readonly lineHeight?: number },
 ): CanvasRect {
   const align = options.align ?? 'center';
   ctx.font = font(px);
@@ -675,7 +789,7 @@ function paintLines(
   ctx.textBaseline = 'middle';
   const lineHeight = px * (options.lineHeight ?? LINE_HEIGHT);
   const first = top + (height - lines.length * lineHeight) / 2 + lineHeight / 2;
-  const x = align === 'left' ? MARGIN_X : PAGE_CANVAS_WIDTH / 2;
+  const x = align === 'left' ? options.margins.left : middleOf(options.margins);
   let widest = 0;
   lines.forEach((line, index) => {
     ctx.fillText(line, x, first + index * lineHeight);
@@ -924,7 +1038,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: num
   }
 }
 
-function drawHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, colour: number): void {
+export function drawHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, colour: number): void {
   ctx.fillStyle = hexToCss(colour);
   ctx.beginPath();
   ctx.moveTo(cx, cy + r * 0.9);

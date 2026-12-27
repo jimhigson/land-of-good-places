@@ -65,27 +65,37 @@ export const READER_BOARD_THICKNESS = 0.016;
 export const READER_BLOCK_THICKNESS = 0.012;
 
 export interface ReaderCoverHandle extends AssetHandle {
-  /** The left board, page block included — it never moves. */
+  /** The left board and whatever lies on it: the front cover's half of the book. */
   readonly left: Group;
-  /** The right board, likewise. */
+  /** The right board, likewise: the back cover's. */
   readonly right: Group;
+  /** The two boards themselves, left then right, and the spine between them. */
+  readonly boards: readonly [Mesh, Mesh];
+  readonly spine: Mesh;
 }
+
+/** The side of a board that is outside when the book is shut: the sixth of a box's six materials. */
+export const BOARD_OUTSIDE = 5;
 
 /**
  * The open reader book's cover: two boards in `colour`, a spine between them,
  * and a cream page block on each — origin at the spine base, see the file
- * comment.
+ * comment. The reader draws its own paper, as thick as the book is long, on
+ * boards `boardW` wide (`bookBody.ts`): `paperless` leaves the blocks out.
  */
-export function createReaderCover(colour: number): ReaderCoverHandle {
+export function createReaderCover(
+  colour: number,
+  { boardW = READER_PAGE_WIDTH + READER_BOARD_OVERHANG, paperless = false }: { readonly boardW?: number; readonly paperless?: boolean } = {},
+): ReaderCoverHandle {
   const root = new Group();
   root.name = 'library.reader.cover';
   const board = toonMaterial(colour);
   const paper = toonMaterial(PALETTE.signBoard);
   const edge = toonMaterial(ART.creamDark);
 
-  const boardW = READER_PAGE_WIDTH + READER_BOARD_OVERHANG;
   const boardH = READER_PAGE_HEIGHT + READER_BOARD_OVERHANG * 2;
   const sides: Group[] = [];
+  const boards: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     const group = new Group();
     group.name = side < 0 ? 'reader.board.left' : 'reader.board.right';
@@ -95,6 +105,10 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
     slab.position.set((side * boardW) / 2, READER_PAGE_HEIGHT / 2, -READER_BOARD_THICKNESS / 2);
     group.add(slab);
     addOutline(slab, 0.006);
+    boards.push(slab);
+    root.add(group);
+    sides.push(group);
+    if (paperless) continue;
 
     // The page block: just inside the board, cream on top, a shade darker on
     // its edges so the stack of paper reads as a stack. Its top face is the
@@ -107,8 +121,6 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
     );
     block.position.set((side * READER_PAGE_WIDTH) / 2, READER_PAGE_HEIGHT / 2, READER_BLOCK_THICKNESS / 2 - 0.001);
     group.add(block);
-    root.add(group);
-    sides.push(group);
   }
 
   // The spine: half a fat cylinder behind the gutter, the colour of the boards.
@@ -119,7 +131,7 @@ export function createReaderCover(colour: number): ReaderCoverHandle {
   root.add(spine);
 
   const [left, right] = sides as [Group, Group];
-  return { root, height: boardH, left, right };
+  return { root, height: boardH, left, right, boards: boards as [Mesh, Mesh], spine };
 }
 
 /**
