@@ -178,7 +178,7 @@ export class DrawnTops implements ObstacleTops {
     const box = geometry.boundingBox!;
     if (box.isEmpty()) return;
     let top = Number.NEGATIVE_INFINITY;
-    let lowest = Number.POSITIVE_INFINITY;
+    let floating = true;
     let minX = Number.POSITIVE_INFINITY;
     let maxX = Number.NEGATIVE_INFINITY;
     let minZ = Number.POSITIVE_INFINITY;
@@ -187,13 +187,14 @@ export class DrawnTops implements ObstacleTops {
       // flat-ok: the geometry's own box, in its own frame — leant onto the planet by `matrix` on this same line's next step
       _corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).applyMatrix4(matrix);
       top = Math.max(top, planetRadiusAt(_corner.x, _corner.y, _corner.z));
-      lowest = Math.min(lowest, altitudeAt(_corner.x, _corner.y, _corner.z));
+      // Only whether it is all of it up there is asked, so one corner that is not will do.
+      floating &&= altitudeAt(_corner.x, _corner.y, _corner.z) > FLOATING;
       minX = Math.min(minX, _corner.x);
       maxX = Math.max(maxX, _corner.x);
       minZ = Math.min(minZ, _corner.z);
       maxZ = Math.max(maxZ, _corner.z);
     }
-    if (lowest > FLOATING) return;
+    if (floating) return;
     if (byBox && maxX - minX <= SMALL && maxZ - minZ <= SMALL) {
       this.fill(minX, maxX, minZ, maxZ, top);
       return;
@@ -201,10 +202,11 @@ export class DrawnTops implements ObstacleTops {
     const position = geometry.getAttribute('position');
     for (let v = 0; v < position.count; v += 1) {
       _corner.fromBufferAttribute(position, v).applyMatrix4(matrix);
-      if (altitudeAt(_corner.x, _corner.y, _corner.z) > FLOATING) continue;
       const i = this.cellOf(_corner.x, _corner.z);
+      if (i < 0) continue;
       const radius = planetRadiusAt(_corner.x, _corner.y, _corner.z);
-      if (i >= 0 && radius > this.tops[i]!) this.tops[i] = radius;
+      // The ground's height is the dear half: asked only of a vertex that would raise its cell.
+      if (radius > this.tops[i]! && altitudeAt(_corner.x, _corner.y, _corner.z) <= FLOATING) this.tops[i] = radius;
     }
   }
 

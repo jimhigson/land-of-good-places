@@ -22,7 +22,9 @@ import {
   playPloosh,
   type WaterSplashEffects,
 } from '../art/effects/waterSplash';
-import { FountainPool, poolLookAsked } from './fountainPool/FountainPool';
+import { LivePool } from './parkWater/LivePool';
+import { waterLookAsked } from './parkWater/ParkWater';
+import { roundPool } from './parkWater/waves';
 import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -68,6 +70,12 @@ export const BASIN_FLOOR_TOP = 0.16;
 
 /** The central column's foot, the widest it gets. */
 const COLUMN_FOOT_RADIUS = 0.62;
+/** Where the six streams fall, metres out, and how many rings a second they make between them. */
+const FALLS_AT = 1.32;
+const FALLS = 9;
+/** What a jump in and a foot push down of the pool: how wide, and how deep. */
+const JUMP = [0.42, 0.2] as const;
+const FOOT = [0.2, 0.02] as const;
 /**
  * The upper bowl: its rim radius, and the heights of its underside and its
  * top. Exported as the reach of the fountain's solid middle, so a measure of
@@ -125,7 +133,7 @@ export class Fountain implements GameSystem {
   private readonly waterMaterial: MeshToonMaterial;
   private readonly bowlMaterial: MeshToonMaterial;
   /** The basin's ripples and reflections. */
-  readonly pool: FountainPool;
+  readonly pool: LivePool;
   private readonly jets: Mesh[] = [];
   /** The grey-stone RiPika standing on the upper bowl — issue #121. */
   readonly statue: RipikaStatueHandle;
@@ -219,10 +227,25 @@ export class Fountain implements GameSystem {
     water.position.y = WATER_HEIGHT;
     water.receiveShadow = true;
     this.group.add(water);
-    this.pool = new FountainPool(water, this.waterMaterial, this.group, WATER_HEIGHT, this.basinInnerRadius, COLUMN_FOOT_RADIUS, this.waterRadius);
-    if (typeof location !== 'undefined') this.pool.look = poolLookAsked(location.search);
+    const shape = roundPool(this.basinInnerRadius, COLUMN_FOOT_RADIUS);
+    let falls = 0;
+    this.pool = new LivePool({
+      name: 'fountain',
+      water,
+      material: this.waterMaterial,
+      frame: this.group,
+      level: WATER_HEIGHT,
+      shape,
+      at: 'position.xz',
+      stirred: ({ waves }, dt) => {
+        for (falls += FALLS * dt; falls >= 1; falls -= 1) {
+          const turn = (Math.floor(Math.random() * 6) / 6) * Math.PI * 2;
+          waves.push(Math.cos(turn) * FALLS_AT + (Math.random() - 0.5) * 0.12, Math.sin(turn) * FALLS_AT + (Math.random() - 0.5) * 0.12, 0.15, 0.014 + Math.random() * 0.012);
+        }
+      },
+    });
     // Its ripples are the water's own, not rings painted over it.
-    this.splashEffects = createWaterSplashEffects(this.pool.look === 'off');
+    this.splashEffects = createWaterSplashEffects(waterLookAsked() === 'off');
 
     // --- pedestal and upper bowl -----------------------------------------
     const column = new Mesh(new CylinderGeometry(0.42, COLUMN_FOOT_RADIUS, 1.7, 16), stoneMaterial);
@@ -345,7 +368,8 @@ export class Fountain implements GameSystem {
 
   /** A splash on the water at a spot in the fountain's own frame: a proper one, or a ripple. */
   splashAt(x: number, z: number, big: boolean): void {
-    this.pool.splash(x, z, big);
+    const [wide, depth] = big ? JUMP : FOOT;
+    this.pool.splash(x, z, wide, depth);
     if (big) this.splashEffects.splash(x, WATER_HEIGHT, z);
     else this.splashEffects.footSplash(x, WATER_HEIGHT, z);
   }
@@ -389,7 +413,6 @@ export class Fountain implements GameSystem {
   update({ dt, elapsed }: FrameContext): void {
     this.splashEffects.update(dt);
     this.wade(dt);
-    this.pool.update(dt, elapsed, this.player?.position ?? null);
 
     // The statue turns on its plinth (Jim, 5 Aug). One line, because the asset
     // owns the behaviour and the rate — see `STATUE_TURN_SECONDS`. Nothing here
@@ -470,7 +493,7 @@ export class Fountain implements GameSystem {
     // Landed in the water from a jump: the proper splash.
     if (this.wasAirborne && !airborne && inWater) {
       this.splashEffects.splash(splashX, localY, splashZ);
-      this.pool.splash(splashX, splashZ, true);
+      this.pool.splash(splashX, splashZ, ...JUMP);
       playPloosh();
     }
 

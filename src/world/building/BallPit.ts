@@ -497,6 +497,14 @@ export class BallPit {
       this.bodies.push(body);
       this.ballOf.set(body.handle, i);
     }
+    // Asleep while the rest of the park is built round them: the building asks
+    // the engine sixty steps' worth of questions, and awake each step pushed
+    // eleven hundred balls about for nothing. They are laid again, awake, when
+    // it is done ({@link fitToWorld}). Twice, for the reason given there: the
+    // engine wakes a body it has only just been given.
+    this.sleepAll();
+    physics.stepWorld();
+    this.sleepAll();
     this.restAll();
   }
 
