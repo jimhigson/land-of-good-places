@@ -15,6 +15,15 @@ Branch `fix/main-green-2`, PR #1135, on top of #1126. Every red on main's CI has
 | solids-park slot | #1157, real, she can walk out | said on stderr, not failed |
 | solids-park garden wall, gun rack | #1169, real, small | not changed |
 | pet-slide | #1130, real, small | not changed |
+| cat-bus | blamed the bus for a child the Sky Cruiser had since taken | only children the bus still holds (`lib/catBus.mts`) |
+| selfie width | her rocking swings the width 78-88.5 %, limit was 80 | 75, measured over 60 looks |
+| door-walk-in | never given the server's address | `with-dev-server.mts` reads the names off the checks |
+| map-indoors | her dash is a hair over 25 m in half a second | limit from `dashCruiseSpeed` |
+| npc-dispersal, park-map | old name for the riders' limit; page stub had no `setProperty` | fixed |
+| coplanar | wheelchair frame ran through its grips | `wheelchair.sculta` rebuilt |
+| book-reader | ran out of time on a slow runner | two halves, two shards |
+
+Still red, filed, not changed: exits (#1197, #1198), solids-park (#1169), rail-race length (#1190), undrawn-still (#1151), soft-bushes (#1205).
 
 Broken on purpose and seen red: ground-claims (once its hole was mended), hotel, walking, selfie, map-indoors, Keeb-Kerb pet, park-map, dispersal, tap-dash.
-Shards: 24. The cap is in `checks.yml`; the timings behind it are in the comment there.
+Shards: 24, cap 40 minutes. The cap is in `checks.yml`; the timings behind it are in the comment there.
