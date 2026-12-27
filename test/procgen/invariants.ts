@@ -2053,6 +2053,9 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
         if (!(lean > 0.99999)) complaints.push(`${where}${what} leans ${((Math.acos(Math.min(1, lean)) * 180) / Math.PI).toFixed(1)} degrees from the wall`);
       }
 
+      const buried = groundHeightAt(facts, ball.centre.x, ball.centre.z) - ball.centre.y;
+      if (!(buried <= 0)) complaints.push(`${where} has its middle ${(buried * 100).toFixed(1)} cm under the ground`);
+
       const solid = ballSolids.find((c) => physics.infoOf(c)?.drawn?.some((d) => d.object === ball.mesh && d.instance === ball.index));
       if (!solid) {
         complaints.push(`${where} is not solid`);
@@ -2065,7 +2068,8 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
         (c) => {
           const info = physics.infoOf(c);
           const own = info?.drawn?.some((d) => d.object === wall || d.object === coping) ?? false;
-          if (!own) complaints.push(`${where} runs into ${info?.what ?? 'an unnamed solid'}`);
+          // The ground is held below instead: a wall stands level, so its uphill end may be banked up to its coping.
+          if (!own && info?.what !== 'ground') complaints.push(`${where} runs into ${info?.what ?? 'an unnamed solid'}`);
           return true;
         },
         physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
