@@ -6,13 +6,17 @@
  */
 import type { Vec3 } from './foodPlan';
 
-export const CARTON = { foot: { x: 0.075, z: 0.045 }, rim: { x: 0.105, z: 0.065 }, high: 0.2 } as const;
+/** **How big the carton, its chips and its ketchup are in her hands.** Change it, and run `pnpm run sculpt:chip-stall`. */
+export const CARTON_SIZE = 1;
+const sized = (metres: number): number => metres * CARTON_SIZE;
+
+export const CARTON = { foot: { x: sized(0.075), z: sized(0.045) }, rim: { x: sized(0.105), z: sized(0.065) }, high: sized(0.2) } as const;
 /** Held by one end, which is its origin, and as long as this up +Y. */
-export const CHIP = { long: 0.3, thick: 0.038 } as const;
+export const CHIP = { long: sized(0.3), thick: sized(0.038) } as const;
 /** What a first bite leaves of one. */
-export const CHIP_HALF = 0.2;
+export const CHIP_HALF = sized(0.2);
 /** A little pot of ketchup on the carton's rim, by the hand that takes the chips. */
-export const POT = { at: [-0.1, 0.165, 0.08] as Vec3, r: 0.042, high: 0.05 } as const;
+export const POT = { at: [sized(-0.1), sized(0.165), sized(0.08)] as Vec3, r: sized(0.042), high: sized(0.05) } as const;
 
 export interface ChipPlace {
   /** Its upper end, the one she takes hold of. */
@@ -22,7 +26,7 @@ export interface ChipPlace {
 }
 const stood = (x: number, z: number, high: number, leanX: number, leanZ: number): ChipPlace => {
   const long = Math.hypot(leanX, 1, leanZ);
-  const at: Vec3 = [x + leanX * 0.24, high, z + leanZ * 0.24];
+  const at: Vec3 = [sized(x + leanX * 0.24), sized(high), sized(z + leanZ * 0.24)];
   return { at, to: [at[0] - (leanX / long) * CHIP.long, at[1] - CHIP.long / long, at[2] - (leanZ / long) * CHIP.long] };
 };
 /** In the order she takes them: the nearest to her hand first. */

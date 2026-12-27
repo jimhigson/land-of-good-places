@@ -551,7 +551,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     displayName: 'Chips with Ketchup',
     blurb: 'With a little pot to dip them in.',
     hint: 'The biggest carton in the park has a red dip.',
-    icon: 'chips',
+    icon: 'chipsKetchup',
     price: 0,
     kind: 'treat',
     category: 'snack',

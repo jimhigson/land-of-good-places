@@ -1,4 +1,5 @@
 import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
+import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { createKeeper } from '../../art/models/keeper';
 import { damp, DEG } from '../../core/mathUtils';
@@ -37,7 +38,7 @@ import { chipStallModel } from './model';
 const ID = 'chips';
 const REACH = 3.3;
 /** The size a carton stands on the counter: seen from the path. It is handed over at its own. */
-const SHOWN = 1.9;
+const SHOWN = 1.9 / CARTON_SIZE;
 const GOODS_AT = [-0.74, -0.16] as const;
 const GOODS_Z = 1.42;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
