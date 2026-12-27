@@ -545,7 +545,8 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     cameraFacing: true,
     footprint: { kind: 'circle', radius: CHIP_FOOTPRINT_RADIUS },
     boundingRadius: PLOT_RADII['stall.chips'],
-    band: { min: 13, max: 100 },
+    // In among the paths: further out it is in the way of the railway and the big rides' tracks.
+    band: { min: 13, max: 60 },
     solveOrder: 100,
   },
   // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
