@@ -276,6 +276,94 @@ export function cheerAt(since: number): number {
   return Math.max(0, Math.sin((since / CHEER_HOP_SECONDS) * Math.PI)) * fade;
 }
 
+/** The winner goes on jumping, with a breather between, for as long as the picture is on her. */
+const CHEER_AGAIN = 3.6;
+
+/** What one rider does about the place she came: see {@link finishReaction}. */
+export interface FinishReaction {
+  readonly cheer: number;
+  readonly finish?: FinishPose;
+  readonly face: 'happy' | 'surprised' | 'blink';
+}
+
+/**
+ * **What each place does at the finish**, `since` seconds after crossing the
+ * line — the same four for her and for her rivals (Jim, 26 December 2026:
+ * *"showing the reactions of all players"*). Nobody sulks: first jumps, second
+ * claps, third wipes her brow and waves, and last comes in giddy, shakes it off
+ * and waves with both arms.
+ */
+export function finishReaction(place: number, since: number): FinishReaction {
+  const t = Math.max(0, since);
+  if (place <= 1) return { cheer: cheerAt(t % CHEER_AGAIN), face: 'happy' };
+  if (place === 2) {
+    const apart = 0.12 + 0.5 * Math.abs(Math.sin(t * 8));
+    const bounce = Math.abs(Math.sin(t * 4));
+    return {
+      cheer: 0,
+      face: 'happy',
+      finish: {
+        hop: 0.1 + 0.12 * bounce,
+        lean: -0.1,
+        roll: 0.07 * Math.sin(t * 4),
+        nod: -0.1,
+        tilt: 0.12 * Math.sin(t * 4),
+        leftArm: [-1.75, -apart + 0.35],
+        rightArm: [-1.75, apart - 0.35],
+      },
+    };
+  }
+  if (place === 3 && t < 1.7) {
+    // Phew: the back of a hand across her brow, eyes shut.
+    const wipe = Math.sin(Math.min(1, t / 1.5) * Math.PI * 2);
+    return {
+      cheer: 0,
+      face: 'blink',
+      finish: {
+        hop: 0,
+        lean: -0.18,
+        roll: 0.06,
+        nod: -0.12,
+        tilt: 0.16,
+        leftArm: [-0.7, 0],
+        rightArm: [-2.35, -0.55 + 0.35 * wipe],
+      },
+    };
+  }
+  if (place >= 4 && t < 2) {
+    // Giddy: round and round, winding down.
+    const left = 1 - t / 2;
+    return {
+      cheer: 0,
+      face: 'surprised',
+      finish: {
+        hop: 0,
+        lean: 0.2 * left * Math.cos(t * 7),
+        roll: 0.26 * left * Math.sin(t * 7),
+        nod: 0.2 * left * Math.cos(t * 7 + 1),
+        tilt: 0.4 * left * Math.sin(t * 7 + 1),
+        leftArm: [-0.9, -0.5 * left],
+        rightArm: [-0.9, 0.5 * left],
+      },
+    };
+  }
+  // A big wave: one arm for third, both for last.
+  const swing = 0.55 * Math.sin(t * 9);
+  return {
+    cheer: 0,
+    face: 'happy',
+    finish: {
+      hop: 0.18 + 0.08 * Math.abs(Math.sin(t * 4.5)),
+      lean: -0.12,
+      roll: 0.09 * Math.sin(t * 4.5),
+      nod: -0.1,
+      tilt: 0.16 * Math.sin(t * 4.5),
+      leftArm: place >= 4 ? [-0.2, -(1.7 + swing)] : [-0.8, 0],
+      rightArm: [-0.2, 1.7 + swing],
+    },
+  };
+}
+
 /**
  * The phases a Rail Race passes through. Lives here, beside the two rules that
  * are derived from it ({@link riderLegsShow} and the celebration), so
@@ -364,6 +452,22 @@ export interface RiderPose {
   readonly pump: number;
   /** 0..1 through the win celebration's jump. See {@link CHEER_HOP}. */
   readonly cheer: number;
+  /** What she makes of the place she came, once she is over the line. See {@link finishReaction}. */
+  readonly finish?: FinishPose;
+}
+
+/** Arms and the small moves of a {@link finishReaction}, on top of the seated pose. Radians; `hop` in her own metres. */
+export interface FinishPose {
+  readonly hop: number;
+  /** Body: forward (+) or back, and over to one side. */
+  readonly lean: number;
+  readonly roll: number;
+  /** Head: down (+) or up, and over to one side. */
+  readonly nod: number;
+  readonly tilt: number;
+  /** Each arm: forward and up is minus on the first number, out to the side and up on the second (right +, left -). Heads are wide here, so a wave has to go out sideways to be seen. */
+  readonly leftArm: readonly [number, number];
+  readonly rightArm: readonly [number, number];
 }
 
 /** Seated and doing nothing else — the resting state of {@link RiderPose}. */
@@ -417,6 +521,14 @@ export function poseRailRaceRider(target: Duckable, pose: RiderPose): void {
   // only loses height reads as scaled, one that spreads reads as squashed.
   target.body.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
   target.head.rotation.x = DUCK_HEAD_TUCK * fold - CHEER_LEAN * cheer;
+  const finish = pose.finish;
+  target.body.rotation.z = finish?.roll ?? 0;
+  target.head.rotation.z = finish?.tilt ?? 0;
+  if (finish) {
+    target.body.rotation.x += finish.lean;
+    target.body.position.y += finish.hop;
+    target.head.rotation.x += finish.nod;
+  }
 
   const leftLeg = target.limbs?.leftLeg ?? target.leftLeg;
   const rightLeg = target.limbs?.rightLeg ?? target.rightLeg;
@@ -437,6 +549,10 @@ export function poseRailRaceRider(target: Duckable, pose: RiderPose): void {
     rightArm.rotation.x = arm;
     leftArm.rotation.z = 0.3 * fold + 0.5 * cheer;
     rightArm.rotation.z = -0.3 * fold - 0.5 * cheer;
+    if (finish) {
+      [leftArm.rotation.x, leftArm.rotation.z] = finish.leftArm;
+      [rightArm.rotation.x, rightArm.rotation.z] = finish.rightArm;
+    }
   }
 }
 
