@@ -83,7 +83,7 @@
     "check:chain-coverage": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-chain-coverage.mts",
     "check:cruiser-solves": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cruiser-solves.mts",
     "check:log-flume": "LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-log-flume.mts",
-    "check:fast-coaster": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-fast-coaster.mts",
+    "check:fast-coaster": "LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-fast-coaster.mts",
     "check:cruiser-turn-radius": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cruiser-turn-radius.mts",
     "check:slide-rider": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-slide-rider.mts",
     "check:pet-slide": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-pet-slide.mts",
