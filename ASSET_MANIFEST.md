@@ -110,7 +110,7 @@ interface CreatureHandle extends AssetHandle {
 
 | # | Asset | Cx | Notes |
 | --- | --- | --- | --- |
-| 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour, sign glyph, counter props. Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
+| 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour and counter props, under a flat name board with a picture either side (`nameBoard.ts`, shared with the ride signs; no product models on the roofs: Jim, 27 Dec 2026). Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
 | 13 | Ferris wheel | L | Hub, 12 spokes, 12 gondolas, night light strips. Gondola interior needs a window for the space show. |
 | 14 | Dodgem car + arena | M | Car ~1.3 m, chunky bumper torus, pole + ceiling grid. Plus the **fake wooden tree** (wobble + apples + leaves + surprised bird). |
 | 15 | Water gun + splash FX | M | Very big water gun prop; splash sprites; drippy-hair overlay; rainbow arc. |
