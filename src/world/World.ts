@@ -669,6 +669,17 @@ export class World implements GameSystem {
     this.scenery = new Scenery(this.physics, phase.scenery);
     this.softBushes = new SoftBushes(this.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
+    this.fountain.pool.surround({
+      sky: sky.uniforms,
+      shining: () => {
+        const { sunDirectionVector: sun, moonDirectionVector: moon, sunLight, moonLight } = this.dayNight;
+        const byNight = sun.y < 0;
+        const light = byNight ? moonLight : sunLight;
+        return { from: byNight ? moon : sun, colour: light.color, strength: Math.min(0.8, light.intensity * 0.5) };
+      },
+      rain: () => this.weather.mix.rain,
+      others: () => this.walkingAbout(),
+    });
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
