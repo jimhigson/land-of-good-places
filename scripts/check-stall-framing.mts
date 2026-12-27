@@ -57,6 +57,8 @@ const breakMode = process.env['STALL_FRAMING_BREAK'];
 const problems: string[] = [];
 
 const { world } = quietly(() => buildHeadlessPark());
+// The camera looks for its picture a few milliseconds a frame: with the clock stopped it finds it in one, however busy the machine is.
+performance.now = () => 0;
 const camera = new IsoCamera();
 camera.breath = STILL_BREATH;
 const player = quietly(() => new Player(world.physics, camera, new Vector3()));

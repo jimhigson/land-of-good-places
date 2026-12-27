@@ -47,6 +47,8 @@ const breakMode = process.env['MALL_STALLS_BREAK'];
 const problems: string[] = [];
 
 const { world } = quietly(() => buildHeadlessPark());
+// The camera looks for its picture a few milliseconds a frame: with the clock stopped it finds it in one, however busy the machine is.
+performance.now = () => 0;
 const player = quietly(() => new Player(world.physics, new IsoCamera(), new Vector3()));
 const invited: PetGuest[] = [];
 const shops = world.building.shops;
