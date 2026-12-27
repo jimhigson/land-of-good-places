@@ -19,7 +19,9 @@
  *    door) counts as taken and is not measured for distance. Controls: a spot
  *    outside the park is refused, and her own is not;
  * 2. **real taps, really walked**, one after another to spots spread over the
- *    park, her position at the end measured from the finger.
+ *    park, her position at the end measured from the finger, with a slow phone's
+ *    share of route-finding a frame ({@link SLOW_ROUTES_MS}): the long ones take
+ *    seconds to answer, and she must not give up meanwhile.
  *
  * Not covered, said on every run: taps from inside a building (`check:map-indoors`).
  */
@@ -41,6 +43,8 @@ const SHORT_PERCENT = 2;
 const WALKS = 12;
 /** The navigator's own arrival, a stride, and the middle of a cell. */
 const ARRIVED_M = 1.2;
+/** Route-finding a frame while she walks, milliseconds: a tenth of the game's own. */
+const SLOW_ROUTES_MS = 0.2;
 const WALK_WORLD_SECONDS = 90;
 
 let failures = 0;
@@ -59,7 +63,7 @@ try {
     const page = await (await browser.newContext({ viewport: { width: 900, height: 900 } })).newPage();
     await page.goto(`${BASE}/spawn?pos=0,0&seed=${seed}&clock=1`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).game?.player && !(window as any).game.revealHold?.holding && (window as any).__checkClock.stopped, undefined, { timeout: 300_000 });
-    const seen = await page.evaluate(async ({ grid, mutate, walks }) => {
+    const seen = await page.evaluate(async ({ grid, mutate, walks, routesMs }) => {
       const w = window as any;
       const g = w.game;
       const paths = ['/src/world/boundary.ts', '/src/world/terrain.ts'] as const;
@@ -130,9 +134,10 @@ try {
       out.own = mine?.kind ?? 'nothing';
       map.showRefusal = showRefusal;
       g.selection.commitZone = commit;
+      nav.routes.budgetMs = routesMs;
       nav.walkOn = mutate === 'no-walk' ? () => undefined : walkOn;
       return out;
-    }, { grid: GRID, mutate: MUTATE, walks: WALKS });
+    }, { grid: GRID, mutate: MUTATE, walks: WALKS, routesMs: SLOW_ROUTES_MS });
 
     const share = (count: number): string => `${count} (${((100 * count) / seen.points).toFixed(2)}%)`;
     writeSync(1, `park ${seed}: ${seen.points} taps, ${seen.used} on something she uses\n`);

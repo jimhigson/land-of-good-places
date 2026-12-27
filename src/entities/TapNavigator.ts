@@ -763,8 +763,11 @@ export class TapNavigator implements GameSystem {
       this.sinceProgress = 0;
       this.replannedThisStall = false;
       this.hoppedThisStall = false;
-    } else if (!this.player.isAirborne) {
-      // Held up is on her feet. In the air — her hop, a step down — nothing is
+    } else if (!this.player.isAirborne && !this.request.pending) {
+      // Held up is with a route: until one comes she walks straight at the
+      // place, into whatever is there, and across the park on a slow device
+      // that is a second or more. Nor does asking again bring it sooner.
+      // And it is on her feet. In the air — her hop, a step down — nothing is
       // holding her, and a route asked from mid-air starts from no floor at
       // all (seed 9: re-planned at the top of her hop, it ended at her feet).
       this.sinceProgress += dt;
