@@ -71,6 +71,8 @@ const DUST_SPEED = PLAYER_MAX_SPEED * 1.12;
 
 /** Clear air over her name at the top of the screen, in lines of text. */
 const NAME_MARGIN = 0.4;
+/** How far down over her hat it may come for that, metres. */
+const NAME_OVER_HAT = 0.5;
 const nameRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
 const nameAt = new Vector3();
 const nameUpward = new Vector3();
@@ -1917,7 +1919,7 @@ export class Player implements GameSystem {
   /**
    * Her name whole on the screen `view` is about to draw, notch and all: lifted
    * over her balloons, it comes back down from the top edge as far as it must,
-   * and no lower than it is without them.
+   * over the tip of her hat if she is seen very close.
    */
   keepNameInView(view: LabelView): void {
     if (this.nameUp < 0.01) return;
@@ -1932,7 +1934,7 @@ export class Player implements GameSystem {
     const above = nameAbove.copy(nameAt).add(upright).project(view.camera).y;
     const here = nameAt.project(view.camera).y;
     const dots = ((above - here) * view.height) / 2;
-    if (dots > 1) sprite.position.y -= Math.min(this.nameUp, over / dots);
+    if (dots > 1) sprite.position.y -= Math.min(this.nameUp + NAME_OVER_HAT, over / dots);
   }
 
   dispose(): void {

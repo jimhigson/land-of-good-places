@@ -17,7 +17,9 @@ import type { CharacterModel } from './CharacterModel';
 const ROWS = 24;
 const COLS = 36;
 /** Kept off what is drawn: half a string's thickness, and what a straight link cuts off a curve, metres. */
-const CLEAR = 0.03;
+const CLEAR = 0.04;
+/** How steeply a map may fall away from what sticks out (a bun, a spike, a brim), metres down for a metre round: a string pulled over that spans the hollow beside it. */
+const STEEPEST = 0.6;
 /** How finely a triangle is measured, metres. */
 const FINE = 0.04;
 const ARM_RADIUS = 0.11;
@@ -78,6 +80,24 @@ class StarMap {
     for (const part of parts) {
       part.updateWorldMatrix(true, false);
       visit(part);
+    }
+    this.ease();
+  }
+
+  /** No side of it steeper than {@link STEEPEST}. */
+  private ease(): void {
+    const { out } = this;
+    const row = Math.PI / ROWS;
+    for (let pass = 0; pass < 8; pass += 1) {
+      for (let i = 0; i <= ROWS; i += 1) {
+        const col = ((Math.PI * 2) / COLS) * Math.sin(i * row);
+        for (let k = 0; k < COLS; k += 1) {
+          const at = i * COLS + k;
+          const across = Math.max(out[i * COLS + ((k + 1) % COLS)]!, out[i * COLS + ((k + COLS - 1) % COLS)]!);
+          const along = Math.max(i > 0 ? out[at - COLS]! : 0, i < ROWS ? out[at + COLS]! : 0);
+          out[at] = Math.max(out[at]!, across * (1 - STEEPEST * col), along * (1 - STEEPEST * row));
+        }
+      }
     }
   }
 

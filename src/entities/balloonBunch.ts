@@ -47,6 +47,8 @@ const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
 /** More than this much of its length used up between hand and knot, it is pulled straight wherever nothing is in its way, but for one shallow bow. */
 const BOWED = 0.9;
+/** Lying against her hair a string rubs: the share of its balloon's swing about her that goes in a second (nothing pushes it round for ever). */
+const RUB = 12;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
 const UNFOLDED = 1.7;
 /** How much further than half way between its neighbours a point of a pulled string goes each time: it gets there sooner. */
@@ -249,6 +251,9 @@ export class TetheredBalloon {
   hold(handX: number, handY: number, handZ: number, head: Vector3, headTop: Vector3, headRadius: number, up: Vector3, her: Solid | null): void {
     const { at, was, speed, size } = this;
     const taut = this.used > size.string * BOWED;
+    const goX = handX - this.line[0]!;
+    const goY = handY - this.line[1]!;
+    const goZ = handZ - this.line[2]!;
     if (taut) this.follow(handX, handY, handZ);
     else this.hang(handX, handY, handZ, up, her);
     for (let pass = 0; pass < 4; pass += 1) {
@@ -276,10 +281,15 @@ export class TetheredBalloon {
       const dy = (at[i + 1]! - was[i + 1]!) / STEP - speed[i + 1]!;
       const dz = (at[i + 2]! - was[i + 2]!) / STEP - speed[i + 2]!;
       const much = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const k = this.lastAgainst > 0 && much > BENT_PULL ? BENT_PULL / much : 1;
+      const bent = this.lastAgainst > 0;
+      const k = bent && much > BENT_PULL ? BENT_PULL / much : 1;
+      const rub = bent ? RUB : 0;
       speed[i]! += dx * k;
       speed[i + 1]! += dy * k;
       speed[i + 2]! += dz * k;
+      speed[i]! += (goX - speed[i]! * STEP) * rub;
+      speed[i + 1]! += (goY - speed[i + 1]! * STEP) * rub;
+      speed[i + 2]! += (goZ - speed[i + 2]! * STEP) * rub;
     }
     if (taut) this.lay(head);
     this.sag.set(this.lineWas);
@@ -493,7 +503,7 @@ export class TetheredBalloon {
     }
     // Between two steps she may have turned into it.
     if (!her) return;
-    for (let pass = 0; pass < 3; pass += 1) {
+    for (let pass = 0; pass < 8; pass += 1) {
       let hit = false;
       for (let i = 1; i < LINKS; i += 1) if (her.clear(string, i * 3, i)) hit = true;
       // And along each link, which is straight where she is round.
