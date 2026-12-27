@@ -1846,6 +1846,17 @@ are no bones; the wave of the tail, the walk and the flutter of the gills bend
 the geometry itself. It is not the telly's axolotl
 (`src/art/models/axolotl.ts`), which is made for a film's close-ups.
 
+## Statue spotlight
+
+Jim, 26 December 2026: *"Around the central statue there should be a spotlight
+aimed at it to illuminate it"*.
+
+**Sculta.** `art/sculta/statue_light.sculta` is the source; its sizes are read
+from `src/world/statueLightSize.ts`. `pnpm run sculpt:statue-light` builds, checks
+and packs it into `src/art/assets/statueLight.glb` (22 KB, 576 triangles).
+`src/art/models/statueLight.ts` colours it; `src/world/StatueLights.ts` stands it
+on the grass round the plaza and lights the statue.
+
 ### 63 — The Library's big books, modelled in Sculta (`src/art/models/displayBook.ts`)
 
 Every book she can read stands cover out on a little wooden stand, 1.1 m by
