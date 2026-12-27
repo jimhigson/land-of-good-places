@@ -42,7 +42,7 @@ import {
   type BookShape,
   type LampHandle,
 } from '../../art/models/libraryRoomAssets';
-import { standingLampGeometry } from '../../art/models/shelfLamp';
+import { SHELF_LAMP_SOLID, standingLampGeometry } from '../../art/models/shelfLamp';
 import { createDisplayBook } from '../../art/models/displayBook';
 import { DISPLAY_BOOK_HEIGHT, DISPLAY_BOOK_LEAN, DISPLAY_BOOK_REACH, DISPLAY_BOOK_SPINE, DISPLAY_BOOK_THICKNESS, DISPLAY_BOOK_WIDTH } from '../../art/models/displayBookPlan';
 import type { LibraryDenNiche } from '../../art/models/libraryDenKit';
@@ -642,8 +642,9 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     const outline = bakedOutlineMaterial();
     const bakedStack = libraryBookcaseBaked('stack');
     const caseBody = addBaked(group, bakedStack, body, outline);
-    // Solid as drawn (#891): the case, its shelves filled, and the lamps along its top.
-    props.drawnParts(`bookcase ${spec.id}`, caseBody, bakedStack.parts, 'box');
+    // Solid as drawn (#891): the case, its shelves filled, and the lamp along its top.
+    props.drawnParts(`bookcase ${spec.id}`, caseBody, [bakedStack.caseSolid], 'box');
+    props.drawnParts(`bookcase ${spec.id}`, caseBody, [bakedStack.lampSolid], SHELF_LAMP_SOLID);
     const bookMaterial = libraryBookMaterial().clone();
     const instanced = bookInstances(books, shapes, bookMaterial);
     instanced.name = `${group.name}.books`;
@@ -669,7 +670,9 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     cases.computeBoundingSphere();
     root.add(cases);
     // Solid as drawn (#891): each case its own box, its shelves filled, and the lamp along its top.
-    props.drawnInstanceParts((fixedIds.get(kind) ?? []).map((id) => `bookcase ${id}`), cases, baked.parts, 'box');
+    const caseNames = (fixedIds.get(kind) ?? []).map((id) => `bookcase ${id}`);
+    props.drawnInstanceParts(caseNames, cases, [baked.caseSolid], 'box');
+    props.drawnInstanceParts(caseNames, cases, [baked.lampSolid], SHELF_LAMP_SOLID);
     if (baked.outline) {
       const shells = new InstancedMesh(baked.outline, outlineMaterial, matrices.length);
       shells.name = `library.cases.${kind}.outline`;

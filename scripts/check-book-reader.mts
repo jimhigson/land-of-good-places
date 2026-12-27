@@ -31,7 +31,7 @@
  *    other road, each exactly one page a press: the outer half of each round
  *    arrow; → held for many frames (the input system's left–right value, the
  *    same road a stick and a d-pad take), A (the hop), ← and Space, with the
- *    page the controller points at wearing the rainbow; and a mouse swipe
+ *    corner of the page the controller points at lifted; and a mouse swipe
  *    each way across the right-hand page, whose closing click must not turn a
  *    second page.
  * 3. **The words meet the TEXT RULE as rendered.** For every painted face, the
@@ -42,13 +42,19 @@
  *    one shared minimum (`--lgp-text-min` is `1rem`). At three window sizes:
  *    a laptop, a landscape phone and a portrait phone.
  * 4. **The buttons are where the pages are, and clear of the ✕.** Each page
- *    button must cover its page's projected rectangle (that is where the
- *    HIGHLIGHT RULE's rainbow is drawn), and neither page may sit under the
+ *    button must cover its page's projected rectangle, and neither page may sit under the
  *    close button. On the portrait phone the book shows **one page at a
  *    time**: the framed page must fill most of the screen's width, the
  *    forward button must cover it, the back button must sit clear of it, a
  *    tap must pan to the facing page and then turn the leaf, ‹ must come
  *    back, and reading to the last page there must file the bookmark too.
+ *    4b. **Nothing flat is drawn over the book** (Jim, 27 Dec 2026), whatever
+ *    she plays with: in a picture book, a chapter book and the long book, at
+ *    all three sizes, no element (nor its `::before` or `::after`) that covers
+ *    a good part of a page paints anything, with the mouse on the page, straight
+ *    after a click, and with a key. With a key, what the press will do shows in
+ *    the book: the corner of the page that would turn is off the paper, or its
+ *    round arrow is ringed where nothing would turn; with the mouse, neither.
  * 5. **Every book resolves.** Each is opened in turn and every face
  *    painted: its kind's page count (`BOOK_PAGE_COUNTS`: a picture book 4–6, a
  *    chapter book 8–10), an even number of faces, every texture a real canvas,
@@ -132,7 +138,8 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
-import { BOOKS, BOOK_PAGE_COUNTS, PICTURE_MODELS, bookCollectionId, type LibraryBook } from '../src/world/library/books.ts';
+import { BOOKS, BOOK_PAGE_COUNTS, CHAPTER_BOOKS, PICTURE_MODELS, bookCollectionId, type LibraryBook } from '../src/world/library/books.ts';
+import { LONG_BOOKS } from '../src/world/library/longBooks/index.ts';
 import {
   CHAPTER_MIN_PICTURE_SCALE,
   PAGE_CANVAS_HEIGHT,
@@ -431,6 +438,53 @@ async function openPrizes(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     [...document.querySelectorAll('.dexprize[data-open="true"]')].map((prize) => prize.getAttribute('aria-label') ?? '?'),
   );
+}
+
+/** What on the glass covers a good part of a page and paints something, and what shows on the book itself. */
+async function overTheBook(page: Page): Promise<{ flat: string[]; lifted: string[]; ringed: string[] }> {
+  const { pages, framed } = await measureLayout(page);
+  return page.evaluate((onShow) => {
+    const seen = (colour: string): boolean => colour !== 'transparent' && !/^rgba\(.*, 0\)$/.test(colour);
+    const paints = (style: CSSStyleDeclaration): boolean =>
+      seen(style.backgroundColor) ||
+      style.backgroundImage !== 'none' ||
+      style.boxShadow !== 'none' ||
+      (style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0) ||
+      ['Top', 'Right', 'Bottom', 'Left'].some((side) => {
+        const own = style as unknown as Record<string, string>;
+        return own[`border${side}Style`] !== 'none' && Number.parseFloat(own[`border${side}Width`]!) > 0 && seen(own[`border${side}Color`]!);
+      });
+    const flat: string[] = [];
+    for (const element of document.body.querySelectorAll('*')) {
+      if (element.tagName === 'CANVAS') continue;
+      // The tap flash fades in and out by its opacity: one that is playing counts.
+      const flash = element.matches('.lgp-burst[data-play="true"]');
+      if (!flash && !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const box = element.getBoundingClientRect();
+      const covered = onShow.some((face) => {
+        const across = Math.min(box.right, face.right) - Math.max(box.left, face.left);
+        const down = Math.min(box.bottom, face.bottom) - Math.max(box.top, face.top);
+        return across > 0 && down > 0 && across * down > 0.3 * (face.right - face.left) * (face.bottom - face.top);
+      });
+      if (!covered) continue;
+      for (const part of [null, '::before', '::after']) {
+        const style = getComputedStyle(element, part);
+        if (part && (style.content === 'none' || style.content === 'normal' || style.display === 'none')) continue;
+        if (paints(style)) flat.push(`.${element.className}${part ?? ''}`);
+      }
+    }
+    const r = (window as unknown as { game: any }).game.bookReader;
+    const { left, right } = r.visibleFaces();
+    const lifted = [['left', left], ['right', right]].flatMap(([side, face]) => {
+      const position = r.faceMesh(face).geometry.getAttribute('position');
+      // The last vertex of a leaf is its free bottom corner, the first its top by the spine.
+      return position.getZ(position.count - 1) - position.getZ(0) > 0.01 ? [side as string] : [];
+    });
+    const ringed = [...document.querySelectorAll('.book-turn-arrow')].flatMap((arrow) =>
+      getComputedStyle(arrow, '::after').content === 'none' ? [] : [arrow.parentElement!.className],
+    );
+    return { flat, lifted, ringed };
+  }, framed ? [framed] : pages);
 }
 
 async function waitPainted(page: Page): Promise<void> {
@@ -1233,14 +1287,13 @@ async function theBooks(): Promise<void> {
   await settle();
   const afterHold = await spreadNow();
   assert(afterHold === beforeHold + 1, 'holding → turns exactly one page', `spread ${beforeHold} → ${afterHold}, → held for 700 ms`);
-  const ringed = await page.evaluate(() => {
-    const button = document.querySelector('.book-turn--next') as HTMLElement;
-    return { pad: button.dataset.padFocus ?? '', ring: getComputedStyle(button, '::after').content };
-  });
+  await page.waitForTimeout(400);
+  await nextFrames(page);
+  const pointed = await overTheBook(page);
   assert(
-    ringed.pad === 'true' && ringed.ring !== 'none' && ringed.ring !== '',
-    'the page the controller points at wears the rainbow',
-    `data-pad-focus="${ringed.pad}"; the rainbow ring (its ::after) is ${ringed.ring === 'none' ? 'not drawn' : 'drawn'} (content ${ringed.ring})`,
+    pointed.lifted.join() === 'right',
+    'the corner of the page the controller points at is lifted',
+    `lifted: ${pointed.lifted.join(', ') || 'none'}`,
   );
   await page.evaluate(() => (window as unknown as { game: any }).game.input.pressVirtual('jump'));
   await settle();
@@ -1403,6 +1456,55 @@ async function theBooks(): Promise<void> {
       assert(filed, `${viewport.name} reading to the last page files the bookmark`, `${portraitBook} ended on face ${last.face}, bookmark ${filed ? 'filed' : 'missing'}`);
       await page.evaluate((id) => (window as unknown as { game: any }).game.bookReader.openBook(id), FIRST);
       await waitPainted(page);
+    }
+  }
+  await page.setViewportSize({ width: first.width, height: first.height });
+  await page.waitForTimeout(400);
+  await nextFrames(page);
+
+  // 4b. Nothing flat over the book, whatever she plays with.
+  said.push('\nnothing flat is drawn over the book:');
+  for (const id of [FIRST, CHAPTER_BOOKS[0]!.id, LONG_BOOKS[0]!.id]) {
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.evaluate((book) => (window as unknown as { game: any }).game.bookReader.openBook(book), id);
+      await page.waitForFunction((book) => (window as unknown as { game: any }).game.bookReader.bookId === book, id, { timeout: PAINT_TIMEOUT_MS });
+      await waitPainted(page);
+      const where = `${id} ${viewport.name}`;
+      if (!(await uprightCard(page)).fits) {
+        said.push(`  (${where}: the card asks for the phone upright, so no page to press)`);
+        continue;
+      }
+      const middle = await page.evaluate(() => {
+        const box = (document.querySelector('.book-turn--next') as HTMLElement).getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      });
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.up();
+      const clicked = await overTheBook(page);
+      await settleTurn(page);
+      await page.waitForTimeout(400);
+      await nextFrames(page);
+      const hovered = await overTheBook(page);
+      await page.keyboard.press('ArrowRight');
+      await settleTurn(page);
+      await page.waitForTimeout(400);
+      await nextFrames(page);
+      const keyed = await overTheBook(page);
+      for (const [when, at] of [['just clicked', clicked], ['under the mouse', hovered], ['with a key', keyed]] as const) {
+        assert(at.flat.length === 0, `${where} ${when}: nothing flat over the page`, at.flat.join(', ') || 'nothing');
+      }
+      assert(
+        hovered.lifted.length + hovered.ringed.length === 0,
+        `${where} under the mouse: the book lies still`,
+        `lifted: ${hovered.lifted.join() || 'none'}; ringed: ${hovered.ringed.join() || 'none'}`,
+      );
+      assert(
+        keyed.lifted.length + keyed.ringed.length === 1,
+        `${where} with a key: the book shows what the press will do, once`,
+        `lifted: ${keyed.lifted.join() || 'none'}; ringed: ${keyed.ringed.join() || 'none'}`,
+      );
     }
   }
   await page.setViewportSize({ width: first.width, height: first.height });

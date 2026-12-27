@@ -340,35 +340,37 @@ export interface WaterSplashEffects {
   dispose(): void;
 }
 
-export function createWaterSplashEffects(): WaterSplashEffects {
+/** `ringed`: with the painted rings, for water that has no ripples of its own. */
+export function createWaterSplashEffects(ringed = true): WaterSplashEffects {
   const root = new Group();
   root.name = 'effect.waterSplash';
 
   const droplets = createDropletField();
-  const rings = createRingWaves();
-  root.add(droplets.root, rings.root);
+  const rings = ringed ? createRingWaves() : null;
+  root.add(droplets.root);
+  if (rings) root.add(rings.root);
 
   return {
     root,
 
     splash(x, y, z) {
       droplets.burst(x, y, z, 12, 1.6);
-      rings.burst(x, y, z, 0.1, 2.4, 0.75, 1);
+      rings?.burst(x, y, z, 0.1, 2.4, 0.75, 1);
     },
 
     footSplash(x, y, z) {
       droplets.burst(x, y, z, 3, 0.7);
-      rings.burst(x, y, z, 0.06, 0.85, 0.45, 0.55);
+      rings?.burst(x, y, z, 0.06, 0.85, 0.45, 0.55);
     },
 
     update(dt) {
       droplets.update(dt);
-      rings.update(dt);
+      rings?.update(dt);
     },
 
     dispose() {
       droplets.dispose();
-      rings.dispose();
+      rings?.dispose();
     },
   };
 }
