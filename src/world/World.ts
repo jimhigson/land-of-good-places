@@ -128,6 +128,14 @@ function weatherKit(): typeof import('./weather/show') {
   return WEATHER_PART.loaded;
 }
 
+/** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
+const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
+  dodgems: 'stall:dodgems',
+  waterFight: 'stall:waterFight',
+  ferrisWheel: 'stall:spaceFerrisWheel',
+  hotAirBalloon: 'hotAirBalloon-booth',
+};
+
 /**
  * The park itself: ground, scenery, fountain, lights, reserved plots and the
  * clock.
@@ -1419,10 +1427,15 @@ export class World implements GameSystem {
     return board ? board() : null;
   }
 
-  /** Where she stands to board a ride that is boarded from a deck up its stairs or its lift, by its id on the park map; null for any other. */
+  /**
+   * Where she goes to get on a ride, by its id on the park map: a deck up its
+   * stairs or its lift, or the ticket booth beside it. Null for anything else.
+   */
   rideDeck(id: string): { readonly x: number; readonly y: number; readonly z: number } | null {
     if (id === 'railRace') return this.railRace.platform;
-    return id === 'skyCruiser' ? this.coaster.boardingSpot() : null;
+    if (id === 'skyCruiser') return this.coaster.boardingSpot();
+    const booth = BOOTH_ON_THE_MAP[id];
+    return booth === undefined ? null : (this.interactZones().find((zone) => zone.id === booth) ?? null);
   }
 
   /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */
