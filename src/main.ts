@@ -55,6 +55,8 @@ import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from 
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
+import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
+import { readingSpot } from './world/library/shelfBooks';
 import { ALL_CATALOGUE_ITEMS, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
@@ -73,7 +75,7 @@ import {
 import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
-import { SPACE_GARDEN } from './world/spaces';
+import { SPACE_GARDEN, SPACE_LIBRARY } from './world/spaces';
 import { askForOrientationOnFirstGesture } from './core/input/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { FOODS, interiorsToPreload } from './world/interiors';
@@ -410,25 +412,24 @@ type DeepLink =
     }
   /**
    * `/book?id=<bookId>` — **one of the library's books, open in the reader**
-   * (#717: a picture book or a chapter book), on the paused park, from the
-   * first frame.
+   * (#717), with her in the library behind it: stood at that book's place on
+   * its shelf ({@link readingSpot}), so shutting the book leaves her there.
    *
-   * It exists so a book can be judged standalone before the library's shelves
-   * do: reaching one otherwise means a walk to the library, a shelf and a tap,
-   * and the shelves are a later PR of the epic (#714). Same spirit as `/view`
-   * and `/spawn` — a URL a developer types, never a button a child presses —
-   * and it works against a production build too
+   * She starts in the room the way a save written in it does
+   * (`GameOptions.startPlace`), whatever place her own save has, and the book is
+   * up from the first frame. A URL a developer types, never a button a child
+   * presses, and it works against a production build too
    * (`landofgoodplaces.blockstack.ing/book?id=catBusDay`). The ids are
-   * `world/library/books.ts`'s `BOOKS`.
+   * `world/library/books.ts`'s `BOOKS`, and the dragon's `LONG_BOOKS`.
    *
-   * - **A bad or missing id never breaks the boot**: it warns and opens the
-   *   first book, the way `/spawn` treats an unreadable `pos`.
+   * - **A bad or missing id never breaks the boot**: it warns, and she is in
+   *   the library with no book open.
    * - **It leaves no durable mark** (`makeSessionUnsavable`): reading a book
    *   to its end files a bookmark in the Cute-o-dex, and a debug link typed on
    *   the machine holding Eleri's save must not hand her one — the `?pets=`
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
-  | { readonly kind: 'book'; readonly bookId: string }
+  | { readonly kind: 'book'; readonly bookId: string | null }
   /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
   | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
@@ -637,16 +638,21 @@ function parseLibraryLink(search: string): DeepLink {
   return link;
 }
 
-/** `/book?id=<bookId>` — see the `DeepLink` kind. An unknown id opens the first book, loudly. */
+/** Where `/book` starts her: in the library, at that book ({@link readingSpot}). */
+function readingPlace(bookId: string | null): SavedPlace {
+  const { x, z, facing } = readingSpot(bookId, gameStore.get().collection[DRAGON_FRIEND_SECRET]?.discovered === true);
+  return { space: SPACE_LIBRARY, x, y: 0, z, facing: (facing * Math.PI) / 180 };
+}
+
+/** `/book?id=<bookId>` — see the `DeepLink` kind. An unknown id opens none, loudly. */
 function parseBookLink(search: string): DeepLink {
   const raw = new URLSearchParams(search).get('id');
-  const first = BOOKS[0]?.id ?? '';
   if (raw !== null && bookById(raw)) return { kind: 'book', bookId: raw };
   console.warn(
     `Land of Good Places: /book ${raw === null ? 'has no ?id=' : `has no book called "${raw}"`} — ` +
-      `opening "${first}" instead. The ${BOOKS.length} books are: ${BOOKS.map((book) => book.id).join(', ')}.`,
+      `the library, and no book. The ${BOOKS.length} books are: ${BOOKS.map((book) => book.id).join(', ')}.`,
   );
-  return { kind: 'book', bookId: first };
+  return { kind: 'book', bookId: null };
 }
 
 /** `/reptile-house?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseCastleLink` is. */
@@ -1434,7 +1440,9 @@ function launchGame(
   canvas.addEventListener('webglcontextlost', () => showProblem('the graphics context was lost'), { once: true });
   const wantsTheBus = deepLink?.kind === 'arrive';
   const gameOptions: GameOptions =
-    deepLink !== undefined ? { ...options, arriveByBus: wantsTheBus } : options;
+    deepLink !== undefined
+      ? { ...options, arriveByBus: wantsTheBus, ...(deepLink.kind === 'book' ? { startPlace: readingPlace(deepLink.bookId) } : {}) }
+      : options;
 
   // **`?pets=N` — arrive already owning N companions (#582).** Here, and
   // nowhere else, because this is the one funnel every boot path reaches
@@ -2106,7 +2114,7 @@ async function finishLaunch(
       case 'book':
         // Loud, like `/castle`: a reader that will not open is the thing this
         // link exists to check.
-        if (!game.bookReader.openBook(deepLink.bookId)) {
+        if (deepLink.bookId !== null && !game.bookReader.openBook(deepLink.bookId)) {
           console.error(
             `Land of Good Places: /book?id=${deepLink.bookId} did not open the reader — see ` +
               'BookReader.openBook and world/library/books.ts.',

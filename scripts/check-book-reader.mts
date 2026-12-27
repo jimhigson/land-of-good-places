@@ -130,6 +130,24 @@
  *    each shows its own hint and links no shader program (they are compiled as
  *    the book opens).
  *
+ * 14. **From cover to cover** (Jim, 27 Dec 2026), in a picture book, a chapter
+ *    book and the long book, on a laptop and on a phone held upright, each
+ *    waited for on the reader's own state. A book comes up shut, on its front
+ *    cover, whole on the screen, its title at the TEXT RULE's size; a press
+ *    opens it; going back past the first page shuts it again; going on past the
+ *    last shuts it on its back cover, and back from there reopens it. Leaving,
+ *    seen frame by frame, shuts it before it goes, in under a second; a second
+ *    press, or leaving a shut book, puts it away at once. The paper under the
+ *    two open pages is always the whole book between them, and goes from right
+ *    to left. In the long book: the owed words and the licence's marks face the
+ *    title; every page has its number and every page but an opener its
+ *    chapter's name, painted, big enough; the ribbon is over the top of the
+ *    book, clear of the pages, while they turn, and by the spine with its end
+ *    below the page before the book shuts; and a line of the contents, pressed
+ *    by mouse and by keys, is marked in ink and lands on the page it names. None
+ *    of it links a shader program, and a long book put away leaves nothing on
+ *    the GPU.
+ *
  * It does **not** judge whether the pictures look right — a model can cover
  * the picture and still be the wrong model, badly framed. That is visual QA,
  * on the screenshots this writes (`CHECK_BOOK_READER_SHOTS`, default
@@ -146,9 +164,7 @@ import {
   PAGE_CANVAS_WIDTH,
   PAGE_FRAME_INSET,
   PAGE_FRAME_STROKE,
-  PAGE_MARGIN_BOTTOM,
-  PAGE_MARGIN_TOP,
-  PAGE_MARGIN_X,
+  pageMargins,
 } from '../src/world/library/reader/pageGeometry.ts';
 import { READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { PALETTE } from '../src/core/palette.ts';
@@ -477,8 +493,9 @@ async function overTheBook(page: Page): Promise<{ flat: string[]; lifted: string
     const { left, right } = r.visibleFaces();
     const lifted = [['left', left], ['right', right]].flatMap(([side, face]) => {
       const position = r.faceMesh(face).geometry.getAttribute('position');
-      // The last vertex of a leaf is its free bottom corner, the first its top by the spine.
-      return position.getZ(position.count - 1) - position.getZ(0) > 0.01 ? [side as string] : [];
+      // The outer edge's bottom corner against its top one: the last vertex, and the last of the first row.
+      const { parameters } = r.faceMesh(face).geometry;
+      return position.getZ(position.count - 1) - position.getZ(parameters.widthSegments) > 0.01 ? [side as string] : [];
     });
     const ringed = [...document.querySelectorAll('.book-turn-arrow')].flatMap((arrow) =>
       getComputedStyle(arrow, '::after').content === 'none' ? [] : [arrow.parentElement!.className],
@@ -561,6 +578,14 @@ async function settleTurn(page: Page): Promise<void> {
   await waitTurned(page);
   await nextFrames(page);
   await waitTurned(page);
+}
+
+/** Presses the front cover, and waits for the book to lie open. */
+async function openTheCover(page: Page): Promise<void> {
+  const shut = await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.inner.cover === 'front');
+  if (!shut) return;
+  await page.click('.book-turn--next');
+  await settleTurn(page);
 }
 
 async function turnAndWait(page: Page, button: 'next' | 'prev'): Promise<void> {
@@ -735,23 +760,29 @@ interface WordsMeasure {
 }
 
 /**
- * Where ink may not be: the bands between the page's printable area and its
- * cover-coloured frame — below the words and beside them. A line of words that
- * runs past its box runs into one of these, whatever the painter believes it
- * did, so the pixels are asked directly.
+ * Where ink may not be: the page's margins, below the words and beside them,
+ * all but the page number's own box. A line of words that runs past its box runs
+ * into one of these, whatever the painter believes it did, so the pixels are
+ * asked directly. A picture book's stop at its cover-coloured frame; a chapter
+ * book has none.
  */
-const INK_BANDS = (() => {
-  const frameInner = PAGE_FRAME_INSET + PAGE_FRAME_STROKE / 2 + 2;
+function inkBands(kind: LibraryBook['kind'] | 'long', side: 'left' | 'right', floor: number): { left: number; right: number; top: number; bottom: number; edge: number } {
+  const margins = pageMargins(kind, side, floor);
   return {
-    bottom: { top: PAGE_CANVAS_HEIGHT - PAGE_MARGIN_BOTTOM + 4, bottom: PAGE_CANVAS_HEIGHT - frameInner },
-    left: { left: frameInner, right: PAGE_MARGIN_X - 6 },
-    right: { left: PAGE_CANVAS_WIDTH - PAGE_MARGIN_X + 6, right: PAGE_CANVAS_WIDTH - frameInner },
-    rows: { top: PAGE_MARGIN_TOP, bottom: PAGE_CANVAS_HEIGHT - PAGE_MARGIN_BOTTOM },
+    left: margins.left - 6,
+    right: PAGE_CANVAS_WIDTH - margins.right + 6,
+    top: margins.top,
+    bottom: PAGE_CANVAS_HEIGHT - margins.bottom + 4,
+    edge: kind === 'picture' ? PAGE_FRAME_INSET + PAGE_FRAME_STROKE / 2 + 2 : 2,
   };
-})();
+}
 const INK_RGB = [(PALETTE.ink >> 16) & 0xff, (PALETTE.ink >> 8) & 0xff, PALETTE.ink & 0xff] as const;
 
 async function measureWords(page: Page): Promise<WordsMeasure[]> {
+  const faces = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader;
+    return (r.facesPainted() as any[]).map((painted) => ({ kind: (painted.headed ? 'long' : r.inner.book.kind) as LibraryBook['kind'] | 'long', side: painted.face.side as 'left' | 'right', floor: (painted.number?.px ?? 0) as number }));
+  });
   return page.evaluate(
     ({ bands, ink }) => {
       const r = (window as unknown as { game: any }).game.bookReader;
@@ -776,25 +807,14 @@ async function measureWords(page: Page): Promise<WordsMeasure[]> {
           const db = (pixels[at + 2] ?? 0) - ink[2];
           return dr * dr + dg * dg + db * db <= 70 * 70;
         };
-        for (let y = bands.bottom.top; y < bands.bottom.bottom; y += 1) {
-          for (let x = bands.left.left; x < bands.right.right; x += 1) {
-            if (isInk(x, y)) {
-              count.bottom += 1;
-              count.first ??= `(${x}, ${y}) below the words`;
-            }
-          }
-        }
-        for (let y = bands.rows.top; y < bands.rows.bottom; y += 1) {
-          for (const [side, band] of [
-            ['left', bands.left],
-            ['right', bands.right],
-          ] as const) {
-            for (let x = band.left; x < band.right; x += 1) {
-              if (isInk(x, y)) {
-                count[side] += 1;
-                count.first ??= `(${x}, ${y}) in the ${side} margin`;
-              }
-            }
+        const band = bands[index]!;
+        const number = painted.number?.box as Rect | undefined;
+        for (let y = Math.ceil(band.top); y < canvas.height - band.edge; y += 1) {
+          for (let x = band.edge; x < canvas.width - band.edge; x += 1) {
+            const where = y >= band.bottom ? 'bottom' : x < band.left ? 'left' : x > band.right ? 'right' : null;
+            if (!where || (number && x > number.left - 3 && x < number.right + 3 && y > number.top - 3 && y < number.bottom + 3) || !isInk(x, y)) continue;
+            count[where] += 1;
+            count.first ??= `(${x}, ${y}) in the ${where} margin`;
           }
         }
         out.push({
@@ -815,7 +835,7 @@ async function measureWords(page: Page): Promise<WordsMeasure[]> {
       });
       return out as WordsMeasure[];
     },
-    { bands: INK_BANDS, ink: INK_RGB },
+    { bands: faces.map(({ kind, side, floor }) => inkBands(kind, side, floor)), ink: INK_RGB },
   );
 }
 
@@ -1119,6 +1139,7 @@ async function openAndPaint(page: Page, book: LibraryBook): Promise<void> {
     { id: book.id, data: book, onShelf },
   );
   await waitPainted(page);
+  await openTheCover(page);
 }
 
 // ---------------------------------------------------------------- the run
@@ -1175,6 +1196,621 @@ function watchPage(target: Page): void {
 const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 const first = VIEWPORTS[0];
 
+/** Brings up the long book and opens its cover. */
+async function openLong(page: Page): Promise<void> {
+  const id = LONG_BOOKS[0]!.id;
+  await page.evaluate((book) => (window as unknown as { game: any }).game.bookReader.openBook(book), id);
+  await page.waitForFunction((book) => (window as unknown as { game: any }).game.bookReader.bookId === book, id, { timeout: PAINT_TIMEOUT_MS });
+  await waitPainted(page);
+  await openTheCover(page);
+  await waitPainted(page);
+}
+
+/** The reader as it is this moment, for section 14. */
+interface CoverState {
+  readonly open: boolean;
+  readonly cover: 'front' | 'back' | null;
+  readonly spread: number;
+  readonly left: number;
+  readonly right: number;
+  readonly whole: number;
+  /** The cover showing, or the framed page: its corners on the screen. */
+  readonly shown: ScreenRect | null;
+  /** The cover's title as it is on the screen, CSS pixels; null for one with none. */
+  readonly titlePx: number | null;
+  readonly rootPx: number;
+  readonly prevShown: boolean;
+}
+
+async function coverState(page: Page): Promise<CoverState> {
+  return page.evaluate(() => {
+    const reader = (window as unknown as { game: any }).game.bookReader;
+    const r = reader.inner;
+    const { camera } = r;
+    const V = camera.position.constructor;
+    const mesh = r.cover ? r.coverMesh(r.cover) : null;
+    let shown: { left: number; top: number; right: number; bottom: number } | null = null;
+    if (mesh) {
+      mesh.updateWorldMatrix(true, false);
+      const position = mesh.geometry.getAttribute('position');
+      const v = new V();
+      const at = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      for (let i = 0; i < position.count; i += 1) {
+        v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).project(camera);
+        const [x, y] = [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
+        at.left = Math.min(at.left, x);
+        at.right = Math.max(at.right, x);
+        at.top = Math.min(at.top, y);
+        at.bottom = Math.max(at.bottom, y);
+      }
+      shown = at;
+    }
+    const painted = r.cover ? r.coversPainted()[r.cover] : null;
+    const canvas = painted?.texture.image as HTMLCanvasElement | undefined;
+    const prev = document.querySelector('.book-turn--prev') as HTMLButtonElement;
+    return {
+      open: reader.isOpen,
+      cover: r.cover,
+      spread: r.spread,
+      ...(r.paperHeights() ?? { left: 0, right: 0, whole: 0 }),
+      shown,
+      titlePx: shown && canvas && painted.fontPx > 0 ? (painted.fontPx * (shown.bottom - shown.top)) / canvas.height : null,
+      rootPx: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+      prevShown: prev.dataset.show === 'true' && !prev.disabled,
+    };
+  });
+}
+
+/**
+ * Presses `press` and writes down every frame until the book has gone (or
+ * `limitMs` has): how far shut it was, and where the ribbon lay.
+ */
+async function watchLeaving(page: Page, press: () => Promise<void>, limitMs = 5000): Promise<{ ms: number; shut: number[]; ribbon: { raised: number; x: number; low: number }[] }> {
+  await page.evaluate((limit) => {
+    const reader = (window as unknown as { game: any }).game.bookReader;
+    const log = { ms: -1, shut: [] as number[], ribbon: [] as { raised: number; x: number; low: number }[] };
+    (window as unknown as { __leaving: typeof log }).__leaving = log;
+    let started = -1;
+    const from = performance.now();
+    const step = (): void => {
+      const now = performance.now();
+      const r = reader.inner;
+      if (reader.isOpen && r.leavingNow) {
+        if (started < 0) started = now;
+        log.shut.push(r.shutAt);
+        const ribbon = r.ribbonMesh();
+        if (ribbon) {
+          const position = ribbon.geometry.getAttribute('position');
+          let low = Infinity;
+          let x = 0;
+          for (let i = 0; i < position.count; i += 1) {
+            low = Math.min(low, position.getY(i));
+            x = Math.max(x, Math.abs(position.getX(i)));
+          }
+          log.ribbon.push({ raised: r.ribbonRaised, x, low });
+        }
+      }
+      if (!reader.isOpen) {
+        log.ms = started < 0 ? 0 : now - started;
+        return;
+      }
+      if (now - from < limit) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, limitMs);
+  await press();
+  await page.waitForFunction(() => (window as unknown as { __leaving: { ms: number } }).__leaving.ms >= 0, undefined, { timeout: limitMs + 5000 }).catch(() => {});
+  return page.evaluate(() => (window as unknown as { __leaving: { ms: number; shut: number[]; ribbon: { raised: number; x: number; low: number }[] } }).__leaving);
+}
+
+/** What a moving book did, frame by frame. */
+interface PaperLog {
+  /** From the first frame it moved to the last its pages did, and to the first it was at rest, milliseconds. */
+  readonly moved: number;
+  readonly rested: number;
+  /** The most leaves in the air or yet to go at once. */
+  readonly leaves: number;
+  /** The most different pages those leaves had on them at once, and the most with where she is going. */
+  readonly different: number;
+  readonly same: number;
+  /** The deepest any page went into a board, metres, and what did. */
+  readonly deepest: number;
+  /** The paper on the left, and the spine's lean, each frame. */
+  readonly left: number[];
+  readonly lean: number[];
+}
+
+/** Does `act` to the open book and measures every frame, on the drawn meshes, until it is at rest. */
+async function watchPaper(page: Page, act: string): Promise<PaperLog> {
+  return page.evaluate(async (doing) => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const V = r.camera.position.constructor;
+    const v = new V();
+    const boards = ['front', 'back'].map((which) => {
+      const mesh = r.coverMesh(which);
+      mesh.geometry.computeBoundingBox();
+      return { mesh, box: mesh.geometry.boundingBox, into: mesh.matrixWorld.clone() };
+    });
+    const log = { moved: 0, rested: -1, leaves: 0, different: 0, same: 0, deepest: 0, left: [] as number[], lean: [] as number[] };
+    new Function('r', doing)(r);
+    const from = performance.now();
+    await new Promise<void>((done) => {
+      const step = (): void => {
+        const now = performance.now() - from;
+        r.scene.updateMatrixWorld(true);
+        for (const board of boards) board.into.copy(board.mesh.matrixWorld).invert();
+        for (const mesh of r.pageMeshes()) {
+          const position = mesh.geometry.getAttribute('position');
+          for (let i = 0; i < position.count; i += 1) {
+            for (const { box, into } of boards) {
+              v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+              if (v.x < box.min.x || v.x > box.max.x) continue;
+              log.deepest = Math.max(log.deepest, Math.min(box.max.z - v.z, v.z - box.min.z));
+            }
+          }
+        }
+        if (r.leavesTurning > 1 && now > 300) {
+          const maps = r.pageMeshes().map((mesh: any) => mesh.material.map);
+          const count = new Map<unknown, number>();
+          for (const map of maps) count.set(map, (count.get(map) ?? 0) + 1);
+          log.different = Math.max(log.different, count.size);
+          log.same = Math.max(log.same, ...count.values());
+        }
+        log.left.push(r.paperHeights().left);
+        log.lean.push(r.spineLean);
+        log.leaves = Math.max(log.leaves, r.leavesTurning);
+        const busy = r.leavesTurning > 0 || r.swinging;
+        if (busy) log.moved = now;
+        if (!busy && r.still && now > 60) log.rested = now;
+        if (log.rested >= 0 || now > 15000) done();
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    return log;
+  }, act);
+}
+
+/** 14: every kind of book from its front cover to its back one, and away. */
+async function coverToCover(page: Page): Promise<void> {
+  said.push('\nfrom cover to cover:');
+  /** Who linked each program so far; the shelf a finished book is shown off on (`Dex…`) is not the reader. */
+  const links = (): Promise<string[]> =>
+    page.evaluate(() => (window as unknown as { __bookReaderLinks: { by: string[] } }).__bookReaderLinks.by.filter((by) => !by.includes('Dex')));
+  const linksBefore = (await links()).length;
+  const LONG = LONG_BOOKS[0]!.id;
+  for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    for (const id of [FIRST, CHAPTER_BOOKS[0]!.id, LONG]) {
+      const where = `${id} ${viewport.name}`;
+      const bringUp = async (): Promise<void> => {
+        await page.evaluate((book) => (window as unknown as { game: any }).game.bookReader.openBook(book), id);
+        await page.waitForFunction((book) => (window as unknown as { game: any }).game.bookReader.bookId === book, id, { timeout: PAINT_TIMEOUT_MS });
+        await waitPainted(page);
+        await nextFrames(page);
+      };
+      await bringUp();
+      const shut = await coverState(page);
+      const on = shut.shown;
+      assert(shut.cover === 'front' && !shut.prevShown, `${where}: it comes up shut, on its front cover, with nothing before it`, `cover ${shut.cover}, back arrow ${shut.prevShown ? 'SHOWN' : 'hidden'}`);
+      assert(
+        !!on && on.left >= -1 && on.top >= -1 && on.right <= viewport.width + 1 && on.bottom <= viewport.height + 1,
+        `${where}: the whole cover is on the screen`,
+        on ? `${rectText(on)} in ${viewport.width}x${viewport.height}` : 'no cover',
+      );
+      if (viewport.height > viewport.width && on) {
+        const share = (on.right - on.left) / viewport.width;
+        assert(share >= 0.85, `${where}: the cover fills the screen's width`, `${(share * 100).toFixed(0)}%`);
+      }
+      if (id !== LONG) assert((shut.titlePx ?? 0) >= shut.rootPx, `${where}: the title on the cover is big enough to read`, `${shut.titlePx?.toFixed(1)} CSS px against ${shut.rootPx}`);
+      await page.screenshot({ path: `${SHOTS}/cover-front-${id}-${viewport.name}.png` });
+
+      await turnAndWait(page, 'next');
+      const opened = await coverState(page);
+      assert(opened.cover === null, `${where}: a press opens it`, `cover ${opened.cover}`);
+      const back = async (): Promise<CoverState> => {
+        for (let guard = 0; guard < 4 && (await coverState(page)).cover === null; guard += 1) await turnAndWait(page, 'prev');
+        return coverState(page);
+      };
+      if (id !== LONG) {
+        const again = await back();
+        assert(again.cover === 'front', `${where}: going back past the first page shuts it on its front cover`, `cover ${again.cover}`);
+        await turnAndWait(page, 'next');
+      }
+
+      // On to the end, the paper going over.
+      if (id === LONG) {
+        await page.evaluate(() => {
+          const { inner } = (window as unknown as { game: any }).game.bookReader;
+          inner.goToPage(inner.volume.pages.at(-3));
+        });
+        await settleTurn(page);
+      }
+      const heaps: CoverState[] = [opened];
+      for (let guard = 0; guard < 24; guard += 1) {
+        const now = await coverState(page);
+        if (now.cover === 'back') break;
+        heaps.push(now);
+        await turnAndWait(page, 'next');
+      }
+      const last = await coverState(page);
+      const total = heaps.map((each) => each.left + each.right);
+      assert(
+        Math.max(...total) - Math.min(...total) < 1e-6 && heaps.at(-1)!.left > heaps[0]!.left && heaps.at(-1)!.left > heaps.at(-1)!.right,
+        `${where}: the paper goes from right to left, and is always the whole book`,
+        `left ${(heaps[0]!.left * 1000).toFixed(1)} → ${(heaps.at(-1)!.left * 1000).toFixed(1)} mm, right ${(heaps[0]!.right * 1000).toFixed(1)} → ${(heaps.at(-1)!.right * 1000).toFixed(1)} mm`,
+      );
+      assert(last.cover === 'back', `${where}: going on past the last page shuts it on its back cover`, `cover ${last.cover}`);
+      await page.screenshot({ path: `${SHOTS}/cover-back-${id}-${viewport.name}.png` });
+      await turnAndWait(page, 'prev');
+      const inside = await coverState(page);
+      assert(inside.cover === null && inside.open, `${where}: back from there opens it at its last page`, `cover ${inside.cover}`);
+      await turnAndWait(page, 'next');
+      await page.click('.book-turn--next');
+      await nextFrames(page, 3);
+      assert(!(await readerState(page)).open, `${where}: a press on the back cover puts it away`, 'pressed');
+      // Read to its end, it is a thing she has found: shown off, then the shelf put away.
+      await sendRevealsHome(page, 600);
+      await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.close());
+
+      // Leaving from the middle: shut before it goes, and a second press hurries it.
+      await bringUp();
+      await openTheCover(page);
+      await waitPainted(page);
+      // The long book opens at her ribbon, by now on its last pages.
+      await turnAndWait(page, id === LONG ? 'prev' : 'next');
+      const left = await watchLeaving(page, () => page.keyboard.press('Escape', { delay: 60 }));
+      const swung = new Set(left.shut.map((each) => each.toFixed(3))).size;
+      assert(left.ms > 0 && left.shut.some((each) => each < -0.3) && swung >= 3, `${where}: it is seen to shut before it goes`, `${left.shut.length} frame(s), ${swung} of them different, shut as far as ${Math.min(0, ...left.shut).toFixed(2)}`);
+      assert(left.ms > 0 && left.ms < 1000, `${where}: and is quick about it`, `${left.ms.toFixed(0)} ms`);
+      if (id === LONG) {
+        const shutting = left.ribbon.filter((_, at) => left.shut[at]! < -0.001);
+        assert(
+          shutting.length > 0 && shutting.every((each) => each.raised === 0 && each.x < 0.03 && each.low < -0.03),
+          `${where}: the ribbon lies down the page by the spine, its end out below, before the book shuts`,
+          `${shutting.length} frame(s) shutting; ${JSON.stringify(shutting[0])}`,
+        );
+      }
+      await bringUp();
+      await openTheCover(page);
+      await page.click('.book-close');
+      await nextFrames(page, 2);
+      const skipped = await page.evaluate(() => {
+        const reader = (window as unknown as { game: any }).game.bookReader;
+        const { leavingNow } = reader.inner;
+        reader.leave();
+        return { leavingNow: leavingNow as boolean, open: reader.isOpen as boolean };
+      });
+      assert(!skipped.open, `${where}: leaving again puts it away at once`, JSON.stringify(skipped));
+      await bringUp();
+      await page.keyboard.press('Escape', { delay: 60 });
+      await nextFrames(page, 3);
+      assert(!(await readerState(page)).open, `${where}: a shut book just goes`, 'Escape');
+    }
+    await longBookPages(page, viewport.name);
+  }
+  // Every other shape of screen with two pages on it.
+  for (const [name, width, height] of [['a small window', 1000, 640], ['phone-landscape', 812, 375], ['a small phone on its side', 667, 375]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    await page.evaluate(async () => {
+      const { saveFlags } = await import('/src/state/flags.ts');
+      saveFlags.hydrate({});
+    });
+    await openLong(page);
+    await noticeFacesTitle(page, name);
+    await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.close());
+  }
+  const linked = (await links()).slice(linksBefore);
+  assert(linked.length === 0, 'covers, paper, ribbon and contents link no shader program', linked.length === 0 ? 'none' : `${linked.length}, the last by ${linked.at(-1)}`);
+  await page.setViewportSize({ width: first.width, height: first.height });
+  await page.waitForTimeout(400);
+  await nextFrames(page);
+}
+
+/** The one page that faces the long book's title has every word it owes him, on this screen. */
+async function noticeFacesTitle(page: Page, name: string): Promise<void> {
+  const seen = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const pages = r.volume.pages as any[];
+    const painted = (r.facesPainted() as any[]).find((each) => each?.face.long.kind === 'imprint');
+    const { marks, margins } = painted?.face.long ?? {};
+    let ink = 0;
+    if (marks) {
+      const { data } = (painted.texture.image as HTMLCanvasElement).getContext('2d')!.getImageData(margins.left, marks.y, marks.h * 3.4, marks.h);
+      for (let i = 0; i < data.length; i += 4) if (data[i]! + data[i + 1]! + data[i + 2]! < 480) ink += 1;
+      ink /= data.length / 4;
+    }
+    return {
+      notices: pages.filter((each) => each.kind === 'imprint').map((each) => each.index as number),
+      title: pages.findIndex((each) => each.kind === 'title'),
+      words: ((painted?.lines ?? []) as string[]).join(''),
+      ink,
+      size: ((painted?.fontPx ?? 0) / r.minFontPx) as number,
+    };
+  });
+  const words = seen.words.replaceAll(' ', '');
+  const missing = ['Do Not Feed The Troll! by Ryan Cartwright', 'Copyright © 2014 Ryan P Cartwright', 'Yagoo876', 'Creative Commons BY-SA 4.0', 'creativecommons.org/licenses/by-sa/4.0', 'www.crimperbooks.co.uk/books/troll', 'Changed here'].filter((each) => !words.includes(each.replaceAll(' ', '')));
+  assert(
+    seen.title % 2 === 1 && seen.notices.join() === String(seen.title - 1) && missing.length === 0 && seen.ink > 0.1 && seen.size > 0.45,
+    `the long book ${name}: the one page facing its title has every word it owes, and the licence's marks`,
+    `${missing.length > 0 ? `missing: ${missing.join('; ')}` : 'all there'}, on page(s) ${seen.notices.join()}, the title on ${seen.title}; ${(seen.ink * 100).toFixed(0)}% ink where the marks are; its letters ${(seen.size * 100).toFixed(0)}% of the least anywhere else`,
+  );
+}
+
+/**
+ * Several presses, one straight after another, by every way of pressing: each
+ * sends its own page over, they are in the air together, and she is exactly
+ * that many turns on. Past the end they stop at the cover.
+ */
+async function quickTurns(page: Page, name: string): Promise<void> {
+  /** Which of the stops she is at, turning one at a time: spreads, or on a tall screen pages with something on them. */
+  const at = (): Promise<{ at: number; most: number; cover: string | null; open: boolean }> =>
+    page.evaluate(() => {
+      const g = (window as unknown as { game: any }).game;
+      const r = g.bookReader.inner;
+      const stops = r.framing === 'page' ? r.volume.pages.filter((each: any) => !each.blank).map((each: any) => each.index) : r.volume.pages.filter((each: any) => each.index % 2 === 0).map((each: any) => each.index / 2);
+      const now = r.framing === 'page' ? r.faces[r.framedFace()]?.long.index : r.spreadsAt[r.spreadIndex];
+      return { at: stops.indexOf(now), most: (window as unknown as { __air?: number }).__air ?? 0, cover: r.cover, open: g.bookReader.isOpen };
+    });
+  const put = async (where: string): Promise<void> => {
+    await page.evaluate((index) => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      r.goTo(null, new Function('pages', `return ${index}`)(r.volume.pages));
+      const watch = window as unknown as { __air: number; __airOn?: boolean };
+      watch.__air = 0;
+      if (watch.__airOn) return;
+      watch.__airOn = true;
+      const step = (): void => {
+        watch.__air = Math.max(watch.__air, r.leavesTurning);
+        requestAnimationFrame(step);
+      };
+      step();
+    }, where);
+    await nextFrames(page, 8);
+  };
+  const ways: [string, (way: 1 | -1) => Promise<void>][] = [
+    ['clicks', (way) => page.evaluate((which) => (document.querySelector(`.book-turn--${which}`) as HTMLElement).click(), way > 0 ? 'next' : 'prev')],
+    ['the mouse', (way) => page.click(`.book-turn--${way > 0 ? 'next' : 'prev'}`, { delay: 20, force: true })],
+    ['arrow keys', (way) => page.keyboard.press(way > 0 ? 'ArrowRight' : 'ArrowLeft', { delay: 40 })],
+    ['Page Down', (way) => page.keyboard.press(way > 0 ? 'PageDown' : 'PageUp', { delay: 20 })],
+    // What `Game` gives it from a stick or a pad's cross.
+    ['a stick', async (way) => { await page.evaluate((push) => (window as unknown as { game: any }).game.bookReader.steer(push, 0), way); await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.steer(0, 0)); }],
+  ];
+  for (const [how, press] of ways) {
+    for (const way of [1, -1] as const) {
+      await put('pages.find((each) => each.index >= 200 && !each.blank)');
+      const before = await at();
+      for (let i = 0; i < 5; i += 1) await press(way);
+      await settleTurn(page);
+      const after = await at();
+      const overlapped = after.most >= 2;
+      assert(after.at - before.at === 5 * way && overlapped && after.most <= 8, `the long book ${name}: five quick presses ${way > 0 ? 'on' : 'back'} by ${how} are five turns, their pages in the air together`, `${after.at - before.at} turns, ${after.most} pages at once`);
+    }
+  }
+  await put('pages.find((each) => each.index >= 200 && !each.blank)');
+  const start = await at();
+  const [, press] = ways[0]!;
+  for (const way of [1, 1, 1, -1, 1, -1, -1] as const) await press(way);
+  await settleTurn(page);
+  assert((await at()).at - start.at === 1, `the long book ${name}: four on and three back, at once, is one on`, `${(await at()).at - start.at}`);
+  await put('pages.find((each) => each.index >= 200 && !each.blank)');
+  const from = await at();
+  const held = Date.now();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction((index) => (window as unknown as { game: any }).game.bookReader.inner.longPage && (window as unknown as { game: any }).game.bookReader.inner.leavesTurning >= index, 2, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  await page.keyboard.up('ArrowRight');
+  const long = Date.now() - held;
+  await settleTurn(page);
+  const turns = (await at()).at - from.at;
+  assert(turns >= 3 && turns <= 1 + long / 200, `the long book ${name}: held down, a key turns page after page, no faster than she can see`, `${turns} turns in ${long} ms`);
+  for (const [end, way, cover] of [['pages.at(-1).blank ? pages.at(-4) : pages.at(-3)', 1, 'back'], ['pages[2]', -1, 'front']] as const) {
+    await put(end);
+    for (let i = 0; i < 7; i += 1) await press(way);
+    await settleTurn(page);
+    const done = await at();
+    assert(done.open && done.cover === cover, `the long book ${name}: too many presses stop at the ${cover} cover`, `cover ${done.cover}, ${done.open ? 'still there' : 'GONE'}`);
+    await press(way > 0 ? -1 : 1);
+    await settleTurn(page);
+  }
+}
+
+/** What section 14 asks of the long book's own pages. */
+async function longBookPages(page: Page, name: string): Promise<void> {
+  // Opened as if for the first time: no ribbon from the turns before.
+  await page.evaluate(async () => {
+    const { saveFlags } = await import('/src/state/flags.ts');
+    saveFlags.hydrate({});
+  });
+  await openLong(page);
+  const shown = (): Promise<{ page: any; number: any; head: any; words: string; ink: number }[]> =>
+    page.evaluate(() => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      return (r.facesPainted() as any[]).map((painted) => {
+        const { long } = painted.face;
+        const canvas = painted.texture.image as HTMLCanvasElement;
+        const inkIn = (box: { left: number; top: number; right: number; bottom: number } | undefined): number => {
+          if (!box) return 0;
+          const data = canvas.getContext('2d')!.getImageData(box.left, box.top, Math.max(1, box.right - box.left), Math.max(1, box.bottom - box.top)).data;
+          let dark = 0;
+          for (let i = 0; i < data.length; i += 4) if (data[i]! + data[i + 1]! + data[i + 2]! < 480) dark += 1;
+          return dark;
+        };
+        return {
+          page: { index: long.index, number: long.number, kind: long.kind, opener: long.opener, side: long.side, chapter: long.chapter, marks: long.marks },
+          number: painted.number,
+          head: painted.head,
+          words: (painted.lines as string[]).join(' '),
+          ink: Math.min(inkIn(painted.number?.box), painted.head ? inkIn(painted.head.box) : Infinity),
+        };
+      });
+    });
+  const front = await shown();
+  await noticeFacesTitle(page, name);
+
+  // The contents, by its button; a line of it by the mouse, and by keys.
+  await page.click('.book-contents-open');
+  await settleTurn(page);
+  await nextFrames(page);
+  const lines = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.book-line')].map((line) => {
+      const box = line.getBoundingClientRect();
+      return { chapter: line.dataset.chapter ?? '', label: line.getAttribute('aria-label') ?? '', height: box.height, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }),
+  );
+  assert(lines.length > 0 && lines.every((line) => line.height >= 34), `the long book ${name}: its contents has a line to press for each chapter, big enough for a finger`, `${lines.length} on show, the smallest ${Math.min(...lines.map((line) => line.height)).toFixed(0)} px`);
+  await page.screenshot({ path: `${SHOTS}/long-contents-${name}.png` });
+  const chosen = (): Promise<string | null> => page.evaluate(() => { const { chosen: at } = (window as unknown as { game: any }).game.bookReader.inner; return at === null ? null : String(at); });
+  /** Red pixels on the contents' pages: the mark of a chosen line. */
+  const marked = (): Promise<number> =>
+    page.evaluate(() => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      return (r.facesPainted() as any[]).reduce((sum: number, painted: any) => {
+        if (!painted?.face.long.rows.length) return sum;
+        const canvas = painted.texture.image as HTMLCanvasElement;
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        let red = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i]! - data[i + 1]! > 60) red += 1;
+        return sum + red;
+      }, 0);
+    });
+  /** The contents' pages as painted: kept, or how they differ from the ones kept — pixels, and how many of those are not under the line's words. */
+  const paintedLines = (keep: boolean): Promise<{ changed: number; moved: number }> =>
+    page.evaluate((keeping) => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      const store = window as unknown as { __lines?: Map<number, Uint8ClampedArray> };
+      if (keeping) store.__lines = new Map();
+      let changed = 0;
+      let moved = 0;
+      for (const painted of r.facesPainted() as any[]) {
+        const long = painted?.face.long;
+        if (!long?.rows.length) continue;
+        const canvas = painted.texture.image as HTMLCanvasElement;
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        if (keeping) {
+          store.__lines!.set(long.index, data);
+          continue;
+        }
+        const before = store.__lines!.get(long.index);
+        const row = long.rows.find((each: any) => each.chapter === r.chosen);
+        for (let i = 0; i < data.length; i += 4) {
+          if (before && data[i] === before[i] && data[i + 1] === before[i + 1] && data[i + 2] === before[i + 2]) continue;
+          changed += 1;
+          const y = Math.floor(i / 4 / canvas.width);
+          if (!row || y < row.y + row.h / 2 + long.small * 0.5 || y > row.y + row.h / 2 + long.small) moved += 1;
+        }
+      }
+      return { changed, moved };
+    }, keep);
+  const third = lines[2]!;
+  await page.mouse.move(5, 300);
+  await nextFrames(page);
+  const plain = await marked();
+  await paintedLines(true);
+  await page.mouse.move(third.x, third.y);
+  await nextFrames(page);
+  assert((await chosen()) === third.chapter && (await marked()) > plain + 50, `the long book ${name}: the line under the mouse is marked on the page, in ink`, `chosen ${await chosen()}, ${plain} → ${await marked()} red pixels`);
+  const { changed, moved } = await paintedLines(false);
+  assert(changed > 50 && moved === 0, `the long book ${name}: it is underlined, and its words, dots and number stay exactly as they were`, `${changed} pixels changed, ${moved} of them not under the words`);
+  assert((await overTheBook(page)).flat.length === 0, `the long book ${name}: and nothing flat is drawn over it`, (await overTheBook(page)).flat.join(', ') || 'nothing');
+  await page.mouse.click(third.x, third.y);
+  await settleTurn(page);
+  await waitPainted(page);
+  const landed = async (line: { chapter: string; label: string }, how: string): Promise<void> => {
+    const at = await page.evaluate(() => {
+      const r = (window as unknown as { game: any }).game.bookReader.inner;
+      return (r.facesInView() as any[]).map(({ long }) => ({ number: long.number as number, chapter: long.chapter as number, opener: long.opener as boolean }));
+    });
+    const wanted = Number(line.label.match(/\d+$/)?.[0]);
+    assert(at.some((each) => each.number === wanted && each.opener && String(each.chapter) === line.chapter), `the long book ${name}: “${line.label}”, pressed ${how}, lands there`, JSON.stringify(at));
+  };
+  await landed(third, 'by mouse');
+  const ribbon = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const position = r.ribbonMesh().geometry.getAttribute('position');
+    let low = Infinity;
+    for (let i = 0; i < position.count; i += 1) low = Math.min(low, position.getY(i));
+    return { raised: r.ribbonRaised as number, low, page: r.grid.height as number };
+  });
+  assert(ribbon.raised === 1 && ribbon.low >= ribbon.page - 1e-6, `the long book ${name}: with pages turned, the ribbon lies above the book, off its pages`, `raised ${ribbon.raised}, its lowest point ${ribbon.low.toFixed(3)} m up a ${ribbon.page.toFixed(3)} m page`);
+
+  for (let i = 0; i < 2; i += 1) await turnAndWait(page, 'next');
+  await waitPainted(page);
+  const read = [...front, ...(await shown())];
+  const floor = await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.inner.minFontPx as number);
+  const bare = await page.evaluate(() => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    const at = r.volume.pages.findIndex((each: any) => each.opener && each.chapter === 3);
+    r.goTo(null, r.volume.pages[at]);
+    const facing = r.facesPainted()[r.visibleFaces().left];
+    const canvas = facing.texture.image as HTMLCanvasElement;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let inks = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i]! + data[i + 1]! + data[i + 2]! < 540) inks += 1;
+    return { opener: at as number, on: r.spreadsAt[r.spreadIndex] as number, side: r.volume.pages[at].side as string, kind: facing.face.kind as string, text: (facing.number ?? facing.head) as unknown, inks };
+  });
+  assert(bare.side === 'right' && bare.on === (bare.opener - 1) / 2 && bare.kind === 'blank' && bare.text === null && bare.inks === 0, `the long book ${name}: a chapter opens on the right, with nothing at all on the page facing it`, JSON.stringify(bare));
+  const wrong = read.filter(({ page: each, number, head, ink }) => {
+    if (each.kind === 'blank') return number !== null || head !== null;
+    const named = each.kind === 'story' && !each.opener;
+    const chapter = each.chapter === 10 ? 'Epilogue' : `Chapter ${each.chapter + 1}`;
+    return !number || number.text !== String(each.number) || number.px < floor - 1 || (named ? head?.text !== (each.side === 'left' ? 'Do Not Feed The Troll!' : chapter) || head.px < floor - 1 : head !== null) || ink < 15;
+  });
+  assert(wrong.length === 0, `the long book ${name}: every page has its number painted, and all but a chapter's first the book's name on the left or the chapter's on the right`, wrong.length > 0 ? JSON.stringify(wrong.slice(0, 2)) : `${read.length} pages`);
+
+  await page.keyboard.press('ArrowUp', { delay: 60 });
+  await page.evaluate(() => (document.querySelector('.book-contents-open') as HTMLElement).focus());
+  await page.keyboard.press('Enter', { delay: 60 });
+  await settleTurn(page);
+  await waitPainted(page);
+  assert((await chosen()) === lines[0]!.chapter, `the long book ${name}: opened by a key, the contents has its first line chosen`, `on ${await chosen()}`);
+  for (let guard = 0; guard < 14 && (await chosen()) !== lines[1]!.chapter; guard += 1) {
+    const now = await chosen();
+    await page.keyboard.press(now !== null && Number(now) < Number(lines[1]!.chapter) ? 'ArrowDown' : 'ArrowUp', { delay: 60 });
+    await nextFrames(page, 3);
+  }
+  assert((await chosen()) === lines[1]!.chapter, `the long book ${name}: up and down go along the lines`, `on ${await chosen()}`);
+  await page.keyboard.press('Enter', { delay: 60 });
+  await settleTurn(page);
+  await landed(lines[1]!, 'by keys');
+  // The binding: a long jump riffles her pages over, and the book rocks and beds down.
+  const jumpTo = (share: number): string => `r.goToPage(r.volume.pages[Math.round((r.volume.pages.length - 1) * ${share})])`;
+  await watchPaper(page, jumpTo(0.03));
+  for (const [share, way] of [[0.97, 'on'], [0.03, 'back']] as const) {
+    const log = await watchPaper(page, jumpTo(share));
+    const [first, last] = [log.left[0]!, log.left.at(-1)!];
+    const between = log.left.filter((each) => Math.abs(each - first) > 0.002 && Math.abs(each - last) > 0.002).length;
+    const rocked = Math.abs(log.lean.at(-1)! - log.lean[0]!);
+    assert(log.leaves >= 8 && log.leaves <= 14, `the long book ${name}: a long jump ${way} riffles a handful of pages`, `${log.leaves} of them`);
+    assert(log.different >= 5 && log.same <= 5, `the long book ${name}: different pages, not one over and over`, `${log.different} of them on ${log.leaves} leaves, the commonest on ${log.same}`);
+    assert(between >= 5 && Math.sign(last - first) === (way === 'on' ? 1 : -1), `the long book ${name}: the paper flows across as they go`, `${log.left.length} frames, ${between} of them between ${first.toFixed(3)} and ${last.toFixed(3)} m`);
+    assert(rocked > 0.8, `the long book ${name}: and the spine rocks over`, `${rocked.toFixed(2)} radians`);
+    assert(log.rested >= 0 && log.rested - log.moved < 1500, `the long book ${name}: then it is still`, log.rested < 0 ? 'NEVER' : `${Math.round(log.rested - log.moved)} ms after the last page came down`);
+    assert(log.deepest < 0.0005, `the long book ${name}: and no page goes through a cover`, `${(log.deepest * 1000).toFixed(2)} mm at the worst`);
+  }
+  for (const [what, act] of [['shutting', 'r.startSwing(-1)'], ['opening', 'r.startSwing(0)'], ['turning a page', 'r.next()']] as const) {
+    const log = await watchPaper(page, act);
+    assert(log.rested >= 0 && log.deepest < 0.0005, `the long book ${name}: no page goes through a cover, ${what}`, `${(log.deepest * 1000).toFixed(2)} mm at the worst, ${log.left.length} frames`);
+  }
+  await quickTurns(page, name);
+  const hurried = await page.evaluate(async (act) => {
+    const r = (window as unknown as { game: any }).game.bookReader.inner;
+    new Function('r', act)(r);
+    const flying = r.leavesTurning as number;
+    const going = r.spreadsAt[r.spreadIndex] as number;
+    r.next();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return { flying, left: r.leavesTurning as number, on: (r.spreadsAt[r.spreadIndex] - going) as number };
+  }, jumpTo(0.6));
+  await page.evaluate(async () => {
+    const { saveFlags } = await import('/src/state/flags.ts');
+    saveFlags.hydrate({});
+  });
+  assert(hurried.flying > 1 && hurried.left <= 1 && hurried.on >= 0 && hurried.on <= 1, `the long book ${name}: a press ends a riffle at once, and turns on from there`, `${hurried.flying} pages, then ${hurried.left}, ${hurried.on} spread(s) past`);
+  await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.close());
+}
+
 /** 1 to 9: the books opened, measured and read to the end, on one page. */
 async function theBooks(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: first.width, height: first.height } });
@@ -1194,12 +1830,14 @@ async function theBooks(): Promise<void> {
   }
   // Every program link the page makes, counted from before its first script.
   await page.addInitScript(() => {
-    const counter = { links: 0 };
+    Error.stackTraceLimit = 40;
+    const counter = { links: 0, by: [] as string[] };
     (window as unknown as { __bookReaderLinks: { links: number } }).__bookReaderLinks = counter;
     for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
       const link = proto.linkProgram;
       proto.linkProgram = function (this: WebGLRenderingContext, program: WebGLProgram): void {
         counter.links += 1;
+        counter.by.push((new Error().stack ?? '').split('\n').slice(2).map((line) => line.replace(/^\s*at (\S+).*\/([^/?]+)(?:\?\S*?)?:(\d+):\d+\)?$/, '$1 $2:$3')).join(' < '));
         link.call(this, program);
       };
     }
@@ -1221,6 +1859,8 @@ async function theBooks(): Promise<void> {
       menu: (document.querySelector('.hud-menu') as HTMLElement | null)?.style.display ?? 'missing',
     };
   });
+  const inside = await page.evaluate(() => (window as unknown as { game: any }).game.world.library.playerIsInside as boolean);
+  assert(inside, 'she is in the library behind it', `inside=${inside}`);
   assert(mode.dt === 0, 'the park is paused under it', `frameContext.dt = ${mode.dt}`);
   assert(mode.menu === 'none', 'the HUD menu is off the screen', `.hud-menu display is "${mode.menu}"`);
   await page.screenshot({ path: `${SHOTS}/${FIRST}-open.png` });
@@ -1242,6 +1882,8 @@ async function theBooks(): Promise<void> {
     `dex open=${dexOverBook.dex}, book open=${dexOverBook.book}`,
   );
 
+  await openTheCover(page);
+
   // 2. A tap turns the page — forwards, and back again.
   await turnAndWait(page, 'next');
   const turned = await readerState(page);
@@ -1258,9 +1900,6 @@ async function theBooks(): Promise<void> {
     'a tap on the left-hand page turns it back',
     `spread ${turned.spread} → ${turnedBack.spread}`,
   );
-  const atStart = await arrowBoxes(page, 'prev');
-  assert(!atStart.shown, 'at the first spread there is no page to turn back to', atStart.shown ? 'the previous-page button is still live' : 'the previous-page button is hidden and disabled');
-
   // 2a. The round arrows take taps all over, including the half of each that
   // hangs off the paper, outside its button's box.
   for (const [which, step] of [
@@ -1282,11 +1921,11 @@ async function theBooks(): Promise<void> {
   const settle = (): Promise<void> => settleTurn(page);
   const beforeHold = await spreadNow();
   await page.keyboard.down('ArrowRight');
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(250);
   await page.keyboard.up('ArrowRight');
   await settle();
   const afterHold = await spreadNow();
-  assert(afterHold === beforeHold + 1, 'holding → turns exactly one page', `spread ${beforeHold} → ${afterHold}, → held for 700 ms`);
+  assert(afterHold === beforeHold + 1, 'pressing → turns exactly one page', `spread ${beforeHold} → ${afterHold}, → down for 250 ms`);
   await page.waitForTimeout(400);
   await nextFrames(page);
   const pointed = await overTheBook(page);
@@ -1443,8 +2082,8 @@ async function theBooks(): Promise<void> {
       const portraitBook = BOOKS[1]?.id ?? FIRST;
       await page.evaluate((id) => (window as unknown as { game: any }).game.bookReader.openBook(id), portraitBook);
       await waitPainted(page);
-      for (let guard = 0; guard < 12; guard += 1) {
-        if (!(await arrowBoxes(page, 'next')).shown) break;
+      for (let guard = 0; guard < 14; guard += 1) {
+        if ((await page.evaluate(() => (window as unknown as { game: any }).game.bookReader.inner.cover)) === 'back') break;
         await page.click('.book-turn--next');
         await settleTurn(page);
       }
@@ -1456,6 +2095,7 @@ async function theBooks(): Promise<void> {
       assert(filed, `${viewport.name} reading to the last page files the bookmark`, `${portraitBook} ended on face ${last.face}, bookmark ${filed ? 'filed' : 'missing'}`);
       await page.evaluate((id) => (window as unknown as { game: any }).game.bookReader.openBook(id), FIRST);
       await waitPainted(page);
+      await openTheCover(page);
     }
   }
   await page.setViewportSize({ width: first.width, height: first.height });
@@ -1470,6 +2110,7 @@ async function theBooks(): Promise<void> {
       await page.evaluate((book) => (window as unknown as { game: any }).game.bookReader.openBook(book), id);
       await page.waitForFunction((book) => (window as unknown as { game: any }).game.bookReader.bookId === book, id, { timeout: PAINT_TIMEOUT_MS });
       await waitPainted(page);
+      await openTheCover(page);
       const where = `${id} ${viewport.name}`;
       if (!(await uprightCard(page)).fits) {
         said.push(`  (${where}: the card asks for the phone upright, so no page to press)`);
@@ -1511,6 +2152,8 @@ async function theBooks(): Promise<void> {
   await page.waitForTimeout(400);
   await nextFrames(page);
 
+  await coverToCover(page);
+
   // 5. Every book on the shelf.
   said.push(`\nevery book (${BOOKS.length}):`);
   for (const book of BOOKS) {
@@ -1520,6 +2163,7 @@ async function theBooks(): Promise<void> {
       return before;
     }, book.id);
     await waitPainted(page);
+    await openTheCover(page);
     await page.waitForTimeout(200);
     const linksAfter = await page.evaluate(() => (window as unknown as { __bookReaderLinks: { links: number } }).__bookReaderLinks.links);
     assert(
@@ -1701,6 +2345,7 @@ async function theBooks(): Promise<void> {
   said.push(`\nreading ${READ_THROUGH} to the end:`);
   await page.evaluate((id) => (window as unknown as { game: any }).game.bookReader.openBook(id), READ_THROUGH);
   await waitPainted(page);
+  await openTheCover(page);
   for (let guard = 0; guard < 10; guard += 1) {
     const state = await readerState(page);
     if (state.spread >= state.spreads - 1) break;
@@ -1804,6 +2449,34 @@ async function theBooks(): Promise<void> {
     `geometries ${memoryBefore.geometries} → ${memoryAfter.geometries}, textures ${memoryBefore.textures} → ${memoryAfter.textures}`,
   );
 
+  // 7b. Nor does the long one, opened, riffled through and read about in. The
+  // first time through puts the blank paper every book shares on the GPU for good.
+  const readLong = async (): Promise<{ before: { geometries: number; textures: number }; after: { geometries: number; textures: number } }> => {
+    const memory = (): Promise<{ geometries: number; textures: number }> =>
+      page.evaluate(() => {
+        const g = (window as unknown as { game: any }).game;
+        g.bookReader.close();
+        const { memory: now } = g.engine.renderer.info;
+        return { geometries: now.geometries as number, textures: now.textures as number };
+      });
+    const before = await memory();
+    await openLong(page);
+    await page.evaluate(() => {
+      const { inner } = (window as unknown as { game: any }).game.bookReader;
+      inner.goToPage(inner.volume.pages.at(-3));
+    });
+    await settleTurn(page);
+    await page.waitForTimeout(300);
+    return { before, after: await memory() };
+  };
+  await readLong();
+  const { before: longLeak, after: longAfter } = await readLong();
+  assert(
+    longAfter.geometries === longLeak.geometries && longAfter.textures === longLeak.textures,
+    'the long book leaves nothing on the GPU, covers, ribbon, riffle and all',
+    `geometries ${longLeak.geometries} → ${longAfter.geometries}, textures ${longLeak.textures} → ${longAfter.textures}`,
+  );
+
   // 8. The celebrations wait for the book, and take turns.
   said.push(`\nthe celebrations wait for the book (${LAST} completes the dex):`);
   const primed = await page.evaluate(async (lastId) => {
@@ -1832,6 +2505,7 @@ async function theBooks(): Promise<void> {
   );
   await page.evaluate((id) => (window as unknown as { game: any }).game.bookReader.openBook(id), LAST);
   await waitPainted(page);
+  await openTheCover(page);
   for (let guard = 0; guard < 10; guard += 1) {
     const state = await readerState(page);
     if (state.spread >= state.spreads - 1) break;
@@ -1848,6 +2522,7 @@ async function theBooks(): Promise<void> {
   );
   await page.screenshot({ path: `${SHOTS}/${LAST}-last-page-before-the-prize.png` });
   await page.click('.book-close');
+  await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
   await page.waitForTimeout(400);
   await nextFrames(page);
   // The last thing she needed is shown off first, and lands in its space;

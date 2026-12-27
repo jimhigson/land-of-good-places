@@ -14,30 +14,33 @@ export const READER_WORDS = {
   turnUpright: 'Turn your phone upright to read!',
 } as const;
 
-/** The long book's own page of buttons. */
+/** The long book's contents page, and the names its numbered chapters go by at the head of a page. */
 export const LONG_BOOK_CHIPS = {
-  contents: 'Chapters',
+  contents: 'Contents',
+  chapter: 'Chapter',
   bookmark: 'Back to my bookmark',
 } as const;
 
 /**
- * **Who made the long book, on its title page and its last page.** Each line is
- * a statement we owe the author under Creative Commons BY-SA 4.0
+ * **Who made the long book, on its title page and on the page facing it.**
+ * Each line is a statement we owe the author under Creative Commons BY-SA 4.0
  * (`longBooks/doNotFeedTheTroll/ATTRIBUTION.md`), so it is held to a
- * `credit`'s limits by `check:brevity`, not a chip's. Everything else in that book is his.
+ * `credit`'s limits by `check:brevity`, not a chip's. Everything else in that
+ * book is his. The licence's own marks are drawn between `made` and `licence`.
  */
 export const LONG_BOOK_WORDS = {
   by: 'by Ryan Cartwright',
-  drawingsBy: 'Drawings by Yagoo876 and Ryan Cartwright',
-  credits: [
-    '“Do Not Feed The Troll!” is by Ryan Cartwright.',
-    '(c) Copyright 2014 Ryan P Cartwright',
-    'Drawings by Yagoo876 and Ryan Cartwright, (c) Ryan Cartwright.',
-    'It is free to share under Creative Commons BY-SA 4.0.',
+  made: [
+    'Do Not Feed The Troll!',
+    'by Ryan Cartwright',
+    'Copyright © 2014 Ryan P Cartwright',
+    'Drawings by Yagoo876 and Ryan Cartwright, © Ryan Cartwright',
+  ],
+  licence: [
+    'Free to share under Creative Commons BY-SA 4.0:',
     'creativecommons.org/licenses/by-sa/4.0',
-    'Find this book, and more of his stories, at:',
+    'This book, and more of his stories:',
     'www.crimperbooks.co.uk/books/troll',
-    'For this game, spelling was corrected and one phrase in chapter 7 was changed.',
-    'One drawing and his extra pages are left out.',
+    'Changed here: spelling, a phrase in chapter 7, and a drawing and extra pages left out.',
   ],
 } as const;

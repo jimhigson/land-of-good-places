@@ -256,7 +256,7 @@ function collect(): Copy[] {
   const longBook = 'src/world/library/reader/readerWords.ts';
   copy.push({ key: `bookTitle:${DRAGONS_BOOK.id}`, where: 'src/world/library/longBooks/index.ts', shape: 'title', text: DRAGONS_BOOK.title });
   for (const [name, text] of Object.entries(LONG_BOOK_CHIPS)) copy.push({ key: `longBookChip:${name}`, where: longBook, shape: 'title', text });
-  [LONG_BOOK_WORDS.by, LONG_BOOK_WORDS.drawingsBy, ...LONG_BOOK_WORDS.credits].forEach((text, index) =>
+  [LONG_BOOK_WORDS.by, ...LONG_BOOK_WORDS.made, ...LONG_BOOK_WORDS.licence].forEach((text, index) =>
     copy.push({ key: `longBookCredit#${index + 1}`, where: longBook, shape: 'credit', text }),
   );
 
