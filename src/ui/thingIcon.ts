@@ -13,7 +13,7 @@ import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { outlinedForEm } from './inkOutline';
-import { renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
+import { compileModelIcon, renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
 import { createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
 import type { LazyPart } from '../world/LazyPart';
 
@@ -314,7 +314,8 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   let url: string | null = null;
   let model: Model | null = null;
   try {
-    model = modelFor(thing);
+    model = sitters.get(key) ?? modelFor(thing);
+    sitters.delete(key);
     if (model) url = pictureUrl(renderer, model.drawn, size, viewFor(thing));
   } catch (error) {
     console.warn('thingIcon: could not draw', key, error);
@@ -386,6 +387,31 @@ export function queueIconWarm(things: Iterable<IconThing>): void {
     if (pictures.has(key) || warmQueued.has(key)) continue;
     warmQueued.add(key);
     warmQueue.push(thing);
+  }
+}
+
+/** Models built for a picture still to be made, their programs asked for ({@link compileQueuedIcons}). */
+const sitters = new Map<string, Model>();
+
+/**
+ * Asks for the programs of every picture queued, for the browser to link while
+ * the park's own are linking. Once: a thing asked for already is skipped.
+ */
+export function compileQueuedIcons(): void {
+  const renderer = iconRenderer();
+  if (!renderer) return;
+  for (const thing of warmQueue) {
+    if (typeof thing === 'function' || thing.kind === 'facePaint') continue;
+    const key = cacheKey(thing, 'small');
+    if (sitters.has(key) || pictures.has(key) || unloadedBodies(thing).length > 0) continue;
+    try {
+      const model = modelFor(thing);
+      if (!model) continue;
+      sitters.set(key, model);
+      compileModelIcon(renderer, model.drawn, { size: PIXELS.small, view: viewFor(thing) });
+    } catch (error) {
+      console.warn('thingIcon: could not draw', key, error);
+    }
   }
 }
 

@@ -405,7 +405,8 @@ export function simplifyWithin(source: BufferGeometry, tolerance: number, textur
   if (sourceTriangles === 0) return null;
 
   // Shipped with the game, for every model the park is built with.
-  const corners = Int32Array.from({ length: sourceTriangles * 3 }, (_, i) => (index ? index.getX(i) : i));
+  const corners = new Int32Array(sourceTriangles * 3);
+  for (let i = 0; i < corners.length; i += 1) corners[i] = index ? index.getX(i) : i;
   const names = Object.keys(source.attributes).sort().filter((name) => textured || name === 'position' || name === 'normal');
   const key = farShapeKey([{ name: 'corners', array: corners }, ...names.map((name) => ({ name, array: plainArray(source.getAttribute(name)) }))], tolerance, textured);
   let shape = keptFarShape(key, corners);

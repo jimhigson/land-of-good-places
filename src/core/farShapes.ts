@@ -46,31 +46,31 @@ export function noteFarShape(key: string, shape: Int32Array | null, corners: Int
   (globalThis as ShapeNotes).__LGP_FAR_SHAPES__?.set(key, shape && writeCorners(shape, corners));
 }
 
+/** A nought with a minus sign, which is the same number as one without. */
+const MINUS_NOUGHT = 0x80000000 | 0;
+
+/** Stirs `words` in, every other one into each half: half a million of them are asked of at every opening. */
+function mixWords([a, b]: readonly [number, number], words: Int32Array): readonly [number, number] {
+  for (let i = 0; i < words.length; i += 2) {
+    const first = words[i]!;
+    const second = i + 1 < words.length ? words[i + 1]! : 0;
+    a = Math.imul(a ^ (first === MINUS_NOUGHT ? 0 : first), 0x01000193);
+    a ^= (a >>> 15) ^ b;
+    b = Math.imul(b ^ (second === MINUS_NOUGHT ? 0 : second), 0x5bd1e995);
+    b ^= b >>> 13;
+  }
+  return [a, b];
+}
+
 /** What a simplification is made from, as a short word: the numbers themselves, and how far it may stray. */
 export function farShapeKey(arrays: readonly { readonly name: string; readonly array: ArrayLike<number> }[], tolerance: number, textured: boolean): string {
-  let a = textured ? 0x811c9dc5 : 0x2f0b4c47;
-  let b = 0x9747b28c;
-  const mix = (word: number): void => {
-    a = Math.imul(a ^ word, 0x01000193);
-    a ^= a >>> 15;
-    b = Math.imul(b ^ word, 0x5bd1e995);
-    b ^= b >>> 13;
-  };
-  const one = new Float32Array(1);
-  const oneWord = new Uint32Array(one.buffer);
-  one[0] = tolerance;
-  mix(oneWord[0]!);
+  const one = new Float32Array([tolerance, textured ? 1 : 0]);
+  let mixed = mixWords([0x811c9dc5 | 0, 0x9747b28c | 0], new Int32Array(one.buffer));
   for (const { name, array } of arrays) {
-    for (let i = 0; i < name.length; i += 1) mix(name.charCodeAt(i));
-    mix(array.length);
-    if (array instanceof Float32Array) {
-      const words = new Uint32Array(array.buffer, array.byteOffset, array.length);
-      // The two noughts are one number.
-      for (let i = 0; i < words.length; i += 1) mix(words[i] === 0x80000000 ? 0 : words[i]!);
-    } else {
-      for (let i = 0; i < array.length; i += 1) mix(array[i]! | 0);
-    }
+    mixed = mixWords(mixed, Int32Array.from([...name].map((letter) => letter.charCodeAt(0)).concat(array.length)));
+    mixed = mixWords(mixed, array instanceof Float32Array ? new Int32Array(array.buffer, array.byteOffset, array.length) : array instanceof Int32Array ? array : Int32Array.from(array));
   }
+  const [a, b] = mixed;
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
