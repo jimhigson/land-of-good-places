@@ -16,9 +16,10 @@ import { waterLookAsked, type WaterBody } from '../parkWater/ParkWater';
 import { buildChannel, FLUME_STATION } from './channel';
 import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_WATER } from './circuit';
 import { FLUME_WAY, flumeCourse, type FlumeClock } from './course';
-import { FLUME_CHANNEL_HALF, FLUME_ENVELOPE, FLUME_FEET, FLUME_LOG_DRAUGHT, FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_LOG_SIDE, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
+import { FLUME_ENVELOPE, FLUME_FEET, FLUME_FLOOR, FLUME_LOG_DRAUGHT, FLUME_LOG_HALF_LENGTH, FLUME_LOG_HALF_WIDTH, FLUME_LOG_SIDE, FLUME_ROWS, FLUME_SEAT_X } from './dimensions';
 import { FaceLight } from './faceLight';
 import { flumePiece, joined, paintedMaterial } from './kit';
+import { inTrough } from './inFlume';
 import { inPool } from './pool';
 import { FLUME_FOOTPRINT_RADIUS, FLUME_PLOT_CENTRE, FLUME_PLOT_ID } from './plot';
 import { FootSlide } from './footSlide';
@@ -210,13 +211,9 @@ class FlumeWorks {
     if (!player || player.riding) return null;
     const her = this.place.design(player.position, this.at);
     if (Math.hypot(her.x - FLUME_PLOT_CENTRE.x, her.z - FLUME_PLOT_CENTRE.z) > FLUME_FOOTPRINT_RADIUS) return null;
-    // Hopping about in it too.
-    if (her.y < FLUME_WATER + JUMP_APEX_HEIGHT && her.y > FLUME_WATER - 0.6 && inPool(her.x, her.z)) return 'pool';
-    for (let i = 0; i < FLUME_CIRCUIT.length; i += 3) {
-      const { s, p } = FLUME_CIRCUIT[i]!;
-      if (Math.abs(her.y - p[1]) < 1.1 && Math.hypot(her.x - p[0], her.z - p[2]) < FLUME_CHANNEL_HALF + 0.1) return s;
-    }
-    return null;
+    // Hopping about in it too, but not under it.
+    if (her.y < FLUME_WATER + JUMP_APEX_HEIGHT && her.y > FLUME_WATER + FLUME_FLOOR - 0.15 && inPool(her.x, her.z)) return 'pool';
+    return inTrough(her, JUMP_APEX_HEIGHT - FLUME_FLOOR);
   }
 
   /**

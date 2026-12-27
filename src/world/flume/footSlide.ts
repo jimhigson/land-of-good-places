@@ -11,7 +11,8 @@ import { upFor } from '../up';
 import { FLUME_CHANNEL_TO } from './channel';
 import { FLUME_CIRCUIT, FLUME_DROP_LANE, FLUME_MARKS, FLUME_TOP, FLUME_WATER } from './circuit';
 import { FLUME_WAY } from './course';
-import { FLUME_CHANNEL_HALF, FLUME_FLOOR } from './dimensions';
+import { FLUME_FLOOR } from './dimensions';
+import { inTrough } from './inFlume';
 import type { FlumeSound } from './sound';
 import type { PloughingLog } from './splash';
 
@@ -167,17 +168,8 @@ export class FootSlide implements SlideWater {
   /** How far round she is if her feet are on the fall, or null. */
   private onFall(player: Player): number | null {
     if (!player.onOwnFeet) return null;
-    const her = this.place.design(player.position, this.at);
-    if (Math.abs(her.z - FLUME_DROP_LANE) > FLUME_CHANNEL_HALF || her.y > FLUME_TOP + 1 || her.y < FLUME_WATER + FLUME_FLOOR) return null;
-    for (let i = Math.floor(START / FLUME_CIRCUIT[1]!.s); i < FLUME_CIRCUIT.length; i += 1) {
-      const { s, p, t, up } = FLUME_CIRCUIT[i]!;
-      if (s > FLUME_CHANNEL_TO) return null;
-      const [x, y] = [her.x - p[0], her.y - p[1]];
-      // The first place at or past her, looking down the fall.
-      if (x * t[0] + y * t[1] > 0) continue;
-      return s > START && x * up[0] + y * up[1] < FLUME_FLOOR + ON_IT ? s : null;
-    }
-    return null;
+    const s = inTrough(this.place.design(player.position, this.at), ON_IT, START);
+    return s !== null && s <= FLUME_CHANNEL_TO ? s : null;
   }
 
   /** Her feet go from under her. */
