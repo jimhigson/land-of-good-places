@@ -224,7 +224,16 @@ class Harness {
     this.width = width;
     this.height = height;
     setViewport(width, height);
-    this.game.rideView?.resize(width, height);
+    this.game.resize(width, height);
+    this.fits(`after a resize to ${width}x${height}`);
+  }
+
+  /** Her view is the shape of the window: a camera nobody fitted draws the whole ride stretched. */
+  fits(when: string): void {
+    const aspect = this.game.rideView?.camera.aspect;
+    if (aspect !== undefined && Math.abs(aspect - this.width / this.height) < 1e-9) return;
+    console.error(`STRETCHED: ${when} the camera's aspect is ${aspect}, the window's ${this.width / this.height}`);
+    process.exitCode = 1;
   }
 }
 
@@ -295,10 +304,12 @@ function run(coverage: Coverage): string {
     endRide: () => {},
     teleportTo: () => {},
   } as unknown as Player);
+  // As `Game` does: the window's size is told once, long before she boards.
+  game.resize(LANDSCAPE.width, LANDSCAPE.height);
   game.requestBoard();
 
   const harness = new Harness(game);
-  harness.resize(LANDSCAPE.width, LANDSCAPE.height);
+  harness.fits('on boarding');
 
   const camera = game.rideView!.camera as PerspectiveCamera;
   const worldPosition = new Vector3();

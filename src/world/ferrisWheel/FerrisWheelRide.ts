@@ -248,6 +248,7 @@ export class FerrisWheelRide implements GameSystem {
   private parade: { frontOfLine(): { readonly uid: string } | null } | null = null;
   private player: Player | null = null;
   private riding = false;
+  private viewSize: { width: number; height: number } | null = null;
 
   private readonly show = new Group();
   private gondola: Gondola | null = null;
@@ -374,6 +375,7 @@ export class FerrisWheelRide implements GameSystem {
     // `gondola.ts`'s decision — it is where a child on the player's seat has
     // her eye, and the pets' chairs are built to keep their heads below it.
     this.rideView.mountOn(this.gondola.seat, GONDOLA_EYE);
+    if (this.viewSize) this.rideView.resize(this.viewSize.width, this.viewSize.height);
 
     // The car moves **onto** the viewmodel layer and off the ordinary one, so
     // `Game.render` draws it once, in the second pass, over the finished frame
@@ -450,6 +452,12 @@ export class FerrisWheelRide implements GameSystem {
     // pass over the finished frame; the rest of her line rides in her backpack.
     companion: 'drawn by the ride',
   };
+
+  /** The window's size, kept for the camera, which is made as she boards. */
+  resize(width: number, height: number): void {
+    this.viewSize = { width, height };
+    this.rideView?.resize(width, height);
+  }
 
   /** The next ride is in a car of this kind (`/ferris?car=rocket`). */
   askForCar(kind: string): boolean {

@@ -1460,7 +1460,7 @@ export class Game {
       this.world.train.rideView?.resize(width, height);
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
-      this.world.ferrisWheel.rideView?.resize(width, height);
+      this.world.ferrisWheel.resize(width, height);
       this.world.balloon?.resize(width, height);
       this.world.fireworks?.resize(width, height);
       for (const ride of this.world.thrillRides) ride.resize(width, height);
