@@ -219,6 +219,7 @@ const MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
 };
 
 /**
@@ -361,10 +362,20 @@ interface Watch {
   readonly boots: number[];
   /** `Date.now()` of each main-frame navigation. */
   readonly navigations: number[];
+  /** What the page has asked for and not had yet: what a page that never came up was waiting on. */
+  unanswered(): string[];
 }
 
 function watch(page: Page): Watch {
-  const seen: Watch = { boots: [], navigations: [] };
+  const open = new Map<object, number>();
+  const seen: Watch = {
+    boots: [],
+    navigations: [],
+    unanswered: () => [...open].map(([request, at]) => `${(request as { url(): string }).url()} (${((Date.now() - at) / 1000).toFixed(1)}s)`),
+  };
+  page.on('request', (request) => void open.set(request, Date.now()));
+  page.on('requestfinished', (request) => void open.delete(request));
+  page.on('requestfailed', (request) => void open.delete(request));
   page.on('console', (message) => {
     if (/park seed \d+/.test(message.text())) seen.boots.push(Date.now());
   });
@@ -497,6 +508,31 @@ async function runEngine(
     return Date.now();
   };
 
+  /**
+   * **The page has nothing left to draw.** No graphics card in here: the park's
+   * shaders are built on the processor, and a page sent somewhere while a
+   * minute of that is queued up stands waiting for it, the next page with it.
+   * Seen 28 Dec 2026: most runs of phases 4 and 6 "never answered", with the
+   * worker and its caches all answering; 0 of 4 with a graphics card. A slow
+   * picture is not an update that never came, so it is waited out first.
+   */
+  const drawn = async (): Promise<void> => {
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          let quiet = 0;
+          let last = performance.now();
+          const frame = (now: number): void => {
+            quiet = now - last < 1000 ? quiet + 1 : 0;
+            last = now;
+            if (quiet >= 10) done();
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+  };
+
   /** What `version-check.ts`'s two-minute poll does when it sees a new version, minus the two minutes. */
   const poll = (): Promise<void> =>
     page.evaluate(async () => {
@@ -598,6 +634,7 @@ async function runEngine(
     // Visit 2 with `version.txt` unanswered: the boot may wait for it, but only
     // for the bound.
     server.hold = '/version.txt';
+    await drawn();
     const visit2At = Date.now();
     await page.reload({ waitUntil: 'load' });
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -629,6 +666,7 @@ async function runEngine(
 
     // ---- 2. The deploy, a slow download, and ONE ordinary reload.
     if (phases.has(2)) {
+      await drawn();
       const to = deploy(true, '2. deploy');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -691,6 +729,7 @@ async function runEngine(
         downloading.entry === current.entry && downloading.gate === 'down' && since(seen.navigations, playingAt) === 0,
         `while she plays and the new build is still downloading, nothing may change under her: ${JSON.stringify(downloading)}`,
       );
+      await drawn();
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
       await heldReloadLandsOn(to, reloadedAt, '4. reload mid-download');
@@ -698,6 +737,7 @@ async function runEngine(
 
     // ---- 5. A download that does not finish in time: bounded, then it asks.
     if (phases.has(5)) {
+      await drawn();
       deploy(true, '5. deploy, download stalls');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -745,6 +785,7 @@ async function runEngine(
       // phase above left a gate up, so this starts from a quiet page.
       const seed = SUPPORTED_PARK_SEEDS[0];
       if (server.hold !== null) server.release();
+      await drawn();
       await page.goto(`${ORIGIN}/spawn?pos=0,0&seed=${seed}`, { waitUntil: 'load' });
       assert(await bootedSinceLastNavigation(), '6. the page never started her game, so she has none to come back to');
       // Read through any navigation: phase 5 left a newer build waiting, so
@@ -772,6 +813,7 @@ async function runEngine(
       current = (await read(page)).entry === a.entry ? a : b;
       trace.push(`>>> 6. her game saved ${savedAfter} ms after /spawn, on ${current.entry}`);
 
+      await drawn();
       const to = deploy(true, '6. deploy, download held');
       const openedAt = Date.now();
       await page.goto(`${ORIGIN}${NEWER_LINK}?seed=${seed}`, { waitUntil: 'load' });
@@ -816,6 +858,7 @@ async function runEngine(
     }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
+    trace.push(`>>> failed with these asked for and not answered: ${seen.unanswered().join(', ') || 'none'}`);
   }
 
   server.release();
