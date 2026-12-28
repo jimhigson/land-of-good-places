@@ -30,7 +30,7 @@
  * 9. on an upright phone **what is on the screen is the photo's shape**, black above
  *    and below it (how long her arm looks there is `test/selfie/bands.test.ts`'s).
  *
- * `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
+ * `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
  * `SELFIE_BREAK=apart` holds it a hand's breadth from the lens; each must turn this red.
@@ -366,11 +366,12 @@ try {
     // Held where the bands are shut, before the flash.
     await page.evaluate(() => (window as unknown as { game: any }).game.takeSelfie());
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie, null, { timeout: WAIT_MS });
-    await page.evaluate(() => {
+    await page.evaluate((broken) => {
       const { selfie } = (window as unknown as { game: any }).game;
+      if (broken === 'nobands') Object.defineProperty(selfie, 'between', { get: () => 1 });
       const update = selfie.update.bind(selfie);
       selfie.update = () => update(selfie.along < 1 ? 0.05 : 0);
-    });
+    }, BREAK);
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
     await page.waitForTimeout(500);
     const dark = await page.evaluate(async (base64) => {
