@@ -111,7 +111,7 @@ interface CreatureHandle extends AssetHandle {
 | # | Asset | Cx | Notes |
 | --- | --- | --- | --- |
 | 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour and counter props, under a flat name board with a picture either side (`nameBoard.ts`, shared with the ride signs; no product models on the roofs: Jim, 27 Dec 2026). Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
-| 13 | Ferris wheel | L | Hub, 12 spokes, 12 gondolas, night light strips. Gondola interior needs a window for the space show. |
+| 13 | Ferris wheel | L | A sun for a hub, 8 rays, 8 space cars, stars that light at night (73). |
 | 14 | Dodgem car + arena | M | Car ~1.3 m, chunky bumper torus, pole + ceiling grid. Plus the **fake wooden tree** (wobble + apples + leaves + surprised bird). |
 | 15 | Water gun + splash FX | M | Very big water gun prop; splash sprites; drippy-hair overlay; rainbow arc. |
 | 16 | Wishing fountain | M | Exists (`src/world/Fountain.ts`). Wants a coin + sparkle burst. |
@@ -2000,3 +2000,15 @@ shapes; `keeperSize.ts` is the room they need.
 heart and a camera bump on its back. **Its origin is its lens**, at the top of its front glass, looking
 along −Z as a camera does: `src/selfie/phoneArm.ts` puts it where the photo is taken from. Fetched with
 the selfie, and drawn only until the view goes into it.
+
+### 73 — The space wheel and its cars (`src/minigames/ferrisWheel/`)
+
+Jim, 28 December 2026: *"remodel the ferris wheel around a space theme - cars
+styled as rockets, flying saucers, etc"*. Built from primitives and lofted
+rings, painted in the vertices: `spaceCars.ts` (rocket, flying saucer, ringed
+planet, crescent moon; the numbers they share are `carPlan.ts`), `spaceWheel.ts`
+(sun, rays, rims, orbits, stars), `launchPad.ts`, and `carRiders.ts` (the
+children and pets in them, from the crowd's own models). The wheel in the park
+and the one round her in the ride are this one model at two sizes, and
+`carSwing.ts` swings both. The ticket kiosk (`ferris_kiosk.sculta`) wears its
+colours, and a ringed planet on its roof.

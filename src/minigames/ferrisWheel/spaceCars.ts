@@ -92,10 +92,11 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
   for (const bearing of CORNERS) body.push(painted(rib(window, bearing, BAR_WIDE, BAR_DEEP), bars));
   // The bar's sleeve, across the top of the car.
   body.push(painted(new CylinderGeometry(0.2, 0.2, 0.5, 10), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
-  // Her seat: the high one, with its back to the window behind.
-  body.push(painted(box(1.5, 0.18, 0.62, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z])));
-  body.push(painted(box(1.3, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.34], [0.12, 0, 0])));
-  for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.55, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z])));
+  // Her seat: the high one, with its back to the window behind, and small, so that
+  // looking straight down she sees past it through the floor.
+  body.push(painted(box(1.16, 0.18, 0.5, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z + 0.09])));
+  body.push(painted(box(1.06, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.36], [0.12, 0, 0])));
+  for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.42, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z + 0.09])));
   // Her pet's: the low one. Its back is at the room's side, never between them.
   body.push(painted(box(0.8, 0.12, 0.66, 0.05), cushion, stood([0, PET_CHAIR_SEAT_Y - 0.06, PET_CHAIR_Z])));
 
@@ -164,8 +165,8 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
           body.push(painted(new CylinderGeometry(size, size * 1.15, 0.07, near ? 12 : 8), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
         }
       }
-      // A star on the tip of its top horn.
-      const tip = HORNS[1] + 0.12;
+      // A star off the tip of its top horn, over her window rather than in it.
+      const tip = HORNS[1] + 0.2;
       lamps.push(painted(starGeometry(0.46, 0.08, 5, 0, Math.PI), PALETTE.fairyWarm, stood([0, OUTER.y + Math.sin(tip) * OUTER.radius, OUTER.z + Math.cos(tip) * OUTER.radius], [0, Math.PI / 2, 0])));
       break;
     }
@@ -179,7 +180,7 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
 const OUTER = { z: 0.22, y: 1.47, radius: 2.1 } as const;
 const INNER_RADIUS = 1.38;
 /** Where it starts under her and ends over the window, as bearings from straight behind her, upward. */
-const HORNS = [-1.42, 2.42] as const;
+const HORNS = [-1.42, 1.98] as const;
 const THICK_HALF = 0.5;
 
 /** At `along` it (0 to 1): the bearing, how thick, and how far to each side. */

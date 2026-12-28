@@ -272,9 +272,9 @@ function wheelShape(close: boolean): BufferGeometry {
   return joined(parts);
 }
 
-/** The sun: a ball between the rims, and a pointed face on each side. */
+/** The sun: a pointed face on each side, and a small ball between, so that it hides little of the park under a glass floor. */
 function sunShape(): BufferGeometry {
-  const parts = [painted(sphere(1.5, { sides: 14, rings: 7 }), PALETTE.slideChute)];
+  const parts = [painted(sphere(0.6, { sides: 10, rings: 5 }), PALETTE.slideChute)];
   const points: [number, number][] = [];
   for (let i = 0; i < CAR_COUNT * 4; i += 1) {
     const r = i % 2 === 0 ? 1.95 : 1.45;

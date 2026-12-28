@@ -631,16 +631,11 @@ size-normalised, so build the chair to fit the pet, never the reverse — and
 an empty chair should still look deliberate. *The ferris wheel's look-around
 directions are confirmed CORRECT; do not disturb them.*
 
-*Built: `minigames/ferrisWheel/gondola.ts`. The player has a raised window seat
-at the back (cushion 0.80, eye 1.80); the pets have three low tub chairs across
-the front (cushions 0.16), one each, present whether occupied or not. The car
-grew to 3.6 × 2.8 × 2.6 to hold them and the glass runs higher so the raised
-eye does not cost any sky. Balloons are tied to a chair rather than sat on it.
-`scripts/checkGondolaSightline.mjs` proves every rider's head clears the eye
-line. **`sizeToStandard` in `art/models/pets.ts` had to be fixed first** — it
-was measuring to the top of the skull, so ears were excluded and a bunny
-rendered 2.12 m tall; no chair could have fixed that. Camera rotation was not
-touched.*
+*Built: `minigames/ferrisWheel/`. The player has a raised window seat at the
+back (cushion 0.80, eye 1.80); the pet who rides with her has one low chair in
+front (cushion 0.16), there whether or not a pet is. Balloons are tied to the
+chair rather than sat on it. `scripts/checkGondolaSightline.mjs` proves every
+rider's head clears the eye line, in every kind of car.*
 
 ### The ginormous slide
 
@@ -753,6 +748,17 @@ park getting tiny, then the whole **Earth below**. At the top:
 - **Space RiPika** floats past the window in a tiny astronaut helmet
 
 At night the wheel lights up before it climbs.
+
+**Jim, 28 December 2026:** *"remodel the ferris wheel around a space theme -
+cars styled as rockets, flying saucers, etc, also make them not overlap the
+circular stricture, and hang down with realistic physics - free reign to remodel
+it from scratch here, when in a car it should still have a transparent bottom
+and large windows"*. The hub is a sun, its rays the spokes, the rims two orbits
+of stars, the deck a launch pad. The cars are rockets, flying saucers, ringed
+planets and crescent moons; each hangs from its bar and swings as a weight does,
+and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
+The wheel stops for each car in turn. **The car at the launch pad is the one she
+rides in**: outside and inside are one model, all windows, with a glass floor.
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)
