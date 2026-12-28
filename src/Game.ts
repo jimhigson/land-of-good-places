@@ -4480,12 +4480,14 @@ export class Game {
     this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
   }
 
-  /** {@link draw}, only as much of the screen as a selfie's picture has, and black above and below it. */
+  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
   private drawBetweenBands(camera: Camera): void {
     const { renderer, width, height } = this.engine;
-    const tall = Math.round(height * (this.selfie?.between ?? 1));
-    if (tall >= height) return this.draw(camera);
-    renderer.setScissor(0, Math.round((height - tall) / 2), width, tall);
+    const between = this.selfie?.between;
+    const across = Math.round(width * (between?.wide ?? 1));
+    const tall = Math.round(height * (between?.tall ?? 1));
+    if (across >= width && tall >= height) return this.draw(camera);
+    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
     renderer.setScissorTest(true);
     try {
       this.draw(camera);

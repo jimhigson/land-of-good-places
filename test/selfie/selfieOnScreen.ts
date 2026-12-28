@@ -47,8 +47,8 @@ export function standingSelfie(Selfie: typeof SelfieType, { wheelchair, facing, 
   return { selfie, arm: () => ((selfie as unknown as { hand: number }).hand > 0 ? rightArm : leftArm), head: kid.head };
 }
 
-/** How long her arm looks, from her shoulder to her fist, where it is in the picture: in heights of her head there. `between` of the screen's height is picture. */
-export function armSeen(selfie: SelfieType, arm: Object3D, head: Object3D, between: number): number {
+/** How long her arm looks, from her shoulder to her fist, where it is in the picture: in heights of her head there. `between` of the screen is picture. */
+export function armSeen(selfie: SelfieType, arm: Object3D, head: Object3D, between: SelfieType['between']): number {
   const { camera } = selfie;
   camera.updateMatrixWorld(true);
   arm.updateWorldMatrix(true, true);
@@ -63,7 +63,7 @@ export function armSeen(selfie: SelfieType, arm: Object3D, head: Object3D, betwe
     const depth = -at.z;
     const x = (at.x * tall) / depth;
     const y = (at.y * tall) / depth;
-    const inside = depth > camera.near && Math.abs(x) <= camera.aspect && Math.abs(y) <= between;
+    const inside = depth > camera.near && Math.abs(x) <= camera.aspect * between.wide && Math.abs(y) <= between.tall;
     if (!inside) {
       last = null;
       continue;

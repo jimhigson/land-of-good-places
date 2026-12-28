@@ -1190,8 +1190,9 @@ anything until it is over. Toys, keychains and eggs are still collected.
   *She holds the phone that takes it* (28 December 2026): she takes a phone out
   and holds it up at arm's length, the view goes into it and becomes it, and her
   arm is in the picture. Afterwards the view comes back out and she puts it away.
-  On a screen taller than the photo, black bands come in from the top and bottom
-  as the view goes in, so what is seen is the photo and her arm never looks long.
+  On a screen of another shape than the photo, black bands come in as the view
+  goes in, from the top and bottom or from the sides, so what is seen is the photo
+  and her arm never looks long.
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of

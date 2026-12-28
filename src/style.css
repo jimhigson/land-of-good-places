@@ -6822,7 +6822,14 @@ html[data-input='gamepad'] kbd.use-key {
 /* A phone on its side: the photo as tall as it goes, the buttons beside it. */
 @media (orientation: landscape) and (max-height: 540px) {
   .selfie-print {
-    flex-direction: row;
+    display: grid;
+    /* The photo in the middle, over the picture it is of, and the buttons in the band beside it, while there is room. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    justify-items: start;
+  }
+
+  .selfie-photo {
+    grid-column: 2;
   }
 
   .selfie-photo {

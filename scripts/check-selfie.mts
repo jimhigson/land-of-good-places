@@ -27,8 +27,8 @@
  * 8. at the default spawn, by trees, walls and stalls, **she and the phone are in
  *    sight all the way in** (`lib/selfieSight.mts`; the way out is the same one back).
  *
- * 9. on an upright phone **what is on the screen is the photo's shape**, black above
- *    and below it (how long her arm looks there is `test/selfie/bands.test.ts`'s).
+ * 9. **what is on the screen is the photo's shape**, black above and below it on an
+ *    upright phone and at its sides on a computer (how long her arm looks there is `test/selfie/bands.test.ts`'s).
  *
  * `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
@@ -368,32 +368,45 @@ try {
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie, null, { timeout: WAIT_MS });
     await page.evaluate((broken) => {
       const { selfie } = (window as unknown as { game: any }).game;
-      if (broken === 'nobands') Object.defineProperty(selfie, 'between', { get: () => 1 });
+      if (broken === 'nobands') Object.defineProperty(selfie, 'between', { get: () => ({ wide: 1, tall: 1 }) });
       const update = selfie.update.bind(selfie);
       selfie.update = () => update(selfie.along < 1 ? 0.05 : 0);
     }, BREAK);
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
     await page.waitForTimeout(500);
-    const dark = await page.evaluate(async (base64) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${base64}`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = image.naturalHeight;
-      const pen = canvas.getContext('2d')!;
-      // A few pixels in from the left, where nothing else of the page is.
-      pen.drawImage(image, -8, 0);
-      const { data } = pen.getImageData(0, 0, 1, canvas.height);
-      const black = (y: number): boolean => data[y * 4]! + data[y * 4 + 1]! + data[y * 4 + 2]! === 0;
-      let [top, bottom] = [0, 0];
-      while (top < canvas.height && black(top)) top += 1;
-      while (bottom < canvas.height && black(canvas.height - 1 - bottom)) bottom += 1;
-      return { top: top / canvas.height, bottom: bottom / canvas.height };
-    }, (await page.screenshot()).toString('base64'));
+    const wanted = betweenBands(width / height);
+    const [side, over] = [(1 - wanted.wide) / 2, (1 - wanted.tall) / 2];
+    const dark = await page.evaluate(
+      async ([base64, side, over]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        const [wide, tall] = [(canvas.width = image.naturalWidth), (canvas.height = image.naturalHeight)];
+        const pen = canvas.getContext('2d')!;
+        pen.drawImage(image, 0, 0);
+        const { data } = pen.getImageData(0, 0, wide, tall);
+        const black = (x: number, y: number): boolean => data[(y * wide + x) * 4]! + data[(y * wide + x) * 4 + 1]! + data[(y * wide + x) * 4 + 2]! === 0;
+        const run = (length: number, at: (i: number) => boolean): number => {
+          let i = 0;
+          while (i < length && at(i)) i += 1;
+          return i / length;
+        };
+        // Along a line just inside the picture's own left edge, and one just under its top.
+        const [x, y] = [Math.round(side * wide) + 8, Math.round(over * tall) + 8];
+        return {
+          left: run(wide, (i) => black(i, y)),
+          right: run(wide, (i) => black(wide - 1 - i, y)),
+          top: run(tall, (i) => black(x, i)),
+          bottom: run(tall, (i) => black(x, tall - 1 - i)),
+        };
+      },
+      [(await page.screenshot()).toString('base64'), side, over] as const,
+    );
     await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
-    const band = (1 - betweenBands(width / height)) / 2;
-    expect(Math.abs(dark.top - band) < 0.005 && Math.abs(dark.bottom - band) < 0.005, `${name}: ${(dark.top * 100).toFixed(1)}% of the screen is black above the picture and ${(dark.bottom * 100).toFixed(1)}% below it, not ${(band * 100).toFixed(1)}%`);
+    for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, over], ['below', dark.bottom, over]] as const) {
+      expect(Math.abs(is - should) < 0.005, `${name}: ${(is * 100).toFixed(1)}% of the screen is black ${where} the picture, not ${(should * 100).toFixed(1)}%`);
+    }
 
     if (!touch) {
       await page.keyboard.press('KeyP');

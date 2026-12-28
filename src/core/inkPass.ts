@@ -165,7 +165,9 @@ export class InkPass {
     const part = !before && renderer.getScissorTest();
     if (part) {
       renderer.getScissor(target.scissor).multiplyScalar(renderer.getPixelRatio());
-      target.scissor.set(0, Math.max(0, Math.floor(target.scissor.y) - LINE_LOOKS), _size.x, Math.ceil(target.scissor.w) + 2 * LINE_LOOKS);
+      const { x, y, z, w } = target.scissor;
+      const [left, foot] = [Math.max(0, Math.floor(x) - LINE_LOOKS), Math.max(0, Math.floor(y) - LINE_LOOKS)];
+      target.scissor.set(left, foot, Math.ceil(x + z) + LINE_LOOKS - left, Math.ceil(y + w) + LINE_LOOKS - foot);
       target.scissorTest = true;
       renderer.setRenderTarget(target);
     }

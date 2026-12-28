@@ -224,10 +224,9 @@ export class Selfie {
     return this.ended ? 'over' : this.phase;
   }
 
-  /** The share of the screen's height the picture has, between the black bands: 1 without any (`photoShape.ts`). */
-  get between(): number {
-    if (this.ended) return 1;
-    return betweenBands(this.host.aspect(), this.still ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
+  /** The shares of the screen's width and height the picture has, between the black bands (`photoShape.ts`). */
+  get between(): ReturnType<typeof betweenBands> {
+    return betweenBands(this.host.aspect(), this.ended ? 0 : this.still ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
   }
 
   /** Each pet's place in the picture as posed, for the checks. */
@@ -388,7 +387,7 @@ export class Selfie {
   /** The lens for a screen of this shape: the photo is what is between the bands, or all its height. */
   private shapeLens(aspect: number): void {
     this.lens.aspect = aspect;
-    this.lens.fov = MathUtils.radToDeg(2 * Math.atan(HALF_FRAME / betweenBands(aspect) / this.reach));
+    this.lens.fov = MathUtils.radToDeg(2 * Math.atan(HALF_FRAME / betweenBands(aspect).tall / this.reach));
     this.lens.updateProjectionMatrix();
   }
 
@@ -478,7 +477,7 @@ export class Selfie {
     camera.near = lens.near;
     camera.far = lens.far;
     const wide = Math.tan(MathUtils.degToRad(lens.fov / 2));
-    camera.fov = MathUtils.radToDeg(2 * Math.atan(MathUtils.lerp(OVER.view / betweenBands(lens.aspect), wide, into)));
+    camera.fov = MathUtils.radToDeg(2 * Math.atan(MathUtils.lerp(OVER.view / betweenBands(lens.aspect).tall, wide, into)));
     camera.updateProjectionMatrix();
   }
 
@@ -504,7 +503,7 @@ export class Selfie {
     const reach = this.reach * PETS_AT;
     const half = HALF_FRAME * PETS_AT;
     // Half the picture's height on the screen now, in halves of the photo's: they come up from under it.
-    const between = this.between / betweenBands(this.host.aspect());
+    const between = this.between.tall / betweenBands(this.host.aspect()).tall;
     this.pets.forEach((pet, index) => {
       const [x, y, size] = petPlace(index, this.pets.length);
       const jumped = Math.min(1, (posed - FIRST_PET - index * BETWEEN_PETS) / JUMP);
