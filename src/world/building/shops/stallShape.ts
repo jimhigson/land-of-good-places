@@ -443,7 +443,7 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
   const poleZ = POST_Z;
   const poleTop = CANOPY_TOP;
 
-  const posts = { x: rightX, from: 0, shape: new BoxGeometry(0.14, 1, 0.14), material: accent };
+  const posts = { x: rightX, from: 0, shape: new BoxGeometry(0.14, 1, 0.2), material: accent };
 
   // The swag: one parabola, and both the cord and the flags read it. Two curves
   // that had to agree would be the exact bug CLAUDE.md keeps a section about.
