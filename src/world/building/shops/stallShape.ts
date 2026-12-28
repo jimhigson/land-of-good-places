@@ -61,11 +61,13 @@ const CANOPY_HALF = FOOTPRINT_HALF;
 /** The top of every canopy, and the foot of the board over it. */
 const CANOPY_TOP = 2.3;
 
-/** The board: its size, how thick it is, and how far its foot is over the roof on its two short posts. */
+/** The board: its size, how thick it is, and how far its foot is over the top of what it is on ({@link signFoot}). */
 export const BOARD_WIDTH = 3.34;
 export const BOARD_HEIGHT = 1.02;
 const BOARD_THICK = 0.11;
 const BOARD_LIFT = 0.08;
+/** How far a post goes up into the board, and down into the roof it stands on: they hold, from every side. */
+const INTO = 0.05;
 
 /**
  * # The stall envelope — the numbers `kiosk.ts` and this file both build to
@@ -260,9 +262,11 @@ function colouredInstances(
 
 interface Canopy {
   readonly group: Group;
-  /** What the board stands on: how high, and how far forward. */
+  /** What the board stands over: how high, and how far forward. */
   readonly top: number;
   readonly z: number;
+  /** The two posts that hold the board. They reach from here to it: {@link addBoard} makes them. */
+  readonly posts: SignPosts;
   /**
    * How high the legs have to reach to meet this canopy — `null` where the
    * canopy carries its own support (a parasol's pole) and
@@ -270,6 +274,22 @@ interface Canopy {
    */
   readonly eaveY: number | null;
 }
+
+interface SignPosts {
+  /** Each is this far to one side of the middle. */
+  readonly x: number;
+  /** What a post stands on, there: the floor, or the roof under it. */
+  readonly from: number;
+  /** One metre tall, about its middle: stretched to reach. */
+  readonly shape: BufferGeometry;
+  readonly material: Material;
+}
+
+/** Short ones, on a roof that is this high where they stand. */
+const onRoof = (from: number, x = BOARD_WIDTH * 0.32): SignPosts => ({ x, from, shape: new BoxGeometry(0.1, 1, 0.08), material: interiorMaterial(PALETTE.wood, 0.72) });
+
+/** **Where the board's foot is**, and so where its posts end. */
+const signFoot = (canopy: Pick<Canopy, 'top'>): number => canopy.top + BOARD_LIFT;
 
 /** A pitched cottage roof: two slabs meeting at a ridge, with a cream cap. */
 function gableCanopy(accent: Material, trim: Material): Canopy {
@@ -293,19 +313,14 @@ function gableCanopy(accent: Material, trim: Material): Canopy {
   cap.position.set(0, ridgeY + 0.06, ridgeZ);
   group.add(cap);
 
-  return { group, top: ridgeY + 0.14, z: ridgeZ, eaveY };
+  return { group, top: ridgeY + 0.14, z: ridgeZ, posts: onRoof(ridgeY + 0.14), eaveY };
 }
 
 /** No canopy: a pole at either end, and the board across them. */
 function openCanopy(accent: Material): Canopy {
   const group = new Group();
-  const z = POST_Z;
-  group.add(
-    instanced(new CylinderGeometry(0.075, 0.09, CANOPY_TOP, 10), accent, 2, (index, position) => {
-      position.set((index * 2 - 1) * (FOOTPRINT_HALF - 0.16), CANOPY_TOP / 2, z);
-    }),
-  );
-  return { group, top: CANOPY_TOP, z, eaveY: null };
+  const posts = { x: FOOTPRINT_HALF - 0.16, from: 0, shape: new CylinderGeometry(0.075, 0.09, 1, 10), material: accent };
+  return { group, top: CANOPY_TOP, z: POST_Z, posts, eaveY: null };
 }
 
 /** A round fairground parasol on a centre pole, scalloped round its rim. */
@@ -356,7 +371,9 @@ function parasolCanopy(accent: Material, trim: Material): Canopy {
     ),
   );
 
-  return { group, top: apexY, z: poleZ, eaveY: null };
+    // The cone falls away to either side of its pole: this low where they stand.
+  const x = BOARD_WIDTH * 0.32;
+  return { group, top: apexY, z: poleZ, posts: onRoof(apexY - ((apexY - rimY) * x) / (radius * spread.x), x), eaveY: null };
 }
 
 /**
@@ -396,7 +413,7 @@ function barrelCanopy(accent: Material, trim: Material): Canopy {
   group.add(stripe(0, accent));
   group.add(stripe(1, trim));
 
-  return { group, top: axisY + radius + 0.065, z: axisZ, eaveY: axisY - radius * 0.4 };
+  return { group, top: axisY + radius + 0.065, z: axisZ, posts: onRoof(axisY + radius + 0.065), eaveY: axisY - radius * 0.4 };
 }
 
 /** A flat plank on tall legs: the open, airy one. */
@@ -415,7 +432,7 @@ function plankCanopy(accent: Material, trim: Material): Canopy {
   lip.position.set(0, eaveY + 0.02, -0.02);
   group.add(lip);
 
-  return { group, top: eaveY + 0.16, z: -0.3, eaveY };
+  return { group, top: eaveY + 0.16, z: -0.3, posts: onRoof(eaveY + 0.16), eaveY };
 }
 
 /** Two poles and a swag of triangular flags. */
@@ -426,12 +443,7 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
   const poleZ = POST_Z;
   const poleTop = CANOPY_TOP;
 
-  const poleAt = [leftX, rightX];
-  group.add(
-    instanced(new BoxGeometry(0.14, poleTop, 0.14), accent, 2, (index, position) => {
-      position.set(poleAt[index] ?? 0, poleTop / 2, poleZ);
-    }),
-  );
+  const posts = { x: rightX, from: 0, shape: new BoxGeometry(0.14, 1, 0.14), material: accent };
 
   // The swag: one parabola, and both the cord and the flags read it. Two curves
   // that had to agree would be the exact bug CLAUDE.md keeps a section about.
@@ -474,7 +486,7 @@ function buntingCanopy(accent: Material, trimColour: number): Canopy {
     ),
   );
 
-  return { group, top: poleTop, z: poleZ, eaveY: null };
+  return { group, top: poleTop, z: poleZ, posts, eaveY: null };
 }
 
 /** A deep header with a spiky sawtooth valance: the one jagged outline. */
@@ -521,7 +533,7 @@ function sawtoothCanopy(accent: Material, trim: Material): Canopy {
     ),
   );
 
-  return { group, top: headerY + 0.13, z: headerZ, eaveY: headerY - 0.13 };
+  return { group, top: headerY + 0.13, z: headerZ, posts: onRoof(headerY + 0.13), eaveY: headerY - 0.13 };
 }
 
 function buildCanopy(style: StallStyle, accent: Material, trim: Material): Canopy {
@@ -646,16 +658,18 @@ function addBoard(unit: ShopUnitDefinition, canopy: Canopy, into: Group): void {
   warmBoardPictures([...new Set(unit.pictures)], texture);
   root.name = `stall-board:${unit.id}`;
   root.scale.setScalar(1 / SHOP_SCALE);
-  root.position.set(0, canopy.top + BOARD_LIFT, canopy.z);
+  root.position.set(0, signFoot(canopy), canopy.z);
   markSolid(board, 'box', 'stall name board');
   into.add(root);
-  // Down into the roof, whatever its slope.
-  const high = BOARD_LIFT + 0.24;
-  into.add(
-    instanced(new BoxGeometry(0.1, high, 0.08), interiorMaterial(PALETTE.wood, 0.72), 2, (index, position) => {
-      position.set((index * 2 - 1) * BOARD_WIDTH * 0.32, canopy.top + BOARD_LIFT - high / 2 + 0.04, canopy.z);
-    }),
-  );
+  const { x, from, shape, material } = canopy.posts;
+  const foot = from === 0 ? 0 : from - INTO;
+  const high = signFoot(canopy) + INTO - foot;
+  const posts = instanced(shape, material, 2, (index, position, scale) => {
+    position.set((index * 2 - 1) * x, foot + high / 2, canopy.z);
+    scale.set(1, high, 1);
+  });
+  posts.name = `stall-board-posts:${unit.id}`;
+  into.add(posts);
 }
 
 // ------------------------------------------------------------------- assembly
