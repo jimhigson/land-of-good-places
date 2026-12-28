@@ -1693,7 +1693,9 @@ export class BusJourney {
     // Seen from in front, the cat's face is the nearest and lowest thing in the
     // frame, down where the words and the button are. So the aim goes along to
     // it as the camera comes round there, and the face rides up clear of them.
-    const inFront = Math.max(0, -Math.cos(pose.yaw));
+    // Not on a tall window: it is clear there already, and there is no width to
+    // spare, so the back of the bus would go off the side.
+    const inFront = this.camera.aspect < 1 ? 0 : Math.max(0, -Math.cos(pose.yaw));
     this.camera.lookAt(0, this.bus.root.position.y + 2.2, this.busZ - inFront * FACE_AIM);
   }
 
