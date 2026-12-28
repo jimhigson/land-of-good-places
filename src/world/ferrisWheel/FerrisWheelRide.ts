@@ -12,7 +12,7 @@ import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, flightHeight } from '../../minigames/ferrisWheel/flight';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
-import { CAR_COUNT, carKindAt } from '../../minigames/ferrisWheel/carPlan';
+import { type CarKind, CAR_COUNT, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
@@ -108,20 +108,32 @@ const NEBULA_IN = SPACE_FROM + 6;
 const NEBULA_OUT = NEBULA_IN + 26;
 const RIPIKA_IN = SPACE_FROM + 9;
 const RIPIKA_OUT = RIPIKA_IN + 30;
-const TURTLES_IN = SPACE_FROM + 17;
+const TURTLES_IN = SPACE_FROM + 15;
 const TURTLES_OUT = TURTLES_IN + 23;
 
-const ALIEN_ANGLE_FROM = 150;
-const ALIEN_ANGLE_TO = 340;
-const RIPIKA_ANGLE_FROM = -30;
+// They come past her front window one after another, and on round her.
+const ALIEN_ANGLE_FROM = 330;
+const ALIEN_ANGLE_TO = 450;
+const RIPIKA_ANGLE_FROM = -24;
 const RIPIKA_ANGLE_TO = 40;
 const TURTLES_ANGLE_FROM = 280;
-const TURTLES_ANGLE_TO = 365;
-// Drifts in from her left to the front.
+const TURTLES_ANGLE_TO = 372;
+// Drifts in from her left to the front, and stays there.
 const NEBULA_ANGLE_FROM = 100;
 const NEBULA_ANGLE_TO = 13;
 const NEBULA_DISTANCE = 50;
-const NEBULA_HEIGHT = 7;
+const NEBULA_HEIGHT = 12;
+const NEBULA_THERE = 0.65;
+
+// --- the words ---
+
+/** Between one caption and the next, seconds. */
+const WORDS_APART = 2.7;
+/** From naming somebody to saying how to wave at them. */
+const WAVE_WORDS_AFTER = 4;
+/** How far off the middle of the view a thing may be and still be named, radians: inside the posts of the front window, and this far from the edge of a narrow screen. */
+const IN_FRONT = 0.4;
+const FROM_THE_EDGE = 0.14;
 
 // ------------------------------------------------------------------- the climb
 
@@ -209,6 +221,10 @@ export interface FerrisWorldHooks {
   readonly poseAtHub: (target: Object3D) => void;
   /** The car at the launch pad now: the one she gets into, and rides in. */
   readonly carAtThePad: () => number;
+  /** Turns the park's wheel until the nearer car of this kind is at the launch pad. */
+  readonly bringCar: (kind: CarKind) => void;
+  /** True until it is there. */
+  readonly bringingCar: () => boolean;
   /** Stands the park's wheel with that car at the launch pad again, for her to have got out of. */
   readonly standWheelAt: (car: number) => void;
   /** The camera as far out as it goes: the wheel is taller than an ordinary view. */
@@ -281,6 +297,10 @@ export class FerrisWheelRide implements GameSystem {
   private car = 0;
   private wanted: number | null = null;
   private cues: Cue[] = [];
+  /** What is said of each friend, once it is in front of her. */
+  private sightings: { readonly of: FriendId; readonly say: string; readonly wave: string; saidAt: number; waved: boolean }[] = [];
+  /** When she was last told anything. */
+  private wordsAt = 0;
 
   /** Where the car sits at the bottom, in world metres. */
   private readonly boardX: number;
@@ -480,7 +500,40 @@ export class FerrisWheelRide implements GameSystem {
     return false;
   }
 
+  /** Asks her which car (`Game` puts the pictures up). Absent: she gets into the one at the launch pad. */
+  onChoose: ((last: CarKind | null, pick: (kind: CarKind) => void) => void) | null = null;
+  /** The kind she chose last, lit the next time. */
+  private last: CarKind | null = null;
+  /** The car being brought round for her, and where she stood when she asked. */
+  private coming: { readonly kind: CarKind; readonly from: Vector3 } | null = null;
+
+  /** The press at the kiosk: which car would she like? A car asked for already (`/ferris?car=rocket`) skips it. */
   requestBoard(): boolean {
+    if (this.riding || this.coming || this.fetchingShow || !this.player) return false;
+    if (!this.onChoose || this.wanted !== null) return this.board();
+    this.onChoose(this.last, (kind) => {
+      if (this.riding || !this.player) return;
+      this.last = kind;
+      this.coming = { kind, from: this.player.position.clone() };
+      this.world.bringCar(kind);
+      // Fetched while the wheel turns: see `board`.
+      if (!FERRIS_SHOW.loaded) FERRIS_SHOW.load().catch(() => undefined);
+    });
+    return true;
+  }
+
+  /** Gets her in once the car she chose is down, unless she has walked off. */
+  private awaitCar(): void {
+    const { coming } = this;
+    if (!coming) return;
+    if (!stillAtTheKiosk(this.player, coming.from)) this.coming = null;
+    else if (!this.world.bringingCar()) {
+      this.coming = null;
+      this.board();
+    }
+  }
+
+  private board(): boolean {
     if (this.riding || this.fetchingShow || !this.player) return false;
     // **The sky show is a lazy chunk** (`show.ts`): the first boarding fetches
     // it — a precached file, so a moment — and boards when it lands. The press
@@ -494,7 +547,7 @@ export class FerrisWheelRide implements GameSystem {
       FERRIS_SHOW.load().then(
         () => {
           this.fetchingShow = false;
-          if (stillAtTheKiosk(this.player, pressedAt)) this.requestBoard();
+          if (stillAtTheKiosk(this.player, pressedAt)) this.board();
         },
         (error: unknown) => {
           this.fetchingShow = false;
@@ -560,6 +613,7 @@ export class FerrisWheelRide implements GameSystem {
     // The wheel's own scenery keeps turning whether anybody is on it or not;
     // that is `wheelProp`'s job and happens through `AnchorPlots`. Nothing here
     // costs a frame unless a child is actually aboard.
+    this.awaitCar();
     if (!this.riding) return;
 
     const dt = context.dt;
@@ -766,18 +820,17 @@ export class FerrisWheelRide implements GameSystem {
       { at: LET_GO_AT + 5, say: 'Look how small the park is!' },
       { at: LET_GO_AT + 8.5, say: 'Through the clouds!' },
       { at: SPACE_FROM - 1.5, say: 'Look — the whole Earth!' },
-      { at: ALIEN_IN + 1.5, say: 'A flying saucer somewhere — go find it!' },
-      { at: ALIEN_IN + 8, say: `${wave('the alien')} to wave back!`, unless: () => this.alien?.greeted ?? false },
-      { at: NEBULA_IN + 1.5, say: 'A nebula made of sweets!' },
-      { at: NEBULA_IN + 7, say: `${wave('the nebula')} — it sparkles!`, unless: () => this.nebula?.greeted ?? false },
-      { at: RIPIKA_IN + 1.5, say: "It's Space RiPika!" },
-      { at: RIPIKA_IN + 7, say: `${wave('RiPika')} to wave!`, unless: () => this.ripika?.greeted ?? false },
-      { at: TURTLES_IN + 1.5, say: 'Space turtles, paddling by!' },
-      { at: TURTLES_IN + 7, say: `${wave('the turtles')} to wave!`, unless: () => this.turtles?.greeted ?? false },
       { at: SPACE_TO + 1, say: 'Bye bye, space!' },
       { at: HOOK_AT, say: 'Back on the wheel!' },
       { at: RIDE_END - 5, say: 'Nearly home!' },
     ];
+    this.sightings = [
+      { of: 'alien', say: 'A flying saucer!', wave: `${wave('the alien')} to wave back!` },
+      { of: 'ripika', say: "It's Space RiPika!", wave: `${wave('RiPika')} to wave!` },
+      { of: 'nebula', say: 'A nebula made of sweets!', wave: `${wave('the nebula')} — it sparkles!` },
+      { of: 'turtles', say: 'Space turtles, paddling by!', wave: `${wave('the turtles')} to wave!` },
+    ].map((words) => ({ ...words, of: words.of as FriendId, saidAt: -1, waved: false }));
+    this.wordsAt = -WORDS_APART;
   }
 
   /**
@@ -810,8 +863,8 @@ export class FerrisWheelRide implements GameSystem {
       const across = clamp01((this.clock - ALIEN_IN) / (ALIEN_OUT - ALIEN_IN));
       const eased = smoothstep(0, 1, across);
       alien.root.position
-        .copy(fromAngle(lerp(ALIEN_ANGLE_FROM, ALIEN_ANGLE_TO, eased), lerp(30, 21, eased), 0))
-        .setY(lerp(2.4, 6.2, across) + Math.sin(this.clock * 0.6) * 0.6);
+        .copy(fromAngle(lerp(ALIEN_ANGLE_FROM, ALIEN_ANGLE_TO, across), lerp(30, 21, eased), 0))
+        .setY(lerp(6, 7, across) + Math.sin(this.clock * 0.6) * 0.6);
       alien.update(dt, this.clock);
       consider(alien, window01(this.clock, ALIEN_IN, ALIEN_OUT), ALIEN_IN);
     }
@@ -832,7 +885,7 @@ export class FerrisWheelRide implements GameSystem {
     const nebula = this.nebula;
     if (nebula) {
       nebula.setPresence(window01(this.clock, NEBULA_IN, NEBULA_OUT));
-      nebula.root.position.copy(fromAngle(lerp(NEBULA_ANGLE_FROM, NEBULA_ANGLE_TO, smoothstep(0, 1, clamp01((this.clock - NEBULA_IN) / (NEBULA_OUT - NEBULA_IN)))), NEBULA_DISTANCE, NEBULA_HEIGHT));
+      nebula.root.position.copy(fromAngle(lerp(NEBULA_ANGLE_FROM, NEBULA_ANGLE_TO, smoothstep(0, NEBULA_THERE, clamp01((this.clock - NEBULA_IN) / (NEBULA_OUT - NEBULA_IN)))), NEBULA_DISTANCE, NEBULA_HEIGHT));
       nebula.update(dt, this.clock);
       consider(nebula, window01(this.clock, NEBULA_IN, NEBULA_OUT), NEBULA_IN);
     }
@@ -880,8 +933,40 @@ export class FerrisWheelRide implements GameSystem {
       if (cue.fired || this.clock < cue.at) continue;
       cue.fired = true;
       if (cue.unless?.()) continue;
-      this.onMoment?.({ kind: 'shout', text: cue.say });
+      this.shout(cue.say);
     }
+    // A friend is named when she can see it, and not before: never words about
+    // a thing that is not in front of her.
+    if (this.clock < this.wordsAt + WORDS_APART || this.clock > SPACE_TO) return;
+    for (const words of this.sightings) {
+      const friend = this.friends.find(({ id }) => id === words.of);
+      if (words.waved || !friend || (words.saidAt >= 0 && this.clock < words.saidAt + WAVE_WORDS_AFTER) || !this.inFront(friend)) continue;
+      if (words.saidAt < 0) {
+        words.saidAt = this.clock;
+        this.shout(words.say);
+        return;
+      }
+      words.waved = true;
+      if (friend.greeted) continue;
+      this.shout(words.wave);
+      return;
+    }
+  }
+
+  private shout(text: string, seconds?: number): void {
+    this.wordsAt = this.clock;
+    this.onMoment?.({ kind: 'shout', text, ...(seconds === undefined ? {} : { seconds }) });
+  }
+
+  /** It is well inside the window she looks through. */
+  private inFront(friend: SpaceFriend): boolean {
+    const camera = this.rideView?.camera;
+    if (!camera || !friend.greetable) return false;
+    camera.updateWorldMatrix(true, false);
+    const at = friend.hitTarget.getWorldPosition(this.scratch).project(camera);
+    if (at.z > 1 || Math.abs(at.y) > 0.8) return false;
+    const half = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+    return Math.atan(Math.abs(at.x) * half) < Math.min(IN_FRONT, Math.atan(half) - FROM_THE_EDGE);
   }
 
   /** Did it press anybody, or the card? */
@@ -948,7 +1033,7 @@ export class FerrisWheelRide implements GameSystem {
     );
     if (first) {
       this.waves += 1;
-      this.onMoment?.({ kind: 'shout', text: GREETING[friend.id], seconds: 2.2 });
+      this.shout(GREETING[friend.id], 2.2);
     }
   }
 

@@ -292,6 +292,8 @@ function run(coverage: Coverage): string {
     setParkWheelVisible: () => {},
     poseAtHub: () => {},
     carAtThePad: () => 0,
+    bringCar: () => {},
+    bringingCar: () => false,
     standWheelAt: () => {},
     showWholeWheel: () => {},
     setParkVisible: () => {},

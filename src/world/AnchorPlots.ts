@@ -16,6 +16,7 @@ import type { Frame } from './geo';
 import { placeOnSphere, standOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { bendOntoSphere, sphereGridSegments, unwarpFromSphere } from './geo/warp';
 import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from './anchors';
+import type { CarKind } from '../minigames/ferrisWheel/carPlan';
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -226,6 +227,15 @@ export class AnchorPlots implements GameSystem {
   /** Stands `target` in the ferris wheel's hub, for the ride to hang its wheel there. */
   standAtFerrisHub(target: Object3D): void {
     this.ferrisWheel?.poseAtHub(target);
+  }
+
+  /** Turns the ferris wheel to the nearer car of this kind. */
+  bringFerrisCar(kind: CarKind): void {
+    this.ferrisWheel?.bringCar(kind);
+  }
+
+  get bringingFerrisCar(): boolean {
+    return this.ferrisWheel?.bringing ?? false;
   }
 
   get ferrisCarAtThePad(): number {

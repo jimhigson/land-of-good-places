@@ -31,6 +31,8 @@ const SCREENS = [
 ] as const;
 const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
 type Item = (typeof ITEMS)[number];
+/** A small turn of the head, radians. */
+const PET_TURN = 0.52;
 /** Rays across an item, each way. */
 const ACROSS = 13;
 
@@ -51,7 +53,14 @@ const meanOf = (seen: Map<string, Seen>, item: Item): number => {
   return it ? it.ahead / it.looks : 0;
 };
 
-function sights(car: string | undefined): Map<string, Seen> {
+/** Which thing some words are about. */
+const NAMED: readonly (readonly [RegExp, Item])[] = [[/saucer|alien/i, 'alien'], [/nebula/i, 'nebula'], [/ripika/i, 'ripika'], [/turtles/i, 'turtles']];
+
+/** Every word said of a thing, and how much of the thing was in the front window as it was said. */
+let captions: { text: string; item: Item; screen: string; share: number }[] = [];
+
+/** `words`: only what is said, on this one screen, which is what the ride goes by. */
+function sights(car: string | undefined, screens: readonly (typeof SCREENS)[number][] = SCREENS, onlyWords = false): Map<string, Seen> {
   const ride = new FerrisWheelRide(
     null as never,
     new Proxy({}, { get: (_, name) => (name === 'carAtThePad' ? () => 0 : () => {}) }) as never,
@@ -63,14 +72,20 @@ function sights(car: string | undefined): Map<string, Seen> {
   (ride as unknown as { attachParade(p: unknown): void }).attachParade({ frontOfLine: () => ({ uid }) });
   if (car) (ride as unknown as { askForCar(kind: string): boolean }).askForCar(car);
   let words = '';
+  /** What has just been said of something, until the next look. */
+  const said: { item: Item; text: string }[] = [];
   let wordsUntil = -1;
   let now = 0;
   ride.onMoment = (moment) => {
     if (moment.kind !== 'shout') return;
     words = moment.text;
     wordsUntil = now + (moment.seconds ?? 2.4);
+    const item = NAMED.find(([word]) => word.test(moment.text))?.[1];
+    if (item) said.push({ item, text: moment.text });
   };
   ride.requestBoard();
+  setViewport(screens[0]!.width, screens[0]!.height);
+  ride.rideView!.resize(screens[0]!.width, screens[0]!.height);
   const inside = ride as unknown as Inside;
   if (ride.companionsAboard !== 1) throw new Error('check:ferris-sights: her pet is not in the car with her');
 
@@ -93,7 +108,9 @@ function sights(car: string | undefined): Map<string, Seen> {
     now = frame * STEP;
     ride.update({ dt: STEP, elapsed: now, input: { justPressed: () => false } } as unknown as FrameContext);
     if (!ride.rideView || (ride as unknown as { cardTime: number }).cardTime >= 0) break;
-    if (frame % 30 !== 0) continue;
+    if ((onlyWords || frame % 30 !== 0) && said.length === 0) continue;
+    const named = said.splice(0);
+    const looking = !onlyWords && frame % 30 === 0;
     const space = inside['space']!.root;
     if (!space.visible) continue;
     ride.group.updateMatrixWorld(true);
@@ -112,7 +129,9 @@ function sights(car: string | undefined): Map<string, Seen> {
     }
     if (blockers.length === 0) throw new Error('check:ferris-sights: there is no car round her');
 
+    for (const { item, text } of named) if (!inside[item]?.root.visible) captions.push({ text, item, screen: 'any', share: 0 });
     for (const item of ITEMS) {
+      if (!looking && !named.some((it) => it.item === item)) continue;
       const root = inside[item]?.root ?? space.getObjectByName(item);
       if (!root) throw new Error(`check:ferris-sights: no ${item} in the show`);
       if (!root.visible || root.scale.x < 0.5) continue;
@@ -147,8 +166,8 @@ function sights(car: string | undefined): Map<string, Seen> {
         ray.set(eye, way);
         return ray.intersectObjects(blockers, false).length === 0;
       });
-      add(`${item} if she turns to it`, open.length / ways.length);
-      for (const screen of SCREENS) {
+      if (looking) add(`${item} if she turns to it`, open.length / ways.length);
+      for (const screen of screens) {
         setViewport(screen.width, screen.height);
         ride.rideView.resize(screen.width, screen.height);
         const reads = now < wordsUntil;
@@ -162,7 +181,8 @@ function sights(car: string | undefined): Map<string, Seen> {
           if (reads && Math.abs(x) < half && y < foot && y > foot - 54) continue;
           there += 1;
         }
-        add(`${item} ${screen.name}`, there / ways.length);
+        if (looking) add(`${item} ${screen.name}`, there / ways.length);
+        for (const { item: of, text } of named) if (of === item) captions.push({ text, item, screen: screen.name, share: there / ways.length });
       }
     }
   }
@@ -204,6 +224,50 @@ for (const kind of CAR_KINDS) {
       `${item.padEnd(9)} 390x844 ${phone.toFixed(1)} (${was[0]})  1440x900 ${laptop.toFixed(1)} (${was[1]})  turned to: ${(turned * 100).toFixed(0)}% (${(was[2] * 100).toFixed(0)}%)`,
     );
   }
+  for (const screen of SCREENS) {
+    captions = [];
+    sights(kind, [screen], true);
+    const early = captions.filter(({ share }) => share < 0.5);
+    say(
+      early.length === 0 && captions.length === 8,
+      `${screen.name}: ${captions.length} of 8 captions, each with at least half of its thing in the front window${early.map(({ text, share }) => `; "${text}" ${(share * 100).toFixed(0)}%`).join('')}`,
+    );
+  }
+}
+
+// --- her pet, beside her -------------------------------------------------------------------
+{
+  const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, name) => (name === 'carAtThePad' ? () => 0 : () => {}) }) as never);
+  ride.attachPlayer({ beginRide: () => {}, endRide: () => {}, teleportTo: () => {} } as unknown as Player);
+  (ride as unknown as { attachParade(p: unknown): void }).attachParade({ frontOfLine: () => ({ uid: 'sights' }) });
+  ride.requestBoard();
+  const view = ride.rideView!;
+  const step = (): void => ride.update({ dt: 1 / 30, elapsed: 0, input: { justPressed: () => false } } as unknown as FrameContext);
+  while ((ride as unknown as Inside).clock < SPACE_FROM + 4) step();
+  const pet = ride.group.getObjectByName('carriage')?.getObjectByName('ripikaHead');
+  if (!pet) throw new Error('check:ferris-sights: her pet is not in the car');
+  const at = new Vector3();
+  for (const { name, width, height } of SCREENS) {
+    view.resize(width, height);
+    const shares = [0, PET_TURN].map((turn) => {
+      view.point(-turn, turn ? -0.25 : -0.06);
+      for (let i = 0; i < 60; i += 1) step();
+      ride.group.updateMatrixWorld(true);
+      let [all, there] = [0, 0];
+      pet.traverseVisible((node) => {
+        if (!(node instanceof Mesh)) return;
+        const places = node.geometry.getAttribute('position');
+        for (let i = 0; i < places.count; i += 5) {
+          at.fromBufferAttribute(places, i).applyMatrix4(node.matrixWorld).project(view.camera);
+          all += 1;
+          if (at.z < 1 && Math.abs(at.x) < 1 && Math.abs(at.y) < 1) there += 1;
+        }
+      });
+      return there / all;
+    }) as [number, number];
+    say(shares[1] > 0.8, `${name}: her pet's head is ${(shares[0] * 100).toFixed(0)}% in the picture looking straight ahead, and ${(shares[1] * 100).toFixed(0)}% with her head turned ${((PET_TURN * 180) / Math.PI).toFixed(0)} degrees to it (more than 80)`);
+  }
+  ride.dispose();
 }
 
 // --- leaving in the middle of it ----------------------------------------------------------

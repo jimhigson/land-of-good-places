@@ -72,6 +72,9 @@ import { parkInterests, type Interest } from './entities/parade/interests';
 import { terrainHeight } from './world/terrain';
 import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
+import { askWhich } from './ui/PictureChoice';
+import { CAR_KINDS } from './minigames/ferrisWheel/carPlan';
+import { CAR_NAMES, carPicture } from './minigames/ferrisWheel/carPictures';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -446,6 +449,8 @@ export class Game {
   private zoneCache: readonly InteractZone[] = [];
   /** The ferris wheel's caption/shout/card layer. Only alive during a ride. */
   private ferrisHud: RideHud | null = null;
+  /** Takes away "which car?" while it is up. */
+  private choosingCar: (() => void) | null = null;
   private readonly ferrisHudHost: HTMLElement;
   /**
    * Her wardrobe while she is in it — her on the creator's stage, the park's
@@ -1793,6 +1798,19 @@ export class Game {
         this.world.ferrisWheel.hideRide();
       });
     };
+    this.world.ferrisWheel.onChoose = (last, pick) => {
+      this.choosingCar?.();
+      this.choosingCar = askWhich(uiRoot, {
+        label: 'Which car?',
+        choices: CAR_KINDS.map((kind) => ({ id: kind, name: CAR_NAMES[kind], thing: carPicture(kind), fallback: 'ferris' })),
+        start: last,
+        onPick: (kind) => {
+          this.choosingCar = null;
+          pick(kind);
+        },
+        onBack: () => (this.choosingCar = null),
+      });
+    };
     // The ride raises moments and knows nothing about the DOM; this is the only
     // place the two meet, in the same idiom as the Rail Race's `onRaceMoment`.
     // The HUD is built on boarding and torn down on landing rather than kept
@@ -2342,6 +2360,7 @@ export class Game {
     return (
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
+      this.choosingCar !== null ||
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
@@ -2698,6 +2717,7 @@ export class Game {
       this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
+      this.choosingCar !== null ||
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
@@ -3271,6 +3291,7 @@ export class Game {
     this.whatsNew.dispose();
     this.fastForward.dispose();
     this.parkMap.dispose();
+    this.choosingCar?.();
     this.petMenu.dispose();
     this.hud.dispose();
     this.sky.dispose();

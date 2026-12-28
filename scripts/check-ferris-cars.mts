@@ -28,7 +28,8 @@ import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from '../s
 import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carSwing.ts';
 import { BAR_RADIUS, RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisWheel/spaceWheel.ts';
 import { FERRIS_DECK_HEIGHT, FERRIS_DECK_RECT } from '../src/minigames/ferrisWheel/wheelPlan.ts';
-import { HUB_Y, wheelAngle } from '../src/minigames/ferrisWheel/wheelProp.ts';
+import { createParkTurn, wheelAngle } from '../src/minigames/ferrisWheel/parkTurn.ts';
+import { HUB_Y } from '../src/minigames/ferrisWheel/wheelProp.ts';
 import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TOP_AT, armsOpen, flightHeight, manner, wheelTurn } from '../src/minigames/ferrisWheel/flight.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLANET_RADIUS } from '../src/world/geo/index.ts';
@@ -293,6 +294,45 @@ for (const { what, angleAt, seconds, hub, most } of swings) {
   held.advanceTo(3600, angleAt);
   const jolt = Math.abs(held.tilt[0]! - was);
   say(Number.isFinite(jolt) && jolt < 0.1, `${what}: an hour's pause moves it ${jolt.toFixed(3)} rad`);
+}
+
+// --- bringing round the car she chose ------------------------------------------------------------
+{
+  const DT = 1 / 60;
+  let longest = 0;
+  let furthest = 0;
+  let widest = 0;
+  let jump = 0;
+  const wrong: string[] = [];
+  for (let start = 0; start < 160; start += 1.7) for (const kind of CAR_KINDS) {
+    const going = createParkTurn();
+    const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: PLANET_RADIUS + HUB_Y });
+    for (let t = 0; t < start; t += DT) going.advance(DT);
+    swing.advanceTo(going.time, going.angleAt);
+    const from = going.angleAt(going.time);
+    going.bringCar(kind);
+    let asked = 0;
+    let at = from;
+    while (going.bringing && asked < 20) {
+      going.advance(DT);
+      asked += DT;
+      swing.steadied = going.steadied;
+      swing.advanceTo(going.time, going.angleAt);
+      if (going.bringing) {
+        const now = going.angleAt(going.time);
+        jump = Math.max(jump, Math.abs(now - at) / DT);
+        at = now;
+      }
+      widest = Math.max(widest, ...swing.tilt.map(Math.abs));
+    }
+    const turnedBy = Math.abs(at - from);
+    longest = Math.max(longest, asked);
+    furthest = Math.max(furthest, turnedBy);
+    if (carKindAt(going.carAtThePad) !== kind) wrong.push(`${kind} from ${start.toFixed(1)} s`);
+  }
+  say(wrong.length === 0, `whichever car she chooses, one of that kind comes to the launch pad${wrong.length ? `; not ${wrong.slice(0, 4).join(', ')}` : ''}`);
+  say(longest < 6.5 && furthest < TURN / 4 + 0.1, `it is there within ${longest.toFixed(1)} s (less than 6.5), turning ${furthest.toFixed(2)} rad at the most: the nearer of the two`);
+  say(widest < CAR_MAX_SWING * 0.95 && jump < 0.6, `on the way no car swings more than ${widest.toFixed(3)} rad (its stop is ${CAR_MAX_SWING}), nor does the wheel turn faster than ${jump.toFixed(2)} rad a second`);
 }
 
 // --- letting go and hooking on -------------------------------------------------------------------

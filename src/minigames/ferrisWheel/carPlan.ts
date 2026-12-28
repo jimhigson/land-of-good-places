@@ -34,8 +34,8 @@ export const CAR_FLOOR_RADIUS = 1.42;
 
 /** Top of the pet's cushion, and where its chair stands: beside her, so that the way ahead is clear. */
 export const PET_CHAIR_SEAT_Y = 0.16;
-export const PET_CHAIR_X = 0.95;
-export const PET_CHAIR_Z = -0.05;
+export const PET_CHAIR_X = 0.9;
+export const PET_CHAIR_Z = -0.38;
 /** Top of her cushion, and where its middle is. */
 export const PLAYER_SEAT_Y = 0.8;
 export const PLAYER_SEAT_Z = 0.62;

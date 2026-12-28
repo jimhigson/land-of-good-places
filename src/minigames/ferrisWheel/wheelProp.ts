@@ -1,7 +1,7 @@
 import { CylinderGeometry, Group, Mesh, PointLight, Quaternion, Vector3, type Object3D } from 'three';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
-import { TAU, clamp01 } from '../../core/mathUtils';
+import { clamp01 } from '../../core/mathUtils';
 import { BALL_LEAST, sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { gameStore } from '../../state';
@@ -12,7 +12,7 @@ import type { AnchorDefinition } from '../../world/anchors';
 import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
 import { ticketBoothModel } from '../../world/ticketBooth/model';
 import type { Physics } from '../../physics/Physics';
-import { CAR_COUNT, CAR_PIVOT_Y } from './carPlan';
+import { CAR_PIVOT_Y, type CarKind } from './carPlan';
 import { launchPad } from './launchPad';
 import { joined, painted, stood } from './paintedShape';
 import { AXLE_HALF, WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
@@ -30,7 +30,7 @@ import {
   ferrisWheelYaw,
   wheelToWorld,
 } from './wheelPlan';
-import { turnSeconds, turned } from './wheelPace';
+import { createParkTurn } from './parkTurn';
 
 /**
  * The Space Ferris Wheel, as it stands in the park: the landmark she sees from
@@ -71,26 +71,6 @@ const DECK_RAIL_POST_X = 1.45;
 /** The name board: as wide as the gap between the legs at its top. */
 const SIGN_SCALE = 1.15;
 
-/** It stops for a car at the launch pad, then goes on by three cars: in eight stops each has had its turn. */
-const CARS_A_STOP = 3;
-const STOP_SECONDS = 5;
-const HOP = (CARS_A_STOP / CAR_COUNT) * TAU;
-const CYCLE = STOP_SECONDS + turnSeconds(HOP);
-/** Getting out and getting in rocks the car: when, after it has stopped, and how hard, radians a second. */
-const STEPS_AT = [1.2, 3] as const;
-const STEP_ROCK = 0.13;
-
-/** How far round the park's wheel is at `time` of its own clock: stopped, then a hop of three cars, for ever. */
-export function wheelAngle(time: number): number {
-  const cycle = Math.floor(time / CYCLE);
-  return cycle * HOP + turned(time - cycle * CYCLE - STOP_SECONDS, HOP);
-}
-
-/** Which car is at, or nearest, the bottom when the wheel is this far round. */
-function carAtBottom(angle: number): number {
-  return ((Math.round((-angle / TAU) * CAR_COUNT) % CAR_COUNT) + CAR_COUNT) % CAR_COUNT;
-}
-
 /**
  * How high the lowest car's floor is over the plot's ground: where the ride
  * puts the one she sits in (`world/ferrisWheel/FerrisWheelRide.ts`).
@@ -109,6 +89,10 @@ export interface FerrisWheelProp {
   poseAtHub(target: Object3D): void;
   /** The car at, or nearest, the launch pad now: the one she gets into. */
   readonly carAtThePad: number;
+  /** Turns to the nearer car of this kind, and stops with it at the launch pad. */
+  bringCar(kind: CarKind): void;
+  /** True until the car asked for is there. */
+  readonly bringing: boolean;
   /** Stands the wheel with this car just stopped at the launch pad: where she has got out of it. */
   standAt(car: number): void;
   update(dt: number, elapsed: number): void;
@@ -286,11 +270,10 @@ export function createFerrisWheelProp(
   }
 
   // --------------------------------------------------------------- each frame
-  /** The wheel's own clock: it stands still while she rides. */
-  let clock = 0;
+  const going = createParkTurn();
   /** 0 in daylight, 1 once the fairy lights are on. Eased, never snapped. */
   let lit = 0;
-  space.update(0, wheelAngle, 0);
+  space.update(0, going.angleAt, 0);
 
   return {
     root,
@@ -307,26 +290,27 @@ export function createFerrisWheelProp(
     },
 
     get carAtThePad(): number {
-      return carAtBottom(wheelAngle(clock));
+      return going.carAtThePad;
     },
 
-    standAt(car: number): void {
-      let stop = 0;
-      while (carAtBottom(wheelAngle(stop * CYCLE)) !== car) stop += 1;
-      clock = stop * CYCLE;
+    get bringing(): boolean {
+      return going.bringing;
     },
+
+    bringCar: going.bringCar,
+    standAt: going.stopAt,
 
     update(dt: number): void {
       if (!space.root.visible) return;
-      const before = clock % CYCLE;
-      clock += dt;
-      for (const at of STEPS_AT) if (before < at && before + dt >= at) space.swing.nudge(carAtBottom(wheelAngle(clock)), at === STEPS_AT[0] ? STEP_ROCK : -STEP_ROCK);
+      const step = going.advance(dt);
+      if (step !== 0) space.swing.nudge(going.carAtThePad, step);
 
       // `lightsOn` is a hard boolean on the store, so it is eased here: a
       // fairground does not come on like a light bulb in a hallway.
       const wanted = gameStore.get().world.lightsOn ? 1 : 0;
       lit += (wanted - lit) * clamp01(dt * 1.6);
-      space.update(clock, wheelAngle, lit);
+      space.swing.steadied = going.steadied;
+      space.update(going.time, going.angleAt, lit);
       sunLight.intensity = lit * 22;
     },
 

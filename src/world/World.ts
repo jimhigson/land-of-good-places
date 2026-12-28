@@ -547,6 +547,8 @@ export class World implements GameSystem {
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
       poseAtHub: (target) => this.anchorPlots.standAtFerrisHub(target),
       carAtThePad: () => this.anchorPlots.ferrisCarAtThePad,
+      bringCar: (kind) => this.anchorPlots.bringFerrisCar(kind),
+      bringingCar: () => this.anchorPlots.bringingFerrisCar,
       standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
       showWholeWheel: () => camera.snapZoomTarget(0),
       setParkVisible: (visible) => this.setParkVisible(visible),

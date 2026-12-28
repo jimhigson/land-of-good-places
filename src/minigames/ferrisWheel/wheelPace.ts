@@ -29,3 +29,28 @@ export function eased(t: number): number {
   const x = Math.min(1, Math.max(0, t));
   return x * x * x * (x * (x * 6 - 15) + 10);
 }
+
+/** A turn to bring a car to the launch pad: from this time to that one, and where the wheel is meanwhile. */
+export interface Fetching {
+  readonly from: number;
+  readonly to: number;
+  angleAt(time: number): number;
+}
+
+/** How hard a fetching turn may push, radians a second a second: the cars must not swing to their stops. */
+const FETCH_PUSH = 0.26;
+
+/** Turns the wheel `by` radians from `angle` at time `from`, where it was going `speed`; it comes to rest there. */
+export function fetching(from: number, angle: number, by: number, speed: number): Fetching {
+  // `eased` pushes hardest at 5.77 times its distance over its time squared; stopping, at 6 times the speed over the time.
+  const long = Math.max(0.3, Math.sqrt((5.78 * Math.abs(by)) / FETCH_PUSH), (6 * Math.abs(speed)) / FETCH_PUSH);
+  return {
+    from,
+    to: from + long,
+    angleAt(time) {
+      const x = Math.min(1, Math.max(0, (time - from) / long));
+      // Its own speed dies away as the turn takes over.
+      return angle + by * eased(x) + speed * long * x * (1 - x) ** 3;
+    },
+  };
+}
