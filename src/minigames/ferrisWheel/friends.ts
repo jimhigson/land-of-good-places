@@ -107,9 +107,9 @@ function starlit(root: Object3D): void {
 }
 
 /** The glass over the pilot, metres; and the pilot, big enough to see its face from her car. */
-const DOME = 1.68;
-const PILOT_SIZE = 1.35;
-const PILOT_Y = -0.22;
+const DOME = 1.85;
+const PILOT_SIZE = 1.62;
+const PILOT_Y = -0.42;
 
 export function createAlienSaucer(): SpaceFriend {
   const root = new Group();
@@ -314,7 +314,7 @@ export function createAlienSaucer(): SpaceFriend {
 
 // ---------------------------------------------------------- Space RiPika
 
-const RIPIKA_SIZE = 2.75;
+const RIPIKA_SIZE = 3.3;
 /** Half as tall as it is, helmet and all. */
 const RIPIKA_REACH = 0.72 * RIPIKA_SIZE;
 

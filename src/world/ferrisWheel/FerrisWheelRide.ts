@@ -14,7 +14,7 @@ import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoo
 import { closeBy, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
-import { type CarKind, CAR_COUNT, PLAYER_SEAT_Y, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
+import { type CarKind, CAR_COUNT, PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
@@ -151,8 +151,6 @@ interface Cue {
 
 /** Half a turn about the car's up. */
 const ABOUT = new Quaternion(0, 1, 0, 0);
-/** Her own model's feet, over the car's floor, when she is sat in her seat. */
-const SEATED_Y = PLAYER_SEAT_Y - 0.26;
 
 /** What the ride wants said on screen. `Game` owns the DOM; this owns the words. */
 export type FerrisMoment =
@@ -180,6 +178,8 @@ interface RideStick {
 export interface FerrisWorldHooks {
   /** Raises the park's sky past night and into space. `DayNight.setSpaceFactor`. */
   readonly setSpaceFactor: (value: number) => void;
+  /** Puts `into` the way to whichever of the sun and the moon the park is lit by. */
+  readonly lightFrom: (into: Vector3) => void;
   /**
    * Shows or hides what turns of the park's own ferris wheel; its legs stay.
    *
@@ -267,6 +267,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly pointer = new Vector2();
   private readonly scratch = new Vector3();
   private readonly eyeAt = new Vector3();
+  private readonly sunwards = new Vector3(0, 1, 0);
 
   /** Ride clock in seconds. Not the frame's elapsed: the card stops it. */
   private clock = 0;
@@ -461,7 +462,7 @@ export class FerrisWheelRide implements GameSystem {
     gondola.car.getWorldQuaternion(this.turn);
     // She faces the car's front, `-Z`; every model faces `+Z`.
     this.turn.multiply(ABOUT);
-    this.scratch.set(0, SEATED_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
+    this.scratch.set(PLAYER_SEAT_X, PLAYER_FEET_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
     player.setRideFrame(this.scratch, this.turn, player.facing);
     player.label.withhold();
   }
@@ -631,7 +632,7 @@ export class FerrisWheelRide implements GameSystem {
     // in the first quarter-second) builds nothing: `leave` has said `end` to
     // the HUD, and a car built now would outlive the teardown that already ran.
     const visit = ++this.visits;
-    // Who sits in the car's chair is asked **now**, at the press: `beginRide`
+    // Who sits beside her is asked **now**, at the press: `beginRide`
     // puts her whole line in her backpack, after which there is no front of
     // it to ask (`check:exits`).
     const companion = this.parade?.frontOfLine()?.uid ?? null;
@@ -721,7 +722,8 @@ export class FerrisWheelRide implements GameSystem {
     // white floor beneath a child looking at the Earth.
     this.clouds?.setAltitude(altitude);
     this.clouds?.update(dt, this.clock);
-    this.space?.update(dt, this.clock);
+    this.world.lightFrom(this.sunwards);
+    this.space?.update(dt, this.clock, this.sunwards);
     this.updateFriends(dt);
     this.sparks?.update(dt);
     this.aimCamera(dt);

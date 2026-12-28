@@ -3,12 +3,14 @@ import { PALETTE } from '../../core/palette';
 import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
+import { visibleTop } from '../../art/style/measure';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
 import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
-import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z, carKindAt } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, carKindAt } from './carPlan';
+import { sitOnBench } from './bench';
 import { createCarSwing } from './carSwing';
 import { armsOpen, flightHeight, flying, manner, wheelTurn, type Manner } from './flight';
 import { HER_SIDES, buildCar } from './spaceCars';
@@ -31,8 +33,8 @@ import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
  * **Your companion rides with you.** Jim, 19 Oct 2026: *"all the pets except
  * one jump into her backpack on getting on any ride, then one rides on the seat
  * alongside the player"*. The one is the front of her line
- * (`Parade.frontOfLine`), handed in as this is built, and it sits in the low
- * chair beside her; the rest ride in her backpack (`CompanionRide`'s `'drawn
+ * (`Parade.frontOfLine`), handed in as this is built, and it sits on the
+ * bench beside her; the rest ride in her backpack (`CompanionRide`'s `'drawn
  * by the ride'`: this car is painted over the finished frame, so it draws its
  * passenger itself). Nothing is written back.
  *
@@ -51,28 +53,16 @@ const GETTING_IN_ROCK = 0.09;
 /** How much sooner a swing dies while the car flies itself. */
 const FLYING_STEADY = 5;
 
-/**
- * How a passenger turns to look at something.
- *
- * **The whole toy turns, not its neck.** Jim's call, and it is the right one:
- * these are squashed-sphere toys, the face comes round with the body, and a
- * separate head yaw was a second formula tracking the first for nothing
- * visible. It went through two wrong shapes first — a neck clamped so tight
- * that anything over a shoulder barely moved anybody, then a neck-plus-body
- * split with three constants and two ease rates to keep in step. One rotation,
- * one number.
- *
- * There is no clamp either. `angleDelta` already turns whichever way is
- * nearer, so a passenger takes the short way round to anything at all — and
- * there is no direction it should refuse, since half this show deliberately
- * happens behind you and the car is glass on every side.
- *
- * **Pitch stays on the head**, and only pitch. A seated toy tipped backwards
- * to look up at the Moon reads as one that has fallen over; a head that looks
- * up reads as one that is looking up. That is a genuinely different axis
- * rather than a duplicate of this one.
- */
+/** How far a passenger looks up or down, radians. */
 const WATCH_PITCH_LIMIT = 0.5;
+
+/** How far it turns on the bench; past that, its head goes on round. Radians. */
+const BODY_TURN = 0.45;
+const HEAD_TURN = 0.75;
+/** Where a balloon's string is tied, over the floor: the lower, the longer it is, to keep it under the roof. */
+export function balloonTiedAt(root: Object3D): number {
+  return clamp(2.2 - visibleTop(root), 0.02, 0.4);
+}
 
 /** How quickly a passenger comes round onto whatever it is looking at. */
 const TURN_EASE = 2.6;
@@ -196,24 +186,15 @@ export function createGondola(options: GondolaOptions): Gondola {
   if (companion && entry) {
     const handle = dressed(companion.id, companion.outfit, entry.model());
     const creature = asCreature(handle);
-    // A balloon is **tied** to its chair rather than sat in it. Its origin is
-    // the bottom of the string, so the string starts at the chair's feet and the
-    // animal floats over the seat, which is what you do with a balloon and what
-    // keeps the one passenger taller than a pet under her eye.
-    const baseY = entry.kind === 'balloon' ? 0 : PET_CHAIR_SEAT_Y;
-    handle.root.position.set(PET_CHAIR_X, baseY, PET_CHAIR_Z);
+    // A balloon is **tied** to the bench rather than sat on it: its origin is the
+    // bottom of its string, which is let down behind the seat's front edge, and
+    // the animal floats beside her under the roof.
+    const at = sitOnBench(handle.root, creature?.limbs ?? null);
+    if (entry.kind === 'balloon') at.y = balloonTiedAt(handle.root);
+    handle.root.position.copy(at);
     handle.root.rotation.y = Math.PI;
     car.add(handle.root);
-    // Sat down: legs forward, arms resting. A toy standing to attention on a
-    // chair looks like it was dropped there.
-    const limbs = creature?.limbs;
-    if (limbs) {
-      limbs.leftLeg.rotation.x = -1.25;
-      limbs.rightLeg.rotation.x = -1.15;
-      limbs.leftArm.rotation.x = 0.25;
-      limbs.rightArm.rotation.x = 0.25;
-    }
-    passengers.push({ handle, creature, baseY, phase: 0, face: createFaceLife((expression) => creature?.setExpression(expression)) });
+    passengers.push({ handle, creature, baseY: at.y, phase: 0, face: createFaceLife((expression) => creature?.setExpression(expression)) });
   }
 
   /** Where a passenger looks when it looks at *you*: the player's own eye. */
@@ -225,11 +206,8 @@ export function createGondola(options: GondolaOptions): Gondola {
   /**
    * Turns a seated figure to look at something, or lets it idle.
    *
-   * **The whole toy turns, not its neck** — the face comes round with the body,
-   * so a separate head yaw would be a second formula tracking the first. Pitch
-   * stays on the head, and only pitch: a seated toy tipped backwards to look up
-   * at the Moon reads as one that has fallen over, whereas a head that looks up
-   * reads as one that is looking up.
+   * Its body turns a little on the bench, as far as she beside it and the back
+   * behind it let it, and its head goes on from there.
    *
    * `origin` and `target` are both in car space; `baseYaw` is the way the seat
    * faces, which everything else is measured out from.
@@ -251,8 +229,7 @@ export function createGondola(options: GondolaOptions): Gondola {
       const dx = target.x - origin.x;
       const dz = target.z - origin.z;
       const dy = target.y - (origin.y + PASSENGER_EYE_Y);
-      // `angleDelta` takes the short way, so a passenger turns whichever way is
-      // nearer and there is nothing it will refuse to turn to.
+      // The short way round.
       yaw = angleDelta(baseYaw, Math.atan2(dx, dz));
       pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -WATCH_PITCH_LIMIT, WATCH_PITCH_LIMIT);
     }
@@ -260,11 +237,11 @@ export function createGondola(options: GondolaOptions): Gondola {
     // Eased, never snapped — the difference between noticing something and
     // snapping to it.
     const ease = Math.min(1, dt * TURN_EASE);
-    figure.rotation.y += (baseYaw + yaw - figure.rotation.y) * ease;
+    const turned = clamp(yaw, -BODY_TURN, BODY_TURN);
+    figure.rotation.y += (baseYaw + turned - figure.rotation.y) * ease;
     if (head) {
       head.rotation.x += (pitch - head.rotation.x) * ease;
-      // Anything an older neck-turn left behind, unwound.
-      head.rotation.y += (0 - head.rotation.y) * ease;
+      head.rotation.y += (clamp(yaw - turned, -HEAD_TURN, HEAD_TURN) - head.rotation.y) * ease;
     }
   };
 

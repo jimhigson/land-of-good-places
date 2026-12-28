@@ -8,12 +8,13 @@ import type { HairStyle } from '../../art/models/hair';
 import { createKid } from '../../art/models/kid';
 import { dressForSeason } from '../../art/models/petClothes';
 import { createPet, type PetKind } from '../../art/models/pets';
-import { PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z, PLAYER_SEAT_Y, PLAYER_SEAT_Z, type CarKind } from './carPlan';
+import { sitOnBench } from './bench';
+import { PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, type CarKind } from './carPlan';
 import { joined, painted } from './paintedShape';
 
 /**
- * **Who is in the wheel's other cars**: a child in the high seat, another for
- * each kind of car, and in the ride her pet on the low one.
+ * **Who is in the wheel's other cars**: a child on the bench, another for
+ * each kind of car, and in the ride her pet beside her.
  *
  * The real models, sat down once and joined: a child is one mesh and its face,
  * where a live one is seventeen draws. The shapes are the cheaper ones the
@@ -87,21 +88,20 @@ export function childIn(kind: CarKind, seenFrom: 'the grass' | 'a car'): Rider {
     const { hair, outfit, style } = LOOKS[kind];
     const model = createKid({ hair, outfit, hairStyle: style, backpack: false, facePatch: true });
     sit(model.limbs);
-    child = sculpted(model.root, new Vector3(0, PLAYER_SEAT_Y - 0.26, PLAYER_SEAT_Z - 0.04), seenFrom === 'a car' ? NEAR : FROM_THE_GRASS);
+    child = sculpted(model.root, new Vector3(PLAYER_SEAT_X, PLAYER_FEET_Y, PLAYER_SEAT_Z - 0.04), seenFrom === 'a car' ? NEAR : FROM_THE_GRASS);
     children.set(key, child);
   }
   return child;
 }
 
-/** The pet in front of that child. */
+/** The pet beside that child. */
 export function petIn(kind: CarKind): { readonly kind: PetKind; readonly rider: Rider } {
   const wanted = LOOKS[kind].pet;
   let pet = pets.get(wanted);
   if (!pet) {
     const model = createPet(wanted);
     dressForSeason(`pet.${wanted}`, model);
-    sit(model.limbs);
-    pet = sculpted(model.root, new Vector3(PET_CHAIR_X, PET_CHAIR_SEAT_Y, PET_CHAIR_Z), NEAR);
+    pet = sculpted(model.root, sitOnBench(model.root, model.limbs), NEAR);
     pets.set(wanted, pet);
   }
   return { kind: wanted, rider: pet };

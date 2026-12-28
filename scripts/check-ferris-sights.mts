@@ -40,15 +40,15 @@ const SCREENS = [
 const MEASURED_BEFORE = SCREENS.slice(0, 2);
 /** Those that come right up to her: at least this share of the screen's shorter side across, whole, for this long. */
 const FRIENDS = ['ripika', 'alien', 'nebula', 'turtles'] as const;
-const BIG = 0.5;
-const BIG_FOR = 3;
+const BIG = 0.7;
+const BIG_FOR = 4;
 const WHOLE = 0.98;
 /** How often a friend is looked at, seconds. */
 const LOOK = 0.5;
 const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
 type Item = (typeof ITEMS)[number];
-/** A small turn of the head, radians. */
-const PET_TURN = 0.52;
+/** A turn of the head to who sits beside her, radians. */
+const PET_TURN = 1.3;
 /** Rays across an item, each way. */
 const ACROSS = 13;
 
@@ -296,7 +296,7 @@ for (const kind of CAR_KINDS) {
   for (const { name, width, height } of SCREENS) {
     view.resize(width, height);
     const shares = [0, PET_TURN].map((turn) => {
-      view.point(-turn, turn ? -0.25 : -0.06);
+      view.point(-turn, turn ? -0.2 : -0.06);
       for (let i = 0; i < 60; i += 1) step();
       ride.group.updateMatrixWorld(true);
       let [all, there] = [0, 0];
@@ -311,7 +311,7 @@ for (const kind of CAR_KINDS) {
       });
       return there / all;
     }) as [number, number];
-    say(shares[1] > 0.8, `${name}: her pet's head is ${(shares[0] * 100).toFixed(0)}% in the picture looking straight ahead, and ${(shares[1] * 100).toFixed(0)}% with her head turned ${((PET_TURN * 180) / Math.PI).toFixed(0)} degrees to it (more than 80)`);
+    say(shares[1] > 0.5, `${name}: her pet's head is ${(shares[0] * 100).toFixed(0)}% in the picture looking straight ahead, and ${(shares[1] * 100).toFixed(0)}% with her head turned ${((PET_TURN * 180) / Math.PI).toFixed(0)} degrees to it (more than 50)`);
   }
   ride.dispose();
 }

@@ -236,7 +236,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
             continue;
           }
           // Looking about, each in their own time. From the grass they are part of the car, and still.
-          turn.setFromAxisAngle(up, close ? Math.sin(time * 0.31 + car * 1.9 + seat.z) * 0.7 : 0);
+          turn.setFromAxisAngle(up, close ? Math.sin(time * 0.31 + car * 1.9 + seat.z) * 0.35 : 0);
           mesh.setMatrixAt(i, seatAt.compose(seat, turn, whole).premultiply(carAt[car]!));
         }
         mesh.instanceMatrix.needsUpdate = true;

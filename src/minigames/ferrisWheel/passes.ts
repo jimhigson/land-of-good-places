@@ -12,7 +12,7 @@ import { SPACE_FROM } from './flight';
  * nearer and goes: it never grows.
  *
  * `check:ferris-sights` measures them, looking straight ahead: at their nearest
- * at least half the screen's shorter side across.
+ * more than two thirds of the screen's shorter side across.
  */
 
 /**
@@ -22,10 +22,8 @@ import { SPACE_FROM } from './flight';
  */
 type Key = readonly [at: number, bearing: number, up: number, away: number, turned: number];
 
-/** Level with the middle of the picture as she sits. */
-const MID = -0.04;
-/** And under the words at the top of a wide screen, for what is as tall as it is wide. */
-const LOW = -0.085;
+/** A little under the middle of the picture as she sits, clear of the words at the top of it. */
+const MID = -0.14;
 
 /** Where RiPika waits while the others are by: over them on an upright screen, beside them on a wide one. */
 const UPRIGHT_REST = [6, 0.53] as const;
@@ -33,9 +31,9 @@ const WIDE_REST = [27, 0.12] as const;
 
 const ripika = ([bearing, up]: readonly [number, number]): readonly Key[] => [
   [-1.5, -40, 0.25, 90, 0.5],
-  [1.6, -3, MID, 5.5, 0.1],
-  [4.2, 0, MID, 5.1, 0],
-  [6.6, 2, MID, 5.4, -0.1],
+  [1.2, -2, MID, 4.85, 0.1],
+  [4, 0, MID, 4.7, 0],
+  [6.8, 1, MID, 4.85, -0.1],
   [9.6, bearing, up, 16, 0],
   [30, bearing + 1, up, 16, 0],
   [34, bearing + 45, up + 0.2, 22, 0.6],
@@ -44,26 +42,26 @@ const ripika = ([bearing, up]: readonly [number, number]): readonly Key[] => [
 const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
   alien: [
     [6.6, -62, 0.2, 90, 0],
-    [10, -3, MID, 7.2, 0],
-    [12.2, 0, MID, 6.8, 0],
-    [14.4, 3, MID, 7.1, 0],
+    [9.6, -2, MID, 5.35, 0],
+    [12, 0, MID, 5.2, 0],
+    [14.8, 1, MID, 5.35, 0],
     [17.6, -70, 0.1, 16, 0.5],
     [23, -110, 0.3, 170, 0],
   ],
   nebula: [
-    [13, 32, 0.2, 230, 0],
-    [17.4, 2, LOW, 22.6, 0],
-    [20.2, 0, LOW, 21.8, 0],
-    [22.9, 0, LOW, 22.4, 0],
+    [13, -30, 0.2, 230, 0],
+    [17.4, -1, MID, 15.6, 0],
+    [20.2, 0, MID, 15.3, 0],
+    [22.9, 0, MID, 15.6, 0],
     [26, 9, 0.16, 48, 0],
     [31, 12, 0.24, 130, 0],
     [36, 12, 0.24, 330, 0],
   ],
   turtles: [
     [22, -60, 0.1, 80, -0.9],
-    [25.4, -4, MID, 7.9, -0.35],
-    [28, 0, MID, 7.4, 0],
-    [30.6, 3, MID, 7.8, 0.25],
+    [25.4, -2, MID, 5.6, -0.3],
+    [28, 0, MID, 5.45, 0],
+    [31, 2, MID, 5.6, 0.2],
     [33.6, -75, 0.05, 15, -1.9],
     [39, -115, 0.3, 160, -2.4],
   ],

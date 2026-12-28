@@ -1,6 +1,6 @@
 import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
-import ferrisBoostersUrl from '../assets/ferrisBoosters.glb?url';
+import ferrisCarPartsUrl from '../assets/ferrisCarParts.glb?url';
 import ferrisKioskUrl from '../assets/ferrisKiosk.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
@@ -23,12 +23,12 @@ import { FERRIS_KIOSK_STYLES } from './ferrisKioskStyles';
  */
 const parts: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisKioskUrl));
 
-const boosters: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisBoostersUrl));
+const carParts: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisCarPartsUrl));
 
-/** A piece of the boosters under the wheel's cars (`minigames/ferrisWheel/boosters.ts`), which is here because the wheel stands in the park with its kiosk. */
-export function boosterPart(name: string): GlbPart {
-  const found = boosters.get(name);
-  if (!found) throw new Error(`ferrisKiosk: '${name}' is not a node in ferrisBoosters.glb`);
+/** A piece of what the wheel's cars have in common (their boosters and bench, `minigames/ferrisWheel/boosters.ts`), which is here because the wheel stands in the park with its kiosk. */
+export function carPart(name: string): GlbPart {
+  const found = carParts.get(name);
+  if (!found) throw new Error(`ferrisKiosk: '${name}' is not a node in ferrisCarParts.glb`);
   return found;
 }
 

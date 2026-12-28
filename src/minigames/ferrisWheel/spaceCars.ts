@@ -1,5 +1,4 @@
-import { BoxGeometry, CylinderGeometry, type BufferGeometry } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CylinderGeometry, type BufferGeometry } from 'three';
 import { PALETTE } from '../../core/palette';
 import { BALL_LEAST, LUMP, sphere } from '../../core/detail';
 import { starGeometry } from '../../art/style/shapes';
@@ -9,13 +8,10 @@ import {
   CAR_ROOM_RADIUS,
   CAR_WINDOW,
   HER_WINDOW,
-  PET_CHAIR_SEAT_Y,
-  PET_CHAIR_X,
-  PET_CHAIR_Z,
-  PLAYER_SEAT_Y,
-  PLAYER_SEAT_Z,
+  GONDOLA_EYE,
   type CarKind,
 } from './carPlan';
+import { buildBench } from './bench';
 import { buildBoosters } from './boosters';
 import { flat, indexed, joined, painted, rib, shell, stood, type Ring } from './paintedShape';
 
@@ -26,8 +22,7 @@ import { flat, indexed, joined, painted, rib, shell, stood, type Ring } from './
  * Built once at the size they are ridden in (`carPlan.ts`) and used for both the
  * cars on the wheel in the park and the one she sits in, so what she got into
  * is what she is in. Every kind is one round room of glass: windows all the way
- * round, a glass floor, a high seat for her at the back and a low chair for her
- * pet at the front.
+ * round, a glass floor, and a bench across the back for her and her pet.
  *
  * Three shapes a car: its painted body, its glass, and what it lights.
  */
@@ -43,6 +38,17 @@ const FLOOR_GLASS = 0.24;
 
 /** The four window bars, clear of the way ahead, behind and to each side. */
 const CORNERS = [1, 3, 5, 7].map((eighth) => (eighth * Math.PI) / 4);
+/**
+ * And as she sees it: the front two as far to one side of her as to the other,
+ * where the sights go by, from where she sits.
+ */
+const HER_CORNERS = [CORNERS[0]!, CORNERS[3]!, ...[-1, 1].map((side) => {
+  const [across, ahead] = [Math.sin(HER_WINDOW.clear) * side, -Math.cos(HER_WINDOW.clear)];
+  // Out from her eye along that way until it meets the glass.
+  const middle = GONDOLA_EYE.x * across + GONDOLA_EYE.z * ahead;
+  const far = -middle + Math.sqrt(middle * middle - GONDOLA_EYE.x ** 2 - GONDOLA_EYE.z ** 2 + CAR_ROOM_RADIUS ** 2);
+  return Math.atan2(GONDOLA_EYE.x + across * far, GONDOLA_EYE.z + ahead * far);
+})];
 /** The sleeve round the bar a car hangs from. */
 const HANGER = 0.38;
 const BAR_WIDE = 0.21;
@@ -84,6 +90,15 @@ function room(kind: CarKind): Room {
   }
 }
 
+/** How far out the glass of a car of this kind is, `y` over its floor. */
+export function glassAt(kind: CarKind, y: number): number {
+  const rings = room(kind).window;
+  const above = rings.findIndex(([, , high]) => high >= y);
+  if (above <= 0) return above === 0 ? rings[0]![0] : 0;
+  const [low, high] = [rings[above - 1]!, rings[above]!];
+  return low[0] + ((high[0] - low[0]) * (y - low[2])) / (high[2] - low[2]);
+}
+
 /** How round her own car is; the others on the wheel are less, and their boosters plainer. */
 export const HER_SIDES = 28;
 
@@ -103,21 +118,13 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
   const body: BufferGeometry[] = [];
   const lamps: BufferGeometry[] = [];
   const near = sides > 20;
-  const box = (x: number, y: number, z: number, round: number): BufferGeometry => (near ? new RoundedBoxGeometry(x, y, z, 1, round) : new BoxGeometry(x, y, z));
   const skin = (rings: readonly Ring[], colour: number): void => void body.push(painted(shell(rings, sides), colour));
 
   // --- what every kind has ---------------------------------------------------
-  for (const bearing of CORNERS) body.push(painted(rib(window, bearing, hers ? HER_WINDOW.bar : BAR_WIDE, hers ? HER_WINDOW.bar : BAR_DEEP), bars));
+  for (const bearing of hers ? HER_CORNERS : CORNERS) body.push(painted(rib(window, bearing, hers ? HER_WINDOW.bar : BAR_WIDE, hers ? HER_WINDOW.bar : BAR_DEEP), bars));
   // The bar's sleeve, across the top of the car.
   if (!hers) body.push(painted(new CylinderGeometry(HANGER, HANGER, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
-  // Her seat: the high one, with its back to the window behind, and small, so that
-  // looking straight down she sees past it through the floor.
-  const deep = hers ? 0.24 : 0.5;
-  body.push(painted(box(1.16, 0.18, deep, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z + 0.34 - deep / 2])));
-  body.push(painted(box(1.06, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.36], [0.12, 0, 0])));
-  for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.42, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z + 0.09])));
-  // Her pet's: the low one. Its back is at the room's side, never between them.
-  body.push(painted(box(0.8, 0.12, 0.66, 0.05), cushion, stood([PET_CHAIR_X, PET_CHAIR_SEAT_Y - 0.06, PET_CHAIR_Z])));
+  body.push(...buildBench(sides < HER_SIDES, { base: bars, seat, rest: cushion }));
 
   const glass = [
     painted(shell(window, sides), PALETTE.glassTint, undefined, WINDOW_GLASS),
@@ -175,19 +182,26 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
       break;
     }
     case 'planet': {
-      skin([round(CAR_FLOOR_RADIUS - 0.25, -0.3), round(CAR_FLOOR_RADIUS + 0.02, 0)], PALETTE.slideChuteDeep);
-      skin([round(CAR_FLOOR_RADIUS + 0.02, 0), round(R + 0.05, sill)], PALETTE.slideChute);
-      skin([round(1.16, head), round(0.98, head + 0.2)], PALETTE.slideChute);
-      skin([round(0.98, head + 0.2), round(0.64, head + 0.42)], PALETTE.slideChuteDeep);
-      skin([round(0.64, head + 0.42), round(0.42, head + 0.58), [0, 0, head + 0.64]], PALETTE.slideChute);
+      // Bands round it, as on a big planet of gas, under her window and over it.
+      const foot = sill - 0.02;
+      skin([round(CAR_FLOOR_RADIUS - 0.25, -0.3), round(CAR_FLOOR_RADIUS - 0.05, -0.1)], PALETTE.slideChuteDeep);
+      skin([round(CAR_FLOOR_RADIUS - 0.05, -0.1), round(CAR_FLOOR_RADIUS + 0.03, 0.02)], PALETTE.pathEdge);
+      skin([round(CAR_FLOOR_RADIUS + 0.03, 0.02), round(R - 0.02, foot * 0.55)], PALETTE.slideChute);
+      skin([round(R - 0.02, foot * 0.55), round(R + 0.05, sill)], PALETTE.slideRail);
+      skin([round(1.16, head), round(1.06, head + 0.13)], PALETTE.slideRail);
+      skin([round(1.06, head + 0.13), round(0.9, head + 0.28)], PALETTE.slideChute);
+      skin([round(0.9, head + 0.28), round(0.68, head + 0.42)], PALETTE.pathEdge);
+      skin([round(0.68, head + 0.42), round(0.42, head + 0.55)], PALETTE.slideChuteDeep);
+      skin([round(0.42, head + 0.55), [0, 0, head + 0.64]], PALETTE.slideChute);
       // The ring: low in front of her, high behind, so the way ahead is clear.
       const turn = stood([0, 0.7, 0], [0.24, 0, 0]);
       const ring = (inX: number, inZ: number, outX: number, outZ: number, half: number, colour: number): void => {
         const [midX, midZ] = [(inX + outX) / 2, (inZ + outZ) / 2];
         body.push(painted(shell([[inX, inZ, -half * 0.6], [midX, midZ, -half], [outX, outZ, -half * 0.6], [outX, outZ, half * 0.6], [midX, midZ, half], [inX, inZ, half * 0.6], [inX, inZ, -half * 0.6]], sides), colour, turn));
       };
-      ring(1.74, 1.86, 1.84, 2.02, 0.14, PALETTE.trampolineRim);
-      ring(1.83, 2, 1.95, 2.26, 0.2, PALETTE.markerLilac);
+      // Two, with the gap between them that says it is a planet's.
+      ring(1.74, 1.82, 1.81, 1.95, 0.08, PALETTE.markerLemon);
+      ring(1.86, 2.03, 1.97, 2.28, 0.1, PALETTE.markerLilac);
       break;
     }
     case 'moon': {

@@ -652,7 +652,7 @@ export class DayNight implements GameSystem {
   }
 
   /** Towards whichever of the two is up, whose shadows they are. */
-  private get castingFrom(): Vector3 {
+  get castingFrom(): Readonly<Vector3> {
     return this.moonIsKey ? this.moonDirection : this.sunDirection;
   }
 

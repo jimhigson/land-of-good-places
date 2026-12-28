@@ -24,23 +24,23 @@ export const CAR_PIVOT_Y = 3.15;
 export const CAR_ROOM_RADIUS = 1.62;
 export const CAR_FLOOR_RADIUS = 1.42;
 
-// --- the two seat heights -------------------------------------------------------
+// --- the bench ------------------------------------------------------------------
 //
-// One decision (family, 27 July 2026: *"the pet should sit on a chair that is
-// lower than the player's so it is easier to see above their head"*). The
-// tallest pet on its cushion is 1.64 m, and her eye is a metre over her own
-// cushion: 0.16 m of clear air over its head. `check:gondola-sightline` holds
-// it to that.
+// One bench across the back, for her and a pet side by side (Jim, 28 Dec 2026:
+// *"the pet should be sat beside you on the bench"*). `sitOnBench` sits the pet.
 
-/** Top of the pet's cushion, and where its chair stands: beside her, so that the way ahead is clear. */
-export const PET_CHAIR_SEAT_Y = 0.16;
-export const PET_CHAIR_X = 0.9;
-export const PET_CHAIR_Z = -0.38;
-/** Top of her cushion, and where its middle is. */
-export const PLAYER_SEAT_Y = 0.8;
+/** Its top, its front edge, and how far out its round back is: the model's own sizes (`art/sculta/ferris_car_parts.sculta`). */
+export const BENCH = Object.freeze({ top: 0.8, front: 0.38, back: 1.42 });
+/** Where she sits on it: her side is the left. */
+export const PLAYER_SEAT_X = -0.42;
 export const PLAYER_SEAT_Z = 0.62;
+/** Her own model's feet, over the floor, when she is sat on it. */
+export const PLAYER_FEET_Y = BENCH.top - 0.26;
+/** The pet's side of the bench starts here; and its middle is no further back than this, so that she sees it beside her. */
+export const PET_FROM_HER = 0;
+export const PET_SEAT_Z = 0.52;
 /** Her eye. Position only: the look-around is `RideCamera`'s. */
-export const GONDOLA_EYE = Object.freeze({ x: 0, y: 1.8, z: 0.45 });
+export const GONDOLA_EYE = Object.freeze({ x: PLAYER_SEAT_X, y: 1.8, z: 0.42 });
 
 /** Each kind's window: its foot and its head, over the floor. Glass all the way round between them. */
 export const CAR_WINDOW: Readonly<Record<CarKind, { readonly sill: number; readonly head: number }>> = {
@@ -68,8 +68,9 @@ export const BOOSTERS: Readonly<Record<CarKind, { readonly bearings: readonly nu
 
 /**
  * The window as she sees it from her own seat, the same in every kind: glass
- * from her feet to over her head, with a small cap at the top, and thin bars.
+ * from her feet to over her head, with a small cap at the top, and thin bars, the
+ * front two `clear` radians to each side of straight ahead.
  * The show is what the ride is for, and a roof or a rim that looks right from
  * the grass hides it (Jim, 28 Dec 2026: *"more obscured"*). `check:ferris-sights`.
  */
-export const HER_WINDOW = Object.freeze({ sill: 0.1, head: 3.05, cap: 0.42, bar: 0.08 });
+export const HER_WINDOW = Object.freeze({ sill: 0.1, head: 3.05, cap: 0.42, bar: 0.08, clear: 0.7 });

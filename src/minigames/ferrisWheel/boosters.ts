@@ -14,7 +14,7 @@ const PODS: Readonly<Record<CarKind, number>> = {
 
 /**
  * **The boosters a car flies on**, standing where `carPlan.ts` says: the Sculta
- * model (`pnpm run sculpt:ferris-boosters`), a pod with a bell under it and a
+ * model (`pnpm run sculpt:ferris-car-parts`), a pod with a bell under it and a
  * little fire in its throat that is never out. `far`: on the wheel, from the grass or from another car.
  */
 export function buildBoosters(kind: CarKind, far: boolean): { readonly body: BufferGeometry[]; readonly lamps: BufferGeometry[] } {
@@ -28,7 +28,7 @@ export function buildBoosters(kind: CarKind, far: boolean): { readonly body: Buf
   for (const bearing of bearings) {
     const at = new Matrix4().compose(new Vector3(Math.sin(bearing) * out, lip, Math.cos(bearing) * out), upright, new Vector3(size, size, size));
     const part = (name: string, colour: number): BufferGeometry => {
-      const { geometry } = model.boosterPart(`booster_${name}_${level}`);
+      const { geometry } = model.carPart(`booster_${name}_${level}`);
       const shape = new BufferGeometry();
       for (const key of ['position', 'normal'] as const) shape.setAttribute(key, geometry.getAttribute(key).clone() as BufferAttribute);
       if (geometry.index) shape.setIndex(Array.from(geometry.index.array));
