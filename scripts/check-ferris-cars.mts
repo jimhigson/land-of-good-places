@@ -1,0 +1,265 @@
+/**
+ * **The Space Ferris Wheel's cars touch nothing, and swing as they should**
+ * (Jim, 28 Dec 2026: *"make them not overlap the circular structure, and hang
+ * down with realistic physics"*).
+ *
+ * 1. **Clear**, measured on the drawn meshes of the built park: of the rims,
+ *    rays, sun, orbits and planets; of the car in front and the one behind; of
+ *    the legs, launch pad, kiosk and sign. All the way round, and at the furthest a
+ *    car can swing. A car is turned about its bar against the wheel through a
+ *    whole circle, which is every place on the wheel and every swing at once.
+ *    What it hangs from, the bar through its sleeve, is left out.
+ * 2. **Over her head**, on the grass and on the launch pad.
+ * 3. **The swing**: it moves, stays small, dies away, is the same at 30 frames
+ *    a second as at 120, and takes a long pause without a jolt.
+ *
+ * Distances are from points spread over a car's faces to the other mesh, so a
+ * car through something is one with points nearer than they are apart. A car
+ * moved sideways into the rays must be caught first, or the measure is broken.
+ */
+import './headless-canvas.mjs';
+import { Box3, InstancedMesh, Matrix4, Mesh, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { buildHeadlessPark } from './park-harness.mts';
+import { CAR_COUNT, CAR_IN_PARK, CAR_KINDS, CAR_PIVOT_Y, RIDE_SCALE, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
+import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carSwing.ts';
+import { RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisWheel/spaceWheel.ts';
+import { FERRIS_DECK_HEIGHT, FERRIS_DECK_RECT } from '../src/minigames/ferrisWheel/wheelPlan.ts';
+import { HUB_Y, wheelAngle } from '../src/minigames/ferrisWheel/wheelProp.ts';
+import { wheelTurn } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { PLANET_RADIUS } from '../src/world/geo/index.ts';
+
+/** How far apart the points on a car's faces are at most, and the least room a car must have, metres. */
+const SPACING = 0.1;
+const ROOM = 0.12;
+const TURN = Math.PI * 2;
+const failures: string[] = [];
+const say = (ok: boolean, line: string): void => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${line}`);
+  if (!ok) failures.push(line);
+};
+
+// --- meshes as trees of triangles ---------------------------------------------------------
+
+interface Node {
+  readonly box: Box3;
+  readonly parts: readonly Node[];
+  readonly triangles: readonly Triangle[];
+}
+
+function trianglesOf(geometry: BufferGeometry, matrix: Matrix4): Triangle[] {
+  const at = geometry.getAttribute('position');
+  const index = geometry.index;
+  const corner = (i: number): Vector3 => new Vector3().fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(matrix);
+  const out: Triangle[] = [];
+  for (let i = 0; i + 2 < (index ? index.count : at.count); i += 3) {
+    const triangle = new Triangle(corner(i), corner(i + 1), corner(i + 2));
+    if (triangle.getArea() > 1e-9) out.push(triangle);
+  }
+  return out;
+}
+
+function tree(triangles: Triangle[]): Node {
+  const box = new Box3();
+  for (const t of triangles) box.expandByPoint(t.a).expandByPoint(t.b).expandByPoint(t.c);
+  if (triangles.length <= 6) return { box, parts: [], triangles };
+  const size = box.getSize(new Vector3());
+  const axis = size.x > size.y && size.x > size.z ? 'x' : size.y > size.z ? 'y' : 'z';
+  const sorted = [...triangles].sort((p, q) => p.a[axis] + p.b[axis] + p.c[axis] - q.a[axis] - q.b[axis] - q.c[axis]);
+  const half = sorted.length >> 1;
+  return { box, parts: [tree(sorted.slice(0, half)), tree(sorted.slice(half))], triangles: [] };
+}
+
+const closest = new Vector3();
+/** From `point` to the nearest face of `node`, if it is nearer than `least`; else `least`. */
+function nearest(node: Node, point: Vector3, least: number): number {
+  if (node.box.distanceToPoint(point) >= least) return least;
+  let best = least;
+  for (const t of node.triangles) best = Math.min(best, t.closestPointToPoint(point, closest).distanceTo(point));
+  for (const part of node.parts) best = nearest(part, point, best);
+  return best;
+}
+
+function spread(triangles: readonly Triangle[]): Vector3[] {
+  const seen = new Map<string, Vector3>();
+  for (const { a, b, c } of triangles) {
+    const steps = Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / SPACING));
+    for (let i = 0; i <= steps; i += 1) for (let j = 0; i + j <= steps; j += 1) {
+      const p = a.clone().multiplyScalar(1 - (i + j) / steps).addScaledVector(b, i / steps).addScaledVector(c, j / steps);
+      seen.set(`${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)}`, p);
+    }
+  }
+  return [...seen.values()];
+}
+
+/** The least distance from any of `points`, moved by `matrix`, to `node`; no more than `least`. */
+function gap(points: readonly Vector3[], matrix: Matrix4, node: Node, least = 1): number {
+  let best = least;
+  for (const point of points) best = nearest(node, moved.copy(point).applyMatrix4(matrix), best);
+  return best;
+}
+const moved = new Vector3();
+
+// --- the wheel in the built park ------------------------------------------------------------
+
+const { world } = buildHeadlessPark();
+const plot = world.anchorPlots.getGroup('ferrisWheel');
+const prop = plot?.getObjectByName('prop.ferrisWheel');
+const wheelRoot = prop?.getObjectByName('space-wheel');
+if (!plot || !prop || !wheelRoot) throw new Error('check:ferris-cars: the park has no space wheel');
+plot.updateMatrixWorld(true);
+
+const wheel: Triangle[] = [];
+const cars = new Map<CarKind, Triangle[]>(CAR_KINDS.map((kind) => [kind, []]));
+const bars = Array.from({ length: CAR_COUNT }, (_, i) => [-Math.cos((i / CAR_COUNT) * TURN) * WHEEL_RADIUS, Math.sin((i / CAR_COUNT) * TURN) * WHEEL_RADIUS] as const);
+/** Is it part of the bar itself, that the car's sleeve goes round? */
+const isBar = (t: Triangle): boolean =>
+  [t.a, t.b, t.c].every((p) => Math.abs(p.x) <= RIM_HALF_GAP + 0.01 && bars.some(([y, z]) => Math.hypot(p.y - y, p.z - z) < 0.09));
+const turning = wheelRoot.getObjectByName('wheel');
+if (!turning) throw new Error('check:ferris-cars: nothing on the wheel turns');
+const still: Triangle[] = [];
+const inWheel = turning.matrixWorld.clone().invert();
+const inRoot = wheelRoot.matrixWorld.clone().invert();
+const eachMesh = (from: Object3D, visit: (mesh: Mesh, matrices: Matrix4[]) => void): void => {
+  from.traverseVisible((node) => {
+    if (!(node instanceof Mesh)) return;
+    if (node instanceof InstancedMesh) {
+      visit(node, Array.from({ length: node.count }, (_, i) => {
+        const at = new Matrix4();
+        node.getMatrixAt(i, at);
+        return at.premultiply(node.matrixWorld);
+      }));
+    } else visit(node, [node.matrixWorld]);
+  });
+};
+const onTheWheel = new Set<Object3D>();
+wheelRoot.traverse((node) => onTheWheel.add(node));
+eachMesh(turning, (mesh, matrices) => {
+  for (const at of matrices) for (const t of trianglesOf(mesh.geometry, inWheel.clone().multiply(at))) if (!isBar(t)) wheel.push(t);
+});
+const inCar = new Matrix4().makeScale(CAR_IN_PARK, CAR_IN_PARK, CAR_IN_PARK).multiply(new Matrix4().makeTranslation(0, -CAR_PIVOT_Y, 0));
+for (const kind of CAR_KINDS) {
+  for (const part of [`car-${kind}`, `car-${kind}-lamps`, `car-${kind}-glass`]) {
+    const mesh = wheelRoot.getObjectByName(part);
+    if (!(mesh instanceof Mesh)) throw new Error(`check:ferris-cars: no ${part} on the wheel`);
+    // In metres of the park, hung from the middle of its bar.
+    cars.get(kind)!.push(...trianglesOf(mesh.geometry as BufferGeometry, inCar));
+  }
+}
+eachMesh(plot, (mesh, matrices) => {
+  if (onTheWheel.has(mesh)) return;
+  for (const at of matrices) still.push(...trianglesOf(mesh.geometry, inRoot.clone().multiply(at)));
+});
+console.log(`check:ferris-cars: ${wheel.length} triangles of wheel, ${still.length} of legs, launch pad, kiosk and sign, ${[...cars].map(([kind, t]) => `${kind} ${t.length}`).join(', ')}`);
+
+const wheelTree = tree(wheel);
+const stillTree = tree(still);
+const points = new Map(CAR_KINDS.map((kind) => [kind, spread(cars.get(kind)!)]));
+const trees = new Map(CAR_KINDS.map((kind) => [kind, tree(cars.get(kind)!)]));
+
+/** A car hung at bearing `a`, tilted by `tilt`, in the wheel root's own frame. */
+const hung = (a: number, tilt: number): Matrix4 =>
+  new Matrix4().makeTranslation(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS).multiply(new Matrix4().makeRotationX(-tilt));
+const TILTS = [-CAR_MAX_SWING, 0, CAR_MAX_SWING];
+const STEP = (3 * Math.PI) / 180;
+
+// The control: the same measure must see a car that is through the rim.
+const pushed = gap(points.get('saucer')!, new Matrix4().makeTranslation(0.4, 0, 0).multiply(hung(0, Math.PI)), wheelTree);
+if (pushed > 0.06) throw new Error(`check:ferris-cars: a car pushed 0.4 m into the rays measured ${pushed.toFixed(3)} m clear of it: the measure is broken`);
+
+for (const kind of CAR_KINDS) {
+  const mine = points.get(kind)!;
+  let fromWheel = 1;
+  for (let turn = 0; turn < TURN; turn += STEP) fromWheel = gap(mine, hung(0, turn), wheelTree, fromWheel);
+  say(fromWheel >= ROOM, `${kind}: ${fromWheel.toFixed(2)} m from the wheel at its nearest`);
+
+  let fromStill = 1;
+  let low = Infinity;
+  let lowOverPad = Infinity;
+  for (let a = 0; a < TURN; a += STEP) for (const tilt of TILTS) {
+    const at = hung(a, tilt);
+    fromStill = gap(mine, at, stillTree, fromStill);
+    for (const point of mine) {
+      moved.copy(point).applyMatrix4(at);
+      const y = HUB_Y + moved.y;
+      low = Math.min(low, y);
+      if (moved.z >= FERRIS_DECK_RECT.x0 && moved.z <= FERRIS_DECK_RECT.x1) lowOverPad = Math.min(lowOverPad, y);
+    }
+  }
+  say(fromStill >= ROOM, `${kind}: ${fromStill.toFixed(2)} m from the legs, launch pad, kiosk and sign at its nearest`);
+  say(low >= KID_HEIGHT, `${kind}: never lower than ${low.toFixed(2)} m over the grass; a child is ${KID_HEIGHT} m`);
+  say(lowOverPad >= FERRIS_DECK_HEIGHT + KID_HEIGHT, `${kind}: never lower than ${lowOverPad.toFixed(2)} m over the launch pad; a child on it reaches ${(FERRIS_DECK_HEIGHT + KID_HEIGHT).toFixed(2)} m`);
+}
+
+for (let car = 0; car < CAR_KINDS.length; car += 1) {
+  const [mine, next] = [carKindAt(car), carKindAt(car + 1)];
+  let least = 2;
+  for (let a = 0; a < TURN; a += STEP * 2) for (const tilt of TILTS) for (const other of TILTS) {
+    const between = hung(a + TURN / CAR_COUNT, other).invert().multiply(hung(a, tilt));
+    least = gap(points.get(mine)!, between, trees.get(next)!, least);
+  }
+  say(least >= ROOM, `${mine} and the ${next} beside it: ${least.toFixed(2)} m apart at their nearest`);
+}
+
+// --- the swing ---------------------------------------------------------------------------------
+
+const swings = [
+  { what: 'in the park', scale: 1, angleAt: wheelAngle, seconds: 200, hub: PLANET_RADIUS + HUB_Y, most: 0.12 },
+  { what: 'in the ride', scale: RIDE_SCALE, angleAt: wheelTurn, seconds: 90, hub: PLANET_RADIUS + 100, most: 0.12 },
+];
+for (const { what, scale, angleAt, seconds, hub, most } of swings) {
+  const make = () => createCarSwing({ radius: WHEEL_RADIUS * scale, scale, hubFromPlanetCentre: () => hub });
+  const run = (fps: number): { at: number[]; widest: number; fastest: number } => {
+    const swing = make();
+    const at: number[] = [];
+    let widest = 0;
+    let fastest = 0;
+    let before = 0;
+    for (let frame = 0; frame <= seconds * fps; frame += 1) {
+      swing.advanceTo(frame / fps, angleAt);
+      if (frame === 5 * fps) swing.nudge(0, 0.13);
+      for (const tilt of swing.tilt) widest = Math.max(widest, Math.abs(tilt));
+      if (frame > 0) fastest = Math.max(fastest, Math.abs(swing.tilt[0]! - before) * fps);
+      before = swing.tilt[0]!;
+      if (frame % fps === 0) at.push(...swing.tilt);
+    }
+    return { at, widest, fastest };
+  };
+  const [slow, fast] = [run(30), run(120)];
+  const apart = Math.max(...slow.at.map((tilt, i) => Math.abs(tilt - fast.at[i]!)));
+  say(apart < 0.005, `${what}: at 30 and at 120 frames a second the cars are never more than ${apart.toFixed(4)} rad apart`);
+  say(fast.widest > 0.01 && fast.widest < most, `${what}: the widest swing is ${fast.widest.toFixed(3)} rad (more than 0.01, less than ${most})`);
+  say(fast.fastest < 0.25, `${what}: the fastest is ${fast.fastest.toFixed(3)} rad a second (less than 0.25)`);
+
+  const rocked = make();
+  rocked.advanceTo(0, () => 1);
+  rocked.nudge(2, 0.3);
+  let first = 0;
+  for (let t = 0; t < 8; t += 1 / 60) {
+    rocked.advanceTo(t, () => 1);
+    first = Math.max(first, Math.abs(rocked.tilt[2]!));
+  }
+  // On a round world it comes to rest leaning a hair: what is measured is how much it still moves.
+  let [low, high] = [Infinity, -Infinity];
+  for (let t = 8; t < 60; t += 1 / 60) {
+    rocked.advanceTo(t, () => 1);
+    if (t < 50) continue;
+    low = Math.min(low, rocked.tilt[2]!);
+    high = Math.max(high, rocked.tilt[2]!);
+  }
+  const last = (high - low) / 2;
+  say(first > 0.03 && last < first / 20, `${what}: a push of 0.3 rad a second swings it ${first.toFixed(3)} rad, and ${last.toFixed(4)} rad after most of a minute`);
+
+  const held = make();
+  for (let t = 0; t < 20; t += 1 / 60) held.advanceTo(t, angleAt);
+  const was = held.tilt[0]!;
+  held.advanceTo(3600, angleAt);
+  const jolt = Math.abs(held.tilt[0]! - was);
+  say(Number.isFinite(jolt) && jolt < 0.1, `${what}: an hour's pause moves it ${jolt.toFixed(3)} rad`);
+}
+
+if (failures.length > 0) {
+  console.error(`\ncheck:ferris-cars: ${failures.length} failed.`);
+  process.exit(1);
+}
+console.log('check:ferris-cars: every car is clear of everything, all the way round.');

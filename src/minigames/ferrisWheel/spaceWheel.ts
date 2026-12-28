@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { TAU } from '../../core/mathUtils';
-import { BALL_MOST, sphere } from '../../core/detail';
+import { sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { CAR_COUNT, CAR_IN_PARK, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
 import { createCarSwing, type CarSwing } from './carSwing';
@@ -153,7 +153,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     for (const face of shape.faces) carry(`${label}-face`, face.shape, face.material, cars, shape.seat, false);
   };
   for (const kind of CAR_KINDS) {
-    const shapes = buildCar(kind, close ? 28 : 20);
+    const shapes = buildCar(kind, close ? 28 : 16);
     const cars = ofKind(all, kind);
     let body = shapes.body;
     if (!close) {
@@ -248,13 +248,13 @@ function wheelShape(close: boolean): BufferGeometry {
   const flatOn = Math.PI / 2;
   for (const side of [-1, 1]) {
     const x = side * RIM_HALF_GAP;
-    parts.push(painted(new TorusGeometry(WHEEL_RADIUS, RIM_TUBE, close ? 8 : 6, 48), PALETTE.trampolinePad, stood([x, 0, 0], [0, flatOn, 0])));
+    parts.push(painted(new TorusGeometry(WHEEL_RADIUS, RIM_TUBE, close ? 8 : 5, close ? 48 : 32), PALETTE.trampolinePad, stood([x, 0, 0], [0, flatOn, 0])));
     // The planets' orbit, inside where the cars ever come.
-    parts.push(painted(new TorusGeometry(2.75, 0.05, 5, 32), PALETTE.skyDawnTop, stood([x, 0, 0], [0, flatOn, 0])));
+    parts.push(painted(new TorusGeometry(2.75, 0.05, 4, close ? 32 : 24), PALETTE.skyDawnTop, stood([x, 0, 0], [0, flatOn, 0])));
     for (const [turn, size, colour, ringed] of [[0.55, 0.36, PALETTE.markerSky, false], [2.7, 0.46, PALETTE.trampolineRim, true], [4.6, 0.3, PALETTE.markerMint, false]] as const) {
       const at = [x, -Math.cos(turn) * 2.75, Math.sin(turn) * 2.75] as const;
-      parts.push(painted(sphere(size, { sides: 12, rings: 6 }), colour, stood([...at], [0, 0, 0], [0.6, 1, 1])));
-      if (ringed) parts.push(painted(new TorusGeometry(size * 1.45, 0.06, 4, 18), PALETTE.markerLemon, stood([...at], [0.35, flatOn - 0.5 * side, 0], [1, 1, 0.6])));
+      parts.push(painted(sphere(size, close ? { sides: 12, rings: 6 } : { sides: 9, rings: 5 }), colour, stood([...at], [0, 0, 0], [0.6, 1, 1])));
+      if (ringed) parts.push(painted(new TorusGeometry(size * 1.45, 0.06, 4, close ? 18 : 14), PALETTE.markerLemon, stood([...at], [0.35, flatOn - 0.5 * side, 0], [1, 1, 0.6])));
     }
     // The sun's rays: broad at the sun, narrow where they carry a car.
     for (let i = 0; i < CAR_COUNT; i += 1) {
@@ -266,15 +266,15 @@ function wheelShape(close: boolean): BufferGeometry {
   for (let i = 0; i < CAR_COUNT; i += 1) {
     const a = (i / CAR_COUNT) * TAU;
     const [y, z] = [-Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS];
-    parts.push(painted(new CylinderGeometry(0.08, 0.08, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
-    for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.24, 0.24, 0.32, 10), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
+    parts.push(painted(new CylinderGeometry(0.08, 0.08, RIM_HALF_GAP * 2, 6, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
+    for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.24, 0.24, 0.32, 8), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
   }
   return joined(parts);
 }
 
 /** The sun: a ball between the rims, and a pointed face on each side. */
 function sunShape(): BufferGeometry {
-  const parts = [painted(sphere(1.5, BALL_MOST), PALETTE.slideChute)];
+  const parts = [painted(sphere(1.5, { sides: 14, rings: 7 }), PALETTE.slideChute)];
   const points: [number, number][] = [];
   for (let i = 0; i < CAR_COUNT * 4; i += 1) {
     const r = i % 2 === 0 ? 1.95 : 1.45;
@@ -283,7 +283,7 @@ function sunShape(): BufferGeometry {
   }
   for (const side of [-1, 1]) {
     parts.push(painted(plate(points, 0.24), PALETTE.slideChuteDeep, stood([side * RIM_HALF_GAP, 0, 0])));
-    parts.push(painted(sphere(1.12, BALL_MOST), PALETTE.liftFrame, stood([side * (RIM_HALF_GAP + 0.1), 0, 0], [0, 0, 0], [0.28, 1, 1])));
+    parts.push(painted(sphere(1.12, { sides: 14, rings: 6 }), PALETTE.liftFrame, stood([side * (RIM_HALF_GAP + 0.1), 0, 0], [0, 0, 0], [0.28, 1, 1])));
   }
   return joined(parts);
 }

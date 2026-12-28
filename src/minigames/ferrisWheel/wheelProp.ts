@@ -48,8 +48,12 @@ import {
  * launch pad are solid, and no car comes lower than over her head on the grass.
  */
 
-/** Height of the axle above the plot, in metres. */
-export const HUB_Y = 9.9;
+/**
+ * Height of the axle above the plot, in metres: so high that the lowest part of
+ * the lowest car passes over the head of a child on the grass, and of one stood
+ * on the launch pad (`check:ferris-cars`). Its top is then under 18.9 m.
+ */
+export const HUB_Y = 11.45;
 /** The bars between the feet: their height and thickness. */
 const BRACE_Y = 2.4;
 const BRACE_R = 0.13;
@@ -81,7 +85,7 @@ const STEPS_AT = [1.2, 3] as const;
 const STEP_ROCK = 0.13;
 
 /** How far round the park's wheel is at `time` of its own clock: stopped, then a hop of three cars, for ever. */
-function wheelAngle(time: number): number {
+export function wheelAngle(time: number): number {
   const cycle = Math.floor(time / CYCLE);
   const t = time - cycle * CYCLE - STOP_SECONDS;
   let done = 0;

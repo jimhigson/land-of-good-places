@@ -6,15 +6,8 @@
  *
  * Every cute thing that can ride, sat in its low chair, must have the top of
  * its head **below the player's eye line** — and must fit inside the car
- * without poking through the glass. Both are pure arithmetic on numbers that
- * live in two files, which is exactly the kind of thing that silently drifts
- * apart, so it is checked here rather than by squinting at the ride.
- *
- * Mirrors the constants in `src/minigames/ferrisWheel/gondola.ts` rather than
- * importing them, exactly as `checkShopSpacing.mjs` does, so this stays a
- * plain Node script with no build step. If the source constants drift from the
- * numbers copied in here, that is what this script is for catching — re-copy
- * them and re-run.
+ * without poking through the glass. The car's numbers are `carPlan.ts`'s own,
+ * for each kind of car.
  *
  * The passenger sizes are **measured**, not declared: each was read off a
  * `Box3` around the built model in a headless three.js scene. That matters —
@@ -28,20 +21,15 @@
  * Run with: pnpm run check:gondola-sightline
  */
 
-// ---- copied from src/minigames/ferrisWheel/gondola.ts ---------------------
-const CAR_WIDTH = 3.6;
-const CAR_DEPTH = 2.8;
-const CAR_HEIGHT = 2.6;
-const PET_CHAIR_SEAT_Y = 0.16;
-const PET_CHAIR_X = 1.05;
-const PET_CHAIR_Z = -0.64;
-const PLAYER_SEAT_Y = 0.8;
-const EYE = { y: 1.8, z: 0.78 };
-const WINDOW_TOP = 2.46;
-
-/** Half-width the outer chairs must leave for a passenger, and the same at the front. */
-const HALF_WIDTH = CAR_WIDTH / 2;
-const HALF_DEPTH = CAR_DEPTH / 2;
+import {
+  CAR_KINDS,
+  CAR_ROOM_RADIUS,
+  CAR_WINDOW,
+  GONDOLA_EYE as EYE,
+  PET_CHAIR_SEAT_Y,
+  PET_CHAIR_Z,
+  PLAYER_SEAT_Y,
+} from '../src/minigames/ferrisWheel/carPlan.ts';
 
 /**
  * One pet's row, measured off the pet as `createPet` builds it: its visible
@@ -102,7 +90,7 @@ function fail(message) {
 }
 
 console.log(
-  `Car ${CAR_WIDTH} x ${CAR_DEPTH} x ${CAR_HEIGHT} m. `
+  `Every car a round room, ${CAR_ROOM_RADIUS} m from its middle to the glass. `
     + `Player's cushion ${PLAYER_SEAT_Y}, eye ${EYE.y}. Pets' cushion ${PET_CHAIR_SEAT_Y}.\n`,
 );
 
@@ -127,34 +115,29 @@ if (PET_CHAIR_SEAT_Y >= PLAYER_SEAT_Y) {
   console.log(`\nPets' cushion sits ${(PLAYER_SEAT_Y - PET_CHAIR_SEAT_Y).toFixed(2)} m below the player's.`);
 }
 
-// 3. Nobody in an outer chair pokes out through the side glass, and nobody in
-//    any chair pokes out through the front.
+// 3. Nobody on the low chair pokes out through the round of glass.
 console.log('\nFit inside the glass:');
 for (const rider of RIDERS) {
-  const sideReach = PET_CHAIR_X + rider.width / 2;
-  const frontReach = -PET_CHAIR_Z + rider.depth / 2;
-  console.log(
-    `  ${rider.id.padEnd(14)} side reach ${sideReach.toFixed(3)} / ${HALF_WIDTH}`
-      + `   front reach ${frontReach.toFixed(3)} / ${HALF_DEPTH}`,
-  );
-  if (sideReach > HALF_WIDTH) fail(`${rider.id} in an outer chair reaches ${sideReach.toFixed(3)}, past the side glass at ${HALF_WIDTH}`);
-  if (frontReach > HALF_DEPTH) fail(`${rider.id} reaches ${frontReach.toFixed(3)}, past the front glass at ${HALF_DEPTH}`);
+  // The furthest corner of the rider from the room's middle.
+  const reach = Math.max(-PET_CHAIR_Z + rider.depth / 2, Math.hypot(rider.width / 2, PET_CHAIR_Z));
+  console.log(`  ${rider.id.padEnd(14)} reaches ${reach.toFixed(3)} / ${CAR_ROOM_RADIUS}`);
+  if (!(reach <= CAR_ROOM_RADIUS)) fail(`${rider.id} reaches ${reach.toFixed(3)} from the middle, past the glass at ${CAR_ROOM_RADIUS}`);
 }
 
-// 4. Raising the eye must not have cost the child the sky. The limit looking
-//    up through the front window is the scalloped valance hanging below the
-//    top rail (radius 0.11, hung 0.02 below `windowTop`).
-const valanceBottom = WINDOW_TOP - 0.02 - 0.11;
-const upDegrees = (Math.atan2(valanceBottom - EYE.y, HALF_DEPTH + EYE.z) * 180) / Math.PI;
-console.log(`\nLooking up through the front glass: clear to ${upDegrees.toFixed(1)}° above the horizon.`);
-// The highest thing in the space show is the alien's saucer, which tops out at
-// y = 6.2 m at a range of 21 m — about 12° up (see `SpaceFerrisWheel.ts`).
-if (upDegrees < 12.5) fail(`only ${upDegrees.toFixed(1)}° of sky through the front window; the saucer sits at ~12°`);
-
-// 5. The player's head has somewhere to be.
-const headroom = CAR_HEIGHT - EYE.y;
-console.log(`Headroom above the player's eye: ${headroom.toFixed(2)} m.`);
-if (headroom < 0.5) fail(`only ${headroom.toFixed(2)} m of headroom above the eye`);
+// 4. In every kind of car: sky enough through the front window, and room over
+//    her head. The highest thing in the space show is the alien's saucer, which
+//    tops out at y = 6.2 m at a range of 21 m, about 12 degrees up.
+console.log('');
+for (const kind of CAR_KINDS) {
+  const { sill, head } = CAR_WINDOW[kind];
+  const across = CAR_ROOM_RADIUS + EYE.z;
+  const up = (Math.atan2(head - EYE.y, across) * 180) / Math.PI;
+  const down = (Math.atan2(EYE.y - sill, across) * 180) / Math.PI;
+  console.log(`${kind.padEnd(8)} clear from ${down.toFixed(1)}° below the horizon to ${up.toFixed(1)}° above it; ${(head - EYE.y).toFixed(2)} m over her eye.`);
+  if (up < 12.5) fail(`${kind}: only ${up.toFixed(1)}° of sky through the front window; the saucer sits at ~12°`);
+  if (down < 12.5) fail(`${kind}: only ${down.toFixed(1)}° below the horizon through the front window`);
+  if (head - EYE.y < 0.5) fail(`${kind}: only ${(head - EYE.y).toFixed(2)} m of headroom above the eye`);
+}
 
 console.log(
   failures === 0

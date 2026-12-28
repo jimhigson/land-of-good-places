@@ -105,21 +105,21 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
   ];
   // The little light over her head.
   const top = window[window.length - 1]!;
-  lamps.push(painted(sphere(0.13, BALL_LEAST), PALETTE.fairyWarm, stood([0, top[2] - 0.06, 0], [0, 0, 0], [1, 0.8, 1])));
+  lamps.push(painted(sphere(0.13, near ? BALL_LEAST : LUMP), PALETTE.fairyWarm, stood([0, top[2] - 0.06, 0], [0, 0, 0], [1, 0.8, 1])));
 
   // --- what makes it that kind -------------------------------------------------
   const { sill, head } = CAR_WINDOW[kind];
   switch (kind) {
     case 'rocket': {
       // Under the window, a cream band and the skirt its engine blows out of; open in the middle, under the glass floor.
-      skin([round(1.3, -0.5), round(CAR_FLOOR_RADIUS, -0.18), round(R - 0.02, -0.08)], PALETTE.stoneGreyMid);
+      skin([round(1.3, -0.44), round(CAR_FLOOR_RADIUS, -0.18), round(R - 0.02, -0.08)], PALETTE.stoneGreyMid);
       skin([round(R - 0.02, -0.08), round(R + 0.03, 0.12), round(R + 0.03, sill - 0.1), round(R, sill)], PALETTE.buildingWall);
       // The nose: a band, the cone, and a tip of its own colour.
       skin([round(R, head), round(R + 0.03, head + 0.08), round(R - 0.02, head + 0.22)], PALETTE.slideRail);
       skin([round(R - 0.02, head + 0.22), round(1.4, head + 0.62), round(1.05, head + 1.05), round(0.78, head + 1.32)], PALETTE.buildingWall);
       skin([round(0.78, head + 1.32), round(0.4, head + 1.68), round(0.16, head + 1.86), [0, 0, head + 1.92]], PALETTE.slideRail);
       for (const bearing of CORNERS) {
-        body.push(painted(plate([[R - 0.06, 0.34], [R - 0.06, -0.24], [2.36, -0.78], [2.4, -0.42], [2.05, 0.1]], 0.16), PALETTE.slideRail, stood([0, 0, 0], [0, bearing, 0])));
+        body.push(painted(plate([[R - 0.06, 0.36], [R - 0.06, -0.14], [2.36, -0.36], [2.4, -0.06], [2.05, 0.24]], 0.16), PALETTE.slideRail, stood([0, 0, 0], [0, bearing, 0])));
       }
       // A round light each side of the nose.
       for (const side of [-1, 1]) lamps.push(painted(new CylinderGeometry(0.24, 0.24, 0.1, 12), PALETTE.fairyBlue, stood([side * 1.33, head + 0.72, 0], [0, 0, Math.PI / 2 - side * 0.7])));
@@ -132,7 +132,7 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
       // The cap over the dome, and its aerial.
       skin([round(0.5, head), round(0.58, head + 0.08), round(0.42, head + 0.34), [0, 0, head + 0.46]], PALETTE.buildingTrimDeep);
       body.push(painted(new CylinderGeometry(0.035, 0.05, 0.5, 6), PALETTE.stoneGreyLight, stood([0, head + 0.68, 0])));
-      lamps.push(painted(sphere(0.15, BALL_LEAST), PALETTE.fairyPink, stood([0, head + 1, 0])));
+      lamps.push(painted(sphere(0.15, near ? BALL_LEAST : LUMP), PALETTE.fairyPink, stood([0, head + 1, 0])));
       for (let i = 0; i < 12; i += 1) {
         const bearing = ((i + 0.5) / 12) * Math.PI * 2;
         lamps.push(painted(sphere(0.12, near ? BALL_LEAST : LUMP), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * 1.8, 0.475, Math.cos(bearing) * 2.13])));
@@ -157,11 +157,11 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
     case 'moon': {
       skin([round(CAR_FLOOR_RADIUS - 0.2, -0.22), round(CAR_FLOOR_RADIUS + 0.02, 0), round(R, sill)], PALETTE.skyDawnTop);
       skin([round(0.5, head), round(0.56, head + 0.08), round(0.4, head + 0.3), [0, 0, head + 0.4]], PALETTE.skyDawnTop);
-      body.push(painted(crescent(near ? 20 : 12), PALETTE.moon));
+      body.push(painted(crescent(near ? 20 : 11), PALETTE.moon));
       // Craters, on both its cheeks.
       for (const side of [-1, 1]) {
-        for (const [y, z, size] of [[1.75, 1.86, 0.17], [0.95, 1.9, 0.24], [2.6, 1.42, 0.13], [0.2, 1.52, 0.15]] as const) {
-          body.push(painted(new CylinderGeometry(size, size * 1.15, 0.07, 10), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
+        for (const [y, z, size] of [[1.9, 1.95, 0.17], [1.1, 1.98, 0.24], [2.65, 1.5, 0.14], [0.3, 1.58, 0.17]] as const) {
+          body.push(painted(new CylinderGeometry(size, size * 1.15, 0.07, near ? 12 : 8), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
         }
       }
       // A star on the tip of its top horn.
@@ -176,11 +176,11 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
 // --- the crescent ------------------------------------------------------------------
 
 /** Its two circles, in the plane of `Z` and `Y`: the inner one is what the glass sits in. */
-const OUTER = { z: 0.2, y: 1.32, radius: 2.12 } as const;
+const OUTER = { z: 0.22, y: 1.47, radius: 2.1 } as const;
 const INNER_RADIUS = 1.38;
 /** Where it starts under her and ends over the window, as bearings from straight behind her, upward. */
 const HORNS = [-1.42, 2.42] as const;
-const THICK_HALF = 0.42;
+const THICK_HALF = 0.5;
 
 /** At `along` it (0 to 1): the bearing, how thick, and how far to each side. */
 function crescentAt(along: number): { bearing: number; inner: number; outer: number; half: number } {

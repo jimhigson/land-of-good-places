@@ -1,7 +1,8 @@
 import { Group, Raycaster, Vector2, Vector3 } from 'three';
 import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
-import { VIEWMODEL_LAYER } from '../../core/constants';
+import { CAMERA_FACING_YAW, PLAYER_RADIUS, VIEWMODEL_LAYER } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
@@ -18,6 +19,11 @@ import type { FriendId, SpaceFriend } from '../../minigames/ferrisWheel/friends'
 import type { SpaceShow } from '../../minigames/ferrisWheel/space';
 import type { Sparks } from '../../minigames/ferrisWheel/sparks';
 import { FERRIS_SHOW } from '../interiors';
+
+/** How far from the wheel's middle `/ferris-wheel` stands her, metres. */
+const STAND_OFF = 6.6;
+/** …and how far round from the camera's side of it: beside it, the whole of its height is over her in the view. */
+const STAND_TO_THE_SIDE = -1.05;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -201,6 +207,8 @@ export interface FerrisWorldHooks {
   readonly carAtThePad: () => number;
   /** Stands the park's wheel with that car at the launch pad again, for her to have got out of. */
   readonly standWheelAt: (car: number) => void;
+  /** The camera as far out as it goes: the wheel is taller than an ordinary view. */
+  readonly showWholeWheel: () => void;
   /**
    * Shows or hides the whole park — `World.setParkVisible`.
    *
@@ -276,17 +284,14 @@ export class FerrisWheelRide implements GameSystem {
   private readonly carPoint = new Vector3();
   private readonly boardZ: number;
 
+  private readonly physics: Physics;
   private readonly world: FerrisWorldHooks;
 
   constructor(
-    /**
-     * Unused since the dismount safety net moved into `Player.endRide` (the
-     * put-down rule asks her own collision world). Kept in the signature so the
-     * wheel is still built the way every ride is.
-     */
-    _collision: Physics,
+    physics: Physics,
     world: FerrisWorldHooks,
   ) {
+    this.physics = physics;
     this.world = world;
     const wheel = placedEntry('ferrisWheel');
     this.boardX = wheel.x;
@@ -447,8 +452,27 @@ export class FerrisWheelRide implements GameSystem {
   };
 
   /** The next ride is in a car of this kind (`/ferris?car=rocket`). */
-  askForCar(kind: CarKind): void {
-    this.wanted = CAR_KINDS.indexOf(kind);
+  askForCar(kind: string): boolean {
+    const car = CAR_KINDS.indexOf(kind as CarKind);
+    this.wanted = car < 0 ? null : car;
+    return car >= 0;
+  }
+
+  /** `/ferris-wheel`: stands her on clear ground on the camera's side of the wheel, facing it, with all of it in view. */
+  requestStand(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    for (let step = 0; step < 60; step += 1) {
+      const bearing = CAMERA_FACING_YAW + STAND_TO_THE_SIDE + (step % 12) * 0.14;
+      const out = STAND_OFF + Math.floor(step / 12) * 0.6;
+      const x = this.boardX + Math.sin(bearing) * out;
+      const z = this.boardZ + Math.cos(bearing) * out;
+      if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
+      player.teleport(x, z, bearing + Math.PI);
+      this.world.showWholeWheel();
+      return true;
+    }
+    return false;
   }
 
   requestBoard(): boolean {
@@ -819,8 +843,9 @@ export class FerrisWheelRide implements GameSystem {
       const across = clamp01((this.clock - RIPIKA_IN) / (RIPIKA_OUT - RIPIKA_IN));
       const eased = smoothstep(0, 1, across);
       ripika.root.position
-        .copy(fromAngle(lerp(RIPIKA_ANGLE_FROM, RIPIKA_ANGLE_TO, eased), lerp(7.2, 6.6, across), 0))
-        .setY(lerp(0.4, 2.6, across) + Math.sin(this.clock * 0.8 + 1.4) * 0.35);
+        .copy(fromAngle(lerp(RIPIKA_ANGLE_FROM, RIPIKA_ANGLE_TO, eased), lerp(9, 8.4, across), 0))
+        // Over the car in front, and past the rims.
+        .setY(lerp(2.4, 3.5, across) + Math.sin(this.clock * 0.8 + 1.4) * 0.35);
       ripika.update(dt, this.clock);
       consider(ripika, window01(this.clock, RIPIKA_IN, RIPIKA_OUT), RIPIKA_IN);
     }
@@ -996,7 +1021,7 @@ function rideTurn(clock: number): number {
  * quite stops moving. The gondola's clock runs on past the ride's end, where
  * the wheel stands still.
  */
-function wheelTurn(time: number): number {
+export function wheelTurn(time: number): number {
   const clock = Math.min(time, RIDE_END);
   return Math.PI * rideTurn(clock) + Math.sin(clock * 0.12) * 0.06;
 }

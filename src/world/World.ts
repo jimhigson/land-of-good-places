@@ -543,6 +543,7 @@ export class World implements GameSystem {
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
       carAtThePad: () => this.anchorPlots.ferrisCarAtThePad,
       standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
+      showWholeWheel: () => camera.snapZoomTarget(0),
       setParkVisible: (visible) => this.setParkVisible(visible),
       setElsewhereVisible: (visible) => this.setElsewhereVisible(visible),
     });
@@ -1600,6 +1601,8 @@ export class World implements GameSystem {
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // In front of it, looking (`/ferris-wheel`).
+    ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).
     ['hotAirBalloon', () => this.balloon?.requestBoard() ?? false],
     // The same balloon, jumping out under a parachute on its own once it is up

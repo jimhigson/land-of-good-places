@@ -34,8 +34,8 @@ const LOOKS: Readonly<Record<CarKind, { readonly hair: number; readonly outfit: 
 };
 
 /** How near the drawn surface keeps to the model's, metres: across the wheel in the ride, and from the grass. */
-const NEAR = LOD_LOW_TOLERANCE_M;
-const FROM_THE_GRASS = 0.05;
+const NEAR = LOD_LOW_TOLERANCE_M * 2;
+const FROM_THE_GRASS = 0.08;
 /** What is under or behind the rest of a child in a car seen from the grass. */
 const NOT_FROM_THE_GRASS = /^(collar|hem|ear-)/;
 
@@ -63,7 +63,7 @@ function sculpted(model: Object3D, seat: Vector3, tolerance: number): Rider {
       const shape = node.geometry as BufferGeometry;
       const material = node.material as Material & MeshToonMaterial;
       if (material.gradientMap && material.map) {
-        faces.push({ shape: markShared(shape.clone().applyMatrix4(node.matrixWorld)), material: markShared(material) });
+        faces.push({ shape: markShared(lowDetailGeometry(shape, tolerance / 2).clone().applyMatrix4(node.matrixWorld)), material: markShared(material) });
       } else if (material.gradientMap) {
         const levels = levelsOf(shape);
         const cheaper = lowDetailGeometry(levels ? levelShape(shape, 1) : shape, tolerance, false).clone();
