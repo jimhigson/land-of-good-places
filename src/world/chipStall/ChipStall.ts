@@ -69,7 +69,7 @@ export class ChipStall implements GameSystem {
   among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
-  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips });
+  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips, speaks: true });
   /** Where the shopkeeper looks. */
   readonly keeperFaces = [
     new KeeperFace({
@@ -78,6 +78,7 @@ export class ChipStall implements GameSystem {
       serving: () => this.view.isOpen,
       handing: () => this.busy,
       helloAge: () => this.view.helloAge,
+      saying: () => this.view.saying,
       towardsCamera: () => this.towardsCamera,
     }),
   ];

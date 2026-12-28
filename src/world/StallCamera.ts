@@ -65,6 +65,7 @@ export class StallCamera {
   private from: ShotPose | null = null;
   private to: StallShot | null = null;
   private now: ShotPose | null = null;
+  private foot = 0;
   private age = 0;
   private way = 1;
   private readonly focus = new Vector3();
@@ -99,14 +100,15 @@ export class StallCamera {
     return this.to !== null && this.age >= this.way && this.to === this.found.get(this.keyOf(this.wanted));
   }
 
-  /** One frame, before the camera is updated. What it looks at, or null until the first picture is found. */
-  drive(camera: IsoCamera, dt: number, corner: number, words: boolean): Readonly<Vector3> | null {
+  /** One frame, before the camera is updated. What it looks at, or null until the first picture is found. `foot`: what is said over the chip while she chooses takes this much more, CSS pixels. */
+  drive(camera: IsoCamera, dt: number, corner: number, words: boolean, foot: number): Readonly<Vector3> | null {
     const { width, height } = camera.viewport;
+    this.foot = foot;
     const screen: ShotScreen = {
       width,
       height,
       top: this.wanted === 'hello' ? BUBBLE_HIGH : words ? corner || CORNER : 0,
-      foot: this.wanted === 'choose' ? CHIP_FOOT : 0,
+      foot: this.wanted === 'choose' ? CHIP_FOOT + foot : 0,
       cornerWide: corner || CORNER,
       cornerHigh: corner || CORNER,
     };
@@ -118,7 +120,7 @@ export class StallCamera {
     }
     const shot = this.find(this.wanted, screen, this.to ? LOOKING / 2 : LOOKING);
     // While the shopkeeper talks, what comes next.
-    if (shot && this.wanted === 'hello') this.find('choose', { ...screen, top: 0, foot: CHIP_FOOT }, AHEAD);
+    if (shot && this.wanted === 'hello') this.find('choose', { ...screen, top: 0, foot: CHIP_FOOT + foot }, AHEAD);
 
     if (shot && shot !== this.to) {
       this.from = this.now ?? { ...RIG, focus: camera.focusPoint.clone(), zoom: camera.zoom };
@@ -137,7 +139,7 @@ export class StallCamera {
   }
 
   private keyOf(look: StallLook): string {
-    return `${look} ${this.looks.key(look)}`;
+    return `${look} ${this.looks.key(look)}${look === 'choose' && this.foot > 0 ? ` over ${this.foot}` : ''}`;
   }
 
   /** The picture, if it has been found; else a little more of the search for it. */

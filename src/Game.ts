@@ -30,6 +30,7 @@ import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
+import { rainbowFlossAvailable } from './world/building/shops/catalogue';
 import {
   ENTRANCE_ANGLE,
   ENTRANCE_GATE_X,
@@ -3071,6 +3072,19 @@ export class Game {
    */
   enterCastleSpawn(deck: number, at?: { readonly x: number; readonly z: number }): boolean {
     return this.world.building.enterCastleSpawn(deck, at);
+  }
+
+  /** `/castle?rainbow=1`: the first hour from now on that the rainbow candy floss is on sale (`0`: that it is not). */
+  whileRainbowFloss(on: boolean): void {
+    const { dayNight } = this.world;
+    for (let hour = 0; hour < 24 * 40; hour += 1) {
+      const time = ((hour % 24) + 0.5) / 24;
+      const day = dayNight.dayCount + Math.floor(hour / 24);
+      if (time < 0.3 || time > 0.7 || rainbowFlossAvailable(day, time) !== on) continue;
+      while (dayNight.dayCount < day) dayNight.advanceToNextMorning();
+      dayNight.setTimeOfDay(time);
+      return;
+    }
   }
 
   /** `/castle?stall=toy`: at that mall stall's counter, looking into it. */

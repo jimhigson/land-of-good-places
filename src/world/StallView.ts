@@ -22,6 +22,7 @@ import { setDataFlag } from '../ui/dataFlag';
 import type { SpeechBubble } from '../ui/SpeechBubble';
 import { highlightObject } from './highlight';
 import type { InteractZone, ZoneAction } from './interact';
+import { NewsBubble } from './NewsBubble';
 import { StallCamera, type StallLooks } from './StallCamera';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
 
@@ -127,6 +128,8 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly looks?: StallLooks;
   /** The shopkeeper's welcome, which the camera goes close to hear. */
   readonly hello?: StallHello;
+  /** Something more they have to say, once she can choose. */
+  readonly news?: StallNews;
   /** Only there while the view is open: a screen behind the stall. */
   readonly backdrop?: Group;
   readonly actions: (thing: Thing) => readonly ZoneAction[];
@@ -140,6 +143,19 @@ export interface StallHello {
   readonly bubble: SpeechBubble;
   /** Over the shopkeeper's head, in the frame the bubble is in. */
   readonly over: () => Readonly<Vector3>;
+}
+
+/** Said over the chip while she chooses, with a picture of what it is about, for as long as it takes to read. */
+export interface StallNews {
+  /** She has come, and not just turned away for a moment. */
+  newVisit(): void;
+  /** Words not said yet, or null. Asked every frame she is there. */
+  next(): string | null;
+  /** What it is about is on the stall: its picture is not only a picture. */
+  readonly here: boolean;
+  /** Whose words they are: the bubble's rim. */
+  readonly colour: number;
+  picture(): HTMLElement;
 }
 
 /** What the camera and the controls ask of whichever stall is open. */
@@ -184,6 +200,7 @@ export class StallView<Thing extends StallThing = StallThing> {
   /** `elapsed` when the camera got to what she shows. */
   private seenAt: number | null = null;
   private wordsUp = false;
+  private readonly newsBubble: NewsBubble | null;
   private stopListening: (() => void) | null = null;
   private cornerAt = -1;
   private cornerTakes = 0;
@@ -202,6 +219,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     // A look at a stall, not a ride: her line stays at her heels.
     this.holder = { holding: spec.holding, letGo: () => this.close(), companion: 'not a ride' };
     this.eye = spec.looks ? new StallCamera(spec.looks) : null;
+    this.newsBubble = spec.news ? new NewsBubble(spec.news) : null;
     this.buildSparkles();
   }
 
@@ -282,6 +300,12 @@ export class StallView<Thing extends StallThing = StallThing> {
     return this.opened && this.helloFor > 0 ? HELLO_SECONDS - this.helloFor : null;
   }
 
+  /** What the shopkeeper is saying to her now, or null. */
+  get saying(): string | null {
+    if (!this.opened) return null;
+    return this.helloFor > 0 ? (this.spec.hello?.words ?? null) : (this.newsBubble?.saying ?? null);
+  }
+
   /** She has just been given something, and the picture is of that. */
   get showing(): boolean {
     return this.opened && this.eye?.look === 'given';
@@ -305,7 +329,8 @@ export class StallView<Thing extends StallThing = StallThing> {
       hello.bubble.anchorAt(x, y, z);
       hello.bubble.updateScreenSize(camera);
     }
-    return this.eye?.drive(camera, dt, this.corner(), this.wordsUp) ?? null;
+    if (hello && this.newsBubble?.saying) this.newsBubble.pointAt(hello.bubble.sprite.parent, hello.over(), camera);
+    return this.eye?.drive(camera, dt, this.corner(), this.wordsUp, this.newsBubble?.takes ?? 0) ?? null;
   }
 
   /** What the camera looks at. */
@@ -417,6 +442,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.turnedAt = null;
     this.leftAt = this.elapsed;
     this.endHello();
+    this.newsBubble?.hush();
     this.stopListening?.();
     this.stopListening = null;
     this.spec.onClose?.();
@@ -463,6 +489,7 @@ export class StallView<Thing extends StallThing = StallThing> {
         if (close) this.eye?.show('choose');
       }
     }
+    if (this.opened) this.newsBubble?.update(context.dt, this.uiRoot, !this.greeting && this.eye?.look === 'choose', this.showing);
     const player = this.player;
     if (!this.opened || !player || player.rideHolder !== this.holder) return;
     if (this.turnedAt !== null) {
@@ -497,6 +524,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.stopListening?.();
     this.closeButton?.remove();
     this.words?.remove();
+    this.newsBubble?.dispose();
   }
 
   // -------------------------------------------------------------- internals
@@ -504,7 +532,9 @@ export class StallView<Thing extends StallThing = StallThing> {
   /** Close to for the first time, or from where she chooses if she has only just left. */
   private sayHello(): void {
     const { hello } = this.spec;
-    this.closeHello = hello !== undefined && this.elapsed - this.leftAt > SAME_VISIT_SECONDS;
+    const newVisit = this.elapsed - this.leftAt > SAME_VISIT_SECONDS;
+    this.closeHello = hello !== undefined && newVisit;
+    if (newVisit) this.spec.news?.newVisit();
     this.eye?.begin(this.closeHello ? 'hello' : 'choose');
     if (!hello) return;
     this.helloFor = HELLO_SECONDS;

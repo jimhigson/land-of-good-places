@@ -38,10 +38,14 @@ import { edgesFor, faceStroke, type FacePainter } from './faceLine';
  * and lines with round caps at ~3.5% of the canvas width.
  */
 
-export type Expression = 'neutral' | 'blink' | 'happy' | 'surprised' | 'sad' | 'frown';
+export type Expression = 'neutral' | 'blink' | 'happy' | 'surprised' | 'sad' | 'frown' | SpeechShape;
+
+/** The mouth part way through a word; between them it is the smile (`faceLife.ts`'s `createTalk`). */
+export type SpeechShape = 'sayOo' | 'sayAh' | 'sayEe';
+export const SPEECH_SHAPES: readonly SpeechShape[] = ['sayOo', 'sayAh', 'sayEe'];
 
 export type EyeStyle = 'open' | 'wide' | 'closedHappy' | 'archHappy' | 'sly' | 'worried';
-export type MouthStyle = 'smile' | 'bigSmile' | 'grin' | 'oh' | 'cat' | 'wobble' | 'frown' | 'none';
+export type MouthStyle = 'smile' | 'bigSmile' | 'grin' | 'oh' | 'ah' | 'cat' | 'wobble' | 'frown' | 'none';
 
 export interface FacePaintOptions {
   /** Canvas edge length in pixels. 512 for heroes, 256 for small things. */
@@ -250,6 +254,21 @@ function drawMouth(
     ctx.beginPath();
     ctx.ellipse(cx, cy + half * 0.2, half * 0.44, half * 0.6, 0, 0, Math.PI * 2);
     ctx.fill();
+    return;
+  }
+
+  if (style === 'ah') {
+    // Wide open, a tongue in it.
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + half * 0.42, half * 0.78, half * 0.98, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = css(ART.blush);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + half * 1.35, half * 0.6, half * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     return;
   }
 
@@ -551,6 +570,7 @@ export const EXPRESSIONS: readonly Expression[] = [
   'surprised',
   'sad',
   'frown',
+  ...SPEECH_SHAPES,
 ];
 
 /**
@@ -582,6 +602,9 @@ export function expressionPaints(base: FacePaintOptions): Record<Expression, Fac
       browStyle: 'angry',
       blush: base.blush ?? null,
     },
+    sayOo: { ...base, mouth: 'oh' },
+    sayAh: { ...base, mouth: 'ah' },
+    sayEe: { ...base, mouth: happyMouth },
   };
 }
 
