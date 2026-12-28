@@ -61,13 +61,14 @@ import {
   SHOP_UNITS,
 } from '../src/world/building/layout.ts';
 import { buildKiosk } from '../src/world/building/shops/kiosk.ts';
+import { signFaces } from '../src/world/building/shops/signFaces.ts';
 import { buildFitout } from '../src/world/building/shops/fitouts.ts';
 import { stallPaint } from '../src/art/models/mallStalls.ts';
 import { islands } from './lib/islands.mts';
 
 /** The whole stall, each piece that was joined to others for drawing a mesh of its own again. */
 function takenApart(unit: (typeof SHOP_UNITS)[number]): Group {
-  const group = buildKiosk(unit);
+  const group = buildKiosk(unit, signFaces(unit));
   const joined: Mesh[] = [];
   group.traverse((part) => {
     if (/^stall-(standing|roof):/.test(part.name)) joined.push(part as Mesh);
@@ -160,9 +161,9 @@ function howHeld(root: Object3D, board: Object3D): string[] {
       // All round its foot, what it stands on is at least as high as the foot is.
       const under = parts.filter((one) => one.mesh !== mesh).map((one) => one.mesh);
       return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => {
-        const hit = new Raycaster(new Vector3(x, at.min.y, z), new Vector3(0, -1, 0)).intersectObjects(under, false)[0];
+        const hit = new Raycaster(new Vector3(x, at.min.y, z), new Vector3(0, -1, 0)).intersectObjects(under, false)[0]; // flat-ok: in the stall's own frame
         if (!hit || hit.point.y < box.min.y) wrong.push(`the post at x ${((box.min.x + box.max.x) / 2).toFixed(2)} ends at ${box.min.y.toFixed(2)} m, over ${hit ? `a roof at ${hit.point.y.toFixed(2)} m` : 'nothing'}`); // flat-ok: in the stall's own frame
-        return hit !== undefined && hit.point.y >= box.min.y;
+        return hit !== undefined && hit.point.y >= box.min.y; // flat-ok: in the stall's own frame
       }));
     });
     holds += well.length;
@@ -318,7 +319,7 @@ for (const unit of SHOP_UNITS) {
 {
   let modelled = 0;
   for (const unit of SHOP_UNITS) {
-    for (const root of [buildKiosk(unit), buildFitout(unit.id).detail]) {
+    for (const root of [buildKiosk(unit, signFaces(unit)), buildFitout(unit.id).detail]) {
       root.traverse((part) => {
         const mesh = part as Mesh;
         if (!mesh.isMesh || mesh.name === 'name-board-face') return;

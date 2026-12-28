@@ -1,4 +1,7 @@
 import type { Group, Object3D } from 'three';
+import * as kiosk from './shops/kiosk';
+import * as fitouts from './shops/fitouts';
+import type { Shops } from './shops/Shops';
 import type { Physics } from '../../physics/Physics';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import { CASTLE_TABLE_TOP, createCastleFeastProp, type FeastProp } from '../../art/models/castleAssets';
@@ -29,7 +32,7 @@ import { registerMarkedSolids } from './solidMarks';
  * measures it at load (`castleAssets.ts`'s `CASTLE_TABLE_TOP` and the rest,
  * `castleFurniture.ts`'s seating plan) come in with it, so a child who never
  * goes in pays for none of it. `Building` keeps the outside, the shell and its
- * walls, the lift, the shops, the toilets, the trampoline, the deck benches
+ * walls, the lift, the shops' goods and keepers, the toilets, the trampoline, the deck benches
  * and planters (`dressing.ts`, which never touches the kit), the roof's
  * animals and the slide.
  *
@@ -63,9 +66,10 @@ export interface CastleInteriorContent {
  * and makes what was stood there solid. Call inside the castle's
  * `physics.ownedBy`, as the rest of the building is built.
  */
-export function furnishCastle(physics: Physics, floorGroups: readonly Group[]): CastleInteriorContent {
+export function furnishCastle(physics: Physics, floorGroups: readonly Group[], shops: Shops): CastleInteriorContent {
   const fire = new CastleFire();
   const banquet = new GreatHallBanquet();
+  shops.furnish(kiosk, fitouts);
   floorGroups.forEach((floor, deck) => {
     // Fire, cloth, paint and the things that reward looking twice (#376).
     fire.dress(deck, floor);

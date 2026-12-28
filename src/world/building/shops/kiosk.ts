@@ -1,14 +1,12 @@
 import { Group, Matrix4, Mesh } from 'three';
 import { stallPaint, stallShape, type StallPiece } from '../../../art/models/mallStalls';
-import { FACE_PROUD, nameBoardFace, nameBoardTexture } from '../../../art/models/nameBoard';
 import { MALL_STALL_PAINT, type StallPaint } from '../../../art/models/mallStallStyles';
 import { PALETTE } from '../../../core/palette';
-import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
+import type { ShopUnitDefinition } from '../layout';
 import { markSolid } from '../solidMarks';
 import type { ShopId } from './catalogue';
-import { boardPicture, warmBoardPictures } from './boardPictures';
 import { TAU } from '../../../core/mathUtils';
-import { BACK_PANEL_FACE_Z, BOARD_HEIGHT, BOARD_THICK, BOARD_WIDTH, COUNTER_FRONT_Z, COUNTER_TOP, GRASS, GRASS_AT, SIGN_Z, SIGN_FOOT, WEIGHTS } from './stallSizes';
+import { BACK_PANEL_FACE_Z, COUNTER_FRONT_Z, COUNTER_TOP, GRASS, GRASS_AT, SIGN_Z, SIGN_FOOT, WEIGHTS } from './stallSizes';
 
 /**
  * # A stall as it is modelled
@@ -97,32 +95,11 @@ const PLANS: Readonly<Record<ShopId, Plan>> = {
 const bothSides = (pieces: readonly StallPiece[]): StallPiece[] =>
   pieces.flatMap((piece) => (typeof piece === 'string' && (MALL_STALL_PAINT[piece] as StallPaint).front ? [piece, [piece, behind] as const] : [piece]));
 
-/** The stall's name and two of its things, painted: on the front of its sign, and the same behind. */
-function signFaces(unit: ShopUnitDefinition): Mesh[] {
-  const [left, right] = unit.pictures;
-  const width = BOARD_WIDTH * SHOP_SCALE;
-  const height = BOARD_HEIGHT * SHOP_SCALE;
-  const texture = nameBoardTexture({
-    name: unit.sells,
-    colour: unit.accent,
-    width,
-    height,
-    pictureHigh: 0.86,
-    left: () => boardPicture(left),
-    right: () => boardPicture(right),
-  });
-  warmBoardPictures([...new Set(unit.pictures)], texture);
-  const front = nameBoardFace(texture, width, height);
-  front.scale.setScalar(1 / SHOP_SCALE);
-  front.position.set(0, BOARD_HEIGHT / 2, BOARD_THICK / 2 + FACE_PROUD / SHOP_SCALE);
-  const back = front.clone();
-  back.position.z *= -1;
-  back.rotation.y = Math.PI;
-  return [front, back];
-}
+/** What of a stall stands under its goods by their own sizes: the hats' stands. */
+export const buildUnder = (unit: ShopUnitDefinition, pieces: readonly StallPiece[]): Mesh => new Mesh(stallShape(unit.accent, pieces), stallPaint);
 
-/** One stall, all but its shopkeeper and what it sells. */
-export function buildKiosk(unit: ShopUnitDefinition): Group {
+/** One stall, all but its shopkeeper and what it sells, with `faces` on its sign (`signFaces.ts`). */
+export function buildKiosk(unit: ShopUnitDefinition, faces: readonly Mesh[]): Group {
   const id = unit.id as ShopId;
   const plan = PLANS[id];
   const group = new Group();
@@ -142,7 +119,7 @@ export function buildKiosk(unit: ShopUnitDefinition): Group {
   sign.name = `stall-board:${unit.id}`;
   sign.position.set(0, SIGN_FOOT, SIGN_Z[id]);
   markSolid(add('sign', ['frame_sign_panel', 'frame_sign_rails', 'frame_sign_stiles'], sign), 'box', 'stall name board');
-  sign.add(...signFaces(unit));
+  sign.add(...faces);
   dress.add(sign);
   return group;
 }

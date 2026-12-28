@@ -19,7 +19,7 @@ import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { boxOf, joinedGood, ownedTick } from './goods';
 import { BALLOON_ROWS, COUNTER_DEPTH, COUNTER_TOP as BOARD_TOP, COUNTER_Z, GRASS, GRASS_AT, HAT_BLOCK, HAT_STEPS, ICE_BOX, TOY_BOX } from './stallSizes';
-import { stallPaint, stallShape, type StallPiece } from '../../../art/models/mallStalls';
+import type { StallPiece } from '../../../art/models/mallStalls';
 
 /**
  * **One of the mall's stalls, looked into** (`StallView.ts`, as the key ring
@@ -187,6 +187,9 @@ export class MallStall {
   readonly view: StallView<Good>;
   readonly unit: ShopUnitDefinition;
 
+  /** What its goods stand on that is made to their size, drawn with the stall (`Shops.furnish`). */
+  readonly under: StallPiece[] = [];
+
   private readonly root = new Group();
   private goods: Good[] = [];
   private composed = false;
@@ -249,6 +252,10 @@ export class MallStall {
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
     });
+  }
+
+  standOn(under: Mesh): void {
+    this.root.add(under);
   }
 
   attachPlayer(player: Player): void {
@@ -491,7 +498,6 @@ export class MallStall {
   private stock(): void {
     const items = itemsForShop(this.unit.id as ShopId);
     const rows = ROWS[this.unit.id as ShopId];
-    const under: StallPiece[] = [];
     let next = 0;
     for (const row of rows) {
       const first = this.goods.length;
@@ -501,9 +507,8 @@ export class MallStall {
         if (!item) break;
         this.goods.push(this.place(item, row, row.x + (i - (row.count - 1) / 2) * row.apart));
       }
-      if (row.stands !== undefined) under.push(...hatStands(row, row.y - row.stands, this.goods.slice(first)));
+      if (row.stands !== undefined) this.under.push(...hatStands(row, row.y - row.stands, this.goods.slice(first)));
     }
-    if (under.length > 0) this.root.add(new Mesh(stallShape(this.unit.accent, under), stallPaint));
     // One with nowhere to stand could not be had at all.
     if (next !== items.length) throw new Error(`MallStall: ${this.unit.id} sells ${items.length} things and has room for ${next}`);
   }

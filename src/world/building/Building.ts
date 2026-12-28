@@ -2118,7 +2118,7 @@ export class Building implements GameSystem {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
     const physics = this.physics;
-    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups));
+    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
   }
 
   /** Every place at the banquet — none until the interior is furnished, when she cannot be in the hall. */

@@ -91,25 +91,25 @@ interface Point {
   readonly z: number;
 }
 const hidden = (name: string, facing: Point, at: Point): boolean => {
-  const down = facing.y < -0.9;
+  const down = facing.y < -0.9; // flat-ok: in the stall's own frame
   // The feet of everything that stands on the floor.
-  if (down && at.y < 0.07) return true;
+  if (down && at.y < 0.07) return true; // flat-ok: in the stall's own frame
   if ('front' in MALL_STALL_PAINT[name as MallStallPart]) {
-    return facing.z < -0.3 || facing.y < -0.5 || (/_(skirt|skirt_hem|swag|shell)$/.test(name) && facing.y > 0.9) || (name === 'pet_paw' && facing.z < 0.3);
+    return facing.z < -0.3 || facing.y < -0.5 || (/_(skirt|skirt_hem|swag|shell)$/.test(name) && facing.y > 0.9) || (name === 'pet_paw' && facing.z < 0.3); // flat-ok: in the stall's own frame
   }
   switch (name) {
     // Under the counter's planks, and between them and the boards.
     case 'frame_carcass':
-      return Math.abs(facing.y) > 0.9;
+      return Math.abs(facing.y) > 0.9; // flat-ok: in the stall's own frame
     case 'frame_ends':
-      return Math.abs(facing.y) > 0.9 || facing.x * at.x < -0.5;
+      return Math.abs(facing.y) > 0.9 || facing.x * at.x < -0.5; // flat-ok: in the stall's own frame
     // Its edges are in the rim, and the rails' ends in its two sides.
     case 'frame_sign_panel':
       return Math.abs(facing.z) < 0.5;
     case 'frame_sign_rails':
       return Math.abs(facing.x) > 0.5;
     case 'floss_tape':
-      return facing.y < -0.3;
+      return facing.y < -0.3; // flat-ok: in the stall's own frame
     // What stands on the counter, in a tray, or in a roof and the sign.
     case 'toy_chest':
     case 'ice_box':
@@ -123,9 +123,9 @@ const hidden = (name: string, facing: Point, at: Point): boolean => {
     case 'ice_scoop':
     case 'egg_little':
     case 'egg_spot':
-      return facing.y < -0.35;
+      return facing.y < -0.35; // flat-ok: in the stall's own frame
     default:
-      return /_post(s?)$/.test(name) && Math.abs(facing.y) > 0.9 && at.y > 1.9;
+      return /_post(s?)$/.test(name) && Math.abs(facing.y) > 0.9 && at.y > 1.9; // flat-ok: in the stall's own frame
   }
 };
 const made = sources.map((source, i) => {
