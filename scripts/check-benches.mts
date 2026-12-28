@@ -1569,8 +1569,8 @@ for (const floor of CASTLE_FLOORS) {
  *   somebody liked the look of, and one that stays honest if the clumps are
  *   ever made wider or narrower.
  *
- *   Coverage-of-ground was tried first and is the wrong model: the turf discs
- *   already cover the paving, so no threshold on bare ground can see the
+ *   Coverage-of-ground was tried first and is the wrong model: the earth
+ *   already covers the paving, so no threshold on bare ground can see the
  *   difference between the fringe Jim reported and the meadow that replaced
  *   it. Measured, the shipped meadow covers only 0.34× by that metric while
  *   looking (and being) thick.
@@ -1584,7 +1584,7 @@ for (const floor of CASTLE_FLOORS) {
     const meshes = group.children;
     if (meshes.length !== 2) {
       fail(
-        `the meadow is ${meshes.length} meshes, not the two (turf, tufts) it must stay — ` +
+        `the meadow is ${meshes.length} meshes, not the two (earth, tufts) it must stay — ` +
           `"denser" must never mean a draw call per blade`,
       );
     }
