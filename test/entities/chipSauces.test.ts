@@ -309,7 +309,7 @@ function seenFromTheFront(shape: BufferGeometry): Map<string, number> {
   const at = (i: number): number => (shape.index ? shape.index.getX(i) : i);
   for (let i = 0; i < (shape.index ?? position!).count; i += 3) {
     const [a, b, c] = [corner(at(i)), corner(at(i + 1)), corner(at(i + 2))];
-    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y); // flat-ok: the carton's own shape
     if (twice <= 1e-12) continue;
     const name = new Color().fromBufferAttribute(color!, at(i)).getHexString();
     for (let x = Math.ceil(Math.min(a.x, b.x, c.x) / CELL); x * CELL <= Math.max(a.x, b.x, c.x); x += 1) {

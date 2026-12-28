@@ -1175,8 +1175,14 @@ letters and Return are the stall's only there; the arrows choose. On a controlle
 takes the chips.
 
 *"If they have spicy on them, after eating the character's face should go red, no matter
-if anything else is also on them."* From the chin up, for about ten seconds, wherever she
-goes (`src/entities/SpicyFace.ts`).
+if anything else is also on them."* Then: *"make the red face effect fill up on the face
+per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
+aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
+from her chin by its share, and the last one fills it, for about ten seconds, wherever she
+goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
+(`src/entities/EarSteam.ts`), and only after that the book opens: Chips, then the secret
+"Hot stuff". Left half way, the red fades from where it had got to, with no steam and no
+secret.
 
 ### One thing a visit, at every stall (28 December 2026)
 
