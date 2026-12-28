@@ -1,7 +1,10 @@
 import {
+  Color,
   Mesh,
   SphereGeometry,
   SRGBColorSpace,
+  Vector2,
+  Vector4,
   type BufferAttribute,
   type BufferGeometry,
   type CanvasTexture,
@@ -13,7 +16,7 @@ import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 import type { IconName } from '../../core/icons';
-import { edgesFor, faceStroke, type FacePainter } from './faceLine';
+import { edgesFor, faceStroke, flushOn, type FacePainter, type FaceFlush } from './faceLine';
 
 /**
  * Faces are PAINTED, not built.
@@ -777,6 +780,8 @@ export interface BakedFace {
   setFill(colour: number): void;
   /** Paints a face-paint design over every expression, or washes it off. */
   setFacePaint(design: FacePaintDesign | null): void;
+  /** Red from the chin up to `up` of the way, as strongly as `strength`, 0 to 1 each. Nothing is painted again for it. */
+  flush(up: number, strength: number): void;
   /**
    * Points a head sphere at this face: its material, and its UVs remapped so
    * the face window fills the texture.
@@ -788,6 +793,14 @@ export interface BakedFace {
    */
   applyTo(mesh: Mesh, options?: { uvsAuthored?: boolean }): void;
 }
+
+/** What a face of this colour is when it has gone red: brighter for a light one, and red on any. */
+export function flushedSkin(skin: Readonly<Color>, into: Color): Color {
+  const light = Math.min(1, (skin.r * 0.2126 + skin.g * 0.7152 + skin.b * 0.0722) * 1.3);
+  return into.set(DARK_FLUSH).lerp(LIGHT_FLUSH, light);
+}
+const DARK_FLUSH = 0xc4211c;
+const LIGHT_FLUSH = /* @__PURE__ */ new Color(0xf2503f);
 
 export function createBakedFace(options: BakedFaceOptions): BakedFace {
   const { fill, spreadX = 1.7, spreadY = 1.7, tilt = 0.1, ...paint } = options;
@@ -832,6 +845,21 @@ export function createBakedFace(options: BakedFaceOptions): BakedFace {
   // solid object again, which is what it always was underneath the patch.
   ownTextures(material, Object.values(expressions));
 
+  const span = 1 - 2 * FACE_FILL_INSET;
+  const eyes = { ...DEFAULTS, ...paint };
+  const red: FaceFlush = {
+    red: new Color(),
+    skin: new Color(),
+    how: new Vector2(),
+    eyes: new Vector4((span * eyes.eyeGap) / 2, 1 - FACE_FILL_INSET - span * eyes.eyeY, span * eyes.eyeW * 1.15, span * eyes.eyeH * 1.15),
+  };
+  flushOn(material, red);
+  const flushFrom = (): void => {
+    red.skin.set(design ? facePaintBase(design) : colour);
+    flushedSkin(red.skin, red.red);
+  };
+  flushFrom();
+
   return {
     material,
     expressions,
@@ -841,12 +869,17 @@ export function createBakedFace(options: BakedFaceOptions): BakedFace {
     setFill(next: number) {
       if (next === colour) return;
       colour = next;
+      flushFrom();
       repaint();
     },
     setFacePaint(next: FacePaintDesign | null) {
       if (next === design) return;
       design = next;
+      flushFrom();
       repaint();
+    },
+    flush(up: number, strength: number) {
+      red.how.set(up, strength);
     },
     applyTo(mesh: Mesh, applyOptions: { uvsAuthored?: boolean } = {}) {
       if (!applyOptions.uvsAuthored) {

@@ -6,6 +6,7 @@ import { lerp } from '../core/mathUtils';
 import { playBite, playYum } from '../ui/chime';
 import { chipsAt, chipSeconds, inHerOtherHand, newChipMeal, newChipPlaces, poseChips } from './chipsPose';
 import type { CharacterModel } from './CharacterModel';
+import { SpicyFace } from './SpicyFace';
 import { mealAt, mealSeconds, onHerHand, poseEating } from './eatingPose';
 import { isFoodId, makerOf, type Food } from './food';
 
@@ -36,6 +37,8 @@ export class Eating {
   /** A chip on its way from the carton to her mouth. */
   private picked: Mesh | null = null;
   private readonly places = newChipPlaces();
+  /** After spicy sauce, and long after she has gone. */
+  readonly spicy = new SpicyFace();
   private time = 0;
   private wasTurned = false;
   private readonly at = new Vector3();
@@ -113,10 +116,14 @@ export class Eating {
 
   /** `can`: her hands are her own. When they are not, it is finished at once. */
   update(dt: number, can: boolean): void {
+    this.spicy.update(dt, this.model());
     const { food, mesh, meal } = this;
     if (!food || !mesh) return;
     this.time += dt;
+    const hot = food.picks?.hot === true;
     if (!can || this.time >= this.seconds) {
+      // Had some, and then could not go on.
+      if (hot && meal.bitten > 0 && meal.bite < food.bites.length) this.spicy.start();
       this.stop();
       return;
     }
@@ -132,7 +139,9 @@ export class Eating {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
     }
-    if (!this.quiet && meal.bite !== bite && meal.bite === food.bites.length) playYum();
+    if (meal.bite === bite || meal.bite !== food.bites.length) return;
+    if (hot) this.spicy.start();
+    if (!this.quiet) playYum();
   }
 
   /** Over whatever else posed her this frame. `sat`: her other hand rests in front of her. */
