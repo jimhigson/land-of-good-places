@@ -729,6 +729,9 @@ and control where you fly instead of walking."*
   of it and still flying if she was; fly out over its battlements and she is back
   in the air beside the castle (Jim, 28 Dec 2026). Without a jet pack the
   battlements still hold her in.
+- **Flying works by touch alone**: one finger holds the fly button and another
+  on the park steers her, the way it is from her; or tap where to go first, a
+  roof or past a battlement too, then hold the button. A mouse does the second.
 - **Her whole parade takes off with her**, each one wearing its own jet pack.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air
