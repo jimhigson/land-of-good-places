@@ -157,6 +157,8 @@ const say = (line: string): void => {
 
 interface Sample {
   readonly frames: number;
+  /** The frames {@link mutations} were counted in. */
+  readonly mutationFrames: number;
   readonly mutations: number;
   readonly top: readonly (readonly [string, number])[];
   readonly renders: number;
@@ -213,13 +215,17 @@ async function ready(page: Page): Promise<void> {
       const cls = typeof e.className === 'string' && e.className ? `.${e.className.split(/\s+/).slice(0, 2).join('.')}` : '';
       return `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${cls}`;
     };
+    const chosen = (): boolean => Boolean((w['game'] as { selection?: { selected: unknown } }).selection?.selected);
+    const whileSelected = new Map<string, number>();
     new MutationObserver((records) => {
+      const into = chosen() ? whileSelected : counts;
       for (const r of records) {
         const key = `${r.type}${r.attributeName ? `[${r.attributeName}]` : ''} ${describe(r.target)}`;
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+        into.set(key, (into.get(key) ?? 0) + 1);
       }
     }).observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true });
     w['__domCounts'] = counts;
+    w['__domWhileSelected'] = whileSelected;
 
     const game = w['game'] as {
       engine: {
@@ -232,7 +238,7 @@ async function ready(page: Page): Promise<void> {
       };
     };
     const renderer = game.engine.renderer;
-    const tally = { frames: 0, renders: 0, targets: 0, draws: 0, drawsThisFrame: 0, drawsCounted: 0, drawsSkipped: 0 };
+    const tally = { frames: 0, idleFrames: 0, renders: 0, targets: 0, draws: 0, drawsThisFrame: 0, drawsCounted: 0, drawsSkipped: 0 };
     const render = renderer.render.bind(renderer);
     // One picture can be drawn inside another (the sky, inside the frame the
     // drawn lines are found in: `core/inkPass.ts`), and left to itself three
@@ -278,6 +284,7 @@ async function ready(page: Page): Promise<void> {
     };
     const onFrame = (): void => {
       tally.frames++;
+      if (!chosen()) tally.idleFrames++;
       tally.draws = Math.max(tally.draws, tally.drawsThisFrame);
       tally.drawsThisFrame = 0;
       requestAnimationFrame(onFrame);
@@ -287,19 +294,28 @@ async function ready(page: Page): Promise<void> {
   });
 }
 
-async function frames(page: Page, n: number): Promise<void> {
-  const from = await page.evaluate(() => (window as unknown as { __tally: { frames: number } }).__tally.frames);
+/** Waits for `n` more frames: any, or those with nothing selected. */
+async function frames(page: Page, n: number, of: 'frames' | 'idleFrames' = 'frames'): Promise<void> {
+  const from = await page.evaluate((which) => (window as unknown as { __tally: Record<string, number> }).__tally[which]!, of);
   await timed(
     `${n} frames`,
     page.waitForFunction(
-      (until) => (window as unknown as { __tally: { frames: number } }).__tally.frames >= until,
-      from + n,
+      ([which, until]) => (window as unknown as { __tally: Record<string, number> }).__tally[which]! >= until,
+      [of, from + n] as const,
       { timeout: BOOT_TIMEOUT_MS, polling: 100 },
     ),
   );
 }
 
-async function sample(context: BrowserContext, page: Page): Promise<Sample> {
+/**
+ * `idle`: until {@link SAMPLE_FRAMES} frames had nothing selected, the page's
+ * changes counted in those alone. A pet that wanders by is offered to her for
+ * a second (RiPika, about 4 s after every boot), and its chip follows it across
+ * the screen, as it should: that is not an idle park, and CI's frames, half as
+ * fast as here, put it inside the sample (28 Dec 2026). The other counts are of
+ * every frame. What was left out is printed.
+ */
+async function sample(context: BrowserContext, page: Page, idle: boolean): Promise<Sample> {
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async (): Promise<Record<string, number>> => {
@@ -310,11 +326,14 @@ async function sample(context: BrowserContext, page: Page): Promise<Sample> {
   await page.evaluate(() => {
     const w = window as unknown as {
       __domCounts: Map<string, number>;
-      __tally: { frames: number; renders: number; targets: number; draws: number; drawsCounted: number; drawsSkipped: number };
+      __domWhileSelected: Map<string, number>;
+      __tally: { frames: number; idleFrames: number; renders: number; targets: number; draws: number; drawsCounted: number; drawsSkipped: number };
       __sampleStarted: number;
     };
     w.__domCounts.clear();
     w.__tally.frames = 0;
+    w.__tally.idleFrames = 0;
+    w.__domWhileSelected.clear();
     w.__tally.renders = 0;
     w.__tally.targets = 0;
     w.__tally.draws = 0;
@@ -323,13 +342,14 @@ async function sample(context: BrowserContext, page: Page): Promise<Sample> {
     w.__sampleStarted = performance.now();
   });
   const before = await metrics();
-  await frames(page, SAMPLE_FRAMES);
+  await frames(page, SAMPLE_FRAMES, idle ? 'idleFrames' : 'frames');
   // Read the page's own tally first: the frame count and the DOM counts are
   // then of the same instant, and the browser counters trail by one round trip.
-  const got = await page.evaluate(() => {
+  const got = await page.evaluate((nothingSelected) => {
     const w = window as unknown as {
       __domCounts: Map<string, number>;
-      __tally: { frames: number; renders: number; targets: number; draws: number; drawsCounted: number; drawsSkipped: number };
+      __domWhileSelected: Map<string, number>;
+      __tally: { frames: number; idleFrames: number; renders: number; targets: number; draws: number; drawsCounted: number; drawsSkipped: number };
       __sampleStarted: number;
       __glRenderer: string;
       game: { selection?: { selected: { id?: string } | null }; player: { position: { x: number; z: number } } };
@@ -352,15 +372,20 @@ async function sample(context: BrowserContext, page: Page): Promise<Sample> {
       glRenderer: w.__glRenderer,
       hiddenAnimations,
       tally: { ...w.__tally },
-      dom: [...w.__domCounts.entries()].sort((a, b) => b[1] - a[1]),
+      dom: [...w.__domCounts.entries(), ...(nothingSelected ? [] : w.__domWhileSelected.entries())].sort((a, b) => b[1] - a[1]),
+      leftOut: nothingSelected ? [...w.__domWhileSelected.values()].reduce((sum, n) => sum + n, 0) : 0,
       selected: selected ? String(selected.id ?? 'something') : null,
       at: [w.game.player.position.x, w.game.player.position.z] as [number, number],
     };
-  });
+  }, idle);
+  if (idle && got.tally.frames > got.tally.idleFrames) {
+    say(`idle: something was selected in ${got.tally.frames - got.tally.idleFrames} of ${got.tally.frames} frames; their ${got.leftOut} DOM mutations are left out`);
+  }
   const after = await metrics();
   await cdp.detach();
   return {
     frames: got.tally.frames,
+    mutationFrames: idle ? got.tally.idleFrames : got.tally.frames,
     mutations: got.dom.reduce((sum, [, n]) => sum + n, 0),
     top: got.dom.slice(0, 8),
     renders: got.tally.renders,
@@ -384,7 +409,7 @@ function report(label: string, s: Sample): void {
   say(
     `${label}: at ${s.at.map((v) => v.toFixed(1)).join(', ')}, selected ${s.selected ?? 'nothing'}, ` +
       `${s.frames} frames in ${(s.sampleMs / 1000).toFixed(1)} s (${((s.frames * 1000) / s.sampleMs).toFixed(0)} fps) — ` +
-      `DOM mutations ${s.mutations} (${per(s.mutations, s)}/frame), style recalcs ${s.styleRecalcs} (${per(s.styleRecalcs, s)}/frame), ` +
+      `DOM mutations ${s.mutations} (${(s.mutations / s.mutationFrames).toFixed(2)}/frame), style recalcs ${s.styleRecalcs} (${per(s.styleRecalcs, s)}/frame), ` +
       `layouts ${s.layouts} (${per(s.layouts, s)}/frame), renderer.render ${per(s.renders, s)}/frame, ` +
       `render-target binds ${per(s.targetBinds, s)}/frame, draw calls ${s.draws} (busiest frame)`,
   );
@@ -443,7 +468,7 @@ try {
   // 1. The assertion: the spawn, nothing selected.
   await page.goto(`${BASE}/spawn?seed=${SEED}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await ready(page);
-  const idle = await sample(context, page);
+  const idle = await sample(context, page, true);
   report('idle', idle);
   glRenderer = idle.glRenderer;
 
@@ -461,16 +486,16 @@ try {
       failures.push(`Chromium reported no style/layout counters (${idle.styleRecalcs}, ${idle.layouts}) — nothing is measured`);
     }
     if (idle.selected !== null) failures.push(`something is selected at the spawn (${idle.selected}); the idle sample must have nothing selected — move it`);
-    const check = (what: string, count: number, ceiling: number): void => {
-      const rate = count / idle.frames;
+    const check = (what: string, count: number, ceiling: number, frames = idle.frames): void => {
+      const rate = count / frames;
       if (rate > ceiling) {
         failures.push(
-          `${what}: ${count} in ${idle.frames} frames = ${rate.toFixed(2)} a frame, ceiling ${ceiling} — ` +
+          `${what}: ${count} in ${frames} frames = ${rate.toFixed(2)} a frame, ceiling ${ceiling} — ` +
             `standing still at the spawn. Busiest: ${idle.top.slice(0, 4).map(([k, n]) => `${n}× ${k}`).join('; ') || '(no DOM mutation recorded)'}`,
         );
       }
     };
-    check('DOM mutation records', idle.mutations, MAX_MUTATIONS_PER_FRAME);
+    check('DOM mutation records', idle.mutations, MAX_MUTATIONS_PER_FRAME, idle.mutationFrames);
     check('style recalculations', idle.styleRecalcs, MAX_STYLE_RECALCS_PER_FRAME);
     check('layouts', idle.layouts, MAX_LAYOUTS_PER_FRAME);
     check('renderer.render calls', idle.renders, MAX_RENDER_CALLS_PER_FRAME);
@@ -504,7 +529,7 @@ try {
       timeout: 60_000,
     });
     await ready(page);
-    const selected = await sample(context, page);
+    const selected = await sample(context, page, false);
     report(`selected (stood at ${stand.id}'s stand spot)`, selected);
     const selectedControl = MEASURE ? null : controlFailure('selected', selected);
     if (selectedControl) failures.push(selectedControl);
