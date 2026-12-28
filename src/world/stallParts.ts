@@ -33,6 +33,9 @@ export type SheHas =
  */
 export const COUNTER_STAND_OFF = PLAYER_RADIUS + 0.16;
 
+/** As much of a good as has to be seen: her shoulder or the next good may cover an edge of it. */
+export const GOOD_SEEN = 0.93;
+
 /** Half across her head with its hair, metres. */
 const HEAD_WIDE = 0.74;
 /** How far a hand, and candy floss held out in it, reaches to either side, and in front, metres. */

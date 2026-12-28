@@ -21,7 +21,7 @@ import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone, type ZoneAction } from '../interact';
 import { turnBetween } from '../shotPose';
 import type { StallLook } from '../StallCamera';
-import { COUNTER_STAND_OFF, herParts, herSize, pastHer } from '../stallParts';
+import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer } from '../stallParts';
 import { boxPart, type ShotPart } from '../stallShot';
 import { StallView, type StallThing } from '../StallView';
 import { standOnSphere, terrainHeight } from '../terrain';
@@ -93,6 +93,8 @@ export class ChipStall implements GameSystem {
   constructor(physics: Physics) {
     const [x, z] = STALL_PLACEMENTS.chips.position;
     this.group.name = 'chipStall';
+    // They turn, and leave: never baked in with the box (`parkStatics.ts`).
+    this.goods.userData['turns'] = true;
     this.group.position.set(x, terrainHeight(x, z), z);
     this.group.rotation.y = this.facing;
     standOnSphere(this.group);
@@ -251,7 +253,7 @@ export class ChipStall implements GameSystem {
     const { player } = this;
     if (look === 'hello') return [this.keeperPart(), ...(player ? pastHer(player, this.stand) : [])];
     if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand').map((part, i) => (i === 0 ? { ...part, sight: [...part.sight, ...this.down()] } : part)), this.air()] : [];
-    const goods = this.cartons.map(({ what, root, ownBox: { min, max } }) => boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, true));
+    const goods = this.cartons.map(({ what, root, ownBox: { min, max } }) => boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), GOOD_SEEN, true));
     return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
   }
 

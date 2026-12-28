@@ -165,6 +165,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private readonly her: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** How much of the screen's right side the hop button takes, CSS px (`ScreenControls.hopTakes`): `Game` says. */
   hopTakes = 0;
+  /** The picture leaves the foot of the screen for the row (`stallShot.ts`), and may have some of her at its edge: it goes along the foot to be clear of her, never up to where the ✕ is. `Game` says. */
+  footIsTheirs = false;
   /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
@@ -409,8 +411,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // lines above put the row: over the item, at home, or pushed off an edge.
     if (this.measureHer(width, height)) {
       this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side, this.corner);
-      x = this.spot.x;
-      y = this.spot.y;
+      if (!this.footIsTheirs || this.spot.y === y) {
+        x = this.spot.x;
+        y = this.spot.y;
+      }
     } else {
       this.side = null;
     }

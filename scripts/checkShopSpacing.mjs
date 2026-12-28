@@ -99,11 +99,11 @@ const rows = [
 /** Mirroring `marketCell`. */
 const cell = (row, col) => [rows[row].cols[col] * PITCH_X, rows[row].z];
 
-/** The seating plan, mirroring `MARKET_PLAN`. */
+/** The seating plan, mirroring `MARKET_PLAN`: a `face` here is a stall that does not look the way its rank does. */
 const plan = [
   { id: 'toy', deck: MALL_DECK, seat: [0, 1] },
-  { id: 'balloon', deck: MALL_DECK, seat: [1, 0] },
-  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2] },
+  { id: 'balloon', deck: MALL_DECK, seat: [1, 0], face: 1 },
+  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2], face: 1 },
   { id: 'iceCream', deck: MALL_DECK, seat: [1, 1] },
   { id: 'hat', deck: MALL_DECK, seat: [0, 2] },
   { id: 'stickerPet', deck: MALL_DECK, seat: [0, 0] },
@@ -113,7 +113,7 @@ const plan = [
 const units = plan.map((u) => {
   const [row, col] = u.seat;
   const [x, z] = cell(row, col);
-  return { ...u, row, col, x, z, face: rows[row].face };
+  return { ...u, row, col, x, z, face: u.face ?? rows[row].face };
 });
 
 const stallRect = (u) => ({
@@ -146,6 +146,16 @@ for (const u of units) {
   );
 }
 
+/** What stands on the mall besides stalls. */
+const fixtures = {
+  toilets: {
+    minX: INTERIOR_HALF_X - 6 - 7.4,
+    maxX: INTERIOR_HALF_X - 6,
+    minZ: INTERIOR_HALF_Z - 0.5 - 7.1,
+    maxZ: INTERIOR_HALF_Z - 0.5,
+  },
+};
+
 let failures = 0;
 const fail = (m) => {
   console.error(`FAIL: ${m}`);
@@ -162,61 +172,48 @@ for (let i = 0; i < units.length; i += 1) {
   }
 }
 
-// 2. **Every rank has a lane in front of it, and at least one pair of ranks
-//    faces across a shared one.**
+// 2. **Every stall has a lane in front of it, and somebody faces somebody.**
 //
-//    The market has had three ranks (#446) and two, so "the gap between row 0
-//    and row 1" stopped being the question. Two things are asked instead, and
-//    both are the arrangement rather than the arithmetic:
+//    Asked stall by stall, because a rank no longer looks one way: the front
+//    one's two ends have their backs to the aisle (Jim, 27 December 2026).
 //
-//    - Each rank's lane is measured to whatever is actually in front of it —
-//      the next rank's near face, or the plate wall if there is none — and has
-//      to hold everyone who has to be in it: this rank's served child, two more
-//      walking past, and the facing rank's served child if there is one, from `PLAYER_RADIUS` and `SHOP_STAND_Z`.
-//    - At least one pair of ranks must face each other. #403 is Jim's own
-//      ruling and "spread them out" is exactly the change that could delete it
-//      by accident, leaving seven stalls scattered round a room.
+//    - Each lane is measured to whatever is in front of that stall (the
+//      nearest rank with a stall within a pitch of it, the toilets, or the
+//      wall) and holds everyone who has to be in it: the child being served,
+//      two more walking past, and whoever is served across it, if a stall
+//      there looks back.
+//    - At least one pair must face each other: that is #403, Jim's own ruling.
 {
-  const ranks = rows
-    .map((row, index) => ({ ...row, index, members: units.filter((u) => u.row === index) }))
-    .filter((r) => r.members.length);
-
   let facingPairs = 0;
-  for (const rank of ranks) {
-    // What this rank looks at: the nearest rank in front of it, or the wall.
-    const ahead = ranks
-      .filter((o) => o !== rank && (o.z - rank.z) * rank.face > 0)
-      .sort((a, b) => Math.abs(a.z - rank.z) - Math.abs(b.z - rank.z))[0];
-    const facesBack = ahead ? ahead.face === -rank.face : false;
-    if (facesBack && rank.face > 0) facingPairs += 1;
-
-    const wallZ = rank.face > 0 ? INTERIOR_HALF_Z - BEAM : -(INTERIOR_HALF_Z - BEAM);
-    const front = rank.z + rank.face * (STALL / 2);
-    const blocker = ahead ? ahead.z - rank.face * (STALL / 2) : wallZ;
-    const gap = (blocker - front) * rank.face;
-    // A millimetre of tolerance, and only that: the layout derives these gaps
-    // from the same terms this recomputes, so the difference is float
-    // association, never design margin.
-    const wanted = QUEUE_DEPTH + WALK_AISLE + (facesBack ? QUEUE_DEPTH : 0) - 0.001;
-    const what = ahead ? `the ${facesBack ? 'aisle' : 'lane'} in front of` : 'the lane between';
-    const against = ahead ? `rank ${ahead.index}` : 'the wall';
+  for (const u of units) {
+    const front = u.z + u.face * (STALL / 2);
+    const wall = { what: 'the wall', gap: (u.face * (INTERIOR_HALF_Z - BEAM) - front) * u.face, back: false };
+    const ahead = [wall];
+    for (const o of units) {
+      if ((o.z - u.z) * u.face <= STALL / 2 || Math.abs(o.x - u.x) >= PITCH_X) continue;
+      ahead.push({ what: o.id, gap: (o.z - u.face * (STALL / 2) - front) * u.face, back: o.face === -u.face });
+    }
+    const wide = stallRect(u);
+    for (const [what, s] of Object.entries(fixtures)) {
+      const near = u.face > 0 ? s.minZ : s.maxZ;
+      if (s.minX < wide.maxX && wide.minX < s.maxX && (near - front) * u.face > 0) ahead.push({ what, gap: (near - front) * u.face, back: false });
+    }
+    const gap = Math.min(...ahead.map((a) => a.gap));
+    const nearest = ahead.filter((a) => a.gap < gap + 0.001);
+    const back = nearest.some((a) => a.back);
+    if (back && u.face > 0) facingPairs += 1;
+    // A millimetre of tolerance, and only that: float association, never design margin.
+    const wanted = QUEUE_DEPTH + WALK_AISLE + (back ? QUEUE_DEPTH : 0) - 0.001;
+    const to = nearest.map((a) => a.what).join(' and ');
     if (gap < wanted) {
       fail(
-        `${what} rank ${rank.index} and ${against} is ${gap.toFixed(2)} m — it has to hold a child ` +
-          `being served (${QUEUE_DEPTH.toFixed(2)} m)${facesBack ? ' on each side' : ''} plus two ` +
-          `walking past (${WALK_AISLE.toFixed(2)} m), so ${wanted.toFixed(2)} m`,
+        `the lane between ${u.id} and ${to} is ${gap.toFixed(2)} m: it has to hold a child being served ` +
+          `(${QUEUE_DEPTH.toFixed(2)} m)${back ? ' on each side' : ''} plus two walking past ` +
+          `(${WALK_AISLE.toFixed(2)} m), so ${wanted.toFixed(2)} m`,
       );
-    } else {
-      console.log(
-        `\n  rank ${rank.index} (${rank.members.length} stalls, faces ${rank.face > 0 ? '+Z' : '-Z'}): ` +
-          `${gap.toFixed(2)} m to ${against}, needs ${wanted.toFixed(2)} m`,
-      );
-    }
+    } else console.log(`  ${u.id.padEnd(12)} ${gap.toFixed(2)} m to ${to}, needs ${wanted.toFixed(2)} m`);
   }
-
-  if (facingPairs === 0) {
-    fail('no two ranks face each other across a lane — that is a scatter of kiosks, not an aisle');
-  }
+  if (facingPairs === 0) fail('no two stalls face each other across a lane: that is a scatter of kiosks, not an aisle');
 }
 
 // 2b. **Every stall is on the same floor.** The clause that would have caught
@@ -286,14 +283,6 @@ for (const u of units) {
 //    The four shafts — stairwell, escalator, trampoline, helter — were listed
 //    here too. All four are gone with #377: there is nothing left on the mall
 //    for a stall to stand inside except the loo.
-const fixtures = {
-  toilets: {
-    minX: INTERIOR_HALF_X - 6 - 7.4,
-    maxX: INTERIOR_HALF_X - 6,
-    minZ: INTERIOR_HALF_Z - 0.5 - 7.1,
-    maxZ: INTERIOR_HALF_Z - 0.5,
-  },
-};
 for (const u of units) {
   for (const [name, s] of Object.entries(fixtures)) {
     if (overlaps(stallRect(u), s)) fail(`${u.id} stands in the ${name}`);
@@ -328,12 +317,15 @@ for (const u of units) {
           `${ROUNDEL.z.toFixed(2)}, reach ${reach.toFixed(2)} m) by ${(-clear).toFixed(2)} m`,
       );
     }
+    const t = standPoint(u);
+    const room = Math.hypot(t.x - ROUNDEL.x, t.z - ROUNDEL.z) - reach - PLAYER_RADIUS;
+    if (room < 0) fail(`${u.id}'s serving spot is among the roundel's planters by ${(-room).toFixed(2)} m`);
   }
 }
 
 console.log(
   failures === 0
-    ? `\nPASS: ${units.length} stalls on one floor, every rank with a lane in front of it, ` +
+    ? `\nPASS: ${units.length} stalls on one floor, every stall with a lane in front of it, ` +
         `at least one facing pair, every serving spot in a lane.`
     : `\n${failures} FAILURE(S)`,
 );

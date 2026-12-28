@@ -42,27 +42,27 @@ const PLAIN = 0.4;
 const broken = process.env['STALL_ARROWS_BREAK'] === '1';
 
 type Wanted = Readonly<Record<string, Partial<Record<Way, string>>>>;
-/** The hat stall's, straight on: `-` is nothing that way. */
+/** The hat stall's, seen over her shoulder from its left: the steps climb away to the right. `-` is nothing that way. */
 const LAPTOP_HATS: Wanted = {
-  'hat.sun': { right: 'hat.cap', up: 'hat.ripikaHat', down: 'hat.party', left: '-' },
-  'hat.cap': { left: 'hat.sun', right: 'hat.flower', up: 'hat.puff', down: 'hat.party' },
-  'hat.flower': { left: 'hat.cap', down: 'hat.crown' },
-  'hat.party': { right: 'hat.crown', down: '-' },
-  'hat.crown': { left: 'hat.party', right: 'hat.bobble', up: 'hat.flower' },
-  'hat.bobble': { left: 'hat.crown', up: 'hat.flower', right: '-' },
+  'hat.sun': { right: 'hat.flower', up: 'hat.ripikaHat', down: 'hat.party', left: '-' },
+  'hat.flower': { left: 'hat.sun', right: 'hat.cap', up: 'hat.puff', down: 'hat.party' },
+  'hat.cap': { left: 'hat.flower', right: 'hat.bobble', up: 'hat.puff', down: 'hat.crown' },
+  'hat.party': { right: 'hat.crown', up: 'hat.flower', down: '-' },
+  'hat.crown': { left: 'hat.party', right: 'hat.bobble', up: 'hat.cap' },
+  'hat.bobble': { left: 'hat.crown', up: 'hat.cap', right: '-' },
   'hat.ripikaHat': { right: 'hat.puff', down: 'hat.sun', up: '-', left: '-' },
-  'hat.puff': { left: 'hat.ripikaHat', down: 'hat.cap', up: '-' },
+  'hat.puff': { left: 'hat.ripikaHat', right: 'hat.cap', down: 'hat.flower', up: '-' },
 };
-/** And from its corner, as an upright phone has it: the steps climb to the right, and level with the sun hat is the crown. */
+/** And as an upright phone has it: steeper still, so right of the top step is the step below's end. */
 const UPRIGHT_HATS: Wanted = {
   'hat.sun': { right: 'hat.crown', up: 'hat.ripikaHat', down: 'hat.party', left: '-' },
-  'hat.cap': { left: 'hat.sun', right: 'hat.flower', up: 'hat.puff', down: 'hat.party' },
-  'hat.flower': { left: 'hat.cap', right: 'hat.bobble', down: 'hat.crown' },
-  'hat.party': { right: 'hat.crown', up: 'hat.cap', down: '-' },
-  'hat.crown': { right: 'hat.bobble', up: 'hat.flower', down: 'hat.party' },
-  'hat.bobble': { left: 'hat.crown', up: 'hat.flower', right: '-' },
-  'hat.ripikaHat': { right: 'hat.puff', down: 'hat.sun', left: '-' },
-  'hat.puff': { left: 'hat.ripikaHat', down: 'hat.cap', up: '-' },
+  'hat.flower': { left: 'hat.sun', right: 'hat.bobble', up: 'hat.puff', down: 'hat.party' },
+  'hat.cap': { left: 'hat.ripikaHat', right: 'hat.bobble', up: 'hat.puff', down: 'hat.crown' },
+  'hat.party': { right: 'hat.crown', up: 'hat.flower', down: '-' },
+  'hat.crown': { right: 'hat.bobble', up: 'hat.cap', down: 'hat.party' },
+  'hat.bobble': { left: 'hat.flower', up: 'hat.cap', right: '-' },
+  'hat.ripikaHat': { right: 'hat.cap', up: 'hat.puff', down: 'hat.sun', left: '-' },
+  'hat.puff': { left: 'hat.ripikaHat', right: 'hat.cap', down: 'hat.flower', up: '-' },
 };
 
 const problems: string[] = [];

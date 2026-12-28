@@ -15,7 +15,7 @@ import type { ZoneAction } from '../../interact';
 import { turnBetween } from '../../shotPose';
 import { StallView, type StallThing } from '../../StallView';
 import type { StallLook } from '../../StallCamera';
-import { COUNTER_STAND_OFF, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
+import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
@@ -98,9 +98,6 @@ export const keeperAt = (id: string): Readonly<Record<keyof typeof KEEPER_AT, nu
 export const KEEPER_TURN: Turn = [-2.2, 0.55];
 /** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
 export const KEEPER_TURN_WITH_BUNCH: Turn = [-0.5, 0.55];
-
-/** As much of a good as has to be seen: her shoulder or the next good may cover an edge of it. */
-const SLIGHTLY = 0.93;
 
 /** Before the middle of the counter. */
 const STAND = { x: 0, z: COUNTER_Z + COUNTER_DEPTH / 2 + COUNTER_STAND_OFF / SHOP_SCALE } as const;
@@ -419,7 +416,7 @@ export class MallStall {
     const goods = this.goods.filter((good) => good.root.visible).map((good) => {
       // As deep as it is wide, since it turns to be looked at.
       const { min, max } = good.ownBox;
-      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), look === 'choose' ? SLIGHTLY : 0.99, look === 'choose');
+      return boxPart(good.what, good.root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), look === 'choose' ? GOOD_SEEN : 0.99, look === 'choose');
     });
     // An egg, with room over it for what comes out.
     if (look === 'given') return [...goods.map((egg) => ({ ...egg, frame: egg.frame.concat(egg.frame.map((at) => at.clone().setY(at.y + 0.35))) })), ...past];
