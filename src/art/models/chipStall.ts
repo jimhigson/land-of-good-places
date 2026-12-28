@@ -29,6 +29,8 @@ const parts = readGlbParts(modelBytes(chipStallUrl));
   if ([...parts.keys()].sort().join() !== names) throw new Error('chipStall: chipStall.glb and CHIP_STALL_COLOURS name different parts: run pnpm run sculpt:chip-stall');
 }
 
+/** How much of their own colour things in the stall show in its shade. */
+export const LAMP = 0.45;
 const paint = markShared(toonMaterial(0xffffff, { vertexColors: true }));
 
 const joined = (pieces: readonly JoinedPiece<ChipStallPart>[], also: readonly BufferGeometry[] = []): BufferGeometry => joinedParts(parts, CHIP_STALL_COLOURS, pieces, also);
@@ -139,6 +141,5 @@ export function createChips(): AssetHandle {
   return { root, height: Math.max(...CHIPS.map(({ at }) => at[1])) + CARTON.high * 0.02 };
 }
 
-/** On the counter, in the stall's own shade: the same paint, brighter, so no shader is made for it. */
-export const COUNTER_PAINT = markShared(toonMaterial(0xffffff, { vertexColors: true }));
-COUNTER_PAINT.color.setScalar(1.5);
+/** On the counter, in the stall's own shade: by the light of the lamp in it. */
+export const COUNTER_PAINT = markShared(toonMaterial(0xffffff, { vertexColors: true, glow: LAMP }));

@@ -1,7 +1,7 @@
 import { CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { SAUCE_COLOURS } from '../../art/models/chipStallStyles';
 import { BOTTLE_HIGH, SAUCES, type Sauce, type Squeezes } from '../../art/models/saucePlan';
-import { dripLength, dripOf, DRIPS, LINES, sauceAt, SauceShape } from '../../art/models/sauceShape';
+import { dripLength, dripOf, DRIPS, sauceAt, SauceShape } from '../../art/models/sauceShape';
 import { oneColour } from '../../art/style/joinedParts';
 import { solid } from '../../art/style/materials';
 import type { IconName } from '../../core/icons';
@@ -187,7 +187,7 @@ export class SauceStep {
     const now = this.put[this.done];
     for (const bottle of this.bottles) if (bottle.sauce !== now) bottle.over = Math.max(0, bottle.over - (dt * speed) / HOP);
     // Once a frame, however many came out in it.
-    if (changed) this.shape.lay(this.put.slice(0, this.done + (this.coming > 0 ? 1 : 0)), { last: this.coming || 1, runs: this.runs });
+    if (changed) this.shape.lay(this.put.slice(0, this.done + (this.coming > 0 ? 1 : 0)), { last: Math.min(1, this.coming || 1), runs: this.runs });
     this.pose(turned);
   }
 
@@ -216,7 +216,7 @@ export class SauceStep {
   private pose(turned: number): void {
     const squeezing = this.coming > 0 && this.done < this.put.length;
     const last = squeezing || this.done < this.put.length ? this.done : Math.max(0, this.done - 1);
-    sauceAt(last, squeezing ? this.coming : 0, Math.min(last, LINES - 1), this.target);
+    sauceAt(last, squeezing ? Math.min(1, this.coming) : 0, this.target);
     this.drawn.updateMatrix();
     this.target.applyMatrix4(this.drawn.matrix).add(this.root.position);
     let from: Bottle | null = null;

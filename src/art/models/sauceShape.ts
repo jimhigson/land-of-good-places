@@ -1,20 +1,18 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
-import { CARTON, CHIPS } from './chipsPlan';
+import { CARTON } from './chipsPlan';
 import { SAUCE_COLOURS } from './chipStallStyles';
 import type { Squeezes } from './saucePlan';
+import { LINES, POINTS, ROPE, ropeOf } from './saucePile';
 
 /**
- * **The sauce on a carton of chips**: a wiggly line for each squeeze, laid
- * over the chips and over the lines before it, in the carton's own frame.
+ * **The sauce on a carton of chips**: a wiggly rope for each squeeze, where
+ * `saucePile.ts` has it lie, in the carton's own frame.
  *
- * However many she makes, no more than {@link LINES} are drawn: the ones under
- * those are buried. The heap gets thicker, and from {@link DRIPS_FROM} on some
+ * However many she makes, no more than `LINES` are drawn: the ones under
+ * those are hidden by them. The heap gets thicker, and from {@link DRIPS_FROM} on some
  * runs down over the rim.
  */
 
-/** The most lines drawn, and points along each. */
-export const LINES = 7;
-const POINTS = 20;
 /** Half a cross-section, from one side over the top to the other. */
 const ACROSS = 4;
 /** The first squeeze that runs over, and where along the rim each drip does: its x, or its z on the sides. */
@@ -33,7 +31,9 @@ const LINE_CORNERS = POINTS * ACROSS;
 const LINE_INDEX = (POINTS - 1) * (ACROSS - 1) * 6;
 const DRIP_CORNERS = DRIP_POINTS * ACROSS;
 const DRIP_INDEX = (DRIP_POINTS - 1) * (ACROSS - 1) * 6;
-const CORNERS = RIM.length * DRIP_CORNERS + LINES * LINE_CORNERS;
+/** One more, for what is left of the one the last goes over. */
+const ROPES = LINES + 1;
+const CORNERS = RIM.length * DRIP_CORNERS + ROPES * LINE_CORNERS;
 
 export interface Laid {
   /** How much of the last line is out of the bottle, 0 to 1. */
@@ -59,31 +59,17 @@ const over = new Vector3();
 const out = new Vector3();
 const soft = new Vector3();
 const tint = new Color();
-const SOFT = 2.2;
+const SOFT = 0.9;
 
-/** The top of the chips there, and which of them it is. */
-function heap(x: number, z: number): { readonly y: number; readonly chip: number } {
-  let y = -Infinity;
-  let chip = 0;
-  CHIPS.forEach(({ at }, i) => {
-    const top = at[1] + 0.004 - Math.max(0, Math.hypot(at[0] - x, at[2] - z) - 0.022) * 0.45; // flat-ok: the carton's own frame
-    if (top > y) [y, chip] = [top, i];
-  });
-  return { y, chip };
-}
-
-/** Where the squeeze numbered `i` is at `t` along itself, `layer` lines up. */
-export function sauceAt(i: number, t: number, layer: number, into: Vector3): number {
-  // No two lines the same way: each turned round from the last.
-  const turn = i * 2.4 + 0.3;
-  const wiggle = Math.sin(t * Math.PI * 5 + i * 1.7) * 0.036;
-  const run = (t - 0.5) * 0.15;
-  const across = Math.abs(Math.cos(turn));
-  const x = (Math.cos(turn) * run - Math.sin(turn) * wiggle) * (0.75 + 0.25 * across);
-  const z = (Math.sin(turn) * run + Math.cos(turn) * wiggle) * (0.55 + 0.25 * across);
-  const { y, chip } = heap(x, z);
-  into.set(x, y + layer * 0.0085, z);
-  return chip;
+/** Where the squeeze numbered `i` is at `t` along itself; `sunk`, 0 to 1, down on the chips through what was under it. */
+export function sauceAt(i: number, t: number, into: Vector3, sunk = 0): Vector3 {
+  const { at, alone } = ropeOf(i);
+  const along = t * (POINTS - 1);
+  const j = Math.min(POINTS - 2, Math.floor(along)) * 3;
+  const share = along - j / 3;
+  const y = at[j + 1]! + (at[j + 4]! - at[j + 1]!) * share;
+  const low = alone[j / 3]! + (alone[j / 3 + 1]! - alone[j / 3]!) * share;
+  return into.set(at[j]! + (at[j + 3]! - at[j]!) * share, y + (low - y) * sunk, at[j + 2]! + (at[j + 5]! - at[j + 2]!) * share);
 }
 
 export class SauceShape {
@@ -91,7 +77,7 @@ export class SauceShape {
   private readonly position = new BufferAttribute(new Float32Array(CORNERS * 3), 3);
   private readonly normal = new BufferAttribute(new Float32Array(CORNERS * 3), 3);
   private readonly colour = new BufferAttribute(new Float32Array(CORNERS * 3), 3);
-  private readonly index = new BufferAttribute(new Uint16Array(RIM.length * DRIP_INDEX + LINES * LINE_INDEX), 1);
+  private readonly index = new BufferAttribute(new Uint16Array(RIM.length * DRIP_INDEX + ROPES * LINE_INDEX), 1);
   private corners = 0;
   private drawn = 0;
 
@@ -121,8 +107,10 @@ export class SauceShape {
       if (run > 0.004) this.drip(place, run, SAUCE_COLOURS[squeezes[i]!]);
     }
     const from = Math.max(0, n - LINES);
-    const thick = 0.0125 + Math.min(n, 24) * 0.00025;
-    for (let i = from; i < n; i += 1) this.line(i, i - from, thick, i === n - 1 ? last : 1, taken, SAUCE_COLOURS[squeezes[i]!]);
+    const thick = ROPE * (1 + Math.min(n, 24) * 0.012);
+    // The one the last is going over, where that has not come yet.
+    if (last < 1 && n > LINES) this.line(n - 1 - LINES, thick, last, 1, taken, SAUCE_COLOURS[squeezes[n - 1 - LINES]!]);
+    for (let i = from; i < n; i += 1) this.line(i, thick, 0, i === n - 1 ? last : 1, taken, SAUCE_COLOURS[squeezes[i]!]);
     for (const attribute of [this.position, this.normal, this.colour, this.index]) {
       attribute.clearUpdateRanges();
       attribute.addUpdateRange(0, attribute === this.index ? this.drawn : this.corners * 3);
@@ -142,25 +130,26 @@ export class SauceShape {
     return shape;
   }
 
-  private line(i: number, layer: number, thick: number, share: number, taken: number, colour: number): void {
-    const all = Math.max(2, Math.ceil(share * (POINTS - 1)) + 1);
-    if (share <= 0) return;
+  /** One rope of it from `from` to `to` along itself, 0 to 1. */
+  private line(i: number, thick: number, from: number, to: number, taken: number, colour: number): void {
+    const steps = Math.ceil((to - from) * (POINTS - 1));
+    if (steps <= 0) return;
+    const { chip } = ropeOf(i);
+    // Chips are gone from under it: it settles on those that are left.
+    const sunk = taken > 0 ? 0.8 : 0;
     const first = this.corners;
     const on: boolean[] = [];
-    for (let j = 0; j < all; j += 1) {
-      const t = Math.min(share, j / (POINTS - 1));
-      const chip = sauceAt(i, t, layer, point);
-      on.push(chip >= taken);
-      sauceAt(i, Math.min(1, t + 0.02), layer, next);
-      if (t >= 0.98) {
-        sauceAt(i, t - 0.02, layer, along);
-        along.subVectors(point, along);
-      } else along.subVectors(next, point);
+    for (let j = 0; j <= steps; j += 1) {
+      const t = from + ((to - from) * j) / steps;
+      on.push(chip[Math.round(t * (POINTS - 1))]! >= taken);
+      sauceAt(i, t, point, sunk);
+      sauceAt(i, Math.max(0, t - 0.02), along, sunk);
+      sauceAt(i, Math.min(1, t + 0.02), next, sunk);
       // A blob where it starts, and a tail where it leaves off.
-      const end = j === 0 ? 0.75 : j === all - 1 ? 0.35 : 1;
-      this.arch(point, along.normalize(), over.set(0, 1, 0), thick * end, colour);
+      const end = t === 0 || j === steps ? 0.3 : j === 1 && from === 0 ? 1.15 : 1;
+      this.arch(point, along.subVectors(next, along).normalize(), over.set(0, 1, 0), thick * end, colour);
     }
-    for (let j = 0; j + 1 < all; j += 1) if (on[j] && on[j + 1]) this.join(first + j * ACROSS);
+    for (let j = 0; j < steps; j += 1) if (on[j] && on[j + 1]) this.join(first + j * ACROSS);
   }
 
   private drip(place: number, run: number, colour: number): void {
@@ -174,7 +163,7 @@ export class SauceShape {
       const reach = sx === 0 ? CARTON.foot.z + (CARTON.rim.z - CARTON.foot.z) * share : CARTON.foot.x + (CARTON.rim.x - CARTON.foot.x) * share;
       point.set(sx * (reach + off) + (sx === 0 ? aside : 0), y, sz * (reach + off) + (sx === 0 ? 0 : aside));
       along.set(0, dy, 0).addScaledVector(out, dx).normalize();
-      over.set(0, Math.max(0, dx), 0).addScaledVector(out, Math.max(0, -dy) + 0.01).normalize();
+      over.set(0, dx, 0).addScaledVector(out, -dy).normalize();
       this.arch(point, along, over, wide, colour);
     };
     const { high } = CARTON;
@@ -209,7 +198,7 @@ export class SauceShape {
   private join(corner: number): void {
     for (let k = 0; k + 1 < ACROSS; k += 1) {
       const [a, b, c, d] = [corner + k, corner + k + 1, corner + ACROSS + k, corner + ACROSS + k + 1];
-      for (const one of [a, b, c, b, d, c]) this.index.array[this.drawn++] = one;
+      for (const one of [a, c, b, b, c, d]) this.index.array[this.drawn++] = one;
     }
   }
 }

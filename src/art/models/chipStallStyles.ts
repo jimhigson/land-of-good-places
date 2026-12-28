@@ -8,7 +8,7 @@ export const SAUCE_COLOURS = { ketchup: 0xd8232c, mayo: 0xfff3cf, spicy: 0xf27a1
 /** What colour each part of `chipStall.glb` is, and so which parts it must have. */
 export const CHIP_STALL_COLOURS = {
   box: 0xe0393f,
-  inside: 0xa8604c,
+  inside: 0xf0b888,
   stripe_blue: 0x3f7fd0,
   stripe_white: ART.cream,
   counter: PALETTE.woodLight,

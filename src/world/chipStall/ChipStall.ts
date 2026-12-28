@@ -27,7 +27,7 @@ import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer } from '../sta
 import { boxPart, type ShotPart } from '../stallShot';
 import { StallView, type StallThing } from '../StallView';
 import { standOnSphere, terrainHeight } from '../terrain';
-import { CHIP_COUNTER, CHIP_KEEPER, CHIP_WINDOW } from './dimensions';
+import { CHIP_AWNING, CHIP_COUNTER, CHIP_KEEPER, CHIP_WINDOW } from './dimensions';
 import { chipStallModel, SAUCE_BOTTLES } from './model';
 import { SAUCE_ICONS, SAUCE_NAMES, SauceStep, type Bottle } from './SauceStep';
 
@@ -45,9 +45,9 @@ import { SAUCE_ICONS, SAUCE_NAMES, SauceStep, type Bottle } from './SauceStep';
 const ID = 'chips';
 const REACH = 3.3;
 /** The size a carton stands on the counter: seen from the path. It is handed over at its own. */
-const SHOWN = 2.2 / CARTON_SIZE;
-const CARTON_X = 0;
-const BOTTLES_X = { ketchup: -0.43, mayo: -0.71, spicy: -0.96 } as const satisfies Record<Sauce, number>;
+const SHOWN = 2 / CARTON_SIZE;
+const CARTON_X = -0.29;
+const BOTTLES_X = { ketchup: -0.63, mayo: -0.89, spicy: -1.11 } as const satisfies Record<Sauce, number>;
 const GOODS_Z = CHIP_COUNTER.front - 0.3;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
 /** Before the middle of the counter. */
@@ -337,7 +337,7 @@ export class ChipStall implements GameSystem {
       const r = BOTTLE_ROUND[sauce];
       return boxPart(SAUCE_NAMES[sauce], this.group.matrixWorld, bottleAt(sauce).add(new Vector3(-r, 0, -r)), bottleAt(sauce).add(new Vector3(r, BOTTLE_HIGH[sauce], r)), GOOD_SEEN, true); // flat-ok: the stall's own frame
     });
-    return [boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), GOOD_SEEN, true), ...bottles, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+    return [boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), GOOD_SEEN, true), ...bottles, this.keeperPart(), this.itsAwning(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
   }
 
   /** The air round her as she eats: with the park's bridge between it and the camera she is seen, and little else is. */
@@ -351,9 +351,16 @@ export class ChipStall implements GameSystem {
     return [0.4, 0.7, 1].flatMap((y) => [-0.3, 0.3].map((x) => this.group.localToWorld(new Vector3(STAND.x + x, y, STAND.z))));
   }
 
+  /** She chooses under it, so there is some of the stall round what she chooses. */
+  private itsAwning(): ShotPart {
+    const { half, top } = CHIP_AWNING;
+    const frame = [-half, half].map((x) => this.group.localToWorld(new Vector3(x, top, CHIP_COUNTER.front)));
+    return { what: 'the awning', frame, sight: [], seen: 1, bulks: [] };
+  }
+
   private keeperPart(): ShotPart {
     const { from, to, half } = this.keeper.seen;
-    return boxPart('the shopkeeper', this.keeper.root.matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.9, false);
+    return boxPart('the shopkeeper', this.keeper.root.matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
   }
 
   private place(item: ShopItem, x: number): Carton {
