@@ -14,7 +14,7 @@ import type { Player } from '../../../entities/Player';
 import type { ZoneAction } from '../../interact';
 import { turnBetween } from '../../shotPose';
 import { StallView, type StallNews, type StallThing } from '../../StallView';
-import { catalogueThing, thingIcon } from '../../../ui/thingIcon';
+import { catalogueThing, queueIconWarm, thingIcon } from '../../../ui/thingIcon';
 import type { StallLook } from '../../StallCamera';
 import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
@@ -411,6 +411,7 @@ export class MallStall {
     const news = new RainbowNews();
     const { item } = this.goods.find((good) => good.item.id === RAINBOW)!;
     const here = (): boolean => this.server()?.onSale(item) ?? false;
+    queueIconWarm([catalogueThing(RAINBOW)]);
     return {
       newVisit: () => news.newVisit(),
       next: () => news.next(here()),
