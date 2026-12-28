@@ -79,6 +79,17 @@ const _frustum = /* @__PURE__ */ new Frustum();
 const _sphere = /* @__PURE__ */ new Sphere();
 const _at = /* @__PURE__ */ new Vector3();
 
+/**
+ * Just before `material` is drawn: keeps the shader it was warmed with. three
+ * leaves a compiled material unmarked until it is first drawn, and then looks
+ * its shader up again by how many lamps are lit, which these do not read: the
+ * first thing lit up in the castle made new ones, in play.
+ */
+export function keepShader(renderer: WebGLRenderer, material: Material): void {
+  const known = renderer.properties.get(material) as { __version?: number; currentProgram?: object };
+  if (known.currentProgram) known.__version = material.version;
+}
+
 type HiddenMaterial = (object: Object3D, geometry: BufferGeometry, side: Side) => ShaderMaterial;
 interface Part { readonly object: Mesh; readonly geometry: BufferGeometry; readonly side: Side; readonly source: Material }
 
@@ -262,11 +273,13 @@ export class RainbowBand {
     this.shared.before.value = before?.texture ?? null;
     renderer.setRenderTarget(into);
     material.uniformsNeedUpdate = true;
+    keepShader(renderer, material);
     renderer.renderBufferDirect(camera, scene, this.quad, material, mesh, null as never);
   }
 
   /** The colours as they are now. Just before the band is drawn. */
-  private readonly colour = (): void => {
+  private readonly colour = (renderer: WebGLRenderer): void => {
+    keepShader(renderer, this.material);
     const u = this.material.uniforms;
     u['offset']!.value = rainbowSweep.offset;
     u['opacity']!.value = rainbowSweep.opacity;

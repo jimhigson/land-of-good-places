@@ -3202,6 +3202,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const STALL_GROUP_NAMES: Readonly<Record<string, string>> = {
     facePaint: 'facePaintStall',
     keychain: 'keychainShop',
+    chips: 'chipStall',
   };
   // Seed-dependent (the placements are a view on the layout the driver
   // decided), so imported here after the world is built — never at this

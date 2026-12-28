@@ -45,6 +45,9 @@ const WALL_SET_BACK: Readonly<Record<string, number>> = {
   keebHouse: Math.max(KEEB_HOUSE_RING_RADIUS - KEEB_HOUSE_DOME_RADIUS, KEEB_HOUSE_ARCH_FRONT_Z - KEEB_HOUSE_DOOR_Z),
 };
 
+/** The stalls whose own class stands them, once, where the layout says. */
+const FIXED: readonly string[] = ['facePaint', 'keychain', 'chips'];
+
 export interface SimFindings {
   /** The instrument could not measure — a void, never a restart. */
   readonly voids: readonly string[];
@@ -191,7 +194,7 @@ export async function stallAccommodate(
 
     /** Where a booth's prop is actually drawn, off the scene graph. */
     function drawnAt(id: string): { x: number; z: number } {
-      const names: Record<string, string> = { facePaint: 'facePaintStall', keychain: 'keychainShop' };
+      const names: Record<string, string> = { facePaint: 'facePaintStall', keychain: 'keychainShop', chips: 'chipStall' };
       const group = scene.getObjectByName(names[id] ?? `stall:${id}`);
       if (!group) die(`no scene group for stall '${id}' — the park did not build the booth`);
       group.updateMatrixWorld(true);
@@ -253,7 +256,7 @@ export async function stallAccommodate(
       };
     }
 
-    // The five mini-game booths are the ones that move; `facePaint` and `keychain`
+    // The five mini-game booths are the ones that move; {@link FIXED}
     // are built from world coordinates in too many places and answer "no" by
     // design, which clause 5 below covers.
     //
@@ -264,7 +267,7 @@ export async function stallAccommodate(
     // was never exercised at all. Asking all five also reaches the branch where a
     // booth tries every ring and refuses, which is the one place a booth could be
     // left with its mesh and its colliders apart.
-    const movableIds = Object.keys(STALL_PLACEMENTS).filter((id) => id !== 'facePaint' && id !== 'keychain');
+    const movableIds = Object.keys(STALL_PLACEMENTS).filter((id) => !FIXED.includes(id));
 
     let proved = false;
     let movedCount = 0;
@@ -427,9 +430,9 @@ export async function stallAccommodate(
         '\n',
     );
 
-    // ------------------------------------------- clause 5: the two that say no
+    // ------------------------------------------- clause 5: the ones that say no
 
-    for (const id of ['facePaint', 'keychain']) {
+    for (const id of FIXED) {
       const mine = wallClaimsOf(id);
       if (mine.length !== 4) {
         fail(`'${id}': the registry holds ${mine.length} wall claims where it is drawn, not 4`);

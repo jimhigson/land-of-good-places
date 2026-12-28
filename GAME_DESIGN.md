@@ -120,6 +120,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   no actions and so are no longer outlined at all; and a tap that lands on a
   thing no longer walks you to it, so tapping a stall selects it and tapping
   its chip is what sets off the walk.
+  **A mouse does it in one (27 December 2026):** *"hovering over any item in
+  park or elsewhere that has an action associated should show the rainbow
+  outline and also the name of the action, and show the hand cursor, and
+  clicking then should perform the action. Touch and controller interactions
+  not impacted by that change."* A click on something far off walks her there
+  and does it. At a stall the mouse and the arrows move one choice, and a mouse
+  lying still never takes it back.
   **One box, not two — the chip carries the whole call to action (10 August
   2026).** The 28 July build put a *sign card* above the chips naming the thing
   ("The Rail Race!", "Reception", the hotel floor you were on) with a line under
@@ -1146,6 +1153,18 @@ and be captured as your pet!"* It swims round the plaza fountain, comes to the
 side she is on and peeps over the edge at her. "Invite to join" is offered, as
 for the pets on the castle roof. There is only one, so once it is hers the
 fountain is empty.
+
+### Sauce on her chips (28 December 2026)
+
+Jim: *"make sauce like ketchup, mayo, spicy sauce 3 bottles to choose from. After
+choosing the chips (only option) you can choose one of the three or press "done"
+button. Can choose more than one sauce and as many times as you like, adding more.
+Then you get the chips with the sauce added on top to eat."*
+
+A squeeze is never refused and never has to be waited for. The later sauce lies on
+the earlier, and from the fifth squeeze some runs down the carton. Done is there from
+the first moment, and leaving before it takes nothing. Her chips are one entry in the
+Cute-o-dex, "Chips", whatever is on them.
 
 ### Pets are invited, not caught (25 December 2026, #1085)
 

@@ -87,6 +87,8 @@ import {
   type SpaceId,
 } from './spaces';
 import type { IsoCamera } from '../core/IsoCamera';
+import { KeeperFaces } from './KeeperFaces';
+import type { NpcCharacter } from '../entities/npc/NpcCharacter';
 import { NpcSystem } from '../entities/npc';
 // Face painting stall (additive — see FacePaintStall.ts's own file-ownership
 // note). Not a mini-game, so it is wired in here rather than through
@@ -94,6 +96,7 @@ import { NpcSystem } from '../entities/npc';
 import { FacePaintStall } from './FacePaintStall';
 // The keychain stall (#119/#225) — FacePaintStall's sibling, wired the same way.
 import { KeychainShop } from './KeychainShop';
+import { ChipStall } from './chipStall/ChipStall';
 import type { OpenStallView } from './StallView';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
@@ -294,6 +297,8 @@ export class World implements GameSystem {
   readonly fireworks: FireworksShow | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
+  /** Everyone behind a counter, turning to whoever is nearest. */
+  readonly keeperFaces: KeeperFaces;
   /**
    * **The one owner of every text label drawn over the park** — chips, name
    * pills, speech bubbles. See `ui/LabelManager.ts` and `docs/design/LABELS.md`.
@@ -305,6 +310,8 @@ export class World implements GameSystem {
   readonly facePaintStall: FacePaintStall;
   /** The keychain stall (additive). See `KeychainShop.ts`. */
   readonly keychainShop: KeychainShop;
+  /** The giant carton of chips (`chipStall/ChipStall.ts`). */
+  readonly chipStall: ChipStall;
   /** The park's front gate, its bus-stop shelter, and the cat bus arrival. */
   readonly entrance: Entrance;
   /** The far ground, the road round the planet and the countryside's trees: see `farScenery.ts`. */
@@ -551,6 +558,7 @@ export class World implements GameSystem {
     // requirement — it makes its own solids before `NpcSystem`'s waypoint
     // graph is validated against the finished physics world.
     this.keychainShop = new KeychainShop(this.physics);
+    this.chipStall = new ChipStall(this.physics);
 
     // The front gate, its bus-stop shelter, and — for a player who has not
     // arrived yet — the cat bus that brings her in. Built before the NPCs for
@@ -704,7 +712,7 @@ export class World implements GameSystem {
     this.fairyLights.group.add(this.fairyBulbs.group);
     this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()]);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -792,6 +800,24 @@ export class World implements GameSystem {
       this.building.shops.stands,
     );
 
+    this.keeperFaces = new KeeperFaces(
+      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],
+      {
+        player: () => this.her,
+        others: this.npcs.all,
+        isAway: (child) => this.npcs.isHeldStill(child as NpcCharacter),
+      },
+    );
+
+    // The mall's stalls come with the castle's interior: a child who was
+    // walking where one now stands is before its counter instead.
+    this.building.onFurnished = () => {
+      for (const child of this.npcs.all) {
+        const stand = this.building.shops.outOfAStall(child.position);
+        if (stand) child.stepThroughDoor(stand.x, stand.y, stand.z, child.facingAngle);
+      }
+    };
+
     // A hotel interior fetched later, when she first walks in, brings its
     // guests then: they join the same crowd (`NpcSystem.addResidents`).
     this.hotel.onLateResidents = (residents) => this.npcs.addResidents(residents);
@@ -819,6 +845,7 @@ export class World implements GameSystem {
       ...this.arcadeWildlife.screenLabels,
       ...this.fountainAxolotl.screenLabels,
       ...this.keebHouse.screenLabels,
+      ...this.chipStall.screenLabels,
     ]) {
       this.labels.add(label);
     }
@@ -867,6 +894,7 @@ export class World implements GameSystem {
       // booth's, never inside it — they are wherever the children are (#797).
       this.facePaintStall.npcDecalRoot,
       this.keychainShop.group,
+      this.chipStall.group,
       this.train.group,
       this.coaster.group,
       this.railRace.group,
@@ -1117,6 +1145,7 @@ export class World implements GameSystem {
   /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
   get stallView(): OpenStallView | null {
     if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
+    if (this.chipStall.view.isOpen) return this.chipStall.view;
     return this.building.shops.openStall?.view ?? null;
   }
 
@@ -1280,11 +1309,15 @@ export class World implements GameSystem {
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
+      this.chipStall.update(context);
       this.flowers.update(context);
       this.dodgems.update(context);
     } else {
       this.weatherShow.passUnseen();
     }
+
+    // After everybody has moved: they look at where she is, not where she was.
+    this.keeperFaces.update(context.dt);
 
     // The keychain rack's pop-up screen (`KeychainShop.buildViewBackdrop`)
     // only ever hides the world *behind* the cart — it cannot hide anything
@@ -1623,6 +1656,7 @@ export class World implements GameSystem {
       ...this.railRace.interactZones(),
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
+      ...this.chipStall.interactZones(),
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
       ...this.coaster.interactZones(),
@@ -1654,6 +1688,7 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    this.chipStall.mountUi(uiRoot);
     this.building.shops.mountUi(uiRoot);
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
@@ -1684,6 +1719,7 @@ export class World implements GameSystem {
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
+    this.chipStall.attachPlayer(player);
     this.building.shops.attachPlayer(player);
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
@@ -1779,6 +1815,7 @@ export class World implements GameSystem {
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();
+    this.chipStall.dispose();
     this.train.dispose();
     this.coaster.dispose();
     this.building.dispose();

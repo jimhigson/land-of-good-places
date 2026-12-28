@@ -55,6 +55,8 @@ const root = process.cwd();
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // The mall's stalls, with the castle's interior: their goods and keepers are in the boot.
+  'src/art/models/mallStalls.ts',
   // Asking a pet to join her — fetched a few seconds into play (`petInvite/invites.ts`' `PET_INVITE`).
   'src/world/petInvite/scene.ts',
   'src/world/petInvite/shot.ts',
@@ -182,6 +184,8 @@ const LAZY_MODULES = [
   // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
   'src/art/models/spookyHouse.ts',
   'src/art/models/keebHouse.ts',
+  'src/art/models/chipStall.ts',
+  'src/art/models/sauceBottles.ts',
   'src/art/models/welcomeSign.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
@@ -214,6 +218,8 @@ const LAZY_MODELS = [
   'hotelInside.glb',
   'keebDinner.glb',
   'keebHouse.glb',
+  'chipStall.glb',
+  'sauceBottles.glb',
   'keebKerb.glb',
   'keebKerbLow.glb',
   'libraryDen.glb',

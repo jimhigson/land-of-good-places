@@ -560,6 +560,9 @@ export interface ReceptionDeskHandle extends AssetHandle {
   readonly counterTop: number;
 }
 
+/** How much further back than it was modelled the key board stands, metres: room for somebody between it and the counter. */
+const DESK_ROOM = 0.42;
+
 /**
  * The reception desk: a gently bowed, faceted crystal counter 2.67 m wide with
  * a key board standing behind it.
@@ -570,12 +573,13 @@ export interface ReceptionDeskHandle extends AssetHandle {
  * reach one counter can reach them all.
  */
 export function createReceptionDesk(): ReceptionDeskHandle {
-  const { root } = assemble('hotel.receptionDesk', [
+  const { root, meshes } = assemble('hotel.receptionDesk', [
     'desk-front',
     'desk-counter',
     'desk-key-board',
     'desk-keys',
   ]);
+  for (const part of ['desk-key-board', 'desk-keys']) meshes.get(part)!.position.z -= DESK_ROOM;
   return {
     root,
     height: measuredHeight(root),

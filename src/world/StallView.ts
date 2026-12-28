@@ -12,14 +12,17 @@ import {
   type WorldPoint,
 } from '../core/contentFrame';
 import type { ScreenBasis3D } from '../core/screenBasis';
-import { Rng, turnTowards } from '../core/mathUtils';
+import { DEG, Rng, turnTowards } from '../core/mathUtils';
 import { decal } from '../art/style/materials';
 import { notToon } from '../art/style/notToon';
+import type { IsoCamera } from '../core/IsoCamera';
 import type { FrameContext } from '../core/types';
 import type { Player, RideHolder } from '../entities/Player';
 import { setDataFlag } from '../ui/dataFlag';
-import { highlightObject } from './highlight';
+import type { SpeechBubble } from '../ui/SpeechBubble';
+import { highlightObject, type HighlightTarget } from './highlight';
 import type { InteractZone, ZoneAction } from './interact';
+import { StallCamera, type StallLooks } from './StallCamera';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
 
 /**
@@ -51,6 +54,10 @@ const REACH = 3.1;
 const TURN_RATE = Math.PI / 0.85;
 /** How long she stays turned before looking back at the stall. */
 const SHOW_SECONDS = 1.6;
+/** …and never less than this once the camera has got to her. */
+const SEEN_SECONDS = 1.1;
+/** Half across her, hat and hands, metres. */
+const HER_REACH = 0.75;
 
 /**
  * How much more than a bare fingertip the view leaves between two things.
@@ -59,11 +66,12 @@ const SHOW_SECONDS = 1.6;
  */
 const TAP_HEADROOM = 1.15;
 
-/** Two fingertips and a bit: things this far apart are easy to press and big enough to enjoy. */
-const ROOMY_PIXELS = 110;
-
-/** How much taller than the things a close-up is: the ✕ above them and the chip below, on a phone on its side. */
-const CLEAR_OF_BUTTONS = 1.4;
+/** How long a shopkeeper's welcome is, with the camera's way to it. */
+const HELLO_SECONDS = 2.2;
+/** Back within this, she has heard it: they say it, and she may choose meanwhile. */
+const SAME_VISIT_SECONDS = 60;
+/** A press that cut something short does nothing else: long enough for a tap to end. */
+const PRESS_SECONDS = 0.25;
 
 const SPARKLE_COUNT = 6;
 const SPARKLE_SECONDS = 1.1;
@@ -93,13 +101,8 @@ export interface StallThing {
   /** Floor in front of it. */
   readonly standX: number;
   readonly standZ: number;
-}
-
-/** The camera angle a stall is looked at from, when it is not the park's own. */
-export interface StallPose {
-  readonly yawDegrees: number;
-  readonly pitchDegrees: number;
-  readonly distance: number;
+  /** Where it is chosen, when it does not stay there: a thing that is off being used. */
+  readonly pickAt?: HighlightTarget;
 }
 
 export interface StallViewSpec<Thing extends StallThing> {
@@ -107,7 +110,6 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly group: Group;
   /** The screen's axes at the angle it is looked at from. */
   readonly basis: ScreenBasis3D;
-  readonly pose?: StallPose;
   /** Clear air round the frame, as a share of what is in it. */
   readonly margin: number;
   /** One thing's tap radius, metres. */
@@ -121,14 +123,12 @@ export interface StallViewSpec<Thing extends StallThing> {
   /** The way she turns to show what she has just been given, radians. */
   readonly showFacing: number;
   /**
-   * **The things fill the picture while she chooses**, she at its edge or out
-   * of it, and the camera draws back to have her in it while she is given one
-   * ({@link StallView.drawBack}). It is never closer than `leastAcross`
-   * metres, and what is `beside` them ({@link StallView.compose}) is in it
-   * wherever two things `apart` metres apart are still {@link ROOMY_PIXELS}
-   * apart on the screen. Omitted: she is in the shot throughout where there is room.
+   * What the camera has to show, and when (`StallCamera.ts`). Omitted: the
+   * things and her, at the park's own angle.
    */
-  readonly closeUp?: { readonly leastAcross: number; readonly apart: number };
+  readonly looks?: StallLooks;
+  /** The shopkeeper's welcome, which the camera goes close to hear. */
+  readonly hello?: StallHello;
   /** Only there while the view is open: a screen behind the stall. */
   readonly backdrop?: Group;
   readonly actions: (thing: Thing) => readonly ZoneAction[];
@@ -137,8 +137,15 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly onClose?: () => void;
 }
 
+export interface StallHello {
+  readonly words: string;
+  readonly bubble: SpeechBubble;
+  /** Over the shopkeeper's head, in the frame the bubble is in. */
+  readonly over: () => Readonly<Vector3>;
+}
+
 /** What the camera and the controls ask of whichever stall is open. */
-export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'pose'>;
+export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'looks' | 'drive' | 'hurry'>;
 
 export class StallView<Thing extends StallThing = StallThing> {
   private readonly spec: StallViewSpec<Thing>;
@@ -147,10 +154,10 @@ export class StallView<Thing extends StallThing = StallThing> {
   private content: ContentFrame;
   private requiredContent: ContentFrame;
   private readonly thingsFocus = new Vector3();
-  private readonly bothFocus = new Vector3();
-  private besideContent: ContentFrame;
-  private readonly besideFocus = new Vector3();
-  private focus = this.thingsFocus;
+  /** Her alone, for a view at the park's own angle: {@link viewZoom}. */
+  private herContent: ContentFrame;
+  private readonly herFocus = new Vector3();
+  private onHer = false;
   private readonly stand = new Vector3();
 
   private player: Player | null = null;
@@ -164,10 +171,24 @@ export class StallView<Thing extends StallThing = StallThing> {
   private facingTarget = 0;
   private restFacing = 0;
   private turnedAt: number | null = null;
-  private showFor = SHOW_SECONDS;
   private words: HTMLElement | null = null;
-  /** See {@link drawBack}. */
-  private together = false;
+  private readonly eye: StallCamera | null;
+  /** Seconds the shopkeeper has still to talk. */
+  private helloFor = 0;
+  /** …with the camera close to them. */
+  private closeHello = false;
+  /** `elapsed` when she last left: back at once, she is not made to wait again. */
+  private leftAt = -Infinity;
+  /** …and when a press last cut something short. */
+  private hurriedAt = -Infinity;
+  private onHerBack = false;
+  private showFor = SHOW_SECONDS;
+  /** `elapsed` when the camera got to what she shows. */
+  private seenAt: number | null = null;
+  private wordsUp = false;
+  private stopListening: (() => void) | null = null;
+  private cornerAt = -1;
+  private cornerTakes = 0;
   /** `FrameContext.elapsed` as of the last frame: a press comes between frames. */
   private elapsed = 0;
 
@@ -179,19 +200,19 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   constructor(spec: StallViewSpec<Thing>) {
     this.spec = spec;
-    this.content = this.requiredContent = this.besideContent = contentFrame(spec.basis, []);
+    this.content = this.requiredContent = this.herContent = contentFrame(spec.basis, []);
     // A look at a stall, not a ride: her line stays at her heels.
     this.holder = { holding: spec.holding, letGo: () => this.close(), companion: 'not a ride' };
+    this.eye = spec.looks ? new StallCamera(spec.looks) : null;
     this.buildSparkles();
   }
 
   /**
    * What is on the stall, and where she stands for the shot. `height` is the
    * tallest she is framed to; `towards` is the point she looks at while she
-   * chooses, or the middle of the things. `beside` is what else belongs in a
-   * close-up: the shopkeeper.
+   * chooses, or the middle of the things.
    */
-  compose(things: readonly Thing[], stand: WorldPoint, height: number, towards?: WorldPoint, beside: readonly WorldPoint[] = []): void {
+  compose(things: readonly Thing[], stand: WorldPoint, height: number, towards?: WorldPoint): void {
     const { basis } = this.spec;
     this.things = things;
     this.stand.set(stand.x, stand.y, stand.z);
@@ -215,6 +236,11 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.requiredContent = contentFrame(basis, this.requiredSubjects);
     this.content = contentFrame(basis, this.subjects);
 
+    this.herContent = contentFrame(basis, [
+      { what: 'her', points: boxCorners({ x: stand.x - HER_REACH, y: stand.y, z: stand.z - HER_REACH }, { x: stand.x + HER_REACH, y: stand.y + height, z: stand.z + HER_REACH }) },
+    ]);
+    focusForFrame(basis, this.herContent, { x: stand.x, y: stand.y + height / 2, z: stand.z }, this.herFocus);
+
     let x = 0;
     let y = 0;
     let z = 0;
@@ -226,9 +252,6 @@ export class StallView<Thing extends StallThing = StallThing> {
     // Centred on the things, not on them and her: she may be cropped and they
     // may not, so tightening the shot must never push one off the far edge.
     focusForFrame(basis, this.requiredContent, { x, y, z }, this.thingsFocus);
-    focusForFrame(basis, this.content, { x, y, z }, this.bothFocus);
-    this.besideContent = contentFrame(basis, [...this.requiredSubjects, { what: 'beside', points: beside }]);
-    focusForFrame(basis, this.besideContent, { x, y, z }, this.besideFocus);
     const at = towards ?? { x, y, z };
     this.restFacing = Math.atan2(at.x - stand.x, at.z - stand.z);
   }
@@ -246,13 +269,50 @@ export class StallView<Thing extends StallThing = StallThing> {
     return this.opened;
   }
 
-  get pose(): StallPose | undefined {
-    return this.spec.pose;
+  /** It has a camera of its own ({@link drive}), or null for the park's. */
+  get looks(): StallCamera | null {
+    return this.eye;
   }
 
-  /** What the camera looks at: ask after {@link viewZoom}, which settles it. */
+  /** The shopkeeper is saying hello, and has the picture to themselves. */
+  get greeting(): boolean {
+    return this.opened && this.helloFor > 0 && this.closeHello;
+  }
+
+  /** How long the shopkeeper has been talking, seconds, or null. */
+  get helloAge(): number | null {
+    return this.opened && this.helloFor > 0 ? HELLO_SECONDS - this.helloFor : null;
+  }
+
+  /** She has just been given something, and the picture is of that. */
+  get showing(): boolean {
+    return this.opened && this.eye?.look === 'given';
+  }
+
+  /** Any press of anything: straight on to the things. True if there was something to cut short, and so the press is spent. */
+  hurry(): boolean {
+    if (this.greeting) this.endHello();
+    else if (this.showing && this.turnedAt !== null) this.turnBack();
+    else return this.elapsed < this.hurriedAt + PRESS_SECONDS;
+    this.eye?.show('choose', true);
+    this.hurriedAt = this.elapsed;
+    return true;
+  }
+
+  /** One frame of a stall's own camera, before the camera is updated: what it looks at, or null for nothing yet. */
+  drive(camera: IsoCamera, dt: number): Readonly<Vector3> | null {
+    const { hello } = this.spec;
+    if (hello && this.helloFor > 0) {
+      const { x, y, z } = hello.over();
+      hello.bubble.anchorAt(x, y, z);
+      hello.bubble.updateScreenSize(camera);
+    }
+    return this.eye?.drive(camera, dt, this.corner(), this.wordsUp) ?? null;
+  }
+
+  /** What the camera looks at. */
   get viewFocus(): Readonly<Vector3> {
-    return this.focus;
+    return this.onHer ? this.herFocus : this.thingsFocus;
   }
 
   /** Everything the shot would like, as a box on the screen. */
@@ -300,34 +360,26 @@ export class StallView<Thing extends StallThing = StallThing> {
    * 2. no two are within a finger of each other, so it is never drawn back past
    *    where the stall can be tapped;
    * 3. she is in the shot too: wanted, and the first to give.
+   *
+   * And while she shows what she has been given, all of her: where she is not
+   * in that picture, the picture goes to her.
    */
   viewZoom(camera: ViewCamera): number {
-    const { margin, closeUp } = this.spec;
+    const { margin } = this.spec;
     const required = this.requiredContent;
-    if (closeUp) {
-      const fit = ({ halfWidth, halfHeight }: ContentFrame): number => camera.zoomToFit(Math.max(halfWidth, closeUp.leastAcross / 2), halfHeight * (this.together ? 1 : CLEAR_OF_BUTTONS), margin);
-      if (this.together) {
-        this.focus = this.bothFocus;
-        return fit(this.content);
-      }
-      if (fit(this.besideContent) >= camera.zoomForPixelSize(closeUp.apart, ROOMY_PIXELS)) {
-        this.focus = this.besideFocus;
-        return fit(this.besideContent);
-      }
-      this.focus = this.thingsFocus;
-      return fit(required);
-    }
     const ceiling = camera.zoomToFit(required.halfWidth, required.halfHeight, margin);
     const floor = Number.isFinite(this.closestGap) ? camera.zoomForPixelSize(this.closestGap, TAP_FINGER_PIXELS * TAP_HEADROOM) : 0;
     // About the same focus, so her being off to one side costs what it costs.
     const withHer = halfExtentsAbout(this.content, required.centreRight, required.centreUp);
     const wanted = camera.zoomToFit(withHer.halfWidth, withHer.halfHeight, margin);
-    return Math.min(Math.max(wanted, floor), ceiling);
+    const zoom = Math.min(Math.max(wanted, floor), ceiling);
+    this.onHer = this.turnedAt !== null && wanted < zoom;
+    return this.onHer ? camera.zoomToFit(this.herContent.halfWidth, this.herContent.halfHeight, margin) : zoom;
   }
 
-  /** The things' zones while it is open, none while it is not. */
+  /** The things' zones while it is open: none while it is not, nor while the picture is of the shopkeeper or of her. */
   zones(): InteractZone[] {
-    return this.opened ? this.things.map((thing) => this.zone(thing)) : [];
+    return this.opened && !this.greeting && !this.showing && this.elapsed >= this.hurriedAt + PRESS_SECONDS ? this.things.map((thing) => this.zone(thing)) : [];
   }
 
   /**
@@ -341,6 +393,8 @@ export class StallView<Thing extends StallThing = StallThing> {
     // mesh to a flight-clearance sweep, `visible` or not.
     if (this.spec.backdrop) this.spec.group.add(this.spec.backdrop);
     this.spec.onOpen?.();
+    this.sayHello();
+    this.listen();
 
     const player = this.player;
     if (!player || player.riding) return;
@@ -351,34 +405,39 @@ export class StallView<Thing extends StallThing = StallThing> {
     player.teleport(this.stand.x, this.stand.z);
     this.facing = this.facingTarget = this.restFacing;
     this.turnedAt = null;
-    this.together = false;
     player.setRidePose(player.position.x, player.position.y, player.position.z, this.facing);
   }
 
   close(): void {
     if (!this.opened) return;
-    this.opened = false;
+    this.opened = this.onHer = false;
     this.spec.backdrop?.removeFromParent();
     const player = this.player;
     if (player && player.rideHolder === this.holder) {
       player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.facing });
     }
     this.turnedAt = null;
+    this.leftAt = this.elapsed;
+    this.endHello();
+    this.stopListening?.();
+    this.stopListening = null;
     this.spec.onClose?.();
     this.say(null);
   }
 
-  /** For a {@link StallViewSpec.closeUp} stall: she is in the shot too, until she has turned back from showing. */
-  drawBack(): void {
-    this.together = true;
+  /** The camera goes to what she is being given: `spec.looks` says what that is. */
+  give(): void {
+    this.endHello();
+    this.eye?.show('given');
   }
 
   /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. `seconds`: how long she shows it. */
   show(onHerBack = false, seconds = SHOW_SECONDS): void {
+    this.onHerBack = onHerBack;
     this.showFor = seconds;
-    this.facingTarget = this.spec.showFacing + (onHerBack ? Math.PI : 0);
+    this.seenAt = null;
     this.turnedAt = this.elapsed;
-    this.together = true;
+    this.give();
   }
 
   /** The little "got one!" burst, at a point of the stall's own frame. */
@@ -398,13 +457,25 @@ export class StallView<Thing extends StallThing = StallThing> {
     if (this.opened && this.uiRoot) this.closeButton ??= buildCloseButton(this.uiRoot, this.spec.closeLabel, () => this.close());
     // Written only when it changes (`ui/dataFlag.ts`).
     if (this.closeButton) setDataFlag(this.closeButton, 'show', this.opened ? 'true' : 'false');
+    if (this.helloFor > 0) {
+      this.helloFor -= context.dt;
+      if (this.helloFor <= 0) {
+        const close = this.closeHello;
+        this.endHello();
+        if (close) this.eye?.show('choose');
+      }
+    }
     const player = this.player;
     if (!this.opened || !player || player.rideHolder !== this.holder) return;
-    if (this.turnedAt !== null && context.elapsed - this.turnedAt > this.showFor) {
-      this.facingTarget = this.restFacing;
-      this.turnedAt = null;
-      this.together = false;
-      this.say(null);
+    if (this.turnedAt !== null) {
+      // To the camera, wherever that has gone to stand.
+      const to = this.eye?.shot ? this.eye.shot.yawDegrees * DEG : this.spec.showFacing;
+      this.facingTarget = to + (this.onHerBack ? Math.PI : 0);
+      if (!this.eye || this.eye.arrived) this.seenAt ??= context.elapsed;
+      if (context.elapsed - this.turnedAt > this.showFor && this.seenAt !== null && context.elapsed - this.seenAt > SEEN_SECONDS) {
+        this.turnBack();
+        this.eye?.show('choose');
+      }
     }
     this.facing = turnTowards(this.facing, this.facingTarget, TURN_RATE * context.dt);
     player.setRidePose(player.position.x, player.position.y, player.position.z, this.facing);
@@ -419,15 +490,63 @@ export class StallView<Thing extends StallThing = StallThing> {
       this.uiRoot.append(this.words);
     }
     if (words !== null) this.words.textContent = words;
+    this.wordsUp = words !== null;
     setDataFlag(this.words, 'show', words === null ? 'false' : 'true');
   }
 
   dispose(): void {
+    this.endHello();
+    this.stopListening?.();
     this.closeButton?.remove();
     this.words?.remove();
   }
 
   // -------------------------------------------------------------- internals
+
+  /** Close to for the first time, or from where she chooses if she has only just left. */
+  private sayHello(): void {
+    const { hello } = this.spec;
+    this.closeHello = hello !== undefined && this.elapsed - this.leftAt > SAME_VISIT_SECONDS;
+    this.eye?.begin(this.closeHello ? 'hello' : 'choose');
+    if (!hello) return;
+    this.helloFor = HELLO_SECONDS;
+    hello.bubble.setText(hello.words);
+  }
+
+  private endHello(): void {
+    this.helloFor = 0;
+    this.closeHello = false;
+    this.spec.hello?.bubble.setText(null);
+  }
+
+  /** To the stall again, after showing what she was given. */
+  private turnBack(): void {
+    this.facingTarget = this.restFacing;
+    this.turnedAt = null;
+    this.say(null);
+  }
+
+  private listen(): void {
+    if (!this.eye || typeof window === 'undefined') return;
+    const hurry = (): void => void this.hurry();
+    window.addEventListener('pointerdown', hurry, true);
+    window.addEventListener('keydown', hurry, true);
+    this.stopListening = () => {
+      window.removeEventListener('pointerdown', hurry, true);
+      window.removeEventListener('keydown', hurry, true);
+    };
+  }
+
+  /** How far the ✕ reaches in from the corner it is in, CSS pixels; 0 before there is one. */
+  private corner(): number {
+    if (!this.closeButton || !this.uiRoot) return 0;
+    if (this.cornerAt !== this.uiRoot.clientWidth) {
+      this.cornerAt = this.uiRoot.clientWidth;
+      const { offsetLeft, offsetTop, offsetHeight } = this.closeButton;
+      this.cornerTakes = Math.max(this.cornerAt - offsetLeft, offsetTop + offsetHeight) || 0;
+    }
+    return this.cornerTakes;
+  }
 
   private zone(thing: Thing): InteractZone {
     return {
@@ -444,6 +563,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       // She is held for as long as these are on offer.
       selectableWhileRiding: true,
       highlight: highlightObject(thing.root),
+      ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
       actions: () => this.spec.actions(thing),
     };
   }

@@ -344,7 +344,7 @@ async function bookPress(page: Page, device: Device): Promise<() => Promise<void
 /** To where she can ask one, and the press that does. */
 async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolean> {
   await page.goto(`${BASE}/invite?ask=${source.ask}&seed=${CANONICAL_PARK_SEED}${source.chair ? '&wheelchair=1' : ''}`);
-  const label = source.ask === 'nursery' ? 'Invite a snake' : source.ask === 'stall' ? 'Pets' : source.ask === 'toys' ? 'Toys' : 'Invite to join';
+  const label = source.ask === 'nursery' ? 'Invite a snake' : source.ask === 'stall' ? 'See the pets!' : source.ask === 'toys' ? 'See the toys!' : 'Invite to join';
   const until = Date.now() + BOOT_TIMEOUT_MS;
   await page.waitForFunction((label) => (globalThis as any).game?.selection?.actions?.some((action: any) => action.label.includes(label)), label, { timeout: BOOT_TIMEOUT_MS });
   await watch(page);

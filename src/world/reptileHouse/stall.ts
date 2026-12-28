@@ -5,23 +5,22 @@ import { STRING_LENGTH } from '../../art/models/balloons';
 import { SNAKE_BALLOON } from '../../art/models/balloonShape';
 import { createSnakeBalloon } from '../../art/models/snakeToys';
 import { TiedBalloons } from '../../entities/TiedBalloons';
+import { KeeperFace } from '../KeeperFaces';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { createNoodleMeter, createReptileStallDressing } from '../../art/models/reptileStallAssets';
 import { solid } from '../../art/style/materials';
 import { interiorMaterial } from '../building/parts';
 import {
-  BACK_PANEL_HEIGHT,
   BACK_PANEL_THICKNESS,
   BACK_PANEL_Z,
   COUNTER_BOARD_THICKNESS,
-  COUNTER_BOARD_Y,
   COUNTER_DEPTH,
   COUNTER_HALF_WIDTH,
-  COUNTER_TOP_Y,
   COUNTER_Z,
   SHELF_HALF_WIDTH,
   SHELF_Z,
-} from '../building/shops/stallShape';
+} from '../building/shops/stallSizes';
 import { itemsForShop } from '../building/shops/catalogue';
 import type { ShopStand } from '../building/shops/Shops';
 import { highlightObject } from '../highlight';
@@ -45,8 +44,8 @@ import {
 /**
  * **Scales & Tails, and the Noodle-o-meter.**
  *
- * The stall is the market's own counter — the same `COUNTER_*` lines
- * `kiosk.ts` builds to, read from `stallShape.ts` rather than copied — with
+ * The stall is the market's own counter — the same plan `kiosk.ts` builds to,
+ * read from `stallSizes.ts` rather than copied — with
  * the `stall` kit's snake-scalloped awning dropped onto it, a keeper in a
  * green apron behind it and its stock stood on the counter top. Its chip is
  * what it sells, as every market stall's is, and pressing it opens the
@@ -61,6 +60,11 @@ import {
  * two overlapping at the ends so the keeper's pocket between them is sealed —
  * `check:reptile-house` proves nobody can get in.
  */
+/** How high this counter's top, the middle of its board and its back panel are: the mall's stand lower, and bigger. */
+const COUNTER_TOP_Y = 1.02;
+const COUNTER_BOARD_Y = 0.98;
+const BACK_PANEL_HEIGHT = 1.5;
+
 export const REPTILE_STALL_SHOP = 'reptileStall';
 export const REPTILE_NURSERY_SHOP = 'reptileNursery';
 
@@ -79,6 +83,8 @@ export class ReptileStall {
   readonly stands: readonly ShopStand[];
   private readonly ctx: HallContext;
   private readonly keeper: KeeperHandle;
+  /** Where she looks. */
+  readonly keeperFaces: readonly KeeperFace[];
   private readonly stallGroup: Group;
   private readonly meterGroup: Group;
   private readonly stock: { update?(dt: number, elapsed: number): void }[] = [];
@@ -113,12 +119,14 @@ export class ReptileStall {
     group.add(dressing.root);
     ctx.atlas.applyTo(dressing.sign);
 
-    this.keeper = createKeeper({ colour: PALETTE.leafMid });
-    this.keeper.root.position.set(-0.9, 0.1, 0.45);
+    this.keeper = createKeeper({ look: KEEPER_LOOKS.reptile });
+    this.keeper.root.scale.setScalar(0.9);
+    this.keeper.root.position.set(-0.62, 0.16, 0.36);
     group.add(this.keeper.root);
+    this.keeperFaces = [new KeeperFace({ ...this.keeper, front: COUNTER_Z + COUNTER_DEPTH / 2 - this.keeper.root.position.z, counter: 2.8 })];
 
     // The stock, on the counter and the shelf, from the catalogue's own models.
-    // Three on the counter, the rest spread along the shelf — spaced to the
+    // Three on the counter, with a gap for the keeper's hands, the rest spread along the shelf — spaced to the
     // shelf's own width, so a fifth item (the snake egg) sits on wood rather
     // than floating off its end.
     const items = itemsForShop(REPTILE_STALL_SHOP);
@@ -127,7 +135,7 @@ export class ReptileStall {
       const balloon = item.id === 'balloon.snake';
       const model = balloon ? createSnakeBalloon({ includeString: false }) : item.model();
       const onCounter = index < 3;
-      const x = onCounter ? -1.1 + index * 0.75 : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
+      const x = onCounter ? [-1.2, 0.1, 0.75][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
       // The balloon is on a string of its own, tied where the others stand.
       const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...SNAKE_BALLOON, string: STRING_LENGTH } }]) : null;
       const stood = tied?.group ?? model.root;
@@ -259,7 +267,6 @@ export class ReptileStall {
   update(dt: number, elapsed: number): void {
     const keeper = this.keeper;
     keeper.body.rotation.z = Math.sin(elapsed * 1.1) * 0.03;
-    keeper.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
     keeper.setWalkPhase((elapsed * 0.35) % 1, 0.5);
     for (const item of this.stock) item.update?.(dt, elapsed);
   }

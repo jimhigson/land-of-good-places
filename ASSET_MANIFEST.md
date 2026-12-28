@@ -110,7 +110,7 @@ interface CreatureHandle extends AssetHandle {
 
 | # | Asset | Cx | Notes |
 | --- | --- | --- | --- |
-| 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour, sign glyph, counter props. Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
+| 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour and counter props, under a flat name board with a picture either side (`nameBoard.ts`, shared with the ride signs; no product models on the roofs: Jim, 27 Dec 2026). Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
 | 13 | Ferris wheel | L | Hub, 12 spokes, 12 gondolas, night light strips. Gondola interior needs a window for the space show. |
 | 14 | Dodgem car + arena | M | Car ~1.3 m, chunky bumper torus, pole + ceiling grid. Plus the **fake wooden tree** (wobble + apples + leaves + surprised bird). |
 | 15 | Water gun + splash FX | M | Very big water gun prop; splash sprites; drippy-hair overlay; rainbow arc. |
@@ -197,6 +197,9 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
+| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
+| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
@@ -1755,6 +1758,41 @@ house scene should be a non-interactive scripted event that happens inside"*.
   opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
 
+## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)
+
+Jim, 28 December 2026: *"these stalls are also too reliant on geometric
+primaries"*, and *"it is ok for them to share a common frame/base but the details
+on top of that should be custom per stall"*.
+
+- **Shapes**: `art/sculta/mall_stalls.sculta`, sizes from `shops/stallSizes.ts`.
+  `frame_*` is the frame all seven stand on; every other part is one stall's.
+- **Colours**: `mallStallStyles.ts`. Which parts make which stall: `PLANS` in
+  `shops/kiosk.ts`.
+- **Ornament is of the stall's making** (cloth, wood, trim), never lumps of what
+  it sells: *"candy floss blobs on the roof/umbrella is not necessary"*.
+- `check:stall-shape` holds that a piece is in all seven or in one, and that
+  nothing but the sign's two painted faces is made as the game runs.
+
+## The chips stall (`src/art/models/chipStall.ts`, `src/world/chipStall/`)
+
+Jim, 27 December 2026: *"let's also add a new stall for fries/chips ... with a new
+eating animation as soon as the character has bought them they eat them"*. The
+building is a giant carton of chips, after a picture he sent, in our own shapes.
+
+- **Shapes**: `art/sculta/chip_stall.sculta`. Sizes in
+  `src/world/chipStall/dimensions.ts` (the stall) and `src/art/models/chipsPlan.ts`
+  (the carton, and where each chip stands in it), the giant chips one by one in
+  `chipHeap.ts`, colours in `chipStallStyles.ts`.
+- **Triangles**: 1 788 for the stall, its table and parasol; 172 for a full
+  carton, and 12 fewer for each chip gone.
+- **Sauce bottles**: `art/sculta/sauce_bottles.sculta`, sizes in `saucePlan.ts`. Told
+  apart by shape and by the picture on the label as well as by colour: round with a
+  tomato, square with an egg, thin-necked with a chilli.
+- **The sauce** is made as she squeezes it (`sauceShape.ts`): 198 triangles a rope,
+  never more than about 1 600. Where each lies on the chips is `saucePile.ts`'s.
+- **Eaten** by `src/entities/chipsPose.ts`: a real chip fewer each time, never scaled
+  (`test/entities/eating.test.ts`).
+
 ## Santa hat (#1042)
 
 Jim, 25 December 2026: *"a santa hat should be available, and also the NPCs
@@ -1880,6 +1918,11 @@ sizes are `src/art/models/balloonShape.ts`, the one owner, written out for it
 by `pnpm run sculpt:toy-balloons`, which packs `src/art/assets/toyBalloons.glb`.
 The snake balloon (`snakeToys.ts`) is tied off with the same knot. Each balloon
 is two draws, a baked skin and its painted face, and 1200 to 1456 triangles.
+Keeb-Kerb's is no model of its own: its head, off the game's own figure
+(`minigames/keebKerb/figure.ts`), over a neck and the same knot.
+
+The balloon seller's bunch (`BalloonSellersBunch.ts`): ten plain round ones in
+one draw, and one of each character.
 
 A balloon's origin is its **knot**. The string is not part of it: every string
 in a bunch is one mesh (`src/entities/balloonString.ts`, 96 triangles each)
@@ -1940,6 +1983,15 @@ their own hearts and squares, the top ones first, and yoghurt stands lower at
 108 triangles a level. Keeb-Kerb's shared biscuit has the same kind of steps in
 `keeb_dinner.sculta` (each half 144–164, 140–174, 120–130).
 `src/entities/eatingPose.ts` is how everybody eats them.
+
+### 72 — The shopkeepers (`src/art/models/keeper.ts`, `keeperLooks.ts`)
+
+Jim, 27 December 2026: *"re-model their whole bodies in the style of the
+children"*. A shopkeeper is a child's parts (`createKid`) put together as a
+grown-up: longer clothes, arms and legs and a smaller head, in an apron felt out
+over what they wear. Who each of the sixteen is is a line of `keeperLooks.ts`.
+2,250 to 2,570 triangles in four draws (body, head, face, both arms), with far
+shapes; `keeperSize.ts` is the room they need.
 
 ### 68 — The phone she takes selfies with, modelled in Sculta (`src/art/models/selfiePhone.ts`)
 

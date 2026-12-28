@@ -11,6 +11,7 @@ import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
+import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
 import { PLANETARIUM_EXTERIOR_GLB } from './world/planetarium/exteriorModel';
@@ -86,6 +87,7 @@ import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
 import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
+import { CHIP_STALL_MODEL } from './world/chipStall/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
 import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
@@ -467,8 +469,8 @@ type DeepLink =
   | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
   /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
-  /** `/eat?food=ice.rainbowTriple` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
-  | { readonly kind: 'eat'; readonly food: string; readonly spawn: DebugSpawnParams | null }
+  /** `/eat?food=ice.rainbowTriple`, `/eat?food=chips&sauce=kms` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
+  | { readonly kind: 'eat'; readonly food: string; readonly sauce: Squeezes; readonly spawn: DebugSpawnParams | null }
   /**
    * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
@@ -538,7 +540,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
     const params = new URLSearchParams(search);
-    return { kind: 'eat', food: params.get('food') ?? 'floss.pink', spawn: params.has('pos') ? parseDebugSpawn(search) : null };
+    return { kind: 'eat', food: params.get('food') === 'chips' ? 'chips.plain' : (params.get('food') ?? 'floss.pink'), sauce: squeezesFrom(params.get('sauce') ?? ''), spawn: params.has('pos') ? parseDebugSpawn(search) : null };
   },
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
@@ -1096,6 +1098,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     TICKET_BOOTH_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
     KEEB_HOUSE_MODEL.load(),
+    CHIP_STALL_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
@@ -1288,7 +1291,7 @@ function seatDebugWheelchair(search: string): void {
 }
 
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
-const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake'];
+const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
@@ -1994,13 +1997,13 @@ async function finishLaunch(
         });
         break;
       case 'eat': {
-        const { food, spawn } = deepLink;
+        const { food, sauce, spawn } = deepLink;
         if (!isFoodId(food)) console.error(`Land of Good Places: /eat has no food=${food}; it knows ${FOOD_IDS.join(', ')}.`);
         if (spawn) game.enterDebugSpawn(spawn.x, spawn.z, spawn.y, spawn.facing, spawn.timeOfDay);
         const { eating, position } = game.player;
         if (!spawn) game.enterDebugSpawn(position.x, position.z, undefined, CAMERA_FACING_YAW);
         const again = (): void => {
-          if (!eating.active) eating.start(food);
+          if (!eating.active) eating.start(food, undefined, sauce);
           requestAnimationFrame(again);
         };
         void Promise.all([FOODS.load(), firstFramesWarm]).then(again);

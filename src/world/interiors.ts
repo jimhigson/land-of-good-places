@@ -59,7 +59,7 @@ export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the pla
 
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS);
 
-/** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
+/** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, the mall's stalls, and `castle.glb`. */
 export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS);
 
 /** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not got it (`fountainAxolotlHome.ts`). */

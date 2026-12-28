@@ -1095,6 +1095,28 @@ export class Physics {
   private _stillRay: RAPIER_NS.Ray | null = null;
 
   /**
+   * **Is anything drawn on the way** from `origin` along the unit `direction`,
+   * before `reach` metres: a wall, a roof, a hill, a train. Not `thing` or any
+   * part of it, not a person, and not a solid nobody sees (a tall wall round a
+   * room, a storey that is put away).
+   */
+  hides(origin: Readonly<Vector3>, direction: Readonly<Vector3>, reach: number, thing: Object3D | null): boolean {
+    this.flush();
+    const ray = (this._stillRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = origin;
+    ray.dir = direction;
+    this.hidesWhat = thing;
+    return this.world.castRay(ray, reach, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK_PAST_PEOPLE, undefined, undefined, this.couldHide) !== null;
+  }
+
+  private hidesWhat: Object3D | null = null;
+  private readonly couldHide = (collider: Collider): boolean =>
+    this.info.get(collider.handle)?.drawn?.some(({ object }) => {
+      for (let at: Object3D | null = object; at; at = at.parent) if (!at.visible || at === this.hidesWhat) return false;
+      return true;
+    }) === true;
+
+  /**
    * **The solid built of its own triangles that closes round `(x, y, z)`**, or
    * `null`: a point inside a hollow drawn shell — a crystal of the hotel, the
    * Reptile House's head — where a body fits, touching nothing, and nothing

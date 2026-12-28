@@ -1404,12 +1404,15 @@ export class Building implements GameSystem {
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
-    return [...this.wildPets.screenLabels, this.doorBubble];
+    return [...this.wildPets.screenLabels, this.doorBubble, this.shops.bubble];
   }
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
+      shopFront: (unitId) => this.units.getGroup(unitId),
+      liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
+      toilet: this.toilets.pan,
       inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
@@ -2102,6 +2105,9 @@ export class Building implements GameSystem {
     this.restoreOnto = { deck: floor.index, x: player.position.x - floor.originX, z: player.position.z - floor.originZ };
   }
 
+  /** Set once there is a crowd: what stands in the castle now may be where a child is. */
+  onFurnished: (() => void) | null = null;
+
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
   get furnished(): boolean {
     return this.castle !== null;
@@ -2123,7 +2129,8 @@ export class Building implements GameSystem {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
     const physics = this.physics;
-    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups));
+    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
+    this.onFurnished?.();
   }
 
   /** Every place at the banquet — none until the interior is furnished, when she cannot be in the hall. */

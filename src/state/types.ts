@@ -174,6 +174,7 @@ export const CUTE_CATEGORIES = [
   'balloon',
   'candyfloss',
   'icecream',
+  'snack',
   'hat',
   'sticker',
   'pet',

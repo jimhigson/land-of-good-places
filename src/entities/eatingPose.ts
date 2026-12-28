@@ -39,7 +39,7 @@ const LEAVES = 0.64;
 const DOWN = 1;
 const BITE_SECONDS = 1.42;
 
-const NECK: Readonly<Vector3> = new Vector3(0, KID_HEAD_HEIGHT, 0);
+export const NECK: Readonly<Vector3> = new Vector3(0, KID_HEAD_HEIGHT, 0);
 const mouth = kidMouthCentre();
 const mouthOut = mouth.length();
 const UPWARD: Readonly<Vector3> = new Vector3(0, 1, 0); // flat-ok: her own body's frame
@@ -53,7 +53,8 @@ export interface BitePose {
 }
 
 const armTurn = new Euler();
-function handAt(x: number, z: number, out: Vector3): Vector3 {
+/** Her right hand, for her arm turned so. */
+export function handAt(x: number, z: number, out: Vector3): Vector3 {
   out.set(0, -KID_HAND_DROP, 0).applyEuler(armTurn.set(x, 0, z));
   out.x += KID_ARM.out;
   out.y += KID_ARM.up;
@@ -73,9 +74,9 @@ function footAt(hand: Vector3, turn: Quaternion, lift: number, at: Vector3): voi
   at.copy(hand).addScaledVector(long.copy(UPWARD).applyQuaternion(turn), lift);
 }
 
-/** The pose for `bite` of `food`. Throws if no tip of it brings that place to her mouth. */
-export function solveBite(food: Food, bite: Bite): BitePose {
-  const hand = handAt(RAISED.x, RAISED.z, new Vector3());
+/** The pose for `bite` of `food`, her arm `raised` for it. Throws if no tip of it brings that place to her mouth. */
+export function solveBite(food: Pick<Food, 'size' | 'lift'>, bite: Bite, raised: { readonly x: number; readonly z: number } = RAISED): BitePose {
+  const hand = handAt(raised.x, raised.z, new Vector3());
   const at = new Vector3();
   const turn = new Quaternion();
   const lips = new Vector3();
@@ -111,9 +112,9 @@ function turnMouthTo(to: Vector3): Quaternion {
 }
 
 /** Into her hand, and out of it again. */
-const TAKES_IT = 0.3;
+export const TAKES_IT = 0.3;
 /** After the last bite: her arm goes down, and what is left (a stick) goes behind her. */
-const PUTS_IT_AWAY = 0.75;
+export const PUTS_IT_AWAY = 0.75;
 
 const solved = new WeakMap<Food, readonly BitePose[]>();
 /** {@link solveBite} for every bite of it, worked out once. */
