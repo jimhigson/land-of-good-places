@@ -63,7 +63,4 @@ def cstripe(x) = loft([(z, [(x * w - 0.011, -d - 0.004), (x * w + 0.011, -d - 0.
 carton_white = union([cstripe(x) for x in [-0.6, 0, 0.6]]) | cut(loft([(-0.01, cring(-0.01, -0.004)), (C_HIGH + 0.02, cring(C_HIGH + 0.02, -0.004))]))
 chip = box(THICK_C, THICK_C, LONG, z0=0)
 chip_half = box(THICK_C, THICK_C, HALF, z0=0)
-chip_sauce = box(THICK_C + 0.012, THICK_C + 0.012, 0.075, z0=LONG - 0.07)
-# Ketchup to the brim and heaped over it: red from any side.
-pot = cyl(POT_R - 0.004, POT_HIGH * 0.5, segs=8, z0=0)
-pot_sauce = cone(POT_R + 0.004, POT_R * 0.35, POT_HIGH * 0.75, segs=8, z0=POT_HIGH * 0.45)
+chip_sauce = box(THICK_C + 0.012, THICK_C + 0.012, SAUCE_HIGH, z0=SAUCE_FROM)

@@ -35,7 +35,7 @@ import { Shopping } from '../src/Shopping.ts';
 import { gameStore } from '../src/state/index.ts';
 import { itemsForShop, type ShopId, type ShopItem } from '../src/world/building/shops/catalogue.ts';
 import { SHOP_SCALE, SHOP_UNITS } from '../src/world/building/layout.ts';
-import { COUNTER_DEPTH, COUNTER_Z } from '../src/world/building/shops/stallShape.ts';
+import { COUNTER_DEPTH, COUNTER_Z } from '../src/world/building/shops/stallSizes.ts';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 
 const SCREENS = [

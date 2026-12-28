@@ -1,4 +1,4 @@
-import { Vector3, type Group, type Object3D } from 'three';
+import { Group, Vector3, type Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
@@ -15,8 +15,10 @@ import {
   type ShopUnitDefinition,
 } from '../layout';
 import type { ShopUnits } from '../ShopUnits';
-import { buildKiosk } from './kiosk';
-import { buildFitout, type Fitout } from './fitouts';
+import { signFaces } from './signFaces';
+import { COUNTER_FRONT_Z, FOOTPRINT_HALF } from './stallSizes';
+import type * as KioskModule from './kiosk';
+import type * as FitoutsModule from './fitouts';
 import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
 import { keeperAt, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
 import { KeeperFace } from '../../KeeperFaces';
@@ -33,8 +35,8 @@ import type { IconName } from '../../../core/icons';
  * The seven fitted-out shops.
  *
  * {@link ShopUnits} owns the empty alcoves; this owns what is in them. Each unit
- * gets the shared kiosk shell (counter, shelves, awning), its own stock on the
- * shelves, and a shopkeeper behind the counter. The name board that used to
+ * gets its own stock and a shopkeeper; the stall round them comes with the
+ * castle's interior ({@link Shops.furnish}). The name board that used to
  * hang off the awning is gone — the shop's own goods say what it is, and its
  * chip, which names those goods ("Toys", "Pets"), does the rest (see
  * `building/interactZones.ts` and `sells` in `layout.ts`).
@@ -82,7 +84,8 @@ export interface ShopStand {
 interface FittedShop {
   readonly unit: ShopUnitDefinition;
   readonly detail: Group;
-  readonly fitout: Fitout;
+  /** Painted at the park's start, and put on its sign when that stands. */
+  readonly faces: readonly Mesh[];
   readonly stall: MallStall;
   readonly keeper: KeeperHandle;
   readonly seed: number;
@@ -202,6 +205,7 @@ export class Shops {
   readonly keeperFaces: KeeperFace[] = [];
 
   private readonly shops: FittedShop[] = [];
+  private readonly fitouts: FitoutsModule.Fitout[] = [];
   private server: StallServer | null = null;
   private rainbowOn = false;
   /** The balloon seller's bunch. */
@@ -216,12 +220,7 @@ export class Shops {
       if (!skin) continue;
 
       const anchor = units.getGroup(unit.id);
-      const kiosk = buildKiosk(unit);
-      leaveTheShadowPass(kiosk.group);
-      anchor.add(kiosk.group);
-
-      const fitout = buildFitout(unit.id);
-      const detail = fitout.detail;
+      const detail = new Group();
       detail.name = `shop-detail:${unit.id}`;
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
@@ -241,6 +240,7 @@ export class Shops {
       this.keeperFaces.push(
         new KeeperFace({
           ...keeper,
+          front: (COUNTER_FRONT_Z - at.z) * SHOP_SCALE,
           turn: skin.holdsBunch ? KEEPER_TURN_WITH_BUNCH : KEEPER_TURN,
           serving: () => stall.view.isOpen,
           handing: () => stall.busy,
@@ -251,13 +251,8 @@ export class Shops {
       );
       leaveTheShadowPass(detail);
       anchor.add(detail);
-      // Gone, not hidden: this unit has a real shop in it now and the empty-unit
-      // counter and awning behind the kiosk are never seen again. See
-      // ShopUnits.discardPlaceholder — seven coplanar seams (#472) and seven
-      // units of dead geometry.
-      units.discardPlaceholder(unit.id);
 
-      this.shops.push({ unit, detail, fitout, stall, keeper, seed: stands.length * 1.7 });
+      this.shops.push({ unit, detail, faces: signFaces(unit), stall, keeper, seed: stands.length * 1.7 });
 
       const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
       stands.push({
@@ -277,6 +272,24 @@ export class Shops {
     }
 
     this.stands = stands;
+  }
+
+  /**
+   * Stands the stalls themselves round their goods: with the castle's interior
+   * (`castleInterior.ts`), since their model is fetched as she comes to the
+   * castle, not at the park's start.
+   */
+  furnish({ buildKiosk, buildUnder }: Pick<typeof KioskModule, 'buildKiosk' | 'buildUnder'>, { buildFitout }: Pick<typeof FitoutsModule, 'buildFitout'>): void {
+    for (const { unit, detail, faces, stall } of this.shops) {
+      const kiosk = buildKiosk(unit, faces);
+      leaveTheShadowPass(kiosk);
+      detail.parent!.add(kiosk);
+      if (stall.under.length > 0) stall.standOn(buildUnder(unit, stall.under));
+      const fitout = buildFitout(unit.id);
+      detail.add(fitout.detail);
+      this.fitouts.push(fitout);
+      leaveTheShadowPass(detail);
+    }
   }
 
   /** Who serves: `Shopping`, which owns what taking a thing does. */
@@ -324,8 +337,8 @@ export class Shops {
     for (const { stall } of this.shops) stall.update({ dt, elapsed });
     if (!this.shops[0] || !isDrawn(this.shops[0].detail)) return;
 
+    for (const fitout of this.fitouts) fitout.update(dt, elapsed);
     for (const shop of this.shops) {
-      shop.fitout.update(dt, elapsed);
       // The keeper sways and bobs — a shopkeeper standing perfectly
       // still reads as a mannequin, which is the opposite of what a shop wants.
       const t = elapsed + shop.seed;
@@ -334,6 +347,15 @@ export class Shops {
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
     this.held?.update(dt, elapsed, this.player);
+  }
+
+  /** Where to be instead, for one who is where a stall stands: children go round the mall before the stalls are in it. */
+  outOfAStall({ x, y, z }: Vector3): ShopStand | null {
+    const at = this.shops.findIndex(({ detail }) => {
+      const here = detail.worldToLocal(_at.set(x, y, z));
+      return Math.abs(here.x) < FOOTPRINT_HALF && here.z > -0.6 && here.z < FOOTPRINT_HALF && Math.abs(here.y) < 1; // flat-ok: in the stall's own frame
+    });
+    return this.stands[at] ?? null;
   }
 
   /** The shop counter the player is standing at, or null. */

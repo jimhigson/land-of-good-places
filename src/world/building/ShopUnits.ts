@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, type Material } from 'three';
+import { BoxGeometry, Group, Mesh } from 'three';
 import { interiorMaterial } from './parts';
 import {
   SHOP_RECESS_DEPTH,
@@ -9,22 +9,11 @@ import {
   shopHasForecourt,
   type ShopUnitDefinition,
 } from './layout';
-import { COUNTER_HALF_WIDTH } from './shops/stallShape';
 
 /**
- * The seven empty shop units.
- *
- * Build step 4 fits these out. Each one is an alcove with a counter and a
- * stripy awning, plus an empty `Group` named
- * `shop:<id>` sitting at the unit's front-centre on the deck, facing into the
- * room. Whoever builds the shops adds their fittings to that group and hides
- * the placeholder:
- *
- * ```ts
- * const unit = building.shops.getGroup('toy');
- * unit.add(myToyShop);
- * building.shops.setPlaceholderVisible('toy', false);
- * ```
+ * Where the mall's seven shops go: for each an empty `Group` named `shop:<id>`
+ * at the unit's front-centre on the deck, facing into the room. `Shops` builds
+ * into it.
  *
  * What `getGroup()` returns is a *stage* inside the unit's anchor, at
  * `SHOP_SCALE`, so the kiosk, the stock and the shopkeeper built into it are all
@@ -32,7 +21,6 @@ import { COUNTER_HALF_WIDTH } from './shops/stallShape';
  */
 export class ShopUnits {
   private readonly stages = new Map<string, Group>();
-  private readonly placeholders = new Map<string, Group>();
 
   /** Builds every unit straight into the floor group it belongs to. */
   constructor(floorGroups: readonly Group[]) {
@@ -57,10 +45,6 @@ export class ShopUnits {
       this.stages.set(unit.id, stage);
 
       if (shopHasForecourt(unit)) floor.add(buildForecourtFloorPatch(unit));
-
-      const placeholder = buildUnit(unit);
-      stage.add(placeholder);
-      this.placeholders.set(unit.id, placeholder);
     }
   }
 
@@ -70,87 +54,6 @@ export class ShopUnits {
     if (!group) throw new Error(`Unknown shop unit: ${id}`);
     return group;
   }
-
-  /** Hide the empty-unit dressing once a real shop moves in. */
-  setPlaceholderVisible(id: string, visible: boolean): void {
-    const placeholder = this.placeholders.get(id);
-    if (placeholder) placeholder.visible = visible;
-  }
-
-  /**
-   * **Take the empty-unit dressing away for good**, once a real shop has moved
-   * into this unit.
-   *
-   * `Shops` used to call `setPlaceholderVisible(id, false)` here, and every one
-   * of the seven units has a real shop in it — so all seven placeholders were
-   * built, hidden on the same frame, and then carried for the rest of the game
-   * as counters and awnings sitting inside the kiosks that replaced them. That
-   * is seven pairs of coplanar faces (#472), 17.5 m² of them, and seven units'
-   * worth of geometry nobody will ever see.
-   *
-   * `check:coplanar` reports them because it deliberately ignores `visible`:
-   * two-thirds of the meshes in this game are `visible = false` at build time,
-   * since the castle's interior and the hotel's rooms are hidden until you walk
-   * in, and honouring the flag would sweep the park and skip every interior.
-   * So a permanently-hidden mesh is indistinguishable from a temporarily-hidden
-   * one, and the honest fix is the one `ART_DIRECTION.md` §7 asks for anyway:
-   * if it is never seen, do not keep it.
-   *
-   * `setPlaceholderVisible` stays for a unit that has no shop yet, which is
-   * still a real state — `Shops` skips any unit with no skin defined.
-   */
-  discardPlaceholder(id: string): void {
-    const placeholder = this.placeholders.get(id);
-    if (!placeholder) return;
-    placeholder.removeFromParent();
-    placeholder.traverse((object) => {
-      const mesh = object as { isMesh?: boolean; geometry?: { dispose(): void } };
-      if (mesh.isMesh) mesh.geometry?.dispose();
-    });
-    this.placeholders.delete(id);
-  }
-}
-
-/**
- * Shop fittings receive shadow but never cast one.
- *
- * They live inside a shell that already casts a deep shadow across the whole
- * floor plate, and there are seven of them: making them casters buys a
- * difference nobody can see for a chunk of the draw-call budget.
- */
-function shopMesh(geometry: BoxGeometry, material: Material): Mesh {
-  const mesh = new Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function buildUnit(unit: ShopUnitDefinition): Group {
-  const group = new Group();
-  group.name = 'unit-placeholder';
-
-  // No back panel: the building's own wall is 15 cm behind this, and an alcove
-  // liner nobody can see is not worth a draw call in the shadow pass as well.
-  const counter = shopMesh(
-    new BoxGeometry(COUNTER_HALF_WIDTH * 2, 0.95, 0.7),
-    interiorMaterial(unit.accent, 0.66),
-  );
-  counter.position.set(0, 0.475, 1.15);
-  group.add(counter);
-
-  // Shallow, and set high: a deep awning looks lovely from the ground and hides
-  // the whole alcove from a camera that is looking down at 38°.
-  const awning = shopMesh(
-    new BoxGeometry(4.8, 0.26, 0.95),
-    interiorMaterial(unit.accent, 0.6),
-  );
-  awning.position.set(0, 2.86, 0.42);
-  awning.rotation.x = -0.16;
-  group.add(awning);
-
-  // No "opening soon!" board: the park has no painted signs any more (family
-  // ruling, 28 July 2026). Every one of these units has a real shop in it by
-  // the time a child sees it, and the shop names itself on its sign card.
-  return group;
 }
 
 /**

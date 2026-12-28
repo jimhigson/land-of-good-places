@@ -6,7 +6,7 @@ import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KeeperFace } from '../../world/KeeperFaces';
 import { TICKET_BOOTH_STAND } from '../../world/ticketBooth/dimensions';
 import type { StallProp } from '../types';
-import { FERRIS_KIOSK_SILL } from './wheelPlan';
+import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_SILL } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
 import { FERRIS_KIOSK_MODEL } from './kioskModel';
 
@@ -52,7 +52,7 @@ export function createFerrisKioskProp(): StallProp {
   keeper.root.position.set(0, FERRIS_KIOSK_SILL - 0.81, 0);
   raised.add(keeper.root);
 
-  const keeperFace = new KeeperFace({ ...keeper, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
+  const keeperFace = new KeeperFace({ ...keeper, front: FERRIS_KIOSK_DEPTH / 2, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
   let previous = 0;
   return {
     root,

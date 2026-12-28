@@ -36,7 +36,7 @@ import {
 } from './layout';
 import { highlightObject } from '../highlight';
 import { SHOP_STAND_Z } from './shops/Shops';
-import { COUNTER_Z } from './shops/stallShape';
+import { COUNTER_Z } from './shops/stallSizes';
 import { SHOP_ITEMS } from './shops/catalogue';
 import { catalogueThing, livePicture, type IconThing, type ModelThing } from '../../ui/thingIcon';
 import { CASTLE_INTERIOR } from '../interiors';

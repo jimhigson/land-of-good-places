@@ -1,4 +1,5 @@
 import { Mesh, Quaternion, Vector3 } from 'three';
+import type { Squeezes } from '../art/models/saucePlan';
 import type { Expression } from '../art/style/faces';
 import { solid } from '../art/style/materials';
 import { lerp } from '../core/mathUtils';
@@ -62,12 +63,12 @@ export class Eating {
     return this.food?.picks !== undefined;
   }
 
-  /** A second thing takes the first one's place: one mouth, one hand. `onBite` hears how many have been taken. */
-  start(id: string, onBite?: (bitten: number) => void): void {
+  /** A second thing takes the first one's place: one mouth, one hand. `onBite` hears how many have been taken; `squeezes` is the sauce on her chips. */
+  start(id: string, onBite?: (bitten: number) => void, squeezes?: Squeezes): void {
     const kit = isFoodId(id) ? makerOf(id) : null;
     if (!kit || !isFoodId(id)) return;
     this.stop();
-    const food = kit.food(id);
+    const food = kit.food(id, squeezes);
     this.food = food;
     this.onBite = onBite ?? null;
     this.time = 0;
@@ -105,7 +106,9 @@ export class Eating {
   get face(): Expression | null {
     if (!this.food) return null;
     if (this.meal.bite >= this.food.bites.length) return 'happy';
-    return this.meal.open ? 'surprised' : 'neutral';
+    // Spicy sauce: her mouth stays open a while.
+    const hot = this.food.picks?.hot === true && this.meal.chew > 0.3;
+    return this.meal.open || hot ? 'surprised' : 'neutral';
   }
 
   /** `can`: her hands are her own. When they are not, it is finished at once. */

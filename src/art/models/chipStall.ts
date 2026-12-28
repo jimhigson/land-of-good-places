@@ -1,15 +1,18 @@
-import { BoxGeometry, BufferAttribute, Color, Group, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { BoxGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
-import { provideChips, type Food, type FoodId } from '../../entities/food';
+import { provideChips, type Food } from '../../entities/food';
 import { CHIP_HEAP_TOP, CHIP_SIGN } from '../../world/chipStall/dimensions';
 import chipStallUrl from '../assets/chipStall.glb?url';
 import { PALETTE } from '../style/bridge';
 import type { AssetHandle } from '../style/asset';
 import { readGlbParts } from '../style/glb';
 import { markShared, solid, toonMaterial } from '../style/materials';
-import { CHIP_STALL_COLOURS, type ChipStallPart } from './chipStallStyles';
-import { CARTON, CHIP, CHIP_HALF, CHIPS, POT, type ChipPlace } from './chipsPlan';
+import { joinedParts, type JoinedPiece } from '../style/joinedParts';
+import { CHIP_STALL_COLOURS, LAMP, SAUCE_COLOURS, type ChipStallPart } from './chipStallStyles';
+import { CARTON, CHIP, CHIP_HALF, CHIP_SAUCE, CHIPS, type ChipPlace } from './chipsPlan';
+import type { Sauce, Squeezes } from './saucePlan';
+import { SauceShape } from './sauceShape';
 import { FACE_PROUD, nameBoardFace, nameBoardTexture } from './nameBoard';
 
 /**
@@ -28,23 +31,7 @@ const parts = readGlbParts(modelBytes(chipStallUrl));
 
 const paint = markShared(toonMaterial(0xffffff, { vertexColors: true }));
 
-/** Parts, each in its own colour and stood by its own matrix, as one shape. */
-function joined(pieces: readonly (readonly [ChipStallPart, Matrix4?])[]): BufferGeometry {
-  const all = pieces.map(([name, stood]) => {
-    const part = parts.get(name)!;
-    const shape = (part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone()).applyMatrix4(new Matrix4().compose(part.position, part.quaternion, part.scale));
-    for (const key of Object.keys(shape.attributes)) if (key !== 'position' && key !== 'normal') shape.deleteAttribute(key);
-    if (stood) shape.applyMatrix4(stood);
-    const colour = new Color(CHIP_STALL_COLOURS[name]);
-    const colours = new Float32Array(shape.getAttribute('position').count * 3);
-    for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
-    return shape.setAttribute('color', new BufferAttribute(colours, 3));
-  });
-  const whole = mergeGeometries(all);
-  if (!whole) throw new Error(`chipStall: ${pieces.map(([name]) => name).join(', ')} would not join`);
-  whole.computeBoundingSphere();
-  return whole;
-}
+const joined = (pieces: readonly JoinedPiece<ChipStallPart>[], also: readonly BufferGeometry[] = []): BufferGeometry => joinedParts(parts, CHIP_STALL_COLOURS, pieces, also);
 
 // ---------------------------------------------------------------- the stall
 
@@ -98,48 +85,59 @@ const stand = ({ at, to }: ChipPlace): Matrix4 => {
 };
 
 /** A carton after so many have been taken out of it. */
-function carton(ketchup: boolean, taken: number): BufferGeometry {
-  const pot = new Matrix4().makeTranslation(...POT.at);
-  return markShared(
-    joined([
-      ['carton_box'],
-      ['carton_white'],
-      ...CHIPS.slice(taken).map((place) => ['chip', stand(place)] as const),
-      ...(ketchup ? ([['pot', pot], ['pot_sauce', pot]] as const) : []),
-    ]),
-  );
+const cartons = CHIPS.concat(CHIPS[0]!).map((_, taken) => joined([['carton_box'], ['carton_white'], ...CHIPS.slice(taken).map((place) => ['chip', stand(place)] as const)]));
+cartons.forEach(markShared);
+const whole = markShared(joined([['chip']]));
+const bitten = markShared(joined([['chip_half']]));
+
+/** One with sauce on its end: a band for each she put on, the last outermost. */
+function sauced(on: readonly Sauce[]): BufferGeometry {
+  const { high, from } = CHIP_SAUCE;
+  return joined([
+    ['chip'],
+    ...on.map((sauce, i): JoinedPiece<ChipStallPart> => {
+      const share = 1 / on.length;
+      return ['chip_sauce', new Matrix4().makeScale(1, share, 1).setPosition(0, from + high * share * i - from * share, 0), SAUCE_COLOURS[sauce]];
+    }),
+  ]);
 }
 
-const made = new Map<string, Food>();
-function chips(ketchup: boolean): Food {
-  const id = String(ketchup);
-  let food = made.get(id);
-  if (!food) {
-    food = {
-      stages: Array.from({ length: CHIPS.length + 1 }, (_, taken) => carton(ketchup, taken)),
-      bites: CHIPS.flatMap(() => [CHIP.long, CHIP_HALF].map((long) => ({ at: [0, long, 0], from: [0, 0, 1] }) as const)),
-      size: 1,
-      lift: 0,
-      left: true,
-      picks: {
-        whole: markShared(joined([['chip']])),
-        bitten: markShared(joined([['chip_half']])),
-        dipped: markShared(joined([['chip'], ['chip_sauce']])),
-        places: CHIPS,
-        pot: ketchup ? [POT.at[0], POT.at[1] + POT.high, POT.at[2]] : null,
-      },
-    };
-    made.set(id, food);
-  }
+/** The one she eats: made once, as she is given it. */
+let made: { readonly key: string; readonly food: Food } | null = null;
+function chips(squeezes: Squeezes): Food {
+  const key = squeezes.join();
+  if (made?.key === key) return made.food;
+  if (made && made.key !== '') for (const shape of [...made.food.stages, made.food.picks!.whole]) shape?.dispose();
+  const on = [...new Set([...squeezes].reverse())].reverse();
+  const food: Food = {
+    stages: on.length === 0 ? cartons : cartons.map((carton, taken) => withSauce(carton, squeezes, taken)),
+    bites: CHIPS.flatMap(() => [CHIP.long, CHIP_HALF].map((long) => ({ at: [0, long, 0], from: [0, 0, 1] }) as const)),
+    size: 1,
+    lift: 0,
+    left: true,
+    picks: { whole: on.length === 0 ? whole : sauced(on), bitten, places: CHIPS, hot: on.includes('spicy') },
+  };
+  made = { key, food };
   return food;
 }
+function withSauce(carton: BufferGeometry, squeezes: Squeezes, taken: number): BufferGeometry {
+  const sauce = new SauceShape();
+  sauce.lay(squeezes, { taken });
+  const shape = mergeGeometries([carton, sauce.loose()]);
+  if (!shape) throw new Error('chipStall: the sauce would not join its carton');
+  shape.computeBoundingSphere();
+  return shape;
+}
 
-provideChips({ food: (id: FoodId) => chips(id === 'chips.ketchup'), paint: paint as MeshToonMaterial });
+provideChips({ food: (_, squeezes) => chips(squeezes ?? []), paint: paint as MeshToonMaterial });
 
 /** As it is sold: a full one. Origin at its foot. */
-export function createChips(ketchup: boolean): AssetHandle {
+export function createChips(): AssetHandle {
   const root = new Group();
-  root.name = ketchup ? 'chips.ketchup' : 'chips.plain';
-  root.add(solid(new Mesh(chips(ketchup).stages[0]!, paint)));
+  root.name = 'chips.plain';
+  root.add(solid(new Mesh(cartons[0]!, paint)));
   return { root, height: Math.max(...CHIPS.map(({ at }) => at[1])) + CARTON.high * 0.02 };
 }
+
+/** On the counter, in the stall's own shade: by the light of the lamp in it. */
+export const COUNTER_PAINT = markShared(toonMaterial(0xffffff, { vertexColors: true, glow: LAMP }));

@@ -261,6 +261,11 @@ export function playHandwash(): void {
   note(1661.2, 1.24, 0.12, 0.02); // G#6
 }
 
+/** A squeezy bottle, squeezed. */
+export function playSquirt(): void {
+  water({ at: 0, duration: 0.3, gain: 0.05, fromHz: 500 + Math.random() * 250, toHz: 190, q: 3.5, attack: 0.25 });
+}
+
 /** A camera's shutter: two quick, soft clicks. */
 export function playShutter(): void {
   note(2093, 0, 0.05, 0.035); // C7

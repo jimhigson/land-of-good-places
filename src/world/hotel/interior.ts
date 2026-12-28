@@ -707,6 +707,11 @@ const DISCO_COLOURS: readonly number[] = [
  */
 export const RECEPTION_X = 0;
 export const RECEPTION_Z = LOBBY_HALFZ_BEFORE_RECEPTION + RECEPTION_ROOM_DEPTH / 2;
+/** Half the desk's depth. */
+const DESK_HALF_Z = 0.45;
+/** The breakfast counter's middle, and half its depth. */
+const BUFFET_Z = -7.4;
+const BUFFET_HALF_Z = 0.47;
 
 /** Where the receptionist herself stands: behind her own desk, north of it —
  *  i.e. further from the front door, so a child walks up to the counter
@@ -4124,7 +4129,7 @@ export class HotelInterior {
       x: RECEPTION_X,
       z: RECEPTION_Z,
       halfX: 1.35,
-      halfZ: 0.45,
+      halfZ: DESK_HALF_Z,
       // The asset's own measured height (counter plus key board). No plate:
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
@@ -4145,7 +4150,7 @@ export class HotelInterior {
     reception.root.position.y += 0.2;
     reception.root.position.z += 0.15;
     this.keepers.push(reception);
-    this.keeperFaces.push(new KeeperFace({ ...reception, counter: 3, saying: () => this.speech?.lines[this.speech.index] ?? null }));
+    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3, saying: () => this.speech?.lines[this.speech.index] ?? null }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the
@@ -4443,15 +4448,15 @@ export class HotelInterior {
     // chain of keep-out discs so a guest can still stroll along it.
     this.props.place(shell, BREAKFAST, buffetCounter(14), {
       x: 1.5,
-      z: -7.4,
+      z: BUFFET_Z,
       halfX: 7.12,
-      halfZ: 0.47,
+      halfZ: BUFFET_HALF_Z,
       // The counter top — a jump can just reach it, so a determined child can
       // stand on the buffet, which is exactly the sort of thing she should be
       // able to do to a buffet.
       top: BUFFET_TOP,
     });
-    this.layBuffet(shell, 1.5, -7.4, 14);
+    this.layBuffet(shell, 1.5, BUFFET_Z, 14);
 
     const server = createKeeper({ look: KEEPER_LOOKS.breakfast });
     this.props.place(shell, BREAKFAST, server.root, {
@@ -4464,7 +4469,7 @@ export class HotelInterior {
     server.root.position.y += 0.08;
     server.root.position.z -= 0.05;
     this.keepers.push(server);
-    this.keeperFaces.push(new KeeperFace({ ...server, turn: [-0.7, 0.7] }));
+    this.keeperFaces.push(new KeeperFace({ ...server, front: BUFFET_Z + BUFFET_HALF_Z - server.root.position.z, turn: [-0.7, 0.7] }));
 
     // (Floor 1's windows are `BREAKFAST.windows` now — seven declared panes
     // along this same north wall, built by `glazeWall`. The single hand-built

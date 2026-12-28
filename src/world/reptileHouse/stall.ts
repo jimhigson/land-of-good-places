@@ -20,7 +20,7 @@ import {
   COUNTER_Z,
   SHELF_HALF_WIDTH,
   SHELF_Z,
-} from '../building/shops/stallShape';
+} from '../building/shops/stallSizes';
 import { itemsForShop } from '../building/shops/catalogue';
 import type { ShopStand } from '../building/shops/Shops';
 import { highlightObject } from '../highlight';
@@ -45,7 +45,7 @@ import {
  * **Scales & Tails, and the Noodle-o-meter.**
  *
  * The stall is the market's own counter — the same plan `kiosk.ts` builds to,
- * read from `stallShape.ts` rather than copied — with
+ * read from `stallSizes.ts` rather than copied — with
  * the `stall` kit's snake-scalloped awning dropped onto it, a keeper in a
  * green apron behind it and its stock stood on the counter top. Its chip is
  * what it sells, as every market stall's is, and pressing it opens the
@@ -123,7 +123,7 @@ export class ReptileStall {
     this.keeper.root.scale.setScalar(0.9);
     this.keeper.root.position.set(-0.62, 0.16, 0.36);
     group.add(this.keeper.root);
-    this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
+    this.keeperFaces = [new KeeperFace({ ...this.keeper, front: COUNTER_Z + COUNTER_DEPTH / 2 - this.keeper.root.position.z, counter: 2.8 })];
 
     // The stock, on the counter and the shelf, from the catalogue's own models.
     // Three on the counter, with a gap for the keeper's hands, the rest spread along the shelf — spaced to the

@@ -6,17 +6,17 @@
  */
 import type { Vec3 } from './foodPlan';
 
-/** **How big the carton, its chips and its ketchup are in her hands.** Change it, and run `pnpm run sculpt:chip-stall`. */
+/** **How big the carton and its chips are in her hands.** Change it, and run `pnpm run sculpt:chip-stall`. */
 export const CARTON_SIZE = 1;
 const sized = (metres: number): number => metres * CARTON_SIZE;
 
 export const CARTON = { foot: { x: sized(0.075), z: sized(0.045) }, rim: { x: sized(0.105), z: sized(0.065) }, high: sized(0.2) } as const;
 /** Held by one end, which is its origin, and as long as this up +Y. */
 export const CHIP = { long: sized(0.3), thick: sized(0.038) } as const;
+/** How much of its far end has sauce on it, and from where. */
+export const CHIP_SAUCE = { from: sized(0.23), high: sized(0.075) } as const;
 /** What a first bite leaves of one. */
 export const CHIP_HALF = sized(0.2);
-/** A little pot of ketchup on the carton's rim, by the hand that takes the chips. */
-export const POT = { at: [sized(-0.1), sized(0.165), sized(0.08)] as Vec3, r: sized(0.042), high: sized(0.05) } as const;
 
 export interface ChipPlace {
   /** Its upper end, the one she takes hold of. */

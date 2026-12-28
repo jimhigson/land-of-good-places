@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import '../../src/art/models/foods.ts';
 import '../../src/art/models/chipStall.ts';
 import { CHIP, CHIP_HALF } from '../../src/art/models/chipsPlan.ts';
+import { squeezesFrom, type Squeezes } from '../../src/art/models/saucePlan.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
 import { createHat, HAT_KINDS } from '../../src/art/models/hats.ts';
 import { KID_HAND_RADIUS, kidMouthCentre, type KidOptions } from '../../src/art/models/kid.ts';
@@ -33,13 +34,13 @@ interface Moment {
 }
 
 /** Plays a whole meal, on a child this much bigger than the model. */
-function eat(id: FoodId, look: (moment: Moment) => void, { size = 1, sat = false, options = {} as KidOptions, hat = null as (typeof HAT_KINDS)[number] | null } = {}): void {
+function eat(id: FoodId, look: (moment: Moment) => void, { size = 1, sat = false, options = {} as KidOptions, hat = null as (typeof HAT_KINDS)[number] | null, squeezes = [] as Squeezes } = {}): void {
   const kid = new CharacterModel({ skin: 0xf2c9a5, hair: 0x7a4a2a, outfit: 0xe58fb0, outfitArms: 0xe58fb0, shoe: 0x7a5cc0 }, { seasonalHat: false, ...options });
   kid.root.scale.setScalar(size);
   if (hat) kid.hatAnchor.add(createHat(hat).root);
   const eating = new Eating(() => kid, { quiet: true });
   let bite: number | null = null;
-  eating.start(id, (bitten) => (bite = bitten));
+  eating.start(id, (bitten) => (bite = bitten), squeezes);
   const mesh = kid.holdAnchor.children.find((child) => child.name === `eating:${id}`) as Mesh;
   expect(mesh, `${id} is in her hand`).toBeDefined();
   for (let time = FRAME; eating.active; time += FRAME) {
@@ -217,8 +218,8 @@ it('a bowl empties, a spoonful at a time', () => {
 
 const CARTONS = ALL_FOOD_IDS.filter((id) => id.startsWith('chips.'));
 
-it.each(CARTONS.flatMap((id) => [0.86, 1.04].map((size) => [id, size] as const)))('%s, on a child of size %s: a chip at a time from the carton to her mouth, never shrunk, until it is empty', (id, size) => {
-  const { picks, stages } = makerOf(id)!.food(id);
+it.each(CARTONS.flatMap((id) => [0.86, 1.04].flatMap((size) => ['', 'kmsksmkkss'].map((sauce) => [id, size, sauce] as const))))('%s, on a child of size %s, sauce "%s": a chip at a time from the carton to her mouth, never shrunk, until it is empty', (id, size, sauce) => {
+  const { picks, stages } = makerOf(id)!.food(id, squeezesFrom(sauce));
   expect(picks, 'it is eaten out of a carton').toBeDefined();
   // Fewer in it each time.
   const corners = stages.map((stage) => stage?.getAttribute('position').count ?? 0);
@@ -231,7 +232,6 @@ it.each(CARTONS.flatMap((id) => [0.86, 1.04].map((size) => [id, size] as const))
   const sizes = new Set<string>();
   const seen: number[] = [];
   let bites = 0;
-  let dips = 0;
   let deepest = Infinity;
   const [scale, at, turn, end] = [new Vector3(), new Vector3(), new Quaternion(), new Vector3()];
   eat(
@@ -253,17 +253,15 @@ it.each(CARTONS.flatMap((id) => [0.86, 1.04].map((size) => [id, size] as const))
         picked.localToWorld(end.set(0, bite % 2 === 1 ? CHIP.long : CHIP_HALF, 0));
         expect(mouth.distanceTo(end), `bite ${bite}: from her mouth to the end of the chip, metres`).toBeLessThan(0.05 * size);
       }
-      if (picked.visible && picked.geometry === picks!.dipped) dips += 1;
       if (Math.round(time / FRAME) % 4 !== 0) return;
       for (const [which, arm] of [['left', kid.leftArm], ['right', kid.rightArm]] as const) expect(outOfHead(kid, arm.localToWorld(new Vector3(0, -0.32, 0))), `her ${which} fist and her chin at ${time.toFixed(2)} s: under it, to the far side of the carton, and never in it`).toBeGreaterThan(KID_HAND_RADIUS * size * 0.3);
       if (picked.visible) for (const corner of cornersOf(picked.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, picked.localToWorld(corner)));
       if (mesh.visible) for (const corner of cornersOf(mesh.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, mesh.localToWorld(corner)));
     },
-    { size },
+    { size, squeezes: squeezesFrom(sauce) },
   );
   expect(sizes.size, `sizes they were drawn at: ${[...sizes].join(' | ')}`).toBe(1);
   expect(seen, 'chips gone from the carton, as it goes').toEqual(stages.map((_, i) => i));
   expect(bites).toBe(2 * picks!.places.length);
-  expect(dips > 0, 'she dips some, where there is ketchup').toBe(picks!.pot !== null);
   expect(deepest, 'the furthest any of it is in through her skin').toBeGreaterThan(-0.06 * size);
 });

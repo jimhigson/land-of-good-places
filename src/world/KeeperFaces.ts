@@ -1,12 +1,14 @@
 import { turnBetween } from './shotPose';
 import { Vector3, type Object3D } from 'three';
-import { clamp, TAU } from '../core/mathUtils';
+import { clamp } from '../core/mathUtils';
 import { isDrawn } from '../core/drawn';
 
 /**
  * **Where everyone behind a counter looks** — the one owner of it (Jim, 27 Dec
  * 2026: *"make all stall keepers turn to face the closest child to them at all
- * times"*). Each keeper is a {@link KeeperFace}, kept by whoever built them;
+ * times"*; 28 Dec: *"stall keepers should not face the player when they are
+ * behind their stall - only when in front"*). In front is past the counter and
+ * not too far to a side, by the way the keeper stands. Each keeper is a {@link KeeperFace}, kept by whoever built them;
  * {@link KeeperFaces} steps them all, once a frame, after everybody has moved.
  */
 
@@ -14,6 +16,12 @@ import { isDrawn } from '../core/drawn';
 export const KEEPER_SEES = 15;
 /** Another child must be this much nearer to be looked at instead, metres. */
 export const KEEPER_STAYS = 0.5;
+/** In front is no further round than this from straight ahead, radians: a child at the far end of a counter is. */
+export const IN_FRONT = 1.2;
+/** Whoever they look at stays in front until this much further round, or this much nearer than the counter, metres: nobody's head flicks to and fro. */
+export const FRONT_STAYS = { round: 0.15, nearer: 0.3 } as const;
+/** So they never look further round than this, radians. */
+export const FURTHEST_ROUND = IN_FRONT + FRONT_STAYS.round;
 /** A child this much over or under them is on another floor, metres. */
 const SAME_FLOOR = 2.2;
 /** How often each of them looks round for who is nearest, seconds. */
@@ -27,8 +35,6 @@ const HEAD_QUICK = 6;
 const BODY_QUICK = 3.5;
 /** …and a hand that is held out. */
 const GIVE_QUICK = 12;
-/** Where neither shoulder reaches, how much nearer the other must be before they turn to that one, radians. */
-const OTHER_SHOULDER = 0.35;
 
 /** How far round a body may go to its right and to its left (−X and +X), radians from the front. */
 export type Turn = readonly [number, number];
@@ -55,6 +61,8 @@ export interface KeeperFaceOptions {
   readonly body: Object3D;
   /** Inside {@link body}. */
   readonly head: Object3D;
+  /** From their feet to the front of their counter, metres: only past it is anyone in front of them. */
+  readonly front: number;
   /** How far their body may turn before it touches what is round them: `check:keepers-face` tries it. */
   readonly turn?: Turn;
   /** How far the player is from them at their counter, metres: that near, she is the one they serve. */
@@ -129,7 +137,7 @@ export class KeeperFace {
     const camera = hello !== null || serving ? this.of.towardsCamera?.() : undefined;
     if (camera !== undefined) target = camera + (hello === null ? clamp(turnBetween(camera, target), -FACE_SEEN, FACE_SEEN) : 0);
     const [from, to] = this.of.turn ?? BODY_TURN;
-    const way = this.inReach(target, from - NECK, to + NECK);
+    const way = clamp(target, Math.max(from - NECK, -FURTHEST_ROUND), Math.min(to + NECK, FURTHEST_ROUND));
     this.head.to(way, HEAD_QUICK, dt);
     this.body.to(clamp(way, from, to), BODY_QUICK, dt);
     this.nod.to(hello === null ? 0 : Math.max(0, Math.sin(hello * 6)) * 0.22, 14, dt);
@@ -147,14 +155,14 @@ export class KeeperFace {
     this.of.head.rotation.x = this.nod.at;
   }
 
-  /** Whoever is nearest, but the one they have until another is clearly nearer. */
+  /** Whoever is nearest of those in front, but the one they have until another is clearly nearer. */
   private lookRound(children: Children): void {
     const { others } = children;
     const player = children.player();
     let best: Child | null = null;
     let nearest = KEEPER_SEES;
     if (player) {
-      const away = this.distanceTo(player);
+      const away = this.awayInFront(player);
       if (away < (this.of.counter ?? 0)) {
         this.looking = player;
         return;
@@ -165,10 +173,10 @@ export class KeeperFace {
       }
     }
     let kept = Infinity;
-    if (this.looking === player && player) kept = this.distanceTo(player);
+    if (this.looking === player && player) kept = this.awayInFront(player);
     for (const child of others) {
       if (children.isAway(child)) continue;
-      const away = this.distanceTo(child);
+      const away = this.awayInFront(child);
       if (child === this.looking) kept = away;
       if (away >= nearest) continue;
       nearest = away;
@@ -176,6 +184,14 @@ export class KeeperFace {
     }
     if (this.looking && kept < Math.min(KEEPER_SEES, nearest) + KEEPER_STAYS) return;
     this.looking = best;
+  }
+
+  /** {@link distanceTo} a child in front of the stall, or infinitely far if they are beside it or behind. */
+  private awayInFront(child: Child): number {
+    const away = this.distanceTo(child);
+    const kept = child === this.looking;
+    if (this.ahead < this.of.front - (kept ? FRONT_STAYS.nearer : 0)) return Infinity;
+    return Math.abs(Math.atan2(this.aside, this.ahead)) > IN_FRONT + (kept ? FRONT_STAYS.round : 0) ? Infinity : away;
   }
 
   /** Over the ground, metres, or infinitely far if on another floor. */
@@ -196,24 +212,6 @@ export class KeeperFace {
     if (!this.looking) return 0;
     this.distanceTo(this.looking);
     return Math.atan2(this.aside, this.ahead);
-  }
-
-  /** `way` as they can look it, whichever way round is the shorter from where they look now; or over the nearer shoulder. */
-  private inReach(way: number, from: number, to: number): number {
-    let best = 0;
-    let least = Infinity;
-    for (let turns = -1; turns <= 1; turns += 1) {
-      const at = way + turns * TAU;
-      const far = Math.abs(at - this.head.at);
-      if (at < from || at > to || far >= least) continue;
-      least = far;
-      best = at;
-    }
-    if (least < Infinity) return best;
-    const right = (((from - way) % TAU) + TAU) % TAU;
-    const left = (((way - to) % TAU) + TAU) % TAU;
-    const atRight = this.head.at - from < to - this.head.at;
-    return (atRight ? right - OTHER_SHOULDER < left : right + OTHER_SHOULDER < left) ? from : to;
   }
 }
 

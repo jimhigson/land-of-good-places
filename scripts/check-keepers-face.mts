@@ -1,13 +1,13 @@
 /**
- * **Does everyone behind a counter look at the child nearest to them?**
+ * **Does everyone behind a counter look at the child nearest to them, of those in front of the stall?**
  *
  * ```
  * pnpm run check:keepers-face
  * ```
  *
  * Every keeper in the park as built (`world/KeeperFaces.ts`), with children
- * stood and walked round them: who they look at, that they do not dither
- * between two, that the player has them while she is served, that they turn at
+ * stood and walked round them: who they look at, that nobody beside the stall or
+ * behind it is looked at, that they do not dither between two, that the player has them while she is served, that they turn at
  * the same speed whatever the frame rate, and that no hand or head goes
  * through anything on the way round. And the bunch of balloons one of them
  * has in a fist.
@@ -18,7 +18,7 @@ import './headless-dom.mjs';
 import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Scene, Vector3, type Object3D } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { levelShape } from '../src/core/detail.ts';
-import { KEEPER_SEES, KEEPER_STAYS, KeeperFace, NECK, type Child, type Children } from '../src/world/KeeperFaces.ts';
+import { FURTHEST_ROUND, IN_FRONT, KEEPER_SEES, KEEPER_STAYS, KeeperFace, NECK, type Child, type Children } from '../src/world/KeeperFaces.ts';
 import { cpuMs } from './lib/cpuClock.mts';
 
 const BREAK = process.env['KEEPERS_BREAK'];
@@ -72,12 +72,8 @@ const run = (face: KeeperFace, seconds: number, dt = 1 / 60, each?: (t: number) 
 };
 const looks = ({ of }: KeeperFace): number => of.body.rotation.y + of.head.rotation.y;
 const off = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-const reaches = (face: KeeperFace, way: number): boolean => {
-  const [from, to] = face.of.turn ?? [-0.35, 0.35];
-  return [way - 2 * Math.PI, way, way + 2 * Math.PI].some((at) => at > from - NECK && at < to + NECK);
-};
 
-const WAYS = [-2.6, -1.4, -0.7, 0, 0.7, 1.4, 2.6];
+const WAYS = [-1.15, -0.7, 0, 0.7, 1.15];
 for (const face of faces) {
   const name = nameOf(face);
   let worst = 0;
@@ -87,11 +83,9 @@ for (const face of faces) {
     put(face, others[0]!, 5, way);
     put(face, others[1]!, 9, way + 2);
     run(face, 3);
-    if (reaches(face, way)) worst = Math.max(worst, off(looks(face), way));
+    worst = Math.max(worst, off(looks(face), way));
     neck = Math.max(neck, Math.abs(face.of.head.rotation.y));
   }
-  const [from, to] = face.of.turn ?? [-0.35, 0.35];
-  const round = Math.min(360, ((to - from + 2 * NECK) * 180) / Math.PI);
   // Two about as near as each other, each now a little the nearer.
   clear();
   put(face, others[0]!, 4, -0.6);
@@ -118,8 +112,75 @@ for (const face of faces) {
   const rest = Math.abs(looks(face));
   say(
     worst < 0.03 && neck <= NECK + 1e-9 && turns === 0 && took && face.looking === null && rest < 0.01,
-    `${name}: faces the nearest to ${worst.toFixed(3)} rad (0.03 allowed), over ${round.toFixed(0)} degrees; neck ${neck.toFixed(2)} of ${NECK}; ${turns} changes of mind between two as near; ${took ? 'turns' : 'DOES NOT TURN'} to one clearly nearer; nobody there, ${rest.toFixed(3)} rad off the front`,
+    `${name}: faces the nearest to ${worst.toFixed(3)} rad (0.03 allowed), out to 66 degrees each side; neck ${neck.toFixed(2)} of ${NECK}; ${turns} changes of mind between two as near; ${took ? 'turns' : 'DOES NOT TURN'} to one clearly nearer; nobody there, ${rest.toFixed(3)} rad off the front`,
   );
+}
+
+// Only whoever is in front of the stall, past its counter.
+for (const face of faces) {
+  const { front } = face.of;
+  const wrong: string[] = [];
+  const want = (ok: boolean, what: string): void => {
+    if (!ok) wrong.push(what);
+  };
+  const [near, far] = [others[0]!, others[1]!];
+  /** `aside` metres to the left of the keeper and `ahead` in front of them. */
+  const at = (child: { position: Vector3 }, aside: number, ahead: number): void => put(face, child, Math.hypot(aside, ahead), Math.atan2(aside, ahead));
+  for (const [where, aside, ahead] of [['behind', 0, -3], ['behind to one side', 2, -3], ['at its left end', 2.6, 0], ['at its right end', -2.6, 0], ['at the end of its counter', 2, front - 0.4], ['far along to one side', 8, front + 0.7]] as const) {
+    for (const player of [true, false]) {
+      clear();
+      run(face, 2);
+      if (player) here = her;
+      at(player ? her : near, aside, ahead);
+      run(face, 2);
+      want(face.looking === null && Math.abs(looks(face)) < 0.01, `${player ? 'she' : 'a child'} ${where} is looked at, ${looks(face).toFixed(2)} rad round`);
+    }
+  }
+  clear();
+  here = her;
+  at(her, 0, front + 0.62);
+  run(face, 2);
+  want(face.looking === her, 'she is at the counter and not looked at');
+  at(her, 0, -1.5);
+  at(far, 1, front + 3);
+  run(face, 2);
+  want(face.looking === far && off(looks(face), Math.atan2(1, front + 3)) < 0.03, 'nearer behind and further in front: not the one in front');
+  clear();
+  run(face, 2);
+  // Right round the stall, once: into the front once, out of it once, and gently.
+  let turns = 0;
+  let last = face.looking;
+  let quickest = 0;
+  let widest = 0;
+  let was = looks(face);
+  const step = (): void => {
+    if (face.looking !== last) turns += 1;
+    last = face.looking;
+    quickest = Math.max(quickest, Math.abs(looks(face) - was) * 60);
+    was = looks(face);
+    widest = Math.max(widest, Math.abs(was));
+  };
+  run(face, 20, 1 / 60, (t) => {
+    step();
+    put(face, near, 4.5, Math.PI + (t / 20) * 2 * Math.PI);
+  });
+  want(turns === 2 && quickest < 4 && widest > 1 && widest <= FURTHEST_ROUND, `a walk round the stall: ${turns} changes, ${quickest.toFixed(1)} rad a second, ${widest.toFixed(2)} rad round`);
+  // To and fro along either edge of the front.
+  for (const [edge, walk] of [
+    ['side', (t: number) => put(face, near, 9, IN_FRONT + (t < 1 ? -0.1 : 0.07 + Math.sin(t * 5) * 0.07))],
+    ['counter', (t: number) => at(near, 1, front + (t < 1 ? 0.2 : -0.14 + Math.sin(t * 5) * 0.14))],
+  ] as const) {
+    clear();
+    run(face, 1);
+    turns = 0;
+    last = face.looking;
+    run(face, 10, 1 / 60, (t) => {
+      step();
+      walk(t);
+    });
+    want(turns === 1, `to and fro along the ${edge}'s edge: ${turns} changes`);
+  }
+  say(wrong.length === 0, `${nameOf(face)}: only looks at who is in front, past ${front.toFixed(2)} m from their feet${wrong.map((what) => `\n         ${what}`).join('')}`);
 }
 
 // She is served, whoever stands nearer. Each kind of counter in its own way.
@@ -129,7 +190,7 @@ for (const face of faces) {
   clear();
   here = her;
   put(face, her, counter ? counter - 0.4 : 3, 0.4);
-  put(face, others[0]!, 0.9, -0.5);
+  put(face, others[0]!, face.of.front / Math.cos(0.5) + 0.05, -0.5);
   const buying = counter ? face : new KeeperFace({ ...face.of, serving: () => BREAK !== 'rude' });
   run(buying, 2);
   say(buying.looking === her, `${nameOf(face)}: she is at the counter, another child nearer: they look at ${buying.looking === her ? 'her' : 'the other'}`);
@@ -162,7 +223,7 @@ for (const stall of world.building.shops.stalls) say(typeof stall.view.isOpen ==
     clear();
     const fresh = new KeeperFace({ ...face!.of });
     run(fresh, 4, 1 / rate);
-    put(face!, others[0]!, 4, -1.5);
+    put(face!, others[0]!, 4, -1.1);
     // Looks round on the clock's quarter seconds: from the moment they have seen the child.
     for (let i = 0; i < rate && !fresh.looking; i += 1) run(fresh, 1 / rate, 1 / rate);
     const seen: number[] = [];
@@ -273,9 +334,10 @@ for (const face of faces) {
   let hit = '';
   for (const [turned, end] of [[right, -1], [left, 1]] as const) {
     let was: Vector3[] = [];
-    const steps = Math.ceil((Math.abs(turned) + NECK) / 0.05);
+    const furthest = BREAK === 'through' ? Math.PI : Math.min(Math.abs(turned) + NECK, FURTHEST_ROUND);
+    const steps = Math.ceil(furthest / 0.05);
     for (let i = 0; i <= steps && !hit; i += 1) {
-      const all = (i / steps) * (Math.abs(turned) + NECK);
+      const all = (i / steps) * furthest;
       const by = Math.min(Math.abs(turned), all);
       body.rotation.y = end * by;
       head.rotation.y = end * (all - by);
@@ -295,7 +357,7 @@ for (const face of faces) {
     }
   }
   body.rotation.y = head.rotation.y = 0;
-  say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} and the neck past that, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
+  say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} at most and the neck past that, to ${FURTHEST_ROUND.toFixed(2)}, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
 }
 
 say(offered.length === 8, `${offered.length} of them hold a hand out as they hand a thing over (8: the mall's and chips)`);

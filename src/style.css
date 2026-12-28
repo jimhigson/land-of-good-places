@@ -3902,6 +3902,18 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   line-height: 1;
 }
 
+/* One on the other: as wide as the longest it may say (`ZoneAction.wideAs`). */
+.action-chip-words {
+  display: inline-grid;
+  justify-items: center;
+}
+.action-chip-words > * {
+  grid-area: 1 / 1;
+}
+.action-chip-words > [data-unseen] {
+  visibility: hidden;
+}
+
 .action-chip:active {
   transform: translateY(0.125rem);
   box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);

@@ -1080,6 +1080,9 @@ export class Game {
         if (this.selection.selected) this.selection.handleInteractPress();
         else this.selection.step(0, 0);
       },
+      second: () => {
+        if (!this.world.stallView?.hurry()) this.selection.handleOtherChipPress(1);
+      },
     });
     this.selfieHost = uiRoot;
     this.screenControls = new ScreenControls(uiRoot, this.input);
@@ -1352,7 +1355,7 @@ export class Game {
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
-          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press(), second: () => screens.pressSecond() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -1868,7 +1871,7 @@ export class Game {
       // Not a ride either: the keychain stall's picker, for its own deep
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
-      if (stallId === 'chipStall') return this.world.chipStall.requestOpen();
+      if (stallId === 'chipStall' || stallId === 'chipSauces') return this.world.chipStall.requestOpen(stallId === 'chipSauces');
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
       // …and the face-painting stall's picker, for `/face-paint`.
       if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
@@ -3865,6 +3868,7 @@ export class Game {
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
+    this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own

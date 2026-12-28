@@ -21,6 +21,8 @@ import type { KeeperLook } from './keeperLooks';
  * In metres, their feet at the origin, facing +Z.
  */
 export interface KeeperOptions {
+  /** How much of their own colour they show in the shade: there is a lamp in their stall. */
+  readonly lamp?: number;
   readonly look: KeeperLook;
   /** A hat of the hat shop's to wear, on the crown as she wears it. */
   readonly hat?: Object3D;
@@ -236,7 +238,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     if (look.beret !== undefined && !isChristmas()) crown.add(beret(look.beret));
     whole.add(all);
     return whole;
-  }), bakedBodyMaterial()));
+  }), bakedBodyMaterial(options.lamp)));
   headMesh.name = 'shopkeeper:head';
   head.add(headMesh);
 
@@ -274,7 +276,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
       whole.add(hip);
     }
     return whole;
-  }), bakedBodyMaterial()));
+  }), bakedBodyMaterial(options.lamp)));
   bodyMesh.name = 'shopkeeper:body';
   body.add(bodyMesh);
 
@@ -285,7 +287,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     shoulder.scale.setScalar(ARM);
     return shoulder;
   });
-  const armMesh = solid(new InstancedMesh(shapeOf(`arm:${look.shirt}:${look.skin}`, () => buildArm(look)), bakedBodyMaterial(), 2));
+  const armMesh = solid(new InstancedMesh(shapeOf(`arm:${look.shirt}:${look.skin}`, () => buildArm(look)), bakedBodyMaterial(options.lamp), 2));
   armMesh.name = 'shopkeeper:arms';
   body.add(armMesh);
   const goal = new Vector3();
