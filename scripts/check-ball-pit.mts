@@ -68,6 +68,15 @@
  *    least {@link STRAY_FAR} m from where it lay, and her leg swings. Red on
  *    the kick as it was before, which was offered only in the pit.
  *
+ * Jim, 28 December 2026: *"remove all balls from the ballpit is the secret"*:
+ *
+ * 5. A ball squeezed under the low end of the slide can be kicked out.
+ * 6. The secret is found when none is left and she kicked: not with one left,
+ *    nor with that one in the air over the pit, nor by a pit not filled yet,
+ *    nor emptied without her. And what is out lies still. Red with `wayOut`
+ *    false (5), `emptyFor` at `>= COUNT - 1` (6), no `pullDown` nor grass
+ *    damping (the last).
+ *
  * **The crowd is held still**, and part 3 does by hand what its children did
  * by chance. Proved red on park 5, 25 Dec 2026, each a line of `BallPit.ts`:
  * `bringHome(true)` (the pile slept mid-tumble) reds 3; `inFront` false
@@ -84,7 +93,8 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { BALL_PIT_COUNT } from '../src/core/constants.ts';
 import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_INNER_FOOT_RADIUS } from '../src/world/building/ballPitSize.ts';
 import type { InteractZone } from '../src/world/interact.ts';
-import { BALL_RADIUS } from '../src/world/building/BallPit.ts';
+import { BALL_PIT_SECRET, gameStore } from '../src/state/index.ts';
+import { BALL_RADIUS, BallPit } from '../src/world/building/BallPit.ts';
 
 /** How long a kick is watched for balls rising, seconds. */
 const WATCH = 1.5;
@@ -493,6 +503,103 @@ function flightClear(angle: number): boolean {
   if (kicked.flew !== 1) failures.push(`a kick at one stray on the lawn sent ${kicked.flew} balls up ${ROSE} m, not the one`);
   if (came < STRAY_FAR) failures.push(`a kicked stray came down ${came.toFixed(2)} m from where it lay, under ${STRAY_FAR} m`);
   if (kicked.swing < 0.5) failures.push(`her leg swung ${kicked.swing.toFixed(2)} rad forward kicking a stray: she did not kick`);
+}
+
+// 5. A ball under the low end of the slide comes out; 6. the last one out is the secret.
+{
+  type Vec = { x: number; y: number; z: number };
+  const inner = pit as unknown as {
+    bodies: { setTranslation(t: Vec, wake: boolean): void; setLinvel(v: Vec, wake: boolean): void }[];
+    roomOver(x: number, z: number): number;
+  };
+  const still = { x: 0, y: 0, z: 0 };
+  const put = (i: number, x: number, y: number, z: number): void => {
+    inner.bodies[i]!.setTranslation(new Vector3(x, y, z).applyMatrix4(toWorld), true);
+    inner.bodies[i]!.setLinvel(still, true);
+  };
+  const run = (seconds: number): void => {
+    for (let t = 0; t < seconds; t += DT) frame();
+  };
+  const onLawn = (i: number): void => {
+    const [round, out] = [i * 2.39996, BALL_PIT_WALL_FOOT_RADIUS + 2 + 9 * Math.sqrt(i / BALL_PIT_COUNT)];
+    put(i, Math.sin(round) * out, 0.6, Math.cos(round) * out);
+  };
+  const emptied = (): number => gameStore.get().collection[BALL_PIT_SECRET]?.count ?? 0;
+  const deed = (): void => (world.building as unknown as { kickBalls(): void }).kickBalls();
+
+  // A pit nobody has filled, and one full and left alone.
+  const unfilled = new BallPit();
+  let said = 0;
+  unfilled.onEmptied = () => (said += 1);
+  (unfilled as unknown as { sheKicked: boolean }).sheKicked = true;
+  for (let t = 0; t < 3; t += DT) unfilled.update(DT);
+  if (said > 0) failures.push('a pit with no balls in the world yet counted as emptied');
+
+  // As far in as a ball can be squeezed: a place with less room over it than one, and one with room beside it.
+  standAt(0, 0, -(BALL_PIT_WALL_FOOT_RADIUS + 1), 0, -1);
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) onLawn(i);
+  run(2);
+  const squeezed: [number, number][] = [];
+  for (let x = -7; x <= 7; x += 0.2) for (let z = -7; z <= 7; z += 0.2) if (Math.hypot(x, z) < 7 && inner.roomOver(x, z) < BALL_RADIUS * 2 && inner.roomOver(x, z) > BALL_RADIUS * 2 - 0.12) squeezed.push([x, z]);
+  let stuck = 0;
+  let most = 0;
+  const tried = squeezed.filter((_, k) => k % Math.ceil(squeezed.length / 8) === 0);
+  for (const [x, z] of tried) {
+    put(0, x, floorY + BALL_RADIUS - 0.05, z);
+    run(0.3);
+    let presses = 0;
+    while (presses < 6) {
+      const at = lay()[0]!;
+      if (inner.roomOver(at.x, at.z) > BALL_RADIUS * 2 + 0.05 || Math.hypot(at.x, at.z) > 7) break;
+      // Every kick a kick further in, to where there is least room.
+      const ways = Array.from({ length: 16 }, (_, k) => new Vector3(Math.sin((k / 8) * Math.PI), 0, Math.cos((k / 8) * Math.PI))); // flat-ok: directions in the pit's own frame
+      const room = (way: Vector3): number => inner.roomOver(at.x + way.x * 0.3, at.z + way.z * 0.3);
+      const way = ways.reduce((best, one) => (room(one) < room(best) ? one : best));
+      const feet = new Vector3(at.x - way.x * 1.2, floorY, at.z - way.z * 1.2).applyMatrix4(toWorld);
+      pit.kick(feet, way.clone().applyQuaternion(pitTurn));
+      presses += 1;
+      run(0.8);
+    }
+    most = Math.max(most, presses);
+    if (presses >= 6) stuck += 1;
+    onLawn(0);
+  }
+  run(2);
+  console.log(`5. squeezed under the slide in ${tried.length} places of ${squeezed.length}${squeezed.length === 0 ? ' (this park has none: nothing asked)' : ''}: ${stuck} still there after 6 kicks, the rest out in ${most} at most`);
+  if (stuck > 0) failures.push(`${stuck} of ${tried.length} balls under the slide could not be kicked out from there: the pit can never be emptied`);
+
+  if (emptied() > 0) failures.push('the pit was empty, and not one kick of it was hers, and it counted');
+  put(1, 3, floorY + BALL_RADIUS, 0);
+  run(0.5);
+  standAt(1.8, floorY, 0, 1, 0);
+  const leaving = pit.kick;
+  pit.kick = (feet, forward, hers) => {
+    const n = leaving.call(pit, feet, forward, hers);
+    put(1, 3, floorY + BALL_RADIUS, 0);
+    return n;
+  };
+  deed();
+  pit.kick = leaving;
+  run(3);
+  const one = { away: pit.ballsAway, found: emptied() };
+  // Up over the pit, on its way down: in it still.
+  put(1, 3, 6, 0);
+  let flying = 0;
+  for (let t = 0; t < 1.05; t += DT) {
+    frame();
+    if (lay()[1]!.y > 0.5) flying += DT;
+  }
+  const air = emptied();
+  onLawn(1);
+  run(3);
+  console.log(`6. one ball left (${one.away} out): found ${one.found} times; that one in the air over the pit for ${flying.toFixed(1)} s: ${air}; none left: ${emptied()}`);
+  if (one.away !== BALL_PIT_COUNT - 1) failures.push(`part 6 wanted one ball left in the pit and had ${BALL_PIT_COUNT - one.away}`);
+  if (one.found !== 0) failures.push('one ball was left in the pit, and it counted as emptied');
+  if (air !== 0) failures.push('the last ball was in the air over the pit, and it counted as emptied');
+  if (emptied() !== 1) failures.push(`she kicked and no ball was left, and the secret was found ${emptied()} times`);
+  run(20);
+  console.log(`   ${pit.ballsAwake} of ${BALL_PIT_COUNT} on the lawn still awake 20 s later, the furthest ${Math.max(...lay().map((p) => Math.hypot(p.x, p.z))).toFixed(0)} m from the middle`);
+  if (pit.ballsAwake > BALL_PIT_COUNT / 3) failures.push(`${pit.ballsAwake} balls on the lawn never lie still`);
 }
 
 if (failures.length > 0) {
