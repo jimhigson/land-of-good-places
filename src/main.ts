@@ -51,6 +51,7 @@ import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
+import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
@@ -1598,6 +1599,8 @@ function rideInThenPlay(
   // invisible for the whole of an on-time ride. Mounted and torn down alongside
   // the title, for the same `#ui-root`-is-emptied reason.
   const wait = new JourneyWait();
+  // What the game is and what it is for, a message at a time over the ride.
+  const words = new JourneyWords();
   // Same spirit as `window.game` below: something to poke from a console, and
   // the only practical way to drive a capture. Headless WebGL runs the park at
   // one or two frames a second and `Loop` clamps `dt` to `MAX_FRAME_DELTA`, so
@@ -1656,6 +1659,7 @@ function rideInThenPlay(
     skip.dispose();
     title.dispose();
     wait.dispose();
+    words.dispose();
     journey.dispose();
     handOver();
   };
@@ -1685,6 +1689,7 @@ function rideInThenPlay(
     // as a wait. Anything drawn that must keep moving reads the clock that
     // never stops. See `ui/JourneyTitle.ts` and `BusJourney.animationTime`.
     title.update(journey.animationTime);
+    words.update(director.elapsed);
     // **The loading caption.** Shown only while the drive is looping past its
     // nominal length waiting for a slow device to finish the park (`overrunning`),
     // and told which part is being built so the wait reads as progress. The bus is
@@ -1719,6 +1724,7 @@ function rideInThenPlay(
         skip.dispose();
         title.dispose();
         wait.dispose();
+        words.dispose();
         journey.dispose();
         showBootFailure(problem);
         return;
@@ -1771,6 +1777,7 @@ function rideInThenPlay(
           skip.dispose();
           title.dispose();
           wait.dispose();
+          words.dispose();
           journey.dispose();
           showBootFailure(error);
         });

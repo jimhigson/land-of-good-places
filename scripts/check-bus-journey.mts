@@ -59,6 +59,8 @@ import {
   CAT_BUS_SEAT_Y,
 } from '../src/world/entrance/catBus.ts';
 import { JourneyTitle, JOURNEY_TITLE_TEXT } from '../src/ui/JourneyTitle.ts';
+import { JOURNEY_WORDS, JourneyWords } from '../src/ui/JourneyWords.ts';
+import { lineSeconds } from '../src/ui/speechTiming.ts';
 import { JourneyDirector } from '../src/world/entrance/journeyDirector.ts';
 import { CAMERA_YAW_DEGREES } from '../src/core/constants.ts';
 
@@ -1810,6 +1812,43 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
       `disposing the title left ${leftBehind} element(s) on the document — it would survive the cut ` +
         'into the park and sit over the game',
     );
+  }
+}
+
+// -------------------------------------------------- the words over the ride
+// Every message, in order, each up at least as long as the game holds a spoken
+// line that long; none left once the ride is over, and nothing once disposed.
+{
+  type Stub = { children: Stub[]; textContent: string; dataset: { shown?: string } };
+  const body = (globalThis as unknown as { document: { body: { children: Stub[] } } }).document.body;
+  const words = new JourneyWords();
+  const root = body.children.at(-1);
+  const seen: { text: string; seconds: number }[] = [];
+  const STEP = 1 / 60;
+  for (let t = 0; t < JOURNEY_SECONDS; t += STEP) {
+    words.update(t);
+    if (root?.dataset.shown !== 'true') continue;
+    const text = root.children[0]?.textContent ?? '';
+    const last = seen.at(-1);
+    if (last?.text === text) last.seconds += STEP;
+    else seen.push({ text, seconds: STEP });
+  }
+  said.push(`words over the ride: ${seen.map(({ text, seconds }) => `"${text}" ${seconds.toFixed(1)} s`).join(', ')}`);
+  if (seen.map(({ text }) => text).join('|') !== JOURNEY_WORDS.join('|')) {
+    fouls.push(`the ride shows ${seen.length} messages, not the ${JOURNEY_WORDS.length} written, once each and in order`);
+  }
+  for (const { text, seconds } of seen) {
+    if (seconds < lineSeconds(text)) {
+      fouls.push(`"${text}" is up for ${seconds.toFixed(2)} s, under the ${lineSeconds(text).toFixed(2)} s the game holds a spoken line that long`);
+    }
+  }
+  words.update(JOURNEY_SECONDS);
+  if (root?.dataset.shown !== 'false') {
+    fouls.push('the words are still up when the ride is over, where the waiting caption goes');
+  }
+  words.dispose();
+  if (body.children.length !== 0) {
+    fouls.push(`disposing the words left ${body.children.length} element(s) on the document — they would follow her into the park`);
   }
 }
 
