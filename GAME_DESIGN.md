@@ -1195,7 +1195,7 @@ stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
 ### Troublemaker (28 December 2026)
 
 Jim: *"remove all balls from the ballpit is the secret"*. All 1,100, kicked out by her with
-the kick she has always had: about two minutes. One squeezed in under the end of the slide
+the kick she has always had: about three minutes. One squeezed in under the end of the slide
 now comes out along the floor, and the grass stops a rolling ball, so what is out lies
 still (`src/world/building/BallPit.ts`). The pit is full again once she has gone.
 

@@ -45,7 +45,7 @@ do, never the exact action:
 | Axolotl fan | Something good is on the telly in the hotel. |
 | Water slider | Who says you need a log? |
 | Hot stuff | Some faces are worth a photo. |
-| Troublemaker | The ball pit is very full. Does it have to be? |
+| Troublemaker | Does the ball pit have to be so full? |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -267,7 +267,7 @@ is over her mouth by then. Eating them earns nothing by itself.
 
 ## 🎨 Troublemaker
 
-**Kick every ball out of the ball pit**, all 1,100. It takes about two minutes.
+**Kick every ball out of the ball pit**, all 1,100. It takes about three minutes.
 
 - The ball pit is at the end of the giant slide, which is the quickest way in:
   https://landofgoodplaces.blockstack.ing/slide

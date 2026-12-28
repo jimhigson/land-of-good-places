@@ -148,7 +148,7 @@ export const SECRETS: readonly Secret[] = [
     id: BALL_PIT_SECRET,
     name: 'Troublemaker',
     icon: 'ballPit',
-    hint: 'The ball pit is very full. Does it have to be?',
+    hint: 'Does the ball pit have to be so full?',
     done: 'You kicked every single ball out of the ball pit!',
   },
 ];
