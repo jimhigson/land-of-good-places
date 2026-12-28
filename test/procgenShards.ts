@@ -77,6 +77,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/sub-frame-tap.test.ts',
     // A selfie's file name, the way it is saved on each device, and its light: milliseconds.
     'test/selfie/selfie.test.ts',
+    // Her arm and the phone in her hand, both arms, standing and in the wheelchair, on a slope: milliseconds.
+    'test/selfie/phoneArm.test.ts',
+    // The ways a selfie's camera can come in: milliseconds.
+    'test/selfie/clearSwing.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',
