@@ -8,6 +8,7 @@ import {
 import { CASTLE_MERLON_DEPTH } from './castleMasonry';
 import {
   CASTLE_WALL_HEIGHT,
+  castleToWorld,
   facadeRoofToGarden,
   gardenToFacadeRoof,
   ROOF_EDGE_X,
@@ -72,6 +73,20 @@ export function isOnFacadeRoof(world: Readonly<Vector3>, scratch: Vector3): bool
     Math.abs(at.x) < FACADE_EDGE_X - AT_THE_MERLONS + SLACK &&
     Math.abs(at.z) < FACADE_EDGE_Z - AT_THE_MERLONS + SLACK
   );
+}
+
+/** Flown to by a tap (`TapNavigator.ontoRoof`), this far in from where she first comes over, metres. */
+const WELL_OVER = 0.6;
+
+/** A tap on the castle's battlement out in the park means the roof behind it: moves `world` in over it. Anywhere else is left. */
+export function inOverBattlement(world: Vector3, scratch: Vector3): void {
+  const at = worldToCastle(world, scratch);
+  const edgeX = FACADE_EDGE_X + BUILDING_WALL_THICKNESS;
+  const edgeZ = FACADE_EDGE_Z + BUILDING_WALL_THICKNESS;
+  if (at.y < CASTLE_WALL_HEIGHT - COMING_IN || Math.abs(at.x) > edgeX || Math.abs(at.z) > edgeZ) return;
+  at.x = clamp(at.x, FACADE_EDGE_X - AT_THE_MERLONS - WELL_OVER);
+  at.z = clamp(at.z, FACADE_EDGE_Z - AT_THE_MERLONS - WELL_OVER);
+  castleToWorld(at, world);
 }
 
 /** The spot in the roof garden for where she is over the castle's roof out in the park, inside its battlement. */

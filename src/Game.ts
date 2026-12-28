@@ -13,6 +13,7 @@ import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
 import type { ScreenPoint } from './core/input/PointerControls';
 import { screens } from './core/input/Screens';
+import { inOverBattlement } from './world/building/roofCrossing';
 import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
@@ -762,6 +763,8 @@ export class Game {
     this.parade.lookOutFor((x, z, reach, out) => parkInterests(this.world, this.currentZones(), terrainHeight, known, x, z, reach, out));
     // Up to a ride's deck, or down from one, by its lift where that is her way
     // rather than the stairs (`world/lift/RideLifts.ts`).
+    const roofScratch = new Vector3();
+    this.tapNavigator.ontoRoof = (at) => inOverBattlement(at, roofScratch);
     this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
     this.world.rideLifts.walker = {
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),

@@ -1,5 +1,6 @@
 import { Raycaster, Vector2, Vector3, type Object3D, type Ray } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
+import { upFor } from '../world/up';
 import { spaceAt } from '../world/spaces';
 import type { InputSystem } from '../core/input';
 import type { ScreenPoint, TapPoint } from '../core/input/PointerControls';
@@ -216,6 +217,15 @@ const NEAR_WAIT_SECONDS = 6;
 
 /** How often a finger held on the park is asked where it points, seconds: the camera moves under it. */
 const STEER_SECONDS = 0.1;
+/** With the jet pack on, a tap on something this much higher than her, and this near, is somewhere to fly and not to walk, metres. */
+const FLY_UP_FROM = 5;
+const FLY_NEAR = 25;
+/** Her feet this far over what she aims at clear a battlement round it, metres. */
+const CLEAR_OVER = 1.6;
+/** Rising slower than this she is not climbing: she has let go, or something is over her head, m/s. */
+const CLIMBING_SPEED = 0.5;
+const _up = new Vector3();
+const _over = new Vector3();
 /** A finger down no longer than this was a tap, seconds. */
 const STEER_TAP_SECONDS = 0.35;
 
@@ -284,6 +294,10 @@ export class TapNavigator implements GameSystem {
   /** The aim is the very spot she was walking to, so she walks on to it when she lands. */
   private aimWalks = false;
   private wasFlying = false;
+  /** The aim is up on something right by her: she waits for the jet pack rather than walk round, or in at its door. */
+  private aimWaits = false;
+  /** The height of what the finger is on: she climbs past it before she sets off across. */
+  private readonly aimTop = new Vector3();
   /** Seconds until a finger that is held is asked again where it points. */
   private steerWait = 0;
   /** Where the held finger last was, and how long it has been down; null with none. */
@@ -461,6 +475,15 @@ export class TapNavigator implements GameSystem {
       this.hit.copy(this.aim);
     }
     if (this.hit.distanceTo(this.player.position) > MAX_TARGET_DISTANCE) return false;
+    if (this.aim && this.climbLeft() > FLY_UP_FROM && this.aim.distanceTo(this.player.position) < FLY_NEAR) {
+      const aim = this.aim;
+      this.cancel();
+      this.aim = aim;
+      this.aimWaits = true;
+      this.target.copy(aim);
+      this.marker.show(aim.x, aim.y, aim.z, false, false);
+      return true;
+    }
     this.aimWalks = this.aim !== null && this.aim.distanceTo(this.hit) <= ARRIVE_RADIUS;
 
     // A tap that landed on a *thing* never reaches here: GAME_DESIGN.md's
@@ -504,21 +527,28 @@ export class TapNavigator implements GameSystem {
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
     this.aim = null;
     this.aimWalks = false;
+    this.aimWaits = false;
     if (!this.player.canFlyHere || this.player.riding || this.handsOff) return;
     const ray = this.raycaster.ray;
     const at = this.aimPoint;
     const { x, y, z } = this.player.position;
-    if (level || !pickWalkablePoint(ray, this.floors, this.visibleCeiling(), at)) {
+    const found = pickWalkablePoint(ray, this.floors, this.visibleCeiling(), at);
+    if (found) this.aimTop.copy(at);
+    else this.aimTop.set(x, -Infinity, z);
+    if (level || !found) {
       // Past the edge of everything: that way, level with the floor under her.
       const down = ((level ? y : this.player.feetSurfaceAt(at).y) - ray.origin.y) / ray.direction.y;
       if (!(down > 0)) return;
       ray.at(down, at);
     }
     if (Math.hypot(at.x - x, at.z - z) > MAX_TARGET_DISTANCE) return;
+    if (!level) this.ontoRoof?.(at);
     this.aim = at;
     this.aimSpace = spaceAt(x, z);
   }
   private readonly aimPoint = new Vector3();
+  /** Moves a tap on the edge of a roof in over it, to fly to (`roofCrossing.ts`). */
+  ontoRoof: ((at: Vector3) => void) | null = null;
 
   /**
    * **A finger held on the park while she holds the hop button**: she goes
@@ -552,7 +582,7 @@ export class TapNavigator implements GameSystem {
     this.steerFrom.copy(this.hit);
     this.ndc.set(point.ndcX, point.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
-    const walking = this.active || this.planarDistance() <= ARRIVE_RADIUS;
+    const walking = this.active || this.aimWaits || this.planarDistance() <= ARRIVE_RADIUS;
     const same = walking && this.pick(this.raycaster.ray, this.hit) && this.hit.distanceTo(this.steerFrom) < ARRIVE_RADIUS;
     if (same) this.hit.copy(this.steerFrom);
     else this.handleTap({ ...point, doubleTap: false });
@@ -587,11 +617,21 @@ export class TapNavigator implements GameSystem {
     }
     this.target.copy(this.aim);
     const distance = this.planarDistance();
-    if (distance <= ARRIVE_RADIUS) this.input.setNavigationMove(0, 0);
+    // Up first, then across: straight at a wall is under whatever hangs over it.
+    const climbing = this.player.verticalSpeed > CLIMBING_SPEED && this.climbLeft() > -CLEAR_OVER;
+    if (climbing || distance <= ARRIVE_RADIUS) this.input.setNavigationMove(0, 0);
     else this.seek(this.target.x - x, this.target.z - z, distance >= SLOW_RADIUS ? 1 : MIN_APPROACH + (1 - MIN_APPROACH) * (distance / SLOW_RADIUS));
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
     this.drawMarker(dt, elapsed, true);
     return true;
+  }
+
+  /** How far over her feet what she aims at is, metres, along her own up; -Infinity for nothing there. */
+  private climbLeft(): number {
+    if (this.aimTop.y === -Infinity) return -Infinity;
+    const { position } = this.player;
+    upFor(position.x, position.y, position.z, _up);
+    return _up.dot(_over.subVectors(this.aimTop, position));
   }
 
   /** Holds the stick that way, world metres, `throttle` of the way over. */
@@ -843,7 +883,7 @@ export class TapNavigator implements GameSystem {
     if (!this.active) {
       this.input.setNavigationMove(0, 0);
       this.endDash();
-      this.drawMarker(dt, elapsed, false);
+      this.drawMarker(dt, elapsed, this.aimWaits && this.aim !== null);
       return;
     }
 
