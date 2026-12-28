@@ -61,6 +61,8 @@ interface Part {
 }
 /** The game, as far as this looks into it. */
 interface Peek {
+  /** The pictures the keeper's face has shown while the words are up. */
+  mouths: Set<unknown>;
   game: {
     camera: { camera: object };
     whileRainbowFloss(on: boolean): void;
@@ -89,6 +91,17 @@ try {
       if (breakMode === 'still') await page.evaluate(() => Object.defineProperty((window as unknown as Peek).game.world.stallView, 'saying', { get: () => null }));
       const up = '.stall-news[data-show="true"]';
       const words = (): Promise<string> => page.locator(up).innerText({ timeout: SOON_MS }).catch(() => '');
+      // From the first frame the words are up: on a slow machine the rest of this comes after they are said.
+      await page.evaluate((selector) => {
+        const it = window as unknown as Peek;
+        const face = it.game.world.building.shops.standing('candyFloss').keeper.head.getObjectByName('facePatch');
+        it.mouths = new Set();
+        const watch = (): void => {
+          if (document.querySelector(selector)) it.mouths.add(face?.material?.map);
+          requestAnimationFrame(watch);
+        };
+        watch();
+      }, up);
       const wanted = onSale ? RAINBOW_TODAY : NO_RAINBOW;
       const said = await words();
       if (said.trim() !== wanted) fail(where, `the keeper says '${said}', not '${wanted}'`);
@@ -151,17 +164,9 @@ try {
       // Those, the face, a chip and the ✕.
       if (seen.things.length !== goods + 3) fail(where, `measured ${seen.things.map(({ what }) => what).join(', ')}`);
 
-      const mouths = await page.evaluate(async (selector) => {
-        const face = (window as unknown as Peek).game.world.building.shops.standing('candyFloss').keeper.head.getObjectByName('facePatch');
-        const seen = new Set<unknown>();
-        // Enough of them for the talk to be going, however slow; or until the words go.
-        const until = performance.now() + 2000;
-        while ((performance.now() < until || seen.size < 3) && document.querySelector(selector)) {
-          seen.add(face?.material?.map);
-          await new Promise(requestAnimationFrame);
-        }
-        return seen.size;
-      }, up);
+      // Until enough of them, or the words go.
+      await page.waitForFunction((selector) => (window as unknown as Peek).mouths.size >= 3 || !document.querySelector(selector), up, { timeout: SOON_MS });
+      const mouths = await page.evaluate(() => (window as unknown as Peek).mouths.size);
       fewest = Math.min(fewest, mouths);
       if (!(mouths >= 3)) fail(where, `${mouths} shapes of the mouth while the words are up, 3 wanted`);
 
