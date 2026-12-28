@@ -170,24 +170,31 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     root.add(mesh);
   };
   const ofKind = (cars: readonly number[], kind: CarKind): number[] => cars.filter((car) => carKindAt(car) === kind);
+  // From her own car she sees into the two beside it; the rest are drawn as they are from the grass.
+  const beside = close ? taken.filter((car) => [1, CAR_COUNT - 1].includes((car - hers + CAR_COUNT) % CAR_COUNT)) : [];
+  const plain = taken.filter((car) => !beside.includes(car));
   const seatedAs = (shape: Rider, kinds: readonly CarKind[], label: string): void => {
-    const cars = taken.filter((car) => kinds.includes(carKindAt(car)));
+    const cars = beside.filter((car) => kinds.includes(carKindAt(car)));
     carry(label, shape.body, paint, cars, shape.seat, true);
     for (const face of shape.faces) carry(`${label}-face`, face.shape, face.material, cars, shape.seat, false);
   };
   for (const kind of CAR_KINDS) {
-    const shapes = buildCar(kind, close ? 24 : 14);
-    const cars = ofKind(taken, kind);
-    let body = shapes.body;
-    if (!close) {
-      // From the grass a child is part of its car: no draw of its own but its face.
-      const child = childIn(kind, seenFrom);
-      body = joined([shapes.body, child.body.clone().translate(child.seat.x, child.seat.y, child.seat.z)]);
+    for (const near of [true, false]) {
+      const cars = ofKind(near ? beside : plain, kind);
+      if (cars.length === 0) continue;
+      const shapes = buildCar(kind, near ? 24 : 14);
+      let body = shapes.body;
+      if (!near) {
+        // A child is part of its car: no draw of its own but its face.
+        const child = childIn(kind, 'the grass');
+        body = joined([shapes.body, child.body.clone().translate(child.seat.x, child.seat.y, child.seat.z)]);
+      }
+      const name = near ? `near-car-${kind}` : `car-${kind}`;
+      carry(name, body, paint, cars, null, true);
+      carry(`${name}-lamps`, shapes.lamps, light, cars, null, false);
+      carry(`${name}-glass`, shapes.glass, pane, cars, null, false);
+      if (near) seatedAs(childIn(kind, 'a car'), [kind], `child-${kind}`);
     }
-    carry(`car-${kind}`, body, paint, cars, null, true);
-    carry(`car-${kind}-lamps`, shapes.lamps, light, cars, null, false);
-    carry(`car-${kind}-glass`, shapes.glass, pane, cars, null, false);
-    if (close) seatedAs(childIn(kind, seenFrom), [kind], `child-${kind}`);
   }
   if (close) {
     const pets = new Map<string, { rider: Rider; kinds: CarKind[] }>();
@@ -198,11 +205,10 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       else pets.set(name, { rider, kinds: [kind] });
     }
     for (const [name, { rider, kinds }] of pets) seatedAs(rider, kinds, `pet-${name}`);
-  } else {
-    // Every child's face is the same picture on the same patch.
-    const child = childIn('rocket', seenFrom);
-    for (const face of child.faces) carry('child-face', face.shape, face.material, taken, child.seat, false);
   }
+  // Every child's face is the same picture on the same patch.
+  const child = childIn('rocket', 'the grass');
+  for (const face of child.faces) carry('child-face', face.shape, face.material, plain, child.seat, false);
   for (const { mesh } of carried) if (mesh.name.endsWith('-glass')) mesh.renderOrder = 1;
 
   // --------------------------------------------------------------------- each frame
@@ -236,7 +242,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
             continue;
           }
           // Looking about, each in their own time. From the grass they are part of the car, and still.
-          turn.setFromAxisAngle(up, close ? Math.sin(time * 0.31 + car * 1.9 + seat.z) * 0.35 : 0);
+          turn.setFromAxisAngle(up, beside.includes(car) ? Math.sin(time * 0.31 + car * 1.9 + seat.z) * 0.35 : 0);
           mesh.setMatrixAt(i, seatAt.compose(seat, turn, whole).premultiply(carAt[car]!));
         }
         mesh.instanceMatrix.needsUpdate = true;

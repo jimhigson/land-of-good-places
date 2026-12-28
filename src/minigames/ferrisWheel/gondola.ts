@@ -1,7 +1,6 @@
-import { Group, Mesh, PointLight, Vector3, type Object3D } from 'three';
-import { PALETTE } from '../../core/palette';
+import { Group, Mesh, Vector3, type Material, type MeshToonMaterial, type Object3D } from 'three';
 import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
-import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
+import { GLOW, disposeTree, showMap, solid, toonMaterial } from '../../art/style/materials';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { visibleTop } from '../../art/style/measure';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
@@ -53,6 +52,9 @@ const GETTING_IN_ROCK = 0.09;
 /** How much sooner a swing dies while the car flies itself. */
 const FLYING_STEADY = 5;
 
+/** How much of its own colour the car's lamp gives back to who sits in it, in the dark. */
+const LAMPLIGHT = 0.5;
+
 /** How far a passenger looks up or down, radians. */
 const WATCH_PITCH_LIMIT = 0.5;
 
@@ -82,8 +84,6 @@ export interface Gondola {
   readonly carriage: Group;
   /** The car itself, swinging; its floor is at its origin. */
   readonly car: Group;
-  /** The car's lamp lights what is in it and nothing of the park: it stays on the car's own layer. */
-  readonly lamp: PointLight;
   /** Drawn whole, as it is on the wheel, for a camera outside it; or all window, for her in it. */
   setSeenFromOutside(outside: boolean): void;
   /** Parent the camera to this. It swings with the car. */
@@ -176,9 +176,8 @@ export function createGondola(options: GondolaOptions): Gondola {
   seat.name = 'seat';
   car.add(seat);
 
-  const lamp = new PointLight(PALETTE.fairyWarm, 0, 7, 2);
-  lamp.position.set(0, 2.6, 0.2);
-  car.add(lamp);
+  /** What her pet is painted with, so that it can be lit in the dark with no lamp to pay for. */
+  const lit: OwnPaint[] = [];
 
   const passengers: Passenger[] = [];
   const companion = gameStore.get().inventory.find((item) => item.uid === companionUid && item.following);
@@ -194,6 +193,7 @@ export function createGondola(options: GondolaOptions): Gondola {
     handle.root.position.copy(at);
     handle.root.rotation.y = Math.PI;
     car.add(handle.root);
+    lit.push(...ownPaint(handle.root));
     passengers.push({ handle, creature, baseY: at.y, phase: 0, face: createFaceLife((expression) => creature?.setExpression(expression)) });
   }
 
@@ -248,11 +248,11 @@ export function createGondola(options: GondolaOptions): Gondola {
   let joy = 0;
   let lampGlow = 0;
   /** How far the wheel's own lights are up: with the park's. */
-  let lit = gameStore.get().world.lightsOn ? 1 : 0;
+  let parkLit = gameStore.get().world.lightsOn ? 1 : 0;
   /** Runs on when the ride's clock stops for the end card, so that the car settles. */
   let time = 0;
   let clock = 0;
-  wheel.update(0, wheelAngle, lit);
+  wheel.update(0, wheelAngle, parkLit);
   swing.advanceTo(0, wheelAngle);
   swing.nudge(hers, GETTING_IN_ROCK);
 
@@ -260,7 +260,6 @@ export function createGondola(options: GondolaOptions): Gondola {
     root,
     carriage,
     car,
-    lamp,
     seat,
     passengerCount: passengers.length,
 
@@ -296,8 +295,8 @@ export function createGondola(options: GondolaOptions): Gondola {
       clock = elapsed;
       const away = flying(elapsed);
       if (wheel.root.visible) {
-        lit += ((gameStore.get().world.lightsOn ? 1 : 0) - lit) * clamp01(dt * 1.6);
-        wheel.update(time, wheelAngle, lit);
+        parkLit += ((gameStore.get().world.lightsOn ? 1 : 0) - parkLit) * clamp01(dt * 1.6);
+        wheel.update(time, wheelAngle, parkLit);
         wheel.openArms(armsOpen(elapsed));
       }
       // Off the wheel it holds itself steady, so that it is still before it hooks on.
@@ -324,7 +323,11 @@ export function createGondola(options: GondolaOptions): Gondola {
         turnToward(passenger.handle.root, passenger.creature?.head ?? null, Math.PI, passenger.handle.root.position, target, passenger.phase, dt, elapsed);
         passenger.face.update(dt, joy > 0 ? 'happy' : 'neutral');
       }
-      lamp.intensity = lampGlow * 3.2;
+      for (const { was, mine } of lit) {
+        mine.emissive.setScalar(LAMPLIGHT * lampGlow);
+        // Its face is changed on its own paint.
+        showMap(mine, was.map);
+      }
     },
 
     dispose(): void {
@@ -333,6 +336,28 @@ export function createGondola(options: GondolaOptions): Gondola {
       disposeTree(root);
     },
   };
+}
+
+interface OwnPaint {
+  readonly was: MeshToonMaterial;
+  readonly mine: MeshToonMaterial;
+}
+
+/** Gives what is drawn of `root` paint of its own, and answers it: the park's pets keep theirs as it was. */
+function ownPaint(root: Object3D): OwnPaint[] {
+  const own = new Map<Material, OwnPaint>();
+  root.traverse((node) => {
+    if (!(node instanceof Mesh) || Array.isArray(node.material) || !(node.material as MeshToonMaterial).isMeshToonMaterial) return;
+    const was = node.material as MeshToonMaterial;
+    let paint = own.get(was);
+    if (!paint) {
+      paint = { was, mine: was.clone() };
+      paint.mine.defines = { ...was.defines, TOON_GLOW: '' };
+      own.set(was, paint);
+    }
+    node.material = paint.mine;
+  });
+  return [...own.values()];
 }
 
 /**

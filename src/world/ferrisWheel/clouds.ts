@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { Frustum, Group, InstancedMesh, Matrix4, Quaternion, Sphere, SphereGeometry, Vector3, type Camera } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU, clamp01 } from '../../core/mathUtils';
 import { disposeTree, toonMaterial } from '../../art/style/materials';
@@ -74,6 +74,9 @@ const PUFF_SPREAD_X = 14;
 const PUFF_SPREAD_Y = 3.2;
 const PUFF_SPREAD_Z = 6;
 
+/** Further off than this a puff has fewer sides, metres. */
+const PLAIN_FROM = 45;
+
 export interface CloudBand {
   readonly root: Group;
   /**
@@ -85,6 +88,8 @@ export interface CloudBand {
    * moves them together instead of leaving a comment somewhere to go stale.
    */
   enveloped(altitude: number): number;
+  /** There may be cloud between her and the car she sits in, at this altitude: she is in among the puffs. */
+  among(altitude: number): boolean;
   /**
    * Fades the band out above itself, and hides it once there is nothing left.
    *
@@ -93,7 +98,8 @@ export interface CloudBand {
    * who is supposed to be looking at the Earth.
    */
   setAltitude(altitude: number): void;
-  update(dt: number, elapsed: number): void;
+  /** Drifts them, and sends to the card only those `camera` can see. */
+  update(dt: number, elapsed: number, camera: Camera): void;
   dispose(): void;
 }
 
@@ -158,15 +164,18 @@ export function createCloudBand(centreX: number, centreZ: number): CloudBand {
   }
 
   // One unit sphere for all of them; each puff's size lives in its instance
-  // matrix. Modest segment counts — these are painted toys seen from inside.
-  const mesh = new InstancedMesh(new SphereGeometry(1, 12, 8), material, puffs.length);
-  mesh.name = 'cloud-puffs';
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
-  // A band three hundred metres across that the camera sits inside: culling it
-  // as one object is exactly wrong, and the test costs more than it saves.
-  mesh.frustumCulled = false;
-  root.add(mesh);
+  // matrix. Soft and round, so few sides will do, and fewer still far off.
+  const ball = (sides: number, rings: number): InstancedMesh => {
+    const mesh = new InstancedMesh(new SphereGeometry(1, sides, rings), material, puffs.length);
+    mesh.name = 'cloud-puffs';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    // Each puff is asked on its own ({@link pose}).
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    return mesh;
+  };
+  const meshes = [ball(12, 8), ball(8, 6)] as const;
 
   const matrix = new Matrix4();
   const position = new Vector3();
@@ -174,8 +183,16 @@ export function createCloudBand(centreX: number, centreZ: number): CloudBand {
   const scale = new Vector3();
   const up = new Vector3(0, 1, 0);
 
-  /** Re-poses every puff from its cloud's current bob and spin. */
-  function pose(elapsed: number): void {
+  const frustum = new Frustum();
+  const seen = new Sphere();
+  const eye = new Vector3();
+
+  /** Poses every puff that can be seen from its cloud's current bob and spin. */
+  function pose(elapsed: number, camera: Camera): void {
+    camera.updateWorldMatrix(true, false);
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, matrix.copy(camera.matrixWorld).invert()));
+    const many: [number, number] = [0, 0];
     for (let i = 0; i < puffs.length; i += 1) {
       const puff = puffs[i] as Puff;
       const cloud = clouds[puff.cloud] as Cloud;
@@ -188,20 +205,29 @@ export function createCloudBand(centreX: number, centreZ: number): CloudBand {
       rotation.setFromAxisAngle(up, cloud.yaw);
       position.copy(puff.offset).applyQuaternion(rotation);
       position.set(cloud.x + position.x, y + position.y, cloud.z + position.z);
+      seen.center.copy(position);
+      seen.radius = puff.radius;
+      if (!frustum.intersectsSphere(seen)) continue;
+      const level = position.distanceTo(eye) > PLAIN_FROM ? 1 : 0;
       scale.set(puff.radius, puff.radius * puff.flatten, puff.radius);
-      matrix.compose(position, rotation, scale);
-      mesh.setMatrixAt(i, matrix);
+      meshes[level].setMatrixAt(many[level], matrix.compose(position, rotation, scale));
+      many[level] += 1;
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    for (const level of [0, 1] as const) {
+      meshes[level].count = many[level];
+      meshes[level].instanceMatrix.needsUpdate = true;
+    }
   }
-
-  pose(0);
 
   return {
     root,
 
     enveloped(altitude: number): number {
       return clamp01((altitude - CLOUD_BASE) / CLOUD_DEPTH);
+    },
+
+    among(altitude: number): boolean {
+      return root.visible && altitude > CLOUD_BASE - PUFF_RADIUS_MAX * 2 && altitude < CLOUD_BASE + CLOUD_DEPTH + PUFF_RADIUS_MAX * 2;
     },
 
     setAltitude(altitude: number): void {
@@ -213,15 +239,15 @@ export function createCloudBand(centreX: number, centreZ: number): CloudBand {
       root.visible = opacity > 0.01;
     },
 
-    update(dt: number, elapsed: number): void {
+    update(dt: number, elapsed: number, camera: Camera): void {
       if (!root.visible) return;
       for (const cloud of clouds) cloud.yaw += dt * 0.02 * cloud.drift;
-      pose(elapsed);
+      pose(elapsed, camera);
     },
 
     dispose(): void {
       disposeTree(root);
-      mesh.dispose();
+      for (const mesh of meshes) mesh.dispose();
     },
   };
 }

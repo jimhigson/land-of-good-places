@@ -253,6 +253,8 @@ export class FerrisWheelRide implements GameSystem {
   /** She sees her car from outside just now; and the side it is seen from. */
   private outside = false;
   private side = 1;
+  /** Her car is drawn over the finished frame just now: {@link layCar}. */
+  private carInFront = false;
   private calm = false;
   /** Her own view, kept while she is outside. */
   private readonly lookedAt = { yaw: 0, pitch: 0, near: 0 };
@@ -393,7 +395,7 @@ export class FerrisWheelRide implements GameSystem {
     // disappears. Done after the whole car exists, and skipping the camera,
     // which `mountOn` has just parented to the seat and whose `layers` mean
     // something quite different — what it can *see*.
-    this.setCarLayer(VIEWMODEL_LAYER);
+    this.carInFront = false;
 
     // Her fire is outside the car, in the world: added after the car has its layer.
     this.fire = createBoosterFire(carKindAt(this.car));
@@ -405,13 +407,30 @@ export class FerrisWheelRide implements GameSystem {
     this.side = this.scratch.x > 0 ? -1 : 1;
   }
 
+  /**
+   * On the viewmodel layer only while she is in among the clouds: that second
+   * picture costs a phone as much again as the whole view, and nothing else on the
+   * ride ever comes between her and her car.
+   */
+  private layCar(altitude: number): void {
+    const inFront = !this.outside && (this.clouds?.among(altitude) ?? false);
+    if (inFront === this.carInFront) return;
+    this.carInFront = inFront;
+    this.setCarLayer(inFront ? VIEWMODEL_LAYER : 0);
+  }
+
+  /** Runs `fn` with her car laid as it is among the clouds, so that what that picture wants is made as she boards. Nothing when she is not in it. */
+  withCarInFront(fn: () => void): void {
+    if (!this.riding || !this.gondola) return;
+    this.setCarLayer(VIEWMODEL_LAYER);
+    try { fn(); } finally { this.setCarLayer(this.carInFront ? VIEWMODEL_LAYER : 0); }
+  }
+
   private setCarLayer(layer: number): void {
     const { gondola } = this;
     gondola?.carriage.traverse((object) => {
-      // A lamp on the park's own layer would be one more light on the whole park.
-      if (object !== this.rideView?.camera && object !== gondola.lamp && object !== this.fire?.mesh) object.layers.set(layer);
+      if (object !== this.rideView?.camera && object !== this.fire?.mesh) object.layers.set(layer);
     });
-    gondola?.lamp.layers.set(VIEWMODEL_LAYER);
   }
 
   /**
@@ -424,7 +443,6 @@ export class FerrisWheelRide implements GameSystem {
     if (!gondola || !rideView || !player) return;
     this.outside = outside;
     gondola.setSeenFromOutside(outside);
-    this.setCarLayer(outside ? 0 : VIEWMODEL_LAYER);
     if (outside) {
       this.lookedAt.yaw = rideView.heading;
       this.lookedAt.pitch = rideView.elevation;
@@ -721,7 +739,8 @@ export class FerrisWheelRide implements GameSystem {
     // band sat under the gondola for the whole forty seconds up there like a
     // white floor beneath a child looking at the Earth.
     this.clouds?.setAltitude(altitude);
-    this.clouds?.update(dt, this.clock);
+    if (this.rideView) this.clouds?.update(dt, this.clock, this.rideView.camera);
+    this.layCar(altitude);
     this.world.lightFrom(this.sunwards);
     this.space?.update(dt, this.clock, this.sunwards);
     this.updateFriends(dt);
@@ -845,7 +864,7 @@ export class FerrisWheelRide implements GameSystem {
    * pass only exists while somebody is riding.
    */
   get drawsCarInFront(): boolean {
-    return this.riding && this.gondola !== null && !this.outside;
+    return this.riding && this.gondola !== null && this.carInFront;
   }
 
   /**

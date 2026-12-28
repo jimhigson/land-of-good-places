@@ -101,6 +101,9 @@ const BOOT_TIMEOUT_MS = 240_000;
  */
 const HEADROOM = 1.05;
 
+/** An upright phone. */
+const UPRIGHT = [402, 874] as const;
+
 interface Scene {
   /** A deep link from `main.ts`. */
   readonly path: string;
@@ -108,6 +111,10 @@ interface Scene {
   readonly space: string;
   /** For a ride: she must be riding, or the count is of the park she walked into instead. */
   readonly riding?: boolean;
+  /** World seconds let go by before the span starts: the part of a long ride that is meant. */
+  readonly from?: number;
+  /** The picture's size, if not 1000x700: what is in view, and so what is drawn, goes by its shape. */
+  readonly size?: readonly [number, number];
   /** Measured counts on the commit that set them, before {@link HEADROOM}. */
   readonly draws: number;
   readonly tris: number;
@@ -237,6 +244,11 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   castle: { path: '/castle', space: 'castle.', draws: 347, tris: 99_374 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 342, tris: 61_919 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
+  // The Space Ferris Wheel on an upright phone, whose tall view takes in most of
+  // the park: high on the wheel, her car seen from outside as it lets go, and in space.
+  'ferris: wheel': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 12, draws: 1, tris: 1 },
+  'ferris: flight': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 27, draws: 1, tris: 1 },
+  'ferris: space': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 52, draws: 1, tris: 1 },
   'rail race': { path: '/rail-race', space: '', riding: true, draws: 783, tris: 911_695 },
 };
 
@@ -343,11 +355,16 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
   // and each moment is read off a frame drawn once the world has stopped
   // there. The moments are the same on every machine, and so is the worst.
   const span = await page.evaluate(
-    async ({ seconds, step, hold }) => {
+    async ({ from, seconds, step, hold }) => {
       const perf = (window as unknown as { __perf: PerfApi }).__perf;
       const clock = (window as unknown as { __checkClock?: { extend(s: number): void; state(): { seconds: number; stopped: boolean } } }).__checkClock;
       if (!clock) return null;
       const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      if (from > 0) {
+        clock.extend(from);
+        while (!clock.state().stopped) await nextFrame();
+        for (let i = 0; i < 3; i += 1) await nextFrame();
+      }
       const spanFrom = perf.frameCount;
       const heldBefore = perf.frames().filter((f) => f.held).length;
       const moments: { t: number; draws: number; tris: number }[] = [];
@@ -366,7 +383,7 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       const inSpan = perf.frames().slice(-(perf.frameCount - spanFrom));
       return { moments, heldInSpan: inSpan.filter((f) => f.held).length, heldBefore };
     },
-    { seconds: SPAN_SECONDS, step: SPAN_STEP, hold: MUTATE_HOLD },
+    { from: scene.from ?? 0, seconds: SPAN_SECONDS, step: SPAN_STEP, hold: MUTATE_HOLD },
   );
   if (!span) throw new Error('no window.__checkClock — the page ignored ?clock=0, so the span would run on the wall clock (`core/checkClock.ts`)');
   const worst = span.moments.reduce((a, b) => (b.draws > a.draws ? b : a));
@@ -442,7 +459,7 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
   const reloaded = (): string =>
     loads.length > 1 ? `the page loaded ${loads.length} times (${loads.join(' → ')})${vite.length ? `; vite said: ${vite.slice(-3).join(' | ')}` : ''}` : '';
   try {
-    const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width: scene.size?.[0] ?? 1000, height: scene.size?.[1] ?? 700 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String((e as Error)?.message ?? e)));
     page.on('console', (message) => {
