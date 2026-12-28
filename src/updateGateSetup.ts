@@ -81,10 +81,26 @@ function watchForArrival(registration: ServiceWorkerRegistration, arrived: () =>
   registration.addEventListener('updatefound', () => follow(registration.installing));
 }
 
-/** `true` if `promise` settles within `ms`; `false` if it rejects or the time runs out first. */
+/**
+ * `true` if `promise` settles within `ms`; `false` if it rejects or the time runs out first.
+ *
+ * **Time in which the page could hear the answer.** Counted in quarters: a phone
+ * busy starting the park may do nothing else for seconds, and then its clock had
+ * run out before it looked at an answer that had come long since, and she
+ * started on the old build. Stopped like that, a page is charged one quarter.
+ */
 function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(false), ms);
+    let quarters = 4;
+    let timer = 0;
+    const wait = (): void => {
+      timer = window.setTimeout(() => {
+        quarters -= 1;
+        if (quarters > 0) wait();
+        else resolve(false);
+      }, ms / 4);
+    };
+    wait();
     promise.then(
       () => {
         window.clearTimeout(timer);
