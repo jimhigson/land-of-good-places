@@ -34,7 +34,7 @@ export type SheHas =
 export const COUNTER_STAND_OFF = PLAYER_RADIUS + 0.16;
 
 /** Half across her head with its hair, metres. */
-const HEAD_WIDE = 0.68;
+const HEAD_WIDE = 0.74;
 /** How far a hand, and candy floss held out in it, reaches to either side, and in front, metres. */
 const HAND_REACH = 1.15;
 const HAND_AHEAD = 0.45;
@@ -71,6 +71,11 @@ function headWide(player: Player): number {
   return Math.min(wide, 1.3);
 }
 
+/** Her, stood at `feet`, to be seen past: a picture that is not of her. */
+export function pastHer(player: Player, feet: Readonly<Vector3>): ShotPart[] {
+  return herParts(player, feet, 'choosing').map((part) => ({ ...part, frame: [], sight: [] }));
+}
+
 /** She changes size when this does. */
 export function herSize(player: Player | null): string {
   return player ? `${player.topHeight.toFixed(2)} ${player.hatShape?.uuid ?? ''}` : '';
@@ -90,11 +95,11 @@ export function herParts(player: Player, feet: Readonly<Vector3>, has: SheHas): 
       frame:
         has === 'choosing'
           ? // Her face, the way she looks at the counter: she may stand partly out of the picture, and the goods be bigger for it.
-            [...round(KID_HEAD_HEIGHT - 0.35, 0.45), ...round(KID_HEAD_HEIGHT + 0.5, 0.45)]
+            [...round(KID_HEAD_HEIGHT - 0.2, 0.25), ...round(KID_HEAD_HEIGHT + 0.4, 0.25)]
           : [...round(0, 0.4), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
       sight: has === 'onBack' ? [at(0, 0.7, 0), at(0, 1, 0), ...round(0.85, 0.3)] : face,
       seen: 0.99,
-      bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), HEAD_WIDE, 0.66), ballAt(at(0, (KID_HEAD_HEIGHT + 0.3 + top) / 2, 0), wide * 0.75, Math.max(0.3, (top - KID_HEAD_HEIGHT - 0.3) / 2)), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
+      bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), HEAD_WIDE, 0.74), ballAt(at(0, (KID_HEAD_HEIGHT + 0.3 + top) / 2, 0), wide * 0.75, Math.max(0.3, (top - KID_HEAD_HEIGHT - 0.3) / 2)), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
     },
   ];
   if (has === 'inHand') parts.push({ what: 'what is in her hand', frame: [...round(1.35, HAND_AHEAD)], sight: round(1, 0.5), seen: 0.7, bulks: [] });

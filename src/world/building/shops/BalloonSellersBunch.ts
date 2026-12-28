@@ -5,7 +5,7 @@ import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from '../../../entities/balloonBunch';
 import { BalloonStrings } from '../../../entities/balloonString';
-import { boxPart, type ShotPart } from '../../stallShot';
+import { ballAt, boxPart, type ShotPart } from '../../stallShot';
 import { joinedGood, lit } from './goods';
 
 /**
@@ -107,8 +107,9 @@ export class BalloonSellersBunch {
       box.expandByPoint(middle);
       return this.group.localToWorld(middle);
     });
+    const wide = ANIMAL_BALLOON.radius * SIZE * 1.15 * this.group.getWorldScale(new Vector3()).x;
     box.expandByScalar(ANIMAL_BALLOON.radius * SIZE);
-    return { ...boxPart('the bunch', this.group.matrixWorld, box.min, box.max, 0.7, false), sight };
+    return { ...boxPart('the bunch', this.group.matrixWorld, box.min, box.max, 0.7, false), sight, bulks: sight.map((at) => ballAt(at, wide, wide)) };
   }
 
   /** `away`: how far off she is, metres. */

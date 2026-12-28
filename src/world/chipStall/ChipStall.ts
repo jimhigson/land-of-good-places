@@ -21,7 +21,7 @@ import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone, type ZoneAction } from '../interact';
 import { turnBetween } from '../shotPose';
 import type { StallLook } from '../StallCamera';
-import { herParts, herSize } from '../stallParts';
+import { COUNTER_STAND_OFF, herParts, herSize, pastHer } from '../stallParts';
 import { boxPart, type ShotPart } from '../stallShot';
 import { StallView, type StallThing } from '../StallView';
 import { standOnSphere, terrainHeight } from '../terrain';
@@ -44,8 +44,8 @@ const SHOWN = 1.9 / CARTON_SIZE;
 const GOODS_AT = [-0.78, -0.22] as const;
 const GOODS_Z = CHIP_COUNTER.front - 0.3;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
-/** Where she stands to choose: past the end of the counter, clear of the box. */
-const STAND = { x: 1.95, z: 2.02 } as const;
+/** Before the middle of the counter. */
+const STAND = { x: 0, z: CHIP_COUNTER.front + COUNTER_STAND_OFF } as const;
 const HAND_OVER_SECONDS = 0.7;
 const HAND_OVER_HOP = 0.35;
 /** Out of the window at night, and warm. */
@@ -248,8 +248,8 @@ export class ChipStall implements GameSystem {
   }
 
   private parts(look: StallLook): ShotPart[] {
-    if (look === 'hello') return [this.keeperPart()];
     const { player } = this;
+    if (look === 'hello') return [this.keeperPart(), ...(player ? pastHer(player, this.stand) : [])];
     if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand').map((part, i) => (i === 0 ? { ...part, sight: [...part.sight, ...this.down()] } : part)), this.air()] : [];
     const goods = this.cartons.map(({ what, root, ownBox: { min, max } }) => boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), 0.99, true));
     return [...goods, this.keeperPart(), ...(player ? herParts(player, this.stand, 'choosing') : [])];

@@ -82,8 +82,8 @@ export interface StallShot extends ShotPose {
 
 const SWINGS = [0, 9, -9, 18, -18, 27, -27, 36, -36, 45, -45, 54, -54, 63, -63, 72, -72];
 
-/** While she chooses: past her, or over her, since she stands before the middle of it all. */
-export const CHOOSING = { swings: SWINGS, pitches: [3, 7, 12, 18, 25, 32, 40, 48], distances: [7, 5.6, 4.4], swingCost: 0.004, pitch: 8 } as const;
+/** While she chooses: over her shoulder, from the end the shopkeeper is not at, so that what is for sale is nearest. */
+export const CHOOSING = { swings: SWINGS.filter((swing) => swing <= -27), pitches: [8, 12, 16, 20, 24, 27, 30, 35, 40, 48], distances: [7, 9, 5.6, 4.4], swingCost: 0.001, pitch: 20 } as const;
 /** To see what she has been given: her, from the front. */
 export const GIVEN = { swings: SWINGS, pitches: [2, 6, 11, 17], distances: [7, 5.6, 4.4], swingCost: 0.012, pitch: 6 } as const;
 /** The shopkeeper, saying hello. */
@@ -100,7 +100,7 @@ const ROOMY_PIXELS = 95;
 /** Two things nearer than this are pressed by mistake. */
 const NEAREST_PIXELS = TAP_FINGER_PIXELS * 1.12;
 /** She may be this many times nearer than what she chooses from, in doublings. */
-const LOOMING = 0.75;
+const LOOMING = 0.45;
 /** The least clear air round the camera, metres. */
 const EYE_CLEAR = 0.3;
 const PASSES = 8;
@@ -316,7 +316,8 @@ export function boxPart(what: string, matrix: Matrix4, min: Readonly<Vector3>, m
   return {
     what,
     frame,
-    sight: [at(0, 0, 0), at(0.82, 0, 0), at(-0.82, 0, 0), at(0, 0.82, 0), at(0, -0.82, 0), at(0.55, 0.6, 0), at(-0.55, 0.6, 0), at(0.55, -0.6, 0), at(-0.55, -0.6, 0)],
+    // What she chooses from is walked round: its sides are seen as well as its front.
+    sight: [...(choice ? [at(0, 0, 0.82), at(0, 0, -0.82), at(0, 0.6, 0.55), at(0, 0.6, -0.55), at(0, -0.6, 0.55), at(0, -0.6, -0.55)] : []), at(0, 0, 0), at(0.82, 0, 0), at(-0.82, 0, 0), at(0, 0.82, 0), at(0, -0.82, 0), at(0.55, 0.6, 0), at(-0.55, 0.6, 0), at(0.55, -0.6, 0), at(-0.55, -0.6, 0)],
     seen,
     bulks: [{ inverse: ball }],
     ...(choice ? { choice: at(0, 0, 0) } : {}),
