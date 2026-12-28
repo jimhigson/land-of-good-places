@@ -2,14 +2,19 @@ import {
   BufferGeometry,
   CircleGeometry,
   CylinderGeometry,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
+  Mesh,
   Quaternion,
+  ShapeUtils,
+  Vector2,
   Vector3,
 } from 'three';
+import { BLADE_ROOT } from '../../core/bladeBend';
 import { NOT_IN_SHADOW_MAP } from '../../core/detail';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoofGrass } from './roofGrass';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PLAYER_RADIUS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
@@ -69,16 +74,16 @@ import {
  *
  * ## Cost
  *
- * Two draw calls: one `InstancedMesh` of turf quads and one of grass tufts.
- * Neither casts a shadow. The roof garden goes from three draw calls to five,
- * and adding a burrow or a hundred more blades costs neither of them.
+ * Two draw calls: one patch of bare earth ({@link meadowEarth}) and one
+ * `InstancedMesh` of grass tufts, which bend (`roofGrass.ts`). Neither casts a
+ * shadow.
  */
 
 /** How far in from the parapet the grass starts — clear of the trough border
  *  (planted at 2.3 m in, 0.8 m deep, with a crown that spills over the rim). */
 const PARAPET_INSET = 3.9;
 
-/** Grid pitch of the meadow, in metres. One turf quad per cell, and the region
+/** Grid pitch of the meadow, in metres. The region
  *  the wild animals may stand in is resolved at this pitch — see
  *  {@link TUFTS_PER_CELL} for why the *grass* is no longer counted in cells. */
 export const MEADOW_CELL = 1.05;
@@ -88,14 +93,13 @@ export const MEADOW_CELL = 1.05;
  *
  * Jim, on the roof garden: *"Long grass needs to be longer and more dense."*
  *
- * One clump per cell was the same number as one turf quad per cell, and that
- * was a coincidence rather than a decision — {@link MEADOW_CELL} is the pitch
+ * One clump per cell was a coincidence rather than a decision — {@link MEADOW_CELL} is the pitch
  * at which the *region* is resolved (which cells are meadow, where a creature
  * may stand, how coarse the patch outline is), and it had quietly become the
  * grass's density as well.
  *
  * The obvious way to get denser grass is to shrink the cell, and it is the
- * wrong one: it drags the region grid, the turf disc count, the jitter, the
+ * wrong one: it drags the region grid, the jitter, the
  * reach and therefore {@link KEEP_OUT_MARGIN} along with it, so a request to
  * make the grass look thicker silently re-derives where the grass is *allowed
  * to be*. Splitting the two apart means density is one number that changes one
@@ -130,19 +134,7 @@ const TUFTS_PER_CELL = 3;
  */
 export const MEADOW_GRASS_HEIGHT = 1.08;
 
-/**
- * Sides on a turf disc, and the radius that follows from it.
- *
- * The radius is **derived**: a disc has to reach a cell's furthest corner
- * (`MEADOW_CELL × √2 ÷ 2`) along its *flat edge*, which sits at
- * `R × cos(π / segments)` — so `R` is that corner distance divided back out,
- * plus a couple of centimetres of slack. Writing it as a literal is what put a
- * grid of pink specks through the first lawn.
- */
-const TURF_SEGMENTS = 16;
-const TURF_RADIUS = ((MEADOW_CELL * Math.SQRT2) / 2 / Math.cos(Math.PI / TURF_SEGMENTS)) + 0.02;
-
-/** How many separate patches of long grass. */
+/** How many patches of long grass, run together into one lawn. */
 const PATCH_COUNT = 3;
 
 /** Nominal patch radius, before the edge wobble. */
@@ -166,12 +158,10 @@ const TUFT_MAX_SCALE = 1.18;
 
 /**
  * How far the furthest blade tip stands from the clump's own origin, before
- * that scale: the widest a blade springs from the middle (`spread` 0.16), plus
- * how far the tallest blade's tip travels when it leans (`sin(0.3)` over
- * `MEADOW_GRASS_HEIGHT × 1.16`), plus the fattest blade's own half-width
- * (radius 0.1, scaled 1.3 across).
+ * that scale. The blades are drawn to it ({@link tuftGeometry}), so it is a
+ * promise kept rather than a measurement copied.
  */
-const TUFT_BLADE_REACH = 0.16 + Math.sin(0.3) * (MEADOW_GRASS_HEIGHT * 1.16) + 0.1 * 1.3;
+const TUFT_BLADE_REACH = 0.66;
 
 /** The whole footprint of one drawn clump, measured from its cell's centre. */
 const TUFT_REACH = TUFT_JITTER_RADIAL + TUFT_BLADE_REACH * TUFT_MAX_SCALE;
@@ -345,9 +335,20 @@ function findMeadow(deck: number): RoofMeadow {
     return false;
   };
 
-  const cells = free
-    .filter((cell) => contains(cell.x, cell.z))
-    .map(({ x, z }): MeadowCell => ({ x, z }));
+  // **One lawn.** The patches run into each other, but for the odd corner the
+  // keep-outs cut off on its own: Jim, 28 December 2026, asked for *"a single
+  // brown patch of earth under all the grass, contiguous as a single surface"*,
+  // so only the biggest piece that hangs together is planted.
+  const kept = biggestPiece(free.filter((cell) => contains(cell.x, cell.z)));
+  const cells = kept.map(({ x, z }): MeadowCell => ({ x, z }));
+  const planted = new Set(cells.map(({ x, z }) => cellKey(x, z)));
+  /** Beside a planted cell: in the lawn, and not in a piece that was left out. */
+  const beside = (x: number, z: number): boolean => {
+    for (let i = -1; i <= 1; i += 1) {
+      for (let k = -1; k <= 1; k += 1) if (planted.has(cellKey(x + i * MEADOW_CELL, z + k * MEADOW_CELL))) return true;
+    }
+    return false;
+  };
 
   return {
     cells,
@@ -356,8 +357,34 @@ function findMeadow(deck: number): RoofMeadow {
     // it must be the *shape* test and not a cell lookup — but it must also
     // agree with `cells`, which is why both go through the same `contains`
     // and the same `clearance`.
-    contains: (x, z) => clearance(x, z) > 0 && contains(x, z),
+    contains: (x, z) => clearance(x, z) > 0 && contains(x, z) && beside(x, z),
   };
+}
+
+/** The cell a point is in, as one number. */
+const cellKey = (x: number, z: number): number => (Math.round(x / MEADOW_CELL) + 512) * 1024 + Math.round(z / MEADOW_CELL) + 512;
+
+/** The most cells that hang together, corners counting. */
+function biggestPiece<T extends MeadowCell>(cells: readonly T[]): T[] {
+  const left = new Map(cells.map((cell) => [cellKey(cell.x, cell.z), cell]));
+  let best = new Set<T>();
+  for (const start of cells) {
+    if (!left.delete(cellKey(start.x, start.z))) continue;
+    const piece = new Set<T>([start]);
+    for (const cell of piece) {
+      for (let i = -1; i <= 1; i += 1) {
+        for (let k = -1; k <= 1; k += 1) {
+          const key = cellKey(cell.x + i * MEADOW_CELL, cell.z + k * MEADOW_CELL);
+          const next = left.get(key);
+          if (!next) continue;
+          left.delete(key);
+          piece.add(next);
+        }
+      }
+    }
+    if (piece.size > best.size) best = piece;
+  }
+  return cells.filter((cell) => best.has(cell));
 }
 
 // ------------------------------------------------------------------- burrows
@@ -597,154 +624,265 @@ export function buildBurrows(deck: number): Group | null {
   return group;
 }
 
-// ------------------------------------------------------------------ geometry
+// ------------------------------------------------------------------ the tufts
 
-/**
- * One clump of grass: five tapered blades, leaning out and away from each
- * other. Merged into a single geometry so a clump is one instance rather than
- * five, which is what keeps the whole meadow to one draw call.
- *
- * Tapered cylinders rather than cones, for the reason RiPika's ears are
- * (`ripika.ts`): a needle-sharp point is the fastest way to make something
- * cute look spiky, and ART_DIRECTION §1 asks for chunky.
- */
-function tuftGeometry(): BufferGeometry {
-  const blades: BufferGeometry[] = [];
-  // Seeded here, not passed in: every clump shares one geometry (that is what
-  // keeps the meadow to one draw call), so this randomness runs **once** and
-  // must be identical on every reload — ART_DIRECTION §7's no-`Math.random()`
-  // rule.
-  const rng = new Rng(0x6a55c1);
-  const count = 7;
-  for (let i = 0; i < count; i += 1) {
-    // **Jittered, not evenly radial.** Three shapes failed before this one:
-    //
-    // 1. Thin blades leaning 0.22–0.38 rad read as a *wire tripod* — a little
-    //    spider standing on a lawn.
-    // 2. Chunky, near-upright and seven of them within 0.1 m of the centre
-    //    fused into a solid cone: a field of tiny fir trees.
-    // 3. Five *evenly spaced* angles with matched leans made a symmetrical
-    //    fan — which from the game camera is a row of little **teepees**.
-    // 4. Jittering the bearings fixed the teepee but leaning them up to
-    //    0.62 rad and starting them up to 0.26 m apart splayed each clump into
-    //    a **spiky starburst** — a field of thistles, or caltrops.
-    //
-    // A real clump is lopsided *and mostly upright*: blades at uneven
-    // bearings, springing from close together, most standing nearly straight
-    // with one or two arching over, and no two the same height. So the jitter
-    // stays (it is what killed the teepee) and the splay comes back in.
-    const angle = (i / count) * Math.PI * 2 + rng.range(-0.55, 0.55);
-    const lean = rng.range(0.05, 0.3);
-    const height = MEADOW_GRASS_HEIGHT * rng.range(0.76, 1.16);
-    // A cone, not a tapered cylinder: a flat top face however small is a
-    // speck of specular in a field of hundreds.
-    const blade = new CylinderGeometry(0, rng.range(0.062, 0.1), height, 3, 1, true);
-    blade.scale(1.3, 1, 0.55);
-    blade.translate(0, height / 2, 0);
-    blade.rotateZ(lean);
-    blade.rotateY(angle);
-    const spread = rng.range(0.05, 0.16);
-    blade.translate(Math.cos(angle) * spread, 0, -Math.sin(angle) * spread);
-    blades.push(blade);
-  }
-  const first = blades[0];
-  if (!first) throw new Error('roofMeadow: the grass tuft built nothing.');
-  return mergeGeometries(blades, false) ?? first;
+/** One tuft of grass: where it grows, how it is turned, and how big. */
+export interface PlantedTuft {
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  /** Across, and up. */
+  readonly size: number;
+  readonly tall: number;
 }
 
-/**
- * Draws the long grass: a turf quad and a grass clump per meadow cell, two
- * instanced meshes, no shadows.
- *
- * The turf is not decoration on top of decoration — without it the roof's pink
- * paving shows between the clumps and the meadow reads as weeds pushing
- * through a patio. It is one flat quad per cell, slightly oversized so
- * neighbours overlap and no seam of pink survives.
- */
-export function buildRoofMeadow(deck: number): Group | null {
-  const meadow = roofMeadow(deck);
-  if (meadow.cells.length === 0) return null;
+/** Nothing grows this near the middle of a burrow, metres: in its mouth, or up through its mound. */
+const BURROW_BARE = BURROW_RADIUS * 0.95;
 
+const tuftCache = new Map<number, readonly PlantedTuft[]>();
+
+/**
+ * **Where every tuft grows**: the one list. The grass is drawn from it, the
+ * springs stand on it (`roofGrass.ts`) and the earth is shaped by it
+ * ({@link meadowEarth}), so none of them can be anywhere the others are not.
+ *
+ * {@link TUFTS_PER_CELL} to a cell, each rolled separately: the jitter is what
+ * stops them stacking up in the middle of their cell, and it is the jitter
+ * {@link TUFT_REACH}, and so {@link KEEP_OUT_MARGIN}, is derived from.
+ */
+export function roofTufts(deck: number): readonly PlantedTuft[] {
+  const cached = tuftCache.get(deck);
+  if (cached) return cached;
+  const burrows = roofBurrows(deck);
+  const rng = new Rng(0x6a5511 + deck);
+  const tufts: PlantedTuft[] = [];
+  for (const cell of roofMeadow(deck).cells) {
+    for (let n = 0; n < TUFTS_PER_CELL; n += 1) {
+      const tuft = {
+        yaw: rng.range(0, Math.PI * 2),
+        x: cell.x + rng.range(-TUFT_JITTER, TUFT_JITTER),
+        z: cell.z + rng.range(-TUFT_JITTER, TUFT_JITTER),
+        size: rng.range(0.82, TUFT_MAX_SCALE),
+        tall: rng.range(0.86, 1.14),
+      };
+      if (burrows.some((b) => Math.hypot(b.x - tuft.x, b.z - tuft.z) < BURROW_BARE)) continue;
+      tufts.push(tuft);
+    }
+  }
+  tuftCache.set(deck, tufts);
+  return tufts;
+}
+
+/** Blades in a tuft that stand up long and curve over at the top, and short ones about its foot. */
+const LONG_BLADES = 5;
+const SHORT_BLADES = 1;
+/** How wide a blade is at its root, metres: chunky, since from the walking camera it is a few pixels. */
+const BLADE_WIDE = 0.15;
+
+/**
+ * One tuft: flat blades, each {@link LONG_BLADES long one} three pieces up its
+ * length so that it can curve, at uneven bearings and heights and mostly
+ * upright (matched leans made a field of little teepees; wide ones, thistles).
+ * Merged, so that a tuft is one instance and the lawn one draw.
+ *
+ * Each corner carries where its blade is rooted and how far up it is, for the
+ * bend (`core/bladeBend.ts`). Its normal is mostly up: grass is lit as a field,
+ * not as a hundred separate cards.
+ */
+export function tuftGeometry(): BufferGeometry {
+  // Seeded here, not passed in: every tuft shares one geometry, so this runs
+  // once and must be the same on every reload (ART_DIRECTION §7).
+  const rng = new Rng(0x6a55c1);
+  const position: number[] = [];
+  const normal: number[] = [];
+  const root: number[] = [];
+  const index: number[] = [];
+  const count = LONG_BLADES + SHORT_BLADES;
+  for (let i = 0; i < count; i += 1) {
+    const long = i < LONG_BLADES;
+    const angle = (i / (long ? LONG_BLADES : SHORT_BLADES)) * Math.PI * 2 + rng.range(-0.6, 0.6) + (long ? 0 : 0.8);
+    const height = MEADOW_GRASS_HEIGHT * (long ? rng.range(0.98, 1.24) : rng.range(0.5, 0.66));
+    const from = long ? rng.range(0.03, 0.12) : rng.range(0.1, 0.17);
+    const over = long ? rng.range(0.3, 0.52) : rng.range(0.2, 0.3);
+    const [ox, oz] = [Math.cos(angle), Math.sin(angle)];
+    // Across the blade: near enough square to the way it leans, never edge-on to it.
+    const twist = angle + Math.PI / 2 + rng.range(-0.5, 0.5);
+    const [ax, az] = [Math.cos(twist), Math.sin(twist)];
+    const up: readonly number[] = long ? [0, 0.38, 0.72, 1] : [0, 0.5, 1];
+    const first = position.length / 3;
+    up.forEach((u, ring) => {
+      const out = from + over * u * u;
+      const y = height * (u - 0.1 * u * u);
+      const half = (BLADE_WIDE / 2) * (long ? 1 : 0.85) * (1 - u * u);
+      const sides = ring === up.length - 1 ? [0] : [-1, 1];
+      for (const side of sides) {
+        position.push(ox * out + ax * half * side, y, oz * out + az * half * side);
+        normal.push(ox * 0.45 + ax * 0.25 * side, 1, oz * 0.45 + az * 0.25 * side);
+        root.push(ox * from, oz * from, u);
+      }
+      if (ring === 0) return;
+      const a = first + (ring - 1) * 2;
+      if (sides.length === 1) index.push(a, a + 1, a + 2);
+      else index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+    });
+  }
+  const tuft = new BufferGeometry();
+  tuft.setAttribute('position', new Float32BufferAttribute(position, 3));
+  tuft.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  tuft.setAttribute(BLADE_ROOT, new Float32BufferAttribute(root, 3));
+  tuft.setIndex(index);
+  tuft.normalizeNormals();
+  return tuft;
+}
+
+// ------------------------------------------------------------------- the earth
+
+/** The earth goes at least this far out round every tuft's root and every burrow's mound, metres. */
+export const EARTH_MARGIN = 0.42;
+/** How sharply a tuft's share of the earth falls away: gentle enough that neighbours' run together. */
+const EARTH_FALL = 3;
+/** The grid the edge is found on, metres, and how far apart its corners end up. */
+const EARTH_GRID = 0.3;
+const EARTH_CORNER = 0.42;
+/** Over the paving, metres: no lip to see or trip on, and enough that neither shows through the other. */
+const EARTH_UP = 0.02;
+
+const earthCache = new Map<number, readonly Vector2[]>();
+
+/**
+ * **The edge of the earth under the grass**, once round, floor-local.
+ *
+ * Each of {@link earthSeeds} adds a soft round hill to a field, and the edge is where the field has fallen to what one tuft alone has
+ * at {@link EARTH_MARGIN}. So it is at least that far from every root, it is
+ * smooth, it wanders as the tufts do, and hills near each other are one.
+ */
+export function meadowEarth(deck: number): readonly Vector2[] {
+  const cached = earthCache.get(deck);
+  if (cached) return cached;
+  // Once round and no more: the longest edge there is.
+  const longest = edgesOf(earthSeeds(deck)).reduce<Vector2[]>((best, loop) => (loop.length > best.length ? loop : best), []);
+  const edge = evenly(longest, EARTH_CORNER);
+  earthCache.set(deck, edge);
+  return edge;
+}
+
+/** What the earth is shaped by: every tuft, every mound's rim, and the middle of every cell, so that no gap between tufts is a hole. */
+export function earthSeeds(deck: number): MeadowCell[] {
+  const seeds: MeadowCell[] = [...roofTufts(deck), ...roofMeadow(deck).cells];
+  for (const { x, z } of roofBurrows(deck)) {
+    for (let k = 0; k < 8; k += 1) {
+      const way = (k / 8) * Math.PI * 2;
+      seeds.push({ x: x + Math.cos(way) * BURROW_RADIUS * 0.9, z: z + Math.sin(way) * BURROW_RADIUS * 0.9 });
+    }
+  }
+  return seeds;
+}
+
+/** Every closed edge of the field `seeds` make. Exported for the test that there is only one. */
+export function edgesOf(seeds: readonly { readonly x: number; readonly z: number }[]): Vector2[][] {
+  if (seeds.length === 0) return [];
+  const reach = 2;
+  const least = Math.exp(-EARTH_FALL * EARTH_MARGIN * EARTH_MARGIN);
+  const minX = Math.min(...seeds.map((s) => s.x)) - reach;
+  const minZ = Math.min(...seeds.map((s) => s.z)) - reach;
+  const nx = Math.ceil((Math.max(...seeds.map((s) => s.x)) + reach - minX) / EARTH_GRID) + 1;
+  const nz = Math.ceil((Math.max(...seeds.map((s) => s.z)) + reach - minZ) / EARTH_GRID) + 1;
+  const field = new Float32Array(nx * nz).fill(-least);
+  const round = Math.ceil(reach / EARTH_GRID);
+  for (const { x, z } of seeds) {
+    const ci = Math.round((x - minX) / EARTH_GRID);
+    const ck = Math.round((z - minZ) / EARTH_GRID);
+    for (let k = Math.max(0, ck - round); k <= Math.min(nz - 1, ck + round); k += 1) {
+      for (let i = Math.max(0, ci - round); i <= Math.min(nx - 1, ci + round); i += 1) {
+        const dx = minX + i * EARTH_GRID - x;
+        const dz = minZ + k * EARTH_GRID - z;
+        field[k * nx + i]! += Math.exp(-EARTH_FALL * (dx * dx + dz * dz));
+      }
+    }
+  }
+  // Each square is cut into two triangles, so an edge goes through one just one
+  // way: in by one side and out by another, the earth always on its left.
+  const next = new Map<number, number>();
+  const at = new Map<number, Vector2>();
+  const cross = (a: number, b: number): number => {
+    const [low, high] = a < b ? [a, b] : [b, a];
+    const key = low * nx * nz + high;
+    if (!at.has(key)) {
+      const t = field[low]! / (field[low]! - field[high]!);
+      const [i, k, i2, k2] = [low % nx, Math.floor(low / nx), high % nx, Math.floor(high / nx)];
+      at.set(key, new Vector2(minX + (i + (i2 - i) * t) * EARTH_GRID, minZ + (k + (k2 - k) * t) * EARTH_GRID));
+    }
+    return key;
+  };
+  const triangle = (a: number, b: number, c: number): void => {
+    const corners = [a, b, c];
+    const inside = corners.filter((v) => field[v]! > 0);
+    if (inside.length === 0 || inside.length === 3) return;
+    const lone = corners.findIndex((v) => field[v]! > 0 === (inside.length === 1));
+    const [p, q, r] = [corners[lone]!, corners[(lone + 1) % 3]!, corners[(lone + 2) % 3]!];
+    if (inside.length === 1) next.set(cross(p, q), cross(p, r));
+    else next.set(cross(p, r), cross(p, q));
+  };
+  for (let k = 0; k + 1 < nz; k += 1) {
+    for (let i = 0; i + 1 < nx; i += 1) {
+      const v = k * nx + i;
+      triangle(v, v + 1, v + nx + 1);
+      triangle(v, v + nx + 1, v + nx);
+    }
+  }
+  const loops: Vector2[][] = [];
+  for (const [start] of next) {
+    const loop: Vector2[] = [];
+    for (let here: number | undefined = start; here !== undefined && next.has(here); ) {
+      loop.push(at.get(here)!);
+      const after: number = next.get(here)!;
+      next.delete(here);
+      here = after;
+    }
+    if (loop.length > 2) loops.push(loop);
+  }
+  return loops;
+}
+
+/** A closed edge again, with corners evenly `apart`. */
+function evenly(loop: readonly Vector2[], apart: number): Vector2[] {
+  const long = loop.reduce((sum, p, i) => sum + p.distanceTo(loop[(i + 1) % loop.length]!), 0);
+  const many = Math.round(long / apart);
+  const out: Vector2[] = [];
+  let gone = 0;
+  for (let i = 0; i < loop.length && out.length < many; i += 1) {
+    const [a, b] = [loop[i]!, loop[(i + 1) % loop.length]!];
+    const step = a.distanceTo(b);
+    while (out.length < many && out.length * (long / many) <= gone + step) {
+      out.push(a.clone().lerp(b, step === 0 ? 0 : (out.length * (long / many) - gone) / step));
+    }
+    gone += step;
+  }
+  return out;
+}
+
+/** The earth: one flat sheet to its {@link meadowEarth edge}. She walks on the paving it lies on. */
+function buildEarth(deck: number): Mesh {
+  const edge = meadowEarth(deck);
+  const sheet = new BufferGeometry();
+  sheet.setAttribute('position', new Float32BufferAttribute(edge.flatMap((p) => [p.x, EARTH_UP, p.y]), 3));
+  sheet.setAttribute('normal', new Float32BufferAttribute(edge.flatMap(() => [0, 1, 0]), 3));
+  // Wound for x and z, which from above is the other way round.
+  sheet.setIndex(ShapeUtils.triangulateShape([...edge], []).flatMap(([a, b, c]) => [a!, c!, b!]));
+  const earth = new Mesh(sheet, softMaterial(PALETTE.bark));
+  earth.name = `castle-roof-earth-${deck}`;
+  earth.castShadow = false;
+  earth.receiveShadow = true;
+  earth.userData[NOT_IN_SHADOW_MAP] = true;
+  return earth;
+}
+
+/** Draws the long grass: the earth, and the grass on it. */
+export function buildRoofMeadow(deck: number): Group | null {
+  const tufts = roofTufts(deck);
+  if (tufts.length === 0) return null;
   const group = new Group();
   group.name = `castle-roof-meadow-${deck}`;
-
-  /**
-   * **A disc, not a square — and sized off its *inradius*, not its radius.**
-   *
-   * Square turf tiles gave the lawn a stair-stepped edge that read as an
-   * unfinished tilemap and threw away the wobbly patch outline the region goes
-   * to the trouble of computing. Discs scallop instead of stepping.
-   *
-   * The sizing then went wrong in a way worth writing down. A cell's furthest
-   * corner is `MEADOW_CELL × √2 ÷ 2` = 0.849 m away, so a 0.852 m radius looks
-   * like it covers — but an `InstancedMesh` disc is a **polygon**, and a
-   * 12-gon's flat edge sits at `R × cos(15°)` = 0.823 m. That 26 mm shortfall
-   * showed up on screen as a **regular grid of pink specks** through the lawn:
-   * the paving, seen through the diagonal gaps between neighbouring tiles.
-   *
-   * So the radius is derived from the coverage it has to give
-   * ({@link TURF_SEGMENTS} and the half-diagonal), never guessed — the polygon
-   * count and the radius can no longer disagree.
-   */
-  const turfGeometry = new CircleGeometry(TURF_RADIUS, TURF_SEGMENTS);
-  turfGeometry.rotateX(-Math.PI / 2);
-  const turf = new InstancedMesh(
-    turfGeometry,
-    softMaterial(PALETTE.leafDeep, 0.8),
-    meadow.cells.length,
-  );
-  turf.name = `castle-roof-turf-${deck}`;
-  turf.castShadow = false;
-  turf.receiveShadow = true;
-  turf.userData[NOT_IN_SHADOW_MAP] = true;
-
-  const tufts = new InstancedMesh(
-    tuftGeometry(),
-    softMaterial(PALETTE.grassLight, 0.75),
-    meadow.cells.length * TUFTS_PER_CELL,
-  );
-  tufts.name = `castle-roof-grass-${deck}`;
-  tufts.castShadow = false;
-  tufts.receiveShadow = true;
-  tufts.userData[NOT_IN_SHADOW_MAP] = true;
-
-  const rng = new Rng(0x6a5511 + deck);
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const axis = new Vector3(0, 1, 0);
-  const position = new Vector3();
-  const scale = new Vector3();
-  const flat = new Quaternion();
-
-  meadow.cells.forEach((cell, index) => {
-    // The turf lies flat and unrotated: a rotated quad would show its corners
-    // past its neighbour's edge, which is a seam of pink paving.
-    position.set(cell.x, 0.02, cell.z);
-    scale.setScalar(1);
-    matrix.compose(position, flat, scale);
-    turf.setMatrixAt(index, matrix);
-
-    // The clumps do turn, and vary in size, or three hundred identical tufts
-    // read as wallpaper. {@link TUFTS_PER_CELL} of them per cell, each rolled
-    // separately — the jitter is what stops the extra ones stacking up in the
-    // middle of their cell, and it is the same jitter {@link TUFT_REACH}, and
-    // so {@link KEEP_OUT_MARGIN}, is already derived from.
-    for (let n = 0; n < TUFTS_PER_CELL; n += 1) {
-      rotation.setFromAxisAngle(axis, rng.range(0, Math.PI * 2));
-      position.set(
-        cell.x + rng.range(-TUFT_JITTER, TUFT_JITTER),
-        0.03,
-        cell.z + rng.range(-TUFT_JITTER, TUFT_JITTER),
-      );
-      const size = rng.range(0.82, TUFT_MAX_SCALE);
-      scale.set(size, rng.range(0.86, 1.14), size);
-      matrix.compose(position, rotation, scale);
-      tufts.setMatrixAt(index * TUFTS_PER_CELL + n, matrix);
-    }
-  });
-  turf.instanceMatrix.needsUpdate = true;
-  tufts.instanceMatrix.needsUpdate = true;
-
-  group.add(turf, tufts);
+  group.add(buildEarth(deck), new RoofGrass(deck, tufts, tuftGeometry()));
   return group;
 }
