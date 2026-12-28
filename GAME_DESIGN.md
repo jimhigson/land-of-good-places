@@ -717,7 +717,11 @@ and control where you fly instead of walking."*
   discoverable instruction there is.*
 - **The jet pack is an outdoors thing.** It does nothing inside the castle,
   where a floor is 3.6 m below the one above and there is no ceiling to stop
-  her going through it.
+  her going through it. (The roof garden is outdoors, so it works there.)
+- **Fly onto the castle's roof and she is on the roof garden**, at the same spot
+  of it and still flying if she was; fly out over its battlements and she is back
+  in the air beside the castle (Jim, 28 Dec 2026). Without a jet pack the
+  battlements still hold her in.
 - **Her whole parade takes off with her**, each one wearing its own jet pack.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air

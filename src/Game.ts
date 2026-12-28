@@ -1901,6 +1901,7 @@ export class Game {
       // Not a ride either: the arcade's coin-door from outside
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
+      if (stallId === 'castleDoor') return this.world.building.requestAtDoor();
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
       if (stallId === 'planetariumDoor') return this.world.planetarium.requestEnterDoor();
       // Not rides either: the bottom door of the lift up to each ride's deck
