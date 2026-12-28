@@ -1,0 +1,118 @@
+import type { Vector3 } from 'three';
+import type { FriendId } from './friends';
+import { GONDOLA_EYE } from './carPlan';
+import { SPACE_FROM } from './flight';
+
+/**
+ * **How each friend in space comes by**: from far off, right up to her front
+ * window, there a good while, and on. Jim, 28 Dec 2026: *"Make sure space ri
+ * pika and the turtles etc are large enough to see clearly and take up a lot of
+ * the screen"*. One after another, so that none is ever before another; Space
+ * RiPika, the first of them, then keeps her company to one side. A friend comes
+ * nearer and goes: it never grows.
+ *
+ * `check:ferris-sights` measures them, looking straight ahead: at their nearest
+ * at least half the screen's shorter side across.
+ */
+
+/**
+ * Seconds from when she is in space; degrees from straight ahead (left is more);
+ * how high, as a share of the distance; how far from her eye, metres; and how far
+ * it is turned from facing her, radians.
+ */
+type Key = readonly [at: number, bearing: number, up: number, away: number, turned: number];
+
+/** Level with the middle of the picture as she sits. */
+const MID = -0.04;
+/** And under the words at the top of a wide screen, for what is as tall as it is wide. */
+const LOW = -0.085;
+
+/** Where RiPika waits while the others are by: over them on an upright screen, beside them on a wide one. */
+const UPRIGHT_REST = [6, 0.53] as const;
+const WIDE_REST = [27, 0.12] as const;
+
+const ripika = ([bearing, up]: readonly [number, number]): readonly Key[] => [
+  [-1.5, -40, 0.25, 90, 0.5],
+  [1.6, -3, MID, 5.5, 0.1],
+  [4.2, 0, MID, 5.1, 0],
+  [6.6, 2, MID, 5.4, -0.1],
+  [9.6, bearing, up, 16, 0],
+  [30, bearing + 1, up, 16, 0],
+  [34, bearing + 45, up + 0.2, 22, 0.6],
+  [40, bearing + 70, up + 0.3, 160, 0.6],
+];
+const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
+  alien: [
+    [6.6, -62, 0.2, 90, 0],
+    [10, -3, MID, 7.2, 0],
+    [12.2, 0, MID, 6.8, 0],
+    [14.4, 3, MID, 7.1, 0],
+    [17.6, -70, 0.1, 16, 0.5],
+    [23, -110, 0.3, 170, 0],
+  ],
+  nebula: [
+    [13, 32, 0.2, 230, 0],
+    [17.4, 2, LOW, 22.6, 0],
+    [20.2, 0, LOW, 21.8, 0],
+    [22.9, 0, LOW, 22.4, 0],
+    [26, 9, 0.16, 48, 0],
+    [31, 12, 0.24, 130, 0],
+    [36, 12, 0.24, 330, 0],
+  ],
+  turtles: [
+    [22, -60, 0.1, 80, -0.9],
+    [25.4, -4, MID, 7.9, -0.35],
+    [28, 0, MID, 7.4, 0],
+    [30.6, 3, MID, 7.8, 0.25],
+    [33.6, -75, 0.05, 15, -1.9],
+    [39, -115, 0.3, 160, -2.4],
+  ],
+};
+const UPRIGHT = ripika(UPRIGHT_REST);
+const WIDE = ripika(WIDE_REST);
+
+const keysOf = (id: FriendId, upright: boolean): readonly Key[] => (id === 'ripika' ? (upright ? UPRIGHT : WIDE) : OTHERS[id]);
+
+/** It is out there. */
+export function passing(id: FriendId, clock: number): boolean {
+  const keys = keysOf(id, false);
+  const t = clock - SPACE_FROM;
+  return t > keys[0]![0] && t < keys[keys.length - 1]![0];
+}
+
+/** It has come right up, and is there still: what is newest of these is what everybody in the car looks at. */
+export function closeBy(id: FriendId, clock: number): boolean {
+  const t = clock - SPACE_FROM;
+  const [, near, , last] = keysOf(id, false);
+  return t > near![0] - 1.2 && t < last![0] + 1;
+}
+
+/** One part of the keys at `t`, through each key without a stop. */
+function through(keys: readonly Key[], i: number, t: number, part: 1 | 2 | 3 | 4): number {
+  const value = (k: Key): number => (part === 3 ? Math.log(k[3]) : k[part]);
+  const [a, b] = [keys[i]!, keys[i + 1]!];
+  const span = b[0] - a[0];
+  const u = (t - a[0]) / span;
+  const slope = (j: number): number => {
+    const [p, q, r] = [keys[j - 1], keys[j]!, keys[j + 1]];
+    if (!p || !r) return 0;
+    const [before, after] = [(value(q) - value(p)) / (q[0] - p[0]), (value(r) - value(q)) / (r[0] - q[0])];
+    // Never past a key and back: where it turns, it is still for a moment.
+    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+  };
+  const [u2, u3] = [u * u, u * u * u];
+  const at = (2 * u3 - 3 * u2 + 1) * value(a) + (u3 - 2 * u2 + u) * span * slope(i) + (3 * u2 - 2 * u3) * value(b) + (u3 - u2) * span * slope(i + 1);
+  return part === 3 ? Math.exp(at) : at;
+}
+
+/** Puts it `into` the car's own level space at `clock`; answers which way it faces, radians about up. `upright`: the screen is taller than wide. */
+export function placeFriend(id: FriendId, clock: number, upright: boolean, into: Vector3): number {
+  const keys = keysOf(id, upright);
+  const t = Math.min(Math.max(clock - SPACE_FROM, keys[0]![0]), keys[keys.length - 1]![0]);
+  let i = 0;
+  while (i + 2 < keys.length && keys[i + 1]![0] <= t) i += 1;
+  const bearing = (through(keys, i, t, 1) * Math.PI) / 180;
+  const away = through(keys, i, t, 3);
+  into.set(GONDOLA_EYE.x - Math.sin(bearing) * away, GONDOLA_EYE.y + through(keys, i, t, 2) * away, GONDOLA_EYE.z - Math.cos(bearing) * away);
+  return bearing + through(keys, i, t, 4);
+}

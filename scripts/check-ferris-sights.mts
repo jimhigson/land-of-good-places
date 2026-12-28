@@ -10,6 +10,11 @@
  * on the park as it was: {@link BEFORE}. And nothing but her car is round her in space, and leaving in
  * the middle of it gives the park back.
  *
+ * And each friend comes near enough to fill at least {@link BIG} of the screen's
+ * shorter side, whole and with nothing before it, for {@link BIG_FOR} seconds
+ * (Jim, 28 Dec 2026: *"large enough to see clearly and take up a lot of the
+ * screen"*), on a phone held either way as well.
+ *
  * In the way are the car, its pet, whatever else is drawn round her, and the
  * words at the top of the screen while they are up. What is said of a thing is
  * said only while the thing is in the front window, on either screen.
@@ -29,13 +34,27 @@ import type { FrameContext } from '../src/core/types.ts';
 const SCREENS = [
   { name: '390x844', width: 390, height: 844, a_letter: 12.2 },
   { name: '1440x900', width: 1440, height: 900, a_letter: 10.7 },
+  { name: '844x390', width: 844, height: 390, a_letter: 11.4 },
 ] as const;
+/** The two the live ride was measured on. */
+const MEASURED_BEFORE = SCREENS.slice(0, 2);
+/** Those that come right up to her: at least this share of the screen's shorter side across, whole, for this long. */
+const FRIENDS = ['ripika', 'alien', 'nebula', 'turtles'] as const;
+const BIG = 0.5;
+const BIG_FOR = 3;
+const WHOLE = 0.98;
+/** How often a friend is looked at, seconds. */
+const LOOK = 0.5;
 const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
 type Item = (typeof ITEMS)[number];
 /** A small turn of the head, radians. */
 const PET_TURN = 0.52;
 /** Rays across an item, each way. */
 const ACROSS = 13;
+
+/** As much of her as the ride asks for. */
+const rider = (endRide: () => void = () => {}): Player =>
+  ({ beginRide: () => {}, endRide, teleportTo: () => {}, setRidePose: () => {}, setRideFrame: () => {}, position: new Vector3(), facing: 0, group: { visible: false }, label: { withhold: () => {} } }) as unknown as Player;
 
 const under = (node: Object3D | null, name: string): boolean => node !== null && (node.name === name || under(node.parent, name));
 
@@ -44,6 +63,9 @@ interface Seen {
   ahead: number;
   /** How many times it was looked for: once a second while it is out. */
   looks: number;
+  /** Seconds it is there whole and big, and the most of the shorter side it fills while whole. */
+  big: number;
+  most: number;
 }
 
 /** Private parts of the ride, by name: the park's own ride before the remodelling had the same ones. */
@@ -66,7 +88,7 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
     null as never,
     new Proxy({}, { get: (_, name) => (name === 'carAtThePad' ? () => 0 : () => {}) }) as never,
   );
-  ride.attachPlayer({ beginRide: () => {}, endRide: () => {}, teleportTo: () => {} } as unknown as Player);
+  ride.attachPlayer(rider());
   const uid = 'sights';
   const state = gameStore.get() as unknown as { inventory: unknown[] };
   state.inventory = [{ id: 'pet.ripika', uid, following: true }];
@@ -99,9 +121,15 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
   const round = new Sphere();
   const to = new Vector3();
   const [right, up] = [new Vector3(), new Vector3()];
+  const of = (key: string): Seen => {
+    const it = seen.get(key) ?? { ahead: 0, looks: 0, big: 0, most: 0 };
+    seen.set(key, it);
+    return it;
+  };
   const add = (key: string, share: number): void => {
-    const was = seen.get(key) ?? { ahead: 0, looks: 0 };
-    seen.set(key, { ahead: was.ahead + share, looks: was.looks + 1 });
+    const it = of(key);
+    it.ahead += share;
+    it.looks += 1;
   };
 
   const STEP = 1 / 30;
@@ -109,7 +137,8 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
     now = frame * STEP;
     ride.update({ dt: STEP, elapsed: now, input: { justPressed: () => false } } as unknown as FrameContext);
     if (!ride.rideView || (ride as unknown as { cardTime: number }).cardTime >= 0) break;
-    if ((onlyWords || frame % 30 !== 0) && said.length === 0) continue;
+    const near = !onlyWords && frame % (LOOK / STEP) === 0;
+    if (!near && said.length === 0) continue;
     const named = said.splice(0);
     const looking = !onlyWords && frame % 30 === 0;
     const space = inside['space']!.root;
@@ -132,7 +161,8 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
 
     for (const { item, text } of named) if (!inside[item]?.root.visible) captions.push({ text, item, screen: 'any', share: 0 });
     for (const item of ITEMS) {
-      if (!looking && !named.some((it) => it.item === item)) continue;
+      const comes = near && (FRIENDS as readonly Item[]).includes(item);
+      if (!looking && !comes && !named.some((it) => it.item === item)) continue;
       const root = inside[item]?.root ?? space.getObjectByName(item);
       if (!root) throw new Error(`check:ferris-sights: no ${item} in the show`);
       if (!root.visible || root.scale.x < 0.5) continue;
@@ -174,13 +204,21 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
         const reads = now < wordsUntil;
         const half = (46 + words.length * screen.a_letter) / 2;
         let there = 0;
+        let [left, side, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
         for (const way of open) {
           const at = to.copy(eye).addScaledVector(way, 10).project(camera);
           if (at.z > 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
           const [x, y] = [(at.x * screen.width) / 2, screen.height * (0.5 - at.y / 2)];
-          const foot = screen.width < screen.height ? 142 : 74;
+          const foot = screen.width < screen.height ? 142 : screen.height < 500 ? 80 : 74;
           if (reads && Math.abs(x) < half && y < foot && y > foot - 54) continue;
           there += 1;
+          [left, side, low, high] = [Math.min(left, x), Math.max(side, x), Math.min(low, y), Math.max(high, y)];
+        }
+        if (comes && there / ways.length >= WHOLE) {
+          const fills = Math.max(side - left, high - low) / Math.min(screen.width, screen.height);
+          const it = of(`${item} ${screen.name}`);
+          it.most = Math.max(it.most, fills);
+          if (fills >= BIG) it.big += LOOK;
         }
         if (looking) add(`${item} ${screen.name}`, there / ways.length);
         for (const { item: of, text } of named) if (of === item) captions.push({ text, item, screen: screen.name, share: there / ways.length });
@@ -218,11 +256,18 @@ for (const kind of CAR_KINDS) {
   const seen = sights(kind);
   console.log(`\n${kind}: seconds of the whole of it, straight ahead (as it was before)`);
   for (const item of ITEMS) {
-    const [phone, laptop, turned] = SCREENS.map(({ name }) => seen.get(`${item} ${name}`)?.ahead ?? 0).concat(meanOf(seen, item)) as [number, number, number];
+    const [phone, laptop, turned] = MEASURED_BEFORE.map(({ name }) => seen.get(`${item} ${name}`)?.ahead ?? 0).concat(meanOf(seen, item)) as [number, number, number];
     const was = BEFORE[item];
     say(
       phone >= was[0] && laptop >= was[1] && turned >= was[2] - 0.01,
       `${item.padEnd(9)} 390x844 ${phone.toFixed(1)} (${was[0]})  1440x900 ${laptop.toFixed(1)} (${was[1]})  turned to: ${(turned * 100).toFixed(0)}% (${(was[2] * 100).toFixed(0)}%)`,
+    );
+  }
+  for (const item of FRIENDS) {
+    const each = SCREENS.map(({ name }) => ({ name, big: 0, most: 0, ...seen.get(`${item} ${name}`) }));
+    say(
+      each.every(({ big }) => big >= BIG_FOR),
+      `${item.padEnd(9)} fills ${BIG * 100}% of the shorter side, whole, for ${each.map(({ name, big, most }) => `${big.toFixed(1)} s at ${name} (at most ${(most * 100).toFixed(0)}%)`).join(', ')}; ${BIG_FOR} s is the least`,
     );
   }
   for (const screen of SCREENS) {
@@ -239,7 +284,7 @@ for (const kind of CAR_KINDS) {
 // --- her pet, beside her -------------------------------------------------------------------
 {
   const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, name) => (name === 'carAtThePad' ? () => 0 : () => {}) }) as never);
-  ride.attachPlayer({ beginRide: () => {}, endRide: () => {}, teleportTo: () => {} } as unknown as Player);
+  ride.attachPlayer(rider());
   (ride as unknown as { attachParade(p: unknown): void }).attachParade({ frontOfLine: () => ({ uid: 'sights' }) });
   ride.requestBoard();
   const view = ride.rideView!;
@@ -276,7 +321,7 @@ for (const kind of CAR_KINDS) {
   const told = new Map<string, unknown>();
   const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, name) => (value: unknown) => { told.set(String(name), value); return 0; } }) as never);
   let putDown = 0;
-  ride.attachPlayer({ beginRide: () => {}, endRide: () => { putDown += 1; }, teleportTo: () => {} } as unknown as Player);
+  ride.attachPlayer(rider(() => { putDown += 1; }));
   ride.askForCar('rocket');
   ride.requestBoard();
   const until = (clock: number): void => {

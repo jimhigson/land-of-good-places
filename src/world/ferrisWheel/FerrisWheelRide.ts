@@ -1,5 +1,5 @@
 import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
-import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { clamp01, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
 import { CAMERA_FACING_YAW, PLAYER_RADIUS, VIEWMODEL_LAYER } from '../../core/constants';
@@ -11,6 +11,7 @@ import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
+import { closeBy, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
 import { type CarKind, CAR_COUNT, PLAYER_SEAT_Y, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
@@ -37,16 +38,6 @@ const BOARD_STAY_RADIUS = 1;
 /** True if she is where she pressed to board, and not on anything else. */
 function stillAtTheKiosk(player: Player | null, pressedAt: Vector3): boolean {
   return player !== null && !player.riding && player.position.distanceTo(pressedAt) <= BOARD_STAY_RADIUS;
-}
-
-/**
- * The sky show's `fromAngle`, once its chunk is here — only ever asked while
- * she is riding, which is after `requestBoard` has loaded it.
- */
-function fromAngle(angle: number, distance: number, height: number): Vector3 {
-  const kit = FERRIS_SHOW.loaded;
-  if (!kit) throw new Error('FerrisWheelRide: the sky show was asked for before it was loaded');
-  return kit.fromAngle(angle, distance, height);
 }
 
 /**
@@ -99,41 +90,17 @@ const CARD_LOCKOUT = 0.9;
 /** Seconds after which the card dismisses itself. */
 const CARD_TIMEOUT = 8;
 
-// ------------------------------------------------------------------ the show
-
-// When each comes and goes, counted from when she is in space.
-const ALIEN_IN = SPACE_FROM + 1;
-const ALIEN_OUT = ALIEN_IN + 34;
-const NEBULA_IN = SPACE_FROM + 6;
-const NEBULA_OUT = NEBULA_IN + 26;
-const RIPIKA_IN = SPACE_FROM + 9;
-const RIPIKA_OUT = RIPIKA_IN + 30;
-const TURTLES_IN = SPACE_FROM + 15;
-const TURTLES_OUT = TURTLES_IN + 23;
-
-// They come past her front window one after another, and on round her.
-const ALIEN_ANGLE_FROM = 330;
-const ALIEN_ANGLE_TO = 450;
-const RIPIKA_ANGLE_FROM = -24;
-const RIPIKA_ANGLE_TO = 40;
-const TURTLES_ANGLE_FROM = 280;
-const TURTLES_ANGLE_TO = 372;
-// Drifts in from her left to the front, and stays there.
-const NEBULA_ANGLE_FROM = 100;
-const NEBULA_ANGLE_TO = 13;
-const NEBULA_DISTANCE = 50;
-const NEBULA_HEIGHT = 12;
-const NEBULA_THERE = 0.65;
-
 // --- the words ---
 
 /** Between one caption and the next, seconds. */
 const WORDS_APART = 2.7;
 /** From naming somebody to saying how to wave at them. */
-const WAVE_WORDS_AFTER = 4;
+const WAVE_WORDS_AFTER = 3;
 /** How far off the middle of the view a thing may be and still be named, radians: inside the posts of the front window, and this far from the edge of a narrow screen. */
 const IN_FRONT = 0.4;
 const FROM_THE_EDGE = 0.14;
+/** And how big it has to be there, radians from its middle to its edge. */
+const BIG_ENOUGH = 0.12;
 
 // ------------------------------------------------------------------- the climb
 
@@ -160,14 +127,6 @@ const FIRE_FROM_HER_SEAT = 0.4;
  * governs the way down, so the park is already back before the band thins.
  */
 const PARK_HIDDEN_FROM = 0.55;
-
-/**
- * How far out a beat has to be before the passengers turn to it.
- *
- * Keeps them from swinging round to something that has only just started
- * fading in, or holding on to one that is nearly gone.
- */
-const PRESENT_ENOUGH = 0.25;
 
 /** Field of view. Wide: you are sitting inside a small box looking out of it. */
 const FOV = 62;
@@ -307,6 +266,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly raycaster = new Raycaster();
   private readonly pointer = new Vector2();
   private readonly scratch = new Vector3();
+  private readonly eyeAt = new Vector3();
 
   /** Ride clock in seconds. Not the frame's elapsed: the card stops it. */
   private clock = 0;
@@ -920,8 +880,8 @@ export class FerrisWheelRide implements GameSystem {
       { at: RIDE_END - 5, say: 'Nearly home!' },
     ];
     this.sightings = [
-      { of: 'alien', say: 'A flying saucer!', wave: `${wave('the alien')} to wave back!` },
       { of: 'ripika', say: "It's Space RiPika!", wave: `${wave('RiPika')} to wave!` },
+      { of: 'alien', say: 'A flying saucer!', wave: `${wave('the alien')} to wave back!` },
       { of: 'nebula', say: 'A nebula made of sweets!', wave: `${wave('the nebula')} — it sparkles!` },
       { of: 'turtles', say: 'Space turtles, paddling by!', wave: `${wave('the turtles')} to wave!` },
     ].map((words) => ({ ...words, of: words.of as FriendId, saidAt: -1, waved: false }));
@@ -935,72 +895,25 @@ export class FerrisWheelRide implements GameSystem {
   private readonly attraction = new Vector3();
 
   private updateFriends(dt: number): void {
-    // **Whatever arrived most recently and is still out there.**
-    //
-    // Not "whoever is most present", which is what this did first and which
-    // left every passenger staring at the flying saucer for the rest of the
-    // ride: `window01` saturates at 1 after three seconds, so once the alien
-    // was fully out it tied with everything that came after it, and a tie went
-    // to whoever got there first. The show is a sequence of arrivals — each one
-    // announced by its own cue — so the rule that matches what a child is being
-    // told is *the newest thing*, tracked until the next one is announced or it
-    // leaves.
-    let newest = -1;
-    const consider = (friend: SpaceFriend | null, presence: number, arrival: number): void => {
-      if (!friend || presence <= PRESENT_ENOUGH || arrival < newest) return;
-      newest = arrival;
+    // Whoever came last is what everybody in the car looks at: each is there
+    // because its words have just said so.
+    let watched = false;
+    const upright = (this.rideView?.camera.aspect ?? 1) < 1;
+    for (const friend of this.friends) {
+      const here = passing(friend.id, this.clock);
+      friend.setPresence(here ? 1 : 0);
+      if (!here) continue;
+      friend.root.rotation.y = placeFriend(friend.id, this.clock, upright, friend.root.position);
+      friend.update(dt, this.clock);
+      if (!closeBy(friend.id, this.clock)) continue;
+      watched = true;
       this.attraction.copy(friend.root.position);
-    };
-
-    const alien = this.alien;
-    if (alien) {
-      alien.setPresence(window01(this.clock, ALIEN_IN, ALIEN_OUT));
-      const across = clamp01((this.clock - ALIEN_IN) / (ALIEN_OUT - ALIEN_IN));
-      const eased = smoothstep(0, 1, across);
-      alien.root.position
-        .copy(fromAngle(lerp(ALIEN_ANGLE_FROM, ALIEN_ANGLE_TO, across), lerp(30, 21, eased), 0))
-        .setY(lerp(6, 7, across) + Math.sin(this.clock * 0.6) * 0.6);
-      alien.update(dt, this.clock);
-      consider(alien, window01(this.clock, ALIEN_IN, ALIEN_OUT), ALIEN_IN);
-    }
-
-    const ripika = this.ripika;
-    if (ripika) {
-      ripika.setPresence(window01(this.clock, RIPIKA_IN, RIPIKA_OUT));
-      const across = clamp01((this.clock - RIPIKA_IN) / (RIPIKA_OUT - RIPIKA_IN));
-      const eased = smoothstep(0, 1, across);
-      ripika.root.position
-        .copy(fromAngle(lerp(RIPIKA_ANGLE_FROM, RIPIKA_ANGLE_TO, eased), lerp(9, 8.4, across), 0))
-        // Over the car in front, and past the rims.
-        .setY(1.6 + Math.sin(this.clock * 0.8 + 1.4) * 0.35);
-      ripika.update(dt, this.clock);
-      consider(ripika, window01(this.clock, RIPIKA_IN, RIPIKA_OUT), RIPIKA_IN);
-    }
-
-    const nebula = this.nebula;
-    if (nebula) {
-      nebula.setPresence(window01(this.clock, NEBULA_IN, NEBULA_OUT));
-      nebula.root.position.copy(fromAngle(lerp(NEBULA_ANGLE_FROM, NEBULA_ANGLE_TO, smoothstep(0, NEBULA_THERE, clamp01((this.clock - NEBULA_IN) / (NEBULA_OUT - NEBULA_IN)))), NEBULA_DISTANCE, NEBULA_HEIGHT));
-      nebula.update(dt, this.clock);
-      consider(nebula, window01(this.clock, NEBULA_IN, NEBULA_OUT), NEBULA_IN);
-    }
-
-    const turtles = this.turtles;
-    if (turtles) {
-      turtles.setPresence(window01(this.clock, TURTLES_IN, TURTLES_OUT));
-      const across = clamp01((this.clock - TURTLES_IN) / (TURTLES_OUT - TURTLES_IN));
-      const eased = smoothstep(0, 1, across);
-      turtles.root.position
-        .copy(fromAngle(lerp(TURTLES_ANGLE_FROM, TURTLES_ANGLE_TO, eased), lerp(26, 17, eased), 0))
-        .setY(lerp(1.1, 3.2, across) + Math.sin(this.clock * 0.5 + 2.4) * 0.4);
-      turtles.update(dt, this.clock);
-      consider(turtles, window01(this.clock, TURTLES_IN, TURTLES_OUT), TURTLES_IN);
     }
 
     // Nothing out there worth turning round for: back to the window. The
     // show's coordinates are already car-space — `fromAngle` measures from the
     // child's own seat — so this needs no conversion.
-    this.gondola?.watch(newest >= 0 ? this.attraction : null);
+    this.gondola?.watch(watched ? this.attraction : null);
   }
 
   /**
@@ -1058,7 +971,9 @@ export class FerrisWheelRide implements GameSystem {
     const camera = this.rideView?.camera;
     if (!camera || !friend.greetable) return false;
     camera.updateWorldMatrix(true, false);
-    const at = friend.hitTarget.getWorldPosition(this.scratch).project(camera);
+    const middle = friend.hitTarget.getWorldPosition(this.scratch);
+    if (friend.reach / middle.distanceTo(camera.getWorldPosition(this.eyeAt)) < BIG_ENOUGH) return false;
+    const at = middle.project(camera);
     if (at.z > 1 || Math.abs(at.y) > 0.8) return false;
     const half = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
     return Math.atan(Math.abs(at.x) * half) < Math.min(IN_FRONT, Math.atan(half) - FROM_THE_EDGE);
@@ -1111,6 +1026,7 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   private get friends(): readonly SpaceFriend[] {
+    // In the order they come by.
     return [this.ripika, this.alien, this.nebula, this.turtles].filter(
       (friend): friend is SpaceFriend => friend !== null,
     );
@@ -1151,14 +1067,6 @@ export class FerrisWheelRide implements GameSystem {
 // ------------------------------------------------------------------ helpers
 //
 // Straight from the mini-game.
-
-/** 0 before, 1 during, 0 after — with a soft edge at each end. */
-function window01(clock: number, from: number, to: number): number {
-  if (clock < from) return 0;
-  if (clock > to) return clamp01(1 - (clock - to) / 3);
-  return clamp01((clock - from) / 3);
-}
-
 
 const GREETING: Record<FriendId, string> = {
   alien: 'The alien waves back!',
