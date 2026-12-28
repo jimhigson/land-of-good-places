@@ -41,10 +41,15 @@
  *    a colour. A
  *    check that could not have caught the original bug is not worth writing.
  *
+ * 5. **The board is held up.** Jim, 28 December 2026: *"The posts for the stall
+ *    signs don't reach the signs themselves."* On either side of its middle
+ *    something goes up into the board, and stands on the floor or, all round
+ *    its foot, in the roof.
+ *
  * Run: `pnpm run check:stall-shape`
  */
 import './headless-canvas.mjs';
-import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT, TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import {
@@ -102,6 +107,53 @@ function measure(root: Object3D, scale: Vector3): Box3 {
   return box;
 }
 
+/** Every drawn thing under `root` but what is in `not`, an instance at a time, boxed. */
+function each(root: Object3D, not: Object3D): { readonly mesh: Mesh; readonly box: Box3 }[] {
+  const found: { mesh: Mesh; box: Box3 }[] = [];
+  const instance = new Matrix4();
+  const visit = (object: Object3D): void => {
+    if (object === not) return;
+    const mesh = object as Mesh & Partial<InstancedMesh>;
+    if (mesh.isMesh) {
+      mesh.geometry.computeBoundingBox();
+      for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count! : 1); i += 1) {
+        if (mesh.isInstancedMesh) mesh.getMatrixAt!(i, instance);
+        else instance.identity();
+        found.push({ mesh, box: mesh.geometry.boundingBox!.clone().applyMatrix4(instance.premultiply(mesh.matrixWorld)) });
+      }
+    }
+    for (const child of object.children) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
+/** What is wrong with how a board is held, metres. */
+function howHeld(root: Object3D, board: Object3D): string[] {
+  root.updateWorldMatrix(true, true);
+  const at = new Box3().setFromObject(board);
+  const parts = each(root, board);
+  const wrong: string[] = [];
+  let holds = 0;
+  for (const side of [-1, 1]) {
+    const posts = parts.filter(({ box }) => box.intersectsBox(at) && box.min.y < at.min.y - 0.02 && side * (box.min.x + box.max.x) > 0.5); // flat-ok: in the stall's own frame
+    const well = posts.filter(({ mesh, box }) => {
+      if (box.min.y <= 0.001) return true; // flat-ok: in the stall's own frame
+      // All round its foot, what it stands on is at least as high as the foot is.
+      const under = parts.filter((one) => one.mesh !== mesh).map((one) => one.mesh);
+      return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => {
+        const hit = new Raycaster(new Vector3(x, at.min.y, z), new Vector3(0, -1, 0)).intersectObjects(under, false)[0];
+        if (!hit || hit.point.y < box.min.y) wrong.push(`the post at x ${((box.min.x + box.max.x) / 2).toFixed(2)} ends at ${box.min.y.toFixed(2)} m, over ${hit ? `a roof at ${hit.point.y.toFixed(2)} m` : 'nothing'}`); // flat-ok: in the stall's own frame
+        return hit !== undefined && hit.point.y >= box.min.y;
+      }));
+    });
+    holds += well.length;
+    if (well.length === 0) wrong.push(`nothing that stands on anything reaches its ${side < 0 ? 'left' : 'right'} half`);
+  }
+  if (holds === 2) console.log(`    held by ${holds} posts`);
+  return [...new Set(wrong)];
+}
+
 const HALF_FOOTPRINT = MARKET_STALL / 2;
 /**
  * How high off the deck a body reaches. Below this, nothing may overhang.
@@ -153,6 +205,7 @@ for (const unit of SHOP_UNITS) {
     console.log(`    '${unit.sells}' on a board ${wide.toFixed(2)} x ${high.toFixed(2)} m, its foot at ${foot.toFixed(2)} m`);
     if (wide < MARKET_STALL * 0.9 || high < 1) fail(`${unit.id}'s board is ${wide.toFixed(2)} x ${high.toFixed(2)} m: too small to read across the mall`);
     if (foot < TALLEST_CHILD_HEIGHT - 0.1) fail(`${unit.id}'s board hangs to ${foot.toFixed(2)} m, and the tallest child is ${TALLEST_CHILD_HEIGHT} m`);
+    for (const wrong of howHeld(dressed, board)) fail(`${unit.id}'s board: ${wrong}`);
     if (box.max.y > at.max.y + 0.01) fail(`${unit.id} has something ${(box.max.y - at.max.y).toFixed(2)} m over its board: a thing up there is taken for a thing for sale`); // flat-ok: in the stall's own frame
   }
 
