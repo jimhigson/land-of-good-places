@@ -1080,7 +1080,16 @@ export class Game {
         else this.selection.step(0, 0);
       },
       second: () => {
-        if (!this.world.stallView?.hurry()) this.selection.handleOtherChipPress(1);
+        const stall = this.world.stallView;
+        if (!stall || stall.hurry()) return;
+        const zone = stall.zoneOfPadX();
+        if (zone) this.selection.use(zone);
+        else this.selection.handleOtherChipPress(1);
+      },
+      keys: () => this.world.stallView?.claimedKeys ?? null,
+      key: (code) => {
+        const zone = this.world.stallView?.zoneOfKey(code);
+        if (zone) this.selection.use(zone);
       },
     });
     this.selfieHost = uiRoot;
@@ -3318,6 +3327,7 @@ export class Game {
    * (`core/checkClock.ts`), which runs everything but the draw itself.
    */
   private tick(tick: LoopTick, draw = true): void {
+    screens.claimKeys(this.input);
     this.input.update();
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.holds) this.input.swallow();
@@ -3381,6 +3391,7 @@ export class Game {
     // Dec 2026) — at once if she is on her own two feet or at a shop counter,
     // otherwise the moment whatever has her lets go. The queue keeps them all.
     if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
+    else if (this.cuteODex.againWaiting && !this.cuteODex.isOpen && this.revealMayShow()) this.cuteODex.flyAgain();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
@@ -3617,7 +3628,7 @@ export class Game {
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
       this.player.label.withhold();
-      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt) ?? focusClaim;
+      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt, this.input.keyboardInUse ? 'keys' : this.input.lastDevice === 'gamepad' ? 'pad' : null) ?? focusClaim;
       else {
         this.camera.setZoomTarget(stall.viewZoom(this.camera));
         focusClaim = stall.viewFocus;

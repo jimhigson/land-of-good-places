@@ -342,6 +342,8 @@ class GameStore {
   private changes = 0;
   /** Told the id of every new cute thing {@link collect} files — see {@link onCollect}. */
   private readonly collectListeners = new Set<(id: string) => void>();
+  /** Told the id of a thing she was given and had already — see {@link onAgain}. */
+  private readonly againListeners = new Set<(id: string) => void>();
   /** Above zero while {@link quietly} is filing things that are not a find. */
   private quietDepth = 0;
 
@@ -368,6 +370,16 @@ class GameStore {
   onCollect(listener: (id: string) => void): () => void {
     this.collectListeners.add(listener);
     return () => this.collectListeners.delete(listener);
+  }
+
+  /** Something from a shop that is in the book already. */
+  onAgain(listener: (id: string) => void): () => void {
+    this.againListeners.add(listener);
+    return () => this.againListeners.delete(listener);
+  }
+
+  private tellAgain(id: string, had: boolean): void {
+    if (had && this.quietDepth === 0) for (const listener of this.againListeners) listener(id);
   }
 
   /**
@@ -582,11 +594,13 @@ class GameStore {
    */
   buy(spec: PurchaseSpec): Acquisition {
     if (!this.spend(spec.price)) return REFUSED;
+    const had = this.state.collection[spec.id]?.discovered === true;
 
     if (isEdible(spec.kind)) {
       // No inventory entry, no uid, no `purchaseCount` — nothing owns it. The
       // book still files it.
       this.collect(spec.id, spec.displayName, spec.category, 'eaten');
+      this.tellAgain(spec.id, had);
       this.notify();
       return { outcome: 'eaten', id: spec.id };
     }
@@ -643,6 +657,7 @@ class GameStore {
             : 'shelf',
     );
     if (letGo && letGo.id !== item.id) this.refreshPlacement(letGo.id);
+    this.tellAgain(item.id, had);
     this.notify();
     return { outcome: 'kept', item };
   }

@@ -31,6 +31,8 @@ export interface StallLooks {
   readonly notScenery: readonly Object3D[];
   /** How far off something may be and still be in the way, metres: further, for a stall with a park round it. */
   readonly reach?: number;
+  /** Under what there is to choose from, for its keycaps, CSS pixels: over what a chip takes. */
+  readonly foot?: number;
 }
 
 const FANS = { hello: HELLO, choose: CHOOSING, given: GIVEN } as const;
@@ -106,7 +108,7 @@ export class StallCamera {
       width,
       height,
       top: this.wanted === 'hello' ? BUBBLE_HIGH : words ? corner || CORNER : 0,
-      foot: this.wanted === 'choose' ? CHIP_FOOT : 0,
+      foot: this.wanted === 'choose' ? CHIP_FOOT + (this.looks.foot ?? 0) : 0,
       cornerWide: corner || CORNER,
       cornerHigh: corner || CORNER,
     };
@@ -118,7 +120,7 @@ export class StallCamera {
     }
     const shot = this.find(this.wanted, screen, this.to ? LOOKING / 2 : LOOKING);
     // While the shopkeeper talks, what comes next.
-    if (shot && this.wanted === 'hello') this.find('choose', { ...screen, top: 0, foot: CHIP_FOOT }, AHEAD);
+    if (shot && this.wanted === 'hello') this.find('choose', { ...screen, top: 0, foot: CHIP_FOOT + (this.looks.foot ?? 0) }, AHEAD);
 
     if (shot && shot !== this.to) {
       this.from = this.now ?? { ...RIG, focus: camera.focusPoint.clone(), zoom: camera.zoom };

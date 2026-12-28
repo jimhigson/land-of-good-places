@@ -7,7 +7,7 @@ import chipStallUrl from '../assets/chipStall.glb?url';
 import { PALETTE } from '../style/bridge';
 import type { AssetHandle } from '../style/asset';
 import { readGlbParts } from '../style/glb';
-import { markShared, solid, toonMaterial } from '../style/materials';
+import { isShared, markShared, solid, toonMaterial } from '../style/materials';
 import { joinedParts, type JoinedPiece } from '../style/joinedParts';
 import { CHIP_STALL_COLOURS, LAMP, SAUCE_COLOURS, type ChipStallPart } from './chipStallStyles';
 import { CARTON, CHIP, CHIP_HALF, CHIP_SAUCE, CHIPS, type ChipPlace } from './chipsPlan';
@@ -107,10 +107,11 @@ let made: { readonly key: string; readonly food: Food } | null = null;
 function chips(squeezes: Squeezes): Food {
   const key = squeezes.join();
   if (made?.key === key) return made.food;
-  if (made && made.key !== '') for (const shape of [...made.food.stages, made.food.picks!.whole]) shape?.dispose();
-  const on = [...new Set([...squeezes].reverse())].reverse();
+  // A plain one's shapes are everybody's.
+  if (made) for (const shape of [...made.food.stages, made.food.picks!.whole]) if (shape && !isShared(shape)) shape.dispose();
+  const on = [...new Set([...squeezes].reverse())].reverse().filter((one): one is Sauce => one !== 'salt');
   const food: Food = {
-    stages: on.length === 0 ? cartons : cartons.map((carton, taken) => withSauce(carton, squeezes, taken)),
+    stages: squeezes.length === 0 ? cartons : cartons.map((carton, taken) => withSauce(carton, squeezes, taken)),
     bites: CHIPS.flatMap(() => [CHIP.long, CHIP_HALF].map((long) => ({ at: [0, long, 0], from: [0, 0, 1] }) as const)),
     size: 1,
     lift: 0,

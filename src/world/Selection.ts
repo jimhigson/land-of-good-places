@@ -351,6 +351,11 @@ export class Selection implements GameSystem {
     const zone = this.pointedAt(this.deps.zones());
     if (!this.deps.choosing?.()) this.dropSticky();
     if (!zone) return false;
+    return this.use(zone);
+  }
+
+  /** What `zone`'s first chip does, done, and at a stall it is the one that is lit. False if it has none. */
+  use(zone: InteractZone): boolean {
     const action = primaryOf(actionsOnShow(zone.actions?.() ?? []));
     if (!action) return false;
     this.pending = null;
@@ -392,6 +397,7 @@ export class Selection implements GameSystem {
       return false;
     }
 
+    if (zone.atOnce) return this.use(zone);
     this.choose(zone);
     this.pending = null;
     // On a phone there is no hover at all, so this burst is the only thing that

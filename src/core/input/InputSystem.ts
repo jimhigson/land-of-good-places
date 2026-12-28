@@ -151,6 +151,11 @@ export class InputSystem {
   private readonly clickedMouseButtons = new Set<number>();
   /** Scratch for {@link update}: held plus tapped. Reused, not reallocated per frame. */
   private readonly keysThisFrame = new Set<string>();
+  /** See {@link claimKeys}. */
+  private claimed: ReadonlySet<string> | null = null;
+  /** Held as {@link claimed} changed: they mean nothing until let go. */
+  private readonly stale = new Set<string>();
+  private keyboardInUseValue = false;
   /** Keys that went down since the frame before, by `KeyboardEvent.code` — {@link keyJustPressed}. */
   private readonly keysWentDown = new Set<string>();
   private readonly buttonsThisFrame = new Set<number>();
@@ -593,6 +598,23 @@ export class InputSystem {
     return this.keysWentDown.has(code);
   }
 
+  /**
+   * **These keys mean something else for now**: they walk nobody, move no
+   * choice and are no action, and only {@link keyJustPressed} hears them. Asked
+   * every frame ({@link Screens.claimKeys}); null gives them back. One that is
+   * held as that changes, either way, does nothing until it is let go.
+   */
+  claimKeys(codes: ReadonlySet<string> | null): void {
+    if (codes === this.claimed) return;
+    for (const code of this.heldKeys) if (codes?.has(code) !== this.claimed?.has(code)) this.stale.add(code);
+    this.claimed = codes;
+  }
+
+  /** Her last press was of a key: not a finger, a mouse or a pad. */
+  get keyboardInUse(): boolean {
+    return this.keyboardInUseValue && this.lastDeviceUsed === 'keyboard';
+  }
+
   /** True only on the frame the action came back up. */
   justReleased(action: InteractFreeAction): boolean {
     return this.released.has(action);
@@ -648,7 +670,9 @@ export class InputSystem {
     }
     this.pointerPressed = this.pointerWentDown;
     this.pointerWentDown = false;
+    for (const code of this.stale) if (!this.heldKeys.has(code)) this.stale.delete(code);
     for (const code of this.keysThisFrame) {
+      if (this.claimed?.has(code) || this.stale.has(code)) continue;
       const axis = KEYBOARD_MOVE_BINDINGS[code];
       if (axis) {
         moveX += axis[0];
@@ -762,7 +786,7 @@ export class InputSystem {
       this.moveXValue = padX;
       this.moveYValue = padY;
       this.lastDeviceUsed = 'gamepad';
-      this.mouseInUseValue = false;
+      this.mouseInUseValue = this.keyboardInUseValue = false;
     } else {
       this.moveXValue = moveX;
       this.moveYValue = moveY;
@@ -772,7 +796,7 @@ export class InputSystem {
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
     if (this.padHeld.size > 0) {
       this.lastDeviceUsed = 'gamepad';
-      this.mouseInUseValue = false;
+      this.mouseInUseValue = this.keyboardInUseValue = false;
       if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
     }
     this.padWasHeld = this.padHeld.size > 0;
@@ -827,6 +851,9 @@ export class InputSystem {
       // Stop the page scrolling / F3 opening browser search while playing.
       event.preventDefault();
     }
+    // Down again before a frame saw it come up.
+    if (!this.heldKeys.has(event.code)) this.stale.delete(event.code);
+    this.keyboardInUseValue = true;
     this.heldKeys.add(event.code);
     this.tappedKeys.add(event.code);
     this.lastDeviceUsed = 'keyboard';
@@ -884,6 +911,7 @@ export class InputSystem {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.lastPointerType = event.pointerType;
+    this.keyboardInUseValue = false;
     this.mouseInUseValue = event.pointerType === 'mouse';
     this.pointerWentDown = true;
     // With the pointer away, a click is on the middle of what she sees.

@@ -112,6 +112,9 @@ export interface InteractZone {
    */
   readonly selectableWhileRiding?: boolean;
 
+  /** One tap does it, as a click does: there is nothing here to do by accident. */
+  readonly atOnce?: boolean;
+
   /**
    * The short word the action chip shows when a zone does not spell out its own
    * actions — "Shop", "Ride", "Climb", "Play". Optional and additive, because
