@@ -1618,11 +1618,21 @@ export class World implements GameSystem {
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
-    // On the grass among the children (`/snowballs?weather=snowy`).
-    ['snowballs', () => this.snowballs.requestStand([ferrisSphere(this.anchorPlots.getGroup('ferrisWheel'))])],
+    // On the grass among the children (`/snowballs`).
+    ['snowballs', () => this.snowballs.requestStand(this.leavesAndWheel())],
     // On the doormat of Keeb-Kerb's house (`/keeb-house`).
     ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);
+
+  /** What may stand before somebody and has nothing solid to it: bushes, treetops, and the ferris wheel. */
+  private leavesAndWheel(): Sphere[] {
+    const { bushes, foliageOccluders } = this.scenery;
+    return [
+      ferrisSphere(this.anchorPlots.getGroup('ferrisWheel')),
+      ...bushes.map(({ x, z, radius }) => new Sphere(new Vector3(x, terrainHeight(x, z), z), radius * 1.4)),
+      ...foliageOccluders.map(({ x, z, centreY, radius }) => new Sphere(new Vector3(x, centreY, z), radius)),
+    ];
+  }
 
   /**
    * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking

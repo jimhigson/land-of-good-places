@@ -6,12 +6,11 @@ import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, PLANET_PULL } from '../../core
 import { Rng } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { type CrowdSnowballs, registerSnowballsForCrowd, type Thrower } from '../../entities/npc/activities/crowdSnowballs';
-import { JOINS_WITHIN } from '../../entities/npc/activities/snowballFight';
 import { playLaugh } from '../../entities/npc/laugh';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 import type { Collider, Physics } from '../../physics/Physics';
-import { grassAt, onSnowyGrass } from '../bareLawn';
+import { feetOnGround, grassAt, onSnowyGrass } from '../bareLawn';
 import { ballVolumeAt } from '../building/ballPitSound';
 import { CULLS_ITSELF } from '../cullSquares';
 import { terrainHeight } from '../terrain';
@@ -48,12 +47,22 @@ export const AIMS_ASIDE = 0.65;
 /** Of two, the one more nearly ahead: a metre further counts as this many radians. */
 const NEARER = 0.03;
 /** With nobody there it goes this far, metres. */
-const THROWS_FAR = 9;
+const THROWS_FAR = 10;
+/** …in this long, seconds: a lob, up and over. */
+const LOBS_FOR = 1.15;
 /** Where on somebody it is aimed, as a share of how tall she is. */
 const CHEST = 0.6;
 
-/** `/snowballs` puts her this far from a child, metres. */
-const STAND_OFF = 4.5;
+/** Where children stand round her for `/snowballs`: radians round from straight ahead of her, and metres away. All in an upright phone's picture. */
+const PLACES: readonly (readonly [number, number])[] = [
+  [0, 4.5],
+  [0.45, 5.6],
+  [-0.45, 5.6],
+  [Math.PI - 0.45, 5],
+  [Math.PI + 0.45, 5],
+];
+/** …and they wait for her there this long, seconds. */
+const GATHERS_FOR = 90;
 /** …with this much clear towards the park's camera, metres. */
 const TO_CAMERA = /* @__PURE__ */ new Vector3().setFromSphericalCoords(30, ((90 - CAMERA_PITCH_DEGREES) * Math.PI) / 180, CAMERA_FACING_YAW);
 
@@ -66,11 +75,13 @@ const THROW_REACH = 14;
 /** How far from who they are throwing at children stand, metres. */
 const STANDS_NEAR = 3.2;
 const STANDS_FAR = 6.2;
+/** The furthest a child off the snow goes for some, metres. */
+const WALKS_TO_SNOW = 12;
 
 const MOST_BITS = 60;
 const BITS_A_SPLAT = 9;
 const BIT_SECONDS = 0.55;
-const MOST_LEFT = 24;
+const MOST_LEFT = 40;
 /** How long snow stays on somebody, and on what stands still, seconds. */
 const ON_SOMEBODY = 2.6;
 const ON_A_WALL = 5;
@@ -84,6 +95,7 @@ class Person implements Thrower {
   readonly who: Player | NpcCharacter;
   fighting = false;
   hitBy: Thrower | null = null;
+  invited = false;
   /** Who the ball in her hand is for, and how far to one side of them it goes. */
   aimedAt: Person | null = null;
   wide = 0;
@@ -169,6 +181,8 @@ export class Snowballs implements CrowdSnowballs {
   private sinceHerThrow = Infinity;
   private started = false;
   private sinceGiggle = Infinity;
+  /** Seconds more that the children stood round her for `/snowballs` wait for her. */
+  private gathers = 0;
 
   constructor(physics: Physics, crowd: readonly NpcCharacter[]) {
     this.physics = physics;
@@ -252,41 +266,60 @@ export class Snowballs implements CrowdSnowballs {
     return best;
   }
 
-  /** `/snowballs`: stood on the openest grass by the child with the most others about, facing her with nothing between them, nor between her and the camera: no solid, and none of `screens`. */
+  /**
+   * `/snowballs`: stood on open snowy grass, facing the camera and one of the
+   * park's own children, with more of them round her. They stay there until she
+   * hits one ({@link waiting}), and then the fight is on. Nothing stands between
+   * her and any of them, or between any of them and the camera: no solid, no
+   * path, and none of `screens`.
+   */
   requestStand(screens: readonly Sphere[]): boolean {
     const player = this.her?.who as Player | undefined;
     if (!player || player.riding) return false;
-    let best = -Infinity;
-    let facing = 0;
-    for (const child of this.children) {
-      if (!this.mayHit(child)) continue;
-      const { x, y, z } = child.position;
-      const about = this.children.filter((other) => this.mayHit(other) && other.position.distanceTo(child.position) < JOINS_WITHIN).length;
-      for (let i = 0; i < 16; i += 1) {
-        const round = (i / 16) * Math.PI * 2;
-        const atX = x + Math.sin(round) * STAND_OFF;
-        const atZ = z + Math.cos(round) * STAND_OFF;
-        // With her face to the camera, for choice.
-        let open = -5 * Math.cos(round - CAMERA_FACING_YAW);
-        for (let j = 0; j < 8; j += 1) if (grassAt(atX + Math.sin(j * 0.785) * 2.5, atZ + Math.cos(j * 0.785) * 2.5)) open += 1;
-        if (!grassAt(atX, atZ) || about + open <= best) continue;
-        _to.set(atX, terrainHeight(atX, atZ), atZ);
-        upFor(_to.x, _to.y, _to.z, _up);
-        _to.add(_up);
-        if (!this.physics.sweepClear(0.45, _to.x, _to.y, _to.z, x + _up.x, y + _up.y, z + _up.z, { people: false })) continue;
-        eyeForFocus(_to, TO_CAMERA, _next, _up);
-        _sight.origin.copy(_to);
-        _sight.lookAt(_next);
-        if (screens.some((screen) => _sight.intersectsSphere(screen))) continue;
-        if (!this.physics.sweepClear(0.8, _to.x, _to.y, _to.z, _next.x, _next.y, _next.z, { people: false })) continue;
-        best = about + open;
-        _aim.copy(_to);
-        facing = round + Math.PI;
+    const coming = this.children.filter((child) => this.mayHit(child) && !(child.who as NpcCharacter & { driver: { occupied?: boolean } }).driver.occupied).slice(0, PLACES.length);
+    let best = 0;
+    for (let out = 10; out < 90 && best < coming.length; out += 2.5) {
+      for (let i = 0; i < out && best < coming.length; i += 1) {
+        const x = Math.sin((i / out) * Math.PI * 2) * out;
+        const z = Math.cos((i / out) * Math.PI * 2) * out;
+        if (!this.openTo(x, z, x, z, screens)) continue;
+        const room = PLACES.filter(([round, far]) => this.openTo(x, z, ...placeAt(x, z, round, far), screens)).length;
+        // The first of them is the one ahead of her, whom there must always be.
+        if (room <= best || !this.openTo(x, z, ...placeAt(x, z, ...PLACES[0]!), screens)) continue;
+        best = room;
+        _aim.set(x, 0, z);
       }
     }
-    if (best === -Infinity) return false;
-    player.teleport(_aim.x, _aim.z, facing);
+    if (best === 0) return false;
+    const { x, z } = _aim;
+    player.teleport(x, z, CAMERA_FACING_YAW);
+    let next = 0;
+    for (const [round, far] of PLACES) {
+      const [atX, atZ] = placeAt(x, z, round, far);
+      if (!this.openTo(x, z, atX, atZ, screens)) continue;
+      const child = coming[next];
+      if (!child) break;
+      next += 1;
+      (child.who as NpcCharacter).setDown(atX, terrainHeight(atX, atZ), atZ);
+      child.invited = true;
+    }
+    this.gathers = GATHERS_FOR;
     return true;
+  }
+
+  /** Is `(atX, atZ)` clear grass, in the camera's sight, with only clear grass between it and `(x, z)`? */
+  private openTo(x: number, z: number, atX: number, atZ: number, screens: readonly Sphere[]): boolean {
+    for (let i = 0; i <= 8; i += 1) if (!grassAt(x + ((atX - x) * i) / 8, z + ((atZ - z) * i) / 8)) return false;
+    for (let i = 0; i < 6; i += 1) if (!grassAt(atX + Math.sin(i) * 0.9, atZ + Math.cos(i) * 0.9)) return false;
+    upFor(atX, terrainHeight(atX, atZ), atZ, _up);
+    _to.set(atX, terrainHeight(atX, atZ), atZ).addScaledVector(_up, 1);
+    _next.set(x, terrainHeight(x, z), z).addScaledVector(_up, 1);
+    if (!this.physics.sweepClear(0.6, _to.x, _to.y, _to.z, _next.x, _next.y, _next.z, { people: false })) return false;
+    eyeForFocus(_to, TO_CAMERA, _next, _up);
+    // From her knees: a bush hides those first.
+    _sight.origin.copy(_to).addScaledVector(_up, -0.6);
+    _sight.lookAt(_next);
+    return !screens.some((screen) => _sight.intersectsSphere(screen)) && this.physics.sweepClear(0.6, _to.x, _to.y, _to.z, _next.x, _next.y, _next.z, { people: false });
   }
 
   // ---- the crowd's: see `CrowdSnowballs`
@@ -296,7 +329,11 @@ export class Snowballs implements CrowdSnowballs {
   }
 
   get on(): boolean {
-    return this.started && this.sinceHerThrow < DIES_DOWN;
+    return this.waiting || (this.started && this.sinceHerThrow < DIES_DOWN);
+  }
+
+  get waiting(): boolean {
+    return !this.started && this.gathers > 0;
   }
 
   whose(feet: Readonly<Vector3>): Thrower | null {
@@ -331,6 +368,19 @@ export class Snowballs implements CrowdSnowballs {
   }
 
   spot(thrower: Thrower, target: Thrower, rng: Rng, into: { x: number; z: number }): boolean {
+    // Off the snow, the nearest there is.
+    if (!this.onSnow(thrower)) {
+      for (let out = 1; out <= WALKS_TO_SNOW; out += 1) {
+        const from = rng.range(0, Math.PI * 2);
+        for (let i = 0; i < 12; i += 1) {
+          const round = from + (i / 12) * Math.PI * 2;
+          into.x = thrower.position.x + Math.sin(round) * out;
+          into.z = thrower.position.z + Math.cos(round) * out;
+          // A step in from the edge, so she ends up on it.
+          if (isOutdoors(into.x, into.z) && grassAt(into.x, into.z) && grassAt(into.x + Math.sin(round) * 0.8, into.z + Math.cos(round) * 0.8)) return true;
+        }
+      }
+    }
     const side = Math.atan2(thrower.position.x - target.position.x, thrower.position.z - target.position.z);
     for (let i = 0; i < 8; i += 1) {
       const round = side + rng.range(-0.5, 0.5) * (1 + i * 0.4);
@@ -362,6 +412,7 @@ export class Snowballs implements CrowdSnowballs {
   update(dt: number): void {
     this.sinceHerThrow += dt;
     this.sinceGiggle += dt;
+    this.gathers -= dt;
     if (this.sinceHerThrow >= DIES_DOWN) this.started = false;
     if (dt > 0) {
       for (const person of this.people) this.work(person, dt);
@@ -375,6 +426,7 @@ export class Snowballs implements CrowdSnowballs {
     if (this.sinceHerThrow === Infinity && !this.mesh.visible && !this.her?.arm.taken) return;
     this.sinceHerThrow = Infinity;
     this.started = false;
+    this.gathers = 0;
     this.mesh.visible = false;
     for (const person of this.people) person.arm.letGo();
     for (const ball of this.flying) ball.live = false;
@@ -423,7 +475,7 @@ export class Snowballs implements CrowdSnowballs {
     } else {
       _ahead.set(0, 0, 1).applyQuaternion(this.turnOf(person)); // flat-ok: her model's own forward (+Z), turned by her pose
       _aim.copy(person.position).addScaledVector(_ahead, THROWS_FAR);
-      seconds = THROWS_FAR / speed;
+      seconds = LOBS_FOR;
     }
     // The speed that has it fall onto that spot in just that long.
     ball.going.subVectors(_aim, _hand).divideScalar(seconds).addScaledVector(_up, 0.5 * PLANET_PULL * seconds);
@@ -452,8 +504,22 @@ export class Snowballs implements CrowdSnowballs {
     playSnow('splat', this.heard(at));
     const hit = this.byCollider.get(met.collider.handle) ?? null;
     if (hit) this.landOn(hit, at, way, ball.by);
-    else if (!this.physics.moverOf(met.collider)) this.leave(null, _m.compose(at.addScaledVector(way, RADIUS * 0.7), _turn.setFromUnitVectors(FORWARD, way), _scale.set(1.2, 1.2, 0.4)), ON_A_WALL);
+    else if (!this.physics.moverOf(met.collider)) this.splatOn(at, way);
     this.breakUp(at, _to.multiplyScalar(-1.2), BITS_A_SPLAT);
+  }
+
+  /** A flat patch where it broke: on the ground, or on the side of whatever it met. */
+  private splatOn(at: Vector3, way: Vector3): void {
+    upFor(at.x, at.y, at.z, _up);
+    const floor = feetOnGround(_next.copy(at).addScaledVector(_up, -RADIUS));
+    _next.copy(floor ? _up : way);
+    if (floor) _next.negate();
+    _turn.setFromUnitVectors(FORWARD, _next);
+    for (let i = 0; i < 5; i += 1) {
+      const size = (i === 0 ? 1.5 : this.rng.range(0.4, 0.8)) * (floor ? 1.3 : 1);
+      _ahead.set(this.rng.range(-1, 1), this.rng.range(-1, 1), 0).multiplyScalar(i === 0 ? 0 : floor ? 0.42 : 0.15).applyQuaternion(_turn);
+      this.leave(null, _m.compose(_ahead.add(at).addScaledVector(_next, RADIUS * 0.9), _turn, _scale.set(size, size, 0.35)), ON_A_WALL);
+    }
   }
 
   /** Somebody has been hit, and has some on her for a moment. */
@@ -479,7 +545,9 @@ export class Snowballs implements CrowdSnowballs {
       return;
     }
     hit.hitBy = by;
-    if (by === this.her) this.started = true;
+    if (by !== this.her) return;
+    this.started = true;
+    this.gathers = 0;
   }
 
   private leave(on: Person | null, place: Matrix4, lasts: number): void {
@@ -554,6 +622,11 @@ export class Snowballs implements CrowdSnowballs {
     this.mesh.material.dispose();
     this.mesh.dispose();
   }
+}
+
+/** That far from `(x, z)`, that far round from the camera's side of it. */
+function placeAt(x: number, z: number, round: number, far: number): readonly [number, number] {
+  return [x + Math.sin(CAMERA_FACING_YAW + round) * far, z + Math.cos(CAMERA_FACING_YAW + round) * far];
 }
 
 const FORWARD = /* @__PURE__ */ new Vector3(0, 0, 1);

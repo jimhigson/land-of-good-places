@@ -3,4 +3,4 @@
 - `src/entities/SnowArm.ts`: scoop, hold, throw; on `Player` and `NpcCharacter`.
 - `src/world/snowballs/Snowballs.ts`: balls, flight, splats, the fight's clock. In the weather chunk.
 - `src/world/SnowPrompt.ts`: the two actions. `npc/activities/snowballFight.ts`: the children.
-- Link: `/snowballs?weather=snowy`.
+- Link: `/snowballs` (snow and children come with it).

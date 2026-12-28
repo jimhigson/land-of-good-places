@@ -234,6 +234,35 @@ describe('throwing it', () => {
     expect(near.every((child) => !world.snowballs.whose(child.position)?.arm.taken)).toBe(true);
   });
 
+  it('stands children round her for `/snowballs`, who wait until she hits one', () => {
+    expect(world.snowballs.requestStand([])).toBe(true);
+    step(8);
+    expect(fighters().length).toBeGreaterThanOrEqual(4);
+    expect(world.snowballs.inTheAir).toBe(0);
+    for (const child of fighters()) {
+      expect(child.position.distanceTo(player.position)).toBeLessThan(8);
+      expect(park.onSnowyGrass(child.position)).toBe(true);
+    }
+    const near = fighters();
+    throwOne();
+    expect(step(2, () => near.some((child) => world.snowballs.whose(child.position)?.hitBy === world.snowballs.player))).toBe(true);
+    expect(step(8, () => world.snowballs.inTheAir > 0)).toBe(true);
+  });
+
+  it('has a child hit off the snow go to some and throw from there', () => {
+    stand(2, true);
+    const [child] = gather(1);
+    child!.setDown(player.position.x + sin(player.facing) * 1.6, player.position.y, player.position.z + cos(player.facing) * 1.6);
+    const them = world.snowballs.whose(child!.position)!;
+    player.snowArm.scoop();
+    step(1);
+    world.snowballs.throwIt();
+    expect(step(2, () => them.hitBy !== null)).toBe(true);
+    expect(park.onSnowyGrass(child!.position)).toBe(false);
+    expect(step(15, () => them.arm.ball)).toBe(true);
+    expect(park.onSnowyGrass(child!.position)).toBe(true);
+  });
+
   it('hits her too, and takes nothing away from her', () => {
     gather(4);
     const hits = world.snowballs.hitsOnHer;

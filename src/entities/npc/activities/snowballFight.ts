@@ -39,7 +39,7 @@ export class SnowballFight implements Activity {
   /** Walks in a row that did not end on snow. */
   private lost = 0;
 
-  private readonly run = new Errand({ arriveRadius: 0.7, timeout: 8, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
+  private readonly run = new Errand({ arriveRadius: 0.7, timeout: 4.5, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
 
   constructor(budget: ActivityBudget | undefined, chat: SnowballFight['chat']) {
     this.slot = new BudgetSlot(budget, 'refuse');
@@ -116,7 +116,8 @@ export class SnowballFight implements Activity {
         this.wait = host.rng.range(...RESTS_FOR);
         return;
       case 'rest':
-        if (this.wait <= 0) this.nextBall(host, context, snow, me, host.rng.chance(MOVES_ABOUT));
+        if (snow.waiting) this.wait += context.dt;
+        else if (this.wait <= 0) this.nextBall(host, context, snow, me, host.rng.chance(MOVES_ABOUT));
     }
   }
 
@@ -129,14 +130,27 @@ export class SnowballFight implements Activity {
         return;
       }
       this.join(host, me);
-      this.target = by;
-      this.phase = 'hit';
-      this.wait = host.rng.range(...LAUGHS_FOR);
-    }
+      this.laughs(host, by);
+    } else if (this.phase === 'rest') this.laughs(host, by);
     this.laugh(context);
   }
 
+  /** She stands and laughs, and then throws one back. */
+  private laughs(host: ActivityHost, by: Thrower): void {
+    this.target = by;
+    this.phase = 'hit';
+    this.wait = host.rng.range(...LAUGHS_FOR);
+  }
+
   private thinkOfJoining(host: ActivityHost, context: DriverContext, snow: CrowdSnowballs, me: Thrower): void {
+    if (snow.waiting) {
+      if (!me.invited || this.slot.full || host.othersBusy(this)) return;
+      this.join(host, me);
+      this.target = snow.player;
+      this.phase = 'rest';
+      this.wait = host.rng.range(...RESTS_FOR);
+      return;
+    }
     this.cooldown -= context.dt;
     if (!snow.on || this.cooldown > 0) return;
     this.cooldown = THINKS_EVERY;
@@ -220,7 +234,7 @@ const JOINS = 0.5;
 /** …but not again so soon after leaving one. */
 const COMES_BACK_AFTER = 5;
 /** A child within the first of her may come and join in; past the second she leaves off, metres. */
-export const JOINS_WITHIN = 20;
+const JOINS_WITHIN = 20;
 const LEAVES_PAST = 24;
 /** She throws from between these, metres. */
 const TOO_NEAR = 2.4;

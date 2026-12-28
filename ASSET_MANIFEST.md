@@ -2000,3 +2000,8 @@ shapes; `keeperSize.ts` is the room they need.
 heart and a camera bump on its back. **Its origin is its lens**, at the top of its front glass, looking
 along −Z as a camera does: `src/selfie/phoneArm.ts` puts it where the photo is taken from. Fetched with
 the selfie, and drawn only until the view goes into it.
+
+### 73 — The snowball (`src/world/snowballs/Snowballs.ts`)
+
+One lump of snow, 80 triangles, built in code: a sphere squeezed out of round. In
+a hand, in the air, in bits and stuck to somebody are all instances of it, in one draw.

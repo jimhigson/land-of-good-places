@@ -10,6 +10,8 @@ export interface Thrower {
   fighting: boolean;
   /** Who has just hit her, until she has noticed. */
   hitBy: Thrower | null;
+  /** One of those stood round her for `/snowballs`. */
+  readonly invited: boolean;
 }
 
 /**
@@ -21,6 +23,8 @@ export interface CrowdSnowballs {
   readonly player: Thrower | null;
   /** There is a fight on: she has hit somebody and not long since thrown one. */
   readonly on: boolean;
+  /** …but nobody throws yet: those `invited` stand round her until she hits one (`/snowballs`). */
+  readonly waiting: boolean;
   /** The child whose feet these are, the very vector. */
   whose(feet: Readonly<Vector3>): Thrower | null;
   /** On snowy grass, where there is some to scoop. */
@@ -29,7 +33,7 @@ export interface CrowdSnowballs {
   target(thrower: Thrower, rng: Rng): Thrower | null;
   /** Is this somebody still there to be thrown at? */
   mayHit(target: Thrower): boolean;
-  /** Somewhere on snowy grass a throw from `target`, on `thrower`'s side; false for nowhere. */
+  /** Somewhere on snowy grass a throw from `target`, on `thrower`'s side, or the snow nearest one who is not on any; false for nowhere. */
   spot(thrower: Thrower, target: Thrower, rng: Rng, into: { x: number; z: number }): boolean;
   /** Throws what is in her hand, `wide` metres to one side of them. False while there are enough in the air. */
   throwAt(thrower: Thrower, target: Thrower, wide: number): boolean;
