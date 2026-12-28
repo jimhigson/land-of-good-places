@@ -38,8 +38,8 @@ export function phoneHand(rightBusy: boolean, leftBusy: boolean): 1 | -1 {
 }
 
 const GRIP = /* @__PURE__ */ new Vector3();
-const DOWN = /* @__PURE__ */ new Vector3(0, -1, 0);
-const UPRIGHT = /* @__PURE__ */ new Vector3(0, 1, 0);
+const DOWN = /* @__PURE__ */ new Vector3(0, -1, 0); // flat-ok: down the arm, in the arm's own frame
+const UPRIGHT = /* @__PURE__ */ new Vector3(0, 1, 0); // flat-ok: up her body, in the body's own frame
 
 const grip = new Vector3();
 const dir = new Vector3();

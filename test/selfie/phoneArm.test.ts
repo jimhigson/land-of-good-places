@@ -19,7 +19,7 @@ const child = (wheelchair: boolean): { group: Group; rig: ArmRig } => {
 /** A lens this far to the side, up over her feet, and in front of her, looking at her face. */
 const lensAt = (group: Group, x: number, y: number, z: number): PerspectiveCamera => {
   const lens = new PerspectiveCamera();
-  lens.up.set(0, 1, 0).applyQuaternion(group.quaternion);
+  lens.up.set(0, 1, 0).applyQuaternion(group.quaternion); // flat-ok: her own frame's up, turned into the world
   lens.position.copy(group.localToWorld(new Vector3(x, y, z)));
   lens.lookAt(group.localToWorld(new Vector3(0, 1.5, 0)));
   lens.updateMatrixWorld(true);
