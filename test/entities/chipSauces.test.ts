@@ -8,6 +8,7 @@ import { SAUCES, squeezesFrom, type Sauce, type Squeezes, type Topping } from '.
 import { dripOf, SauceShape, sauceAt } from '../../src/art/models/sauceShape.ts';
 import { InputSystem } from '../../src/core/input/InputSystem.ts';
 import type { FrameContext } from '../../src/core/types.ts';
+import type { Player } from '../../src/entities/Player.ts';
 import { makerOf } from '../../src/entities/food.ts';
 import type { Physics } from '../../src/physics/Physics.ts';
 import { gameStore } from '../../src/state/index.ts';
@@ -90,13 +91,31 @@ it('the carton with nothing on gives her plain chips', async () => {
 });
 
 it('one carton and the visit is over: nothing more is offered, and the next press is not another', async () => {
+  // Somebody to hold and let go of, and a camera that is there already.
+  let holder: unknown = null;
+  stall.view.close();
+  stall.view.attachPlayer({
+    position: new Vector3(),
+    get riding() { return holder !== null; },
+    get rideHolder() { return holder; },
+    beginRide: (by: unknown) => (holder = by),
+    endRide: () => (holder = null),
+    setScriptedWalk: () => undefined, teleport: () => undefined, setRidePose: () => undefined,
+  } as unknown as Player);
+  if (stall.view.looks) vi.spyOn(stall.view.looks, 'arrived', 'get').mockReturnValue(true);
+  stall.view.open();
+  await run(0.1);
+  stall.view.hurry();
+  await run(1);
+  stall.view.zones()[0]!.actions!()[0]!.run();
+  await run(1);
   put('mayo');
   await run(1.5);
   done();
   await run(2);
   expect(given).toHaveLength(1);
   // As `Shopping` has it, for as long as she eats.
-  stall.view.show(false, 3);
+  stall.view.show(false, 4);
   for (let t = 0; t < 2.9; t += 0.1) {
     await run(0.1);
     expect(stall.view.zones(), 'on offer while she eats').toEqual([]);
@@ -104,6 +123,7 @@ it('one carton and the visit is over: nothing more is offered, and the next pres
   }
   await run(1);
   expect(stall.view.isOpen).toBe(false);
+  expect(holder, 'she is let go of').toBeNull();
   expect(stall.view.claimedKeys).toBeNull();
   await run(2);
   expect(stall.view.resting).toBe(false);
