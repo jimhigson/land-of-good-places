@@ -536,6 +536,21 @@ async function waitPainted(page: Page): Promise<void> {
   }
 }
 
+/**
+ * **Until the boot's cover is up there is nothing to press.** A boot straight
+ * into a place holds its first frames, and the whole HUD with them, until what
+ * they draw is warm (`main.ts`'s `holdFirstFrames`, up to
+ * `PARK_WARM_HOLD_CAP_MS`): the book is open and painted under it, but neither
+ * it nor its buttons are on the screen yet. So on the boot's budget, like the boot.
+ */
+async function waitOnScreen(page: Page, selector: string): Promise<void> {
+  await page.waitForFunction(
+    (what) => document.querySelector(what)?.checkVisibility({ visibilityProperty: true }) === true,
+    selector,
+    { timeout: BOOT_TIMEOUT_MS },
+  );
+}
+
 async function waitTurned(page: Page): Promise<void> {
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.turning, undefined, {
     timeout: TURN_TIMEOUT_MS,
@@ -1850,6 +1865,7 @@ async function theBooks(): Promise<void> {
     timeout: BOOT_TIMEOUT_MS,
   });
   await waitPainted(page);
+  await waitOnScreen(page, '.book-turn--next');
   const opened = await readerState(page);
   assert(opened.open && opened.bookId === FIRST, 'the deep link opens the book', `open=${opened.open}, book=${opened.bookId}`);
   const mode = await page.evaluate(() => {

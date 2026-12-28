@@ -207,6 +207,7 @@ const roots: [string, Object3D][] = [
   ['mini-game booths', world.stalls.group],
   ['face-paint stall', world.facePaintStall.group],
   ['keychain cart', world.keychainShop.group],
+  ['chips stall', world.chipStall.group],
   ['dodgems', world.anchorPlots.getGroup('dodgems')],
   ['water fight', world.anchorPlots.getGroup('waterFight')],
   ['ferris wheel', world.anchorPlots.getGroup('ferrisWheel')],

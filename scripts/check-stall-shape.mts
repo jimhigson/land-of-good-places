@@ -7,10 +7,8 @@
  * `check:shop-spacing` owns where the stalls *stand*: the aisle, the queue
  * room, the seating plan. It says nothing about their shape, because until #444
  * they had only one shape between them. Now each stall builds its own canopy
- * and stands a giant piece of its own stock on top, and that introduces exactly
- * two ways to break the market — grow *up* through the ceiling, or grow
- * *sideways* into the aisle a child walks down. Both are invisible in a diff
- * and both are obvious in the game a day later.
+ * and has a board over it, and that introduces two ways to break the market —
+ * an eave she hits with her hat, or a stall grown *sideways* into the aisle.
  *
  * ## Measure the stall that was built, never the rules that built it
  *
@@ -20,14 +18,18 @@
  * that is easy to get wrong: an instanced mesh's `matrixWorld` is the *base*
  * transform, so measuring it alone reports a stack of slats sitting at the
  * origin and passes about nothing. The thresholds come from the game
- * (`CASTLE_CEILING_CLEAR`, `MARKET_STALL`, `PLAYER_RADIUS`), never from
- * `stallShape.ts`'s own intentions.
+ * (`TALLEST_CHILD_HEIGHT`, `MARKET_STALL`, `PLAYER_RADIUS`), never from
+ * `stallSizes.ts`'s own intentions.
  *
  * ## The clauses
  *
- * 1. **Nothing reaches the ceiling.** A stall is built inside a group scaled by
- *    `SHOP_SCALE_XZ` across and `shopScaleY` up, so this measures world metres
- *    above the deck, not the local numbers the module writes down.
+ * 1. **Its name is over it, and nothing for sale is.** Jim, 27 December 2026:
+ *    *"having one of the produce as a sign doesn't really work because it is
+ *    too easily mistaken for just a fake product for sale. Let's change them to
+ *    have actual signs with words on them instead"*. So over the canopy there is
+ *    a board as big as the stall allows, painted front and back, out of reach
+ *    of the tallest child's hat, and nothing over it.
+ *    (There is no ceiling to keep under: the mall's rooms have none.)
  * 2. **Nothing a child could walk into leaves the footprint.** Canopies may
  *    overhang — she walks under an awning — so the test is applied below head
  *    height, which is where a body is. Above that, the limit is the neighbour.
@@ -35,27 +37,48 @@
  *    turn an aisle into a tunnel and hide the stock from a camera at 38°.
  * 4. **The seven are actually different.** The regression this whole ticket is
  *    about was not a stall that broke; it was seven stalls that quietly became
- *    one. So: no two stalls may share a canopy kind, and every stall must carry
- *    something a child can name — a distinct outline, not just a colour. A
- *    check that could not have caught the original bug is not worth writing.
+ *    one. Jim, 28 December 2026: *"it is ok for them to share a common
+ *    frame/base but the details on top of that should be custom per stall."* So
+ *    a piece is in all seven or in one, whatever its colour.
+ *
+ * 5. **The board is held up.** Jim, 28 December 2026: *"The posts for the stall
+ *    signs don't reach the signs themselves."* On either side of its middle
+ *    something goes up into the board, and stands on the floor or, all round
+ *    its foot, in the roof.
+ * 6. **All of it is modelled**, but the two painted faces of the board.
  *
  * Run: `pnpm run check:stall-shape`
  */
 import './headless-canvas.mjs';
-import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
+import { readFileSync } from 'node:fs';
+import { Box3, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { KID_HEIGHT } from '../src/art/models/kid.ts';
-import { CASTLE_CEILING_CLEAR } from '../src/world/building/castleFabric.ts';
+import { KID_HEIGHT, TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import {
   MARKET_PITCH_X,
   MARKET_STALL,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_UNITS,
-  shopHasForecourt,
-  shopScaleY,
 } from '../src/world/building/layout.ts';
-import { STALL_STYLES, buildStallDress } from '../src/world/building/shops/stallShape.ts';
-import type { ShopId } from '../src/world/building/shops/catalogue.ts';
+import { buildKiosk } from '../src/world/building/shops/kiosk.ts';
+import { signFaces } from '../src/world/building/shops/signFaces.ts';
+import { buildFitout } from '../src/world/building/shops/fitouts.ts';
+import { stallPaint } from '../src/art/models/mallStalls.ts';
+import { islands } from './lib/islands.mts';
+
+/** The whole stall, each piece that was joined to others for drawing a mesh of its own again. */
+function takenApart(unit: (typeof SHOP_UNITS)[number]): Group {
+  const group = buildKiosk(unit, signFaces(unit));
+  const joined: Mesh[] = [];
+  group.traverse((part) => {
+    if (/^stall-(standing|roof):/.test(part.name)) joined.push(part as Mesh);
+  });
+  for (const mesh of joined) {
+    mesh.parent!.add(...islands(mesh.geometry).map((piece) => new Mesh(piece, mesh.material)));
+    mesh.removeFromParent();
+  }
+  return group;
+}
 
 let failures = 0;
 const fail = (message: string): void => {
@@ -70,8 +93,7 @@ const fail = (message: string): void => {
  * `Box3.setFromObject` handles instanced meshes in recent three.js, but only if
  * the geometry has a bounding box and the instance matrices have been flushed;
  * doing it by hand here means the check cannot be quietly weakened by a version
- * bump, and the ceiling clause is the one thing standing between a stall and
- * the slab above it.
+ * bump.
  */
 function measure(root: Object3D, scale: Vector3): Box3 {
   root.scale.copy(scale);
@@ -104,6 +126,53 @@ function measure(root: Object3D, scale: Vector3): Box3 {
   return box;
 }
 
+/** Every drawn thing under `root` but what is in `not`, an instance at a time, boxed. */
+function each(root: Object3D, not: Object3D): { readonly mesh: Mesh; readonly box: Box3 }[] {
+  const found: { mesh: Mesh; box: Box3 }[] = [];
+  const instance = new Matrix4();
+  const visit = (object: Object3D): void => {
+    if (object === not) return;
+    const mesh = object as Mesh & Partial<InstancedMesh>;
+    if (mesh.isMesh) {
+      mesh.geometry.computeBoundingBox();
+      for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count! : 1); i += 1) {
+        if (mesh.isInstancedMesh) mesh.getMatrixAt!(i, instance);
+        else instance.identity();
+        found.push({ mesh, box: mesh.geometry.boundingBox!.clone().applyMatrix4(instance.premultiply(mesh.matrixWorld)) });
+      }
+    }
+    for (const child of object.children) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
+/** What is wrong with how a board is held, metres. */
+function howHeld(root: Object3D, board: Object3D): string[] {
+  root.updateWorldMatrix(true, true);
+  const at = new Box3().setFromObject(board);
+  const parts = each(root, board);
+  const wrong: string[] = [];
+  let holds = 0;
+  for (const side of [-1, 1]) {
+    const posts = parts.filter(({ box }) => box.intersectsBox(at) && box.min.y < at.min.y - 0.02 && side * (box.min.x + box.max.x) > 0.5); // flat-ok: in the stall's own frame
+    const well = posts.filter(({ mesh, box }) => {
+      if (box.min.y <= 0.001) return true; // flat-ok: in the stall's own frame
+      // All round its foot, what it stands on is at least as high as the foot is.
+      const under = parts.filter((one) => one.mesh !== mesh).map((one) => one.mesh);
+      return [box.min.x, box.max.x].every((x) => [box.min.z, box.max.z].every((z) => {
+        const hit = new Raycaster(new Vector3(x, at.min.y, z), new Vector3(0, -1, 0)).intersectObjects(under, false)[0]; // flat-ok: in the stall's own frame
+        if (!hit || hit.point.y < box.min.y) wrong.push(`the post at x ${((box.min.x + box.max.x) / 2).toFixed(2)} ends at ${box.min.y.toFixed(2)} m, over ${hit ? `a roof at ${hit.point.y.toFixed(2)} m` : 'nothing'}`); // flat-ok: in the stall's own frame
+        return hit !== undefined && hit.point.y >= box.min.y; // flat-ok: in the stall's own frame
+      }));
+    });
+    holds += well.length;
+    if (well.length === 0) wrong.push(`nothing that stands on anything reaches its ${side < 0 ? 'left' : 'right'} half`);
+  }
+  if (holds === 2) console.log(`    held by ${holds} posts`);
+  return [...new Set(wrong)];
+}
+
 const HALF_FOOTPRINT = MARKET_STALL / 2;
 /**
  * How high off the deck a body reaches. Below this, nothing may overhang.
@@ -115,7 +184,7 @@ const HALF_FOOTPRINT = MARKET_STALL / 2;
 const HEAD_HEIGHT = KID_HEIGHT;
 
 console.log(
-  `Ceiling ${CASTLE_CEILING_CLEAR.toFixed(2)} m, stall footprint ${MARKET_STALL.toFixed(2)} m ` +
+  `Stall footprint ${MARKET_STALL.toFixed(2)} m ` +
     `square, pitch along a row ${MARKET_PITCH_X.toFixed(2)} m\n`,
 );
 
@@ -126,27 +195,36 @@ interface Measured {
 const measured: Measured[] = [];
 
 for (const unit of SHOP_UNITS) {
-  const scale = new Vector3(SHOP_SCALE_XZ, shopScaleY(unit), SHOP_SCALE_XZ);
-  const box = measure(buildStallDress(unit), scale);
+  const scale = new Vector3(SHOP_SCALE, SHOP_SCALE, SHOP_SCALE);
+  const dressed = takenApart(unit);
+  const box = measure(dressed, scale);
   measured.push({ id: unit.id, box });
 
-  // A recessed stall's deck is `SHOP_RECESS_DEPTH` below the room's, which buys
-  // it that much more headroom. None on the mall has one, and the clause says so
-  // rather than assuming it.
-  const headroom = CASTLE_CEILING_CLEAR + (shopHasForecourt(unit) ? 0.3 : 0);
-  const style = STALL_STYLES[unit.id as ShopId];
   console.log(
-    `  ${unit.id.padEnd(12)} ${style?.canopy.padEnd(9) ?? '?'} ` +
+    `  ${unit.id.padEnd(12)} ` +
       `top ${box.max.y.toFixed(2)} m  ` +
       `x ±${Math.max(-box.min.x, box.max.x).toFixed(2)}  ` +
       `z [${box.min.z.toFixed(2)}, ${box.max.z.toFixed(2)}]`,
   );
 
-  // 1. Nothing reaches the ceiling.
-  if (box.max.y >= headroom) {
-    fail(
-      `${unit.id} reaches ${box.max.y.toFixed(2)} m and the ceiling is at ${headroom.toFixed(2)} m`,
-    );
+  // 1. Its board: there, painted both sides, big, and over the tallest hat.
+  const board = dressed.getObjectByName(`stall-board:${unit.id}`);
+  const faces: Mesh[] = [];
+  board?.traverse((part) => {
+    if (part.name === 'name-board-face') faces.push(part as Mesh);
+  });
+  if (!board || faces.length !== 2) {
+    fail(`${unit.id} has ${faces.length} painted faces over it and needs 2: her side and the camera's`);
+  } else {
+    const at = new Box3().setFromObject(board);
+    const wide = at.max.x - at.min.x;
+    const high = at.max.y - at.min.y; // flat-ok: in the stall's own frame
+    const foot = at.min.y; // flat-ok: in the stall's own frame
+    console.log(`    '${unit.sells}' on a board ${wide.toFixed(2)} x ${high.toFixed(2)} m, its foot at ${foot.toFixed(2)} m`);
+    if (wide < MARKET_STALL * 0.9 || high < 1) fail(`${unit.id}'s board is ${wide.toFixed(2)} x ${high.toFixed(2)} m: too small to read across the mall`);
+    if (foot < TALLEST_CHILD_HEIGHT - 0.1) fail(`${unit.id}'s board hangs to ${foot.toFixed(2)} m, and the tallest child is ${TALLEST_CHILD_HEIGHT} m`);
+    for (const wrong of howHeld(dressed, board)) fail(`${unit.id}'s board: ${wrong}`);
+    if (box.max.y > at.max.y + 0.01) fail(`${unit.id} has something ${(box.max.y - at.max.y).toFixed(2)} m over its board: a thing up there is taken for a thing for sale`); // flat-ok: in the stall's own frame
   }
 
   // 2. Nothing below head height leaves the footprint. Measured on the geometry
@@ -156,7 +234,7 @@ for (const unit of SHOP_UNITS) {
   const low = new Box3();
   const instance = new Matrix4();
   const corner = new Vector3();
-  const dress = buildStallDress(unit);
+  const dress = takenApart(unit);
   dress.scale.copy(scale);
   dress.updateWorldMatrix(true, true);
   dress.traverse((object) => {
@@ -211,30 +289,55 @@ for (const unit of SHOP_UNITS) {
 
 // 4. And the point of the whole ticket: they are not all the same.
 {
-  const kinds = new Set<string>();
-  const named: string[] = [];
+  /** Each piece of a stall by its shape, wherever it stands: how many corners, and how big. */
+  const pieces = new Map<string, Set<string>>();
   for (const unit of SHOP_UNITS) {
-    const style = STALL_STYLES[unit.id as ShopId];
-    if (!style) {
-      fail(`${unit.id} has no stall style, so it falls back to another shop's shape`);
-      continue;
-    }
-    if (kinds.has(style.canopy)) {
-      fail(
-        `${unit.id} wears a '${style.canopy}' canopy and so does another stall — the regression ` +
-          `#444 is about is seven shops sharing one outline`,
-      );
-    }
-    kinds.add(style.canopy);
-    named.push(`${unit.id}=${style.canopy}${style.emblem === 'none' ? '' : `+${style.emblem}`}`);
+    takenApart(unit).traverse((part) => {
+      const mesh = part as Mesh;
+      if (!mesh.isMesh || mesh.material !== stallPaint) return;
+      mesh.geometry.computeBoundingBox();
+      const size = mesh.geometry.boundingBox!.getSize(new Vector3());
+      // What holds the roof and the sign up is of the frame.
+      if (size.x < 0.27 && size.z < 0.27 && size.y > 0.15) return; // flat-ok: in the stall's own frame
+      const shape = [mesh.geometry.getAttribute('position').count, ...size.toArray().map((n) => n.toFixed(2))].join(' ');
+      pieces.set(shape, (pieces.get(shape) ?? new Set()).add(unit.id));
+    });
   }
-  console.log(`  ${kinds.size} distinct canopies for ${SHOP_UNITS.length} stalls`);
-  console.log(`  ${named.join(', ')}`);
+  const own = new Map<string, number>();
+  let frame = 0;
+  for (const [shape, stalls] of pieces) {
+    if (stalls.size === SHOP_UNITS.length) frame += 1;
+    else if (stalls.size > 1) fail(`${[...stalls].join(' and ')} have the same piece (${shape}): only the frame is shared, and all share it`);
+    else own.set([...stalls][0]!, (own.get([...stalls][0]!) ?? 0) + 1);
+  }
+  for (const { id } of SHOP_UNITS) if ((own.get(id) ?? 0) < 6) fail(`${id} has ${own.get(id) ?? 0} shapes of its own on the frame: the rest is any stall's`);
+  console.log(`  ${frame} shapes in the frame all share; of its own, ${[...own].map(([id, count]) => `${id} ${count}`).join(', ')}`);
+}
+
+// 6. Nothing of a stall is a box, a ball or a cylinder made as the game runs.
+// Jim, 28 December 2026: "these stalls are also too reliant on geometric primaries".
+{
+  let modelled = 0;
+  for (const unit of SHOP_UNITS) {
+    for (const root of [buildKiosk(unit, signFaces(unit)), buildFitout(unit.id).detail]) {
+      root.traverse((part) => {
+        const mesh = part as Mesh;
+        if (!mesh.isMesh || mesh.name === 'name-board-face') return;
+        modelled += 1;
+        if (mesh.geometry.type !== 'BufferGeometry' || mesh.material !== stallPaint) fail(`${unit.id}: ${mesh.name || 'a part'} is a ${mesh.geometry.type}, not a part of mallStalls.glb`);
+      });
+    }
+  }
+  for (const file of ['kiosk.ts', 'fitouts.ts', 'MallStall.ts']) {
+    const made = readFileSync(new URL(`../src/world/building/shops/${file}`, import.meta.url), 'utf8').match(/new \w+Geometry\(/g);
+    if (made) fail(`shops/${file} makes ${made.length} shape(s) as the game runs (${made.join(', ')}): model it in art/sculta/mall_stalls.sculta`);
+  }
+  console.log(`  ${modelled} drawn parts, every one from mallStalls.glb`);
 }
 
 console.log(
   failures === 0
-    ? `\nPASS: ${SHOP_UNITS.length} stalls, all different, all under the ceiling and inside the aisle.`
+    ? `\nPASS: ${SHOP_UNITS.length} stalls, all different, all named and out of the aisle.`
     : `\n${failures} FAILURE(S)`,
 );
 process.exit(failures === 0 ? 0 : 1);

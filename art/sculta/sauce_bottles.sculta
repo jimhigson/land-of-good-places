@@ -1,0 +1,25 @@
+# The sauce bottles on the chips stall's counter: K_, M_ and S_ sizes from src/art/models/saucePlan.ts.
+# Each its own shape and its own picture; origin at the foot
+def turned(profile, n) = revolve(profile, segs=n) | smooth(50)
+# A flat picture on a bottle's front, its back in the bottle.
+def picture(outline, y, thick) = extrude2d(outline, 0, thick) | rot(90, 0, 0) | move(0, -y, 0)
+def round_at(r, x, z, n) = [(x + r * cos(2 * pi * i / n), z + r * sin(2 * pi * i / n)) for i in range(n)]
+# Tall and round, with a tomato.
+ketchup_body = turned([(0, 0), (K_R * 0.92, 0), (K_R, K_HIGH * 0.08), (K_R, K_HIGH * 0.56), (K_R * 0.5, K_HIGH * 0.72), (0, K_HIGH * 0.72)], 12)
+ketchup_cap = turned([(0, K_HIGH * 0.7), (K_R * 0.56, K_HIGH * 0.7), (K_R * 0.5, K_HIGH * 0.8), (K_R * 0.14, K_HIGH), (0, K_HIGH)], 8)
+ketchup_label = picture(round_at(K_R * 0.8, 0, K_HIGH * 0.32, 10), K_R * 0.78, K_R * 0.27)
+ketchup_tomato = picture(round_at(K_R * 0.5, 0, K_HIGH * 0.3, 8), K_R * 0.9, K_R * 0.21)
+ketchup_leaf = picture([(-K_R * 0.42, K_HIGH * 0.4), (-K_R * 0.1, K_HIGH * 0.365), (0, K_HIGH * 0.335), (K_R * 0.1, K_HIGH * 0.365), (K_R * 0.42, K_HIGH * 0.4), (K_R * 0.1, K_HIGH * 0.405), (0, K_HIGH * 0.45), (-K_R * 0.1, K_HIGH * 0.405)], K_R * 0.95, K_R * 0.22)
+# Short, wide and square, with an egg.
+def square(z, r) = (z, [(r * 0.6, -r), (r, -r * 0.6), (r, r * 0.6), (r * 0.6, r), (-r * 0.6, r), (-r, r * 0.6), (-r, -r * 0.6), (-r * 0.6, -r)])
+mayo_body = loft([square(0, M_R * 0.94), square(M_HIGH * 0.56, M_R), square(M_HIGH * 0.72, M_R * 0.5)]) | smooth(50)
+mayo_cap = turned([(0, M_HIGH * 0.7), (M_R * 0.56, M_HIGH * 0.7), (M_R * 0.56, M_HIGH * 0.84), (M_R * 0.16, M_HIGH * 0.86), (M_R * 0.12, M_HIGH), (0, M_HIGH)], 8)
+mayo_label = picture([(-M_R * 0.78, M_HIGH * 0.08), (M_R * 0.78, M_HIGH * 0.08), (M_R * 0.78, M_HIGH * 0.5), (-M_R * 0.78, M_HIGH * 0.5)], M_R * 0.9, M_R * 0.13)
+mayo_egg = picture([(x * 0.62 * M_R, M_HIGH * 0.28 + z * 0.19 * M_HIGH) for (x, z) in [(1, 0), (0.62, 0.62), (0, 0.8), (-0.7, 0.72), (-1, 0.1), (-0.62, -0.7), (0.1, -0.86), (0.8, -0.62)]], M_R, M_R * 0.06)
+mayo_yolk = picture(round_at(M_R * 0.27, -M_R * 0.05, M_HIGH * 0.28, 8), M_R * 1.02, M_R * 0.1)
+# Thin and tall in the neck, with a chilli.
+spicy_body = turned([(0, 0), (S_R, 0), (S_R, S_HIGH * 0.5), (S_R * 0.42, S_HIGH * 0.64), (S_R * 0.42, S_HIGH * 0.82), (0, S_HIGH * 0.82)], 10)
+spicy_cap = turned([(0, S_HIGH * 0.8), (S_R * 0.56, S_HIGH * 0.8), (S_R * 0.56, S_HIGH * 0.92), (S_R * 0.2, S_HIGH), (0, S_HIGH)], 8)
+spicy_label = picture([(-S_R * 0.8, S_HIGH * 0.06), (S_R * 0.8, S_HIGH * 0.06), (S_R * 0.8, S_HIGH * 0.46), (-S_R * 0.8, S_HIGH * 0.46)], S_R * 0.6, S_R * 0.52)
+spicy_chilli = picture([(S_R * 0.44, S_HIGH * 0.36), (S_R * 0.1, S_HIGH * 0.37), (-S_R * 0.12, S_HIGH * 0.25), (-S_R * 0.56, S_HIGH * 0.13), (S_R * 0.1, S_HIGH * 0.16), (S_R * 0.42, S_HIGH * 0.27)], S_R * 1.02, S_R * 0.18)
+spicy_stalk = picture([(S_R * 0.16, S_HIGH * 0.36), (S_R * 0.38, S_HIGH * 0.36), (S_R * 0.56, S_HIGH * 0.43), (S_R * 0.4, S_HIGH * 0.435)], S_R * 1.04, S_R * 0.2)

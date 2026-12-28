@@ -9,10 +9,10 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import { KeeperFace } from './KeeperFaces';
 import { lazyView } from '../boot/lazyView';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../core/palette';
-import { isChristmas } from '../core/season';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
   FACE_PAINT_AWNING_TILT,
@@ -28,8 +28,6 @@ import {
 import { Rng } from '../core/mathUtils';
 import { ART } from '../art/style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../art/style/materials';
-import { blob, stub } from '../art/style/asset';
-import { createFacePatch } from '../art/style/faces';
 import {
   createFacePaintOverlay,
   FACE_PAINT_DESIGNS,
@@ -37,8 +35,9 @@ import {
   type FacePaintControl,
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
+import { createKeeper } from '../art/models/keeper';
+import { KEEPER_LOOKS } from '../art/models/keeperLooks';
 import { attachFacePaint, KID_FACE } from '../art/models/kid';
-import { createSantaHat } from '../art/models/santaHat';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -128,6 +127,9 @@ const NPC_HEAD_OFFSET = 1.3;
 /** Scratch for `updateNpcDecals` — one for the whole module, never for a caller to keep. */
 const _flat = /* @__PURE__ */ new Vector3();
 
+/** The counter's middle, and how deep its top is, in the booth's own frame. */
+const COUNTER_Z = 0.75;
+const COUNTER_DEPTH = 0.7;
 /** How long the world-side cutscene (painter leans in, sparkles) lasts. */
 const PAINTING_DURATION = 1.6;
 const SPARKLE_COUNT = 7;
@@ -166,6 +168,8 @@ export class FacePaintStall implements GameSystem {
 
   private readonly npcDecals: FacePaintOverlayHandle[] = [];
 
+  /** Where the painter looks. */
+  readonly keeperFaces: KeeperFace[] = [];
   private readonly painterUpper: Group;
   /**
    * The booth's drawn parts it is solid as (#891), noted by {@link buildBooth}
@@ -310,7 +314,7 @@ export class FacePaintStall implements GameSystem {
     // A gentle idle sway on the painter, whether or not anyone is nearby —
     // the same "nothing is ever quite still" rule the stall sign/awning
     // follow everywhere else in the park.
-    this.painterUpper.rotation.z = Math.sin(elapsed * 1.4) * 0.05;
+    this.painterUpper.rotation.z = Math.sin(elapsed * 1.4) * 0.03;
     this.painterUpper.rotation.x = Math.sin(elapsed * 0.9) * 0.02;
 
     this.updateNpcDecals();
@@ -419,7 +423,7 @@ export class FacePaintStall implements GameSystem {
     const t = Math.min(1, (elapsed - startedAt) / PAINTING_DURATION);
     // Ease in, hold, ease out: lean forward for the first half, back for the second.
     const lean = t < 0.5 ? t * 2 : (1 - t) * 2;
-    this.painterUpper.rotation.x = Math.sin(elapsed * 0.9) * 0.02 + lean * 0.4;
+    this.painterUpper.rotation.x = Math.sin(elapsed * 0.9) * 0.02 + lean * 0.16;
     this.painterUpper.position.z = lean * 0.22;
 
     for (let i = 0; i < this.sparkles.length; i += 1) {
@@ -539,12 +543,12 @@ export class FacePaintStall implements GameSystem {
     addOutline(back, 0.016);
 
     const counter = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 0.85, 0.55, 1, 0.08), woodMaterial));
-    counter.position.set(0, 0.42, 0.75);
+    counter.position.set(0, 0.42, COUNTER_Z);
     this.group.add(counter);
     addOutline(counter, 0.016);
 
-    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 1, 0.05), boardMaterial));
-    counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, 0.75);
+    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, COUNTER_DEPTH, 1, 0.05), boardMaterial));
+    counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, COUNTER_Z);
     this.group.add(counterTop);
     this.drawnSolids.push({ parts: [back], shape: 'box', what: 'stall booth' }, { parts: [counter, counterTop], shape: 'box', what: 'stall booth' });
 
@@ -675,68 +679,15 @@ export class FacePaintStall implements GameSystem {
     return this.buildPainter();
   }
 
-  /** A cute little painter standing behind the counter. Returns the sway/lean group. */
+  /** The painter, standing behind the counter. */
   private buildPainter(): Group {
-    const skinMat = toonMaterial(ART.corgiTan);
-    const smockMat = toonMaterial(PALETTE.markerMint);
-    const beretMat = toonMaterial(ART.jumperRed);
-
-    const upper = new Group();
-    upper.position.set(-0.55, 1.02, -0.35);
-    // A handle on a driven node: the painter sways and leans every frame, and
-    // a node carrying `userData` is left live, with all below it, by the
-    // browser's static passes (`world/staticFreeze.ts`, `world/staticBatch.ts`).
-    upper.userData.sways = true;
-    this.group.add(upper);
-
-    const torso = blob(0.24, smockMat, [1, 1.15, 0.9]);
-    torso.position.y = 0.1;
-    upper.add(torso);
-    addOutline(torso, 0.014);
-
-    const head = blob(0.19, skinMat, [1, 0.98, 0.96]);
-    head.position.y = 0.52;
-    upper.add(head);
-    addOutline(head, 0.014);
-
-    const face = createFacePatch({
-      radius: 0.19,
-      spreadX: 1.7,
-      spreadY: 1.7,
-      tilt: 0.08,
-      size: 256,
-      eyeStyle: 'open',
-      mouth: 'smile',
-      blush: ART.blush,
-    });
-    face.mesh.position.y = 0.52;
-    upper.add(face.mesh);
-
-    const beret = solid(new Mesh(new SphereGeometry(0.15, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), beretMat));
-    beret.position.set(0.02, 0.66, -0.02);
-    beret.scale.set(1.15, 0.7, 1.15);
-    beret.rotation.z = 0.15;
-    upper.add(beret);
-    const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 5), beretMat));
-    beretBobble.position.set(0.06, 0.74, -0.05);
-    upper.add(beretBobble);
-    if (isChristmas()) {
-      beret.visible = false;
-      beretBobble.visible = false;
-      const santa = createSantaHat(0.38);
-      santa.position.y = 0.52 + 0.12;
-      upper.add(santa);
-    }
-
-    for (const side of [-1, 1] as const) {
-      const arm = stub(0.07, 0.22, skinMat);
-      arm.position.set(side * 0.26, 0.18, 0.12);
-      arm.rotation.z = side * 0.5;
-      arm.rotation.x = -0.3;
-      upper.add(arm);
-    }
-
-    return upper;
+    const painter = createKeeper({ look: KEEPER_LOOKS.painter });
+    // As tall as there is room for under the awning, beret and all.
+    painter.root.scale.setScalar(0.85);
+    painter.root.position.set(-0.6, 0, -0.26);
+    this.group.add(painter.root);
+    this.keeperFaces.push(new KeeperFace({ ...painter, front: COUNTER_Z + COUNTER_DEPTH / 2 - painter.root.position.z, turn: [-1.2, 1.2], counter: 3, serving: () => this.uiOpen }));
+    return painter.body as Group;
   }
 
   /** The booth's solids. */

@@ -28,7 +28,8 @@ import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
-import { lyingSnow } from './lyingSnow';
+import { fallingSnow, lyingSnow } from './lyingSnow';
+import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
@@ -87,6 +88,8 @@ import {
   type SpaceId,
 } from './spaces';
 import type { IsoCamera } from '../core/IsoCamera';
+import { KeeperFaces } from './KeeperFaces';
+import type { NpcCharacter } from '../entities/npc/NpcCharacter';
 import { NpcSystem } from '../entities/npc';
 // Face painting stall (additive — see FacePaintStall.ts's own file-ownership
 // note). Not a mini-game, so it is wired in here rather than through
@@ -94,6 +97,7 @@ import { NpcSystem } from '../entities/npc';
 import { FacePaintStall } from './FacePaintStall';
 // The keychain stall (#119/#225) — FacePaintStall's sibling, wired the same way.
 import { KeychainShop } from './KeychainShop';
+import { ChipStall } from './chipStall/ChipStall';
 import type { OpenStallView } from './StallView';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
@@ -223,6 +227,7 @@ export class World implements GameSystem {
   readonly snowfall: Snowfall = new (weatherKit().Snowfall)();
   /** Her footprints in it, and her pets'. */
   readonly footprints = new Footprints();
+  readonly snowballs: Snowballs;
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -300,6 +305,8 @@ export class World implements GameSystem {
   readonly fireworks: FireworksShow | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
+  /** Everyone behind a counter, turning to whoever is nearest. */
+  readonly keeperFaces: KeeperFaces;
   /**
    * **The one owner of every text label drawn over the park** — chips, name
    * pills, speech bubbles. See `ui/LabelManager.ts` and `docs/design/LABELS.md`.
@@ -311,6 +318,8 @@ export class World implements GameSystem {
   readonly facePaintStall: FacePaintStall;
   /** The keychain stall (additive). See `KeychainShop.ts`. */
   readonly keychainShop: KeychainShop;
+  /** The giant carton of chips (`chipStall/ChipStall.ts`). */
+  readonly chipStall: ChipStall;
   /** The park's front gate, its bus-stop shelter, and the cat bus arrival. */
   readonly entrance: Entrance;
   /** The far ground, the road round the planet and the countryside's trees: see `farScenery.ts`. */
@@ -557,6 +566,7 @@ export class World implements GameSystem {
     // requirement — it makes its own solids before `NpcSystem`'s waypoint
     // graph is validated against the finished physics world.
     this.keychainShop = new KeychainShop(this.physics);
+    this.chipStall = new ChipStall(this.physics);
 
     // The front gate, its bus-stop shelter, and — for a player who has not
     // arrived yet — the cat bus that brings her in. Built before the NPCs for
@@ -710,7 +720,7 @@ export class World implements GameSystem {
     this.fairyLights.group.add(this.fairyBulbs.group);
     this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, this.keebHouse.windowLight());
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -798,6 +808,24 @@ export class World implements GameSystem {
       this.building.shops.stands,
     );
 
+    this.keeperFaces = new KeeperFaces(
+      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],
+      {
+        player: () => this.her,
+        others: this.npcs.all,
+        isAway: (child) => this.npcs.isHeldStill(child as NpcCharacter),
+      },
+    );
+
+    // The mall's stalls come with the castle's interior: a child who was
+    // walking where one now stands is before its counter instead.
+    this.building.onFurnished = () => {
+      for (const child of this.npcs.all) {
+        const stand = this.building.shops.outOfAStall(child.position);
+        if (stand) child.stepThroughDoor(stand.x, stand.y, stand.z, child.facingAngle);
+      }
+    };
+
     // A hotel interior fetched later, when she first walks in, brings its
     // guests then: they join the same crowd (`NpcSystem.addResidents`).
     this.hotel.onLateResidents = (residents) => this.npcs.addResidents(residents);
@@ -825,6 +853,7 @@ export class World implements GameSystem {
       ...this.arcadeWildlife.screenLabels,
       ...this.fountainAxolotl.screenLabels,
       ...this.keebHouse.screenLabels,
+      ...this.chipStall.screenLabels,
     ]) {
       this.labels.add(label);
     }
@@ -844,6 +873,7 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
+    this.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
     this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
@@ -873,6 +903,7 @@ export class World implements GameSystem {
       // booth's, never inside it — they are wherever the children are (#797).
       this.facePaintStall.npcDecalRoot,
       this.keychainShop.group,
+      this.chipStall.group,
       this.train.group,
       this.coaster.group,
       this.railRace.group,
@@ -883,6 +914,7 @@ export class World implements GameSystem {
       ...this.thrillRides.map((ride) => ride.group),
       this.snowfall.group,
       this.footprints.group,
+      this.snowballs.group,
       ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
@@ -1123,6 +1155,7 @@ export class World implements GameSystem {
   /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
   get stallView(): OpenStallView | null {
     if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
+    if (this.chipStall.view.isOpen) return this.chipStall.view;
     return this.building.shops.openStall?.view ?? null;
   }
 
@@ -1166,6 +1199,7 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
+    fallingSnow.value = this.weather.mix.snow;
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
@@ -1279,6 +1313,7 @@ export class World implements GameSystem {
     if (parkDrawn) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
+      this.snowballs.update(context.dt);
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
         context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition,
@@ -1286,11 +1321,16 @@ export class World implements GameSystem {
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
+      this.chipStall.update(context);
       this.flowers.update(context);
       this.dodgems.update(context);
     } else {
       this.weatherShow.passUnseen();
+      this.snowballs.passUnseen();
     }
+
+    // After everybody has moved: they look at where she is, not where she was.
+    this.keeperFaces.update(context.dt);
 
     // The keychain rack's pop-up screen (`KeychainShop.buildViewBackdrop`)
     // only ever hides the world *behind* the cart — it cannot hide anything
@@ -1613,9 +1653,21 @@ export class World implements GameSystem {
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
+    // On the grass among the children (`/snowballs`).
+    ['snowballs', () => this.snowballs.requestStand(this.leavesAndWheel())],
     // On the doormat of Keeb-Kerb's house (`/keeb-house`).
     ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);
+
+  /** What may stand before somebody and has nothing solid to it: bushes, treetops, and the ferris wheel. */
+  private leavesAndWheel(): Sphere[] {
+    const { bushes, foliageOccluders } = this.scenery;
+    return [
+      ferrisSphere(this.anchorPlots.getGroup('ferrisWheel')),
+      ...bushes.map(({ x, z, radius }) => new Sphere(new Vector3(x, terrainHeight(x, z), z), radius * 1.4)),
+      ...foliageOccluders.map(({ x, z, centreY, radius }) => new Sphere(new Vector3(x, centreY, z), radius)),
+    ];
+  }
 
   /**
    * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking
@@ -1658,6 +1710,7 @@ export class World implements GameSystem {
       ...this.railRace.interactZones(),
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
+      ...this.chipStall.interactZones(),
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
       ...this.coaster.interactZones(),
@@ -1689,6 +1742,7 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    this.chipStall.mountUi(uiRoot);
     this.building.shops.mountUi(uiRoot);
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
@@ -1719,6 +1773,7 @@ export class World implements GameSystem {
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
+    this.chipStall.attachPlayer(player);
     this.building.shops.attachPlayer(player);
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
@@ -1734,6 +1789,7 @@ export class World implements GameSystem {
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
     this.weatherShow.attachPlayer(player);
+    this.snowballs.attachPlayer(player);
     // So the meadow can ask her to bend, pick and smell — see `Flowers.pick`.
     this.flowers.attachPlayer(player);
 
@@ -1811,9 +1867,11 @@ export class World implements GameSystem {
     this.snowfall.dispose();
     this.weatherShow.dispose();
     this.footprints.dispose();
+    this.snowballs.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();
+    this.chipStall.dispose();
     this.train.dispose();
     this.coaster.dispose();
     this.building.dispose();

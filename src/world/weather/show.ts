@@ -16,6 +16,7 @@ import { Steam } from './steam';
 import { sunOnWet, sunShines, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
+export { Snowballs } from '../snowballs/Snowballs';
 export { Weather } from './weather';
 export { SKY_BOW } from './skyBow';
 
@@ -61,6 +62,10 @@ class Holder implements UmbrellaHolder {
   /** On a ride, or through a door, it is simply not there. */
   get mayHold(): boolean {
     return this.body.onOwnFeet && isOutdoors(this.body.position.x, this.body.position.z);
+  }
+  /** Eating what takes both hands: down it comes until she has done. */
+  get handsFull(): boolean {
+    return 'eating' in this.body && this.body.eating.bothHands;
   }
   get leftArm(): Object3D {
     return this.arm();
@@ -178,7 +183,7 @@ export class WeatherShow {
     for (const holder of this.holders) {
       const { x, y, z } = holder.body.position;
       const may = holder.mayHold;
-      const wants = this.out && may && !this.roof.covers(x, y, z, ROOF_OVER);
+      const wants = this.out && may && !holder.handsFull && !this.roof.covers(x, y, z, ROOF_OVER);
       holder.up = may ? Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN)) : 0;
       if (holder.up > 0) this.anyUp = true;
     }

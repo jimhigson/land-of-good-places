@@ -13,6 +13,7 @@ import { windAt, type Wind } from '../world/wind';
 import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 import { holdStrings } from './balloonPose';
+import { HELD_STRING, STRING_VARIES } from './heldString';
 import { KidShape } from './kidShape';
 import { findWalls } from './balloonWalls';
 import type { Player } from './Player';
@@ -33,10 +34,6 @@ import type { Player } from './Player';
 
 /** How many are out at once. Beyond this a bouquet reads as clutter. */
 export const MAX_HELD = 6;
-/** Hand to knot, metres: from the raised hand, a balloon clear over the tip of the tallest hat (`TALLEST_CHILD_HEIGHT`). */
-export const HELD_STRING = 2.6;
-/** Each a little longer or shorter than the next, so a bunch is not a tray. */
-const STRING_VARIES = 0.14;
 /** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
 const HEAD_ROOM = 0.7;
 /** How much of the park's wind there is down among the people. */
@@ -71,6 +68,8 @@ export class HeldBalloons {
   private readonly held: Held[] = [];
   private readonly bunch = new BalloonBunch();
   private readonly strings = new BalloonStrings(MAX_HELD);
+  /** Which way they were last told to face. */
+  private faced = 0;
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
 
@@ -96,8 +95,8 @@ export class HeldBalloons {
     return arm.localToWorld(into.set(0, -KID_HAND_DROP, 0));
   }
 
-  /** `seenBy`: the camera of the frame about to be drawn. */
-  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera): void {
+  /** `seenBy`: the camera of the frame about to be drawn. `lookedAtFrom`: the bearing of a shot of her own, if there is one, radians. */
+  update({ dt, elapsed, cameraForward }: FrameContext, seenBy: Camera, lookedAtFrom: number | null = null): void {
     const { player, held } = this;
     const out = held.length > 0 && this.group.visible;
     player.stringHand = out ? this.freeHand() : 0;
@@ -117,7 +116,10 @@ export class HeldBalloons {
     const head = player.model.head;
     head.getWorldPosition(air.head);
     air.headTop.copy(air.head).addScaledVector(air.up, Math.max(0, player.topHeight - player.model.headHeight - HEAD_ROOM));
-    air.facing = Math.atan2(-cameraForward.x, -cameraForward.z);
+    air.facing = lookedAtFrom ?? Math.atan2(-cameraForward.x, -cameraForward.z);
+    // They turn to whoever is looking when that is somebody new.
+    if (air.facing !== this.faced) for (const { body } of held) body.face(air.facing);
+    this.faced = air.facing;
     air.wind.set(0, 0, 0);
     if (isOutdoors(air.hand.x, air.hand.z)) {
       windAt(air.hand.x, air.hand.z, elapsed, wind);
@@ -154,14 +156,14 @@ export class HeldBalloons {
   };
 
   /**
-   * The hand the strings are in: her right; the left while the right has a toy
-   * or a treat in it; and with an umbrella up in the left as well, round the
+   * The hand the strings are in: her right; the left while the right has a toy,
+   * a treat or a snowball in it; and with an umbrella up in the left as well, round the
    * right wrist, as a child's balloon is tied. On a ride a pet may sit at her
    * right, so it is the left there.
    */
   private freeHand(): 1 | -1 {
-    const { model, umbrella, riding } = this.player;
-    return umbrella < 0.05 && (riding || model.holdAnchor.children.some(isShown)) ? -1 : 1;
+    const { model, umbrella, riding, snowArm } = this.player;
+    return umbrella < 0.05 && (riding || snowArm.taken || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
   private sync(state: GameState): void {

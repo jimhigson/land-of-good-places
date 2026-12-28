@@ -79,6 +79,7 @@ import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
 import { roofHabitat } from './roofWildlife';
+import type { RoofGrass } from './roofGrass';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
 
 /**
@@ -522,6 +523,8 @@ export class Building implements GameSystem {
   readonly wildPets: WildPets;
   /** The clouds drifting past the roof garden's parapet (#455). */
   private readonly roofClouds: RoofClouds;
+  /** The roof garden's long grass, once it is there (`roofGrass.ts`). */
+  private roofGrass: RoofGrass | undefined;
 
   /**
    * The chase camera for the ginormous slide (REQUIREMENTS §9).
@@ -1079,7 +1082,7 @@ export class Building implements GameSystem {
     // the roof's *space*, 600 m along +X from the mall, rather than what hid
     // them behind a cutaway. Their positions are floor-local and unchanged by
     // that: the offset belongs to the group.
-    this.wildPets = new WildPets(roofHabitat(CASTLE_ROOF.index), camera);
+    this.wildPets = new WildPets(roofHabitat(CASTLE_ROOF.index, physics), camera);
     // The clouds that say how high up the roof garden is (#455). Parented to
     // the same floor group for the same reason, and given the roof's own
     // half-extents from `floors.ts` rather than a second copy of them, so a
@@ -1401,12 +1404,15 @@ export class Building implements GameSystem {
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
-    return [...this.wildPets.screenLabels, this.doorBubble];
+    return [...this.wildPets.screenLabels, this.doorBubble, this.shops.bubble];
   }
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
+      shopFront: (unitId) => this.units.getGroup(unitId),
+      liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
+      toilet: this.toilets.pan,
       inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
@@ -1698,7 +1704,12 @@ export class Building implements GameSystem {
     // middle of — they are a hundred and thirty instance matrices whose only
     // job is to be moving while she watches, so re-posing them from inside the
     // mall is pure cost. See `roofClouds.ts`'s `update`.
-    if (this.floor?.index === CASTLE_ROOF.index) this.roofClouds.update(dt, elapsed);
+    if (this.floor?.index === CASTLE_ROOF.index) {
+      this.roofClouds.update(dt, elapsed);
+      // Drawn from the castle kit with the rest of the roof, so it comes when that does.
+      this.roofGrass ??= this.shell.floorGroups[CASTLE_ROOF.index]?.getObjectByName(`castle-roof-grass-${CASTLE_ROOF.index}`) as RoofGrass | undefined;
+      this.roofGrass?.update(dt, this.physics, context.playerPosition);
+    }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.
     if (this.banquetSeat !== null) this.sendPetsToTheirTable();
@@ -2094,6 +2105,9 @@ export class Building implements GameSystem {
     this.restoreOnto = { deck: floor.index, x: player.position.x - floor.originX, z: player.position.z - floor.originZ };
   }
 
+  /** Set once there is a crowd: what stands in the castle now may be where a child is. */
+  onFurnished: (() => void) | null = null;
+
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
   get furnished(): boolean {
     return this.castle !== null;
@@ -2115,7 +2129,8 @@ export class Building implements GameSystem {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
     const physics = this.physics;
-    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups));
+    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
+    this.onFurnished?.();
   }
 
   /** Every place at the banquet — none until the interior is furnished, when she cannot be in the hall. */

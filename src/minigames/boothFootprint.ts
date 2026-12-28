@@ -21,6 +21,7 @@
 import type { Claim } from '../boot/groundClaims';
 import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
 import { TICKET_BOOTH_DEPTH, TICKET_BOOTH_LEDGE, TICKET_BOOTH_WIDTH } from '../world/ticketBooth/dimensions';
+import { CHIP_BOX_RIM, CHIP_COUNTER, CHIP_TABLE } from '../world/chipStall/dimensions';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_RING_RADIUS } from '../world/keebHouse/dimensions';
 import {
   SPOOKY_HOUSE_GROUND_REACH,
@@ -38,6 +39,8 @@ export interface BoothBox {
   readonly front: number;
   readonly back: number;
   readonly wallHalfThickness: number;
+  /** Something round that stands beside it and goes where it goes. */
+  readonly beside?: { readonly x: number; readonly z: number; readonly radius: number };
 }
 
 /**
@@ -60,6 +63,15 @@ export const KEEB_HOUSE_BOOTH_BOX: BoothBox = {
   front: KEEB_HOUSE_ARCH_FRONT_Z,
   back: -KEEB_HOUSE_RING_RADIUS,
   wallHalfThickness: 0.1,
+};
+
+/** The chips stall (`world/chipStall/`): the box, wider at its rim than its foot, and its counter. Its table is {@link boothClaims}'s. */
+export const CHIP_BOOTH_BOX: BoothBox = {
+  halfWidth: CHIP_BOX_RIM.x - 0.25,
+  front: CHIP_COUNTER.front - 0.2,
+  back: -CHIP_BOX_RIM.z + 0.25,
+  wallHalfThickness: 0.25,
+  beside: { x: CHIP_TABLE.x, z: CHIP_TABLE.z, radius: CHIP_TABLE.r + 0.1 },
 };
 
 /**
@@ -149,6 +161,7 @@ const BOX_BY_ID: Readonly<Record<string, BoothBox>> = {
   facePaint: FACE_PAINT_BOOTH_BOX,
   keychain: KEYCHAIN_BOOTH_BOX,
   keebHouse: KEEB_HOUSE_BOOTH_BOX,
+  chips: CHIP_BOOTH_BOX,
 };
 
 export function boothBoxFor(id: string): BoothBox {
@@ -180,10 +193,17 @@ export function boothCorners(
   };
 }
 
+/** Where a booth's {@link BoothBox.beside} stands. */
+export function besideBooth(x: number, z: number, yaw: number, beside: { readonly x: number; readonly z: number }): { x: number; z: number } {
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  return { x: x + beside.x * cos + beside.z * sin, z: z - beside.x * sin + beside.z * cos };
+}
+
 /**
  * The booth's four sides as **claims** — the ground the booth occupies, in
  * the registry's own language: a capsule per side, at
- * {@link BoothBox.wallHalfThickness}.
+ * {@link BoothBox.wallHalfThickness}, and what stands {@link BoothBox.beside} it.
  */
 export function boothClaims(x: number, z: number, yaw: number, box: BoothBox): Claim[] {
   const { frontLeft, frontRight, backLeft, backRight } = boothCorners(x, z, yaw, box);
@@ -196,5 +216,6 @@ export function boothClaims(x: number, z: number, yaw: number, box: BoothBox): C
     wall(backLeft, backRight),
     wall(frontLeft, backLeft),
     wall(frontRight, backRight),
+    ...(box.beside ? [{ kind: 'footprint', shape: { shape: 'disc', ...besideBooth(x, z, yaw, box.beside), radius: box.beside.radius } } as const] : []),
   ];
 }

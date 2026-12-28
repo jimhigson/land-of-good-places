@@ -46,6 +46,7 @@ import {
   TOILET_THING,
   ToiletRoutine,
 } from '../building/Toilets';
+import { highlightObject, type HighlightTarget } from '../highlight';
 import { livePicture, type ModelThing } from '../../ui/thingIcon';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
@@ -92,7 +93,9 @@ import { dressForSeason } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
 import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
+import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -704,11 +707,16 @@ const DISCO_COLOURS: readonly number[] = [
  */
 export const RECEPTION_X = 0;
 export const RECEPTION_Z = LOBBY_HALFZ_BEFORE_RECEPTION + RECEPTION_ROOM_DEPTH / 2;
+/** Half the desk's depth. */
+const DESK_HALF_Z = 0.45;
+/** The breakfast counter's middle, and half its depth. */
+const BUFFET_Z = -7.4;
+const BUFFET_HALF_Z = 0.47;
 
 /** Where the receptionist herself stands: behind her own desk, north of it —
  *  i.e. further from the front door, so a child walks up to the counter
  *  rather than past her. */
-const RECEPTIONIST_Z = RECEPTION_Z - 1.15;
+const RECEPTIONIST_Z = RECEPTION_Z - 0.98;
 
 /**
  * Seat height of a breakfast chair — the asset's own 0.42 m.
@@ -919,7 +927,13 @@ function assertStairMatches(room: HotelRoom, plan: Mezzanine): void {
   }
 }
 
+/** For a mouse ({@link InteractZone.outline}). */
+function outlineOf(object: Object3D | null): readonly HighlightTarget[] {
+  return object ? [highlightObject(object)] : [];
+}
+
 interface Chair {
+  readonly model: Object3D;
   readonly x: number;
   readonly z: number;
   readonly facing: number;
@@ -938,6 +952,7 @@ interface Chair {
 }
 
 interface Bed {
+  readonly model: Object3D;
   readonly x: number;
   readonly z: number;
   readonly id: string;
@@ -1068,6 +1083,7 @@ export interface PetParadeLink extends PetWardrobeParade {
  */
 interface Bathroom {
   readonly routine: ToiletRoutine;
+  readonly pan: Object3D;
   /** The room-local rectangle the privacy roof covers and the roof-approach
    *  test ({@link Hotel.bathroomOccupied}) is measured against. */
   readonly rect: ClearRect;
@@ -1176,6 +1192,8 @@ export class HotelInterior {
   /** The glints and motes, stepped only while their own room is the one she is in. */
   private readonly sparkles: { room: HotelRoom; sparkle: DiscoSparkle }[] = [];
   private readonly keepers: KeeperHandle[] = [];
+  /** Where each of them looks. */
+  readonly keeperFaces: KeeperFace[] = [];
   private readonly chairs: Chair[] = [];
   private readonly beds: Bed[] = [];
   /**
@@ -1215,6 +1233,7 @@ export class HotelInterior {
   private readonly guests: readonly ResidentSpec[];
   private seatedAt: string | null = null;
   /** The person behind the desk, who does the talking. See {@link checkIn}. */
+  private receptionDesk: Object3D | null = null;
   private receptionist: KeeperHandle | null = null;
   /**
    * Her script answers a press at the desk ("Check in here!", "Say hello!"),
@@ -1862,6 +1881,7 @@ export class HotelInterior {
         // in the east bay now and nothing stands between her and the lens.
         standX: x,
         standZ: z + 2.4,
+        outline: outlineOf(this.receptionDesk),
         verb: 'Check in',
         actions: () =>
           saveFlags.hasHotelKey()
@@ -1893,6 +1913,7 @@ export class HotelInterior {
         standX: CORRIDOR.originX + CORRIDOR.halfX - 2.4,
         standZ: CORRIDOR.originZ,
         standRadius: 2.6,
+        outline: outlineOf(this.yoursDoor),
         verb: hasKey ? 'Go in' : 'Locked',
         actions: () =>
           hasKey
@@ -1915,6 +1936,7 @@ export class HotelInterior {
         standX: art.x + art.normalX * 1.9,
         standZ: art.z + art.normalZ * 1.9,
         standRadius: 2.4,
+        outline: outlineOf(art.painting),
         verb: 'Look',
         actions: () => pressAction('See the painting', () => this.lookAtArt(art), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
@@ -2025,6 +2047,7 @@ export class HotelInterior {
         standX: chair.x - Math.sin(chair.facing) * 0.9,
         standZ: chair.z - Math.cos(chair.facing) * 0.9,
         standRadius: 2.2,
+        outline: outlineOf(chair.model),
         // Sitting is a ride as far as the engine cares, and a zone is not
         // selectable while riding unless it says so — the train's own 'Get
         // off' precedent. Without this, sitting down eats every chip
@@ -2073,6 +2096,7 @@ export class HotelInterior {
         standX: room.originX + bathroom.standX,
         standZ: room.originZ + bathroom.standZ,
         standRadius: 2.2,
+        outline: outlineOf(bathroom.pan),
         verb: 'Use',
         actions: () =>
           bathroom.routine.busy
@@ -2095,6 +2119,7 @@ export class HotelInterior {
         standX: bed.x,
         standZ: bed.z + 1.5,
         standRadius: 2.4,
+        outline: outlineOf(bed.model),
         verb: 'Sleep',
         actions: () =>
           this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), 'zzz'),
@@ -4099,16 +4124,17 @@ export class HotelInterior {
     // lobby) and the front door holds nothing else, so the desk is the one
     // and only thing a child sees stepping in.
     const desk = createReceptionDesk();
+    this.receptionDesk = desk.root;
     this.props.place(shell, LOBBY, desk.root, {
       x: RECEPTION_X,
       z: RECEPTION_Z,
       halfX: 1.35,
-      halfZ: 0.45,
+      halfZ: DESK_HALF_Z,
       // The asset's own measured height (counter plus key board). No plate:
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
     });
-    const reception = createKeeper({ colour: PALETTE.flowerRed, hair: PALETTE.markerPink });
+    const reception = createKeeper({ look: KEEPER_LOOKS.reception });
     // The receptionist is a person, and people in this park are scenery-soft
     // (see `NpcSystem.separate` for the one exception, which is a push rather
     // than a wall). She stands behind her own solid desk regardless.
@@ -4119,7 +4145,12 @@ export class HotelInterior {
       top: reception.height,
       solid: false,
     });
+    // On a step: their hands clear of the counter, their hair of the keys.
+    reception.root.scale.setScalar(0.9);
+    reception.root.position.y += 0.2;
+    reception.root.position.z += 0.15;
     this.keepers.push(reception);
+    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3 }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the
@@ -4417,17 +4448,17 @@ export class HotelInterior {
     // chain of keep-out discs so a guest can still stroll along it.
     this.props.place(shell, BREAKFAST, buffetCounter(14), {
       x: 1.5,
-      z: -7.4,
+      z: BUFFET_Z,
       halfX: 7.12,
-      halfZ: 0.47,
+      halfZ: BUFFET_HALF_Z,
       // The counter top — a jump can just reach it, so a determined child can
       // stand on the buffet, which is exactly the sort of thing she should be
       // able to do to a buffet.
       top: BUFFET_TOP,
     });
-    this.layBuffet(shell, 1.5, -7.4, 14);
+    this.layBuffet(shell, 1.5, BUFFET_Z, 14);
 
-    const server = createKeeper({ colour: PALETTE.flowerRed, hair: PALETTE.markerPink });
+    const server = createKeeper({ look: KEEPER_LOOKS.breakfast });
     this.props.place(shell, BREAKFAST, server.root, {
       x: 1.5,
       z: -8.25,
@@ -4435,7 +4466,10 @@ export class HotelInterior {
       top: server.height,
       solid: false,
     });
+    server.root.position.y += 0.08;
+    server.root.position.z -= 0.05;
     this.keepers.push(server);
+    this.keeperFaces.push(new KeeperFace({ ...server, front: BUFFET_Z + BUFFET_HALF_Z - server.root.position.z, turn: [-0.7, 0.7] }));
 
     // (Floor 1's windows are `BREAKFAST.windows` now — seven declared panes
     // along this same north wall, built by `glazeWall`. The single hand-built
@@ -5015,7 +5049,7 @@ export class HotelInterior {
       blanket.position.set(x, 0, z);
       blanket.visible = false;
       shell.add(blanket);
-      this.beds.push({ x: SUITE.originX + x, z: SUITE.originZ + z, id, blanket, bedIndex: index });
+      this.beds.push({ model: bed.root, x: SUITE.originX + x, z: SUITE.originZ + z, id, blanket, bedIndex: index });
     });
 
     // A bedside table and its little crystal lamp beside each bed, solid
@@ -5767,6 +5801,7 @@ export class HotelInterior {
 
     this.bathrooms.set(room, {
       routine: new ToiletRoutine(pan, basin, roof),
+      pan: pan.group,
       rect,
       panX,
       panZ,
@@ -6481,6 +6516,7 @@ export class HotelInterior {
         top: CHAIR_SEAT_Y,
       });
       this.chairs.push({
+        model: chair.root,
         x: room.originX + cx,
         z: room.originZ + cz,
         facing: yaw + Math.PI,

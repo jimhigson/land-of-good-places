@@ -59,6 +59,8 @@ export interface KeebKerbFigureOptions {
    * the keychain charm and the pet, exactly as approved.
    */
   readonly expressive?: boolean;
+  /** Default true. False: a head with nothing under it, for the balloon of her. */
+  readonly boots?: boolean;
   /**
    * Ragdoll ears (`earChain.ts`): each ear a chain of segments that swings,
    * flops and bounces with the body's real motion and never goes into it.
@@ -695,7 +697,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     const cuff = new Mesh(cuffGeometry, cuffMaterial);
     cuff.position.set(0, shape.bootHeight * 1.05, -shape.bootLength * 0.08);
     boot.add(cuff);
-    turn.add(boot);
+    if (options.boots !== false) turn.add(boot);
     boots.push(boot);
   }
 

@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **9** secrets.
+There are **10** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -27,6 +27,7 @@ There are **9** secrets.
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
 | 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
+| ❄️ | Snowball fight | You hit somebody with a snowball! | Anywhere, in the snow |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -42,6 +43,7 @@ do, never the exact action:
 | Dragon friend | One Library bookcase is not like the others. |
 | Axolotl fan | Something good is on the telly in the hotel. |
 | Water slider | Who says you need a log? |
+| Snowball fight | Snow is good for more than walking on. |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -246,6 +248,20 @@ https://landofgoodplaces.blockstack.ing/spawn?pos=79.09,-10.93,-79.15&facing=-40
 
 To stand on the platform beside the water:
 https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-136
+
+## ❄️ Snowball fight
+
+**Hit another child with a snowball.**
+
+1. When it snows, stand on the grass and press **Pick up snow**.
+2. Face another child and press **Throw**. The card comes about two seconds after
+   it hits, and the fight is still on when she closes the Cute-o-dex.
+
+It has to be her own snowball, and it has to hit a child: a pet doesn't count, nor
+does being hit, nor one child hitting another.
+
+In the snow with children all round her:
+https://landofgoodplaces.blockstack.ing/snowballs
 
 ---
 

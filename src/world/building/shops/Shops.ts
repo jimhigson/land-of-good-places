@@ -1,11 +1,10 @@
-import type { Group } from 'three';
+import { Group, Vector3, type Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
-import { ART } from '../../../art/style/artPalette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
 import { gameStore } from '../../../state';
 import {
   SHOP_RECESS_DEPTH,
-  SHOP_SCALE_XZ,
+  SHOP_SCALE,
   SHOP_STAND_Z,
   SHOP_UNITS,
   deckY,
@@ -16,21 +15,28 @@ import {
   type ShopUnitDefinition,
 } from '../layout';
 import type { ShopUnits } from '../ShopUnits';
-import { buildKiosk } from './kiosk';
-import { buildFitout, type Fitout } from './fitouts';
-import { KEEPER_AT, MallStall, type StallServer } from './MallStall';
+import { signFaces } from './signFaces';
+import { COUNTER_FRONT_Z, FOOTPRINT_HALF } from './stallSizes';
+import type * as KioskModule from './kiosk';
+import type * as FitoutsModule from './fitouts';
+import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
+import { keeperAt, KEEPER_TURN, KEEPER_TURN_WITH_BUNCH, MallStall, type StallServer } from './MallStall';
+import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
-import { rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import { BalloonSellersBunch } from './BalloonSellersBunch';
+import { joinedGood } from './goods';
+import { itemsForShop, rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import { SpeechBubble } from '../../../ui/SpeechBubble';
 import type { IconName } from '../../../core/icons';
 
 /**
  * The seven fitted-out shops.
  *
  * {@link ShopUnits} owns the empty alcoves; this owns what is in them. Each unit
- * gets the shared kiosk shell (counter, shelves, awning), its own stock on the
- * shelves, and a shopkeeper behind the counter. The name board that used to
+ * gets its own stock and a shopkeeper; the stall round them comes with the
+ * castle's interior ({@link Shops.furnish}). The name board that used to
  * hang off the awning is gone — the shop's own goods say what it is, and its
  * chip, which names those goods ("Toys", "Pets"), does the rest (see
  * `building/interactZones.ts` and `sells` in `layout.ts`).
@@ -53,7 +59,7 @@ import type { IconName } from '../../../core/icons';
  */
 export { SHOP_STAND_Z };
 /** How close to that spot counts as "at the counter". Scaled the same way. */
-export const SHOP_REACH = 2.2 * SHOP_SCALE_XZ;
+export const SHOP_REACH = 2.2 * SHOP_SCALE;
 
 export interface ShopStand {
   /**
@@ -78,62 +84,45 @@ export interface ShopStand {
 interface FittedShop {
   readonly unit: ShopUnitDefinition;
   readonly detail: Group;
-  readonly fitout: Fitout;
+  /** Painted at the park's start, and put on its sign when that stands. */
+  readonly faces: readonly Mesh[];
   readonly stall: MallStall;
   readonly keeper: KeeperHandle;
   readonly seed: number;
 }
 
-/** A line of patter and a keeper's colours for each shop. */
+/** What each shop's keeper says and has with them. */
 interface Skin {
   readonly greeting: string;
-  readonly apron: number;
-  readonly hair: number;
-  readonly skin: number;
+  /** Something of the stall's own that they have on. */
+  readonly wears?: string;
+  /** They hold a big bunch of balloons. */
+  readonly holdsBunch?: true;
 }
 
 const SKINS: Readonly<Record<ShopId, Skin>> = {
   toy: {
-    greeting: 'Hello! Would you like a cuddly one?',
-    apron: PALETTE.markerSky,
-    hair: PALETTE.hair,
-    skin: PALETTE.skin,
+    greeting: 'Welcome to my toy stall! Choose one you like.',
   },
   balloon: {
-    greeting: 'Hold on tight — they do float off!',
-    apron: PALETTE.markerLemon,
-    hair: ART.ripikaTip,
-    skin: ART.biscuitMuzzle,
+    greeting: 'Welcome! Which balloon would you like?',
+    holdsBunch: true,
   },
   candyFloss: {
-    greeting: 'Freshly spun. Mind your fingers!',
-    apron: PALETTE.markerMint,
-    hair: PALETTE.markerLilac,
-    skin: ART.corgiTanDark,
+    greeting: 'Welcome! Choose your candy floss.',
   },
   iceCream: {
-    greeting: 'Three scoops is allowed. Four is showing off.',
-    apron: PALETTE.markerPink,
-    hair: ART.ripikaTip,
-    skin: PALETTE.skin,
+    greeting: 'Welcome! Which ice cream would you like?',
   },
   hat: {
-    greeting: 'Every hat here fits everybody. It is magic.',
-    apron: PALETTE.markerSky,
-    hair: PALETTE.flowerYellow,
-    skin: ART.biscuitMuzzle,
+    greeting: 'Welcome to my hat stall! Try one on.',
+    wears: 'hat.puff',
   },
   stickerPet: {
-    greeting: 'Who would like to come with you?',
-    apron: PALETTE.markerLilac,
-    hair: PALETTE.hair,
-    skin: ART.corgiTanDark,
+    greeting: 'Welcome! Who would you like to take home?',
   },
   surpriseEgg: {
-    greeting: 'Nobody knows what is inside. Not even me!',
-    apron: PALETTE.blossomPink,
-    hair: PALETTE.markerMint,
-    skin: PALETTE.skin,
+    greeting: 'Welcome! What is inside? Nobody knows!',
   },
 };
 
@@ -170,12 +159,58 @@ function leaveTheShadowPass(root: Group): void {
   });
 }
 
+/** The balloon seller's bunch, and the hand it is in. */
+export class HeldUp {
+  readonly bunch: BalloonSellersBunch;
+  private readonly keeper: KeeperHandle;
+  /** Where the strings end, in the stall's own frame. */
+  readonly fist = new Vector3();
+  private readonly head = new Vector3();
+
+  constructor(keeper: KeeperHandle) {
+    this.keeper = keeper;
+    this.find();
+    this.bunch = new BalloonSellersBunch(this.fist, this.head);
+  }
+
+  update(dt: number, elapsed: number, player: Player | null): void {
+    if (!isDrawn(this.bunch.group)) return;
+    this.find();
+    const away = player ? this.bunch.group.getWorldPosition(_at).distanceTo(player.position) : 0;
+    this.bunch.update(dt, elapsed, away);
+  }
+
+  /** In the stall's own frame, a step up from the seller's root at a time: nothing above that moves. */
+  private find(): void {
+    const { root, body, head } = this.keeper;
+    this.fist.copy(this.keeper.handUp!);
+    this.head.copy(head.position);
+    for (let node: Object3D | null = body; node; node = node.parent) {
+      node.updateMatrix();
+      this.fist.applyMatrix4(node.matrix);
+      this.head.applyMatrix4(node.matrix);
+      if (node === root) break;
+    }
+  }
+}
+
+const _at = new Vector3();
+
 export class Shops {
   readonly stands: readonly ShopStand[];
+  /** Whichever shopkeeper is talking. */
+  readonly bubble = new SpeechBubble({ id: 'shopkeeper-says', item: '', kind: 'actionFeedback' }, PALETTE.markerPink, { overScenery: true });
+
+  /** Where each shopkeeper looks. */
+  readonly keeperFaces: KeeperFace[] = [];
 
   private readonly shops: FittedShop[] = [];
+  private readonly fitouts: FitoutsModule.Fitout[] = [];
   private server: StallServer | null = null;
   private rainbowOn = false;
+  /** The balloon seller's bunch. */
+  held: HeldUp | null = null;
+  private player: Player | null = null;
 
   constructor(units: ShopUnits) {
     const stands: ShopStand[] = [];
@@ -185,28 +220,38 @@ export class Shops {
       if (!skin) continue;
 
       const anchor = units.getGroup(unit.id);
-      const kiosk = buildKiosk(unit);
-      leaveTheShadowPass(kiosk.group);
-      anchor.add(kiosk.group);
-
-      const fitout = buildFitout(unit.id);
-      const detail = fitout.detail;
+      const detail = new Group();
       detail.name = `shop-detail:${unit.id}`;
 
-      const keeper = createKeeper({ colour: skin.apron, hair: skin.hair, skin: skin.skin });
-      keeper.root.position.set(KEEPER_AT.x, KEEPER_AT.y, KEEPER_AT.z);
+      const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
+      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
+      const at = keeperAt(unit.id);
+      keeper.root.position.copy(at);
+      // They are in metres, and their stall is not.
+      keeper.root.scale.setScalar(at.tall / SHOP_SCALE);
       detail.add(keeper.root);
 
-      const stall = new MallStall(unit, detail, () => this.server);
+      const held = skin.holdsBunch ? new HeldUp(keeper) : null;
+      if (held) {
+        this.held = held;
+        detail.add(held.bunch.group);
+      }
+      const stall = new MallStall(unit, detail, { keeper, words: skin.greeting, bubble: this.bubble, holds: held?.bunch ?? null }, () => this.server);
+      this.keeperFaces.push(
+        new KeeperFace({
+          ...keeper,
+          front: (COUNTER_FRONT_Z - at.z) * SHOP_SCALE,
+          turn: skin.holdsBunch ? KEEPER_TURN_WITH_BUNCH : KEEPER_TURN,
+          serving: () => stall.view.isOpen,
+          handing: () => stall.busy,
+          helloAge: () => stall.view.helloAge,
+          towardsCamera: () => stall.towardsCamera,
+        }),
+      );
       leaveTheShadowPass(detail);
       anchor.add(detail);
-      // Gone, not hidden: this unit has a real shop in it now and the empty-unit
-      // counter and awning behind the kiosk are never seen again. See
-      // ShopUnits.discardPlaceholder — seven coplanar seams (#472) and seven
-      // units of dead geometry.
-      units.discardPlaceholder(unit.id);
 
-      this.shops.push({ unit, detail, fitout, stall, keeper, seed: stands.length * 1.7 });
+      this.shops.push({ unit, detail, faces: signFaces(unit), stall, keeper, seed: stands.length * 1.7 });
 
       const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
       stands.push({
@@ -228,6 +273,24 @@ export class Shops {
     this.stands = stands;
   }
 
+  /**
+   * Stands the stalls themselves round their goods: with the castle's interior
+   * (`castleInterior.ts`), since their model is fetched as she comes to the
+   * castle, not at the park's start.
+   */
+  furnish({ buildKiosk, buildUnder }: Pick<typeof KioskModule, 'buildKiosk' | 'buildUnder'>, { buildFitout }: Pick<typeof FitoutsModule, 'buildFitout'>): void {
+    for (const { unit, detail, faces, stall } of this.shops) {
+      const kiosk = buildKiosk(unit, faces);
+      leaveTheShadowPass(kiosk);
+      detail.parent!.add(kiosk);
+      if (stall.under.length > 0) stall.standOn(buildUnder(unit, stall.under));
+      const fitout = buildFitout(unit.id);
+      detail.add(fitout.detail);
+      this.fitouts.push(fitout);
+      leaveTheShadowPass(detail);
+    }
+  }
+
   /** Who serves: `Shopping`, which owns what taking a thing does. */
   serveWith(server: StallServer): void {
     this.server = server;
@@ -235,6 +298,7 @@ export class Shops {
   }
 
   attachPlayer(player: Player): void {
+    this.player = player;
     for (const { stall } of this.shops) stall.attachPlayer(player);
   }
 
@@ -248,6 +312,11 @@ export class Shops {
 
   get stalls(): readonly MallStall[] {
     return this.shops.map(({ stall }) => stall);
+  }
+
+  /** For the checks: who stands behind this counter, and all that is on it. */
+  standing(unitId: string): { readonly keeper: KeeperHandle; readonly detail: Group } | undefined {
+    return this.shops.find(({ unit }) => unit.id === unitId);
   }
 
   /** The one she is looking into. */
@@ -267,16 +336,25 @@ export class Shops {
     for (const { stall } of this.shops) stall.update({ dt, elapsed });
     if (!this.shops[0] || !isDrawn(this.shops[0].detail)) return;
 
+    for (const fitout of this.fitouts) fitout.update(dt, elapsed);
     for (const shop of this.shops) {
-      shop.fitout.update(dt, elapsed);
-      // The keeper sways, looks about and bobs — a shopkeeper standing perfectly
+      // The keeper sways and bobs — a shopkeeper standing perfectly
       // still reads as a mannequin, which is the opposite of what a shop wants.
       const t = elapsed + shop.seed;
       shop.keeper.body.rotation.z = Math.sin(t * 1.1) * 0.03;
-      shop.keeper.head.rotation.y = Math.sin(t * 0.6) * 0.35;
       shop.keeper.head.rotation.z = Math.sin(t * 1.4) * 0.05;
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
+    this.held?.update(dt, elapsed, this.player);
+  }
+
+  /** Where to be instead, for one who is where a stall stands: children go round the mall before the stalls are in it. */
+  outOfAStall({ x, y, z }: Vector3): ShopStand | null {
+    const at = this.shops.findIndex(({ detail }) => {
+      const here = detail.worldToLocal(_at.set(x, y, z));
+      return Math.abs(here.x) < FOOTPRINT_HALF && here.z > -0.6 && here.z < FOOTPRINT_HALF && Math.abs(here.y) < 1; // flat-ok: in the stall's own frame
+    });
+    return this.stands[at] ?? null;
   }
 
   /** The shop counter the player is standing at, or null. */

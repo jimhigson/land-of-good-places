@@ -28,13 +28,16 @@ export const BULB_SEES = 9;
 export const BEAMS = 2;
 
 /** The spotlights round the statue (`world/StatueLights.ts`), and how wide each one's shadow map is. */
-export const SPOTS = 3;
+export const SPOTS = 2;
 export const SPOT_SHADOW_SIZE = 256;
 
 /** Half a spotlight's spread, radians: the edge of its light, and where it is whole. */
 export const SPOT_HALF_ANGLE = 0.36;
 const SPOT_EDGE = Math.cos(SPOT_HALF_ANGLE);
 const SPOT_FULL = Math.cos(SPOT_HALF_ANGLE - 0.05);
+/** A spotlight's colour, on the statue and on the ground. */
+export const SPOT_COLOUR = [1, 0.88, 0.66] as const;
+export const SPOT_RGB = `vec3(${SPOT_COLOUR.map((part) => part.toFixed(2)).join(', ')})`;
 
 const emptyField = (): DataTexture => {
   const texture = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
@@ -67,7 +70,7 @@ export const bulbLight = {
   now: shared(new Vector4()),
   /** Where the picture lies: its low corner in x and z, then one over its size in x and z. */
   ground: shared(new Vector4(0, 0, 1, 1)),
-  /** The picture. Lower half: colour. Upper half: where the light comes from times how much of it there is, and how much; in x and z from the picture's middle, as half a float is only good near nothing. */
+  /** The picture. Lower half: colour, and in `w` how much of it is a spotlight's ({@link SPOT_COLOUR} times this). Upper half: where the light comes from times how much of it there is, and how much; in x and z from the picture's middle, as half a float is only good near nothing. */
   field: shared(emptyField()),
   /** The sources that cast shadows: where, and how much of their shadow shows. */
   near: each(() => new Vector4()),
@@ -108,6 +111,8 @@ const SHADE = 'mix(0.35, 0.75, bulbFlat)';
 const LAMP_SHADE = 'mix(0.4, 0.82, bulbFlat)';
 const ROOM = 'mix(0.25, 0.6, bulbFlat)';
 const TINT = 'mix(0.12, 0.6, bulbFlat)';
+/** How bright a spotlight's own share of the picture is: on whoever stands in it, and on the ground, which it only grazes. */
+const SPILL = 'mix(9.0, 5.0, bulbFlat)';
 
 /**
  * `shadowTook` is all the light that shadows have taken from a point, for {@link DARKER}.
@@ -182,6 +187,8 @@ float spotShade(const in sampler2D map, const in mat4 to, const in vec3 at) {
  * - A little of the light's own colour whatever it falls on: true pink light on
  *   green grass is black, and grass is so dark a green that no light on it is bright.
  * - Nothing is left darker than it was, but by a shadow.
+ * - A spotlight's share of the picture lights only what faces its lamp, never a back, and does not shimmer; the ground, which it
+ *   grazes, it lights whole, as a headlight does.
  * - The balloon's flame, in the round and not from the picture, as it flies: on what faces it and no more, or the toon ramp lights backs too.
  * - The headlights, a cone each. What faces one at all is lit whole, as if square on: the toon ramp would leave
  *   the track and the ground it only grazes in the dark, and that is what a headlight is for.
@@ -210,9 +217,11 @@ ${Array.from({ length: BULB_SHADOWS }, (_, k) => `    bulbDark = bulbShade(bulbS
     vec4 bulbFrom = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5 + 0.5), 0.0);
     if (bulbFrom.w > 0.004) {
       vec3 bulbWay = bulbFrom.xyz / bulbFrom.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - bulbAt;
-      vec3 bulbColour = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0).rgb;
+      vec4 bulbSeen = textureLod(bulbField, vec2(bulbSpot.x, bulbSpot.y * 0.5), 0.0);
+      vec3 bulbColour = bulbSeen.rgb;
+      float bulbSpill = clamp(bulbSeen.w / bulbFrom.w, 0.0, 1.0);
       float bulbOut = 1.0 - step(0.001, bulbNow.w);
-      float bulbWave = 0.86 + 0.14 * bulbOut * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
+      float bulbWave = 0.86 + 0.14 * bulbOut * (1.0 - bulbSpill) * sin(bulbNow.z * 2.1 + dot(bulbFrom.xz / bulbFrom.w, vec2(1.3, 1.7)));
       bulbColour = max(bulbColour, vec3(0.0)) * bulbNow.x * bulbWave * (1.0 - smoothstep(4.5, 7.5, abs(bulbWay.y))) * clamp(1.0 - bulbNow.w * bulbWay.y, 0.0, 1.0);
       float bulbRoom = max(bulbColour.r, max(bulbColour.g, bulbColour.b));
       const vec3 bulbEye = vec3(0.3, 0.55, 0.15);
@@ -221,6 +230,10 @@ ${Array.from({ length: BULB_SHADOWS }, (_, k) => `    bulbDark = bulbShade(bulbS
       material.BULB_ALBEDO = mix(bulbOn, vec3(max(max(bulbOn.r, 0.62 * bulbFlat), max(bulbOn.g, bulbOn.b))), ${TINT} * bulbOut);
       directLight.color = bulbColour * ${STRENGTH};
       directLight.direction = normalize((viewMatrix * vec4(bulbWay, 0.0)).xyz);
+      if (bulbSpill > 0.0) {
+        directLight.color = bulbColour * mix(${STRENGTH}, ${SPILL} * smoothstep(-0.02, 0.1, dot(geometryNormal, directLight.direction)), bulbSpill);
+        directLight.direction = normalize(mix(directLight.direction, geometryNormal, bulbSpill * bulbFlat));
+      }
       reflectedLight.directDiffuse = vec3(0.0);
       RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
       material.BULB_ALBEDO = bulbOn;
@@ -262,7 +275,7 @@ if (spotAt[0].w > 0.0) {
 ${Array.from({ length: SPOTS }, (_, k) => `  spotTo = normalize(spotAt[${k}].xyz - spotOn);
   spotIn = smoothstep(${SPOT_EDGE.toFixed(4)}, ${SPOT_FULL.toFixed(4)}, -dot(spotTo, spotWay[${k}].xyz));
   directLight.direction = (viewMatrix * vec4(spotTo, 0.0)).xyz;
-  directLight.color = vec3(1.0, 0.88, 0.66) * spotAt[${k}].w * spotIn;
+  directLight.color = ${SPOT_RGB} * spotAt[${k}].w * spotIn;
   spotWas = reflectedLight.directDiffuse;
   RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   if (spotIn > 0.0 && spotWay[${k}].w > 0.0) {

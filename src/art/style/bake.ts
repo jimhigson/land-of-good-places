@@ -18,15 +18,17 @@ export interface BakedModel {
   readonly glows: readonly { readonly colour: number; readonly intensity: number; readonly geometry: BufferGeometry }[];
 }
 
-function coloured(geometry: BufferGeometry, transform: Matrix4, colour: Color): BufferGeometry {
+/** `ownPaint`: its corners have colours of their own already, under `colour`. */
+function coloured(geometry: BufferGeometry, transform: Matrix4, colour: Color, ownPaint = false): BufferGeometry {
   const flat = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(transform);
+  const own = ownPaint ? flat.getAttribute('color') : undefined;
   for (const name of Object.keys(flat.attributes)) if (name !== 'position' && name !== 'normal') flat.deleteAttribute(name);
   const count = flat.getAttribute('position').count;
   const colours = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
-    colours[i * 3] = colour.r;
-    colours[i * 3 + 1] = colour.g;
-    colours[i * 3 + 2] = colour.b;
+    colours[i * 3] = colour.r * (own?.getX(i) ?? 1);
+    colours[i * 3 + 1] = colour.g * (own?.getY(i) ?? 1);
+    colours[i * 3 + 2] = colour.b * (own?.getZ(i) ?? 1);
   }
   flat.setAttribute('color', new Float32BufferAttribute(colours, 3));
   return flat;
@@ -55,7 +57,7 @@ export function bakeModel(root: Object3D): BakedModel {
       return;
     }
     const colour = (material as Material & { color?: Color }).color ?? new Color(PALETTE.ink);
-    bodies.push(coloured(node.geometry, transform, colour));
+    bodies.push(coloured(node.geometry, transform, colour, material.vertexColors));
   });
   const merge = (list: BufferGeometry[]): BufferGeometry => {
     const merged = mergeGeometries(list, false);
@@ -76,10 +78,8 @@ export function bakeModel(root: Object3D): BakedModel {
  * back-face shell, both fresh per call so a model that fades can own its
  * opacity.
  */
-export function bakedBodyMaterial(): MeshToonMaterial {
-  const material = toonMaterial(0xffffff);
-  material.vertexColors = true;
-  return material;
+export function bakedBodyMaterial(glow?: number): MeshToonMaterial {
+  return toonMaterial(0xffffff, { vertexColors: true, ...(glow === undefined ? {} : { glow }) });
 }
 
 export function bakedOutlineMaterial(): MeshBasicMaterial {

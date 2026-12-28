@@ -3,6 +3,8 @@ import type { CreatureHandle } from './art/style/asset';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
 import type { Player } from './entities/Player';
+import type { ChipStall } from './world/chipStall/ChipStall';
+import type { Squeezes } from './art/models/saucePlan';
 import type { World } from './world';
 import type { PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
@@ -64,11 +66,20 @@ export class Shopping implements GameSystem {
     // rebuilding `player.model` in place never leaves them
     // reaching into a disposed hand.
     this.carried = new CarriedItem(() => player.model.holdAnchor);
+    world.chipStall.serveWith((stall, item, squeezes) => this.giveChips(stall, item, squeezes));
     world.building.shops.serveWith({
       actions: (stall, item) => this.stallActions(stall, item),
       onSale: (item) => onSale(item),
       owns: (item) => gameStore.get().inventory.some((owned) => owned.id === item.id),
     });
+  }
+
+  /** Her chips, with her sauce on, and she eats them there and then: no further press. */
+  private giveChips(stall: ChipStall, item: ShopItem, squeezes: Squeezes): void {
+    const bought = gameStore.buy(specFor(item));
+    if (bought.outcome !== 'eaten') return;
+    this.player.eating.start(bought.id, undefined, squeezes);
+    stall.view.show(false, this.player.eating.seconds);
   }
 
   /** True while a shop panel owns the screen. */
@@ -102,7 +113,7 @@ export class Shopping implements GameSystem {
     // munch, the same way `syncPaused` below re-derives the pause: there is
     // then no path — a swapped item, a finished treat, a disposed system —
     // that can leave her holding an invisible teddy.
-    this.carried.setVisible(!this.player.eating.active);
+    this.carried.setVisible(!this.player.eating.active && !this.player.snowArm.taken);
     this.syncPaused();
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's
@@ -193,7 +204,7 @@ export class Shopping implements GameSystem {
     if (item.kind === 'hat') gameStore.setWornHat(uid);
     else gameStore.setWornJetpack(uid);
     playOpenChime();
-    if (uid !== null) stall.view.show(item.kind === 'jetpack');
+    if (uid !== null) stall.show(item);
   }
 
   /**
@@ -224,7 +235,7 @@ export class Shopping implements GameSystem {
         () => prize,
         () => {
           gameStore.buy(specFor(prize));
-          stall.view.show();
+          stall.show(prize);
           playPurchaseChime();
         },
         () => playSurpriseChime(),
@@ -237,13 +248,13 @@ export class Shopping implements GameSystem {
       if (bought.outcome === 'eaten') {
         this.player.eating.start(bought.id);
         // Seen to the last bite.
-        stall.view.show(false, this.player.eating.seconds);
+        stall.show(item, this.player.eating.seconds);
         return;
       }
       // On her head at once: she can see it, and it is what a hat is for.
       if (bought.outcome === 'kept' && item.kind === 'hat') gameStore.setWornHat(bought.item.uid);
       playPurchaseChime();
-      stall.view.show(item.kind === 'jetpack');
+      stall.show(item);
     });
   }
 

@@ -26,6 +26,9 @@
  */
 export const SLOTS_PATH = '/slots';
 
+/** `/snowballs` — on the snowy grass with children round her; it snows for it (`world/weather/weather.ts`). */
+export const SNOWBALLS_PATH = '/snowballs';
+
 /**
  * `/rail-race` and friends: a URL a developer types to reach a ride under
  * test without walking there.
@@ -63,6 +66,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',
+  // In the snow with some children, to throw snowballs at them.
+  [SNOWBALLS_PATH]: 'snowballs',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen
@@ -88,6 +93,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // standing there is all "opening" it ever takes — see
   // `KeychainShop.requestOpen`.
   '/keychain-stall': 'keychainStall',
+  // The chips stall's counter.
+  '/chips': 'chipStall',
+  // …with the chips chosen, and the sauces up.
+  '/chip-sauces': 'chipSauces',
   // The face-painting stall's picker, open, with her at the counter — the
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).
@@ -204,6 +213,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/eat',
   '/cute-o-dex',
   '/invite',
+  '/statue',
 ] as const;
 export type OtherDeepLinkPath = (typeof OTHER_DEEP_LINK_PATHS)[number];
 

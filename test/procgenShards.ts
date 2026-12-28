@@ -52,6 +52,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
     // Every food eaten through, on its own.
+    'test/entities/chipHeap.test.ts',
+    'test/entities/chipStallRoom.test.ts',
+    'test/entities/chipSauces.test.ts',
     'test/entities/eating.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
@@ -66,6 +69,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/stars/places.test.ts',
     'test/stars/room.test.ts',
     'test/weather.test.ts',
+    'test/snowballs/snowballs.test.ts',
     'test/input/held-zoom.test.ts',
     'test/parade/personality.test.ts',
     'test/parade/trail.test.ts',
@@ -158,6 +162,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/actionPriority.test.ts',
     // The menu of pets in her backpack, by key, pad and press: milliseconds.
     'test/ui/petMenu.test.ts',
+    // What the mouse points at, and what a click on it does: milliseconds.
+    'test/ui/mousePointing.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.

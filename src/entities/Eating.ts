@@ -1,11 +1,13 @@
 import { Mesh, Quaternion, Vector3 } from 'three';
+import type { Squeezes } from '../art/models/saucePlan';
 import type { Expression } from '../art/style/faces';
 import { solid } from '../art/style/materials';
 import { lerp } from '../core/mathUtils';
 import { playBite, playYum } from '../ui/chime';
+import { chipsAt, chipSeconds, inHerOtherHand, newChipMeal, newChipPlaces, poseChips } from './chipsPose';
 import type { CharacterModel } from './CharacterModel';
-import { mealAt, mealSeconds, newMeal, onHerHand, poseEating } from './eatingPose';
-import { foods, isFoodId, type Food } from './food';
+import { mealAt, mealSeconds, onHerHand, poseEating } from './eatingPose';
+import { isFoodId, makerOf, type Food } from './food';
 
 export interface EatingOptions {
   /** No crunch: another child, across the room. */
@@ -30,7 +32,10 @@ export class Eating {
   private mesh: Mesh | null = null;
   private food: Food | null = null;
   private onBite: ((bitten: number) => void) | null = null;
-  private readonly meal = newMeal();
+  private readonly meal = newChipMeal();
+  /** A chip on its way from the carton to her mouth. */
+  private picked: Mesh | null = null;
+  private readonly places = newChipPlaces();
   private time = 0;
   private wasTurned = false;
   private readonly at = new Vector3();
@@ -48,29 +53,51 @@ export class Eating {
 
   /** How long the whole of it takes, putting away and all. */
   get seconds(): number {
-    return this.food ? mealSeconds(this.food) : 0;
+    const { food } = this;
+    if (!food) return 0;
+    return food.picks ? chipSeconds(food.picks) : mealSeconds(food);
   }
 
-  /** A second thing takes the first one's place: one mouth, one hand. `onBite` hears how many have been taken. */
-  start(id: string, onBite?: (bitten: number) => void): void {
-    const kit = foods();
+  /** It takes both her hands: an umbrella is put down for it. */
+  get bothHands(): boolean {
+    return this.food?.picks !== undefined;
+  }
+
+  /** A second thing takes the first one's place: one mouth, one hand. `onBite` hears how many have been taken; `squeezes` is the sauce on her chips. */
+  start(id: string, onBite?: (bitten: number) => void, squeezes?: Squeezes): void {
+    const kit = isFoodId(id) ? makerOf(id) : null;
     if (!kit || !isFoodId(id)) return;
     this.stop();
-    const food = kit.food(id);
+    const food = kit.food(id, squeezes);
     this.food = food;
     this.onBite = onBite ?? null;
     this.time = 0;
-    mealAt(food, 0, this.meal);
+    this.clock();
     const mesh = solid(new Mesh(food.stages[0]!, kit.paint));
     mesh.name = `eating:${id}`;
     mesh.scale.setScalar(food.size);
     this.model().holdAnchor.add(mesh);
     this.mesh = mesh;
+    if (food.picks) {
+      const picked = solid(new Mesh(food.picks.whole, kit.paint));
+      picked.name = `picked:${id}`;
+      picked.scale.setScalar(food.size);
+      picked.visible = false;
+      this.model().leftArm.add(picked);
+      this.picked = picked;
+    }
+  }
+
+  private clock(): void {
+    const { food, meal, time } = this;
+    if (food?.picks) chipsAt(food, food.picks, time, meal);
+    else if (food) mealAt(food, time, meal);
   }
 
   stop(): void {
     this.mesh?.removeFromParent();
-    this.mesh = null;
+    this.picked?.removeFromParent();
+    this.mesh = this.picked = null;
     this.food = null;
     this.onBite = null;
   }
@@ -79,7 +106,9 @@ export class Eating {
   get face(): Expression | null {
     if (!this.food) return null;
     if (this.meal.bite >= this.food.bites.length) return 'happy';
-    return this.meal.open ? 'surprised' : 'neutral';
+    // Spicy sauce: her mouth stays open a while.
+    const hot = this.food.picks?.hot === true && this.meal.chew > 0.3;
+    return this.meal.open || hot ? 'surprised' : 'neutral';
   }
 
   /** `can`: her hands are her own. When they are not, it is finished at once. */
@@ -87,14 +116,18 @@ export class Eating {
     const { food, mesh, meal } = this;
     if (!food || !mesh) return;
     this.time += dt;
-    if (!can || this.time >= mealSeconds(food)) {
+    if (!can || this.time >= this.seconds) {
       this.stop();
       return;
     }
     const { bitten, bite } = meal;
-    mealAt(food, this.time, meal);
+    this.clock();
     mesh.visible = meal.shape !== null;
     if (meal.shape) mesh.geometry = meal.shape;
+    if (this.picked) {
+      this.picked.visible = meal.held !== null;
+      if (meal.held) this.picked.geometry = meal.held;
+    }
     if (meal.bitten !== bitten) {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
@@ -114,6 +147,14 @@ export class Eating {
     this.wasTurned = true;
     // The walk writes the rest of her head's turn afresh each frame, and never this.
     model.head.rotation.y = 0;
+    if (food.picks) {
+      if (sat) model.body.rotation.x *= 1 - meal.on;
+      const { places } = this;
+      poseChips(model, food.picks, meal, places);
+      onHerHand(model, mesh, places.at, places.turn);
+      if (this.picked) inHerOtherHand(model, this.picked, places.chipAt, places.chipTurn);
+      return;
+    }
     if (sat) {
       // Upright, or what is in her hand goes into the table.
       model.body.rotation.x *= 1 - meal.on;

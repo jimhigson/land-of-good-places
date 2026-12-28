@@ -1,0 +1,66 @@
+# The chips stall: a giant carton of chips with a window in it, and the carton
+# she is given. Jim, 27 December 2026: "a new stall for fries/chips".
+#
+# Run `pnpm run sculpt:chip-stall`, never sculta by hand: the script puts the
+# sizes in front of this file, from src/world/chipStall/dimensions.ts and
+# src/art/models/chipsPlan.ts. Colours: src/art/models/chipStallStyles.ts.
+#
+# Z-up, exported as (x, z, -y): the window faces -Y here and +Z in the game.
+
+# The box's outline at a height, its corners slanted off, `out` further out.
+def half(foot, rim, z) = foot + (rim - foot) * z / HIGH
+def ring(z, out) = [(sx * (half(FOOT_X, RIM_X, z) + out - dx * CORNER * k), sy * (half(FOOT_Y, RIM_Y, z) + out - (1 - dx) * CORNER * k)) for (sx, sy, dx, k) in [(1, -1, 0, 1), (1, 1, 0, 1), (1, 1, 1, 1), (-1, 1, 1, 1), (-1, 1, 0, 1), (-1, -1, 0, 1), (-1, -1, 1, 1), (1, -1, 1, 1)]]
+_solid = loft([(-SKIRT, ring(-SKIRT, 0)), (HIGH, ring(HIGH, 0))])
+# Up to the lid the chips stand on, a hand under the rim.
+_hollow = loft([(HIGH - 0.3, ring(HIGH - 0.3, -0.12)), (HIGH + 0.1, ring(HIGH + 0.1, -0.12))])
+# A whole room for the shopkeeper, lined, and the window into it.
+def room(in) = box(2 * (ROOM_X - in), ROOM_FRONT - ROOM_BACK - 2 * in, CEILING - FLOOR - 2 * in, at=(0, -(ROOM_FRONT + ROOM_BACK) / 2, 0), z0=FLOOR + in)
+_window = box(2 * WIN_X, 2, HEAD - SILL, at=(0, -(ROOM_FRONT + 0.9), 0), z0=SILL)
+box = _solid | cut(_hollow) | cut(room(0)) | cut(_window)
+inside = room(0) | cut(room(0.02)) | cut(_window)
+
+# ---- its stripes: up both sides, and up the slanted corners at the front
+def side(sx, a, b) = loft([(z, [(sx * (half(FOOT_X, RIM_X, z) - 0.03), a * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) + 0.025), a * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) + 0.025), b * (half(FOOT_Y, RIM_Y, z) - CORNER)), (sx * (half(FOOT_X, RIM_X, z) - 0.03), b * (half(FOOT_Y, RIM_Y, z) - CORNER))]) for z in [-SKIRT, HIGH - 0.02]])
+stripe_blue = union([side(sx, a, b) for (sx, a, b) in [(1, -0.94, -0.42), (1, 0.42, 0.94), (-1, -0.94, -0.42), (-1, 0.42, 0.94)]])
+stripe_white = union([side(sx, -0.26, 0.26) for sx in [-1, 1]])
+
+counter = box(2 * COUNTER_X, COUNTER_Y - ROOM_FRONT, THICK, at=(0, -(COUNTER_Y + ROOM_FRONT) / 2, 0), z0=SILL - THICK + 0.02)
+
+# ---- the awning: seven strips of cloth, in three colours
+_strip = 2 * AWN_X / 7
+_wall = half(FOOT_Y, RIM_Y, AWN_TOP) - 0.06
+_edge = half(FOOT_Y, RIM_Y, AWN_TOP) + AWN_OUT
+def strip(i) = loft([(AWN_TOP, [(-AWN_X + i * _strip, -_wall - 0.1), (-AWN_X + (i + 1) * _strip, -_wall - 0.1), (-AWN_X + (i + 1) * _strip, -_wall), (-AWN_X + i * _strip, -_wall)]), (AWN_TOP - DROP, [(-AWN_X + i * _strip, -_edge), (-AWN_X + (i + 1) * _strip, -_edge), (-AWN_X + (i + 1) * _strip, -_edge + 0.1), (-AWN_X + i * _strip, -_edge + 0.1)])])
+awning_red = union([strip(i) for i in [0, 3, 6]])
+awning_white = union([strip(i) for i in [1, 5]])
+awning_blue = union([strip(i) for i in [2, 4]])
+
+# ---- the heap: the script adds a line for each chip in src/art/models/chipHeap.ts, `heaped(sawn(loft(..), ..), ..)`
+def lean(m, x, y, ax, ay, turn) = m | rot(0, 0, turn) | rot(ay, 0, 0) | rot(0, ax, 0) | move(x, y, HIGH - 0.34)
+# Its end, sawn off so far off straight.
+def sawn(m, long, off, way) = m | cut(box(4, 4, 3, z0=0) | rot(off, 0, 0) | rot(0, 0, way) | move(0, 0, long))
+# A corner of the end gone.
+def nicked(m, w, d, long) = m | cut(box(1, 1, 1, z0=0) | rot(0, 58, 0) | rot(0, 0, 40) | move(w * 0.12, d * 0.12, long - 0.06))
+# Level under the top of what they stand in, so none comes through the lid.
+def heaped(m, x, y, ax, ay, turn) = lean(m, x, y, ax, ay, turn) | cut(box(9, 9, 3, z0=HIGH - 3.2)) | smooth(48)
+# What is under them all.
+chips_bed = loft([(HIGH - 0.29, ring(HIGH - 0.29, -0.13)), (HIGH - 0.06, ring(HIGH - 0.06, -0.13))])
+
+# ---- the table beside it, under its parasol
+def spot(m) = m | move(TABLE_X, -TABLE_Y, 0)
+table_top = spot(cyl(TABLE_R, 0.08, segs=12, z0=TABLE_HIGH - 0.08))
+table_post = spot(union([cyl(0.045, PAR_TOP - TABLE_HIGH + 0.05, segs=6, z0=TABLE_HIGH - 0.1), sphere(0.1, segs=8, rings=5, at=(0, 0, PAR_TOP)), cone(0.3, 0.07, TABLE_HIGH + SKIRT - 0.06, segs=8, z0=-SKIRT)]))
+def wedge(i) = [(r * cos(2 * pi * j / 10), r * sin(2 * pi * j / 10)) for (r, j) in [(0.05, i), (1.3 * PAR_R, i), (1.3 * PAR_R, i + 1), (0.05, i + 1)]]
+_cloth = cone(PAR_R, 0.03, PAR_TOP - PAR_EDGE, segs=10, z0=PAR_EDGE) | cut(cone(PAR_R - 0.02, 0.02, PAR_TOP - PAR_EDGE - 0.09, segs=10, z0=PAR_EDGE - 0.01))
+def cloth(odd) = _cloth | intersect(union([extrude2d(wedge(2 * i + odd), PAR_EDGE - 0.2, PAR_TOP + 0.2) for i in range(5)]))
+parasol_red = spot(cloth(0))
+parasol_white = spot(cloth(1))
+
+# ---- the carton she is given: its own origin at its foot
+def cring(z, out) = [(sx * (C_FOOT_X + (C_RIM_X - C_FOOT_X) * z / C_HIGH + out), sy * (C_FOOT_Y + (C_RIM_Y - C_FOOT_Y) * z / C_HIGH + out)) for (sx, sy) in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
+carton_box = loft([(0, cring(0, 0)), (C_HIGH, cring(C_HIGH, 0))]) | cut(loft([(0.04, cring(0.04, -0.007)), (C_HIGH + 0.02, cring(C_HIGH + 0.02, -0.007))]))
+def cstripe(x) = loft([(z, [(x * w - 0.011, -d - 0.004), (x * w + 0.011, -d - 0.004), (x * w + 0.011, d + 0.004), (x * w - 0.011, d + 0.004)]) for (z, w, d) in [(0.004, C_FOOT_X, C_FOOT_Y), (C_HIGH - 0.004, C_RIM_X, C_RIM_Y)]])
+carton_white = union([cstripe(x) for x in [-0.6, 0, 0.6]]) | cut(loft([(-0.01, cring(-0.01, -0.004)), (C_HIGH + 0.02, cring(C_HIGH + 0.02, -0.004))]))
+chip = box(THICK_C, THICK_C, LONG, z0=0)
+chip_half = box(THICK_C, THICK_C, HALF, z0=0)
+chip_sauce = box(THICK_C + 0.012, THICK_C + 0.012, SAUCE_HIGH, z0=SAUCE_FROM)

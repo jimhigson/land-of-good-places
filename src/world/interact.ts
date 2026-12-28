@@ -130,6 +130,12 @@ export interface InteractZone {
    * an object upgrades that ring to an outline of the real silhouette.
    */
   readonly highlight?: HighlightTarget;
+  /**
+   * What a mouse points at, and what the rainbow goes round while it does, for
+   * a zone with no {@link highlight}: a tap still picks it by its own ball, and
+   * by a tap or by standing there it still has the ring.
+   */
+  readonly outline?: readonly HighlightTarget[];
   /** She is inside it, with no thing to tell from another: no rainbow round it, and no ring at her feet. */
   readonly unringed?: true;
 
@@ -182,6 +188,8 @@ export interface ZoneAction {
    * action under her finger.
    */
   readonly second?: true;
+  /** Every word this chip may say here: it is as wide as the longest, so that no button moves as she goes from thing to thing. */
+  readonly wideAs?: readonly string[];
   run(): void;
 }
 
@@ -315,6 +323,7 @@ const DEFAULT_VERBS: readonly (readonly [prefix: string, verb: string])[] = [
   ['stall:spaceFerrisWheel', 'Ride'],
   ['stall:spookyHouse', 'Enter'],
   ['stall:keebHouse', 'Eat dinner'],
+  ['stall:chips', 'Eat'],
   ['stall:', 'Play'], // waterFight, facePaint and any future stall
   ['frontDoor', 'Enter'],
   ['lift-', 'Ride'],

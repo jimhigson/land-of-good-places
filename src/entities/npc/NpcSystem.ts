@@ -47,6 +47,7 @@ import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
+import { MAX_IN_SNOWBALL_FIGHT } from './activities/snowballFight';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
 import { beginVisitors, tellVisitor } from '../../world/visitors';
@@ -786,6 +787,7 @@ export class NpcSystem implements GameSystem {
       logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.logFlume },
     };
     const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
+    const snowballBudget: ActivityBudget = { active: 0, max: MAX_IN_SNOWBALL_FIGHT };
 
     for (let i = 0; i < NPC_COUNT; i += 1) {
       const node = spawnNodes[Math.floor((i / NPC_COUNT) * spawnNodes.length)];
@@ -860,6 +862,7 @@ export class NpcSystem implements GameSystem {
         wheelchair,
         chatBudget: this.chatBudget,
         ballPitBudget,
+        snowballBudget,
         arrivesByBus: i < this.arrivingByBus,
       });
       this.wanderDrivers.push(driver);
