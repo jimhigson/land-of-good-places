@@ -788,8 +788,11 @@ const CHECKS: DeepLinkCheck[] = [
   {
     path: '/chip-sauces',
     assert: async (page) => {
-      await page.waitForTimeout(6000);
-      const ids = await page.evaluate(() => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id));
+      // When they are up, not 6 s on: the boot's cover comes off once the shaders are made, which took 10 s of
+      // the processor drawing (28 Dec 2026), and only then does the keeper set her chips down.
+      const sauces = (): string[] => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id);
+      await page.waitForFunction(() => (window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones().length === 3, undefined, { timeout: GAME_READY_TIMEOUT_MS }).catch(() => {});
+      const ids = await page.evaluate(sauces);
       return { ok: ids.length === 3, detail: `sauces to choose from: ${ids.join(', ') || 'none'}` };
     },
   },

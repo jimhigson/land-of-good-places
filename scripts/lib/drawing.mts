@@ -169,6 +169,23 @@ export async function steady(page: Page): Promise<void> {
   if (last) throw new Error(`the page has not settled within a minute: its last frames took ${last.join(', ')} ms`);
 }
 
+/**
+ * Until the game is up, whatever covered it is off it (the boot's cover, held
+ * while the shaders are made; a door's iris), and the page is {@link steady}.
+ * What she can press before that is not yet the game's answer.
+ */
+export async function uncovered(page: Page, timeout: number): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const game = (window as unknown as { game?: { transitions: { wiping: boolean }; revealHold: { holding: boolean } } }).game;
+      return game !== undefined && !game.transitions.wiping && !game.revealHold.holding;
+    },
+    undefined,
+    { timeout },
+  );
+  await steady(page);
+}
+
 /** Runs `look` with `page`'s canvas really drawn, from two whole frames before it to its end, and waits for that to be done with. */
 export async function drawnFor<T>(page: Page, look: () => Promise<T>): Promise<T> {
   const skip = (skipping: boolean): Promise<boolean> =>
