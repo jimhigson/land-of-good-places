@@ -6202,6 +6202,39 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   .journey-skip--ready .journey-skip__button { animation: none; }
 }
 
+/* -------------------------------------------------------------- journey words
+   What the game says to her on the ride in, a message at a time, in the
+   telly's subtitle pill (`.tv-subtitles-text`), clear above the skip button.
+   See `ui/JourneyWords.ts`. */
+.journey-words {
+  position: fixed;
+  left: calc(1rem + env(safe-area-inset-left));
+  right: calc(1rem + env(safe-area-inset-right));
+  bottom: calc(5.8rem + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.journey-words[data-shown='true'] {
+  opacity: 1;
+}
+
+/* An upright phone breaks the skip button's words over two lines. */
+@media (orientation: portrait) {
+  .journey-words { bottom: calc(7.2rem + env(safe-area-inset-bottom)); }
+}
+
+/* A phone on its side has no room above the button without covering the bus's
+   face, so the words go along the bottom and the button sits just over them. */
+@media (orientation: landscape) and (max-height: 460px) {
+  .journey-words { bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  .journey-skip { bottom: calc(2.4rem + max(0.5rem, env(safe-area-inset-bottom))); }
+}
+
 /* --------------------------------------------------------------- journey wait
    "Getting your park ready!" — the loading caption shown only while the bus is
    parked at the gate waiting for a slow device to finish generating the park

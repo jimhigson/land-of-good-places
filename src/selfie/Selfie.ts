@@ -1,4 +1,5 @@
 import { Color, MathUtils, Matrix4, PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3, type Object3D } from 'three';
+import { createSelfiePhone } from '../art/models/selfiePhone';
 import { smoothstep } from '../core/mathUtils';
 import { RideGlide } from '../core/rideGlide';
 import type { InputSystem } from '../core/input/InputSystem';
@@ -6,6 +7,7 @@ import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Player } from '../entities/Player';
 import type { Physics } from '../physics/Physics';
 import { playShutter } from '../ui/chime';
+import { phoneHand, reachForPhone } from './phoneArm';
 import { PhotoPrint } from './PhotoPrint';
 import { selfieFileName } from './savePhoto';
 
@@ -15,10 +17,11 @@ import { selfieFileName } from './savePhoto';
  * into the frame too. It shows the photo and gives the option to save or
  * skip."*
  *
- * The park holds still ({@link Selfie.holdsPark}). The camera comes round in
- * front of her face, she smiles, her pets jump up into the picture
- * round her, one soft flash, and the photo is shown to keep or
- * not. Then everything is where it was.
+ * The park holds still ({@link Selfie.holdsPark}). She takes a phone out and
+ * holds it up; the camera comes round to it and becomes it (`phoneArm.ts`), she
+ * smiles, her pets jump up into the picture round her, one soft flash, and the
+ * photo is shown to keep or not. Then the camera draws back out of the phone,
+ * she puts it away, and everything is where it was.
  *
  * **Nothing she owns is moved.** She and her pets are posed only for the
  * drawing: {@link Selfie.unpose} puts every one back before the park next
@@ -33,25 +36,35 @@ export const PHOTO_WIDTH = 2048;
 export const PHOTO_HEIGHT = 1536;
 const PHOTO_ASPECT = PHOTO_WIDTH / PHOTO_HEIGHT;
 
-const COME_ROUND = 0.95;
-const FIRST_PET = 0.7;
+const COME_ROUND = 1.5;
+/** Shares of that: the arm is out by the first; the camera is at the phone by the second, and going into it from the third on. */
+const ARM_OUT = 0.42;
+const AT_PHONE = 0.85;
+const INTO_PHONE = 0.45;
+/** By this much of the way into it the phone is out of the view, below and behind the lens. */
+const PHONE_PASSED = 0.8;
+const FIRST_PET = 1.15;
 const BETWEEN_PETS = 0.09;
 const JUMP = 0.5;
 /** After the last pet is up, before the flash. */
 const POSE = 0.35;
 const FLASH_IN = 0.12;
 const FLASH_OUT = 0.55;
-const GO_HOME = 0.75;
+const GO_HOME = 1.15;
 const PETS_DOWN = 0.3;
 
 /** Half the picture's height at her face, metres. */
-const HALF_FRAME = 1.22;
-/** From her face to the lens, as far as there is room for. */
-const REACHES = [2.1, 1.6, 1.15] as const;
+const HALF_FRAME = 1.36;
+/** From her face to the lens, as far as there is room for: what her arm reaches (`phoneArm.ts`). */
+const REACHES = [1.25, 1.05] as const;
 /** The middle of her face over the middle of her head's own joint, metres. */
 const FACE_UP = 0.36;
+/** The lens from there, metres: down to where her hand has it, and to the side away from that arm, so the arm comes in beside her chin. */
+const LENS = { down: 0.1, aside: 0.16 } as const;
+/** What it looks at, this far under the middle of her face: under a tall hat, over the arm that holds it. */
+const AIM_DOWN = 0.2;
 /** Her pets are drawn this share of the way from the lens to her, so nothing beside her is in front of them. */
-const PETS_AT = 0.72;
+const PETS_AT = 0.62;
 /** Everything this far in front of her is drawn, metres, however far off the lens is. */
 const NEAR_HER = 2.4;
 /** Clear air the lens and the pets need. */
@@ -60,25 +73,29 @@ const CLEAR = 0.3;
 /**
  * Where each pet jumps up to: across and up the picture, −1 to 1, and how big
  * it may be, as a share of the picture's half-height. Her face and hair have
- * the middle; the first few are the biggest.
+ * the middle; the first few are the biggest. The first is on the side her arm
+ * is not, and none is over the arm.
  */
 type Place = readonly [x: number, y: number, size: number];
 const FEW: readonly Place[] = [
-  [0.7, -0.42, 0.9],
-  [-0.7, -0.42, 0.9],
-  [0.72, 0.5, 0.72],
-  [-0.72, 0.5, 0.72],
+  [0.63, -0.36, 0.76],
+  [-0.66, -0.36, 0.72],
+  [0.68, 0.46, 0.6],
+  [-0.68, 0.46, 0.6],
 ];
 const MANY: readonly Place[] = [
-  [0.7, -0.08, 0.6],
-  [-0.7, -0.08, 0.6],
-  [0.74, 0.6, 0.55],
-  [-0.74, 0.6, 0.55],
-  [0.83, -0.7, 0.52],
-  [-0.83, -0.7, 0.52],
-  [0.5, -0.8, 0.4],
-  [-0.5, -0.8, 0.4],
+  [0.65, -0.1, 0.5],
+  [-0.65, -0.1, 0.5],
+  [0.69, 0.52, 0.46],
+  [-0.69, 0.52, 0.46],
+  [0.73, -0.64, 0.42],
+  [-0.73, -0.64, 0.42],
+  [0.42, 0.74, 0.34],
+  [-0.42, 0.74, 0.34],
 ];
+
+/** Where the camera comes to the phone from: over and behind it, metres, and up over its top; and half the height it sees there, a metre off. */
+const OVER = { start: 0.45, behind: 1, top: 0.32, view: 0.62 } as const;
 
 /** Behind her by this much, metres, another child is part of the park again. */
 const FAR_ENOUGH = 3.5;
@@ -139,6 +156,10 @@ export class Selfie {
   readonly camera: PerspectiveCamera;
   private readonly host: SelfieHost;
   private readonly glide = new RideGlide();
+  /** Where the camera is going: over the top of the phone, then into it. */
+  private readonly comingIn = new PerspectiveCamera();
+  private readonly phone = createSelfiePhone();
+  private readonly hand: 1 | -1;
   /** The lens in her hand. */
   private readonly lens = new PerspectiveCamera(50, 1, 0.1, 6000);
   private readonly pets: readonly ParadeMember[];
@@ -147,6 +168,13 @@ export class Selfie {
   private print: PhotoPrint | null = null;
   private phase: Phase = 'pose';
   private t = 0;
+  /** How far she and the camera are from as they were (0) to the lens of the phone (1), at a steady rate. */
+  private along = 0;
+  /** {@link along}, and the seconds of posing done, when they turned for home. */
+  private leftAt = 1;
+  private posedFor = Infinity;
+  /** No swing of the camera for whoever's device asks for none: it cuts to the phone and back. */
+  private readonly still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   /** Seconds since the start, for the bobbing. */
   private clock = 0;
   private readonly face = new Vector3();
@@ -160,7 +188,11 @@ export class Selfie {
     this.host = host;
     this.camera = this.glide.camera;
     this.pets = host.companions().slice(0, MANY.length);
+    const { model, stringHand, umbrella, group } = host.player;
+    const inRight = stringHand > 0 || model.holdAnchor.children.some((held) => held.visible);
+    this.hand = phoneHand(inRight, stringHand < 0 || umbrella > 0.05);
     this.frameUp();
+    group.parent?.add(this.phone);
     this.glide.start(host.home(), host.player.position);
     host.player.model.setExpression('happy');
     this.flash = document.createElement('div');
@@ -188,6 +220,11 @@ export class Selfie {
     return this.lens;
   }
 
+  /** The phone in her hand, for the checks. */
+  get heldPhone(): Object3D {
+    return this.phone;
+  }
+
   /** The keys and the pad: nothing but Escape and B, which call it off, and then the photo's own buttons (false: they are `Screens`'). */
   control(): boolean {
     if (this.print) return false;
@@ -200,6 +237,7 @@ export class Selfie {
     if (this.ended) return;
     this.t += dt;
     this.clock += dt;
+    this.along = this.phase === 'home' ? Math.max(0, this.leftAt - this.t / GO_HOME) : this.phase === 'pose' ? Math.min(1, this.t / COME_ROUND) : 1;
     if (this.phase === 'pose' && this.t >= this.poseSeconds()) this.enter('flash');
     if (this.phase === 'flash') {
       const up = this.t / FLASH_IN;
@@ -210,7 +248,7 @@ export class Selfie {
         this.take();
       }
     }
-    if (this.phase === 'home' && this.t >= GO_HOME) {
+    if (this.phase === 'home' && this.along <= 0) {
       this.end();
       return;
     }
@@ -239,6 +277,7 @@ export class Selfie {
     this.print?.dispose();
     this.print = null;
     this.flash.remove();
+    this.phone.removeFromParent();
     this.host.player.model.setExpression('neutral');
     this.host.finished();
   }
@@ -301,10 +340,12 @@ export class Selfie {
     if (best === -Infinity) this.reach = REACHES[REACHES.length - 1]!;
 
     way.copy(ahead).applyAxisAngle(this.up, MathUtils.degToRad(this.turn));
-    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, 0.06);
+    side.crossVectors(this.up, way);
+    // Her right is −X as she faces +Z, and the model's right arm is at +X: `hand` is that sign.
+    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, -LENS.down).addScaledVector(side, -this.hand * LENS.aside);
     this.lens.up.copy(this.up);
-    this.lens.lookAt(this.face);
-    this.lens.near = 0.12;
+    this.lens.lookAt(AT.copy(this.face).addScaledVector(this.up, -AIM_DOWN));
+    this.lens.near = 0.05;
     this.shapeLens(this.host.aspect());
     this.lens.updateMatrixWorld();
   }
@@ -318,11 +359,11 @@ export class Selfie {
 
   private advanceCamera(): void {
     const { player } = this.host;
-    if (this.phase === 'home') this.glide.blend(this.host.home(), player.position, smoothstep(0, 1, this.t / GO_HOME));
-    else {
-      this.shapeLens(this.host.aspect());
-      this.glide.blend(this.lens, player.position, this.phase === 'pose' ? smoothstep(0, 1, this.t / COME_ROUND) : 1);
-    }
+    const into = this.still ? (this.along >= ARM_OUT ? 1 : 0) : smoothstep(INTO_PHONE, 1, this.along);
+    this.shapeLens(this.host.aspect());
+    this.comeIn(into);
+    this.glide.blend(this.comingIn, player.position, this.still ? into : smoothstep(0, AT_PHONE, this.along));
+    this.phone.visible = this.along > 0 && into < PHONE_PASSED;
     // On its way between the two it may pass through a stall or a tree: nothing
     // much nearer the lens than she is gets drawn, but the ground in the picture.
     const away = this.camera.position.distanceTo(this.face);
@@ -331,45 +372,70 @@ export class Selfie {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * {@link comingIn}, `into` (0 to 1) of the way from behind and above the phone, with it and her face both
+   * in view, to its lens: over its top and down, so that it slides out under the picture and is behind the
+   * lens before the lens is there.
+   */
+  private comeIn(into: number): void {
+    const { lens, comingIn: camera } = this;
+    const out = 1 - into;
+    AT.set(0, OVER.start * out * out + OVER.top * 2 * out * into, OVER.behind * out * out);
+    camera.position.copy(AT).applyQuaternion(lens.quaternion).add(lens.position);
+    LOOK.lookAt(camera.position, AT.copy(this.face).lerp(lens.position, 0.4), this.up);
+    camera.up.copy(this.up);
+    camera.quaternion.setFromRotationMatrix(LOOK).slerp(lens.quaternion, into);
+    camera.aspect = lens.aspect;
+    camera.near = lens.near;
+    camera.far = lens.far;
+    const wide = Math.tan(MathUtils.degToRad(lens.fov / 2));
+    camera.fov = MathUtils.radToDeg(2 * Math.atan(MathUtils.lerp(OVER.view * Math.max(1, 0.8 / lens.aspect), wide, into)));
+    camera.updateProjectionMatrix();
+  }
+
   private keep(object: Object3D): void {
     this.kept.push({ object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone(), visible: object.visible });
   }
+
+  private readonly keepIt = (object: Object3D): void => this.keep(object);
 
   /** Everybody set for the drawing: her turned to the lens, her pets up in the air. */
   private pose(): void {
     this.unpose();
     const { group, model } = this.host.player;
-    const home = this.phase === 'home';
-    const inHand = home ? 1 - smoothstep(0, 1, this.t / GO_HOME) : this.phase === 'pose' ? smoothstep(0, 1, this.t / COME_ROUND) : 1;
+    const lift = smoothstep(0, ARM_OUT, this.along);
     this.keep(group);
     this.keep(model.head);
-    group.quaternion.premultiply(TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn) * inHand));
-    model.head.rotation.z += 0.08 * inHand;
+    group.quaternion.premultiply(TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn) * lift));
+    model.head.rotation.z += 0.08 * lift;
+    reachForPhone(model, this.hand, this.lens, this.phone, lift, model.wheelchair?.out ?? false, this.keepIt);
 
+    const home = this.phase === 'home';
+    const posed = home ? this.posedFor : this.phase === 'pose' ? this.t : Infinity;
     const reach = this.reach * PETS_AT;
     const half = HALF_FRAME * PETS_AT;
     this.pets.forEach((pet, index) => {
       const [x, y, size] = petPlace(index, this.pets.length);
-      const since = this.t - FIRST_PET - index * BETWEEN_PETS;
-      const up = home ? 1 - this.t / PETS_DOWN : this.phase === 'pose' ? since / JUMP : 1;
+      const jumped = Math.min(1, (posed - FIRST_PET - index * BETWEEN_PETS) / JUMP);
+      const up = home ? jumped - this.t / PETS_DOWN : jumped;
       if (home && up <= 0) return;
       this.keep(pet.root);
       if (up <= 0) {
         // Still where it stands, unless it had no room to stand.
         return;
       }
-      const risen = jumpUp(Math.min(1, up));
+      const risen = jumpUp(up);
       // Its ears and tail reach past the body it stands on.
       const wide = Math.max(pet.height, pet.bodyRadius * 2.6);
       // As big as its place has room for: no pet so small it is missed.
       const scale = Math.min(1.5, (size * half) / wide);
       const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02;
-      const across = x * half * PHOTO_ASPECT;
+      const across = x * -this.hand * half * PHOTO_ASPECT;
       const over = MathUtils.lerp(-0.75 - Math.max(1, PHOTO_ASPECT / this.host.aspect()), y, risen) * half + bob - (pet.height * scale) / 2;
       AT.set(across, over, -reach).applyMatrix4(this.lens.matrixWorld);
       // Facing the lens, leaning out from her a little, as something mid-jump does.
       LOOK.lookAt(this.lens.position, AT, this.up);
-      pet.root.quaternion.setFromRotationMatrix(LOOK).multiply(TURN.setFromAxisAngle(FORWARD, -x * 0.22 + Math.sin(this.clock * 4 + index) * 0.05));
+      pet.root.quaternion.setFromRotationMatrix(LOOK).multiply(TURN.setFromAxisAngle(FORWARD, x * this.hand * 0.22 + Math.sin(this.clock * 4 + index) * 0.05));
       pet.root.position.copy(AT);
       pet.root.scale.setScalar(scale);
       pet.root.visible = true;
@@ -403,7 +469,10 @@ export class Selfie {
     if (this.phase === 'home' || this.ended) return;
     this.print = null;
     this.flash.style.opacity = '0';
-    this.glide.start(this.camera, this.host.player.position);
+    // The same way back, to the park's camera as it is now.
+    this.glide.start(this.host.home(), this.host.player.position);
+    this.leftAt = this.along;
+    this.posedFor = this.phase === 'pose' ? this.t : Infinity;
     this.enter('home');
   }
 }
