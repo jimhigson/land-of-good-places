@@ -28,7 +28,7 @@
  * The market ran as **two** aisles because the great hall's hearth and the
  * stairwell's pick radius were on the same deck as it and had to be worked
  * around. Both are somewhere else now — the hall is its own space and the
- * stairwell does not exist — so it is one aisle of four stalls facing three,
+ * stairwell does not exist — so it is one aisle between four stalls and three,
  * and the shaft clause is deleted because there are no shafts.
  *
  * The clause that replaces it is the one that matters most now: **every stall
@@ -93,17 +93,17 @@ const FRONT_Z = BACK_Z + ROW_SEP;
  */
 const rows = [
   { z: BACK_Z, face: 1, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: FRONT_Z, face: -1, cols: [-1, 0, 1] },
+  { z: FRONT_Z, face: 1, cols: [-1, 0, 1] },
 ];
 
 /** Mirroring `marketCell`. */
 const cell = (row, col) => [rows[row].cols[col] * PITCH_X, rows[row].z];
 
-/** The seating plan, mirroring `MARKET_PLAN`: a `face` here is a stall that does not look the way its rank does. */
+/** The seating plan, mirroring `MARKET_PLAN`. */
 const plan = [
   { id: 'toy', deck: MALL_DECK, seat: [0, 1] },
-  { id: 'balloon', deck: MALL_DECK, seat: [1, 0], face: 1 },
-  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2], face: 1 },
+  { id: 'balloon', deck: MALL_DECK, seat: [1, 0] },
+  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2] },
   { id: 'iceCream', deck: MALL_DECK, seat: [1, 1] },
   { id: 'hat', deck: MALL_DECK, seat: [0, 2] },
   { id: 'stickerPet', deck: MALL_DECK, seat: [0, 0] },
@@ -113,7 +113,7 @@ const plan = [
 const units = plan.map((u) => {
   const [row, col] = u.seat;
   const [x, z] = cell(row, col);
-  return { ...u, row, col, x, z, face: u.face ?? rows[row].face };
+  return { ...u, row, col, x, z, face: rows[row].face };
 });
 
 const stallRect = (u) => ({
@@ -172,19 +172,18 @@ for (let i = 0; i < units.length; i += 1) {
   }
 }
 
-// 2. **Every stall has a lane in front of it, and somebody faces somebody.**
+// 2. **Every stall faces the walking camera, with a lane in front of it.**
 //
-//    Asked stall by stall, because a rank no longer looks one way: the front
-//    one's two ends have their backs to the aisle (Jim, 27 December 2026).
+//    Jim, of the front row, 27 and 28 December 2026: *"Rotate candy floss and
+//    balloon stalls 180° so they more face the camera"*, *"ice cream also needs
+//    rotating 180º"*.
 //
 //    - Each lane is measured to whatever is in front of that stall (the
 //      nearest rank with a stall within a pitch of it, the toilets, or the
 //      wall) and holds everyone who has to be in it: the child being served,
 //      two more walking past, and whoever is served across it, if a stall
 //      there looks back.
-//    - At least one pair must face each other: that is #403, Jim's own ruling.
 {
-  let facingPairs = 0;
   for (const u of units) {
     const front = u.z + u.face * (STALL / 2);
     const wall = { what: 'the wall', gap: (u.face * (INTERIOR_HALF_Z - BEAM) - front) * u.face, back: false };
@@ -201,7 +200,7 @@ for (let i = 0; i < units.length; i += 1) {
     const gap = Math.min(...ahead.map((a) => a.gap));
     const nearest = ahead.filter((a) => a.gap < gap + 0.001);
     const back = nearest.some((a) => a.back);
-    if (back && u.face > 0) facingPairs += 1;
+    if (u.face < 0) fail(`${u.id} has its back to the walking camera`);
     // A millimetre of tolerance, and only that: float association, never design margin.
     const wanted = QUEUE_DEPTH + WALK_AISLE + (back ? QUEUE_DEPTH : 0) - 0.001;
     const to = nearest.map((a) => a.what).join(' and ');
@@ -213,7 +212,6 @@ for (let i = 0; i < units.length; i += 1) {
       );
     } else console.log(`  ${u.id.padEnd(12)} ${gap.toFixed(2)} m to ${to}, needs ${wanted.toFixed(2)} m`);
   }
-  if (facingPairs === 0) fail('no two stalls face each other across a lane: that is a scatter of kiosks, not an aisle');
 }
 
 // 2b. **Every stall is on the same floor.** The clause that would have caught
@@ -326,7 +324,7 @@ for (const u of units) {
 console.log(
   failures === 0
     ? `\nPASS: ${units.length} stalls on one floor, every stall with a lane in front of it, ` +
-        `at least one facing pair, every serving spot in a lane.`
+        `every one facing the camera, every serving spot in a lane.`
     : `\n${failures} FAILURE(S)`,
 );
 process.exit(failures === 0 ? 0 : 1);

@@ -1424,7 +1424,7 @@ export const MARKET_AISLE_WIDTH = Math.max(
  */
 export const MARKET_PITCH_X = MARKET_STALL + MARKET_AISLE_WIDTH;
 
-/** Between the two facing rows, centre to centre: half as wide again as an aisle need be. */
+/** Between the two rows, centre to centre: half as wide again as an aisle need be. */
 const MARKET_ROW_SEPARATION = MARKET_STALL + MARKET_AISLE_WIDTH * 1.5;
 
 /**
@@ -1454,9 +1454,9 @@ const MARKET_ROW_SEPARATION = MARKET_STALL + MARKET_AISLE_WIDTH * 1.5;
  * - `MARKET_SOUTH_Z`'s `+1.6` was measured off the **stairwell's** deliberately
  *   wide 4.2 m pick radius. There is no stairwell anywhere.
  *
- * So the market is re-laid rather than relaxed: **rows facing each other
- * across a single aisle.** That is a market a child walks *down*, with
- * something on both sides of her the whole way, and it is what the two-aisle
+ * So the market is re-laid rather than relaxed: **two rows
+ * and a single aisle between them.** That is a market a child walks *down*,
+ * and it is what the two-aisle
  * split was a workaround for (see {@link MARKET_ROWS}).
  *
  * Everything still derives from the plate and from the game's own numbers —
@@ -1466,15 +1466,14 @@ const MARKET_ROW_SEPARATION = MARKET_STALL + MARKET_AISLE_WIDTH * 1.5;
  */
 
 /**
- * A stall faces **into the aisle**, so a child walking down it can see what
- * each one sells and the serving spot is on the side she is standing.
+ * Every stall faces **the walking camera** ({@link MARKET_PLAN}), so a child sees
+ * what each one sells from wherever she is.
  *
  * Unit-local +Z is "into the room" for a wall unit and "into the aisle" for a
  * stall — the same thing as far as `shopLocalToBuilding`, the till spot and
  * the keep-out are concerned, so none of them had to learn about markets.
  */
 const FACE_SOUTH = 0;
-const FACE_NORTH = Math.PI;
 
 /**
  * How far a stall's centre stands off the wall it backs onto.
@@ -1497,7 +1496,7 @@ const MARKET_WALL_STANDOFF = 0.8 + MARKET_STALL / 2 + 0.3;
  */
 const MARKET_BACK_Z = -(INTERIOR_HALF_Z - MARKET_WALL_STANDOFF);
 
-/** The row facing it. */
+/** The row in front of it. */
 const MARKET_FRONT_Z = MARKET_BACK_Z + MARKET_ROW_SEPARATION;
 
 /** The middle of the aisle, for anything that wants to run down it. */
@@ -1519,7 +1518,7 @@ interface MarketRow {
 }
 
 /**
- * # Four along the back wall, three facing them
+ * # Four along the back wall, three in front of them
  *
  * Jim, of a market of small stalls huddled in the middle (#446): *"Market
  * stalls are all clumped together in the middle of a large room — spread them
@@ -1535,7 +1534,7 @@ interface MarketRow {
  */
 const MARKET_ROWS: readonly MarketRow[] = [
   { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: MARKET_FRONT_Z, yaw: FACE_NORTH, cols: [-1, 0, 1] },
+  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1] },
 ];
 
 /**
@@ -1556,15 +1555,15 @@ export function marketCell(row: number, col: number): [number, number] {
  * about, and it should be editable without touching any arithmetic.
  *
  * What she looks for hardest — pets and surprise eggs — is at the far corners.
- * Things to eat and the balloons are in the front row. Its two ends look the way
- * the back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
- * candy floss and balloon stalls 180° so they more face the camera"* — and a
- * yaw here is the whole of that.
+ * Things to eat and the balloons are in the front row, which looks the way the
+ * back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
+ * candy floss and balloon stalls 180° so they more face the camera"*, and the
+ * next day, *"ice cream also needs rotating 180º"*.
  */
-const MARKET_PLAN: readonly (readonly [row: number, col: number, yaw?: number])[] = [
+const MARKET_PLAN: readonly (readonly [row: number, col: number])[] = [
   [0, 1], // toy
-  [1, 0, FACE_SOUTH], // balloon
-  [1, 2, FACE_SOUTH], // candyFloss
+  [1, 0], // balloon
+  [1, 2], // candyFloss
   [1, 1], // iceCream
   [0, 2], // hat
   [0, 0], // stickerPet
@@ -1574,11 +1573,11 @@ const MARKET_PLAN: readonly (readonly [row: number, col: number, yaw?: number])[
 function stall(index: number): { x: number; z: number; yaw: number } {
   const seat = MARKET_PLAN[index];
   if (!seat) throw new Error(`market: shop ${index} has no pitch — MARKET_PLAN is short`);
-  const [row, col, yaw] = seat;
+  const [row, col] = seat;
   const rank = MARKET_ROWS[row];
   if (!rank) throw new Error(`market: shop ${index} is seated in rank ${row}, which does not exist`);
   const [x, z] = marketCell(row, col);
-  return { x, z, yaw: yaw ?? rank.yaw };
+  return { x, z, yaw: rank.yaw };
 }
 
 

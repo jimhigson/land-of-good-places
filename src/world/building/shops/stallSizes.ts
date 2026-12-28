@@ -71,7 +71,7 @@ export const SIGN_POST_X = BOARD_WIDTH * 0.32;
 export const PARASOL = { z: 0.2, rim: 2.04, x: 1.64, deep: 1.12 } as const;
 
 /** How far forward each stall's sign stands. */
-export const SIGN_Z = { toy: POST_Z, balloon: POST_Z, candyFloss: PARASOL.z, iceCream: 0.5, hat: -0.3, stickerPet: POST_Z, surpriseEgg: 0.62 } as const;
+export const SIGN_Z = { toy: POST_Z, balloon: POST_Z, candyFloss: PARASOL.z, iceCream: 0.37, hat: -0.3, stickerPet: POST_Z, surpriseEgg: 0.62 } as const;
 
 // ------------------------------------------------------- what the goods stand on
 

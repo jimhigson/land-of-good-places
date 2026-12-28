@@ -182,14 +182,14 @@ balloon_foot = box(3.2, 0.06, 0.09, at=(0, _front - 0.0, 0), z0=0.05)
 balloon_weight = revolve([(0, 0), (0.14, 0), (0.165, 0.07), (0.12, 0.17), (0.045, 0.205), (0.085, WEIGHT_HIGH), (0, WEIGHT_HIGH)], segs=7) | smooth(50) | move(0, 0, -WEIGHT_HIGH)
 
 # ----------------------------------------------------------- the ice cream
-# A van's roof: seven strips of cloth over hoops, tied down to a rail behind,
+# A van's roof, short enough to see the shelf under it: seven strips of cloth over hoops, tied down to a rail behind,
 # icing dripping off its front; a wafer front; a cold box, and its scoops.
-_over = [(0.95, 1.99), (0.84, 2.14), (0.67, 2.24), (0.45, 2.285), (0.18, 2.23), (-0.04, 2.11), (-0.24, 1.98)]
+_over = [(0.8, 2.0), (0.71, 2.14), (0.57, 2.24), (0.36, 2.285), (0.14, 2.23), (-0.04, 2.11), (-0.24, 1.98)]
 def strip(i) = sheet([[(-1.75 + 0.5 * (i + k), -z, y) for k in range(2)] for (z, y) in _over], t=0.03) | smooth(40)
 ice_cloth_mint = union([strip(i) for i in [0, 2, 4, 6]])
 ice_cloth_white = union([strip(i) for i in [1, 3, 5]])
 def drop(i) = 0.08 + 0.045 * sin(2.4 * i)
-ice_icing = upfront([(1.75, 2.02), (-1.75, 2.02)] + [(-1.75 + 3.5 / 13 * (k // 3 + 0.2 * (k % 3) + 0.175 * (k % 3) * (k % 3 - 1)), 1.96 - (1 - mid(k % 3)) * drop(k // 3)) for k in range(39)] + [(1.75, 1.96)], -0.985, -0.945)
+ice_icing = upfront([(1.75, 2.02), (-1.75, 2.02)] + [(-1.75 + 3.5 / 13 * (k // 3 + 0.2 * (k % 3) + 0.175 * (k % 3) * (k % 3 - 1)), 1.96 - (1 - mid(k % 3)) * drop(k // 3)) for k in range(39)] + [(1.75, 1.96)], -0.835, -0.795)
 ice_post = union([revolve([(0, 0), (0.12, 0), (0.12, 0.08), (0.085, 0.14), (0.08, 1.8), (0.115, 1.85), (0.115, 1.95), (0, 1.95)], segs=8) | smooth(40) | move(sx * END_POST_X, -POST_Z, 0) for sx in [-1, 1]])
 def hoop(x) = sweep([(0.03, 0.03), (-0.03, 0.03), (-0.03, -0.03), (0.03, -0.03)], [(x, -z, y - 0.045) for (z, y) in _over])
 ice_hoop_0 = hoop(-1.66)
