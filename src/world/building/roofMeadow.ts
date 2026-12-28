@@ -701,7 +701,7 @@ export function tuftGeometry(): BufferGeometry {
   for (let i = 0; i < count; i += 1) {
     const long = i < LONG_BLADES;
     const angle = (i / (long ? LONG_BLADES : SHORT_BLADES)) * Math.PI * 2 + rng.range(-0.6, 0.6) + (long ? 0 : 0.8);
-    const height = MEADOW_GRASS_HEIGHT * (long ? rng.range(0.98, 1.24) : rng.range(0.5, 0.66));
+    const height = MEADOW_GRASS_HEIGHT * (long ? rng.range(0.95, 1.18) : rng.range(0.5, 0.66));
     const from = long ? rng.range(0.03, 0.12) : rng.range(0.1, 0.17);
     const over = long ? rng.range(0.3, 0.52) : rng.range(0.2, 0.3);
     const [ox, oz] = [Math.cos(angle), Math.sin(angle)];
