@@ -21,11 +21,12 @@ import { HAND_UP, holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
+import { SnowArm } from './SnowArm';
 import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
-import type { Physics } from '../physics/Physics';
+import type { Collider, Physics } from '../physics/Physics';
 import { terrainHeight } from '../world/terrain';
 import { SPACE_GARDEN, spaceAt } from '../world/spaces';
 import { localToWorld } from '../world/spaceOrigins';
@@ -1095,6 +1096,21 @@ export class Player implements GameSystem {
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
   umbrella = 0;
 
+  /** Her throwing arm, and any snowball in it (`world/snowballs/Snowballs.ts` says, every frame). */
+  readonly snowArm = new SnowArm();
+  /** Seconds she still has to smile for. */
+  private smiling = 0;
+
+  /** Something has tickled her: she smiles, whatever she is doing. */
+  smileFor(seconds: number): void {
+    this.smiling = seconds;
+  }
+
+  /** Her own solid body, to know her by in an answer from the physics world. */
+  get collider(): Collider {
+    return this.body.collider;
+  }
+
   /** Which hand has balloon strings in it: 1 her right, -1 her left, 0 neither (`HeldBalloon.ts` says, every frame). */
   stringHand: 1 | 0 | -1 = 0;
   /** How far up that arm is, 0..1, and which it was: an arm lets go as gently as it took hold. */
@@ -1154,6 +1170,7 @@ export class Player implements GameSystem {
    */
   pickFlower(): void {
     if (this.ridingFlag || this.airborne) return;
+    this.snowArm.letGo();
     this.pickTime = 0;
   }
 
@@ -2347,6 +2364,8 @@ export class Player implements GameSystem {
     this.applyFlowerPick(dt, gait);
     // A kick at the ball pit's balls, layered the same way.
     this.applyKick(dt);
+    this.snowArm.pose(model, gait);
+    this.smiling = Math.max(0, this.smiling - dt);
 
     // Flying. Also layered rather than branched, and for the same reason: every
     // value it touches is rewritten from scratch at the top of the next
@@ -2380,7 +2399,7 @@ export class Player implements GameSystem {
           ? this.eating.face
         : this.railRaceFrown
           ? 'frown'
-          : (this.rideFace ?? (this.waterHappy || this.beaming || this.smelling ? 'happy' : 'neutral')),
+          : (this.rideFace ?? (this.waterHappy || this.beaming || this.smiling > 0 || this.smelling ? 'happy' : 'neutral')),
     );
 
     // The pose worn on any ride — "holding on, delighted", with the tree-climb

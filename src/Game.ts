@@ -44,6 +44,7 @@ import { Selection } from './world/Selection';
 import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
+import { SnowPrompt } from './world/SnowPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
 import type { InteriorControls } from './world/building';
 import { GARDEN_FLOOR, LOBBY, OCEAN_FLOOR } from './world/hotel/layout';
@@ -410,6 +411,7 @@ export class Game {
   private readonly selfieHost: HTMLElement;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
+  private readonly snowPrompt: SnowPrompt;
   readonly wornFlower: WornFlower;
   readonly wornHat: WornHat;
   readonly wornJetpack: WornJetpack;
@@ -683,6 +685,7 @@ export class Game {
     this.parade = new Parade(this.player, this.world, this.camera);
     this.engine.scene.add(this.parade.group);
     this.petPrompt = new PetPrompt({ player: this.player, parade: this.parade });
+    this.snowPrompt = new SnowPrompt(this.player, this.world.snowballs);
     this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
     // banquet and slide, the train that stops for her line and the ferris
@@ -2227,6 +2230,7 @@ export class Game {
         ...this.world.interactZones(),
         ...this.treeClimbing.interactZones(),
         ...this.petPrompt.zones(this.frameContext.dt),
+        ...this.snowPrompt.zones(),
       ];
     }
     return this.zoneCache;

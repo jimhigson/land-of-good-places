@@ -502,6 +502,8 @@ type DeepLink =
    * counters that have pets.
    */
   | { readonly kind: 'invite'; readonly ask: string }
+  /** `/statue?timeOfDay=HH:MM` — before one of the statue's spotlights, wherever this park has them; at ten at night unless said. */
+  | { readonly kind: 'statue'; readonly timeOfDay: number }
   /**
    * **A path this build does not answer** — a link from a newer build than
    * this one, or a typo. The boot has already waited for any newer build and
@@ -536,6 +538,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? 22 / 24 }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
@@ -1992,6 +1995,12 @@ async function finishLaunch(
           );
         }
         break;
+      case 'statue': {
+        const spot = game.world.statueLights.beforeIt();
+        if (spot) game.enterDebugSpawn(spot.x, spot.z, undefined, spot.facing, deepLink.timeOfDay);
+        else console.warn('Land of Good Places: /statue: this park has no room for a spotlight at the statue. Opening normally.');
+        break;
+      }
       case 'selfie':
         if (deepLink.spawn) {
           game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing, deepLink.spawn.timeOfDay);

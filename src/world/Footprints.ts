@@ -1,10 +1,10 @@
 import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
+import { feetOnGround, grassAt } from './bareLawn';
 import { CULLS_ITSELF } from './cullSquares';
 import { lyingSnow } from './lyingSnow';
-import { pointIsOnDrawnPath } from './paving';
-import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
+import { terrainNormal } from './terrain';
 import { groundMaterial } from '../art/style/materials';
 
 /**
@@ -19,8 +19,6 @@ import { groundMaterial } from '../art/style/materials';
  */
 
 const MAX_PRINTS = 400;
-/** How far off the ground a foot may be and still be standing on the lawn, metres: the drawn lawn is a mesh, and its hills cut corners. */
-const ON_THE_GROUND = 0.16;
 /** Further than this in one frame is a teleport, not a step, metres. */
 const TOO_FAR = 3;
 /** Clear of the lawn, metres; the material's offset does the rest at a distance. */
@@ -109,9 +107,7 @@ export class Footprints {
   private press(who: Readonly<Vector3>, aheadX: number, aheadZ: number, side: number, feet: Feet): void {
     const x = who.x - aheadZ * feet.stance * side;
     const z = who.z + aheadX * feet.stance * side;
-    const offTheGround = altitudeAt(who.x, who.y, who.z) - altitudeAt(who.x, terrainHeight(who.x, who.z), who.z);
-    if (Math.abs(offTheGround) > ON_THE_GROUND) return;
-    if (pointIsOnDrawnPath(x, z, 'kerb') || pointIsOnDrawnPath(x, z, 'surface')) return;
+    if (!feetOnGround(who) || !grassAt(x, z)) return;
 
     terrainNormal(x, z, _up);
     // Which way she is going, along the slope of the ground.
