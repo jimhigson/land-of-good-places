@@ -1154,6 +1154,18 @@ side she is on and peeps over the edge at her. "Invite to join" is offered, as
 for the pets on the castle roof. There is only one, so once it is hers the
 fountain is empty.
 
+### Sauce on her chips (28 December 2026)
+
+Jim: *"make sauce like ketchup, mayo, spicy sauce 3 bottles to choose from. After
+choosing the chips (only option) you can choose one of the three or press "done"
+button. Can choose more than one sauce and as many times as you like, adding more.
+Then you get the chips with the sauce added on top to eat."*
+
+A squeeze is never refused and never has to be waited for. The later sauce lies on
+the earlier, and from the fifth squeeze some runs down the carton. Done is there from
+the first moment, and leaving before it takes nothing. Her chips are one entry in the
+Cute-o-dex, "Chips", whatever is on them.
+
 ### Pets are invited, not caught (25 December 2026, #1085)
 
 Jim: *"Now let's make all pets collected non-forcefully - the player asks them

@@ -1193,7 +1193,7 @@ class GameStore {
     // "Chips with Ketchup" was a thing of its own until 28 Dec 2026, when she
     // came to put the sauce on herself: whoever had it has had Chips.
     const { 'chips.ketchup': withKetchup, ...others } = next.collection;
-    if (withKetchup) next.collection = { ...others, 'chips.plain': others['chips.plain'] ?? { ...withKetchup, id: 'chips.plain', name: 'Chips' } };
+    if (withKetchup) next.collection = { ...others, 'chips.plain': { ...withKetchup, id: 'chips.plain', name: 'Chips', count: withKetchup.count + (others['chips.plain']?.count ?? 0) } };
 
     // Eggs used to be kept too (until 20 Dec 2026), each on her shelf beside
     // what hatched out of it. The hatchling is already its own entry, so the

@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import '../../src/art/models/foods.ts';
 import '../../src/art/models/chipStall.ts';
 import { CHIP, CHIP_HALF } from '../../src/art/models/chipsPlan.ts';
+import { squeezesFrom, type Squeezes } from '../../src/art/models/saucePlan.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
 import { createHat, HAT_KINDS } from '../../src/art/models/hats.ts';
 import { KID_HAND_RADIUS, kidMouthCentre, type KidOptions } from '../../src/art/models/kid.ts';
@@ -33,13 +34,13 @@ interface Moment {
 }
 
 /** Plays a whole meal, on a child this much bigger than the model. */
-function eat(id: FoodId, look: (moment: Moment) => void, { size = 1, sat = false, options = {} as KidOptions, hat = null as (typeof HAT_KINDS)[number] | null } = {}): void {
+function eat(id: FoodId, look: (moment: Moment) => void, { size = 1, sat = false, options = {} as KidOptions, hat = null as (typeof HAT_KINDS)[number] | null, squeezes = [] as Squeezes } = {}): void {
   const kid = new CharacterModel({ skin: 0xf2c9a5, hair: 0x7a4a2a, outfit: 0xe58fb0, outfitArms: 0xe58fb0, shoe: 0x7a5cc0 }, { seasonalHat: false, ...options });
   kid.root.scale.setScalar(size);
   if (hat) kid.hatAnchor.add(createHat(hat).root);
   const eating = new Eating(() => kid, { quiet: true });
   let bite: number | null = null;
-  eating.start(id, (bitten) => (bite = bitten));
+  eating.start(id, (bitten) => (bite = bitten), squeezes);
   const mesh = kid.holdAnchor.children.find((child) => child.name === `eating:${id}`) as Mesh;
   expect(mesh, `${id} is in her hand`).toBeDefined();
   for (let time = FRAME; eating.active; time += FRAME) {

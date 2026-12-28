@@ -183,6 +183,7 @@ const LAZY_MODULES = [
   'src/art/models/spookyHouse.ts',
   'src/art/models/keebHouse.ts',
   'src/art/models/chipStall.ts',
+  'src/art/models/sauceBottles.ts',
   'src/art/models/welcomeSign.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
@@ -216,6 +217,7 @@ const LAZY_MODELS = [
   'keebDinner.glb',
   'keebHouse.glb',
   'chipStall.glb',
+  'sauceBottles.glb',
   'keebKerb.glb',
   'keebKerbLow.glb',
   'libraryDen.glb',

@@ -43,6 +43,7 @@ const STALLS: readonly { readonly name: string; readonly link: string }[] = [
   ...SHOP_UNITS.map(({ id }) => ({ name: id, link: `/castle?stall=${id}` })),
   { name: 'keyring', link: '/keychain-stall' },
   { name: 'chips', link: '/chips' },
+  { name: 'sauces', link: '/chip-sauces' },
 ];
 
 /** One thing of each kind: `id` begins its zone's; `from` stands her that far from it in the park. */

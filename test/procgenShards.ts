@@ -54,6 +54,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Every food eaten through, on its own.
     'test/entities/chipHeap.test.ts',
     'test/entities/chipStallRoom.test.ts',
+    'test/entities/chipSauces.test.ts',
     'test/entities/eating.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
