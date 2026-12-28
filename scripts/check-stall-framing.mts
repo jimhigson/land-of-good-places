@@ -51,7 +51,7 @@ const STEP = 1 / 30;
 /** Rays across a thing, and down it. */
 const RAYS = 13;
 /** Nothing further off is in the way, metres. */
-const NEAR = 7;
+const NEAR = 11;
 /** The smallest thing for sale, its longer side as a share of the screen's narrower: on an upright screen, and on a wide one. */
 const SMALLEST = { upright: 0.12, wide: 0.15 };
 
@@ -251,6 +251,8 @@ const smallest = new Map<string, string[]>();
 /** Everything in `need` is in the picture, in sight. */
 function expect(where: string, width: number, height: number, chip: boolean, need: readonly { readonly what: string; readonly meshes: readonly Mesh[]; readonly on: number; readonly clear: number }[], alsoThere: readonly Mesh[]): Seen[] {
   const from = pictured();
+  const { seen: found } = shops.openStall!.view.looks!.shot!;
+  if (!(found > 0.999)) problems.push(`${where}: nowhere shows all that is to be seen, ${Math.round(found * 100)}% of it at best`);
   const every = [...new Set([...around, ...need.flatMap(({ meshes }) => meshes), ...alsoThere])];
   return need.map(({ what, meshes, on, clear }) => {
     if (meshes.length === 0) {

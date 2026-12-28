@@ -100,18 +100,18 @@ export function herParts(player: Player, feet: Readonly<Vector3>, has: SheHas): 
           ? // Her face, the way she looks at the counter: she may stand partly out of the picture, and the goods be bigger for it.
             [...round(KID_HEAD_HEIGHT - 0.2, 0.25), ...round(KID_HEAD_HEIGHT + 0.4, 0.25)]
           : [...round(0, 0.4), ...round(KID_HEAD_HEIGHT, wide), ...round(top, has === 'onHead' ? wide : 0.3)],
-      sight: has === 'onBack' ? [at(0, 0.7, 0), at(0, 1, 0), ...round(0.85, 0.3)] : face,
+      sight: has === 'onBack' ? [at(0, 0.7, 0), at(0, 1, 0), ...round(0.85, 0.3)] : has === 'choosing' ? face : [...face, at(0, 0.6, 0)],
       seen: 0.99,
       bulks: [ballAt(at(0, KID_HEAD_HEIGHT + 0.12, 0), HEAD_WIDE, 0.74), ballAt(at(0, (KID_HEAD_HEIGHT + 0.3 + top) / 2, 0), wide * 0.75, Math.max(0.3, (top - KID_HEAD_HEIGHT - 0.3) / 2)), ballAt(at(0, 0.65, 0), 0.42, 0.6)],
     },
   ];
-  if (has === 'inHand') parts.push({ what: 'what is in her hand', frame: [...round(1.35, HAND_AHEAD)], sight: round(1, 0.5), seen: 0.7, bulks: [] });
+  if (has === 'inHand') parts.push({ what: 'what is in her hand', frame: [...round(1.35, HAND_AHEAD)], sight: round(0.85, 0.72), seen: 0.7, bulks: [] });
   if (has === 'onString') {
     const knot = STRING_HAND + HELD_STRING;
     parts.push({
       what: 'the balloon',
       frame: [knot, knot + STRING_VARIES + BALLOON_HIGH].flatMap((y) => round(y, BALLOON_ASIDE)),
-      sight: [at(0, knot + ANIMAL_BALLOON.neck, 0), ...round(knot + ANIMAL_BALLOON.neck, ANIMAL_BALLOON.radius), at(0, 2.4, 0), at(0, 3.1, 0)],
+      sight: [at(0, knot + ANIMAL_BALLOON.neck, 0), ...round(knot + ANIMAL_BALLOON.neck, ANIMAL_BALLOON.radius), ...[2.4, 3.1].filter((y) => y > top + 0.1).map((y) => at(0, y, 0))],
       seen: 0.99,
       bulks: [],
     });

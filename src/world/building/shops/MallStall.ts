@@ -3,7 +3,7 @@ import type { Turn } from '../../KeeperFaces';
 import { KEEPER_HEAD_HEIGHT, type KeeperHandle } from '../../../art/models/keeper';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
-import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
+import { KID_HEAD_HEIGHT, TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
 import { STRING_LENGTH } from '../../../art/models/balloons';
 import { levelShape } from '../../../core/detail';
 import { DEG } from '../../../core/mathUtils';
@@ -75,7 +75,7 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   // Two and two, as the toys: in one row the last is behind the third.
   iceCream: [
     { count: 2, x: -0.86, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.7, tallest: 0.72, widest: 0.5 },
-    { count: 2, x: -0.7, y: BOARD_TOP + 0.4, z: 0.72, apart: 0.7, tallest: 0.76, widest: 0.5, on: { what: 'step', high: 0 } },
+    { count: 2, x: -0.7, y: BOARD_TOP + 0.4, z: 0.72, apart: 0.7, tallest: 0.68, widest: 0.5, on: { what: 'step', high: 0 } },
   ],
   // Up a stand of three steps, for the same reason.
   hat: [
@@ -146,7 +146,8 @@ interface HandOver {
   readonly from: Vector3;
   readonly fromScale: number;
   readonly toScale: number;
-  readonly high: boolean;
+  /** Over her feet, for what goes on her back or her head; else it goes to her hand. */
+  readonly high: number | null;
   readonly then: () => void;
   time: number;
 }
@@ -450,7 +451,7 @@ export class MallStall {
       from: copy.position.clone(),
       fromScale: copy.scale.x,
       toScale: item.heldScale / SHOP_SCALE,
-      high: item.kind === 'jetpack',
+      high: item.kind === 'jetpack' ? 1.1 : item.kind === 'hat' ? KID_HEAD_HEIGHT + 0.5 : null,
       then,
       time: -wait,
     };
@@ -517,11 +518,11 @@ export class MallStall {
     this.refresh();
   }
 
-  /** Her hand, or her back, in the stall's frame. */
-  private herHand(back: boolean): Vector3 {
+  /** Her hand, or `high` over her feet, in the stall's frame. */
+  private herHand(high: number | null): Vector3 {
     const player = this.player;
     if (!player) return this.scratch.set(STAND.x, 1, STAND.z);
-    if (back) this.scratch.copy(player.position).setY(player.position.y + 1.1);
+    if (high !== null) this.scratch.copy(player.position).setY(player.position.y + high);
     else player.model.holdAnchor.getWorldPosition(this.scratch);
     return this.root.worldToLocal(this.scratch);
   }
