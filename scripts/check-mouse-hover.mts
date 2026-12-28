@@ -359,7 +359,7 @@ async function finger(browser: Browser): Promise<void> {
   await mall.context().close();
 }
 
-const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));

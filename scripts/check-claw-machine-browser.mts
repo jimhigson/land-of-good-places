@@ -1227,7 +1227,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
   }
 }
 
-const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
 try {
   if (ONLY !== 'phone') {
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });

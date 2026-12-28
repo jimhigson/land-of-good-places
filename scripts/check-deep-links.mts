@@ -880,7 +880,7 @@ const said: string[] = [];
  */
 async function runInFreshBrowser(run: (page: Page) => Promise<void>): Promise<string[]> {
   const pageErrors: string[] = [];
-  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
     const page = await context.newPage();
@@ -915,7 +915,7 @@ async function runInFreshBrowser(run: (page: Page) => Promise<void>): Promise<st
  * things went wrong, and how to point it at the right place.
  */
 try {
-  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
   try {
     const page = await browser.newPage();
     // At the pinned seed: a page with none draws one from the pool, and on a source the dev server has no

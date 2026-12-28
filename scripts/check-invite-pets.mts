@@ -385,7 +385,7 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
 
 // On a Mac with a GPU, `CHECK_INVITE_PETS_ANGLE=metal` is many times quicker than drawing in software.
 const ANGLE = process.env.CHECK_INVITE_PETS_ANGLE;
-const browser = await launchServedBrowser(chromium, ANGLE ? { headless: true, channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : { headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', headless: true, ...(ANGLE ? { channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : {}) });
 try {
   for (const own of SOURCES) {
     if (ONLY && !ONLY.includes(own.ask)) continue;
