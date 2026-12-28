@@ -115,6 +115,9 @@ export interface Corner {
   bottom: number;
 }
 const NO_CORNER: Readonly<Corner> = { right: 0, bottom: 0 };
+/** At a stall, how much further from her than need be the row is put, and how much further yet it may be left, CSS px: the picture sways, and a button must not. */
+const SWAY = 12;
+const LEFT_BE = 36;
 /** Scratch for {@link keepClearOfHer}, which runs in the frame. */
 const at = { x: 0, y: 0 };
 
@@ -173,6 +176,9 @@ export class ActionChips implements GameSystem, ManagedLabel {
   /** The side of her the row was moved to last frame, or null when it was not moved. */
   private side: Side | null = null;
   private readonly boxCorner = new Vector3();
+  /** Where the row was left at a stall, across, and of what width; `NaN` for nowhere. */
+  private heldX = NaN;
+  private heldWidth = 0;
   private readonly spot = { x: 0, y: 0 };
   private readonly selection: Selection;
   private readonly activeCamera: () => Camera;
@@ -322,7 +328,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
           : action.glyph
             ? `<span class="emoji">${iconSvg(action.glyph)}</span>`
             : '') +
-        `<span>${escapeHtml(action.label)}</span>` +
+        `<span class="action-chip-words"><span>${escapeHtml(action.label)}</span>${(action.wideAs ?? []).map((words) => `<span aria-hidden="true" data-unseen="true">${escapeHtml(words)}</span>`).join('')}</span>` +
         (key === ACTION_KEYS[0]
           ? useKeyHtml()
           : key
@@ -412,12 +418,14 @@ export class ActionChips implements GameSystem, ManagedLabel {
     if (this.measureHer(width, height)) {
       this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side, this.corner);
       if (!this.footIsTheirs || this.spot.y === y) {
+        if (this.footIsTheirs) this.holdStill(x, halfRow, rowHeight, width);
         x = this.spot.x;
         y = this.spot.y;
       }
     } else {
       this.side = null;
     }
+    if (!this.footIsTheirs) this.heldX = NaN;
 
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
     if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));
@@ -430,6 +438,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.laidOut.top = y - rowHeight;
     this.laidOut.bottom = y;
     return true;
+  }
+
+  /** The row stays where it was while that is still clear of her; moved, it goes a little further than it must. `home`: where it would be without her. */
+  private holdStill(home: number, halfRow: number, rowHeight: number, width: number): void {
+    const { spot } = this;
+    const still = Math.abs(this.heldWidth - this.rowWidth) < 1 && Math.abs(this.heldX - spot.x) < LEFT_BE && overlapArea(this.heldX, spot.y, this.her, halfRow, rowHeight, PLAYER_CLEARANCE_PX) === 0;
+    if (!still) this.heldX = spot.x === home ? home : clamp(spot.x + Math.sign(spot.x - home) * SWAY, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
+    this.heldWidth = this.rowWidth;
+    spot.x = this.heldX;
   }
 
   /** The menu's corner of the screen, its buttons and one of their own gaps beyond them. Nothing while it is hidden. */

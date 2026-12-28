@@ -299,6 +299,32 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   await page.context().close();
 }
 
+/** Whichever sauce is chosen, its button and Done are where they were: a finger squeezing never finds Done under it. */
+async function sauceButtons(browser: Browser): Promise<void> {
+  const page = await openStall(browser, '/chip-sauces', true);
+  for (const [width, height] of [[390, 844], [360, 740], [844, 390], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(3000);
+    const places = new Map<string, string[]>();
+    for (const wanted of [0, 1, 2, 1, 0]) {
+      const now = await page.evaluate(async (nth) => {
+        const { selection } = (window as unknown as Peek).game;
+        const zone = selection.deps.zones().filter(({ id }) => id.startsWith('stall-chips:'))[nth]!;
+        (selection as unknown as { choose(zone: Zone): void }).choose(zone);
+        await new Promise((done) => setTimeout(done, 700));
+        const chips = [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')];
+        return { id: zone.id, wants: zone.actions!()[0]!.label, says: chips[0]?.getAttribute('aria-label') ?? '', at: chips.map((chip) => (({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join())(chip.getBoundingClientRect())).join(' and ') };
+      }, wanted);
+      places.set(now.at, [...(places.get(now.at) ?? []), now.id]);
+      if (now.says !== now.wants) problems.push(`sauce buttons, ${width}x${height}: "${now.says}", not "${now.wants}"`);
+      if (!now.at.includes(' and ')) problems.push(`sauce buttons, ${width}x${height}: not two of them at ${now.id}: "${now.at}"`);
+    }
+    if (places.size > 1) problems.push(`sauce buttons, ${width}x${height}: they move: ${[...places].map(([at, ids]) => `${at} (${ids.join()})`).join(' / ')}`);
+  }
+  notes.push('sauce buttons: still, on four screens');
+  await page.context().close();
+}
+
 /** A finger chooses with a tap and does nothing yet, and never makes a hand. */
 async function finger(browser: Browser): Promise<void> {
   const at = await openStall(browser, '/castle?stall=hat', true);
@@ -338,6 +364,7 @@ try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));
   for (const one of THINGS) if (wanted(one.name)) await thing(browser, one).catch((error) => problems.push(`${one.name}: ${String(error).split('\n')[0]}`));
+  if (wanted('sauces')) await sauceButtons(browser).catch((error) => problems.push(`sauce buttons: ${String(error).split('\n')[0]}`));
   if (wanted('finger')) await finger(browser).catch((error) => problems.push(`finger: ${String(error).split('\n')[0]}`));
 } finally {
   await browser.close();

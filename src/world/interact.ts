@@ -188,6 +188,8 @@ export interface ZoneAction {
    * action under her finger.
    */
   readonly second?: true;
+  /** Every word this chip may say here: it is as wide as the longest, so that no button moves as she goes from thing to thing. */
+  readonly wideAs?: readonly string[];
   run(): void;
 }
 

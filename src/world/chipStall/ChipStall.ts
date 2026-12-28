@@ -228,7 +228,7 @@ export class ChipStall implements GameSystem {
     if (!('sauce' in thing)) return pressAction(`${shopWords().verb} the ${thing.item.displayName}!`, () => this.toSauces(), thing.item.icon, { kind: 'item', item: thing.item });
     if (!this.sauces.ready) return [];
     return [
-      ...pressAction(SAUCE_NAMES[thing.sauce], () => this.sauces.squeeze(thing.sauce), SAUCE_ICONS[thing.sauce]),
+      ...pressAction(SAUCE_NAMES[thing.sauce], () => this.sauces.squeeze(thing.sauce), SAUCE_ICONS[thing.sauce]).map((action) => ({ ...action, wideAs: Object.values(SAUCE_NAMES) })),
       { id: 'done', label: 'Done', glyph: 'ok', second: true, run: () => this.handOver() },
     ];
   }
