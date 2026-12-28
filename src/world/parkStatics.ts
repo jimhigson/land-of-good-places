@@ -156,6 +156,7 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.anchorPlots.getGroup('planetarium'), 'planetarium-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('reptileHouse'), 'reptile-house-outside', ONE_TILE),
     area(world.keychainShop.group, 'keychain-cart', ONE_TILE),
+    area(world.chipStall.group, 'chip-stall', ONE_TILE),
     area(world.facePaintStall.group, 'face-paint', ONE_TILE),
     area(world.entrance.group, 'entrance', BATCH_TILE_M),
     ...(world.fireworks ? [area(world.fireworks.area.group, 'fireworks-picnic', ONE_TILE)] : []),

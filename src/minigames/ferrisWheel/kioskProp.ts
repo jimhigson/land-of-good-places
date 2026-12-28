@@ -2,9 +2,11 @@ import { Group, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createKeeper } from '../../art/models/keeper';
-import { PALETTE } from '../../core/palette';
+import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
+import { KeeperFace } from '../../world/KeeperFaces';
+import { TICKET_BOOTH_STAND } from '../../world/ticketBooth/dimensions';
 import type { StallProp } from '../types';
-import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
+import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_SILL } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
 import { FERRIS_KIOSK_MODEL } from './kioskModel';
 
@@ -43,14 +45,18 @@ export function createFerrisKioskProp(): StallProp {
   root.add(raised);
   raised.add(kiosk.root);
 
-  const keeper = createKeeper({ colour: PALETTE.markerSky, hair: PALETTE.markerLilac });
-  // On the kiosk's floor, a little back from the window, looking out of it.
-  keeper.root.position.set(0, FERRIS_KIOSK_PLINTH, -0.08);
+  const keeper = createKeeper({ look: KEEPER_LOOKS.spaceFerrisWheel });
+  // A little back from the window, looking out of it, and small enough for it:
+  // it is a metre each way, and what is under its sill nobody sees.
+  keeper.root.scale.setScalar(0.83);
+  keeper.root.position.set(0, FERRIS_KIOSK_SILL - 0.81, 0);
   raised.add(keeper.root);
 
+  const keeperFace = new KeeperFace({ ...keeper, front: FERRIS_KIOSK_DEPTH / 2, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
   let previous = 0;
   return {
     root,
+    keeperFace,
     height: kiosk.height,
     addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'hull', 'ferris kiosk')]),
     // **In the wheel's own frame, not leant onto its own patch.** The wheel's

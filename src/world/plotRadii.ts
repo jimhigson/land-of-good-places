@@ -5,6 +5,7 @@ import { BALL_PIT_REACH } from './building/ballPitSize';
 import { STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS } from './coaster/stationPlot';
 import { FAST_BOUNDING_RADIUS } from './fastCoaster/plot';
 import { FLUME_BOUNDING_RADIUS } from './flume/plot';
+import { CHIP_BOUNDING_RADIUS } from './chipStall/dimensions';
 import { KEEB_HOUSE_BOUNDING_RADIUS } from './keebHouse/dimensions';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
 import { PLANETARIUM_BOUNDING_RADIUS } from './planetarium/dimensions';
@@ -41,6 +42,7 @@ export const PLOT_RADII = {
   'stall.facePaint': 3.6,
   'stall.keychain': 3.4,
   'stall.keebHouse': KEEB_HOUSE_BOUNDING_RADIUS,
+  'stall.chips': CHIP_BOUNDING_RADIUS,
   fastCoaster: FAST_BOUNDING_RADIUS,
   logFlume: FLUME_BOUNDING_RADIUS,
 } as const satisfies Readonly<Record<string, number>>;
@@ -53,11 +55,11 @@ const OLD_BOOTH_GROUND = 2 * Math.PI * 3.4 * 3.4;
 
 /**
  * Plots put into the park already solved (`scripts/add-planetarium.mts`,
- * `scripts/add-keeb-house.mts`).
+ * `scripts/add-keeb-house.mts`, `scripts/add-chip-stall.mts`).
  * Counting their ground would make the park and the planet bigger, and nothing
  * in that park would stand where it was put.
  */
-const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse']);
+const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse', 'stall.chips']);
 
 /**
  * All the ground the attractions claim, m², but for {@link ADDED_LATER}'s, and

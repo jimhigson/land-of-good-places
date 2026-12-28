@@ -25,6 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
+import { lerp } from '../../core/mathUtils';
 import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
 import { createSantaHat } from './santaHat';
 import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
@@ -342,6 +343,9 @@ const HEAD_TILT = 0.17;
  * history (every hat sat at two thirds of its size for two days over one).
  */
 export const SKULL_RADIUS = 0.44 * HEAD;
+
+/** How far over the middle of the skull a hat's origin sits, in metres. */
+export const HAT_ANCHOR_UP = 0.42 * HEAD;
 const FACE_SQUASH: readonly [number, number, number] = [1, 0.95, 0.98];
 
 /**
@@ -906,6 +910,47 @@ export interface KidHandle extends CreatureHandle {
   readonly wheelchair: KidWheelchair | null;
 }
 
+/** Makes one part of her: the authored one unless {@link createKid} says otherwise. */
+type PartMaker = (name: KidBodyPart, material: Material, shadow: <T extends Mesh>(mesh: T) => T, make: () => Mesh) => Mesh;
+const authoredPart: PartMaker = (name, material, shadow) => shadow(kidAssetMesh(name, material));
+
+/**
+ * One arm, sleeve and hand, hung on its shoulder `pivot`: hers, and that of
+ * everybody whose arms are like hers (a shopkeeper's, `keeper.ts`).
+ */
+export function hangArm(pivot: Object3D, side: -1 | 1, sleeve: Material, skin: Material, part: PartMaker = authoredPart): void {
+  // The one part that wears the sleeves' colour — see `KidOptions.outfitArms`.
+  // Everything else the jumper touches (torso, collar, hem) stays on the body colour.
+  const upper = part(`arm-upper-${sideTag(side)}`, sleeve, solid, () => {
+    const mesh = stub(0.105, 0.16, sleeve);
+    mesh.position.y = -0.14;
+    return mesh;
+  });
+  pivot.add(upper);
+
+  // The hands are named for the same reason as the backpack: the arc these
+  // swing through is the other thing long hair must not be caught in.
+  // Side-suffixed since the asset needs every node uniquely named —
+  // `check:hair` sweeps both, so it looks them up through `KID_BODY_PARTS`
+  // rather than by a bare `'hand'` that used to match two meshes at once.
+  const hand = part(`hand-${sideTag(side)}`, skin, solid, () => {
+    const mesh = blob(KID_HAND_RADIUS, skin, [1, 1, 1]);
+    mesh.position.y = -KID_HAND_DROP;
+    return mesh;
+  });
+  pivot.add(hand);
+  addOutline(hand, 0.012);
+}
+
+const reachFor = /* @__PURE__ */ new Vector3();
+/** Turns `arm` on its shoulder until its hand is as near `to` as it goes, `on` 0..1 of the way there. Where the hand is then, into `hand`, both in the space the arm hangs in. */
+export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand?: Vector3): void {
+  reachFor.copy(to).sub(arm.position).normalize();
+  const turn = arm.rotation;
+  turn.set(lerp(turn.x, Math.atan2(-reachFor.z, -reachFor.y), on), 0, lerp(turn.z, Math.asin(reachFor.x), on));
+  hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
+}
+
 export function createKid(options: KidOptions = {}): KidHandle {
   const {
     skin = ART.kidSkin,
@@ -1033,28 +1078,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     pivot.position.set(side * KID_ARM.out, KID_ARM.up, 0);
     body.add(pivot);
 
-    // The one part that wears `outfitArmsMat` rather than `outfitMat` — see
-    // `KidOptions.outfitArms`. Everything else the jumper touches (torso,
-    // collar, hem) stays on the body colour.
-    const upper = part(`arm-upper-${sideTag(side)}`, outfitArmsMat, solid, () => {
-      const mesh = stub(0.105, 0.16, outfitArmsMat);
-      mesh.position.y = -0.14;
-      return mesh;
-    });
-    pivot.add(upper);
-
-    // The hands are named for the same reason as the backpack: the arc these
-    // swing through is the other thing long hair must not be caught in.
-    // Side-suffixed since the asset needs every node uniquely named —
-    // `check:hair` sweeps both, so it looks them up through `KID_BODY_PARTS`
-    // rather than by a bare `'hand'` that used to match two meshes at once.
-    const hand = part(`hand-${sideTag(side)}`, skinMat, solid, () => {
-      const mesh = blob(KID_HAND_RADIUS, skinMat, [1, 1, 1]);
-      mesh.position.y = -KID_HAND_DROP;
-      return mesh;
-    });
-    pivot.add(hand);
-    addOutline(hand, 0.012);
+    hangArm(pivot, side, outfitArmsMat, skinMat, part);
   }
 
   const holdAnchor = new Group();
@@ -1171,7 +1195,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   const hatAnchor = new Group();
   hatAnchor.name = 'hatAnchor';
-  hatAnchor.position.set(0, 0.42 * HEAD, 0);
+  hatAnchor.position.set(0, HAT_ANCHOR_UP, 0);
   crown.add(hatAnchor);
 
   // Tucked over the left bunch, clear of the hat anchor's crown-centre mount —

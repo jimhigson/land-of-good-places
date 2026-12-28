@@ -75,7 +75,7 @@ export interface Wall {
   nz: number;
 }
 /** A balloon the wrong side of something solid for this long is let through it, back to the hand, seconds: nothing is ever lost behind a wall. */
-export const CAUGHT = 0.25;
+export const CAUGHT = 0.15;
 /** How upright its string is (the cosine) when something has held it back too far, about 32 degrees, and when it is over her again. */
 const HELD_OVER = 0.85;
 const OVER_HER = 0.93;
@@ -188,7 +188,8 @@ export class TetheredBalloon {
       line[i * 3 + 1] = hand.y + wy * along;
       line[i * 3 + 2] = hand.z + wz * along;
     }
-    this.rest = facing + Math.sin(this.seed * 3) * 0.5;
+    this.yaw = facing;
+    this.face(facing);
     this.yaw = this.rest;
     this.yawSpeed = 0;
     this.speed.fill(0);
@@ -196,6 +197,12 @@ export class TetheredBalloon {
     this.comingOut = false;
     this.wallCount = 0;
     this.settle();
+  }
+
+  /** Which way it comes to rest looking: about `facing`, the short way round from here. */
+  face(facing: number): void {
+    const rest = facing + Math.sin(this.seed * 3) * 0.5;
+    this.rest = this.yaw + Math.atan2(Math.sin(rest - this.yaw), Math.cos(rest - this.yaw));
   }
 
   /** @internal Stopped where it is. */

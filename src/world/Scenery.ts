@@ -29,6 +29,7 @@ import { pinkStoneTexture, woodTexture } from '../core/textures';
 import { toonMaterial } from '../art/style/materials';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
+import { highlightInstance, type HighlightTarget } from './highlight';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
 import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
@@ -102,6 +103,8 @@ export interface ClimbableTreeSeed {
   readonly trunkRadius: number;
   /** What it is drawn from, in the flat frame `x`/`z` are in — for its chip's picture (`createTreeModel`). */
   readonly parts: readonly TreePart[];
+  /** Its own trunk and canopy, as the park draws them. */
+  readonly drawn: HighlightTarget[];
 }
 
 /**
@@ -739,13 +742,16 @@ function buildFoliage(
   const occluders: FoliageOccluder[] = [];
   const occluderRefs: { kind: 'trunk' | 'round' | 'cone'; index: number }[][] = [];
   const treeColliders: TreeCollider[] = [];
+  const drawnAs: HighlightTarget[][] = [];
 
   for (const { x, z, tree } of decisions.trees) {
     const lean = tree.lean;
     const parts = tree.parts;
+    const drawn: HighlightTarget[] = [];
+    drawnAs.push(drawn);
     const refs = fileTreeParts(parts, { trunk: trunks, round: roundCanopies, cone: coneCanopies });
     if (tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS) {
-      climbableTrees.push({ x, z, canopyTopY: tree.topBallTopY, trunkRadius: 0.55 * lean, parts });
+      climbableTrees.push({ x, z, canopyTopY: tree.topBallTopY, trunkRadius: 0.55 * lean, parts, drawn });
     }
     occluderFlat.set(x, tree.wideCentreY, z);
     placeOnSphere(occluderFlat, 0, occluderCentre, occluderSpin);
@@ -801,7 +807,7 @@ function buildFoliage(
   bushMesh.nudgeable(BUSH_GIVE);
 
   const scratchMatrix = new Matrix4();
-  const hideableInstances: HideableInstance[][] = occluderRefs.map((refs) =>
+  const hideableInstances: HideableInstance[][] = occluderRefs.map((refs, tree) =>
     refs.map(({ kind, index }) => {
       const tiles = kind === 'trunk' ? trunkMesh : kind === 'round' ? canopyMesh : coneMesh;
       // Hiding and restoring writes a zero matrix or this original one, both of
@@ -809,6 +815,7 @@ function buildFoliage(
       // the tile mesh (as `setTreeHidden` does) never needs a bounds refresh.
       const { mesh, row } = tiles.locate(index);
       mesh.getMatrixAt(row, scratchMatrix);
+      drawnAs[tree]!.push(highlightInstance(mesh, row));
       return { mesh, index: row, matrix: scratchMatrix.clone() };
     }),
   );

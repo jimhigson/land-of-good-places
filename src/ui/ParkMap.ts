@@ -126,6 +126,7 @@ const PLAYER_MARKER_COLOUR = PALETTE.markerPink;
 const MAP_ONLY_TITLES: Readonly<Record<string, string>> = {
   facePaint: 'Face Painting',
   keychain: 'Keyrings',
+  chips: 'Chips',
 };
 
 /**

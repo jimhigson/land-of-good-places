@@ -2,7 +2,7 @@ import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type 
 import { OverlayPause } from './core/overlayPause';
 import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
-import { lerp, smoothstep } from './core/mathUtils';
+import { DEG, lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
 import { TimeWarp } from './entities/timeWarp';
 import { substepsFor } from './physics/Physics';
@@ -763,6 +763,8 @@ export class Game {
       walking: () => this.tapNavigator.isNavigating,
     };
     // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
+    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group];
+    this.world.chipStall.among = { scene: this.engine.scene, ignore: comesAndGoes };
     this.invites = new PetInvites({
       scene: this.engine.scene,
       camera: this.camera,
@@ -788,7 +790,7 @@ export class Game {
       },
       clear: () => this.parade.stageClear && this.world.npcs.stageClear,
       people: () => this.world.npcs.standingStill(),
-      ignore: [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group],
+      ignore: comesAndGoes,
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),
@@ -856,6 +858,11 @@ export class Game {
           if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
           return;
         }
+        // A click of a mouse does what the mouse is on: she has seen it lit and named.
+        if (point.mouse && this.selection.handleClick(point.ndcX, point.ndcY)) {
+          this.input.takePointerPress();
+          return;
+        }
         if (this.parade.handleTap(point)) {
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
@@ -865,7 +872,7 @@ export class Game {
         // walk — and that is exactly what makes a distant thing take two taps
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
-        if (this.selection.handleTap(point.ndcX, point.ndcY)) {
+        if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
@@ -944,8 +951,9 @@ export class Game {
       // the picking on the next frame rather than here, so a mouse waggled
       // about cannot cost more than one ray a frame. `selection` is built
       // further down; the closure only runs once play has started.
-      onHover: (point) => {
-        if (point) this.selection.setCursor(point.ndcX, point.ndcY);
+      onHover: (point, onto) => {
+        if (point && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
+        else if (this.actionChips.holds(onto)) this.selection.holdCursor();
         else this.selection.clearCursor();
         // And the telly remote's buttons, sat watching: they light up under it.
         this.tvWatch?.hover(point);
@@ -1064,10 +1072,16 @@ export class Game {
       root: uiRoot,
       isOpen: () => this.world.stallView !== null,
       back: () => this.world.stallView?.close(),
-      move: (dx, dy) => this.selection.step(dx, dy),
+      move: (dx, dy) => {
+        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
+      },
       press: () => {
+        if (this.world.stallView?.hurry()) return;
         if (this.selection.selected) this.selection.handleInteractPress();
         else this.selection.step(0, 0);
+      },
+      second: () => {
+        if (!this.world.stallView?.hurry()) this.selection.handleOtherChipPress(1);
       },
     });
     this.selfieHost = uiRoot;
@@ -1289,6 +1303,10 @@ export class Game {
       walking: () => this.tapNavigator.isNavigating || this.world.rideLifts.onTrip,
       flash: (zone) => this.highlights.flashZone(zone),
       pointsAtOther: () => this.tvWatch?.pointing() === true,
+      view: () => this.cameraOverride ?? this.camera.camera,
+      choosing: () => this.world.stallView !== null,
+      pointedAtOnly: () => this.petPrompt.pointedAt(),
+      hides: ({ origin, direction }, reach, thing) => this.world.physics.hides(origin, direction, reach, thing),
     });
     this.addSystem(this.selection);
 
@@ -1337,7 +1355,7 @@ export class Game {
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
-          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press(), second: () => screens.pressSecond() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -1409,6 +1427,7 @@ export class Game {
     // somewhere different from the chips naming the action.
     this.highlights = new Highlights(this.engine.scene, {
       selected: () => this.selection.selected,
+      pointedAt: () => this.selection.pointedAtSelected,
       blocked: () => this.selectionBlocked(),
     });
     this.addSystem(this.highlights);
@@ -1853,6 +1872,7 @@ export class Game {
       // Not a ride either: the keychain stall's picker, for its own deep
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
+      if (stallId === 'chipStall' || stallId === 'chipSauces') return this.world.chipStall.requestOpen(stallId === 'chipSauces');
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
       // …and the face-painting stall's picker, for `/face-paint`.
       if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
@@ -3337,6 +3357,9 @@ export class Game {
     if (this.input.justPressed('map')) this.parkMap.press(this.input.gamepadFrame?.held.has('map') === true);
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
+    // A mouse left lying points at nothing while she uses something else.
+    if (this.input.lastDevice === 'gamepad' && !this.input.mouseInUse) this.selection.restPointer();
+    else if (this.input.manualMoveActive) this.selection.restPointerWalking();
 
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
@@ -3582,25 +3605,27 @@ export class Game {
     if (inviteClaim) focusClaim = inviteClaim;
 
     // A stall she is looking into (`world/StallView.ts`: the key ring stand and
-    // the mall's): the camera is on its goods, at the zoom that holds them on
-    // this screen, asked every frame so turning a phone reframes it (#418), and
-    // for a stall with an angle of its own, at that angle. **Claims, and
+    // the mall's): a mall stall has a camera of its own (`StallCamera.ts`); the
+    // stand is looked at from the park's angle, at the zoom that holds its
+    // things on this screen, asked every frame (#418). **Claims, and
     // wins**: she is being asked to choose, and must see what from.
     const stall = this.world.stallView;
     if (stall && !this.stallWas) this.zoomBeforeStall = this.camera.targetZoom;
     if (!stall && this.stallWas) {
       this.camera.setZoomTarget(this.zoomBeforeStall);
-      if (this.stallWas.pose) this.camera.clearPoseOverride();
+      if (this.stallWas.looks) this.camera.clearPoseOverride();
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = stall?.pose === undefined;
+    this.parade.group.visible = !stall?.looks;
     if (stall) {
-      const zoom = stall.viewZoom(this.camera);
-      if (stall.pose) this.camera.setShotZoomTarget(zoom);
-      else this.camera.setZoomTarget(zoom);
-      if (stall.pose) this.camera.setShotOverride(stall.pose.yawDegrees, stall.pose.pitchDegrees, stall.pose.distance);
-      focusClaim = stall.viewFocus;
+      // She knows who she is, and her name is in the way of what she is choosing.
+      this.player.label.withhold();
+      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt) ?? focusClaim;
+      else {
+        this.camera.setZoomTarget(stall.viewZoom(this.camera));
+        focusClaim = stall.viewFocus;
+      }
     }
 
     // The single write. Everything above only ever *claims*.
@@ -3692,7 +3717,8 @@ export class Game {
       const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
       this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
     }
-    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera);
+    const stallShot = this.stallWas?.looks?.shot;
+    this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera, stallShot ? stallShot.yawDegrees * DEG : null);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -3831,6 +3857,8 @@ export class Game {
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
+    this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
+    this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own

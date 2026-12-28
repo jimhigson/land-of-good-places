@@ -52,6 +52,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
     // Every food eaten through, on its own.
+    'test/entities/chipHeap.test.ts',
+    'test/entities/chipStallRoom.test.ts',
+    'test/entities/chipSauces.test.ts',
     'test/entities/eating.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
@@ -77,6 +80,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/sub-frame-tap.test.ts',
     // A selfie's file name, the way it is saved on each device, and its light: milliseconds.
     'test/selfie/selfie.test.ts',
+    // Her arm and the phone in her hand, both arms, standing and in the wheelchair, on a slope: milliseconds.
+    'test/selfie/phoneArm.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',
@@ -154,6 +159,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/actionPriority.test.ts',
     // The menu of pets in her backpack, by key, pad and press: milliseconds.
     'test/ui/petMenu.test.ts',
+    // What the mouse points at, and what a click on it does: milliseconds.
+    'test/ui/mousePointing.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.

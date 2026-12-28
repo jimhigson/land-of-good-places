@@ -1,3 +1,4 @@
+import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 import { ART } from '../style/artPalette';
 
 /**
@@ -16,7 +17,7 @@ export const BALLOON_SHAPE = {
   /** What bumps into things: the skin, and most of a helmet's brim. */
   bump: 0.31,
   /** The top of each animal, as modelled (the build script measures it). */
-  top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 0.085 },
+  top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 0.085, keebKerb: 0.085 },
 } as const;
 
 /**
@@ -63,4 +64,6 @@ export const BALLOON_PARTS = {
   },
   /** Only its knot: the snake above it is `snake.ts`'s. */
   snake: { knot: ART.snakeCoral },
+  /** Only its knot: the head above it is Keeb-Kerb's own (`balloons.ts`). */
+  keebKerb: { knot: KEEB_KERB_LOOK.bodyShade },
 } as const;
