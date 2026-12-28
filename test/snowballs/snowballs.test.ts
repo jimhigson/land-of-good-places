@@ -186,11 +186,16 @@ describe('picking up snow', () => {
     expect(selection.selected?.id).toBe('snow:pick-up');
   });
 
-  it('puts one in her hand, which is then to throw', () => {
+  it('puts one in her hand, which is then to throw, under anything else there is', () => {
     world.snowballs.scoop();
     expect(offered()).toEqual([]);
     step(1);
     expect(offered()).toEqual(['Throw']);
+    expect(selection.selected?.id).toBe('snow:throw');
+    const { x, y, z } = player.position;
+    things = [{ id: 'other', label: 'Other', x, y, z, pickRadius: 1, standX: x + 0.8, standZ: z, actions: () => park.pressAction('Other', () => undefined) }];
+    step(0.5);
+    expect(selection.selected?.id).toBe('other');
     // Walking off with it, or a ride, or a flower.
     player.pickFlower();
     expect(player.snowArm.ball).toBe(false);
@@ -202,7 +207,10 @@ describe('throwing it', () => {
     const [child] = gather(1);
     throwOne();
     const them = world.snowballs.whose(child!.position)!;
-    expect(step(2, () => them.fighting)).toBe(true);
+    expect(step(2, () => them.hitBy !== null)).toBe(true);
+    expect(them.hitBy).toBe(world.snowballs.player);
+    step(DT);
+    expect(them.fighting).toBe(true);
     expect(step(8, () => them.arm.ball)).toBe(true);
     expect(step(4, () => !them.arm.ball)).toBe(true);
     expect(world.snowballs.inTheAir).toBeGreaterThan(0);
@@ -232,6 +240,7 @@ describe('throwing it', () => {
     throwOne();
     const facing = player.facing;
     const { x, z } = player.position;
+    expect(world.snowballs.hitsOnHer).toBe(hits);
     expect(step(park.DIES_DOWN, () => world.snowballs.hitsOnHer > hits)).toBe(true);
     step(0.6);
     expect(player.riding).toBe(false);
