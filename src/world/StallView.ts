@@ -141,7 +141,7 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly backdrop?: Group;
   readonly actions: (thing: Thing) => readonly ZoneAction[];
   readonly keys?: StallKeys;
-  /** A tap on a thing does what its chip says, with no second press. */
+  /** A tap on a thing does what its chip says, with no second press; and they stand in one row. */
   readonly atOnce?: () => boolean;
   /** As it opens and closes, whoever asked. */
   readonly onOpen?: () => void;
@@ -682,7 +682,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       // She is held for as long as these are on offer.
       selectableWhileRiding: true,
       highlight: highlightObject(thing.root),
-      ...(this.spec.atOnce?.() ? { atOnce: true } : {}),
+      ...(this.spec.atOnce?.() ? { atOnce: true, inRow: true } : {}),
       ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
       actions: () => this.spec.actions(thing),
     };
