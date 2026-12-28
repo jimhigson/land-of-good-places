@@ -99,6 +99,21 @@ export interface PointerControlsOptions {
    * (spreading two fingers is also positive).
    */
   onWheelZoom(notches: number): void;
+  /**
+   * **Steering her while a held button is down** ({@link holds}): where the
+   * other finger is on the park, from the moment it comes down and at every
+   * move, and `null` when it lifts or becomes half of a pinch. Letting go of
+   * the button does not end it: she steers on down. Such a finger is never
+   * also a tap, a look-around or, alone, a pinch.
+   */
+  onSteer?(point: ScreenPoint | null): void;
+  /**
+   * True for a button that is held to work it — the hop button, which is also
+   * hold-to-fly. A finger on one is that button's and no part of a pinch, so
+   * the other hand is free to steer. Any other button still counts towards a
+   * pinch (#282: they float over the park, just where a pinch starts).
+   */
+  holds?(target: EventTarget | null): boolean;
   /** Fired for every press anywhere on the page, before anything else: a finger, a pen or any mouse button. */
   onPress?(target: EventTarget | null): void;
   /**
@@ -225,10 +240,14 @@ interface ActivePointer extends TapCandidate {
    * guards its own tap against exactly this.
    */
   pinched: boolean;
+  /** It is steering her ({@link PointerControlsOptions.onSteer}), until it lifts or a pinch takes it. */
+  steering: boolean;
 }
 
 export class PointerControls {
   private readonly pointers = new Map<number, ActivePointer>();
+  /** The fingers on held buttons ({@link PointerControlsOptions.holds}). */
+  private readonly holding = new Set<number>();
   private pinchDistance = 0;
   private attached = false;
 
@@ -323,6 +342,7 @@ export class PointerControls {
       (window as EventTarget).removeEventListener(type, preventDefault, true);
     }
     this.pointers.clear();
+    this.holding.clear();
   }
 
   // ------------------------------------------------------------- handlers
@@ -337,6 +357,13 @@ export class PointerControls {
     // a right/middle button) isn't worth tracking at all, exactly as when
     // this listener lived on the canvas alone.
     if (event.pointerType === 'mouse' && (event.button !== 0 || !startedOnCanvas)) return;
+    if (this.options.holds?.(event.target)) {
+      this.holding.add(event.pointerId);
+      // A finger already on the park, and not yet looking round it, steers from now.
+      const [other] = this.pointers.values();
+      if (other?.startedOnCanvas && this.pointers.size === 1 && !other.looking && !other.pinched) this.steerWith(other);
+      return;
+    }
     // Pointer capture is a canvas-only trick for keeping a tap's `pointerup`
     // coming to *us* even if the finger drifts — see `capture`'s doc comment.
     // Taking it for a pointer that started on a button would steal that
@@ -356,19 +383,31 @@ export class PointerControls {
       disqualified: !startedOnCanvas,
       looking: false,
       pinched: false,
+      steering: false,
     });
 
     // Second finger down: this is a pinch, so neither finger is a tap any more
     // — nor a look-around drag, for as long as either of them is on the glass.
     if (this.pointers.size === 2) {
       for (const pointer of this.pointers.values()) {
+        if (pointer.steering) this.options.onSteer?.(null);
+        pointer.steering = false;
         pointer.disqualified = true;
         pointer.looking = false;
         pointer.pinched = true;
       }
       this.pinchDistance = this.currentPinchDistance();
+    } else if (startedOnCanvas && event.pointerType !== 'mouse' && this.holding.size > 0 && this.pointers.size === 1) {
+      this.steerWith(this.pointers.get(event.pointerId)!);
     }
   };
+
+  private steerWith(pointer: ActivePointer): void {
+    pointer.steering = true;
+    pointer.disqualified = true;
+    const point = this.toScreenPoint(pointer.x, pointer.y);
+    if (point) this.options.onSteer?.(point);
+  }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     // Hover is reported whether or not a button is down, and whether or not this
@@ -387,6 +426,10 @@ export class PointerControls {
     const stepY = event.clientY - pointer.y;
     pointer.x = event.clientX;
     pointer.y = event.clientY;
+    if (pointer.steering) {
+      this.steerWith(pointer);
+      return;
+    }
 
     // The shared definition, not a local one — see `tapGesture.ts`.
     if (tapDriftedTooFar(pointer, event.clientX, event.clientY)) {
@@ -420,8 +463,10 @@ export class PointerControls {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    this.holding.delete(event.pointerId);
     const pointer = this.pointers.get(event.pointerId);
     this.pointers.delete(event.pointerId);
+    if (pointer?.steering) this.options.onSteer?.(null);
     if (pointer?.startedOnCanvas) capture(this.canvas, event.pointerId, false);
     if (this.pointers.size < 2) this.pinchDistance = 0;
     if (!pointer || pointer.disqualified) return;
@@ -430,8 +475,8 @@ export class PointerControls {
     // definition of a definite tap, shared with the park map.
     if (!completesTap(pointer, event.clientX, event.clientY, now)) return;
 
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const at = this.toScreenPoint(event.clientX, event.clientY);
+    if (!at) return;
 
     const doubleTap =
       now - this.lastTapTime <= DOUBLE_TAP_MAX_MILLISECONDS &&
@@ -445,14 +490,15 @@ export class PointerControls {
     this.lastTapY = event.clientY;
 
     this.options.onTap({
-      ndcX: ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      ndcY: -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      ...at,
       doubleTap,
       mouse: event.pointerType === 'mouse',
     });
   };
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
+    this.holding.delete(event.pointerId);
+    if (this.pointers.get(event.pointerId)?.steering) this.options.onSteer?.(null);
     this.pointers.delete(event.pointerId);
     if (this.pointers.size < 2) this.pinchDistance = 0;
   };
@@ -487,13 +533,20 @@ export class PointerControls {
   private reportHover(event: PointerEvent): void {
     const hover = this.options.onHover;
     if (!hover) return;
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const at = this.toScreenPoint(event.clientX, event.clientY);
+    if (!at) return;
     this.hoverOnto = undefined;
-    hover({
-      ndcX: ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      ndcY: -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    });
+    hover(at);
+  }
+
+  /** A place on the page as one on the canvas; null while the canvas has no size. */
+  private toScreenPoint(clientX: number, clientY: number): ScreenPoint | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      ndcX: ((clientX - rect.left) / rect.width) * 2 - 1,
+      ndcY: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
   }
 
   private currentPinchDistance(): number {

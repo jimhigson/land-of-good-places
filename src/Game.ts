@@ -11,6 +11,7 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import type { ScreenPoint } from './core/input/PointerControls';
 import { screens } from './core/input/Screens';
 import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
@@ -429,6 +430,10 @@ export class Game {
   private readonly loop: Loop;
   private readonly systems: GameSystem[] = [];
   private readonly savedFeet = new Vector3();
+  /** Where a finger is held to steer her while the other holds the hop button (`PointerControls`). */
+  private steerPoint: ScreenPoint | null = null;
+  /** The last such, until a tick has had it: a quick tap comes and goes between two. */
+  private steerFresh: ScreenPoint | null = null;
   private readonly frameContext: MutableFrameContext;
   private started = false;
 
@@ -873,6 +878,7 @@ export class Game {
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
         if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
+          this.tapNavigator.aimAt(point); // and where to fly to, if she does
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
@@ -934,6 +940,13 @@ export class Game {
         if (this.cameraOverride) return;
         this.camera.nudgeZoom(notches * CAMERA_ZOOM_STEP);
       },
+      // One finger holds the fly button and the other says where to (Jim plays on
+      // his phone): `tick` steers her there for as long as it is down.
+      onSteer: (point) => {
+        this.steerPoint = point;
+        if (point) this.steerFresh = point;
+      },
+      holds: (target) => this.screenControls.isHeldButton(target),
       // Drag to look around the park (#419). Jim, 31 Aug 2026: *"while in
       // normal gameplay (walking around) dragging the screen with the mouse or
       // a finger should pan the camera to look around the park. Then, after
@@ -3419,6 +3432,8 @@ export class Game {
     // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
     // each an ordinary navigator update and `player.update` — see
     // `FrameStrides`.
+    if (!paused && !this.transitions.wiping) this.tapNavigator.steer(this.lookAroundBlocked() ? null : (this.steerPoint ?? this.steerFresh), tick.dt);
+    this.steerFresh = null;
     if (!paused) this.strides.step(this.frameContext, this.tapNavigator, this.player, this.parade);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
