@@ -242,6 +242,8 @@ const MIME: Readonly<Record<string, string>> = {
 interface Server {
   root: string;
   hold: string | null;
+  /** The next request for a path beginning so is cut off, once. */
+  drop: string | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
@@ -253,6 +255,7 @@ async function startServer(initialRoot: string): Promise<Server> {
   const state: Server = {
     root: initialRoot,
     hold: null,
+    drop: null,
     heldRequests: [],
     release() {
       state.hold = null;
@@ -295,6 +298,11 @@ async function startServer(initialRoot: string): Promise<Server> {
       res.writeHead(200, headers);
       fs.createReadStream(file).pipe(res);
     };
+    if (state.drop !== null && url.pathname.startsWith(state.drop)) {
+      state.drop = null;
+      req.socket.destroy();
+      return;
+    }
     if (state.hold !== null && url.pathname === state.hold) {
       state.heldRequests.push(Date.now());
       parked.push(answer);
@@ -364,6 +372,8 @@ interface Watch {
   readonly navigations: number[];
   /** What the page has asked for and not had yet: what a page that never came up was waiting on. */
   unanswered(): string[];
+  /** What failed to come, and what the page itself complained of. */
+  readonly wrong: string[];
 }
 
 function watch(page: Page): Watch {
@@ -371,13 +381,21 @@ function watch(page: Page): Watch {
   const seen: Watch = {
     boots: [],
     navigations: [],
+    wrong: [],
     unanswered: () => [...open].map(([request, at]) => `${(request as { url(): string }).url()} (${((Date.now() - at) / 1000).toFixed(1)}s)`),
   };
   page.on('request', (request) => void open.set(request, Date.now()));
   page.on('requestfinished', (request) => void open.delete(request));
-  page.on('requestfailed', (request) => void open.delete(request));
+  page.on('requestfailed', (request) => {
+    open.delete(request);
+    seen.wrong.push(`${request.url()}: ${request.failure()?.errorText ?? 'failed'}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) seen.wrong.push(`${response.url()}: ${response.status()}`);
+  });
   page.on('console', (message) => {
     if (/park seed \d+/.test(message.text())) seen.boots.push(Date.now());
+    if (message.type() === 'error') seen.wrong.push(message.text());
   });
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) seen.navigations.push(Date.now());
@@ -627,7 +645,13 @@ async function runEngine(
   let failure: Error | null = null;
   try {
     // ---- 1. A returning player: two visits on the old build, worker installed.
+    // One of the game's first files is cut off on the way: the page must open
+    // itself again (`index.html`), or nothing of the game ever runs.
+    server.drop = '/assets/InputSystem-';
     await page.goto(PAGE, { waitUntil: 'load' });
+    await until(20_000, (r) => r.controller !== 'none' || seen.boots.length > 0);
+    assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');
+    assert(seen.boots.length > 0, '1. one of the first files was dropped once, and her game never started');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     line('1. visit 1 (old build, SW installs)', await read(page));
 
@@ -859,6 +883,15 @@ async function runEngine(
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
     trace.push(`>>> failed with these asked for and not answered: ${seen.unanswered().join(', ') || 'none'}`);
+    // Its own clock, what it has fetched and when: a page that is only slow, told from one that never asked.
+    const own = page.evaluate(() => {
+      const all = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const said = all.filter(({ name }) => name.includes('version.txt')).map((each) => `${Math.round(each.startTime)}-${Math.round(each.responseEnd)}`);
+      const last = all.reduce((latest, each) => Math.max(latest, each.responseEnd), 0);
+      return `${Math.round(performance.now())} ms old, ${document.visibilityState}, version.txt at ${said.join(' ') || 'never'}, ${all.length} files, the last at ${Math.round(last)}`;
+    });
+    trace.push(`>>> what went wrong in the page: ${seen.wrong.slice(-8).join(' | ') || 'nothing'}`);
+    trace.push(`>>> the page: ${await Promise.race([own.catch(String), new Promise<string>((done) => setTimeout(() => done('said nothing for 30 s'), 30_000))])}`);
   }
 
   server.release();
