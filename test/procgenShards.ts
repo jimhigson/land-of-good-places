@@ -85,6 +85,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/selfie/phoneArm.test.ts',
     // The ways a selfie's camera can come in: milliseconds.
     'test/selfie/clearSwing.test.ts',
+    // The black bands of a selfie on an upright phone, and how long her arm looks all the way in: under a second.
+    'test/selfie/bands.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',

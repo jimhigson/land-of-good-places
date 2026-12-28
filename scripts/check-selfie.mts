@@ -27,6 +27,9 @@
  * 8. at the default spawn, by trees, walls and stalls, **she and the phone are in
  *    sight all the way in** (`lib/selfieSight.mts`; the way out is the same one back).
  *
+ * 9. on an upright phone **what is on the screen is the photo's shape**, black above
+ *    and below it (how long her arm looks there is `test/selfie/bands.test.ts`'s).
+ *
  * `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
@@ -35,6 +38,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { betweenBands } from '../src/selfie/photoShape.ts';
 import { selfieSights } from './lib/selfieSight.mts';
 import { PHONE_GRIP } from '../src/art/models/selfiePhonePlan.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
@@ -358,6 +362,37 @@ try {
       expect(!!is && moved < 0.3 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m from where it stood before the selfie, at ${is?.scale.toFixed(2)} its size`);
     }
     expect(saves === 1, `${name}: ${saves} files saved by one Save`);
+
+    // Held where the bands are shut, before the flash.
+    await page.evaluate(() => (window as unknown as { game: any }).game.takeSelfie());
+    await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie, null, { timeout: WAIT_MS });
+    await page.evaluate(() => {
+      const { selfie } = (window as unknown as { game: any }).game;
+      const update = selfie.update.bind(selfie);
+      selfie.update = () => update(selfie.along < 1 ? 0.05 : 0);
+    });
+    await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
+    await page.waitForTimeout(500);
+    const dark = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = image.naturalHeight;
+      const pen = canvas.getContext('2d')!;
+      // A few pixels in from the left, where nothing else of the page is.
+      pen.drawImage(image, -8, 0);
+      const { data } = pen.getImageData(0, 0, 1, canvas.height);
+      const black = (y: number): boolean => data[y * 4]! + data[y * 4 + 1]! + data[y * 4 + 2]! === 0;
+      let [top, bottom] = [0, 0];
+      while (top < canvas.height && black(top)) top += 1;
+      while (bottom < canvas.height && black(canvas.height - 1 - bottom)) bottom += 1;
+      return { top: top / canvas.height, bottom: bottom / canvas.height };
+    }, (await page.screenshot()).toString('base64'));
+    await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
+    const band = (1 - betweenBands(width / height)) / 2;
+    expect(Math.abs(dark.top - band) < 0.005 && Math.abs(dark.bottom - band) < 0.005, `${name}: ${(dark.top * 100).toFixed(1)}% of the screen is black above the picture and ${(dark.bottom * 100).toFixed(1)}% below it, not ${(band * 100).toFixed(1)}%`);
 
     if (!touch) {
       await page.keyboard.press('KeyP');

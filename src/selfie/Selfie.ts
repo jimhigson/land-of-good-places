@@ -11,6 +11,7 @@ import type { Physics } from '../physics/Physics';
 import { playShutter } from '../ui/chime';
 import { phoneHand, reachForPhone } from './phoneArm';
 import { PhotoPrint } from './PhotoPrint';
+import { betweenBands, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
 import { selfieFileName } from './savePhoto';
 
 /**
@@ -33,11 +34,6 @@ import { selfieFileName } from './savePhoto';
  * own size, behind the flash.
  */
 
-/** The photo, pixels: four by three whatever the screen, so it always has room for everybody. */
-export const PHOTO_WIDTH = 2048;
-export const PHOTO_HEIGHT = 1536;
-const PHOTO_ASPECT = PHOTO_WIDTH / PHOTO_HEIGHT;
-
 const COME_ROUND = 1.5;
 /** Shares of that: the arm is out by the first; the camera is at the phone by the second, and going into it from the third on. */
 const ARM_OUT = 0.42;
@@ -45,6 +41,8 @@ const AT_PHONE = 0.85;
 const INTO_PHONE = 0.45;
 /** By this much of the way into it the phone is out of the view, below and behind the lens. */
 const PHONE_PASSED = 0.8;
+/** The bands come in over these shares: shut before the phone comes up close, where her arm would run on down a tall screen. */
+const BANDS = { from: 0.2, shut: 0.68 } as const;
 const FIRST_PET = 1.15;
 const BETWEEN_PETS = 0.09;
 const JUMP = 0.5;
@@ -96,7 +94,7 @@ const MANY: readonly Place[] = [
   [-0.42, 0.74, 0.34],
 ];
 
-/** Where the camera comes to the phone from: over it, metres, and up over its top; and half the height it sees there, a metre off. */
+/** Where the camera comes to the phone from: over it, metres, and up over its top; and half the height it sees between the bands there, a metre off. */
 const OVER = { start: 0.45, top: 0.32, view: 0.62 } as const;
 
 /** Behind her by this much, metres, another child is part of the park again. */
@@ -224,6 +222,12 @@ export class Selfie {
   /** Where it has got to, for the checks. */
   get state(): Phase | 'over' {
     return this.ended ? 'over' : this.phase;
+  }
+
+  /** The share of the screen's height the picture has, between the black bands: 1 without any (`photoShape.ts`). */
+  get between(): number {
+    if (this.ended) return 1;
+    return betweenBands(this.host.aspect(), this.still ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
   }
 
   /** Each pet's place in the picture as posed, for the checks. */
@@ -381,10 +385,10 @@ export class Selfie {
     this.lens.updateMatrixWorld();
   }
 
-  /** The lens for a picture of this shape, always holding all of the photo's. */
+  /** The lens for a screen of this shape: the photo is what is between the bands, or all its height. */
   private shapeLens(aspect: number): void {
     this.lens.aspect = aspect;
-    this.lens.fov = MathUtils.radToDeg(2 * Math.atan((HALF_FRAME * Math.max(1, PHOTO_ASPECT / aspect)) / this.reach));
+    this.lens.fov = MathUtils.radToDeg(2 * Math.atan(HALF_FRAME / betweenBands(aspect) / this.reach));
     this.lens.updateProjectionMatrix();
   }
 
@@ -474,7 +478,7 @@ export class Selfie {
     camera.near = lens.near;
     camera.far = lens.far;
     const wide = Math.tan(MathUtils.degToRad(lens.fov / 2));
-    camera.fov = MathUtils.radToDeg(2 * Math.atan(MathUtils.lerp(OVER.view * Math.max(1, 0.8 / lens.aspect), wide, into)));
+    camera.fov = MathUtils.radToDeg(2 * Math.atan(MathUtils.lerp(OVER.view / betweenBands(lens.aspect), wide, into)));
     camera.updateProjectionMatrix();
   }
 
@@ -499,6 +503,8 @@ export class Selfie {
     const posed = home ? this.posedFor : this.phase === 'pose' ? this.t : Infinity;
     const reach = this.reach * PETS_AT;
     const half = HALF_FRAME * PETS_AT;
+    // Half the picture's height on the screen now, in halves of the photo's: they come up from under it.
+    const between = this.between / betweenBands(this.host.aspect());
     this.pets.forEach((pet, index) => {
       const [x, y, size] = petPlace(index, this.pets.length);
       const jumped = Math.min(1, (posed - FIRST_PET - index * BETWEEN_PETS) / JUMP);
@@ -516,7 +522,7 @@ export class Selfie {
       const scale = Math.min(1.5, (size * half) / wide);
       const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02;
       const across = x * -this.hand * half * PHOTO_ASPECT;
-      const over = MathUtils.lerp(-0.75 - Math.max(1, PHOTO_ASPECT / this.host.aspect()), y, risen) * half + bob - (pet.height * scale) / 2;
+      const over = MathUtils.lerp(-0.75 - between, y, risen) * half + bob - (pet.height * scale) / 2;
       AT.set(across, over, -reach).applyMatrix4(this.lens.matrixWorld);
       // Facing the lens, leaning out from her a little, as something mid-jump does.
       LOOK.lookAt(this.lens.position, AT, this.up);
@@ -532,7 +538,7 @@ export class Selfie {
     playShutter();
     this.shapeLens(PHOTO_ASPECT);
     // The flash lights her: a small picture first, to see how dark it is here.
-    const lift = flashLift(faceLight(this.host.picture(this.lens, SMALL, (SMALL * 3) / 4, 1)), luminance(TINT.setHex(this.host.skin())));
+    const lift = flashLift(faceLight(this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1)), luminance(TINT.setHex(this.host.skin())));
     const canvas = this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, lift);
     canvas.toBlob(
       (blob) => {
