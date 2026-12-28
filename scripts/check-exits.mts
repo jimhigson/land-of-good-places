@@ -2826,6 +2826,7 @@ for (const [label, go] of [
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
   ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
   ['the /keeb-house link', () => world.boardStallRide('keebHouseDoor')],
+  ['the /ferris-wheel link', () => world.boardStallRide('spaceFerrisWheelStand')],
 ] as const) {
   if (!inPart('rides')) break;
   settle();
@@ -3174,6 +3175,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
   'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
   'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',

@@ -101,7 +101,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const turn = new Quaternion();
   const size = new Vector3();
   const axle = new Vector3(1, 0, 0);
-  const up = new Vector3(0, 1, 0);
+  const up = new Vector3(0, 1, 0); // flat-ok: the wheel's own up, in its own frame, which leans with the plot
 
   const stars = new InstancedMesh(starLamp(), toonMaterial(0xffffff, { glow: GLOW }), STARS * 2);
   stars.name = 'wheel-stars';
