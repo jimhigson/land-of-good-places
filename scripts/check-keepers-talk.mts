@@ -15,8 +15,8 @@
  * right words, with its picture; she can choose while they are up; and the
  * bubble is on the screen and over no good, not the keeper's face, not the
  * chip and not the ✕. The mouth is several shapes meanwhile. It is said once when that
- * changes while she is there. And she takes one while the keeper still speaks,
- * which ends her visit: the words go with it, and the mouth is at rest.
+ * changes while she is there. And she takes one, or leaves by Escape, while the
+ * keeper still speaks: the words go with her, and the mouth is at rest.
  *
  * `KEEPERS_TALK_BREAK=high|still|stays` breaks it on purpose: the bubble halfway
  * up the screen, the words never told to the mouth, and never hushed as she goes.
@@ -68,7 +68,7 @@ interface Peek {
     camera: { camera: object };
     whileRainbowFloss(on: boolean): void;
     world: {
-      stallView: { newsBubble: { hush(): void }; greeting: boolean; saying: string | null; looks: { arrived: boolean; shot: { seen: number } | null }; zones(): { actions?: () => unknown[] }[] } | null;
+      stallView: { newsBubble: { hush(): void; update(): void }; greeting: boolean; saying: string | null; looks: { arrived: boolean; shot: { seen: number } | null }; zones(): { actions?: () => unknown[] }[] } | null;
       building: { shops: { standing(id: string): { keeper: { root: Part; head: Part } } } };
     };
   };
@@ -90,7 +90,6 @@ try {
       await page.waitForFunction(() => (window as unknown as Peek).game?.world?.stallView?.greeting, null, { timeout: BOOT_TIMEOUT_MS });
       if (breakMode === 'high') await page.addStyleTag({ content: '.stall-news { bottom: 45% !important; }' });
       if (breakMode === 'still') await page.evaluate(() => Object.defineProperty((window as unknown as Peek).game.world.stallView, 'saying', { get: () => null }));
-      if (breakMode === 'stays') await page.evaluate(() => void ((window as unknown as Peek).game.world.stallView!.newsBubble.hush = () => {}));
       const up = '.stall-news[data-show="true"]';
       const words = (): Promise<string> => page.locator(up).innerText({ timeout: SOON_MS }).catch(() => '');
       // From the first frame the words are up: on a slow machine the rest of this comes after they are said.
@@ -178,12 +177,17 @@ try {
         await page.getByText(next).waitFor({ timeout: SOON_MS }).catch(async () => fail(where, `it changed, and the keeper says '${await words()}', not '${next}'`));
       }
       else {
-        // Said again, so that it is still being said; and she takes one.
+        // Said again, so that it is still being said; and she takes one, or leaves.
         await page.evaluate((on) => (window as unknown as Peek).game.whileRainbowFloss(on), !onSale);
         const next = onSale ? RAINBOW_GONE : RAINBOW_CAME;
         await page.getByText(next).waitFor({ timeout: SOON_MS }).catch(() => fail(where, `it changed, and nobody says '${next}'`));
-        await page.keyboard.press('KeyE');
-        await page.waitForFunction(() => (window as unknown as Peek).game.world.stallView === null, null, { timeout: SOON_MS }).catch(() => fail(where, 'she took one, and her visit does not end'));
+        if (breakMode === 'stays')
+          await page.evaluate(() => {
+            const { newsBubble } = (window as unknown as Peek).game.world.stallView!;
+            newsBubble.hush = newsBubble.update = () => {};
+          });
+        await page.keyboard.press(onSale ? 'KeyE' : 'Escape');
+        await page.waitForFunction(() => (window as unknown as Peek).game.world.stallView === null, null, { timeout: SOON_MS }).catch(() => fail(where, `she ${onSale ? 'took one' : 'pressed Escape'}, and her visit does not end`));
         await page.waitForTimeout(500);
         const after = await page.evaluate(async (selector) => {
           const face = (window as unknown as Peek).game.world.building.shops.standing('candyFloss').keeper.head.getObjectByName('facePatch');
