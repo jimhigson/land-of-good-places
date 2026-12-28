@@ -26,6 +26,8 @@ export interface InputScreen {
   move?(dx: number, dy: number): void;
   /** ...and used in its own way. */
   press?(): void;
+  /** F or the pad's X, where it has a second chip. */
+  second?(): void;
   /** The first press counts, even with nothing lit yet. */
   eager?: true;
   /** Over everything, whatever else is open. */
@@ -142,6 +144,11 @@ export class Screens {
     at.click();
     // Panels let go of a button once it is clicked, for the mouse's sake.
     if (this.on.isOpen() && at.isConnected && document.activeElement !== at && this.usable(at)) this.light(at);
+  }
+
+  /** F or the pad's X, down: `InteractRouter`'s claim. */
+  pressSecond(): void {
+    this.on?.second?.();
   }
 
   private drive(screen: InputScreen, input: InputSystem, dt: number): void {

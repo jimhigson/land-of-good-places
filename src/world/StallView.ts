@@ -20,7 +20,7 @@ import type { FrameContext } from '../core/types';
 import type { Player, RideHolder } from '../entities/Player';
 import { setDataFlag } from '../ui/dataFlag';
 import type { SpeechBubble } from '../ui/SpeechBubble';
-import { highlightObject } from './highlight';
+import { highlightObject, type HighlightTarget } from './highlight';
 import type { InteractZone, ZoneAction } from './interact';
 import { StallCamera, type StallLooks } from './StallCamera';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
@@ -101,6 +101,8 @@ export interface StallThing {
   /** Floor in front of it. */
   readonly standX: number;
   readonly standZ: number;
+  /** Where it is chosen, when it does not stay there: a thing that is off being used. */
+  readonly pickAt?: HighlightTarget;
 }
 
 export interface StallViewSpec<Thing extends StallThing> {
@@ -561,6 +563,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       // She is held for as long as these are on offer.
       selectableWhileRiding: true,
       highlight: highlightObject(thing.root),
+      ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
       actions: () => this.spec.actions(thing),
     };
   }

@@ -548,30 +548,14 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     id: 'chips.plain',
     shopId: 'chipStall',
     displayName: 'Chips',
-    blurb: 'A carton of hot golden chips.',
+    blurb: 'Hot golden chips, with any sauce you like.',
     hint: 'Look for the biggest carton in the park.',
     icon: 'chips',
     price: 0,
     kind: 'treat',
     category: 'snack',
     carryable: true,
-    model: () => chipStallModel().createChips(false),
-    heldScale: 1,
-    rare: false,
-    body: CHIP_STALL_MODEL,
-  },
-  {
-    id: 'chips.ketchup',
-    shopId: 'chipStall',
-    displayName: 'Chips with Ketchup',
-    blurb: 'With a little pot to dip them in.',
-    hint: 'The biggest carton in the park has a red dip.',
-    icon: 'chipsKetchup',
-    price: 0,
-    kind: 'treat',
-    category: 'snack',
-    carryable: true,
-    model: () => chipStallModel().createChips(true),
+    model: () => chipStallModel().createChips(),
     heldScale: 1,
     rare: false,
     body: CHIP_STALL_MODEL,
@@ -970,9 +954,9 @@ export function petKindsForShop(shopId: ShopId): PetKind[] {
     .filter((species): species is PetKind => known.includes(species));
 }
 
-/** What the chips stall in the park has on its counter (`world/chipStall/ChipStall.ts`), left to right. */
-export function chipItems(): readonly ShopItem[] {
-  return SHOP_ITEMS.filter((item) => item.shopId === 'chipStall');
+/** What the chips stall in the park sells (`world/chipStall/ChipStall.ts`): she puts the sauce on herself. */
+export function theChips(): ShopItem {
+  return SHOP_ITEMS.find((item) => item.shopId === 'chipStall')!;
 }
 
 /**

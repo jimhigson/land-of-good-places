@@ -1,6 +1,7 @@
 import type { BufferGeometry, Mesh, MeshToonMaterial } from 'three';
 import type { ChipPlace } from '../art/models/chipsPlan';
-import type { Bite, Vec3 } from '../art/models/foodPlan';
+import type { Squeezes } from '../art/models/saucePlan';
+import type { Bite } from '../art/models/foodPlan';
 
 /** Everything anybody eats. What a shop sells goes by the catalogue's own id. */
 export const FOOD_IDS = [
@@ -19,7 +20,6 @@ export const FOOD_IDS = [
   'breakfast.shreddies',
   'breakfast.yoghurt',
   'chips.plain',
-  'chips.ketchup',
 ] as const;
 export type FoodId = (typeof FOOD_IDS)[number];
 
@@ -50,17 +50,16 @@ export interface Picks {
   /** One of them, and what a bite leaves of it. */
   readonly whole: BufferGeometry;
   readonly bitten: BufferGeometry;
-  /** …and with ketchup on its end. */
-  readonly dipped: BufferGeometry;
   /** Where each stands in the carton, in the order they go. */
   readonly places: readonly ChipPlace[];
-  /** The ketchup, in the carton's frame, or null: they are eaten as they are. */
-  readonly pot: Vec3 | null;
+  /** There is spicy sauce on them. */
+  readonly hot: boolean;
 }
 
 /** Makes a food, and what it is painted with. */
 export interface FoodMaker {
-  food(id: FoodId): Food;
+  /** `squeezes`: the sauce on it, which only chips have. */
+  food(id: FoodId, squeezes?: Squeezes): Food;
   readonly paint: MeshToonMaterial;
 }
 

@@ -455,7 +455,8 @@ export class Selection implements GameSystem {
    */
   private middleOnScreen(zone: InteractZone, into: Vector3): Vector3 | null {
     const camera = this.view();
-    const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
+    const drawn = zone.pickParts?.[0] ?? zone.highlight;
+    const box = drawn ? this.pickBoxes.boxFor(drawn) : null;
     if (box) {
       let [left, right, foot, top] = [Infinity, -Infinity, Infinity, -Infinity];
       for (let corner = 0; corner < 8; corner += 1) {

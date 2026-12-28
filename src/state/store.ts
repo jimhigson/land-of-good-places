@@ -1190,6 +1190,11 @@ class GameStore {
       next.inventory = next.inventory.filter((item) => !isEdible(item.kind));
     }
 
+    // "Chips with Ketchup" was a thing of its own until 28 Dec 2026, when she
+    // came to put the sauce on herself: whoever had it has had Chips.
+    const { 'chips.ketchup': withKetchup, ...others } = next.collection;
+    if (withKetchup) next.collection = { ...others, 'chips.plain': others['chips.plain'] ?? { ...withKetchup, id: 'chips.plain', name: 'Chips' } };
+
     // Eggs used to be kept too (until 20 Dec 2026), each on her shelf beside
     // what hatched out of it. The hatchling is already its own entry, so the
     // shell is simply let go of — from the bag and from the book alike, or the

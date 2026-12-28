@@ -7,15 +7,13 @@ import type { Food, Picks } from './food';
 
 /**
  * **How she eats out of a carton**: it is in her right hand, and her left takes
- * a chip from it, dips every other one, and brings it to her mouth, which
- * turns to it as it does to everything she eats (`eatingPose.ts`). Two bites,
+ * a chip from it and brings it to her mouth, which turns to it as it does to everything she eats (`eatingPose.ts`). Two bites,
  * and the next. All in the frame of her `body`.
  */
 
 /** One chip, seconds from when her hand sets out for it. */
 const TAKEN = 0.28;
 const OUT = 0.22;
-const DIP = 0.38;
 const UP = 0.32;
 const BITE = 0.05;
 const CHEW = 0.42;
@@ -24,9 +22,8 @@ const SWALLOW = 0.16;
 /** Her right hand under the carton's side, and the carton's foot from there. */
 const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.41, 0.24);
 const CARTON: Readonly<Vector3> = new Vector3(-0.265, -0.1, 0.12);
-/** Her left hand once a chip is out, and over the pot. */
+/** Her left hand once a chip is out. */
 const CLEAR: Readonly<Vector3> = new Vector3(-0.34, 0.78, 0.28);
-const OVER_POT: Readonly<Vector3> = new Vector3(-0.32, 0.77, 0.28);
 /** From the middle of her fist to the end of the chip in it. */
 const HELD = 0.03;
 /** Her arm for each bite, as if it were her right: the second is lower: there is less of it. */
@@ -36,38 +33,30 @@ export interface ChipMeal extends Meal {
   /** Which chip, and how far into it, seconds. */
   chip: number;
   u: number;
-  dips: boolean;
   /** What is in her other hand. */
   held: BufferGeometry | null;
 }
-export const newChipMeal = (): ChipMeal => ({ ...newMeal(), chip: 0, u: 0, dips: false, held: null });
+export const newChipMeal = (): ChipMeal => ({ ...newMeal(), chip: 0, u: 0, held: null });
 
-const dipsIt = (picks: Picks, chip: number): boolean => picks.pot !== null && chip % 2 === 0;
 /** When it is at her mouth, and how long the whole of it takes. */
-const mouthAt = (dips: boolean): number => TAKEN + OUT + (dips ? DIP : 0) + UP;
-const secondsFor = (dips: boolean): number => mouthAt(dips) + BITE + CHEW + SWALLOW;
+const MOUTH = TAKEN + OUT + UP;
+const EACH = MOUTH + BITE + CHEW + SWALLOW;
 
-export function chipSeconds({ places, pot }: Pick<Picks, 'places' | 'pot'>): number {
-  return places.reduce((sum, _, i) => sum + secondsFor(pot !== null && i % 2 === 0), PUTS_IT_AWAY);
+export function chipSeconds({ places }: Pick<Picks, 'places'>): number {
+  return places.length * EACH + PUTS_IT_AWAY;
 }
 
 /** `t` seconds into a carton of them. */
 export function chipsAt(food: Food, picks: Picks, t: number, meal: ChipMeal): void {
   const all = picks.places.length;
-  let chip = 0;
-  let u = t;
-  while (chip < all && u >= secondsFor(dipsIt(picks, chip))) {
-    u -= secondsFor(dipsIt(picks, chip));
-    chip += 1;
-  }
+  const chip = Math.min(all, Math.floor(t / EACH));
+  const u = t - chip * EACH;
   const eating = chip < all;
-  const dips = eating && dipsIt(picks, chip);
-  const first = mouthAt(dips) + BITE;
+  const first = MOUTH + BITE;
   const second = first + CHEW;
   const taken = eating && u >= TAKEN;
   meal.chip = chip;
   meal.u = u;
-  meal.dips = dips;
   meal.bitten = 2 * chip + (eating ? Number(u >= first) + Number(u >= second) : 0);
   meal.bite = eating ? 2 * chip + (u >= first ? 1 : 0) : food.bites.length;
   meal.open = eating && ((u > first - 0.2 && u < first + 0.04) || (u > second - 0.14 && u < second + 0.04));
@@ -78,8 +67,7 @@ export function chipsAt(food: Food, picks: Picks, t: number, meal: ChipMeal): vo
   meal.away = eating ? 0 : smoothstep(0, PUTS_IT_AWAY, u);
   meal.on = smoothstep(0, TAKES_IT, t) * (1 - meal.away);
   meal.shape = meal.away > 0.55 ? null : (food.stages[chip + (taken ? 1 : 0)] ?? null);
-  const dipped = dips && u >= TAKEN + OUT + DIP * 0.6;
-  meal.held = !taken || u >= second ? null : u >= first ? picks.bitten : dipped ? picks.dipped : picks.whole;
+  meal.held = !taken || u >= second ? null : u >= first ? picks.bitten : picks.whole;
 }
 
 interface Raised {
@@ -112,7 +100,6 @@ const LOOKS = /* @__PURE__ */ new Quaternion().setFromEuler(new Euler(0.14, -0.1
 const way = new Vector3();
 const goal = new Vector3();
 const carton = new Vector3();
-const pot = new Vector3();
 const along = new Vector3();
 const from = new Vector3();
 const back = new Quaternion();
@@ -129,7 +116,7 @@ export const newChipPlaces = (): ChipPlaces => ({ at: new Vector3(), turn: new Q
 
 /** Lays `meal` over whatever posed her. */
 export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: ChipPlaces): void {
-  const { on, chip, u, dips, away } = meal;
+  const { on, chip, u, away } = meal;
   const { places } = picks;
   reachWith(rig.rightArm, HOLDS, on, carton);
   rig.rightArm.rotation.x += Math.sin(away * Math.PI) * 0.7;
@@ -139,11 +126,9 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
   const bites = chipBites();
   const place = places[Math.min(chip, places.length - 1)]!;
   const lifted = TAKEN + OUT;
-  const dipped = lifted + (dips ? DIP : 0);
-  const first = dipped + UP;
-  if (picks.pot) pot.set(...picks.pot).add(out.at);
+  const first = lifted + UP;
 
-  // Her hand: from the last bite, or her side, to the chip, clear of the carton, over the pot, and up.
+  // Her hand: from the last bite, or her side, to the chip, clear of the carton, and up.
   goal.set(...place.at).add(out.at);
   // Out round her chin on every way past it.
   let aside = 0;
@@ -155,13 +140,11 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
     const t = smoothstep(TAKEN, lifted, u);
     goal.lerp(CLEAR, t);
     aside = Math.sin(t * Math.PI) * 0.1;
-  } else if (u < dipped) goal.lerpVectors(CLEAR, OVER_POT, Math.sin(smoothstep(lifted, dipped, u) * Math.PI));
-  else if (u < first) {
-    const t = smoothstep(dipped, first, u);
+  } else if (u < first) {
+    const t = smoothstep(lifted, first, u);
     goal.lerpVectors(CLEAR, bites[0]!.hand, t);
     aside = Math.sin(t * Math.PI) * 0.09;
-  }
-  else {
+  } else {
     const t = smoothstep(first + BITE + 0.05, first + BITE + CHEW - 0.05, u);
     goal.lerpVectors(bites[0]!.hand, bites[1]!.hand, t);
     aside = Math.sin(t * Math.PI) * 0.05;
@@ -169,13 +152,12 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
   goal.x -= aside;
   reachWith(rig.leftArm, chip < places.length ? goal : CLEAR, on, from);
 
-  // The chip: as it stood, hanging, its end in the pot, and round to her mouth.
+  // The chip: as it stood, hanging, and round to her mouth.
   along.set(...place.to).sub(way.set(...place.at)).normalize();
   const hanging = smoothstep(TAKEN, lifted, u);
   along.lerp(DOWN, hanging);
-  if (dips && u >= lifted && u < dipped) along.lerp(way.copy(pot).sub(from).normalize(), Math.min(1, Math.sin(smoothstep(lifted, dipped, u) * Math.PI) * 1.4));
-  if (u >= dipped) {
-    const t = smoothstep(dipped, first, u);
+  if (u >= lifted) {
+    const t = smoothstep(lifted, first, u);
     const s = 1 - t;
     const second = smoothstep(first + BITE + 0.05, first + BITE + CHEW - 0.05, u);
     way.lerpVectors(bites[0]!.along, bites[1]!.along, second);
