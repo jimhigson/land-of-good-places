@@ -55,6 +55,8 @@ const root = process.cwd();
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // The mall's stalls, with the castle's interior: their goods and keepers are in the boot.
+  'src/art/models/mallStalls.ts',
   // Asking a pet to join her — fetched a few seconds into play (`petInvite/invites.ts`' `PET_INVITE`).
   'src/world/petInvite/scene.ts',
   'src/world/petInvite/shot.ts',

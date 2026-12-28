@@ -197,6 +197,7 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
@@ -1756,6 +1757,21 @@ house scene should be a non-interactive scripted event that happens inside"*.
 - **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
   opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
+
+## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)
+
+Jim, 28 December 2026: *"these stalls are also too reliant on geometric
+primaries"*, and *"it is ok for them to share a common frame/base but the details
+on top of that should be custom per stall"*.
+
+- **Shapes**: `art/sculta/mall_stalls.sculta`, sizes from `shops/stallSizes.ts`.
+  `frame_*` is the frame all seven stand on; every other part is one stall's.
+- **Colours**: `mallStallStyles.ts`. Which parts make which stall: `PLANS` in
+  `shops/kiosk.ts`.
+- **Ornament is of the stall's making** (cloth, wood, trim), never lumps of what
+  it sells: *"candy floss blobs on the roof/umbrella is not necessary"*.
+- `check:stall-shape` holds that a piece is in all seven or in one, and that
+  nothing but the sign's two painted faces is made as the game runs.
 
 ## The chips stall (`src/art/models/chipStall.ts`, `src/world/chipStall/`)
 

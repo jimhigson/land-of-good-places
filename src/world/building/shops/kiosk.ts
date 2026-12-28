@@ -1,170 +1,125 @@
-import { cloneMaterial } from '../../../art/style/materials';
-import { lit } from './goods';
-import {
-  BoxGeometry,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Mesh,
-  Quaternion,
-  Vector3,
-  type Material,
-} from 'three';
+import { Group, Matrix4, Mesh } from 'three';
+import { stallPaint, stallShape, type StallPiece } from '../../../art/models/mallStalls';
+import { MALL_STALL_PAINT, type StallPaint } from '../../../art/models/mallStallStyles';
 import { PALETTE } from '../../../core/palette';
-import { interiorMaterial } from '../parts';
-import { markSolid } from '../solidMarks';
 import type { ShopUnitDefinition } from '../layout';
-import {
-  BACK_PANEL_HEIGHT,
-  BACK_PANEL_THICKNESS,
-  BACK_PANEL_Z,
-  COUNTER_BOARD_THICKNESS,
-  COUNTER_BOARD_Y,
-  COUNTER_DEPTH,
-  COUNTER_HALF_WIDTH,
-  COUNTER_Z,
-  SHELF_HALF_WIDTH,
-  SHELF_Z,
-  buildStallDress,
-} from './stallShape';
+import { markSolid } from '../solidMarks';
+import type { ShopId } from './catalogue';
+import { TAU } from '../../../core/mathUtils';
+import { BACK_PANEL_FACE_Z, COUNTER_FRONT_Z, COUNTER_TOP, GRASS, GRASS_AT, SIGN_Z, SIGN_FOOT, WEIGHTS } from './stallSizes';
 
 /**
- * Re-exported so `fitouts.ts` keeps taking the counter top and the shelf line
- * from the module that builds them. They are *defined* in `stallShape.ts`,
- * which this file calls into — the arrow only points one way, so the constants
- * have to live at the far end of it.
+ * # A stall as it is modelled
+ *
+ * Jim, 28 December 2026: *"it is ok for them to share a common frame/base but
+ * the details on top of that should be custom per stall"*. So `frame_*` of
+ * `mallStalls.glb` is the counter, the shelf, the boards behind it and what
+ * holds the sign, the same for every stall; and all that is on it is modelled
+ * for that stall alone.
+ *
+ * Five draws a stall: what stands on the floor, the roof, the sign, and the
+ * two painted faces of the sign.
  */
-export { COUNTER_TOP_Y, COUNTER_Z, SHELF_HALF_WIDTH, SHELF_Z } from './stallShape';
-
-/**
- * The part of a market stall that every stall has.
- *
- * A counter in the shop's accent colour with a pale top plank, and a back wall
- * of shelves to stand the stock on. That is the family resemblance, and it is
- * built here, once, for all seven.
- *
- * **What makes each stall different is in `stallShape.ts`** — its skirt, its
- * legs, the shape of its canopy and the board over it. Until #444 there was no such file: the awning and the valance
- * were built here too, identically, and the seven stalls differed only by an
- * accent colour. Jim's verdict on that was *"they were better before"*, and he
- * was right — see that file's own note for what went missing and when.
- *
- * The split is the point. Shared things live here so seven very different roofs
- * still sit on one recognisable shop; different things live there so a child
- * can pick her stall out from the end of the aisle.
- *
- * Unit-local space: the origin is the unit's front-centre on its deck, and **+Z
- * points into the room**, so the back wall is behind you at z ≈ 0 and a child
- * stands at z ≈ 2.5.
- *
- * Draw-call discipline (ARCHITECTURE.md, "Rendering notes"): everything here is
- * `receiveShadow` only. Seven kiosks under a shell that already casts a deep
- * shadow across the whole floor plate buys nothing in the shadow pass but pays
- * for it twice over.
- */
-
-/**
- * One shelf, not three — and this is the single most important number in the
- * kiosk.
- *
- * At a 38° top-down camera an object in front of the shop appears *higher* on
- * screen than one behind it: screen height goes as `0.79·y − 0.62·z` in unit
- * space. The name board hangs off the front of the awning at z ≈ 1, so its
- * bottom edge lands at about the same screen height as something 1.3 m tall on
- * the back wall. Anything taller than that is behind the sign, and a shop whose
- * stock is hidden behind its own sign is not a shop.
- *
- * So: one shelf, the counter top, and nothing over 1.3 m at the back. Both were
- * tried the other way round first, and the toys vanished.
- */
-const SHELF_Y = [0.58] as const;
-
-/** The counter's body, up inside the board across it. */
-const COUNTER_BOX = COUNTER_BOARD_Y - 0.03;
-
-function fitting(geometry: BoxGeometry, material: Material): Mesh {
-  const mesh = new Mesh(geometry, material);
-  mesh.castShadow = false;
-  mesh.receiveShadow = true;
-  return mesh;
+interface Plan {
+  /** On the floor and on the counter: solid as drawn. */
+  readonly standing: readonly StallPiece[];
+  /** Over her head. */
+  readonly roof: readonly StallPiece[];
 }
 
-export interface KioskShell {
-  readonly group: Group;
-  /** Y of each shelf board's top surface, lowest first. */
-  readonly shelfY: readonly number[];
+const at = (x: number, y: number, z: number): Matrix4 => new Matrix4().makeTranslation(x, y, z);
+/** Where what is on a counter's front goes on the boards behind the stall. */
+const behind = new Matrix4().makeRotationY(Math.PI).setPosition(0, 0, BACK_PANEL_FACE_Z + COUNTER_FRONT_Z);
+
+const FRAME = ['frame_carcass', 'frame_ends', 'frame_top', 'frame_back', 'frame_shelf', 'frame_upright'] as const;
+/** The candy floss machine: between the shopkeeper and the candy floss, in front of neither. */
+export const MACHINE = [0.5, COUNTER_TOP, 1.1] as const;
+
+const POT = [1.02, COUNTER_TOP, 1.36] as const;
+
+const SCOOPS = [PALETTE.markerPink, PALETTE.flowerYellow, PALETTE.markerMint, PALETTE.markerSky, PALETTE.markerLilac];
+/** Along the counter: past the egg for sale, which is nearest the camera (`MallStall.ts`). */
+const BASKET = [0.05, COUNTER_TOP, 0.98] as const;
+const SHELLS = [PALETTE.stonePinkLight, PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerSky, PALETTE.markerLilac, PALETTE.blossomWhite];
+/** An egg in the basket, the leaning ones leaning on their neighbours. */
+function eggs(): StallPiece[] {
+  return SHELLS.flatMap((colour, i): StallPiece[] => {
+    const round = (i / SHELLS.length) * TAU;
+    const out = i % 2 === 0 ? 0.3 : 0.16;
+    const stood = new Matrix4().makeRotationZ((i % 3) * 0.16 - 0.16).setPosition(BASKET[0] + Math.cos(round) * out, BASKET[1] + 0.28, BASKET[2] + Math.sin(round) * out * 0.7);
+    return [['egg_little', stood, colour], ['egg_spot', stood.clone().multiply(at(0.02, 0.05, 0.1))]];
+  });
 }
 
-/** Builds one kiosk shell into a fresh group, ready to add to the unit anchor. */
-export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
+const PLANS: Readonly<Record<ShopId, Plan>> = {
+  toy: {
+    standing: ['toy_post', 'toy_brick_white', 'toy_brick_pink', 'toy_mark_pink', 'toy_mark_white', 'toy_plinth', 'toy_chest', 'toy_lid', 'toy_strap'],
+    roof: ['toy_shingles', 'toy_trim', 'toy_sign_post'],
+  },
+  balloon: {
+    standing: [
+      'balloon_pole',
+      'balloon_ribbon',
+      'balloon_bow',
+      'balloon_swag',
+      'balloon_rosette',
+      'balloon_button',
+      'balloon_foot',
+      ...WEIGHTS.map(({ x, top, z }) => ['balloon_weight', at(x, top, z)] as const),
+    ],
+    roof: [],
+  },
+  candyFloss: {
+    standing: ['floss_pole', 'floss_twist', 'floss_skirt', 'floss_skirt_hem', ['floss_bowl', at(...MACHINE)], ['floss_rim', at(...MACHINE)], ['floss_pot', at(...POT)], ['floss_sticks', at(...POT)]],
+    roof: ['floss_cloth', 'floss_tape', 'floss_hem', 'floss_tips', 'floss_posts', 'floss_caps'],
+  },
+  iceCream: {
+    standing: ['ice_post', 'ice_wafer', 'ice_box', 'ice_lid', 'ice_tray', ...SCOOPS.map((colour, i) => ['ice_scoop', at(0.58 - i * 0.5, COUNTER_TOP + 0.13, 1.04), colour] as const)],
+    roof: ['ice_cloth_mint', 'ice_cloth_white', 'ice_icing', 'ice_hoop', 'ice_sign_post'],
+  },
+  hat: {
+    standing: ['hat_post', 'hat_panel', 'hat_band', 'hat_buckle', 'hat_dresser'],
+    roof: ['hat_planks', 'hat_pelmet', 'hat_fret', 'hat_sign_post'],
+  },
+  stickerPet: {
+    standing: ['pet_post', 'pet_picket', 'pet_crate', 'pet_batten', 'pet_paw', 'pet_foot', ...GRASS_AT.map(({ z, top }) => ['pet_grass', at(GRASS.x, top, z)] as const)],
+    roof: ['pet_rope', 'pet_flag_lemon', 'pet_flag_sky'],
+  },
+  surpriseEgg: {
+    standing: ['egg_post', 'egg_shell', ['egg_basket', at(...BASKET)], ['egg_weave', at(...BASKET)], ...eggs()],
+    roof: ['egg_cloth', 'egg_beam', 'egg_pennants', 'egg_sign_post'],
+  },
+};
+
+/** What is on a counter's front, on the front and behind. */
+const bothSides = (pieces: readonly StallPiece[]): StallPiece[] =>
+  pieces.flatMap((piece) => (typeof piece === 'string' && (MALL_STALL_PAINT[piece] as StallPaint).front ? [piece, [piece, behind] as const] : [piece]));
+
+/** What of a stall stands under its goods by their own sizes: the hats' stands. */
+export const buildUnder = (unit: ShopUnitDefinition, pieces: readonly StallPiece[]): Mesh => new Mesh(stallShape(unit.accent, pieces), stallPaint);
+
+/** One stall, all but its shopkeeper and what it sells, with `faces` on its sign (`signFaces.ts`). */
+export function buildKiosk(unit: ShopUnitDefinition, faces: readonly Mesh[]): Group {
+  const id = unit.id as ShopId;
+  const plan = PLANS[id];
   const group = new Group();
   group.name = `kiosk:${unit.id}`;
-
-  const accent = interiorMaterial(unit.accent, 0.66);
-  const cream = lit(cloneMaterial(interiorMaterial(PALETTE.buildingWall, 0.7)));
-
-  // --- counter ------------------------------------------------------------
-  const counter = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, COUNTER_BOX, COUNTER_DEPTH), accent);
-  counter.position.set(0, COUNTER_BOX / 2, COUNTER_Z);
-  group.add(counter);
-
-  // A pale top plank, overhanging a little. It is the one edge the player's eye
-  // follows along the whole row of shops, so it is the same on every one.
-  const top = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2 + 0.24, COUNTER_BOARD_THICKNESS, 0.86), cream);
-  top.position.set(0, COUNTER_BOARD_Y, COUNTER_Z);
-  group.add(top);
-  // The counter is solid as drawn, and so is the plank on it (#891). The
-  // shelving behind was never solid — she leans over and peers in.
-  markSolid(counter, 'box', 'shop counter');
-  markSolid(top, 'box', 'shop counter');
-
-  // --- shelving -----------------------------------------------------------
-  const back = fitting(
-    new BoxGeometry(COUNTER_HALF_WIDTH * 2, BACK_PANEL_HEIGHT, BACK_PANEL_THICKNESS),
-    cream,
-  );
-  back.position.set(0, BACK_PANEL_HEIGHT / 2, BACK_PANEL_Z);
-  group.add(back);
-
-  // Three identical boards and two identical uprights: the only repeated
-  // geometry in a kiosk, and therefore the only thing worth instancing.
-  const boards = new InstancedMesh(
-    new BoxGeometry(SHELF_HALF_WIDTH * 2, 0.09, 0.44),
-    interiorMaterial(PALETTE.wood, 0.72),
-    SHELF_Y.length,
-  );
-  boards.castShadow = false;
-  boards.receiveShadow = true;
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const scale = new Vector3(1, 1, 1);
-  const position = new Vector3();
-  SHELF_Y.forEach((y, index) => {
-    position.set(0, y, SHELF_Z);
-    matrix.compose(position, rotation, scale);
-    boards.setMatrixAt(index, matrix);
-  });
-  boards.instanceMatrix.needsUpdate = true;
-  group.add(boards);
-
-  const uprights = new InstancedMesh(
-    new BoxGeometry(0.14, BACK_PANEL_HEIGHT - 0.05, 0.5),
-    interiorMaterial(PALETTE.woodDark, 0.74),
-    2,
-  );
-  uprights.castShadow = false;
-  uprights.receiveShadow = true;
-  [-1, 1].forEach((side, index) => {
-    position.set(side * (SHELF_HALF_WIDTH + 0.07), (BACK_PANEL_HEIGHT - 0.05) / 2, SHELF_Z);
-    matrix.compose(position, rotation, scale);
-    uprights.setMatrixAt(index, matrix);
-  });
-  uprights.instanceMatrix.needsUpdate = true;
-  group.add(uprights);
-
-  // --- what makes this stall itself ---------------------------------------
-  // Skirt, legs, canopy and the board with its name.
-  group.add(buildStallDress(unit));
-
-  return { group, shelfY: SHELF_Y };
+  const add = (what: string, pieces: readonly StallPiece[], into = group): Mesh => {
+    const mesh = new Mesh(stallShape(unit.accent, pieces), stallPaint);
+    mesh.name = `stall-${what}:${unit.id}`;
+    into.add(mesh);
+    return mesh;
+  };
+  markSolid(add('standing', [...FRAME, ...bothSides(plan.standing)]), 'mesh', 'shop counter');
+  const dress = new Group();
+  dress.name = `stall-dress:${unit.id}`;
+  group.add(dress);
+  if (plan.roof.length > 0) add('roof', plan.roof, dress);
+  const sign = new Group();
+  sign.name = `stall-board:${unit.id}`;
+  sign.position.set(0, SIGN_FOOT, SIGN_Z[id]);
+  markSolid(add('sign', ['frame_sign_panel', 'frame_sign_rails', 'frame_sign_stiles'], sign), 'box', 'stall name board');
+  sign.add(...faces);
+  dress.add(sign);
+  return group;
 }
