@@ -17,16 +17,22 @@
  *    nothing of it is left on screen;
  * 4. Skip saves nothing, by keys and by pad too, and Enter alone saves;
  * 5. with no pets it is a photo of her alone;
- * 6. where a press would take none (asleep), there is no button, and in
+ * 6. **the phone in her hand is the camera**: it is in view and in her hand on
+ *    every frame until the view goes into it, by when none of it is in the
+ *    picture; the view then is the phone's own lens, to the millimetre; and it
+ *    is in view again on the way out;
+ * 7. where a press would take none (asleep), there is no button, and in
  *    Keeb-Kerb, where LB is the game's own, LB takes none.
  *
  * `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
- * wherever she is; each must turn this red.
+ * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
+ * `SELFIE_BREAK=apart` holds it a hand's breadth from the lens; each must turn this red.
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { PHONE_GRIP } from '../src/art/models/selfiePhonePlan.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -61,7 +67,7 @@ const measure = (page: Page): Promise<Seen> =>
     const selfie = game.selfie;
     const lens = selfie.photoLens.clone();
     lens.aspect = 4 / 3;
-    lens.fov = (2 * Math.atan(1.22 / selfie.reach) * 180) / Math.PI;
+    lens.fov = (2 * Math.atan(1.36 / selfie.reach) * 180) / Math.PI;
     lens.updateProjectionMatrix();
     lens.updateMatrixWorld(true);
     const pets = selfie.posed.map(({ uid, root }: { uid: string; root: import('three').Object3D }) => {
@@ -123,6 +129,74 @@ const watchPets = (page: Page): Promise<void> =>
     look();
   });
 
+/** One frame of the move, as {@link watchPhone} saw it. */
+interface PhoneSeen {
+  readonly phase: string;
+  readonly along: number;
+  readonly out: boolean;
+  /** Any of the phone's corners in the frame. */
+  readonly inFrame: boolean;
+  /** From her fist to where the phone is held, metres. */
+  readonly fromHand: number;
+  /** From the phone's lens to the photo's, and to the view: metres and radians. */
+  readonly toLens: readonly [number, number];
+  readonly toView: readonly [number, number];
+}
+/** Notes, on every frame of the next selfie, where the phone, her hand and the view are. */
+const watchPhone = (page: Page): Promise<void> =>
+  page.evaluate(
+    async ([grip, broken]) => {
+      const three = '/node_modules/.vite/deps/three.js';
+      const { Box3, Vector3, Quaternion } = (await import(three)) as typeof import('three');
+      const seen = window as unknown as { game: any; phoneSeen: PhoneSeen[] };
+      seen.phoneSeen = [];
+      let watched: unknown = null;
+      const wait = (): void => {
+        const { selfie } = seen.game;
+        if (!selfie || selfie === watched) return void requestAnimationFrame(wait);
+        watched = selfie;
+        const update = selfie.update.bind(selfie);
+        selfie.update = (dt: number) => {
+          update(dt);
+          if (selfie.state === 'over') return;
+          const phone = selfie.heldPhone as import('three').Mesh;
+          if (broken === 'nophone' && selfie.along > 0.4) phone.visible = false;
+          if (broken === 'apart') phone.position.y += 0.1; // flat-ok: only a break, to be caught
+          phone.updateMatrixWorld(true);
+          const { model } = seen.game.player;
+          const side = selfie.hand as number;
+          const fist = (side > 0 ? model.rightArm : model.leftArm).localToWorld(new Vector3(0, -0.32, 0));
+          phone.geometry.computeBoundingBox();
+          const { min, max } = phone.geometry.boundingBox ?? new Box3();
+          let inFrame = false;
+          for (const x of [min.x, max.x]) {
+            for (const y of [min.y, max.y]) {
+              for (const z of [min.z, max.z]) {
+                const at = phone.localToWorld(new Vector3(x, y, z)).applyMatrix4(selfie.camera.matrixWorldInverse);
+                if (at.z > -selfie.camera.near) continue;
+                at.applyMatrix4(selfie.camera.projectionMatrix);
+                if (Math.abs(at.x) < 1 && Math.abs(at.y) < 1) inFrame = true;
+              }
+            }
+          }
+          const turn = phone.getWorldQuaternion(new Quaternion());
+          const apart = (camera: import('three').Camera): [number, number] => [camera.position.distanceTo(phone.position), camera.quaternion.angleTo(turn)];
+          seen.phoneSeen.push({
+            phase: selfie.state,
+            along: selfie.along,
+            out: phone.visible,
+            inFrame,
+            fromHand: phone.localToWorld(new Vector3(side * grip.aside, grip.up, grip.back)).distanceTo(fist),
+            toLens: apart(selfie.photoLens),
+            toView: apart(selfie.camera),
+          });
+        };
+      };
+      wait();
+    },
+    [PHONE_GRIP, BREAK] as const,
+  );
+
 type Pad = { timestamp: number; buttons: unknown[] };
 const plugPad = (page: Page): Promise<void> =>
   page.evaluate(() => {
@@ -178,6 +252,7 @@ try {
     await page.waitForTimeout(3000);
     const before = await park(page);
     await watchPets(page);
+    await watchPhone(page);
 
     const button = page.locator('#hud-menu .pill--selfie');
     if (touch) await button.tap();
@@ -249,6 +324,23 @@ try {
     }
     await over(page, `${name}, Save`);
     await page.waitForTimeout(100);
+    const phone = await page.evaluate(() => (window as unknown as { phoneSeen: PhoneSeen[] }).phoneSeen);
+    for (const [way, frames] of [
+      ['in', phone.filter(({ phase }) => phase === 'pose')],
+      ['out', phone.filter(({ phase }) => phase === 'home').reverse()],
+    ] as const) {
+      const gone = frames.findIndex(({ out, along }) => !out && along > 0);
+      const shown = gone < 0 ? frames : frames.slice(0, gone);
+      expect(shown.filter(({ out, along }) => out && along > 0).length > 3, `${name}, ${way}: the phone was out on ${shown.length} frames`);
+      expect(gone < 0 || !frames.slice(gone).some(({ inFrame }) => inFrame), `${name}, ${way}: the phone goes at ${frames[gone]?.along.toFixed(2)} of the way with some of it still in the picture`);
+      const loose = Math.max(...shown.filter(({ along }) => along > 0.2).map(({ fromHand }) => fromHand));
+      expect(loose < 0.002, `${name}, ${way}: the phone is ${loose.toFixed(3)} m out of her hand`);
+    }
+    const taken = phone.findLast(({ phase }) => phase === 'print' || phase === 'flash');
+    for (const [what, [far, turned]] of Object.entries({ "the photo's lens": taken?.toLens ?? [NaN, NaN], 'the view': taken?.toView ?? [NaN, NaN] })) {
+      expect(far < 0.001 && turned < 0.002, `${name}: ${what} is ${far.toFixed(4)} m and ${turned.toFixed(4)} radians from the phone's own`);
+    }
+    console.log(`check:selfie — ${name}: the phone in her hand on ${phone.filter(({ out }) => out).length} frames, and the view its own lens to ${((taken?.toView[0] ?? NaN) * 1000).toFixed(2)} mm`);
     const after = await park(page);
     expect(after === before, `${name}: not as it was — before "${before}", after "${after}"`);
     const { stood, now } = await page.evaluate(() => {
