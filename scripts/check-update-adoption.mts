@@ -413,6 +413,9 @@ interface Outcome {
   readonly failure: Error | null;
 }
 
+/** How long {@link runEngine}'s `drawn` waits for a page to have built its shaders. */
+const DRAWN_WITHIN_MS = 180_000;
+
 async function launch(engine: string, profile: string): Promise<BrowserContext> {
   const type = ENGINES[engine];
   assert(type !== undefined, `unknown engine "${engine}" — expected one of ${Object.keys(ENGINES).join(', ')}`);
@@ -464,6 +467,12 @@ async function runEngine(
   phases: ReadonlySet<Phase>,
 ): Promise<Outcome> {
   const trace: string[] = [];
+  // Said as it happens too: a run cancelled at its time limit never reaches the end, where the trace is printed.
+  const began = Date.now();
+  trace.push = (...lines) => {
+    for (const line of lines) process.stderr.write(`[${engine} ${((Date.now() - began) / 1000).toFixed(0)}s] ${line}\n`);
+    return Array.prototype.push.apply(trace, lines);
+  };
   const line = (label: string, reading: Reading, extra = ''): void => {
     trace.push(
       `${label.padEnd(40)}: ${reading.entry.padEnd(22)}` +
@@ -533,22 +542,31 @@ async function runEngine(
    * Seen 28 Dec 2026: most runs of phases 4 and 6 "never answered", with the
    * worker and its caches all answering; 0 of 4 with a graphics card. A slow
    * picture is not an update that never came, so it is waited out first.
+   *
+   * Steady, not fast: ten frames together, none over a second or three times
+   * the shortest of them. Asked for ten under a second it waited for ever on
+   * CI, where no frame of the park is that quick (28 Dec 2026: cancelled at its
+   * 25 minutes, having said nothing).
    */
   const drawn = async (): Promise<void> => {
-    await page.evaluate(
-      () =>
-        new Promise<void>((done) => {
-          let quiet = 0;
-          let last = performance.now();
+    const frames = await page.evaluate(
+      (most) =>
+        new Promise<{ steady: boolean; last: number[] }>((done) => {
+          const began = performance.now();
+          let last = began;
+          let recent: number[] = [];
           const frame = (now: number): void => {
-            quiet = now - last < 1000 ? quiet + 1 : 0;
+            recent = [...recent, Math.round(now - last)].slice(-10);
             last = now;
-            if (quiet >= 10) done();
+            const steady = recent.length === 10 && Math.max(...recent) <= Math.max(1000, 3 * Math.min(...recent));
+            if (steady || now - began > most) done({ steady, last: recent });
             else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
         }),
+      DRAWN_WITHIN_MS,
     );
+    assert(frames.steady, `the page never drew at a steady pace in ${DRAWN_WITHIN_MS / 1000}s; its last frames took ${frames.last.join(', ')} ms`);
   };
 
   /** What `version-check.ts`'s two-minute poll does when it sees a new version, minus the two minutes. */
