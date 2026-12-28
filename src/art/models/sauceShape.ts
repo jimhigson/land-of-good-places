@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
-import { CARTON } from './chipsPlan';
+import { CARTON, CHIP } from './chipsPlan';
 import { SALT_COLOUR, SAUCE_COLOURS } from './chipStallStyles';
 import type { Sauce, Squeezes } from './saucePlan';
 import { GRAINS, grainOf, LINES, onTheFront, POINTS, ROPE, ropeOf, SHAKES } from './saucePile';
@@ -48,6 +48,8 @@ export interface Laid {
   readonly runs?: readonly number[];
   /** Chips that are gone, and the sauce on them. */
   readonly taken?: number;
+  /** In her hands, where the salt is {@link saltedChip}'s. */
+  readonly inHand?: boolean;
 }
 
 /** Which place on the rim the squeeze numbered `i` runs over at, or -1. */
@@ -105,12 +107,12 @@ export class SauceShape {
     return this.drawn / 3;
   }
 
-  lay(all: Squeezes, { last: coming = 1, runs, taken = 0 }: Laid = {}): void {
+  lay(all: Squeezes, { last: coming = 1, runs, taken = 0, inHand = false }: Laid = {}): void {
     this.corners = this.drawn = 0;
     const squeezes = saucesOf(all);
     const n = squeezes.length;
     const last = all.at(-1) === 'salt' ? 1 : coming;
-    this.salt(all, coming, taken);
+    if (!inHand) this.salt(all, coming, taken);
     // The newest at each place on the rim.
     for (let i = Math.max(DRIPS_FROM, n - RIM.length); i < n; i += 1) {
       const place = dripOf(i);
@@ -260,4 +262,30 @@ export class SauceShape {
       for (const one of [a, c, b, b, c, d]) this.index.array[this.drawn++] = one;
     }
   }
+}
+
+/** Crystals on one side of a chip in her hands: sideways, in its thicknesses, and how far up it, metres. */
+const CRYSTALS = [[-0.24, 0.285], [0.25, 0.262], [-0.18, 0.236], [0.22, 0.212], [-0.24, 0.19], [0.2, 0.168]] as const;
+const CRYSTAL = { wide: 0.0075, high: 0.0105 };
+/**
+ * Salt on one chip in her hands, in the chip's own frame, on all its four
+ * sides: a grain as it is on the counter is less than a pixel of a phone there.
+ */
+export function saltedChip(shakes: number): BufferGeometry {
+  const [at, facing]: [number[], number[]] = [[], []];
+  const off = CHIP.thick / 2 + 0.0085;
+  for (let turn = 0; turn < 4; turn += 1) {
+    const [sin, cos] = [[0, 1, 0, -1][turn]!, [1, 0, -1, 0][turn]!];
+    for (const [aside, up] of CRYSTALS.slice(0, 2 + shakes)) {
+      for (const [x, y] of [[1, 0], [0, 1], [-1, 0], [-1, 0], [0, -1], [1, 0]] as const) {
+        const along = aside * CHIP.thick + x * CRYSTAL.wide;
+        at.push(along * cos + off * sin, up + y * CRYSTAL.high, off * cos - along * sin);
+        facing.push(sin, 0, cos);
+      }
+    }
+  }
+  const shape = new BufferGeometry();
+  tint.set(SALT_COLOUR);
+  for (const [name, values] of [['position', at], ['normal', facing], ['color', at.flatMap((_, i) => (i % 3 === 0 ? tint.toArray() : []))]] as const) shape.setAttribute(name, new BufferAttribute(new Float32Array(values), 3));
+  return shape;
 }

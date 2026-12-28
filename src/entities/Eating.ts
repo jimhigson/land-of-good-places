@@ -77,6 +77,7 @@ export class Eating {
     this.stop();
     const food = kit.food(id, squeezes);
     this.food = food;
+    if (food.picks?.hot) this.spicy.begin();
     this.onBite = onBite ?? null;
     this.time = 0;
     this.clock();
@@ -102,6 +103,7 @@ export class Eating {
   }
 
   stop(): void {
+    this.spicy.leave();
     this.mesh?.removeFromParent();
     this.picked?.removeFromParent();
     this.mesh = this.picked = null;
@@ -124,10 +126,7 @@ export class Eating {
     const { food, mesh, meal } = this;
     if (!food || !mesh) return;
     this.time += dt;
-    const hot = food.picks?.hot === true;
     if (!can || this.time >= this.seconds) {
-      // Had some, and then could not go on.
-      if (hot && meal.bitten > 0 && meal.bite < food.bites.length) this.spicy.start();
       this.stop();
       return;
     }
@@ -142,12 +141,12 @@ export class Eating {
     if (meal.bitten !== bitten) {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
+      if (food.picks?.hot) {
+        this.spicy.bite(meal.bitten / food.bites.length);
+        if (meal.bitten === food.bites.length) this.onHot?.();
+      }
     }
     if (meal.bite === bite || meal.bite !== food.bites.length) return;
-    if (hot) {
-      this.spicy.start();
-      this.onHot?.();
-    }
     if (!this.quiet) playYum();
   }
 

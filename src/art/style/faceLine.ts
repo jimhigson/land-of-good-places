@@ -133,8 +133,10 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
           const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
           // What is painted on her still shows, in reds.
           vec3 red = flushRed * clamp(dot(was, bright) / dot(flushSkin, bright), 0.2, 1.25);
-          float high = clamp(vMapUv.y, -0.2, 1.2);
-          float there = smoothstep(high, high + 0.35, flushHow.x * 1.75 - 0.2);
+          // Evenly from her chin to her hair, and the last of it over all that is under that.
+          float up = flushHow.x;
+          float line = 0.13 + 0.44 * up + 0.6 * pow(up, 8.0);
+          float there = min(1.0, up * 20.0) * (1.0 - smoothstep(line - 0.12, line + 0.12, clamp(vMapUv.y, 0.0, 1.0)));
           diffuseColor.rgb = mix(was, red, 0.94 * flushHow.y * there * (1.0 - eye));
         }
         float faceCover = 0.0;
