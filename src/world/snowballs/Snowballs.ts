@@ -614,7 +614,7 @@ export class Snowballs implements CrowdSnowballs {
       upFor(bit.at.x, bit.at.y, bit.at.z, _up);
       bit.going.addScaledVector(_up, -PLANET_PULL * dt);
       bit.at.addScaledVector(bit.going, dt);
-      mesh.setMatrixAt(count++, _m.makeScale(1, 1, 1).scale(_scale.setScalar(bit.size * Math.max(0, 1 - (bit.age / BIT_SECONDS) ** 3))).setPosition(bit.at));
+      mesh.setMatrixAt(count++, _m.makeScale(1, 1, 1).scale(_scale.setScalar(bit.size * Math.max(0, 1 - Math.pow(bit.age / BIT_SECONDS, 3)))).setPosition(bit.at));
     }
     for (const patch of this.left) {
       if (patch.age >= patch.lasts) continue;
