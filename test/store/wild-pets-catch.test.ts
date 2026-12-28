@@ -109,7 +109,7 @@ describe('the pets in the roof garden', () => {
   // rather than an absolute count. A fresh `WildPets` per test is enough
   // isolation for the system itself, which owns all its own state.
   beforeEach(() => {
-    pets = new WildPets(roofHabitat(TOP_DECK), camera);
+    pets = new WildPets(roofHabitat(TOP_DECK, null), camera);
   });
 
   it('has somewhere to live at all — a meadow and burrows on the roof', () => {
@@ -278,7 +278,7 @@ describe('the pets in the roof garden', () => {
    */
   it('lives the time it was not drawn on the first frame it is, so she arrives to a full roof', () => {
     const at = new Vector3(200, 0, 200);
-    const control = new WildPets(roofHabitat(TOP_DECK), camera);
+    const control = new WildPets(roofHabitat(TOP_DECK, null), camera);
     control.update(frame(60, 1 / 60, at));
     expect(control.interactZones().length, 'control: a roof with no banked time has nobody out yet').toBe(0);
 
@@ -331,7 +331,7 @@ describe('asking one is easy once she is near it', () => {
     return pets.interactZones().find((zone) => zone.id === `wildPet:${uid}`);
   }
   function outOnRoof(): { pets: WildPets; uid: string } {
-    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
+    const pets = new WildPets(roofHabitat(TOP_DECK, null), camera);
     run(pets, 8, new Vector3(CASTLE_ROOF.originX + 300, 0, CASTLE_ROOF.originZ + 300));
     const uid = pets.out[0]?.uid;
     expect(uid, 'something must be out').toBeDefined();
@@ -509,7 +509,7 @@ describe('the roof garden gets the burrows it asks for', () => {
  */
 describe('the pets up there are where the player is', () => {
   it('offers its tap targets in world metres, on the roof floor plate', () => {
-    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
+    const pets = new WildPets(roofHabitat(TOP_DECK, null), camera);
     // Far enough away in *world* metres to leave them roaming undisturbed.
     run(pets, 10, new Vector3(CASTLE_ROOF.originX + 200, 0, CASTLE_ROOF.originZ + 200));
     const zones = pets.interactZones();
@@ -540,7 +540,7 @@ describe('the pets up there are where the player is', () => {
    * against another number the same code produced.
    */
   it('puts the tap target on the creature that is drawn', () => {
-    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
+    const pets = new WildPets(roofHabitat(TOP_DECK, null), camera);
     run(pets, 10, new Vector3(CASTLE_ROOF.originX + 200, 0, CASTLE_ROOF.originZ + 200));
     const zones = pets.interactZones();
     expect(zones.length, 'something must be out').toBeGreaterThan(0);
