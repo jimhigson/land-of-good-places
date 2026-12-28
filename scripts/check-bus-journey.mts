@@ -713,7 +713,7 @@ if (busRoot) {
     // Sampled rather than every frame: 336 rays per window is not free, and the
     // camera is rigidly mounted in the bus, so the composition changes only as
     // the world outside does.
-    if (insideFrames % 40 === 1) {
+    if (insideFrames % 100 === 1) {
       for (const viewport of VIEWPORTS) {
         const seen = composition.get(viewport.label);
         if (!seen) continue;
