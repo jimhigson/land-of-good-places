@@ -170,6 +170,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   hopTakes = 0;
   /** The picture leaves the foot of the screen for the row (`stallShot.ts`), and may have some of her at its edge: it goes along the foot to be clear of her, never up to where the ✕ is. `Game` says. */
   footIsTheirs = false;
+  /** …and that picture has come to rest, so the row may too. `Game` says. */
+  pictureStill = false;
   /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
@@ -213,7 +215,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // Measured when it changes size (a button comes or goes, a ride hides it,
     // the screen turns), never in a frame: these are layout reads.
     if (menu && typeof ResizeObserver !== 'undefined') {
-      this.menuWatch = new ResizeObserver(() => this.measureMenu(menu, container));
+      this.menuWatch = new ResizeObserver(() => {
+        this.measureMenu(menu, container);
+        // Its words are another size on another screen.
+        this.measureRow();
+      });
       this.menuWatch.observe(menu);
       this.menuWatch.observe(container);
     }
@@ -337,7 +343,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
     });
 
     // Measured here rather than in `place`, which runs every frame: these are
-    // layout reads, and the row only changes size when its words do.
+    // layout reads, and the row only changes size when its words or the screen do.
+    this.measureRow();
+  }
+
+  private measureRow(): void {
     const row = this.row.getBoundingClientRect?.();
     this.rowWidth = row?.width ?? 0;
     this.rowHeight = row?.height ?? 0;
@@ -418,14 +428,14 @@ export class ActionChips implements GameSystem, ManagedLabel {
     if (this.measureHer(width, height)) {
       this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side, this.corner);
       if (!this.footIsTheirs || this.spot.y === y) {
-        if (this.footIsTheirs) this.holdStill(x, halfRow, rowHeight, width);
+        if (this.footIsTheirs && this.pictureStill) this.holdStill(x, halfRow, rowHeight, width);
         x = this.spot.x;
         y = this.spot.y;
       }
     } else {
       this.side = null;
     }
-    if (!this.footIsTheirs) this.heldX = NaN;
+    if (!this.footIsTheirs || !this.pictureStill) this.heldX = NaN;
 
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
     if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));

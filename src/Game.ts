@@ -3854,6 +3854,7 @@ export class Game {
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
+    this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
