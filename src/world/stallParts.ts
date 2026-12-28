@@ -3,6 +3,7 @@ import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { ANIMAL_BALLOON } from '../art/models/balloonShape';
 import type { Player } from '../entities/Player';
 import { HELD_STRING, STRING_VARIES } from '../entities/heldString';
+import { PLAYER_RADIUS } from '../core/constants';
 import { ballAt, type ShotPart } from './stallShot';
 import { upFor } from './up';
 
@@ -23,6 +24,14 @@ export type SheHas =
   | 'onHead'
   /** On her back, turned to be seen. */
   | 'onBack';
+
+/**
+ * Where she stands to choose, at every stall: before the middle of its counter,
+ * this far out from the front of it, metres. Jim, 27 December 2026: *"make the
+ * player stand at the middle of the counter of the stall, not at the side near
+ * the shopkeeper"*. The camera goes where she hides nothing.
+ */
+export const COUNTER_STAND_OFF = PLAYER_RADIUS + 0.16;
 
 /** Half across her head with its hair, metres. */
 const HEAD_WIDE = 0.68;

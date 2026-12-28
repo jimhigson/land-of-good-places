@@ -5,7 +5,6 @@ import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
 import { TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
 import { STRING_LENGTH } from '../../../art/models/balloons';
-import { PLAYER_RADIUS } from '../../../core/constants';
 import { levelShape } from '../../../core/detail';
 import { DEG } from '../../../core/mathUtils';
 import { screenBasis3D } from '../../../core/screenBasis';
@@ -16,12 +15,12 @@ import type { ZoneAction } from '../../interact';
 import { turnBetween } from '../../shotPose';
 import { StallView, type StallThing } from '../../StallView';
 import type { StallLook } from '../../StallCamera';
-import { herParts, herSize, type SheHas } from '../../stallParts';
+import { COUNTER_STAND_OFF, herParts, herSize, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { boxOf, joinedGood, ownedTick } from './goods';
-import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH, COUNTER_Z, SHELF_Z } from './stallShape';
+import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_DEPTH, COUNTER_Z, SHELF_Z } from './stallShape';
 
 /**
  * **One of the mall's stalls, looked into** (`StallView.ts`, as the key ring
@@ -96,8 +95,8 @@ export const KEEPER_TURN: Turn = [-2.2, 0.55];
 /** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
 export const KEEPER_TURN_WITH_BUNCH: Turn = [-0.5, 0.55];
 
-/** Beyond the end of the counter: her round, and air. */
-const STAND = { x: COUNTER_HALF_WIDTH + (PLAYER_RADIUS + 0.16) / SHOP_SCALE, z: COUNTER_Z + 0.1 } as const;
+/** Before the middle of the counter. */
+const STAND = { x: 0, z: COUNTER_Z + COUNTER_DEPTH / 2 + COUNTER_STAND_OFF / SHOP_SCALE } as const;
 
 /** A good's way from the counter to her, seconds, and how high it hops. */
 const HAND_OVER_SECONDS = 0.75;
@@ -584,7 +583,7 @@ export class MallStall {
         return { ...good, x, y, z, standX: front.x, standZ: front.z };
       });
       this.root.localToWorld(this.stand.set(STAND.x, 0, STAND.z));
-      const towards = this.root.localToWorld(new Vector3(0, 1, COUNTER_Z + 1.1));
+      const towards = this.root.localToWorld(new Vector3(STAND.x, 1, 0));
       this.view.compose(this.goods, this.stand, TALLEST_CHILD_HEIGHT, towards);
     }
     this.refresh();

@@ -82,8 +82,8 @@ export interface StallShot extends ShotPose {
 
 const SWINGS = [0, 9, -9, 18, -18, 27, -27, 36, -36, 45, -45, 54, -54, 63, -63, 72, -72];
 
-/** While she chooses. A long way round only to the left: she stands at the right, and would be all there was to see. */
-export const CHOOSING = { swings: SWINGS.filter((swing) => swing < 30), pitches: [3, 7, 12, 18, 25, 32], distances: [7, 5.6, 4.4], swingCost: 0.004, pitch: 8 } as const;
+/** While she chooses: past her, or over her, since she stands before the middle of it all. */
+export const CHOOSING = { swings: SWINGS, pitches: [3, 7, 12, 18, 25, 32, 40, 48], distances: [7, 5.6, 4.4], swingCost: 0.004, pitch: 8 } as const;
 /** To see what she has been given: her, from the front. */
 export const GIVEN = { swings: SWINGS, pitches: [2, 6, 11, 17], distances: [7, 5.6, 4.4], swingCost: 0.012, pitch: 6 } as const;
 /** The shopkeeper, saying hello. */
