@@ -115,4 +115,4 @@ export const SIGN_POST_X = BOARD_WIDTH * 0.32;
  * to a side and to the front. **Not round**: wide enough to shelter the
  * counter, a round one would hang over where she stands to be served.
  */
-export const PARASOL = { z: 0.2, rim: 1.96, x: 1.64, deep: 1.12 } as const;
+export const PARASOL = { z: 0.2, rim: 2.04, x: 1.64, deep: 1.12 } as const;

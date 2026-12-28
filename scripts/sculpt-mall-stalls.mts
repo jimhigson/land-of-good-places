@@ -65,7 +65,7 @@ const channel = (colour: number, shift: number): string => (((colour >> shift) &
 const paint = Object.entries(MALL_STALL_PAINT).map(([part, { colour }]) => {
   if (!part.startsWith('frame_') && !part.startsWith(`${stall}_`)) return `del("${part}")`;
   const hex = colour === 'accent' ? 0xffb6cf : colour;
-  const moved = part.startsWith('frame_sign') ? ` | move(0, -PARASOL_Z, SIGN_FOOT)` : /^floss_(bowl|rim|head|wisp|pot|sticks)$/.test(part) ? ' | move(0.5, -1.1, 0.88)' : '';
+  const moved = part.startsWith('frame_sign') ? ` | move(0, -PARASOL_Z, SIGN_FOOT)` : /^floss_(bowl|rim|wisp|pot|sticks)$/.test(part) ? ' | move(0.5, -1.1, 0.88)' : '';
   return `${part} = ${part}${moved} | color(${channel(hex, 16)}, ${channel(hex, 8)}, ${channel(hex, 0)})`;
 });
 const renderPath = join(scratch, 'render.sculta');

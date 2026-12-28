@@ -74,15 +74,15 @@ function fitting(geometry: BoxGeometry | SphereGeometry | CylinderGeometry | Tor
 
 function candyFlossShop(): Fitout {
   const detail = new Group();
-  // The machine's head, and the floss spun on it. Its bowl is the stall's (`modelledStall.ts`).
-  const head = new Mesh(stallShape(PALETTE.blossomPink, ['floss_head', 'floss_wisp']), stallPaint);
-  head.name = 'floss-machine-head';
-  head.position.set(...MACHINE);
-  detail.add(head);
+  // The floss being spun. Its bowl is the stall's (`modelledStall.ts`).
+  const floss = new Mesh(stallShape(PALETTE.blossomPink, ['floss_wisp']), stallPaint);
+  floss.name = 'floss-in-the-bowl';
+  floss.position.set(...MACHINE);
+  detail.add(floss);
   return {
     detail,
     update: (_dt, elapsed) => {
-      head.rotation.y = elapsed * 1.4;
+      floss.rotation.y = elapsed * 1.4;
     },
   };
 }

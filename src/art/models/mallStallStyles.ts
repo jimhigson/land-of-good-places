@@ -32,7 +32,6 @@ export const MALL_STALL_PAINT = {
   floss_skirt_hem: { colour: PALETTE.buildingWall },
   floss_bowl: { colour: PALETTE.buildingWall },
   floss_rim: { colour: PALETTE.blossomPink },
-  floss_head: { colour: PALETTE.markerPink },
   floss_wisp: { colour: PALETTE.blossomPink, bright: true },
   floss_pot: { colour: PALETTE.markerSky },
   floss_sticks: { colour: PALETTE.woodLight },
