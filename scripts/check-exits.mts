@@ -1800,6 +1800,7 @@ const BESIDE_HER = PLAYER_RADIUS + PARADE_MEMBER_RADIUS;
 const linesBeside: string[] = [];
 let linesUnasked = 0;
 const _besideUp = new Vector3();
+const _overHer = new Vector3();
 function lineBesideHer(what: string): void {
   const line = parade.lineNow();
   const p = player.position;
@@ -1813,8 +1814,8 @@ function lineBesideHer(what: string): void {
     if (member.waiting) continue; // in her backpack, not in her line yet
     const at = member.root.position;
     // Leaping over her to its place, its feet above her head: not inside her.
-    upFor(p.x, p.y, p.z, _besideUp);
-    if ((at.x - p.x) * _besideUp.x + (at.y - p.y) * _besideUp.y + (at.z - p.z) * _besideUp.z > player.collider.shape.height) continue;
+    // By the up of the room they are in: a room's floor is level, the park's is not.
+    if (_overHer.subVectors(at, p).dot(upFor(p.x, p.y, p.z, _besideUp)) > bodyOf(player).shape.height) continue;
     const from = Math.hypot(at.x - p.x, at.z - p.z);
     if (from < nearest) {
       nearest = from;
