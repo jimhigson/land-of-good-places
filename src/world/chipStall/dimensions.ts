@@ -32,7 +32,7 @@ export const CHIP_ROOM = {
   ceiling: CHIP_KEEPER.y + KEEPER_TOP + 0.05,
 } as const;
 /** The top of the tallest chip. */
-export const CHIP_HEAP_TOP = 6.25;
+export const CHIP_HEAP_TOP = 6.55;
 
 /** The round table beside it, and the parasol over that. */
 export const CHIP_TABLE = { x: 3.55, z: 0.55, r: 0.5, high: 0.88 } as const;
