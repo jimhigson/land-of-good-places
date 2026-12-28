@@ -809,6 +809,15 @@ export class World implements GameSystem {
       },
     );
 
+    // The mall's stalls come with the castle's interior: a child who was
+    // walking where one now stands is before its counter instead.
+    this.building.onFurnished = () => {
+      for (const child of this.npcs.all) {
+        const stand = this.building.shops.outOfAStall(child.position);
+        if (stand) child.stepThroughDoor(stand.x, stand.y, stand.z, child.facingAngle);
+      }
+    };
+
     // A hotel interior fetched later, when she first walks in, brings its
     // guests then: they join the same crowd (`NpcSystem.addResidents`).
     this.hotel.onLateResidents = (residents) => this.npcs.addResidents(residents);

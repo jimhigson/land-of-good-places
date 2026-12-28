@@ -16,6 +16,7 @@ import {
 } from '../layout';
 import type { ShopUnits } from '../ShopUnits';
 import { signFaces } from './signFaces';
+import { FOOTPRINT_HALF } from './stallSizes';
 import type * as KioskModule from './kiosk';
 import type * as FitoutsModule from './fitouts';
 import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
@@ -344,6 +345,15 @@ export class Shops {
       shop.keeper.setWalkPhase((t * 0.35) % 1, 0.5);
     }
     this.held?.update(dt, elapsed, this.player);
+  }
+
+  /** Where to be instead, for one who is where a stall stands: children go round the mall before the stalls are in it. */
+  outOfAStall({ x, y, z }: Vector3): ShopStand | null {
+    const at = this.shops.findIndex(({ detail }) => {
+      const here = detail.worldToLocal(_at.set(x, y, z));
+      return Math.abs(here.x) < FOOTPRINT_HALF && here.z > -0.6 && here.z < FOOTPRINT_HALF && Math.abs(here.y) < 1; // flat-ok: in the stall's own frame
+    });
+    return this.stands[at] ?? null;
   }
 
   /** The shop counter the player is standing at, or null. */

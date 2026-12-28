@@ -2097,6 +2097,9 @@ export class Building implements GameSystem {
     this.restoreOnto = { deck: floor.index, x: player.position.x - floor.originX, z: player.position.z - floor.originZ };
   }
 
+  /** Set once there is a crowd: what stands in the castle now may be where a child is. */
+  onFurnished: (() => void) | null = null;
+
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
   get furnished(): boolean {
     return this.castle !== null;
@@ -2119,6 +2122,7 @@ export class Building implements GameSystem {
     if (this.castle || !module) return;
     const physics = this.physics;
     this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
+    this.onFurnished?.();
   }
 
   /** Every place at the banquet — none until the interior is furnished, when she cannot be in the hall. */
