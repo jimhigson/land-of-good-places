@@ -28,7 +28,8 @@ import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
-import { lyingSnow } from './lyingSnow';
+import { fallingSnow, lyingSnow } from './lyingSnow';
+import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
@@ -220,6 +221,7 @@ export class World implements GameSystem {
   readonly snowfall: Snowfall = new (weatherKit().Snowfall)();
   /** Her footprints in it, and her pets'. */
   readonly footprints = new Footprints();
+  readonly snowballs: Snowballs;
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -865,6 +867,7 @@ export class World implements GameSystem {
     // material, so it is the same road.
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
+    this.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
     this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
     this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
@@ -905,6 +908,7 @@ export class World implements GameSystem {
       ...this.thrillRides.map((ride) => ride.group),
       this.snowfall.group,
       this.footprints.group,
+      this.snowballs.group,
       ...this.weatherShow.groups,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
@@ -1189,6 +1193,7 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
+    fallingSnow.value = this.weather.mix.snow;
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
@@ -1302,6 +1307,7 @@ export class World implements GameSystem {
     if (parkDrawn) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
+      this.snowballs.update(context.dt);
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
         context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition,
@@ -1314,6 +1320,7 @@ export class World implements GameSystem {
       this.dodgems.update(context);
     } else {
       this.weatherShow.passUnseen();
+      this.snowballs.passUnseen();
     }
 
     // After everybody has moved: they look at where she is, not where she was.
@@ -1611,9 +1618,21 @@ export class World implements GameSystem {
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
+    // On the grass among the children (`/snowballs`).
+    ['snowballs', () => this.snowballs.requestStand(this.leavesAndWheel())],
     // On the doormat of Keeb-Kerb's house (`/keeb-house`).
     ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);
+
+  /** What may stand before somebody and has nothing solid to it: bushes, treetops, and the ferris wheel. */
+  private leavesAndWheel(): Sphere[] {
+    const { bushes, foliageOccluders } = this.scenery;
+    return [
+      ferrisSphere(this.anchorPlots.getGroup('ferrisWheel')),
+      ...bushes.map(({ x, z, radius }) => new Sphere(new Vector3(x, terrainHeight(x, z), z), radius * 1.4)),
+      ...foliageOccluders.map(({ x, z, centreY, radius }) => new Sphere(new Vector3(x, centreY, z), radius)),
+    ];
+  }
 
   /**
    * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking
@@ -1735,6 +1754,7 @@ export class World implements GameSystem {
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
     this.weatherShow.attachPlayer(player);
+    this.snowballs.attachPlayer(player);
     // So the meadow can ask her to bend, pick and smell — see `Flowers.pick`.
     this.flowers.attachPlayer(player);
 
@@ -1812,6 +1832,7 @@ export class World implements GameSystem {
     this.snowfall.dispose();
     this.weatherShow.dispose();
     this.footprints.dispose();
+    this.snowballs.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();

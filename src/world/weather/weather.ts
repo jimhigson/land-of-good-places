@@ -1,5 +1,6 @@
 import { clamp01, lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { isChristmas, underTest } from '../../core/season';
+import { SNOWBALLS_PATH } from '../../deepLinkPaths';
 import { PARK_SEED } from '../parkManifest';
 import { Bow } from './bow';
 
@@ -104,9 +105,9 @@ const ASKED: Readonly<Record<string, Held>> = {
   'after-snow': 'after-snow',
 };
 
-/** The `?weather=` in `search`, or `null` where there is none that means anything. */
-export function weatherAsked(search: string): Held | null {
-  return ASKED[new URLSearchParams(search).get('weather') ?? ''] ?? null;
+/** The `?weather=` in `search`, or `null` where there is none that means anything; `/snowballs` brings its own snow. */
+export function weatherAsked(search: string, path = ''): Held | null {
+  return ASKED[new URLSearchParams(search).get('weather') ?? ''] ?? (path === SNOWBALLS_PATH ? 'snowy' : null);
 }
 
 /** The weather of the `spell`th spell of this park. The first is clear, and no two in a row are the same. */
@@ -139,7 +140,7 @@ export class Weather {
   readonly bow = new Bow();
 
   private readonly held: Held | null =
-    weatherAsked(typeof location === 'undefined' ? '' : (location.search ?? '')) ?? (underTest() ? 'clear' : null);
+    (typeof location === 'undefined' ? null : weatherAsked(location.search ?? '', location.pathname)) ?? (underTest() ? 'clear' : null);
   private readonly wanted: WeatherMix = { ...KINDS.clear };
   private spell = -1;
   private before: WeatherKind = 'clear';

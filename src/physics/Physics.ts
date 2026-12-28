@@ -930,22 +930,26 @@ export class Physics {
    * leaves its feet (a pet's hop into its bed) asks of the air it crosses.
    */
   sweepClear(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): boolean {
-    this.flush();
-    let ball = this.sweepBalls.get(radius);
-    if (!ball) {
-      ball = new this.R.Ball(radius);
-      this.sweepBalls.set(radius, ball);
+    if (Math.hypot(toX - fromX, toY - fromY, toZ - fromZ) < 1e-9) {
+      this.flush();
+      return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, this.sweepBall(radius), this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : ASK, asking.exclude ?? undefined) === null;
     }
+    return this.sweepMeets(radius, fromX, fromY, fromZ, toX, toY, toZ, asking) === null;
+  }
+
+  /** {@link sweepClear}'s ball: the first solid it meets on the way and how far along that is, metres, or `null`. */
+  sweepMeets(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): { readonly collider: Collider; readonly distance: number } | null {
+    this.flush();
     const dx = toX - fromX;
     const dy = toY - fromY;
     const dz = toZ - fromZ;
     const length = Math.hypot(dx, dy, dz);
-    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : ASK, asking.exclude ?? undefined) === null;
+    if (length < 1e-9) return null;
     const hit = this.world.castShape(
       { x: fromX, y: fromY, z: fromZ },
       { x: 0, y: 0, z: 0, w: 1 },
       { x: dx / length, y: dy / length, z: dz / length },
-      ball,
+      this.sweepBall(radius),
       0,
       length,
       true,
@@ -953,7 +957,16 @@ export class Physics {
       asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
-    return hit === null;
+    return hit && { collider: hit.collider, distance: hit.time_of_impact };
+  }
+
+  private sweepBall(radius: number): RAPIER_NS.Ball {
+    let ball = this.sweepBalls.get(radius);
+    if (!ball) {
+      ball = new this.R.Ball(radius);
+      this.sweepBalls.set(radius, ball);
+    }
+    return ball;
   }
 
   /**

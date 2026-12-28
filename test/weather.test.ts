@@ -22,6 +22,8 @@ describe('the weather', () => {
 
   it('is snow where the link says so, and clear in a check that asks for nothing', () => {
     expect(weatherAsked('?weather=snow')).toBe('snowy');
+    expect(weatherAsked('', '/snowballs')).toBe('snowy');
+    expect(weatherAsked('?weather=rain', '/snowballs')).toBe('rainy');
     const weather = new Weather();
     for (let clock = 0; clock < 60; clock += 0.05) weather.update(0.1, clock, 0, true);
     expect(weather.mix).toMatchObject({ cloud: 0, rain: 0, snow: 0, lying: 0 });

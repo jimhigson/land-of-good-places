@@ -18,6 +18,7 @@ import { THRILL_RIDES, thrillRideService, type ThrillRideName } from '../../worl
 import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 import { BallPitPlay } from './activities/ballPitPlay';
+import { SnowballFight } from './activities/snowballFight';
 import { RoofSlideTrip } from './activities/roofSlideTrip';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
 // machine itself lives in `activities/chatToPlayer.ts`.
@@ -139,6 +140,8 @@ export interface WanderOptions {
   readonly chatBudget?: ChatBudget;
   /** Shared across every child, so the ball pit has a few children playing in it, not the park. */
   readonly ballPitBudget?: ActivityBudget;
+  /** Shared across every child, so a snowball fight has a few children in it, not the park. */
+  readonly snowballBudget?: ActivityBudget;
   /**
    * This child rides in on the cat bus and is not to be steered until they are
    * off it. Eleven of the park's own children start life aboard — see
@@ -171,6 +174,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly paint: FacePaintVisit;
   private readonly ballPit: BallPitPlay;
   private readonly roof: RoofSlideTrip;
+  private readonly snowballs: SnowballFight;
 
   /** Where this child is going, and the route there. The one owner. */
   private readonly journey: Journey;
@@ -237,6 +241,9 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // where she lies.
     this.roof = new RoofSlideTrip({ landed: (host, context) => this.ballPit.startInPit(host, context) });
 
+    // Draws nothing until there is a fight.
+    this.snowballs = new SnowballFight(options.snowballBudget, this.chat);
+
     // The order the frame is offered in. Unchanged from the chain of `if`s
     // this replaced — the climb pre-empts everything (see `ActivityHold`), then
     // chat, then the train, then the paint stall — except that the bus now
@@ -250,9 +257,12 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // mid-kick could be walked off to the stall with her place in the pit
     // still held.
     //
+    // A snowball fight goes ahead of the chat, which it breaks off: a child
+    // who is hit while talking to her laughs and throws one back.
+    //
     // The roof goes after the ball pit, which it hands her to in the balls:
     // offered the frame first, the pit picks up her play the frame after.
-    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
+    this.activities = [this.bus, this.climb, this.snowballs, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
