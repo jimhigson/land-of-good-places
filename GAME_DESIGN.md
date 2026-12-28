@@ -1183,11 +1183,21 @@ takes the chips.
 if anything else is also on them."* Then: *"make the red face effect fill up on the face
 per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
 aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
-from her chin by its share, and the last one fills it, for about ten seconds, wherever she
+from her chin by its share, and the last one fills it, wherever she
 goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
-(`src/entities/EarSteam.ts`), and only after that the book opens: Chips, then the secret
-"Hot stuff". Left half way, the red fades from where it had got to, with no steam and no
-secret.
+(`src/entities/EarSteam.ts`), and only after that the book opens. Left half way, the red
+stays where it had got to, with no steam.
+
+Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
+stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
+stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+
+### Troublemaker (28 December 2026)
+
+Jim: *"remove all balls from the ballpit is the secret"*. All 1,100, kicked out by her with
+the kick she has always had: about three minutes. One squeezed in under the end of the slide
+now comes out along the floor, and the grass stops a rolling ball, so what is out lies
+still (`src/world/building/BallPit.ts`). The pit is full again once she has gone.
 
 ### One thing a visit, at every stall (28 December 2026)
 
@@ -1321,6 +1331,10 @@ Rough order of construction, each step playable:
    continuous with the outside world. Enter through the door → transition
    to a roomy interior that can be far larger than the exterior shell.
 5. **The top floor is the roof** — actually outdoors, open to the sky.
+   Its long grass grows on **one brown patch of earth** and **bends round whoever
+   goes through it**: her, her pets, the wild ones. It springs back, sways in the
+   wind and rustles, so a pet hidden in it can be seen and heard moving (Jim,
+   28 December 2026). It never slows her.
 6. **Double-tap to run** — a double-tap sends the character running to the
    destination (single tap walks).
 7. **Controls hint hidden by default** — behind a small circular "?"

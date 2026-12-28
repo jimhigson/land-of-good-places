@@ -1,4 +1,5 @@
 import { PET_KINDS, PET_RENDER_HEIGHT } from '../../art/models/pets';
+import type { Physics } from '../../physics/Physics';
 import type { WildHabitat } from './WildPets';
 import { MEADOW_GRASS_HEIGHT, roofBurrows, roofMeadow } from './roofMeadow';
 import { CASTLE_FLOORS } from './floors';
@@ -14,8 +15,11 @@ export const ROOF_POPULATION = 4;
  *
  * A diving creature sinks taller than the grass on purpose: it must disappear,
  * and `MEADOW_GRASS_HEIGHT` alone would leave its ears standing in the hole.
+ *
+ * `physics` is the world the roof is solid in — the pavilion, the benches, the
+ * troughs — and `null` only for a test with no roof built.
  */
-export function roofHabitat(deck: number): WildHabitat {
+export function roofHabitat(deck: number, physics: Physics | null): WildHabitat {
   const floor = CASTLE_FLOORS[deck];
   return {
     name: `${deck}`,
@@ -27,5 +31,6 @@ export function roofHabitat(deck: number): WildHabitat {
     sinkDepth: Math.max(PET_RENDER_HEIGHT, MEADOW_GRASS_HEIGHT + 0.8),
     kinds: PET_KINDS.filter((kind) => kind !== 'keebKerb' && kind !== 'axolotl'),
     population: () => ROOF_POPULATION,
+    ...(physics && { physics }),
   };
 }

@@ -37,6 +37,7 @@ import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
 import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 
+import { BALL_PIT_SECRET, discoverSecret } from '../../state';
 import { BallPit } from './BallPit';
 import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
@@ -79,6 +80,7 @@ import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
 import { roofHabitat } from './roofWildlife';
+import type { RoofGrass } from './roofGrass';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
 
 /**
@@ -522,6 +524,8 @@ export class Building implements GameSystem {
   readonly wildPets: WildPets;
   /** The clouds drifting past the roof garden's parapet (#455). */
   private readonly roofClouds: RoofClouds;
+  /** The roof garden's long grass, once it is there (`roofGrass.ts`). */
+  private roofGrass: RoofGrass | undefined;
 
   /**
    * The chase camera for the ginormous slide (REQUIREMENTS §9).
@@ -1079,7 +1083,7 @@ export class Building implements GameSystem {
     // the roof's *space*, 600 m along +X from the mall, rather than what hid
     // them behind a cutaway. Their positions are floor-local and unchanged by
     // that: the offset belongs to the group.
-    this.wildPets = new WildPets(roofHabitat(CASTLE_ROOF.index), camera);
+    this.wildPets = new WildPets(roofHabitat(CASTLE_ROOF.index, physics), camera);
     // The clouds that say how high up the roof garden is (#455). Parented to
     // the same floor group for the same reason, and given the roof's own
     // half-extents from `floors.ts` rather than a second copy of them, so a
@@ -1396,7 +1400,7 @@ export class Building implements GameSystem {
     const player = this.player;
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1587,6 +1591,7 @@ export class Building implements GameSystem {
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
+    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the
@@ -1674,7 +1679,7 @@ export class Building implements GameSystem {
     // The pit's balls drawn where their bodies are, wherever she is: only the
     // ones the physics has awake are read, so a sleeping pile costs nothing,
     // and a ball thrown out goes home while she is elsewhere.
-    this.ballPit.update();
+    this.ballPit.update(dt);
     // Deliberately above the `!player` return: the fire burns whether or not
     // anybody is standing in the room, which is also what makes it screenshot.
     this.castle?.fire.update(elapsed);
@@ -1702,7 +1707,12 @@ export class Building implements GameSystem {
     // middle of — they are a hundred and thirty instance matrices whose only
     // job is to be moving while she watches, so re-posing them from inside the
     // mall is pure cost. See `roofClouds.ts`'s `update`.
-    if (this.floor?.index === CASTLE_ROOF.index) this.roofClouds.update(dt, elapsed);
+    if (this.floor?.index === CASTLE_ROOF.index) {
+      this.roofClouds.update(dt, elapsed);
+      // Drawn from the castle kit with the rest of the roof, so it comes when that does.
+      this.roofGrass ??= this.shell.floorGroups[CASTLE_ROOF.index]?.getObjectByName(`castle-roof-grass-${CASTLE_ROOF.index}`) as RoofGrass | undefined;
+      this.roofGrass?.update(dt, this.physics, context.playerPosition);
+    }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.
     if (this.banquetSeat !== null) this.sendPetsToTheirTable();

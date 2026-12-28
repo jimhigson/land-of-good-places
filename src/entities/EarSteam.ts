@@ -3,12 +3,12 @@ import { createDustPuffs } from '../art/effects/dustPuff';
 import { PALETTE } from '../core/palette';
 import { playHiss } from '../ui/chime';
 import type { CharacterModel } from './CharacterModel';
-import { FADES, RISES, STAYS } from './SpicyFace';
+import { RISES } from './SpicyFace';
 
 /**
  * **Steam out of both ears after spicy sauce** (Jim, 28 December 2026: *"make
  * steam come out of her ears as well as the red face"*): bursts, like a
- * kettle, and then wisps for as long as she is red.
+ * kettle, and then wisps for a while.
  */
 /** When each burst is, seconds from her last chip. */
 const BURSTS = [0.35, 0.9, 1.45, 2, 2.5] as const;
@@ -17,6 +17,8 @@ const IN_A_BURST = 3;
 const APART = 0.075;
 const WISPS_APART = 0.85;
 const WISP = 0.5;
+/** Seconds of it. */
+export const STEAMS = 11.25;
 /** Out from the middle of her ear, metres: from under her hair, not in her head. */
 const OUT = 0.1;
 /** With reduced motion: this far out, and there they stay. */
@@ -33,7 +35,7 @@ const PUFFS: readonly Puff[] = [
 ];
 const STILL_PUFFS: readonly Puff[] = wisps(0.35);
 function wisps(from: number): Puff[] {
-  const until = RISES + STAYS + FADES * 0.5;
+  const until = RISES + STEAMS;
   return Array.from({ length: Math.floor((until - from) / WISPS_APART) }, (_, i) => ({ at: from + i * WISPS_APART, strength: WISP, hiss: false }));
 }
 

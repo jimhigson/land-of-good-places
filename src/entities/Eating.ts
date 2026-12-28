@@ -13,8 +13,6 @@ import { isFoodId, makerOf, type Food } from './food';
 export interface EatingOptions {
   /** No crunch: another child, across the room. */
   readonly quiet?: boolean;
-  /** Each time she has finished chips with spicy sauce on. */
-  readonly onHot?: () => void;
 }
 
 /**
@@ -32,7 +30,6 @@ export interface EatingOptions {
 export class Eating {
   private readonly model: () => CharacterModel;
   private readonly quiet: boolean;
-  private readonly onHot: (() => void) | undefined;
   private mesh: Mesh | null = null;
   private food: Food | null = null;
   private onBite: ((bitten: number) => void) | null = null;
@@ -50,7 +47,6 @@ export class Eating {
   constructor(model: () => CharacterModel, options: EatingOptions = {}) {
     this.model = model;
     this.quiet = options.quiet ?? false;
-    this.onHot = options.onHot;
   }
 
   /** Something is being eaten. `CarriedItem` steps aside for it. */
@@ -141,10 +137,7 @@ export class Eating {
     if (meal.bitten !== bitten) {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
-      if (food.picks?.hot) {
-        this.spicy.bite(meal.bitten / food.bites.length);
-        if (meal.bitten === food.bites.length) this.onHot?.();
-      }
+      if (food.picks?.hot) this.spicy.bite(meal.bitten / food.bites.length);
     }
     if (meal.bite === bite || meal.bite !== food.bites.length) return;
     if (!this.quiet) playYum();

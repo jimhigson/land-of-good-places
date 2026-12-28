@@ -45,7 +45,7 @@ import { NameLabel } from '../ui/NameLabel';
 import type { LabelView, ScreenRect } from '../ui/LabelManager';
 import { minTextPx, safeTopPx } from '../core/uiScale';
 import { CharacterBody } from '../physics/CharacterBody';
-import { discoverSecret, gameStore, type PlayerState } from '../state';
+import { gameStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
@@ -907,7 +907,7 @@ export class Player implements GameSystem {
     const playerState = gameStore.get().player;
     this.model = this.buildModel(playerState);
     // One blink clock, shared with every other face in the game.
-    this.eating = new Eating(() => this.model, { onHot: () => discoverSecret('secret.spicyChips') });
+    this.eating = new Eating(() => this.model);
     this.face = createFaceLife((expression) => this.model.setExpression(expression));
     this.group.add(this.model.root);
 
