@@ -209,6 +209,18 @@ const middle = { x: -2.75, z: -10 };
 const her = {};
 
 {
+  // She rustles as she goes, and standing still she does not.
+  const quiet = field();
+  let rustles = 0;
+  let walked = 0;
+  quiet.onRustle = () => (rustles += 1);
+  for (let i = 0; i < 60; i += 1) {
+    quiet.body(her, middle.x - 3 + Math.min(i, 30) * 0.1, middle.z, 0, 2.1, PLAYER_RADIUS);
+    quiet.update(1 / 60);
+    if (i === 32) walked = rustles;
+  }
+  say(walked >= 2 && walked <= 4 && rustles === walked, `3 m through it is ${walked} rustles, and standing in it ${rustles - walked}`);
+
   // A walk through, at her own pace, at 60 and at 120 frames a second.
   const walk = (fps: number): { f: InstanceType<typeof GrassSprings>; at: Float32Array } => {
     const f = field();
@@ -333,13 +345,13 @@ const her = {};
   body.place(origin.x + middle.x, origin.y, origin.z + middle.z);
   physics.step(1 / 60);
   const nobody = MUTATE === 'stiff' ? ({ moversIn: () => undefined } as unknown as typeof physics) : physics;
-  for (let i = 0; i < 20; i += 1) grass.update(1 / 60, nobody, wild);
+  for (let i = 0; i < 20; i += 1) grass.update(1 / 60, nobody, wild, origin);
   const sent = grass.geometry.attributes[TUFT_LEAN]!;
   const near = tufts.map((t, i) => ({ i, away: Math.hypot(t.x - middle.x, t.z - middle.z) })).filter((t) => t.away < PLAYER_RADIUS);
   const least = Math.min(...near.map(({ i }) => Math.hypot(sent.getX(i), sent.getY(i))));
   say(near.length > 0 && least > 0.2 && sent.version > 0, `a body of the engine's own, put down in it: the ${near.length} tufts it stands in lean ${least.toFixed(2)} rad or more`);
   const was = grass.springs.work;
-  grass.update(MUTATE === 'unpaused' ? 1 / 60 : 0, physics, wild);
+  grass.update(MUTATE === 'unpaused' ? 1 / 60 : 0, physics, wild, origin);
   say(grass.springs.work === was, 'paused, nothing is worked out');
   body.dispose();
 }

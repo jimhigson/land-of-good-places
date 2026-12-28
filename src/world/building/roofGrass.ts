@@ -5,6 +5,7 @@ import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import type { Collider, Physics } from '../../physics/Physics';
 import { markNudgeable } from '../cullSquares';
+import { playRustle } from '../leafSound';
 import { BREEZE_WAY, windAt, type Wind } from '../wind';
 import { GrassSprings } from './grassSprings';
 import type { PlantedTuft } from './roofMeadow';
@@ -30,6 +31,12 @@ const LOOK_UP = 2.4;
 /** How far a tuft's tip can go from where it stands upright, metres, for the culler. */
 const TIP_GOES = 1.6;
 
+/** A rustle beside her at a run is this loud, and one this far off, metres, is not heard: so a pet in the grass can be found by ear. */
+const LOUD = 0.55;
+const HEARD = 14;
+/** As fast as anybody runs through it, metres a second. */
+const RUN = 8;
+
 const _at = /* @__PURE__ */ new Vector3();
 const _wind: Wind = { x: 0, z: 0 };
 
@@ -46,6 +53,8 @@ export class RoofGrass extends InstancedMesh {
   private readonly alongFor: number;
   /** Seconds it has been grown for, pauses left out. */
   private time = 0;
+  private herX = 0;
+  private herZ = 0;
   private originX = 0;
   private originY = 0;
   private originZ = 0;
@@ -67,6 +76,10 @@ export class RoofGrass extends InstancedMesh {
 
     tuft.computeBoundingBox();
     this.springs = new GrassSprings(tufts, tuft.boundingBox!.max.y);
+    this.springs.onRustle = (x, z, speed) => {
+      const near = 1 - Math.hypot(x - this.herX, z - this.herZ) / HEARD;
+      if (near > 0) playRustle(LOUD * near * near * Math.min(1, 0.3 + (0.7 * speed) / RUN));
+    };
     this.leans = new InstancedBufferAttribute(this.springs.lean, 2);
     this.leans.setUsage(DynamicDrawUsage);
     tuft.setAttribute(TUFT_LEAN, this.leans);
@@ -88,8 +101,8 @@ export class RoofGrass extends InstancedMesh {
     breeze.way.value.set(BREEZE_WAY.x / this.alongFor, BREEZE_WAY.z / this.alongFor, -this.alongFrom / this.alongFor, 0);
   }
 
-  /** A frame of it, while she is on the roof. */
-  update(dt: number, physics: Physics, wild: WildPets): void {
+  /** A frame of it, while she is on the roof, at `her`, world metres. */
+  update(dt: number, physics: Physics, wild: WildPets, her: Readonly<Vector3>): void {
     if (dt <= 0) return;
     this.time += dt;
     this.blow();
@@ -99,6 +112,8 @@ export class RoofGrass extends InstancedMesh {
     this.originX = _at.x;
     this.originY = _at.y;
     this.originZ = _at.z;
+    this.herX = her.x - _at.x;
+    this.herZ = her.z - _at.z;
     physics.moversIn(_at.x + this.midX, _at.y + LOOK_UP / 2 + 0.05, _at.z + this.midZ, this.halfX, LOOK_UP / 2, this.halfZ, this.inTheGrass);
     wild.eachOut(this.wildInTheGrass);
     this.springs.update(dt);

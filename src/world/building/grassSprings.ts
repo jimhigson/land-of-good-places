@@ -61,6 +61,9 @@ const UNMOVED = 5e-4;
 /** Further than this in one frame, metres, it did not walk: it was put there. */
 const PUT_THERE = 1.5;
 
+/** How far a body goes through the grass between one rustle and the next, metres. */
+const RUSTLE_EVERY = 0.9;
+
 /** The most bodies in the grass at once. */
 const BODIES = 32;
 /** The side of a square of the table of tufts, metres. */
@@ -82,6 +85,8 @@ interface Body {
   x: number;
   z: number;
   fromBottom: number;
+  /** How far it has gone through grass since it last rustled, metres. */
+  gone: number;
 }
 
 export interface Tuft {
@@ -99,6 +104,9 @@ export class GrassSprings {
   /** The first and last tuft moved by the last {@link update}, or 1 and 0. */
   changedFrom = 1;
   changedTo = 0;
+
+  /** Told when a body has gone far enough through the grass to be heard: where, and how fast, metres a second. */
+  onRustle: ((x: number, z: number, speed: number) => void) | null = null;
 
   private readonly n: number;
   private readonly x: Float32Array;
@@ -135,7 +143,7 @@ export class GrassSprings {
     this.held = new Uint8Array(n);
     this.near = new Int16Array(n * NEIGHBOURS).fill(-1);
     for (let i = 0; i < BODIES; i += 1) {
-      this.bodies.push({ who: null, seen: false, fresh: true, radius: 0, bottom: 0, top: 0, fromX: 0, fromZ: 0, x: 0, z: 0, fromBottom: 0 });
+      this.bodies.push({ who: null, seen: false, fresh: true, radius: 0, bottom: 0, top: 0, fromX: 0, fromZ: 0, x: 0, z: 0, fromBottom: 0, gone: 0 });
     }
 
     // Off the rounded places, not the ones handed in: a tuft must be found in the square it is asked in.
@@ -179,6 +187,7 @@ export class GrassSprings {
       place.fromX = x;
       place.fromZ = z;
       place.fromBottom = bottom;
+      place.gone = 0;
     }
     place.seen = true;
     place.x = x;
@@ -205,6 +214,10 @@ export class GrassSprings {
     for (let s = 1; s <= steps; s += 1) this.step(s / steps, steps);
     for (const body of this.bodies) {
       if (steps > 0) {
+        if (body.gone > RUSTLE_EVERY) {
+          body.gone = 0;
+          this.onRustle?.(body.x, body.z, Math.hypot(body.x - body.fromX, body.z - body.fromZ) / (steps * STEP));
+        }
         body.fromX = body.x;
         body.fromZ = body.z;
         body.fromBottom = body.bottom;
@@ -292,6 +305,7 @@ export class GrassSprings {
     const vx = (goX / (steps * STEP)) * DRAG_LEAN;
     const vz = (goZ / (steps * STEP)) * DRAG_LEAN;
     const { lean, speed, at } = this;
+    let among = false;
 
     const x0 = Math.max(0, Math.floor((x - reach - this.minX) / SQUARE));
     const x1 = Math.min(this.wide - 1, Math.floor((x + reach - this.minX) / SQUARE));
@@ -309,6 +323,7 @@ export class GrassSprings {
           this.wake(i);
         }
         this.held[i] = 1;
+        among = true;
         this.work += 1;
         const ix = i * 2;
         const deep = away / reach;
@@ -342,6 +357,7 @@ export class GrassSprings {
         speed[ix + 1]! += (then - v) * uz;
       }
     }
+    if (among) body.gone += Math.hypot(goX, goZ) / steps;
   }
 
   private wakeRound(x: number, z: number, reach: number): void {

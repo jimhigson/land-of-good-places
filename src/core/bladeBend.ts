@@ -77,5 +77,6 @@ export const BEND_NORMAL = /* glsl */ `
 /** Straight after \`#include <begin_vertex>\`: turns the corner about its root. */
 export const BEND_POSITION = /* glsl */ `
 transformed = turned(transformed - vec3(${BLADE_ROOT}.x, 0.0, ${BLADE_ROOT}.y)) + vec3(${BLADE_ROOT}.x, 0.0, ${BLADE_ROOT}.y);
-transformed.y = max(transformed.y, 0.02 * ${BLADE_ROOT}.z);
+// Flat on the earth it lies on it, not in it.
+transformed.y = max(transformed.y, 0.012 + 0.03 * ${BLADE_ROOT}.z);
 `;

@@ -1705,7 +1705,7 @@ export class Building implements GameSystem {
       this.roofClouds.update(dt, elapsed);
       // Drawn from the castle kit with the rest of the roof, so it comes when that does.
       this.roofGrass ??= this.shell.floorGroups[CASTLE_ROOF.index]?.getObjectByName(`castle-roof-grass-${CASTLE_ROOF.index}`) as RoofGrass | undefined;
-      this.roofGrass?.update(dt, this.physics, this.wildPets);
+      this.roofGrass?.update(dt, this.physics, this.wildPets, context.playerPosition);
     }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.
