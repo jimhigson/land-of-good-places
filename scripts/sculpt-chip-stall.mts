@@ -16,6 +16,7 @@ import { CHIP_STALL_COLOURS, type ChipStallPart } from '../src/art/models/chipSt
 import { CARTON, CHIP, CHIP_HALF, POT } from '../src/art/models/chipsPlan.ts';
 import * as D from '../src/world/chipStall/dimensions.ts';
 import { oneMeshEach } from './lib/oneMeshEach.mts';
+import { chipSection } from './lib/chipSection.mts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,8 +64,12 @@ const sizes: Record<string, number> = {
   POT_HIGH: POT.high,
 };
 const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
-const heap = HEAP.map(({ colour, at, lean, turn, wide, deep, long, cut, taper = 1, bend = 0, nick }, i) => {
-  const whole = bend ? `bent(${wide}, ${deep}, ${long}, ${taper}, ${bend})` : `straight(${wide}, ${deep}, ${long}, ${taper})`;
+const heap = HEAP.map(({ colour, at, lean, turn, wide, deep, long, cut, section, taper = 1, bend = 0, nick }, i) => {
+  // Its sections from under its foot to past where it is sawn off: a little less rounded there.
+  const ring = (z: number, size: number, soft: number, aside: number): string => `(${z}, [${chipSection(section, wide * size, deep * size, soft).map(([x, y]) => `(${(x + aside).toFixed(4)}, ${y.toFixed(4)})`).join(', ')}])`;
+  const past = long + 0.6;
+  const rings = [ring(-0.3, 1, 1, 0), ...(bend ? [ring(long * 0.55, (1 + taper) / 2, 0.9, 0)] : []), ring(past, taper, 0.8, (bend * (past - long * 0.55)) / (long * 0.45))];
+  const whole = `loft([${rings.join(', ')}])`;
   const sawn = `sawn(${whole}, ${long}, ${cut.join(', ')})`;
   return `chips_${colour}_${i} = heaped(${nick ? `nicked(${sawn}, ${wide * taper}, ${deep * taper}, ${long})` : sawn}, ${[...at, ...lean, turn].join(', ')})`;
 }).join('\n');
