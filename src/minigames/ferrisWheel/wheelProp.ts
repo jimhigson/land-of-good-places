@@ -223,7 +223,7 @@ export function createFerrisWheelProp(
   physics.solid(sign.board, 'hull', 'ferris wheel sign');
 
   // --- the axle, out to the legs ---------------------------------------------------
-  const axle = solid(new Mesh(new CylinderGeometry(0.68, 0.68, AXLE_HALF * 2 + 1.1, 14), pink));
+  const axle = solid(new Mesh(new CylinderGeometry(0.68, 0.68, AXLE_HALF * 2 + 1.5, 14), pink));
   axle.rotation.x = Math.PI / 2;
   axle.position.y = HUB_Y;
   root.add(axle);

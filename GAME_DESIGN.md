@@ -760,8 +760,9 @@ and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
 The wheel stops for each car in turn. **The car at the launch pad is the one she
 rides in**: outside and inside are one model, all windows, with a glass floor.
 And, once he had seen it: *"the cars are a bit small. The look needs to be a bit
-less spindly, more substantial, and chunkier on this one"*: six big cars where
-there were eight, on thick rims, rays and legs.
+less spindly, more substantial, and chunkier on this one"*; then *"The wheel
+should be larger and also 2 more cars"*: eight big cars, two of each kind, on
+thick rims, rays and legs, under 23 m to the top.
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)

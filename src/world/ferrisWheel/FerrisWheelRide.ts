@@ -20,10 +20,13 @@ import type { SpaceShow } from '../../minigames/ferrisWheel/space';
 import type { Sparks } from '../../minigames/ferrisWheel/sparks';
 import { FERRIS_SHOW } from '../interiors';
 
-/** How far from the wheel's middle `/ferris-wheel` stands her, metres. */
-const STAND_OFF = 6.6;
-/** …and how far round from the camera's side of it: beside it, the whole of its height is over her in the view. */
-const STAND_TO_THE_SIDE = -0.75;
+/**
+ * Where `/ferris-wheel` stands her: metres from the wheel's middle, and how far
+ * round from the camera's side of it. On an upright screen in front, the wheel
+ * over her; on a wide one beside it and a little behind, or its top is cut off.
+ */
+const STAND_UPRIGHT = { off: 7.5, round: 0 } as const;
+const STAND_WIDE = { off: 12, round: -2.05 } as const;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -466,13 +469,14 @@ export class FerrisWheelRide implements GameSystem {
     return this.wanted !== null;
   }
 
-  /** `/ferris-wheel`: stands her on clear ground on the camera's side of the wheel, facing it, with all of it in view. */
+  /** `/ferris-wheel`: stands her on clear ground by the wheel, facing it, with all of it in view. */
   requestStand(): boolean {
     const player = this.player;
     if (!player || player.riding) return false;
+    const stand = this.viewSize && this.viewSize.height > this.viewSize.width ? STAND_UPRIGHT : STAND_WIDE;
     for (let step = 0; step < 60; step += 1) {
-      const bearing = CAMERA_FACING_YAW + STAND_TO_THE_SIDE + (step % 12) * 0.14;
-      const out = STAND_OFF + Math.floor(step / 12) * 0.6;
+      const bearing = CAMERA_FACING_YAW + stand.round + (step % 12) * 0.14;
+      const out = stand.off + Math.floor(step / 12) * 0.6;
       const x = this.boardX + Math.sin(bearing) * out;
       const z = this.boardZ + Math.cos(bearing) * out;
       if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
