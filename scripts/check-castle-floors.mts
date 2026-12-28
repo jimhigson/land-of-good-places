@@ -23,6 +23,12 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { bandContains } from '../src/world/tapSpacing.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
+import { Vector3 } from 'three';
+import type { IsoCamera } from '../src/core/IsoCamera.ts';
+import type { FrameContext } from '../src/core/types.ts';
+import { WildPets } from '../src/world/building/WildPets.ts';
+import { roofHabitat } from '../src/world/building/roofWildlife.ts';
+import { ROOF_PAVILION_X, ROOF_PAVILION_Z } from '../src/world/building/layout.ts';
 
 /**
  * **The castle's three floors are reachable, disjoint, and joined only by the
@@ -54,6 +60,9 @@ import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
  *    a wall on the other.
  * 5. **The ginormous slide still launches from the roof garden**, which is
  *    #380's one non-negotiable.
+ * 7. **The roof's wild pets are never inside anything solid** — the pavilion
+ *    they used to walk through, a bench, a trough — on several random walks at
+ *    three step sizes, and one put inside the pavilion comes out by itself.
  *
  * ## Proved red
  *
@@ -368,6 +377,108 @@ for (const floor of CASTLE_FLOORS) {
 }
 
 // ---------------------------------------------------------------------------
+// 7. The roof's wild pets keep out of everything solid.
+// ---------------------------------------------------------------------------
+
+{
+  /** How long each walk is watched for, seconds, and the frame lengths: 60 and 20 fps, and the unseen catch-up's own coarse step. */
+  const WATCHED = 240;
+  const WALKS = [
+    { seed: 0x1d4c, dt: 1 / 60 },
+    { seed: 7, dt: 1 / 60 },
+    { seed: 101, dt: 1 / 20 },
+    { seed: 2026, dt: 1 / 20 },
+    { seed: 31, dt: 1 / 10 },
+    { seed: 90210, dt: 1 / 10 },
+  ];
+  /** How far into something its drawn width may be before it is inside it, metres: two skins of the character controller. */
+  const SLOP = 0.02;
+  const camera = {
+    focusPoint: new Vector3(),
+    worldUnitsPerPixel: 0.01,
+    clampToFrustum: (point: Readonly<Vector3>) => new Vector3().copy(point),
+    isOnScreen: () => true,
+  } as unknown as IsoCamera;
+  const roofGroup = park.world.building.wildPets.root.parent;
+  if (!roofGroup) throw new Error('check:castle-floors: the roof garden has no wild pets drawn in it');
+
+  type Out = WildPets['out'][number];
+  const inside = (pet: Out): boolean =>
+    !physics.standsClear({ radius: pet.radius - SLOP, height: Math.max(pet.height, pet.radius * 2) }, pet.x, pet.y + 0.03, pet.z, { people: false });
+
+  // The instrument first: a pet's body in the pavilion's middle is inside, and one on a meadow cell is not.
+  const habitat = roofHabitat(CASTLE_ROOF.index, physics);
+  const cell = habitat.cells[0]!;
+  const asked = (x: number, z: number): boolean =>
+    inside({ kind: 'bunny', uid: 'control', x: floorX(CASTLE_ROOF, x), y: BUILDING_BASE_Y, z: floorZ(CASTLE_ROOF, z), radius: 0.5, height: 1.4 });
+  if (!asked(ROOF_PAVILION_X, ROOF_PAVILION_Z)) fail('wild pets: control: a body in the middle of the roof pavilion reads as clear — this clause cannot see one inside.');
+  if (asked(cell.x, cell.z)) fail('wild pets: control: a body on the open grass reads as inside something — this clause calls everything inside.');
+
+  for (const { seed, dt } of WALKS) {
+    const pets = new WildPets({ ...habitat, seed }, camera);
+    roofGroup.add(pets.root);
+    // She strolls round the roof, so they stop for her, turn back from their burrows and meet her.
+    const her = new Vector3();
+    const context = { dt, elapsed: 0, playerPosition: her } as unknown as { -readonly [K in keyof FrameContext]: FrameContext[K] };
+    const last = new Map<string, Out>();
+    const into = new Set<string>();
+    let framesInside = 0;
+    let framesOut = 0;
+    let walked = 0;
+    let worst = '';
+    /** Seconds each has gone without getting anywhere. */
+    const still = new Map<string, { x: number; z: number; since: number }>();
+    let longestStill = 0;
+    const frame = (t: number): void => {
+      her.set(floorX(CASTLE_ROOF, 12 * Math.cos(t / 9)), BUILDING_BASE_Y, floorZ(CASTLE_ROOF, 9 * Math.sin(t / 9)));
+      context.elapsed = t;
+      pets.update(context);
+      physics.step(dt);
+    };
+    for (let t = 0; t < WATCHED; t += dt) {
+      frame(t);
+      for (const pet of pets.out) {
+        framesOut += 1;
+        const was = last.get(pet.uid);
+        if (was) walked += Math.hypot(pet.x - was.x, pet.z - was.z);
+        last.set(pet.uid, pet);
+        const mark = still.get(pet.uid);
+        if (!mark || Math.hypot(pet.x - mark.x, pet.z - mark.z) > 1) still.set(pet.uid, { x: pet.x, z: pet.z, since: t });
+        else longestStill = Math.max(longestStill, t - mark.since);
+        if (!inside(pet)) continue;
+        framesInside += 1;
+        into.add(pet.uid);
+        worst ||= `${pet.uid} at floor-local (${(pet.x - CASTLE_ROOF.originX).toFixed(2)}, ${(pet.z - CASTLE_ROOF.originZ).toFixed(2)}) after ${t.toFixed(1)} s`;
+      }
+    }
+    const what = `wild pets, walk ${seed} at ${(dt * 1000).toFixed(0)} ms`;
+    process.stderr.write(
+      `check:castle-floors — ${what}: ${last.size} pets out over ${WATCHED} s, ${walked.toFixed(0)} m walked, ` +
+        `${framesInside} of ${framesOut} pet-frames inside something solid, longest without going a metre ${longestStill.toFixed(1)} s\n`,
+    );
+    if (framesInside > 0) fail(`${what}: ${into.size} of ${last.size} pets went inside something solid, for ${framesInside} pet-frames; first ${worst}.`);
+    if (walked < WATCHED) fail(`${what}: they walked ${walked.toFixed(1)} m between them in ${WATCHED} s — they are stuck, or not out.`);
+    if (last.size < 5) fail(`${what}: only ${last.size} pets were ever out — nobody goes home down a burrow, so nobody new comes.`);
+    if (longestStill > 12) fail(`${what}: a pet went ${longestStill.toFixed(1)} s without going a metre — it is stuck against something.`);
+
+    // One that is somehow in the pavilion when the roof is next drawn.
+    const live = (pets as unknown as { live: { uid: string; phase: string; x: number; z: number }[] }).live;
+    const lost = live.find((one) => one.phase === 'roaming');
+    if (!lost) fail(`${what}: nobody was about to put in the pavilion.`);
+    else {
+      pets.passUnseen(dt);
+      lost.x = ROOF_PAVILION_X;
+      lost.z = ROOF_PAVILION_Z;
+      frame(WATCHED);
+      const now = pets.out.find((pet) => pet.uid === lost.uid);
+      if (now && inside(now)) fail(`${what}: ${lost.uid}, in the pavilion when the roof was next drawn, was still in it.`);
+    }
+    pets.dispose();
+    pets.root.removeFromParent();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 process.stderr.write(
   `check:castle-floors — ground asked of the built park's physics world (${physics.colliderCount} colliders): ` +
@@ -385,5 +496,5 @@ console.log(
     `(${CASTLE_FLOORS.map((f) => f.name).join(', ')}), ${portals.length} portals, every floor ` +
     `reachable from the garden and able to get back, every arrival on walkable ground in the ` +
     `space it claims and clear of every trigger by ${PLAYER_RADIUS} m, no two floors sharing ` +
-    `ground, and the ginormous slide launching from the roof garden.`,
+    `ground, the ginormous slide launching from the roof garden, and no wild pet up there ever inside anything solid.`,
 );
