@@ -145,7 +145,7 @@ import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { localToWorld } from '../src/world/spaceOrigins.ts';
-import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, IRIS_CLOSE_SECONDS, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
   CORRIDOR,
@@ -690,6 +690,13 @@ const still = {
   setNavigationMove: (): void => {},
   setNavigationSprint: (): void => {},
 };
+/**
+ * **The fireworks' iris**, as `Game` wires it: the cut comes once it has shut, not in the frame it was asked for. Cut at
+ * once, her pets were sent to their places by the bench before the parade had seen her taken there from across the park,
+ * and one was asked about on its walk over the railway.
+ */
+const irises: { readonly cut: () => void; readonly at: number }[] = [];
+if (world.fireworks) world.fireworks.onShowChange = (_on, cut) => irises.push({ cut, at: elapsed + IRIS_CLOSE_SECONDS });
 function tick(seconds: number, input = still): void {
   const dt = 1 / 30;
   for (let t = 0; t < seconds - 1e-9; t += dt) {
@@ -700,6 +707,7 @@ function tick(seconds: number, input = still): void {
     // `Game`'s systems, in `Game`'s order: the parade, then the trees.
     parade.update(context as never);
     trees.update(context as never);
+    while (irises[0] && irises[0].at <= elapsed) irises.shift()!.cut();
     // And the physics catches up, as `Game.tick` ends every frame.
     world.physics.step(dt);
     watchCompanions(dt);
