@@ -39,7 +39,7 @@ export class SnowballFight implements Activity {
   /** Walks in a row that did not end on snow. */
   private lost = 0;
 
-  private readonly run = new Errand({ arriveRadius: 0.7, timeout: 5, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
+  private readonly run = new Errand({ arriveRadius: 0.7, timeout: 8, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
 
   constructor(budget: ActivityBudget | undefined, chat: SnowballFight['chat']) {
     this.slot = new BudgetSlot(budget, 'refuse');
@@ -140,7 +140,7 @@ export class SnowballFight implements Activity {
     this.cooldown -= context.dt;
     if (!snow.on || this.cooldown > 0) return;
     this.cooldown = THINKS_EVERY;
-    if (this.slot.full || !context.grounded || !this.stillOn(snow, me) || host.othersBusy(this) || !host.rng.chance(JOINS)) return;
+    if (this.slot.full || !context.grounded || !this.stillOn(snow, me, JOINS_WITHIN) || host.othersBusy(this) || !host.rng.chance(JOINS)) return;
     this.join(host, me);
     this.target = snow.target(me, host.rng);
     this.nextBall(host, context, snow, me, false);
@@ -154,9 +154,9 @@ export class SnowballFight implements Activity {
     this.voice = host.rng.range(0.9, 1.15);
   }
 
-  private stillOn(snow: CrowdSnowballs, me: Thrower): boolean {
+  private stillOn(snow: CrowdSnowballs, me: Thrower, within = LEAVES_PAST): boolean {
     const { player } = snow;
-    return snow.on && player !== null && Math.hypot(player.position.x - me.position.x, player.position.z - me.position.z) < FOLLOWS_WITHIN;
+    return snow.on && player !== null && Math.hypot(player.position.x - me.position.x, player.position.z - me.position.z) < within;
   }
 
   /** Another ball: from where she is if there is snow and room to throw, or from somewhere else. */
@@ -219,8 +219,9 @@ const THINKS_EVERY = 0.8;
 const JOINS = 0.5;
 /** …but not again so soon after leaving one. */
 const COMES_BACK_AFTER = 5;
-/** A child this far from her neither joins in nor goes on, metres. */
-const FOLLOWS_WITHIN = 16;
+/** A child within the first of her may come and join in; past the second she leaves off, metres. */
+export const JOINS_WITHIN = 20;
+const LEAVES_PAST = 24;
 /** She throws from between these, metres. */
 const TOO_NEAR = 2.4;
 const TOO_FAR = 8;

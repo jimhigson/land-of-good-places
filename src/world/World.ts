@@ -1619,7 +1619,7 @@ export class World implements GameSystem {
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
     // On the grass among the children (`/snowballs?weather=snowy`).
-    ['snowballs', () => this.snowballs.requestStand()],
+    ['snowballs', () => this.snowballs.requestStand([ferrisSphere(this.anchorPlots.getGroup('ferrisWheel'))])],
     // On the doormat of Keeb-Kerb's house (`/keeb-house`).
     ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);

@@ -1,11 +1,12 @@
-import { type BufferGeometry, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, type MeshToonMaterial, type Object3D, Quaternion, Vector3 } from 'three';
+import { type BufferGeometry, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedMesh, Matrix4, type MeshToonMaterial, type Object3D, Quaternion, Ray, type Sphere, Vector3 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KID_HAND_DROP } from '../../art/models/kid';
 import { toonMaterial } from '../../art/style/materials';
-import { PLANET_PULL } from '../../core/constants';
+import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, PLANET_PULL } from '../../core/constants';
 import { Rng } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { type CrowdSnowballs, registerSnowballsForCrowd, type Thrower } from '../../entities/npc/activities/crowdSnowballs';
+import { JOINS_WITHIN } from '../../entities/npc/activities/snowballFight';
 import { playLaugh } from '../../entities/npc/laugh';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
@@ -13,7 +14,8 @@ import type { Collider, Physics } from '../../physics/Physics';
 import { grassAt, onSnowyGrass } from '../bareLawn';
 import { ballVolumeAt } from '../building/ballPitSound';
 import { CULLS_ITSELF } from '../cullSquares';
-import { isOutdoors, upFor } from '../up';
+import { terrainHeight } from '../terrain';
+import { eyeForFocus, isOutdoors, upFor } from '../up';
 import { playSnow } from './sound';
 
 /**
@@ -29,7 +31,7 @@ import { playSnow } from './sound';
  */
 
 /** A snowball's radius, metres: big, for a small screen. */
-const RADIUS = 0.15;
+const RADIUS = 0.19;
 /** How far past her hand's middle it sits. */
 const IN_HAND = KID_HAND_DROP + 0.1;
 /** The most in the air at once. */
@@ -50,9 +52,10 @@ const THROWS_FAR = 9;
 /** Where on somebody it is aimed, as a share of how tall she is. */
 const CHEST = 0.6;
 
-/** `/snowballs` puts her this far from a child who has the most others this near, metres. */
+/** `/snowballs` puts her this far from a child, metres. */
 const STAND_OFF = 4.5;
-const STAND_AMONG = 14;
+/** …with this much clear towards the park's camera, metres. */
+const TO_CAMERA = /* @__PURE__ */ new Vector3().setFromSphericalCoords(30, ((90 - CAMERA_PITCH_DEGREES) * Math.PI) / 180, CAMERA_FACING_YAW);
 
 /** The fight goes on this long after her last throw, seconds. */
 export const DIES_DOWN = 12;
@@ -140,6 +143,7 @@ const _aim = /* @__PURE__ */ new Vector3();
 const _hand = /* @__PURE__ */ new Vector3();
 const _next = /* @__PURE__ */ new Vector3();
 const _scale = /* @__PURE__ */ new Vector3();
+const _sight = /* @__PURE__ */ new Ray();
 const _turn = /* @__PURE__ */ new Quaternion();
 const _m = /* @__PURE__ */ new Matrix4();
 const _inverse = /* @__PURE__ */ new Matrix4();
@@ -195,6 +199,15 @@ export class Snowballs implements CrowdSnowballs {
     this.add(this.her);
   }
 
+  /** How many are in the air. */
+  get inTheAir(): number {
+    let count = 0;
+    for (const { live } of this.flying) if (live) count += 1;
+    return count;
+  }
+  /** How many have hit her. */
+  hitsOnHer = 0;
+
   // ---- hers
 
   /** She could scoop some up: on snowy grass, on her feet, with her hands free. */
@@ -239,28 +252,39 @@ export class Snowballs implements CrowdSnowballs {
     return best;
   }
 
-  /** `/snowballs`: stood on the grass, facing the child with the most others about. */
-  requestStand(): boolean {
+  /** `/snowballs`: stood on the openest grass by the child with the most others about, facing her with nothing between them, nor between her and the camera: no solid, and none of `screens`. */
+  requestStand(screens: readonly Sphere[]): boolean {
     const player = this.her?.who as Player | undefined;
     if (!player || player.riding) return false;
-    let best = -1;
+    let best = -Infinity;
     let facing = 0;
     for (const child of this.children) {
       if (!this.mayHit(child)) continue;
-      const { x, z } = child.position;
-      const about = this.children.filter((other) => this.mayHit(other) && other.position.distanceTo(child.position) < STAND_AMONG).length;
-      if (about <= best) continue;
+      const { x, y, z } = child.position;
+      const about = this.children.filter((other) => this.mayHit(other) && other.position.distanceTo(child.position) < JOINS_WITHIN).length;
       for (let i = 0; i < 16; i += 1) {
         const round = (i / 16) * Math.PI * 2;
-        const at = { x: x + Math.sin(round) * STAND_OFF, z: z + Math.cos(round) * STAND_OFF };
-        if (!grassAt(at.x, at.z)) continue;
-        best = about;
-        _aim.set(at.x, 0, at.z);
+        const atX = x + Math.sin(round) * STAND_OFF;
+        const atZ = z + Math.cos(round) * STAND_OFF;
+        // With her face to the camera, for choice.
+        let open = -5 * Math.cos(round - CAMERA_FACING_YAW);
+        for (let j = 0; j < 8; j += 1) if (grassAt(atX + Math.sin(j * 0.785) * 2.5, atZ + Math.cos(j * 0.785) * 2.5)) open += 1;
+        if (!grassAt(atX, atZ) || about + open <= best) continue;
+        _to.set(atX, terrainHeight(atX, atZ), atZ);
+        upFor(_to.x, _to.y, _to.z, _up);
+        _to.add(_up);
+        if (!this.physics.sweepClear(0.45, _to.x, _to.y, _to.z, x + _up.x, y + _up.y, z + _up.z, { people: false })) continue;
+        eyeForFocus(_to, TO_CAMERA, _next, _up);
+        _sight.origin.copy(_to);
+        _sight.lookAt(_next);
+        if (screens.some((screen) => _sight.intersectsSphere(screen))) continue;
+        if (!this.physics.sweepClear(0.8, _to.x, _to.y, _to.z, _next.x, _next.y, _next.z, { people: false })) continue;
+        best = about + open;
+        _aim.copy(_to);
         facing = round + Math.PI;
-        break;
       }
     }
-    if (best < 0) return false;
+    if (best === -Infinity) return false;
     player.teleport(_aim.x, _aim.z, facing);
     return true;
   }
@@ -446,6 +470,7 @@ export class Snowballs implements CrowdSnowballs {
       this.leave(hit, _m, ON_SOMEBODY);
     }
     if (hit === this.her) {
+      this.hitsOnHer += 1;
       (hit.who as Player).smileFor(SMILES_FOR);
       if (this.sinceGiggle > GIGGLE_GAP) {
         this.sinceGiggle = 0;
