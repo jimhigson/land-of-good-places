@@ -371,7 +371,8 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
   while (Date.now() < until && !(await state(page)).asking) {
     await press(page, source.device, label);
     if (source.counter) {
-      const row = page.locator('button[aria-label^="Invite "][aria-label$=" to join"]').first();
+      // A stall's pets sit on its counter, each asked by its chip ("Invite Little Bunny!", #1238); the nursery's are a panel's rows.
+      const row = page.locator('.action-chip[aria-label^="Invite "][aria-label$="!"], button[aria-label^="Invite "][aria-label$=" to join"]').first();
       // Not open yet: a press while the door's iris was still shut. Pressed again.
       if (!(await row.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) continue;
       await row.click();

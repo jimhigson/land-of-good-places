@@ -125,17 +125,51 @@ function keepDrawing(skipping: boolean): void {
 export async function drawFor(context: BrowserContext, draws: Draws): Promise<void> {
   const skipping = draws === 'when pictured' && process.env['DRAW_ALL'] !== '1';
   await context.addInitScript(keepDrawing, skipping);
-  if (!skipping) return;
   const newPage = context.newPage.bind(context);
   context.newPage = async () => {
     const page = await newPage();
+    const close = page.close.bind(page);
+    page.close = async (closing) => {
+      await sayPage(page);
+      await close(closing);
+    };
     const screenshot = page.screenshot.bind(page);
-    page.screenshot = async (options) => drawnFor(page, () => screenshot(options));
+    if (skipping) page.screenshot = async (options) => drawnFor(page, () => screenshot(options));
     return page;
   };
 }
 
-/** Runs `look` with `page`'s canvas really drawn: from two whole frames before it to its end. */
+/**
+ * Until the page answers again as it will go on answering: ten frames together
+ * under a tenth of a second each. What was really drawn (the first frames after
+ * a boot, a picture) is still being drawn on the processor for seconds after the
+ * game asked for it, and a key held for 300 ms meanwhile is held for no frame.
+ * It is waited for as a state, and is an error if it does not come.
+ */
+export async function steady(page: Page): Promise<void> {
+  const last = await page.evaluate(
+    ([together, longest, within]) =>
+      new Promise<readonly number[] | null>((done) => {
+        const begun = performance.now();
+        const frames: number[] = [];
+        let was = begun;
+        const frame = (): void => {
+          const now = performance.now();
+          frames.push(now - was);
+          was = now;
+          const lately = frames.slice(-together);
+          if (lately.length === together && lately.every((ms) => ms < longest)) done(null);
+          else if (now - begun > within) done(lately.map(Math.round));
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+    [10, 100, 60_000] as const,
+  );
+  if (last) throw new Error(`the page has not settled within a minute: its last frames took ${last.join(', ')} ms`);
+}
+
+/** Runs `look` with `page`'s canvas really drawn, from two whole frames before it to its end, and waits for that to be done with. */
 export async function drawnFor<T>(page: Page, look: () => Promise<T>): Promise<T> {
   const skip = (skipping: boolean): Promise<boolean> =>
     page.evaluate(async (to) => {
@@ -150,7 +184,10 @@ export async function drawnFor<T>(page: Page, look: () => Promise<T>): Promise<T
   try {
     return await look();
   } finally {
-    if (was) await skip(true);
+    if (was) {
+      await skip(true);
+      await steady(page);
+    }
   }
 }
 

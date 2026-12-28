@@ -7,7 +7,7 @@
  * machine the park actually builds:
  *
  * 1. **Desktop, 1280×800, mouse and keyboard.** From just inside the arcade's
- *    door she is **walked up** the way a child would: a click on the machine
+ *    door she is **walked up** the way a child would: the mouse over the machine
  *    selects it — the rainbow outline is drawn and the "Play" chip shows —
  *    and a click on the chip walks her to its stand spot and starts the game.
  *    The camera comes in (the close-up holds, the whole glass case on screen),
@@ -35,6 +35,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { steady } from './lib/drawing.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
@@ -889,6 +890,7 @@ async function boot(page: Page, path: string): Promise<void> {
   });
   // The door's iris and a few frames.
   await page.waitForTimeout(1500);
+  await steady(page);
 }
 
 interface Box {
@@ -1072,11 +1074,13 @@ async function desktopRun(context: BrowserContext): Promise<void> {
     const startDistance = Math.hypot(s.x - STAND.x, s.z - STAND.z);
     say(startDistance > 3, `she starts across the room from the machine (${startDistance.toFixed(1)} m from its stand)`);
 
-    // Walk up: click the machine (selects it: outline and chip), then the chip (walks there and plays).
+    // Walk up: the mouse over the machine (selects it: outline and chip), then the chip (walks there and plays).
+    // Not a click on the machine: with the mouse over it for a frame first, that is the whole of it (27 Dec
+    // 2026), and she was off and playing before the chip was looked for, or not, by how long a frame took.
     const machine = await onPage(page, 0, 1.4, 0);
-    await page.mouse.click(machine.x, machine.y);
+    await page.mouse.move(machine.x, machine.y);
     s = await until(page, (now) => now.selected === PLAY_ZONE, 3000);
-    say(s.selected === PLAY_ZONE, `a click on the machine selects it (selected: ${s.selected})`);
+    say(s.selected === PLAY_ZONE, `the mouse over the machine selects it (selected: ${s.selected})`);
     say(s.outlined, 'the rainbow outline is drawn round it');
     const play = await waitChip(page, 'Play', 3000);
     say(play !== null, 'its "Play" chip shows');
