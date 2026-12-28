@@ -43,7 +43,6 @@ const STALLS: readonly { readonly name: string; readonly link: string }[] = [
   ...SHOP_UNITS.map(({ id }) => ({ name: id, link: `/castle?stall=${id}` })),
   { name: 'keyring', link: '/keychain-stall' },
   { name: 'chips', link: '/chips' },
-  { name: 'sauces', link: '/chip-sauces' },
 ];
 
 /** One thing of each kind: `id` begins its zone's; `from` stands her that far from it in the park. */
@@ -305,7 +304,7 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
  * cap is by its thing, over no other, and only while keys are what she uses.
  */
 async function sauces(browser: Browser): Promise<void> {
-  const page = await openStall(browser, '/chip-sauces', true);
+  const page = await openStall(browser, '/chips', true);
   for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]] as const) {
     const at = `sauces, ${width}x${height}`;
     await page.setViewportSize({ width, height });

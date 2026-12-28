@@ -1163,7 +1163,12 @@ Then you get the chips with the sauce added on top to eat."*
 
 A squeeze is never refused and never has to be waited for. The later sauce lies on
 the earlier, and from the fifth squeeze some runs down the carton. Leaving before she
-takes them takes nothing. Her chips are one entry in the Cute-o-dex, "Chips", whatever
+takes them takes nothing. Every visit opens straight on the carton, bare, with the sauces
+beside it.
+
+*"Why is the model of chips with sauce on them that she eats not the same one as was on
+the counter?"* It is now: what she eats is the carton she made, every drip and grain where
+it landed, and each goes with the chip it lies on. Her chips are one entry in the Cute-o-dex, "Chips", whatever
 is on them.
 
 Then, the same day: *"pressing the chips when alongside the sauces should be the option

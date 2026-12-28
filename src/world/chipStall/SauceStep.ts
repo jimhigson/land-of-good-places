@@ -134,7 +134,7 @@ export class SauceStep {
     this.show();
   }
 
-  /** They are up, and may be chosen. */
+  /** They are up. A press before that counts, and is seen then. */
   get ready(): boolean {
     return this.opened && this.bottles.length > 0 && this.risen >= RISE + RISE_APART * (TOPPINGS.length - 1);
   }
@@ -169,7 +169,7 @@ export class SauceStep {
     const speed = Math.min(FASTEST, 1 + Math.max(0, waiting - 1) * HURRY);
     let changed = this.run(dt);
     let left = dt * speed;
-    while (left > 0 && this.done < this.put.length) {
+    while (left > 0 && this.ready && this.done < this.put.length) {
       const next = this.put[this.done]!;
       const bottle = this.bottles.find(({ sauce }) => sauce === next)!;
       if (bottle.over < 1) {

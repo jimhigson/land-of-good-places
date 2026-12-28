@@ -142,7 +142,7 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly actions: (thing: Thing) => readonly ZoneAction[];
   readonly keys?: StallKeys;
   /** A tap on a thing does what its chip says, with no second press; and they stand in one row. */
-  readonly atOnce?: () => boolean;
+  readonly atOnce?: true;
   /** As it opens and closes, whoever asked. */
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
@@ -150,9 +150,8 @@ export interface StallViewSpec<Thing extends StallThing> {
 
 /** A key of its own for some of the things. */
 export interface StallKeys {
-  /** They mean only what they do here, for as long as {@link on} says: the letters, and those beside them that would walk her. */
+  /** They mean only what they do here, for as long as it is open: the letters, and those beside them that would walk her. */
   readonly claimed: ReadonlySet<string>;
-  on(): boolean;
   readonly caps: readonly StallKey[];
 }
 export interface StallKey {
@@ -355,7 +354,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   /** The keys that are the stall's own just now. */
   get claimedKeys(): ReadonlySet<string> | null {
-    return this.opened && this.spec.keys?.on() ? this.spec.keys.claimed : null;
+    return this.opened ? (this.spec.keys?.claimed ?? null) : null;
   }
 
   zoneOfKey(code: string): InteractZone | null {
@@ -682,7 +681,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       // She is held for as long as these are on offer.
       selectableWhileRiding: true,
       highlight: highlightObject(thing.root),
-      ...(this.spec.atOnce?.() ? { atOnce: true, inRow: true } : {}),
+      ...(this.spec.atOnce ? { atOnce: true, inRow: true } : {}),
       ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
       actions: () => this.spec.actions(thing),
     };
