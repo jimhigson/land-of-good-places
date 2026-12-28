@@ -59,6 +59,7 @@ import {
   type CatBusHandle,
 } from './catBus';
 import { createBusDriver, type BusDriver } from './busDriver';
+import { JOURNEY_SECONDS, LAST_MESSAGE_AT } from './journeyWords';
 // The game's own seated pose. A leaf module precisely so the ride can reach it
 // without dragging `PARK_BOUNDARY` in behind it — see `entities/ridePose.ts`.
 import { applyRidePose } from '../../entities/ridePose';
@@ -73,7 +74,7 @@ import { buildGateArch } from './gateArch';
 import { withoutInk } from '../../core/inkLook';
 
 /**
- * **The ride to the park — the twenty seconds before the gate.**
+ * **The ride to the park — from the lane to the gate.**
  *
  * Jim, 7 August 2026:
  *
@@ -122,8 +123,8 @@ import { withoutInk } from '../../core/inkLook';
  * the same `CharacterCreationChoice` she chose sixty seconds ago.
  */
 
-/** How long the ride lasts. Jim asked for "about 20s". */
-export const JOURNEY_SECONDS = 20;
+/** How long the ride lasts. The words over it decide: see `journeyWords.ts`, the one owner. */
+export { JOURNEY_SECONDS } from './journeyWords';
 
 /** How fast the bus travels, in metres a second. A bus, not a rocket. */
 const BUS_SPEED = 11;
@@ -133,7 +134,7 @@ const BUS_SPEED = 11;
  *
  * Jim, 9 August 2026: *"The drive should be its own infinitely repeating world
  * and a small jump cut takes it adjacent to the park when loaded."* On a slow
- * device the park build outlasts the twenty-second ride; rather than park the
+ * device the park build outlasts the ride; rather than park the
  * bus at the gate and idle (a *stopped* bus reads as waiting), the lane loops
  * for ever and the park arrives via a deliberate cut once it is ready.
  *
@@ -154,9 +155,8 @@ const BUS_SPEED = 11;
  * an exact multiple of that tile the shift would jump the road markings even
  * though the hills stayed put, so the loop is defined *as* 46 road tiles —
  * ≈358 m, a little over eleven seconds of driving, longer than the ~7 s the three
- * incommensurable sines used to take to stop repeating. A normal ride never
- * completes a loop; even a slow overrun sees the same country at most once or
- * twice.
+ * incommensurable sines used to take to stop repeating. A normal ride goes round
+ * about one and a third times, the camera on another bearing the second time.
  */
 const ROAD_TILES_PER_LOOP = 46;
 export const LANE_LOOP = ROAD_TILE_METRES * ROAD_TILES_PER_LOOP;
@@ -194,9 +194,8 @@ const BUS_PITCH_SPAN = CAT_BUS_LENGTH * 0.78;
  * **How far short of the park's gate the bus stops.**
  *
  * Far enough that the arch is whole in the frame and the wall reads as a wall
- * rather than filling the screen; close enough that it is plainly *there*. At
- * {@link BUS_SPEED} this is the last two and a half seconds of the ride, which
- * is the stretch where a child works out where she is going.
+ * rather than filling the screen; close enough that it is plainly *there*. It is the
+ * stretch where a child works out where she is going.
  */
 const PARK_STANDOFF = 30;
 
@@ -321,7 +320,7 @@ const PARK_AHEAD_SEED = 0x9a12ee ^ PARK_SEED;
  * against 116 260. Worth writing down rather than waving at, and affordable for
  * a reason that is also measured rather than assumed — the park this sequence
  * is a loading screen for draws **3 670 100** triangles across 4223 nodes, so
- * the entire lane is 6% of the scene that replaces it twenty seconds later, and
+ * the entire lane is 6% of the scene that replaces it, and
  * it is still three instanced draw calls' worth of trees. What is expensive
  * about this sequence has always been generating that park on the CPU beside
  * it, never drawing the lane.
@@ -413,50 +412,60 @@ function groundHeight(x: number, z: number): number {
 /**
  * How the camera swings round the bus.
  *
- * **The orbit is the shot** — its rate carries the whole twenty seconds, and
+ * **The orbit is the shot** — its rate carries the whole ride, and
  * the brief says so. Slow enough that nothing swims (a six-year-old watching a
  * screen a foot from her face is the constraint, not a monitor at arm's
  * length), fast enough that it never reads as a static three-quarter view: a
- * little over one full turn across the ride.
+ * turn about every seventeen seconds.
  *
  * It **ends where the park's own camera begins**. `CAMERA_YAW_DEGREES` and
  * `CAMERA_PITCH_DEGREES` are the isometric rig's, taken from `core/constants`
- * rather than restated, and the last three seconds ease the orbit onto exactly
+ * rather than restated, and the closing approach eases the orbit onto exactly
  * that bearing and elevation. So the cut into the park is a cut between two
  * frames of the same bus, the same size, at the same angle, moving the same way
  * — which is what makes an arrival out of what would otherwise be a jump.
  */
 /**
- * How long the closing shot spends easing onto the park camera's bearing.
+ * How long the closing approach to the park lasts, easing onto the park camera's
+ * bearing: as long as the last message, "Now go explore!", which plays over it.
  *
  * Exported so `check:bus-journey` can assert the **shot list's** last beat is
  * at least this long: a cut to the inside during the settle would throw away
  * the 0.00-degree hand-over the arrival depends on. One owner, asked by the
  * check rather than restated in it.
  */
-export const SETTLE_SECONDS = 3.2;
+export const SETTLE_SECONDS = JOURNEY_SECONDS - LAST_MESSAGE_AT;
 
 /**
  * **The earliest the drive may cut to the park, in seconds.**
  *
  * The loop runs until *both* the park is ready *and* this much ride has been
  * seen — so a fast device still gets the whole cinematic rather than being
- * jump-cut at eight seconds. It is `JOURNEY_SECONDS − SETTLE_SECONDS` on purpose:
- * the jump-cut is followed by the closing settle ({@link SETTLE_SECONDS}), so on a
- * fast device the cut lands at 16.8 s and the hand-over at exactly 20 s — the same
- * length, and the same 0.00-degree closing shot, the ride has always had. On a
- * slow device the loop simply runs longer before the same cut and settle play.
+ * jump-cut at eight seconds. It is when the last message is due: the cut is
+ * followed by the closing settle ({@link SETTLE_SECONDS}), so on a fast device
+ * the hand-over comes exactly at {@link JOURNEY_SECONDS}. On a slow device the
+ * loop simply runs longer before the same cut and settle play.
  *
  * The director owns this decision ({@link JourneyDirector.readyToArrive}); it is
  * exported so the check can assert the cut cannot happen before it.
  */
-export const MIN_LOOP_SECONDS = JOURNEY_SECONDS - SETTLE_SECONDS;
+export const MIN_LOOP_SECONDS = LAST_MESSAGE_AT;
+
+/** How far round from the park camera's bearing the swing starts, so the cat's face leads the first shot. */
+const ORBIT_START_DEGREES = 150;
+/** About how fast it swings, turns a second. */
+const ORBIT_TURNS_PER_SECOND = 0.0575;
 
 const ORBIT = {
-  /** Turns completed over the ride, before the settle. */
-  turns: 1.15,
-  /** Where the swing starts, so the cat's face leads the first shot. */
-  startYawDegrees: CAMERA_YAW_DEGREES + 150,
+  /**
+   * Turns completed over the ride: at about {@link ORBIT_TURNS_PER_SECOND}, and
+   * coming round to the park camera's own bearing at the end of it, whatever
+   * the ride's length, so the settle only has to slow the swing to a stop.
+   */
+  turns:
+    Math.round(JOURNEY_SECONDS * ORBIT_TURNS_PER_SECOND + ORBIT_START_DEGREES / 360) -
+    ORBIT_START_DEGREES / 360,
+  startYawDegrees: CAMERA_YAW_DEGREES + ORBIT_START_DEGREES,
   /** Seconds at the end spent easing onto the park camera's own bearing. */
   settleSeconds: SETTLE_SECONDS,
 } as const;
@@ -470,6 +479,8 @@ const ORBIT = {
  * chosen, so a bus that grows is still fully in shot.
  */
 const CAMERA_BACK = 26;
+/** How far along towards the cat's face the camera aims when it is dead ahead of the bus, in metres. */
+const FACE_AIM = CAT_BUS_LENGTH * 0.4;
 const CAMERA_LIFT = 11;
 const CAMERA_FOV = 42;
 
@@ -626,11 +637,10 @@ export type JourneyView = 'outside' | 'inside';
  *
  * ## The rhythm
  *
- * Five equal beats over twenty seconds — a cut every four seconds, four cuts in
- * all. Fewer and the inside shot is a single event you might blink through;
- * many more and a twenty-second ride becomes a trailer. Four seconds is also
- * long enough for the orbit to move visibly between cuts, which is what stops
- * the two outside shots reading as the same frame twice.
+ * A cut about every four seconds, however long the ride: fewer and a shot drags,
+ * many more and it becomes a trailer. Four seconds is also long enough for the
+ * orbit to move visibly between cuts, which is what stops the outside shots
+ * reading as the same frame twice.
  *
  * **Odd, so the ride opens and closes outside** — the same trick the slide uses
  * with an even `BEATS`, for two reasons here:
@@ -641,9 +651,9 @@ export type JourneyView = 'outside' | 'inside';
  *   last {@link SETTLE_SECONDS} ease the camera onto the park's own bearing so
  *   the hand-over to the arrival is a cut between two frames of the same bus at
  *   the same angle — measured at 0.00 degrees off. A cut to the inside during
- *   the settle would throw that away. `check:bus-journey` asserts the closing
- *   beat is at least that long, so neither number can move without the other
- *   being reconsidered.
+ *   the settle would throw that away. So the closing shot **is** the approach:
+ *   it starts at {@link MIN_LOOP_SECONDS}, on a cut from inside the bus, which
+ *   is also what hides the park appearing at the end of the road.
  *
  * ## Hard cuts, not blends
  *
@@ -652,10 +662,13 @@ export type JourneyView = 'outside' | 'inside';
  * would read as a rendering fault rather than a transition. The slide hard-cuts
  * between its chase and trackside cameras and it reads well.
  */
-export const JOURNEY_BEATS = 5;
+const BEAT_SECONDS_WANTED = 4;
 
-/** How long one shot lasts. */
-export const JOURNEY_BEAT_SECONDS = JOURNEY_SECONDS / JOURNEY_BEATS;
+/** How many shots the ride is cut into before the closing one: even, so that one follows an inside shot. */
+const TRAVEL_BEATS = 2 * Math.round(MIN_LOOP_SECONDS / BEAT_SECONDS_WANTED / 2);
+
+/** How long each of those lasts. */
+export const JOURNEY_BEAT_SECONDS = MIN_LOOP_SECONDS / TRAVEL_BEATS;
 
 export interface JourneyShot {
   readonly view: JourneyView;
@@ -672,13 +685,12 @@ export interface JourneyShot {
  */
 export function planJourneyShots(): JourneyShot[] {
   const shots: JourneyShot[] = [];
-  for (let beat = 0; beat < JOURNEY_BEATS; beat += 1) {
+  for (let beat = 0; beat <= TRAVEL_BEATS; beat += 1) {
     shots.push({
-      // Even beats outside. With an odd `JOURNEY_BEATS` that opens and closes
-      // outside, which is what the settle needs.
+      // Even beats outside: it opens outside, and so is the closing shot.
       view: beat % 2 === 0 ? 'outside' : 'inside',
       from: beat * JOURNEY_BEAT_SECONDS,
-      to: (beat + 1) * JOURNEY_BEAT_SECONDS,
+      to: beat < TRAVEL_BEATS ? (beat + 1) * JOURNEY_BEAT_SECONDS : JOURNEY_SECONDS,
     });
   }
   return shots;
@@ -686,19 +698,29 @@ export function planJourneyShots(): JourneyShot[] {
 
 const JOURNEY_SHOTS = planJourneyShots();
 
+/** Inside shots to one pan down the bus. */
+const SHOTS_PER_PAN = 2;
+
 /**
- * **How long the ride spends inside the bus, over the whole journey.**
+ * **Where the pan down the aisle has got to**, `t` seconds into the drive: which
+ * pan this is, counting from 0, and how far along it, 0 to 1.
  *
- * The pan down the aisle is paced by this, so it covers the cabin exactly once
- * across the two interior beats however the shot list is re-cut. Summed off the
- * list itself rather than written as `2 * JOURNEY_BEAT_SECONDS`, which would be
- * a second opinion about how the ride is cut and would go quietly wrong the
- * first time {@link JOURNEY_BEATS} changed.
+ * One pan runs over two inside shots, the second picking up where the first was
+ * cut, and the next pan looks at the other side of the bus. So the lens moves
+ * at the same metre a second however long the ride is, and shows new faces
+ * rather than dragging one pan out. Read off the shot list, so a pan can only
+ * ever start on a cut. Only asked during an inside shot.
  */
-export const INSIDE_SECONDS = JOURNEY_SHOTS.filter((shot) => shot.view === 'inside').reduce(
-  (total, shot) => total + (shot.to - shot.from),
-  0,
-);
+export function panAt(t: number): { readonly pan: number; readonly along: number } {
+  const shot = shotAt(t % JOURNEY_SECONDS);
+  const insideEachTime = TRAVEL_BEATS / 2;
+  const before = Math.floor(t / JOURNEY_SECONDS) * insideEachTime + JOURNEY_SHOTS.indexOf(shot) / 2 - 0.5;
+  const into = ((t % JOURNEY_SECONDS) - shot.from) / JOURNEY_BEAT_SECONDS;
+  return {
+    pan: Math.floor(before / SHOTS_PER_PAN),
+    along: clamp01(((before % SHOTS_PER_PAN) + into) / SHOTS_PER_PAN),
+  };
+}
 
 /** Which shot is playing at `t` seconds. The last one owns the end of the ride. */
 export function shotAt(t: number): JourneyShot {
@@ -808,18 +830,6 @@ export class BusJourney {
   /** The lens's height, and how far ahead of it the aim lands. */
   private panEyeHeight = 0;
   private panReach = 1;
-  /**
-   * **Seconds spent inside the bus so far**, which is what the pan runs on.
-   *
-   * Not the ride's clock: the interior is two four-second beats with four
-   * seconds of exterior between them, and a pan on the ride's clock would spend
-   * that gap travelling where nobody can see it and arrive at the second beat
-   * having skipped a third of the bus. On this clock the two beats are one
-   * continuous eight-second journey from the back seat to the front, cut in
-   * half — the second beat picks up exactly where the first was interrupted.
-   */
-  private insideSeconds = 0;
-
   constructor(rider: JourneyRider) {
     this.scene.name = 'cat-bus-journey';
     // The same linear fog the park uses, pulled in tight: the lane has to end
@@ -833,7 +843,7 @@ export class BusJourney {
     // --- lighting -----------------------------------------------------------
     // `DayNight`'s own daytime rig, at its daytime values. Not shared with it:
     // `DayNight` needs a `Scene` and a `Sky` and drives a clock, none of which
-    // exist yet, and a twenty-second ride does not have a time of day.
+    // exist yet, and one bus ride does not have a time of day.
     const key = new DirectionalLight(PALETTE.sunDay, 2.2);
     key.position.set(-40, 70, 30);
     this.scene.add(key, key.target);
@@ -980,8 +990,7 @@ export class BusJourney {
     // Far enough along for the aim to land on the far seat column rather than
     // in the air short of it.
     this.panReach = column / Math.sin(INSIDE_PAN_DEGREES * DEG);
-    this.insideEye.set(-AISLE_HUG, eyeHeight, this.panFromZ);
-    this.placeTheInsideCamera();
+    this.placeTheInsideCamera(0, 0);
   }
 
   /**
@@ -990,19 +999,19 @@ export class BusJourney {
    * Bus-local, so the pose can be carried through the bus's own matrix and
    * climb, dip and pitch with it exactly.
    *
-   * Linear in {@link insideSeconds}, with no ease at either end: the beats are
+   * `along` is {@link panAt}'s, linear with no ease at either end: the beats are
    * hard cuts, so an ease-in would only ever be seen as the shot arriving
    * already moving, and a steady travel is what makes seat after seat land at
    * the same rhythm. Over eight seconds it covers the cabin at roughly one
    * metre a second — a row every 1.7 s, which is slow enough to read a face and
    * fast enough that it is plainly a moving shot.
    */
-  private placeTheInsideCamera(): void {
-    const travelled = clamp01(this.insideSeconds / INSIDE_SECONDS);
-    const z = lerp(this.panFromZ, this.panToZ, travelled);
-    this.insideEye.set(-AISLE_HUG, this.panEyeHeight, z);
+  private placeTheInsideCamera(pan: number, along: number): void {
+    const z = lerp(this.panFromZ, this.panToZ, along);
+    const side = pan % 2 === 0 ? 1 : -1;
+    this.insideEye.set(-AISLE_HUG * side, this.panEyeHeight, z);
     // **45 degrees off the aisle**, towards the **far** side and towards the
-    // back. That side because the door is cut into the other flank —
+    // back. That side first because the door is cut into the other flank —
     // `catBus.ts` skips a pillar and a pane at the doorway — so this is the one
     // with an unbroken run of both, and it is the difference between a pillar
     // being in the frame and not: measured over the pan, aimed at this flank a
@@ -1011,11 +1020,11 @@ export class BusJourney {
     // Down by {@link INSIDE_PAN_DEPRESSION_DEGREES}, so the horizon of the shot
     // is the row of seat backs rather than the header band above them.
     const drop = Math.sin(INSIDE_PAN_DEPRESSION_DEGREES * DEG) * this.panReach;
-    const along = Math.cos(INSIDE_PAN_DEPRESSION_DEGREES * DEG) * this.panReach;
+    const reach = Math.cos(INSIDE_PAN_DEPRESSION_DEGREES * DEG) * this.panReach;
     this.insideAim.set(
-      -AISLE_HUG + Math.sin(INSIDE_PAN_DEGREES * DEG) * along,
+      side * (-AISLE_HUG + Math.sin(INSIDE_PAN_DEGREES * DEG) * reach),
       this.panEyeHeight - drop,
-      z - Math.cos(INSIDE_PAN_DEGREES * DEG) * along,
+      z - Math.cos(INSIDE_PAN_DEGREES * DEG) * reach,
     );
   }
 
@@ -1100,7 +1109,7 @@ export class BusJourney {
    * There was a "Look inside!" button here, built from a first reading of Jim's
    * *"switch between"*. He corrected it — *"the view shouldn't be switchable,
    * it should switch by itself"* — and the correction makes the feature both
-   * simpler and better: a six-year-old watching her first twenty seconds of the
+   * simpler and better: a six-year-old watching the first minute of the
    * game should be shown the ride, not asked to operate it.
    */
   private cutTo(view: JourneyView): void {
@@ -1254,7 +1263,7 @@ export class BusJourney {
     roadGeometry.computeVertexNormals();
     // Slabs, kerbs and a dashed centre line, in metres — the same road the park
     // lays at its own gate. Jim: *"the texture on the road is too plain"*; it was
-    // one flat fill, so nothing moved past under the bus for twenty seconds.
+    // one flat fill, so nothing moved past under the bus for the whole ride.
     applyRoadUvs(roadGeometry, { across: 'x', along: 'z' });
     const road = new Mesh(roadGeometry, roadMaterial());
     road.name = 'journey-road';
@@ -1425,7 +1434,7 @@ export class BusJourney {
    * needs to actually go to the park."*
    *
    * The road went nowhere. The lane ran on past the horizon, the ride simply
-   * stopped after twenty seconds, and the cut put a child beside a gate she had
+   * stopped when its time was up, and the cut put a child beside a gate she had
    * never seen coming. Nothing on screen ever said where the bus was going, so
    * "driving to the park" was a caption rather than a thing you watched happen.
    *
@@ -1613,7 +1622,7 @@ export class BusJourney {
    * approach plays: the bus rolls the last stretch to {@link RIDE_END_Z} and the
    * camera eases onto the park's 0.00° bearing, exactly as an on-time ride always
    * has. On a fast device that cut lands at {@link MIN_LOOP_SECONDS} and hand-over
-   * at 20 s, unchanged.
+   * at {@link JOURNEY_SECONDS}.
    */
   update(dt: number, canArrive = false): void {
     if (dt <= 0) return;
@@ -1632,7 +1641,7 @@ export class BusJourney {
 
     // **The shot's own time.** During the loop it is the drive clock; during the
     // approach it is the closing window `[MIN_LOOP_SECONDS, JOURNEY_SECONDS]`, so
-    // `busZ` runs −184.8 → −220 and `cameraPoseAt` settles onto the park bearing —
+    // `busZ` runs up to {@link RIDE_END_Z} and `cameraPoseAt` settles onto the park bearing —
     // the same arithmetic the last {@link SETTLE_SECONDS} of an on-time ride used.
     const t = this.arriving ? MIN_LOOP_SECONDS + this.arrivalSeconds : this.elapsedSeconds;
     this.busZ = -t * BUS_SPEED;
@@ -1651,18 +1660,15 @@ export class BusJourney {
     this.bus.animate(dt, BUS_SPEED);
     this.exciteRiders(this.animationSeconds);
 
-    // **The cut between inside and outside.** During the loop the five-beat shot
+    // **The cut between inside and outside.** During the loop the shot
     // list cycles (`% JOURNEY_SECONDS`), so it keeps switching for as long as the
     // drive lasts; during the approach it is forced outside, so the settle onto
     // the park bearing is never interrupted by an interior beat.
     this.cutTo(this.arriving ? 'outside' : shotAt(this.elapsedSeconds % JOURNEY_SECONDS).view);
 
     if (this.viewMode === 'inside') {
-      // **The pan's own clock, which only runs while the shot is on screen.**
-      // Advanced here rather than in `update`'s preamble so the exterior beats
-      // between interior ones are not spent travelling down a bus nobody sees.
-      this.insideSeconds += dt;
-      this.placeTheInsideCamera();
+      const { pan, along } = panAt(this.elapsedSeconds);
+      this.placeTheInsideCamera(pan, along);
       this.pointTheInsideCamera();
       return;
     }
@@ -1683,7 +1689,12 @@ export class BusJourney {
     // Aimed at the bus, its height taken off `bus.root` rather than recomputed —
     // one definition of where the bus is, which is this repo's most expensive bug
     // shape avoided.
-    this.camera.lookAt(0, this.bus.root.position.y + 2.2, this.busZ);
+    //
+    // Seen from in front, the cat's face is the nearest and lowest thing in the
+    // frame, down where the words and the button are. So the aim goes along to
+    // it as the camera comes round there, and the face rides up clear of them.
+    const inFront = Math.max(0, -Math.cos(pose.yaw));
+    this.camera.lookAt(0, this.bus.root.position.y + 2.2, this.busZ - inFront * FACE_AIM);
   }
 
   /**

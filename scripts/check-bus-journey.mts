@@ -2,7 +2,7 @@
  * **Does the ride to the park actually play, with the bus on screen?**
  *
  * `scripts/check-cat-bus.mts` owns the arrival at the gate. This owns the
- * twenty seconds in front of it: the journey, the skip, and the seam between
+ * ride in front of it: the journey, the skip, and the seam between
  * them.
  *
  * Every assertion here measures a **built** object — the bus's real bounding
@@ -59,7 +59,8 @@ import {
   CAT_BUS_SEAT_Y,
 } from '../src/world/entrance/catBus.ts';
 import { JourneyTitle, JOURNEY_TITLE_TEXT } from '../src/ui/JourneyTitle.ts';
-import { JOURNEY_WORDS, JourneyWords } from '../src/ui/JourneyWords.ts';
+import { JourneyWords } from '../src/ui/JourneyWords.ts';
+import { JOURNEY_WORDS } from '../src/world/entrance/journeyWords.ts';
 import { lineSeconds } from '../src/ui/speechTiming.ts';
 import { JourneyDirector } from '../src/world/entrance/journeyDirector.ts';
 import { CAMERA_YAW_DEGREES } from '../src/core/constants.ts';
@@ -199,7 +200,8 @@ for (let t = 0; t <= JOURNEY_SECONDS + 1e-9; t += STEP) {
   const top = centre.clone().setY(box.max.y).project(journey.camera);
   const bottom = centre.clone().setY(box.min.y).project(journey.camera);
   const onScreenHeight = Math.abs(top.y - bottom.y) / 2;
-  if (onScreenHeight < smallestOnScreenHeight) smallestOnScreenHeight = onScreenHeight;
+  // From outside, that is: from in the aisle the bus is the whole of the frame.
+  if (journey.view === 'outside') smallestOnScreenHeight = Math.min(smallestOnScreenHeight, onScreenHeight);
 
   // --- the tilt ------------------------------------------------------------
   // The bus's own forward direction, read off its world matrix: `catBus.ts`
@@ -234,7 +236,7 @@ for (let t = 0; t <= JOURNEY_SECONDS + 1e-9; t += STEP) {
 }
 
 if (busRoot) {
-  said.push(`ran ${framesRun} frames of a ${JOURNEY_SECONDS}s ride; the bus travelled ${busMoved.toFixed(1)} m`);
+  said.push(`ran ${framesRun} frames of a ${JOURNEY_SECONDS.toFixed(1)}s ride; the bus travelled ${busMoved.toFixed(1)} m`);
   said.push(`the bus was on screen for ${framesRun - framesWithBusOffScreen} of ${framesRun} frames`);
   said.push(`at its smallest the bus still filled ${(smallestOnScreenHeight * 100).toFixed(1)}% of the frame height`);
 
@@ -510,10 +512,11 @@ if (busRoot) {
   const intoTheBus = new Matrix4();
   const lensInTheBus = new Vector3();
   const aimInTheBus = new Vector3();
-  let panFrom: Vector3 | null = null;
-  let panTo: Vector3 | null = null;
-  let panForward = 0;
-  let panBackward = 0;
+  // One pan after another, each down the other side of the gangway: a new one
+  // is where the lens is found on the other side of it, and must be on a cut.
+  const pans: { from: number; to: number; forward: number; backward: number }[] = [];
+  let pansStartedInShot = 0;
+  let justCutIn = false;
   let biggestPanStep = 0;
   let aimOffTheAisle = 0;
   let previousLens: Vector3 | null = null;
@@ -528,9 +531,11 @@ if (busRoot) {
 
   for (let t = 0; t <= JOURNEY_SECONDS + 1e-9; t += STEP) {
     inside.update(STEP);
+    justCutIn = false;
     if (inside.view !== wasView) {
       cuts += 1;
       wasView = inside.view;
+      justCutIn = inside.view === 'inside';
     }
     if (inside.view !== 'inside') {
       outsideFrames += 1;
@@ -566,12 +571,16 @@ if (busRoot) {
       const bearing = Math.abs((Math.atan2(aimInTheBus.x, aimInTheBus.z) * 180) / Math.PI);
       aimOffTheAisle = Math.max(aimOffTheAisle, Math.min(bearing, 180 - bearing));
 
-      if (!panFrom) panFrom = lensInTheBus.clone();
-      panTo = lensInTheBus.clone();
-      if (previousLens) {
-        const step = lensInTheBus.z - previousLens.z;
-        if (step >= 0) panForward += step;
-        else panBackward -= step;
+      const along = lensInTheBus.z;
+      if (!previousLens || Math.sign(previousLens.x) !== Math.sign(lensInTheBus.x)) {
+        if (!justCutIn) pansStartedInShot += 1;
+        pans.push({ from: along, to: along, forward: 0, backward: 0 });
+      } else {
+        const pan = pans[pans.length - 1]!;
+        const step = along - previousLens.z;
+        pan.to = along;
+        if (step >= 0) pan.forward += step;
+        else pan.backward -= step;
         biggestPanStep = Math.max(biggestPanStep, Math.abs(step));
       }
       previousLens = lensInTheBus.clone();
@@ -882,15 +891,17 @@ if (busRoot) {
     // check that required +z would be asserting a direction nobody ever asked
     // for; what was asked for is a steady travel along the aisle, and that is
     // what is measured. Which end it starts at is the shot's business.
-    const travelled = panFrom && panTo ? Math.abs(panTo.z - panFrom.z) : 0;
-    /** The way it went, and the way it did not. One of these must be ~zero. */
-    const wentWith = Math.max(panForward, panBackward);
-    const wentAgainst = Math.min(panForward, panBackward);
+    const travelled = Math.min(...pans.map((pan) => Math.abs(pan.to - pan.from)));
+    // Whichever way each went, that is the pan; anything the other way is swish.
+    const wentAgainst = Math.max(...pans.map((pan) => Math.min(pan.forward, pan.backward)));
     said.push(
-      `inside, the lens panned ${travelled.toFixed(2)} m along the bus's own aisle, from z ` +
-        `${panFrom?.z.toFixed(2) ?? '?'} to ${panTo?.z.toFixed(2) ?? '?'} (${wentWith.toFixed(2)} m one way, ` +
-        `${wentAgainst.toFixed(2)} m the other), looking up to ${aimOffTheAisle.toFixed(1)} degrees off it`,
+      `inside, ${pans.length} pans down the bus's own aisle, from z ` +
+        `${pans.map((pan) => `${pan.from.toFixed(2)} to ${pan.to.toFixed(2)}`).join(', ')} ` +
+        `(at most ${wentAgainst.toFixed(2)} m the wrong way), looking up to ${aimOffTheAisle.toFixed(1)} degrees off it`,
     );
+    if (pansStartedInShot > 0) {
+      fouls.push(`${pansStartedInShot} of the pans start in the middle of a shot — the lens leaps across the bus in plain sight`);
+    }
 
     // **A row, at least.** Less than one seat pitch over eight seconds of
     // interior is a shot that has not visibly moved past anything, whatever the
@@ -912,14 +923,15 @@ if (busRoot) {
     if (wentAgainst > rowPitch * 0.1) {
       fouls.push(
         `inside, the lens travelled ${wentAgainst.toFixed(2)} m back up the aisle as well as ` +
-          `${wentWith.toFixed(2)} m down it — the pan is not a steady travel in one direction`,
+          `down it — the pan is not a steady travel in one direction`,
       );
     }
-    // **No jump between the two beats.** The pan runs on time spent inside, so
-    // the second beat continues exactly where the first was cut off; if it ever
+    // **No jump between the two beats.** A pan runs on time spent inside, so
+    // its second beat continues exactly where the first was cut off; if it ever
     // runs on the ride's own clock instead it will leap a third of the bus
     // across the gap, and this is the frame-to-frame step that shows it.
-    const perFrame = insideFrames > 0 ? Math.abs(travelled) / insideFrames : 0;
+    const perFrame =
+      insideFrames > 0 ? pans.reduce((sum, pan) => sum + Math.abs(pan.to - pan.from), 0) / insideFrames : 0;
     if (biggestPanStep > perFrame * 4 + 1e-6) {
       fouls.push(
         `inside, the lens jumped ${biggestPanStep.toFixed(3)} m in one frame against an average of ` +
@@ -1816,37 +1828,55 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
 }
 
 // -------------------------------------------------- the words over the ride
-// Every message, in order, each up at least as long as the game holds a spoken
-// line that long; none left once the ride is over, and nothing once disposed.
+// Every message, in order, each up at least twice as long as the game holds a
+// spoken line that long (Jim, 28 December 2026: "users are just learning to
+// read"); the last from the approach to the very end of the ride; none left
+// once disposed. And on a slow device, never up with the waiting caption.
 {
   type Stub = { children: Stub[]; textContent: string; dataset: { shown?: string } };
   const body = (globalThis as unknown as { document: { body: { children: Stub[] } } }).document.body;
-  const words = new JourneyWords();
-  const root = body.children.at(-1);
-  const seen: { text: string; seconds: number }[] = [];
-  const STEP = 1 / 60;
-  for (let t = 0; t < JOURNEY_SECONDS; t += STEP) {
-    words.update(t);
-    if (root?.dataset.shown !== 'true') continue;
-    const text = root.children[0]?.textContent ?? '';
-    const last = seen.at(-1);
-    if (last?.text === text) last.seconds += STEP;
-    else seen.push({ text, seconds: STEP });
-  }
-  said.push(`words over the ride: ${seen.map(({ text, seconds }) => `"${text}" ${seconds.toFixed(1)} s`).join(', ')}`);
-  if (seen.map(({ text }) => text).join('|') !== JOURNEY_WORDS.join('|')) {
-    fouls.push(`the ride shows ${seen.length} messages, not the ${JOURNEY_WORDS.length} written, once each and in order`);
-  }
-  for (const { text, seconds } of seen) {
-    if (seconds < lineSeconds(text)) {
-      fouls.push(`"${text}" is up for ${seconds.toFixed(2)} s, under the ${lineSeconds(text).toFixed(2)} s the game holds a spoken line that long`);
+  const rideWithWords = (parkReadyAt: number) => {
+    const ride = new BusJourney({ skin: 0xffd9be, hair: 0x8b5a3c, outfit: 0xff9fc4, hairStyle: 'bunches' });
+    const director = new JourneyDirector();
+    const words = new JourneyWords();
+    const root = body.children.at(-1);
+    const seen: { text: string; seconds: number }[] = [];
+    let withCaption = 0;
+    let shownAtTheEnd = false;
+    while (!director.readyToHandOver && director.elapsed < JOURNEY_SECONDS * 4) {
+      director.advance(STEP);
+      if (director.elapsed >= parkReadyAt) {
+        director.noteParkReady();
+        director.noteWarmupReady();
+      }
+      ride.update(STEP, director.readyToArrive);
+      words.update(ride.elapsed, ride.arrivingNow);
+      shownAtTheEnd = root?.dataset.shown === 'true';
+      if (!shownAtTheEnd) continue;
+      if (director.overrunning) withCaption += 1;
+      const text = root?.children[0]?.textContent ?? '';
+      const last = seen.at(-1);
+      if (last?.text === text) last.seconds += STEP;
+      else seen.push({ text, seconds: STEP });
     }
+    words.dispose();
+    ride.dispose();
+    return { seen, withCaption, shownAtTheEnd, seconds: director.elapsed };
+  };
+  for (const [device, readyAt] of [['quick', 3], ['slow', JOURNEY_SECONDS * 1.5]] as const) {
+    const { seen, withCaption, shownAtTheEnd, seconds } = rideWithWords(readyAt);
+    said.push(`words, ${device} device, ${seconds.toFixed(1)} s ride: ${seen.map((line) => `"${line.text}" ${line.seconds.toFixed(1)} s`).join(', ')}`);
+    if (seen.map(({ text }) => text).join('|') !== JOURNEY_WORDS.join('|')) {
+      fouls.push(`on a ${device} device the ride shows ${seen.length} messages, not the ${JOURNEY_WORDS.length} written, once each and in order`);
+    }
+    for (const { text, seconds: up } of seen) {
+      if (up < 2 * lineSeconds(text)) {
+        fouls.push(`"${text}" is up for ${up.toFixed(2)} s, under the ${(2 * lineSeconds(text)).toFixed(2)} s a child learning to read needs`);
+      }
+    }
+    if (!shownAtTheEnd) fouls.push(`on a ${device} device the last message is gone before the bus arrives`);
+    if (withCaption > 0) fouls.push(`on a ${device} device the words and the waiting caption are up together for ${withCaption} frames`);
   }
-  words.update(JOURNEY_SECONDS);
-  if (root?.dataset.shown !== 'false') {
-    fouls.push('the words are still up when the ride is over, where the waiting caption goes');
-  }
-  words.dispose();
   if (body.children.length !== 0) {
     fouls.push(`disposing the words left ${body.children.length} element(s) on the document — they would follow her into the park`);
   }
@@ -1910,20 +1940,20 @@ journey.dispose();
   // --- the bus keeps moving through a long overrun ---------------------------
   // Drive well past the nominal ride with `canArrive` held false — a slow device
   // whose park is not ready yet. The bus and the camera must change on EVERY
-  // frame past twenty seconds, and the shot list must keep cutting: the freeze
+  // frame past the ride's end, and the shot list must keep cutting: the freeze
   // that shipped held one bus transform and one camera pose for the whole wait.
   const looping = new BusJourney(rider);
   const loopBus = looping.scene.getObjectByName('cat-bus');
-  const OVERRUN_SECONDS = JOURNEY_SECONDS * 2.5; // 50 s — far past any measured overrun
-  let framesPast20 = 0;
-  let busStillPast20 = 0;
-  let cameraStillPast20 = 0;
+  const OVERRUN_SECONDS = JOURNEY_SECONDS * 2.5; // far past any measured overrun
+  let framesPastRide = 0;
+  let busStillPastRide = 0;
+  let cameraStillPastRide = 0;
   let cuts = 0;
   let wasView = looping.view;
   let previousZ = looping.busPositionZ;
   const previousEye = looping.camera.position.clone();
   let maxBusStep = 0;
-  let travelledPast20 = 0;
+  let travelledPastRide = 0;
   const here = new Vector3();
   for (let t = 0; t < OVERRUN_SECONDS; t += STEP) {
     looping.update(STEP, false); // never allowed to arrive
@@ -1935,29 +1965,29 @@ journey.dispose();
     const eye = looping.camera.position;
     const busStep = Math.abs(busZ - previousZ);
     if (t > JOURNEY_SECONDS) {
-      framesPast20 += 1;
-      if (busStep < 1e-6) busStillPast20 += 1;
-      if (eye.distanceTo(previousEye) < 1e-6) cameraStillPast20 += 1;
+      framesPastRide += 1;
+      if (busStep < 1e-6) busStillPastRide += 1;
+      if (eye.distanceTo(previousEye) < 1e-6) cameraStillPastRide += 1;
       maxBusStep = Math.max(maxBusStep, busStep);
-      travelledPast20 += busStep;
+      travelledPastRide += busStep;
     }
     previousZ = busZ;
     previousEye.copy(eye);
   }
   said.push(
     `over a ${OVERRUN_SECONDS.toFixed(0)}s overrun with the park never ready: the drive cut ${cuts} ` +
-      `times; past 20 s the bus was still on ${busStillPast20}/${framesPast20} frames, the camera on ` +
-      `${cameraStillPast20}/${framesPast20}, and the bus travelled ${travelledPast20.toFixed(0)} m more`,
+      `times; past the ride's end the bus was still on ${busStillPastRide}/${framesPastRide} frames, the camera on ` +
+      `${cameraStillPastRide}/${framesPastRide}, and the bus travelled ${travelledPastRide.toFixed(0)} m more`,
   );
-  if (busStillPast20 > 0) {
+  if (busStillPastRide > 0) {
     fouls.push(
-      `the bus stopped moving on ${busStillPast20} of ${framesPast20} overrun frames — a stopped bus ` +
+      `the bus stopped moving on ${busStillPastRide} of ${framesPastRide} overrun frames — a stopped bus ` +
         'in the wait is the exact freeze this feature exists to remove',
     );
   }
-  if (cameraStillPast20 > 0) {
+  if (cameraStillPastRide > 0) {
     fouls.push(
-      `the camera stopped moving on ${cameraStillPast20} of ${framesPast20} overrun frames — the shot ` +
+      `the camera stopped moving on ${cameraStillPastRide} of ${framesPastRide} overrun frames — the shot ` +
         'froze, which is what QA read as a crash',
     );
   }
@@ -2016,7 +2046,7 @@ journey.dispose();
     said.push(
       `park ready at once: the cut is offered at ${firstArriveAt.toFixed(2)}s (floor ` +
         `${MIN_LOOP_SECONDS.toFixed(2)}s) and hand-over at ${firstHandOverAt.toFixed(2)}s ` +
-        `(ride ${JOURNEY_SECONDS}s)`,
+        `(ride ${JOURNEY_SECONDS.toFixed(1)}s)`,
     );
     if (firstArriveAt < MIN_LOOP_SECONDS - STEP) {
       fouls.push(
@@ -2030,11 +2060,11 @@ journey.dispose();
           `well past the ${MIN_LOOP_SECONDS.toFixed(2)}s floor — the ride would run long for no reason`,
       );
     }
-    // Fast-device hand-over is unchanged: 20 s exactly, to a few frames.
+    // Fast-device hand-over: the ride's own length, to a few frames.
     if (Math.abs(firstHandOverAt - JOURNEY_SECONDS) > STEP * 3) {
       fouls.push(
         `with the park ready early the ride handed over at ${firstHandOverAt.toFixed(2)}s rather than ` +
-          `${JOURNEY_SECONDS}s — the fast-device ride is meant to be unchanged`,
+          `${JOURNEY_SECONDS.toFixed(2)}s`,
       );
     }
 

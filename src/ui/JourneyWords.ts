@@ -1,44 +1,20 @@
-import { JOURNEY_SECONDS } from '../world/entrance/BusJourney';
+import { JOURNEY_MESSAGES } from '../world/entrance/journeyWords';
 
 /**
- * **What the game says to her on the ride in** — Jim's own words, 28 December
- * 2026, in five short messages one after another (*"intro over 4 or 5
- * messages, however many fit"*). Only the punctuation is cut to the breaks.
- */
-export const JOURNEY_WORDS: readonly string[] = [
-  'Welcome to Land of Good Places!',
-  'A free game made just for fun. I hope you enjoy it!',
-  'The aim is to explore the theme park…',
-  '…and to find as many cute things as you can,',
-  'which are stored in your Cute-o-dex.',
-];
-
-/** The splash is still going for the first moments of the ride. */
-const FIRST_AT = 0.4;
-/** Finding a new message takes a reader about as long as reading this many words. */
-const WORDS_TO_FIND_IT = 3;
-
-/** When each message comes and goes, in ride seconds: the whole ride, shared out by length. */
-export function planJourneyWords(): { readonly text: string; readonly from: number; readonly to: number }[] {
-  const weights = JOURNEY_WORDS.map((text) => WORDS_TO_FIND_IT + text.split(' ').length);
-  const each = (JOURNEY_SECONDS - FIRST_AT) / weights.reduce((sum, weight) => sum + weight, 0);
-  let at = FIRST_AT;
-  return JOURNEY_WORDS.map((text, i) => ({ text, from: at, to: (at += (weights[i] ?? 0) * each) }));
-}
-
-/**
- * Draws {@link JOURNEY_WORDS} over the ride, in the telly's subtitle style
- * (`.tv-subtitles-text`), just above where "Go to the park!" pops up.
+ * Draws the ride's messages (`world/entrance/journeyWords.ts`) over it, in the
+ * telly's subtitle style (`.tv-subtitles-text`), beside "Go to the park!".
  *
- * On the ride's own clock, so a slow device's longer ride leaves them up
- * longer. The last goes as `JourneyDirector.rideOver` comes true, which is the
- * soonest `JourneyWait` can want the same place. Mounted on `document.body`
- * for `JourneySkip`'s reason, and disposed with it, so a skip skips these too.
+ * The last one belongs to **the approach to the park**, not to the clock: it
+ * comes up as the bus reaches the park and goes as she arrives, however long a
+ * slow device drove round first. `JourneyWait` is only ever up *before* the
+ * approach and after the others have gone, so the two can never be up together.
+ *
+ * Mounted on `document.body` for `JourneySkip`'s reason, and disposed with it,
+ * so a skip skips these too.
  */
 export class JourneyWords {
   private readonly root = document.createElement('div');
   private readonly text = document.createElement('span');
-  private readonly plan = planJourneyWords();
   private said: string | null = null;
 
   constructor() {
@@ -50,9 +26,13 @@ export class JourneyWords {
     document.body.append(this.root);
   }
 
-  /** Every frame, with the ride's elapsed seconds. */
-  update(elapsed: number): void {
-    const line = this.plan.find(({ from, to }) => elapsed >= from && elapsed < to)?.text ?? null;
+  /** Every frame: the ride's elapsed seconds, and whether it is on its approach to the park. */
+  update(elapsed: number, arriving: boolean): void {
+    const line =
+      (arriving
+        ? JOURNEY_MESSAGES.at(-1)
+        : JOURNEY_MESSAGES.slice(0, -1).find(({ from, to }) => elapsed >= from && elapsed < to)
+      )?.text ?? null;
     if (line === this.said) return;
     this.said = line;
     if (line !== null) this.text.textContent = line;

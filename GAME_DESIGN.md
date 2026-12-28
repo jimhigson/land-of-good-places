@@ -1460,8 +1460,11 @@ Rough order of construction, each step playable:
 30b. **Arrive by cat bus** — the game starts with the player arriving on a
     bus themed like a CAT (face on the front, ears, tail), stepping off,
     and walking into the park through an entrance.
-    On the way the game says what it is, in five short messages one after
-    another over the ride (Jim, 28 December 2026: `src/ui/JourneyWords.ts`).
+    On the way the game says what it is, in six short messages one after
+    another, ending "Now go explore!" as the bus reaches the park. Each stays
+    up long enough for somebody just learning to read, and the ride is as
+    long as they need, about 45 seconds; "Go to the park!" leaves at any
+    moment (Jim, 28 December 2026: `src/world/entrance/journeyWords.ts`).
 30c. **The castle interior is a separate continuum** — from outside the
     castle, NOTHING of the interior renders at all (the roof is the
     exception: it is genuinely outdoors). Interior and exterior are two
