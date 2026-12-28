@@ -23,7 +23,7 @@ import { FERRIS_SHOW } from '../interiors';
 /** How far from the wheel's middle `/ferris-wheel` stands her, metres. */
 const STAND_OFF = 6.6;
 /** …and how far round from the camera's side of it: beside it, the whole of its height is over her in the view. */
-const STAND_TO_THE_SIDE = -1.05;
+const STAND_TO_THE_SIDE = -0.75;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -853,7 +853,7 @@ export class FerrisWheelRide implements GameSystem {
       ripika.root.position
         .copy(fromAngle(lerp(RIPIKA_ANGLE_FROM, RIPIKA_ANGLE_TO, eased), lerp(9, 8.4, across), 0))
         // Over the car in front, and past the rims.
-        .setY(lerp(2.4, 3.5, across) + Math.sin(this.clock * 0.8 + 1.4) * 0.35);
+        .setY(1.6 + Math.sin(this.clock * 0.8 + 1.4) * 0.35);
       ripika.update(dt, this.clock);
       consider(ripika, window01(this.clock, RIPIKA_IN, RIPIKA_OUT), RIPIKA_IN);
     }
