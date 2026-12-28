@@ -712,7 +712,7 @@ export class World implements GameSystem {
     this.fairyLights.group.add(this.fairyBulbs.group);
     this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()]);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
