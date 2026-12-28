@@ -587,7 +587,7 @@ function flightClear(angle: number): boolean {
   let flying = 0;
   for (let t = 0; t < 1.05; t += DT) {
     frame();
-    if (lay()[1]!.y > 0.5) flying += DT;
+    if (lay()[1]!.y > 0.5) flying += DT; // flat-ok: in its own frame
   }
   const air = emptied();
   onLawn(1);

@@ -252,7 +252,7 @@ function trianglesOf(shape: BufferGeometry, to = new Matrix4()): Triangle[] {
 }
 const inOrder = (all: readonly Triangle[], places = 9): string[] => all.map((one) => one.map((v) => (Math.abs(v) < 1e-6 ? 0 : v).toFixed(places)).join()).sort();
 /** From a chip she holds back to where it stood. */
-const stoodAt = CHIPS.map(({ at, to }) => new Matrix4().compose(new Vector3(...to), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(...at).sub(new Vector3(...to)).normalize()), new Vector3(1, 1, 1)));
+const stoodAt = CHIPS.map(({ at, to }) => new Matrix4().compose(new Vector3(...to), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(...at).sub(new Vector3(...to)).normalize()), new Vector3(1, 1, 1))); // flat-ok: in its own frame
 const MIXES = ['', 'k', 'a', 'kmsa', 'aakmmsaka', 'kmskmskmskmsaaaaaaaa'];
 
 it.each(MIXES)('the carton in her hands is the one on the counter, corner for corner: "%s"', async (mix) => {
@@ -419,8 +419,8 @@ function seenFromTheFront(shape: BufferGeometry): Map<string, number> {
     for (let x = Math.ceil(Math.min(a.x, b.x, c.x) / CELL); x * CELL <= Math.max(a.x, b.x, c.x); x += 1) {
       for (let y = Math.ceil(Math.min(a.y, b.y, c.y) / CELL); y * CELL <= Math.max(a.y, b.y, c.y); y += 1) {
         const [px, py] = [x * CELL, y * CELL];
-        const v = ((px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y)) / twice;
-        const w = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / twice;
+        const v = ((px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y)) / twice; // flat-ok: in its own frame
+        const w = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / twice; // flat-ok: in its own frame
         if (v < 0 || w < 0 || v + w > 1) continue;
         const z = a.z + v * (b.z - a.z) + w * (c.z - a.z);
         const cell = x * 10000 + y;
