@@ -375,9 +375,9 @@ try {
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
     await page.waitForTimeout(500);
     const wanted = betweenBands(width / height);
-    const [side, over] = [(1 - wanted.wide) / 2, (1 - wanted.tall) / 2];
+    const [side, lid] = [(1 - wanted.wide) / 2, (1 - wanted.tall) / 2];
     const dark = await page.evaluate(
-      async ([base64, side, over]) => {
+      async ([base64, side, lid]) => {
         const image = new Image();
         image.src = `data:image/png;base64,${base64}`;
         await image.decode();
@@ -393,7 +393,7 @@ try {
           return i / length;
         };
         // Along a line just inside the picture's own left edge, and one just under its top.
-        const [x, y] = [Math.round(side * wide) + 8, Math.round(over * tall) + 8];
+        const [x, y] = [Math.round(side * wide) + 8, Math.round(lid * tall) + 8];
         return {
           left: run(wide, (i) => black(i, y)),
           right: run(wide, (i) => black(wide - 1 - i, y)),
@@ -401,10 +401,10 @@ try {
           bottom: run(tall, (i) => black(x, tall - 1 - i)),
         };
       },
-      [(await page.screenshot()).toString('base64'), side, over] as const,
+      [(await page.screenshot()).toString('base64'), side, lid] as const,
     );
     await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
-    for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, over], ['below', dark.bottom, over]] as const) {
+    for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, lid], ['below', dark.bottom, lid]] as const) {
       expect(Math.abs(is - should) < 0.005, `${name}: ${(is * 100).toFixed(1)}% of the screen is black ${where} the picture, not ${(should * 100).toFixed(1)}%`);
     }
 
