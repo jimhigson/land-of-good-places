@@ -28,24 +28,26 @@ const STEP = 1 / 120;
 /** The most of one frame that is lived, seconds: longer, and the grass was not seen to move anyway. */
 const LONGEST = 0.1;
 
-/** The root's spring: about one and a half swings a second, and three or four of them before it is still. */
+/** The root's spring: about one and a half swings a second, each a third of the last. */
 const STIFFNESS = 95;
-const DAMPING = 4.2;
+const DAMPING = 8;
 /** How hard a neighbour pulls, for each radian it leans further. */
-const NEIGHBOUR = 14;
+const NEIGHBOUR = 24;
 const NEIGHBOURS = 4;
 const NEIGHBOUR_WITHIN = 0.95;
 
 /** A body's push: a spring much stiffer than the grass, that never swings. */
-const PUSH = 1500;
+const PUSH = 5000;
 const PUSH_DAMPING = 2 * Math.sqrt(PUSH);
 /** Blades brushed along by a body going past take up its speed this fast, a second, and lean this much for each metre. */
 const DRAG = 7;
 const DRAG_LEAN = 0.8;
 /** How far round its root a tuft's blades stand, metres, and how tall. */
-const TUFT_WIDE = 0.2;
+const TUFT_WIDE = 0.3;
 /** Trodden on: from here down it stays the way it went, and does not come round through the foot. */
 const TRODDEN = 0.9;
+/** A blade that lies under a body lies this far over, radians. */
+const UNDERFOOT = FLATTEST_LEAN - 0.08;
 
 /** Slower than this, radians a second, for {@link STILL_STEPS}: at rest. */
 const STILL = 0.03;
@@ -136,16 +138,8 @@ export class GrassSprings {
       this.bodies.push({ who: null, seen: false, fresh: true, radius: 0, bottom: 0, top: 0, fromX: 0, fromZ: 0, x: 0, z: 0, fromBottom: 0 });
     }
 
-    let maxX = -Infinity;
-    let maxZ = -Infinity;
-    let minX = Infinity;
-    let minZ = Infinity;
-    for (const { x, z } of tufts) {
-      minX = Math.min(minX, x);
-      minZ = Math.min(minZ, z);
-      maxX = Math.max(maxX, x);
-      maxZ = Math.max(maxZ, z);
-    }
+    // Off the rounded places, not the ones handed in: a tuft must be found in the square it is asked in.
+    const [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity].map((start, k) => (k < 2 ? this.x : this.z).reduce(k % 2 ? (a, b) => Math.max(a, b) : (a, b) => Math.min(a, b), start)) as [number, number, number, number];
     this.minX = minX;
     this.minZ = minZ;
     this.wide = n ? Math.floor((maxX - minX) / SQUARE) + 1 : 0;
@@ -239,13 +233,11 @@ export class GrassSprings {
       const ix = i * 2;
       let ax = -STIFFNESS * lean[ix]! - DAMPING * speed[ix]!;
       let az = -STIFFNESS * lean[ix + 1]! - DAMPING * speed[ix + 1]!;
-      const fast = Math.abs(speed[ix]!) + Math.abs(speed[ix + 1]!) > WAKES;
       for (let q = i * NEIGHBOURS; q < (i + 1) * NEIGHBOURS; q += 1) {
         const j = near[q]!;
         if (j < 0) break;
         ax += NEIGHBOUR * (lean[j * 2]! - lean[ix]!);
         az += NEIGHBOUR * (lean[j * 2 + 1]! - lean[ix + 1]!);
-        if (fast && at[j]! < 0) this.wake(j);
       }
       speed[ix]! += ax * STEP;
       speed[ix + 1]! += az * STEP;
@@ -263,7 +255,15 @@ export class GrassSprings {
       if (i < this.changedFrom) this.changedFrom = i;
       if (i > this.changedTo) this.changedTo = i;
 
-      if (Math.abs(speed[ix]!) + Math.abs(speed[ix + 1]!) > STILL) this.still[i] = 0;
+      const going = Math.abs(speed[ix]!) + Math.abs(speed[ix + 1]!);
+      if (going > WAKES) {
+        for (let q = i * NEIGHBOURS; q < (i + 1) * NEIGHBOURS; q += 1) {
+          const j = near[q]!;
+          if (j < 0) break;
+          if (at[j]! < 0) this.wake(j);
+        }
+      }
+      if (going > STILL) this.still[i] = 0;
       else if ((this.still[i]! += 1) >= STILL_STEPS) {
         speed[ix] = 0;
         speed[ix + 1] = 0;
@@ -312,7 +312,7 @@ export class GrassSprings {
         this.work += 1;
         const ix = i * 2;
         const deep = away / reach;
-        const wanted = Math.min(under, FLATTEST_LEAN * (1 - deep * deep * deep));
+        let wanted = Math.min(under, FLATTEST_LEAN * (1 - deep * deep));
         const already = Math.hypot(lean[ix]!, lean[ix + 1]!);
         // Out of its way; trodden flat, the way it went down; right under it, the way it is going.
         let ux: number;
@@ -320,6 +320,8 @@ export class GrassSprings {
         if (already > TRODDEN && deep < 0.85) {
           ux = lean[ix]! / already;
           uz = lean[ix + 1]! / already;
+          // It went down towards the middle of the body, so it lies right under it.
+          if (ux * dx + uz * dz < 0) wanted = Math.min(under, UNDERFOOT);
         } else if (away > 1e-3) {
           ux = dx / away;
           uz = dz / away;

@@ -772,7 +772,7 @@ export function earthSeeds(deck: number): MeadowCell[] {
   for (const { x, z } of roofBurrows(deck)) {
     for (let k = 0; k < 8; k += 1) {
       const way = (k / 8) * Math.PI * 2;
-      seeds.push({ x: x + Math.cos(way) * BURROW_RADIUS * 0.9, z: z + Math.sin(way) * BURROW_RADIUS * 0.9 });
+      seeds.push({ x: x + Math.cos(way) * BURROW_RADIUS * 0.8, z: z + Math.sin(way) * BURROW_RADIUS * 0.8 });
     }
   }
   return seeds;
