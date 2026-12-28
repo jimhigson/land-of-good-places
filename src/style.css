@@ -2524,6 +2524,28 @@ kbd {
   box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
 }
 
+/* The key for each thing on a stall's counter, under it (`StallView.placeKeycaps`). */
+.stall-key {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.stall-key[data-show='true'] {
+  opacity: 1;
+}
+
+/* A thing she had already, flying to that button (`CuteODex.flyAgain`). */
+.dex-again {
+  position: absolute;
+  z-index: 30;
+  font-size: 4.5rem;
+  pointer-events: none;
+}
+
 /* How many she has found, as a badge on the book's corner: just the number
    (Jim, 19 December 2026: *"Show it as just a number, no denominator."*).
    On the corner rather than beside the icon, so the button stays its 3rem

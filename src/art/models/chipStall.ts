@@ -7,12 +7,12 @@ import chipStallUrl from '../assets/chipStall.glb?url';
 import { PALETTE } from '../style/bridge';
 import type { AssetHandle } from '../style/asset';
 import { readGlbParts } from '../style/glb';
-import { markShared, solid, toonMaterial } from '../style/materials';
+import { isShared, markShared, solid, toonMaterial } from '../style/materials';
 import { joinedParts, type JoinedPiece } from '../style/joinedParts';
 import { CHIP_STALL_COLOURS, LAMP, SAUCE_COLOURS, type ChipStallPart } from './chipStallStyles';
 import { CARTON, CHIP, CHIP_HALF, CHIP_SAUCE, CHIPS, type ChipPlace } from './chipsPlan';
 import type { Sauce, Squeezes } from './saucePlan';
-import { SauceShape } from './sauceShape';
+import { saltedChip, SauceShape } from './sauceShape';
 import { FACE_PROUD, nameBoardFace, nameBoardTexture } from './nameBoard';
 
 /**
@@ -90,40 +90,57 @@ cartons.forEach(markShared);
 const whole = markShared(joined([['chip']]));
 const bitten = markShared(joined([['chip_half']]));
 
-/** One with sauce on its end: a band for each she put on, the last outermost. */
-function sauced(on: readonly Sauce[]): BufferGeometry {
+/** Sauce on the end of a chip: a band for each she put on, the last outermost. `at`: where that chip is. */
+function dipped(on: readonly Sauce[], at?: Matrix4): JoinedPiece<ChipStallPart>[] {
   const { high, from } = CHIP_SAUCE;
-  return joined([
-    ['chip'],
-    ...on.map((sauce, i): JoinedPiece<ChipStallPart> => {
-      const share = 1 / on.length;
-      return ['chip_sauce', new Matrix4().makeScale(1, share, 1).setPosition(0, from + high * share * i - from * share, 0), SAUCE_COLOURS[sauce]];
-    }),
-  ]);
+  const share = 1 / on.length;
+  return on.map((sauce, i) => {
+    const band = new Matrix4().makeScale(1, share, 1).setPosition(0, from + high * share * i - from * share, 0);
+    return ['chip_sauce', at ? band.premultiply(at) : band, SAUCE_COLOURS[sauce]];
+  });
 }
+/** The one at her mouth. */
+function picked(on: readonly Sauce[], shakes: number): BufferGeometry {
+  if (on.length === 0 && shakes === 0) return whole;
+  const chip = joined([['chip'], ...dipped(on)]);
+  return shakes > 0 ? mergeGeometries([chip, saltedChip(shakes)])! : chip;
+}
+/** A chip lies in the carton the other way up from how she holds it: she bites the end that stands out. */
+const ENDS = new Matrix4().makeRotationX(Math.PI).setPosition(0, CHIP.long, 0);
+
+/** Each sauce once, the last she put on last. */
+const saucesOn = (squeezes: Squeezes): Sauce[] => [...new Set([...squeezes].reverse())].reverse().filter((one): one is Sauce => one !== 'salt');
+
+const shakesIn = (squeezes: Squeezes): number => squeezes.filter((one) => one === 'salt').length;
 
 /** The one she eats: made once, as she is given it. */
 let made: { readonly key: string; readonly food: Food } | null = null;
 function chips(squeezes: Squeezes): Food {
   const key = squeezes.join();
   if (made?.key === key) return made.food;
-  if (made && made.key !== '') for (const shape of [...made.food.stages, made.food.picks!.whole]) shape?.dispose();
-  const on = [...new Set([...squeezes].reverse())].reverse();
+  // A plain one's shapes are everybody's.
+  if (made) for (const shape of [...made.food.stages, made.food.picks!.whole]) if (shape && !isShared(shape)) shape.dispose();
+  const on = saucesOn(squeezes);
   const food: Food = {
-    stages: on.length === 0 ? cartons : cartons.map((carton, taken) => withSauce(carton, squeezes, taken)),
+    stages: squeezes.length === 0 ? cartons : cartons.map((carton, taken) => withSauce(carton, squeezes, taken)),
     bites: CHIPS.flatMap(() => [CHIP.long, CHIP_HALF].map((long) => ({ at: [0, long, 0], from: [0, 0, 1] }) as const)),
     size: 1,
     lift: 0,
     left: true,
-    picks: { whole: on.length === 0 ? whole : sauced(on), bitten, places: CHIPS, hot: on.includes('spicy') },
+    picks: { whole: picked(on, shakesIn(squeezes)), bitten, places: CHIPS, hot: on.includes('spicy') },
   };
   made = { key, food };
   return food;
 }
 function withSauce(carton: BufferGeometry, squeezes: Squeezes, taken: number): BufferGeometry {
   const sauce = new SauceShape();
-  sauce.lay(squeezes, { taken });
-  const shape = mergeGeometries([carton, sauce.loose()]);
+  sauce.lay(squeezes, { taken, inHand: true });
+  const on = saucesOn(squeezes);
+  // From the front she shows the chips' ends, not the heap on top.
+  const ends = on.length === 0 ? [] : CHIPS.slice(taken).flatMap((place) => dipped(on, stand(place).multiply(ENDS)));
+  const shakes = shakesIn(squeezes);
+  const salt = shakes === 0 ? [] : CHIPS.slice(taken).map((place) => saltedChip(shakes).applyMatrix4(stand(place).multiply(ENDS)));
+  const shape = mergeGeometries([carton, sauce.loose(), ...(ends.length > 0 ? [joined(ends)] : []), ...salt]);
   if (!shape) throw new Error('chipStall: the sauce would not join its carton');
   shape.computeBoundingSphere();
   return shape;

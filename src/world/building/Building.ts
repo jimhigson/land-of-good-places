@@ -1408,6 +1408,7 @@ export class Building implements GameSystem {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
       shopFront: (unitId) => this.units.getGroup(unitId),
+      shopRests: (unitId) => this.shops.stall(unitId)?.view.resting ?? false,
       liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
       toilet: this.toilets.pan,
       inside: this.inside,

@@ -299,31 +299,59 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   await page.context().close();
 }
 
-/** Whichever sauce is chosen, its button and Done are where they were: a finger squeezing never finds Done under it. */
-async function sauceButtons(browser: Browser): Promise<void> {
+/**
+ * The sauces, by finger and by key: whichever is chosen its one button is where
+ * it was; a tap on each does it there and then, and no other; and each key's
+ * cap is by its thing, over no other, and only while keys are what she uses.
+ */
+async function sauces(browser: Browser): Promise<void> {
   const page = await openStall(browser, '/chip-sauces', true);
-  for (const [width, height] of [[390, 844], [360, 740], [844, 390], [1280, 800]] as const) {
+  for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]] as const) {
+    const at = `sauces, ${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(3000);
-    const places = new Map<string, string[]>();
-    for (const wanted of [0, 1, 2, 1, 0]) {
-      const now = await page.evaluate(async (nth) => {
-        const { selection } = (window as unknown as Peek).game;
-        const zone = selection.deps.zones().filter(({ id }) => id.startsWith('stall-chips:'))[nth]!;
-        (selection as unknown as { choose(zone: Zone): void }).choose(zone);
-        await new Promise((done) => setTimeout(done, 700));
-        const chips = [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')];
-        return { id: zone.id, wants: zone.actions!()[0]!.label, says: chips[0]?.getAttribute('aria-label') ?? '', at: chips.map((chip) => (({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join())(chip.getBoundingClientRect())).join(' and ') };
-      }, wanted);
-      places.set(now.at, [...(places.get(now.at) ?? []), now.id]);
-      if (now.says !== now.wants) problems.push(`sauce buttons, ${width}x${height}: "${now.says}", not "${now.wants}"`);
-      if (!now.at.includes(' and ')) problems.push(`sauce buttons, ${width}x${height}: not two of them at ${now.id}: "${now.at}"`);
+    const places = new Set<string>();
+    const all = await things(page, 'stall-chips:');
+    if (all.length !== 5) problems.push(`${at}: ${all.length} things on it, not four and the chips`);
+    for (const { id, x, y } of all.filter((one) => !one.id.endsWith(':take'))) {
+      const before = (await shown(page)).ran.length;
+      await page.touchscreen.tap(x, y);
+      const now = await until(page, (one) => one.ran.length > before);
+      if (now.ran.slice(before).join() !== id) problems.push(`${at}: a tap on ${id} did ${now.ran.slice(before).join() || 'nothing'}`);
+      await page.waitForTimeout(400);
+      const buttons = await page.evaluate(() => [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')].map((chip) => (({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join())(chip.getBoundingClientRect())));
+      if (buttons.length !== 1) problems.push(`${at}: ${buttons.length} buttons at ${id}, not one`);
+      places.add(buttons[0] ?? '');
     }
-    if (places.size > 1) problems.push(`sauce buttons, ${width}x${height}: they move: ${[...places].map(([at, ids]) => `${at} (${ids.join()})`).join(' / ')}`);
+    if (places.size > 1) problems.push(`${at}: the button moves: ${[...places].join(' / ')}`);
+    if ((await keycaps(page)).length > 0) problems.push(`${at}: keycaps under a finger`);
   }
-  notes.push('sauce buttons: still, on four screens');
+  // The stall finds a key's own thing itself, so what is on the chips is read, not what ran.
+  const put = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as { game: { world: { chipStall: { sauces: { put: string[] } } } } }).game.world.chipStall.sauces.put]);
+  const before = (await put()).length;
+  for (const key of ['s', 'k', 'a', 'm']) await page.keyboard.press(key, { delay: 60 });
+  await page.waitForTimeout(400);
+  const did = (await put()).slice(before).join();
+  if (did !== 'spicy,ketchup,salt,mayo') problems.push(`sauces: S K A M put on ${did || 'nothing'}`);
+  await page.waitForTimeout(600);
+  const caps = await keycaps(page);
+  if (caps.length !== 5) problems.push(`sauces: ${caps.length} keycaps, not five, once a key is pressed`);
+  for (const [i, a] of caps.entries()) for (const b of caps.slice(i + 1)) if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) problems.push(`sauces: the ${a.says} cap is over the ${b.says} one`);
+  const [last] = (await things(page, 'stall-chips:take'));
+  if (last) await page.touchscreen.tap(last.x, last.y);
+  const took = await until(page, (one) => one.ran.at(-1) === 'stall-chips:take');
+  if (took.ran.at(-1) !== 'stall-chips:take') problems.push(`sauces: a tap on the chips did ${took.ran.at(-1) ?? 'nothing'}`);
+  notes.push('sauces: a tap each on four screens, S K A M, and the chips taken');
   await page.context().close();
 }
+
+const keycaps = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.stall-key[data-show="true"]')].map((cap) => {
+      const { left, right, top, bottom } = cap.getBoundingClientRect();
+      return { says: cap.innerText, left, right, top, bottom };
+    }),
+  );
 
 /** A finger chooses with a tap and does nothing yet, and never makes a hand. */
 async function finger(browser: Browser): Promise<void> {
@@ -364,7 +392,7 @@ try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));
   for (const one of THINGS) if (wanted(one.name)) await thing(browser, one).catch((error) => problems.push(`${one.name}: ${String(error).split('\n')[0]}`));
-  if (wanted('sauces')) await sauceButtons(browser).catch((error) => problems.push(`sauce buttons: ${String(error).split('\n')[0]}`));
+  if (wanted('sauces')) await sauces(browser).catch((error) => problems.push(`sauces: ${String(error).split('\n')[0]}`));
   if (wanted('finger')) await finger(browser).catch((error) => problems.push(`finger: ${String(error).split('\n')[0]}`));
 } finally {
   await browser.close();

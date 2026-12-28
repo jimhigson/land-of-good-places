@@ -132,6 +132,14 @@ export const SECRETS: readonly Secret[] = [
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
   },
+  // Her chips, with spicy sauce on (Jim, 28 Dec 2026). Awarded by `Player`'s own `Eating` at the last one.
+  {
+    id: 'secret.spicyChips',
+    name: 'Hot stuff',
+    icon: 'hotChilli',
+    hint: 'One of the sauces is very, very hot.',
+    done: 'Spicy chips made steam come out of your ears!',
+  },
 ];
 
 const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));

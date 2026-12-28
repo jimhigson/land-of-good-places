@@ -351,6 +351,11 @@ export class Selection implements GameSystem {
     const zone = this.pointedAt(this.deps.zones());
     if (!this.deps.choosing?.()) this.dropSticky();
     if (!zone) return false;
+    return this.use(zone);
+  }
+
+  /** What `zone`'s first chip does, done, and at a stall it is the one that is lit. False if it has none. */
+  use(zone: InteractZone): boolean {
     const action = primaryOf(actionsOnShow(zone.actions?.() ?? []));
     if (!action) return false;
     this.pending = null;
@@ -392,6 +397,7 @@ export class Selection implements GameSystem {
       return false;
     }
 
+    if (zone.atOnce) return this.use(zone);
     this.choose(zone);
     this.pending = null;
     // On a phone there is no hover at all, so this burst is the only thing that
@@ -428,7 +434,7 @@ export class Selection implements GameSystem {
       let cost = Math.hypot(at.x, at.y);
       if (from) {
         const along = (at.x - from.x) * dx - (at.y - from.y) * dy;
-        const across = Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
+        const across = dx !== 0 && zone.inRow && chosen?.inRow ? 0 : Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
         if (along <= Math.max(LEAST_ALONG, across * LEAST_SLOPE)) continue;
         cost = along + across * ACROSS_COSTS;
       }

@@ -1,22 +1,22 @@
 import { CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { SAUCE_COLOURS } from '../../art/models/chipStallStyles';
-import { BOTTLE_HIGH, SAUCES, type Sauce, type Squeezes } from '../../art/models/saucePlan';
+import { BOTTLE_HIGH, TOPPINGS, type Squeezes, type Topping } from '../../art/models/saucePlan';
 import { dripLength, dripOf, DRIPS, sauceAt, SauceShape } from '../../art/models/sauceShape';
 import { oneColour } from '../../art/style/joinedParts';
 import { solid } from '../../art/style/materials';
 import type { IconName } from '../../core/icons';
-import { playSquirt } from '../../ui/chime';
+import { playShake, playSquirt } from '../../ui/chime';
 import { highlightObject } from '../highlight';
 import type { StallThing } from '../StallView';
 
 /**
- * **Putting the sauce on**: three bottles beside her open carton. Each press
- * has one hop over it, be squeezed, and go back; what comes out is
+ * **Putting the sauce on, and the salt**: three bottles and a shaker beside her
+ * open carton. Each press has one hop over it, be squeezed, and go back; what comes out is
  * `art/models/sauceShape.ts`'s. Every press counts at once, and never waits
  * for the one before to be seen: the more there are to come, the faster they go.
  */
-export const SAUCE_NAMES = { ketchup: 'Ketchup', mayo: 'Mayo', spicy: 'Spicy Sauce' } as const satisfies Record<Sauce, string>;
-export const SAUCE_ICONS = { ketchup: 'ketchup', mayo: 'mayo', spicy: 'spicySauce' } as const satisfies Record<Sauce, IconName>;
+export const SAUCE_NAMES = { ketchup: 'Ketchup', mayo: 'Mayo', spicy: 'Spicy Sauce', salt: 'Salt' } as const satisfies Record<Topping, string>;
+export const SAUCE_ICONS = { ketchup: 'ketchup', mayo: 'mayo', spicy: 'spicySauce', salt: 'salt' } as const satisfies Record<Topping, IconName>;
 
 /** Seconds: a bottle's way over or back, and a squeeze of it. */
 const HOP = 0.26;
@@ -31,17 +31,21 @@ const HOP_HIGH = 0.22;
 /** Upside down, and its foot away over its own side; the end of its nozzle over the chips. */
 const TIPPED = 2.55;
 const NOZZLE_OVER = 0.07;
+/** Salt, from higher, up and down as often as this. */
+const SALT_OVER = 0.24;
+const SHAKEN = 3;
+const SALT_AT: Readonly<Vector3> = new Vector3(0, 0.33, 0); // flat-ok: the carton's own frame
 /** A drip: how it runs, metres a second a second, and how the sauce drags at it. */
 const HEAVY = 1.6;
 const DRAG = 9;
 
 /** Where each stands, and its box there, in the stall's frame. */
 export interface BottlePlace {
-  readonly sauce: Sauce;
+  readonly sauce: Topping;
   readonly at: Readonly<Vector3>;
 }
 export interface Bottle extends StallThing {
-  readonly sauce: Sauce;
+  readonly sauce: Topping;
   readonly drawn: Mesh;
   /** It, as it stands at home, to be chosen by: never drawn. */
   readonly home: Mesh;
@@ -54,7 +58,7 @@ export class SauceStep {
   readonly group = new Group();
   bottles: readonly Bottle[] = [];
   /** What she has put on, in order. */
-  private put: Sauce[] = [];
+  private put: Topping[] = [];
   /** How many of them are on the chips. */
   private done = 0;
   /** How much of the next is out of its bottle, 0 to 1. */
@@ -67,7 +71,7 @@ export class SauceStep {
   private readonly shape = new SauceShape();
   /** From the nozzle to the chips. */
   private readonly thread: Mesh;
-  private threadOf: Sauce | null = null;
+  private threadOf: Topping | null = null;
   private readonly target = new Vector3();
   private readonly aside = new Vector3();
   /** The carton she has: its sauce goes on {@link drawn}. */
@@ -90,7 +94,7 @@ export class SauceStep {
   }
 
   /** The bottles, once their shapes are here. */
-  stand(shapeOf: (sauce: Sauce) => BufferGeometry, places: readonly BottlePlace[], thing: (place: BottlePlace, root: Group, box: Box3) => StallThing): void {
+  stand(shapeOf: (sauce: Topping) => BufferGeometry, places: readonly BottlePlace[], thing: (place: BottlePlace, root: Group, box: Box3) => StallThing): void {
     if (this.bottles.length > 0) return;
     this.bottles = places.map((place) => {
       const shape = shapeOf(place.sauce);
@@ -132,7 +136,7 @@ export class SauceStep {
 
   /** They are up, and may be chosen. */
   get ready(): boolean {
-    return this.opened && this.bottles.length > 0 && this.risen >= RISE + RISE_APART * (SAUCES.length - 1);
+    return this.opened && this.bottles.length > 0 && this.risen >= RISE + RISE_APART * (TOPPINGS.length - 1);
   }
 
   get squeezes(): Squeezes {
@@ -144,7 +148,7 @@ export class SauceStep {
     return this.shape.triangles;
   }
 
-  squeeze(sauce: Sauce): void {
+  squeeze(sauce: Topping): void {
     if (this.opened) this.put.push(sauce);
   }
 
@@ -174,14 +178,14 @@ export class SauceStep {
         left -= step;
         continue;
       }
-      if (this.coming === 0) playSquirt();
+      if (this.coming === 0) (next === 'salt' ? playShake : playSquirt)();
       const step = Math.min(left, (1 - this.coming) * SQUEEZE);
       this.coming += step / SQUEEZE + 1e-6;
       left -= step;
       changed = true;
       if (this.coming < 1) continue;
       this.coming = 0;
-      this.fall(this.done);
+      if (next !== 'salt') this.fall(this.saucesTo(this.done));
       this.done += 1;
     }
     const now = this.put[this.done];
@@ -189,6 +193,13 @@ export class SauceStep {
     // Once a frame, however many came out in it.
     if (changed) this.shape.lay(this.put.slice(0, this.done + (this.coming > 0 ? 1 : 0)), { last: Math.min(1, this.coming || 1), runs: this.runs });
     this.pose(turned);
+  }
+
+  /** How many of the first `n` are sauce: a rope each. */
+  private saucesTo(n: number): number {
+    let many = 0;
+    for (let i = 0; i < n; i += 1) if (this.put[i] !== 'salt') many += 1;
+    return many;
   }
 
   /** A new one starts where the last one there did. */
@@ -215,8 +226,9 @@ export class SauceStep {
 
   private pose(turned: number): void {
     const squeezing = this.coming > 0 && this.done < this.put.length;
-    const last = squeezing || this.done < this.put.length ? this.done : Math.max(0, this.done - 1);
-    sauceAt(last, squeezing ? Math.min(1, this.coming) : 0, this.target);
+    const now = this.put[this.done];
+    if (now === 'salt') this.target.copy(SALT_AT);
+    else sauceAt(now ? this.saucesTo(this.done) : Math.max(0, this.saucesTo(this.done) - 1), squeezing ? Math.min(1, this.coming) : 0, this.target);
     this.drawn.updateMatrix();
     this.target.applyMatrix4(this.drawn.matrix).add(this.root.position);
     let from: Bottle | null = null;
@@ -229,19 +241,20 @@ export class SauceStep {
       // Its nozzle over the chips, wherever its foot has to go for that.
       this.aside.set(-Math.sin(tip) * high, Math.cos(tip) * high, 0);
       drawn.position.copy(this.target).sub(bottle.root.position).sub(this.aside);
-      drawn.position.y += NOZZLE_OVER; // flat-ok: the stall's own frame
+      const mine = squeezing && sauce === now;
+      drawn.position.y += sauce === 'salt' ? SALT_OVER + (mine ? Math.sin(this.coming * Math.PI * 2 * SHAKEN) * 0.05 : 0) : NOZZLE_OVER; // flat-ok: the stall's own frame
       drawn.position.multiplyScalar(t);
       // Up past its place and back, from under the counter.
       drawn.position.y += Math.sin(over * Math.PI) * HOP_HIGH + (Math.sin(up * Math.PI * 0.72) / Math.sin(Math.PI * 0.72) - 1) * high; // flat-ok: the stall's own frame
       drawn.rotation.set(0, turned * (1 - t), tip);
-      const pressed = squeezing && sauce === this.put[this.done] ? Math.sin(Math.min(1, this.coming * 1.15) * Math.PI) : 0;
+      const pressed = mine && sauce !== 'salt' ? Math.sin(Math.min(1, this.coming * 1.15) * Math.PI) : 0;
       drawn.scale.set(1 - 0.16 * pressed, 1, 1 - 0.16 * pressed);
-      if (squeezing && sauce === this.put[this.done]) from = bottle;
+      if (mine && sauce !== 'salt') from = bottle;
     });
     this.thread.visible = from !== null;
     if (!from) return;
     const { sauce } = from as Bottle;
-    if (this.threadOf !== sauce) {
+    if (sauce !== 'salt' && this.threadOf !== sauce) {
       this.threadOf = sauce;
       this.thread.geometry.setAttribute('color', oneColour(this.thread.geometry.getAttribute('position').count, SAUCE_COLOURS[sauce]));
     }

@@ -6,12 +6,15 @@ import { lerp } from '../core/mathUtils';
 import { playBite, playYum } from '../ui/chime';
 import { chipsAt, chipSeconds, inHerOtherHand, newChipMeal, newChipPlaces, poseChips } from './chipsPose';
 import type { CharacterModel } from './CharacterModel';
+import { SpicyFace } from './SpicyFace';
 import { mealAt, mealSeconds, onHerHand, poseEating } from './eatingPose';
 import { isFoodId, makerOf, type Food } from './food';
 
 export interface EatingOptions {
   /** No crunch: another child, across the room. */
   readonly quiet?: boolean;
+  /** Each time she has finished chips with spicy sauce on. */
+  readonly onHot?: () => void;
 }
 
 /**
@@ -29,6 +32,7 @@ export interface EatingOptions {
 export class Eating {
   private readonly model: () => CharacterModel;
   private readonly quiet: boolean;
+  private readonly onHot: (() => void) | undefined;
   private mesh: Mesh | null = null;
   private food: Food | null = null;
   private onBite: ((bitten: number) => void) | null = null;
@@ -36,6 +40,8 @@ export class Eating {
   /** A chip on its way from the carton to her mouth. */
   private picked: Mesh | null = null;
   private readonly places = newChipPlaces();
+  /** After spicy sauce, and long after she has gone. */
+  readonly spicy = new SpicyFace();
   private time = 0;
   private wasTurned = false;
   private readonly at = new Vector3();
@@ -44,6 +50,7 @@ export class Eating {
   constructor(model: () => CharacterModel, options: EatingOptions = {}) {
     this.model = model;
     this.quiet = options.quiet ?? false;
+    this.onHot = options.onHot;
   }
 
   /** Something is being eaten. `CarriedItem` steps aside for it. */
@@ -70,6 +77,7 @@ export class Eating {
     this.stop();
     const food = kit.food(id, squeezes);
     this.food = food;
+    if (food.picks?.hot) this.spicy.begin();
     this.onBite = onBite ?? null;
     this.time = 0;
     this.clock();
@@ -95,6 +103,7 @@ export class Eating {
   }
 
   stop(): void {
+    this.spicy.leave();
     this.mesh?.removeFromParent();
     this.picked?.removeFromParent();
     this.mesh = this.picked = null;
@@ -113,6 +122,7 @@ export class Eating {
 
   /** `can`: her hands are her own. When they are not, it is finished at once. */
   update(dt: number, can: boolean): void {
+    this.spicy.update(dt, this.model());
     const { food, mesh, meal } = this;
     if (!food || !mesh) return;
     this.time += dt;
@@ -131,8 +141,13 @@ export class Eating {
     if (meal.bitten !== bitten) {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
+      if (food.picks?.hot) {
+        this.spicy.bite(meal.bitten / food.bites.length);
+        if (meal.bitten === food.bites.length) this.onHot?.();
+      }
     }
-    if (!this.quiet && meal.bite !== bite && meal.bite === food.bites.length) playYum();
+    if (meal.bite === bite || meal.bite !== food.bites.length) return;
+    if (!this.quiet) playYum();
   }
 
   /** Over whatever else posed her this frame. `sat`: her other hand rests in front of her. */

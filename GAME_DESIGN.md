@@ -1162,9 +1162,37 @@ button. Can choose more than one sauce and as many times as you like, adding mor
 Then you get the chips with the sauce added on top to eat."*
 
 A squeeze is never refused and never has to be waited for. The later sauce lies on
-the earlier, and from the fifth squeeze some runs down the carton. Done is there from
-the first moment, and leaving before it takes nothing. Her chips are one entry in the
-Cute-o-dex, "Chips", whatever is on them.
+the earlier, and from the fifth squeeze some runs down the carton. Leaving before she
+takes them takes nothing. Her chips are one entry in the Cute-o-dex, "Chips", whatever
+is on them.
+
+Then, the same day: *"pressing the chips when alongside the sauces should be the option
+to take them, with whatever sauce they have on already. If using keyboard, show M for
+mayo, K for ketchup, and S for spicy, hitting return takes the chips as they are - also
+allow salt to be added, which can be the key A."* So there is no Done: the carton is the
+fifth thing on the counter. One press squeezes, shakes or takes, by finger too. The four
+letters and Return are the stall's only there; the arrows choose. On a controller X
+takes the chips.
+
+*"If they have spicy on them, after eating the character's face should go red, no matter
+if anything else is also on them."* Then: *"make the red face effect fill up on the face
+per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
+aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
+from her chin by its share, and the last one fills it, for about ten seconds, wherever she
+goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
+(`src/entities/EarSteam.ts`), and only after that the book opens: Chips, then the secret
+"Hot stuff". Left half way, the red fades from where it had got to, with no steam and no
+secret.
+
+### One thing a visit, at every stall (28 December 2026)
+
+Jim: *"after eating or collecting any item, it should go direct to the cute-o-dex and the
+stall experience should be done, the user has to use the stall again if they want more"*.
+She has it, wears it, eats it to the end or sees it hatch, and is then let go of before
+the counter; taking a thing off is a visit too. Something new opens the Cute-o-dex, as
+everywhere. Something she had already sends its small picture to the book's button. The
+counter takes no press until she has let go of the last one (`src/world/StallView.ts`).
+The Reptile House's stall is still the older list, which she closes herself.
 
 ### Pets are invited, not caught (25 December 2026, #1085)
 

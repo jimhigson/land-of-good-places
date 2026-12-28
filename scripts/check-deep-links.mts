@@ -790,7 +790,7 @@ const CHECKS: DeepLinkCheck[] = [
     assert: async (page) => {
       await page.waitForTimeout(6000);
       const ids = await page.evaluate(() => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id));
-      return { ok: ids.length === 3, detail: `sauces to choose from: ${ids.join(', ') || 'none'}` };
+      return { ok: ids.length === 5, detail: `sauces, salt and the chips to choose from: ${ids.join(', ') || 'none'}` };
     },
   },
   {
