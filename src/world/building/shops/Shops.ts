@@ -16,7 +16,7 @@ import {
 } from '../layout';
 import type { ShopUnits } from '../ShopUnits';
 import { signFaces } from './signFaces';
-import { FOOTPRINT_HALF } from './stallSizes';
+import { COUNTER_FRONT_Z, FOOTPRINT_HALF } from './stallSizes';
 import type * as KioskModule from './kiosk';
 import type * as FitoutsModule from './fitouts';
 import { KEEPER_LOOKS } from '../../../art/models/keeperLooks';
@@ -240,6 +240,7 @@ export class Shops {
       this.keeperFaces.push(
         new KeeperFace({
           ...keeper,
+          front: (COUNTER_FRONT_Z - at.z) * SHOP_SCALE,
           turn: skin.holdsBunch ? KEEPER_TURN_WITH_BUNCH : KEEPER_TURN,
           serving: () => stall.view.isOpen,
           handing: () => stall.busy,

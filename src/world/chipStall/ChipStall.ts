@@ -84,6 +84,7 @@ export class ChipStall implements GameSystem {
   readonly keeperFaces = [
     new KeeperFace({
       ...this.keeper,
+      front: CHIP_COUNTER.front - CHIP_KEEPER.z,
       turn: RIGHT_ROUND,
       serving: () => this.view.isOpen,
       handing: () => this.busy || this.setDown > 0,
