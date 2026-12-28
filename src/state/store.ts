@@ -378,7 +378,8 @@ class GameStore {
     return () => this.againListeners.delete(listener);
   }
 
-  private tellAgain(id: string, had: boolean): void {
+  /** She chose, at a stall, a thing that she has already. */
+  tellAgain(id: string, had = true): void {
     if (had && this.quietDepth === 0) for (const listener of this.againListeners) listener(id);
   }
 

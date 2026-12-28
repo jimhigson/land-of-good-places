@@ -606,6 +606,7 @@ export class KeychainShop implements GameSystem {
     const existing = state.inventory.find((item) => item.id === keyring.id);
     if (existing) {
       gameStore.setWornKeychain(existing.uid);
+      gameStore.tellAgain(keyring.id);
       this.view.show();
       return;
     }

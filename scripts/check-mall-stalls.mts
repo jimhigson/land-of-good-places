@@ -10,9 +10,10 @@
  * phone, or does nothing when pressed, cannot be had at all. So this goes
  * through the real catalogue with the real `Shopping`, stall by stall: looks
  * in, finds each thing inside the frame of each screen and a finger from its
- * neighbours, presses it, and waits for it to be hers. The panel must stay shut.
+ * neighbours, presses it, and waits for it to be hers. The panel must stay shut,
+ * and the visit is over after the one thing, which is then in the Cute-o-dex.
  *
- * `MALL_STALLS_BREAK=lost|off|dead|head|float` breaks it on purpose: one thing taken off
+ * `MALL_STALLS_BREAK=lost|off|dead|head|float|stay` breaks it on purpose (`stay`: no visit ends by itself): one thing taken off
  * its counter, one moved out of the picture, one whose press does nothing, a
  * shopkeeper stood in the candy floss machine, and a hat off its stand.
  *
@@ -67,6 +68,23 @@ function frame(): void {
 
 /** What she has of `item`, worn or on her shelf. */
 const owned = (item: ShopItem): number => gameStore.get().inventory.filter((one) => one.id === item.id).length;
+
+/** Longer than any treat takes to eat. */
+const MEAL_SECONDS = 20;
+/** Waits for the stall to have done with her by itself, offering her nothing more meanwhile. */
+function visitEnds(what: string): void {
+  let offered = '';
+  let took = 0;
+  for (; took < MEAL_SECONDS && shops.openStall; took += STEP) {
+    if (breakMode !== 'stay') frame();
+    offered ||= (shops.openStall?.view.zones() ?? []).map(({ id }) => id).join();
+  }
+  if (shops.openStall) problems.push(`${what}: ${MEAL_SECONDS} s later she is still at the stall`);
+  if (offered) problems.push(`${what}: something more was on offer before the visit ended: ${offered}`);
+  // A press too many as it ends is not another visit.
+  const unit = SHOP_UNITS.find(({ id }) => what.startsWith(`${id}:`))!;
+  if (!shops.stall(unit.id)?.view.resting) problems.push(`${what}: its counter takes a press the moment she is done`);
+}
 
 // The rainbow floss comes and goes: the first day that has it, in its hour.
 let day = 1;
@@ -168,14 +186,23 @@ for (const unit of SHOP_UNITS) {
         return inventory.some((one) => one.id === item.id && one.uid === uid);
       };
       const states = [worn()];
-      for (let i = 0; i < 2; i += 1) {
-        zone.actions?.()[0]?.run();
+      for (const act of ['off', 'on again']) {
+        visitEnds(`${unit.id}: ${item.displayName}, before ${act}`);
+        shopping.openShopById(unit.id);
+        frame();
+        stall.view.hurry();
+        for (let t = 0; t < 0.35; t += STEP) frame();
+        stall.view.zones().find((one) => one.id === zone.id)?.actions?.()[0]?.run();
         states.push(worn());
       }
       if (states.join() !== 'true,false,true') problems.push(`${unit.id}: ${item.displayName} on, off, on again went ${states.join(', ')}`);
     }
-    // Until a treat is eaten, and she has turned back.
-    for (let t = 0; t < PATIENCE_SECONDS && shopping.busy; t += STEP) frame();
+    if (hers && item.kind !== 'pet') {
+      visitEnds(`${unit.id}: ${item.displayName}`);
+      const got = item.kind === 'egg' ? gameStore.get().inventory.at(-1)!.id : item.id;
+      if (!gameStore.get().collection[got]?.discovered) problems.push(`${unit.id}: ${got} is not in the Cute-o-dex`);
+    }
+    player.eating.stop();
     stall.view.close();
     frame();
     if (player.riding) problems.push(`${unit.id}: she is still held after leaving`);

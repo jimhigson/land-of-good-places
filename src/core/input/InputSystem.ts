@@ -1,5 +1,6 @@
 import { mouseLook } from './mouseLook';
 import { GAMEPAD_BUTTON_THRESHOLD, GAMEPAD_DEADZONE, GAMEPAD_TRIGGER_DEADZONE } from '../constants';
+import { isTouchDevice } from '../device';
 import { clamp } from '../mathUtils';
 import {
   GAMEPAD_ACTION_BINDINGS,
@@ -155,7 +156,8 @@ export class InputSystem {
   private claimed: ReadonlySet<string> | null = null;
   /** Held as {@link claimed} changed: they mean nothing until let go. */
   private readonly stale = new Set<string>();
-  private keyboardInUseValue = false;
+  /** Until something else is used, where there is no touch screen: a prompt says "E" from the start too. */
+  private keyboardInUseValue = !isTouchDevice();
   /** Keys that went down since the frame before, by `KeyboardEvent.code` — {@link keyJustPressed}. */
   private readonly keysWentDown = new Set<string>();
   private readonly buttonsThisFrame = new Set<number>();

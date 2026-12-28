@@ -204,6 +204,7 @@ export class Shopping implements GameSystem {
   private wear(stall: MallStall, item: ShopItem, uid: string | null): void {
     if (item.kind === 'hat') gameStore.setWornHat(uid);
     else gameStore.setWornJetpack(uid);
+    if (uid) gameStore.tellAgain(item.id);
     playOpenChime();
     stall.show(item);
   }

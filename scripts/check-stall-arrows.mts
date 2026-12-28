@@ -148,7 +148,7 @@ for (const [screen, width, height] of SCREENS) {
       if ((world.stallView?.zones().length ?? 0) > 0 && t > 4) break;
     }
     const zones = (world.stallView?.zones() ?? []).filter((zone) => (zone.actions?.() ?? []).length > 0);
-    if (name === 'sauces' && zones.length !== 3) problems.push(`${where}: ${zones.length} bottles to choose from, not 3`);
+    if (name === 'sauces' && zones.length !== 5) problems.push(`${where}: ${zones.length} things to choose from, not four and the chips`);
     if (zones.length === 0) problems.push(`${where}: nothing to choose`);
     // What she stands nearest is settled, as it is by the time she can press.
     selection.update(context);
