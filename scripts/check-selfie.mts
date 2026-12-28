@@ -61,7 +61,7 @@ const measure = (page: Page): Promise<Seen> =>
     const selfie = game.selfie;
     const lens = selfie.photoLens.clone();
     lens.aspect = 4 / 3;
-    lens.fov = (2 * Math.atan(1.22 / selfie.reach) * 180) / Math.PI;
+    lens.fov = (2 * Math.atan(1.36 / selfie.reach) * 180) / Math.PI;
     lens.updateProjectionMatrix();
     lens.updateMatrixWorld(true);
     const pets = selfie.posed.map(({ uid, root }: { uid: string; root: import('three').Object3D }) => {

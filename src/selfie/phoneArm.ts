@@ -37,7 +37,7 @@ export function phoneHand(rightBusy: boolean, leftBusy: boolean): 1 | -1 {
   return rightBusy && !leftBusy ? -1 : 1;
 }
 
-const GRIP = /* @__PURE__ */ new Vector3(...PHONE_GRIP);
+const GRIP = /* @__PURE__ */ new Vector3();
 const DOWN = /* @__PURE__ */ new Vector3(0, -1, 0);
 const UPRIGHT = /* @__PURE__ */ new Vector3(0, 1, 0);
 
@@ -66,6 +66,7 @@ export function reachForPhone(rig: ArmRig, side: 1 | -1, lens: Object3D, phone: 
   arm.position.z += SHRUG.forward * lift;
   rig.body.updateWorldMatrix(true, false);
 
+  GRIP.set(side * PHONE_GRIP.aside, PHONE_GRIP.up, PHONE_GRIP.back);
   // Straight from the shoulder to where the phone is held, and as long as that is.
   lens.updateWorldMatrix(true, false);
   rig.body.worldToLocal(lens.localToWorld(grip.copy(GRIP)));

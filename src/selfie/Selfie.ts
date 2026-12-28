@@ -54,11 +54,15 @@ const GO_HOME = 1.15;
 const PETS_DOWN = 0.3;
 
 /** Half the picture's height at her face, metres. */
-const HALF_FRAME = 1.22;
+const HALF_FRAME = 1.36;
 /** From her face to the lens, as far as there is room for: what her arm reaches (`phoneArm.ts`). */
 const REACHES = [1.25, 1.05] as const;
 /** The middle of her face over the middle of her head's own joint, metres. */
 const FACE_UP = 0.36;
+/** The lens from there, metres: down to where her hand has it, and to the side away from that arm, so the arm comes in beside her chin. */
+const LENS = { down: 0.1, aside: 0.16 } as const;
+/** What it looks at, this far under the middle of her face: under a tall hat, over the arm that holds it. */
+const AIM_DOWN = 0.2;
 /** Her pets are drawn this share of the way from the lens to her, so nothing beside her is in front of them. */
 const PETS_AT = 0.62;
 /** Everything this far in front of her is drawn, metres, however far off the lens is. */
@@ -69,24 +73,25 @@ const CLEAR = 0.3;
 /**
  * Where each pet jumps up to: across and up the picture, −1 to 1, and how big
  * it may be, as a share of the picture's half-height. Her face and hair have
- * the middle; the first few are the biggest.
+ * the middle; the first few are the biggest. The first is on the side her arm
+ * is not, and none is over the arm.
  */
 type Place = readonly [x: number, y: number, size: number];
 const FEW: readonly Place[] = [
-  [0.7, -0.42, 0.9],
-  [-0.7, -0.42, 0.9],
-  [0.72, 0.5, 0.72],
-  [-0.72, 0.5, 0.72],
+  [0.63, -0.36, 0.76],
+  [-0.66, -0.36, 0.72],
+  [0.68, 0.46, 0.6],
+  [-0.68, 0.46, 0.6],
 ];
 const MANY: readonly Place[] = [
-  [0.7, -0.08, 0.6],
-  [-0.7, -0.08, 0.6],
-  [0.74, 0.6, 0.55],
-  [-0.74, 0.6, 0.55],
-  [0.83, -0.7, 0.52],
-  [-0.83, -0.7, 0.52],
-  [0.5, -0.8, 0.4],
-  [-0.5, -0.8, 0.4],
+  [0.65, -0.1, 0.5],
+  [-0.65, -0.1, 0.5],
+  [0.69, 0.52, 0.46],
+  [-0.69, 0.52, 0.46],
+  [0.73, -0.64, 0.42],
+  [-0.73, -0.64, 0.42],
+  [0.42, 0.74, 0.34],
+  [-0.42, 0.74, 0.34],
 ];
 
 /** Where the camera comes to the phone from: over and behind it, metres, and up over its top; and half the height it sees there, a metre off. */
@@ -335,9 +340,11 @@ export class Selfie {
     if (best === -Infinity) this.reach = REACHES[REACHES.length - 1]!;
 
     way.copy(ahead).applyAxisAngle(this.up, MathUtils.degToRad(this.turn));
-    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, 0.06);
+    side.crossVectors(this.up, way);
+    // Her right is −X as she faces +Z, and the model's right arm is at +X: `hand` is that sign.
+    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, -LENS.down).addScaledVector(side, -this.hand * LENS.aside);
     this.lens.up.copy(this.up);
-    this.lens.lookAt(this.face);
+    this.lens.lookAt(AT.copy(this.face).addScaledVector(this.up, -AIM_DOWN));
     this.lens.near = 0.05;
     this.shapeLens(this.host.aspect());
     this.lens.updateMatrixWorld();
@@ -423,12 +430,12 @@ export class Selfie {
       // As big as its place has room for: no pet so small it is missed.
       const scale = Math.min(1.5, (size * half) / wide);
       const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02;
-      const across = x * half * PHOTO_ASPECT;
+      const across = x * -this.hand * half * PHOTO_ASPECT;
       const over = MathUtils.lerp(-0.75 - Math.max(1, PHOTO_ASPECT / this.host.aspect()), y, risen) * half + bob - (pet.height * scale) / 2;
       AT.set(across, over, -reach).applyMatrix4(this.lens.matrixWorld);
       // Facing the lens, leaning out from her a little, as something mid-jump does.
       LOOK.lookAt(this.lens.position, AT, this.up);
-      pet.root.quaternion.setFromRotationMatrix(LOOK).multiply(TURN.setFromAxisAngle(FORWARD, -x * 0.22 + Math.sin(this.clock * 4 + index) * 0.05));
+      pet.root.quaternion.setFromRotationMatrix(LOOK).multiply(TURN.setFromAxisAngle(FORWARD, x * this.hand * 0.22 + Math.sin(this.clock * 4 + index) * 0.05));
       pet.root.position.copy(AT);
       pet.root.scale.setScalar(scale);
       pet.root.visible = true;
