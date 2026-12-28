@@ -2015,5 +2015,7 @@ planet, crescent moon; the numbers they share are `carPlan.ts`), `spaceWheel.ts`
 (sun, rays, rims, orbits, stars), `launchPad.ts`, and `carRiders.ts` (the
 children and pets in them, from the crowd's own models). The wheel in the park
 and the one round her in the ride are this one model at one size, and
-`carSwing.ts` swings both. The ticket kiosk (`ferris_kiosk.sculta`) wears its
+`carSwing.ts` swings both. Her own car is the same kind built for her seat:
+glass from her feet up, thin bars, no ring or crescent before the window, and
+flames under the rocket. `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
 colours, and a ringed planet on its roof.

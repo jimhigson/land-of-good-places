@@ -79,14 +79,13 @@ function fromAngle(angle: number, distance: number, height: number): Vector3 {
  * there is clear air again the park is far below the Earth's own limb. It is
  * also what stops a child seeing the boundary wall with nothing beyond it.
  *
- * ### What is deliberately unchanged
+ * ### Where things are
  *
- * The gondola, the space show, the four friends, the sparks and the HUD are all
- * the same modules, untouched — this file re-hosts them, it does not rewrite
- * them. The ninety-second shape, the cues, the two pitch clamps and the
- * establishing tilt are the family-approved numbers and are copied across
- * exactly. `check:ride-camera` still traces this ride's look-around, because it
- * is still the reference implementation for every first-person view in the game.
+ * This hosts the car (`gondola.ts`), the space show, the four friends, the
+ * sparks and the words; `flight.ts` says where the car is at every moment. The
+ * two pitch clamps and the establishing tilt are the family's own numbers.
+ * `check:ride-camera` traces this ride's look-around, because it is the
+ * reference for every first-person view in the game.
  */
 
 // -------------------------------------------------------------------- timing
@@ -100,8 +99,7 @@ const CARD_TIMEOUT = 8;
 
 // ------------------------------------------------------------------ the show
 
-// Each is in the show as long as it was in the ride of 27 July 2026, counted
-// from when she is in space.
+// When each comes and goes, counted from when she is in space.
 const ALIEN_IN = SPACE_FROM + 1;
 const ALIEN_OUT = ALIEN_IN + 34;
 const NEBULA_IN = SPACE_FROM + 6;

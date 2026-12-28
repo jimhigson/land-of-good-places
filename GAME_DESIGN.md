@@ -757,12 +757,28 @@ and large windows"*. The hub is a sun, its rays the spokes, the rims two orbits
 of stars, the deck a launch pad. The cars are rockets, flying saucers, ringed
 planets and crescent moons; each hangs from its bar and swings as a weight does,
 and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
-The wheel stops for each car in turn. **The car at the launch pad is the one she
-rides in**: outside and inside are one model, all windows, with a glass floor.
+The wheel stops for each car in turn. **The car she gets into is the one she
+rides in**, all windows from her seat, with a glass floor.
 And, once he had seen it: *"the cars are a bit small. The look needs to be a bit
 less spindly, more substantial, and chunkier on this one"*; then *"The wheel
 should be larger and also 2 more cars"*: eight big cars, two of each kind, on
 thick rims, rays and legs, under 23 m to the top.
+
+**Her car goes to space, not the wheel** (Jim, the same day): *"I think it needs
+to be the car that goes into space, not the whole wheel, it is much more
+difficult now than in the old wheel to see the various items in space there's
+more obscured"*, and *"the ascent should initially be normal rotation of the
+wheel"*. The wheel carries her round to its top at its own pace; there her car
+lets go and flies up alone, each kind in its own manner, and the wheel stays in
+the park with the other children on it. It comes down onto the same bar and is
+carried round to the launch pad (`flight.ts`). In space nothing is round her but
+her own car. Every sight must be seen at least as well as before the remodelling,
+looking straight ahead, and is named only when it is in front of her
+(`check:ferris-sights`).
+
+**She picks her car**: *"When getting on you should be able to choose which kind
+of car"*. Four big pictures; the wheel turns to the nearer one of that kind and
+she gets into it (`check:ferris-choice`).
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)

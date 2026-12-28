@@ -11,7 +11,8 @@
  * the middle of it gives the park back.
  *
  * In the way are the car, its pet, whatever else is drawn round her, and the
- * words at the bottom of the screen while they are up.
+ * words at the top of the screen while they are up. What is said of a thing is
+ * said only while the thing is in the front window, on either screen.
  */
 import './headless-dom.mjs';
 import './headless-canvas.mjs';
