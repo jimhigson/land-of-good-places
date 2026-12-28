@@ -2,7 +2,8 @@
  * **Sculpts the chips stall and the carton sold at it**, in Sculta: `pnpm run sculpt:chip-stall`.
  *
  * `art/sculta/chip_stall.sculta` with its sizes from
- * `src/world/chipStall/dimensions.ts` and `src/art/models/chipsPlan.ts`, to
+ * `src/world/chipStall/dimensions.ts` and `src/art/models/chipsPlan.ts`, its
+ * giant chips from `src/art/models/chipHeap.ts`, to
  * `src/art/assets/chipStall.glb`, and a review render in the game's colours.
  */
 import { execFileSync } from 'node:child_process';
@@ -10,9 +11,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHIP_STALL_COLOURS } from '../src/art/models/chipStallStyles.ts';
+import { HEAP } from '../src/art/models/chipHeap.ts';
+import { CHIP_STALL_COLOURS, type ChipStallPart } from '../src/art/models/chipStallStyles.ts';
 import { CARTON, CHIP, CHIP_HALF, POT } from '../src/art/models/chipsPlan.ts';
 import * as D from '../src/world/chipStall/dimensions.ts';
+import { oneMeshEach } from './lib/oneMeshEach.mts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,7 +63,12 @@ const sizes: Record<string, number> = {
   POT_HIGH: POT.high,
 };
 const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
-const source = `# Sizes from src/world/chipStall/dimensions.ts and src/art/models/chipsPlan.ts\n${header}\n\n${readFileSync(resolve(repo, 'art/sculta/chip_stall.sculta'), 'utf8')}`;
+const heap = HEAP.map(({ colour, at, lean, turn, wide, deep, long, cut, taper = 1, bend = 0, nick }, i) => {
+  const whole = bend ? `bent(${wide}, ${deep}, ${long}, ${taper}, ${bend})` : `straight(${wide}, ${deep}, ${long}, ${taper})`;
+  const sawn = `sawn(${whole}, ${long}, ${cut.join(', ')})`;
+  return `chips_${colour}_${i} = heaped(${nick ? `nicked(${sawn}, ${wide * taper}, ${deep * taper}, ${long})` : sawn}, ${[...at, ...lean, turn].join(', ')})`;
+}).join('\n');
+const source = `# Sizes from src/world/chipStall/dimensions.ts and src/art/models/chipsPlan.ts\n${header}\n\n${readFileSync(resolve(repo, 'art/sculta/chip_stall.sculta'), 'utf8')}\n${heap}\n`;
 
 const scratch = mkdtempSync(join(tmpdir(), 'chip-stall-'));
 const sculta = (args: readonly string[]): void => {
@@ -70,9 +78,12 @@ const shapePath = join(scratch, 'shape.sculta');
 writeFileSync(shapePath, source);
 const glbPath = resolve(repo, 'src/art/assets/chipStall.glb');
 sculta(['eval', '--scene', '--out', glbPath, shapePath]);
+const partOf = (name: string): ChipStallPart => name.replace(/_\d+$/, '') as ChipStallPart;
+writeFileSync(glbPath, oneMeshEach(readFileSync(glbPath), partOf));
 
 const channel = (colour: number, shift: number): string => (((colour >> shift) & 0xff) / 255).toFixed(4);
-const paint = Object.entries(CHIP_STALL_COLOURS)
+const paint = [...Object.keys(CHIP_STALL_COLOURS).filter((name) => !/^chips_(?!bed)/.test(name)), ...HEAP.map(({ colour }, i) => `chips_${colour}_${i}`)]
+  .map((part) => [part, CHIP_STALL_COLOURS[partOf(part)]] as const)
   // The carton's parts lie about at the stall's own middle: off the table's far side, and big enough to see.
   .map(([part, colour]) => `${part} = ${part}${/^(carton|chip$|chip_|pot)/.test(part) ? ' | scale(5, 5, 5) | move(-4, -1, 0)' : ''} | color(${channel(colour, 16)}, ${channel(colour, 8)}, ${channel(colour, 0)})`)
   .join('\n');
