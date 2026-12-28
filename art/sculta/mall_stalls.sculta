@@ -9,6 +9,9 @@
 #
 # Stall metres, Z-up, exported as (x, z, -y): the front faces -Y here and +Z in
 # the game. `frame_*` is the shared frame; every other part is named after its stall.
+#
+# **The script makes one stall at a time**, each under its own long rule below
+# with all that is above the first of them: Sculta allows so many calls a run.
 
 # ---- helpers
 # A side view, (y, z) points, as thick as x0 to x1.
@@ -21,10 +24,16 @@ def lying(half, front, back, bottom, top, soft) = across([(back, bottom), (back,
 def standing(x0, x1, y0, y1, high, soft) = upfront([(x0, 0.03), (x1, 0.03), (x1, high - soft), (x1 - soft, high), (x0 + soft, high), (x0, high - soft)], y0, y1)
 # A turned post: a foot, a waist, a ring, a neck.
 def turned(x, y, z0, z1, r, n) = revolve([(0, z0), (r * 1.3, z0), (r * 1.3, z0 + 0.09), (r * 0.8, z0 + 0.13), (r * 0.8, z1 - 0.14), (r * 1.25, z1 - 0.1), (r * 1.25, z1), (0, z1)], segs=n) | smooth(40) | move(x, y, 0)
+# A square post on the floor; and a short one from a roof up into the sign.
+def endpost(x, y, high, w) = box(w, w, high, at=(x, y, 0), z0=0) | bevel(vertical, 0.03)
+def peg(x, y, foot) = box(0.1, 0.1, SIGN_FOOT + INTO - foot, at=(x, y, 0), z0=foot) | bevel(vertical, 0.02)
+def stub(x, y) = revolve([(0, 0), (0.09, 0), (0.09, 0.075), (0.055, 0.1), (0.055, SIGN_FOOT - CANOPY_TOP + 2 * INTO), (0, SIGN_FOOT - CANOPY_TOP + 2 * INTO)], segs=8) | smooth(40) | move(x, y, CANOPY_TOP - INTO)
+# Three corners to a tab of an edge, m of them: 1 for the first, between two tabs, and 0 for its own two.
+def mid(m) = (1 - m) * (2 - m) / 2
 # A curved bracket under something: its square corner at (y, z), reaching `out` along y.
 def bracket(x, y, z, out, down, wide) = across([(y, z), (y + out, z), (y + out, z - 0.04), (y + out * 0.45, z - down * 0.4), (y + out * 0.15, z - down), (y, z - down)], x - wide / 2, x + wide / 2)
 
-# ---------------------------------------------------------------- the frame
+# ---- the frame
 _front = -(COUNTER_Z + COUNTER_DEPTH / 2)
 _behind = -(COUNTER_Z - COUNTER_DEPTH / 2)
 _under = COUNTER_BOARD_Y - COUNTER_BOARD_THICKNESS / 2
@@ -36,7 +45,8 @@ def leg(x, y) = box(_post, _post, _under + 0.01, at=(x, y, 0), z0=0) | bevel(ver
 _lx = COUNTER_HALF_WIDTH - _post / 2
 def board(x, y, wide) = box(0.05, wide, _under - 0.13, at=(x, y, 0), z0=0.09)
 _bx = COUNTER_HALF_WIDTH - 0.045
-frame_carcass = union([box(2 * COUNTER_HALF_WIDTH - 0.1, COUNTER_DEPTH - 0.08, _under - 0.05, at=(0, (_front + _behind) / 2, 0), z0=0.06), leg(-_lx, _front + _post / 2), leg(_lx, _front + _post / 2), leg(-_lx, _behind - _post / 2), leg(_lx, _behind - _post / 2)])
+frame_carcass_0 = box(2 * COUNTER_HALF_WIDTH - 0.1, COUNTER_DEPTH - 0.08, _under - 0.05, at=(0, (_front + _behind) / 2, 0), z0=0.06)
+frame_carcass_1 = union([leg(-_lx, _front + _post / 2), leg(_lx, _front + _post / 2), box(_post, _post, _under + 0.01, at=(-_lx, _behind - _post / 2, 0), z0=0), box(_post, _post, _under + 0.01, at=(_lx, _behind - _post / 2, 0), z0=0)])
 frame_ends = union([board(sx * _bx, y, wide) for (sx, y, wide) in [(-1, _front + 0.225, 0.14), (-1, _front + 0.4, 0.19), (1, _front + 0.24, 0.17), (1, _front + 0.415, 0.16)]])
 
 # Three planks across it, no two as wide, a rounded lip to the front.
@@ -50,7 +60,8 @@ _bh = BACK_PANEL_HEIGHT - 0.02
 frame_back = union([standing(x0 - COUNTER_HALF_WIDTH + 0.01, x1 - COUNTER_HALF_WIDTH - 0.01, _by - 0.05 + a, _by + 0.05 - a, _bh + up, 0.045) for (x0, x1, up, a) in [(0, 0.40, 0, 0), (0.40, 0.84, -0.025, 0.008), (0.84, 1.22, 0.012, 0), (1.22, 1.65, -0.012, 0.008), (1.65, 2.06, 0.006, 0), (2.06, 2.51, -0.03, 0.008), (2.51, 2.89, 0.01, 0), (2.89, 3.30, -0.008, 0.008)]])
 
 # The shelf, on two brackets.
-frame_shelf = union([lying(SHELF_HALF_WIDTH, -SHELF_Z - 0.22, -SHELF_Z + 0.2, SHELF_TOP - 0.09, SHELF_TOP, 0.02), bracket(-0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07), bracket(0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07)])
+frame_shelf_0 = lying(SHELF_HALF_WIDTH, -SHELF_Z - 0.22, -SHELF_Z + 0.2, SHELF_TOP - 0.09, SHELF_TOP, 0.02)
+frame_shelf_1 = union([bracket(-0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07), bracket(0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07)])
 
 # The two ends of it, their fronts cut to a curve.
 _e = -SHELF_Z - 0.25
@@ -69,8 +80,8 @@ frame_sign_stiles = union([stile(-BOARD_WIDTH / 2 + _rail / 2), stile(BOARD_WIDT
 
 # -------------------------------------------------------------- candy floss
 # A fairground parasol: cloth hung between eight ribs, a frilled hem, on a pole
-# with a sweet's twist up it; a pleated skirt round the counter; the sign
-# carried on two puffs of cloud; and the machine, with paper cones beside it.
+# with a sweet's twist up it; a pleated skirt round the counter; and the
+# machine, with paper cones beside it.
 _py = -PARASOL_Z
 _fall = CANOPY_TOP - PARASOL_RIM
 # How far between two ribs a point of 32 round is: 0 at a rib, 1 half way.
@@ -83,21 +94,19 @@ floss_cloth = sheet([[cloth(j, s) for j in range(32)] for s in [0.06, 0.35, 0.7,
 def tape(k, side, s) = (PARASOL_X * s * cos(pi * k / 4) - side * 0.028 * sin(pi * k / 4), _py + PARASOL_Y * s * sin(pi * k / 4) + side * 0.028 * cos(pi * k / 4), under_cloth(s) + 0.026)
 floss_tape = union([sheet([[tape(k, -1, s), tape(k, 1, s)] for s in [0.08, 0.35, 0.7, 1]], t=0.02) for k in range(8)])
 # The frill: two scallops to a gore, hung from the edge.
-def frill(j, d) = (PARASOL_X * (pull(j / 2, 1) + 0.03 * d) * cos(pi * j / 32), _py + PARASOL_Y * (pull(j / 2, 1) + 0.03 * d) * sin(pi * j / 32), PARASOL_RIM + 0.02 - 0.06 * slack(j / 2) - d * (0.035 + 0.065 * abs(sin(pi * j / 4))))
-floss_hem = sheet([[frill(j, d) for j in range(64)] for d in [0, 1]], t=0.035, closed=true) | smooth(30)
+def frill(j, d) = (PARASOL_X * (pull(j * 2 / 3, 1) + 0.03 * d) * cos(pi * j / 24), _py + PARASOL_Y * (pull(j * 2 / 3, 1) + 0.03 * d) * sin(pi * j / 24), PARASOL_RIM + 0.02 - 0.06 * slack(j * 2 / 3) - d * (0.035 + 0.075 * abs(sin(pi * j / 3))))
+floss_hem = sheet([[frill(j, d) for j in range(48)] for d in [0, 1]], t=0.035, closed=true) | smooth(30)
 floss_tips = union([sphere(0.05, segs=5, rings=3, at=(PARASOL_X * 1.02 * cos(pi * k / 4), _py + PARASOL_Y * 1.02 * sin(pi * k / 4), PARASOL_RIM + 0.02)) for k in range(8)]) | smooth(80)
 
 floss_pole = revolve([(0, 0), (0.15, 0), (0.15, 0.05), (0.08, 0.12), (0.075, 1.86), (0.12, 1.92), (0.12, 1.98), (0.09, 2.24), (0.13, 2.27), (0.09, 2.33), (0, 2.35)], segs=10) | smooth(40) | move(0, _py, 0)
-def twist(a) = [(0.078 * cos(a + 2.6 * pi * i / 10), _py + 0.078 * sin(a + 2.6 * pi * i / 10), 0.14 + i * 0.1703) for i in range(11)]
-floss_twist = union([tube(twist(0), r=0.028, segs=6), tube(twist(pi), r=0.028, segs=6)]) | smooth(70)
+def twist(a) = [(0.078 * cos(a + 2.6 * pi * i / 9), _py + 0.078 * sin(a + 2.6 * pi * i / 9), 0.14 + i * 0.1892) for i in range(10)]
+floss_twist = union([tube(twist(0), r=0.03, segs=5), tube(twist(pi), r=0.03, segs=5)]) | smooth(70)
 
-# Down through a puff of floss into the parasol's cloth, up into the sign.
+# Down into the parasol's cloth, through a cap sewn round each, and up into the sign.
 _sx = SIGN_POST_X
 _foot = under_cloth(_sx / PARASOL_X) - INTO
-floss_posts = union([turned(-_sx, _py, _foot, SIGN_FOOT + INTO, 0.055, 6), turned(_sx, _py, _foot, SIGN_FOOT + INTO, 0.055, 6)])
-def puffs(sx) = union([sphere(r, segs=8, rings=5, at=(sx * x, _py + y, z)) for (x, y, z, r) in [(1.07, 0, 0.02, 0.17), (1.27, -0.07, -0.05, 0.15), (0.89, 0.06, 0.01, 0.14)]]) | scale(1, 1.05, 0.85) | smooth(60)
-floss_puff_pink = puffs(-1) | move(0, 0, _foot + 0.09)
-floss_puff_blue = puffs(1) | move(0, 0, _foot + 0.09)
+floss_posts = union([turned(-_sx, _py, _foot + 0.02, SIGN_FOOT + INTO, 0.055, 7), turned(_sx, _py, _foot + 0.02, SIGN_FOOT + INTO, 0.055, 7)])
+floss_caps = union([cone(0.13, 0.08, 0.11, segs=8, z0=_foot + 0.01) | smooth(40) | move(sx * _sx, _py, 0) for sx in [-1, 1]])
 
 # The skirt: nine pleats, a scalloped hem. The front one; the back wears the same.
 _w = 2 * (COUNTER_HALF_WIDTH - 0.02) / 36
@@ -111,7 +120,157 @@ floss_rim = torus(0.285, 0.035, segs=14, rings=5) | smooth(80) | move(0, 0, 0.22
 # A strand wound up into a peak, and two loose ends curling off over the rim.
 def strand(a, turn, r0, r1, z0, z1, n) = [((r0 + (r1 - r0) * i / n + 0.012 * sin(5.3 * i)) * cos(a + turn * i / n), (r0 + (r1 - r0) * i / n + 0.012 * sin(5.3 * i)) * sin(a + turn * i / n), z0 + (z1 - z0) * i / n + 0.012 * sin(3.1 * i + a)) for i in range(n + 1)]
 def lock(w, h) = [(w * cos(2 * pi * k / 5), h * sin(2 * pi * k / 5)) for k in range(5)]
-floss_wisp = union([sweep(lock(0.075, 0.07), strand(0, 14.5, 0.19, 0.015, 0.2, 0.43, 20), scale_end=0.3), sweep(lock(0.045, 0.04), strand(1.2, 1.7, 0.2, 0.34, 0.24, 0.3, 5), scale_end=0.15), sweep(lock(0.045, 0.04), strand(4.2, 1.5, 0.2, 0.33, 0.24, 0.33, 5), scale_end=0.15)]) | smooth(75)
+floss_wisp = union([sweep(lock(0.075, 0.07), strand(0, 14.5, 0.19, 0.015, 0.2, 0.43, 18), scale_end=0.3), sweep(lock(0.045, 0.04), strand(1.2, 1.7, 0.2, 0.34, 0.24, 0.3, 5), scale_end=0.15), sweep(lock(0.045, 0.04), strand(4.2, 1.5, 0.2, 0.33, 0.24, 0.33, 5), scale_end=0.15)]) | smooth(75)
 # A pot of the sticks it is spun on.
 floss_pot = cone(0.075, 0.095, 0.17, segs=8, z0=0) | smooth(40)
 floss_sticks = union([cyl(0.014, 0.3, segs=4, z0=0) | rot(ax, ay, 0) | move(x, y, 0.1) for (x, y, ax, ay) in [(0.03, 0, 4, 14), (-0.03, 0.02, -8, -10), (0, -0.035, 13, 3), (0.01, 0.035, -14, 5), (-0.02, -0.01, 6, -17)]])
+
+# ---------------------------------------------------------------- the toys
+# A little wooden house: two courses of shingles a side, a carved ridge, boards
+# cut to a curve at its gables; toy bricks along the counter; and a toy chest.
+_ry = -SIGN_Z_TOY
+_rz = CANOPY_TOP - 0.14
+_pitch = 28.6
+def tabs(n, w) = [(-1.72 + (k // 3 + 0.22 * (k % 3) + 0.17 * (k % 3) * (k % 3 - 1)) * w, 0.08 * mid(k % 3)) for k in range(3 * n)]
+def course(n, v0, v1, up) = extrude2d([(1.72, -v0), (-1.72, -v0)] + [(x, y - v1) for (x, y) in tabs(n, 3.44 / n)] + [(1.72, 0.08 - v1)], up, up + 0.05) | rot(_pitch, 0, 0)
+def slope(m) = m | move(0, _ry, _rz)
+toy_shingles_0 = slope(course(8, 0.2, 0.66, 0))
+toy_shingles_1 = slope(course(8, 0.2, 0.66, 0) | rot(0, 0, 180))
+toy_shingles_2 = slope(course(7, 0.02, 0.34, 0.045))
+toy_shingles_3 = slope(course(7, 0.02, 0.34, 0.045) | rot(0, 0, 180))
+toy_trim_0 = across([(_ry - 0.17, _rz - 0.06), (_ry - 0.17, _rz + 0.01), (_ry - 0.07, _rz + 0.14), (_ry + 0.07, _rz + 0.14), (_ry + 0.17, _rz + 0.01), (_ry + 0.17, _rz - 0.06)], -1.7, 1.7)
+def gable(x) = across([(_ry, _rz + 0.12), (_ry - 0.3, _rz - 0.03), (_ry - 0.62, _rz - 0.22), (_ry - 0.64, _rz - 0.33), (_ry - 0.54, _rz - 0.37), (_ry - 0.46, _rz - 0.29), (_ry - 0.24, _rz - 0.24), (_ry, _rz - 0.1), (_ry + 0.24, _rz - 0.24), (_ry + 0.46, _rz - 0.29), (_ry + 0.54, _rz - 0.37), (_ry + 0.64, _rz - 0.33), (_ry + 0.62, _rz - 0.22), (_ry + 0.3, _rz - 0.03)], x - 0.025, x + 0.025)
+toy_trim_1 = union([gable(-1.725), gable(1.725)])
+toy_post = union([endpost(sx * END_POST_X, -POST_Z, _rz - 0.04, 0.17) for sx in [-1, 1]])
+toy_sign_post = union([peg(sx * SIGN_POST_X, _ry, CANOPY_TOP - INTO) for sx in [-1, 1]])
+# Toy bricks, each with a shape on it.
+def brick(i) = box(0.52, 0.08, 0.5, at=(-1.375 + 0.55 * i, _front, 0), z0=0.17)
+def shape(i, n, r, turn) = upfront([(-1.375 + 0.55 * i + r * cos(2 * pi * k / n + turn), 0.42 + r * sin(2 * pi * k / n + turn)) for k in range(n)], _front - 0.062, _front - 0.03)
+toy_brick_white = union([brick(i) for i in [0, 2, 4]])
+toy_brick_pink = union([brick(i) for i in [1, 3, 5]])
+toy_mark_pink = union([shape(0, 8, 0.16, 0.39), shape(2, 3, 0.2, 1.571), shape(4, 4, 0.19, 0)])
+toy_mark_white = union([shape(1, 4, 0.19, 0.785), shape(3, 8, 0.16, 0.39), shape(5, 3, 0.2, 1.571)])
+toy_plinth = box(3.24, 0.1, 0.1, at=(0, _front + 0.01, 0), z0=0.05)
+# The chest the back two stand on.
+_cx = TOY_BOX_X
+_cy = -TOY_BOX_Z
+_cw = TOY_BOX_W / 2
+toy_chest = box(TOY_BOX_W - 0.06, TOY_BOX_D - 0.05, TOY_BOX_TOP - _onto - 0.1, at=(_cx, _cy, 0), z0=_onto)
+toy_lid = lying(_cw, _cy - TOY_BOX_D / 2, _cy + TOY_BOX_D / 2, TOY_BOX_TOP - 0.11, TOY_BOX_TOP, 0.03) | smooth(50) | move(_cx, 0, 0)
+toy_strap = union([box(0.09, 0.02, TOY_BOX_TOP - _onto - 0.12, at=(_cx + sx * 0.48, _cy - TOY_BOX_D / 2 + 0.02, 0), z0=_onto) for sx in [-1, 1]] + [box(0.14, 0.05, 0.12, at=(_cx, _cy - TOY_BOX_D / 2 + 0.005, 0), z0=TOY_BOX_TOP - 0.19)])
+
+# ------------------------------------------------------------ the balloons
+# No roof: two poles wound with ribbon, a bow on each; swags of cloth caught up
+# with rosettes; and a little sandbag to tie each balloon to.
+_oy = -POST_Z
+balloon_pole = union([revolve([(0, 0), (0.12, 0), (0.12, 0.08), (0.08, 0.15), (0.07, SIGN_FOOT - 0.16), (0.11, SIGN_FOOT - 0.1), (0.11, SIGN_FOOT - 0.01), (0.07, SIGN_FOOT + INTO), (0, SIGN_FOOT + INTO)], segs=8) | smooth(40) | move(sx * POLE_X, _oy, 0) for sx in [-1, 1]])
+def wound(x, way) = sweep([(0.012, 0.045), (-0.012, 0.045), (-0.012, -0.045), (0.012, -0.045)], [(x + 0.083 * cos(way * 1.22 * i), _oy + 0.083 * sin(way * 1.22 * i), 0.24 + 0.122 * i) for i in range(15)])
+balloon_ribbon_0 = wound(-POLE_X, 1)
+balloon_ribbon_1 = wound(POLE_X, -1)
+def bow(x) = union([upfront([(x + sx * a, z) for (a, z) in [(0, 0), (0.1, 0.09), (0.16, 0.07), (0.16, -0.05), (0.1, -0.06)]], _oy - 0.15, _oy - 0.09) for sx in [-1, 1]])
+def tails(x) = union([upfront([(x + sx * a, z) for (a, z) in [(0.01, 0), (0.06, 0), (0.15, -0.22), (0.08, -0.2)]], _oy - 0.125, _oy - 0.095) for sx in [-1, 1]])
+balloon_bow_0 = [bow(-POLE_X + 0.06), bow(POLE_X - 0.06)] | move(0, 0, 2.02)
+balloon_bow_1 = [tails(-POLE_X + 0.06), tails(POLE_X - 0.06)] | move(0, 0, 2.02)
+balloon_bow_2 = union([box(0.06, 0.09, 0.07, at=(sx * (POLE_X - 0.06), _oy - 0.125, 0), z0=1.985) for sx in [-1, 1]])
+def drape(k, i, d) = (-1.6 + 0.8 * k + 0.8 * i / 6, _front - 0.012 - 0.06 * sin(pi * i / 6) * (0.4 + d), _under - 0.0 - 0.02 * d - d * (0.16 + 0.24 * sin(pi * i / 6)))
+balloon_swag = union([sheet([[drape(k, i, d) for i in range(7)] for d in [0, 0.55, 1]], t=0.02) | smooth(60) for k in range(4)])
+def rosette(x, r, n, out, turn) = upfront([(x + r * cos(2 * pi * j / n + turn), 0.66 + r * sin(2 * pi * j / n + turn)) for j in range(n)], _front - out, _front - 0.01)
+balloon_rosette = union([rosette(-1.585 + 0.7925 * k, 0.095, 8, 0.07, 0) for k in range(5)])
+balloon_button = union([rosette(-1.585 + 0.7925 * k, 0.045, 6, 0.085, 0) for k in range(5)])
+balloon_foot = box(3.2, 0.06, 0.09, at=(0, _front - 0.0, 0), z0=0.05)
+# Its origin is the top of its tied neck.
+balloon_weight = revolve([(0, 0), (0.14, 0), (0.165, 0.07), (0.12, 0.17), (0.045, 0.205), (0.085, WEIGHT_HIGH), (0, WEIGHT_HIGH)], segs=7) | smooth(50) | move(0, 0, -WEIGHT_HIGH)
+
+# ----------------------------------------------------------- the ice cream
+# A van's roof: seven strips of cloth over hoops, tied down to a rail behind,
+# icing dripping off its front; a wafer front; a cold box, and its scoops.
+_over = [(0.95, 1.99), (0.84, 2.14), (0.67, 2.24), (0.45, 2.285), (0.18, 2.23), (-0.04, 2.11), (-0.24, 1.98)]
+def strip(i) = sheet([[(-1.75 + 0.5 * (i + k), -z, y) for k in range(2)] for (z, y) in _over], t=0.03) | smooth(40)
+ice_cloth_mint = union([strip(i) for i in [0, 2, 4, 6]])
+ice_cloth_white = union([strip(i) for i in [1, 3, 5]])
+def drop(i) = 0.08 + 0.045 * sin(2.4 * i)
+ice_icing = upfront([(1.75, 2.02), (-1.75, 2.02)] + [(-1.75 + 3.5 / 13 * (k // 3 + 0.2 * (k % 3) + 0.175 * (k % 3) * (k % 3 - 1)), 1.96 - (1 - mid(k % 3)) * drop(k // 3)) for k in range(39)] + [(1.75, 1.96)], -0.985, -0.945)
+ice_post = union([revolve([(0, 0), (0.12, 0), (0.12, 0.08), (0.085, 0.14), (0.08, 1.8), (0.115, 1.85), (0.115, 1.95), (0, 1.95)], segs=8) | smooth(40) | move(sx * END_POST_X, -POST_Z, 0) for sx in [-1, 1]])
+def hoop(x) = sweep([(0.03, 0.03), (-0.03, 0.03), (-0.03, -0.03), (0.03, -0.03)], [(x, -z, y - 0.045) for (z, y) in _over])
+ice_hoop_0 = hoop(-1.66)
+ice_hoop_1 = hoop(1.66)
+ice_hoop_2 = box(3.4, 0.08, 0.08, at=(0, 0.22, 0), z0=1.89)
+ice_sign_post = union([stub(sx * SIGN_POST_X, -SIGN_Z_ICE) for sx in [-1, 1]])
+def slat(i, lean, y) = upfront([(-1.6 + 0.533 * i + (0.533 - lean) / 2, 0.15), (-1.54 + 0.533 * i + (0.533 - lean) / 2, 0.15), (-1.54 + 0.533 * i + (0.533 + lean) / 2, 0.69), (-1.6 + 0.533 * i + (0.533 + lean) / 2, 0.69)], y, y + 0.05)
+ice_wafer_0 = union([slat(i, 0.47, _front + 0.0) for i in range(6)])
+ice_wafer_1 = union([slat(i, -0.47, _front - 0.012) for i in range(6)])
+ice_wafer_2 = union([box(3.24, 0.09, 0.09, at=(0, _front + 0.01, 0), z0=z) for z in [0.07, 0.67]])
+_iy = -ICE_BOX_Z
+ice_box = box(ICE_BOX_W - 0.06, ICE_BOX_D - 0.05, ICE_BOX_TOP - _onto - 0.08, at=(ICE_BOX_X, _iy, 0), z0=_onto)
+ice_lid = lying(ICE_BOX_W / 2, _iy - ICE_BOX_D / 2, _iy + ICE_BOX_D / 2, ICE_BOX_TOP - 0.09, ICE_BOX_TOP, 0.03) | smooth(50) | move(ICE_BOX_X, 0, 0)
+ice_tray = across([(-0.94, _onto), (-0.92, _onto + 0.11), (-0.95, _onto + 0.13), (-1.13, _onto + 0.13), (-1.16, _onto + 0.11), (-1.14, _onto)], -1.7, 0.84)
+ice_scoop = sphere(0.21, segs=8, rings=5) | scale(1, 0.4, 0.5) | smooth(80)
+
+# ----------------------------------------------------------------- the hats
+# A hatter's verandah: planks, each lapped over the next, on turned posts with fretwork brackets, a pelmet
+# cut like ribbon; a panelled counter with a hatband and buckle round it.
+hat_planks = union([lying(1.75, y0, y1, 2.13 + a, 2.24 + a, 0.02) for (y0, y1, a) in [(0.0, 0.27, 0), (0.24, 0.47, 0.03), (0.44, 0.7, 0.06)]])
+hat_pelmet = upfront([(1.74, 2.27), (-1.74, 2.27)] + [(-1.74 + 0.348 * (k // 3 + 0.18 + 0.32 * (k % 3)), 2.06 - 0.08 * (k % 3) * (2 - k % 3)) for k in range(30)], -0.05, -0.005)
+hat_post = union([revolve([(0, 0), (0.125, 0), (0.125, 0.1), (0.085, 0.16), (0.08, 1.4), (0.12, 1.45), (0.12, 1.52), (0.075, 1.58), (0.08, 2.17), (0, 2.17)], segs=8) | smooth(40) | move(sx * END_POST_X, -POST_Z, 0) for sx in [-1, 1]])
+def fret(sx) = upfront([(sx * (END_POST_X - a), z) for (a, z) in [(0.05, 2.17), (0.52, 2.17), (0.52, 2.11), (0.36, 2.09), (0.3, 1.98), (0.17, 1.95), (0.13, 1.8), (0.05, 1.74)]], -POST_Z - 0.03, -POST_Z + 0.03)
+hat_fret = union([fret(-1), fret(1)])
+hat_sign_post = union([stub(sx * SIGN_POST_X, -SIGN_Z_HAT) for sx in [-1, 1]])
+hat_panel = union([box(1.0, 0.05, 0.5, at=(1.06 * i, _front + 0.01, 0), z0=0.18) for i in [-1, 0, 1]])
+hat_band = box(3.31, 0.05, 0.14, at=(0, _front - 0.01, 0), z0=0.24)
+hat_buckle = extrude2d([(-0.15, -0.14), (0.15, -0.14), (0.15, 0.14), (-0.15, 0.14)], 0, 0.04, holes=[[(-0.09, -0.08), (0.09, -0.08), (0.09, 0.08), (-0.09, 0.08)]]) | rot(90, 0, 0) | move(0, _front - 0.025, 0.31)
+def step(x, y, wide, deep, foot, top) = box(wide - 0.06, deep - 0.06, top - foot - 0.05, at=(x, y, 0), z0=foot)
+def tread(x, y, wide, deep, top) = lying(wide / 2, y - deep / 2, y + deep / 2, top - 0.06, top, 0.02) | move(x, 0, 0)
+hat_dresser_0 = union([step(HAT_1_X, -HAT_1_Z, HAT_1_W, HAT_1_D, HAT_1_FOOT, HAT_1_TOP), step(HAT_2_X, -HAT_2_Z, HAT_2_W, HAT_2_D, HAT_2_FOOT, HAT_2_TOP)])
+hat_dresser_1 = union([tread(HAT_1_X, -HAT_1_Z, HAT_1_W, HAT_1_D, HAT_1_TOP), tread(HAT_2_X, -HAT_2_Z, HAT_2_W, HAT_2_D, HAT_2_TOP)])
+# A stand: the block, from its top; its post, a metre of it, from its foot; and the foot.
+hat_block = revolve([(0, 0), (HAT_BLOCK_R, 0), (HAT_BLOCK_OUT, -HAT_BLOCK_H), (0.06, -HAT_BLOCK_H - 0.03), (0, -HAT_BLOCK_H - 0.03)], segs=9) | smooth(30)
+hat_stem = box(0.06, 0.06, 1, z0=0)
+hat_foot = cone(0.13, 0.06, 0.04, segs=8, z0=0)
+
+# ----------------------------------------------------------------- the pets
+# Two posts and flags of cloth on a rope between them; a picket pen on the
+# counter with a gate in it; grass; a crate; and paw prints along the front.
+_px = FOOTPRINT_HALF - 0.2
+pet_post = union([box(0.14, 0.2, SIGN_FOOT + INTO, at=(sx * _px, -POST_Z, 0), z0=0) | bevel(vertical, 0.03) for sx in [-1, 1]])
+def sway(t) = CANOPY_TOP - 0.05 - 0.44 * t * (1 - t)
+pet_rope = sweep([(0.022, 0), (-0.011, 0.019), (-0.011, -0.019)], [(_px * (2 * i / 9 - 1), -POST_Z, sway(i / 9)) for i in range(10)])
+def flag(i) = sheet([[(_px * (2 * (i + 0.14) / 9 - 1), 0.2, sway((i + 0.14) / 9)), (_px * (2 * (i + 0.5) / 9 - 1), 0.2, sway((i + 0.5) / 9)), (_px * (2 * (i + 0.86) / 9 - 1), 0.2, sway((i + 0.86) / 9))], [(_px * (2 * (i + 0.42) / 9 - 1), 0.17, sway((i + 0.5) / 9) - 0.25), (_px * (2 * (i + 0.5) / 9 - 1), 0.16, sway((i + 0.5) / 9) - 0.27), (_px * (2 * (i + 0.58) / 9 - 1), 0.17, sway((i + 0.5) / 9) - 0.25)]], t=0.015)
+pet_flag_lemon = union([flag(i) for i in [0, 2, 4, 6, 8]])
+pet_flag_sky = union([flag(i) for i in [1, 3, 5, 7]])
+_ky = -PICKET_Z
+def pale(x, w, high) = upfront([(x - w / 2, _onto - 0.01), (x + w / 2, _onto - 0.01), (x + w / 2, high - 0.05), (x, high), (x - w / 2, high - 0.05)], _ky - 0.02, _ky + 0.02)
+pet_picket_0 = union([pale(-1.58 + 0.2425 * i, 0.11, 1.13) for i in [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13]] + [pale(-0.245, 0.08, 1.19), pale(0.0, 0.09, 1.15), pale(0.245, 0.08, 1.19)])
+pet_picket_1 = union([box(1.36, 0.03, 0.05, at=(sx * 0.93, _ky + 0.03, 0), z0=0.99) for sx in [-1, 1]] + [box(0.44, 0.03, 0.045, at=(0, _ky + 0.03, 0), z0=1.03), box(0.44, 0.03, 0.045, at=(0, _ky + 0.03, 0), z0=0.92)])
+# Its origin is the middle of its top.
+def tuft(x, y, lean) = cone(0.045, 0.004, 0.13, segs=3, z0=-0.06) | rot(lean, 0, 0) | move(x, y, 0)
+pet_grass_0 = across([(-GRASS_D / 2, -GRASS_T), (-GRASS_D / 2 - 0.01, -0.05), (-GRASS_D / 2 + 0.03, 0), (GRASS_D / 2 - 0.03, 0), (GRASS_D / 2 + 0.01, -0.05), (GRASS_D / 2, -GRASS_T)], -GRASS_W / 2, GRASS_W / 2)
+pet_grass_1 = union([tuft(x, -GRASS_D / 2, 14) for x in [-1.02, -0.86, -0.42, -0.31, -0.2, 0.3, 0.4, 0.84, 1.0]])
+pet_crate = union([box(GRASS_W - 0.12, 0.3, (GRASS_1_TOP - GRASS_T - SHELF_TOP) / 3 - 0.015, at=(GRASS_X, -SHELF_Z, 0), z0=SHELF_TOP + i * (GRASS_1_TOP - GRASS_T - SHELF_TOP) / 3) for i in range(3)])
+pet_batten = union([box(0.1, 0.03, GRASS_1_TOP - GRASS_T - SHELF_TOP, at=(GRASS_X + sx * 0.95, -SHELF_Z - 0.16, 0), z0=SHELF_TOP) for sx in [-1, 1]])
+def dot(x, z, rx, rz, n) = upfront([(x + rx * cos(2 * pi * k / n), z + rz * sin(2 * pi * k / n)) for k in range(n)], _front - 0.012, _front + 0.05)
+def paw(x, z) = [dot(x, z, 0.1, 0.085, 7), dot(x - 0.13, z + 0.1, 0.042, 0.055, 5), dot(x - 0.047, z + 0.155, 0.042, 0.055, 5), dot(x + 0.047, z + 0.155, 0.042, 0.055, 5), dot(x + 0.13, z + 0.1, 0.042, 0.055, 5)]
+pet_paw = union(paw(-1.05, 0.28) + paw(0, 0.36) + paw(1.05, 0.28))
+pet_foot = box(3.2, 0.07, 0.09, at=(0, _front - 0.005, 0), z0=0.05)
+
+# ----------------------------------------------------------------- the eggs
+# Cloth drawn over four beams and up to a crown, pennants round its edge; a
+# counter like a cracked shell; and a woven basket of little eggs.
+def crown(x, t) = (x, -(-0.27 + 1.64 * t), 2.2 + 0.085 * sin(pi * t) - 0.02 * cos(pi * x / 0.58) * sin(pi * t))
+egg_cloth = sheet([[crown(-1.74 + 0.29 * i, t) for i in range(13)] for t in [0, 0.28, 0.55, 0.8, 1]], t=0.03) | smooth(40)
+egg_beam_0 = union([box(3.44, 0.08, 0.11, at=(0, y, 0), z0=2.08) for y in [0.2, -1.33]])
+egg_beam_1 = union([box(0.08, 1.56, 0.1, at=(sx * 1.67, -0.56, 0), z0=2.085) for sx in [-1, 1]])
+def teeth(from, to, n, high, long) = [(from + (to - from) * k / (2 * n), high - long * (k % 2)) for k in range(2 * n + 1)]
+egg_pennants_0 = upfront([(1.75, 2.21), (-1.75, 2.21)] + teeth(-1.75, 1.75, 11, 2.09, 0.2), -1.415, -1.385)
+def side_teeth(x) = across([(0.24, 2.21), (-1.38, 2.21)] + teeth(-1.38, 0.24, 5, 2.09, 0.2), x - 0.015, x + 0.015)
+egg_pennants_1 = union([side_teeth(-1.735), side_teeth(1.735)])
+egg_pennants_2 = upfront([(1.75, 2.21), (-1.75, 2.21)] + teeth(-1.75, 1.75, 11, 2.09, 0.14), 0.255, 0.285)
+egg_post = union([endpost(sx * END_POST_X, -POST_Z, 2.1, 0.17) for sx in [-1, 1]])
+egg_sign_post = union([peg(sx * SIGN_POST_X, -SIGN_Z_EGG, CANOPY_TOP - 0.1) for sx in [-1, 1]])
+def crack(i) = 0.42 + 0.08 * cos(pi * i) + 0.05 * sin(1.7 * i)
+egg_shell = upfront([(-1.63, 0.05), (1.63, 0.05)] + [(1.63 - 3.26 * i / 16, crack(i)) for i in range(17)], _front - 0.03, _front + 0.04)
+# The basket, its origin the middle of its foot.
+egg_basket = revolve([(0, 0), (0.46, 0), (0.56, 0.1), (0.62, 0.25), (0.55, 0.25), (0.48, 0.16), (0, 0.16)], segs=12) | smooth(40)
+egg_weave_0 = torus(0.61, 0.055, segs=12, rings=5) | smooth(80) | move(0, 0, 0.26)
+egg_weave_1 = torus(0.545, 0.03, segs=12, rings=3) | move(0, 0, 0.12)
+egg_little = sphere(0.115, segs=7, rings=5) | scale(1, 1, 1.3) | smooth(80)
+egg_spot = sphere(0.032, segs=5, rings=3) | scale(1, 0.5, 1)

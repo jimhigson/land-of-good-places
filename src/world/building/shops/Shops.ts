@@ -217,8 +217,8 @@ export class Shops {
 
       const anchor = units.getGroup(unit.id);
       const kiosk = buildKiosk(unit);
-      leaveTheShadowPass(kiosk.group);
-      anchor.add(kiosk.group);
+      leaveTheShadowPass(kiosk);
+      anchor.add(kiosk);
 
       const fitout = buildFitout(unit.id);
       const detail = fitout.detail;
@@ -250,11 +250,6 @@ export class Shops {
       );
       leaveTheShadowPass(detail);
       anchor.add(detail);
-      // Gone, not hidden: this unit has a real shop in it now and the empty-unit
-      // counter and awning behind the kiosk are never seen again. See
-      // ShopUnits.discardPlaceholder — seven coplanar seams (#472) and seven
-      // units of dead geometry.
-      units.discardPlaceholder(unit.id);
 
       this.shops.push({ unit, detail, fitout, stall, keeper, seed: stands.length * 1.7 });
 

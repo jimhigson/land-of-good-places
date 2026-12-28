@@ -19,7 +19,7 @@
  * transform, so measuring it alone reports a stack of slats sitting at the
  * origin and passes about nothing. The thresholds come from the game
  * (`TALLEST_CHILD_HEIGHT`, `MARKET_STALL`, `PLAYER_RADIUS`), never from
- * `stallShape.ts`'s own intentions.
+ * `stallSizes.ts`'s own intentions.
  *
  * ## The clauses
  *
@@ -37,18 +37,20 @@
  *    turn an aisle into a tunnel and hide the stock from a camera at 38°.
  * 4. **The seven are actually different.** The regression this whole ticket is
  *    about was not a stall that broke; it was seven stalls that quietly became
- *    one. So: no two stalls may share a canopy kind: a distinct outline, not just
- *    a colour. A
- *    check that could not have caught the original bug is not worth writing.
+ *    one. Jim, 28 December 2026: *"it is ok for them to share a common
+ *    frame/base but the details on top of that should be custom per stall."* So
+ *    a piece is in all seven or in one, whatever its colour.
  *
  * 5. **The board is held up.** Jim, 28 December 2026: *"The posts for the stall
  *    signs don't reach the signs themselves."* On either side of its middle
  *    something goes up into the board, and stands on the floor or, all round
  *    its foot, in the roof.
+ * 6. **All of it is modelled**, but the two painted faces of the board.
  *
  * Run: `pnpm run check:stall-shape`
  */
 import './headless-canvas.mjs';
+import { readFileSync } from 'node:fs';
 import { Box3, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT, TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
@@ -59,15 +61,13 @@ import {
   SHOP_UNITS,
 } from '../src/world/building/layout.ts';
 import { buildKiosk } from '../src/world/building/shops/kiosk.ts';
-import { STALL_STYLES, buildStallDress } from '../src/world/building/shops/stallShape.ts';
-import type { ShopId } from '../src/world/building/shops/catalogue.ts';
+import { buildFitout } from '../src/world/building/shops/fitouts.ts';
+import { stallPaint } from '../src/art/models/mallStalls.ts';
 import { islands } from './lib/islands.mts';
 
 /** The whole stall, each piece that was joined to others for drawing a mesh of its own again. */
 function takenApart(unit: (typeof SHOP_UNITS)[number]): Group {
-  const { group } = buildKiosk(unit);
-  // Not modelled yet: only what is round its counter.
-  if (!group.getObjectByName(`stall-standing:${unit.id}`)) return buildStallDress(unit);
+  const group = buildKiosk(unit);
   const joined: Mesh[] = [];
   group.traverse((part) => {
     if (/^stall-(standing|roof):/.test(part.name)) joined.push(part as Mesh);
@@ -199,9 +199,8 @@ for (const unit of SHOP_UNITS) {
   const box = measure(dressed, scale);
   measured.push({ id: unit.id, box });
 
-  const style = STALL_STYLES[unit.id as ShopId];
   console.log(
-    `  ${unit.id.padEnd(12)} ${style?.canopy.padEnd(9) ?? '?'} ` +
+    `  ${unit.id.padEnd(12)} ` +
       `top ${box.max.y.toFixed(2)} m  ` +
       `x ±${Math.max(-box.min.x, box.max.x).toFixed(2)}  ` +
       `z [${box.min.z.toFixed(2)}, ${box.max.z.toFixed(2)}]`,
@@ -289,25 +288,50 @@ for (const unit of SHOP_UNITS) {
 
 // 4. And the point of the whole ticket: they are not all the same.
 {
-  const kinds = new Set<string>();
-  const named: string[] = [];
+  /** Each piece of a stall by its shape, wherever it stands: how many corners, and how big. */
+  const pieces = new Map<string, Set<string>>();
   for (const unit of SHOP_UNITS) {
-    const style = STALL_STYLES[unit.id as ShopId];
-    if (!style) {
-      fail(`${unit.id} has no stall style, so it falls back to another shop's shape`);
-      continue;
-    }
-    if (kinds.has(style.canopy)) {
-      fail(
-        `${unit.id} wears a '${style.canopy}' canopy and so does another stall — the regression ` +
-          `#444 is about is seven shops sharing one outline`,
-      );
-    }
-    kinds.add(style.canopy);
-    named.push(`${unit.id}=${style.canopy}`);
+    takenApart(unit).traverse((part) => {
+      const mesh = part as Mesh;
+      if (!mesh.isMesh || mesh.material !== stallPaint) return;
+      mesh.geometry.computeBoundingBox();
+      const size = mesh.geometry.boundingBox!.getSize(new Vector3());
+      // What holds the roof and the sign up is of the frame.
+      if (size.x < 0.27 && size.z < 0.27 && size.y > 0.15) return; // flat-ok: in the stall's own frame
+      const shape = [mesh.geometry.getAttribute('position').count, ...size.toArray().map((n) => n.toFixed(2))].join(' ');
+      pieces.set(shape, (pieces.get(shape) ?? new Set()).add(unit.id));
+    });
   }
-  console.log(`  ${kinds.size} distinct canopies for ${SHOP_UNITS.length} stalls`);
-  console.log(`  ${named.join(', ')}`);
+  const own = new Map<string, number>();
+  let frame = 0;
+  for (const [shape, stalls] of pieces) {
+    if (stalls.size === SHOP_UNITS.length) frame += 1;
+    else if (stalls.size > 1) fail(`${[...stalls].join(' and ')} have the same piece (${shape}): only the frame is shared, and all share it`);
+    else own.set([...stalls][0]!, (own.get([...stalls][0]!) ?? 0) + 1);
+  }
+  for (const { id } of SHOP_UNITS) if ((own.get(id) ?? 0) < 6) fail(`${id} has ${own.get(id) ?? 0} shapes of its own on the frame: the rest is any stall's`);
+  console.log(`  ${frame} shapes in the frame all share; of its own, ${[...own].map(([id, count]) => `${id} ${count}`).join(', ')}`);
+}
+
+// 6. Nothing of a stall is a box, a ball or a cylinder made as the game runs.
+// Jim, 28 December 2026: "these stalls are also too reliant on geometric primaries".
+{
+  let modelled = 0;
+  for (const unit of SHOP_UNITS) {
+    for (const root of [buildKiosk(unit), buildFitout(unit.id).detail]) {
+      root.traverse((part) => {
+        const mesh = part as Mesh;
+        if (!mesh.isMesh || mesh.name === 'name-board-face') return;
+        modelled += 1;
+        if (mesh.geometry.type !== 'BufferGeometry' || mesh.material !== stallPaint) fail(`${unit.id}: ${mesh.name || 'a part'} is a ${mesh.geometry.type}, not a part of mallStalls.glb`);
+      });
+    }
+  }
+  for (const file of ['kiosk.ts', 'fitouts.ts', 'MallStall.ts']) {
+    const made = readFileSync(new URL(`../src/world/building/shops/${file}`, import.meta.url), 'utf8').match(/new \w+Geometry\(/g);
+    if (made) fail(`shops/${file} makes ${made.length} shape(s) as the game runs (${made.join(', ')}): model it in art/sculta/mall_stalls.sculta`);
+  }
+  console.log(`  ${modelled} drawn parts, every one from mallStalls.glb`);
 }
 
 console.log(
