@@ -10,6 +10,9 @@ import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
+import { CAR_KINDS, CAR_PIVOT_Y, RIDE_SCALE, type CarKind } from '../../minigames/ferrisWheel/carPlan';
+import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
+import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
 import type { FriendId, SpaceFriend } from '../../minigames/ferrisWheel/friends';
 import type { SpaceShow } from '../../minigames/ferrisWheel/space';
@@ -190,12 +193,14 @@ export interface FerrisWorldHooks {
   /**
    * Shows or hides the park's own ferris wheel.
    *
-   * Hidden for the length of the ride and put back on the way out. The gondola
-   * carries the rim, spokes and hanger it swings from, which is what a child
-   * sees through the skylight — so the park's wheel standing there as well is
-   * simply a second ferris wheel.
+   * Hidden for the length of the ride and put back on the way out: the ride
+   * draws the same wheel round her, so the park's as well would be a second.
    */
   readonly setParkWheelVisible: (visible: boolean) => void;
+  /** The car at the launch pad now: the one she gets into, and rides in. */
+  readonly carAtThePad: () => number;
+  /** Stands the park's wheel with that car at the launch pad again, for her to have got out of. */
+  readonly standWheelAt: (car: number) => void;
   /**
    * Shows or hides the whole park — `World.setParkVisible`.
    *
@@ -259,6 +264,9 @@ export class FerrisWheelRide implements GameSystem {
   private rate = 1;
   private cardTime = -1;
   private waves = 0;
+  /** Which of the wheel's cars she is in, and one asked for by name. */
+  private car = 0;
+  private wanted: number | null = null;
   private cues: Cue[] = [];
 
   /** Where the car sits at the bottom, in world metres. */
@@ -317,7 +325,12 @@ export class FerrisWheelRide implements GameSystem {
     this.clouds = createCloudBand(this.boardX, this.boardZ);
     this.group.add(this.clouds.root);
 
-    this.gondola = createGondola(companion);
+    this.gondola = createGondola({
+      companionUid: companion,
+      car: this.car,
+      angleAt: wheelTurn,
+      hubFromPlanetCentre: () => PLANET_RADIUS + FERRIS_CAR_LOW_Y + rideHeight(this.clock) * CLIMB_METRES + (CAR_PIVOT_Y + WHEEL_RADIUS * RIDE_SCALE),
+    });
     liftFromGround(this.boardX, this.boardZ, FERRIS_CAR_LOW_Y, this.carPoint);
     this.gondola.root.position.copy(this.carPoint);
     tiltToSphere(
@@ -433,6 +446,11 @@ export class FerrisWheelRide implements GameSystem {
     companion: 'drawn by the ride',
   };
 
+  /** The next ride is in a car of this kind (`/ferris?car=rocket`). */
+  askForCar(kind: CarKind): void {
+    this.wanted = CAR_KINDS.indexOf(kind);
+  }
+
   requestBoard(): boolean {
     if (this.riding || this.fetchingShow || !this.player) return false;
     // **The sky show is a lazy chunk** (`show.ts`): the first boarding fetches
@@ -483,6 +501,8 @@ export class FerrisWheelRide implements GameSystem {
     const companion = this.parade?.frontOfLine()?.uid ?? null;
     const cut = (): void => {
       if (!this.riding || visit !== this.visits) return;
+      this.car = this.wanted ?? this.world.carAtThePad();
+      this.wanted = null;
       this.build(companion);
       this.group.visible = true;
       this.world.setParkWheelVisible(false);
@@ -583,10 +603,6 @@ export class FerrisWheelRide implements GameSystem {
     // the only reason the cloud is there.
     this.world.setParkVisible(enveloped < PARK_HIDDEN_FROM);
 
-    // One revolution of the wheel fragment the car hangs from, bottom to
-    // bottom, plus a slow drift up there so the view never quite stops moving.
-    const turn = Math.PI * rideTurn(this.clock) + Math.sin(this.clock * 0.12) * 0.06;
-    this.gondola?.setWheelAngle(turn);
     this.gondola?.setLampGlow(clamp01((height - 0.25) / 0.4));
     this.gondola?.update(dt, this.clock);
 
@@ -677,6 +693,7 @@ export class FerrisWheelRide implements GameSystem {
    */
   hideRide(): void {
     this.group.visible = false;
+    this.world.standWheelAt(this.car);
     this.world.setParkWheelVisible(true);
     this.world.setElsewhereVisible(true);
     // Whatever height she left at — quitting from the top must not leave the
@@ -971,6 +988,17 @@ function rideTurn(clock: number): number {
     return 1 + smoothstep(0, 1, (clock - SPACE_END) / (DESCEND_END - SPACE_END));
   }
   return 2;
+}
+
+/**
+ * How far round the wheel her car has come at any time of the ride, radians:
+ * one turn, bottom to bottom, plus a slow drift up there so the view never
+ * quite stops moving. The gondola's clock runs on past the ride's end, where
+ * the wheel stands still.
+ */
+function wheelTurn(time: number): number {
+  const clock = Math.min(time, RIDE_END);
+  return Math.PI * rideTurn(clock) + Math.sin(clock * 0.12) * 0.06;
 }
 
 /** 0 before, 1 during, 0 after — with a soft edge at each end. */

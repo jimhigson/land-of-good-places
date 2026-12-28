@@ -280,6 +280,8 @@ function run(coverage: Coverage): string {
   const game = new FerrisWheelRide(null as never, {
     setSpaceFactor: () => {},
     setParkWheelVisible: () => {},
+    carAtThePad: () => 0,
+    standWheelAt: () => {},
     setParkVisible: () => {},
     setElsewhereVisible: () => {},
   });

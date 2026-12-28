@@ -216,11 +216,18 @@ export class AnchorPlots implements GameSystem {
    * Shows or hides the park's ferris wheel.
    *
    * Hidden for the length of a ride: `world/ferrisWheel/FerrisWheelRide.ts`
-   * brings its own wheel with it (the gondola carries the rim and spokes it
-   * hangs from), so leaving this one up puts two wheels on screen at once.
+   * draws the same wheel round her, so this one as well would be a second.
    */
   setFerrisWheelVisible(visible: boolean): void {
     this.ferrisWheel?.setVisible(visible);
+  }
+
+  /** The wheel's car at the launch pad now, and the wheel stood with a car there. */
+  get ferrisCarAtThePad(): number {
+    return this.ferrisWheel?.carAtThePad ?? 0;
+  }
+  standFerrisWheelAt(car: number): void {
+    this.ferrisWheel?.standAt(car);
   }
 
   setPlaceholderVisible(id: AnchorId, visible: boolean): void {

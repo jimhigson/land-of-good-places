@@ -1,0 +1,217 @@
+import { BoxGeometry, CylinderGeometry, type BufferGeometry } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { PALETTE } from '../../core/palette';
+import { BALL_LEAST, LUMP, sphere } from '../../core/detail';
+import { starGeometry } from '../../art/style/shapes';
+import {
+  CAR_FLOOR_RADIUS,
+  CAR_PIVOT_Y,
+  CAR_ROOM_RADIUS,
+  CAR_WINDOW,
+  PET_CHAIR_SEAT_Y,
+  PET_CHAIR_Z,
+  PLAYER_SEAT_Y,
+  PLAYER_SEAT_Z,
+  type CarKind,
+} from './carPlan';
+import { flat, indexed, joined, painted, plate, rib, shell, stood, type Ring } from './paintedShape';
+
+/**
+ * **The space wheel's cars**: a rocket, a flying saucer, a planet with a ring,
+ * and a crescent moon with a glass bubble in its arms.
+ *
+ * Built once at the size they are ridden in (`carPlan.ts`) and used for both the
+ * cars on the wheel in the park and the one she sits in, so what she got into
+ * is what she is in. Every kind is one round room of glass: windows all the way
+ * round, a glass floor, a high seat for her at the back and a low chair for her
+ * pet at the front.
+ *
+ * Three shapes a car: its painted body, its glass, and what it lights.
+ */
+export interface CarShapes {
+  readonly body: BufferGeometry;
+  readonly glass: BufferGeometry;
+  readonly lamps: BufferGeometry;
+}
+
+/** The faint tint that says there is glass there at all; the floor has more, so that she believes in it. */
+const WINDOW_GLASS = 0.13;
+const FLOOR_GLASS = 0.24;
+
+/** The four window bars, clear of the way ahead, behind and to each side. */
+const CORNERS = [1, 3, 5, 7].map((eighth) => (eighth * Math.PI) / 4);
+const BAR_WIDE = 0.1;
+const BAR_DEEP = 0.07;
+
+/** What each kind's room is made of: the skin under the window, the window, and the roof over it. */
+interface Room {
+  readonly window: readonly Ring[];
+  readonly bars: number;
+  readonly seat: number;
+  readonly cushion: number;
+}
+
+const round = (radius: number, y: number): Ring => [radius, radius, y];
+const R = CAR_ROOM_RADIUS;
+
+/** The glass round a room, from its sill to its head, as a dome or a straight wall. */
+const DOME = (sill: number, head: number, top: number): readonly Ring[] => {
+  const rings: Ring[] = [];
+  for (let i = 0; i <= 5; i += 1) {
+    const up = i / 5;
+    // A quarter turn over from upright, flattened so there is head room at the edges.
+    rings.push(round(top + (R - top) * Math.cos((up ** 1.7 * Math.PI) / 2) ** 0.8, sill + (head - sill) * up));
+  }
+  return rings;
+};
+
+function room(kind: CarKind): Room {
+  const { sill, head } = CAR_WINDOW[kind];
+  switch (kind) {
+    case 'rocket':
+      return { window: [round(R, sill), round(R, head)], bars: PALETTE.slideRail, seat: PALETTE.ballPitD, cushion: PALETTE.markerLemon };
+    case 'saucer':
+      return { window: DOME(sill, head, 0.5), bars: PALETTE.buildingTrimDeep, seat: PALETTE.markerLilac, cushion: PALETTE.markerMint };
+    case 'planet':
+      return { window: [round(R + 0.05, sill), round(R + 0.1, 1.25), round(R - 0.02, 2), round(1.32, head)], bars: PALETTE.slideChuteDeep, seat: PALETTE.stonePink, cushion: PALETTE.markerSky };
+    case 'moon':
+      return { window: DOME(sill, head, 0.5), bars: PALETTE.moon, seat: PALETTE.skyDawnTop, cushion: PALETTE.fairyWarm };
+  }
+}
+
+/** `sides`: how round the round parts are. The ride sits inside them; the park sees them from the grass. */
+export function buildCar(kind: CarKind, sides: number): CarShapes {
+  const { window, bars, seat, cushion } = room(kind);
+  const body: BufferGeometry[] = [];
+  const lamps: BufferGeometry[] = [];
+  const near = sides > 20;
+  const box = (x: number, y: number, z: number, round: number): BufferGeometry => (near ? new RoundedBoxGeometry(x, y, z, 1, round) : new BoxGeometry(x, y, z));
+  const skin = (rings: readonly Ring[], colour: number): void => void body.push(painted(shell(rings, sides), colour));
+
+  // --- what every kind has ---------------------------------------------------
+  for (const bearing of CORNERS) body.push(painted(rib(window, bearing, BAR_WIDE, BAR_DEEP), bars));
+  // The bar's sleeve, across the top of the car.
+  body.push(painted(new CylinderGeometry(0.2, 0.2, 0.5, 10), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
+  // Her seat: the high one, with its back to the window behind.
+  body.push(painted(box(1.5, 0.18, 0.62, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z])));
+  body.push(painted(box(1.3, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.34], [0.12, 0, 0])));
+  for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.55, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z])));
+  // Her pet's: the low one. Its back is at the room's side, never between them.
+  body.push(painted(box(0.8, 0.12, 0.66, 0.05), cushion, stood([0, PET_CHAIR_SEAT_Y - 0.06, PET_CHAIR_Z])));
+
+  const glass = [
+    painted(shell(window, sides), PALETTE.glassTint, undefined, WINDOW_GLASS),
+    painted(shell([[0, 0, 0], round(CAR_FLOOR_RADIUS, 0)].reverse() as Ring[], sides), PALETTE.glassTint, undefined, FLOOR_GLASS),
+  ];
+  // The little light over her head.
+  const top = window[window.length - 1]!;
+  lamps.push(painted(sphere(0.13, BALL_LEAST), PALETTE.fairyWarm, stood([0, top[2] - 0.06, 0], [0, 0, 0], [1, 0.8, 1])));
+
+  // --- what makes it that kind -------------------------------------------------
+  const { sill, head } = CAR_WINDOW[kind];
+  switch (kind) {
+    case 'rocket': {
+      // Under the window, a cream band and the skirt its engine blows out of; open in the middle, under the glass floor.
+      skin([round(1.3, -0.5), round(CAR_FLOOR_RADIUS, -0.18), round(R - 0.02, -0.08)], PALETTE.stoneGreyMid);
+      skin([round(R - 0.02, -0.08), round(R + 0.03, 0.12), round(R + 0.03, sill - 0.1), round(R, sill)], PALETTE.buildingWall);
+      // The nose: a band, the cone, and a tip of its own colour.
+      skin([round(R, head), round(R + 0.03, head + 0.08), round(R - 0.02, head + 0.22)], PALETTE.slideRail);
+      skin([round(R - 0.02, head + 0.22), round(1.4, head + 0.62), round(1.05, head + 1.05), round(0.78, head + 1.32)], PALETTE.buildingWall);
+      skin([round(0.78, head + 1.32), round(0.4, head + 1.68), round(0.16, head + 1.86), [0, 0, head + 1.92]], PALETTE.slideRail);
+      for (const bearing of CORNERS) {
+        body.push(painted(plate([[R - 0.06, 0.34], [R - 0.06, -0.24], [2.36, -0.78], [2.4, -0.42], [2.05, 0.1]], 0.16), PALETTE.slideRail, stood([0, 0, 0], [0, bearing, 0])));
+      }
+      // A round light each side of the nose.
+      for (const side of [-1, 1]) lamps.push(painted(new CylinderGeometry(0.24, 0.24, 0.1, 12), PALETTE.fairyBlue, stood([side * 1.33, head + 0.72, 0], [0, 0, Math.PI / 2 - side * 0.7])));
+      break;
+    }
+    case 'saucer': {
+      skin([round(CAR_FLOOR_RADIUS - 0.08, -0.32), [CAR_FLOOR_RADIUS + 0.12, 1.75, -0.14], [1.9, 2.28, 0.2]], PALETTE.stoneGreyLight);
+      skin([[1.9, 2.28, 0.2], [1.95, 2.36, 0.3], [1.9, 2.28, 0.4]], PALETTE.buildingTrimDeep);
+      skin([[1.9, 2.28, 0.4], [R + 0.08, 1.84, sill - 0.04], round(R, sill)], PALETTE.stoneGreyLight);
+      // The cap over the dome, and its aerial.
+      skin([round(0.5, head), round(0.58, head + 0.08), round(0.42, head + 0.34), [0, 0, head + 0.46]], PALETTE.buildingTrimDeep);
+      body.push(painted(new CylinderGeometry(0.035, 0.05, 0.5, 6), PALETTE.stoneGreyLight, stood([0, head + 0.68, 0])));
+      lamps.push(painted(sphere(0.15, BALL_LEAST), PALETTE.fairyPink, stood([0, head + 1, 0])));
+      for (let i = 0; i < 12; i += 1) {
+        const bearing = ((i + 0.5) / 12) * Math.PI * 2;
+        lamps.push(painted(sphere(0.12, near ? BALL_LEAST : LUMP), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * 1.8, 0.475, Math.cos(bearing) * 2.13])));
+      }
+      break;
+    }
+    case 'planet': {
+      skin([round(CAR_FLOOR_RADIUS - 0.25, -0.3), round(CAR_FLOOR_RADIUS + 0.02, 0)], PALETTE.slideChuteDeep);
+      skin([round(CAR_FLOOR_RADIUS + 0.02, 0), round(R + 0.05, sill)], PALETTE.slideChute);
+      skin([round(1.32, head), round(1.05, head + 0.24)], PALETTE.slideChute);
+      skin([round(1.05, head + 0.24), round(0.66, head + 0.44)], PALETTE.slideChuteDeep);
+      skin([round(0.66, head + 0.44), round(0.34, head + 0.52), [0, 0, head + 0.55]], PALETTE.slideChute);
+      // The ring: low in front of her, high behind, so the way ahead is clear.
+      const turn = stood([0, 0.92, 0], [0.24, 0, 0]);
+      const ring = (inX: number, inZ: number, outX: number, outZ: number, colour: number): void => {
+        body.push(painted(shell([[inX, inZ, -0.045], [outX, outZ, -0.045], [outX, outZ, 0.045], [inX, inZ, 0.045], [inX, inZ, -0.045]], sides), colour, turn));
+      };
+      ring(1.8, 1.92, 1.87, 2.16, PALETTE.trampolineRim);
+      ring(1.87, 2.16, 1.95, 2.44, PALETTE.markerLilac);
+      break;
+    }
+    case 'moon': {
+      skin([round(CAR_FLOOR_RADIUS - 0.2, -0.22), round(CAR_FLOOR_RADIUS + 0.02, 0), round(R, sill)], PALETTE.skyDawnTop);
+      skin([round(0.5, head), round(0.56, head + 0.08), round(0.4, head + 0.3), [0, 0, head + 0.4]], PALETTE.skyDawnTop);
+      body.push(painted(crescent(near ? 20 : 12), PALETTE.moon));
+      // Craters, on both its cheeks.
+      for (const side of [-1, 1]) {
+        for (const [y, z, size] of [[1.75, 1.86, 0.17], [0.95, 1.9, 0.24], [2.6, 1.42, 0.13], [0.2, 1.52, 0.15]] as const) {
+          body.push(painted(new CylinderGeometry(size, size * 1.15, 0.07, 10), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
+        }
+      }
+      // A star on the tip of its top horn.
+      const tip = HORNS[1] + 0.12;
+      lamps.push(painted(starGeometry(0.46, 0.08, 5, 0, Math.PI), PALETTE.fairyWarm, stood([0, OUTER.y + Math.sin(tip) * OUTER.radius, OUTER.z + Math.cos(tip) * OUTER.radius], [0, Math.PI / 2, 0])));
+      break;
+    }
+  }
+  return { body: joined(body), glass: joined(glass), lamps: joined(lamps) };
+}
+
+// --- the crescent ------------------------------------------------------------------
+
+/** Its two circles, in the plane of `Z` and `Y`: the inner one is what the glass sits in. */
+const OUTER = { z: 0.2, y: 1.32, radius: 2.12 } as const;
+const INNER_RADIUS = 1.38;
+/** Where it starts under her and ends over the window, as bearings from straight behind her, upward. */
+const HORNS = [-1.42, 2.42] as const;
+const THICK_HALF = 0.42;
+
+/** At `along` it (0 to 1): the bearing, how thick, and how far to each side. */
+function crescentAt(along: number): { bearing: number; inner: number; outer: number; half: number } {
+  const bearing = HORNS[0] + (HORNS[1] - HORNS[0]) * along;
+  const full = Math.sin(Math.PI * along) ** 0.7;
+  const outer = OUTER.radius;
+  return { bearing, inner: outer - 0.05 - (outer - 0.05 - INNER_RADIUS) * full, outer, half: 0.05 + (THICK_HALF - 0.05) * full };
+}
+
+/** How far to the side its cheek is, at a point of it. */
+function crescentHalf(y: number, z: number): number {
+  const bearing = Math.atan2(y - OUTER.y, z - OUTER.z);
+  return crescentAt((bearing - HORNS[0]) / (HORNS[1] - HORNS[0])).half;
+}
+
+function crescent(steps: number): BufferGeometry {
+  const at: number[] = [];
+  const corners: number[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const { bearing, inner, outer, half } = crescentAt(i / steps);
+    const deep = outer - inner;
+    // Six corners: a flat cheek each side, a round back.
+    for (const [out, side] of [[inner, -0.6], [inner, 0.6], [inner + deep * 0.3, 1], [inner + deep * 0.75, 1], [outer, 0.45], [outer, -0.45], [inner + deep * 0.75, -1], [inner + deep * 0.3, -1]] as const) {
+      at.push(side * half, OUTER.y + Math.sin(bearing) * out, OUTER.z + Math.cos(bearing) * out);
+    }
+  }
+  const n = 8;
+  for (let i = 0; i < steps; i += 1) for (let k = 0; k < n; k += 1) {
+    const [a, b] = [i * n + k, i * n + ((k + 1) % n)];
+    corners.push(a, a + n, b + n, a, b + n, b);
+  }
+  for (let k = 1; k + 1 < n; k += 1) corners.push(0, k, k + 1, steps * n, steps * n + k + 1, steps * n + k);
+  return steps > 14 ? indexed(at, corners) : flat(at, corners);
+}

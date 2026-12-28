@@ -541,6 +541,8 @@ export class World implements GameSystem {
     this.ferrisWheel = new FerrisWheelRide(this.physics, {
       setSpaceFactor: (value) => this.dayNight.setSpaceFactor(value),
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
+      carAtThePad: () => this.anchorPlots.ferrisCarAtThePad,
+      standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
       setParkVisible: (visible) => this.setParkVisible(visible),
       setElsewhereVisible: (visible) => this.setElsewhereVisible(visible),
     });
