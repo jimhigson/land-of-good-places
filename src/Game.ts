@@ -2346,6 +2346,7 @@ export class Game {
           player: this.player,
           companions: () => this.parade.companions,
           others: () => this.world.npcs.all.map((child) => child.position),
+          airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,
           ui: this.selfieHost,
@@ -3677,6 +3678,9 @@ export class Game {
     if (this.selfie) {
       this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
+      // The park's own clock is stopped, and what comes between this camera and her still fades.
+      this.foliageFade.closeUp = this.selfie?.face ?? null;
+      this.foliageFade.update({ ...this.frameContext, dt: tick.dt });
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
     // And after everything that poses her: the strings end in her hand as drawn.

@@ -137,6 +137,10 @@ function weatherKit(): typeof import('./weather/show') {
   return WEATHER_PART.loaded;
 }
 
+/** How far a ride's track, and a bulb on a string, hide what is behind them, metres round ({@link World.seenNotSolid}). */
+const TRACK_HIDES = 0.9;
+const BULB_HIDES = 0.3;
+
 /** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
 const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
   dodgems: 'stall:dodgems',
@@ -1527,6 +1531,25 @@ export class World implements GameSystem {
       rides.push(ride);
     }
     return rides;
+  }
+
+  /**
+   * **What a camera cannot see her past and no solid stands for**, a ball round each piece, in the world: leaves,
+   * bushes, the rides' tracks, the strings of lights. For whoever plans a camera's way (`selfie/Selfie.ts`).
+   */
+  seenNotSolid(): { readonly at: Vector3; readonly radius: number }[] {
+    const { scenery, coaster } = this;
+    const tracks = this.thrillRides.flatMap((ride) => ride.sweep(1.2).map(({ position }) => position));
+    for (let along = 0; along < coaster.route.length; along += 1.2) tracks.push(coaster.route.pointAt(along, new Vector3()));
+    return [
+      ...scenery.foliageOccluders.map(({ x, centreY, z, radius }) => ({ at: new Vector3(x, centreY, z), radius })),
+      ...scenery.bushes.map((_, i) => {
+        const { center, radius } = scenery.bushBounds(i, new Sphere());
+        return { at: center, radius };
+      }),
+      ...tracks.map((at) => ({ at, radius: TRACK_HIDES })),
+      ...this.fairyBulbs.runs.flatMap((run) => run.points.map((at) => ({ at, radius: BULB_HIDES }))),
+    ];
   }
 
   /** Where there is spray in the air for a small rainbow: the fountain, always, and the log flume's pool as a log comes down. */
