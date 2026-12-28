@@ -157,8 +157,8 @@ const say = (line: string): void => {
 
 interface Sample {
   readonly frames: number;
-  /** The frames {@link mutations} were counted in. */
-  readonly mutationFrames: number;
+  /** The frames {@link mutations}, style recalculations and layouts were counted in. */
+  readonly quietFrames: number;
   readonly mutations: number;
   readonly top: readonly (readonly [string, number])[];
   readonly renders: number;
@@ -294,14 +294,13 @@ async function ready(page: Page): Promise<void> {
   });
 }
 
-/** Waits for `n` more frames: any, or those with nothing selected. */
-async function frames(page: Page, n: number, of: 'frames' | 'idleFrames' = 'frames'): Promise<void> {
-  const from = await page.evaluate((which) => (window as unknown as { __tally: Record<string, number> }).__tally[which]!, of);
+async function frames(page: Page, n: number): Promise<void> {
+  const from = await page.evaluate(() => (window as unknown as { __tally: { frames: number } }).__tally.frames);
   await timed(
     `${n} frames`,
     page.waitForFunction(
-      ([which, until]) => (window as unknown as { __tally: Record<string, number> }).__tally[which]! >= until,
-      [of, from + n] as const,
+      (until) => (window as unknown as { __tally: { frames: number } }).__tally.frames >= until,
+      from + n,
       { timeout: BOOT_TIMEOUT_MS, polling: 100 },
     ),
   );
@@ -312,8 +311,8 @@ async function frames(page: Page, n: number, of: 'frames' | 'idleFrames' = 'fram
  * changes counted in those alone. A pet that wanders by is offered to her for
  * a second (RiPika, about 4 s after every boot), and its chip follows it across
  * the screen, as it should: that is not an idle park, and CI's frames, half as
- * fast as here, put it inside the sample (28 Dec 2026). The other counts are of
- * every frame. What was left out is printed.
+ * fast as here, put it inside the sample (28 Dec 2026). The renderer's counts
+ * are of every frame. What was left out is printed.
  */
 async function sample(context: BrowserContext, page: Page, idle: boolean): Promise<Sample> {
   const cdp = await context.newCDPSession(page);
@@ -341,8 +340,35 @@ async function sample(context: BrowserContext, page: Page, idle: boolean): Promi
     w.__tally.drawsSkipped = 0;
     w.__sampleStarted = performance.now();
   });
-  const before = await metrics();
-  await frames(page, SAMPLE_FRAMES, idle ? 'idleFrames' : 'frames');
+  // Chromium's counters know nothing of the selection, so an idle sample takes
+  // them over each stretch with nothing selected, and adds the stretches up.
+  let styleRecalcs = 0;
+  let layouts = 0;
+  const stretch = async (wait: () => Promise<unknown>): Promise<void> => {
+    const before = await metrics();
+    await wait();
+    const after = await metrics();
+    styleRecalcs += (after['RecalcStyleCount'] ?? NaN) - (before['RecalcStyleCount'] ?? NaN);
+    layouts += (after['LayoutCount'] ?? NaN) - (before['LayoutCount'] ?? NaN);
+  };
+  const until = (selected: boolean): Promise<unknown> =>
+    timed(
+      selected ? 'a stretch with nothing selected' : 'nothing to be selected',
+      page.waitForFunction(
+        ([wanted, enough]) => {
+          const w = window as unknown as { game: { selection?: { selected: unknown } }; __tally: { idleFrames: number } };
+          return Boolean(w.game.selection?.selected) === wanted || (wanted && w.__tally.idleFrames >= enough);
+        },
+        [selected, SAMPLE_FRAMES] as const,
+        { timeout: BOOT_TIMEOUT_MS, polling: 'raf' },
+      ),
+    );
+  if (!idle) await stretch(() => frames(page, SAMPLE_FRAMES));
+  else
+    do {
+      await until(false);
+      await stretch(() => until(true));
+    } while (await page.evaluate((enough) => (window as unknown as { __tally: { idleFrames: number } }).__tally.idleFrames < enough, SAMPLE_FRAMES));
   // Read the page's own tally first: the frame count and the DOM counts are
   // then of the same instant, and the browser counters trail by one round trip.
   const got = await page.evaluate((nothingSelected) => {
@@ -381,11 +407,10 @@ async function sample(context: BrowserContext, page: Page, idle: boolean): Promi
   if (idle && got.tally.frames > got.tally.idleFrames) {
     say(`idle: something was selected in ${got.tally.frames - got.tally.idleFrames} of ${got.tally.frames} frames; their ${got.leftOut} DOM mutations are left out`);
   }
-  const after = await metrics();
   await cdp.detach();
   return {
     frames: got.tally.frames,
-    mutationFrames: idle ? got.tally.idleFrames : got.tally.frames,
+    quietFrames: idle ? got.tally.idleFrames : got.tally.frames,
     mutations: got.dom.reduce((sum, [, n]) => sum + n, 0),
     top: got.dom.slice(0, 8),
     renders: got.tally.renders,
@@ -393,8 +418,8 @@ async function sample(context: BrowserContext, page: Page, idle: boolean): Promi
     draws: got.tally.draws,
     drawsCounted: got.tally.drawsCounted,
     drawsSkipped: got.tally.drawsSkipped,
-    styleRecalcs: (after['RecalcStyleCount'] ?? NaN) - (before['RecalcStyleCount'] ?? NaN),
-    layouts: (after['LayoutCount'] ?? NaN) - (before['LayoutCount'] ?? NaN),
+    styleRecalcs,
+    layouts,
     selected: got.selected,
     at: got.at,
     hiddenAnimations: got.hiddenAnimations,
@@ -409,8 +434,8 @@ function report(label: string, s: Sample): void {
   say(
     `${label}: at ${s.at.map((v) => v.toFixed(1)).join(', ')}, selected ${s.selected ?? 'nothing'}, ` +
       `${s.frames} frames in ${(s.sampleMs / 1000).toFixed(1)} s (${((s.frames * 1000) / s.sampleMs).toFixed(0)} fps) — ` +
-      `DOM mutations ${s.mutations} (${(s.mutations / s.mutationFrames).toFixed(2)}/frame), style recalcs ${s.styleRecalcs} (${per(s.styleRecalcs, s)}/frame), ` +
-      `layouts ${s.layouts} (${per(s.layouts, s)}/frame), renderer.render ${per(s.renders, s)}/frame, ` +
+      `DOM mutations ${s.mutations} (${(s.mutations / s.quietFrames).toFixed(2)}/frame), style recalcs ${s.styleRecalcs} (${(s.styleRecalcs / s.quietFrames).toFixed(2)}/frame), ` +
+      `layouts ${s.layouts} (${(s.layouts / s.quietFrames).toFixed(2)}/frame), renderer.render ${per(s.renders, s)}/frame, ` +
       `render-target binds ${per(s.targetBinds, s)}/frame, draw calls ${s.draws} (busiest frame)`,
   );
   for (const [key, n] of s.top) say(`    ${String(n).padStart(5)}  ${(n / s.frames).toFixed(2)}/frame  ${key}`);
@@ -495,9 +520,9 @@ try {
         );
       }
     };
-    check('DOM mutation records', idle.mutations, MAX_MUTATIONS_PER_FRAME, idle.mutationFrames);
-    check('style recalculations', idle.styleRecalcs, MAX_STYLE_RECALCS_PER_FRAME);
-    check('layouts', idle.layouts, MAX_LAYOUTS_PER_FRAME);
+    check('DOM mutation records', idle.mutations, MAX_MUTATIONS_PER_FRAME, idle.quietFrames);
+    check('style recalculations', idle.styleRecalcs, MAX_STYLE_RECALCS_PER_FRAME, idle.quietFrames);
+    check('layouts', idle.layouts, MAX_LAYOUTS_PER_FRAME, idle.quietFrames);
     check('renderer.render calls', idle.renders, MAX_RENDER_CALLS_PER_FRAME);
     if (idle.hiddenAnimations.length > MAX_HIDDEN_RUNNING_ANIMATIONS) {
       failures.push(
