@@ -28,15 +28,20 @@ A shard stops at its first failure, so later checks in it were never seen: they 
 | 14 | pet-personality | which of eight pets was busiest was judged on three goes: mostly chance | nine goes for that question alone | check |
 | 12 | map-indoors (rooms) | the harness that leaves the drawn lines out called the backdrop outside the frame, where the water's mirror cannot draw | called from inside, as in the game | check |
 
+### Second round, branch `fix/ci-green-2`
+
+| Shard | Check | Cause | Fix | Wrong side |
+|---|---|---|---|---|
+| 2 | slide-launch | the slide's legs stand upright under a chute that slopes, so the rim of a leg's flat top is up to 6 cm through its floor: three kerbs in a row at 9 m/s (56, 62, 65 m) | a slider does not meet a leg; everyone else does. The check's press at the pit moves 120 -> 130 fps, where its control is still thrown | game |
+| 11 | cull-audit | the third thing was a part of one child of the crowd at the screen's edge: route-finding is given 2 ms of real time a frame, so she stood elsewhere on a slower machine. The other two: one patch of far trees, trunks and canopies | no limit on route-finding under `?clock=`; the count is 2 on every machine | check's clock |
+| 18 | solids-park | held by an edge her footing misses, her step was measured from the floor 0.28 m under her feet | from her feet | game |
+| 19 | tap-dash | on a dash a pet walks 3 m in one move, so its step up onto a low wall was tried once, from metres short | its walk is cut into strides, as hers is | game |
+
 ## Still red
 
 | Shard | Check | Known |
 |---|---|---|
-| 2 | slide-launch | at 52 fps with people being put down every frame she goes over the side 65 m down (1.45 m up, 1.09 across). A real fault; a fix changes the slide's physics |
 | 8, 9, 17, 25 | invite-pets, book-reader-books, keeb-kerb-browser, mouse-hover | about one frame a second on CI's software drawing, against clocks on the wall. mouse-hover does 7 of 24 places in 36 min |
-| 11 | cull-audit | rail race: 3 draws off the screen, 2 allowed, on CI only. Not looked into |
-| 18 | solids-park | a wooden garden wall at (-45.2, 14.4), 0.38 m, stops her at a walk on one frame clock and not on the others: /spawn?pos=-47.3,14.4&seed=5. The step-up, not the wall |
-| 19 | tap-dash | on one 154 m dash (seed 5, 30 fps) a pet is held at the ball pit's rim, (-41.5, -30.5), and arrives 6.9 m behind, 5 allowed |
 | 19 | rail-race | the worst run takes 107.7 s, 105 allowed, since #1083 made the lap 751 m (was 622). For Jim |
 | 22 | claw-machine-browser | failed on CI (Play not up in 3 s of wall clock, a drop unfinished), passes here |
 | 24 | icon-outlines | the chips picture's line is 1.42 of a drawn icon's on a phone, 1.40 allowed (since #1238). Putting it right changes the picture |
