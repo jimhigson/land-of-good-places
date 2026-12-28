@@ -428,6 +428,7 @@ export class Game {
 
   private readonly loop: Loop;
   private readonly systems: GameSystem[] = [];
+  private readonly savedFeet = new Vector3();
   private readonly frameContext: MutableFrameContext;
   private started = false;
 
@@ -1418,7 +1419,8 @@ export class Game {
     // a mini-game entrance or exit wipe, an iris carrying her between spaces,
     // or a ride driving the character. See `SaveSystem`.
     this.saveSystem = new SaveSystem({
-      position: () => this.player.position,
+      // In the air, the spot she will come down on: a save is somewhere to stand.
+      position: () => this.player.feetSurfaceAt(this.savedFeet),
       facing: () => this.player.facing,
       canSave: () => !this.miniGames.active && !this.transitions.wiping && !this.player.riding,
     });
@@ -3300,6 +3302,7 @@ export class Game {
    */
   private tick(tick: LoopTick, draw = true): void {
     this.input.update();
+    this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.holds) this.input.swallow();
     // …nor are the buttons on the screen, by a tap or by the keyboard.

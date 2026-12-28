@@ -1050,6 +1050,10 @@ export class Player implements GameSystem {
     this.placeBody();
   }
 
+  /** The iris is held shut over her: `Game` says, every frame. */
+  behindCover = false;
+  private justCarried = false;
+
   /**
    * **Into another space without breaking her stride** — over the castle's
    * battlements with the jet pack (`building/roofCrossing.ts`): her feet at
@@ -1060,6 +1064,7 @@ export class Player implements GameSystem {
    * spot on it ({@link teleportTo}).
    */
   carryTo(x: number, y: number, z: number, floorY: number): void {
+    this.justCarried = true;
     const inTheAir = this.airborne;
     const { flying, jumpHeldFor, verticalVelocity } = this;
     const { x: goingX, z: goingZ } = this.velocity;
@@ -1747,6 +1752,11 @@ export class Player implements GameSystem {
   }
 
   update(context: FrameContext): void {
+    // Carried into another space, and nobody can see her yet: she goes on from
+    // the spot she was carried to, not from wherever she got to in the dark.
+    if (!this.behindCover) this.justCarried = false;
+    if (this.justCarried && !this.ridingFlag) return;
+
     const { dt } = context;
     this.advanceGettingUp(dt);
 
