@@ -1,5 +1,8 @@
 import { JOURNEY_SECONDS, MIN_LOOP_SECONDS, SETTLE_SECONDS } from './BusJourney';
 
+/** A park not ready by now is on a slow device, and gets the bigger share of each frame. */
+const HURRY_AFTER_SECONDS = 20;
+
 /**
  * **Who decides when the skip appears and when the ride ends.**
  *
@@ -35,7 +38,7 @@ import { JOURNEY_SECONDS, MIN_LOOP_SECONDS, SETTLE_SECONDS } from './BusJourney'
  * > player walk into a half-built park."*
  *
  * That is {@link readyToHandOver}: it requires **both**. The ride running out
- * is not sufficient, so a park that takes longer than twenty seconds — a slow
+ * is not sufficient, so a park that takes longer than the ride — a slow
  * phone, a bad seed — keeps the bus on the road rather than handing a child
  * into a park that does not exist yet. {@link overrunning} says when that is
  * happening, so the ride can hold rather than freeze.
@@ -241,7 +244,7 @@ export class JourneyDirector {
    * bus-rolls-in, camera-settles-onto-the-park-bearing before the hand-over — the
    * same closing shot an on-time ride has always ended on. Handing over the frame
    * the park was ready would throw that shot away and land the cut mid-turn. On a
-   * fast device the cut is at 16.8 s and this at 20.0 s, unchanged.
+   * fast device the cut is at {@link MIN_LOOP_SECONDS} and this at {@link JOURNEY_SECONDS}.
    *
    * A skip press is the other way through — reachable once {@link skipOffered}, so
    * it can still cut the closing shot short if a child taps it.
@@ -255,16 +258,11 @@ export class JourneyDirector {
 
   /**
    * The ride has run its nominal length and the park is not fit to play — so the
-   * drive is **looping** while it waits. Drives the generation budget.
+   * drive is **looping** while it waits.
    *
-   * **Not the rare branch its old comment claimed**, and now not a *stopped* bus
-   * either: below roughly twelve frames a second generation outlasts the twenty
-   * seconds every time (the ride is 240 clamped frames however slow the machine),
-   * so this is the common state on the device a six-year-old holds. It used to
-   * park the bus at the gate; now the bus keeps driving the looping world. What is
-   * unchanged is what this gates — the generation budget below opens right up
-   * ({@link overrunAwareBudgetMs}) so the park still builds flat-out while she
-   * rides, which is the whole point of putting it behind the bus.
+   * **Not a rare branch**, and not a *stopped* bus either: a slow enough device
+   * outlasts the ride every time. It used to
+   * park the bus at the gate; now the bus keeps driving the looping world.
    */
   get overrunning(): boolean {
     return this.rideOver && !this.parkFitToPlay;
@@ -288,11 +286,14 @@ export class JourneyDirector {
    * to the generation she is waiting for. So the budget opens right up
    * ({@link whileWaiting}) and the remaining work drains flat-out.
    *
+   * From {@link HURRY_AFTER_SECONDS}, not the ride's end: the words made the ride
+   * longer, and a slow device's park must not come any later for it.
+   *
    * One owner for the whole "travelling vs waiting" question, so `main.ts` cannot
    * feed the generator one answer and the warm-up another, and so a check can
    * drive the same decision the game does.
    */
   overrunAwareBudgetMs(whileTravelling: number, whileWaiting: number): number {
-    return this.overrunning ? whileWaiting : whileTravelling;
+    return this.elapsedSeconds >= HURRY_AFTER_SECONDS && !this.parkFitToPlay ? whileWaiting : whileTravelling;
   }
 }
