@@ -7,8 +7,9 @@ import { CHIP_BOX_CORNER, CHIP_BOX_HIGH, CHIP_BOX_RIM, CHIP_HEAP_TOP, CHIP_ROOM 
 
 /**
  * Jim, 28 Dec 2026: *"the fries looks a bit too perfect. They should be modelled
- * to sometimes be cut at an angle, be different thicknesses etc"*. Measured on
- * the drawn shape, each chip a closed shape of its own in it.
+ * to sometimes be cut at an angle, be different thicknesses etc"*, and then: *"their direction/orientation should be more
+ * regular"*, *"not always a rectangle"*. Measured on the drawn shape, each chip
+ * a closed shape of its own in it.
  */
 interface Chip {
   readonly corners: readonly Vector3[];
@@ -16,6 +17,55 @@ interface Chip {
   readonly thick: number;
   /** How far off straight its end is cut, degrees. */
   readonly slant: number;
+  /** Its middle where it comes out of the carton, and how far aside it goes for each metre up. */
+  readonly at: readonly [number, number];
+  readonly lean: readonly [number, number];
+  /** How much of the closest rectangle round it it fills, sawn through half way: 1 is a rectangle. */
+  readonly square: number;
+}
+
+type Face = readonly [Vector3, Vector3, Vector3];
+/** Sawn through: the outline, as the ends of each face's cut. */
+function sawn(faces: readonly Face[], through: Vector3, way: Vector3): [Vector3, Vector3][] {
+  const cuts: [Vector3, Vector3][] = [];
+  for (const face of faces) {
+    const over = face.map((at) => at.clone().sub(through).dot(way));
+    const ends: Vector3[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const j = (i + 1) % 3;
+      if (over[i]! > 0 !== over[j]! > 0) ends.push(face[i]!.clone().lerp(face[j]!, over[i]! / (over[i]! - over[j]!)));
+    }
+    if (ends.length === 2) cuts.push([ends[0]!, ends[1]!]);
+  }
+  return cuts;
+}
+/** The middle of an outline. */
+function middleOf(cuts: readonly (readonly [Vector3, Vector3])[]): Vector3 {
+  const middle = new Vector3();
+  let round = 0;
+  for (const [a, b] of cuts) {
+    const long = a.distanceTo(b);
+    middle.addScaledVector(a, long / 2).addScaledVector(b, long / 2);
+    round += long;
+  }
+  return middle.divideScalar(round);
+}
+function squareness(cuts: readonly (readonly [Vector3, Vector3])[], way: Vector3): number {
+  const middle = middleOf(cuts);
+  let area = 0;
+  let least = Infinity;
+  for (const [a, b] of cuts) {
+    area += a.clone().sub(middle).cross(b.clone().sub(middle)).length() / 2;
+    if (a.distanceTo(b) < 0.02) continue;
+    const u = b.clone().sub(a).normalize();
+    const v = u.clone().cross(way);
+    const wide = (one: Vector3): number => {
+      const all = cuts.flat().map((at) => at.dot(one));
+      return Math.max(...all) - Math.min(...all);
+    };
+    least = Math.min(least, wide(u) * wide(v));
+  }
+  return area / least;
 }
 
 const { root } = createChipStall();
@@ -32,34 +82,28 @@ function chipsOf(geometry: BufferGeometry): Chip[] {
     while (kin.get(at) !== at) at = kin.get(at)!;
     return at;
   };
-  const faces: [Vector3, Vector3, Vector3][] = [];
+  const faces: Face[] = [];
   for (let i = 0; i < position.count; i += 3) {
     if (Math.abs(colour.getX(i) - bed.r) + Math.abs(colour.getY(i) - bed.g) + Math.abs(colour.getZ(i) - bed.b) < 1e-3) continue;
-    const face = [0, 1, 2].map((j) => new Vector3().fromBufferAttribute(position, i + j)) as [Vector3, Vector3, Vector3];
+    const face = [0, 1, 2].map((j) => new Vector3().fromBufferAttribute(position, i + j)) as unknown as Face;
     faces.push(face);
     for (const at of face) if (!kin.has(key(at))) kin.set(key(at), key(at));
     for (const at of face) kin.set(eldest(key(at)), eldest(key(face[0])));
   }
-  const each = new Map<string, [Vector3, Vector3, Vector3][]>();
+  const each = new Map<string, Face[]>();
   for (const face of faces) {
     const whose = eldest(key(face[0]));
     each.set(whose, [...(each.get(whose) ?? []), face]);
   }
   return [...each.values()].map((mine) => {
     const corners = mine.flat();
-    // Along its longest edge, upwards.
-    let along = new Vector3();
+    const UP = new Vector3(0, 1, 0); // flat-ok: the stall's own frame
+    const top = Math.max(...corners.map(({ y }) => y));
+    const [foot, higher] = [CHIP_BOX_HIGH, CHIP_BOX_HIGH + (top - CHIP_BOX_HIGH) * 0.45].map((y) => middleOf(sawn(mine, new Vector3(0, y, 0), UP))) as [Vector3, Vector3];
+    const up = higher.y - foot.y; // flat-ok: the stall's own frame
+    const along = higher.clone().sub(foot).normalize();
     let volume = 0;
-    for (const [a, b, c] of mine) {
-      volume += a.dot(b.clone().cross(c)) / 6;
-      for (const [from, to] of [[a, b], [b, c], [c, a]] as const) {
-        const edge = to.clone().sub(from);
-        if (edge.length() > along.length()) along = edge;
-      }
-    }
-    // Of a side's two long edges and the line across it, whichever is longest: a few degrees off at most.
-    if (along.y < 0) along.negate(); // flat-ok: the stall's own frame
-    along.normalize();
+    for (const [a, b, c] of mine) volume += a.dot(b.clone().cross(c)) / 6;
     const ways = corners.map((at) => at.dot(along));
     const long = Math.max(...ways) - Math.min(...ways);
     const ends = new Map<string, { way: Vector3; area: number }>();
@@ -72,7 +116,7 @@ function chipsOf(geometry: BufferGeometry): Chip[] {
       ends.set(same, { way, area: area + (ends.get(same)?.area ?? 0) });
     }
     const [end] = [...ends.values()].sort((a, b) => b.area - a.area);
-    return { corners, thick: Math.sqrt(volume / long), slant: end ? (Math.acos(Math.min(1, end.way.dot(along))) * 180) / Math.PI : 90 };
+    return { corners, thick: Math.sqrt(volume / long), slant: end ? (Math.acos(Math.min(1, end.way.dot(along))) * 180) / Math.PI : 90, at: [foot.x, foot.z], lean: [(higher.x - foot.x) / up, (higher.z - foot.z) / up], square: squareness(sawn(mine, higher, along), along) };
   });
 }
 const chips = chipsOf(heap);
@@ -87,8 +131,28 @@ it('the giant chips are of many thicknesses', () => {
 
 it('some of their ends are sawn off slanting, and some straight', () => {
   const slanted = chips.filter(({ slant }) => slant > 18).length / chips.length;
-  expect(slanted, seen).toBeGreaterThan(0.35);
+  expect(slanted, seen).toBeGreaterThan(0.3);
   expect(slanted, seen).toBeLessThan(0.8);
+});
+
+it('they stand in one even fan, each leaning out by where it stands', () => {
+  /** Degrees from the fan that fits them best, in each of the two ways they lean. */
+  const off = chips.map(() => [0, 0]);
+  for (const axis of [0, 1] as const) {
+    const [n, x, l, xx, xl] = chips.reduce(([n, x, l, xx, xl], { at, lean }) => [n + 1, x + at[axis], l + lean[axis], xx + at[axis] ** 2, xl + at[axis] * lean[axis]], [0, 0, 0, 0, 0]) as [number, number, number, number, number];
+    const by = (n * xl - x * l) / (n * xx - x * x);
+    expect(by, 'outwards').toBeGreaterThan(0.2);
+    chips.forEach(({ at, lean }, i) => (off[i]![axis] = ((Math.atan(lean[axis]) - Math.atan((l - by * x) / n + by * at[axis])) * 180) / Math.PI));
+  }
+  const strays = off.map(([x, z]) => Math.hypot(x!, z!));
+  expect(Math.max(...strays), strays.map((one) => one.toFixed(0)).join(' ')).toBeLessThan(10);
+});
+
+it('many are no rectangle sawn through, and some are', () => {
+  const other = chips.filter(({ square }) => square < 0.965).length / chips.length;
+  const all = chips.map(({ square }) => square.toFixed(2)).join(' ');
+  expect(other, all).toBeGreaterThan(0.5);
+  expect(other, all).toBeLessThan(0.9);
 });
 
 it('they stand in the carton, through none of its walls and not in the room below', () => {

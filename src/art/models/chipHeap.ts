@@ -1,9 +1,11 @@
 /**
  * **The giant chips in the stall's carton, one by one**: cut by hand, so no two
  * alike (Jim, 28 December 2026: *"sometimes be cut at an angle, be different
- * thicknesses etc"*). Read by `scripts/sculpt-chip-stall.mts` alone; the game
+ * thicknesses etc"*, and *"not always a rectangle"*), all in one even fan. Read by `scripts/sculpt-chip-stall.mts` alone; the game
  * has the shapes. After a change: `pnpm run sculpt:chip-stall`.
  */
+/** All corners sharp; one or two rounded; all four; one side narrower; one side round, from the outside of the potato; nearly oval. */
+export type ChipSection = 'crisp' | 'oneRound' | 'twoRound' | 'soft' | 'wedge' | 'skin' | 'oval';
 export interface HeapChip {
   readonly colour: 'gold' | 'pale' | 'brown';
   /** Its foot on the lid, from the middle: to the right and to the back, metres. */
@@ -17,6 +19,8 @@ export interface HeapChip {
   readonly long: number;
   /** Its end: how far off straight it is cut, and which way round, degrees. */
   readonly cut: readonly [number, number];
+  /** What it looks like sawn through (`scripts/lib/chipSection.mts`). */
+  readonly section: ChipSection;
   /** How wide it still is at its end, of what it is at its foot. */
   readonly taper?: number;
   /** How far aside its end is bent, metres. */
@@ -26,32 +30,32 @@ export interface HeapChip {
 }
 
 export const HEAP: readonly HeapChip[] = [
-  { colour: 'gold', at: [-1.22, -0.69], lean: [-27, 25], turn: 72, wide: 0.48, deep: 0.48, long: 2.1, cut: [1, 354], taper: 0.66, bend: -0.11 },
-  { colour: 'brown', at: [0.24, -0.92], lean: [4, 21], turn: 157, wide: 0.39, deep: 0.35, long: 2.52, cut: [32, 131], taper: 0.58 },
-  { colour: 'gold', at: [-1.05, -0.11], lean: [-36, 0], turn: 18, wide: 0.66, deep: 0.62, long: 2.37, cut: [28, 8], taper: 0.79 },
-  { colour: 'gold', at: [0.15, -0.42], lean: [-5, 11], turn: 176, wide: 0.39, deep: 0.37, long: 3.39, cut: [2, 60], bend: 0.15 },
-  { colour: 'gold', at: [1.17, -0.16], lean: [41, 0], turn: 43, wide: 0.45, deep: 0.3, long: 2.26, cut: [36, 263], nick: true },
-  { colour: 'gold', at: [-0.06, 0.13], lean: [-7, -2], turn: 62, wide: 0.63, deep: 0.59, long: 3.3, cut: [5, 29], bend: 0.11 },
-  { colour: 'gold', at: [1.26, 0.43], lean: [33, -18], turn: 164, wide: 0.43, deep: 0.43, long: 2.42, cut: [27, 140], taper: 0.73 },
-  { colour: 'gold', at: [0.39, 0.75], lean: [1, -18], turn: 130, wide: 0.59, deep: 0.37, long: 2.73, cut: [28, 358] },
-  { colour: 'brown', at: [-0.81, -0.83], lean: [-21, 32], turn: 176, wide: 0.65, deep: 0.43, long: 2.32, cut: [1, 5], nick: true },
-  { colour: 'pale', at: [0.72, -0.76], lean: [24, 23], turn: 157, wide: 0.61, deep: 0.58, long: 2.73, cut: [31, 87] },
-  { colour: 'pale', at: [-0.94, -0.29], lean: [-26, 15], turn: 64, wide: 0.4, deep: 0.24, long: 3.09, cut: [2, 330] },
-  { colour: 'pale', at: [0.65, -0.45], lean: [5, 8], turn: 33, wide: 0.6, deep: 0.36, long: 2.84, cut: [35, 261] },
-  { colour: 'pale', at: [-1.24, 0.26], lean: [-26, -4], turn: 19, wide: 0.41, deep: 0.39, long: 2.86, cut: [43, 183], bend: -0.14 },
-  { colour: 'pale', at: [0.42, 0.27], lean: [9, -2], turn: 81, wide: 0.61, deep: 0.57, long: 3.33, cut: [3, 316] },
-  { colour: 'pale', at: [-0.96, 0.73], lean: [-13, -20], turn: 25, wide: 0.26, deep: 0.25, long: 2.16, cut: [30, 26], bend: -0.15 },
-  { colour: 'pale', at: [0.91, 0.87], lean: [24, -28], turn: 159, wide: 0.39, deep: 0.25, long: 2.57, cut: [2, 175], taper: 0.8 },
-  { colour: 'brown', at: [-0.21, -0.93], lean: [-5, 20], turn: 35, wide: 0.39, deep: 0.23, long: 2.76, cut: [37, 159] },
-  { colour: 'pale', at: [1.11, -0.6], lean: [39, 15], turn: 165, wide: 0.6, deep: 0.33, long: 2.04, cut: [1, 326] },
-  { colour: 'gold', at: [-0.4, -0.4], lean: [-6, 16], turn: 73, wide: 0.64, deep: 0.43, long: 3.23, cut: [32, 100] },
-  { colour: 'brown', at: [1.07, -0.34], lean: [19, 0], turn: 16, wide: 0.39, deep: 0.39, long: 2.7, cut: [30, 44], taper: 0.55 },
-  { colour: 'brown', at: [-0.57, 0.16], lean: [-11, -10], turn: 128, wide: 0.27, deep: 0.27, long: 3.36, cut: [28, 336], taper: 0.71 },
-  { colour: 'brown', at: [0.88, 0.17], lean: [23, -10], turn: 145, wide: 0.56, deep: 0.52, long: 3.54, cut: [3, 352], taper: 0.68 },
-  { colour: 'pale', at: [-0.3, 0.83], lean: [-7, -22], turn: 150, wide: 0.25, deep: 0.24, long: 2.82, cut: [5, 123], taper: 0.76, nick: true },
-  { colour: 'pale', at: [-0.61, -1.02], lean: [24, 20], turn: 63, wide: 0.29, deep: 0.27, long: 2.11, cut: [42, 92] },
-  { colour: 'gold', at: [0.77, -0.52], lean: [-22, 14], turn: 91, wide: 0.29, deep: 0.27, long: 3.51, cut: [25, 67], nick: true },
-  { colour: 'gold', at: [0.51, 0.52], lean: [-26, 4], turn: 175, wide: 0.26, deep: 0.26, long: 3.23, cut: [31, 128] },
-  { colour: 'pale', at: [1.01, -0.99], lean: [2, 30], turn: 118, wide: 0.25, deep: 0.23, long: 1.52, cut: [4, 52] },
-  { colour: 'brown', at: [-0.98, -0.84], lean: [-6, 33], turn: 113, wide: 0.27, deep: 0.25, long: 1.48, cut: [1, 321] },
+  { colour: 'gold', at: [-1.35, -0.75], lean: [-32, 25], turn: 29, wide: 0.33, deep: 0.26, long: 2.03, cut: [0, 155], section: 'oneRound' },
+  { colour: 'gold', at: [0.28, -0.83], lean: [6, 24], turn: 57, wide: 0.53, deep: 0.46, long: 2.33, cut: [2, 341], section: 'oneRound' },
+  { colour: 'gold', at: [-1.34, -0.19], lean: [-33, 6], turn: 37, wide: 0.35, deep: 0.23, long: 2.27, cut: [35, 25], section: 'crisp' },
+  { colour: 'gold', at: [0.12, -0.38], lean: [2, 11], turn: 78, wide: 0.47, deep: 0.42, long: 3.34, cut: [5, 232], section: 'soft', taper: 0.83 },
+  { colour: 'gold', at: [1.28, -0.13], lean: [34, 4], turn: 18, wide: 0.41, deep: 0.3, long: 2.17, cut: [28, 319], section: 'skin' },
+  { colour: 'gold', at: [-0.1, 0.15], lean: [0, -3], turn: 38, wide: 0.44, deep: 0.31, long: 3.28, cut: [22, 165], section: 'oneRound' },
+  { colour: 'gold', at: [1.19, 0.37], lean: [31, -11], turn: 50, wide: 0.59, deep: 0.46, long: 2.64, cut: [27, 113], section: 'twoRound', taper: 0.75, bend: -0.06 },
+  { colour: 'gold', at: [0.35, 0.82], lean: [11, -25], turn: 15, wide: 0.58, deep: 0.4, long: 2.66, cut: [5, 177], section: 'oval', taper: 0.88 },
+  { colour: 'pale', at: [-0.79, -0.84], lean: [-16, 24], turn: 60, wide: 0.58, deep: 0.37, long: 2.47, cut: [1, 346], section: 'skin', taper: 0.77 },
+  { colour: 'pale', at: [0.85, -0.8], lean: [20, 21], turn: 27, wide: 0.56, deep: 0.42, long: 2.44, cut: [4, 0], section: 'crisp' },
+  { colour: 'pale', at: [-0.95, -0.35], lean: [-22, 10], turn: 19, wide: 0.46, deep: 0.31, long: 2.75, cut: [26, 43], section: 'wedge' },
+  { colour: 'pale', at: [0.6, -0.4], lean: [12, 10], turn: 22, wide: 0.36, deep: 0.23, long: 3.36, cut: [23, 84], section: 'wedge', taper: 0.75 },
+  { colour: 'pale', at: [-1.2, 0.3], lean: [-29, -6], turn: 73, wide: 0.46, deep: 0.36, long: 2.93, cut: [37, 97], section: 'crisp' },
+  { colour: 'pale', at: [0.42, 0.2], lean: [8, -3], turn: 52, wide: 0.61, deep: 0.47, long: 2.98, cut: [1, 104], section: 'crisp' },
+  { colour: 'pale', at: [-0.95, 0.8], lean: [-23, -24], turn: 37, wide: 0.49, deep: 0.47, long: 2.52, cut: [32, 185], section: 'soft' },
+  { colour: 'pale', at: [0.95, 0.8], lean: [23, -23], turn: 56, wide: 0.42, deep: 0.3, long: 2.51, cut: [37, 69], section: 'twoRound', taper: 0.73 },
+  { colour: 'brown', at: [-0.25, -0.85], lean: [-7, 24], turn: 5, wide: 0.6, deep: 0.52, long: 2.63, cut: [28, 189], section: 'oneRound' },
+  { colour: 'brown', at: [1.35, -0.7], lean: [34, 21], turn: 4, wide: 0.34, deep: 0.22, long: 2.23, cut: [35, 3], section: 'crisp', bend: -0.08 },
+  { colour: 'brown', at: [-0.4, -0.4], lean: [-7, 13], turn: 32, wide: 0.45, deep: 0.31, long: 3.43, cut: [3, 144], section: 'wedge' },
+  { colour: 'brown', at: [1.05, -0.3], lean: [24, 9], turn: 53, wide: 0.54, deep: 0.41, long: 2.8, cut: [28, 359], section: 'skin', bend: 0.09, nick: true },
+  { colour: 'brown', at: [-0.65, 0.2], lean: [-13, -4], turn: 8, wide: 0.42, deep: 0.32, long: 3.29, cut: [29, 120], section: 'oval' },
+  { colour: 'brown', at: [0.95, 0.25], lean: [23, -8], turn: 16, wide: 0.34, deep: 0.25, long: 3.15, cut: [3, 281], section: 'twoRound', taper: 0.78 },
+  { colour: 'brown', at: [-0.3, 0.8], lean: [-8, -22], turn: 59, wide: 0.32, deep: 0.27, long: 2.64, cut: [31, 277], section: 'crisp', nick: true },
+  { colour: 'gold', at: [0.09, 0.56], lean: [3, -18], turn: 65, wide: 0.44, deep: 0.43, long: 2.92, cut: [3, 276], section: 'soft', taper: 0.73 },
+  { colour: 'pale', at: [-1.0, 0.0], lean: [-26, 0], turn: -8, wide: 0.48, deep: 0.36, long: 2.78, cut: [4, 31], section: 'wedge', taper: 0.76 },
+  { colour: 'brown', at: [1.24, 0.75], lean: [33, -21], turn: 18, wide: 0.42, deep: 0.35, long: 1.58, cut: [0, 32], section: 'soft' },
+  { colour: 'pale', at: [-1.18, 0.85], lean: [-32, -25], turn: 67, wide: 0.43, deep: 0.34, long: 1.82, cut: [4, 120], section: 'twoRound' },
+  { colour: 'gold', at: [0.72, -0.06], lean: [17, 0], turn: 58, wide: 0.6, deep: 0.44, long: 3.09, cut: [1, 313], section: 'crisp' },
 ];
