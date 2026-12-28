@@ -24,7 +24,10 @@
  * 7. where a press would take none (asleep), there is no button, and in
  *    Keeb-Kerb, where LB is the game's own, LB takes none.
  *
- * `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
+ * 8. at the default spawn, by trees, walls and stalls, **she and the phone are in
+ *    sight all the way in** (`lib/selfieSight.mts`; the way out is the same one back).
+ *
+ * `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
  * `SELFIE_BREAK=apart` holds it a hand's breadth from the lens; each must turn this red.
@@ -32,6 +35,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { selfieSights } from './lib/selfieSight.mts';
 import { PHONE_GRIP } from '../src/art/models/selfiePhonePlan.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
@@ -392,6 +396,18 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   page.on('pageerror', (error) => failures.push(`elsewhere: the page threw — ${String(error)}`));
+  await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
+  await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
+  const sights = await selfieSights(page, BREAK);
+  expect(sights.length >= 6, `in sight: only ${sights.length} places had room for one`);
+  for (const { place, steps } of sights) {
+
+    const hidden = steps.filter(([along, head, phone]) => along > 0.05 && (head < 0.5 || (phone !== null && phone < 0.5)));
+    const [along, head, phone] = hidden[0] ?? [0, 1, 1];
+    expect(hidden.length === 0, `${place}: hidden on ${hidden.length} of ${steps.length} steps in — first at ${along.toFixed(2)} of the way, ${(head * 100).toFixed(0)}% of her head and ${((phone ?? 1) * 100).toFixed(0)}% of the phone seen`);
+  }
+  console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
+
   await page.goto(`${BASE}/hotel-suite?seed=${CANONICAL_PARK_SEED}`);
   const button = page.locator('#hud-menu .pill--selfie');
   await button.waitFor({ state: 'visible', timeout: BOOT_MS });

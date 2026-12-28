@@ -227,7 +227,7 @@ export class FoliageFade implements GameSystem {
   /** Nothing fades while this is set: the shot is not about her (the fireworks' drones fly over the castle). */
   resting = false;
 
-  /** A picture taken from close up of this: leaves round it, or round the lens, are in the way as well as those between. */
+  /** A picture taken from close up of this: leaves round it, or round the lens, are in the way as well as those between, and go altogether. */
   closeUp: Readonly<Vector3> | null = null;
 
   update(context: FrameContext): void {
@@ -259,7 +259,7 @@ export class FoliageFade implements GameSystem {
 
       const slot = this.slots[slotIndex];
       if (!slot) continue;
-      slot.alpha = damp(slot.alpha, wantsFade ? MIN_ALPHA : 1, FADE_HALF_LIFE, dt);
+      slot.alpha = damp(slot.alpha, wantsFade ? (this.closeUp ? 0 : MIN_ALPHA) : 1, FADE_HALF_LIFE, dt);
       for (let p = 0; p < MAX_PARTS; p += 1) {
         if (slot.meshes[p]?.visible) {
           const material = slot.materials[p];
