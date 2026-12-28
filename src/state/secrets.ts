@@ -132,6 +132,15 @@ export const SECRETS: readonly Secret[] = [
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
   },
+  // The first snowball of hers to hit another child (Jim, 28 Dec 2026).
+  // Awarded by `world/snowballs/Snowballs.ts`.
+  {
+    id: 'secret.snowball',
+    name: 'Snowball fight',
+    icon: 'snowball',
+    hint: 'Snow is good for more than walking on.',
+    done: 'You hit somebody with a snowball!',
+  },
 ];
 
 const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));

@@ -44,8 +44,11 @@ async function load() {
     ...(await import('../../src/core/input/InputSystem')),
     ...(await import('../../src/core/IsoCamera')),
     ...(await import('../../src/entities/npc/activities/snowballFight')),
+    ...(await import('../../src/entities/npc/crowdBody')),
     ...(await import('../../src/entities/npc/wanderDriver')),
     ...(await import('../../src/entities/Player')),
+    ...(await import('../../src/state')),
+    ...(await import('../../src/state/secrets')),
     ...(await import('../../src/world/bareLawn')),
     ...(await import('../../src/world/interact')),
     ...(await import('../../src/world/lyingSnow')),
@@ -276,5 +279,64 @@ describe('throwing it', () => {
     expect(hypot(player.position.x - x, player.position.z - z)).toBeLessThan(0.3);
     expect(player.facing).toBeCloseTo(facing);
     expect(offered()).toEqual(['Pick up snow']);
+  });
+});
+
+describe('its secret', () => {
+  const found = (): boolean => park.gameStore.get().collection[park.SNOWBALL_SECRET]?.discovered === true;
+  const forget = (): void => {
+    step(2.5);
+    Reflect.deleteProperty(park.gameStore.get().collection, park.SNOWBALL_SECRET);
+    expect(found()).toBe(false);
+  };
+
+  it('is not hers for a miss', () => {
+    forget();
+    // Nobody anywhere near.
+    for (const child of world.npcs.children) {
+      if (child.onOwnFeet && child.position.distanceTo(player.position) < 20) child.setDown(player.position.x + sin(player.facing + PI) * 14, player.position.y, player.position.z + cos(player.facing + PI) * 14);
+    }
+    throwOne();
+    expect(step(4, () => world.snowballs.inTheAir === 0)).toBe(true);
+    expect(fighters()).toEqual([]);
+    step(2.5);
+    expect(found()).toBe(false);
+  });
+
+  it('is not hers for hitting a pet', () => {
+    forget();
+    // A pet's own kind of body, stood where she throws.
+    const pet = new park.CrowdBody(world.physics, { radius: 0.35, height: 2 }, 'pet');
+    pet.hold(player.position.x + sin(player.facing) * 1.2, player.position.y, player.position.z + cos(player.facing) * 1.2);
+    world.physics.step(DT);
+    throwOne();
+    step(0.3);
+    expect(world.snowballs.inTheAir).toBe(0);
+    step(2.5);
+    expect(found()).toBe(false);
+    pet.dispose();
+  });
+
+  it('is not hers when one child hits another', () => {
+    forget();
+    const [one, two] = gather(2).map((child) => world.snowballs.whose(child.position)!);
+    one!.arm.scoop();
+    step(1);
+    expect(world.snowballs.throwAt(one!, two!, 0)).toBe(true);
+    expect(step(3, () => two!.hitBy === one)).toBe(true);
+    step(2.5);
+    expect(found()).toBe(false);
+  });
+
+  it('is hers when she hits a child, once the laugh has been seen, with the fight still on', () => {
+    forget();
+    const [child] = gather(1);
+    throwOne();
+    expect(step(2, () => world.snowballs.whose(child!.position)!.hitBy !== null)).toBe(true);
+    step(1.5);
+    expect(found()).toBe(false);
+    step(1);
+    expect(found()).toBe(true);
+    expect(world.snowballs.on).toBe(true);
   });
 });
