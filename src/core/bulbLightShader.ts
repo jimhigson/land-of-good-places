@@ -112,7 +112,7 @@ const LAMP_SHADE = 'mix(0.4, 0.82, bulbFlat)';
 const ROOM = 'mix(0.25, 0.6, bulbFlat)';
 const TINT = 'mix(0.12, 0.6, bulbFlat)';
 /** How bright a spotlight's own share of the picture is: on whoever stands in it, and on the ground, which it only grazes. */
-const SPILL = 'mix(2.6, 1.5, bulbFlat)';
+const SPILL = 'mix(9.0, 5.0, bulbFlat)';
 
 /**
  * `shadowTook` is all the light that shadows have taken from a point, for {@link DARKER}.
