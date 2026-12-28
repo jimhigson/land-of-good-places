@@ -90,8 +90,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/keychain-stall': 'keychainStall',
   // The chips stall's counter.
   '/chips': 'chipStall',
-  // …with the chips chosen, and the sauces up.
-  '/chip-sauces': 'chipSauces',
+  // …the same, as it was first shared.
+  '/chip-sauces': 'chipStall',
   // The face-painting stall's picker, open, with her at the counter — the
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).

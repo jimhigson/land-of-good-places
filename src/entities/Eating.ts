@@ -87,7 +87,7 @@ export class Eating {
     this.model().holdAnchor.add(mesh);
     this.mesh = mesh;
     if (food.picks) {
-      const picked = solid(new Mesh(food.picks.whole, kit.paint));
+      const picked = solid(new Mesh(food.picks.whole[0]!, kit.paint));
       picked.name = `picked:${id}`;
       picked.scale.setScalar(food.size);
       picked.visible = false;
@@ -165,7 +165,7 @@ export class Eating {
     if (food.picks) {
       if (sat) model.body.rotation.x *= 1 - meal.on;
       const { places } = this;
-      poseChips(model, food.picks, meal, places);
+      poseChips(model, food, meal, places);
       onHerHand(model, mesh, places.at, places.turn);
       if (this.picked) inHerOtherHand(model, this.picked, places.chipAt, places.chipTurn);
       return;

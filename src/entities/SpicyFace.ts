@@ -36,7 +36,6 @@ export class SpicyFace {
 
   /** `share` of them eaten, 0 to 1. */
   bite(share: number): void {
-    if (this.fades === CLEARS) this.up = 0;
     this.fades = FADES;
     this.strength = 1;
     this.share = share - this.up;

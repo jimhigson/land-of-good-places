@@ -138,7 +138,7 @@ export const SECRETS: readonly Secret[] = [
     name: 'Hot stuff',
     icon: 'hotChilli',
     hint: 'One of the sauces is very, very hot.',
-    done: 'You ate spicy chips. Steam came out of your ears!',
+    done: 'Spicy chips made steam come out of your ears!',
   },
 ];
 

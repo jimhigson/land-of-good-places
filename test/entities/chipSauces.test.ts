@@ -1,17 +1,19 @@
 import '../../scripts/headless-dom.mjs';
-import { Color, Vector3, type BufferGeometry } from 'three';
+import { Color, Matrix4, Quaternion, Vector3, type BufferGeometry, type Mesh } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SALT_COLOUR, SAUCE_COLOURS } from '../../src/art/models/chipStallStyles.ts';
-import { CARTON, CHIPS } from '../../src/art/models/chipsPlan.ts';
-import { GRAINS, LINES, SHAKES } from '../../src/art/models/saucePile.ts';
+import { CARTON, CHIP, CHIPS } from '../../src/art/models/chipsPlan.ts';
+import { GRAINS, LINES, ON_THE_CARTON, SHAKES } from '../../src/art/models/saucePile.ts';
 import { SAUCES, squeezesFrom, type Sauce, type Squeezes, type Topping } from '../../src/art/models/saucePlan.ts';
 import { dripOf, SauceShape, sauceAt } from '../../src/art/models/sauceShape.ts';
 import { InputSystem } from '../../src/core/input/InputSystem.ts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { Player } from '../../src/entities/Player.ts';
+import { chipsAt, newChipMeal, newChipPlaces, poseChips } from '../../src/entities/chipsPose.ts';
 import { makerOf } from '../../src/entities/food.ts';
 import type { Physics } from '../../src/physics/Physics.ts';
 import { gameStore } from '../../src/state/index.ts';
+import { CharacterModel } from '../../src/entities/CharacterModel.ts';
 import * as chipStallModel from '../../src/art/models/chipStall.ts';
 import * as sauceBottles from '../../src/art/models/sauceBottles.ts';
 import { CHIP_STALL_MODEL, SAUCE_BOTTLES } from '../../src/world/chipStall/model.ts';
@@ -51,17 +53,29 @@ const put = (sauce: Topping): void => bottle(sauce).actions!()[0]!.run();
 const carton = () => stall.view.zones().find(({ id }) => id === 'stall-chips:take')!;
 const done = (): void => carton().actions!()[0]!.run();
 
-beforeEach(async () => {
-  given = [];
-  clock = 10;
-  stall = new ChipStall({ ownedBy: () => undefined } as unknown as Physics);
-  stall.serveWith((_, __, squeezes) => given.push(squeezes));
+/** She comes to it, and a press cuts the hello short. */
+const come = async (): Promise<void> => {
   stall.view.open();
   await run(0.1);
   stall.view.hurry();
-  await run(1);
-  expect(stall.view.zones().map(({ actions }) => actions!()[0]!.label), 'one thing to choose').toHaveLength(1);
-  stall.view.zones()[0]!.actions!()[0]!.run();
+  await run(0.3);
+};
+/** All five there at once, and nothing on the chips. */
+const bareWithSauces = (when: string): void => {
+  expect(stall.view.zones().map(({ id }) => id).sort(), when).toEqual(['ketchup', 'mayo', 'salt', 'spicy', 'take'].map((one) => `stall-chips:${one}`));
+  expect(stall.sauces.squeezes, when).toEqual([]);
+  expect(stall.sauces.triangles, when).toBe(0);
+};
+const build = (): void => {
+  stall = new ChipStall({ ownedBy: () => undefined } as unknown as Physics);
+  stall.serveWith((_, __, squeezes) => given.push(squeezes));
+};
+
+beforeEach(async () => {
+  given = [];
+  clock = 10;
+  build();
+  await come();
   await run(1);
 });
 afterEach(() => stall.dispose());
@@ -90,7 +104,7 @@ it('the carton with nothing on gives her plain chips', async () => {
   expect(makerOf('chips.plain')!.food('chips.plain', []).picks!.hot).toBe(false);
 });
 
-it('one carton and the visit is over: nothing more is offered, and the next press is not another', async () => {
+it('one carton and the visit is over, and every visit after is the same: a bare carton, and the sauces by it', async () => {
   // Somebody to hold and let go of, and a camera that is there already.
   let holder: unknown = null;
   stall.view.close();
@@ -103,31 +117,32 @@ it('one carton and the visit is over: nothing more is offered, and the next pres
     setScriptedWalk: () => undefined, teleport: () => undefined, setRidePose: () => undefined,
   } as unknown as Player);
   if (stall.view.looks) vi.spyOn(stall.view.looks, 'arrived', 'get').mockReturnValue(true);
-  stall.view.open();
-  await run(0.1);
-  stall.view.hurry();
-  await run(1);
-  stall.view.zones()[0]!.actions!()[0]!.run();
-  await run(1);
-  put('mayo');
-  await run(1.5);
-  done();
-  await run(2);
-  expect(given).toHaveLength(1);
-  // As `Shopping` has it, for as long as she eats.
-  stall.view.show(false, 4);
-  for (let t = 0; t < 2.9; t += 0.1) {
-    await run(0.1);
-    expect(stall.view.zones(), 'on offer while she eats').toEqual([]);
-    expect(stall.view.hurry(), 'a press then is spent on nothing').toBe(true);
+  for (let visit = 1; visit <= 4; visit += 1) {
+    await come();
+    bareWithSauces(`visit ${visit}`);
+    put('mayo');
+    put('salt');
+    await run(3);
+    expect(stall.sauces.triangles, `visit ${visit}: on the chips`).toBeGreaterThan(100);
+    done();
+    await run(2);
+    expect(given).toHaveLength(visit);
+    expect(given.at(-1)).toEqual(['mayo', 'salt']);
+    // As `Shopping` has it, for as long as she eats.
+    stall.view.show(false, 4);
+    for (let t = 0; t < 2.9; t += 0.1) {
+      await run(0.1);
+      expect(stall.view.zones(), 'on offer while she eats').toEqual([]);
+      expect(stall.view.hurry(), 'a press then is spent on nothing').toBe(true);
+    }
+    await run(1);
+    expect(stall.view.isOpen).toBe(false);
+    expect(holder, 'she is let go of').toBeNull();
+    expect(stall.view.claimedKeys).toBeNull();
+    await run(2);
+    expect(stall.view.resting).toBe(false);
+    expect(given).toHaveLength(visit);
   }
-  await run(1);
-  expect(stall.view.isOpen).toBe(false);
-  expect(holder, 'she is let go of').toBeNull();
-  expect(stall.view.claimedKeys).toBeNull();
-  await run(2);
-  expect(stall.view.resting).toBe(false);
-  expect(given).toHaveLength(1);
 });
 
 it('leaving before she takes them takes nothing, and the next carton is bare', async () => {
@@ -136,15 +151,53 @@ it('leaving before she takes them takes nothing, and the next carton is bare', a
   stall.view.close();
   await run(1);
   expect(given).toEqual([]);
-  stall.view.open();
-  await run(0.1);
-  stall.view.hurry();
+  await come();
+  bareWithSauces('back again');
+  put('ketchup');
+  await run(2);
+  expect(stall.sauces.triangles).toBeGreaterThan(100);
+});
+
+it('saved and loaded, the same', async () => {
+  put('ketchup');
+  done();
+  await run(2);
+  expect(given).toHaveLength(1);
+  gameStore.hydrate(JSON.parse(JSON.stringify({ v: 2, at: 0, purchases: 0, game: { collection: gameStore.get().collection }, flags: {} })) as Parameters<typeof gameStore.hydrate>[0]);
+  stall.dispose();
+  build();
+  await come();
+  bareWithSauces('after loading');
+});
+
+it('presses too many as she comes do not take it bare, and a sauce asked for then is put on', async () => {
+  stall.view.close();
   await run(1);
-  expect(stall.view.zones()).toHaveLength(1);
-  stall.view.zones()[0]!.actions!()[0]!.run();
+  await come();
+  expect(carton().actions!()).toEqual([]);
+  put('spicy');
+  expect(stall.sauces.squeezes).toEqual(['spicy']);
+  await run(3);
+  done();
+  await run(2);
+  expect(given).toEqual([['spicy']]);
+});
+
+it('without the bottles yet she can take the carton, and they come up when they are here', async () => {
+  stall.dispose();
+  let here = (_: typeof sauceBottles): void => undefined;
+  const load = vi.spyOn(SAUCE_BOTTLES, 'load').mockReturnValue(new Promise((done) => (here = done)));
+  build();
+  await come();
   await run(1);
-  expect(stall.sauces.squeezes).toEqual([]);
-  expect(stall.sauces.triangles).toBe(0);
+  expect(stall.view.zones().map(({ actions }) => actions!()[0]!.label)).toEqual(['Take the chips']);
+  here(sauceBottles);
+  await run(1);
+  load.mockRestore();
+  bareWithSauces('once they are here');
+  done();
+  await run(2);
+  expect(given).toEqual([[]]);
 });
 
 it('fifty as fast as she can press: all on within seconds, no more drawn, and no frame that takes long', async () => {
@@ -183,19 +236,76 @@ function saucesIn(shape: BufferGeometry): Set<Sauce> {
   return found;
 }
 
-it('what she put on is what is drawn, there and in her hand, to the last chip', () => {
+type Triangle = readonly number[];
+/** Its triangles, each its corners' places and colour, in the frame `to` gives. */
+function trianglesOf(shape: BufferGeometry, to = new Matrix4()): Triangle[] {
+  const { position, color } = shape.attributes;
+  const all: number[][] = [];
+  const at = new Vector3();
+  const drawn = shape.index ? Math.min(shape.index.count, shape.drawRange.count) : position!.count;
+  for (let i = 0; i < drawn; i += 1) {
+    const corner = shape.index ? shape.index.getX(i) : i;
+    if (i % 3 === 0) all.push([color!.getX(corner), color!.getY(corner), color!.getZ(corner)]);
+    all.at(-1)!.push(...at.fromBufferAttribute(position!, corner).applyMatrix4(to).toArray());
+  }
+  return all;
+}
+const inOrder = (all: readonly Triangle[], places = 9): string[] => all.map((one) => one.map((v) => (Math.abs(v) < 1e-6 ? 0 : v).toFixed(places)).join()).sort();
+/** From a chip she holds back to where it stood. */
+const stoodAt = CHIPS.map(({ at, to }) => new Matrix4().compose(new Vector3(...to), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(...at).sub(new Vector3(...to)).normalize()), new Vector3(1, 1, 1)));
+const MIXES = ['', 'k', 'a', 'kmsa', 'aakmmsaka', 'kmskmskmskmsaaaaaaaa'];
+
+it.each(MIXES)('the carton in her hands is the one on the counter, corner for corner: "%s"', async (mix) => {
+  for (const one of squeezesFrom(mix)) put(one);
+  await run(12);
+  const sauce = stall.group.getObjectByName('chips-sauce') as Mesh;
+  const counter = sauce.parent!.children.flatMap((mesh) => trianglesOf((mesh as Mesh).geometry));
+  done();
+  await run(1.5);
+  expect(given.map((one) => one.join())).toEqual([squeezesFrom(mix).join()]);
+  const { stages } = makerOf('chips.plain')!.food('chips.plain', given[0]!);
+  expect(counter.length).toBeGreaterThan(100);
+  expect(inOrder(trianglesOf(stages[0]!))).toEqual(inOrder(counter));
+});
+
+it.each(MIXES)('each chip goes with what landed on it, and there is nothing else: "%s"', (mix) => {
+  const { stages, picks } = makerOf('chips.plain')!.food('chips.plain', squeezesFrom(mix));
+  const plain = makerOf('chips.plain')!.food('chips.plain', []).picks!;
+  CHIPS.forEach((_, i) => {
+    const gone = trianglesOf(picks!.whole[i]!, stoodAt[i]);
+    // 4 places: there and back again.
+    expect(inOrder([...trianglesOf(stages[i + 1]!), ...gone], 4).length).toBe(trianglesOf(stages[i]!).length);
+    const near = (a: Triangle, b: Triangle): boolean => a.every((v, k) => Math.abs(v - b[k]!) < 1e-5);
+    const before = trianglesOf(stages[i]!);
+    for (const one of [...trianglesOf(stages[i + 1]!), ...gone]) {
+      const at = before.findIndex((other) => near(one, other));
+      expect(at, `chip ${i}: a piece that was not in the carton`).toBeGreaterThanOrEqual(0);
+      before.splice(at, 1);
+    }
+    expect(before, `chip ${i}: pieces that went nowhere`).toHaveLength(0);
+    // What a bite leaves is some of what there was.
+    const whole = inOrder(trianglesOf(picks!.whole[i]!));
+    const left = inOrder(trianglesOf(picks!.bitten[i]!)).slice();
+    const half = new Set(inOrder(trianglesOf(plain.bitten[i]!)));
+    for (const one of left.filter((corner) => !half.has(corner))) expect(whole).toContain(one);
+    if (mix !== '') expect(left.length).toBeLessThanOrEqual(whole.length);
+  });
+  // On the last there is only what is on the carton.
+  const paper = trianglesOf(stages.at(-1)!).flatMap((one) => [one[4]!, one[7]!, one[10]!]);
+  expect(Math.max(...paper), 'metres up').toBeLessThan(CARTON.high + 0.04);
+});
+
+it('what she chose is on it, and nothing she did not', () => {
   const shape = new SauceShape();
   shape.lay(['ketchup', 'mayo', 'spicy']);
   expect(saucesIn(shape.loose())).toEqual(new Set(SAUCES));
   const { stages, picks } = makerOf('chips.plain')!.food('chips.plain', ['mayo', 'spicy']);
   expect(picks!.hot).toBe(true);
-  // Ketchup's is not among them, nor on the chip in her fingers.
   expect(saucesIn(stages[0]!)).toEqual(new Set(['mayo', 'spicy']));
-  expect(saucesIn(picks!.whole)).toEqual(new Set(['mayo', 'spicy']));
-  expect(saucesIn(stages[CHIPS.length - 1]!).size, 'on the last chip').toBeGreaterThan(0);
+  for (const one of picks!.whole) expect(saucesIn(one).size, 'on each chip').toBeGreaterThan(0);
 });
 
-it('the sauce lies on the chips: none in the air, and with chips gone, none where they were', () => {
+it('the sauce lies on the chips: none in the air, and what goes with a chip is on it', () => {
   const at = new Vector3();
   for (let i = 0; i < LINES * 4; i += 1) {
     for (let t = 0; t <= 1; t += 0.02) {
@@ -206,20 +316,14 @@ it('the sauce lies on the chips: none in the air, and with chips gone, none wher
       expect(Math.hypot(x / 0.13, z / 0.075), 'over the chips').toBeLessThan(1);
     }
   }
-  const squeezes = squeezesFrom('kmskmskmsk');
-  const shape = new SauceShape();
-  CHIPS.forEach((_, taken) => {
-    shape.lay(squeezes, { taken });
-    const { position } = shape.loose().attributes;
-    for (let i = 0; i < position!.count; i += 1) {
-      at.fromBufferAttribute(position!, i);
-      if (at.y < CARTON.high + 0.03) continue;
-      const near = Math.min(...CHIPS.slice(taken).map(({ at: top, to }) => distance(at, new Vector3(...top), new Vector3(...to))));
-      expect(near, `${taken} gone: metres from a chip that is left`).toBeLessThan(0.085);
+  const { picks } = makerOf('chips.plain')!.food('chips.plain', squeezesFrom('kmskmskmsk'));
+  // In a chip's own frame it is along +Y.
+  picks!.whole.forEach((one, i) => {
+    const { position } = one.attributes;
+    for (let k = 0; k < position!.count; k += 1) {
+      expect(distance(at.fromBufferAttribute(position!, k), new Vector3(), new Vector3(0, CHIP.long, 0)), `metres from the middle of chip ${i}`).toBeLessThan(0.11);
     }
   });
-  shape.lay(squeezes, { taken: CHIPS.length });
-  expect(Math.max(...Array.from(shape.loose().getAttribute('position').array).filter((_, i) => i % 3 === 1)), 'all gone: only what ran down the carton').toBeLessThan(CARTON.high + 0.03);
 });
 function distance(from: Vector3, a: Vector3, b: Vector3): number {
   const way = b.clone().sub(a);
@@ -240,8 +344,8 @@ it('from the fifth on it runs down the carton', () => {
 
 it('each shake is more salt, with sauce or none, and it goes with the chips', () => {
   const shape = new SauceShape();
-  const corners = (squeezes: Squeezes, taken = 0): number => {
-    shape.lay(squeezes, { taken });
+  const corners = (squeezes: Squeezes): number => {
+    shape.lay(squeezes);
     return shape.loose().getAttribute('position')?.count ?? 0;
   };
   const bare = corners([]);
@@ -249,10 +353,10 @@ it('each shake is more salt, with sauce or none, and it goes with the chips', ()
   expect(once).toBeGreaterThan(bare);
   expect(corners(['salt', 'salt'])).toBeGreaterThan(once);
   expect(corners(['mayo', 'salt'])).toBeGreaterThan(corners(['mayo']));
-  const left = CHIPS.map((_, taken) => corners(['salt', 'salt', 'salt'], taken));
-  for (let i = 1; i < left.length; i += 1) expect(left[i], `corners after each chip: ${left.join()}`).toBeLessThanOrEqual(left[i - 1]!);
-  expect(left.at(-1)).toBeLessThan(left[0]! / 2);
-  expect(corners(['salt'], CHIPS.length)).toBe(0);
+  shape.lay(new Array<Topping>(SHAKES).fill('salt'));
+  const whose = new Set(shape.owners());
+  expect(whose.has(ON_THE_CARTON), 'on the carton itself').toBe(false);
+  expect(whose.size, 'chips with some').toBeGreaterThanOrEqual(5);
 });
 
 it.each([['KeyK', 'ketchup'], ['KeyM', 'mayo'], ['KeyS', 'spicy'], ['KeyA', 'salt'], ['Enter', 'take']])('%s is %s, and nothing else has the key', (code, what) => {
@@ -309,7 +413,7 @@ function seenFromTheFront(shape: BufferGeometry): Map<string, number> {
   const at = (i: number): number => (shape.index ? shape.index.getX(i) : i);
   for (let i = 0; i < (shape.index ?? position!).count; i += 3) {
     const [a, b, c] = [corner(at(i)), corner(at(i + 1)), corner(at(i + 2))];
-    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y); // flat-ok: the carton's own shape
     if (twice <= 1e-12) continue;
     const name = new Color().fromBufferAttribute(color!, at(i)).getHexString();
     for (let x = Math.ceil(Math.min(a.x, b.x, c.x) / CELL); x * CELL <= Math.max(a.x, b.x, c.x); x += 1) {
@@ -329,16 +433,16 @@ function seenFromTheFront(shape: BufferGeometry): Map<string, number> {
   return seen;
 }
 
-it('in her hands each thing she put on is seen from the front, on the carton to its last chip and on the one at her mouth', () => {
-  const { stages, picks } = makerOf('chips.plain')!.food('chips.plain', squeezesFrom('kmsa'));
-  const colours = { ...SAUCE_COLOURS, salt: SALT_COLOUR };
-  const each = (shape: BufferGeometry): Record<string, number> => {
-    const seen = seenFromTheFront(shape);
-    return Object.fromEntries(Object.entries(colours).map(([name, colour]) => [name, seen.get(new Color(colour).getHexString()) ?? 0]));
-  };
-  const all = [...stages.slice(0, CHIPS.length).map((stage) => each(stage!)), each(picks!.whole)];
-  const told = all.map((one) => JSON.stringify(one)).join('\n');
-  // 235 points of a phone to a metre there, as measured: 5 of them, and 2 of salt.
-  for (const one of all) for (const [name, area] of Object.entries(one)) expect(area, `${name}, mm2:\n${told}`).toBeGreaterThan(name === 'salt' ? 36 : 90);
-  expect(all.map(({ spicy }) => spicy!).slice(0, -1).every((area, i, areas) => i === 0 || area < areas[i - 1]!), `less with each chip:\n${told}`).toBe(true);
+it('in her hands, as she holds it, each thing she put on is seen from the front', () => {
+  const food = makerOf('chips.plain')!.food('chips.plain', squeezesFrom('kmsa'));
+  const places = newChipPlaces();
+  const meal = newChipMeal();
+  chipsAt(food, food.picks!, 0.1, meal);
+  const kid = new CharacterModel({ skin: 0xd99b6c, hair: 0x7a4a2a, outfit: 0xe58fb0, outfitArms: 0xe58fb0, shoe: 0x7a5cc0 }, { seasonalHat: false });
+  poseChips(kid, food, meal, places);
+  const shape = food.stages[0]!.clone().applyMatrix4(new Matrix4().compose(new Vector3(), places.turn, new Vector3().setScalar(food.size)));
+  const seen = seenFromTheFront(shape);
+  const areas = Object.entries({ ...SAUCE_COLOURS, salt: SALT_COLOUR }).map(([name, colour]) => [name, seen.get(new Color(colour).getHexString()) ?? 0] as const);
+  // 235 points of a phone to a metre there, as measured: 25 of them, and 8 of salt.
+  for (const [name, area] of areas) expect(area, `${name}, mm2: ${JSON.stringify(areas)}`).toBeGreaterThan(name === 'salt' ? 145 : 450);
 });
