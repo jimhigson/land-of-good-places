@@ -9,7 +9,7 @@ import type { AssetHandle } from '../style/asset';
 import { readGlbParts } from '../style/glb';
 import { markShared, solid, toonMaterial } from '../style/materials';
 import { joinedParts, type JoinedPiece } from '../style/joinedParts';
-import { CHIP_STALL_COLOURS, SAUCE_COLOURS, type ChipStallPart } from './chipStallStyles';
+import { CHIP_STALL_COLOURS, LAMP, SAUCE_COLOURS, type ChipStallPart } from './chipStallStyles';
 import { CARTON, CHIP, CHIP_HALF, CHIP_SAUCE, CHIPS, type ChipPlace } from './chipsPlan';
 import type { Sauce, Squeezes } from './saucePlan';
 import { SauceShape } from './sauceShape';
@@ -29,8 +29,6 @@ const parts = readGlbParts(modelBytes(chipStallUrl));
   if ([...parts.keys()].sort().join() !== names) throw new Error('chipStall: chipStall.glb and CHIP_STALL_COLOURS name different parts: run pnpm run sculpt:chip-stall');
 }
 
-/** How much of their own colour things in the stall show in its shade. */
-export const LAMP = 0.45;
 const paint = markShared(toonMaterial(0xffffff, { vertexColors: true }));
 
 const joined = (pieces: readonly JoinedPiece<ChipStallPart>[], also: readonly BufferGeometry[] = []): BufferGeometry => joinedParts(parts, CHIP_STALL_COLOURS, pieces, also);

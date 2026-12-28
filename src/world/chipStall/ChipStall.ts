@@ -3,6 +3,7 @@ import { BOTTLE_HIGH, BOTTLE_ROUND, SAUCES, type Sauce, type Squeezes } from '..
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
+import { LAMP } from '../../art/models/chipStallStyles';
 import { createKeeper } from '../../art/models/keeper';
 import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
 import { DEG } from '../../core/mathUtils';
@@ -78,7 +79,7 @@ export class ChipStall implements GameSystem {
   among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
-  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips });
+  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips, lamp: LAMP });
   /** Where the shopkeeper looks. */
   readonly keeperFaces = [
     new KeeperFace({

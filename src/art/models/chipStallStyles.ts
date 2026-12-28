@@ -50,3 +50,6 @@ export const BOTTLE_COLOURS = {
   spicy_chilli: 0xd8232c,
   spicy_stalk: 0x4f9c45,
 } as const;
+
+/** How much of their own colour things in the stall, and who keeps it, show in its shade. */
+export const LAMP = 0.45;

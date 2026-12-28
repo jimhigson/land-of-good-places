@@ -78,10 +78,8 @@ export function bakeModel(root: Object3D): BakedModel {
  * back-face shell, both fresh per call so a model that fades can own its
  * opacity.
  */
-export function bakedBodyMaterial(): MeshToonMaterial {
-  const material = toonMaterial(0xffffff);
-  material.vertexColors = true;
-  return material;
+export function bakedBodyMaterial(glow?: number): MeshToonMaterial {
+  return toonMaterial(0xffffff, { vertexColors: true, ...(glow === undefined ? {} : { glow }) });
 }
 
 export function bakedOutlineMaterial(): MeshBasicMaterial {
