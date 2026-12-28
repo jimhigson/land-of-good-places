@@ -840,7 +840,9 @@ function watchSteppingOff(dt: number): void {
       if (d < least) [least, from] = [d, p];
     }
     steppingOff.far = Math.max(steppingOff.far, Math.hypot(at.x - from.x, at.z - from.z));
-    steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(from.x, from.y, from.z));
+    // Leaping over somebody in its way (`ParadeMember.leapOver`), as high as a child is tall, is its own doing and
+    // no fling: asked again once it is down, and how far off it is asked all along.
+    if (!companion.leaping) steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(from.x, from.y, from.z));
   }
   steppingOff.left -= dt;
   if (steppingOff.left > 0) return;
@@ -914,6 +916,8 @@ function companionsBack(what: string, before: number): void {
     if (!member) continue;
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
+    // Still in her backpack, till she has walked its place out: it stands nowhere.
+    if (member.waiting) continue;
     const at = member.root.position;
     upFor(at.x, at.y, at.z, _insideUp);
     const lift = 2 * SKIN;
@@ -1795,6 +1799,7 @@ notes.push(
 const BESIDE_HER = PLAYER_RADIUS + PARADE_MEMBER_RADIUS;
 const linesBeside: string[] = [];
 let linesUnasked = 0;
+const _besideUp = new Vector3();
 function lineBesideHer(what: string): void {
   const line = parade.lineNow();
   const p = player.position;
@@ -1805,7 +1810,11 @@ function lineBesideHer(what: string): void {
     if (!member) continue;
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
+    if (member.waiting) continue; // in her backpack, not in her line yet
     const at = member.root.position;
+    // Leaping over her to its place, its feet above her head: not inside her.
+    upFor(p.x, p.y, p.z, _besideUp);
+    if ((at.x - p.x) * _besideUp.x + (at.y - p.y) * _besideUp.y + (at.z - p.z) * _besideUp.z > player.collider.shape.height) continue;
     const from = Math.hypot(at.x - p.x, at.z - p.z);
     if (from < nearest) {
       nearest = from;
