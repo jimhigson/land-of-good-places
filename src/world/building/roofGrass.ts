@@ -73,6 +73,7 @@ export class RoofGrass extends InstancedMesh {
     this.instanceMatrix.needsUpdate = true;
 
     tuft.computeBoundingBox();
+    // flat-ok: one tuft's own geometry, before anything places it
     this.springs = new GrassSprings(tufts, tuft.boundingBox!.max.y);
     this.springs.onRustle = (x, z, speed) => {
       const near = 1 - Math.hypot(x - this.herX, z - this.herZ) / HEARD;
