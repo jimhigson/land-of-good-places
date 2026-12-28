@@ -34,8 +34,8 @@ const LOOKS: Readonly<Record<CarKind, { readonly hair: number; readonly outfit: 
 };
 
 /** How near the drawn surface keeps to the model's, metres: across the wheel in the ride, and from the grass. */
-const NEAR = LOD_LOW_TOLERANCE_M * 2;
-const FROM_THE_GRASS = 0.08;
+const NEAR = LOD_LOW_TOLERANCE_M * 2.5;
+const FROM_THE_GRASS = 0.1;
 /** What is under or behind the rest of a child in a car seen from the grass. */
 const NOT_FROM_THE_GRASS = /^(collar|hem|ear-)/;
 

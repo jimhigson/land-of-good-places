@@ -5,10 +5,14 @@
  *
  * 1. **Clear**, measured on the drawn meshes of the built park: of the rims,
  *    rays, sun, orbits and planets; of the car in front and the one behind; of
- *    the legs, launch pad, kiosk and sign. All the way round, and at the furthest a
+ *    the legs, launch pad, kiosk and sign, and everything else the park stands
+ *    near it. All the way round, and at the furthest a
  *    car can swing. A car is turned about its bar against the wheel through a
  *    whole circle, which is every place on the wheel and every swing at once.
  *    What it hangs from, the bar through its sleeve, is left out.
+ *    The rims, stars and planets, which go round too, are measured the same way.
+ *    And no part of it is ever outside the ground the park keeps for it
+ *    (`PLOT_RADII`), which is what every rail and plot is laid round.
  * 2. **Over her head**, on the grass and on the launch pad.
  * 3. **The swing**: it moves, stays small, dies away, is the same at 30 frames
  *    a second as at 120, and takes a long pause without a jolt.
@@ -18,7 +22,7 @@
  * moved sideways into the rays must be caught first, or the measure is broken.
  */
 import './headless-canvas.mjs';
-import { Box3, InstancedMesh, Matrix4, Mesh, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, Sphere, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carSwing.ts';
@@ -28,6 +32,7 @@ import { HUB_Y, wheelAngle } from '../src/minigames/ferrisWheel/wheelProp.ts';
 import { wheelTurn } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLANET_RADIUS } from '../src/world/geo/index.ts';
+import { PLOT_RADII } from '../src/world/plotRadii.ts';
 
 /** How far apart the points on a car's faces are at most, and the least room a car must have, metres. */
 const SPACING = 0.1;
@@ -102,7 +107,8 @@ const moved = new Vector3();
 
 // --- the wheel in the built park ------------------------------------------------------------
 
-const { world } = buildHeadlessPark();
+const { world, scene } = buildHeadlessPark();
+scene.updateMatrixWorld(true);
 const plot = world.anchorPlots.getGroup('ferrisWheel');
 const prop = plot?.getObjectByName('prop.ferrisWheel');
 const wheelRoot = prop?.getObjectByName('space-wheel');
@@ -120,6 +126,7 @@ if (!turning) throw new Error('check:ferris-cars: nothing on the wheel turns');
 const still: Triangle[] = [];
 const inWheel = turning.matrixWorld.clone().invert();
 const inRoot = wheelRoot.matrixWorld.clone().invert();
+const isUnder = (node: Object3D | null, root: Object3D): boolean => node !== null && (node === root || isUnder(node.parent, root));
 const eachMesh = (from: Object3D, visit: (mesh: Mesh, matrices: Matrix4[]) => void): void => {
   from.traverseVisible((node) => {
     if (!(node instanceof Mesh)) return;
@@ -146,11 +153,29 @@ for (const kind of CAR_KINDS) {
     cars.get(kind)!.push(...trianglesOf(mesh.geometry as BufferGeometry, inCar));
   }
 }
-eachMesh(plot, (mesh, matrices) => {
-  if (onTheWheel.has(mesh)) return;
-  for (const at of matrices) still.push(...trianglesOf(mesh.geometry, inRoot.clone().multiply(at)));
+/** What moves about, and is never higher than somebody's head; and the ride's own copy of all this. */
+const GROUND = /^(terrain|sky|npc|parade|player)/;
+let others = 0;
+const near = new Sphere();
+eachMesh(scene, (mesh, matrices) => {
+  if (onTheWheel.has(mesh) || GROUND.test(mesh.name)) return;
+  const mine = isUnder(mesh, plot);
+  mesh.geometry.computeBoundingSphere();
+  for (const at of matrices) {
+    const here = inRoot.clone().multiply(at);
+    if (!mine) {
+      near.copy(mesh.geometry.boundingSphere!).applyMatrix4(here);
+      if (near.center.length() - near.radius > PLOT_RADII.ferrisWheel + 2) continue;
+    }
+    const all = trianglesOf(mesh.geometry, here);
+    // The grass and what lies on it are nobody's to bump into: she is measured against them below.
+    const up = mine ? all : all.filter((t) => t.a.length() < PLOT_RADII.ferrisWheel + 3 && Math.max(t.a.y, t.b.y, t.c.y) > -HUB_Y + 0.6);
+    if (!mine) others += up.length;
+    still.push(...up);
+  }
 });
-console.log(`check:ferris-cars: ${wheel.length} triangles of wheel, ${still.length} of legs, launch pad, kiosk and sign, ${[...cars].map(([kind, t]) => `${kind} ${t.length}`).join(', ')}`);
+if (others < 100) throw new Error(`check:ferris-cars: only ${others} triangles of the rest of the park near the wheel: the measure looks at nothing`);
+console.log(`check:ferris-cars: ${wheel.length} triangles of wheel, ${still.length} of legs, launch pad, kiosk, sign and (${others}) the park round it, ${[...cars].map(([kind, t]) => `${kind} ${t.length}`).join(', ')}`);
 
 const wheelTree = tree(wheel);
 const stillTree = tree(still);
@@ -166,6 +191,18 @@ const STEP = (3 * Math.PI) / 180;
 // The control: the same measure must see a car that is through the rim.
 const pushed = gap(points.get('saucer')!, new Matrix4().makeTranslation(0.4, 0, 0).multiply(hung(0, Math.PI)), wheelTree);
 if (pushed > 0.06) throw new Error(`check:ferris-cars: a car pushed 0.4 m into the rays measured ${pushed.toFixed(3)} m clear of it: the measure is broken`);
+
+// What the axle carries, against what holds it up and what stands round it; but for the axle itself and the legs' tops on it.
+{
+  const rims = spread(wheel).filter((p) => Math.hypot(p.y, p.z) > 1.6);
+  let least = 1;
+  let out = 0;
+  for (const p of rims) out = Math.max(out, Math.hypot(p.y, p.z));
+  for (let turn = 0; turn < TURN / CAR_COUNT * 4; turn += STEP * 2) least = gap(rims, new Matrix4().makeRotationX(turn), stillTree, least);
+  say(least >= ROOM, `the rims, rays, planets and stars: ${least.toFixed(2)} m from the legs and the park at their nearest`);
+  for (const mine of points.values()) for (const p of mine) out = Math.max(out, WHEEL_RADIUS * Math.sin(1) + Math.hypot(p.y, p.z), WHEEL_RADIUS + Math.abs(p.z) + Math.abs(p.y) * Math.sin(CAR_MAX_SWING));
+  say(out < PLOT_RADII.ferrisWheel, `nothing of it is ever more than ${out.toFixed(2)} m from the axle in plan; the park keeps ${PLOT_RADII.ferrisWheel} m`);
+}
 
 for (const kind of CAR_KINDS) {
   const mine = points.get(kind)!;

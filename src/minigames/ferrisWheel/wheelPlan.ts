@@ -26,9 +26,9 @@ export const FERRIS_DECK_WIDTH = 3.2;
 export const FERRIS_DECK_LENGTH = 4.2;
 
 /** The four feet, at `(±FOOT_SPREAD_X, ±FOOT_SPREAD_Z)`, and the fat pad each stands on. */
-export const FERRIS_FOOT_SPREAD_X = 3.2;
-export const FERRIS_FOOT_SPREAD_Z = 4.5;
-export const FERRIS_FOOT_PAD_RADIUS = 0.72;
+export const FERRIS_FOOT_SPREAD_X = 4.4;
+export const FERRIS_FOOT_SPREAD_Z = 5.3;
+export const FERRIS_FOOT_PAD_RADIUS = 0.95;
 
 /** Local X of the deck's open end, the one facing the entrance — where she gets on. */
 export const FERRIS_DECK_MOUTH_X = FERRIS_DECK_X - FERRIS_DECK_WIDTH / 2;

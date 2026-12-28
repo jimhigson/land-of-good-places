@@ -11,15 +11,14 @@
 export const CAR_KINDS = ['rocket', 'saucer', 'planet', 'moon'] as const;
 export type CarKind = (typeof CAR_KINDS)[number];
 
-/** Six big cars: two rockets and two saucers, each pair on opposite sides, and one each of the others. */
-const ROUND_THE_WHEEL: readonly CarKind[] = ['rocket', 'saucer', 'planet', 'rocket', 'saucer', 'moon'];
-export const CAR_COUNT = ROUND_THE_WHEEL.length;
+/** Eight cars: each kind twice, on opposite sides of the wheel. */
+export const CAR_COUNT = 8;
 export function carKindAt(index: number): CarKind {
-  return ROUND_THE_WHEEL[index % CAR_COUNT] as CarKind;
+  return CAR_KINDS[index % CAR_KINDS.length] as CarKind;
 }
 
 /** The bar each car hangs from, over its floor: car metres. */
-export const CAR_PIVOT_Y = 2.95;
+export const CAR_PIVOT_Y = 3.15;
 
 /** The round room every kind has: its glass wall at the height of her eye, and the glass floor. */
 export const CAR_ROOM_RADIUS = 1.62;
@@ -45,8 +44,8 @@ export const GONDOLA_EYE = Object.freeze({ x: 0, y: 1.8, z: 0.78 });
 
 /** Each kind's window: its foot and its head, over the floor. Glass all the way round between them. */
 export const CAR_WINDOW: Readonly<Record<CarKind, { readonly sill: number; readonly head: number }>> = {
-  rocket: { sill: 0.42, head: 2.6 },
-  saucer: { sill: 0.74, head: 2.74 },
-  planet: { sill: 0.5, head: 2.62 },
-  moon: { sill: 0.3, head: 2.74 },
+  rocket: { sill: 0.28, head: 3.05 },
+  saucer: { sill: 0.74, head: 2.85 },
+  planet: { sill: 0.34, head: 2.95 },
+  moon: { sill: 0.3, head: 2.85 },
 };
