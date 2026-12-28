@@ -24,6 +24,7 @@ A shard stops at its first failure, so later checks in it were never seen: they 
 | Update adoption | update-adoption | (a) two of the first files refused by Chromium as a new build was being fetched: nothing of the game ran, she stayed at the splash for good; (b) a page sent on while the software drawing was minutes behind | (a) `index.html` opens the page again, three times in a row at most; the check now cuts one file off itself; (b) the check waits for the drawing | (a) game, (b) check |
 | 3 | exits (hotel suite, tree-37) | pets waiting in her backpack, and one leaping over her head, were asked whether they stood clear | not asked | check |
 | 21 | exits-rides (Rollercoaster lift) | a pet's leap over somebody (2.4 m, its rule since 21 Dec) counted as being flung | height not asked during a leap, distance still is | check |
+| 21 | parachute | a pet came down under the Rollercoaster's cars: the landing map had only the middle of its track | as wide as a car; `validate:parks` still accepts the park | game |
 | 14 | pet-personality | which of eight pets was busiest was judged on three goes: mostly chance | nine goes for that question alone | check |
 | 12 | map-indoors (rooms) | the harness that leaves the drawn lines out called the backdrop outside the frame, where the water's mirror cannot draw | called from inside, as in the game | check |
 
