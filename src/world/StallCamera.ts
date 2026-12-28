@@ -1,9 +1,9 @@
 import { Vector3, type Object3D } from 'three';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import type { IsoCamera } from '../core/IsoCamera';
-import { smoothstep } from '../core/mathUtils';
+import { DEG, smoothstep } from '../core/mathUtils';
 import { gather, type Surroundings } from './surroundings';
-import { blendPose, type ShotPose } from './shotPose';
+import { blendPose, turnBetween, type ShotPose } from './shotPose';
 import { CHOOSING, GIVEN, HELLO, solveStallShot, type ShotFan, type ShotPart, type ShotScreen, type StallShot } from './stallShot';
 
 /**
@@ -36,13 +36,15 @@ export interface StallLooks {
 const FANS = { hello: HELLO, choose: CHOOSING, given: GIVEN } as const;
 /** Seconds to each. */
 const WAY = { hello: 0.6, choose: 0.8, given: 0.65 } as const;
+/** …and no faster round than this, degrees a second. */
+const ROUND = 100;
 /** …and when she could not wait to be let choose. */
 const HURRIED = 0.4;
 /** Milliseconds of looking for a picture in a frame: more while she waits for it. */
 const LOOKING = 6;
 const AHEAD = 2;
-/** Nothing further from a stall than this is in the way, metres. */
-const SCENERY_REACH = 5;
+/** Nothing further from a stall than this is in the way, metres: the camera stands no further off. */
+const SCENERY_REACH = 9.5;
 /** What the ✕ takes of the corner, and a chip of the foot, before they have been measured, CSS pixels. */
 const CORNER = 75;
 const CHIP_FOOT = 70;
@@ -123,7 +125,7 @@ export class StallCamera {
       this.from = { ...this.from, focus: this.from.focus.clone() };
       this.to = shot;
       this.age = 0;
-      this.way = this.hurried ? HURRIED : WAY[this.wanted];
+      this.way = this.hurried ? HURRIED : Math.max(WAY[this.wanted], Math.abs(turnBetween(this.from.yawDegrees * DEG, shot.yawDegrees * DEG)) / DEG / ROUND);
     }
     if (!this.from || !this.to) return null;
     this.age += dt;

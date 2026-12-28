@@ -145,17 +145,20 @@ function iceCreamShop(): Fitout {
 
 // ------------------------------------------------------------ surprise eggs
 
+/** Along the counter: past the egg for sale, which is nearest the camera (`MallStall.ts`). */
+const BASKET_X = 0.05;
+
 function surpriseEggShop(): Fitout {
   const detail = new Group();
 
   // The nest: a shallow basket of woven-looking rings.
   const basket = fitting(new CylinderGeometry(0.62, 0.46, 0.26, 16), PALETTE.wood);
-  basket.position.set(-1.0, COUNTER_TOP_Y + 0.13, 0.98);
+  basket.position.set(BASKET_X, COUNTER_TOP_Y + 0.13, 0.98);
   detail.add(basket);
 
   const basketRim = fitting(new TorusGeometry(0.62, 0.06, 6, 16), PALETTE.woodLight);
   basketRim.rotation.x = Math.PI / 2;
-  basketRim.position.set(-1.0, COUNTER_TOP_Y + 0.26, 0.98);
+  basketRim.position.set(BASKET_X, COUNTER_TOP_Y + 0.26, 0.98);
   detail.add(basketRim);
 
   // Six eggs in the nest as ONE instanced mesh with per-instance colour, and
@@ -172,7 +175,7 @@ function surpriseEggShop(): Fitout {
   const eggAt = (index: number, position: Vector3): void => {
     const angle = (index / shells.length) * TAU;
     const ring = index % 2 === 0 ? 0.3 : 0.16;
-    position.set(-1.0 + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
+    position.set(BASKET_X + Math.cos(angle) * ring, COUNTER_TOP_Y + 0.3, 0.98 + Math.sin(angle) * ring * 0.7);
   };
 
   const eggs = colouredInstances(new SphereGeometry(0.115, 10, 5), shells, (index, position, scale, rotation) => {

@@ -221,7 +221,7 @@ async function stall(browser: Browser, name: string, link: string): Promise<void
   if (all.length > 1) {
     // The mouse lies on the last of them: every one can still be got to with the arrows, and stays chosen.
     const reached = new Set<string>();
-    for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'KeyW', 'KeyD']) {
+    for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'KeyW', 'KeyD', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowDown']) {
       const before = (await shown(page)).selected;
       await page.keyboard.press(key, { delay: 50 });
       await until(page, (one) => one.selected !== before, 250);

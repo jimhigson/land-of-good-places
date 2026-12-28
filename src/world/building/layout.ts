@@ -1556,13 +1556,15 @@ export function marketCell(row: number, col: number): [number, number] {
  * about, and it should be editable without touching any arithmetic.
  *
  * What she looks for hardest — pets and surprise eggs — is at the far corners.
- * Things to eat and the balloons are in the front row, whose stalls show the
- * park's camera their backs: their roofs and boards read the same both ways.
+ * Things to eat and the balloons are in the front row. Its two ends look the way
+ * the back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
+ * candy floss and balloon stalls 180° so they more face the camera"* — and a
+ * yaw here is the whole of that.
  */
-const MARKET_PLAN: readonly (readonly [number, number])[] = [
+const MARKET_PLAN: readonly (readonly [row: number, col: number, yaw?: number])[] = [
   [0, 1], // toy
-  [1, 0], // balloon
-  [1, 2], // candyFloss
+  [1, 0, FACE_SOUTH], // balloon
+  [1, 2, FACE_SOUTH], // candyFloss
   [1, 1], // iceCream
   [0, 2], // hat
   [0, 0], // stickerPet
@@ -1572,12 +1574,11 @@ const MARKET_PLAN: readonly (readonly [number, number])[] = [
 function stall(index: number): { x: number; z: number; yaw: number } {
   const seat = MARKET_PLAN[index];
   if (!seat) throw new Error(`market: shop ${index} has no pitch — MARKET_PLAN is short`);
-  const [row, col] = seat;
+  const [row, col, yaw] = seat;
   const rank = MARKET_ROWS[row];
   if (!rank) throw new Error(`market: shop ${index} is seated in rank ${row}, which does not exist`);
   const [x, z] = marketCell(row, col);
-  // Both rows look into the aisle between them.
-  return { x, z, yaw: rank.yaw };
+  return { x, z, yaw: yaw ?? rank.yaw };
 }
 
 

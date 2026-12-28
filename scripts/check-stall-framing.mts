@@ -34,7 +34,9 @@ import { WornJetpack } from '../src/entities/WornJetpack.ts';
 import { Shopping } from '../src/Shopping.ts';
 import { gameStore } from '../src/state/index.ts';
 import { itemsForShop, type ShopId, type ShopItem } from '../src/world/building/shops/catalogue.ts';
-import { SHOP_UNITS } from '../src/world/building/layout.ts';
+import { SHOP_SCALE, SHOP_UNITS } from '../src/world/building/layout.ts';
+import { COUNTER_DEPTH, COUNTER_Z } from '../src/world/building/shops/stallShape.ts';
+import { PLAYER_RADIUS } from '../src/core/constants.ts';
 
 const SCREENS = [
   [390, 844],
@@ -49,7 +51,7 @@ const STEP = 1 / 30;
 /** Rays across a thing, and down it. */
 const RAYS = 13;
 /** Nothing further off is in the way, metres. */
-const NEAR = 7;
+const NEAR = 11;
 /** The smallest thing for sale, its longer side as a share of the screen's narrower: on an upright screen, and on a wide one. */
 const SMALLEST = { upright: 0.12, wide: 0.15 };
 
@@ -241,12 +243,16 @@ function lookAtBunch(where: string, width: number, height: number, chip: boolean
   }
 }
 const bunchSeen: string[] = [];
+const her0 = new Vector3();
+let besideMiddle = 0;
 
 let looked = 0;
 const smallest = new Map<string, string[]>();
 /** Everything in `need` is in the picture, in sight. */
 function expect(where: string, width: number, height: number, chip: boolean, need: readonly { readonly what: string; readonly meshes: readonly Mesh[]; readonly on: number; readonly clear: number }[], alsoThere: readonly Mesh[]): Seen[] {
   const from = pictured();
+  const { seen: found } = shops.openStall!.view.looks!.shot!;
+  if (!(found > 0.999)) problems.push(`${where}: nowhere shows all that is to be seen, ${Math.round(found * 100)}% of it at best`);
   const every = [...new Set([...around, ...need.flatMap(({ meshes }) => meshes), ...alsoThere])];
   return need.map(({ what, meshes, on, clear }) => {
     if (meshes.length === 0) {
@@ -259,7 +265,8 @@ function expect(where: string, width: number, height: number, chip: boolean, nee
     // A ray or two may graze an edge.
     const say = (share: number): string => `${Math.round(share * 100)}%`;
     if (!(seen.on >= on - 0.02)) problems.push(`${where}: only ${say(seen.on)} of ${what} is on the screen, ${say(on)} wanted`);
-    if (!(seen.covered <= 0.04)) problems.push(`${where}: ${say(seen.covered)} of ${what} is under the ✕ or the chip`);
+    // Somebody who may be partly out of the picture may as well be partly under those.
+    if (!(seen.on - seen.covered >= on - 0.04)) problems.push(`${where}: ${say(seen.covered)} of ${what} is under the ✕ or the chip`);
     if (!(1 - seen.behind >= clear)) problems.push(`${where}: ${say(seen.behind)} of ${what} is behind ${seen.what}, ${say(1 - clear)} allowed`);
     return seen;
   });
@@ -294,6 +301,11 @@ for (const [width, height] of SCREENS) {
     await until(() => !view.greeting && view.looks!.arrived && view.zones().length > 0, 8, `${where}, choosing`);
     for (let t = 0; t < 1; t += STEP) await step();
     gatherRound(floor, middle);
+    // Before the middle of the counter, and close to it: the counter is along the stall's own X.
+    keeper.root.parent!.worldToLocal(her0.copy(player.position)).multiplyScalar(SHOP_SCALE);
+    const off = her0.z - (COUNTER_Z + COUNTER_DEPTH / 2) * SHOP_SCALE;
+    besideMiddle = Math.max(besideMiddle, Math.abs(her0.x));
+    if (!(Math.abs(her0.x) <= 0.1 && off > PLAYER_RADIUS && off < PLAYER_RADIUS + 0.4)) problems.push(`${where}: she stands ${her0.x.toFixed(2)} m to the side of the counter's middle and ${off.toFixed(2)} m out from it`);
     const goods = view.zones().filter((zone) => (zone.actions?.() ?? []).length > 0).map((zone) => ({ what: zone.label, meshes: meshesOf(floor.getObjectByName(`good:${zone.id.split(':')[1]}`)!), on: 0.99, clear: 0.75 }));
     const choosing = expect(
       `${where}, choosing`,
@@ -365,6 +377,7 @@ for (const [width, height] of SCREENS) {
 
 console.log(`check:stall-framing: ${looked} things looked at, at ${SHOP_UNITS.length} stalls on ${SCREENS.map(([w, h]) => `${w}x${h}`).join(', ')}; she is ${player.topHeight.toFixed(2)} m tall (head at ${KID_HEAD_HEIGHT}).`);
 console.log(`  the smallest thing for sale, its longer side as a share of the screen's width: ${[...smallest].map(([id, all]) => `${id} ${all.join(' ')}`).join('; ')}`);
+console.log(`  she chooses from ${besideMiddle.toFixed(2)} m or less off the middle of the counter`);
 console.log(`  the balloon seller's bunch, wholly in the picture, at the welcome and choosing: ${bunchSeen.join(' ')}`);
 if (problems.length > 0 || looked < SCREENS.length * SHOP_UNITS.length * 4) {
   for (const problem of problems) console.error(`  ✗ ${problem}`);
