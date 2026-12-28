@@ -1940,3 +1940,11 @@ their own hearts and squares, the top ones first, and yoghurt stands lower at
 108 triangles a level. Keeb-Kerb's shared biscuit has the same kind of steps in
 `keeb_dinner.sculta` (each half 144–164, 140–174, 120–130).
 `src/entities/eatingPose.ts` is how everybody eats them.
+
+### 68 — The phone she takes selfies with, modelled in Sculta (`src/art/models/selfiePhone.ts`)
+
+`art/sculta/selfie_phone.sculta`, `selfiePhonePlan.ts`, `pnpm run sculpt:selfie-phone`,
+`src/art/assets/selfiePhone.glb` (13.8 KB, 210 triangles, one copy, one draw). A pink case with a
+heart and a camera bump on its back. **Its origin is its lens**, at the top of its front glass, looking
+along −Z as a camera does: `src/selfie/phoneArm.ts` puts it where the photo is taken from. Fetched with
+the selfie, and drawn only until the view goes into it.
