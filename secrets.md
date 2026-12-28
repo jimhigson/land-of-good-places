@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **9** secrets.
+There are **11** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -27,6 +27,8 @@ There are **9** secrets.
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
 | 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
+| 🌶️ | Hot stuff | You took a selfie with a bright red face! | Anywhere, after the chips stall |
+| 🎨 | Troublemaker | You kicked every single ball out of the ball pit! | The ball pit |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -42,6 +44,8 @@ do, never the exact action:
 | Dragon friend | One Library bookcase is not like the others. |
 | Axolotl fan | Something good is on the telly in the hotel. |
 | Water slider | Who says you need a log? |
+| Hot stuff | Some faces are worth a photo. |
+| Troublemaker | The ball pit is very full. Does it have to be? |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -246,6 +250,33 @@ https://landofgoodplaces.blockstack.ing/spawn?pos=79.09,-10.93,-79.15&facing=-40
 
 To stand on the platform beside the water:
 https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-136
+
+## 🌶️ Hot stuff
+
+**Take a selfie while her face is red.**
+
+1. At the chips stall put spicy sauce on her chips, with or without anything else:
+   https://landofgoodplaces.blockstack.ing/chips
+2. She eats them. Her face fills with red, a bite at a time.
+3. Take a selfie: the camera button at the top, **P** on a keyboard, or **LB** on a
+   controller. The card comes when she has closed the photo.
+
+The red stays a minute. The Cute-o-dex, the menu and the camera itself do not use it
+up. Called away before the end of the carton, half of it or more is red enough: it
+is over her mouth by then. Eating them earns nothing by itself.
+
+## 🎨 Troublemaker
+
+**Kick every ball out of the ball pit**, all 1,100. It takes about two minutes.
+
+- The ball pit is at the end of the giant slide, which is the quickest way in:
+  https://landofgoodplaces.blockstack.ing/slide
+- Walk at the balls and press **Kick balls**, over and over: they fly the way she is
+  facing. The last few are the ones to hunt for, under the slide too.
+- What is out stays out while she is about. Once she is 30 m away and cannot see
+  them, they all go back, and so they do while she is indoors.
+- A ball in the air over the pit is still in it. The other children may help, but
+  she has to have kicked.
 
 ---
 

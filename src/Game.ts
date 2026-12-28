@@ -82,6 +82,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
+import { selfieTaken } from './selfie/redSelfie';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
@@ -2382,6 +2383,7 @@ export class Game {
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
+          taken: () => selfieTaken(this.player.eating.spicy),
           finished: () => {
             this.selfie = null;
             this.selfiePause.sync(false);

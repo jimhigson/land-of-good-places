@@ -42,6 +42,9 @@ export interface Secret {
   readonly model?: 'axolotl';
 }
 
+export const RED_SELFIE_SECRET = 'secret.spicyChips';
+export const BALL_PIT_SECRET = 'secret.troublemaker';
+
 export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.railRace',
@@ -132,13 +135,21 @@ export const SECRETS: readonly Secret[] = [
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
   },
-  // Her chips, with spicy sauce on (Jim, 28 Dec 2026). Awarded by `Player`'s own `Eating` at the last one.
+  // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
   {
-    id: 'secret.spicyChips',
+    id: RED_SELFIE_SECRET,
     name: 'Hot stuff',
     icon: 'hotChilli',
-    hint: 'One of the sauces is very, very hot.',
-    done: 'Spicy chips made steam come out of your ears!',
+    hint: 'Some faces are worth a photo.',
+    done: 'You took a selfie with a bright red face!',
+  },
+  // Not a ball left in the ball pit (Jim, 28 Dec 2026). Awarded by `Building` when the last is out.
+  {
+    id: BALL_PIT_SECRET,
+    name: 'Troublemaker',
+    icon: 'ballPit',
+    hint: 'The ball pit is very full. Does it have to be?',
+    done: 'You kicked every single ball out of the ball pit!',
   },
 ];
 

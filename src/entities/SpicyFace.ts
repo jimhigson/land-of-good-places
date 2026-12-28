@@ -4,11 +4,12 @@ import type { CharacterModel } from './CharacterModel';
  * **Her face goes red with spicy sauce**, a bite at a time (Jim, 28 December
  * 2026: *"make the red face effect fill up on the face per-bite"*): each bite
  * lifts the line from her chin by its share, and the last one fills it. Then it
- * stays a while, and fades. Left half way, it fades from where it had got to.
+ * stays a while, and fades. Left half way, it is the same from where it had got to.
  */
 /** Seconds one bite's share takes to rise, less than there are between two. */
 export const RISES = 0.34;
-export const STAYS = 10;
+/** Long enough to walk off and take a selfie. Nothing counts it while a book or a menu has the screen. */
+export const STAYS = 60;
 export const FADES = 2.5;
 /** What is left of the last time, gone before the first bite of the next. */
 const CLEARS = 0.6;
@@ -45,17 +46,22 @@ export class SpicyFace {
     this.left = RISES + STAYS;
   }
 
-  /** She will have no more of them. */
+  /** She will have no more of them: red as far as it had got, and as long. */
   leave(): void {
     if (!this.eating) return;
     this.eating = false;
     this.to = this.up;
     this.fades = FADES;
+    this.left = STAYS;
   }
 
   /** How far up it is, and how much of it there is: 1 is red all over. */
   get level(): number {
     return this.strength > 0 ? this.up : 0;
+  }
+  /** What a child would call a red face: up over her mouth, and not half faded. */
+  get isRed(): boolean {
+    return this.up > 0.49 && this.strength >= 0.5;
   }
   get red(): number {
     return this.up * this.strength;
