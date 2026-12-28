@@ -14,10 +14,13 @@ export class SpicyFace {
   private up = 0;
   private strength = 0;
   private on: CharacterModel | null = null;
+  /** Seconds since she had finished them, while she is red; null when she is not. */
+  since: number | null = null;
 
   /** Once more from now, however red she is already. */
   start(): void {
     this.left = RISES + STAYS;
+    this.since = 0;
   }
 
   get red(): number {
@@ -26,6 +29,7 @@ export class SpicyFace {
 
   update(dt: number, model: CharacterModel): void {
     if (this.left <= 0 && this.strength <= 0 && this.on === null) return;
+    if (this.since !== null) this.since += dt;
     if (this.left > 0) {
       this.left -= dt;
       this.up = Math.min(1, this.up + dt / RISES);
@@ -37,5 +41,6 @@ export class SpicyFace {
     // Hers now: a change of clothes is a new model.
     model.flush(this.up, this.strength);
     this.on = this.strength > 0 ? model : null;
+    if (!this.on) this.since = null;
   }
 }

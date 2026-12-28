@@ -114,6 +114,8 @@ export interface InteractZone {
 
   /** One tap does it, as a click does: there is nothing here to do by accident. */
   readonly atOnce?: boolean;
+  /** One of a row: left and right go to the next along, however much taller one is than another. */
+  readonly inRow?: boolean;
 
   /**
    * The short word the action chip shows when a zone does not spell out its own

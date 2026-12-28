@@ -434,7 +434,7 @@ export class Selection implements GameSystem {
       let cost = Math.hypot(at.x, at.y);
       if (from) {
         const along = (at.x - from.x) * dx - (at.y - from.y) * dy;
-        const across = Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
+        const across = dx !== 0 && zone.inRow && chosen?.inRow ? 0 : Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
         if (along <= Math.max(LEAST_ALONG, across * LEAST_SLOPE)) continue;
         cost = along + across * ACROSS_COSTS;
       }

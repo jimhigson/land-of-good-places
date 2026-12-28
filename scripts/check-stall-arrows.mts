@@ -186,6 +186,13 @@ for (const [screen, width, height] of SCREENS) {
       const missed = [...table.keys()].filter((id) => !seen.has(id));
       if (missed.length > 0) problems.push(`${where}: from ${start} no arrows lead to ${missed.join(', ')}`);
     }
+    if (name === 'sauces') {
+      const row = [...at].sort(([, [a]], [, [b]]) => a - b).map(([id]) => id);
+      row.forEach((id, i) => {
+        const { left, right } = table.get(id)!;
+        if (left !== (row[i - 1] ?? '-') || right !== (row[i + 1] ?? '-')) problems.push(`${where}: from ${id} left is ${left} and right is ${right}, in the row ${row.join(' ')}`);
+      });
+    }
     if (name === 'hat') for (const [id, wanted] of Object.entries(screen === 'laptop' ? LAPTOP_HATS : UPRIGHT_HATS)) for (const [way, to] of Object.entries(wanted)) {
       const got = table.get(id)?.[way as Way];
       if (got !== to) problems.push(`${where}: ${way} from ${id} goes to ${got}, not ${to}`);
