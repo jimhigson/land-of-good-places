@@ -1403,7 +1403,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
       if (!bakedFace) return;
       bakedFace.flush(up, strength);
       // They are halfway up her.
-      earMat.color.copy(skinMat.color).lerp(flushedSkin(skinMat.color, flushedEar), strength * smoothstep(0.35, 0.7, up));
+      earMat.color.copy(skinMat.color).lerp(flushedSkin(skinMat.color, flushedEar), strength * smoothstep(0.45, 0.8, up));
     },
     setHairColour: (colour: number) => {
       hairMat.color.setHex(colour);

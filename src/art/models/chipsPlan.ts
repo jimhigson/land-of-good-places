@@ -14,7 +14,7 @@ export const CARTON = { foot: { x: sized(0.075), z: sized(0.045) }, rim: { x: si
 /** Held by one end, which is its origin, and as long as this up +Y. */
 export const CHIP = { long: sized(0.3), thick: sized(0.038) } as const;
 /** How much of its far end has sauce on it, and from where. */
-export const CHIP_SAUCE = { from: sized(0.23), high: sized(0.075) } as const;
+export const CHIP_SAUCE = { from: sized(0.21), high: sized(0.095) } as const;
 /** What a first bite leaves of one. */
 export const CHIP_HALF = sized(0.2);
 

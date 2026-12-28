@@ -1,7 +1,7 @@
 import '../../scripts/headless-dom.mjs';
 import { Color, Vector3, type BufferGeometry } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { SAUCE_COLOURS } from '../../src/art/models/chipStallStyles.ts';
+import { SALT_COLOUR, SAUCE_COLOURS } from '../../src/art/models/chipStallStyles.ts';
 import { CARTON, CHIPS } from '../../src/art/models/chipsPlan.ts';
 import { GRAINS, LINES, SHAKES } from '../../src/art/models/saucePile.ts';
 import { SAUCES, squeezesFrom, type Sauce, type Squeezes, type Topping } from '../../src/art/models/saucePlan.ts';
@@ -298,4 +298,47 @@ it('an old save with "Chips with Ketchup" in the book has Chips there, and no ot
   const old = entry('chips.ketchup', 'Chips with Ketchup', 2);
   expect(load({ 'chips.ketchup': old })).toEqual([['chips.plain'], 'Chips', 2]);
   expect(load({ 'chips.ketchup': old, 'chips.plain': entry('chips.plain', 'Chips', 3) })).toEqual([['chips.plain'], 'Chips', 5]);
+});
+
+/** Square millimetres of each colour seen from the front, what is behind something else left out. */
+function seenFromTheFront(shape: BufferGeometry): Map<string, number> {
+  const CELL = 0.002;
+  const { position, color } = shape.attributes;
+  const nearest = new Map<number, [z: number, colour: string]>();
+  const corner = (i: number): Vector3 => new Vector3().fromBufferAttribute(position!, i);
+  const at = (i: number): number => (shape.index ? shape.index.getX(i) : i);
+  for (let i = 0; i < (shape.index ?? position!).count; i += 3) {
+    const [a, b, c] = [corner(at(i)), corner(at(i + 1)), corner(at(i + 2))];
+    const twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if (twice <= 1e-12) continue;
+    const name = new Color().fromBufferAttribute(color!, at(i)).getHexString();
+    for (let x = Math.ceil(Math.min(a.x, b.x, c.x) / CELL); x * CELL <= Math.max(a.x, b.x, c.x); x += 1) {
+      for (let y = Math.ceil(Math.min(a.y, b.y, c.y) / CELL); y * CELL <= Math.max(a.y, b.y, c.y); y += 1) {
+        const [px, py] = [x * CELL, y * CELL];
+        const v = ((px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y)) / twice;
+        const w = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / twice;
+        if (v < 0 || w < 0 || v + w > 1) continue;
+        const z = a.z + v * (b.z - a.z) + w * (c.z - a.z);
+        const cell = x * 10000 + y;
+        if (z > (nearest.get(cell)?.[0] ?? -Infinity)) nearest.set(cell, [z, name]);
+      }
+    }
+  }
+  const seen = new Map<string, number>();
+  for (const [, name] of nearest.values()) seen.set(name, (seen.get(name) ?? 0) + (CELL * 1000) ** 2);
+  return seen;
+}
+
+it('in her hands each thing she put on is seen from the front, on the carton to its last chip and on the one at her mouth', () => {
+  const { stages, picks } = makerOf('chips.plain')!.food('chips.plain', squeezesFrom('kmsa'));
+  const colours = { ...SAUCE_COLOURS, salt: SALT_COLOUR };
+  const each = (shape: BufferGeometry): Record<string, number> => {
+    const seen = seenFromTheFront(shape);
+    return Object.fromEntries(Object.entries(colours).map(([name, colour]) => [name, seen.get(new Color(colour).getHexString()) ?? 0]));
+  };
+  const all = [...stages.slice(0, CHIPS.length).map((stage) => each(stage!)), each(picks!.whole)];
+  const told = all.map((one) => JSON.stringify(one)).join('\n');
+  // 235 points of a phone to a metre there, as measured: 5 of them, and 2 of salt.
+  for (const one of all) for (const [name, area] of Object.entries(one)) expect(area, `${name}, mm2:\n${told}`).toBeGreaterThan(name === 'salt' ? 36 : 90);
+  expect(all.map(({ spicy }) => spicy!).slice(0, -1).every((area, i, areas) => i === 0 || area < areas[i - 1]!), `less with each chip:\n${told}`).toBe(true);
 });
