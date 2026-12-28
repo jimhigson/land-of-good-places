@@ -15,6 +15,9 @@ import { INVITE_LABEL, type PetGuest } from '../petInvite/invites';
 import { shopItem } from './shops/catalogue';
 import { AXOLOTL_PET } from './shops/axolotlPet';
 import { KEEB_KERB_PET } from './shops/keebKerbPet';
+import { CrowdBody } from '../../entities/npc/crowdBody';
+import { walksStraight } from '../../entities/parade/petFooting';
+import type { Physics } from '../../physics/Physics';
 import { gameStore } from '../../state';
 import type { Burrow } from './roofMeadow';
 
@@ -98,6 +101,12 @@ const DIVE_SECONDS = 0.45;
 /** How long its hello stays up. */
 export const ANNOUNCE_SECONDS = 4;
 
+/** Walking and getting less than half of it for this long, seconds: something is in its way, and it goes elsewhere. */
+const HELD_UP_SECONDS = 0.5;
+
+/** How long one that could not get home stays out before it tries again, seconds. */
+const HOME_AGAIN_SECONDS = 3;
+
 /** How far it may be from its destination and count as arrived. */
 const ARRIVE_RADIUS = 0.8;
 
@@ -179,9 +188,18 @@ export interface WildHabitat {
    * Whether a body of `radius` may run in a straight line from one point to
    * another, habitat-local — asked of every destination it considers, so it
    * never chooses a run through something solid. Absent: anywhere in `cells`
-   * is a fair run (the meadow, which has nothing standing in it).
+   * is a fair run, as far as the habitat minds.
    */
   readonly clearRun?: (fromX: number, fromZ: number, toX: number, toZ: number, radius: number) => boolean;
+  /**
+   * **The world they are solid in.** Given it, each has a body while it is out
+   * ({@link CrowdBody}, the crowd's and her companions' own), so it walks round
+   * or up to what is solid and never into it, and only sets off somewhere it can
+   * walk straight to. The roof's went through its pavilion without one: the
+   * grass has nothing standing in it, but the straight line between two patches
+   * of it does. Absent, they walk as the habitat says and touch nothing.
+   */
+  readonly physics?: Physics;
 }
 
 type Phase = 'emerging' | 'roaming' | 'leaving' | 'diving';
@@ -197,7 +215,7 @@ interface WildOne {
   /** Seconds above ground, for {@link TIME_ABOVE_GROUND}. */
   age: number;
   /** How long it is willing to stay out this time. */
-  readonly patience: number;
+  patience: number;
   x: number;
   z: number;
   yaw: number;
@@ -213,6 +231,10 @@ interface WildOne {
   readonly radius: number;
   /** "Invite to join" is up over it: in {@link INVITE_OFFER_RADIUS}, and not yet out of {@link INVITE_KEEP_RADIUS}. */
   offered: boolean;
+  /** Its solid body, while it is out and about ({@link WildHabitat.physics}). `x` and `z` are where its feet are. */
+  body: CrowdBody | null;
+  /** How long it has been walking and getting nowhere, seconds. */
+  heldUp: number;
 }
 
 export class WildPets {
@@ -339,6 +361,8 @@ export class WildPets {
     readonly uid: string;
     /** World metres. */
     readonly x: number;
+    /** What it stands on: its feet, or the floor over it while it is down its burrow. */
+    readonly y: number;
     readonly z: number;
     readonly radius: number;
     /** How tall it stands, metres: its handle's own `height`. */
@@ -348,6 +372,7 @@ export class WildPets {
       kind: one.kind,
       uid: one.uid,
       x: this.originX + one.x,
+      y: this.floorY + Math.max(0, one.handle.root.position.y),
       z: this.originZ + one.z,
       radius: one.radius,
       height: one.handle.height,
@@ -364,10 +389,10 @@ export class WildPets {
    */
   update(context: FrameContext): void {
     if (!this.inhabited) return;
-    // Where the floor they stand on is drawn — see `floorY`. A few parents up
-    // to the scene, once a drawn frame.
-    this.root.updateWorldMatrix(true, false);
-    this.floorY = this.root.matrixWorld.elements[13] ?? 0;
+    this.readFloor();
+    // Back in the world, each where it fits: whatever has come to stand where
+    // it was, it is never drawn inside it.
+    for (const one of this.live) if (one.body && !one.body.enabled) this.standClear(one);
     // World in, floor-local from here down. See `playerXZ`.
     this.playerXZ.set(
       context.playerPosition.x - this.originX,
@@ -389,7 +414,45 @@ export class WildPets {
    * for the whole session.
    */
   passUnseen(dt: number): void {
-    if (this.inhabited) this.unseen += dt;
+    if (!this.inhabited) return;
+    this.unseen += dt;
+    for (const one of this.live) if (one.body?.enabled) one.body.setEnabled(false);
+  }
+
+  /** Where the floor they stand on is drawn — see `floorY`. A few parents up to the scene, once a drawn frame. */
+  private readFloor(): void {
+    this.root.updateWorldMatrix(true, false);
+    this.floorY = this.root.matrixWorld.elements[13] ?? 0;
+  }
+
+  /**
+   * **Its body, stood where it is — or, if it does not fit there, at the nearest
+   * place that it does**: beside it, or else the nearest of the habitat's cells.
+   * So one found inside something is out of it. Nothing, with no
+   * {@link WildHabitat.physics}.
+   */
+  private standClear(one: WildOne): void {
+    const { physics } = this.habitat;
+    if (!physics) return;
+    const body = (one.body ??= new CrowdBody(physics, { radius: one.radius, height: Math.max(one.handle.height, one.radius * 2) }, `wild pet: ${one.displayName}`));
+    body.setEnabled(true);
+    const fits = (x: number, z: number, reach?: number): boolean => body.putDownIfRoom(this.originX + x, this.floorY, this.originZ + z, reach) !== null;
+    if (!fits(one.x, one.z)) {
+      const away = (cell: { readonly x: number; readonly z: number }): number => Math.hypot(cell.x - one.x, cell.z - one.z);
+      if (![...this.cells].sort((a, b) => away(a) - away(b)).some((cell) => fits(cell.x, cell.z, 0))) {
+        body.putDown(this.originX + one.x, this.floorY, this.originZ + one.z, 0);
+      }
+    }
+    this.followBody(one);
+  }
+
+  /** It is where its body is: walked there, or pushed out of somebody's way. */
+  private followBody(one: WildOne): void {
+    if (!one.body) return;
+    const { feet } = one.body;
+    one.x = feet.x - this.originX;
+    one.z = feet.z - this.originZ;
+    one.handle.root.position.set(one.x, feet.y - this.floorY, one.z);
   }
 
   /**
@@ -510,6 +573,7 @@ export class WildPets {
 
   dispose(): void {
     for (const one of this.live) {
+      one.body?.dispose();
       one.handle.dispose?.();
       one.handle.root.removeFromParent();
     }
@@ -530,6 +594,7 @@ export class WildPets {
       one.handle.root.position.y = (t - 1) * this.petTop;
       if (t >= 1) {
         one.handle.root.position.y = 0;
+        this.standClear(one);
         this.beginRoaming(one);
       }
       return;
@@ -555,7 +620,7 @@ export class WildPets {
           one.target = home;
           one.destX = home.x;
           one.destZ = home.z;
-        }
+        } else one.patience = one.age + HOME_AGAIN_SECONDS;
       }
       return;
     }
@@ -575,11 +640,14 @@ export class WildPets {
     if (Math.hypot(one.x - target.x, one.z - target.z) <= ARRIVE_RADIUS) {
       one.phase = 'diving';
       one.phaseAge = 0;
+      one.body?.dispose();
+      one.body = null;
     }
   }
 
   /** Potters towards where it is going, and stops now and then: to look at her, if she is near. */
   private step(one: WildOne, dt: number): void {
+    this.followBody(one);
     one.spurt -= dt;
     if (one.spurt <= 0) {
       const stopped = one.speed === 0;
@@ -593,6 +661,7 @@ export class WildPets {
         one.handle.root.rotation.y = one.yaw;
       }
       one.handle.setWalkPhase(one.walkPhase, 0);
+      one.body?.walk(0, 0, dt);
       return;
     }
 
@@ -605,8 +674,21 @@ export class WildPets {
     }
 
     const move = Math.min(distance, one.speed * dt);
-    one.x += (dx / distance) * move;
-    one.z += (dz / distance) * move;
+    if (one.body && dt > 0) {
+      const pace = move / dt / distance;
+      const { x, z } = one;
+      one.body.walk(dx * pace, dz * pace, dt);
+      this.followBody(one);
+      one.heldUp = Math.hypot(one.x - x, one.z - z) < move / 2 ? one.heldUp + dt : 0;
+      if (one.heldUp >= HELD_UP_SECONDS) {
+        one.heldUp = 0;
+        if (one.phase === 'leaving') one.patience = one.age + HOME_AGAIN_SECONDS;
+        this.beginRoaming(one);
+      }
+    } else if (!one.body) {
+      one.x += (dx / distance) * move;
+      one.z += (dz / distance) * move;
+    }
     one.yaw = Math.atan2(dx, dz);
 
     one.walkPhase = (one.walkPhase + (one.speed / 2) * dt) % 1;
@@ -635,8 +717,9 @@ export class WildPets {
     }
   }
 
-  /** Whether it may run straight from where it stands to `to` — the habitat's answer, or yes. */
+  /** Whether it may run straight from where it stands to `to`: its body can, and the habitat does not mind. */
   private canRun(one: WildOne, to: { readonly x: number; readonly z: number }): boolean {
+    if (one.body && !walksStraight(one.body, { x: this.originX + to.x, y: one.body.feet.y, z: this.originZ + to.z })) return false;
     return this.habitat.clearRun?.(one.x, one.z, to.x, to.z, one.radius) ?? true;
   }
 
@@ -652,8 +735,8 @@ export class WildPets {
   }
 
   /**
-   * The nearest burrow that is **not** the one it is standing on, so "dives
-   * into a different one" is true by construction.
+   * The nearest burrow it can walk straight to that is **not** the one it is
+   * standing on, so "dives into a different one" is true by construction.
    *
    * The first version of this never returned anything at all:
    *
@@ -689,7 +772,7 @@ export class WildPets {
       // meadow had to crowd them, so this can only ever exclude the hole
       // underfoot and never the one it is being sent to.
       if (distance < 2) continue;
-      if (distance < bestDistance) {
+      if (distance < bestDistance && this.canRun(one, burrow)) {
         bestDistance = distance;
         best = burrow;
       }
@@ -738,12 +821,17 @@ export class WildPets {
       walkPhase: 0,
       radius,
       offered: false,
+      body: null,
+      heldUp: 0,
     };
     handle.root.position.set(one.x, burrowless ? 0 : -this.petTop, one.z);
     handle.root.rotation.y = one.yaw;
     this.root.add(handle.root);
     this.live.push(one);
-    if (burrowless) this.beginRoaming(one);
+    if (burrowless) {
+      this.standClear(one);
+      this.beginRoaming(one);
+    }
 
     this.announce(one);
     this.nextEmergence = this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]);
@@ -808,12 +896,18 @@ export class WildPets {
     if (!this.about(one)) return;
     const spec = shopItem(CATALOGUE_FOR_KIND[one.kind]);
     if (!spec) return;
+    // The scene finds her and it room to stand: its body is not in the way of that.
+    one.body?.setEnabled(false);
     if (!this.invite) {
       gameStore.invitePet(spec);
       gameStore.petArrived();
       one.handle.root.removeFromParent();
       one.handle.dispose?.();
-    } else if (!this.invite({ spec, handle: one.handle })) return;
+    } else if (!this.invite({ spec, handle: one.handle })) {
+      one.body?.setEnabled(true);
+      return;
+    }
+    one.body?.dispose();
     this.live.splice(this.live.indexOf(one), 1);
     this.nextEmergence = Math.min(this.nextEmergence, this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]));
   }
@@ -846,12 +940,15 @@ export class WildPets {
     one.speed = 0;
     one.spurt = 60;
     one.handle.root.position.set(one.x, 0, one.z);
+    this.readFloor();
+    this.standClear(one);
     return { x: this.originX + one.x, z: this.originZ + one.z };
   }
 
   private remove(index: number): void {
     const one = this.live[index];
     if (!one) return;
+    one.body?.dispose();
     one.handle.root.removeFromParent();
     one.handle.dispose?.();
     this.live.splice(index, 1);
