@@ -1,4 +1,4 @@
-import { CAR_COUNT, CAR_IN_PARK, CAR_PIVOT_Y } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y } from './carPlan';
 
 /**
  * **How the wheel's cars swing**: real pendulums, one owner for the cars she
@@ -10,8 +10,8 @@ import { CAR_COUNT, CAR_IN_PARK, CAR_PIVOT_Y } from './carPlan';
  * bar itself being carried round, sped up and stopped by the wheel; the air
  * slowing it; and somebody getting in, out, or bouncing ({@link nudge}).
  *
- * Not Rapier bodies: that would be eight bodies and eight joints stepped for
- * ever for eight angles that one line of the pendulum's own equation gives, and
+ * Not Rapier bodies: that would be a body and a joint for every car stepped for
+ * ever for angles that one line of the pendulum's own equation gives, and
  * nothing may ever bump a car (the check: none comes near anything).
  *
  * Stepped at a fixed {@link STEP}, and drawn between the last two steps, so it
@@ -26,9 +26,9 @@ const STEP = 1 / 120;
 const CATCH_UP = 0.25;
 const GRAVITY = 9.81;
 
-/** From the bar to a car's middle of weight, metres as drawn in the park, and its radius of gyration about it. */
-const HANG = (CAR_PIVOT_Y - 1) * CAR_IN_PARK;
-const GYRATION = 0.75;
+/** From the bar to a car's middle of weight, metres, and its radius of gyration about it. */
+const HANG = CAR_PIVOT_Y - 1;
+const GYRATION = 1;
 const PENDULUM = (GYRATION * GYRATION + HANG * HANG) / HANG;
 /** The share of critical damping the air and the bearing give: a push is gone in about four swings. */
 const DAMPING = 0.09;
@@ -45,14 +45,10 @@ export interface CarSwing {
   nudge(car: number, speed: number): void;
 }
 
-/**
- * `radius`: from the hub to the bars. `scale`: how much bigger than in the park
- * the whole wheel is. `hubFromPlanetCentre`: asked each time, for a wheel that climbs.
- */
-export function createCarSwing(options: { readonly radius: number; readonly scale?: number; readonly hubFromPlanetCentre: () => number }): CarSwing {
-  const { radius, scale = 1, hubFromPlanetCentre } = options;
-  const pendulum = PENDULUM * scale;
-  const drag = 2 * DAMPING * Math.sqrt(GRAVITY / pendulum);
+/** `radius`: from the hub to the bars. `hubFromPlanetCentre`: asked each time, for a wheel that climbs. */
+export function createCarSwing(options: { readonly radius: number; readonly hubFromPlanetCentre: () => number }): CarSwing {
+  const { radius, hubFromPlanetCentre } = options;
+  const drag = 2 * DAMPING * Math.sqrt(GRAVITY / PENDULUM);
   const before = new Float64Array(CAR_COUNT);
   const after = new Float64Array(CAR_COUNT);
   const speed = new Float64Array(CAR_COUNT);
@@ -85,7 +81,7 @@ export function createCarSwing(options: { readonly radius: number; readonly scal
           const pullZ = (-GRAVITY * z) / far - radius * (turningFaster * cos - turning * turning * sin);
           const at = after[car]!;
           before[car] = at;
-          let v = speed[car]! + ((pullY * Math.sin(at) + pullZ * Math.cos(at)) / pendulum - drag * speed[car]!) * STEP;
+          let v = speed[car]! + ((pullY * Math.sin(at) + pullZ * Math.cos(at)) / PENDULUM - drag * speed[car]!) * STEP;
           let to = at + v * STEP;
           if (Math.abs(to) > CAR_MAX_SWING) {
             to = Math.sign(to) * CAR_MAX_SWING;

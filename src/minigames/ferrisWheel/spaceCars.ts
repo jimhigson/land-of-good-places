@@ -9,6 +9,7 @@ import {
   CAR_ROOM_RADIUS,
   CAR_WINDOW,
   PET_CHAIR_SEAT_Y,
+  PET_CHAIR_X,
   PET_CHAIR_Z,
   PLAYER_SEAT_Y,
   PLAYER_SEAT_Z,
@@ -40,8 +41,8 @@ const FLOOR_GLASS = 0.24;
 
 /** The four window bars, clear of the way ahead, behind and to each side. */
 const CORNERS = [1, 3, 5, 7].map((eighth) => (eighth * Math.PI) / 4);
-const BAR_WIDE = 0.1;
-const BAR_DEEP = 0.07;
+const BAR_WIDE = 0.21;
+const BAR_DEEP = 0.13;
 
 /** What each kind's room is made of: the skin under the window, the window, and the roof over it. */
 interface Room {
@@ -69,7 +70,7 @@ function room(kind: CarKind): Room {
   const { sill, head } = CAR_WINDOW[kind];
   switch (kind) {
     case 'rocket':
-      return { window: [round(R, sill), round(R, head)], bars: PALETTE.slideRail, seat: PALETTE.ballPitD, cushion: PALETTE.markerLemon };
+      return { window: [round(R, sill), round(R + 0.1, sill + 0.7), round(R + 0.1, head - 0.7), round(R, head)], bars: PALETTE.slideRail, seat: PALETTE.ballPitD, cushion: PALETTE.markerLemon };
     case 'saucer':
       return { window: DOME(sill, head, 0.5), bars: PALETTE.buildingTrimDeep, seat: PALETTE.markerLilac, cushion: PALETTE.markerMint };
     case 'planet':
@@ -91,14 +92,14 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
   // --- what every kind has ---------------------------------------------------
   for (const bearing of CORNERS) body.push(painted(rib(window, bearing, BAR_WIDE, BAR_DEEP), bars));
   // The bar's sleeve, across the top of the car.
-  body.push(painted(new CylinderGeometry(0.2, 0.2, 0.5, 10), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
+  body.push(painted(new CylinderGeometry(0.34, 0.34, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
   // Her seat: the high one, with its back to the window behind, and small, so that
   // looking straight down she sees past it through the floor.
   body.push(painted(box(1.16, 0.18, 0.5, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z + 0.09])));
   body.push(painted(box(1.06, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.36], [0.12, 0, 0])));
   for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.42, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z + 0.09])));
   // Her pet's: the low one. Its back is at the room's side, never between them.
-  body.push(painted(box(0.8, 0.12, 0.66, 0.05), cushion, stood([0, PET_CHAIR_SEAT_Y - 0.06, PET_CHAIR_Z])));
+  body.push(painted(box(0.8, 0.12, 0.66, 0.05), cushion, stood([PET_CHAIR_X, PET_CHAIR_SEAT_Y - 0.06, PET_CHAIR_Z])));
 
   const glass = [
     painted(shell(window, sides), PALETTE.glassTint, undefined, WINDOW_GLASS),
@@ -113,30 +114,30 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
   switch (kind) {
     case 'rocket': {
       // Under the window, a cream band and the skirt its engine blows out of; open in the middle, under the glass floor.
-      skin([round(1.3, -0.44), round(CAR_FLOOR_RADIUS, -0.18), round(R - 0.02, -0.08)], PALETTE.stoneGreyMid);
-      skin([round(R - 0.02, -0.08), round(R + 0.03, 0.12), round(R + 0.03, sill - 0.1), round(R, sill)], PALETTE.buildingWall);
+      skin([round(1.24, -0.32), round(CAR_FLOOR_RADIUS, -0.18), round(R - 0.02, -0.08)], PALETTE.stoneGreyMid);
+      skin([round(R - 0.02, -0.08), round(R + 0.1, 0.12), round(R + 0.1, sill - 0.12), round(R, sill)], PALETTE.buildingWall);
       // The nose: a band, the cone, and a tip of its own colour.
-      skin([round(R, head), round(R + 0.03, head + 0.08), round(R - 0.02, head + 0.22)], PALETTE.slideRail);
-      skin([round(R - 0.02, head + 0.22), round(1.4, head + 0.62), round(1.05, head + 1.05), round(0.78, head + 1.32)], PALETTE.buildingWall);
-      skin([round(0.78, head + 1.32), round(0.4, head + 1.68), round(0.16, head + 1.86), [0, 0, head + 1.92]], PALETTE.slideRail);
+      skin([round(R, head), round(R + 0.12, head + 0.07), round(R + 0.12, head + 0.22), round(R - 0.02, head + 0.3)], PALETTE.slideRail);
+      skin([round(R - 0.02, head + 0.3), round(1.46, head + 0.6), round(1.18, head + 0.92), round(0.84, head + 1.16)], PALETTE.buildingWall);
+      skin([round(0.84, head + 1.16), round(0.5, head + 1.34), round(0.22, head + 1.43), [0, 0, head + 1.46]], PALETTE.slideRail);
       for (const bearing of CORNERS) {
-        body.push(painted(plate([[R - 0.06, 0.36], [R - 0.06, -0.14], [2.36, -0.36], [2.4, -0.06], [2.05, 0.24]], 0.16), PALETTE.slideRail, stood([0, 0, 0], [0, bearing, 0])));
+        body.push(painted(plate([[R - 0.02, 0.42], [R - 0.06, -0.14], [2.2, -0.3], [2.42, -0.2], [2.42, 0.12], [2.1, 0.42]], 0.36), PALETTE.slideRail, stood([0, 0, 0], [0, bearing, 0])));
       }
       // A round light each side of the nose.
-      for (const side of [-1, 1]) lamps.push(painted(new CylinderGeometry(0.24, 0.24, 0.1, 12), PALETTE.fairyBlue, stood([side * 1.33, head + 0.72, 0], [0, 0, Math.PI / 2 - side * 0.7])));
+      for (const side of [-1, 1]) lamps.push(painted(new CylinderGeometry(0.32, 0.32, 0.18, 12), PALETTE.fairyBlue, stood([side * 1.4, head + 0.68, 0], [0, 0, Math.PI / 2 - side * 0.7])));
       break;
     }
     case 'saucer': {
-      skin([round(CAR_FLOOR_RADIUS - 0.08, -0.32), [CAR_FLOOR_RADIUS + 0.12, 1.75, -0.14], [1.9, 2.28, 0.2]], PALETTE.stoneGreyLight);
-      skin([[1.9, 2.28, 0.2], [1.95, 2.36, 0.3], [1.9, 2.28, 0.4]], PALETTE.buildingTrimDeep);
-      skin([[1.9, 2.28, 0.4], [R + 0.08, 1.84, sill - 0.04], round(R, sill)], PALETTE.stoneGreyLight);
+      skin([round(CAR_FLOOR_RADIUS - 0.08, -0.32), [CAR_FLOOR_RADIUS + 0.12, 1.75, -0.14], [1.84, 2.02, 0.08]], PALETTE.stoneGreyLight);
+      skin([[1.84, 2.02, 0.08], [1.95, 2.16, 0.18], [1.95, 2.16, 0.42], [1.84, 2.02, 0.52]], PALETTE.buildingTrimDeep);
+      skin([[1.84, 2.02, 0.52], [R + 0.1, 1.76, sill - 0.04], round(R, sill)], PALETTE.stoneGreyLight);
       // The cap over the dome, and its aerial.
-      skin([round(0.5, head), round(0.58, head + 0.08), round(0.42, head + 0.34), [0, 0, head + 0.46]], PALETTE.buildingTrimDeep);
-      body.push(painted(new CylinderGeometry(0.035, 0.05, 0.5, 6), PALETTE.stoneGreyLight, stood([0, head + 0.68, 0])));
-      lamps.push(painted(sphere(0.15, near ? BALL_LEAST : LUMP), PALETTE.fairyPink, stood([0, head + 1, 0])));
-      for (let i = 0; i < 12; i += 1) {
-        const bearing = ((i + 0.5) / 12) * Math.PI * 2;
-        lamps.push(painted(sphere(0.12, near ? BALL_LEAST : LUMP), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * 1.8, 0.475, Math.cos(bearing) * 2.13])));
+      skin([round(0.5, head), round(0.74, head + 0.05), round(0.74, head + 0.2), round(0.5, head + 0.44), [0, 0, head + 0.56]], PALETTE.buildingTrimDeep);
+      body.push(painted(new CylinderGeometry(0.08, 0.1, 0.4, 8), PALETTE.stoneGreyLight, stood([0, head + 0.68, 0])));
+      lamps.push(painted(sphere(0.25, near ? BALL_LEAST : LUMP), PALETTE.fairyPink, stood([0, head + 1.02, 0])));
+      for (let i = 0; i < 10; i += 1) {
+        const bearing = ((i + 0.5) / 10) * Math.PI * 2;
+        lamps.push(painted(sphere(0.18, near ? BALL_LEAST : LUMP), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * 1.77, 0.6, Math.cos(bearing) * 1.9])));
       }
       break;
     }
@@ -147,27 +148,28 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
       skin([round(1.05, head + 0.24), round(0.66, head + 0.44)], PALETTE.slideChuteDeep);
       skin([round(0.66, head + 0.44), round(0.34, head + 0.52), [0, 0, head + 0.55]], PALETTE.slideChute);
       // The ring: low in front of her, high behind, so the way ahead is clear.
-      const turn = stood([0, 0.92, 0], [0.24, 0, 0]);
-      const ring = (inX: number, inZ: number, outX: number, outZ: number, colour: number): void => {
-        body.push(painted(shell([[inX, inZ, -0.045], [outX, outZ, -0.045], [outX, outZ, 0.045], [inX, inZ, 0.045], [inX, inZ, -0.045]], sides), colour, turn));
+      const turn = stood([0, 0.84, 0], [0.24, 0, 0]);
+      const ring = (inX: number, inZ: number, outX: number, outZ: number, half: number, colour: number): void => {
+        const [midX, midZ] = [(inX + outX) / 2, (inZ + outZ) / 2];
+        body.push(painted(shell([[inX, inZ, -half * 0.6], [midX, midZ, -half], [outX, outZ, -half * 0.6], [outX, outZ, half * 0.6], [midX, midZ, half], [inX, inZ, half * 0.6], [inX, inZ, -half * 0.6]], sides), colour, turn));
       };
-      ring(1.8, 1.92, 1.87, 2.16, PALETTE.trampolineRim);
-      ring(1.87, 2.16, 1.95, 2.44, PALETTE.markerLilac);
+      ring(1.74, 1.86, 1.84, 2.02, 0.14, PALETTE.trampolineRim);
+      ring(1.83, 2, 1.95, 2.26, 0.2, PALETTE.markerLilac);
       break;
     }
     case 'moon': {
       skin([round(CAR_FLOOR_RADIUS - 0.2, -0.22), round(CAR_FLOOR_RADIUS + 0.02, 0), round(R, sill)], PALETTE.skyDawnTop);
-      skin([round(0.5, head), round(0.56, head + 0.08), round(0.4, head + 0.3), [0, 0, head + 0.4]], PALETTE.skyDawnTop);
+      skin([round(0.5, head), round(0.7, head + 0.05), round(0.7, head + 0.2), round(0.45, head + 0.4), [0, 0, head + 0.5]], PALETTE.skyDawnTop);
       body.push(painted(crescent(near ? 20 : 11), PALETTE.moon));
       // Craters, on both its cheeks.
       for (const side of [-1, 1]) {
-        for (const [y, z, size] of [[1.9, 1.95, 0.17], [1.1, 1.98, 0.24], [2.65, 1.5, 0.14], [0.3, 1.58, 0.17]] as const) {
-          body.push(painted(new CylinderGeometry(size, size * 1.15, 0.07, near ? 12 : 8), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
+        for (const [y, z, size] of [[1.95, 1.95, 0.21], [1.1, 1.98, 0.3], [2.65, 1.5, 0.18], [0.3, 1.58, 0.21]] as const) {
+          body.push(painted(new CylinderGeometry(size, size * 1.15, 0.1, near ? 12 : 8), PALETTE.snowPrint, stood([side * crescentHalf(y, z), y, z], [0, 0, Math.PI / 2])));
         }
       }
       // A star off the tip of its top horn, over her window rather than in it.
       const tip = HORNS[1] + 0.2;
-      lamps.push(painted(starGeometry(0.46, 0.08, 5, 0, Math.PI), PALETTE.fairyWarm, stood([0, OUTER.y + Math.sin(tip) * OUTER.radius, OUTER.z + Math.cos(tip) * OUTER.radius], [0, Math.PI / 2, 0])));
+      lamps.push(painted(starGeometry(0.6, 0.18, 5, 0, Math.PI), PALETTE.fairyWarm, stood([0, OUTER.y + Math.sin(tip) * OUTER.radius, OUTER.z + Math.cos(tip) * OUTER.radius], [0, Math.PI / 2, 0])));
       break;
     }
   }
@@ -181,7 +183,7 @@ const OUTER = { z: 0.22, y: 1.47, radius: 2.1 } as const;
 const INNER_RADIUS = 1.38;
 /** Where it starts under her and ends over the window, as bearings from straight behind her, upward. */
 const HORNS = [-1.42, 1.98] as const;
-const THICK_HALF = 0.5;
+const THICK_HALF = 0.74;
 
 /** At `along` it (0 to 1): the bearing, how thick, and how far to each side. */
 function crescentAt(along: number): { bearing: number; inner: number; outer: number; half: number } {

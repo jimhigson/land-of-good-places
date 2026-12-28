@@ -27,6 +27,7 @@ import {
   CAR_WINDOW,
   GONDOLA_EYE as EYE,
   PET_CHAIR_SEAT_Y,
+  PET_CHAIR_X,
   PET_CHAIR_Z,
   PLAYER_SEAT_Y,
 } from '../src/minigames/ferrisWheel/carPlan.ts';
@@ -118,8 +119,8 @@ if (PET_CHAIR_SEAT_Y >= PLAYER_SEAT_Y) {
 // 3. Nobody on the low chair pokes out through the round of glass.
 console.log('\nFit inside the glass:');
 for (const rider of RIDERS) {
-  // The furthest corner of the rider from the room's middle.
-  const reach = Math.max(-PET_CHAIR_Z + rider.depth / 2, Math.hypot(rider.width / 2, PET_CHAIR_Z));
+  // The furthest of its round from the room's middle.
+  const reach = Math.max(...Array.from({ length: 72 }, (_, i) => Math.hypot(PET_CHAIR_X + (Math.cos((i * Math.PI) / 36) * rider.width) / 2, PET_CHAIR_Z + (Math.sin((i * Math.PI) / 36) * rider.depth) / 2)));
   console.log(`  ${rider.id.padEnd(14)} reaches ${reach.toFixed(3)} / ${CAR_ROOM_RADIUS}`);
   if (!(reach <= CAR_ROOM_RADIUS)) fail(`${rider.id} reaches ${reach.toFixed(3)} from the middle, past the glass at ${CAR_ROOM_RADIUS}`);
 }

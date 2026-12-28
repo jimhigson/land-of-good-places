@@ -16,7 +16,7 @@ import { PALETTE } from '../../core/palette';
 import { TAU } from '../../core/mathUtils';
 import { sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
-import { CAR_COUNT, CAR_IN_PARK, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
+import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
 import { createCarSwing, type CarSwing } from './carSwing';
 import { childIn, petIn, type Rider } from './carRiders';
 import { joined, painted, plate, stood } from './paintedShape';
@@ -26,8 +26,8 @@ import { buildCar } from './spaceCars';
  * **The part of the Space Ferris Wheel that goes round**, and the cars on it.
  *
  * One model, drawn twice: on its legs in the park (`wheelProp.ts`), and round
- * her in the ride (`gondola.ts`), where it is `RIDE_SCALE` times as big and one
- * of these cars is the one she is sitting in. So the rims and rays she looks up
+ * her in the ride (`gondola.ts`), where one of these cars is the one she is
+ * sitting in. So the rims and rays she looks up
  * at are the ones she saw from the grass.
  *
  * A sun for a hub, its rays for spokes, two orbits for rims with stars on them,
@@ -41,16 +41,19 @@ import { buildCar } from './spaceCars';
  * meshes all the way round at the furthest a car can swing.
  */
 
-/** Metres as drawn in the park. Hub to the bars the cars hang from, and hub to each rim along the axle. */
-export const WHEEL_RADIUS = 6.2;
-export const RIM_HALF_GAP = 1.74;
-const RIM_TUBE = 0.12;
+/** Metres. Hub to the bars the cars hang from, and hub to each rim along the axle. */
+export const WHEEL_RADIUS = 5.75;
+export const RIM_HALF_GAP = 2.42;
+const RIM_TUBE = 0.32;
+/** The bars the cars hang from. */
+export const BAR_RADIUS = 0.15;
 /** How far out from the middle the axle reaches, to the legs' tops. */
-export const AXLE_HALF = 2.25;
+export const AXLE_HALF = 3.36;
 /** The furthest anything on the wheel is from the hub. */
-const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y * CAR_IN_PARK + 0.9;
+const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y + 0.9;
 
-const STARS = CAR_COUNT * 2;
+/** Three between every two cars, the middle one big. */
+const STARS = CAR_COUNT * 3;
 
 export interface SpaceWheel {
   readonly root: Group;
@@ -65,18 +68,16 @@ export interface SpaceWheelOptions {
   readonly seenFrom: 'the grass' | 'a car';
   /** The car with nobody in it, for her. */
   readonly hers?: number;
-  /** How much bigger than in the park the wheel is drawn, for how its cars swing. */
-  readonly scale?: number;
   readonly hubFromPlanetCentre: () => number;
 }
 
 export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
-  const { seenFrom, hers = -1, scale = 1, hubFromPlanetCentre } = options;
+  const { seenFrom, hers = -1, hubFromPlanetCentre } = options;
   const close = seenFrom === 'a car';
   const root = new Group();
   root.name = 'space-wheel';
 
-  const swing = createCarSwing({ radius: WHEEL_RADIUS * scale, scale, hubFromPlanetCentre });
+  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre });
 
   // --- the wheel -----------------------------------------------------------------
   const wheel = new Group();
@@ -106,11 +107,10 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const stars = new InstancedMesh(starLamp(), toonMaterial(0xffffff, { glow: GLOW }), STARS * 2);
   stars.name = 'wheel-stars';
   for (let i = 0; i < STARS; i += 1) {
-    const a = ((i + 0.5) / STARS) * TAU;
-    // The big ones halfway between two cars.
-    const big = i % 2 === 0 ? 1 : 0.62;
+    const a = ((Math.floor(i / 3) + ((i % 3) + 1) / 4) / CAR_COUNT) * TAU;
+    const big = i % 3 === 1 ? 1 : 0.6;
     for (const side of [0, 1]) {
-      place.set((side ? 1 : -1) * (RIM_HALF_GAP + RIM_TUBE - 0.03), -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
+      place.set((side ? 1 : -1) * (RIM_HALF_GAP + RIM_TUBE - 0.06), -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
       turn.setFromAxisAngle(up, side ? 0 : Math.PI);
       const lean = new Quaternion().setFromAxisAngle(axle, Math.PI - a);
       stars.setMatrixAt(i * 2 + side, matrix.compose(place, lean.multiply(turn), size.setScalar(big)));
@@ -186,7 +186,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const carAt = Array.from({ length: CAR_COUNT }, () => new Matrix4());
   const seatAt = new Matrix4();
   const hang = new Matrix4().makeTranslation(0, -CAR_PIVOT_Y, 0);
-  const carSize = new Vector3().setScalar(CAR_IN_PARK);
+  const whole = new Vector3(1, 1, 1);
   const bulbColour = new Color();
   const warm = new Color(PALETTE.fairyWarm);
   const pink = new Color(PALETTE.fairyPink);
@@ -203,7 +203,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
         const a = angle + (car / CAR_COUNT) * TAU;
         place.set(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
         turn.setFromAxisAngle(axle, -swing.tilt[car]!);
-        carAt[car]!.compose(place, turn, carSize).multiply(hang);
+        carAt[car]!.compose(place, turn, whole).multiply(hang);
       }
       for (const { mesh, cars, seat } of carried) {
         for (let i = 0; i < cars.length; i += 1) {
@@ -214,7 +214,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
           }
           // Looking about, each in their own time. From the grass they are part of the car, and still.
           turn.setFromAxisAngle(up, close ? Math.sin(time * 0.31 + car * 1.9 + seat.z) * 0.7 : 0);
-          mesh.setMatrixAt(i, seatAt.compose(seat, turn, size.setScalar(1)).premultiply(carAt[car]!));
+          mesh.setMatrixAt(i, seatAt.compose(seat, turn, whole).premultiply(carAt[car]!));
         }
         mesh.instanceMatrix.needsUpdate = true;
       }
@@ -239,23 +239,26 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   };
 }
 
+/** Hub to the small planets, inside where the cars ever come. */
+const ORBIT = 2.65;
+
 /** Rims, rays, bars, orbits and the planets on them: everything of the wheel that is only painted. */
 function wheelShape(close: boolean): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const flatOn = Math.PI / 2;
   for (const side of [-1, 1]) {
     const x = side * RIM_HALF_GAP;
-    parts.push(painted(new TorusGeometry(WHEEL_RADIUS, RIM_TUBE, close ? 8 : 5, close ? 48 : 32), PALETTE.trampolinePad, stood([x, 0, 0], [0, flatOn, 0])));
-    // The planets' orbit, inside where the cars ever come.
-    parts.push(painted(new TorusGeometry(2.75, 0.05, 4, close ? 32 : 24), PALETTE.skyDawnTop, stood([x, 0, 0], [0, flatOn, 0])));
-    for (const [turn, size, colour, ringed] of [[0.55, 0.36, PALETTE.markerSky, false], [2.7, 0.46, PALETTE.trampolineRim, true], [4.6, 0.3, PALETTE.markerMint, false]] as const) {
-      const at = [x, -Math.cos(turn) * 2.75, Math.sin(turn) * 2.75] as const;
-      parts.push(painted(sphere(size, close ? { sides: 12, rings: 6 } : { sides: 9, rings: 5 }), colour, stood([...at], [0, 0, 0], [0.6, 1, 1])));
-      if (ringed) parts.push(painted(new TorusGeometry(size * 1.45, 0.06, 4, close ? 18 : 14), PALETTE.markerLemon, stood([...at], [0.35, flatOn - 0.5 * side, 0], [1, 1, 0.6])));
+    parts.push(painted(new TorusGeometry(WHEEL_RADIUS, RIM_TUBE, close ? 10 : 7, close ? 48 : 36), PALETTE.trampolinePad, stood([x, 0, 0], [0, flatOn, 0])));
+    // The planets' orbit.
+    parts.push(painted(new TorusGeometry(ORBIT, 0.12, close ? 7 : 5, close ? 32 : 24), PALETTE.skyDawnTop, stood([x, 0, 0], [0, flatOn, 0])));
+    for (const [turn, size, colour, ringed] of [[0.55, 0.5, PALETTE.markerSky, false], [2.7, 0.6, PALETTE.trampolineRim, true], [4.6, 0.42, PALETTE.markerMint, false]] as const) {
+      const at = [x + side * 0.14, -Math.cos(turn) * ORBIT, Math.sin(turn) * ORBIT] as const;
+      parts.push(painted(sphere(size, close ? { sides: 12, rings: 6 } : { sides: 9, rings: 5 }), colour, stood([...at], [0, 0, 0], [0.55, 1, 1])));
+      if (ringed) parts.push(painted(new TorusGeometry(size * 1.45, 0.13, 5, close ? 18 : 14), PALETTE.markerLemon, stood([...at], [0.35, flatOn - 0.5 * side, 0], [1, 1, 0.6])));
     }
     // The sun's rays: broad at the sun, narrow where they carry a car.
     for (let i = 0; i < CAR_COUNT; i += 1) {
-      const ray = plate([[-0.34, 1.2], [0.34, 1.2], [0.1, WHEEL_RADIUS], [-0.1, WHEEL_RADIUS]], 0.13);
+      const ray = plate([[-0.62, 1.2], [0.62, 1.2], [0.26, WHEEL_RADIUS], [-0.26, WHEEL_RADIUS]], 0.3);
       parts.push(painted(ray, PALETTE.markerLemon, stood([x, 0, 0], [(i / CAR_COUNT) * TAU, 0, 0])));
     }
   }
@@ -263,24 +266,24 @@ function wheelShape(close: boolean): BufferGeometry {
   for (let i = 0; i < CAR_COUNT; i += 1) {
     const a = (i / CAR_COUNT) * TAU;
     const [y, z] = [-Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS];
-    parts.push(painted(new CylinderGeometry(0.08, 0.08, RIM_HALF_GAP * 2, 6, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
-    for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.24, 0.24, 0.32, 8), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
+    parts.push(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
+    for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.46, 0.46, 0.7, 10), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
   }
   return joined(parts);
 }
 
 /** The sun: a pointed face on each side, and a small ball between, so that it hides little of the park under a glass floor. */
 function sunShape(): BufferGeometry {
-  const parts = [painted(sphere(0.6, { sides: 10, rings: 5 }), PALETTE.slideChute)];
+  const parts = [painted(sphere(0.8, { sides: 10, rings: 5 }), PALETTE.slideChute)];
   const points: [number, number][] = [];
   for (let i = 0; i < CAR_COUNT * 4; i += 1) {
-    const r = i % 2 === 0 ? 1.95 : 1.45;
+    const r = i % 2 === 0 ? 2.05 : 1.5;
     const a = ((i + 0.5) / (CAR_COUNT * 4)) * TAU;
     points.push([Math.sin(a) * r, Math.cos(a) * r]);
   }
   for (const side of [-1, 1]) {
-    parts.push(painted(plate(points, 0.24), PALETTE.slideChuteDeep, stood([side * RIM_HALF_GAP, 0, 0])));
-    parts.push(painted(sphere(1.12, { sides: 14, rings: 6 }), PALETTE.liftFrame, stood([side * (RIM_HALF_GAP + 0.1), 0, 0], [0, 0, 0], [0.28, 1, 1])));
+    parts.push(painted(plate(points, 0.42), PALETTE.slideChuteDeep, stood([side * RIM_HALF_GAP, 0, 0])));
+    parts.push(painted(sphere(1.12, { sides: 14, rings: 6 }), PALETTE.liftFrame, stood([side * (RIM_HALF_GAP + 0.16), 0, 0], [0, 0, 0], [0.32, 1, 1])));
   }
   return joined(parts);
 }
@@ -289,10 +292,10 @@ function sunShape(): BufferGeometry {
 function starLamp(): BufferGeometry {
   const points: [number, number][] = [];
   for (let i = 0; i < 10; i += 1) {
-    const r = i % 2 === 0 ? 0.46 : 0.22;
+    const r = i % 2 === 0 ? 0.72 : 0.38;
     points.push([Math.sin((i / 10) * TAU) * r, Math.cos((i / 10) * TAU) * r]);
   }
-  const star = plate(points, 0.12);
-  star.translate(0.06, 0, 0);
+  const star = plate(points, 0.24);
+  star.translate(0.12, 0, 0);
   return star;
 }

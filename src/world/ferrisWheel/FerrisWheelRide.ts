@@ -11,7 +11,7 @@ import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
-import { CAR_KINDS, CAR_PIVOT_Y, RIDE_SCALE, type CarKind } from '../../minigames/ferrisWheel/carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
@@ -334,7 +334,7 @@ export class FerrisWheelRide implements GameSystem {
       companionUid: companion,
       car: this.car,
       angleAt: wheelTurn,
-      hubFromPlanetCentre: () => PLANET_RADIUS + FERRIS_CAR_LOW_Y + rideHeight(this.clock) * CLIMB_METRES + (CAR_PIVOT_Y + WHEEL_RADIUS * RIDE_SCALE),
+      hubFromPlanetCentre: () => PLANET_RADIUS + FERRIS_CAR_LOW_Y + rideHeight(this.clock) * CLIMB_METRES + (CAR_PIVOT_Y + WHEEL_RADIUS),
     });
     liftFromGround(this.boardX, this.boardZ, FERRIS_CAR_LOW_Y, this.carPoint);
     this.gondola.root.position.copy(this.carPoint);
@@ -453,9 +453,9 @@ export class FerrisWheelRide implements GameSystem {
 
   /** The next ride is in a car of this kind (`/ferris?car=rocket`). */
   askForCar(kind: string): boolean {
-    const car = CAR_KINDS.indexOf(kind as CarKind);
-    this.wanted = car < 0 ? null : car;
-    return car >= 0;
+    this.wanted = null;
+    for (let car = CAR_COUNT - 1; car >= 0; car -= 1) if (carKindAt(car) === kind) this.wanted = car;
+    return this.wanted !== null;
   }
 
   /** `/ferris-wheel`: stands her on clear ground on the camera's side of the wheel, facing it, with all of it in view. */

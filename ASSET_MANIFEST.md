@@ -2014,6 +2014,6 @@ rings, painted in the vertices: `spaceCars.ts` (rocket, flying saucer, ringed
 planet, crescent moon; the numbers they share are `carPlan.ts`), `spaceWheel.ts`
 (sun, rays, rims, orbits, stars), `launchPad.ts`, and `carRiders.ts` (the
 children and pets in them, from the crowd's own models). The wheel in the park
-and the one round her in the ride are this one model at two sizes, and
+and the one round her in the ride are this one model at one size, and
 `carSwing.ts` swings both. The ticket kiosk (`ferris_kiosk.sculta`) wears its
 colours, and a ringed planet on its roof.

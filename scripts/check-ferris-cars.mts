@@ -20,9 +20,9 @@
 import './headless-canvas.mjs';
 import { Box3, InstancedMesh, Matrix4, Mesh, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
-import { CAR_COUNT, CAR_IN_PARK, CAR_KINDS, CAR_PIVOT_Y, RIDE_SCALE, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
+import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carSwing.ts';
-import { RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisWheel/spaceWheel.ts';
+import { BAR_RADIUS, RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisWheel/spaceWheel.ts';
 import { FERRIS_DECK_HEIGHT, FERRIS_DECK_RECT } from '../src/minigames/ferrisWheel/wheelPlan.ts';
 import { HUB_Y, wheelAngle } from '../src/minigames/ferrisWheel/wheelProp.ts';
 import { wheelTurn } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
@@ -114,7 +114,7 @@ const cars = new Map<CarKind, Triangle[]>(CAR_KINDS.map((kind) => [kind, []]));
 const bars = Array.from({ length: CAR_COUNT }, (_, i) => [-Math.cos((i / CAR_COUNT) * TURN) * WHEEL_RADIUS, Math.sin((i / CAR_COUNT) * TURN) * WHEEL_RADIUS] as const);
 /** Is it part of the bar itself, that the car's sleeve goes round? */
 const isBar = (t: Triangle): boolean =>
-  [t.a, t.b, t.c].every((p) => Math.abs(p.x) <= RIM_HALF_GAP + 0.01 && bars.some(([y, z]) => Math.hypot(p.y - y, p.z - z) < 0.09));
+  [t.a, t.b, t.c].every((p) => Math.abs(p.x) <= RIM_HALF_GAP + 0.01 && bars.some(([y, z]) => Math.hypot(p.y - y, p.z - z) < BAR_RADIUS + 0.01));
 const turning = wheelRoot.getObjectByName('wheel');
 if (!turning) throw new Error('check:ferris-cars: nothing on the wheel turns');
 const still: Triangle[] = [];
@@ -137,12 +137,12 @@ wheelRoot.traverse((node) => onTheWheel.add(node));
 eachMesh(turning, (mesh, matrices) => {
   for (const at of matrices) for (const t of trianglesOf(mesh.geometry, inWheel.clone().multiply(at))) if (!isBar(t)) wheel.push(t);
 });
-const inCar = new Matrix4().makeScale(CAR_IN_PARK, CAR_IN_PARK, CAR_IN_PARK).multiply(new Matrix4().makeTranslation(0, -CAR_PIVOT_Y, 0));
+const inCar = new Matrix4().makeTranslation(0, -CAR_PIVOT_Y, 0);
 for (const kind of CAR_KINDS) {
   for (const part of [`car-${kind}`, `car-${kind}-lamps`, `car-${kind}-glass`]) {
     const mesh = wheelRoot.getObjectByName(part);
     if (!(mesh instanceof Mesh)) throw new Error(`check:ferris-cars: no ${part} on the wheel`);
-    // In metres of the park, hung from the middle of its bar.
+    // Hung from the middle of its bar.
     cars.get(kind)!.push(...trianglesOf(mesh.geometry as BufferGeometry, inCar));
   }
 }
@@ -191,7 +191,7 @@ for (const kind of CAR_KINDS) {
   say(lowOverPad >= FERRIS_DECK_HEIGHT + KID_HEIGHT, `${kind}: never lower than ${lowOverPad.toFixed(2)} m over the launch pad; a child on it reaches ${(FERRIS_DECK_HEIGHT + KID_HEIGHT).toFixed(2)} m`);
 }
 
-for (let car = 0; car < CAR_KINDS.length; car += 1) {
+for (let car = 0; car < CAR_COUNT; car += 1) {
   const [mine, next] = [carKindAt(car), carKindAt(car + 1)];
   let least = 2;
   for (let a = 0; a < TURN; a += STEP * 2) for (const tilt of TILTS) for (const other of TILTS) {
@@ -204,11 +204,11 @@ for (let car = 0; car < CAR_KINDS.length; car += 1) {
 // --- the swing ---------------------------------------------------------------------------------
 
 const swings = [
-  { what: 'in the park', scale: 1, angleAt: wheelAngle, seconds: 200, hub: PLANET_RADIUS + HUB_Y, most: 0.12 },
-  { what: 'in the ride', scale: RIDE_SCALE, angleAt: wheelTurn, seconds: 90, hub: PLANET_RADIUS + 100, most: 0.12 },
+  { what: 'in the park', angleAt: wheelAngle, seconds: 200, hub: PLANET_RADIUS + HUB_Y, most: 0.12 },
+  { what: 'in the ride', angleAt: wheelTurn, seconds: 90, hub: PLANET_RADIUS + 100, most: 0.12 },
 ];
-for (const { what, scale, angleAt, seconds, hub, most } of swings) {
-  const make = () => createCarSwing({ radius: WHEEL_RADIUS * scale, scale, hubFromPlanetCentre: () => hub });
+for (const { what, angleAt, seconds, hub, most } of swings) {
+  const make = () => createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: () => hub });
   const run = (fps: number): { at: number[]; widest: number; fastest: number } => {
     const swing = make();
     const at: number[] = [];

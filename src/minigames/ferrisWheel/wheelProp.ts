@@ -12,7 +12,7 @@ import type { AnchorDefinition } from '../../world/anchors';
 import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
 import { ticketBoothModel } from '../../world/ticketBooth/model';
 import type { Physics } from '../../physics/Physics';
-import { CAR_COUNT, CAR_IN_PARK, CAR_PIVOT_Y } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y } from './carPlan';
 import { launchPad } from './launchPad';
 import { joined, painted, stood } from './paintedShape';
 import { AXLE_HALF, WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
@@ -53,28 +53,28 @@ import {
  * the lowest car passes over the head of a child on the grass, and of one stood
  * on the launch pad (`check:ferris-cars`). Its top is then under 18.9 m.
  */
-export const HUB_Y = 11.45;
+export const HUB_Y = 11.95;
 /** The bars between the feet: their height and thickness. */
 const BRACE_Y = 2.4;
-const BRACE_R = 0.13;
+const BRACE_R = 0.22;
 /** A leg's radius at its foot and at the axle. */
-const LEG_FOOT_RADIUS = 0.36;
-const LEG_TOP_RADIUS = 0.2;
+const LEG_FOOT_RADIUS = 0.56;
+const LEG_TOP_RADIUS = 0.38;
 
-const DECK_RAIL_TUBE = 0.09;
+const DECK_RAIL_TUBE = 0.12;
 const DECK_RAIL_LENGTH = 3.1;
 const DECK_RAIL_Y = 1.05;
 /** Where along the deck its railing posts stand, either side of its middle. */
 const DECK_RAIL_POST_X = 1.45;
 
 /** The name board: as wide as the gap between the legs at its top. */
-const SIGN_SCALE = 0.85;
+const SIGN_SCALE = 0.76;
 
 /** How long one full turn takes while it is turning, seconds, and how long it takes to get going or to stop. */
 const TURN_SECONDS = 42;
 const RAMP_SECONDS = 2;
-/** It stops for a car at the launch pad, then goes on by three cars: in eight stops each has had its turn. */
-const CARS_A_STOP = 3;
+/** It stops for a car at the launch pad, then goes on by five cars: in six stops each has had its turn. */
+const CARS_A_STOP = 5;
 const STOP_SECONDS = 5;
 const SPEED = TAU / TURN_SECONDS;
 const HOP = (CARS_A_STOP / CAR_COUNT) * TAU;
@@ -84,7 +84,7 @@ const CYCLE = STOP_SECONDS + HOP_SECONDS;
 const STEPS_AT = [1.2, 3] as const;
 const STEP_ROCK = 0.13;
 
-/** How far round the park's wheel is at `time` of its own clock: stopped, then a hop of three cars, for ever. */
+/** How far round the park's wheel is at `time` of its own clock: stopped, then a hop of five cars, for ever. */
 export function wheelAngle(time: number): number {
   const cycle = Math.floor(time / CYCLE);
   const t = time - cycle * CYCLE - STOP_SECONDS;
@@ -107,7 +107,7 @@ function carAtBottom(angle: number): number {
  * How high the lowest car's floor is over the plot's ground: where the ride
  * puts the one she sits in (`world/ferrisWheel/FerrisWheelRide.ts`).
  */
-export const FERRIS_CAR_LOW_Y = HUB_Y - WHEEL_RADIUS - CAR_PIVOT_Y * CAR_IN_PARK;
+export const FERRIS_CAR_LOW_Y = HUB_Y - WHEEL_RADIUS - CAR_PIVOT_Y;
 
 export interface FerrisWheelProp {
   /** Add to the anchor plot group. Origin at the plot centre, on the ground. */
@@ -181,16 +181,16 @@ export function createFerrisWheelProp(
       // Banded like a rocket: the bands stand proud of the leg, all one solid.
       const bands = [-0.34, 0.02, 0.36].map((at) => {
         const y = at * long;
-        return painted(new CylinderGeometry(radiusAt(y + 0.3) + 0.03, radiusAt(y - 0.3) + 0.03, 0.6, 10), PALETTE.trampolinePad, stood([0, y, 0]));
+        return painted(new CylinderGeometry(radiusAt(y + 0.3) + 0.05, radiusAt(y - 0.3) + 0.05, 0.7, 12), PALETTE.trampolinePad, stood([0, y, 0]));
       });
-      const leg = solid(new Mesh(joined([painted(new CylinderGeometry(LEG_TOP_RADIUS, LEG_FOOT_RADIUS, long, 10), PALETTE.buildingWall), ...bands]), paint));
+      const leg = solid(new Mesh(joined([painted(new CylinderGeometry(LEG_TOP_RADIUS, LEG_FOOT_RADIUS, long, 12), PALETTE.buildingWall), ...bands]), paint));
       leg.position.copy(foot).addScaledVector(span, 0.5);
       leg.quaternion.copy(new Quaternion().setFromUnitVectors(leg.up, span.normalize()));
       root.add(leg);
 
       // A landing pad under each foot, so the wheel sits on the grass.
-      const pad = solid(new Mesh(new CylinderGeometry(0.5, FERRIS_FOOT_PAD_RADIUS, 0.34, 12), orbit));
-      pad.position.set(sx * FERRIS_FOOT_SPREAD_X, footY + 0.17, sz * FERRIS_FOOT_SPREAD_Z);
+      const pad = solid(new Mesh(new CylinderGeometry(0.66, FERRIS_FOOT_PAD_RADIUS, 0.4, 14), orbit));
+      pad.position.set(sx * FERRIS_FOOT_SPREAD_X, footY + 0.2, sz * FERRIS_FOOT_SPREAD_Z);
       root.add(pad);
       // Each round, each as drawn (#891): one hull of both would fill the wedge
       // between a leaning leg and its pad.
@@ -223,7 +223,7 @@ export function createFerrisWheelProp(
   physics.solid(sign.board, 'hull', 'ferris wheel sign');
 
   // --- the axle, out to the legs ---------------------------------------------------
-  const axle = solid(new Mesh(new CylinderGeometry(0.32, 0.32, AXLE_HALF * 2 + 0.36, 12), pink));
+  const axle = solid(new Mesh(new CylinderGeometry(0.52, 0.52, AXLE_HALF * 2 + 0.9, 14), pink));
   axle.rotation.x = Math.PI / 2;
   axle.position.y = HUB_Y;
   root.add(axle);
@@ -266,11 +266,11 @@ export function createFerrisWheelProp(
     const railing: Mesh[] = [rail];
     for (const sx of [-1, 1] as const) {
       if (sx * DECK_RAIL_POST_X < railStart) continue;
-      const postMesh = solid(new Mesh(new CylinderGeometry(0.1, 0.12, 0.76, 8), cream));
+      const postMesh = solid(new Mesh(new CylinderGeometry(0.13, 0.15, 0.76, 8), cream));
       postMesh.position.set(sx * DECK_RAIL_POST_X, DECK_HEIGHT + 0.36, sz * DECK_RAIL_Z);
       deck.add(postMesh);
       railing.push(postMesh);
-      lampShapes.push(painted(sphere(0.17, BALL_LEAST), PALETTE.fairyWarm, stood([sx * DECK_RAIL_POST_X, DECK_RAIL_Y + 0.18, sz * DECK_RAIL_Z])));
+      lampShapes.push(painted(sphere(0.23, BALL_LEAST), PALETTE.fairyWarm, stood([sx * DECK_RAIL_POST_X, DECK_RAIL_Y + 0.22, sz * DECK_RAIL_Z])));
     }
     // A railing is its rail and its posts: one box, along the deck's edge (#891).
     physics.solid(railing, 'box', 'ferris deck rail');

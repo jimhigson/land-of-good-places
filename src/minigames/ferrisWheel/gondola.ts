@@ -8,15 +8,14 @@ import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClo
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
-import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_Z, RIDE_SCALE } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z } from './carPlan';
 import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
 
 /**
  * The car she rides in, on the wheel it hangs from.
  *
  * **It is the car she got into**: the whole of the wheel in the park
- * (`spaceWheel.ts`) stood round her at the size that makes its cars whole, with
- * her in one of them. So the outside and the inside are one model, the rims and
+ * (`spaceWheel.ts`) stood round her, with her in one of its cars. So the outside and the inside are one model, the rims and
  * the sun she sees through the glass are the ones she saw from the grass, and
  * every car on it, hers with the rest, swings by `carSwing.ts`.
  *
@@ -27,7 +26,7 @@ import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
  * one jump into her backpack on getting on any ride, then one rides on the seat
  * alongside the player"*. The one is the front of her line
  * (`Parade.frontOfLine`), handed in as this is built, and it sits in the low
- * chair ahead of her; the rest ride in her backpack (`CompanionRide`'s `'drawn
+ * chair ahead of her, to one side; the rest ride in her backpack (`CompanionRide`'s `'drawn
  * by the ride'`: this car is painted over the finished frame, so it draws its
  * passenger itself). Nothing is written back.
  *
@@ -119,8 +118,7 @@ export function createGondola(options: GondolaOptions): Gondola {
   root.name = 'ferris:gondola';
 
   // --- the wheel, with her car on it -----------------------------------------------
-  const wheel = createSpaceWheel({ seenFrom: 'a car', hers, scale: RIDE_SCALE, hubFromPlanetCentre });
-  wheel.root.scale.setScalar(RIDE_SCALE);
+  const wheel = createSpaceWheel({ seenFrom: 'a car', hers, hubFromPlanetCentre });
   root.add(wheel.root);
   const herAngle = (hers / CAR_COUNT) * Math.PI * 2;
   const wheelAngle = (time: number): number => angleAt(time) - herAngle;
@@ -154,7 +152,7 @@ export function createGondola(options: GondolaOptions): Gondola {
     // animal floats over the seat, which is what you do with a balloon and what
     // keeps the one passenger taller than a pet under her eye.
     const baseY = entry.kind === 'balloon' ? 0 : PET_CHAIR_SEAT_Y;
-    handle.root.position.set(0, baseY, PET_CHAIR_Z);
+    handle.root.position.set(PET_CHAIR_X, baseY, PET_CHAIR_Z);
     handle.root.rotation.y = Math.PI;
     car.add(handle.root);
     // Sat down: legs forward, arms resting. A toy standing to attention on a
@@ -257,7 +255,7 @@ export function createGondola(options: GondolaOptions): Gondola {
       // her car hangs from is always just over her head and the ride has only
       // one thing to move.
       const a = angleAt(time);
-      wheel.root.position.set(0, CAR_PIVOT_Y + Math.cos(a) * WHEEL_RADIUS * RIDE_SCALE, -Math.sin(a) * WHEEL_RADIUS * RIDE_SCALE);
+      wheel.root.position.set(0, CAR_PIVOT_Y + Math.cos(a) * WHEEL_RADIUS, -Math.sin(a) * WHEEL_RADIUS);
       pivot.rotation.x = -wheel.swing.tilt[hers]!;
 
       if (joy > 0) joy = Math.max(0, joy - dt);

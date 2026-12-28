@@ -633,7 +633,7 @@ directions are confirmed CORRECT; do not disturb them.*
 
 *Built: `minigames/ferrisWheel/`. The player has a raised window seat at the
 back (cushion 0.80, eye 1.80); the pet who rides with her has one low chair in
-front (cushion 0.16), there whether or not a pet is. Balloons are tied to the
+front, to one side (cushion 0.16), there whether or not a pet is. Balloons are tied to the
 chair rather than sat on it. `scripts/checkGondolaSightline.mjs` proves every
 rider's head clears the eye line, in every kind of car.*
 
@@ -759,6 +759,9 @@ planets and crescent moons; each hangs from its bar and swings as a weight does,
 and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
 The wheel stops for each car in turn. **The car at the launch pad is the one she
 rides in**: outside and inside are one model, all windows, with a glass floor.
+And, once he had seen it: *"the cars are a bit small. The look needs to be a bit
+less spindly, more substantial, and chunkier on this one"*: six big cars where
+there were eight, on thick rims, rays and legs.
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)

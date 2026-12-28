@@ -8,7 +8,7 @@ import type { HairStyle } from '../../art/models/hair';
 import { createKid } from '../../art/models/kid';
 import { dressForSeason } from '../../art/models/petClothes';
 import { createPet, type PetKind } from '../../art/models/pets';
-import { PET_CHAIR_SEAT_Y, PET_CHAIR_Z, PLAYER_SEAT_Y, PLAYER_SEAT_Z, type CarKind } from './carPlan';
+import { PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z, PLAYER_SEAT_Y, PLAYER_SEAT_Z, type CarKind } from './carPlan';
 import { joined, painted } from './paintedShape';
 
 /**
@@ -101,7 +101,7 @@ export function petIn(kind: CarKind): { readonly kind: PetKind; readonly rider: 
     const model = createPet(wanted);
     dressForSeason(`pet.${wanted}`, model);
     sit(model.limbs);
-    pet = sculpted(model.root, new Vector3(0, PET_CHAIR_SEAT_Y, PET_CHAIR_Z), NEAR);
+    pet = sculpted(model.root, new Vector3(PET_CHAIR_X, PET_CHAIR_SEAT_Y, PET_CHAIR_Z), NEAR);
     pets.set(wanted, pet);
   }
   return { kind: wanted, rider: pet };
