@@ -1205,6 +1205,7 @@ export class Game {
     this.parkWarmup = new ShaderWarmup(this.engine.renderer, this.engine.scene, this.camera.camera, {
       lightings: this.world.parkLightings(),
       variants: [this.foliageFade.fadedVariant()],
+      ink: true,
       shadows: true,
       casters: this.shadowJoin.casters,
       finish: true,
