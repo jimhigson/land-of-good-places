@@ -1,0 +1,23 @@
+# The phone she takes selfies with: a rounded case, a glass front, and on the
+# back a camera bump with two eyes and a heart. The authoring source; run
+# `pnpm run sculpt:selfie-phone`, never sculta by hand: the script puts the sizes
+# in front of this file, read from src/art/models/selfiePhonePlan.ts:
+#   PW PH PT  the phone's width, height and thickness    PD  its lens under its top
+#
+# Z-up, exported as (x, z, -y): the origin is the lens in the front glass,
+# which faces +y here and so -Z in the game; the back is toward -y.
+
+_x = PW / 2
+_top = PD
+_low = PD - PH
+# Its outline, drawn in by i, with round corners; extruded and stood up, from y0 back to y1 (stood up, z goes to -y).
+def outline(x, t, l, r, s) = [(-x + r, l), (x - r, l), (x - s, l + s), (x, l + r), (x, t - r), (x - s, t - s), (x - r, t), (-x + r, t), (-x + s, t - s), (-x, t - r), (-x, l + r), (-x + s, l + s)]
+def plate(i, y0, y1) = extrude2d(outline(_x - i, _top - i, _low + i, 0.042 - i * 0.6, 0.013 - i * 0.2), -y1, -y0) | rot(90, 0, 0)
+
+case = plate(0, -PT, -0.003)
+glass = plate(0.012, -0.004, -0.0005)
+bump = extrude2d(outline(0.06, 0.034, -0.034, 0.024, 0.008), -0.002, 0.011) | rot(90, 0, 0) | move(0.026, -PT, _top - 0.052)
+_eye = revolve([(0, 0), (0.021, 0), (0.021, 0.008), (0, 0.008)], segs=10) | rot(90, 0, 0)
+eyes = _eye | move(0, -PT - 0.0105, _top - 0.052) | add(_eye | move(0.052, -PT - 0.0105, _top - 0.052))
+_h = [(0, -0.036), (0.034, 0.002), (0.036, 0.02), (0.025, 0.032), (0.01, 0.031), (0, 0.02), (-0.01, 0.031), (-0.025, 0.032), (-0.036, 0.02), (-0.034, 0.002)]
+heart = extrude2d(_h, 0, 0.008) | rot(90, 0, 0) | move(0, -PT + 0.001, _top - 0.15)

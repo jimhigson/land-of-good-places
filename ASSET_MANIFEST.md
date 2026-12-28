@@ -1992,3 +1992,11 @@ grown-up: longer clothes, arms and legs and a smaller head, in an apron felt out
 over what they wear. Who each of the sixteen is is a line of `keeperLooks.ts`.
 2,250 to 2,570 triangles in four draws (body, head, face, both arms), with far
 shapes; `keeperSize.ts` is the room they need.
+
+### 68 — The phone she takes selfies with, modelled in Sculta (`src/art/models/selfiePhone.ts`)
+
+`art/sculta/selfie_phone.sculta`, `selfiePhonePlan.ts`, `pnpm run sculpt:selfie-phone`,
+`src/art/assets/selfiePhone.glb` (13.8 KB, 210 triangles, one copy, one draw). A pink case with a
+heart and a camera bump on its back. **Its origin is its lens**, at the top of its front glass, looking
+along −Z as a camera does: `src/selfie/phoneArm.ts` puts it where the photo is taken from. Fetched with
+the selfie, and drawn only until the view goes into it.

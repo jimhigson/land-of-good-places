@@ -3,8 +3,8 @@ import type { GenerationStage } from '../boot/parkGeneration';
 /**
  * **"Getting your park ready!" — the loading caption for the looping overrun.**
  *
- * On a dev laptop the park generates in a few seconds, well inside the twenty-
- * second ride, and this is never seen. On the device a six-year-old actually
+ * On a dev laptop the park generates in a few seconds, well inside the
+ * ride, and this is never seen. On the device a six-year-old actually
  * holds, generation can outlast the ride (see `JourneyDirector.overrunning`): the
  * drive keeps *looping* while the last of the park is built behind it. The bus is
  * moving the whole time now — it never parks at the gate — so this caption

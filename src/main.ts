@@ -52,6 +52,7 @@ import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
+import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
@@ -1514,7 +1515,7 @@ function launchGame(
     // *arrival* (`ArrivalSequence`, the bus pulling up at the gate — the thing
     // `?at=` names, which `runTo` has always landed on instantly), and the
     // *ride* (`BusJourney`, the loading screen: an interior shot of a bus full
-    // of children that runs `MIN_LOOP_SECONDS + SETTLE_SECONDS` = 20 s whatever
+    // of children that runs `JOURNEY_SECONDS`, three quarters of a minute, whatever
     // the machine). Every "close-up of her face between seat backs" reported on
     // this workstream was the ride, not a camera anybody had aimed.
     //
@@ -1605,6 +1606,8 @@ function rideInThenPlay(
   // invisible for the whole of an on-time ride. Mounted and torn down alongside
   // the title, for the same `#ui-root`-is-emptied reason.
   const wait = new JourneyWait();
+  // What the game is and what it is for, a message at a time over the ride.
+  const words = new JourneyWords();
   // Same spirit as `window.game` below: something to poke from a console, and
   // the only practical way to drive a capture. Headless WebGL runs the park at
   // one or two frames a second and `Loop` clamps `dt` to `MAX_FRAME_DELTA`, so
@@ -1663,6 +1666,7 @@ function rideInThenPlay(
     skip.dispose();
     title.dispose();
     wait.dispose();
+    words.dispose();
     journey.dispose();
     handOver();
   };
@@ -1685,13 +1689,14 @@ function rideInThenPlay(
     // bus is always moving, so there is never a parked wait.
     journey.update(tick.dt, director.readyToArrive);
     // **`animationTime`, not `elapsed`.** `elapsed` is a distance down the lane
-    // dressed as a clock: it clamps at twenty seconds and stops dead while the
+    // dressed as a clock: it once clamped at the ride's end and stops dead while the
     // bus waits. Feeding it to the title froze the letters mid-jump for the
     // whole of an overrun — which QA measured at one title layout in 51 samples
     // over 6.4 s, against 262 during the ride, and read as a crash rather than
     // as a wait. Anything drawn that must keep moving reads the clock that
     // never stops. See `ui/JourneyTitle.ts` and `BusJourney.animationTime`.
     title.update(journey.animationTime);
+    words.update(journey.elapsed, journey.arrivingNow);
     // **The loading caption.** Shown only while the drive is looping past its
     // nominal length waiting for a slow device to finish the park (`overrunning`),
     // and told which part is being built so the wait reads as progress. The bus is
@@ -1726,6 +1731,7 @@ function rideInThenPlay(
         skip.dispose();
         title.dispose();
         wait.dispose();
+        words.dispose();
         journey.dispose();
         showBootFailure(problem);
         return;
@@ -1734,7 +1740,7 @@ function rideInThenPlay(
 
     // The `World`, once — and only once every route it reads has been solved.
     // `Game`'s constructor is synchronous, so this is one hitch in a
-    // twenty-second ride rather than a wait in front of a blank screen.
+    // long ride rather than a wait in front of a blank screen.
     if (director.shouldBuildPark()) {
       director.noteParkBuildStarted();
       // The park's HUD belongs to the park. `Game`'s constructor mounts the
@@ -1778,6 +1784,7 @@ function rideInThenPlay(
           skip.dispose();
           title.dispose();
           wait.dispose();
+          words.dispose();
           journey.dispose();
           showBootFailure(error);
         });
@@ -1898,7 +1905,7 @@ async function finishLaunch(
 
   // **Nothing stands in front of the arrival.** `WhatsNew` opens itself from
   // `Game`'s constructor when there is unseen content, and it pauses the park
-  // behind it — so the twenty-second ride handed over to a modal, with the bus
+  // behind it — so the whole ride handed over to a modal, with the bus
   // frozen mid-roll behind it, which is what a capture of the first end-to-end
   // run showed. It is doubly wrong for this player in particular: she made her
   // character sixty seconds ago, so there is nothing that is *new* to her.
