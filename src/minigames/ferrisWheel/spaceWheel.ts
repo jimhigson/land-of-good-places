@@ -48,7 +48,7 @@ const RIM_TUBE = 0.12;
 /** How far out from the middle the axle reaches, to the legs' tops. */
 export const AXLE_HALF = 2.25;
 /** The furthest anything on the wheel is from the hub. */
-export const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y * CAR_IN_PARK + 0.9;
+const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y * CAR_IN_PARK + 0.9;
 
 const STARS = CAR_COUNT * 2;
 
@@ -238,9 +238,6 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     },
   };
 }
-
-/** Is `mesh` part of a car, rather than of the wheel it hangs from? */
-export const isCarMesh = (name: string): boolean => /^(car|child|pet)-/.test(name);
 
 /** Rims, rays, bars, orbits and the planets on them: everything of the wheel that is only painted. */
 function wheelShape(close: boolean): BufferGeometry {
