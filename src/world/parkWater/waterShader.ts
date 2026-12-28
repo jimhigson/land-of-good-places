@@ -1,4 +1,5 @@
 import type { MeshToonMaterial } from 'three';
+import { SPOT_RGB } from '../../core/bulbLightShader';
 
 /**
  * **What a look at the park's water shows, in its shader**: the sky, the stars,
@@ -37,7 +38,11 @@ vec3 waterSky(vec3 ray, float rise, vec3 at, vec2 stars, float lean) {
   if (bulbNow.x > 0.0) {
     sky += vec3(1.0, 0.72, 0.42) * 0.9 * bulbNow.x * lean;
     vec2 bulb = (at.xz + ray.xz / max(up, 0.15) * ${BULBS_AT.toFixed(1)} - bulbGround.xy) * bulbGround.zw;
-    if (all(greaterThan(bulb, vec2(0.0))) && all(lessThan(bulb, vec2(1.0)))) sky += max(textureLod(bulbField, vec2(bulb.x, bulb.y * 0.5), 0.0).rgb, vec3(0.0)) * bulbNow.x * 0.9;
+    if (all(greaterThan(bulb, vec2(0.0))) && all(lessThan(bulb, vec2(1.0)))) {
+      // Not a spotlight's share of it: that shines from the ground, and nothing of it is overhead.
+      vec4 over = textureLod(bulbField, vec2(bulb.x, bulb.y * 0.5), 0.0);
+      sky += max(over.rgb - over.w * ${SPOT_RGB}, vec3(0.0)) * bulbNow.x * 0.9;
+    }
   }
   return sky;
 }

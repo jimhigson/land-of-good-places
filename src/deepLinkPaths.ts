@@ -208,6 +208,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/eat',
   '/cute-o-dex',
   '/invite',
+  '/statue',
 ] as const;
 export type OtherDeepLinkPath = (typeof OTHER_DEEP_LINK_PATHS)[number];
 

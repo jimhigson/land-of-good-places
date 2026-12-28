@@ -213,6 +213,8 @@ const _askFrom = /* @__PURE__ */ new Vector3();
 const _askTurn = /* @__PURE__ */ new Quaternion();
 
 const _position = /* @__PURE__ */ new Vector3();
+const _boxAt = /* @__PURE__ */ new Vector3();
+const _boxHalf = /* @__PURE__ */ new Vector3();
 const _rotation = /* @__PURE__ */ new Quaternion();
 const _scale = /* @__PURE__ */ new Vector3();
 
@@ -806,6 +808,24 @@ export class Physics {
     for (let slice = 0; slice < slices; slice += 1) this.stepWorld();
     for (const character of this.characters) character.afterStep();
   }
+
+  /**
+   * **Whatever may be moving in a box** (half sizes `hx`, `hy`, `hz` round
+   * `(x, y, z)`, square to the world): people, loose things and movers, by the
+   * engine's own index of the world, as of the last step. Not a question of
+   * what is in anybody's way, so it sees the loose things {@link ASK} leaves out.
+   */
+  moversIn(x: number, y: number, z: number, hx: number, hy: number, hz: number, each: (collider: Collider) => void): void {
+    this.eachMover = each;
+    this.world.collidersWithAabbIntersectingAabb(_boxAt.set(x, y, z), _boxHalf.set(hx, hy, hz), this.ifMover);
+  }
+
+  private eachMover: (collider: Collider) => void = () => undefined;
+  private readonly ifMover = (collider: Collider): boolean => {
+    const member = collider.collisionGroups() >>> 16;
+    if (collider.isEnabled() && !collider.isSensor() && (member === PEOPLE || member === SLIDER || member === LOOSE || this.moverOfCollider.has(collider.handle))) this.eachMover(collider);
+    return true;
+  };
 
   /** Steps the engine itself; see the class note for why not `World.step`. */
   stepWorld(): void {

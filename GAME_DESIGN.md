@@ -1331,6 +1331,10 @@ Rough order of construction, each step playable:
    continuous with the outside world. Enter through the door → transition
    to a roomy interior that can be far larger than the exterior shell.
 5. **The top floor is the roof** — actually outdoors, open to the sky.
+   Its long grass grows on **one brown patch of earth** and **bends round whoever
+   goes through it**: her, her pets, the wild ones. It springs back, sways in the
+   wind and rustles, so a pet hidden in it can be seen and heard moving (Jim,
+   28 December 2026). It never slows her.
 6. **Double-tap to run** — a double-tap sends the character running to the
    destination (single tap walks).
 7. **Controls hint hidden by default** — behind a small circular "?"
