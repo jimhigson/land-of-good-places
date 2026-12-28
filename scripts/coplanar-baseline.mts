@@ -60,7 +60,6 @@ export const COPLANAR_BASELINE: Readonly<Record<string, BaselineEntry>> = {
   "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall": { area: 1.5000, seams: 3, fighting: true },
   "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.breakfast/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.1700, seams: 1, fighting: false },
   "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.garden/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.1700, seams: 1, fighting: false },
-  "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/toilets/<Mesh:BoxGeometry>|the-big-building-inside/building-shell/building-shell-floor-0/toilets/<Mesh:BoxGeometry>": { area: 1.0740, seams: 3, fighting: true },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.0200, seams: 1, fighting: false },
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/corner-pillars|the-big-building-inside/building-shell/building-shell-floor-1/trim-1": { area: 0.6724, seams: 1, fighting: true },
   "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/corner-pillars|the-big-building-inside/building-shell/building-shell-floor-0/trim-0": { area: 0.6724, seams: 1, fighting: true },

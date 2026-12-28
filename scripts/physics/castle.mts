@@ -468,9 +468,10 @@ function boundsOf(c: Collider): Box3 {
  * Solids she is meant to walk **in** — through the middle, by design, so a walk
  * at the middle going through them is the thing working: the entrance arch and
  * the doorway's frame are passages; the roof pavilion is open-sided, with a
- * floor to stand on; the trampoline's rim is the kerb she steps over onto the pad.
+ * floor to stand on; the trampoline's rim is the kerb she steps over onto the pad;
+ * the toilets' two walls are one solid with the room between them.
  */
-const PASSAGES = new Set(['castle entrance arch', 'door frame', 'roof pavilion', 'trampoline rim']);
+const PASSAGES = new Set(['castle entrance arch', 'door frame', 'roof pavilion', 'trampoline rim', 'toilet wall']);
 /** A piece longer than this in plan is a wall or a roof, walked by the castle's other checks (benches, towers, hall, doorways), not "a thing in the way". */
 const COMPACT = 12;
 

@@ -123,7 +123,7 @@ export class ReptileStall {
     this.keeper.root.scale.setScalar(0.9);
     this.keeper.root.position.set(-0.62, 0.16, 0.36);
     group.add(this.keeper.root);
-    this.keeperFaces = [new KeeperFace({ ...this.keeper, counter: 2.8 })];
+    this.keeperFaces = [new KeeperFace({ ...this.keeper, front: COUNTER_Z + COUNTER_DEPTH / 2 - this.keeper.root.position.z, counter: 2.8 })];
 
     // The stock, on the counter and the shelf, from the catalogue's own models.
     // Three on the counter, with a gap for the keeper's hands, the rest spread along the shelf — spaced to the

@@ -6,9 +6,9 @@ import { roomFor, Walker, HER } from './lib/bodyProbe.mts';
 // test/procgen trap). Headless, the castle's interior is furnished up front
 // (`lib/eagerInteriors.mts`), so the great hall stands as the game builds it.
 const park = quietly(() => buildHeadlessPark());
-const { CASTLE_HALL, floorX, floorZ } = await import('../src/world/building/floors.ts');
+const { CASTLE_FLOORS, CASTLE_HALL, floorX, floorZ } = await import('../src/world/building/floors.ts');
 const { PLAYER_RADIUS, INTERIOR_HALF_Z, PARADE_MEMBER_RADIUS } = await import('../src/core/constants.ts');
-const { BUILDING_BASE_Y, LIFT_STAND_X, LIFT_DOOR_Z, insideInterior } = await import('../src/world/building/layout.ts');
+const { BUILDING_BASE_Y, LIFT_STAND_X, LIFT_DOOR_Z, insideInterior, TOILET_BASIN_X, TOILET_DECK, TOILET_PAN_X, TOILET_ROOM, TOILET_STAND_X, TOILET_STAND_Z } = await import('../src/world/building/layout.ts');
 const { CASTLE_GREAT_HALL_DECK, greatHallFreePlaces, greatHallPetPlaces, greatHallSolids } = await import(
   '../src/world/building/castleFurniture.ts'
 );
@@ -313,6 +313,62 @@ for (const [i, solid] of solids.entries()) {
       `landed at ${(landedOn - BUILDING_BASE_Y).toFixed(3)} m over the floor${onIt ? ', on it' : ' — INSIDE it'}; ` +
       (off || 'could not walk off it in any of four directions — a child who lands on it is stuck'),
   );
+}
+
+// ---------------------------------------------------------------------------
+// **The mall's toilets: the walls stop her, and the way in does not.** Walked
+// from outside every few centimetres along the front and both sides, then in
+// at the way in and out again.
+// ---------------------------------------------------------------------------
+console.log("\nTHE TOILETS' WALLS — walked at from outside, and in and out by the way in:");
+{
+  const mall = CASTLE_FLOORS[TOILET_DECK]!;
+  const at = (x: number, z: number): { x: number; y: number; z: number } => ({ x: floorX(mall, x), y: BUILDING_BASE_Y, z: floorZ(mall, z) });
+  const { minX, maxX, minZ, maxZ } = TOILET_ROOM;
+  const inRoom = (feet: { x: number; z: number }): boolean => {
+    const x = feet.x - mall.originX;
+    const z = feet.z - mall.originZ;
+    return x > minX && x < maxX && z > minZ && z < maxZ;
+  };
+  /** How much of the front, at her middle, she gets in by; a wall's worth at each side is what stops her. */
+  const enters: number[] = [];
+  let fronts = 0;
+  for (let x = minX - 0.5; x <= maxX + 0.5; x += 0.1) {
+    fronts += 1;
+    // Straight at it, and stopped as soon as she is in or has slid along it: sliding round to the way in is no hole.
+    let straight = true;
+    let entered = false;
+    walker.march(at(x, minZ - 1.5), at(x, maxZ), 0.12, 3.5, {
+      dt: 1 / 60,
+      each: (feet) => {
+        if (Math.abs(feet.x - mall.originX - x) > 0.05) straight = false;
+        if (straight && inRoom(feet)) entered = true;
+      },
+    });
+    if (entered) enters.push(x);
+  }
+  const way = enters.length > 0 ? enters.at(-1)! - enters[0]! + 2 * PLAYER_RADIUS : 0;
+  const unbroken = enters.every((x, i) => i === 0 || x - enters[i - 1]! < 0.11);
+  say(unbroken && way > 2.7 && way < 3.1, `${enters.length} of ${fronts} walks at the front get in, all together: a way in ${way.toFixed(1)} m wide`);
+  let through = 0;
+  let sides = 0;
+  for (const [from, to] of [[minX - 1.5, maxX], [maxX + 1.5, minX]] as const) {
+    for (let z = minZ + 0.2; z < maxZ - 0.1; z += 0.1) {
+      sides += 1;
+      walker.march(at(from, z), at(to, z), 0.12, 4, { dt: 1 / 60 });
+      if (inRoom(walker.feet)) through += 1;
+    }
+  }
+  say(through === 0, `${through} of ${sides} walks at the sides go through`);
+  const near = (x: number, z: number): boolean => Math.hypot(walker.feet.x - floorX(mall, x), walker.feet.z - floorZ(mall, z)) < 0.2;
+  walker.march(at(TOILET_STAND_X, minZ - 2), at(TOILET_STAND_X, TOILET_STAND_Z), 0.12, TOILET_STAND_Z - minZ + 2, { dt: 1 / 60 });
+  say(near(TOILET_STAND_X, TOILET_STAND_Z), 'she walks in to where she stands to use the toilet');
+  for (const [what, x] of [['toilet', TOILET_PAN_X], ['basin', TOILET_BASIN_X]] as const) {
+    walker.march(at(TOILET_STAND_X, TOILET_STAND_Z), at(x, TOILET_STAND_Z), 0.12, Math.abs(x - TOILET_STAND_X), { dt: 1 / 60 });
+    say(near(x, TOILET_STAND_Z), `and in front of the ${what}`);
+  }
+  walker.march(at(TOILET_STAND_X, TOILET_STAND_Z), at(TOILET_STAND_X, minZ - 2), 0.12, TOILET_STAND_Z - minZ + 2, { dt: 1 / 60 });
+  say(near(TOILET_STAND_X, minZ - 2), 'and out again');
 }
 walker.dispose();
 

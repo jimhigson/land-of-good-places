@@ -161,6 +161,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/actionPriority.test.ts',
     // The menu of pets in her backpack, by key, pad and press: milliseconds.
     'test/ui/petMenu.test.ts',
+    // What the mouse points at, and what a click on it does: milliseconds.
+    'test/ui/mousePointing.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.

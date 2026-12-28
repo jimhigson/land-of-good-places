@@ -86,7 +86,7 @@ const KEEPER_AT = { x: 1.2, y: 0.2, z: 0.46, tall: 0.9 } as const;
 const KEEPER_CLEAR: Partial<Record<string, Partial<Record<keyof typeof KEEPER_AT, number>>>> = { toy: { y: 0.24, z: 0.53, tall: 0.85 }, candyFloss: { x: 1.06, z: 0.42 } };
 export const keeperAt = (id: string): Readonly<Record<keyof typeof KEEPER_AT, number>> => ({ ...KEEPER_AT, ...KEEPER_CLEAR[id] });
 /** How far round they may turn: the stall's end post is just behind them, on their left. */
-export const KEEPER_TURN: Turn = [-2.2, 0.55];
+export const KEEPER_TURN: Turn = [-1.35, 0.55];
 /** The balloon seller less, so the bunch in their left hand stays at the end of the stall, off the board and the goods; the neck does the rest. */
 export const KEEPER_TURN_WITH_BUNCH: Turn = [-0.5, 0.55];
 

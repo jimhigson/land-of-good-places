@@ -127,6 +127,9 @@ const NPC_HEAD_OFFSET = 1.3;
 /** Scratch for `updateNpcDecals` — one for the whole module, never for a caller to keep. */
 const _flat = /* @__PURE__ */ new Vector3();
 
+/** The counter's middle, and how deep its top is, in the booth's own frame. */
+const COUNTER_Z = 0.75;
+const COUNTER_DEPTH = 0.7;
 /** How long the world-side cutscene (painter leans in, sparkles) lasts. */
 const PAINTING_DURATION = 1.6;
 const SPARKLE_COUNT = 7;
@@ -540,12 +543,12 @@ export class FacePaintStall implements GameSystem {
     addOutline(back, 0.016);
 
     const counter = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.3, 0.85, 0.55, 1, 0.08), woodMaterial));
-    counter.position.set(0, 0.42, 0.75);
+    counter.position.set(0, 0.42, COUNTER_Z);
     this.group.add(counter);
     addOutline(counter, 0.016);
 
-    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 1, 0.05), boardMaterial));
-    counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, 0.75);
+    const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, COUNTER_DEPTH, 1, 0.05), boardMaterial));
+    counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, COUNTER_Z);
     this.group.add(counterTop);
     this.drawnSolids.push({ parts: [back], shape: 'box', what: 'stall booth' }, { parts: [counter, counterTop], shape: 'box', what: 'stall booth' });
 
@@ -683,7 +686,7 @@ export class FacePaintStall implements GameSystem {
     painter.root.scale.setScalar(0.85);
     painter.root.position.set(-0.6, 0, -0.26);
     this.group.add(painter.root);
-    this.keeperFaces.push(new KeeperFace({ ...painter, turn: [-1.2, 1.2], counter: 3, serving: () => this.uiOpen }));
+    this.keeperFaces.push(new KeeperFace({ ...painter, front: COUNTER_Z + COUNTER_DEPTH / 2 - painter.root.position.z, turn: [-1.2, 1.2], counter: 3, serving: () => this.uiOpen }));
     return painter.body as Group;
   }
 
