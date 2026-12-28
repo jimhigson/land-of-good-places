@@ -129,6 +129,7 @@
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
     "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
     "sculpt:older-room": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-older-room.mts",
+    "sculpt:selfie-phone": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-selfie-phone.mts",
     "sculpt:shelf-lamp": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-shelf-lamp.mts",
     "sculpt:log-flume": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-log-flume.mts",
     "sculpt:foods": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-foods.mts",
