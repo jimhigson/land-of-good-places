@@ -4,13 +4,16 @@ import {
   Group,
   Mesh,
   type MeshToonMaterial,
+  Shape,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
 } from 'three';
 import { BUILDING_FADE_SECONDS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { playFlush, playHandwash } from '../../ui/chime';
-import { castAndReceive, interiorMaterial, softMaterial } from './parts';
+import { castAndReceive, extrudePlan, interiorMaterial, softMaterial } from './parts';
+import { markSolid } from './solidMarks';
 import { waterMaterial } from '../../art/style/water';
 import { roundTopHalf, type PropPart } from '../measuredTop';
 import {
@@ -39,12 +42,8 @@ import type { ModelThing } from '../../ui/thingIcon';
  * chime is: no assets, no audio system, and nothing for the real sound designer
  * to unpick at build step 9.
  *
- * Nothing here registers collision, and the reason has changed: it used to be
- * that *"a cubicle wall on deck one would be an invisible cubicle wall on all
- * five decks"*, which #377/#380 made untrue — there are three floors, 300 m
- * apart, and a collider in one reaches none of the others. It is now simply a design choice: the
- * little room is open-fronted geometry you walk into and out of freely, and a
- * six-year-old should never be able to wedge herself in a lavatory.
+ * The walls are solid as they are drawn ({@link toiletWalls}); the way in is
+ * three metres wide and the back is the castle's own wall.
  *
  * ## The privacy roof
  *
@@ -272,6 +271,38 @@ export class ToiletRoutine {
   }
 }
 
+/** The walls: how thick, how tall (low, so the camera sees in), and how far each reaches across the front. */
+const WALL_THICKNESS = 0.3;
+const WALL_HEIGHT = 2.1;
+const WALL_FRONT_REACH = 2.2;
+
+/**
+ * The room's walls, one mesh: a side wall and its turn across the front are one
+ * outline going round the corner, left and right of the way in. The front faces
+ * into the mall, whichever wall the room stands against (`TOILET_FRONT_Z`).
+ */
+function toiletWalls(): Mesh {
+  const { minX, maxX, minZ, maxZ } = TOILET_ROOM;
+  const [front, back] = TOILET_FRONT_Z > 0 ? [maxZ, minZ] : [minZ, maxZ];
+  const frontInside = front - TOILET_FRONT_Z * WALL_THICKNESS;
+  /** The side wall whose outside is at `x`, with the room on its `inward` side. */
+  const side = (x: number, inward: 1 | -1): Shape => {
+    const inside = x + inward * WALL_THICKNESS;
+    const doorway = x + inward * WALL_FRONT_REACH;
+    // Plan shapes are drawn in (x, -z): see `planRect`.
+    return new Shape(
+      ([[x, back], [x, front], [doorway, front], [doorway, frontInside], [inside, frontInside], [inside, back]] as const).map(
+        ([px, pz]) => new Vector2(px, -pz),
+      ),
+    );
+  };
+  const walls = castAndReceive(
+    new Mesh(extrudePlan([side(minX, 1), side(maxX, -1)], WALL_HEIGHT), softMaterial(PALETTE.buildingTrimDeep, 0.74)),
+  );
+  walls.name = 'toilet-walls';
+  return markSolid(walls, 'mesh', 'toilet wall');
+}
+
 export class Toilets {
   readonly deck = TOILET_DECK;
   /** Interior-local spot a child stands on to use them. */
@@ -295,33 +326,14 @@ export class Toilets {
 
     // A patch of shiny tiles, so the room reads as a different sort of place the
     // moment you catch sight of it from across the floor.
+    // Their edges end inside the walls, so no edge lies in a wall's face.
     const tiles = new Mesh(
-      new BoxGeometry(width, 0.06, depth),
+      new BoxGeometry(width - WALL_THICKNESS, 0.06, depth - WALL_THICKNESS),
       interiorMaterial(PALETTE.buildingFloorAlt, 0.5),
     );
     tiles.receiveShadow = true;
     tiles.position.set(centreX, 0.03, centreZ);
-    room.add(tiles);
-
-    // Two side walls and a low screen across the front with a gap in the middle
-    // to walk through. Waist-high, so the camera can still see in at 38°.
-    const wall = (x: number, z: number, sx: number, sz: number): void => {
-      const mesh = castAndReceive(
-        new Mesh(new BoxGeometry(sx, 2.1, sz), softMaterial(PALETTE.buildingTrimDeep, 0.74)),
-      );
-      mesh.position.set(x, 1.05, z);
-      room.add(mesh);
-    };
-    wall(minX + 0.15, centreZ, 0.3, depth);
-    wall(maxX - 0.15, centreZ, 0.3, depth);
-    // The open front faces **into the room**, whichever wall the room stands
-    // against. It used to be built at `maxZ` outright, which was correct only
-    // while the room was in the north-east corner; halving the plate (#403)
-    // moved it to the south wall, where a front at `maxZ` would have opened
-    // onto the masonry and asked a child to walk in through the back.
-    const frontZ = centreZ + TOILET_FRONT_Z * (depth / 2 - 0.15);
-    wall(minX + 1.1, frontZ, 2.2, 0.3);
-    wall(maxX - 1.1, frontZ, 2.2, 0.3);
+    room.add(tiles, toiletWalls());
 
     const pan = buildPan(TOILET_PAN_X, TOILET_PAN_Z);
     const basin = buildBasin(TOILET_BASIN_X, TOILET_BASIN_Z);

@@ -23,7 +23,7 @@
  * Run: `npm run check:castle`
  */
 import './headless-canvas.mjs';
-import { Box3, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D, type Texture } from 'three';
+import { Box3, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D, type Texture } from 'three';
 import { CASTLE_FLOORS, CASTLE_ROOF, FLOOR_SPACE_SPACING } from '../src/world/building/floors.ts';
 import { createRoofClouds } from '../src/world/building/roofClouds.ts';
 import {
@@ -45,8 +45,11 @@ import {
   LIFT_DOOR_Z,
   LIFT_OUT_YAW,
   LIFT_WALL_X,
+  TOILET_DECK,
+  TOILET_ROOM,
   TOP_DECK,
 } from '../src/world/building/layout.ts';
+import { Toilets } from '../src/world/building/Toilets.ts';
 import { LiftAlcove } from '../src/world/lift/LiftAlcove.ts';
 import {
   CASTLE_BENCH_HALF_WIDTH,
@@ -2217,6 +2220,67 @@ function farthest_(
 }
 
 // ---------------------------------------------------------------------------
+// 12. The toilets' walls are one closed mesh, with no box pushed into another.
+// ---------------------------------------------------------------------------
+// They were four boxes overlapping at the corners, their faces strobing there.
+// A wall is whatever stands in the room's outline from the floor to over a
+// child's waist, so one built again under another name is still measured.
+let wallColumns = 0;
+let wallTriangles = 0;
+{
+  const floors = Array.from({ length: TOILET_DECK + 1 }, () => new Group());
+  new Toilets(floors);
+  floors[TOILET_DECK]!.updateMatrixWorld(true);
+  const walls: Mesh[] = [];
+  floors[TOILET_DECK]!.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const box = new Box3().setFromObject(object);
+    const onEdge = Math.min(box.min.x - TOILET_ROOM.minX, TOILET_ROOM.maxX - box.max.x, box.min.z - TOILET_ROOM.minZ) < 0.05;
+    if (box.min.y < 0.1 && box.max.y > 1 && onEdge) walls.push(object);
+  });
+  if (walls.length !== 1) fail(`the toilets' walls are ${walls.length} meshes, not one`);
+
+  // Closed: every edge of every triangle is walked once each way.
+  const edges = new Map<string, number>();
+  const corner = new Vector3();
+  for (const wall of walls) {
+    const position = wall.geometry.getAttribute('position');
+    const index = wall.geometry.getIndex();
+    const count = index ? index.count : position.count;
+    wallTriangles += count / 3;
+    for (let i = 0; i < count; i += 3) {
+      const keys = [0, 1, 2].map((k) => {
+        corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(wall.matrixWorld);
+        return corner.toArray().map((n) => Math.round(n * 1000)).join(',');
+      });
+      for (let k = 0; k < 3; k += 1) {
+        const edge = `${keys[k]}>${keys[(k + 1) % 3]}`;
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+    }
+  }
+  const open = [...edges].filter(([edge, times]) => times !== 1 || edges.get(edge.split('>').reverse().join('>')) !== 1);
+  if (open.length > 0) fail(`the toilets' walls have ${open.length} of ${edges.size} edges not shared by exactly two faces`);
+
+  // No part inside another: straight down through a wall meets its top, then its foot.
+  const down = new Raycaster();
+  const sides = walls.flatMap((wall) => [wall.material].flat());
+  for (const material of sides) material.side = DoubleSide;
+  let doubled = 0;
+  const STEP = 0.07;
+  for (let x = TOILET_ROOM.minX + STEP / 3; x < TOILET_ROOM.maxX; x += STEP) {
+    for (let z = TOILET_ROOM.minZ + STEP / 3; z < TOILET_ROOM.maxZ; z += STEP) {
+      down.set(new Vector3(x, 10, z), new Vector3(0, -1, 0));
+      const hits = down.intersectObjects(walls, false).length;
+      if (hits > 0) wallColumns += 1;
+      if (hits > 2) doubled += 1;
+    }
+  }
+  if (doubled > 0) fail(`${doubled} of ${wallColumns} places in the toilets' walls have one part inside another`);
+  if (wallColumns < 100) fail(`only ${wallColumns} places in the toilets' walls were measured, so this proves nothing`);
+}
+
+// ---------------------------------------------------------------------------
 
 if (failures.length > 0) {
   console.error(`\ncheck:castle — ${failures.length} failure(s):\n`);
@@ -2281,4 +2345,8 @@ console.log(
     `off the skeleton the pose was written to. Each sits on the inner face of a ` +
     `${(CASTLE_BENCH_HALF_WIDTH * 2).toFixed(2)} m plank, in the ` +
     `${DINER_TABLE_GAP.toFixed(2)} m of floor between that face and the table's edge.`,
+);
+console.log(
+  `check:castle toilets OK — the walls are one closed mesh of ${wallTriangles} triangles, ` +
+    `none of ${wallColumns} places in them inside two parts.`,
 );
