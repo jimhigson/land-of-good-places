@@ -29,8 +29,6 @@ export const CHIP_STALL_COLOURS = {
   carton_white: ART.cream,
   chip: 0xffc93f,
   chip_half: 0xffc93f,
-  /** Told its colour by what she put on. */
-  chip_sauce: SAUCE_COLOURS.ketchup,
 } as const;
 export type ChipStallPart = keyof typeof CHIP_STALL_COLOURS;
 

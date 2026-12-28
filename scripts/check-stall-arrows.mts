@@ -133,7 +133,6 @@ const stalls: readonly (readonly [string, () => void])[] = [
   ...SHOP_UNITS.map(({ id }) => [id, () => shopping.openShopById(id)] as const),
   ['keyring', () => world.keychainShop.requestOpen()],
   ['chips', () => world.chipStall.requestOpen()],
-  ['sauces', () => world.chipStall.requestOpen(true)],
 ];
 let pressed = 0;
 for (const [screen, width, height] of SCREENS) {
@@ -148,7 +147,7 @@ for (const [screen, width, height] of SCREENS) {
       if ((world.stallView?.zones().length ?? 0) > 0 && t > 4) break;
     }
     const zones = (world.stallView?.zones() ?? []).filter((zone) => (zone.actions?.() ?? []).length > 0);
-    if (name === 'sauces' && zones.length !== 5) problems.push(`${where}: ${zones.length} things to choose from, not four and the chips`);
+    if (name === 'chips' && zones.length !== 5) problems.push(`${where}: ${zones.length} things to choose from, not four and the chips`);
     if (zones.length === 0) problems.push(`${where}: nothing to choose`);
     // What she stands nearest is settled, as it is by the time she can press.
     selection.update(context);
@@ -186,7 +185,7 @@ for (const [screen, width, height] of SCREENS) {
       const missed = [...table.keys()].filter((id) => !seen.has(id));
       if (missed.length > 0) problems.push(`${where}: from ${start} no arrows lead to ${missed.join(', ')}`);
     }
-    if (name === 'sauces') {
+    if (name === 'chips') {
       const row = [...at].sort(([, [a]], [, [b]]) => a - b).map(([id]) => id);
       row.forEach((id, i) => {
         const { left, right } = table.get(id)!;

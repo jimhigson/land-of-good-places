@@ -1163,7 +1163,12 @@ Then you get the chips with the sauce added on top to eat."*
 
 A squeeze is never refused and never has to be waited for. The later sauce lies on
 the earlier, and from the fifth squeeze some runs down the carton. Leaving before she
-takes them takes nothing. Her chips are one entry in the Cute-o-dex, "Chips", whatever
+takes them takes nothing. Every visit opens straight on the carton, bare, with the sauces
+beside it.
+
+*"Why is the model of chips with sauce on them that she eats not the same one as was on
+the counter?"* It is now: what she eats is the carton she made, every drip and grain where
+it landed, and each goes with the chip it lies on. Her chips are one entry in the Cute-o-dex, "Chips", whatever
 is on them.
 
 Then, the same day: *"pressing the chips when alongside the sauces should be the option
@@ -1178,11 +1183,21 @@ takes the chips.
 if anything else is also on them."* Then: *"make the red face effect fill up on the face
 per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
 aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
-from her chin by its share, and the last one fills it, for about ten seconds, wherever she
+from her chin by its share, and the last one fills it, wherever she
 goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
-(`src/entities/EarSteam.ts`), and only after that the book opens: Chips, then the secret
-"Hot stuff". Left half way, the red fades from where it had got to, with no steam and no
-secret.
+(`src/entities/EarSteam.ts`), and only after that the book opens. Left half way, the red
+stays where it had got to, with no steam.
+
+Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
+stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
+stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+
+### Troublemaker (28 December 2026)
+
+Jim: *"remove all balls from the ballpit is the secret"*. All 1,100, kicked out by her with
+the kick she has always had: about three minutes. One squeezed in under the end of the slide
+now comes out along the floor, and the grass stops a rolling ball, so what is out lies
+still (`src/world/building/BallPit.ts`). The pit is full again once she has gone.
 
 ### One thing a visit, at every stall (28 December 2026)
 

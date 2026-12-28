@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEAP } from '../src/art/models/chipHeap.ts';
 import { CHIP_STALL_COLOURS, type ChipStallPart } from '../src/art/models/chipStallStyles.ts';
-import { CARTON, CHIP, CHIP_HALF, CHIP_SAUCE } from '../src/art/models/chipsPlan.ts';
+import { CARTON, CHIP, CHIP_HALF } from '../src/art/models/chipsPlan.ts';
 import * as D from '../src/world/chipStall/dimensions.ts';
 import { oneMeshEach } from './lib/oneMeshEach.mts';
 import { chipSection } from './lib/chipSection.mts';
@@ -60,8 +60,6 @@ const sizes: Record<string, number> = {
   THICK_C: CHIP.thick,
   LONG: CHIP.long,
   HALF: CHIP_HALF,
-  SAUCE_FROM: CHIP_SAUCE.from,
-  SAUCE_HIGH: CHIP_SAUCE.high,
 };
 const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
 const heap = HEAP.map(({ colour, at, lean, turn, wide, deep, long, cut, section, taper = 1, bend = 0, nick }, i) => {

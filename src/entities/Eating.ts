@@ -13,8 +13,6 @@ import { isFoodId, makerOf, type Food } from './food';
 export interface EatingOptions {
   /** No crunch: another child, across the room. */
   readonly quiet?: boolean;
-  /** Each time she has finished chips with spicy sauce on. */
-  readonly onHot?: () => void;
 }
 
 /**
@@ -32,7 +30,6 @@ export interface EatingOptions {
 export class Eating {
   private readonly model: () => CharacterModel;
   private readonly quiet: boolean;
-  private readonly onHot: (() => void) | undefined;
   private mesh: Mesh | null = null;
   private food: Food | null = null;
   private onBite: ((bitten: number) => void) | null = null;
@@ -50,7 +47,6 @@ export class Eating {
   constructor(model: () => CharacterModel, options: EatingOptions = {}) {
     this.model = model;
     this.quiet = options.quiet ?? false;
-    this.onHot = options.onHot;
   }
 
   /** Something is being eaten. `CarriedItem` steps aside for it. */
@@ -87,7 +83,7 @@ export class Eating {
     this.model().holdAnchor.add(mesh);
     this.mesh = mesh;
     if (food.picks) {
-      const picked = solid(new Mesh(food.picks.whole, kit.paint));
+      const picked = solid(new Mesh(food.picks.whole[0]!, kit.paint));
       picked.name = `picked:${id}`;
       picked.scale.setScalar(food.size);
       picked.visible = false;
@@ -141,10 +137,7 @@ export class Eating {
     if (meal.bitten !== bitten) {
       if (!this.quiet) playBite();
       this.onBite?.(meal.bitten);
-      if (food.picks?.hot) {
-        this.spicy.bite(meal.bitten / food.bites.length);
-        if (meal.bitten === food.bites.length) this.onHot?.();
-      }
+      if (food.picks?.hot) this.spicy.bite(meal.bitten / food.bites.length);
     }
     if (meal.bite === bite || meal.bite !== food.bites.length) return;
     if (!this.quiet) playYum();
@@ -165,7 +158,7 @@ export class Eating {
     if (food.picks) {
       if (sat) model.body.rotation.x *= 1 - meal.on;
       const { places } = this;
-      poseChips(model, food.picks, meal, places);
+      poseChips(model, food, meal, places);
       onHerHand(model, mesh, places.at, places.turn);
       if (this.picked) inHerOtherHand(model, this.picked, places.chipAt, places.chipTurn);
       return;
