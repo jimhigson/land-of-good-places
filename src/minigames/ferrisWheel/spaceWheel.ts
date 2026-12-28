@@ -5,6 +5,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  PointLight,
   Quaternion,
   Sphere,
   TorusGeometry,
@@ -103,6 +104,10 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   sun.castShadow = true;
   wheel.add(sun);
   const sunGlow = sun.material.emissive;
+  // One real light, at the sun: it has to read as light on what is near it. In the ride too, so
+  // that the park has as many lamps there as it has on foot, and wants no shaders of its own.
+  const sunLight = new PointLight(PALETTE.fairyWarm, 0, 32, 2);
+  root.add(sunLight);
 
   // Her car's bar, in two halves, each hinged at its rim: open, there is nothing over her.
   const arms: Mesh[] = [];
@@ -250,6 +255,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       // Lit after dark: the sun, and a little of the cars' own colours.
       glows[0]!.setScalar(0.12 + 0.7 * lit);
       glows[1]!.setScalar(0.3 * lit);
+      sunLight.intensity = lit * 22;
       const chase = time * 2.2;
       for (let i = 0; i < STARS; i += 1) {
         // A wave of brightness round the rim: what makes a ring of lamps a fairground.

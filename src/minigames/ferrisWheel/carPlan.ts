@@ -8,6 +8,8 @@
  * The wheel in the park and the one round her in the ride are the same size.
  */
 
+import { smoothstep } from '../../core/mathUtils';
+
 export const CAR_KINDS = ['rocket', 'saucer', 'planet', 'moon'] as const;
 export type CarKind = (typeof CAR_KINDS)[number];
 
@@ -39,7 +41,7 @@ export const PLAYER_FEET_Y = BENCH.top - 0.26;
 /** The pet's side of the bench starts here; and its middle is no further back than this, so that she sees it beside her. */
 export const PET_FROM_HER = 0;
 export const PET_SEAT_Z = 0.52;
-/** Her eye. Position only: the look-around is `RideCamera`'s. */
+/** Her eye. Position only: the look-around is `RideCamera`'s. Her own car is drawn round it ({@link roundHer}). */
 export const GONDOLA_EYE = Object.freeze({ x: PLAYER_SEAT_X, y: 1.8, z: 0.42 });
 
 /** Each kind's window: its foot and its head, over the floor. Glass all the way round between them. */
@@ -74,3 +76,13 @@ export const BOOSTERS: Readonly<Record<CarKind, { readonly bearings: readonly nu
  * the grass hides it (Jim, 28 Dec 2026: *"more obscured"*). `check:ferris-sights`.
  */
 export const HER_WINDOW = Object.freeze({ sill: 0.1, head: 3.05, cap: 0.42, bar: 0.08, clear: 0.7 });
+
+/**
+ * How far her own car, as it is drawn round her, is moved over towards her side
+ * of the bench, at a place `x`, `z` of it: all of what is ahead of her and to
+ * her left, so that straight ahead of her seat is the middle of a level window;
+ * nothing behind the pet's side, where the bench fills the room. From outside it is round.
+ */
+export function roundHer(x: number, z: number): number {
+  return PLAYER_SEAT_X * (1 - smoothstep(0, 1, x / CAR_ROOM_RADIUS) * smoothstep(-0.7, 0.35, z));
+}

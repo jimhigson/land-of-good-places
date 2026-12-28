@@ -377,24 +377,6 @@ export class FerrisWheelRide implements GameSystem {
     this.rideView.mountOn(this.gondola.seat, GONDOLA_EYE);
     if (this.viewSize) this.rideView.resize(this.viewSize.width, this.viewSize.height);
 
-    // The car moves **onto** the viewmodel layer and off the ordinary one, so
-    // `Game.render` draws it once, in the second pass, over the finished frame
-    // — see `drawsCarInFront`.
-    //
-    // `set`, not `enable`. It was `enable` at first, which left the car on both
-    // layers and therefore **drawn twice every frame**: once in the world pass
-    // and again over the top of itself. The reason given at the time was that
-    // three.js lights only illuminate objects sharing a layer with them, so a
-    // car off layer 0 would be lit by nothing — which was true until the fix
-    // for exactly that put `DayNight`'s four lights on this layer as well.
-    // With the lights on both, the world pass's copy is pure waste.
-    //
-    // **Everything inside the car comes too**, the pets in their chairs most of
-    // all: the second pass clears the depth buffer, so anything left behind on
-    // layer 0 is painted over by the car's own floor and seats and simply
-    // disappears. Done after the whole car exists, and skipping the camera,
-    // which `mountOn` has just parented to the seat and whose `layers` mean
-    // something quite different — what it can *see*.
     this.carInFront = false;
 
     // Her fire is outside the car, in the world: added after the car has its layer.
@@ -419,11 +401,19 @@ export class FerrisWheelRide implements GameSystem {
     this.setCarLayer(inFront ? VIEWMODEL_LAYER : 0);
   }
 
-  /** Runs `fn` with her car laid as it is among the clouds, so that what that picture wants is made as she boards. Nothing when she is not in it. */
-  withCarInFront(fn: () => void): void {
-    if (!this.riding || !this.gondola) return;
+  /**
+   * All of the ride, handed to the warm-up as she boards, in each of the lights it is
+   * seen in: the park's, her car's own in the clouds, and those of space, where
+   * the park and its lamps are away.
+   */
+  warm(add: (roots: readonly Object3D[], layer: number) => void): void {
+    const { gondola, clouds } = this;
+    if (!this.riding || !gondola || !clouds) return;
+    add([this.group], 0);
     this.setCarLayer(VIEWMODEL_LAYER);
-    try { fn(); } finally { this.setCarLayer(this.carInFront ? VIEWMODEL_LAYER : 0); }
+    try { add([gondola.carriage], VIEWMODEL_LAYER); } finally { this.setCarLayer(this.carInFront ? VIEWMODEL_LAYER : 0); }
+    this.world.setParkVisible(false);
+    try { add([gondola.carriage, clouds.root, this.show], 0); } finally { this.world.setParkVisible(true); }
   }
 
   private setCarLayer(layer: number): void {
@@ -860,8 +850,7 @@ export class FerrisWheelRide implements GameSystem {
    * and inside its own second pass it still depth-sorts against itself, so the
    * seats, the pets and the far window are all in the right order.
    *
-   * Cheaper than it sounds — the car is one small object drawn twice, and the
-   * pass only exists while somebody is riding.
+   * Only while she is in among the clouds ({@link layCar}).
    */
   get drawsCarInFront(): boolean {
     return this.riding && this.gondola !== null && this.carInFront;

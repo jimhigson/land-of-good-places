@@ -4540,12 +4540,12 @@ export class Game {
       const tvFade = this.watchFade().variant();
       tvFade.during(() => warmup.addRoots(tvFade.roots, this.engine.scene, camera));
     }
-    const eye = this.cameraOverride;
-    if (eye) this.world.ferrisWheel.withCarInFront(() => {
-      eye.layers.set(VIEWMODEL_LAYER);
-      warmup.add(this.engine.scene, eye, reach);
-      eye.layers.set(0);
-    });
+    // By day and by night: a ride is long enough for one to turn into the other.
+    if (this.world.ferrisWheel.isRiding) for (const lighting of this.world.parkLightings()) lighting.during(() => this.world.ferrisWheel.warm((roots, layer) => {
+      camera.layers.set(layer);
+      warmup.addRoots(roots, this.engine.scene, camera);
+      camera.layers.set(0);
+    }));
   }
 
   /**

@@ -1948,7 +1948,7 @@ async function finishLaunch(
           console.error(`Land of Good Places: /ferris?car=${car}: the wheel has no such car.`);
         }
         // Asked which car, by the wheel: she sees it come round.
-        if (deepLink.stallId === 'spaceFerrisWheel' && car === null) game.world.ferrisWheel.requestStand();
+        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, Mesh, PointLight, Quaternion, Vector3, type Object3D } from 'three';
+import { CylinderGeometry, Group, Mesh, Quaternion, Vector3, type Object3D } from 'three';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { clamp01 } from '../../core/mathUtils';
@@ -210,11 +210,6 @@ export function createFerrisWheelProp(
   space.root.rotation.y = Math.PI / 2;
   root.add(space.root);
 
-  // One real light, at the sun: it has to read as light on what is near it.
-  const sunLight = new PointLight(PALETTE.fairyWarm, 0, 32, 2);
-  sunLight.position.y = HUB_Y;
-  root.add(sunLight);
-
   // --- the launch pad ------------------------------------------------------------
   const deck = new Group();
   deck.position.set(FERRIS_DECK_X, ferrisDeckBase(anchor), 0);
@@ -280,7 +275,6 @@ export function createFerrisWheelProp(
 
     setVisible(visible: boolean): void {
       space.root.visible = visible;
-      sunLight.visible = visible;
     },
 
     poseAtHub(target: Object3D): void {
@@ -311,7 +305,6 @@ export function createFerrisWheelProp(
       lit += (wanted - lit) * clamp01(dt * 1.6);
       space.swing.steadied = going.steadied;
       space.update(going.time, going.angleAt, lit);
-      sunLight.intensity = lit * 22;
     },
 
     dispose(): void {

@@ -9,6 +9,7 @@ import {
   CAR_WINDOW,
   HER_WINDOW,
   GONDOLA_EYE,
+  roundHer,
   type CarKind,
 } from './carPlan';
 import { buildBench } from './bench';
@@ -44,10 +45,10 @@ const CORNERS = [1, 3, 5, 7].map((eighth) => (eighth * Math.PI) / 4);
  */
 const HER_CORNERS = [CORNERS[0]!, CORNERS[3]!, ...[-1, 1].map((side) => {
   const [across, ahead] = [Math.sin(HER_WINDOW.clear) * side, -Math.cos(HER_WINDOW.clear)];
-  // Out from her eye along that way until it meets the glass.
-  const middle = GONDOLA_EYE.x * across + GONDOLA_EYE.z * ahead;
-  const far = -middle + Math.sqrt(middle * middle - GONDOLA_EYE.x ** 2 - GONDOLA_EYE.z ** 2 + CAR_ROOM_RADIUS ** 2);
-  return Math.atan2(GONDOLA_EYE.x + across * far, GONDOLA_EYE.z + ahead * far);
+  // Out from her eye along that way until it meets the glass, which is drawn round her (`roundHer`).
+  const middle = GONDOLA_EYE.z * ahead;
+  const far = -middle + Math.sqrt(middle * middle - GONDOLA_EYE.z ** 2 + CAR_ROOM_RADIUS ** 2);
+  return Math.atan2(across * far, GONDOLA_EYE.z + ahead * far);
 })];
 /** The sleeve round the bar a car hangs from. */
 const HANGER = 0.38;
@@ -124,7 +125,8 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
   for (const bearing of hers ? HER_CORNERS : CORNERS) body.push(painted(rib(window, bearing, hers ? HER_WINDOW.bar : BAR_WIDE, hers ? HER_WINDOW.bar : BAR_DEEP), bars));
   // The bar's sleeve, across the top of the car.
   if (!hers) body.push(painted(new CylinderGeometry(HANGER, HANGER, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
-  body.push(...buildBench(sides < HER_SIDES, { base: bars, seat, rest: cushion }));
+  const bench = buildBench(sides < HER_SIDES, { base: bars, seat, rest: cushion });
+  if (!hers) body.push(...bench);
 
   const glass = [
     painted(shell(window, sides), PALETTE.glassTint, undefined, WINDOW_GLASS),
@@ -145,7 +147,11 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
         lamps.push(painted(sphere(0.12, BALL_LEAST), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * (R + 0.14), 0.02, Math.cos(bearing) * (R + 0.14)])));
       }
     }
-    return { body: joined(body), glass: joined(glass), lamps: joined(lamps) };
+    for (const shape of [...body, ...glass, ...lamps]) {
+      const at = shape.getAttribute('position');
+      for (let i = 0; i < at.count; i += 1) at.setX(i, at.getX(i) + roundHer(at.getX(i), at.getZ(i)));
+    }
+    return { body: joined([...body, ...bench]), glass: joined(glass), lamps: joined(lamps) };
   }
 
   const boosters = buildBoosters(kind, sides < HER_SIDES);

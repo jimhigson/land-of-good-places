@@ -551,7 +551,10 @@ export class World implements GameSystem {
       bringCar: (kind) => this.anchorPlots.bringFerrisCar(kind),
       bringingCar: () => this.anchorPlots.bringingFerrisCar,
       standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
-      showWholeWheel: () => camera.snapZoomTarget(0),
+      showWholeWheel: () => {
+        camera.snapZoomTarget(0);
+        if (this.her) camera.snapToPlayer(this.her.position);
+      },
       setParkVisible: (visible) => this.setParkVisible(visible),
       setElsewhereVisible: (visible) => this.setElsewhereVisible(visible),
     });
@@ -1216,6 +1219,7 @@ export class World implements GameSystem {
     const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = eveningGlow;
+    this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
