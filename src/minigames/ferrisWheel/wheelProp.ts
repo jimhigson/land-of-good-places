@@ -68,7 +68,7 @@ const DECK_RAIL_Y = 1.05;
 const DECK_RAIL_POST_X = 1.45;
 
 /** The name board: as wide as the gap between the legs at its top. */
-const SIGN_SCALE = 0.76;
+const SIGN_SCALE = 0.84;
 
 /** How long one full turn takes while it is turning, seconds, and how long it takes to get going or to stop. */
 const TURN_SECONDS = 42;
