@@ -1168,6 +1168,9 @@ anything until it is over. Toys, keychains and eggs are still collected.
 - **Save a selfie** (25 December 2026 — built, #1072) — a photo button at the
   top left: her face, smiling, with her pets jumping into the picture; save it
   to the device or skip
+  *She holds the phone that takes it* (28 December 2026): she takes a phone out
+  and holds it up at arm's length, the view goes into it and becomes it, and her
+  arm is in the picture. Afterwards the view comes back out and she puts it away.
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of
