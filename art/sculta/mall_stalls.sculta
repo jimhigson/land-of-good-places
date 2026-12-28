@@ -207,9 +207,9 @@ ice_tray = across([(-0.94, _onto), (-0.92, _onto + 0.11), (-0.95, _onto + 0.13),
 ice_scoop = sphere(0.21, segs=8, rings=5) | scale(1, 0.4, 0.5) | smooth(80)
 
 # ----------------------------------------------------------------- the hats
-# A hatter's verandah: planks, each lapped over the next, on turned posts with fretwork brackets, a pelmet
+# A hatter's verandah: planks, the middle one lapped over the others, on turned posts with fretwork brackets, a pelmet
 # cut like ribbon; a panelled counter with a hatband and buckle round it.
-hat_planks = union([lying(1.75, y0, y1, 2.13 + a, 2.24 + a, 0.02) for (y0, y1, a) in [(0.0, 0.27, 0), (0.24, 0.47, 0.03), (0.44, 0.7, 0.06)]])
+hat_planks = union([lying(1.75, y0, y1, 2.15 + a, CANOPY_TOP - 0.03 + a, 0.02) for (y0, y1, a) in [(0.0, 0.24, 0), (0.2, 0.5, 0.03), (0.46, 0.7, 0)]])
 hat_pelmet = upfront([(1.74, 2.27), (-1.74, 2.27)] + [(-1.74 + 0.348 * (k // 3 + 0.18 + 0.32 * (k % 3)), 2.06 - 0.08 * (k % 3) * (2 - k % 3)) for k in range(30)], -0.05, -0.005)
 hat_post = union([revolve([(0, 0), (0.125, 0), (0.125, 0.1), (0.085, 0.16), (0.08, 1.4), (0.12, 1.45), (0.12, 1.52), (0.075, 1.58), (0.08, 2.17), (0, 2.17)], segs=8) | smooth(40) | move(sx * END_POST_X, -POST_Z, 0) for sx in [-1, 1]])
 def fret(sx) = upfront([(sx * (END_POST_X - a), z) for (a, z) in [(0.05, 2.17), (0.52, 2.17), (0.52, 2.11), (0.36, 2.09), (0.3, 1.98), (0.17, 1.95), (0.13, 1.8), (0.05, 1.74)]], -POST_Z - 0.03, -POST_Z + 0.03)
@@ -242,9 +242,9 @@ def pale(x, w, high) = upfront([(x - w / 2, _onto - 0.01), (x + w / 2, _onto - 0
 pet_picket_0 = union([pale(-1.58 + 0.2425 * i, 0.11, 1.13) for i in [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13]] + [pale(-0.245, 0.08, 1.19), pale(0.0, 0.09, 1.15), pale(0.245, 0.08, 1.19)])
 pet_picket_1 = union([box(1.36, 0.03, 0.05, at=(sx * 0.93, _ky + 0.03, 0), z0=0.99) for sx in [-1, 1]] + [box(0.44, 0.03, 0.045, at=(0, _ky + 0.03, 0), z0=1.03), box(0.44, 0.03, 0.045, at=(0, _ky + 0.03, 0), z0=0.92)])
 # Its origin is the middle of its top.
-def tuft(x, y, lean) = cone(0.045, 0.004, 0.13, segs=3, z0=-0.06) | rot(lean, 0, 0) | move(x, y, 0)
+def tuft(x, y, lean) = cone(0.04, 0.004, 0.11, segs=3, z0=-0.012) | rot(lean, 0, 0) | move(x, y, 0)
 pet_grass_0 = across([(-GRASS_D / 2, -GRASS_T), (-GRASS_D / 2 - 0.01, -0.05), (-GRASS_D / 2 + 0.03, 0), (GRASS_D / 2 - 0.03, 0), (GRASS_D / 2 + 0.01, -0.05), (GRASS_D / 2, -GRASS_T)], -GRASS_W / 2, GRASS_W / 2)
-pet_grass_1 = union([tuft(x, -GRASS_D / 2, 14) for x in [-1.02, -0.86, -0.42, -0.31, -0.2, 0.3, 0.4, 0.84, 1.0]])
+pet_grass_1 = union([tuft(x, 0.05 - GRASS_D / 2, 14) for x in [-1.02, -0.86, -0.42, -0.31, -0.2, 0.3, 0.4, 0.84, 1.0]])
 pet_crate = union([box(GRASS_W - 0.12, 0.3, (GRASS_1_TOP - GRASS_T - SHELF_TOP) / 3 - 0.015, at=(GRASS_X, -SHELF_Z, 0), z0=SHELF_TOP + i * (GRASS_1_TOP - GRASS_T - SHELF_TOP) / 3) for i in range(3)])
 pet_batten = union([box(0.1, 0.03, GRASS_1_TOP - GRASS_T - SHELF_TOP, at=(GRASS_X + sx * 0.95, -SHELF_Z - 0.16, 0), z0=SHELF_TOP) for sx in [-1, 1]])
 def dot(x, z, rx, rz, n) = upfront([(x + rx * cos(2 * pi * k / n), z + rz * sin(2 * pi * k / n)) for k in range(n)], _front - 0.012, _front + 0.05)
