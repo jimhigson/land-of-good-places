@@ -362,7 +362,8 @@ export class Shopping implements GameSystem {
   }
 }
 
-const RED_SEEN_SECONDS = 1.6;
+/** Her face going red, and the steam out of her ears. */
+const RED_SEEN_SECONDS = 2.8;
 
 /** The rainbow candy floss is the only thing that comes and goes. */
 function onSale(item: ShopItem): boolean {
