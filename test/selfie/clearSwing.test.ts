@@ -4,7 +4,7 @@ import { besideLine } from '../../src/core/besideLine';
 import { RideGlide } from '../../src/core/rideGlide';
 import { SWINGS } from '../../src/selfie/clearSwing';
 
-const HER = new Vector3(0, 1, 0);
+const HER = new Vector3(0, 1, 0); // flat-ok: a place a metre up, not a direction
 
 function lookingAtHer(x: number, y: number, z: number, fov: number): PerspectiveCamera {
   const camera = new PerspectiveCamera(fov, 1.6, 0.1, 500);
