@@ -71,12 +71,17 @@ const owned = (item: ShopItem): number => gameStore.get().inventory.filter((one)
 
 /** Longer than any treat takes to eat. */
 const MEAL_SECONDS = 20;
+const watching = new IsoCamera();
+watching.breath = STILL_BREATH;
+watching.resize(1024, 768);
 /** Waits for the stall to have done with her by itself, offering her nothing more meanwhile. */
 function visitEnds(what: string): void {
   let offered = '';
   let took = 0;
   for (; took < MEAL_SECONDS && shops.openStall; took += STEP) {
     if (breakMode !== 'stay') frame();
+    // She is let go of once the camera has been to her.
+    shops.openStall?.view.drive(watching, STEP);
     offered ||= (shops.openStall?.view.zones() ?? []).map(({ id }) => id).join();
   }
   if (shops.openStall) problems.push(`${what}: ${MEAL_SECONDS} s later she is still at the stall`);
