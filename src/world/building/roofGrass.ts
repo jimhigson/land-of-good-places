@@ -9,15 +9,13 @@ import { playRustle } from '../leafSound';
 import { BREEZE_WAY, windAt, type Wind } from '../wind';
 import { GrassSprings } from './grassSprings';
 import type { PlantedTuft } from './roofMeadow';
-import type { WildPets } from './WildPets';
 
 /**
  * **The long grass on the castle's roof, and what goes through it.**
  *
  * Each tuft is on a spring (`grassSprings.ts`), and leans away from whatever is
  * among its blades: whoever the physics engine says is in the grass (her, her
- * pets, the children, anything loose), and the wild pets, who have no bodies in
- * it. The springs are the CPU's, and only those that are moving; the bend and
+ * pets, the wild ones, the children, anything loose). The springs are the CPU's, and only those that are moving; the bend and
  * the breeze are the shader's (`core/bladeBend.ts`).
  *
  * It never slows her or stops her. With the game paused no time passes here, so
@@ -102,7 +100,7 @@ export class RoofGrass extends InstancedMesh {
   }
 
   /** A frame of it, while she is on the roof, at `her`, world metres. */
-  update(dt: number, physics: Physics, wild: WildPets, her: Readonly<Vector3>): void {
+  update(dt: number, physics: Physics, her: Readonly<Vector3>): void {
     if (dt <= 0) return;
     this.time += dt;
     this.blow();
@@ -115,7 +113,6 @@ export class RoofGrass extends InstancedMesh {
     this.herX = her.x - _at.x;
     this.herZ = her.z - _at.z;
     physics.moversIn(_at.x + this.midX, _at.y + LOOK_UP / 2 + 0.05, _at.z + this.midZ, this.halfX, LOOK_UP / 2, this.halfZ, this.inTheGrass);
-    wild.eachOut(this.wildInTheGrass);
     this.springs.update(dt);
 
     const { changedFrom, changedTo } = this.springs;
@@ -147,10 +144,6 @@ export class RoofGrass extends InstancedMesh {
     const half = (collider.halfHeight() || 0) + radius;
     const y = _at.y - this.originY;
     this.springs.body(collider, _at.x - this.originX, _at.z - this.originZ, y - half, y + half, radius);
-  };
-
-  private readonly wildInTheGrass = (who: object, x: number, z: number, feet: number, height: number, radius: number): void => {
-    this.springs.body(who, x, z, feet, feet + height, radius);
   };
 }
 

@@ -21,6 +21,7 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { FLATTEST_LEAN, TUFT_LEAN } from '../src/core/bladeBend.ts';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { CharacterBody } from '../src/physics/CharacterBody.ts';
+import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 
 /** The most tufts worked out in one frame, with everybody in the grass. */
 const WORK_A_FRAME = 700;
@@ -338,22 +339,27 @@ const her = {};
 }
 
 {
-  // The game's own: a body of the physics engine's, walked in, and the lean that is sent to the card.
+  // The game's own: hers and a wild pet's, bodies of the physics engine's, put down in it, and the lean that is sent to the card.
   const origin = new Vector3().setFromMatrixPosition(grass.matrixWorld);
-  const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: 2.1 }, 'check:roof-grass');
-  const wild = { eachOut: () => undefined } as unknown as Parameters<RoofGrassMesh['update']>[2];
-  body.place(origin.x + middle.x, origin.y, origin.z + middle.z);
+  const hers = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: 2.1 }, 'check:roof-grass');
+  hers.place(origin.x + middle.x, origin.y, origin.z + middle.z);
+  const pet = { x: middle.x + 3, z: middle.z + 2 };
+  const wild = new CrowdBody(physics, { radius: 0.45, height: 1.46 }, 'check:roof-grass wild pet');
+  wild.putDown(origin.x + pet.x, origin.y, origin.z + pet.z, 0);
   physics.step(1 / 60);
   const nobody = MUTATE === 'stiff' ? ({ moversIn: () => undefined } as unknown as typeof physics) : physics;
-  for (let i = 0; i < 20; i += 1) grass.update(1 / 60, nobody, wild, origin);
+  for (let i = 0; i < 20; i += 1) grass.update(1 / 60, nobody, origin);
   const sent = grass.geometry.attributes[TUFT_LEAN]!;
-  const near = tufts.map((t, i) => ({ i, away: Math.hypot(t.x - middle.x, t.z - middle.z) })).filter((t) => t.away < PLAYER_RADIUS);
-  const least = Math.min(...near.map(({ i }) => Math.hypot(sent.getX(i), sent.getY(i))));
-  say(near.length > 0 && least > 0.2 && sent.version > 0, `a body of the engine's own, put down in it: the ${near.length} tufts it stands in lean ${least.toFixed(2)} rad or more`);
+  for (const [who, at, wide] of [['her own body', middle, PLAYER_RADIUS], ["a wild pet's", pet, 0.45]] as const) {
+    const near = tufts.map((t, i) => ({ i, away: Math.hypot(t.x - at.x, t.z - at.z) })).filter((t) => t.away < wide);
+    const least = Math.min(...near.map(({ i }) => Math.hypot(sent.getX(i), sent.getY(i))));
+    say(near.length > 0 && least > 0.2 && sent.version > 0, `${who}, put down in it: the ${near.length} tufts it stands in lean ${least.toFixed(2)} rad or more`);
+  }
   const was = grass.springs.work;
-  grass.update(MUTATE === 'unpaused' ? 1 / 60 : 0, physics, wild, origin);
+  grass.update(MUTATE === 'unpaused' ? 1 / 60 : 0, physics, origin);
   say(grass.springs.work === was, 'paused, nothing is worked out');
-  body.dispose();
+  hers.dispose();
+  wild.dispose();
 }
 
 if (failures > 0) {

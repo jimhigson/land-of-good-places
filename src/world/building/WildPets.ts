@@ -379,11 +379,6 @@ export class WildPets {
     }));
   }
 
-  /** Each one out, habitat-local, for what they push aside (`roofGrass.ts`): who, where, how high its feet are, how tall, how wide. */
-  eachOut(visit: (who: object, x: number, z: number, feet: number, height: number, radius: number) => void): void {
-    for (const one of this.live) visit(one, one.x, one.z, one.handle.root.position.y, one.handle.height, one.radius);
-  }
-
   /**
    * One frame of the roof **as she can see it** — `Building` calls this only
    * while the roof is drawn, and {@link passUnseen} otherwise.
