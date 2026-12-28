@@ -68,6 +68,8 @@ it('more of them starts it afresh, no redder', () => {
   run(2);
   const once = look();
   meal('sss', true);
+  // A meal is nearly as long as the red: once more while it is all still there.
+  eating.spicy.start();
   run(2);
   expect(look()).toBe(once);
   run(STAYS + FADES);
