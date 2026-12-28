@@ -4,6 +4,7 @@ import { Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
  * A Sculta `.glb` with the parts that `partOf` calls the same put into one mesh,
  * each still a whole shape of its own in it. A union would cut them where they
  * cross, into more triangles; a mesh each costs the file half a kilobyte apiece.
+ * `hidden` says which triangles are never seen, by the way they face, and those go.
  */
 interface Gltf {
   readonly asset: unknown;
@@ -15,7 +16,7 @@ interface Gltf {
 const FLOAT = 5126;
 const SHORT = 5123;
 
-export function oneMeshEach(glb: Buffer, partOf: (name: string) => string): Buffer {
+export function oneMeshEach(glb: Buffer, partOf: (name: string) => string, hidden?: (name: string, facing: Vector3) => boolean): Buffer {
   const jsonLong = glb.readUInt32LE(12);
   const gltf = JSON.parse(glb.toString('utf8', 20, 20 + jsonLong)) as Gltf;
   const bin = 20 + jsonLong + 8;
@@ -42,6 +43,20 @@ export function oneMeshEach(glb: Buffer, partOf: (name: string) => string): Buff
     whole.normal.push(...each(read(attributes.NORMAL, FLOAT, 3), (way) => way.applyMatrix3(turned).normalize()));
     whole.index.push(...read(indices, SHORT, 1).map((i) => i + before));
     parts.set(partOf(name), whole);
+  }
+
+  for (const [name, part] of hidden ? parts : []) {
+    const [a, b, c] = [0, 1, 2].map(() => new Vector3()) as [Vector3, Vector3, Vector3];
+    const kept: number[] = [];
+    for (let i = 0; i < part.index.length; i += 3) {
+      const corners = part.index.slice(i, i + 3);
+      [a, b, c].forEach((at, k) => at.fromArray(part.position, corners[k]! * 3));
+      if (!hidden!(name, b.sub(a).cross(c.sub(a)).normalize())) kept.push(...corners);
+    }
+    const used = [...new Set(kept)];
+    const now = new Map(used.map((old, i) => [old, i]));
+    const pick = (values: readonly number[]): number[] => used.flatMap((i) => values.slice(i * 3, i * 3 + 3));
+    parts.set(name, { position: pick(part.position), normal: pick(part.normal), index: kept.map((i) => now.get(i)!) });
   }
 
   const chunks: Buffer[] = [];

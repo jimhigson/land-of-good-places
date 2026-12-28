@@ -20,7 +20,7 @@ import {
   COUNTER_Z,
   SHELF_HALF_WIDTH,
   SHELF_Z,
-} from '../building/shops/stallShape';
+} from '../building/shops/stallSizes';
 import { itemsForShop } from '../building/shops/catalogue';
 import type { ShopStand } from '../building/shops/Shops';
 import { highlightObject } from '../highlight';

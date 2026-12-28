@@ -1,0 +1,115 @@
+# The castle mall's stalls: one hand-made frame they all share, and what is
+# each stall's own on top of it. Jim, 28 December 2026: "it is ok for them to
+# share a common frame/base but the details on top of that should be custom per
+# stall."
+#
+# Run `pnpm run sculpt:mall-stalls`, never sculta by hand: the script puts the
+# sizes in front of this file, from src/world/building/shops/stallSizes.ts.
+# Colours: src/art/models/mallStallStyles.ts.
+#
+# Stall metres, Z-up, exported as (x, z, -y): the front faces -Y here and +Z in
+# the game. `frame_*` is the shared frame; every other part is named after its stall.
+
+# ---- helpers
+# A side view, (y, z) points, as thick as x0 to x1.
+def across(points, x0, x1) = extrude2d([(-z, y) for (y, z) in points], x0, x1) | rot(0, 90, 0)
+# A front view, (x, z) points, as deep as y0 to y1.
+def upfront(points, y0, y1) = extrude2d(points, -y1, -y0) | rot(90, 0, 0)
+# A plank lying along x, its lip at the front rounded.
+def lying(half, front, back, bottom, top, soft) = across([(back, bottom), (back, top), (front + 2 * soft, top), (front + 0.6 * soft, top - 0.6 * soft), (front, top - 2 * soft), (front, bottom + soft), (front + soft, bottom)], -half, half)
+# A plank standing up, its top corners rounded off.
+def standing(x0, x1, y0, y1, high, soft) = upfront([(x0, 0.03), (x1, 0.03), (x1, high - soft), (x1 - soft, high), (x0 + soft, high), (x0, high - soft)], y0, y1)
+# A turned post: a foot, a waist, a ring, a neck.
+def turned(x, y, z0, z1, r, n) = revolve([(0, z0), (r * 1.3, z0), (r * 1.3, z0 + 0.09), (r * 0.8, z0 + 0.13), (r * 0.8, z1 - 0.14), (r * 1.25, z1 - 0.1), (r * 1.25, z1), (0, z1)], segs=n) | smooth(40) | move(x, y, 0)
+# A curved bracket under something: its square corner at (y, z), reaching `out` along y.
+def bracket(x, y, z, out, down, wide) = across([(y, z), (y + out, z), (y + out, z - 0.04), (y + out * 0.45, z - down * 0.4), (y + out * 0.15, z - down), (y, z - down)], x - wide / 2, x + wide / 2)
+
+# ---------------------------------------------------------------- the frame
+_front = -(COUNTER_Z + COUNTER_DEPTH / 2)
+_behind = -(COUNTER_Z - COUNTER_DEPTH / 2)
+_under = COUNTER_BOARD_Y - COUNTER_BOARD_THICKNESS / 2
+_onto = COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2
+
+# The counter: a boarded box between four posts, off the floor on their feet.
+_post = 0.15
+def leg(x, y) = box(_post, _post, _under + 0.01, at=(x, y, 0), z0=0) | bevel(vertical, 0.025)
+_lx = COUNTER_HALF_WIDTH - _post / 2
+def board(x, y, wide) = box(0.05, wide, _under - 0.13, at=(x, y, 0), z0=0.09)
+_bx = COUNTER_HALF_WIDTH - 0.045
+frame_carcass = union([box(2 * COUNTER_HALF_WIDTH - 0.1, COUNTER_DEPTH - 0.08, _under - 0.05, at=(0, (_front + _behind) / 2, 0), z0=0.06), leg(-_lx, _front + _post / 2), leg(_lx, _front + _post / 2), leg(-_lx, _behind - _post / 2), leg(_lx, _behind - _post / 2)])
+frame_ends = union([board(sx * _bx, y, wide) for (sx, y, wide) in [(-1, _front + 0.225, 0.14), (-1, _front + 0.4, 0.19), (1, _front + 0.24, 0.17), (1, _front + 0.415, 0.16)]])
+
+# Three planks across it, no two as wide, a rounded lip to the front.
+_edge = FOOTPRINT_HALF
+_lip = _front - 0.08
+frame_top = union([lying(_edge, _lip, _lip + 0.289, _under, _onto, 0.03), lying(_edge - 0.02, _lip + 0.311, _lip + 0.563, _under + 0.01, _onto, 0.008), lying(_edge - 0.005, _lip + 0.585, _lip + 0.86, _under, _onto, 0.008)]) | smooth(50)
+
+# The back: planks, no two as wide or as high.
+_by = -BACK_PANEL_Z
+_bh = BACK_PANEL_HEIGHT - 0.02
+frame_back = union([standing(x0 - COUNTER_HALF_WIDTH + 0.01, x1 - COUNTER_HALF_WIDTH - 0.01, _by - 0.05 + a, _by + 0.05 - a, _bh + up, 0.045) for (x0, x1, up, a) in [(0, 0.40, 0, 0), (0.40, 0.84, -0.025, 0.008), (0.84, 1.22, 0.012, 0), (1.22, 1.65, -0.012, 0.008), (1.65, 2.06, 0.006, 0), (2.06, 2.51, -0.03, 0.008), (2.51, 2.89, 0.01, 0), (2.89, 3.30, -0.008, 0.008)]])
+
+# The shelf, on two brackets.
+frame_shelf = union([lying(SHELF_HALF_WIDTH, -SHELF_Z - 0.22, -SHELF_Z + 0.2, SHELF_TOP - 0.09, SHELF_TOP, 0.02), bracket(-0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07), bracket(0.95, _by - 0.045, SHELF_TOP - 0.085, -0.34, 0.3, 0.07)])
+
+# The two ends of it, their fronts cut to a curve.
+_e = -SHELF_Z - 0.25
+_u = BACK_PANEL_HEIGHT - 0.05
+def upright(x) = across([(_e + 0.5, 0), (_e + 0.5, _u), (_e + 0.2, _u), (_e + 0.08, _u - 0.08), (_e + 0.04, _u - 0.24), (_e + 0.1, 0.84), (_e, 0.66), (_e, 0)], x - 0.07, x + 0.07)
+frame_upright = union([upright(-SHELF_HALF_WIDTH - 0.09), upright(SHELF_HALF_WIDTH + 0.09)])
+
+# What holds the sign: a panel in a rim of rounded rails. Origin at the middle of its foot.
+_rail = 0.1
+_thick = BOARD_THICK + 0.05
+def level(z) = across([(-_thick / 2, z - 0.03), (-_thick / 2 + 0.02, z - _rail / 2), (_thick / 2 - 0.02, z - _rail / 2), (_thick / 2, z - 0.03), (_thick / 2, z + 0.03), (_thick / 2 - 0.02, z + _rail / 2), (-_thick / 2 + 0.02, z + _rail / 2), (-_thick / 2, z + 0.03)], -BOARD_WIDTH / 2 + 0.05, BOARD_WIDTH / 2 - 0.05)
+def stile(x) = extrude2d([(x - 0.03, -_thick / 2), (x + 0.03, -_thick / 2), (x + _rail / 2, -_thick / 2 + 0.02), (x + _rail / 2, _thick / 2 - 0.02), (x + 0.03, _thick / 2), (x - 0.03, _thick / 2), (x - _rail / 2, _thick / 2 - 0.02), (x - _rail / 2, -_thick / 2 + 0.02)], 0, BOARD_HEIGHT)
+frame_sign_panel = box(BOARD_WIDTH - 0.12, BOARD_THICK, BOARD_HEIGHT - 0.12, z0=0.06)
+frame_sign_rails = union([level(_rail / 2 + 0.01), level(BOARD_HEIGHT - _rail / 2 - 0.01)])
+frame_sign_stiles = union([stile(-BOARD_WIDTH / 2 + _rail / 2), stile(BOARD_WIDTH / 2 - _rail / 2)])
+
+# -------------------------------------------------------------- candy floss
+# A fairground parasol: cloth hung between eight ribs, a frilled hem, on a pole
+# with a sweet's twist up it; a pleated skirt round the counter; the sign
+# carried on two puffs of cloud; and the machine, with paper cones beside it.
+_py = -PARASOL_Z
+_fall = CANOPY_TOP - PARASOL_RIM
+# How far between two ribs a point of 32 round is: 0 at a rib, 1 half way.
+def slack(j) = abs(sin(pi * j / 4))
+def pull(j, s) = 1 - 0.1 * s * s * slack(j)
+def under_cloth(s) = CANOPY_TOP - _fall * (0.35 * sqrt(s) + 0.65 * s)
+def cloth(j, s) = (PARASOL_X * s * pull(j, s) * cos(pi * j / 16), _py + PARASOL_Y * s * pull(j, s) * sin(pi * j / 16), under_cloth(s) - 0.085 * s * slack(j))
+floss_cloth = sheet([[cloth(j, s) for j in range(32)] for s in [0.06, 0.35, 0.7, 1]], t=0.03, closed=true) | smooth(24)
+# A tape sewn down each rib.
+def tape(k, side, s) = (PARASOL_X * s * cos(pi * k / 4) - side * 0.028 * sin(pi * k / 4), _py + PARASOL_Y * s * sin(pi * k / 4) + side * 0.028 * cos(pi * k / 4), under_cloth(s) + 0.026)
+floss_tape = union([sheet([[tape(k, -1, s), tape(k, 1, s)] for s in [0.08, 0.35, 0.7, 1]], t=0.02) for k in range(8)])
+# The frill: two scallops to a gore, hung from the edge.
+def frill(j, d) = (PARASOL_X * (pull(j / 2, 1) + 0.03 * d) * cos(pi * j / 32), _py + PARASOL_Y * (pull(j / 2, 1) + 0.03 * d) * sin(pi * j / 32), PARASOL_RIM + 0.02 - 0.085 * slack(j / 2) - d * (0.045 + 0.085 * abs(sin(pi * j / 4))))
+floss_hem = sheet([[frill(j, d) for j in range(64)] for d in [0, 1]], t=0.035, closed=true) | smooth(30)
+floss_tips = union([sphere(0.05, segs=5, rings=3, at=(PARASOL_X * 1.02 * cos(pi * k / 4), _py + PARASOL_Y * 1.02 * sin(pi * k / 4), PARASOL_RIM + 0.02)) for k in range(8)]) | smooth(80)
+
+floss_pole = revolve([(0, 0), (0.15, 0), (0.15, 0.05), (0.08, 0.12), (0.075, 1.86), (0.12, 1.92), (0.12, 1.98), (0.09, 2.24), (0.13, 2.27), (0.09, 2.33), (0, 2.35)], segs=10) | smooth(40) | move(0, _py, 0)
+def twist(a) = [(0.078 * cos(a + 2.6 * pi * i / 10), _py + 0.078 * sin(a + 2.6 * pi * i / 10), 0.14 + i * 0.1703) for i in range(11)]
+floss_twist = union([tube(twist(0), r=0.028, segs=6), tube(twist(pi), r=0.028, segs=6)]) | smooth(70)
+
+# Down through a puff of floss into the parasol's cloth, up into the sign.
+_sx = SIGN_POST_X
+_foot = under_cloth(_sx / PARASOL_X) - INTO
+floss_posts = union([turned(-_sx, _py, _foot, SIGN_FOOT + INTO, 0.055, 6), turned(_sx, _py, _foot, SIGN_FOOT + INTO, 0.055, 6)])
+def puffs(sx) = union([sphere(r, segs=8, rings=5, at=(sx * x, _py + y, z)) for (x, y, z, r) in [(1.07, 0, 0.02, 0.17), (1.27, -0.07, -0.05, 0.15), (0.89, 0.06, 0.01, 0.14)]]) | scale(1, 1.05, 0.85) | smooth(60)
+floss_puff_pink = puffs(-1) | move(0, 0, _foot + 0.09)
+floss_puff_blue = puffs(1) | move(0, 0, _foot + 0.09)
+
+# The skirt: nine pleats, a scalloped hem. The front one; the back wears the same.
+_w = 2 * (COUNTER_HALF_WIDTH - 0.02) / 36
+def pleat(i, z, out) = (-COUNTER_HALF_WIDTH + 0.02 + _w * i, _front - out - 0.045 * abs(sin(pi * i / 4)), z)
+floss_skirt = sheet([[pleat(i, z, out) for i in range(37)] for (z, out) in [(_under + 0.01, 0.0), (0.22, 0.015)]], t=0.02) | smooth(25)
+floss_skirt_hem = sheet([[pleat(i, 0.25, 0.025) for i in range(37)], [pleat(i, 0.13 - 0.075 * abs(sin(pi * i / 4)), 0.03) for i in range(37)]], t=0.024) | smooth(50)
+
+# The machine. Its head and the floss spun on it turn; about its own middle.
+floss_bowl = revolve([(0, 0), (0.2, 0), (0.2, 0.04), (0.13, 0.07), (0.24, 0.12), (0.29, 0.22), (0.25, 0.22), (0.2, 0.14), (0, 0.13)], segs=14) | smooth(40)
+floss_rim = torus(0.285, 0.035, segs=14, rings=5) | smooth(80) | move(0, 0, 0.225)
+floss_head = cone(0.1, 0.075, 0.2, segs=8, z0=0.12) | smooth(40)
+floss_wisp = union([sphere(r, segs=6, rings=4, at=(0.15 * cos(a), 0.15 * sin(a), z)) for (a, z, r) in [(0, 0.3, 0.125), (1.3, 0.33, 0.11), (2.5, 0.3, 0.13), (3.8, 0.32, 0.11), (5.1, 0.31, 0.125)]]) | scale(1, 1, 0.75) | smooth(70)
+# A pot of the sticks it is spun on.
+floss_pot = cone(0.075, 0.095, 0.17, segs=8, z0=0) | smooth(40)
+floss_sticks = union([cyl(0.014, 0.3, segs=4, z0=0) | rot(ax, ay, 0) | move(x, y, 0.1) for (x, y, ax, ay) in [(0.03, 0, 4, 14), (-0.03, 0.02, -8, -10), (0, -0.035, 13, 3), (0.01, 0.035, -14, 5), (-0.02, -0.01, 6, -17)]])

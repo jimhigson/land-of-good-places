@@ -334,6 +334,7 @@
     "check:map-walk-anywhere": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-map-walk-anywhere.mts",
     "check:served-map-walk-anywhere": "pnpm run with-dev-server pnpm run check:map-walk-anywhere",
     "sculpt:chip-stall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-chip-stall.mts",
+    "sculpt:mall-stalls": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-mall-stalls.mts",
     "sculpt:ticket-booth": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ticket-booth.mts"
   },
   "dependencies": {

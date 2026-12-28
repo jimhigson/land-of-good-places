@@ -9,7 +9,7 @@ import {
   shopHasForecourt,
   type ShopUnitDefinition,
 } from './layout';
-import { COUNTER_HALF_WIDTH } from './shops/stallShape';
+import { COUNTER_HALF_WIDTH } from './shops/stallSizes';
 
 /**
  * The seven empty shop units.

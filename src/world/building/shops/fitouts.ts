@@ -15,7 +15,9 @@ import { PALETTE } from '../../../core/palette';
 import { TAU } from '../../../core/mathUtils';
 import { interiorMaterial } from '../parts';
 import { toonMaterial } from '../../../art/style/materials';
+import { stallPaint, stallShape } from '../../../art/models/mallStalls';
 import { COUNTER_TOP_Y } from './kiosk';
+import { MACHINE } from './modelledStall';
 import type { ShopId } from './catalogue';
 
 /**
@@ -72,39 +74,15 @@ function fitting(geometry: BoxGeometry | SphereGeometry | CylinderGeometry | Tor
 
 function candyFlossShop(): Fitout {
   const detail = new Group();
-
-  // The machine: a drum with a spinning head in the middle of a wide bowl. On
-  // the counter between the shopkeeper and the candy floss, in front of neither.
-  const at = { x: 0.5, z: 1.1 };
-  const bowl = fitting(new CylinderGeometry(0.29, 0.23, 0.2, 16), PALETTE.buildingWall);
-  bowl.position.set(at.x, COUNTER_TOP_Y + 0.1, at.z);
-  detail.add(bowl);
-
-  const rim = fitting(new TorusGeometry(0.29, 0.04, 6, 16), PALETTE.blossomPink);
-  rim.rotation.x = Math.PI / 2;
-  rim.position.set(at.x, COUNTER_TOP_Y + 0.2, at.z);
-  detail.add(rim);
-
-  const spinner = fitting(new CylinderGeometry(0.09, 0.09, 0.18, 10), PALETTE.markerPink);
-  spinner.position.set(at.x, COUNTER_TOP_Y + 0.21, at.z);
-  detail.add(spinner);
-
-  const fluff = new Mesh(
-    new SphereGeometry(0.17, 10, 5),
-    toonMaterial(PALETTE.blossomPink, { transparent: true, opacity: 0.75, depthWrite: false }),
-  );
-  fluff.castShadow = false;
-  fluff.receiveShadow = false;
-  fluff.position.set(at.x, COUNTER_TOP_Y + 0.27, at.z);
-  fluff.scale.set(1, 0.6, 1);
-  detail.add(fluff);
-
+  // The machine's head, and the floss spun on it. Its bowl is the stall's (`modelledStall.ts`).
+  const head = new Mesh(stallShape(PALETTE.blossomPink, ['floss_head', 'floss_wisp']), stallPaint);
+  head.name = 'floss-machine-head';
+  head.position.set(...MACHINE);
+  detail.add(head);
   return {
     detail,
     update: (_dt, elapsed) => {
-      spinner.rotation.y = elapsed * 3.4;
-      fluff.rotation.y = -elapsed * 1.4;
-      fluff.scale.set(1 + Math.sin(elapsed * 2.6) * 0.06, 0.6, 1 + Math.cos(elapsed * 2.6) * 0.06);
+      head.rotation.y = elapsed * 1.4;
     },
   };
 }

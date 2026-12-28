@@ -25,16 +25,15 @@ import {
   COUNTER_Z,
   SHELF_HALF_WIDTH,
   SHELF_Z,
-  buildStallDress,
-} from './stallShape';
+} from './stallSizes';
+import { buildModelledStall } from './modelledStall';
+import { buildStallDress } from './stallShape';
 
 /**
  * Re-exported so `fitouts.ts` keeps taking the counter top and the shelf line
- * from the module that builds them. They are *defined* in `stallShape.ts`,
- * which this file calls into — the arrow only points one way, so the constants
- * have to live at the far end of it.
+ * from the module that builds them. They are *defined* in `stallSizes.ts`.
  */
-export { COUNTER_TOP_Y, COUNTER_Z, SHELF_HALF_WIDTH, SHELF_Z } from './stallShape';
+export { COUNTER_TOP_Y, COUNTER_Z, SHELF_HALF_WIDTH, SHELF_Z } from './stallSizes';
 
 /**
  * The part of a market stall that every stall has.
@@ -97,6 +96,8 @@ export interface KioskShell {
 
 /** Builds one kiosk shell into a fresh group, ready to add to the unit anchor. */
 export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
+  const modelled = buildModelledStall(unit);
+  if (modelled) return { group: modelled, shelfY: SHELF_Y };
   const group = new Group();
   group.name = `kiosk:${unit.id}`;
 

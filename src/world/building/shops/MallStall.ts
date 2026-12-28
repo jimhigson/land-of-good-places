@@ -20,7 +20,7 @@ import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { boxOf, joinedGood, ownedTick } from './goods';
-import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_DEPTH, COUNTER_Z, SHELF_Z } from './stallShape';
+import { COUNTER_DEPTH, COUNTER_TOP as BOARD_TOP, COUNTER_Z, SHELF_TOP, SHELF_Z } from './stallSizes';
 
 /**
  * **One of the mall's stalls, looked into** (`StallView.ts`, as the key ring
@@ -33,10 +33,6 @@ import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_DEPTH, COUNTER_Z, SHE
  * In the stall's own metres, `SHOP_SCALE` of the world's: +Z out to the customer.
  */
 
-/** The top of the counter's board. */
-const BOARD_TOP = COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2;
-/** The board behind it (`kiosk.ts`'s `SHELF_Y`, and half its thickness). */
-const SHELF_TOP = 0.625;
 
 /** A row of goods: how many, where, and the most each may be. */
 interface Row {

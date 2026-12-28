@@ -49,7 +49,7 @@
  * Run: `pnpm run check:stall-shape`
  */
 import './headless-canvas.mjs';
-import { Box3, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT, TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import {
@@ -58,8 +58,26 @@ import {
   SHOP_SCALE,
   SHOP_UNITS,
 } from '../src/world/building/layout.ts';
+import { buildKiosk } from '../src/world/building/shops/kiosk.ts';
 import { STALL_STYLES, buildStallDress } from '../src/world/building/shops/stallShape.ts';
 import type { ShopId } from '../src/world/building/shops/catalogue.ts';
+import { islands } from './lib/islands.mts';
+
+/** The whole stall, each piece that was joined to others for drawing a mesh of its own again. */
+function takenApart(unit: (typeof SHOP_UNITS)[number]): Group {
+  const { group } = buildKiosk(unit);
+  // Not modelled yet: only what is round its counter.
+  if (!group.getObjectByName(`stall-standing:${unit.id}`)) return buildStallDress(unit);
+  const joined: Mesh[] = [];
+  group.traverse((part) => {
+    if (/^stall-(standing|roof):/.test(part.name)) joined.push(part as Mesh);
+  });
+  for (const mesh of joined) {
+    mesh.parent!.add(...islands(mesh.geometry).map((piece) => new Mesh(piece, mesh.material)));
+    mesh.removeFromParent();
+  }
+  return group;
+}
 
 let failures = 0;
 const fail = (message: string): void => {
@@ -177,7 +195,7 @@ const measured: Measured[] = [];
 
 for (const unit of SHOP_UNITS) {
   const scale = new Vector3(SHOP_SCALE, SHOP_SCALE, SHOP_SCALE);
-  const dressed = buildStallDress(unit);
+  const dressed = takenApart(unit);
   const box = measure(dressed, scale);
   measured.push({ id: unit.id, box });
 
@@ -216,7 +234,7 @@ for (const unit of SHOP_UNITS) {
   const low = new Box3();
   const instance = new Matrix4();
   const corner = new Vector3();
-  const dress = buildStallDress(unit);
+  const dress = takenApart(unit);
   dress.scale.copy(scale);
   dress.updateWorldMatrix(true, true);
   dress.traverse((object) => {
