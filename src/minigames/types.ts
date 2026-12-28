@@ -1,3 +1,4 @@
+import type { KeeperFace } from '../world/KeeperFaces';
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
 import type { Group } from 'three';
@@ -136,6 +137,8 @@ export type LiveModels = (anchor: AnchorId) => Object3D | null;
 /** A booth as built: drawn, and solid as it is drawn. */
 export interface StallProp {
   readonly root: Group;
+  /** Where its keeper looks. */
+  readonly keeperFace?: KeeperFace;
   /** Total height in metres, sign bobble and all. */
   readonly height: number;
   /**

@@ -10,6 +10,7 @@ import { bandWalkedThrough, distanceToBand, type PortalBand } from '../world/tap
 import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
+import type { KeeperFace } from '../world/KeeperFaces';
 import { createTicketBoothProp } from '../world/ticketBooth/prop';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
 import { KEEB_HOUSE_TOP_Y } from '../world/keebHouse/dimensions';
@@ -256,6 +257,9 @@ export class MiniGameStalls implements GameSystem {
    */
   private readonly doorArmed = new Set<string>();
 
+  /** Where each booth's keeper looks. */
+  readonly keeperFaces: KeeperFace[] = [];
+
   constructor(physics: Physics) {
     this.group.name = 'stalls';
     this.physics = physics;
@@ -278,6 +282,7 @@ export class MiniGameStalls implements GameSystem {
       }
       this.group.add(prop.root);
       this.props.push(prop);
+      if (prop.keeperFace) this.keeperFaces.push(prop.keeperFace);
 
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
@@ -467,6 +472,8 @@ export class MiniGameStalls implements GameSystem {
  */
 interface BoothProp {
   readonly root: Group;
+  /** Where its keeper looks. */
+  readonly keeperFace?: KeeperFace;
   /**
    * `elapsed` for idle animation that keeps breathing behind the pause screen
    * (a flag's flutter); `dt` for anything that should hold still when the

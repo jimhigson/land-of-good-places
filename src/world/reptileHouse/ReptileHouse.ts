@@ -1,4 +1,5 @@
 import { Group, Sphere, Vector3, type Mesh, type Object3D } from 'three';
+import type { KeeperFace } from '../KeeperFaces';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
@@ -181,6 +182,8 @@ const DOOR_STEP_AWAY = 1.5;
 
 /** How far over the ground the doormat is looked for from, in metres: over the paving drawn on it. */
 const DOORMAT_LOOK = 1.5;
+
+const NOBODY: readonly KeeperFace[] = [];
 
 /** The exit chip and the tail-tickle chip's ids. */
 const ENTRANCE_ZONE = 'reptile-entrance';
@@ -425,6 +428,11 @@ export class ReptileHouse implements GameSystem {
   furnish(): Promise<void> {
     if (this.hall) return Promise.resolve();
     return REPTILE_HALL.load().then(() => this.furnishIfLoaded());
+  }
+
+  /** Where the stall's keeper looks. */
+  get keeperFaces(): readonly KeeperFace[] {
+    return this.hall?.stall.keeperFaces ?? NOBODY;
   }
 
   /** The two shop stands — the stall's and the nursery's — for `World.shopStands()`. None until the hall is furnished. */

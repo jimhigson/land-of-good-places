@@ -66,6 +66,8 @@ export interface InteractClaim {
   active(): boolean;
   /** Take the press. Only ever called when {@link active} just returned true. */
   run(): void;
+  /** …and F or the pad's X, if it has a use for that. */
+  second?(): void;
 }
 
 export class InteractRouter implements GameSystem {
@@ -92,8 +94,10 @@ export class InteractRouter implements GameSystem {
     // F or pad X, and R: the second and third chips. Taken every frame so a
     // press never goes stale; a modal claim swallows it (it has the player exclusively).
     const other = context.input.takeOtherChipPress();
-    if (other !== 0 && !this.claims.some((claim) => claim.active())) {
-      this.selection.handleOtherChipPress(other);
+    if (other !== 0) {
+      const claim = this.claims.find((one) => one.active());
+      if (!claim) this.selection.handleOtherChipPress(other);
+      else if (other === 1) claim.second?.();
     }
 
     if (!context.input.takeInteractPress()) return;

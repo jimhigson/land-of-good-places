@@ -318,6 +318,7 @@ export class IsoCamera {
   private aspect = 1;
   /** CSS pixels — kept for {@link worldUnitsPerPixel}, screen-constant UI sizing. */
   private viewportHeight = 1;
+  private viewportWidth = 1;
 
   /**
    * `sin(pitch)` — how much of a ground-plane metre along {@link forward}
@@ -581,6 +582,7 @@ export class IsoCamera {
   resize(width: number, height: number): void {
     this.aspect = width / Math.max(1, height);
     this.viewportHeight = Math.max(1, height);
+    this.viewportWidth = Math.max(1, width);
     this.applyFrustum();
   }
 
@@ -633,6 +635,11 @@ export class IsoCamera {
     this.setZoomTarget(zoom);
     this.zoomValue = this.zoomTarget;
     this.applyFrustum();
+  }
+
+  /** The screen it draws on, CSS pixels. */
+  get viewport(): { readonly width: number; readonly height: number } {
+    return { width: this.viewportWidth, height: this.viewportHeight };
   }
 
   /** {@link setZoomTarget} for a composed shot, as {@link snapShotZoom} is {@link snapZoomTarget}: travelled to. */

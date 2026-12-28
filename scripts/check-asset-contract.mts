@@ -61,6 +61,8 @@
  * coverage — that is this script's one blind spot.
  */
 import '../scripts/headless-canvas.mjs';
+import * as chipStall from '../src/art/models/chipStall.ts';
+import { CHIP_STALL_MODEL } from '../src/world/chipStall/model.ts';
 // Keeb-Kerb's pet body is a lazy file in the browser; Node provides it (#799).
 import './lib/keebKerbPetBody.mts';
 import type { Object3D } from 'three';
@@ -72,10 +74,11 @@ import { createKid } from '../src/art/models/kid.ts';
 import { createRipika } from '../src/art/models/ripika.ts';
 import { createBiscuit } from '../src/art/models/biscuit.ts';
 import { createKeeper } from '../src/art/models/keeper.ts';
+import { KEEPER_LOOKS } from "../src/art/models/keeperLooks.ts";
 import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
 import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
-import { createBalloon } from '../src/art/models/balloons.ts';
+import { BALLOON_KINDS, createBalloon } from '../src/art/models/balloons.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
 import { createLollipopTree, createPinkWall, createWoodWall } from '../src/art/models/props.ts';
@@ -293,7 +296,7 @@ function collect(): Subject[] {
   // Same family as hats: origin is the point that mounts on the wearer
   // (`kid.glassesAnchor`), not the ground.
   for (const kind of GLASSES_KINDS) add(`glasses.${kind}`, createGlasses(kind), 'anchor');
-  for (const kind of ['dalmatian', 'corgi', 'chicken'] as const) {
+  for (const kind of BALLOON_KINDS) {
     add(`balloon.${kind}`, createBalloon(kind));
   }
 
@@ -302,7 +305,7 @@ function collect(): Subject[] {
   add('ripika', createRipika());
   add('ripika.space', createRipika({ space: true }));
   add('biscuit', createBiscuit());
-  add('keeper', createKeeper({ colour: PALETTE.markerMint }));
+  add('keeper', createKeeper({ look: KEEPER_LOOKS.toy }));
   add('mini', createMini());
   add('spaceTurtle', createSpaceTurtle());
 
@@ -801,6 +804,8 @@ function checkPetKindsCoverTheCatalogue(): number {
   return asked;
 }
 
+// The chips are sold from a chunk of their own.
+CHIP_STALL_MODEL.provide(chipStall);
 const subjects = collect();
 for (const subject of subjects) check(subject);
 checkPetHeightParity();

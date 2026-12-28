@@ -27,6 +27,7 @@ import {
   KEYCHAIN_KINDS,
   type KeychainKind,
 } from '../../../art/models/keychains';
+import { CHIP_STALL_MODEL, chipStallModel } from '../../chipStall/model';
 import type { CuteCategory, GameState, InventoryKind } from '../../../state';
 import { opensWhenBought } from '../../../state/store';
 import type { LazyPart } from '../../LazyPart';
@@ -97,7 +98,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade' | 'fountain';
+  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade' | 'fountain' | 'chipStall';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -417,6 +418,21 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     heldScale: 0.72,
     rare: false,
   },
+  {
+    id: 'balloon.keebKerb',
+    shopId: 'balloon',
+    displayName: 'Keeb-Kerb Balloon',
+    blurb: 'Puffier than ever!',
+    hint: 'Somebody puffy floats at the castle balloon stall.',
+    icon: 'leaf',
+    price: 30,
+    kind: 'balloon',
+    category: 'balloon',
+    carryable: true,
+    model: () => createBalloon('keebKerb'),
+    heldScale: 0.72,
+    rare: false,
+  },
 
   // ------------------------------------------------------------ candy floss
   {
@@ -529,6 +545,22 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
 
   // -------------------------------------------------------------------- hats
   {
+    id: 'chips.plain',
+    shopId: 'chipStall',
+    displayName: 'Chips',
+    blurb: 'Hot golden chips, with any sauce you like.',
+    hint: 'Look for the biggest carton in the park.',
+    icon: 'chips',
+    price: 0,
+    kind: 'treat',
+    category: 'snack',
+    carryable: true,
+    model: () => chipStallModel().createChips(),
+    heldScale: 1,
+    rare: false,
+    body: CHIP_STALL_MODEL,
+  },
+  {
     id: 'hat.party',
     shopId: 'hat',
     displayName: 'Party Hat',
@@ -589,21 +621,6 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     rare: false,
   },
   {
-    id: 'hat.cap',
-    shopId: 'hat',
-    displayName: 'Cheery Cap',
-    blurb: 'Minty, with a little green peak.',
-    hint: 'A minty hat with a peak is for sale in the castle.',
-    icon: 'hat',
-    price: 12,
-    kind: 'hat',
-    category: 'hat',
-    carryable: true,
-    model: () => createHat('cap'),
-    heldScale: 0.7,
-    rare: false,
-  },
-  {
     id: 'hat.flower',
     shopId: 'hat',
     displayName: 'Flower Crown',
@@ -615,6 +632,21 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     category: 'hat',
     carryable: true,
     model: () => createHat('flower'),
+    heldScale: 0.7,
+    rare: false,
+  },
+  {
+    id: 'hat.cap',
+    shopId: 'hat',
+    displayName: 'Cheery Cap',
+    blurb: 'Minty, with a little green peak.',
+    hint: 'A minty hat with a peak is for sale in the castle.',
+    icon: 'hat',
+    price: 12,
+    kind: 'hat',
+    category: 'hat',
+    carryable: true,
+    model: () => createHat('cap'),
     heldScale: 0.7,
     rare: false,
   },
@@ -920,6 +952,11 @@ export function petKindsForShop(shopId: ShopId): PetKind[] {
     .filter((item) => item.kind === 'pet')
     .map((item) => item.id.slice(item.id.lastIndexOf('.') + 1))
     .filter((species): species is PetKind => known.includes(species));
+}
+
+/** What the chips stall in the park sells (`world/chipStall/ChipStall.ts`): she puts the sauce on herself. */
+export function theChips(): ShopItem {
+  return SHOP_ITEMS.find((item) => item.shopId === 'chipStall')!;
 }
 
 /**

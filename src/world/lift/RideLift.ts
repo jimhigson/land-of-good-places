@@ -396,6 +396,7 @@ export class RideLift extends Lift<RideLiftStop> {
         standX: stand.x,
         standY: stand.y,
         standZ: stand.z,
+        outline: this.model.leaves[stop.index]!,
         actions: () => pressAction('Call the lift', () => this.call(), 'lift'),
       };
     });

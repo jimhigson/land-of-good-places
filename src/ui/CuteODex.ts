@@ -111,6 +111,7 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: IconNam
   { category: 'balloon', title: 'Balloons', glyph: 'balloon' },
   { category: 'candyfloss', title: 'Candy floss', glyph: 'candy' },
   { category: 'icecream', title: 'Ice creams', glyph: 'iceCream' },
+  { category: 'snack', title: 'Snacks', glyph: 'chips' },
   { category: 'hat', title: 'Hats', glyph: 'hat' },
   { category: 'sticker', title: 'Stickers', glyph: 'sparkle' },
   // What came out of the eggs — `EGG_PRIZES` — and never the eggs themselves

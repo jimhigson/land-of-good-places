@@ -337,7 +337,7 @@ export const LIBRARY_SECRET_BOOKCASE: BookcaseSpec = (() => {
  * its collider and plate are `props.ts`'s.
  *
  * - `desk` — the librarian's desk, 3 m along its facing's across-axis, its top
- *   at the kiosk counter's height (`stallShape.ts`'s `COUNTER_TOP_Y`).
+ *   at the kiosk counter's height (`stallSizes.ts`'s `COUNTER_TOP`).
  * - `armchair` — a reading chair. A child sits in it from its front.
  * - `storyChair` — the chair the owl reads from at story time (#714 part 4):
  *   the readers' armchair, in the storyteller's own cloth.

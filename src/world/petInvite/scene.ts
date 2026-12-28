@@ -10,7 +10,9 @@ import { SpeechBubble } from '../../ui/SpeechBubble';
 import { faceOnGround, upFor } from '../up';
 import type { InviteStage, PetGuest, StageFloor } from './invites';
 import { nodFor, type Nod } from './nods';
-import { gather, solve, type Actor, type Shot, type Surroundings } from './shot';
+import { blendPose, turnBetween, type ShotPose } from '../shotPose';
+import { gather, type Surroundings } from '../surroundings';
+import { solve, type Actor, type Shot } from './shot';
 
 /**
  * **"Do you want to join my adventure?"** (#1085) — the one scene of a pet being asked,
@@ -69,14 +71,6 @@ const GRASS_ROUND = 1.5;
 const GRASS_LYING = 0.12;
 const GRASS_SECONDS = 0.35;
 
-interface Pose {
-  readonly focus: Vector3;
-  readonly yawDegrees: number;
-  readonly pitchDegrees: number;
-  readonly distance: number;
-  readonly zoom: number;
-}
-
 const _up = /* @__PURE__ */ new Vector3();
 const _at = /* @__PURE__ */ new Vector3();
 const _matrix = /* @__PURE__ */ new Matrix4();
@@ -112,10 +106,10 @@ export class InviteScene {
   /** The middle of the two of them as the picture has them. */
   private readonly pictured = new Vector3();
   private lookedAgain = false;
-  private poseFrom: Pose;
+  private poseFrom: ShotPose;
   /** Her own zoom, to give back. */
   private zoomBefore: number;
-  private poseNow: Pose;
+  private poseNow: ShotPose;
   private cameraAge = 0;
   private engaged = false;
   private readonly focus = new Vector3();
@@ -229,16 +223,16 @@ export class InviteScene {
     }
     if (this.phaseNow === 'home') {
       const lift = cameraFocusLift(this.zoomBefore);
-      const rig: Pose = {
+      const rig: ShotPose = {
         focus: upFor(player.position.x, player.position.y, player.position.z, new Vector3()).multiplyScalar(lift).add(player.position),
         yawDegrees: CAMERA_YAW_DEGREES,
         pitchDegrees: CAMERA_PITCH_DEGREES,
         distance: CAMERA_DISTANCE,
         zoom: this.zoomBefore,
       };
-      this.poseNow = blend(this.shot, rig, smoothstep(0, 1, this.age / BACK), this.focus);
+      this.poseNow = blendPose(this.shot, rig, smoothstep(0, 1, this.age / BACK), this.focus);
     } else {
-      this.poseNow = blend(this.poseFrom, this.shot, smoothstep(0, 1, this.cameraAge / DOWN), this.focus);
+      this.poseNow = blendPose(this.poseFrom, this.shot, smoothstep(0, 1, this.cameraAge / DOWN), this.focus);
     }
     const pose = this.poseNow;
     camera.snapShotOverride(pose.yawDegrees, pose.pitchDegrees, pose.distance);
@@ -323,7 +317,7 @@ export class InviteScene {
       this.lookedAgain = true;
       this.finding = this.find();
     }
-    const facing = Math.abs(turn(player.facing, this.looksAt(player.position, this.petSpot))) < 0.12;
+    const facing = Math.abs(turnBetween(player.facing, this.looksAt(player.position, this.petSpot))) < 0.12;
     const there = !this.walking && facing && (home ? home.ready() : this.petAge >= this.petTravel);
     const down = this.shot !== null && !this.finding && this.cameraAge >= DOWN;
     if (this.age >= COME_MOST + FIND_MOST) return true;
@@ -334,7 +328,7 @@ export class InviteScene {
   private looksAt(from: Readonly<Vector3>, to: Readonly<Vector3>): number {
     const straight = bearing(from, to);
     if (!this.shot) return straight;
-    return straight + Math.max(-OPEN, Math.min(OPEN, turn(straight, bearing(from, this.shot.eye))));
+    return straight + Math.max(-OPEN, Math.min(OPEN, turnBetween(straight, bearing(from, this.shot.eye))));
   }
 
   /** The animal itself, while the scene has it: where it is, which way it looks, and what it does. */
@@ -398,7 +392,7 @@ export class InviteScene {
       // Beside her, on the camera's far side, so it lands behind nobody.
       const line = bearing(player.position, this.petFrom);
       const eye = this.shot ? bearing(player.position, this.shot.eye) : line;
-      const side = turn(line, eye) > 0 ? -1 : 1;
+      const side = turnBetween(line, eye) > 0 ? -1 : 1;
       const apart = PLAYER_RADIUS + this.reach + GAP;
       const shape = { radius: this.reach * 0.8, height: Math.max(handle.height, this.reach * 1.6) };
       for (const by of [1.35, 1.7, -1.35, -1.7, 2.4, Math.PI]) {
@@ -543,28 +537,6 @@ export class InviteScene {
 
 const MIDDLE = /* @__PURE__ */ new Vector3();
 const NODDED = { nod: 0, tilt: 0, bow: 0, squash: 0, hop: 0 };
-
-/** The short way round from one bearing to another. */
-function turn(from: number, to: number): number {
-  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
-}
-
-/**
- * Between two pictures. The tilt flattens late coming in and lifts early going
- * out, so the camera is high whenever it is far and passes over what is round
- * them; how far off it is and how close it frames go evenly to the eye.
- */
-function blend(from: Pose, to: Pose, t: number, focus: Vector3): Pose {
-  const round = turn((from.yawDegrees * Math.PI) / 180, (to.yawDegrees * Math.PI) / 180);
-  const tilt = to.distance < from.distance ? t * t : 1 - (1 - t) * (1 - t);
-  return {
-    focus: focus.lerpVectors(from.focus, to.focus, t),
-    yawDegrees: from.yawDegrees + ((round * 180) / Math.PI) * t,
-    pitchDegrees: from.pitchDegrees + (to.pitchDegrees - from.pitchDegrees) * tilt,
-    distance: from.distance * Math.pow(to.distance / from.distance, t),
-    zoom: from.zoom * Math.pow(to.zoom / from.zoom, t),
-  };
-}
 
 /** One mesh's long grass that is in the way: laid down for the scene, and up again after it. */
 class LyingGrass {

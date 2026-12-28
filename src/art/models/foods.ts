@@ -216,7 +216,8 @@ function spoonfuls(colour: number): Shape {
 /** A food before anybody has said how big it is held. */
 type Shape = Omit<Food, 'size'>;
 
-const MAKE: Readonly<Record<FoodId, () => Shape>> = {
+type KitFood = Exclude<FoodId, `chips.${string}`>;
+const MAKE: Readonly<Record<KitFood, () => Shape>> = {
   'floss.pink': () => candyFloss(FLOSS_COLOURS.pink),
   'floss.blue': () => candyFloss(FLOSS_COLOURS.blue),
   'floss.rainbow': () => candyFloss(FLOSS_COLOURS.rainbow),
@@ -243,7 +244,7 @@ provideFoods({
     let food = made.get(id);
     if (!food) {
       // What a shop sells is held at the size the shop hands it over.
-      food = { ...MAKE[id](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1) };
+      food = { ...MAKE[id as KitFood](), size: shopItem(id)?.heldScale ?? (id.startsWith('breakfast.') ? 1.25 : 1) };
       made.set(id, food);
     }
     return food;

@@ -779,6 +779,21 @@ const CHECKS: DeepLinkCheck[] = [
     },
   },
   {
+    path: '/chips',
+    assert: async (page) => {
+      const open = await page.evaluate(() => (window as unknown as { game?: any }).game?.world?.chipStall?.view?.isOpen ?? null);
+      return { ok: open === true, detail: `the chips stall is ${open === true ? 'open' : `not open (${open})`}` };
+    },
+  },
+  {
+    path: '/chip-sauces',
+    assert: async (page) => {
+      await page.waitForTimeout(6000);
+      const ids = await page.evaluate(() => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id));
+      return { ok: ids.length === 3, detail: `sauces to choose from: ${ids.join(', ') || 'none'}` };
+    },
+  },
+  {
     // **`/arrive?at=` — that it really runs the sequence, and really stops.**
     //
     // `stepping-down` rather than `park` deliberately: it is the stricter of

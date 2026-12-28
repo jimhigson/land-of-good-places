@@ -98,6 +98,7 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
     case 'stall':
       if (feature.id === 'facePaint') return live(world.facePaintStall.group);
       if (feature.id === 'keychain') return live(world.keychainShop.group);
+      if (feature.id === 'chips') return live(world.chipStall.group);
       return live(world.stalls.group.getObjectByName(`stall:${feature.id}`));
     case 'ride':
       if (feature.id === 'railRace') {

@@ -1,4 +1,5 @@
 import type { AnchorFootprint } from './anchors';
+import { CHIP_FOOTPRINT_RADIUS } from './chipStall/dimensions';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_FOOTPRINT_RADIUS } from './keebHouse/dimensions';
 import { KEEB_HOUSE_DOOR_REACH } from './keebHouse/layout';
 import { PLANETARIUM_FOOTPRINT_RADIUS, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z } from './planetarium/dimensions';
@@ -536,6 +537,17 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // stand where a park without this house would have them.
     solveOrder: 99,
     door: { reach: KEEB_HOUSE_DOOR_REACH, pavedTo: KEEB_HOUSE_ARCH_FRONT_Z, apronWalked: true },
+  },
+  // The chips stall and the table beside it (Jim, 27 Dec 2026). After the
+  // house, for the house's reason.
+  {
+    id: 'stall.chips',
+    cameraFacing: true,
+    footprint: { kind: 'circle', radius: CHIP_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII['stall.chips'],
+    // In among the paths: further out it is in the way of the railway and the big rides' tracks.
+    band: { min: 13, max: 60 },
+    solveOrder: 100,
   },
   // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
   // with a staircase that goes back-and-forth to get up to it"; no booth, 17

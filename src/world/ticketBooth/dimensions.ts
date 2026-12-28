@@ -15,8 +15,6 @@ export const TICKET_BOOTH_FLOOR = 0.15;
 export const TICKET_BOOTH_PLINTH_PROUD = 0.1;
 /** How far the ticket ledge reaches out of the front wall. */
 export const TICKET_BOOTH_LEDGE = 0.3;
-/** The step its keeper stands on: her chin just over the ledge, whatever the sill. */
-export const TICKET_BOOTH_KEEPER = TICKET_BOOTH_SILL - 0.88;
 /** How far the awning reaches out of the front wall. */
 export const TICKET_BOOTH_AWNING = 0.6;
 

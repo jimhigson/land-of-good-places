@@ -406,6 +406,8 @@ const SHELL_ROOF_LIFT = 1.8;
 const CANOPY_KINDS: Readonly<Record<string, string>> = {
   'stall awning': "a stall's awning",
   'the stall awning': "the reptile house stall's awning, indoors over its counter",
+  "the chips stall's awning": "the chips stall's awning, over its counter",
+  "the chips stall's parasol": "the parasol over the chips stall's table",
   'stall parasol': "the keychain cart's parasol",
   'station canopy': "a station's canopy",
   'bus shelter canopy': "the bus shelter's canopy",

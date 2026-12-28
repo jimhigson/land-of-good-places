@@ -12,15 +12,17 @@
  * in, finds each thing inside the frame of each screen and a finger from its
  * neighbours, presses it, and waits for it to be hers. The panel must stay shut.
  *
- * `MALL_STALLS_BREAK=lost|off|dead` breaks it on purpose: one thing taken off
- * its counter, one moved out of the picture, one whose press does nothing.
+ * `MALL_STALLS_BREAK=lost|off|dead|head|float` breaks it on purpose: one thing taken off
+ * its counter, one moved out of the picture, one whose press does nothing, a
+ * shopkeeper stood in the candy floss machine, and a hat off its stand.
  *
  * It does not press with a finger, a key or a pad: what a press reaches is
  * `Selection`'s, the same for these as for the key ring stand.
  */
 import './headless-dom.mjs';
-import { Vector3 } from 'three';
+import { Matrix4, Raycaster, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { levelShape } from '../src/core/detail.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { STILL_BREATH } from '../src/core/cameraBreath.ts';
 import type { FrameContext } from '../src/core/types.ts';
@@ -46,6 +48,8 @@ const breakMode = process.env['MALL_STALLS_BREAK'];
 const problems: string[] = [];
 
 const { world } = quietly(() => buildHeadlessPark());
+// The camera looks for its picture a few milliseconds a frame: with the clock stopped it finds it in one, however busy the machine is.
+performance.now = () => 0;
 const player = quietly(() => new Player(world.physics, new IsoCamera(), new Vector3()));
 const invited: PetGuest[] = [];
 const shops = world.building.shops;
@@ -84,6 +88,13 @@ for (const unit of SHOP_UNITS) {
       break;
     }
     if (shopping.uiOpen) problems.push(`${unit.id}: the panel came up`);
+    // Any press cuts the welcome short; then a moment, so the press is not of a thing as well.
+    const welcomed = stall.view.greeting;
+    if (welcomed && !stall.view.hurry()) problems.push(`${unit.id}: a press does not skip the welcome`);
+    if (item === items[0] && !welcomed) problems.push(`${unit.id}: no welcome`);
+    if (welcomed && stall.view.zones().length > 0) problems.push(`${unit.id}: the press that skipped the welcome could press a thing too`);
+    for (let t = 0; t < 0.35; t += STEP) frame();
+    if (stall.view.greeting) problems.push(`${unit.id}: still welcoming her after a press`);
     let zones = stall.view.zones();
     if (breakMode === 'lost' && item.id === 'toy.star') zones = zones.filter((zone) => !zone.id.endsWith(item.id));
     if (breakMode === 'off' && item.id === 'toy.star') zones = zones.map((zone) => (zone.id.endsWith(item.id) ? { ...zone, x: zone.x + 3, z: zone.z + 3 } : zone));
@@ -99,16 +110,15 @@ for (const unit of SHOP_UNITS) {
       const camera = new IsoCamera();
       camera.breath = STILL_BREATH;
       camera.resize(viewport.width, viewport.height);
-      const zoom = stall.view.viewZoom(camera);
-      const pose = stall.view.pose!;
-      camera.setShotOverride(pose.yawDegrees, pose.pitchDegrees, pose.distance);
-      camera.snapShotZoom(zoom);
-      // Let it arrive, as `Game.tick` drives it.
+      // Its own camera, from the first frame to there, as `Game.tick` drives it.
+      stall.view.looks!.begin('choose');
       const still = new Vector3();
-      for (let i = 0; i < 120; i += 1) {
-        camera.setFocusOverride(stall.view.viewFocus);
+      for (let i = 0; i < 400 && !stall.view.looks!.arrived; i += 1) {
+        const focus = stall.view.drive(camera, STEP);
+        if (focus) camera.setFocusOverride(focus);
         camera.update({ dt: STEP, elapsed: i * STEP, frame: i, playerPosition: player.position, cameraForward: camera.forward, input: { justPressed: () => false } } as unknown as FrameContext, player.position, still);
       }
+      if (!stall.view.looks!.arrived) problems.push(`${unit.id}, ${viewport.what}: its camera never gets there`);
       camera.camera.updateMatrixWorld(true);
       const pixel = (at: { readonly x: number; readonly y?: number; readonly z: number }): readonly [number, number] => {
         const ndc = new Vector3(at.x, at.y ?? 0, at.z).project(camera.camera);
@@ -171,6 +181,132 @@ for (const unit of SHOP_UNITS) {
     if (player.riding) problems.push(`${unit.id}: she is still held after leaving`);
   }
 }
+
+// Nothing on a counter is in the shopkeeper, however they move, nor in another thing, turned as far as it turns.
+// Jim, 27 December 2026: "At the candy floss stall, the attendance head merges into the machine".
+/** How far into any part of `b` a corner of `a` is, metres, both as drawn. */
+const inside = (a: Object3D, b: Object3D): number => {
+  let deepest = 0;
+  const point = new Vector3();
+  const into = new Matrix4();
+  b.updateWorldMatrix(true, true);
+  a.updateWorldMatrix(true, true);
+  b.traverse((hull) => {
+    const shape = hull as Mesh;
+    if (!shape.isMesh || !shape.geometry.getAttribute('position')) return;
+    shape.geometry.computeBoundingBox();
+    const box = shape.geometry.boundingBox!;
+    const middle = box.getCenter(new Vector3());
+    const half = box.getSize(new Vector3()).multiplyScalar(0.5);
+    into.copy(shape.matrixWorld).invert();
+    const size = shape.matrixWorld.getMaxScaleOnAxis();
+    a.traverse((part) => {
+      const mesh = part as InstancedMesh;
+      const points = mesh.isMesh ? mesh.geometry.getAttribute('position') : null;
+      if (!points) return;
+      const one = new Matrix4();
+      for (let n = 0; n < (mesh.isInstancedMesh ? mesh.count : 1); n += 1) {
+        if (mesh.isInstancedMesh) mesh.getMatrixAt(n, one);
+        for (let i = 0; i < points.count; i += 1) {
+          point.fromBufferAttribute(points, i).applyMatrix4(one).applyMatrix4(mesh.matrixWorld).applyMatrix4(into).sub(middle);
+          // Rounded: her head is a ball, not the box round it.
+          const out = Math.hypot(point.x / half.x, point.y / half.y, point.z / half.z);
+          if (out < 1) deepest = Math.max(deepest, (1 - out) * Math.min(half.x, half.y, half.z) * size);
+        }
+      }
+    });
+  });
+  return deepest;
+};
+/** A shopkeeper's sleeve may brush what is on the counter, metres. */
+const BRUSH = 0.03;
+const deepest = new Map<string, number>();
+let pairs = 0;
+let closest = { deep: 0, what: 'none' };
+for (const unit of SHOP_UNITS) {
+  const { keeper, detail } = shops.standing(unit.id)!;
+  if (breakMode === 'head' && unit.id === 'candyFloss') keeper.root.position.set(0.5, 0.22, 0.95);
+  const things = detail.children
+    .flatMap((part) => (part.name.startsWith('goods:') ? part.children.filter((one) => one.name.startsWith('good:')) : part === keeper.root ? [] : [part]))
+    .map((shape, i) => ({ what: shape.name || `fitting ${i + 1}`, shape }));
+  things.push({ what: 'its roof', shape: detail.parent!.getObjectByName(`stall-dress:${unit.id}`)! });
+  // Bobbing, swaying and nodding, over a while.
+  for (let i = 0; i < 24; i += 1) {
+    elapsed += 0.37;
+    shops.update(STEP, elapsed);
+    for (const { what, shape } of things) {
+      const deep = inside(shape, keeper.root);
+      pairs += 1;
+      if (deep > closest.deep) closest = { deep, what: `${unit.id}: ${what}` };
+      if (deep > BRUSH) deepest.set(`${unit.id}: ${what}`, Math.max(deep, deepest.get(`${unit.id}: ${what}`) ?? 0));
+    }
+  }
+}
+for (const [what, deep] of deepest) problems.push(`${what} is ${(deep * 100).toFixed(0)} cm into the shopkeeper`);
+console.log(`  ${pairs} looks at a shopkeeper beside a thing: the deepest into one is ${(closest.deep * 100).toFixed(1)} cm (${closest.what}), ${BRUSH * 100} allowed`);
+
+// Everything for sale touches what is under it, as drawn and whichever way it has turned, and is not sunk in it.
+// Jim, 27 December 2026: "the trilla hat is floating above its stand".
+/** Metres. */
+const TOUCHES = 0.01;
+/** The gap between a good and what is under it, metres: under 0 is sunk in. */
+function gapUnder(good: Object3D, stall: Object3D, under: readonly Object3D[]): number {
+  const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
+  const at = new Vector3();
+  const down = new Vector3().setFromMatrixColumn(stall.matrixWorld, 1).normalize().negate();
+  const ray = new Raycaster();
+  const lowerDown = (point: Vector3): number => -point.dot(down);
+  let gap = Infinity;
+  good.traverse((part) => {
+    const mesh = part as Mesh;
+    if (!mesh.isMesh) return;
+    const shape = levelShape(mesh.geometry, 0);
+    const points = shape.getAttribute('position');
+    for (let i = 0; i < (shape.index?.count ?? points.count); i += 3) {
+      corners.forEach((corner, k) => corner.fromBufferAttribute(points, shape.index?.getX(i + k) ?? i + k).applyMatrix4(mesh.matrixWorld));
+      for (const [a, b] of SPREAD) {
+        at.set(0, 0, 0).addScaledVector(corners[0], a).addScaledVector(corners[1], b).addScaledVector(corners[2], 1 - a - b);
+        // From over it, so one sunk in is seen to be.
+        ray.set(at.clone().addScaledVector(down, -LOOK_FROM), down);
+        ray.far = LOOK_FROM + 0.5;
+        const top = ray.intersectObjects([...under], true)[0];
+        if (top) gap = Math.min(gap, lowerDown(at) - lowerDown(top.point));
+      }
+    }
+  });
+  return gap;
+}
+const LOOK_FROM = 0.12;
+/** Its corners, and points across each face. */
+const SPREAD = [[1, 0], [0, 1], [0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5], [1 / 3, 1 / 3]] as const;
+let stood = 0;
+let furthest = { gap: 0, what: 'none' };
+for (const unit of SHOP_UNITS) {
+  const { detail, keeper } = shops.standing(unit.id)!;
+  const stall = detail.parent!;
+  stall.updateWorldMatrix(true, true);
+  const goods = detail.children.find((part) => part.name === `goods:${unit.id}`)!;
+  const forSale = goods.children.filter((part) => part.name.startsWith('good:'));
+  const under: Object3D[] = [];
+  stall.traverseVisible((part) => {
+    if (!(part as Mesh).isMesh) return;
+    for (let up: Object3D | null = part; up && up !== stall; up = up.parent) if (up === keeper.root || forSale.includes(up)) return;
+    under.push(part);
+  });
+  for (const good of forSale) {
+    if (breakMode === 'float' && good.name === 'good:hat.puff') good.position.y += 0.03;
+    for (const turn of [0, 0.6, -0.6, 1.6, -1.6]) {
+      good.rotation.y = turn;
+      good.updateWorldMatrix(true, true);
+      const gap = gapUnder(good, stall, under);
+      if (Math.abs(gap) > Math.abs(furthest.gap)) furthest = { gap, what: good.name };
+      if (Math.abs(gap) > TOUCHES) problems.push(`${unit.id}: ${good.name}, turned ${turn}, is ${Number.isFinite(gap) ? `${(Math.abs(gap) * 100).toFixed(1)} cm ${gap > 0 ? 'over' : 'into'} what is under it` : 'over nothing at all'}`);
+    }
+    good.rotation.y = 0;
+    stood += 1;
+  }
+}
+console.log(`  ${stood} things for sale stand on something: the worst is ${(furthest.gap * 100).toFixed(1)} cm off it (${furthest.what}), ${TOUCHES * 100} allowed`);
 
 const total = SHOP_UNITS.reduce((sum, unit) => sum + itemsForShop(unit.id as ShopId).length, 0);
 console.log(`check:mall-stalls: ${taken} of ${total} things at ${SHOP_UNITS.length} stalls pressed and had, on ${VIEWPORTS.length} screens; the closest two are ${tightest.pixels.toFixed(0)} px apart (${tightest.what}).`);
