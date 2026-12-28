@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, Color, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Box3, Color, DataUtils, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type BufferGeometry, type Material, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
@@ -282,6 +282,7 @@ import {
   PLANETARIUM_PORCH_FRONT_Z,
   PLANETARIUM_PORCH_HALF_X,
 } from '../../src/world/planetarium/dimensions.ts';
+import type { BulbPicture } from '../../src/world/BulbLight.ts';
 import type { BuildingFrame } from '../../src/world/buildingFrame.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
 import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
@@ -15108,15 +15109,20 @@ const platformLampsAreInNobodysWay: Invariant = (facts) => {
 
 /**
  * **The statue has its spotlights, off the paths and with nothing in them**
- * (Jim, 26 Dec 2026). At least one of the two on the side the camera sees, each
- * on the grass, a child's width from every lamp, pole, bush and tree by it, and
+ * (Jim, 26 Dec 2026). Two, both on the side the camera sees and 120 degrees apart
+ * seen from the statue (28 Dec 2026), each on the grass, a child's width from every lamp, pole, bush and tree by it, and
  * looking at the statue.
  */
 const theStatueHasItsSpotlights: Invariant = (facts) => {
   const complaints: string[] = [];
   const { statueLights, fountain } = facts.world;
   const middle = new Vector3(facts.world.fountain.statueOccluder.x, facts.world.fountain.statueOccluder.centreY, facts.world.fountain.statueOccluder.z);
-  if (statueLights.feet.length < 2) complaints.push(`${statueLights.feet.length} spotlight(s) round the statue`);
+  if (statueLights.feet.length !== 2) complaints.push(`${statueLights.feet.length} spotlight(s) round the statue, not two`);
+  // Degrees round the statue from the camera's own bearing, which is 45.
+  const round = statueLights.feet.map((foot) => ((((Math.atan2(foot.x - fountain.centre.x, foot.z - fountain.centre.z) * 180) / Math.PI - 45 + 540) % 360) - 180));
+  const apart = Math.abs(round[1]! - round[0]!);
+  if (!(Math.abs(apart - 120) < 1)) complaints.push(`the statue's two lights are ${apart.toFixed(1)} degrees apart, not 120`);
+  for (const [i, bearing] of round.entries()) if (!(Math.abs(bearing) < 80)) complaints.push(`statue light ${i} is ${bearing.toFixed(1)} degrees round from the camera: not on the side it sees`);
   const near: (readonly [string, number, number, number])[] = [
     ...facts.lamps.map(([x, z]) => ['a street lamp', x, z, 0.23] as const),
     ...facts.fairyLights.polesDrawn.map(({ name, at }) => [name, at.x, at.z, facts.fairyLights.poleRadius] as const),
@@ -15134,7 +15140,43 @@ const theStatueHasItsSpotlights: Invariant = (facts) => {
     const off = (way.angleTo(middle.clone().sub(at)) * 180) / Math.PI;
     if (off > 8) complaints.push(`statue light ${i} looks ${off.toFixed(1)} degrees past the middle of the statue`);
   });
-  process.stderr.write(`[statue lights] seed ${facts.seed}: ${statueLights.feet.length} stand, ${statueLights.feet.map((foot) => Math.hypot(foot.x - fountain.centre.x, foot.z - fountain.centre.z).toFixed(1)).join(', ')} m from the statue\n`);
+  process.stderr.write(`[statue lights] seed ${facts.seed}: ${statueLights.feet.length} stand, ${statueLights.feet.map((foot) => Math.hypot(foot.x - fountain.centre.x, foot.z - fountain.centre.z).toFixed(1)).join(', ')} m from the statue, at ${round.map((bearing) => bearing.toFixed(1)).join(' and ')} degrees: ${apart.toFixed(1)} apart\n`);
+  return complaints;
+};
+
+/**
+ * **Whoever stands in a spotlight's beam is lit by it, and nobody else is** (Jim,
+ * 28 Dec 2026). Read off the picture of light that every lit thing in the park is
+ * shaded from, as its shader reads it: how much of a spotlight's falls there, in
+ * its colour half's `w`, between the four texels round the place.
+ */
+const theSpotlightsLightWhoStandsInThem: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const { statueLights, fountain, bulbLight } = facts.world;
+  const { data, wide, deep, x0, z0, texel } = (bulbLight as unknown as { park: BulbPicture }).park;
+  const lit = (x: number, z: number): number => {
+    const u = (x - x0) / texel - 0.5, v = (z - z0) / texel - 0.5;
+    const i = Math.floor(u), j = Math.floor(v);
+    if (i < 0 || j < 0 || i + 1 >= wide || j + 1 >= deep) return 0;
+    const at = (a: number, b: number): number => DataUtils.fromHalfFloat(data[(b * wide + a) * 4 + 3]!);
+    const s = u - i, t = v - j;
+    return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
+  };
+  const measured: string[] = [];
+  statueLights.feet.forEach((foot, i) => {
+    const far = Math.hypot(fountain.centre.x - foot.x, fountain.centre.z - foot.z);
+    const wx = (fountain.centre.x - foot.x) / far, wz = (fountain.centre.z - foot.z) / far;
+    const from = (along: number, across = 0): number => lit(foot.x + wx * along + wz * across, foot.z + wz * along - wx * across);
+    const [near, before, wall] = [from(1.5), from(2.4), from(far - fountain.rimRadius)];
+    measured.push(`${near.toFixed(2)} at 1.5 m, ${before.toFixed(2)} at 2.4 m, ${wall.toFixed(2)} at the fountain's wall`);
+    if (!(before > 0.5)) complaints.push(`2.4 m before statue light ${i} there is ${before.toFixed(3)} of its light`);
+    if (!(near > before && before > wall)) complaints.push(`statue light ${i} is not brighter the nearer she is: ${measured.at(-1)}`);
+    if (!(wall > 0.15)) complaints.push(`statue light ${i} leaves the fountain's wall dark: ${wall.toFixed(3)}`);
+    for (const [where, much] of [['1.5 m behind it', from(-1.5)], ['6 m behind it', from(-6)], ['5 m to its left', from(1, -5)], ['5 m to its right', from(1, 5)], ['at the statue', from(far)], ['behind the statue', from(far + 6)]] as const) {
+      if (!(much < 0.005)) complaints.push(`statue light ${i}: ${much.toFixed(3)} of its light falls ${where}`);
+    }
+  });
+  process.stderr.write(`[statue lights] seed ${facts.seed}: ${measured.join('; ')}\n`);
   return complaints;
 };
 
@@ -17240,6 +17282,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no fairy-light string doubles back through its neighbour', fairyStringsNeverDoubleBack],
   ['no street lamp on a ride\'s platform is in anybody\'s way', platformLampsAreInNobodysWay],
   ['the statue has its spotlights, clear of the paths and of everything by them', theStatueHasItsSpotlights],
+  ['whoever stands in a spotlight is lit by it, and nobody behind it or away from it', theSpotlightsLightWhoStandsInThem],
   ['fairy lights wound round a tree lie on it, and it still stands', woundLightsLieOnTheirTrees],
   [
     'no bridge parapet can be seen through — its outer face reaches the wall top',
