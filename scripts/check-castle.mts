@@ -2236,7 +2236,8 @@ let wallTriangles = 0;
     if (!(object instanceof Mesh)) return;
     const box = new Box3().setFromObject(object);
     const onEdge = Math.min(box.min.x - TOILET_ROOM.minX, TOILET_ROOM.maxX - box.max.x, box.min.z - TOILET_ROOM.minZ) < 0.05;
-    if (box.min.y < 0.1 && box.max.y > 1 && onEdge) walls.push(object);
+    // flat-ok: the inside is level and off the planet
+    if (box.min.y < 0.1 && box.max.y > 1 && onEdge) walls.push(object); // flat-ok: as above
   });
   if (walls.length !== 1) fail(`the toilets' walls are ${walls.length} meshes, not one`);
 
@@ -2270,7 +2271,7 @@ let wallTriangles = 0;
   const STEP = 0.07;
   for (let x = TOILET_ROOM.minX + STEP / 3; x < TOILET_ROOM.maxX; x += STEP) {
     for (let z = TOILET_ROOM.minZ + STEP / 3; z < TOILET_ROOM.maxZ; z += STEP) {
-      down.set(new Vector3(x, 10, z), new Vector3(0, -1, 0));
+      down.set(new Vector3(x, 10, z), new Vector3(0, -1, 0)); // flat-ok: the inside is level and off the planet
       const hits = down.intersectObjects(walls, false).length;
       if (hits > 0) wallColumns += 1;
       if (hits > 2) doubled += 1;
