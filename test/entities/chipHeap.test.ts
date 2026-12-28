@@ -123,10 +123,13 @@ const chips = chipsOf(heap);
 const seen = chips.map(({ thick, slant }) => `${thick.toFixed(2)} m, ${slant.toFixed(0)}°`).join('; ');
 
 it('the giant chips are of many thicknesses', () => {
-  expect(chips.length, 'chips in the heap').toBeGreaterThanOrEqual(20);
+  expect(chips.length, 'chips in the heap').toBeGreaterThanOrEqual(45);
   const thick = chips.map((chip) => chip.thick).sort((a, b) => a - b);
   const at = (share: number): number => thick[Math.round(share * (thick.length - 1))]!;
-  expect(at(0.9) / at(0.1), seen).toBeGreaterThan(1.6);
+  expect(at(0.9) / at(0.1), seen).toBeGreaterThan(1.5);
+  // "Make the chips thinner" (Jim): two thirds of the 0.4 m they were, and none a needle.
+  expect(at(0.5), seen).toBeLessThan(0.31);
+  expect(at(0), seen).toBeGreaterThan(0.17);
 });
 
 it('some of their ends are sawn off slanting, and some straight', () => {

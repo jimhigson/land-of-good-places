@@ -197,7 +197,7 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
-| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 80 KB | the chips stall and the carton she eats from — 1 444 and 228 triangles; fetched with the park |
+| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 97 KB | the chips stall and the carton she eats from — 1 788 and 228 triangles; fetched with the park |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
@@ -1766,7 +1766,7 @@ building is a giant carton of chips, after a picture he sent, in our own shapes.
   `src/world/chipStall/dimensions.ts` (the stall) and `src/art/models/chipsPlan.ts`
   (the carton, and where each chip stands in it), the giant chips one by one in
   `chipHeap.ts`, colours in `chipStallStyles.ts`.
-- **Triangles**: 1 444 for the stall, its table and parasol; 172 for a full
+- **Triangles**: 1 788 for the stall, its table and parasol; 172 for a full
   carton, 228 with its pot of ketchup, and 12 fewer for each chip gone.
 - **Eaten** by `src/entities/chipsPose.ts`: a real chip fewer each time, never scaled
   (`test/entities/eating.test.ts`).
