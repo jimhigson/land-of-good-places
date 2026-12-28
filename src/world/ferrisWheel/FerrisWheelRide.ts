@@ -1,4 +1,4 @@
-import { Group, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
@@ -10,15 +10,17 @@ import { terrainHeight } from '../terrain';
 import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
-import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, flightHeight } from '../../minigames/ferrisWheel/flight';
+import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
-import { type CarKind, CAR_COUNT, carKindAt } from '../../minigames/ferrisWheel/carPlan';
+import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
+import { type CarKind, CAR_COUNT, PLAYER_SEAT_Y, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
 import type { FriendId, SpaceFriend } from '../../minigames/ferrisWheel/friends';
 import type { SpaceShow } from '../../minigames/ferrisWheel/space';
 import type { Sparks } from '../../minigames/ferrisWheel/sparks';
+import type { Sparks as Fire } from '../../art/effects/flyingSparks';
 import { FERRIS_SHOW } from '../interiors';
 
 /**
@@ -143,6 +145,12 @@ const FROM_THE_EDGE = 0.14;
  * enough to be space — which is what the cloud band and the Earth are for.
  */
 const CLIMB_METRES = 340;
+/** And how far of it her car flies by itself. */
+const FLIGHT_METRES = CLIMB_METRES - WHEEL_RADIUS * 2;
+
+/** How much of the air her car goes through it takes its fire's smoke along with it, and how much of the fire is seen from her seat: the near half of it is under the floor. */
+const FIRE_LEFT_BEHIND = 0.7;
+const FIRE_FROM_HER_SEAT = 0.4;
 
 /**
  * How deep into the cloud band the park is put away, 0..1 of the band.
@@ -181,6 +189,11 @@ interface Cue {
   readonly unless?: () => boolean;
   fired?: boolean;
 }
+
+/** Half a turn about the car's up. */
+const ABOUT = new Quaternion(0, 1, 0, 0);
+/** Her own model's feet, over the car's floor, when she is sat in her seat. */
+const SEATED_Y = PLAYER_SEAT_Y - 0.26;
 
 /** What the ride wants said on screen. `Game` owns the DOM; this owns the words. */
 export type FerrisMoment =
@@ -277,6 +290,15 @@ export class FerrisWheelRide implements GameSystem {
   private clouds: CloudBand | null = null;
   private space: SpaceShow | null = null;
   private sparks: Sparks | null = null;
+  private fire: Fire | null = null;
+  /** She sees her car from outside just now; and the side it is seen from. */
+  private outside = false;
+  private side = 1;
+  private calm = false;
+  /** Her own view, kept while she is outside. */
+  private readonly lookedAt = { yaw: 0, pitch: 0, near: 0 };
+  private readonly stoodAt = new Vector3();
+  private readonly turn = new Quaternion();
   private alien: SpaceFriend | null = null;
   private ripika: SpaceFriend | null = null;
   private nebula: SpaceFriend | null = null;
@@ -347,7 +369,8 @@ export class FerrisWheelRide implements GameSystem {
   private build(companion: string | null): void {
     const kit = FERRIS_SHOW.loaded;
     if (!kit) throw new Error('FerrisWheelRide: built before the sky show was loaded');
-    const { createCloudBand, createSpaceShow, createAlienSaucer, createSpaceRipika, createSweetieNebula, createSpaceTurtles, createSparks } = kit;
+    const { createCloudBand, createSpaceShow, createAlienSaucer, createSpaceRipika, createSweetieNebula, createSpaceTurtles, createSparks, createBoosterFire } = kit;
+    this.calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.clouds = createCloudBand(this.boardX, this.boardZ);
     this.group.add(this.clouds.root);
 
@@ -355,8 +378,8 @@ export class FerrisWheelRide implements GameSystem {
       companionUid: companion,
       car: this.car,
       hubFromPlanetCentre: PLANET_RADIUS + HUB_Y,
-      climb: CLIMB_METRES - WHEEL_RADIUS * 2,
-      calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+      climb: FLIGHT_METRES,
+      calm: this.calm,
     });
     this.world.poseAtHub(this.gondola.root);
     this.show.quaternion.copy(this.gondola.root.quaternion);
@@ -409,9 +432,78 @@ export class FerrisWheelRide implements GameSystem {
     // disappears. Done after the whole car exists, and skipping the camera,
     // which `mountOn` has just parented to the seat and whose `layers` mean
     // something quite different — what it can *see*.
-    this.gondola.carriage.traverse((object) => {
-      if (object !== this.rideView?.camera) object.layers.set(VIEWMODEL_LAYER);
+    this.setCarLayer(VIEWMODEL_LAYER);
+
+    // Her fire is outside the car, in the world: added after the car has its layer.
+    this.fire = createBoosterFire(carKindAt(this.car));
+    this.fire.mesh.visible = false;
+    this.gondola.car.add(this.fire.mesh);
+    this.outside = false;
+    // The camera comes round on the side that has the park behind her car.
+    this.scratch.set(-this.boardX, 0, -this.boardZ).applyQuaternion(this.turn.copy(this.gondola.root.quaternion).invert());
+    this.side = this.scratch.x > 0 ? -1 : 1;
+  }
+
+  private setCarLayer(layer: number): void {
+    const { gondola } = this;
+    gondola?.carriage.traverse((object) => {
+      // A lamp on the park's own layer would be one more light on the whole park.
+      if (object !== this.rideView?.camera && object !== gondola.lamp && object !== this.fire?.mesh) object.layers.set(layer);
     });
+    gondola?.lamp.layers.set(VIEWMODEL_LAYER);
+  }
+
+  /**
+   * **Out of the car to watch it fly, or back into her seat**: a cut. It is the
+   * same camera, so whatever draws the ride goes on drawing it. She herself is
+   * put in her seat to be seen in it, and which way she was looking is kept.
+   */
+  private cutView(outside: boolean): void {
+    const { gondola, rideView, player } = this;
+    if (!gondola || !rideView || !player) return;
+    this.outside = outside;
+    gondola.setSeenFromOutside(outside);
+    this.setCarLayer(outside ? 0 : VIEWMODEL_LAYER);
+    if (outside) {
+      this.lookedAt.yaw = rideView.heading;
+      this.lookedAt.pitch = rideView.elevation;
+      this.lookedAt.near = rideView.camera.near;
+      this.stoodAt.copy(player.position);
+      gondola.root.add(rideView.camera);
+      if (this.viewSize) fitOutsideView(rideView.camera, this.viewSize.width, this.viewSize.height);
+    } else {
+      rideView.camera.near = this.lookedAt.near;
+      rideView.mountOn(gondola.seat, GONDOLA_EYE);
+      rideView.point(this.lookedAt.yaw, this.lookedAt.pitch);
+      if (this.viewSize) rideView.resize(this.viewSize.width, this.viewSize.height);
+      if (this.riding) player.setRidePose(this.stoodAt.x, this.stoodAt.y, this.stoodAt.z, player.facing);
+    }
+    player.group.visible = outside;
+  }
+
+  /** Everything her car's flight looks like from outside, and its fire. */
+  private showFlight(): void {
+    const { gondola, rideView, player, fire } = this;
+    if (!gondola || !rideView || !player) return;
+    if (seenFromOutside(this.clock) !== this.outside) this.cutView(!this.outside);
+    if (fire) {
+      const burning = thrust(this.clock) * (this.outside ? 1 : FIRE_FROM_HER_SEAT) * (this.calm ? 0.6 : 1);
+      fire.mesh.visible = burning > 0.01;
+      fire.setTime(this.clock);
+      // Thrown out ahead as she comes down: never blown back up past her windows.
+      fire.burn(burning, this.scratch.set(0, -Math.max(0, climbing(this.clock)) * FLIGHT_METRES * FIRE_LEFT_BEHIND, 0));
+    }
+    if (!this.outside) return;
+    // Said every frame: the glide into her eyes puts her away when it is done.
+    player.group.visible = true;
+    frameFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
+    gondola.car.updateWorldMatrix(true, false);
+    gondola.car.getWorldQuaternion(this.turn);
+    // She faces the car's front, `-Z`; every model faces `+Z`.
+    this.turn.multiply(ABOUT);
+    this.scratch.set(0, SEATED_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
+    player.setRideFrame(this.scratch, this.turn, player.facing);
+    player.label.withhold();
   }
 
   /** Throws the ride away again. The park keeps nothing but the wheel. */
@@ -432,6 +524,9 @@ export class FerrisWheelRide implements GameSystem {
     this.nebula = null;
     this.turtles?.dispose();
     this.turtles = null;
+    this.fire?.dispose();
+    this.fire = null;
+    this.outside = false;
     this.sparks?.dispose();
     this.sparks = null;
     this.group.clear();
@@ -470,7 +565,8 @@ export class FerrisWheelRide implements GameSystem {
   /** The window's size, kept for the camera, which is made as she boards. */
   resize(width: number, height: number): void {
     this.viewSize = { width, height };
-    this.rideView?.resize(width, height);
+    if (this.outside && this.rideView) fitOutsideView(this.rideView.camera, width, height);
+    else this.rideView?.resize(width, height);
   }
 
   /** The next ride is in a car of this kind (`/ferris?car=rocket`). */
@@ -669,6 +765,7 @@ export class FerrisWheelRide implements GameSystem {
     this.updateFriends(dt);
     this.sparks?.update(dt);
     this.aimCamera(dt);
+    this.showFlight();
 
     this.fireCues();
 
@@ -786,7 +883,7 @@ export class FerrisWheelRide implements GameSystem {
    * pass only exists while somebody is riding.
    */
   get drawsCarInFront(): boolean {
-    return this.riding && this.gondola !== null;
+    return this.riding && this.gondola !== null && !this.outside;
   }
 
   /**

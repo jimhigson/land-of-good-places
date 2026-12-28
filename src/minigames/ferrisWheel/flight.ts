@@ -36,6 +36,28 @@ export function flightHeight(clock: number): number {
   return eased((clock - LET_GO_AT) / (SPACE_FROM - LET_GO_AT)) - eased((clock - SPACE_TO) / (HOOK_AT - SPACE_TO));
 }
 
+/** How fast her car climbs, in flights a second: below 0 on the way down. */
+export function climbing(clock: number): number {
+  return (flightHeight(clock + 0.05) - flightHeight(clock - 0.05)) / 0.1;
+}
+
+/**
+ * How hard her boosters burn, 0 to 1: letting go, all the way up, and on the way
+ * down to slow it before it hooks on. In space they are out.
+ */
+export function thrust(clock: number): number {
+  const up = Math.min(eased((clock - LET_GO_AT + 0.4) / 0.9), 1 - eased((clock - SPACE_FROM + 5) / 4));
+  const down = Math.min(eased((clock - SPACE_TO - 5) / 2.5), 1 - eased((clock - HOOK_AT + 2.2) / 2));
+  return Math.max(0, up, down * 0.8);
+}
+
+/** From when to when she sees her car from outside: let go, rising off the wheel, until the clouds close round it. */
+export const OUTSIDE_FROM = LET_GO_AT - 0.6;
+export const OUTSIDE_TO = LET_GO_AT + 7;
+export function seenFromOutside(clock: number): boolean {
+  return clock >= OUTSIDE_FROM && clock < OUTSIDE_TO;
+}
+
 /** How far the arms that hold her car are open. */
 export function armsOpen(clock: number): number {
   return eased((clock - TOP_AT) / ARMS_SECONDS) - eased((clock - HOOK_AT) / ARMS_SECONDS);
@@ -56,8 +78,6 @@ export interface Manner {
   bob: number;
   nod: number;
   roll: number;
-  /** The rocket's flame, 0 to 1. */
-  thrust: number;
 }
 
 /**
@@ -70,12 +90,8 @@ export function manner(kind: CarKind, clock: number, calm: boolean, into: Manner
   into.bob = 0;
   into.nod = 0;
   into.roll = 0;
-  into.thrust = 0;
   switch (kind) {
     case 'rocket': {
-      // Hardest on the way up, a flicker in space, and again to slow its fall.
-      const push = 0.35 + 0.65 * (1 - eased((clock - SPACE_FROM + 5) / 5) + eased((clock - SPACE_TO - 5) / 4));
-      into.thrust = flying(clock) ? Math.min(1, eased((clock - LET_GO_AT) / 1.2), eased((HOOK_AT - clock) / 1.2)) * push : 0;
       into.nod = -0.03 * much;
       into.bob = 0.03 * Math.sin(clock * 1.1) * much;
       break;

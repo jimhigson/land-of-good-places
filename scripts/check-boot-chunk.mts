@@ -213,6 +213,7 @@ const LAZY_MODELS = [
   'clawMachine.glb',
   'cruiserCar.glb',
   'cruiserStation.glb',
+  'ferrisBoosters.glb',
   'ferrisKiosk.glb',
   'glasses.glb',
   'hotelInside.glb',

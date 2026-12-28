@@ -1,7 +1,7 @@
 import { Group, Mesh, PointLight, Vector3, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
-import { GLOW, disposeTree, toonMaterial } from '../../art/style/materials';
+import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
 import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
@@ -11,7 +11,7 @@ import { shopItem } from '../../world/building/shops/catalogue';
 import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z, carKindAt } from './carPlan';
 import { createCarSwing } from './carSwing';
 import { armsOpen, flightHeight, flying, manner, wheelTurn, type Manner } from './flight';
-import { buildCar, rocketFlames } from './spaceCars';
+import { HER_SIDES, buildCar } from './spaceCars';
 import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
 
 /**
@@ -22,7 +22,8 @@ import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
  * swings by `carSwing.ts`. At the top hers leaves it (`flight.ts`) and goes up
  * alone; the wheel stands in the park until she is back.
  *
- * Her own car is drawn as it looks from her seat, all window (`HER_WINDOW`).
+ * Her own car is drawn as it looks from her seat, all window (`HER_WINDOW`),
+ * and whole when it is seen from outside.
  *
  * The camera lives inside this, parented to {@link Gondola.seat}, so when the
  * car swings the horizon swings with it. That is most of what makes it a ride.
@@ -89,6 +90,12 @@ export interface Gondola {
   readonly root: Group;
   /** Her car and all in it: level, wherever it is. Its floor is at its origin. */
   readonly carriage: Group;
+  /** The car itself, swinging; its floor is at its origin. */
+  readonly car: Group;
+  /** The car's lamp lights what is in it and nothing of the park: it stays on the car's own layer. */
+  readonly lamp: PointLight;
+  /** Drawn whole, as it is on the wheel, for a camera outside it; or all window, for her in it. */
+  setSeenFromOutside(outside: boolean): void;
   /** Parent the camera to this. It swings with the car. */
   readonly seat: Group;
   /** How many of the player's cute things came along. */
@@ -155,7 +162,7 @@ export function createGondola(options: GondolaOptions): Gondola {
   const pane = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: 2 });
   pane.forceSinglePass = true;
   const light = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
-  const shapes = buildCar(kind, 28, 'her seat');
+  const shapes = buildCar(kind, HER_SIDES, 'her seat');
   const shell = new Mesh(shapes.body, paint);
   shell.name = 'her-car';
   const glass = new Mesh(shapes.glass, pane);
@@ -164,14 +171,16 @@ export function createGondola(options: GondolaOptions): Gondola {
   const lamps = new Mesh(shapes.lamps, light);
   lamps.name = 'her-car-lamps';
   car.add(shell, glass, lamps);
-  let flames: Mesh | null = null;
-  if (kind === 'rocket') {
-    flames = new Mesh(rocketFlames(), light);
-    flames.name = 'her-car-flames';
-    flames.position.y = -0.2;
-    car.add(flames);
-  }
-  const moving: Manner = { bob: 0, nod: 0, roll: 0, thrust: 0 };
+  // And as it looks from outside, for while she watches it fly (`outsideView.ts`).
+  const hull = new Group();
+  hull.name = 'her-car-from-outside';
+  hull.visible = false;
+  const whole = buildCar(kind, HER_SIDES);
+  const wholeGlass = new Mesh(whole.glass, pane);
+  wholeGlass.renderOrder = 1;
+  hull.add(solid(new Mesh(whole.body, paint)), wholeGlass, new Mesh(whole.lamps, light));
+  car.add(hull);
+  const moving: Manner = { bob: 0, nod: 0, roll: 0 };
 
   const seat = new Group();
   seat.name = 'seat';
@@ -273,6 +282,8 @@ export function createGondola(options: GondolaOptions): Gondola {
   return {
     root,
     carriage,
+    car,
+    lamp,
     seat,
     passengerCount: passengers.length,
 
@@ -287,6 +298,11 @@ export function createGondola(options: GondolaOptions): Gondola {
       // two things writing one texture.
       joy = 1.6;
       swing.nudge(hers, BOUNCE_ROCK);
+    },
+
+    setSeenFromOutside(outside: boolean): void {
+      hull.visible = outside;
+      for (const mesh of [shell, glass, lamps]) mesh.visible = !outside;
     },
 
     setWheelVisible(visible: boolean): void {
@@ -316,11 +332,6 @@ export function createGondola(options: GondolaOptions): Gondola {
       carriage.position.set(0, -Math.cos(a) * WHEEL_RADIUS - CAR_PIVOT_Y + flightHeight(elapsed) * climb, Math.sin(a) * WHEEL_RADIUS);
       pivot.position.y = CAR_PIVOT_Y + moving.bob;
       pivot.rotation.set(moving.nod - swing.tilt[hers]!, 0, moving.roll);
-      if (flames) {
-        flames.visible = moving.thrust > 0.01;
-        const flicker = calm ? 1 : 1 + 0.12 * Math.sin(elapsed * 23) + 0.08 * Math.sin(elapsed * 37);
-        flames.scale.y = Math.max(0.01, moving.thrust * 1.5 * flicker);
-      }
       paint.emissive.setScalar(0.12 + 0.18 * lampGlow);
 
       if (joy > 0) joy = Math.max(0, joy - dt);

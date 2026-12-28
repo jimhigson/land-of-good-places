@@ -50,6 +50,22 @@ export const CAR_WINDOW: Readonly<Record<CarKind, { readonly sill: number; reado
   moon: { sill: 0.3, head: 2.85 },
 };
 
+/** Four to a car, clear of the way ahead, behind and to each side. */
+const FOUR = [1, 3, 5, 7].map((eighth) => (eighth * Math.PI) / 4);
+const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7].map((eighth) => ((eighth + 0.5) * Math.PI) / 4);
+
+/**
+ * The boosters every kind flies on: their bearings, how far out they stand, how
+ * high the mouth of the bell is, and their size (1 is the rocket's). All outside
+ * the glass floor. The model is `boosters.ts`'s, the fire `boosterFire.ts`'s.
+ */
+export const BOOSTERS: Readonly<Record<CarKind, { readonly bearings: readonly number[]; readonly out: number; readonly lip: number; readonly size: number; readonly pod: boolean }>> = {
+  rocket: { bearings: FOUR, out: 2, lip: -0.3, size: 1.1, pod: true },
+  saucer: { bearings: EIGHT, out: 1.56, lip: -0.38, size: 0.74, pod: false },
+  planet: { bearings: FOUR, out: 1.6, lip: -0.44, size: 0.96, pod: false },
+  moon: { bearings: FOUR, out: 1.66, lip: -0.32, size: 0.86, pod: true },
+};
+
 /**
  * The window as she sees it from her own seat, the same in every kind: glass
  * from her feet to over her head, with a small cap at the top, and thin bars.

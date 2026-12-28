@@ -38,6 +38,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'dragonsBook.glb': 230,
   'duckbar.glb': 150,
   'fastCar.glb': 150,
+  'ferrisBoosters.glb': 45,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
   // The mall's stalls: the frame all seven share, and what each has of its own.

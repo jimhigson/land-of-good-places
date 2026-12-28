@@ -343,7 +343,7 @@ for (const { what, angleAt, seconds, hub, most } of swings) {
 for (const kind of CAR_KINDS) {
   const DT = 1 / 240;
   const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: PLANET_RADIUS + HUB_Y, cars: [0] });
-  const moving = { bob: 0, nod: 0, roll: 0, thrust: 0 };
+  const moving = { bob: 0, nod: 0, roll: 0 };
   let before: number[] | null = null;
   let speed: number[] | null = null;
   const worst = { step: 0, kick: 0, at: 0 };
