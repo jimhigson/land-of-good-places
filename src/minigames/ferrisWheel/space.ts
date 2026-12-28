@@ -49,7 +49,7 @@ const EARTH_DROP = 535;
 const EARTH_PUSH = 594;
 
 /** The Moon and the planets shine a little of their own: the park's lights are far below. */
-const SKY_GLOW = 0.35;
+export const SKY_GLOW = 0.4;
 
 /** The Moon's bearings, degrees: as she arrives, and as she leaves. */
 const MOON_FROM = 0;

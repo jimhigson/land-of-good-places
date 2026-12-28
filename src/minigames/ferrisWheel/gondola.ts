@@ -265,6 +265,7 @@ export function createGondola(options: GondolaOptions): Gondola {
   let lit = gameStore.get().world.lightsOn ? 1 : 0;
   /** Runs on when the ride's clock stops for the end card, so that the car settles. */
   let time = 0;
+  let clock = 0;
   wheel.update(0, wheelAngle, lit);
   swing.advanceTo(0, wheelAngle);
   swing.nudge(hers, GETTING_IN_ROCK);
@@ -297,7 +298,9 @@ export function createGondola(options: GondolaOptions): Gondola {
     },
 
     update(dt: number, elapsed: number): void {
-      time += dt;
+      // One clock with the ride's: the wheel and her car can never be out of step.
+      time = elapsed === clock ? time + dt : elapsed;
+      clock = elapsed;
       const away = flying(elapsed);
       if (wheel.root.visible) {
         lit += ((gameStore.get().world.lightsOn ? 1 : 0) - lit) * clamp01(dt * 1.6);

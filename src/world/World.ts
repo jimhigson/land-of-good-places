@@ -351,6 +351,8 @@ export class World implements GameSystem {
    * park is registered with it in the constructor.
    */
   readonly drawnSpaces: DrawnSpaces;
+  /** False while {@link setParkVisible} has the park away: the children go with it. */
+  private parkShown = true;
   /** What {@link setElsewhereVisible} hid, to put back exactly that. */
   private elsewhereWas: boolean | null = null;
 
@@ -1056,6 +1058,7 @@ export class World implements GameSystem {
    * this shows them.
    */
   setParkVisible(visible: boolean): void {
+    this.parkShown = visible;
     for (const group of this.parkGroups) group.visible = visible;
   }
 
@@ -1350,7 +1353,7 @@ export class World implements GameSystem {
     const lookingIn = this.stallView !== null;
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
-    this.npcs.group.visible = !lookingIn && !fireworksOn;
+    this.npcs.group.visible = !lookingIn && !fireworksOn && this.parkShown;
     // Nor over a big ride's own shots: a name on the child behind her covers her pet.
     this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.

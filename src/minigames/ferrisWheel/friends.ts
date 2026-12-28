@@ -6,6 +6,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshToonMaterial,
   Object3D,
   Quaternion,
   SphereGeometry,
@@ -20,6 +21,7 @@ import { blob, stub } from '../../art/style/asset';
 import { createRipika } from '../../art/models/ripika';
 import { createSpaceTurtle } from '../../art/models/spaceTurtle';
 import { notToon } from '../../art/style/notToon';
+import { SKY_GLOW } from './space';
 
 /**
  * The friends who share the sky with you: the alien in their flying saucer,
@@ -86,6 +88,16 @@ function hitSphere(radius: number): Mesh {
 }
 
 // --------------------------------------------------------------- the alien
+
+/** Lets a whole friend shine a little of its own: up here there is only starlight to see it by. */
+function starlit(root: Object3D): void {
+  root.traverse((node) => {
+    const material = node instanceof Mesh ? node.material : null;
+    if (!(material instanceof MeshToonMaterial) || material.defines?.TOON_GLOW !== undefined) return;
+    material.defines = { ...material.defines, TOON_GLOW: '' };
+    material.emissive.setScalar(SKY_GLOW);
+  });
+}
 
 export function createAlienSaucer(): SpaceFriend {
   const root = new Group();
@@ -207,6 +219,7 @@ export function createAlienSaucer(): SpaceFriend {
 
   const hit = hitSphere(3.4);
   root.add(hit);
+  starlit(root);
 
   let waveTimer = 0;
   let greetedYet = false;
@@ -320,6 +333,7 @@ export function createSpaceRipika(): SpaceFriend {
 
   const hit = hitSphere(1.7);
   root.add(hit);
+  starlit(root);
 
   let waveTimer = 0;
   let greetedYet = false;
@@ -559,6 +573,7 @@ export function createSpaceTurtles(): SpaceFriend {
 
   const hit = hitSphere(2.1);
   root.add(hit);
+  starlit(root);
 
   let waveTimer = 0;
   let greetedYet = false;
