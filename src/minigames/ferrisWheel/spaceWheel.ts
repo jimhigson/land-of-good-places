@@ -52,6 +52,9 @@ export const AXLE_HALF = 3.85;
 /** The furthest anything on the wheel is from the hub. */
 const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y + 0.9;
 
+/** How far each half of her car's bar swings up, radians: just past upright. */
+const ARMS_WIDE = 1.7;
+
 /** Three between every two cars, the middle one big. */
 const STARS = CAR_COUNT * 3;
 
@@ -60,15 +63,17 @@ export interface SpaceWheel {
   readonly swing: CarSwing;
   /** Poses everything for `time`; `angleAt` is how far round the wheel is, and `lit` how far its lights are up. */
   update(time: number, angleAt: (time: number) => number, lit: number): void;
+  /** Swings the arms that hold her car up and out of its way: 0 to 1. */
+  openArms(open: number): void;
   dispose(): void;
 }
 
 export interface SpaceWheelOptions {
   /** The ride looks at it from inside a car; the park from the grass. */
   readonly seenFrom: 'the grass' | 'a car';
-  /** The car with nobody in it, for her. */
+  /** The car that is not on it: she is in it, and `gondola.ts` draws it. The arms that held it are here. */
   readonly hers?: number;
-  readonly hubFromPlanetCentre: () => number;
+  readonly hubFromPlanetCentre: number;
 }
 
 export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
@@ -77,7 +82,9 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const root = new Group();
   root.name = 'space-wheel';
 
-  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre });
+  const all = Array.from({ length: CAR_COUNT }, (_, car) => car);
+  const taken = all.filter((car) => car !== hers);
+  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre, cars: taken });
 
   // --- the wheel -----------------------------------------------------------------
   const wheel = new Group();
@@ -87,7 +94,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   wheel.userData.turns = true;
   root.add(wheel);
 
-  const structure = solid(new Mesh(wheelShape(close), toonMaterial(0xffffff, { vertexColors: true })));
+  const structure = solid(new Mesh(wheelShape(close, hers), toonMaterial(0xffffff, { vertexColors: true })));
   structure.name = 'wheel-structure';
   wheel.add(structure);
 
@@ -96,6 +103,24 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   sun.castShadow = true;
   wheel.add(sun);
   const sunGlow = sun.material.emissive;
+
+  // Her car's bar, in two halves, each hinged at its rim: open, there is nothing over her.
+  const arms: Mesh[] = [];
+  if (hers >= 0) {
+    const a = (hers / CAR_COUNT) * TAU;
+    const slot = new Group();
+    slot.position.set(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
+    // Its `Y` is outward, which is up when she is at the top.
+    slot.rotation.x = Math.PI - a;
+    wheel.add(slot);
+    for (const side of [-1, 1]) {
+      const arm = solid(new Mesh(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP, 8), PALETTE.stoneGreyMid, stood([(-side * RIM_HALF_GAP) / 2, 0, 0], [0, 0, Math.PI / 2])), structure.material));
+      arm.name = 'wheel-arm';
+      arm.position.x = side * RIM_HALF_GAP;
+      slot.add(arm);
+      arms.push(arm);
+    }
+  }
 
   const matrix = new Matrix4();
   const place = new Vector3();
@@ -144,9 +169,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     carried.push({ mesh, cars, seat });
     root.add(mesh);
   };
-  const taken = Array.from({ length: CAR_COUNT }, (_, car) => car).filter((car) => car !== hers);
   const ofKind = (cars: readonly number[], kind: CarKind): number[] => cars.filter((car) => carKindAt(car) === kind);
-  const all = Array.from({ length: CAR_COUNT }, (_, car) => car);
   const seatedAs = (shape: Rider, kinds: readonly CarKind[], label: string): void => {
     const cars = taken.filter((car) => kinds.includes(carKindAt(car)));
     carry(label, shape.body, paint, cars, shape.seat, true);
@@ -154,7 +177,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   };
   for (const kind of CAR_KINDS) {
     const shapes = buildCar(kind, close ? 24 : 14);
-    const cars = ofKind(all, kind);
+    const cars = ofKind(taken, kind);
     let body = shapes.body;
     if (!close) {
       // From the grass a child is part of its car: no draw of its own but its face.
@@ -199,7 +222,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       swing.advanceTo(time, angleAt);
       const angle = angleAt(time);
       wheel.rotation.x = -angle;
-      for (let car = 0; car < CAR_COUNT; car += 1) {
+      for (const car of taken) {
         const a = angle + (car / CAR_COUNT) * TAU;
         place.set(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
         turn.setFromAxisAngle(axle, -swing.tilt[car]!);
@@ -231,6 +254,9 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       }
       if (stars.instanceColor) stars.instanceColor.needsUpdate = true;
     },
+    openArms(open) {
+      arms.forEach((arm, i) => { arm.rotation.z = (i ? -1 : 1) * open * ARMS_WIDE; });
+    },
     dispose() {
       disposeTree(root);
       stars.dispose();
@@ -243,7 +269,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
 const ORBIT = 3.5;
 
 /** Rims, rays, bars, orbits and the planets on them: everything of the wheel that is only painted. */
-function wheelShape(close: boolean): BufferGeometry {
+function wheelShape(close: boolean, hers: number): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const flatOn = Math.PI / 2;
   for (const side of [-1, 1]) {
@@ -266,7 +292,7 @@ function wheelShape(close: boolean): BufferGeometry {
   for (let i = 0; i < CAR_COUNT; i += 1) {
     const a = (i / CAR_COUNT) * TAU;
     const [y, z] = [-Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS];
-    parts.push(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
+    if (i !== hers) parts.push(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
     for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.6, 0.6, 0.9, 10), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
   }
   return joined(parts);

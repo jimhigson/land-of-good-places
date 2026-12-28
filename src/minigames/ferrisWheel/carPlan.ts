@@ -32,15 +32,15 @@ export const CAR_FLOOR_RADIUS = 1.42;
 // cushion: 0.16 m of clear air over its head. `check:gondola-sightline` holds
 // it to that.
 
-/** Top of the pet's cushion, and where its chair stands: to one side, so that the way ahead is clear. */
+/** Top of the pet's cushion, and where its chair stands: beside her, so that the way ahead is clear. */
 export const PET_CHAIR_SEAT_Y = 0.16;
-export const PET_CHAIR_X = 0.7;
-export const PET_CHAIR_Z = -0.45;
+export const PET_CHAIR_X = 0.95;
+export const PET_CHAIR_Z = -0.05;
 /** Top of her cushion, and where its middle is. */
 export const PLAYER_SEAT_Y = 0.8;
-export const PLAYER_SEAT_Z = 0.95;
+export const PLAYER_SEAT_Z = 0.62;
 /** Her eye. Position only: the look-around is `RideCamera`'s. */
-export const GONDOLA_EYE = Object.freeze({ x: 0, y: 1.8, z: 0.78 });
+export const GONDOLA_EYE = Object.freeze({ x: 0, y: 1.8, z: 0.45 });
 
 /** Each kind's window: its foot and its head, over the floor. Glass all the way round between them. */
 export const CAR_WINDOW: Readonly<Record<CarKind, { readonly sill: number; readonly head: number }>> = {
@@ -49,3 +49,11 @@ export const CAR_WINDOW: Readonly<Record<CarKind, { readonly sill: number; reado
   planet: { sill: 0.34, head: 2.95 },
   moon: { sill: 0.3, head: 2.85 },
 };
+
+/**
+ * The window as she sees it from her own seat, the same in every kind: glass
+ * from her feet to over her head, with a small cap at the top, and thin bars.
+ * The show is what the ride is for, and a roof or a rim that looks right from
+ * the grass hides it (Jim, 28 Dec 2026: *"more obscured"*). `check:ferris-sights`.
+ */
+export const HER_WINDOW = Object.freeze({ sill: 0.1, head: 3.05, cap: 0.42, bar: 0.08 });

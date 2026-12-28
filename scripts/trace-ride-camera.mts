@@ -64,12 +64,13 @@ import { dispatch, setViewport } from './headless-dom.mjs';
 import type { PerspectiveCamera } from 'three';
 import { Quaternion, Vector3 } from 'three';
 import { FerrisWheelRide } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
+import { RIDE_END } from '../src/minigames/ferrisWheel/flight.ts';
 import type { Player } from '../src/entities/Player.ts';
 import type { FrameContext } from '../src/core/types.ts';
 
 const DT = 1 / 60;
 /** Long enough for the whole ride plus the card at the end. */
-const SECONDS = 94;
+const SECONDS = RIDE_END + 4;
 const FRAMES = Math.round(SECONDS / DT);
 
 /** Where the thumb goes down, in the landscape viewport. */
@@ -139,7 +140,7 @@ const SWEEP: readonly Beat[] = [
   { at: 74, what: 'found them', act: (h) => h.keyUp('KeyD') },
   { at: 80, what: 'drag down for the park coming back', act: (h) => (h.pointerDown(640, 300), h.pointerMove(640, 470)) },
   { at: 84, what: 'let go for the landing', act: (h) => h.pointerUp() },
-  { at: 93, what: 'press to dismiss the card', act: (h) => h.press() },
+  { at: RIDE_END + 3, what: 'press to dismiss the card', act: (h) => h.press() },
 ];
 
 // --- the harness -------------------------------------------------------------
@@ -289,6 +290,7 @@ function run(coverage: Coverage): string {
   const game = new FerrisWheelRide(null as never, {
     setSpaceFactor: () => {},
     setParkWheelVisible: () => {},
+    poseAtHub: () => {},
     carAtThePad: () => 0,
     standWheelAt: () => {},
     showWholeWheel: () => {},
@@ -343,7 +345,7 @@ function run(coverage: Coverage): string {
       elapsed,
       // The ride reads exactly three edges off this, none of which the sweep
       // presses: `cancel` to get out, and `interact`/`jump` to dismiss the end
-      // card. Leaving them all false is what keeps the full ninety seconds in
+      // card. Leaving them all false is what keeps the whole ride in
       // the trace rather than ending it early.
       input: { justPressed: () => false },
     } as unknown as FrameContext);

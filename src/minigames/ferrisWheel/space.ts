@@ -10,6 +10,8 @@ import { PALETTE } from '../../core/palette';
 import { Rng, TAU, clamp01 } from '../../core/mathUtils';
 import { decal, disposeTree, toonMaterial } from '../../art/style/materials';
 import { notToon } from '../../art/style/notToon';
+import { SPACE_FROM, SPACE_TO } from './flight';
+import { eased } from './wheelPace';
 
 /**
  * The space show: stars, the Moon, planets, and the whole Earth below.
@@ -45,6 +47,13 @@ import { notToon } from '../../art/style/notToon';
 const EARTH_RADIUS = 300;
 const EARTH_DROP = 535;
 const EARTH_PUSH = 594;
+
+/** The Moon and the planets shine a little of their own: the park's lights are far below. */
+const SKY_GLOW = 0.35;
+
+/** The Moon's bearings, degrees: as she arrives, and as she leaves. */
+const MOON_FROM = 0;
+const MOON_TO = 200;
 
 interface Planet {
   readonly root: Group;
@@ -109,12 +118,11 @@ export function createSpaceShow(): SpaceShow {
   // --- the Moon ---------------------------------------------------------------
   const moon = new Group();
   moon.name = 'moon';
-  // Behind and to the side, at 200° — one more reason to turn all the way
-  // round rather than just glance left and right.
-  moon.position.copy(fromAngle(200, 106.5, 26));
+  // Dead ahead as she comes into space, then slowly round behind her: one more
+  // reason to turn all the way round (`update`).
   root.add(moon);
 
-  const moonBall = decal(new Mesh(new SphereGeometry(9, 26, 20), toonMaterial(PALETTE.moon)));
+  const moonBall = decal(new Mesh(new SphereGeometry(9, 26, 20), toonMaterial(PALETTE.moon, { glow: SKY_GLOW })));
   moon.add(moonBall);
 
   // Craters: pale dishes laid on the surface, each pushed out past it so it
@@ -198,7 +206,7 @@ export function createSpaceShow(): SpaceShow {
     root.add(planet);
 
     const radius = [6.5, 4.4, 5.2][index] ?? 5;
-    const ball = decal(new Mesh(new SphereGeometry(radius, 26, 20), toonMaterial(colour)));
+    const ball = decal(new Mesh(new SphereGeometry(radius, 26, 20), toonMaterial(colour, { glow: SKY_GLOW })));
     ball.scale.set(1, 0.94, 1);
     planet.add(ball);
 
@@ -242,8 +250,9 @@ export function createSpaceShow(): SpaceShow {
     // (27 July 2026 redistribution) — bridging the gaps between the ride's
     // other beats, so there is always a planet drifting somewhere near
     // wherever a child has just turned to.
-    const fromDeg = [60, 205, 325][index] ?? 0;
-    const toDeg = [140, 275, 400][index] ?? 90;
+    // The first two come far enough round to be seen from straight ahead as well.
+    const fromDeg = [140, 205, 325][index] ?? 0;
+    const toDeg = [12, 365, 400][index] ?? 90;
     const fromR = [180, 190, 170][index] ?? 180;
     const toR = [110, 120, 100][index] ?? 110;
     const fromYAt = [14, 30, 9][index] ?? 15;
@@ -273,6 +282,9 @@ export function createSpaceShow(): SpaceShow {
     update(_dt: number, elapsed: number): void {
       if (!root.visible) return;
 
+      const gone = eased((elapsed - SPACE_FROM) / (SPACE_TO - SPACE_FROM));
+      const theta = ((MOON_FROM + (MOON_TO - MOON_FROM) * gone) * Math.PI) / 180;
+      moon.position.set(-106.5 * Math.sin(theta), 10 + 16 * gone, -106.5 * Math.cos(theta));
       moon.rotation.y = elapsed * 0.02;
       earth.rotation.y = elapsed * 0.012;
 

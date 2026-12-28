@@ -29,7 +29,7 @@ import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carS
 import { BAR_RADIUS, RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisWheel/spaceWheel.ts';
 import { FERRIS_DECK_HEIGHT, FERRIS_DECK_RECT } from '../src/minigames/ferrisWheel/wheelPlan.ts';
 import { HUB_Y, wheelAngle } from '../src/minigames/ferrisWheel/wheelProp.ts';
-import { wheelTurn } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
+import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TOP_AT, armsOpen, flightHeight, manner, wheelTurn } from '../src/minigames/ferrisWheel/flight.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLANET_RADIUS } from '../src/world/geo/index.ts';
 import { PLOT_RADII } from '../src/world/plotRadii.ts';
@@ -242,10 +242,10 @@ for (let car = 0; car < CAR_COUNT; car += 1) {
 
 const swings = [
   { what: 'in the park', angleAt: wheelAngle, seconds: 200, hub: PLANET_RADIUS + HUB_Y, most: 0.12 },
-  { what: 'in the ride', angleAt: wheelTurn, seconds: 90, hub: PLANET_RADIUS + 100, most: 0.12 },
+  { what: 'in the ride', angleAt: wheelTurn, seconds: Math.floor(RIDE_END), hub: PLANET_RADIUS + HUB_Y, most: 0.12 },
 ];
 for (const { what, angleAt, seconds, hub, most } of swings) {
-  const make = () => createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: () => hub });
+  const make = () => createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: hub });
   const run = (fps: number): { at: number[]; widest: number; fastest: number } => {
     const swing = make();
     const at: number[] = [];
@@ -294,6 +294,47 @@ for (const { what, angleAt, seconds, hub, most } of swings) {
   const jolt = Math.abs(held.tilt[0]! - was);
   say(Number.isFinite(jolt) && jolt < 0.1, `${what}: an hour's pause moves it ${jolt.toFixed(3)} rad`);
 }
+
+// --- letting go and hooking on -------------------------------------------------------------------
+//
+// Followed at 240 frames a second through the whole ride: her car's place along
+// the wheel's up and round it, and its lean. A jump in any of them, or in its
+// speed, is a step far bigger than the ones beside it.
+for (const kind of CAR_KINDS) {
+  const DT = 1 / 240;
+  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: PLANET_RADIUS + HUB_Y, cars: [0] });
+  const moving = { bob: 0, nod: 0, roll: 0, thrust: 0 };
+  let before: number[] | null = null;
+  let speed: number[] | null = null;
+  const worst = { step: 0, kick: 0, at: 0 };
+  let onTheWheel = true;
+  let atHook = 0;
+  for (let t = 0; t < RIDE_END; t += DT) {
+    swing.advanceTo(t, wheelTurn);
+    manner(kind, t, false, moving);
+    if (t > 60 && t < 60 + DT) swing.nudge(0, 0.05);
+    const a = wheelTurn(t);
+    const up = flightHeight(t) * 324;
+    // Only at the ends of the flight: in the middle of it she is meant to be fast.
+    const near = Math.min(Math.abs(t - LET_GO_AT), Math.abs(t - HOOK_AT)) < 0.4;
+    const now = [-Math.cos(a) * WHEEL_RADIUS + up + moving.bob, Math.sin(a) * WHEEL_RADIUS, moving.nod - swing.tilt[0]!, moving.roll];
+    if (up > 1e-9 && a < Math.PI - 1e-9) onTheWheel = false;
+    if (up > 1e-9 && armsOpen(t) < 1 - 1e-9) onTheWheel = false;
+    const v = before ? now.map((n, i) => (n - before![i]!) / DT) : null;
+    if (near && v && speed) {
+      worst.step = Math.max(worst.step, ...v.map(Math.abs));
+      const kick = Math.max(...v.map((n, i) => Math.abs(n - speed![i]!)));
+      if (kick > worst.kick) Object.assign(worst, { kick, at: t });
+    }
+    if (Math.abs(t - HOOK_AT) < DT) atHook = Math.abs(swing.tilt[0]!);
+    before = now;
+    speed = v;
+  }
+  say(worst.step < 0.6 && worst.kick < 0.02, `${kind}: letting go and hooking on, it never moves faster than ${worst.step.toFixed(3)} m/s or rad/s, nor changes that by more than ${worst.kick.toFixed(4)} in a 240th of a second`);
+  say(onTheWheel, `${kind}: on the wheel's circle until the top, and off it only with its bar out of the way`);
+  say(atHook < 0.005, `${kind}: hooking on, it swings ${atHook.toFixed(4)} rad (less than 0.005)`);
+}
+say(TOP_AT < LET_GO_AT && LET_GO_AT < SPACE_FROM && SPACE_FROM < SPACE_TO && SPACE_TO < HOOK_AT, 'round, off, space, home, in that order');
 
 if (failures.length > 0) {
   console.error(`\ncheck:ferris-cars: ${failures.length} failed.`);

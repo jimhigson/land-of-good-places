@@ -1,23 +1,28 @@
-import { Group, PointLight, Vector3, type Object3D } from 'three';
+import { Group, Mesh, PointLight, Vector3, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
-import { disposeTree } from '../../art/style/materials';
+import { GLOW, disposeTree, toonMaterial } from '../../art/style/materials';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
 import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
-import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, PET_CHAIR_SEAT_Y, PET_CHAIR_X, PET_CHAIR_Z, carKindAt } from './carPlan';
+import { createCarSwing } from './carSwing';
+import { armsOpen, flightHeight, flying, manner, wheelTurn, type Manner } from './flight';
+import { buildCar, rocketFlames } from './spaceCars';
 import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
 
 /**
- * The car she rides in, on the wheel it hangs from.
+ * The car she rides in, and the wheel it hangs on until it lets go.
  *
- * **It is the car she got into**: the whole of the wheel in the park
- * (`spaceWheel.ts`) stood round her, with her in one of its cars. So the outside and the inside are one model, the rims and
- * the sun she sees through the glass are the ones she saw from the grass, and
- * every car on it, hers with the rest, swings by `carSwing.ts`.
+ * **It is the car she got into**: the park's own wheel (`spaceWheel.ts`) is
+ * drawn here in its place, on its own legs, with her car on it, and every car
+ * swings by `carSwing.ts`. At the top hers leaves it (`flight.ts`) and goes up
+ * alone; the wheel stands in the park until she is back.
+ *
+ * Her own car is drawn as it looks from her seat, all window (`HER_WINDOW`).
  *
  * The camera lives inside this, parented to {@link Gondola.seat}, so when the
  * car swings the horizon swings with it. That is most of what makes it a ride.
@@ -26,7 +31,7 @@ import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
  * one jump into her backpack on getting on any ride, then one rides on the seat
  * alongside the player"*. The one is the front of her line
  * (`Parade.frontOfLine`), handed in as this is built, and it sits in the low
- * chair ahead of her, to one side; the rest ride in her backpack (`CompanionRide`'s `'drawn
+ * chair beside her; the rest ride in her backpack (`CompanionRide`'s `'drawn
  * by the ride'`: this car is painted over the finished frame, so it draws its
  * passenger itself). Nothing is written back.
  *
@@ -42,6 +47,8 @@ const PASSENGER_EYE_Y = 1.1;
 const BOUNCE_ROCK = 0.05;
 /** And so does getting in. */
 const GETTING_IN_ROCK = 0.09;
+/** How much sooner a swing dies while the car flies itself. */
+const FLYING_STEADY = 5;
 
 /**
  * How a passenger turns to look at something.
@@ -78,7 +85,10 @@ interface Passenger {
 }
 
 export interface Gondola {
+  /** Stand it in the wheel's hub (`FerrisWheelProp.poseAtHub`). */
   readonly root: Group;
+  /** Her car and all in it: level, wherever it is. Its floor is at its origin. */
+  readonly carriage: Group;
   /** Parent the camera to this. It swings with the car. */
   readonly seat: Group;
   /** How many of the player's cute things came along. */
@@ -97,8 +107,10 @@ export interface Gondola {
   watch(point: Vector3 | null): void;
   /** Warm lamp inside, off in daylight and on once you are in the dark. */
   setLampGlow(glow: number): void;
-  /** `time` runs on whatever the ride's clock does; `elapsed` is that clock. */
-  update(dt: number, elapsed: number): void;
+  /** The wheel is neither drawn nor turned while there is no park to see it in. */
+  setWheelVisible(visible: boolean): void;
+  /** `clock` is the ride's own, which stops for the end card; the cars go on swinging. */
+  update(dt: number, clock: number): void;
   dispose(): void;
 }
 
@@ -106,39 +118,67 @@ export interface GondolaOptions {
   readonly companionUid?: string | null;
   /** Which of the wheel's cars is hers. */
   readonly car: number;
-  /** How far round the wheel her car has come, radians, at any time: 0 at the bottom. */
-  readonly angleAt: (time: number) => number;
-  /** From the middle of the planet to the hub, now. */
-  readonly hubFromPlanetCentre: () => number;
+  /** From the middle of the planet to the hub. */
+  readonly hubFromPlanetCentre: number;
+  /** How far above the top of the wheel she goes, metres. */
+  readonly climb: number;
+  /** She asked her device for less motion. */
+  readonly calm: boolean;
 }
 
 export function createGondola(options: GondolaOptions): Gondola {
-  const { companionUid = null, car: hers, angleAt, hubFromPlanetCentre } = options;
+  const { companionUid = null, car: hers, hubFromPlanetCentre, climb, calm } = options;
+  const kind = carKindAt(hers);
   const root = new Group();
   root.name = 'ferris:gondola';
 
-  // --- the wheel, with her car on it -----------------------------------------------
+  // --- the wheel, with her car's place empty ---------------------------------------
   const wheel = createSpaceWheel({ seenFrom: 'a car', hers, hubFromPlanetCentre });
   root.add(wheel.root);
   const herAngle = (hers / CAR_COUNT) * Math.PI * 2;
-  const wheelAngle = (time: number): number => angleAt(time) - herAngle;
+  /** The ride's clock runs into `RIDE_END` and stops, where the wheel stands still. */
+  const wheelAngle = (time: number): number => wheelTurn(time) - herAngle;
 
-  // --- what is in it with her --------------------------------------------------------
-  /** Swings about the bar her car hangs from, exactly as the drawn car does. */
+  // --- her car ------------------------------------------------------------------------
+  const carriage = new Group();
+  carriage.name = 'carriage';
+  root.add(carriage);
+  /** Swings about the bar her car hangs from, exactly as the drawn cars do. */
   const pivot = new Group();
   pivot.name = 'car';
-  pivot.position.y = CAR_PIVOT_Y;
-  root.add(pivot);
+  carriage.add(pivot);
   const car = new Group();
   car.position.y = -CAR_PIVOT_Y;
   pivot.add(car);
+  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre, cars: [hers] });
+  const paint = toonMaterial(0xffffff, { vertexColors: true, side: 2, glow: 0 });
+  const pane = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: 2 });
+  pane.forceSinglePass = true;
+  const light = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
+  const shapes = buildCar(kind, 28, 'her seat');
+  const shell = new Mesh(shapes.body, paint);
+  shell.name = 'her-car';
+  const glass = new Mesh(shapes.glass, pane);
+  glass.name = 'her-car-glass';
+  glass.renderOrder = 1;
+  const lamps = new Mesh(shapes.lamps, light);
+  lamps.name = 'her-car-lamps';
+  car.add(shell, glass, lamps);
+  let flames: Mesh | null = null;
+  if (kind === 'rocket') {
+    flames = new Mesh(rocketFlames(), light);
+    flames.name = 'her-car-flames';
+    flames.position.y = -0.2;
+    car.add(flames);
+  }
+  const moving: Manner = { bob: 0, nod: 0, roll: 0, thrust: 0 };
 
   const seat = new Group();
   seat.name = 'seat';
   car.add(seat);
 
   const lamp = new PointLight(PALETTE.fairyWarm, 0, 7, 2);
-  lamp.position.set(0, 2.4, 0.2);
+  lamp.position.set(0, 2.6, 0.2);
   car.add(lamp);
 
   const passengers: Passenger[] = [];
@@ -221,13 +261,17 @@ export function createGondola(options: GondolaOptions): Gondola {
 
   let joy = 0;
   let lampGlow = 0;
+  /** How far the wheel's own lights are up: with the park's. */
+  let lit = gameStore.get().world.lightsOn ? 1 : 0;
   /** Runs on when the ride's clock stops for the end card, so that the car settles. */
   let time = 0;
-  wheel.update(0, wheelAngle, 0);
-  wheel.swing.nudge(hers, GETTING_IN_ROCK);
+  wheel.update(0, wheelAngle, lit);
+  swing.advanceTo(0, wheelAngle);
+  swing.nudge(hers, GETTING_IN_ROCK);
 
   return {
     root,
+    carriage,
     seat,
     passengerCount: passengers.length,
 
@@ -241,7 +285,11 @@ export function createGondola(options: GondolaOptions): Gondola {
       // expression for as long as `joy` lasts. Setting it here as well would be
       // two things writing one texture.
       joy = 1.6;
-      wheel.swing.nudge(hers, BOUNCE_ROCK);
+      swing.nudge(hers, BOUNCE_ROCK);
+    },
+
+    setWheelVisible(visible: boolean): void {
+      wheel.root.visible = visible;
     },
 
     setLampGlow(glow: number): void {
@@ -250,13 +298,27 @@ export function createGondola(options: GondolaOptions): Gondola {
 
     update(dt: number, elapsed: number): void {
       time += dt;
-      wheel.update(time, wheelAngle, lampGlow);
-      // The hub goes round her rather than she round the hub, so that the bar
-      // her car hangs from is always just over her head and the ride has only
-      // one thing to move.
-      const a = angleAt(time);
-      wheel.root.position.set(0, CAR_PIVOT_Y + Math.cos(a) * WHEEL_RADIUS, -Math.sin(a) * WHEEL_RADIUS);
-      pivot.rotation.x = -wheel.swing.tilt[hers]!;
+      const away = flying(elapsed);
+      if (wheel.root.visible) {
+        lit += ((gameStore.get().world.lightsOn ? 1 : 0) - lit) * clamp01(dt * 1.6);
+        wheel.update(time, wheelAngle, lit);
+        wheel.openArms(armsOpen(elapsed));
+      }
+      // Off the wheel it holds itself steady, so that it is still before it hooks on.
+      swing.steadied = away ? FLYING_STEADY : 1;
+      swing.advanceTo(time, wheelAngle);
+      manner(kind, elapsed, calm, moving);
+
+      const a = wheelTurn(elapsed);
+      carriage.position.set(0, -Math.cos(a) * WHEEL_RADIUS - CAR_PIVOT_Y + flightHeight(elapsed) * climb, Math.sin(a) * WHEEL_RADIUS);
+      pivot.position.y = CAR_PIVOT_Y + moving.bob;
+      pivot.rotation.set(moving.nod - swing.tilt[hers]!, 0, moving.roll);
+      if (flames) {
+        flames.visible = moving.thrust > 0.01;
+        const flicker = calm ? 1 : 1 + 0.12 * Math.sin(elapsed * 23) + 0.08 * Math.sin(elapsed * 37);
+        flames.scale.y = Math.max(0.01, moving.thrust * 1.5 * flicker);
+      }
+      paint.emissive.setScalar(0.12 + 0.18 * lampGlow);
 
       if (joy > 0) joy = Math.max(0, joy - dt);
       for (const passenger of passengers) {

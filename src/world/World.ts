@@ -543,6 +543,7 @@ export class World implements GameSystem {
     this.ferrisWheel = new FerrisWheelRide(this.physics, {
       setSpaceFactor: (value) => this.dayNight.setSpaceFactor(value),
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
+      poseAtHub: (target) => this.anchorPlots.standAtFerrisHub(target),
       carAtThePad: () => this.anchorPlots.ferrisCarAtThePad,
       standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
       showWholeWheel: () => camera.snapZoomTarget(0),

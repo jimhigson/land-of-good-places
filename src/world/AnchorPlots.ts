@@ -223,6 +223,11 @@ export class AnchorPlots implements GameSystem {
   }
 
   /** The wheel's car at the launch pad now, and the wheel stood with a car there. */
+  /** Stands `target` in the ferris wheel's hub, for the ride to hang its wheel there. */
+  standAtFerrisHub(target: Object3D): void {
+    this.ferrisWheel?.poseAtHub(target);
+  }
+
   get ferrisCarAtThePad(): number {
     return this.ferrisWheel?.carAtThePad ?? 0;
   }

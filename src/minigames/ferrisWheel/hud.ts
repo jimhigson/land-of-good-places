@@ -40,6 +40,10 @@ const STYLES = /* css */ `
 }
 
 .fw-shout {
+  /* At the top, over the show: at the bottom it covered the Earth. */
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 1.25rem);
+  max-width: calc(100% - 10rem);
   padding: 0.5625rem 1.375rem;
   border-radius: 999px;
   background: #ffd166;
@@ -63,6 +67,11 @@ const STYLES = /* css */ `
 @keyframes fw-pop {
   from { transform: scale(0.72); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+
+/* Upright, below the buttons, with the whole width to itself. */
+@media (orientation: portrait) {
+  .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 5.5rem); max-width: calc(100% - 1rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {

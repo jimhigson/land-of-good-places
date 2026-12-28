@@ -1,0 +1,100 @@
+import type { CarKind } from './carPlan';
+import { eased, turnSeconds, turned } from './wheelPace';
+
+/**
+ * **Where her car is at every moment of the ride**, and how each kind flies.
+ *
+ * Jim, 28 Dec 2026: *"I think it needs to be the car that goes into space, not
+ * the whole wheel"*, and *"the ascent should initially be normal rotation of
+ * the wheel"*. So: once round the wheel's back at its own pace, let go at the
+ * top, up into space alone, down again onto the same bar, and round to the
+ * launch pad. Everything the ride does is timed from here. No `three`.
+ */
+
+const HALF_TURN = turnSeconds(Math.PI);
+/** The arms of the bar swing out of her way, or back under the hanger. */
+const ARMS_SECONDS = 1.1;
+
+/** Seconds of the ride's clock. */
+export const TURN_FROM = 3;
+export const TOP_AT = TURN_FROM + HALF_TURN;
+export const LET_GO_AT = TOP_AT + ARMS_SECONDS + 0.2;
+export const SPACE_FROM = LET_GO_AT + 16;
+export const SPACE_TO = SPACE_FROM + 34;
+export const HOOK_AT = SPACE_TO + 14;
+export const TURN_ON_FROM = HOOK_AT + ARMS_SECONDS + 0.2;
+export const BOTTOM_AT = TURN_ON_FROM + HALF_TURN;
+export const RIDE_END = BOTTOM_AT + 1.5;
+
+/** How far round the wheel her car has come, radians: 0 at the launch pad, half a turn all the while she is away. */
+export function wheelTurn(clock: number): number {
+  return turned(clock - TURN_FROM, Math.PI) + turned(clock - TURN_ON_FROM, Math.PI);
+}
+
+/** How far she has flown from the top of the wheel, 0 on it and 1 in space. */
+export function flightHeight(clock: number): number {
+  return eased((clock - LET_GO_AT) / (SPACE_FROM - LET_GO_AT)) - eased((clock - SPACE_TO) / (HOOK_AT - SPACE_TO));
+}
+
+/** How far the arms that hold her car are open. */
+export function armsOpen(clock: number): number {
+  return eased((clock - TOP_AT) / ARMS_SECONDS) - eased((clock - HOOK_AT) / ARMS_SECONDS);
+}
+
+/** She is off the wheel. */
+export function flying(clock: number): boolean {
+  return clock > LET_GO_AT && clock < HOOK_AT;
+}
+
+/** She is where she got in. */
+export function atTheFoot(clock: number): boolean {
+  return clock <= TURN_FROM || clock >= BOTTOM_AT;
+}
+
+/** How a flying car moves about its own middle: metres up, and radians about `X` and about `Z`. */
+export interface Manner {
+  bob: number;
+  nod: number;
+  roll: number;
+  /** The rocket's flame, 0 to 1. */
+  thrust: number;
+}
+
+/**
+ * Each kind flies in its own way; none of it is there when she lets go or
+ * hooks on. `calm`: she asked her device for less motion.
+ */
+export function manner(kind: CarKind, clock: number, calm: boolean, into: Manner): Manner {
+  const out = eased((clock - LET_GO_AT - 1) / 4) - eased((clock - HOOK_AT + 5) / 4);
+  const much = calm ? 0 : out;
+  into.bob = 0;
+  into.nod = 0;
+  into.roll = 0;
+  into.thrust = 0;
+  switch (kind) {
+    case 'rocket': {
+      // Hardest on the way up, a flicker in space, and again to slow its fall.
+      const push = 0.35 + 0.65 * (1 - eased((clock - SPACE_FROM + 5) / 5) + eased((clock - SPACE_TO - 5) / 4));
+      into.thrust = flying(clock) ? Math.min(1, eased((clock - LET_GO_AT) / 1.2), eased((HOOK_AT - clock) / 1.2)) * push : 0;
+      into.nod = -0.03 * much;
+      into.bob = 0.03 * Math.sin(clock * 1.1) * much;
+      break;
+    }
+    case 'saucer':
+      // A plate settling: the tilt goes round.
+      into.nod = 0.035 * Math.sin(clock * 1.9) * much;
+      into.roll = 0.035 * Math.cos(clock * 1.9) * much;
+      into.bob = 0.05 * Math.sin(clock * 0.95) * much;
+      break;
+    case 'planet':
+      into.roll = 0.03 * Math.sin(clock * 0.45) * much;
+      into.bob = 0.14 * Math.sin(clock * 0.7) * much;
+      break;
+    case 'moon':
+      // A cradle.
+      into.nod = 0.045 * Math.sin(clock * 0.8) * much;
+      into.bob = 0.1 * Math.sin(clock * 0.5) * much;
+      break;
+  }
+  return into;
+}

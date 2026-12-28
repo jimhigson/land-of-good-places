@@ -1,4 +1,4 @@
-import { BoxGeometry, CylinderGeometry, type BufferGeometry } from 'three';
+import { BoxGeometry, ConeGeometry, CylinderGeometry, type BufferGeometry } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { BALL_LEAST, LUMP, sphere } from '../../core/detail';
@@ -8,6 +8,7 @@ import {
   CAR_PIVOT_Y,
   CAR_ROOM_RADIUS,
   CAR_WINDOW,
+  HER_WINDOW,
   PET_CHAIR_SEAT_Y,
   PET_CHAIR_X,
   PET_CHAIR_Z,
@@ -82,9 +83,30 @@ function room(kind: CarKind): Room {
   }
 }
 
-/** `sides`: how round the round parts are. The ride sits inside them; the park sees them from the grass. */
-export function buildCar(kind: CarKind, sides: number): CarShapes {
-  const { window, bars, seat, cushion } = room(kind);
+/** What her own car's skirt and rim are painted. */
+const HER_COLOURS: Readonly<Record<CarKind, readonly [skirt: number, rim: number]>> = {
+  rocket: [PALETTE.buildingWall, PALETTE.slideRail],
+  saucer: [PALETTE.stoneGreyLight, PALETTE.buildingTrimDeep],
+  planet: [PALETTE.slideChute, PALETTE.markerLilac],
+  moon: [PALETTE.skyDawnTop, PALETTE.moon],
+};
+
+/** The rocket's flames, round the edge of its floor so that she sees between them: they hang from `y = 0` and are stretched as it pushes. */
+export function rocketFlames(): BufferGeometry {
+  const flames: BufferGeometry[] = [];
+  for (let i = 0; i < 9; i += 1) {
+    const bearing = (i / 9) * Math.PI * 2;
+    const long = i % 2 ? 1 : 0.75;
+    flames.push(painted(new ConeGeometry(0.24, long, 7, 1, true), i % 2 ? PALETTE.fairyWarm : PALETTE.slideChuteDeep, stood([Math.sin(bearing) * (R + 0.02), -long / 2, Math.cos(bearing) * (R + 0.02)], [Math.PI, 0, 0])));
+  }
+  return joined(flames);
+}
+
+/** `sides`: how round the round parts are. `from`: her own car, as it is drawn round her, is all window ({@link HER_WINDOW}). */
+export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her seat' = 'outside'): CarShapes {
+  const hers = from === 'her seat';
+  const { bars, seat, cushion, ...outside } = room(kind);
+  const window = hers ? DOME(HER_WINDOW.sill, HER_WINDOW.head, HER_WINDOW.cap) : outside.window;
   const body: BufferGeometry[] = [];
   const lamps: BufferGeometry[] = [];
   const near = sides > 20;
@@ -92,12 +114,13 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
   const skin = (rings: readonly Ring[], colour: number): void => void body.push(painted(shell(rings, sides), colour));
 
   // --- what every kind has ---------------------------------------------------
-  for (const bearing of CORNERS) body.push(painted(rib(window, bearing, BAR_WIDE, BAR_DEEP), bars));
+  for (const bearing of CORNERS) body.push(painted(rib(window, bearing, hers ? HER_WINDOW.bar : BAR_WIDE, hers ? HER_WINDOW.bar : BAR_DEEP), bars));
   // The bar's sleeve, across the top of the car.
-  body.push(painted(new CylinderGeometry(HANGER, HANGER, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
+  if (!hers) body.push(painted(new CylinderGeometry(HANGER, HANGER, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
   // Her seat: the high one, with its back to the window behind, and small, so that
   // looking straight down she sees past it through the floor.
-  body.push(painted(box(1.16, 0.18, 0.5, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z + 0.09])));
+  const deep = hers ? 0.24 : 0.5;
+  body.push(painted(box(1.16, 0.18, deep, 0.07), seat, stood([0, PLAYER_SEAT_Y - 0.09, PLAYER_SEAT_Z + 0.34 - deep / 2])));
   body.push(painted(box(1.06, 0.5, 0.12, 0.05), seat, stood([0, PLAYER_SEAT_Y + 0.27, PLAYER_SEAT_Z + 0.36], [0.12, 0, 0])));
   for (const side of [-1, 1]) body.push(painted(new CylinderGeometry(0.06, 0.07, PLAYER_SEAT_Y - 0.17, 6), bars, stood([side * 0.42, (PLAYER_SEAT_Y - 0.17) / 2, PLAYER_SEAT_Z + 0.09])));
   // Her pet's: the low one. Its back is at the room's side, never between them.
@@ -108,7 +131,22 @@ export function buildCar(kind: CarKind, sides: number): CarShapes {
     painted(shell([[0, 0, 0], round(CAR_FLOOR_RADIUS, 0)].reverse() as Ring[], sides), PALETTE.glassTint, undefined, FLOOR_GLASS),
   ];
   // The little light over her head.
-  lamps.push(painted(sphere(0.13, near ? BALL_LEAST : LUMP), PALETTE.fairyWarm, stood([0, CAR_PIVOT_Y - HANGER - 0.05, 0], [0, 0, 0], [1, 0.8, 1])));
+  lamps.push(painted(sphere(0.13, near ? BALL_LEAST : LUMP), PALETTE.fairyWarm, stood([0, hers ? HER_WINDOW.head - 0.04 : CAR_PIVOT_Y - HANGER - 0.05, 0], [0, 0, 0], [1, 0.8, 1])));
+
+  if (hers) {
+    // Of the kind, only what is under her or right over her: its colours, a flat rim below the sill, and a cap.
+    const [skirt, rim] = HER_COLOURS[kind];
+    skin([round(CAR_FLOOR_RADIUS, -0.02), round(R + 0.01, HER_WINDOW.sill)], skirt);
+    skin([[R + 0.02, R + 0.02, -0.1], [R + 0.24, R + 0.24, -0.16], [R + 0.24, R + 0.24, -0.04], [R + 0.02, R + 0.02, 0.02]], rim);
+    skin([round(HER_WINDOW.cap, HER_WINDOW.head), round(HER_WINDOW.cap * 0.7, HER_WINDOW.head + 0.1), [0, 0, HER_WINDOW.head + 0.13]], rim);
+    if (kind === 'saucer') {
+      for (let i = 0; i < 8; i += 1) {
+        const bearing = ((i + 0.5) / 8) * Math.PI * 2;
+        lamps.push(painted(sphere(0.12, BALL_LEAST), i % 2 ? PALETTE.fairyWarm : PALETTE.fairyPink, stood([Math.sin(bearing) * (R + 0.14), 0.02, Math.cos(bearing) * (R + 0.14)])));
+      }
+    }
+    return { body: joined(body), glass: joined(glass), lamps: joined(lamps) };
+  }
 
   // --- what makes it that kind -------------------------------------------------
   const { sill, head } = CAR_WINDOW[kind];

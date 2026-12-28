@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, Mesh, PointLight, Quaternion, Vector3 } from 'three';
+import { CylinderGeometry, Group, Mesh, PointLight, Quaternion, Vector3, type Object3D } from 'three';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { TAU, clamp01 } from '../../core/mathUtils';
@@ -30,6 +30,7 @@ import {
   ferrisWheelYaw,
   wheelToWorld,
 } from './wheelPlan';
+import { turnSeconds, turned } from './wheelPace';
 
 /**
  * The Space Ferris Wheel, as it stands in the park: the landmark she sees from
@@ -70,16 +71,11 @@ const DECK_RAIL_POST_X = 1.45;
 /** The name board: as wide as the gap between the legs at its top. */
 const SIGN_SCALE = 1.15;
 
-/** How long one full turn takes while it is turning, seconds, and how long it takes to get going or to stop. */
-const TURN_SECONDS = 50;
-const RAMP_SECONDS = 3;
 /** It stops for a car at the launch pad, then goes on by three cars: in eight stops each has had its turn. */
 const CARS_A_STOP = 3;
 const STOP_SECONDS = 5;
-const SPEED = TAU / TURN_SECONDS;
 const HOP = (CARS_A_STOP / CAR_COUNT) * TAU;
-const HOP_SECONDS = HOP / SPEED + RAMP_SECONDS;
-const CYCLE = STOP_SECONDS + HOP_SECONDS;
+const CYCLE = STOP_SECONDS + turnSeconds(HOP);
 /** Getting out and getting in rocks the car: when, after it has stopped, and how hard, radians a second. */
 const STEPS_AT = [1.2, 3] as const;
 const STEP_ROCK = 0.13;
@@ -87,15 +83,7 @@ const STEP_ROCK = 0.13;
 /** How far round the park's wheel is at `time` of its own clock: stopped, then a hop of three cars, for ever. */
 export function wheelAngle(time: number): number {
   const cycle = Math.floor(time / CYCLE);
-  const t = time - cycle * CYCLE - STOP_SECONDS;
-  let done = 0;
-  if (t > 0) {
-    const cruise = HOP_SECONDS - RAMP_SECONDS;
-    if (t < RAMP_SECONDS) done = (SPEED * t * t) / (2 * RAMP_SECONDS);
-    else if (t < cruise) done = SPEED * (t - RAMP_SECONDS / 2);
-    else done = HOP - (SPEED * (HOP_SECONDS - t) ** 2) / (2 * RAMP_SECONDS);
-  }
-  return cycle * HOP + done;
+  return cycle * HOP + turned(time - cycle * CYCLE - STOP_SECONDS, HOP);
 }
 
 /** Which car is at, or nearest, the bottom when the wheel is this far round. */
@@ -113,10 +101,12 @@ export interface FerrisWheelProp {
   /** Add to the anchor plot group. Origin at the plot centre, on the ground. */
   readonly root: Group;
   /**
-   * Shows or hides the whole wheel: hidden for the length of a ride, which
-   * draws this same wheel round her.
+   * Shows or hides what goes round, and its light: hidden for the length of a
+   * ride, which draws this same wheel, on these same legs, with her car on it.
    */
   setVisible(visible: boolean): void;
+  /** Stands `target` in the hub: the wheel's own frame, axle `X`, in the park. */
+  poseAtHub(target: Object3D): void;
   /** The car at, or nearest, the launch pad now: the one she gets into. */
   readonly carAtThePad: number;
   /** Stands the wheel with this car just stopped at the launch pad: where she has got out of it. */
@@ -230,7 +220,7 @@ export function createFerrisWheelProp(
   physics.solid(axle, 'hull', 'ferris wheel axle');
 
   // --- what goes round -----------------------------------------------------------
-  const space = createSpaceWheel({ seenFrom: 'the grass', hubFromPlanetCentre: () => PLANET_RADIUS + HUB_Y });
+  const space = createSpaceWheel({ seenFrom: 'the grass', hubFromPlanetCentre: PLANET_RADIUS + HUB_Y });
   space.root.position.y = HUB_Y;
   // Its axle is `X` and its cars face `-Z`; here the axle is `Z`, and they face the launch pad.
   space.root.rotation.y = Math.PI / 2;
@@ -306,7 +296,14 @@ export function createFerrisWheelProp(
     root,
 
     setVisible(visible: boolean): void {
-      root.visible = visible;
+      space.root.visible = visible;
+      sunLight.visible = visible;
+    },
+
+    poseAtHub(target: Object3D): void {
+      space.root.updateWorldMatrix(true, false);
+      space.root.getWorldPosition(target.position);
+      space.root.getWorldQuaternion(target.quaternion);
     },
 
     get carAtThePad(): number {
@@ -320,7 +317,7 @@ export function createFerrisWheelProp(
     },
 
     update(dt: number): void {
-      if (!root.visible) return;
+      if (!space.root.visible) return;
       const before = clock % CYCLE;
       clock += dt;
       for (const at of STEPS_AT) if (before < at && before + dt >= at) space.swing.nudge(carAtBottom(wheelAngle(clock)), at === STEPS_AT[0] ? STEP_ROCK : -STEP_ROCK);

@@ -1,4 +1,4 @@
-import { Group, Raycaster, Vector2, Vector3 } from 'three';
+import { Group, Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
@@ -6,12 +6,13 @@ import { CAMERA_FACING_YAW, PLAYER_RADIUS, VIEWMODEL_LAYER } from '../../core/co
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
-import { liftFromGround, terrainHeight, tiltToSphere } from '../terrain';
+import { terrainHeight } from '../terrain';
 import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
-import { FERRIS_CAR_LOW_Y } from '../../minigames/ferrisWheel/wheelProp';
+import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
+import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, flightHeight } from '../../minigames/ferrisWheel/flight';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
-import { CAR_COUNT, CAR_PIVOT_Y, carKindAt } from '../../minigames/ferrisWheel/carPlan';
+import { CAR_COUNT, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
@@ -90,14 +91,7 @@ function fromAngle(angle: number, distance: number, height: number): Vector3 {
 
 // -------------------------------------------------------------------- timing
 //
-// Straight from the mini-game. Ninety seconds, shaped: six to settle in,
-// twenty-four climbing, forty in space, sixteen coming home.
-
-const BOARD_END = 6;
-const CLIMB_END = 30;
-const SPACE_END = 70;
-const DESCEND_END = 86;
-const RIDE_END = 90;
+// Round the wheel, off at the top, space, and home: `minigames/ferrisWheel/flight.ts` owns every moment of it.
 
 /** Seconds the end card sits there before a press will dismiss it. */
 const CARD_LOCKOUT = 0.9;
@@ -106,32 +100,36 @@ const CARD_TIMEOUT = 8;
 
 // ------------------------------------------------------------------ the show
 
-const ALIEN_IN = 34;
-const ALIEN_OUT = 68;
-const RIPIKA_IN = 48;
-const RIPIKA_OUT = 78;
-const NEBULA_IN = 40;
-const NEBULA_OUT = 66;
-const TURTLES_IN = 56;
-const TURTLES_OUT = 82;
+// Each is in the show as long as it was in the ride of 27 July 2026, counted
+// from when she is in space.
+const ALIEN_IN = SPACE_FROM + 1;
+const ALIEN_OUT = ALIEN_IN + 34;
+const NEBULA_IN = SPACE_FROM + 6;
+const NEBULA_OUT = NEBULA_IN + 26;
+const RIPIKA_IN = SPACE_FROM + 11;
+const RIPIKA_OUT = RIPIKA_IN + 30;
+const TURTLES_IN = SPACE_FROM + 17;
+const TURTLES_OUT = TURTLES_IN + 26;
 
 const ALIEN_ANGLE_FROM = 150;
-const ALIEN_ANGLE_TO = 250;
+const ALIEN_ANGLE_TO = 340;
 const RIPIKA_ANGLE_FROM = -30;
 const RIPIKA_ANGLE_TO = 40;
 const TURTLES_ANGLE_FROM = 280;
-const TURTLES_ANGLE_TO = 350;
-const NEBULA_ANGLE = 100;
+const TURTLES_ANGLE_TO = 365;
+// Drifts in from her left to the front.
+const NEBULA_ANGLE_FROM = 100;
+const NEBULA_ANGLE_TO = 13;
 const NEBULA_DISTANCE = 50;
-const NEBULA_HEIGHT = 9;
+const NEBULA_HEIGHT = 7;
 
 // ------------------------------------------------------------------- the climb
 
 /**
- * How far the gondola actually rises, in metres.
+ * How far over the launch pad she goes, in metres: the wheel carries her the
+ * first of it, and her car flies the rest.
  *
- * The same number the diorama used to fall by, now spent on the real thing. It
- * is far enough that the park reads as a model of itself and nowhere near far
+ * It is far enough that the park reads as a model of itself and nowhere near far
  * enough to be space — which is what the cloud band and the Earth are for.
  */
 const CLIMB_METRES = 340;
@@ -165,6 +163,7 @@ const PITCH_MAX = 1.222;
 const START_PITCH = -0.06;
 /** Radians of extra tilt at the very start — the establishing shot. */
 const ESTABLISHING_PITCH = 0.34;
+const ESTABLISHING_SECONDS = 6;
 
 interface Cue {
   readonly at: number;
@@ -200,12 +199,14 @@ export interface FerrisWorldHooks {
   /** Raises the park's sky past night and into space. `DayNight.setSpaceFactor`. */
   readonly setSpaceFactor: (value: number) => void;
   /**
-   * Shows or hides the park's own ferris wheel.
+   * Shows or hides what turns of the park's own ferris wheel; its legs stay.
    *
    * Hidden for the length of the ride and put back on the way out: the ride
-   * draws the same wheel round her, so the park's as well would be a second.
+   * draws the same wheel in the same place, with her in one of its cars.
    */
   readonly setParkWheelVisible: (visible: boolean) => void;
+  /** Stands `target` in the hub of the park's wheel, facing as its cars do. */
+  readonly poseAtHub: (target: Object3D) => void;
   /** The car at the launch pad now: the one she gets into, and rides in. */
   readonly carAtThePad: () => number;
   /** Stands the park's wheel with that car at the launch pad again, for her to have got out of. */
@@ -284,8 +285,6 @@ export class FerrisWheelRide implements GameSystem {
   /** Where the car sits at the bottom, in world metres. */
   private readonly boardX: number;
   private readonly boardY: number;
-  /** Where the car is, along the local up from the wheel's own column. */
-  private readonly carPoint = new Vector3();
   private readonly boardZ: number;
 
   private readonly physics: Physics;
@@ -337,17 +336,12 @@ export class FerrisWheelRide implements GameSystem {
     this.gondola = createGondola({
       companionUid: companion,
       car: this.car,
-      angleAt: wheelTurn,
-      hubFromPlanetCentre: () => PLANET_RADIUS + FERRIS_CAR_LOW_Y + rideHeight(this.clock) * CLIMB_METRES + (CAR_PIVOT_Y + WHEEL_RADIUS),
+      hubFromPlanetCentre: PLANET_RADIUS + HUB_Y,
+      climb: CLIMB_METRES - WHEEL_RADIUS * 2,
+      calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
     });
-    liftFromGround(this.boardX, this.boardZ, FERRIS_CAR_LOW_Y, this.carPoint);
-    this.gondola.root.position.copy(this.carPoint);
-    tiltToSphere(
-      this.carPoint.x,
-      this.carPoint.y,
-      this.carPoint.z,
-      this.gondola.root.quaternion,
-    );
+    this.world.poseAtHub(this.gondola.root);
+    this.show.quaternion.copy(this.gondola.root.quaternion);
     this.group.add(this.gondola.root);
 
     // The show's own coordinates are all relative to the car — `fromAngle`
@@ -362,7 +356,6 @@ export class FerrisWheelRide implements GameSystem {
     this.ripika = createSpaceRipika();
     this.nebula = createSweetieNebula();
     this.turtles = createSpaceTurtles();
-    this.nebula.root.position.copy(fromAngle(NEBULA_ANGLE, NEBULA_DISTANCE, NEBULA_HEIGHT));
     this.show.add(this.alien.root, this.ripika.root, this.nebula.root, this.turtles.root);
 
     this.sparks = createSparks();
@@ -398,7 +391,7 @@ export class FerrisWheelRide implements GameSystem {
     // disappears. Done after the whole car exists, and skipping the camera,
     // which `mountOn` has just parented to the seat and whose `layers` mean
     // something quite different — what it can *see*.
-    this.gondola.root.traverse((object) => {
+    this.gondola.carriage.traverse((object) => {
       if (object !== this.rideView?.camera) object.layers.set(VIEWMODEL_LAYER);
     });
   }
@@ -572,50 +565,22 @@ export class FerrisWheelRide implements GameSystem {
     const dt = context.dt;
     this.clock += dt * this.rate;
 
-    const height = rideHeight(this.clock);
-    // **Left exactly as it was, and deliberately not converted.** The cloud band
-    // is a fixed band of world `y` (`clouds.ts`'s `baseY = CLOUD_BASE + …`,
-    // 96-164, with no board offset), and `enveloped` compares this against
-    // `CLOUD_BASE` directly. Feeding it anything else silently moves the moment
-    // the park is put away and the Earth comes out, which is the one cut in this
-    // ride the family actually notices.
-    //
-    // It is worth knowing that this pair is *already* inconsistent and this
-    // change neither causes nor cures it: the band is absolute while the climb
-    // now starts from wherever the wheel stands, so the swap happens at a
-    // different fraction of the climb than when the park was flat and
-    // `boardY ≈ 0`. That is a clouds fix, with a look to judge, and it is
-    // recorded in HANDOFF-rides-radial.md rather than smuggled in here.
+    // 0 all the while she is on the wheel, 1 in space.
+    const height = flightHeight(this.clock);
+    // The cloud band is a fixed band of world `y` (`clouds.ts`), and this is
+    // measured from the launch pad as it always was, so that the park is put
+    // away and the Earth comes out at the same height.
     const altitude = this.boardY + height * CLIMB_METRES;
 
-    // The one line that makes this a ride in the park rather than a ride in a
-    // box: the car goes up, and everything else stays exactly where it is.
-    //
-    // **Up, not `+Y`.** This was `position.setY(boardY + height * CLIMB_METRES)`
-    // — a climb straight along world `+Y` from a wheel that stands on a sphere.
-    // At the top of the ride that is the difference between rising away from
-    // the planet and rising at an angle to it, and this is the one ride in the
-    // park whose whole point is the view from the top.
-    //
-    // `liftFromGround` is the owner of "the point this far above the ground
-    // here, measured along the local up", so the car leaves its own column and
-    // stays over the wheel it is bolted to.
-    liftFromGround(
-      this.boardX,
-      this.boardZ,
-      FERRIS_CAR_LOW_Y + height * CLIMB_METRES,
-      this.carPoint,
-    );
+    // On the wheel, then off it and straight up from its top, along the park's
+    // up where the wheel stands. The show goes with the car, and never sways
+    // with it: a sky that swung would be sick-making rather than cosy.
     const gondola = this.gondola;
     if (gondola) {
-      gondola.root.position.copy(this.carPoint);
-      // Stand the car on the local up as well as move it along it, so a child
-      // at the top is sitting upright relative to the ground below rather than
-      // leaning with the park. Written from scratch each frame, never
-      // pre-multiplied — the compounding-tilt trap in `world/up.ts`.
-      tiltToSphere(this.carPoint.x, this.carPoint.y, this.carPoint.z, gondola.root.quaternion);
+      gondola.update(dt, this.clock);
+      gondola.root.updateWorldMatrix(true, false);
+      this.show.position.copy(gondola.carriage.position).applyMatrix4(gondola.root.matrixWorld);
     }
-    this.show.position.copy(this.carPoint);
 
     // The park's own sky, taken past night — see `DayNight.setSpaceFactor`.
     // Driven from the same curve as the climb, so the sky and the altitude can
@@ -638,9 +603,9 @@ export class FerrisWheelRide implements GameSystem {
     // be part of. Both halves of the swap now happen inside the cloud, which is
     // the only reason the cloud is there.
     this.world.setParkVisible(enveloped < PARK_HIDDEN_FROM);
+    this.gondola?.setWheelVisible(enveloped < PARK_HIDDEN_FROM);
 
     this.gondola?.setLampGlow(clamp01((height - 0.25) / 0.4));
-    this.gondola?.update(dt, this.clock);
 
     // Fades the band out above itself and hides it altogether once there is
     // nothing left to see: in space there is no weather, and left alone the
@@ -745,7 +710,7 @@ export class FerrisWheelRide implements GameSystem {
    * rather than wiped from up in the sky.
    */
   get carAtTheFoot(): boolean {
-    return rideHeight(this.clock) <= 0;
+    return atTheFoot(this.clock);
   }
 
   /**
@@ -796,10 +761,11 @@ export class FerrisWheelRide implements GameSystem {
     const lookHint = this.touch ? 'drag to look around!' : 'use the arrows or a stick to look around!';
     const wave = (who: string): string => (this.touch ? `Tap ${who}` : `Press Space or A, or click ${who}`);
     this.cues = [
-      { at: BOARD_END + 3, say: 'Look how small the park is!' },
-      { at: BOARD_END + 8, say: `Try it — ${lookHint}` },
-      { at: 22, say: 'Through the clouds!' },
-      { at: 31, say: 'Look — the whole Earth!' },
+      { at: TURN_FROM + 6, say: `Try it — ${lookHint}` },
+      { at: LET_GO_AT, say: 'And off we fly!' },
+      { at: LET_GO_AT + 5, say: 'Look how small the park is!' },
+      { at: LET_GO_AT + 8.5, say: 'Through the clouds!' },
+      { at: SPACE_FROM - 1.5, say: 'Look — the whole Earth!' },
       { at: ALIEN_IN + 1.5, say: 'A flying saucer somewhere — go find it!' },
       { at: ALIEN_IN + 8, say: `${wave('the alien')} to wave back!`, unless: () => this.alien?.greeted ?? false },
       { at: NEBULA_IN + 1.5, say: 'A nebula made of sweets!' },
@@ -808,8 +774,9 @@ export class FerrisWheelRide implements GameSystem {
       { at: RIPIKA_IN + 7, say: `${wave('RiPika')} to wave!`, unless: () => this.ripika?.greeted ?? false },
       { at: TURTLES_IN + 1.5, say: 'Space turtles, paddling by!' },
       { at: TURTLES_IN + 7, say: `${wave('the turtles')} to wave!`, unless: () => this.turtles?.greeted ?? false },
-      { at: SPACE_END + 1, say: 'Bye bye, space!' },
-      { at: DESCEND_END - 3, say: 'Nearly home!' },
+      { at: SPACE_TO + 1, say: 'Bye bye, space!' },
+      { at: HOOK_AT, say: 'Back on the wheel!' },
+      { at: RIDE_END - 5, say: 'Nearly home!' },
     ];
   }
 
@@ -865,6 +832,7 @@ export class FerrisWheelRide implements GameSystem {
     const nebula = this.nebula;
     if (nebula) {
       nebula.setPresence(window01(this.clock, NEBULA_IN, NEBULA_OUT));
+      nebula.root.position.copy(fromAngle(lerp(NEBULA_ANGLE_FROM, NEBULA_ANGLE_TO, smoothstep(0, 1, clamp01((this.clock - NEBULA_IN) / (NEBULA_OUT - NEBULA_IN)))), NEBULA_DISTANCE, NEBULA_HEIGHT));
       nebula.update(dt, this.clock);
       consider(nebula, window01(this.clock, NEBULA_IN, NEBULA_OUT), NEBULA_IN);
     }
@@ -900,8 +868,8 @@ export class FerrisWheelRide implements GameSystem {
     // but grass, so the ride starts by looking *up* — at the spokes, the hub
     // and the cars swinging above. Gone within a few seconds either way.
     const establishing =
-      this.clock < BOARD_END
-        ? ESTABLISHING_PITCH * (1 - smoothstep(0, 1, this.clock / BOARD_END))
+      this.clock < ESTABLISHING_SECONDS
+        ? ESTABLISHING_PITCH * (1 - smoothstep(0, 1, this.clock / ESTABLISHING_SECONDS))
         : 0;
     const look = this.rideView?.update(dt, this.clock, establishing);
     this.onMoment?.({ kind: 'stick', stick: look?.touch ?? null });
@@ -1002,41 +970,7 @@ export class FerrisWheelRide implements GameSystem {
 
 // ------------------------------------------------------------------ helpers
 //
-// All four straight from the mini-game — the ninety-second shape is family
-// canon and is not being retuned by a refactor.
-
-/** How high the ride is, 0 on the platform and 1 in space. */
-function rideHeight(clock: number): number {
-  if (clock <= BOARD_END) return 0;
-  if (clock <= CLIMB_END) return smoothstep(0, 1, (clock - BOARD_END) / (CLIMB_END - BOARD_END));
-  if (clock <= SPACE_END) return 1;
-  if (clock <= DESCEND_END) {
-    return 1 - smoothstep(0, 1, (clock - SPACE_END) / (DESCEND_END - SPACE_END));
-  }
-  return 0;
-}
-
-/** How far round the wheel the car has come, in half-turns. */
-function rideTurn(clock: number): number {
-  if (clock <= BOARD_END) return 0;
-  if (clock <= CLIMB_END) return smoothstep(0, 1, (clock - BOARD_END) / (CLIMB_END - BOARD_END));
-  if (clock <= SPACE_END) return 1;
-  if (clock <= DESCEND_END) {
-    return 1 + smoothstep(0, 1, (clock - SPACE_END) / (DESCEND_END - SPACE_END));
-  }
-  return 2;
-}
-
-/**
- * How far round the wheel her car has come at any time of the ride, radians:
- * one turn, bottom to bottom, plus a slow drift up there so the view never
- * quite stops moving. The gondola's clock runs on past the ride's end, where
- * the wheel stands still.
- */
-export function wheelTurn(time: number): number {
-  const clock = Math.min(time, RIDE_END);
-  return Math.PI * rideTurn(clock) + Math.sin(clock * 0.12) * 0.06;
-}
+// Straight from the mini-game.
 
 /** 0 before, 1 during, 0 after — with a soft edge at each end. */
 function window01(clock: number, from: number, to: number): number {

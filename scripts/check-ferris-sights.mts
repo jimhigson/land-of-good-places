@@ -1,0 +1,236 @@
+/**
+ * **What she sees out of the Space Ferris Wheel's car**, looking straight ahead
+ * and touching nothing: for every thing in the show, how much of its outline is
+ * on the screen with nothing before it, second by second, on an upright phone
+ * and on a laptop.
+ *
+ * The least each may be is what the ride gave before it was remodelled (Jim,
+ * 28 Dec 2026: *"it is much more difficult now than in the old wheel to see the
+ * various items in space there's more obscured"*), measured by this same script
+ * on the park as it was: {@link BEFORE}. And nothing but her car is round her in space, and leaving in
+ * the middle of it gives the park back.
+ *
+ * In the way are the car, its pet, whatever else is drawn round her, and the
+ * words at the bottom of the screen while they are up.
+ */
+import './headless-dom.mjs';
+import './headless-canvas.mjs';
+import './lib/eagerInteriors.mts';
+import { setViewport } from './headless-dom.mjs';
+import { InstancedMesh, Mesh, Raycaster, Sphere, Vector3, type Material, type Object3D } from 'three';
+import { FerrisWheelRide } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
+import { CAR_KINDS } from '../src/minigames/ferrisWheel/carPlan.ts';
+import { SPACE_FROM, SPACE_TO } from '../src/minigames/ferrisWheel/flight.ts';
+import { gameStore } from '../src/state/index.ts';
+import type { Player } from '../src/entities/Player.ts';
+import type { FrameContext } from '../src/core/types.ts';
+
+const SCREENS = [
+  { name: '390x844', width: 390, height: 844, a_letter: 12.2 },
+  { name: '1440x900', width: 1440, height: 900, a_letter: 10.7 },
+] as const;
+const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
+type Item = (typeof ITEMS)[number];
+/** Rays across an item, each way. */
+const ACROSS = 13;
+
+const under = (node: Object3D | null, name: string): boolean => node !== null && (node.name === name || under(node.parent, name));
+
+interface Seen {
+  /** Seconds of the whole of it, looking straight ahead: a half seen for two seconds is one. */
+  ahead: number;
+  /** How many times it was looked for: once a second while it is out. */
+  looks: number;
+}
+
+/** Private parts of the ride, by name: the park's own ride before the remodelling had the same ones. */
+type Inside = Record<string, { root: Object3D } | null> & { clock: number };
+
+const meanOf = (seen: Map<string, Seen>, item: Item): number => {
+  const it = seen.get(`${item} if she turns to it`);
+  return it ? it.ahead / it.looks : 0;
+};
+
+function sights(car: string | undefined): Map<string, Seen> {
+  const ride = new FerrisWheelRide(
+    null as never,
+    new Proxy({}, { get: (_, name) => (name === 'carAtThePad' ? () => 0 : () => {}) }) as never,
+  );
+  ride.attachPlayer({ beginRide: () => {}, endRide: () => {}, teleportTo: () => {} } as unknown as Player);
+  const uid = 'sights';
+  const state = gameStore.get() as unknown as { inventory: unknown[] };
+  state.inventory = [{ id: 'pet.ripika', uid, following: true }];
+  (ride as unknown as { attachParade(p: unknown): void }).attachParade({ frontOfLine: () => ({ uid }) });
+  if (car) (ride as unknown as { askForCar(kind: string): boolean }).askForCar(car);
+  let words = '';
+  let wordsUntil = -1;
+  let now = 0;
+  ride.onMoment = (moment) => {
+    if (moment.kind !== 'shout') return;
+    words = moment.text;
+    wordsUntil = now + (moment.seconds ?? 2.4);
+  };
+  ride.requestBoard();
+  const inside = ride as unknown as Inside;
+  if (ride.companionsAboard !== 1) throw new Error('check:ferris-sights: her pet is not in the car with her');
+
+  const seen = new Map<string, Seen>();
+  const ray = new Raycaster();
+  // The car is drawn on a layer of its own, over the finished frame.
+  ray.layers.enableAll();
+  const eye = new Vector3();
+  const ball = new Sphere();
+  const round = new Sphere();
+  const to = new Vector3();
+  const [right, up] = [new Vector3(), new Vector3()];
+  const add = (key: string, share: number): void => {
+    const was = seen.get(key) ?? { ahead: 0, looks: 0 };
+    seen.set(key, { ahead: was.ahead + share, looks: was.looks + 1 });
+  };
+
+  const STEP = 1 / 30;
+  for (let frame = 0; ride.isRiding && frame < 200 / STEP; frame += 1) {
+    now = frame * STEP;
+    ride.update({ dt: STEP, elapsed: now, input: { justPressed: () => false } } as unknown as FrameContext);
+    if (!ride.rideView || (ride as unknown as { cardTime: number }).cardTime >= 0) break;
+    if (frame % 30 !== 0) continue;
+    const space = inside['space']!.root;
+    if (!space.visible) continue;
+    ride.group.updateMatrixWorld(true);
+    const camera = ride.rideView.camera;
+    camera.getWorldPosition(eye);
+
+    const blockers: Object3D[] = [];
+    ride.group.traverseVisible((node) => {
+      if (!(node instanceof Mesh) || (node.material as Material).transparent || node.name === 'hit') return;
+      if (under(node, 'ferrisWheel:show') || under(node, 'ferris:clouds')) return;
+      blockers.push(node);
+    });
+    if (now > SPACE_FROM && now < SPACE_TO) {
+      const others = blockers.filter((node) => !under(node, 'carriage'));
+      if (others.length > 0) throw new Error(`check:ferris-sights: in space there is more than her car round her: ${others.map((node) => node.name).join(', ')}`);
+    }
+    if (blockers.length === 0) throw new Error('check:ferris-sights: there is no car round her');
+
+    for (const item of ITEMS) {
+      const root = inside[item]?.root ?? space.getObjectByName(item);
+      if (!root) throw new Error(`check:ferris-sights: no ${item} in the show`);
+      if (!root.visible || root.scale.x < 0.5) continue;
+      const parts: Object3D[] = [];
+      root.getWorldPosition(ball.center);
+      ball.radius = 0;
+      root.traverseVisible((node) => {
+        if (!(node instanceof Mesh) || node.name === 'hit') return;
+        parts.push(node);
+        if (node instanceof InstancedMesh) node.computeBoundingSphere();
+        else node.geometry.computeBoundingSphere();
+        round.copy(node instanceof InstancedMesh ? node.boundingSphere! : node.geometry.boundingSphere!).applyMatrix4(node.matrixWorld);
+        ball.radius = Math.max(ball.radius, round.center.distanceTo(ball.center) + round.radius);
+      });
+      to.copy(ball.center).sub(eye);
+      const far = to.length();
+      right.crossVectors(to, camera.up).normalize();
+      up.crossVectors(right, to).normalize();
+      // Its outline: every way she could look that meets it.
+      const ways: Vector3[] = [];
+      const wide = Math.min(0.95, ball.radius / far);
+      for (let i = 0; i < ACROSS; i += 1) for (let j = 0; j < ACROSS; j += 1) {
+        const [u, v] = [((i + 0.5) / ACROSS) * 2 - 1, ((j + 0.5) / ACROSS) * 2 - 1];
+        const way = to.clone().normalize().addScaledVector(right, u * Math.tan(Math.asin(wide))).addScaledVector(up, v * Math.tan(Math.asin(wide))).normalize();
+        ray.set(eye, way);
+        ray.camera = camera;
+        ray.far = Infinity;
+        if (ray.intersectObjects(parts, false).length > 0) ways.push(way);
+      }
+      if (ways.length < ACROSS) throw new Error(`check:ferris-sights: only ${ways.length} rays met the ${item}: its outline is not measured`);
+      const open = ways.filter((way) => {
+        ray.set(eye, way);
+        return ray.intersectObjects(blockers, false).length === 0;
+      });
+      add(`${item} if she turns to it`, open.length / ways.length);
+      for (const screen of SCREENS) {
+        setViewport(screen.width, screen.height);
+        ride.rideView.resize(screen.width, screen.height);
+        const reads = now < wordsUntil;
+        const half = (46 + words.length * screen.a_letter) / 2;
+        let there = 0;
+        for (const way of open) {
+          const at = to.copy(eye).addScaledVector(way, 10).project(camera);
+          if (at.z > 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
+          const [x, y] = [(at.x * screen.width) / 2, screen.height * (0.5 - at.y / 2)];
+          const foot = screen.width < screen.height ? 142 : 74;
+          if (reads && Math.abs(x) < half && y < foot && y > foot - 54) continue;
+          there += 1;
+        }
+        add(`${item} ${screen.name}`, there / ways.length);
+      }
+    }
+  }
+  ride.dispose();
+  return seen;
+}
+
+/**
+ * The live ride of 28 Dec 2026 (`cad6389a3`), by this script: seconds of the
+ * whole of each thing, on the phone and on the laptop, and the share of it she
+ * could see if she turned to it, on average.
+ */
+const BEFORE: Readonly<Record<Item, readonly [phone: number, laptop: number, turned: number]>> = {
+  alien: [0.0, 0.0, 0.86],
+  nebula: [0.0, 0.0, 0.91],
+  ripika: [18.9, 24.4, 0.82],
+  turtles: [4.8, 6.8, 0.76],
+  moon: [0.0, 0.0, 0.95],
+  earth: [11.3, 8.5, 0.20],
+  'planet:0': [0.0, 0.0, 0.69],
+  'planet:1': [0.0, 0.0, 0.85],
+  'planet:2': [2.9, 19.6, 0.30],
+};
+
+const failures: string[] = [];
+const say = (ok: boolean, line: string): void => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${line}`);
+  if (!ok) failures.push(line);
+};
+
+for (const kind of CAR_KINDS) {
+  const seen = sights(kind);
+  console.log(`\n${kind}: seconds of the whole of it, straight ahead (as it was before)`);
+  for (const item of ITEMS) {
+    const [phone, laptop, turned] = SCREENS.map(({ name }) => seen.get(`${item} ${name}`)?.ahead ?? 0).concat(meanOf(seen, item)) as [number, number, number];
+    const was = BEFORE[item];
+    say(
+      phone >= was[0] && laptop >= was[1] && turned >= was[2] - 0.01,
+      `${item.padEnd(9)} 390x844 ${phone.toFixed(1)} (${was[0]})  1440x900 ${laptop.toFixed(1)} (${was[1]})  turned to: ${(turned * 100).toFixed(0)}% (${(was[2] * 100).toFixed(0)}%)`,
+    );
+  }
+}
+
+// --- leaving in the middle of it ----------------------------------------------------------
+{
+  const told = new Map<string, unknown>();
+  const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, name) => (value: unknown) => { told.set(String(name), value); return 0; } }) as never);
+  let putDown = 0;
+  ride.attachPlayer({ beginRide: () => {}, endRide: () => { putDown += 1; }, teleportTo: () => {} } as unknown as Player);
+  ride.askForCar('rocket');
+  ride.requestBoard();
+  const until = (clock: number): void => {
+    while ((ride as unknown as Inside).clock < clock) ride.update({ dt: 1 / 30, elapsed: 0, input: { justPressed: () => false } } as unknown as FrameContext);
+  };
+  until((SPACE_FROM + SPACE_TO) / 2);
+  say(told.get('setParkVisible') === false && told.get('setSpaceFactor') === 1 && told.get('setParkWheelVisible') === false, 'in space the park and its wheel are put away');
+  ride.endRide();
+  say(
+    putDown === 1 && !ride.isRiding && ride.rideView === null && !ride.group.visible && told.get('setParkVisible') === true && told.get('setParkWheelVisible') === true && told.get('setElsewhereVisible') === true && told.get('setSpaceFactor') === 0 && told.has('standWheelAt'),
+    'leaving in space puts her down once, and the park, its wheel and its sky are back',
+  );
+  ride.requestBoard();
+  say(ride.isRiding && (ride as unknown as Inside).clock === 0, 'and she can ride again, from the launch pad');
+  ride.dispose();
+}
+
+if (failures.length > 0) {
+  console.error(`\ncheck:ferris-sights: ${failures.length} failed.`);
+  process.exit(1);
+}
+console.log('check:ferris-sights: everything in the show is seen at least as well as it was, in every car.');

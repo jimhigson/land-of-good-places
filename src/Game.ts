@@ -3683,6 +3683,7 @@ export class Game {
     // head, and without this the whole sky turned with it. See `Sky.setView`.
     this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     this.world.update(this.frameContext);
+    this.ferrisHud?.update(this.frameContext.dt);
 
     // Nothing between the world and the systems any more. There used to be a
     // line here taking the parade's pets off screen for the length of a hotel
