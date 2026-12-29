@@ -284,7 +284,7 @@ class KeebKerb implements MiniGame {
     if (!controls || !hud || !sim) return;
     const dt = Math.min(frame.dt, MAX_FRAME);
 
-    if (frame.input.quit || hud.takeLeave()) {
+    if (frame.input.quit) {
       this.leave();
       return;
     }

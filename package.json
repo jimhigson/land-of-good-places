@@ -333,6 +333,7 @@
     "check:served-door-walk-in": "pnpm run with-dev-server pnpm run check:door-walk-in",
     "quarter:keeb-kerb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/quarter-keeb-kerb.mts",
     "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
+    "sculpt:keeb-stories": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-stories.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:planetarium": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-planetarium.mts",
     "sculpt:dragons-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-dragons-book.mts",
@@ -351,6 +352,7 @@
     "sculpt:chip-stall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-chip-stall.mts",
     "sculpt:sauce-bottles": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-sauce-bottles.mts",
     "sculpt:mall-stalls": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-mall-stalls.mts",
+    "sculpt:wardrobe": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-wardrobe.mts",
     "sculpt:ticket-booth": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ticket-booth.mts"
   },
   "dependencies": {

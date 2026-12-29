@@ -29,7 +29,7 @@ const DEEP = 0.94;
 
 let geometry: BufferGeometry | null = null;
 
-function skirtGeometry(): BufferGeometry {
+export function skirtGeometry(): BufferGeometry {
   if (geometry) return geometry;
   const around = PLEATS * 2;
   const at: number[] = [];

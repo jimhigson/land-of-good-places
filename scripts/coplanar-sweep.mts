@@ -274,7 +274,7 @@ function neverShownTogether(
   return !!first && !!second && first.set === second.set && first.member !== second.member;
 }
 
-function collect(root: Object3D): Collected {
+function collect(root: Object3D, eye: Vector3 | null): Collected {
   root.updateMatrixWorld(true);
 
   const xyz: number[] = [];
@@ -376,7 +376,7 @@ function collect(root: Object3D): Collected {
           const nx = normal.x * facing;
           const ny = normal.y * facing;
           const nz = normal.z * facing;
-          if (nx * EYE_DIRECTION.x + ny * EYE_DIRECTION.y + nz * EYE_DIRECTION.z <= 0) continue;
+          if (eye && nx * eye.x + ny * eye.y + nz * eye.z <= 0) continue;
           xyz.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
           normals.push(nx, ny, nz);
           owner.push(id);
@@ -519,9 +519,11 @@ function overlapArea(
 export function sweepCoplanar(
   root: Object3D,
   tolerances: SweepTolerances = DEFAULT_TOLERANCES,
+  /** Where it is seen from; null for a scene with cameras of its own, all round it. */
+  eye: Vector3 | null = EYE_DIRECTION,
 ): SweepResult {
   const started = performance.now();
-  const collected = collect(root);
+  const collected = collect(root, eye);
   const { xyz, normals, owner, count } = collected;
 
   // Open hashing: `head[bucket]` is the newest entry, `next[entry]` the one
