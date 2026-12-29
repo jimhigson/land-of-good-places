@@ -289,20 +289,20 @@ describe('throwing it', () => {
     expect(park.onSnowyGrass(child!.position)).toBe(true);
   });
 
-  it('hits her too, and takes nothing away from her', () => {
-    const near = gather(4);
+  it('hits her too, when the child she hit throws one back straight, and takes nothing away from her', () => {
+    const [child] = gather(1);
     const hits = world.snowballs.hitsOnHer;
-    throwOne(near);
+    throwOne([child!]);
     const facing = player.facing;
     const { x, z } = player.position;
     expect(world.snowballs.hitsOnHer).toBe(hits);
-    // They miss more often than not, so she keeps the fight going until one does not.
-    let hit = step(park.DIES_DOWN - 2, () => world.snowballs.hitsOnHer > hits);
-    for (let again = 0; again < 4 && !hit; again += 1) {
-      throwOne();
-      hit = step(park.DIES_DOWN - 2, () => world.snowballs.hitsOnHer > hits);
-    }
-    expect(hit).toBe(true);
+    const them = world.snowballs.whose(child!.position)!;
+    expect(step(8, () => them.arm.ball)).toBe(true);
+    // Left to herself she misses more often than not: thrown straight, and with nobody between them, it is not left to chance.
+    clearOthers([child!]);
+    putRound([child!], 3);
+    expect(step(2, () => world.snowballs.throwAt(them, world.snowballs.player!, 0))).toBe(true);
+    expect(step(2, () => world.snowballs.hitsOnHer > hits)).toBe(true);
     step(0.6);
     expect(player.riding).toBe(false);
     expect(hypot(player.position.x - x, player.position.z - z)).toBeLessThan(0.3);
