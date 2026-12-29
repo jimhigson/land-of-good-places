@@ -54,6 +54,20 @@
             }));
           });
         }
+        // Safari keeps a wrong answer in its memory and gives it a script again
+        // on every opening, without asking the host. A request of another kind
+        // for the same name puts it out. A second at most: this is on the way.
+        function askAnew() {
+          return Promise.race([
+            Promise.all(performance.getEntriesByType('resource').map(function (had) {
+              if (!/\/assets\/[^?]+\.(js|css)$/.test(had.name)) return;
+              return fetch(had.name, { cache: 'no-cache' }).catch(function () {});
+            })),
+            new Promise(function (done) {
+              setTimeout(done, 1000);
+            }),
+          ]);
+        }
         window.lgpOpenAgain = function () {
           if (opening) return true;
           if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return false;
@@ -70,7 +84,7 @@
           }
           opening = true;
           setTimeout(function () {
-            dropWrongAnswers().then(reload, reload);
+            dropWrongAnswers().then(askAnew).then(reload, reload);
           }, WAITS_S[times] * 1000);
           return true;
         };
