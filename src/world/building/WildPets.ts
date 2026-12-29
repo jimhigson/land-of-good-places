@@ -7,16 +7,17 @@ import type { CreatureHandle } from '../../art/style/asset';
 import { visiblePoints } from '../../art/style/measure';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
+import { PLAYER_RADIUS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
-import { INVITE_LABEL, type PetGuest } from '../petInvite/invites';
+import { INVITE_LABEL, wayOffStage, type PetGuest, type StageFloor } from '../petInvite/invites';
 import { shopItem } from './shops/catalogue';
 import { AXOLOTL_PET } from './shops/axolotlPet';
 import { KEEB_KERB_PET } from './shops/keebKerbPet';
 import { CrowdBody } from '../../entities/npc/crowdBody';
-import { walksStraight } from '../../entities/parade/petFooting';
+import { segmentDistance, walksStraight } from '../../entities/parade/petFooting';
 import type { Physics } from '../../physics/Physics';
 import { gameStore } from '../../state';
 import type { Burrow } from './roofMeadow';
@@ -103,12 +104,24 @@ export const ANNOUNCE_SECONDS = 4;
 
 /** Walking and getting less than half of it for this long, seconds: something is in its way, and it goes elsewhere. */
 const HELD_UP_SECONDS = 0.5;
+/** The same on its way off a scene's floor, where the two of them are waiting for it. */
+const HELD_UP_ASIDE_SECONDS = 0.2;
 
 /** How long one that could not get home stays out before it tries again, seconds. */
 const HOME_AGAIN_SECONDS = 3;
 
 /** How far it may be from its destination and count as arrived. */
 const ARRIVE_RADIUS = 0.8;
+
+/** How far clear of a scene's floor one goes that was on it, metres. */
+const OFF_STAGE_BY = 0.3;
+/** How fast it goes, metres a second: a trot, so the two of them are not kept waiting. */
+const OFF_STAGE_SPEED = 3;
+/** How far off it looks for somewhere to stand, metres, and how finely. */
+const OFF_STAGE_WITHIN = 7;
+const OFF_STAGE_STEP = 0.5;
+
+const _wayOff = /* @__PURE__ */ new Vector3();
 
 /**
  * The most unseen time a habitat lives on her arrival: enough for an empty one
@@ -235,6 +248,9 @@ interface WildOne {
   body: CrowdBody | null;
   /** How long it has been walking and getting nowhere, seconds. */
   heldUp: number;
+  /** Where it is going, off a scene's floor it was on, and how many such places it was held up on the way to. */
+  asideTo: { readonly x: number; readonly z: number } | null;
+  heldUpAside: number;
 }
 
 export class WildPets {
@@ -417,6 +433,67 @@ export class WildPets {
     if (!this.inhabited) return;
     this.unseen += dt;
     for (const one of this.live) if (one.body?.enabled) one.body.setEnabled(false);
+  }
+
+  /**
+   * **A scene's own floor** (`Parade.keepOffStage`, and the children's): while one
+   * is set, one on it potters off the nearest way, one coming to it stops at its
+   * edge, and none comes up or goes home there. They carry on when it is `null`.
+   */
+  keepOffStage(stage: StageFloor | null): void {
+    this.stage = stage;
+    if (!stage) return;
+    for (const one of this.live) {
+      one.asideTo = null;
+      if (one.phase === 'emerging' || one.phase === 'diving' || !this.crossesStage(one, { x: one.destX, z: one.destZ }, one.radius)) continue;
+      // Going nowhere now: it looks for somewhere else from here.
+      one.phase = 'roaming';
+      one.target = null;
+      one.destX = one.x;
+      one.destZ = one.z;
+    }
+  }
+  private stage: StageFloor | null = null;
+
+  /** None of them is on the scene's floor. */
+  get stageClear(): boolean {
+    return this.live.every((one) => !this.onStage(one, one.radius));
+  }
+
+  /** Whether a straight run between the two goes over the scene's floor. */
+  private crossesStage(from: { readonly x: number; readonly z: number }, to: { readonly x: number; readonly z: number }, radius: number): boolean {
+    if (!this.stage) return false;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.5));
+    for (let i = 0; i <= steps; i += 1) {
+      if (this.onStage({ x: from.x + ((to.x - from.x) * i) / steps, z: from.z + ((to.z - from.z) * i) / steps }, radius)) return true;
+    }
+    return false;
+  }
+
+  /** The nearest place off the scene's floor that it can walk straight to; held up on its way to one, the next nearest, and so on. */
+  private offStageFrom(one: WildOne): { readonly x: number; readonly z: number } {
+    let skip = one.heldUpAside * 3;
+    for (let away = OFF_STAGE_STEP; away <= OFF_STAGE_WITHIN; away += OFF_STAGE_STEP) {
+      for (let i = 0; i < 16; i += 1) {
+        const x = one.x + Math.sin((i * Math.PI) / 8) * away;
+        const z = one.z + Math.cos((i * Math.PI) / 8) * away;
+        if (this.onStage({ x, z }, one.radius + OFF_STAGE_BY)) continue;
+        if (one.body && !walksStraight(one.body, { x: this.originX + x, y: one.body.feet.y, z: this.originZ + z })) continue;
+        // Not by walking into her, or into another of them.
+        if (segmentDistance(this.playerXZ.x, this.playerXZ.z, one.x, one.z, x, z) < Math.min(PLAYER_RADIUS + one.radius, this.playerDistance(one) - 0.05)) continue;
+        if (this.live.some((other) => other !== one && segmentDistance(other.x, other.z, one.x, one.z, x, z) < Math.min(other.radius + one.radius, Math.hypot(other.x - one.x, other.z - one.z) - 0.05))) continue;
+        if (skip-- > 0) continue;
+        // Aimed past it: it counts as there {@link ARRIVE_RADIUS} short.
+        return { x: x + Math.sin((i * Math.PI) / 8) * ARRIVE_RADIUS, z: z + Math.cos((i * Math.PI) / 8) * ARRIVE_RADIUS };
+      }
+    }
+    one.heldUpAside = 0;
+    return one;
+  }
+
+  /** Whether `at`, local to the floor, is within `more` of the scene's; {@link _wayOff} is then the way off it. */
+  private onStage(at: { readonly x: number; readonly z: number }, more: number): boolean {
+    return this.stage !== null && wayOffStage(this.stage, this.originX + at.x, this.originZ + at.z, more, _wayOff);
   }
 
   /** Where the floor they stand on is drawn — see `floorY`. A few parents up to the scene, once a drawn frame. */
@@ -648,6 +725,21 @@ export class WildPets {
   /** Potters towards where it is going, and stops now and then: to look at her, if she is near. */
   private step(one: WildOne, dt: number): void {
     this.followBody(one);
+    if (this.onStage(one, one.radius + OFF_STAGE_BY)) {
+      // Off the scene's floor to the nearest place it can walk to; then it stands and looks on.
+      if (!one.asideTo) {
+        one.asideTo = this.offStageFrom(one);
+        one.destX = one.asideTo.x;
+        one.destZ = one.asideTo.z;
+      }
+      one.speed = OFF_STAGE_SPEED;
+      one.spurt = 2 * dt;
+    } else if (one.asideTo) {
+      one.asideTo = null;
+      one.heldUpAside = 0;
+      one.speed = 0;
+      one.spurt = this.rng.range(PAUSE_SECONDS[0], PAUSE_SECONDS[1]);
+    }
     one.spurt -= dt;
     if (one.spurt <= 0) {
       const stopped = one.speed === 0;
@@ -680,8 +772,12 @@ export class WildPets {
       one.body.walk(dx * pace, dz * pace, dt);
       this.followBody(one);
       one.heldUp = Math.hypot(one.x - x, one.z - z) < move / 2 ? one.heldUp + dt : 0;
-      if (one.heldUp >= HELD_UP_SECONDS) {
+      if (one.heldUp >= (one.asideTo ? HELD_UP_ASIDE_SECONDS : HELD_UP_SECONDS)) {
         one.heldUp = 0;
+        if (one.asideTo) {
+          one.asideTo = null;
+          one.heldUpAside += 1;
+        }
         if (one.phase === 'leaving') one.patience = one.age + HOME_AGAIN_SECONDS;
         this.beginRoaming(one);
       }
@@ -720,6 +816,7 @@ export class WildPets {
   /** Whether it may run straight from where it stands to `to`: its body can, and the habitat does not mind. */
   private canRun(one: WildOne, to: { readonly x: number; readonly z: number }): boolean {
     if (one.body && !walksStraight(one.body, { x: this.originX + to.x, y: one.body.feet.y, z: this.originZ + to.z })) return false;
+    if (this.crossesStage(one, to, one.radius)) return false;
     return this.habitat.clearRun?.(one.x, one.z, to.x, to.z, one.radius) ?? true;
   }
 
@@ -784,8 +881,10 @@ export class WildPets {
     const kind = wanted ?? this.rng.pick(this.habitat.kinds);
     if (!kind) return;
     const burrowless = this.habitat.burrows === null;
-    const burrow = burrowless ? null : this.rng.pick(this.burrows);
-    if (!burrowless && !burrow) return;
+    // Not up through a scene's floor: with no other hole it tries again next frame.
+    const holes = this.stage ? this.burrows.filter((hole) => !this.onStage(hole, 1)) : this.burrows;
+    if (!burrowless && holes.length === 0) return;
+    const burrow = burrowless ? null : this.rng.pick(holes);
 
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);
     const displayName = kind === 'ripika' ? 'RiPika' : (createPetName(kind) ?? kind);
@@ -823,6 +922,8 @@ export class WildPets {
       offered: false,
       body: null,
       heldUp: 0,
+      asideTo: null,
+      heldUpAside: 0,
     };
     handle.root.position.set(one.x, burrowless ? 0 : -this.petTop, one.z);
     handle.root.rotation.y = one.yaw;
@@ -846,7 +947,7 @@ export class WildPets {
     for (let i = 0; i < 24; i += 1) {
       const cell = this.rng.pick(this.cells);
       if (!cell) return null;
-      if (Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z) < STANDING_START_AWAY) continue;
+      if (Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z) < STANDING_START_AWAY || this.onStage(cell, radius)) continue;
       if (this.habitat.clearRun && !this.habitat.clearRun(cell.x, cell.z, cell.x, cell.z, radius)) continue;
       return cell;
     }
