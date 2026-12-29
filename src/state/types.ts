@@ -109,8 +109,30 @@ export type ShoeKind = (typeof SHOE_KINDS)[number];
  * pictures in the shirt colour she chose, or a football shirt in its own
  * colours with her name on the back. `art/models/shirts.ts` prints them.
  */
-export const SHIRT_KINDS = ['plain', 'keebKerb', 'ripika', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
+export const SHIRT_KINDS = ['plain', 'keebKerb', 'ripika', 'castle', 'ferris', 'football', 'lionesses'] as const;
 export type ShirtKind = (typeof SHIRT_KINDS)[number];
+
+/**
+ * The colours her football shirt comes in, each named for what it looks like
+ * and never for a club (Jim, 29 Dec 2026). `art/models/shirts.ts` has the colours.
+ */
+export const FOOTBALL_KITS = [
+  'redWhite',
+  'red',
+  'skyWhite',
+  'blueWhite',
+  'claretBlue',
+  'blackWhiteStripes',
+  'redWhiteStripes',
+  'greenWhiteHoops',
+  'whiteNavy',
+  'yellowGreen',
+  'blueRedStripes',
+  'redBlackStripes',
+  'orange',
+  'blueWhiteStripes',
+] as const;
+export type FootballKit = (typeof FOOTBALL_KITS)[number];
 
 /** What she wears below her shirt: its own flared hem, or a skirt. */
 export const BOTTOM_KINDS = ['plain', 'skirt'] as const;
@@ -400,6 +422,8 @@ export interface PlayerState {
   outfitArmsColour: number;
   /** What is printed on her shirt. A football shirt hides the two colours above, which are kept for the next plain one. */
   shirtKind: ShirtKind;
+  /** Which colours her football shirt is, kept while she wears another. */
+  footballKit: FootballKit;
   /** What she wears below it, and the colour of her skirt, kept while she wears none. */
   bottomKind: BottomKind;
   skirtColour: number;

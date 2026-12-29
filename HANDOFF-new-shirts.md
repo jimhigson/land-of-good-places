@@ -9,7 +9,7 @@ Skirt: `src/art/models/skirt.ts`, follows her legs by itself. State: `shirtKind`
 - The rim round a shirt's top is the part `collar` of `kid.glb`, built in Sculta by `pnpm run export:kid`
   (`scripts/lib/shirtRim.mts` works out where it runs; `RIM_DETAIL` is how fine). Do not edit the `_constants` file.
 - A shirt's button and the Top tab (id `outfit`) are `shirtFront()` in `shirts.ts`, through the `shirt` kind of `thingIcon.ts`.
-- Link: `/wardrobe?shirt=<keebKerb|castle|ferris|arsenal|lionesses>&skirt=1`; both work on any link.
+- Link: `/wardrobe?shirt=<keebKerb|castle|ferris|football|lionesses>&skirt=1`; both work on any link.
 - In a football shirt the wardrobe turns her round every four seconds, back first, bag off.
 
 Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting, the crowd

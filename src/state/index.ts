@@ -44,6 +44,7 @@ export type {
   InventoryKind,
   PlayerState,
   ShoeKind,
+  FootballKit,
   ShirtKind,
   BottomKind,
   WorldState,
