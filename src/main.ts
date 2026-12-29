@@ -1962,6 +1962,9 @@ async function finishLaunch(
         }
         // Asked which car, by the wheel: she sees it come round.
         if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
+        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
+        const show = new URLSearchParams(location.search).get('show');
+        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {
