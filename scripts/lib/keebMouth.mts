@@ -31,7 +31,7 @@ const RIM = { round: 0.62, top: 0.84, middle: 0.62, bottom: -0.07 };
 const CHIN = { down: 0.012, out: 0.05, cheeks: 0.02 };
 
 /** An eye: laid flat, its middle, how far it reaches, how far round that the rest catches up, where it goes, and how long a side about it may be. It goes whole, or it would be pulled out of shape. */
-const EYE = { at: [0.13, 0.545], reach: [0.07, 0.074], round: 0.5, to: [0.05, 0.03], sides: 0.028 } as const;
+const EYE = { at: [0.13, 0.545], reach: [0.07, 0.074], round: 0.5, to: [0.05, 0.03], sides: 0.022 } as const;
 
 const smooth = (x: number): number => {
   const t = Math.max(0, Math.min(1, x));
