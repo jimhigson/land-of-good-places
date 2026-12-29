@@ -2574,7 +2574,9 @@ export class ParadeMember {
   private updatePop(dt: number): void {
     const target = this.leaving || this.waitingForRoom ? 0 : 1;
     const step = dt / POP_SECONDS;
-    this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
+    // Towards it and no further: with no "there already", a full-sized pet shrank a step
+    // and grew it back on alternate frames, for ever (Jim, 29 Dec 2026: RiPika "is vibrating").
+    if (this.pop !== target) this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
     // Overshoot in the middle, settle at the end — the same bounce the buttons
     // and the carried item use, so the whole game pops the same way.
     const eased = 1 + Math.sin(this.pop * Math.PI) * 0.3;
