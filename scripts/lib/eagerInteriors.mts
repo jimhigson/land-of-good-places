@@ -53,6 +53,7 @@ import * as starData from '../../src/world/stars/starData.ts';
 import { STAR_DATA } from '../../src/world/stars/catalogue.ts';
 import { ARCADE_EXTERIOR_GLB } from '../../src/world/arcade/exteriorModel.ts';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel.ts';
+import { TOY_BALLOONS_GLB } from '../../src/art/models/balloons.ts';
 import { GLASSES_GLB } from '../../src/art/models/glasses.ts';
 import * as logFlume from '../../src/world/flume/LogFlume.ts';
 import { LOG_FLUME_PART } from '../../src/world/flume/part.ts';
@@ -96,7 +97,7 @@ PARACHUTE.provide(parachuteKit);
 
 // The model files (`GLASSES_GLB` and its like) are read from the disk, so they
 // are always here (`src/core/modelFile.ts`); asked below all the same.
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, KEEB_HOUSE_MODEL, CHIP_STALL_MODEL, SAUCE_BOTTLES, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, CASTLE_SHOW_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, KEEB_HOUSE_MODEL, CHIP_STALL_MODEL, SAUCE_BOTTLES, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, TOY_BALLOONS_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, CASTLE_SHOW_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

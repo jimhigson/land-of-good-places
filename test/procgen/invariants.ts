@@ -733,6 +733,40 @@ const wallsRunAlongsideAPath: Invariant = (facts) => {
 };
 
 /**
+ * **The lawns are open: no more loose fence and stone wall than this for every
+ * 100 m of path.** Jim, 29 Dec 2026: *"there are too many walls and fences in
+ * the park, we could reduce both by 50%"*.
+ *
+ * Measured on the runs that stand, against the paths they stand beside. The
+ * park he said it of had 16.1 m of fence and 8.1 m of stone wall to every 100 m of
+ * path; with half of each lifted it has 8.0 and 4.1. Each limit is midway, so
+ * a park may have a few more or fewer than another and none may fill up again.
+ */
+const FENCE_PER_100M_OF_PATH = 12;
+const STONE_PER_100M_OF_PATH = 6;
+
+const wallsLeaveTheLawnsOpen: Invariant = (facts) => {
+  let path = 0;
+  for (const edge of facts.pathEdges) {
+    for (let i = 1; i < edge.points.length; i += 1) {
+      path += Math.hypot(edge.points[i]![0] - edge.points[i - 1]![0], edge.points[i]![1] - edge.points[i - 1]![1]);
+    }
+  }
+  if (!(path > 0)) return ['no path was found to measure the walls against'];
+  const problems: string[] = [];
+  for (const [kind, most] of [['wood', FENCE_PER_100M_OF_PATH], ['stone', STONE_PER_100M_OF_PATH]] as const) {
+    const runs = facts.walls.filter((wall) => wall.kind === kind);
+    const metres = runs.reduce((sum, { from, to }) => sum + Math.hypot(to[0] - from[0], to[1] - from[1]), 0);
+    const per = (100 * metres) / path;
+    process.stderr.write(`wallsLeaveTheLawnsOpen: ${runs.length} ${kind} runs, ${metres.toFixed(1)} m beside ${path.toFixed(0)} m of path: ${per.toFixed(1)} m per 100 m, at most ${most}\n`);
+    if (per > most) {
+      problems.push(`${runs.length} ${kind} runs, ${metres.toFixed(1)} m of them beside ${path.toFixed(0)} m of path: ${per.toFixed(1)} m per 100 m, more than ${most}`);
+    }
+  }
+  return problems;
+};
+
+/**
  * **No tree stands on the railway.** Issue #235.
  *
  * The twin of {@link wallsClearTheRailway}, and it did not exist because it
@@ -17325,6 +17359,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no wall run stands on the railway', wallsClearTheRailway],
   ['every wall run sits on a grid axis and actually borders something', wallsBorderTheGridSensibly],
   ['every wall run goes alongside a path, and some stand flush against one', wallsRunAlongsideAPath],
+  ['the loose walls and fences leave the lawns open', wallsLeaveTheLawnsOpen],
   ['no tree stands on the railway', treesClearTheRailway],
   ['no flower grows on the railway', flowersClearTheRailway],
   ['no flower grows into another', flowersClearEachOther],
