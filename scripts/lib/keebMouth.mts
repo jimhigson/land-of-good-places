@@ -30,8 +30,8 @@ const RIM = { round: 0.62, top: 0.84, middle: 0.62, bottom: -0.07 };
 /** How far his chin goes down and forward, and his cheeks forward. */
 const CHIN = { down: 0.012, out: 0.05, cheeks: 0.02 };
 
-/** An eye: laid flat, its middle, how far it reaches, how far round that the rest catches up, and where it goes. It goes whole, or it would be pulled out of shape. */
-const EYE = { at: [0.13, 0.565], reach: [0.055, 0.07], round: 0.8, to: [0.06, 0.03] } as const;
+/** An eye: laid flat, its middle, how far it reaches, how far round that the rest catches up, where it goes, and how long a side about it may be. It goes whole, or it would be pulled out of shape. */
+const EYE = { at: [0.13, 0.545], reach: [0.063, 0.068], round: 0.6, to: [0.05, 0.03], sides: 0.028 } as const;
 
 const smooth = (x: number): number => {
   const t = Math.max(0, Math.min(1, x));
@@ -206,7 +206,7 @@ function withShortSides(triangles: readonly Triangle[], opened: Opening, most: n
     return Math.hypot((Math.abs(at[0]) - EYE.at[0]) / EYE.reach[0], (at[1] - EYE.at[1]) / EYE.reach[1]) < 1 + EYE.round;
   };
   const long = new Set(
-    triangles.filter(({ part }) => part === 4 || part === 5).flatMap((one) => sidesOf(one).filter(([a, b]) => (one.part === 5 ? others.has(side(a, b)) : opened.wholeEyes && (byEye(a) || byEye(b))) && Math.hypot(...sub(placeOf(a), placeOf(b))) > most).map(([a, b]) => side(a, b))),
+    triangles.filter(({ part }) => part === 4 || part === 5).flatMap((one) => sidesOf(one).filter(([a, b]) => Math.hypot(...sub(placeOf(a), placeOf(b))) > (opened.wholeEyes && (byEye(a) || byEye(b)) ? EYE.sides : one.part === 5 ? most : Infinity) && (one.part === 4 || others.has(side(a, b)))).map(([a, b]) => side(a, b))),
   );
   if (long.size === 0) return [...triangles];
   // Each triangle's longest first, or it would end up a splinter; and only where the one beside it agrees, or they would come apart.

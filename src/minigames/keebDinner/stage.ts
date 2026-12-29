@@ -1,4 +1,4 @@
-import { BackSide, CircleGeometry, Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, MathUtils, Matrix4, Mesh, PerspectiveCamera, Quaternion, Scene, SphereGeometry, Vector3 } from 'three';
+import { BackSide, CircleGeometry, Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, Light, MathUtils, Matrix4, Mesh, PerspectiveCamera, Quaternion, Scene, SphereGeometry, Vector3 } from 'three';
 import type { KidHandle } from '../../art/models/kid';
 import { hasWalk, type AssetHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
@@ -403,6 +403,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
   /** `/keeb-dinner?mouth`: only him, close to, his mouth opening slowly and shutting again, every other time with his eyes shut, as he is seen a little from each side. */
   const tryMouth = (at: number, dt: number): void => {
     posed = 0;
+    for (const thing of scene.children) if (!(thing instanceof Light)) thing.visible = thing === him.root;
     const SECONDS = 6;
     const wide = 0.5 - 0.5 * Math.cos((at / SECONDS) * 2 * Math.PI);
     him.pose({ time: at, dt, stride: 0, mouthOpen: wide < 0.01 ? 0 : wide, blink: Math.floor(at / SECONDS) % 2, expression: 'calm' });
@@ -411,7 +412,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerParty): Dinn
     const away = (Math.max(1, 1 / aspect) * 1.1 * HIS_WIDTH) / Math.tan(MathUtils.degToRad(camera.fov / 2));
     const round = Math.sin((at / (SECONDS * 4)) * 2 * Math.PI) * 0.8;
     him.root.localToWorld(at3.set(0, him.rig.middle * HIS_WIDTH, 0));
-    camera.position.copy(at3).addScaledVector(mouth.out, Math.cos(round) * away * 0.7).addScaledVector(mouth.across, Math.sin(round) * away * 0.7).addScaledVector(mouth.up, away * 0.08);
+    camera.position.copy(at3).addScaledVector(mouth.out, Math.cos(round) * away * 0.62).addScaledVector(mouth.across, Math.sin(round) * away * 0.62).addScaledVector(mouth.up, away * 0.08);
     camera.lookAt(at3);
     camera.updateMatrixWorld();
   };
