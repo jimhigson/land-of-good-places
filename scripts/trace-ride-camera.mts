@@ -288,6 +288,7 @@ function run(coverage: Coverage): string {
   // constructor slot (a collision world) is unused since the put-down rule
   // moved into `Player.endRide`, and is left empty here.
   const game = new FerrisWheelRide(null as never, {
+    lightFrom: () => {},
     setSpaceFactor: () => {},
     setParkWheelVisible: () => {},
     poseAtHub: () => {},
@@ -300,13 +301,19 @@ function run(coverage: Coverage): string {
     setElsewhereVisible: () => {},
   });
   game.touch = true;
-  // Only three methods of `Player` are ever reached from a ride, and none of
+  // Only these of `Player` are ever reached from a ride, and none of
   // them move the camera. Building a real one would drag the whole character
   // model, the store and the save into a camera trace.
   game.attachPlayer({
     beginRide: () => {},
     endRide: () => {},
     teleportTo: () => {},
+    setRidePose: () => {},
+    setRideFrame: () => {},
+    position: new Vector3(),
+    facing: 0,
+    group: { visible: false },
+    label: { withhold: () => {} },
   } as unknown as Player);
   // As `Game` does: the window's size is told once, long before she boards.
   game.resize(LANDSCAPE.width, LANDSCAPE.height);

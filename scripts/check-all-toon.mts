@@ -65,7 +65,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/FacePaintStall.ts': 1,
     'world/StallView.ts': 1,
     'world/Snowfall.ts': 2,
-    'world/fireworks/sparks.ts': 1,
+    'art/effects/flyingSparks.ts': 1,
     'world/hotel/tv/axolotlShow.ts': 1,
     'world/railRace/sparks.ts': 1,
   },
