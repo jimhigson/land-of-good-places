@@ -5,6 +5,7 @@ import { clamp01 } from '../../core/mathUtils';
 import { BALL_LEAST, sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { gameStore } from '../../state';
+import { keepRigidOnSphere } from '../../world/geo/warp';
 import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
 import { PLANET_RADIUS } from '../../world/geo';
@@ -208,7 +209,8 @@ export function createFerrisWheelProp(
   space.root.position.y = HUB_Y;
   // Its axle is `X` and its cars face `-Z`; here the axle is `Z`, and they face the launch pad.
   space.root.rotation.y = Math.PI / 2;
-  root.add(space.root);
+  // It turns, so it stands whole and is not bent to the ground.
+  root.add(keepRigidOnSphere(space.root));
 
   // --- the launch pad ------------------------------------------------------------
   const deck = new Group();

@@ -270,7 +270,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly pointer = new Vector2();
   private readonly scratch = new Vector3();
   private readonly eyeAt = new Vector3();
-  private readonly sunwards = new Vector3(0, 1, 0);
+  private readonly sunwards = new Vector3();
 
   /** Ride clock in seconds. Not the frame's elapsed: the card stops it. */
   private clock = 0;

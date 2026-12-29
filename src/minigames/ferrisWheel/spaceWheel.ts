@@ -257,6 +257,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     fire.mesh.matrix.compose(place, turn, whole).multiply(hang);
     fire.mesh.matrixWorldNeedsUpdate = true;
     fire.setTime(clock);
+    // flat-ok: both in the wheel's own frame, up its own middle
     const climbs = awayAt(aheadOf(car), clock + 0.05, wheelPart.side, flight!.climb, WHEEL_RADIUS, later) ? (later.y - flyer.y) / 0.05 : 0;
     fire.burn(flyer.burn, wind.set(0, -Math.max(0, climbs) * FIRE_LEFT_BEHIND, 0));
   };

@@ -37,8 +37,8 @@ type Legs = { readonly leftLeg: Object3D; readonly rightLeg: Object3D; readonly 
 export function sitOnBench(root: Object3D, limbs: Legs | null): Vector3 {
   if (limbs) {
     // Legs straight out in front of it, arms resting.
-    limbs.leftLeg.rotation.x = -Math.PI / 2;
-    limbs.rightLeg.rotation.x = -Math.PI / 2;
+    limbs.leftLeg.rotation.x = -Math.PI / 2; // flat-ok: a leg on its own body
+    limbs.rightLeg.rotation.x = -Math.PI / 2; // flat-ok: a leg on its own body
     limbs.leftArm.rotation.x = 0.2;
     limbs.rightArm.rotation.x = 0.2;
   }

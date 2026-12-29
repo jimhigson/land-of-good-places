@@ -46,14 +46,17 @@ for (const far of [false, true]) {
   });
   const [base, seat, rest] = parts as [(typeof parts)[0], (typeof parts)[0], (typeof parts)[0]];
   const which = far ? 'on the wheel' : 'hers';
+  // flat-ok: a bench in its own car
   say(Math.abs(base.box.min.y) < 0.001, `bench ${which}: its base stands ${cm(base.box.min.y)} over the floor`);
   for (const [i, name] of BENCH_PARTS.entries()) {
     if (i === 0) continue;
+    // flat-ok: a bench in its own car
     const sunk = parts[i - 1]!.box.max.y - parts[i]!.box.min.y;
     const across = parts[i - 1]!.box.clone().intersect(parts[i]!.box).getSize(new Vector3());
     say(sunk > 0.01 && across.x > 0.5 && across.z > 0.1, `bench ${which}: its ${name} goes ${cm(sunk)} into its ${BENCH_PARTS[i - 1]}, ${across.x.toFixed(2)} by ${across.z.toFixed(2)} m of it`);
   }
   say(Math.max(seat.out, rest.out) < CAR_ROOM_RADIUS - 0.05 && base.out < CAR_ROOM_RADIUS - 0.05, `bench ${which}: reaches ${Math.max(seat.out, rest.out, base.out).toFixed(2)} m out; the glass is at ${CAR_ROOM_RADIUS}`);
+  // flat-ok: a bench in its own car
   say(Math.abs(seat.box.max.y - BENCH.top) < 0.002 && Math.abs(seat.box.min.z - BENCH.front) < 0.002 && Math.abs(rest.inner - BENCH.back) < 0.04, `bench ${which}: is the size carPlan.ts says: top ${seat.box.max.y.toFixed(3)}, front ${seat.box.min.z.toFixed(3)}, back ${rest.inner.toFixed(3)}`);
   say(base.box.min.z > 0.45, `bench ${which}: the glass floor is clear as far back as ${base.box.min.z.toFixed(2)} m behind the middle, of ${CAR_FLOOR_RADIUS}`);
   seatEdge.x = seat.box.max.x;

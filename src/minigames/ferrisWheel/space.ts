@@ -215,7 +215,7 @@ export function createSpaceShow(): SpaceShow {
           toonMaterial(0xffffff, { map: paintRing([PALETTE.markerPink, PALETTE.stonePinkLight, PALETTE.markerLemon]), transparent: true, side: 2, glow: 0.7 }),
         ),
       );
-      ring.rotation.x = -Math.PI / 2;
+      ring.rotation.x = -Math.PI / 2; // flat-ok: round a planet in the sky
       planet.add(ring);
       rings.push(ring);
     }
