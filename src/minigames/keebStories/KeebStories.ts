@@ -1,5 +1,5 @@
 import { CloseUp } from '../../art/closeUp';
-import { outfitToDraw, measurePetFit, wearOutfit } from '../../art/models/petClothes';
+import { dressAsChosen } from '../../art/models/petClothes';
 import { FIGURE_KIT } from '../../art/models/pets';
 import { createKidWithLook, kidLookOf } from '../../entities/kidLook';
 import { gameStore, walksInParade } from '../../state';
@@ -38,9 +38,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     guests: out.flatMap((item) => {
       const handle = shopItem(item.id)?.model();
       if (!handle) return [];
-      const outfit = outfitToDraw(item.outfit);
-      const fit = outfit ? measurePetFit(item.id, handle) : null;
-      if (fit && outfit) wearOutfit(fit, outfit);
+      dressAsChosen(item.id, handle, item.outfit);
       return [handle];
     }),
     calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,

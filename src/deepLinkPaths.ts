@@ -148,9 +148,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/hotel-tv': 'hotelTv',
   // The pets' wardrobe (Jim, 20 Dec 2026), behind her bed in the same room:
   // stood beside it, turned to it, and the first of her pets sent to choose
-  // its clothes the moment the line catches up. The **only** way to see the
-  // pets' clothes until the Artist's meshes land — this link switches them on
-  // (`petClothesLive`), in `main.ts`'s `launchGame`. `?pet=kitten` or
+  // its clothes the moment the line catches up. `?pet=kitten` or
   // `?pets=4` for more than the one a fresh profile starts with.
   '/hotel-pet-wardrobe': 'hotelPetWardrobe',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
