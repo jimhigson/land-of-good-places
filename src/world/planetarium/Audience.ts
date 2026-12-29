@@ -1,7 +1,7 @@
 import { Group, type InstancedMesh, type Object3D } from 'three';
 import { CROWD_HAIR_STYLES } from '../../art/models/hair';
 import { KID_HIP_HEIGHT, KID_SKIN_TONES } from '../../art/models/kid';
-import { HAIR_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS } from '../../art/models/kidLooks';
+import { OUTFIT_COLOURS, SHOE_COLOURS, crowdHair } from '../../art/models/kidLooks';
 import { createPet } from '../../art/models/pets';
 import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 import { NPC_RADIUS } from '../../core/constants';
@@ -93,9 +93,9 @@ export class Audience {
     const children = PLANETARIUM_TAKEN.filter(({ by }) => by !== 'pet');
     this.kids = new KidCrowd(children.length, { wheelchairs: true, backpacks: false, shadows: false, far: FAR });
     this.root.add(this.kids.crowd.group);
-    for (const { seat, by } of children) {
+    for (const [index, { seat, by }] of children.entries()) {
       const avatar = this.kids.spawn(
-        { skin: rng.pick(KID_SKIN_TONES).colour, hair: rng.pick(HAIR_COLOURS), outfit: rng.pick(OUTFIT_COLOURS), shoe: rng.pick(SHOE_COLOURS), bag: 0xffffff },
+        { skin: rng.pick(KID_SKIN_TONES).colour, hair: crowdHair(index, rng.unit()), outfit: rng.pick(OUTFIT_COLOURS), shoe: rng.pick(SHOE_COLOURS), bag: 0xffffff },
         rng.pick(HAIR),
         // The seat's own size of child, as at the banquet (`greatHallBanquet.ts`).
         1,
