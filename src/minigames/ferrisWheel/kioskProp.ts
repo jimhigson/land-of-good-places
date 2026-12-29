@@ -33,7 +33,7 @@ import { disposeTree, solid as castsShadow, toonMaterial } from '../../art/style
 import { FERRIS_KIOSK_MODEL } from './kioskModel';
 
 /** The name board: as wide as the way in, and no higher than leaves the cars room over it (`check:ferris-cars`). */
-const SIGN_SCALE = 0.8;
+const SIGN_SCALE = 0.85;
 /** Where on the pier each arrow to the cars begins, in the wheel's own `X`. */
 const PIER_ARROWS = [-7.7, -6.4, -5.1] as const;
 

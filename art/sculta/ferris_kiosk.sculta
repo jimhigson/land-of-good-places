@@ -26,14 +26,14 @@ SEGS = 16                # a multiple of four, so it measures W across both ways
 ferris_kiosk_plinth = cyl(R + PROUD, PLINTH + 0.15, segs=SEGS, z0=-0.15) | bevel(top_rim, 0.03)
 
 # Cream walls, hollow, with an arched ticket window cut right through the front.
-_room = cyl(R - T, WALL_TOP, segs=SEGS, z0=PLINTH + 0.02)
+_room = cyl(R - T, WALL_TOP, segs=SEGS, z0=PLINTH + 0.04)
 _pane = box(WIN_W, R, WIN_TOP - SILL - WIN_W / 4, at=(0, -R, 0), z0=SILL)
 _arch = cyl(WIN_W / 2, R, segs=20, axis=y) | scale(1, 1, 0.5) | move(0, -R, WIN_TOP - WIN_W / 4) | intersect(box(WIN_W, R + 0.1, WIN_W / 4, at=(0, -R, 0), z0=WIN_TOP - WIN_W / 4))
 ferris_kiosk_walls = cyl(R, WALL_TOP - PLINTH + 0.02, segs=SEGS, z0=PLINTH - 0.02) | cut(_room) | cut(_pane) | cut(_arch)
 
 # Dark panelling round the back, so the window reads as an opening with the
 # keeper in it rather than as a line on a wall.
-ferris_kiosk_lining = cyl(R - T - 0.005, WALL_TOP - PLINTH - 0.04, segs=SEGS, z0=PLINTH) | cut(cyl(R - T - 0.03, WALL_TOP, segs=SEGS, z0=PLINTH + 0.03)) | cut(box(W, R, WALL_TOP, at=(0, -R * 0.72, 0), z0=PLINTH + 0.03))
+ferris_kiosk_lining = cyl(R - T + 0.03, WALL_TOP - PLINTH, segs=SEGS, z0=PLINTH - 0.04) | cut(cyl(R - T - 0.03, WALL_TOP, segs=SEGS, z0=PLINTH + 0.07)) | cut(box(W, R, WALL_TOP, at=(0, -R * 0.72, 0), z0=PLINTH + 0.07))
 
 # The ticket ledge under the window, its top 2 cm over the sill.
 ferris_kiosk_ledge = box(WIN_W + 0.16, LEDGE + 0.42, 0.08, at=(0, -R - LEDGE / 2 + 0.21, 0), z0=SILL - 0.06) | bevel(top_rim, 0.02)
