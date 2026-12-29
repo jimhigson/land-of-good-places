@@ -6,7 +6,7 @@ const tall: View = { at: [-0.02, 1.6, 0.2], wide: 4, tall: 3.9, round: 0.2, up: 
 
 export const TIDY_SHOTS: readonly Shot[] = [
   { from: 0, start: { ...both, wide: 6.2 }, end: both, tallStart: { ...tall, wide: 4.3 }, tallEnd: tall },
-  { from: AT.pick, start: { at: [-0.6, 1.1, 0.2], wide: 3.4, tall: 2.9, round: 0, up: 0.3 }, end: { at: [-0.45, 1.05, -0.2], wide: 3.1, tall: 2.7, round: -0.1, up: 0.3 }, tallStart: { at: [-0.85, 1.2, 0.2], wide: 2.5, tall: 2.9, round: 0, up: 0.3 }, tallEnd: { at: [-0.55, 1.15, -0.2], wide: 2.3, tall: 2.7, round: -0.1, up: 0.3 } },
+  { from: AT.pick, start: { at: [-0.6, 1.1, 0.2], wide: 3.4, tall: 2.9, round: 0, up: 0.3 }, end: { at: [-0.65, 1.05, -0.2], wide: 3.3, tall: 2.7, round: -0.1, up: 0.3 }, tallStart: { at: [-0.85, 1.2, 0.2], wide: 2.5, tall: 2.9, round: 0, up: 0.3 }, tallEnd: { at: [-0.75, 1.15, -0.2], wide: 2.75, tall: 2.7, round: -0.1, up: 0.3 } },
   { from: AT.faster - 0.1, start: { at: [1.25, 0.95, 0.2], wide: 2.8, tall: 2.3, round: 0.12, up: 0.14 }, end: { at: [1.25, 0.95, 0.2], wide: 2.6, tall: 2.1, round: 0.1, up: 0.14 } },
   { from: AT.breathe, start: both, end: { ...both, wide: 5.2 }, tallStart: tall, tallEnd: { ...tall, wide: 3.9 } },
   { from: AT.breathe + 2.6, start: { at: [0.75, 1.15, 0.1], wide: 3.9, tall: 3.2, round: 0.3, up: 0.16 }, end: { at: [0.85, 1.35, 0.1], wide: 4.1, tall: 3.5, round: 0.35, up: 0.12 } },

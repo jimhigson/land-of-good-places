@@ -5,7 +5,7 @@ import keebDinnerUrl from '../../art/assets/keebDinner.glb?url';
 import keebStoriesUrl from '../../art/assets/keebStories.glb?url';
 import { readGlbParts } from '../../art/style/glb';
 import { toonMaterial } from '../../art/style/materials';
-import { HOUSE_COLOURS, HOUSE_GLOWS, type HouseColour } from './colours';
+import { colourOfKey, HOUSE_COLOURS, HOUSE_GLOWS, MIXED, type HouseColour } from './colours';
 
 /**
  * What stands in Keeb-Kerb's room and what his stories are told with, from
@@ -24,11 +24,11 @@ const things: ReadonlyMap<string, Thing> = (() => {
   const glowing = new Map<string, BufferGeometry[]>();
   const painted = new Set<BufferGeometry>();
   const moves: [BufferGeometry, Matrix4][] = [];
+  const colour = new Color();
   for (const [name, part] of [...readGlbParts(modelBytes(keebDinnerUrl)), ...readGlbParts(modelBytes(keebStoriesUrl))]) {
-    const [thing, word] = name.split('_') as [string, HouseColour];
-    const value = HOUSE_COLOURS[word];
-    if (value === undefined) throw new Error(`keebDinner.glb, keebStories.glb: '${name}' names no colour in keebStories/colours.ts`);
-    const colour = new Color(value);
+    const [thing, word] = name.split('_') as [string, HouseColour | typeof MIXED];
+    const keys = word === MIXED ? part.geometry.getAttribute('color') : null;
+    if (word === MIXED ? !keys : HOUSE_COLOURS[word] === undefined) throw new Error(`keebDinner.glb, keebStories.glb: '${name}' names no colour in keebStories/colours.ts`);
     // Sculta keeps two of one shape once, and moves the second to its place:
     // each has corners and colours of its own here.
     const geometry = painted.has(part.geometry) ? part.geometry.clone() : part.geometry;
@@ -36,9 +36,13 @@ const things: ReadonlyMap<string, Thing> = (() => {
     moves.push([geometry, new Matrix4().compose(part.position, part.quaternion, part.scale)]);
     const count = geometry.getAttribute('position').count;
     const colours = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) colour.toArray(colours, i * 3);
+    for (let i = 0; i < count; i += 1) {
+      const own = keys ? colourOfKey(colour.setRGB(keys.getX(i), 0, 0).convertLinearToSRGB().r) : (word as HouseColour);
+      if (!own) throw new Error(`keebDinner.glb, keebStories.glb: '${name}' has a corner of no colour in keebStories/colours.ts`);
+      colour.setHex(HOUSE_COLOURS[own]).toArray(colours, i * 3);
+    }
     geometry.setAttribute('color', new BufferAttribute(colours, 3));
-    const into = HOUSE_GLOWS.has(word) ? glowing : plain;
+    const into = word !== MIXED && HOUSE_GLOWS.has(word) ? glowing : plain;
     into.set(thing, [...(into.get(thing) ?? []), geometry]);
   }
   // After every copy is taken, so that none is moved twice.

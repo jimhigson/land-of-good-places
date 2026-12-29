@@ -5,7 +5,7 @@ import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
-import { STOOL_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
 import { AT, FINDS } from './script';
@@ -13,7 +13,6 @@ import { HIDE_SHOTS, NAP, NAP_RIGHT, NAP_ROUND } from './shots';
 
 const HER = [-1.15, 0.35] as const;
 const HIS = [1.05, 0.2] as const;
-const HIS_WIDTH = 1.3;
 /** Asleep: how wide he is, and how far back he lies, radians; the blanket is modelled to fit. */
 const NAP_WIDTH = 1.24;
 const LAIN_BACK = 0.55;
@@ -52,19 +51,20 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   during(AT.cushion, AT.pie, put('cushionb', 1.75, 0, 1.15, -0.3), 1.15);
   during(AT.cushion, AT.pie, put('cushiona', 1.72, 0.3, 1.1, 0.5), 1.1);
   const stands = [[0.02, 0.75], [HIS[0], HIS[1]], [1.85, 0.95]].map(([x, z]) => during(AT.pie, AT.lost, put('stool', x!, 0, z!)));
-  stands.forEach((stand, k) => stand.scale.set(k === 1 ? 1.7 : 1, STAND, k === 1 ? 1.7 : 1));
+  // Their tops overlap: the big one's is a little under the others'.
+  stands.forEach((stand, k) => stand.scale.set(k === 1 ? 1.7 : 1, k === 1 ? STAND * 0.9 : STAND, k === 1 ? 1.7 : 1));
   const shelfTop = STOOL_HEIGHT * STAND + 0.02;
   during(AT.pie, AT.lost, put('pie', 0.02, shelfTop, 0.75), 1.15);
   during(AT.pie, AT.lost, put('pie', 1.85, shelfTop, 0.95), 1.15);
-  const bigPie = during(AT.pie, AT.lost, put('pie', HIS[0], shelfTop, HIS[1]));
+  const bigPie = during(AT.pie, AT.lost, put('pie', HIS[0], shelfTop - 0.03, HIS[1]));
   bigPie.scale.set(2.2, 1.5, 2.2);
-  const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1.1, 0.12), 1.35);
+  const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1.17, 0.12), 1.35);
   const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.9);
   const pillow = during(AT.asleep, Infinity, put('cushiona', 0, 0, 0), 1.7);
   const blanket = during(AT.blanket, Infinity, put('blanket', 0, 0, 0));
   // Its star to the front, its toys in it.
-  const duck = during(AT.lost, Infinity, put('duck', 0.05, 0.42, 1.1, 2), 1.1);
-  const ball = during(AT.lost, Infinity, put('ball', 0.62, 0.4, 1.08), 0.9);
+  const duck = during(AT.lost, Infinity, put('duck', 0.05, 0.42, 1.17, 2), 1.1);
+  const ball = during(AT.lost, Infinity, put('ball', 0.62, 0.4, 1.15), 0.9);
   void [box, duck, ball];
 
   const crown = new Vector3();
@@ -86,7 +86,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
         z: HIS[1],
         yaw: MathUtils.lerp(-0.5, 1.35, ease(at, AT.count + 0.1, AT.count + 0.5)),
         tip: running * Math.sin(at * 15) * 0.1,
-        width: HIS_WIDTH,
+        width: KEEB_KERB_SIZE,
         walk: at * 3,
         stride: running,
         grin: 1,
@@ -98,16 +98,16 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     }
     if (at < AT.cushion) {
       const found = foundIn(at, AT.book, AT.cushion);
-      return { x: HIS[0], y: found * hop * 0.1, z: HIS[1], yaw: -0.25, width: HIS_WIDTH, grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'determined', left: [BOOK_L, 1 - found * 0.55], right: [BOOK_R, 1 - found * 0.55] };
+      return { x: HIS[0], y: found * hop * 0.1, z: HIS[1], yaw: -0.25, width: KEEB_KERB_SIZE, grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'determined', left: [BOOK_L, 1 - found * 0.55], right: [BOOK_R, 1 - found * 0.55] };
     }
     if (at < AT.pie) {
       const found = foundIn(at, AT.cushion, AT.pie);
       // Flat, and as still as a cushion; his eyes go to her when she comes.
-      return { x: HIS[0], y: found * hop * 0.12, z: HIS[1] - 0.1, yaw: -0.15 - 0.3 * ease(at, AT.cushion + 0.9, AT.cushion + 1.3), width: HIS_WIDTH, squash: 0.95 * (1 - found), grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'calm', left: [UP_L, found], right: [UP_R, found] };
+      return { x: HIS[0], y: found * hop * 0.12, z: HIS[1] - 0.1, yaw: -0.15 - 0.3 * ease(at, AT.cushion + 0.9, AT.cushion + 1.3), width: KEEB_KERB_SIZE, squash: 0.95 * (1 - found), grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'calm', left: [UP_L, found], right: [UP_R, found] };
     }
     if (at < AT.lost) {
       const found = foundIn(at, AT.pie, AT.lost);
-      return { x: HIS[0], y: shelfTop + 0.16 + found * hop * 0.14, z: HIS[1], yaw: -0.15 - 0.3 * ease(at, AT.pie + 0.9, AT.pie + 1.3), width: HIS_WIDTH * 0.98, grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'calm', left: [UP_L, found], right: [UP_R, found] };
+      return { x: HIS[0], y: shelfTop + 0.16 + found * hop * 0.14, z: HIS[1], yaw: -0.15 - 0.3 * ease(at, AT.pie + 0.9, AT.pie + 1.3), width: KEEB_KERB_SIZE * 0.98, grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'calm', left: [UP_L, found], right: [UP_R, found] };
     }
     const breath = 0.5 + 0.5 * Math.sin(at * 2.1);
     return {
@@ -186,10 +186,10 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       him.crown(onTop.position, -0.22 + (how.squash ?? 0) * -0.1);
       onTop.rotation.set(0, figure.root.rotation.y + 0.5, 0.06);
     }
-    if (bigPie.visible) bigPie.position.y = shelfTop + (how.y! - shelfTop - 0.16) * 0.4;
+    if (bigPie.visible) bigPie.position.y = shelfTop - 0.03 + (how.y! - shelfTop - 0.16) * 0.4;
     if (teddy.visible) {
       // In his arms.
-      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.82);
+      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.75);
       teddy.position.x += 0.25;
       teddy.rotation.y = -NAP_ROUND + 0.2;
     }

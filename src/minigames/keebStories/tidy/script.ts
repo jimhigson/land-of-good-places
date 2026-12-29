@@ -45,19 +45,20 @@ export const TOYS: readonly Toy[] = [
   { name: 'socka', lies: [-0.55, 0, 1.95, 0.4], lands: [0, 0, 0, 0, 0, 0] },
   { name: 'blockc', lies: [0.33, 0.38, 1.66, 0.1], lands: [0.02, 0.38, 1.85, 0, -0.5, 0] },
   { name: 'blocka', lies: [0.15, 0, 1.55, 0.5], lands: [-0.35, 0, 1.75, 0, 0.9, 0] },
-  { name: 'book', lies: [1.45, 0, 1.6, 0.5], lands: [-0.1, 0.74, -1.1, 0, 0.7, 0] },
+  { name: 'hoop', lies: [-2.95, 0, 0.55, 0], lands: [0, 0, 0, 0, 0, 0] },
+  { name: 'book', lies: [1.45, 0.02, 1.6, 0.5], lands: [-0.1, 0.74, -1.1, 0, 0.7, 0] },
   { name: 'sockb', lies: [2.3, 0, -0.35, 1.2], lands: [-1.05, 4.84, -1.2, 0, 0.2, 0] },
   { name: 'blockb', lies: [0.62, 0, 1.75, -0.4], lands: [0.3, 0, 1.95, 0, 0.3, 0] },
   { name: 'ball', lies: [2.15, 0, 0.95, 0], lands: [2.35, 0, 1.15, 0, 0.4, 0] },
   { name: 'cushiona', lies: [-1.55, 0, 1.75, 0.3], lands: [1.15, 0, 2.25, 0, 0.2, 0] },
   { name: 'cushionb', lies: [1.2, 0, 2.35, 0.9], lands: [0.14, 3.5, -1.2, 0.1, 0.4, 0.22] },
-  { name: 'hoop', lies: [-2.3, 0, -0.45, 0], lands: [0, 0, 0, 0, 0, 0] },
   { name: 'teddy', lies: [-0.7, 0, 1.3, 0.3], lands: [0, 0, 0, 0, 0, 0] },
-  { name: 'toybox', lies: [0, 0, -1, 0.1], lands: [-0.1, 0.71, -1.1, Math.PI, 0.35, 0] },
+  { name: 'toybox', lies: [0.25, 0, -1.05, 0.1], lands: [-0.1, 0.71, -1.1, Math.PI, 0.35, 0] },
 ];
 
-/** Where hers sits once she has put it away. */
-export const IN_THE_BOX = [0, 0.12, -0.97] as const;
+/** Where hers sits once she has put it away, and over the open top of the box: it goes in, and is breathed out, by way of there. */
+export const IN_THE_BOX = [0.25, 0.12, -1.02] as const;
+export const OVER_THE_BOX = [0.25, 0.8, -1.02] as const;
 
 /** When each goes in: faster and faster, and the box on its own. */
 export function flights(count: number): readonly Flight[] {

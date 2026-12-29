@@ -61,10 +61,11 @@ book_yellow = cyl(0.1, 0.02, segs=12, z0=0.12) | move(0.04, 0, 0)
 
 hoop_yellow = torus(0.95, 0.055, segs=28, rings=6) | move(0, 0, 0.055)
 
-# The toy box, open at the top.
-toybox_wood = box(1.25, 0.8, 0.66, at=(0, 0, 0.33)) | cut(box(1.09, 0.64, 0.66, at=(0, 0, 0.42)))
-toybox_pink = box(1.33, 0.88, 0.1, at=(0, 0, 0.66)) | cut(box(1.09, 0.64, 1, at=(0, 0, 0.6)))
-toybox_yellow = star(0.2) | move(0, -0.39, 0.13)
+# The toy box, open at the top: one closed shape, its rim and its raised star
+# grown out of it, in three colours (`paint_<colour>` is written in front of
+# this file; keebStories/colours.ts).
+_rim = box(1.33, 0.88, 0.1, at=(0, 0, 0.66)) | cut(box(1.09, 0.64, 1, at=(0, 0, 0.6))) | bevel(top_rim, 0.02, segs=1)
+toybox_mixed = box(1.25, 0.8, 0.66, at=(0, 0, 0.33)) | vcolor(color=paint_wood) | add(_rim | vcolor(color=paint_pink)) | add(star(0.2) | move(0, -0.395, 0.13) | vcolor(color=paint_yellow)) | cut(box(1.09, 0.64, 1, at=(0, 0, 0.59)) | vcolor(color=paint_wood))
 
 feather_cream = stood(extrude2d([(0, 0), (0.05, 0.08), (0.09, 0.2), (0.07, 0.34), (0, 0.44), (-0.06, 0.34), (-0.07, 0.24), (-0.03, 0.2), (-0.06, 0.14)], -0.012, 0.012))
 feather_yellow = stood(extrude2d([(-0.012, -0.1), (0.012, -0.1), (0.006, 0.36), (-0.006, 0.36)], -0.018, 0.018))
@@ -101,9 +102,12 @@ slice_pink = union([wedge(1.05, 0, 0.03), wedge(1.05, 0.27, 0.32)])
 slice_cream = add(wedge(0.98, 0.13, 0.17), sphere(0.09, segs=8, rings=5) | scale(1, 1, 0.6) | move(0, 0.05, 0.33))
 
 # His disguises, in his own widths: he is one across.
-def small(r, sx, sy, sz) = sphere(r, segs=9, rings=6) | scale(sx, sy, sz)
-_curl = union([small(0.11, 1.5, 0.75, 0.85) | rot(0, 14, 0) | move(0.12, 0, 0), small(0.075, 1.5, 0.8, 0.8) | rot(0, -28, 0) | move(0.27, 0, 0.02), sphere(0.045, segs=6, rings=4) | move(0.36, 0, 0.09)])
-moustache_stem = add(_curl, _curl | mirror(x))
+# The moustache is a joke shop's: a tuft either side of the middle of his lip,
+# out to a tip that curls up. It is no wider than from cheek to cheek, and lies
+# back with his face. Its middle is its origin, his skin at y = 0.
+_hair = [(0.025 * cos(2 * pi * i / 8), 0.02 * sin(2 * pi * i / 8)) for i in range(8)]
+_side = union([sweep(_hair, bezier([(0.004, 0, 0.002), (0.05, -0.004, -0.024), (0.108, 0.006, -0.03), (0.122, 0.014, 0.012), (0.094, 0.01, 0.024)], segs=10), scale_end=0.22), sphere(0.031, segs=10, rings=7) | scale(1.3, 0.7, 0.95) | rot(0, 14, 0) | move(0.036, -0.002, -0.007)])
+moustache_stem = add(_side, _side | mirror(x))
 lampshade_mint = revolve([(0, 0.44), (0.22, 0.44), (0.56, 0), (0.6, 0), (0.25, 0.48), (0, 0.48)], segs=18)
 lampshade_yellow = add(torus(0.58, 0.035, segs=18, rings=5), sphere(0.055, segs=8, rings=5) | move(0, 0, 0.5))
 lampshade_cream = add(cyl(0.012, 0.34, segs=5, z0=-0.34) | move(0.46, -0.3, 0.02), sphere(0.05, segs=8, rings=5) | move(0.46, -0.3, -0.34))

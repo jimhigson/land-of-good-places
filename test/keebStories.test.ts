@@ -6,6 +6,7 @@ import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
 import { modelBytes } from '../src/core/modelFile.ts';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { openBigMouth } from '../src/minigames/keebStories/bigMouth.ts';
 import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
 import { askForStory, nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
 import { STORIES } from '../src/minigames/keebStories/stories.ts';
@@ -19,10 +20,22 @@ import { clashOf, shapeOf, type Shape } from './support/clashes.ts';
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
 
-/** What she holds, wears for a joke or lies the blanket over: touching her is what it is for. */
-const IN_HER_HANDS = /^(teddy|duck|hatsock|blanket|slice)$/;
+/** What lies over somebody or is pulled over her head, and is meant to touch them. */
+const WORN = /^(hatsock|blanket|lampshade|leaves|flowerpot|moustache|bucket)$/;
+/** What stands in the room; anything else can be held, thrown or swallowed. */
+const FURNITURE = /^(oven|window|shelf|table|cloth|chair|stool|toybox|rug|beam|lamp)$/;
 /** Metres. A hand on a table or a seat's cushion is under this, and nobody sees it; a child in a chair back is 20 cm. */
 const MOST_IN = 0.15;
+/** Her: a thing in her hands or on her lap; one that only goes by; and anything through the toy box's side, which is 8 cm thick, so 4 in at most. */
+const HELD_IN = 0.09;
+const PASSING_IN = 0.045;
+const THROUGH_BOX = 0.03;
+/** Him: he is soft, and his ears swing. */
+const INTO_HIM = 0.12;
+/** What he lies on, hides under and bites. */
+const HIS_SOFT = /^keebHouse:(cushion.|pie|bigcake.?)$/;
+/** Seconds: nothing gets past anybody between two looks. */
+const STEP = 0.05;
 
 describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (name, story) => {
   it('is itself: 20 to 35 seconds, in four to six beats', () => {
@@ -61,7 +74,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     stage.dispose();
   });
 
-  it.each(story.afoot ? [false, true] : [false])('never has her standing in the furniture, in a pet, in him or in the door frame (wheelchair: %s)', async (wheelchair) => {
+  it.each(story.afoot ? [false, true] : [false])('has nobody and nothing going through anybody, the furniture, the toy box or the door frame (wheelchair: %s)', async (wheelchair) => {
     await story.fetch?.();
     const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
     const pets = await Promise.all(['pet.ripika', 'pet.mouse', 'pet.snakeMint'].map(async (id) => {
@@ -70,61 +83,96 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
       return item.model();
     }));
     const stage = story.stage({ him, her, guests: pets, calm: false });
-    const things: Object3D[] = [him.root, ...pets.map((pet) => pet.root)];
+    const mouth = openBigMouth(him.root);
+    const hands = ['hand-l', 'hand-r'].map((name) => her.root.getObjectByName(name)!);
+    const others: Object3D[] = [him.root, ...pets.map((pet) => pet.root)];
+    const furniture: Object3D[] = [];
     const frame: Object3D[] = [];
+    const boxes: Object3D[] = [];
+    const loose: Object3D[] = [];
     stage.scene.traverse((object) => {
       const what = /^keebHouse:(.+)/.exec(object.name)?.[1];
-      if (!what || IN_HER_HANDS.test(what)) return;
+      if (!what || WORN.test(what)) return;
       let house = false;
       object.traverseAncestors((above) => (house ||= above.name === 'stall:keebHouse'));
-      if (!house) things.push(object);
-      else if (what !== 'door') frame.push(object);
+      if (house) {
+        if (what !== 'door') frame.push(object);
+      } else if (what === 'toybox') boxes.push(object);
+      else (FURNITURE.test(what) ? furniture : loose).push(object);
     });
-    const clashes: string[] = [];
+    const at3 = new Vector3();
+    /** In front of his open mouth, or down it: food and toys go in that way. */
+    const downIt = (x: number, y: number, z: number): boolean => {
+      at3.set(x, y, z).sub(mouth.middle);
+      return Math.hypot(at3.dot(mouth.across) / mouth.half.across, at3.dot(mouth.up) / mouth.half.up) < 1.25;
+    };
+    const clashes = new Map<string, string>();
     let measured = 0;
-    for (let at = 0; at < story.end; at += 0.2) {
-      stage.pose(at, 0.2);
+    for (let at = 0; at < story.end; at += STEP) {
+      stage.pose(at, STEP);
       stage.scene.updateMatrixWorld(true);
-      const drawn = (roots: readonly Object3D[]): Shape | null => {
-        const seen = roots.filter((root) => {
-          let shown = root.visible;
-          root.traverseAncestors((above) => (shown &&= above.visible));
-          return shown;
-        });
-        return shapeOf(seen[0]?.name ?? '', seen);
+      mouth.place(1);
+      const drawn = (one: Object3D): Shape | null => {
+        let shown = one.visible;
+        one.traverseAncestors((above) => (shown &&= above.visible));
+        return shown ? shapeOf(one.name, [one]) : null;
       };
-      const [she, he] = [drawn([her.root]), drawn([him.root])];
-      const solid = things.map((thing) => drawn([thing]));
-      for (const [who, one, others] of [['she', she, solid], ['she', she, frame.map((part) => drawn([part]))], ['he', he, frame.map((part) => drawn([part]))]] as const) {
-        if (!one) continue;
-        for (const other of others) {
-          if (!other) continue;
+      const all = (some: readonly Object3D[]): Shape[] => some.map(drawn).filter((one) => one !== null);
+      // Not the box that flies: what is in the air tumbles as it likes.
+      const [she, he, box, things] = [drawn(her.root), drawn(him.root), all(boxes.filter(({ position }) => position.y < 0.01)), all(loose)];
+      const look = (who: string, one: Shape | null, into: readonly Shape[], most: number, may?: (x: number, y: number, z: number) => boolean): void => {
+        if (one) for (const other of into) {
           measured += 1;
-          const clash = clashOf(one, other, MOST_IN);
-          if (clash) clashes.push(`${at.toFixed(1)} s: ${who} is ${(clash.deep * 100).toFixed(0)} cm into ${other.name}`);
+          const clash = clashOf(one, other, most, may);
+          const pair = `${who} and ${other.name}`;
+          if (clash && !clashes.has(pair)) clashes.set(pair, `from ${at.toFixed(1)} s, ${(clash.deep * 100).toFixed(0)} cm at ${clash.at.toArray().map((n) => n.toFixed(2)).join()}`);
         }
-      }
+      };
+      look('she', she, all([...others, ...furniture, ...frame]), MOST_IN);
+      look('he', he, all(frame), MOST_IN);
+      look('she', she, box, THROUGH_BOX);
+      const inHand = hands.map((hand) => hand.getWorldPosition(new Vector3()));
+      look('she', she, things, PASSING_IN, (x, y, z) => inHand.some((hand) => hand.distanceTo(at3.set(x, y, z)) < 0.4));
+      look('she', she, things, HELD_IN);
+      look('he', he, things.filter(({ name }) => !HIS_SOFT.test(name)), INTO_HIM, downIt);
+      for (const thing of things) look(thing.name, thing, box, THROUGH_BOX, downIt);
     }
     stage.dispose();
     expect(measured).toBeGreaterThan(500);
-    expect(clashes).toEqual([]);
-  }, 60_000);
+    expect(Object.fromEntries(clashes)).toEqual({});
+  }, 120_000);
 });
 
-it('shows her the dinner first, and then each of the others before one again', () => {
-  let seen: string[] = [];
-  const shown: string[] = [];
-  for (let visit = 0; visit < STORY_NAMES.length * 3; visit += 1) {
-    const name = nextStory(seen);
-    shown.push(name);
-    // As the save keeps them: the latest last.
-    seen = [...seen.filter((one) => one !== name), name];
+describe('which is next', () => {
+  /** What she sees, visit after visit; `ends` says whether she sees it out. */
+  function visits(count: number, ends: (name: string) => boolean, from: { seen?: string[]; begun?: string[] } = {}): string[] {
+    let { seen = [], begun = [] } = from;
+    return Array.from({ length: count }, () => {
+      const name = nextStory({ keebStories: seen, keebStoriesBegun: begun });
+      // As the save keeps them: the latest last.
+      begun = [...begun.filter((one) => one !== name), name];
+      if (ends(name)) seen = [...seen.filter((one) => one !== name), name];
+      return name;
+    });
   }
-  expect(shown).toEqual([...STORY_NAMES, ...STORY_NAMES, ...STORY_NAMES]);
-  expect(shown[0]).toBe('dinner');
-  // Seen by a link, out of turn; and one this build no longer has.
-  expect(nextStory(['tidy'])).toBe('dinner');
-  expect(nextStory(['a story from last year', ...STORY_NAMES])).toBe('dinner');
+
+  it('is the dinner first, and then each of the others before one again, seen out or skipped', () => {
+    expect(STORY_NAMES[0]).toBe('dinner');
+    for (const ends of [true, false]) expect(visits(15, () => ends)).toEqual([...STORY_NAMES, ...STORY_NAMES, ...STORY_NAMES]);
+  });
+
+  it('is one she skipped before one she has seen out, once all have been round, and never the one she has just had', () => {
+    let skips = 1;
+    expect(visits(7, (name) => name !== 'cake' || skips-- <= 0)).toEqual([...STORY_NAMES, 'cake', 'dinner']);
+    // One she always skips comes every other time.
+    expect(visits(9, (name) => name !== 'hiccups').slice(5)).toEqual(['dinner', 'hiccups', 'tidy', 'hiccups']);
+  });
+
+  it('goes by what is seen in a save from before the other list, and passes over one this build no longer has', () => {
+    const old = (seen: string[]): string => nextStory({ keebStories: seen, keebStoriesBegun: seen });
+    expect(old(['tidy'])).toBe('dinner');
+    expect(old(['a story from last year', ...STORY_NAMES])).toBe('dinner');
+  });
 });
 
 describe('which is next, as she watches', () => {
@@ -160,24 +208,27 @@ describe('which is next, as she watches', () => {
     load();
   });
 
-  it('is the same again if she left before its end, and the one after if she did not', async () => {
-    expect(await watch(0.98)).toBe('dinner');
-    expect(saveFlags.keebStories).toEqual([]);
-    expect(await watch(1)).toBe('dinner');
-    expect(await watch(0.98)).toBe('tidy');
-    expect(await watch(1)).toBe('tidy');
-    expect(saveFlags.keebStories).toEqual(['dinner', 'tidy']);
-    expect(takeStory().name).toBe('cake');
+  it('is another once one has begun, whether she sees it out or leaves, and so it is when she comes back another day', async () => {
+    const shown: string[] = [];
+    for (const share of [0.02, 1, 0.5, 0.98, 0]) {
+      shown.push(await watch(share));
+      load(JSON.parse(JSON.stringify({ v: 2, at: 0, purchases: 0, game: gameStore.savedGame(), flags: saveFlags.snapshot() })));
+    }
+    expect(shown).toEqual([...STORY_NAMES]);
+    expect(saveFlags.keebStories).toEqual(['tidy']);
+    // A save from before it was kept what had begun: only what she saw to its end.
+    load({ v: 2, at: 0, purchases: 0, game: {}, flags: { createdCharacter: true, keebStories: ['dinner', 'tidy'] } });
+    expect(await watch(0.5)).toBe('cake');
+    expect(await watch(0.5)).toBe('hide');
   });
 
   it('gives her the secret once she has watched every one of them to its end, and once only', async () => {
     const found: string[] = [];
     const stop = gameStore.onCollect((id) => found.push(id));
-    for (const name of STORY_NAMES.slice(0, -1)) expect(await watch(1)).toBe(name);
-    expect(found, 'with one still to come').toEqual([]);
-    expect(await watch(0.98)).toBe(STORY_NAMES.at(-1));
-    expect(found, 'the last of them left early').toEqual([]);
-    expect(await watch(1)).toBe(STORY_NAMES.at(-1));
+    // She leaves the second, and sees the four others out.
+    for (const [k, name] of STORY_NAMES.entries()) expect(await watch(k === 1 ? 0.98 : 1)).toBe(name);
+    expect(found, 'with one of them left early').toEqual([]);
+    expect(await watch(1), 'the one she left').toBe('tidy');
     expect(found).toEqual([KEEB_STORIES_SECRET]);
     // Reloaded, and round again: hers still, and not found anew.
     load(JSON.parse(JSON.stringify({ v: 2, at: 0, purchases: 0, game: gameStore.savedGame(), flags: saveFlags.snapshot() })));
@@ -193,6 +244,7 @@ describe('which is next, as she watches', () => {
       expect(await watch(1)).toBe(name ?? 'dinner');
     }
     expect(saveFlags.keebStories).toEqual([]);
+    expect(saveFlags.keebStoriesBegun).toEqual([]);
     expect(gameStore.get().collection[KEEB_STORIES_SECRET]).toBeUndefined();
     expect(takeStory()).toEqual({ name: 'dinner', counts: true });
   });

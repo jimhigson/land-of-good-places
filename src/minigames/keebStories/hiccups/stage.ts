@@ -8,7 +8,7 @@ import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
-import { SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
 import { AT, HICS } from './script';
@@ -16,7 +16,6 @@ import { HICCUPS_SHOTS, HOUSE_SIZE, OUTSIDE_X } from './shots';
 
 const HER_X = -1.28;
 const HIS_X = 1.42;
-const HIS_WIDTH = 1.2;
 /** The table, smaller than for a feast. */
 const TABLE = [0.54, 0.92, 0.54] as const;
 /** Behind him, where she cannot be seen; and up at his elbow. */
@@ -68,7 +67,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
   // Higher up its beam: she jumps for joy under it with a hat on.
   lamp.position.y += 0.4;
   const laid = [
-    ['juice', -0.5, 0.3, 1.15],
+    ['juice', -0.44, 0.34, 1.15],
     ['juice', 0.4, 0.38, 1.15],
     ['berries', 0, -0.12, 0.95],
     ['plate', -0.36, -0.36, 0.6],
@@ -118,7 +117,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     const worried = swell(at, AT.stop, AT.boo, 0.3);
     const bounce = Math.abs(Math.sin(at * 5.2)) * 0.12 * glad;
     const pose = {
-      width: HIS_WIDTH,
+      width: KEEB_KERB_SIZE,
       inhale: Math.max(hic, startled),
       full: held,
       puff: held * 0.4,

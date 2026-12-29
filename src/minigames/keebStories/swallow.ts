@@ -39,8 +39,14 @@ const lean = new Quaternion();
 const matrix = new Matrix4();
 const up = new Vector3(0, 1, 0); // flat-ok: the room is its own scene, its floor flat
 
+/** A way round somebody: by this place, half way to his mouth, and turned like this there. */
+export interface Way {
+  readonly by: Readonly<Vector3>;
+  readonly turned: Readonly<Quaternion>;
+}
+
 /** Up off where it lies, round in front of his mouth, and straight in. */
-export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, turn: number): void {
+export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, turn: number, way?: Way): void {
   const u = through(flight, at);
   const { thing, home, size, small, middle, deep } = one;
   thing.visible = u < 1;
@@ -56,6 +62,13 @@ export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, 
   at3.sub(size3.copy(middle).multiply(thing.scale).applyQuaternion(thing.quaternion));
   thing.position.lerpVectors(home, at3, near * near);
   const swirl = Math.sin(near * Math.PI);
+  if (way) {
+    // `at3` is where it would be half way without it.
+    at3.lerpVectors(home, at3, 0.25);
+    thing.position.addScaledVector(size3.copy(way.by).sub(at3), swirl);
+    thing.quaternion.slerpQuaternions(one.facing, way.turned, MathUtils.smoothstep(near, 0, 0.2)).slerp(lean, MathUtils.smoothstep(near, 0.6, 1));
+    return;
+  }
   thing.position.y += swirl * (0.42 + Math.cos(near * 8 + turn) * 0.12);
   thing.position.z += Math.sin(near * 8 + turn) * 0.22 * swirl;
 }

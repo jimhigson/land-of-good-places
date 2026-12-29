@@ -40,8 +40,8 @@ shelf_mint = union([jar(-0.8, 0.17, 0.4), jar(0.42, 0.14, 0.32)])
 shelf_pink = union([jar(-0.38, 0.14, 0.3), jar(0.82, 0.17, 0.44)])
 shelf_yellow = jar(0.04, 0.17, 0.48)
 
-rug_pink = disc(2.75, 0, 0.03, 32)
-rug_cream = disc(2.45, 0.02, 0.045, 32)
+# One shape in two colours: `paint_<colour>` is written in front of this file.
+rug_mixed = disc(2.75, 0, 0.03, 32) | vcolor(color=paint_pink) | add(disc(2.45, 0.02, 0.045, 32) | vcolor(color=paint_cream))
 
 # Its middle is where it hangs from the beam, so it swings from there.
 lamp_stem = cyl(0.03, 1, segs=6, z0=-1)
