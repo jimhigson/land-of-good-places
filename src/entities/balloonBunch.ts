@@ -42,8 +42,8 @@ const DRAG = 2.4;
 const DRAG_SQUARED = 0.18;
 /** The most the air may pull, in lifts: on a fast ride it streams behind her but never lies flat among the people there. */
 const DRAG_MOST = 0.6;
-/** A balloon is all sail and no weight, and it is up over the hedges: the wind over the ground (`world/wind.ts`) moves it as this many times as much would by {@link DRAG}. A breeze leans it 5 degrees, a good gust 20. */
-export const SAIL = 2.2;
+/** A balloon is all sail and no weight, and it is up over the hedges: the wind over the ground (`world/wind.ts`) moves it as this many times as much would by {@link DRAG}. A breeze leans it 3 degrees and the best gust 20. */
+export const SAIL = 1.7;
 /** No two of a bunch are in quite the same air: the share of the wind each has more and less of, and across it, and how fast that turns over, radians a second. */
 const EDDIES = [
   { along: 0.34, across: 0.4, turns: 1.9 },

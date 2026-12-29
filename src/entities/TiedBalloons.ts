@@ -21,6 +21,11 @@ export class TiedBalloons {
   private readonly strings: BalloonStrings;
   private readonly bodies: TetheredBalloon[] = [];
 
+  /** The bodies, for the checks. */
+  get balloons(): readonly TetheredBalloon[] {
+    return this.bodies;
+  }
+
   /** `handles` were made without strings; each is tied at the place given with it, facing `facing`. */
   constructor(balloons: readonly { readonly handle: AssetHandle; readonly at: Vector3; readonly facing: number; readonly size?: BalloonSize }[]) {
     this.strings = new BalloonStrings(balloons.length);
