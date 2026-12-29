@@ -76,6 +76,7 @@ export function pathOf(object: Object3D): string {
 
 /** Is this point inside the skin? Counts what a line straight up from it goes through, so an open foot does not matter. */
 export function insideSkin(skin: Skin, x: number, y: number, z: number): boolean {
+  // flat-ok: a room indoors is built flat, in its own frame
   if (x <= skin.box.min.x || x >= skin.box.max.x || z <= skin.box.min.z || z >= skin.box.max.z || y >= skin.box.max.y || y <= skin.box.min.y) return false;
   const t = skin.triangles;
   // Off every line of the plan, or a spot over a join of two triangles would count both or neither.
@@ -126,6 +127,7 @@ export function overlapOf(a: Skin, b: Skin): { readonly volume: number; readonly
   const found = new Box3();
   const point = new Vector3();
   for (let i = 0; i < nx; i += 1) for (let j = 0; j < ny; j += 1) for (let k = 0; k < nz; k += 1) {
+    // flat-ok: a room indoors is built flat, in its own frame
     point.set(box.min.x + ((i + 0.503) / nx) * size.x, box.min.y + ((j + 0.503) / ny) * size.y, box.min.z + ((k + 0.497) / nz) * size.z);
     if (!insideSkin(a, point.x, point.y, point.z) || !insideSkin(b, point.x, point.y, point.z)) continue;
     hits += 1;

@@ -5052,7 +5052,7 @@ const FURNITURE_EDGE_TOLERANCE = 0.02;
  */
 const HOTEL_SOLID_KINDS = {
   /** Walls: every solid of these is measured against. */
-  walls: ['hotel wall', 'hotel wall trim', 'hotel partition', 'hotel stair flank', 'hotel balustrade', 'hotel balustrade newel', 'suite door (locked)'],
+  walls: ['hotel wall', 'hotel partition', 'hotel stair flank', 'hotel balustrade', 'hotel balustrade newel', 'suite door (locked)'],
   /** Furniture that is not a prop solid: built by its own room, stood on the floor like one. */
   furniture: ['hotel rose arch'],
   /** Neither, and why. */
