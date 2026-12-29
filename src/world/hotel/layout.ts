@@ -2094,7 +2094,7 @@ export const SUITE_WALL_HEIGHT = 3.0;
  *
  * **Twice the size it was built at** — Jim, 20 December 2026: *"The
  * wardrobe should be twice its current size in the hotel room."* Doubled
- * across and deep ({@link SUITE_WARDROBE}`.scale`), its back still against
+ * across and deep ({@link SUITE_WARDROBE}), its back still against
  * the north wall; and as tall as the room allows,
  * not twice: 4.4 m would stand 1.4 m over the suite's 3.0 m walls, a pillar
  * out of a room with no ceiling (`check:hotel`, "No prop is a pillar").
@@ -2111,7 +2111,7 @@ export const SUITE_WALL_HEIGHT = 3.0;
  * {@link wardrobeKeepClear}; the room holds four.
  *
  * Every number about it is here and everything else asks — the model
- * (`dressing.ts`'s `walkInWardrobe`), its solids and keep-out
+ * (`art/models/wardrobe.ts`), its solids and keep-out
  * (`HotelInterior.dressSuite`), the walk-in band ({@link suiteWardrobeBand}),
  * where she is stood after ({@link SUITE_WARDROBE_STAND}), the pet beds and
  * `check:hotel`'s probe 35. All in the suite's local metres.
@@ -2126,14 +2126,6 @@ const WARDROBE_WIDTH = 4.4;
 const WARDROBE_WALL_GAP = 0.05;
 
 export const SUITE_WARDROBE = {
-  /**
-   * **How much bigger than its first design it stands** (Jim, 20 Dec 2026).
-   * Every size below is the one it stands at; the model (`dressing.ts`'s
-   * `walkInWardrobe`) draws the first design and is scaled by this, so its
-   * clothes, mirror and knobs grow with it. Only its height is not twice
-   * the first design's — see {@link height}.
-   */
-  scale: 2,
   /**
    * The middle of it, across: its east side `wallGap` off the east
    * partition's face, so it stands in the north-east corner.

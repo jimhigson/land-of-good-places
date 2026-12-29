@@ -16,7 +16,7 @@ import { shirtFront } from './shirts';
 const SHEET = 1024;
 /** `shirtFront`'s own box, in its own pixels, and the room over it for the hanger. */
 export const FRONT = { wide: 344, high: 340, over: 92 } as const;
-interface Cell {
+export interface Cell {
   readonly x: number;
   readonly y: number;
   readonly w: number;

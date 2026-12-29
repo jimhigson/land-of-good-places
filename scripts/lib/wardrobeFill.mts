@@ -9,7 +9,6 @@ import {
   LOW_PEG_Y, PEG_OUT, PEG_XS, RAIL_IN, RAIL_Y, SHOE_SHELF_DEEP, SHOE_SHELF_TOP,
 } from '../../src/art/models/wardrobePlan.ts';
 import { FACED, FRONT, LINING, MIRROR, NOWHERE, SHIRTS, faceCell, inCell, shirtCell, type Cell, type Uv } from '../../src/art/models/wardrobeSheet.ts';
-import { ART } from '../../src/art/style/artPalette.ts';
 import { isOutlineMesh, toonMaterial } from '../../src/art/style/materials.ts';
 import { levelsOf } from '../../src/core/detail.ts';
 import { simplifyWithin, triangleCount } from '../../src/core/instancedLod.ts';
