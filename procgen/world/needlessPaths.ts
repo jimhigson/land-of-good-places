@@ -1,7 +1,9 @@
-import type { PathNode } from '../../src/world/paths';
+import { PLAZA, type PathNode } from '../../src/world/paths';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
-import { PATH_GRAPH, distanceToPath } from '../../src/world/pathGraph';
+import { drawnPathPolyline } from '../../src/world/pathDetour';
+import { PATH_GRAPH, distanceToPath, routeCurve } from '../../src/world/pathGraph';
 import { LEADS_TO, SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
+import { junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { pavedOnlyLattice } from './pavedRoutes';
 
@@ -9,6 +11,16 @@ import { pavedOnlyLattice } from './pavedRoutes';
 const AT_THE_DOOR = PLAYER_RADIUS / 2;
 
 type Spot = { readonly x: number; readonly z: number };
+
+/** The ends of the paved paths that branch off nothing, as things lie (`spurJoins.ts`). */
+function branchesOffNothing(): number {
+  return spursOffTheDrawnCentreLine(
+    PATH_GRAPH.edges
+      .filter((edge) => edge.paved)
+      .map((edge) => ({ name: edge.route.name, from: edge.from, to: edge.to, backbone: edge.route.closed, points: drawnPathPolyline(routeCurve(edge.route)) })),
+    PATH_GRAPH.nodes.map((node) => ({ x: node.x, z: node.z, reach: junctionReach(node, PLAZA.radius) })),
+  ).strays.length;
+}
 
 /**
  * Is this somewhere a path is wanted? Everywhere but the spot a ride puts her
@@ -21,7 +33,8 @@ const wanted = (node: PathNode): boolean => node.kind !== 'exit' || node.id === 
  * **The paths the park would not miss** (`pathPurpose.ts`), by name: with one
  * of them gone every place a path is wanted is as near the paving, every walk
  * between those places and the ends of the other paths is there still, none of
- * them is longer by more than a path's breadth, and the average one hardly.
+ * them is longer by more than a path's breadth, and the average one hardly. No
+ * other path branches off it.
  * Jim, 29 Dec 2026: *"make sure the procgen doesn't make them any more"*.
  *
  * The plan joins every place to the network before it knows which way anybody
@@ -46,9 +59,12 @@ export function needlessPaths(lift: (names: readonly string[]) => void): string[
     .sort((a, b) => Number(toExit.has(b.to) || toExit.has(b.from)) - Number(toExit.has(a.to) || toExit.has(a.from)));
   const gone: string[] = [];
   let paving = pavedOnlyLattice();
+  const loose = branchesOffNothing();
   let near = uses.map((use) => distanceToPath(use.x, use.z));
   for (const { route } of asked) {
     lift([...gone, route.name]);
+    // …nor may a path that branches off this one be left hanging.
+    if (branchesOffNothing() > loose) continue;
     const nearWithout = uses.map((use) => distanceToPath(use.x, use.z));
     // …nor may a path that comes right up to a door stop short of it.
     const serves = uses.some(
