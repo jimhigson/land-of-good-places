@@ -10,6 +10,7 @@ import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
 import { earlyGamePlugin } from './scripts/lib/earlyGamePlugin.mjs';
 import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
+import { precacheIntegrity } from './scripts/lib/precacheIntegrity.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
 // No `@types/node` in this project (a browser game has no business seeing
@@ -245,6 +246,8 @@ function devParksPlugin(version: string): Plugin {
   };
 }
 
+const integrity = precacheIntegrity();
+
 /**
  * Vite config.
  *
@@ -337,6 +340,7 @@ export default defineConfig({
     narrowScriptsPlugin(),
     prebuiltParksPlugin(APP_VERSION),
     devParksPlugin(APP_VERSION),
+    integrity.plugin,
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -383,6 +387,7 @@ export default defineConfig({
         // `src/boot/precacheLimit.ts`, which says why it must not be raised
         // again; `check:boot-chunk` holds the boot chunks well under it.
         maximumFileSizeToCacheInBytes: PRECACHE_FILE_LIMIT_BYTES,
+        manifestTransforms: [integrity.transform],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         // Both **false**, the opposite of the old `autoUpdate` setup: this is
