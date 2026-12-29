@@ -447,7 +447,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     case 'look':
       return { kind: 'kidHead', look };
     case 'outfit':
-      return { kind: 'outfit', look };
+      return shirtPicture(look, look.clothes.shirt);
     case 'shoes':
       return { kind: 'shoe', shoe: look.shoeKind, colour: look.shoe };
     case 'backpack':
@@ -459,6 +459,11 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     default:
       return null;
   }
+}
+
+/** `shirt` by itself, in the colours she would wear it in. */
+function shirtPicture(look: KidLook, shirt: ShirtKind): IconThing {
+  return { kind: 'shirt', shirt, colour: look.outfit, sleeves: look.outfitArms, drawing: look.clothes.drawing ?? '' };
 }
 
 /**
@@ -901,7 +906,8 @@ export class CharacterCreation {
       outfitSection.hidden = isFootball(kind);
       this.refreshPreview('body');
     });
-    this.pictureChoices(shirtSection, SHIRTS, (look, shirt) => ({ ...look, clothes: { ...look.clothes, shirt } }));
+    shirtSection.classList.add('charcreate-shirts');
+    this.pictureChoices(shirtSection, SHIRTS, shirtPicture);
     const mine = shirtSection.querySelectorAll<HTMLButtonElement>('.charcreate-style-btn')[SHIRTS.findIndex(({ value }) => value === 'mine')]!;
     const draw = document.createElement('button');
     draw.type = 'button';
@@ -922,8 +928,8 @@ export class CharacterCreation {
       this.refreshPreview('body');
     });
     this.pictureChoices(skirtSection, BOTTOMS, (look, bottom) => ({
-      ...look,
-      clothes: { ...look.clothes, skirt: bottom === 'skirt' ? this.skirtColour : null },
+      kind: 'outfit',
+      look: { ...look, clothes: { ...look.clothes, skirt: bottom === 'skirt' ? this.skirtColour : null } },
     }));
 
     // Shoes -------------------------------------------------------------------
@@ -1410,14 +1416,14 @@ export class CharacterCreation {
     return section;
   }
 
-  /** Every button of `section` pictures her body in that choice, kept up to date with the rest she has on. */
-  private pictureChoices<T extends string>(section: HTMLElement, choices: readonly Choice<T>[], wearing: (look: KidLook, value: T) => KidLook): void {
+  /** Every button of `section` shows `picture` of its choice, kept up to date with the rest she has on. */
+  private pictureChoices<T extends string>(section: HTMLElement, choices: readonly Choice<T>[], picture: (look: KidLook, value: T) => IconThing): void {
     section.querySelectorAll<HTMLElement>('.charcreate-style-glyph').forEach((slot, i) => {
       const choice = choices[i]!;
       this.pictures.set(`choice:${choice.value}:${choice.label}`, {
         slot,
         fallback: choice.glyph,
-        picture: (look) => ({ kind: 'outfit', look: wearing(look, choice.value) }),
+        picture: (look) => picture(look, choice.value),
         key: '',
       });
     });

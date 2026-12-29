@@ -7,14 +7,15 @@ import { buildBackpacks } from '../art/models/backpacks';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
 import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { createKid, type KidHandle } from '../art/models/kid';
+import { shirtFront } from '../art/models/shirts';
 import { createShoe } from '../art/models/shoes';
-import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShirtKind, ShoeKind } from '../state';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { outlinedForEm } from './inkOutline';
 import { compileModelIcon, renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
-import { clothesKey, createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
+import { clothesKey, drawingKey, createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
 import type { LazyPart } from '../world/LazyPart';
 
 /**
@@ -71,7 +72,13 @@ export type IconThing =
    * Glasses tabs: her bare head, her face without glasses.
    */
   | { readonly kind: 'kidHead'; readonly look: KidLook }
-  /** Her clothes as she wears them: her body below the head — the wardrobe's Outfit tab. */
+  /**
+   * A shirt by itself, seen from the front, in the colours it would be on her —
+   * each shirt's button and the Outfit tab. Drawn, not modelled (`shirtFront`):
+   * the very print the shirt has, filling the picture.
+   */
+  | { readonly kind: 'shirt'; readonly shirt: ShirtKind; readonly colour: number; readonly sleeves: number; readonly drawing: string }
+  /** Her clothes as she wears them: her body below the head — the skirt's buttons. */
   | { readonly kind: 'outfit'; readonly look: KidLook }
   /**
    * A whole character, dressed as she is — the save-slot picker's portrait of
@@ -301,6 +308,12 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   if (known !== undefined) return known;
   if (unloadedBodies(thing).length > 0) return 'wait';
 
+  if (thing.kind === 'shirt') {
+    const url = shirtPicture(thing, size);
+    pictures.set(key, url);
+    return url;
+  }
+
   const renderer = iconRenderer();
   if (!renderer) return null;
 
@@ -330,6 +343,12 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
 function pictureUrl(renderer: WebGLRenderer, model: Object3D, size: IconSize, view: ModelIconView): string | null {
   const icon = renderModelIcon(renderer, model, { size: PIXELS[size], view });
   return icon && outlinedForEm(icon.canvas).toDataURL('image/png');
+}
+
+/** The shirt laid flat, outlined as every other picture is. `null` where nothing can be painted (the headless checks). */
+function shirtPicture({ shirt, colour, sleeves, drawing }: Extract<IconThing, { readonly kind: 'shirt' }>, size: IconSize): string | null {
+  if (typeof Path2D === 'undefined') return null;
+  return outlinedForEm(shirtFront(shirt, colour, sleeves, PIXELS[size], drawing)).toDataURL('image/png');
 }
 
 function holdsAMesh(part: Object3D): boolean {
@@ -401,7 +420,7 @@ export function compileQueuedIcons(): void {
   const renderer = iconRenderer();
   if (!renderer) return;
   for (const thing of warmQueue) {
-    if (typeof thing === 'function' || thing.kind === 'facePaint') continue;
+    if (typeof thing === 'function' || thing.kind === 'facePaint' || thing.kind === 'shirt') continue;
     const key = cacheKey(thing, 'small');
     if (sitters.has(key) || pictures.has(key) || unloadedBodies(thing).length > 0) continue;
     try {
@@ -481,6 +500,8 @@ export function thingKey(thing: IconThing): string {
       const { skin, hair, hairStyle, eye, glasses, glassesFrame, glassesLens, facePaint, hatId } = thing.look;
       return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId].join(',')}`;
     }
+    case 'shirt':
+      return `shirt:${thing.shirt}:${thing.colour}:${thing.sleeves}${thing.shirt === 'mine' ? drawingKey(thing.drawing) : ''}`;
     case 'outfit': {
       // Its front, so no name.
       const { skin, outfit, outfitArms, clothes } = thing.look;
@@ -489,7 +510,7 @@ export function thingKey(thing: IconThing): string {
   }
 }
 
-function viewFor(thing: IconThing): ModelIconView {
+function viewFor(thing: Exclude<IconThing, { readonly kind: 'shirt' }>): ModelIconView {
   switch (thing.kind) {
     case 'item':
       return ITEM_VIEW;
@@ -527,7 +548,7 @@ interface Model {
 }
 
 /** A fresh model of `thing`, to draw once and throw away. */
-function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Model | null {
+function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shirt' }>): Model | null {
   const whole = (handle: PictureModel): Model => ({ handle, drawn: handle.root });
   switch (thing.kind) {
     case 'item':

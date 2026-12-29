@@ -67,7 +67,7 @@ export const clothesKey = ({ shirt, name, skirt, drawing }: KidClothes): string 
   `${shirt}${FOOTBALL[shirt] ? `(${name})` : shirt === 'mine' ? drawingKey(drawing ?? '') : ''}/${skirt ?? '-'}`;
 
 /** A drawing told apart from another in a few characters: it may be thousands long. */
-function drawingKey(drawing: string): string {
+export function drawingKey(drawing: string): string {
   let sum = 2166136261;
   for (let i = 0; i < drawing.length; i += 1) sum = Math.imul(sum ^ drawing.charCodeAt(i), 16777619);
   return `(${drawing.length}.${sum >>> 0})`;

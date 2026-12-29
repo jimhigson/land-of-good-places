@@ -25,7 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createShirt, FOOTBALL, HER_NUMBER, type ShirtClothes } from './shirts';
+import { createShirt, FOOTBALL, HER_NUMBER, shirtTrim, type ShirtClothes } from './shirts';
 import type { ToneSwatch } from './skinTones';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
@@ -982,7 +982,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
   const skinMat = toonMaterial(skin);
   const shirt = createShirt(outfit, { number: HER_NUMBER, ...clothes });
   const outfitMat = shirt.material;
-  const outfitDarkMat = toonMaterial(new Color(outfit).multiplyScalar(0.82).getHex());
+  const outfitDarkMat = toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
   // need their own colour to be independently settable later
@@ -1046,15 +1046,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
   body.add(torso);
   addOutline(torso, 0.02);
 
-  // Neckline. Sits just *below* the bottom of the skull — any higher and the
-  // head swallows it whole and the jumper appears to have no opening.
+  // The rim round the top of her shirt, just where it goes in under her chin.
+  // Modelled in Sculta (`art/sculta/shirt_rim.sculta`), so the asset has the only one.
   const collarMat = football ? toonMaterial(football.collar) : outfitDarkMat;
-  const collar = part('collar', collarMat, solid, () => {
-    const mesh = new Mesh(new TorusGeometry(0.26, 0.055, 6, 16), collarMat);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.y = 0.71;
-    return mesh;
-  });
+  const collar = part('collar', collarMat, solid, () => kidAssetMesh('collar', collarMat));
   body.add(collar);
 
   // Skirt hem — a flared ring that stops the torso reading as a plain pill.
@@ -1402,7 +1397,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     setOutfitColour: (colour: number, armsColour: number = colour) => {
       if (football) return;
       outfitMat.color.setHex(colour);
-      outfitDarkMat.color.copy(new Color(colour).multiplyScalar(0.82));
+      outfitDarkMat.color.setHex(shirtTrim(colour));
       outfitArmsMat.color.setHex(armsColour);
     },
     setShirtName: (name: string) => shirt.setName(name),

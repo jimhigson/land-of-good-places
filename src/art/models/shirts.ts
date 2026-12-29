@@ -49,9 +49,9 @@ const MINE = PICTURES.length + 1;
 const FIRST_FOOTBALL = PICTURES.indexOf('arsenal') + 1;
 
 /** The front of the shirt a cell covers, in body metres: this wide, from here down. */
-const FRONT = { wide: 0.78, top: 0.78, high: 0.39 } as const;
-/** …and the part of the back a name and number go on, between collar and hem. */
-const BACK = { wide: 0.5, top: 0.705, high: 0.255 } as const;
+const FRONT = { wide: 0.78, top: 0.79, high: 0.39 } as const;
+/** …and the part of the back a name and number go on, between rim and hem. */
+const BACK = { wide: 0.5, top: 0.74, high: 0.29 } as const;
 /** The torso's own place on her body (`kid.ts`), which the shader's points are measured from. */
 export const TORSO = { y: 0.6, x: 1.06 } as const;
 /** Below this, in body metres, her shorts show and not her shirt, when she wears a skirt. */
@@ -132,10 +132,9 @@ function drawBack(ctx: CanvasRenderingContext2D, wide: number, high: number, nam
   const text = shirtName(name);
   if (text === '') return;
   ctx.fillStyle = css(letters);
-  // Below the collar's rim.
-  fitText(ctx, text, wide / 2, high * 0.27, wide * 0.94, high * 0.25);
+  fitText(ctx, text, wide / 2, high * 0.24, wide * 0.94, high * 0.22);
   // Low enough that her bag covers all of it or none, never half.
-  fitText(ctx, String(number), wide / 2, high * 0.77, wide * 0.6, high * 0.4);
+  fitText(ctx, String(number), wide / 2, high * 0.795, wide * 0.6, high * 0.35);
 }
 
 function printTexture(paint: () => HTMLCanvasElement): CanvasTexture {
@@ -269,8 +268,8 @@ const FRAGMENT_COLOUR = `#include <color_fragment>
       if (!behind && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) print = textureGrad(shirtBack, uv, shirtDx * on, shirtDy * on);
     } else
     #endif
-    // A football shirt's collar and sides go all the way round.
-    if (!behind || (printed > ${f(FIRST_FOOTBALL - 0.5)} && (shirtUv.y < ${f(56 / CELL_H)} || abs(shirtUv.x - 0.5) > 0.3))) {
+    // A football shirt's sides go all the way round.
+    if (!behind || (printed > ${f(FIRST_FOOTBALL - 0.5)} && abs(shirtUv.x - 0.5) > 0.3)) {
       vec2 cell = vec2(mod(printed - 1.0, 2.0), floor((printed - 1.0) * 0.5));
       vec2 size = vec2(${f(CELL_W / SHEET)}, ${f(CELL_H / SHEET)});
       print = textureGrad(shirtSheet, (cell + shirtUv) * size, shirtDx * size, shirtDy * size);
@@ -352,4 +351,83 @@ export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
       back.needsUpdate = true;
     },
   };
+}
+
+/**
+ * The shirt laid flat for {@link shirtFront}, in a box this big: its body, one
+ * sleeve (the other is its mirror) with the seam between them, and its neck.
+ */
+const FLAT = {
+  wide: 344,
+  high: 340,
+  body: 'M112 10Q172 58 232 10L294 34V326Q172 342 50 326V34z',
+  sleeve: 'M54 33Q20 46 4 128L54 144z',
+  seam: 'M50 34V138',
+  neck: 'M112 10Q172 58 232 10',
+} as const;
+/** The body's own left and right, which a football shirt's front fills. */
+const FLAT_BODY = { left: 50, right: 294 } as const;
+/** The lines inside it; the one round it is every picture's (`ui/inkOutline.ts`). */
+const FLAT_LINE = 6;
+const FLAT_RIM = 26;
+
+/** The shade of the rim and hem of a shirt of `colour` that is not a football shirt. */
+export const shirtTrim = (colour: number): number => new Color(colour).multiplyScalar(0.82).getHex();
+
+/**
+ * **A shirt's front by itself, laid flat**: what its button and its tab show,
+ * `px` along its longer side. No child in it, so the print is as large as it can be.
+ */
+export function shirtFront(kind: ShirtKind, colour: number, sleeves: number, px: number, drawing = ''): HTMLCanvasElement {
+  const football = FOOTBALL[kind];
+  const scale = px / FLAT.wide;
+  const [canvas, ctx] = canvasOf(px, Math.round(FLAT.high * scale));
+  ctx.scale(scale, scale);
+  const body = new Path2D(FLAT.body);
+  const sleeve = new Path2D(FLAT.sleeve);
+  const seam = new Path2D(FLAT.seam);
+  const neck = new Path2D(FLAT.neck);
+  const bothSides = (draw: () => void): void => {
+    draw();
+    ctx.save();
+    ctx.transform(-1, 0, 0, 1, FLAT.wide, 0);
+    draw();
+    ctx.restore();
+  };
+  ctx.fillStyle = css(football?.sleeves ?? sleeves);
+  bothSides(() => ctx.fill(sleeve));
+  ctx.fillStyle = css(football?.body ?? colour);
+  ctx.fill(body);
+  ctx.save();
+  ctx.clip(body);
+  if (kind !== 'plain') {
+    ctx.save();
+    // A football shirt's trim runs from side to side; a picture is as big as the body holds.
+    const cell = football ? (FLAT_BODY.right - FLAT_BODY.left) / (CELL_W * 0.86) : 0.92;
+    ctx.translate(FLAT.wide / 2, football ? 34 : 190);
+    ctx.scale(cell, cell);
+    ctx.translate(-CELL_W / 2, football ? 0 : -CELL_H / 2);
+    const hers = kind === 'mine' ? unpackDrawing(drawing) : null;
+    if (kind !== 'mine') drawPicture(ctx, SHIRT_PICTURES[kind]());
+    else if (hers) {
+      // Where it is in the cell, as it is on her.
+      const across = CELL_W / FRONT.wide;
+      const down = CELL_H / FRONT.high;
+      const wide = DRAWN.wide * across;
+      ctx.drawImage(drawingCanvas(hers), (CELL_W - wide) / 2, (FRONT.top - DRAWN.top) * down, wide, DRAWN.high * down);
+    }
+    ctx.restore();
+  }
+  ctx.strokeStyle = INK_LINE.colour;
+  ctx.lineWidth = (FLAT_RIM + FLAT_LINE) * 2;
+  ctx.stroke(neck);
+  ctx.strokeStyle = css(football?.collar ?? shirtTrim(colour));
+  ctx.lineWidth = FLAT_RIM * 2;
+  ctx.stroke(neck);
+  ctx.restore();
+  ctx.strokeStyle = INK_LINE.colour;
+  ctx.lineWidth = FLAT_LINE;
+  ctx.lineCap = 'round';
+  bothSides(() => ctx.stroke(seam));
+  return canvas;
 }

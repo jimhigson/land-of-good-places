@@ -8,8 +8,8 @@ import { ART } from '../style/artPalette';
  * ink line, so there is no picture to download. `shirts.ts` paints them.
  *
  * Each is drawn in a cell {@link CELL_W} by {@link CELL_H}, which is the whole
- * front of the shirt seen square on; what shows between chin and hem is about
- * y 45 to 215.
+ * front of the shirt seen square on; what shows between the rim and the hem is about
+ * y 33 to 213.
  *
  * The badges are the game's own. They are not the clubs' crests, and must not
  * be made to look like them.
@@ -202,12 +202,6 @@ function ferris(): Mark[] {
   return marks;
 }
 
-/** A football shirt's collar, all the way round: the back is given the same rows. */
-const collar = (fill: string, stripe: string): Mark[] => [
-  flat(box(0, 0, CELL_W, 57), fill),
-  flat(box(0, 57, CELL_W, 7), stripe),
-];
-
 const BADGE_X = 330;
 
 function arsenal(): Mark[] {
@@ -215,10 +209,9 @@ function arsenal(): Mark[] {
   const red = c(ART.arsenalRed);
   const gold = c(PALETTE.flowerYellow);
   return [
-    ...collar(white, red),
     // The open neck.
-    flat('M204 57H308L256 104z', white),
-    flat('M220 57H292L256 90z', red),
+    flat('M208 26H304L256 88z', white),
+    flat('M224 26H288L256 70z', red),
     // Our own badge: a gold star on a shield.
     shape(`M${BADGE_X - 24} 98h48v26c0 18-12 28-24 34c-12-6-24-16-24-34z`, white),
     flat(star(BADGE_X, 124, 17), gold),
@@ -231,12 +224,11 @@ function lionesses(): Mark[] {
   const mane = c(PALETTE.wood);
   const face = c(PALETTE.markerLemon);
   return [
-    ...collar(blue, SHINE),
-    flat('M204 57H308L256 104z', blue),
-    flat('M220 57H292L256 90z', SHINE),
-    // Down each side.
-    flat(box(0, 0, 92, CELL_H), blue),
-    flat(box(CELL_W - 92, 0, 92, CELL_H), blue),
+    flat('M208 26H304L256 88z', blue),
+    flat('M224 26H288L256 70z', SHINE),
+    // Down each side, and on past the cell: the shirt laid flat is longer (`shirtFront`).
+    flat(box(0, 0, 92, CELL_H * 3), blue),
+    flat(box(CELL_W - 92, 0, 92, CELL_H * 3), blue),
     // Our own badge: a smiling lioness.
     shape(round(BADGE_X, 128, 31), blue),
     ...([-1, 1] as const).map((s) => shape(round(BADGE_X + s * 14, 112, 7), mane)),

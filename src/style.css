@@ -4483,6 +4483,11 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   line-height: 1;
 }
 
+/* A shirt's print is what tells it from the next one, so it is shown bigger. */
+.charcreate-shirts .charcreate-style-glyph {
+  font-size: 2.6rem;
+}
+
 .charcreate-style-btn[data-selected='true'] {
   border-color: var(--shop-accent);
   box-shadow: 0 0.25rem 0 rgba(74, 58, 82, 0.16);
