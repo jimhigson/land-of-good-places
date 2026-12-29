@@ -59,7 +59,7 @@ import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts'
 import { PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
 import { BalloonFlight } from '../src/world/balloon/BalloonFlight.ts';
 import type { ObstacleTops } from '../src/world/balloon/route.ts';
-import type { Collider } from '../src/physics/Physics.ts';
+import { ASK_PAST_PEOPLE, type Collider } from '../src/physics/Physics.ts';
 
 const problems: string[] = [];
 const fail = (why: string): void => {
@@ -244,7 +244,7 @@ function insideSolid(at: Vector3, lift: number): string | null {
       return false;
     },
     undefined,
-    undefined,
+    ASK_PAST_PEOPLE,
     undefined,
     undefined,
     skip,
@@ -626,6 +626,94 @@ for (const kind of OVER) {
   }
 }
 for (const drop of drops) say(`  ${drop.ok ? 'ok  ' : 'FAIL'} ${drop.label}`);
+
+// ------------------------------------------------------------------ 3ad. her line beside the tallest thing in the park
+
+/**
+ * **Her pets float past a tower as she does: never into it, and never out of
+ * the air.** Let go all round the tallest solid of the park and steered at it,
+ * with three pets. Their own drift was not asked about walls: one went into the
+ * tower's side and was on its roof the next frame, up to 20 m higher, and one
+ * into its spire (CI, 29 Dec 2026: "went through something solid (a pet:
+ * hotel/hotel tower)", one run in four). Every frame: none is inside a solid,
+ * none rises by more than {@link RISES}, and none is higher than {@link SET_DOWN}
+ * when she touches down.
+ */
+const RISES = 0.5;
+const SET_DOWN = 1;
+{
+  let tallest = { x: 0, z: 0, over: 0, what: '' };
+  for (let x = -100; x <= 100; x += 2) {
+    for (let z = -100; z <= 100; z += 2) {
+      if (!PARK_BOUNDARY.contains(x, z)) continue;
+      liftFromGround(x, z, 80, _from);
+      const hit = physics.groundBelow(_from.x, _from.y, _from.z, 79);
+      const info = hit && physics.infoOf(hit.collider);
+      if (!hit || physics.moverOf(hit.collider) !== undefined || info?.what === PARK_EDGE_SOLID || info?.what.startsWith('balloon')) continue;
+      const over: number = altitudeAt(hit.x, hit.y, hit.z);
+      if (over > tallest.over) tallest = { x, z, over, what: `${info?.owner}/${info?.what}` };
+    }
+  }
+  followPets(3);
+  const JUMPS = 60;
+  const dt = 1 / 30;
+  let jumped = 0;
+  let inside = 0;
+  let most = 0;
+  let highest = 0;
+  let example = '';
+  for (let i = 0; i < JUMPS; i += 1) {
+    const round = i * 2.39996;
+    const away = 4 + 26 * Math.sqrt((i + 0.5) / JUMPS);
+    const x = tallest.x + Math.sin(round) * away;
+    const z = tallest.z + Math.cos(round) * away;
+    if (!PARK_BOUNDARY.contains(x, z)) continue;
+    settle();
+    const top = Math.max(0, drawnOn(x, z).over);
+    const drop = new ParachuteJump({ physics, drawn: obstacles }, player as never, herChute, herPack, parade as never, {
+      feet: liftFromGround(x, z, top + 6 + (i % 5) * 4, new Vector3()),
+      facing: round + Math.PI,
+      carried: { x: 0, z: 0 },
+    });
+    scene.add(drop.group);
+    player.beginRide(drop.holder);
+    if (i % 3 > 0) drop.steerTo(tallest.x + (i % 7) - 3, tallest.z + (i % 5) - 2);
+    jumped += 1;
+    let before: number[] = [];
+    for (let t = 0; t < LONGEST_DESCENT && drop.active; t += dt) {
+      elapsed += dt;
+      drop.update({ dt, elapsed, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward } as never);
+      if (!drop.active) break;
+      parade.update({ dt, elapsed, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward } as never);
+      const pets = parade.group.children.filter((pet) => pet.visible);
+      const heights = pets.map((pet) => altitudeAt(pet.position.x, pet.position.y, pet.position.z));
+      if (t > 1.2 && before.length === heights.length) {
+        if (drop.landingSpot && drop.heightNow === 0) highest = Math.max(highest, ...before);
+        heights.forEach((height, k) => {
+          most = Math.max(most, height - before[k]!);
+          if (height - before[k]! > RISES) example ||= `jump ${i + 1}: ${before[k]!.toFixed(1)} m up, then ${height.toFixed(1)} m`;
+        });
+        if (drop.heightNow > 0.4) for (const pet of pets) if (insideSolid(pet.position, 0.3)) inside += 1;
+      }
+      before = heights;
+    }
+    drop.group.removeFromParent();
+    for (const fallen of drop.fallen()) {
+      if (fallen.chute !== herChute) fallen.chute.dispose();
+      fallen.wearer.wearPack('off');
+    }
+  }
+  settle();
+  if (most === 0) fail(`beside ${tallest.what}: her pets never moved: this measured nothing`);
+  const line = `${jumped} jumps round ${tallest.what}, ${tallest.over.toFixed(0)} m: her pets inside something on ${inside} frame(s), rose by ${most.toFixed(2)} m in one at the most, and the highest was ${highest.toFixed(1)} m up as she touched down`;
+  const faults: string[] = [];
+  if (tallest.over < 10) faults.push(`the tallest thing found is ${tallest.over.toFixed(1)} m: nothing to float into`);
+  if (inside > 0) faults.push(`a pet was inside something solid on ${inside} frame(s)`);
+  if (most > RISES) faults.push(`a pet went up ${most.toFixed(1)} m in one frame (${example})`);
+  if (highest > SET_DOWN) faults.push(`a pet was ${highest.toFixed(1)} m up, and on the ground the frame she touched down`);
+  say(`  ${faults.length ? 'FAIL' : 'ok  '} ${line}`);
+  for (const fault of faults) fail(`beside ${tallest.what}: ${fault}`);
+}
 
 // ------------------------------------------------------------------ 3aa. the canopy: cloth that comes down over her, and goes
 

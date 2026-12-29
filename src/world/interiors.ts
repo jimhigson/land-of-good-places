@@ -2,6 +2,7 @@ import type { LazyPart } from './LazyPart';
 import { PET_INVITE } from './petInvite/invites';
 import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
+import { PET_CLOTHES } from '../art/models/petClothes';
 import { buildSparkMesh } from '../art/effects/flyingSparks';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
@@ -66,7 +67,7 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
-export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS);
+export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES);
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, the mall's stalls, and `castle.glb`. */
 export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS);

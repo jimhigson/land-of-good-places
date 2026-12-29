@@ -751,7 +751,14 @@ and control where you fly instead of walking."*
   discoverable instruction there is.*
 - **The jet pack is an outdoors thing.** It does nothing inside the castle,
   where a floor is 3.6 m below the one above and there is no ceiling to stop
-  her going through it.
+  her going through it. (The roof garden is outdoors, so it works there.)
+- **Fly onto the castle's roof and she is on the roof garden**, at the same spot
+  of it and still flying if she was; fly out over its battlements and she is back
+  in the air beside the castle (Jim, 28 Dec 2026). Without a jet pack the
+  battlements still hold her in.
+- **Flying works by touch alone**: one finger holds the fly button and another
+  on the park steers her, the way it is from her; or tap where to go first, a
+  roof or past a battlement too, then hold the button. A mouse does the second.
 - **Her whole parade takes off with her**, each one wearing its own jet pack.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air
@@ -1295,6 +1302,9 @@ anything until it is over. Toys, keychains and eggs are still collected.
   *She holds the phone that takes it* (28 December 2026): she takes a phone out
   and holds it up at arm's length, the view goes into it and becomes it, and her
   arm is in the picture. Afterwards the view comes back out and she puts it away.
+  On a screen of another shape than the photo, black bands come in as the view
+  goes in, from the top and bottom or from the sides, so what is seen is the photo
+  and her arm never looks long.
 - **Rainbow hop** — a rainbow effect radiates out from the player whenever
   they jump
 - **Dust cloud when running** (27 July 2026 — built) — little puffs of

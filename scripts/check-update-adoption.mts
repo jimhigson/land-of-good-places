@@ -52,8 +52,9 @@
  * 4. **A reload that lands mid-download.** She is playing, a deploy lands, the
  *    poll starts the download (held), and *then* she reloads — once. Same
  *    assertions as 2.
- * 5. **A download that does not finish in time.** The gate waits for
- *    `FETCH_NEW_BUILD_WITHIN_MS`, then stands down and the build she already
+ * 5. **A download that stops.** Two files are held: all the others must come
+ *    meanwhile, and the gate's bar show it. One of the two is let go: the gate
+ *    waits for `FETCH_NEW_BUILD_WITHIN_MS` **from there**, then stands down and the build she already
  *    has boots — bounded, not hung. When the download does finish, she has
  *    been playing, so the gate asks rather than reloading under her.
  * 6. **A link the build she has does not answer.** She has a game; a deploy
@@ -70,6 +71,12 @@
  *    (29 Dec 2026). She is playing: the new worker must not install, and her
  *    game must go on and still have its own files. She reloads: the park she
  *    has must open. The host whole again: the next look offers her the new one.
+ *
+ * 8. **A release while she plays**: in the open park, on a ride, and indoors.
+ *    The card must be there to be seen, on top and with the keys to itself,
+ *    and she must not be moved. A card that cannot be seen takes no keys:
+ *    `Hud` once threw it out of the page, where it was up, unseen, and ate
+ *    every key (29 Dec 2026).
  *
  * The measurement throughout is the same one #341 quotes: the `src` of the
  * module script the page is actually executing, read off the page — plus the
@@ -155,13 +162,13 @@ const HELD_FOR_MS = 2_000;
  * How long, after the reload, the new build's install gets to reach the held
  * file. **The hold starts when the request arrives, not when the gate goes up.**
  *
- * Workbox installs its precache **one entry at a time**, in manifest order
- * (`PrecacheController.install`, "Cache entries one at a time"), and fetches
- * only what is not already cached. The entry chunk sits about half way down a
+ * The worker stores its files six at a time (one, when this was measured), in
+ * manifest order (`src/worker/sw.ts`), and fetches only what is not already
+ * cached. The entry chunk sits about half way down a
  * 111-entry manifest, behind some thirty files that change on every deploy —
  * about 3 MB, the parks and the big lazy chunks, all carrying `APP_VERSION`.
  * So the held request arrives only once all of those have been fetched and
- * written, one after another: measured 17 Dec 2026 on an idle Mac, 100–170 ms
+ * written, measured 17 Dec 2026 on an idle Mac, 100–170 ms
  * after the reload, behind 32 other requests. On a loaded runner it can be
  * seconds, and on PR #936's efdf3cc the check asked "did it arrive?" a fixed
  * `HELD_FOR_MS` after the gate went up, found the install still on its way
@@ -235,7 +242,7 @@ const MIME: Readonly<Record<string, string>> = {
  *
  * `hold` is a slow network made deterministic: a request for exactly that path
  * is not answered until {@link Server.release}. Holding **one** file is enough
- * to hold a whole install open (workbox's precache install finishes only when
+ * to hold a whole install open (the worker's install finishes only when
  * every entry has arrived), and it leaves the browser's other connections to
  * this host free — holding everything would starve `version.txt` and `sw.js`
  * of a connection, and measure that instead of the app.
@@ -248,6 +255,8 @@ const MIME: Readonly<Record<string, string>> = {
 interface Server {
   root: string;
   hold: string | null;
+  /** A second file held, until {@link Server.releaseToo}. */
+  holdToo: string | null;
   /** The next request for a path beginning so is cut off, once. */
   drop: string | null;
   /** Every request for a path beginning so is cut off. */
@@ -259,14 +268,17 @@ interface Server {
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
+  releaseToo(): void;
   close(): Promise<void>;
 }
 
 async function startServer(initialRoot: string): Promise<Server> {
   const parked: Array<() => void> = [];
+  const parkedToo: Array<() => void> = [];
   const state: Server = {
     root: initialRoot,
     hold: null,
+    holdToo: null,
     drop: null,
     dropEvery: null,
     pageInstead: null,
@@ -275,6 +287,10 @@ async function startServer(initialRoot: string): Promise<Server> {
     release() {
       state.hold = null;
       for (const answer of parked.splice(0)) answer();
+    },
+    releaseToo() {
+      state.holdToo = null;
+      for (const answer of parkedToo.splice(0)) answer();
     },
     close: () => new Promise<void>((resolve) => http_.close(() => resolve())),
   };
@@ -327,6 +343,10 @@ async function startServer(initialRoot: string): Promise<Server> {
     if (state.hold !== null && url.pathname === state.hold) {
       state.heldRequests.push(Date.now());
       parked.push(answer);
+      return;
+    }
+    if (state.holdToo !== null && url.pathname === state.holdToo) {
+      parkedToo.push(answer);
       return;
     }
     answer();
@@ -430,6 +450,8 @@ const since = (times: readonly number[], from: number): number => times.filter((
 
 /** How long the page waits before each time it opens itself again: `index.html` says, and is asked. */
 const WAITS_S = /var WAITS_S = \[([\d, ]+)\]/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))?.[1]?.split(',').map(Number) ?? [];
+/** And how long before the next, once the card is up. */
+const LATER_S = Number(/var LATER_S = (\d+)/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))?.[1]);
 /** How long a park may take to be open on a runner with no graphics card. */
 const OPEN_WITHIN_MS = 240_000;
 
@@ -445,12 +467,13 @@ const OPEN_WITHIN_MS = 240_000;
  * - the park file of another build on the first opening: the same;
  * - wrong as she sets off with somebody she has just made: she is not asked to
  *   make her again;
- * - wrong every time: it stops after `WAITS_S`, and today's card is up;
+ * - wrong for longer than `WAITS_S`: the card is up and says it goes on trying,
+ *   and once the host is right the park opens, with nobody pressing;
  * - wrong while the worker is storing the game: nothing wrong may be kept;
  * - kept by an older worker already: thrown out, and the park opens.
  */
 async function filesAnsweredWithThePage(engine: string, server: Server, a: Build, b: Build, buildRoot: string, say: (line: string) => void): Promise<void> {
-  assert(WAITS_S.length > 0, 'index.html no longer says how long it waits before it opens the page again');
+  assert(WAITS_S.length > 0 && LATER_S > Math.max(...WAITS_S), 'index.html no longer says how long it waits before it opens the page again');
   const url = `${ORIGIN}/spawn?pos=0,30&seed=${SUPPORTED_PARK_SEEDS[0]}`;
   const visit = async (what: string, run: (page: Page, opened: () => number) => Promise<void>): Promise<void> => {
     const context = await launch(engine, fs.mkdtempSync(path.join(buildRoot, `profile-${engine}-`)));
@@ -540,12 +563,17 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     assert(end === 'Zed', `1. she made Zed, a file did not come, and the page opened itself again: ${end}`);
   });
   const file = wrong["the models' script"];
-  await visit("the models' script answered with the page every time", async (page, opened) => {
+  await visit("the models' script answered with the page for longer than it waits", async (page, opened) => {
     server.pageInstead = (asked) => asked === file;
     await page.goto(url, { waitUntil: 'commit' });
     const end = await settled(page);
     await page.waitForTimeout(3000);
     assert(end === 'card' && opened() === 1 + WAITS_S.length, `1. a file wrong every time: opened ${opened()} time(s), not ${1 + WAITS_S.length}, and she has ${end}, not the card`);
+    assert(/by itself/.test(await page.locator('#boot-splash').innerText()), '1. the card does not say that it goes on trying');
+    server.pageInstead = null;
+    const until = Date.now() + LATER_S * 1000 + OPEN_WITHIN_MS;
+    while ((opened() === 1 + WAITS_S.length || (await settled(page)) !== 'open') && Date.now() < until) await page.waitForTimeout(250);
+    assert((await settled(page)) === 'open', '1. every file is right again, and she is still at the card: it stopped trying');
   });
   await visit('the page given for a script while the worker stores the game', async (page, opened) => {
     const kept = (): Promise<{ all: number; pages: string[]; has: boolean }> =>
@@ -623,7 +651,7 @@ async function launch(engine: string, profile: string): Promise<BrowserContext> 
  * Phase 1 is the returning player every other phase stands on, so it always
  * runs.
  */
-const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7] as const;
+const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 type Phase = (typeof ALL_PHASES)[number];
 function phasesAsked(): ReadonlySet<Phase> {
   const asked = process.env.UPDATE_ADOPTION_PHASES;
@@ -758,7 +786,7 @@ async function runEngine(
 
   /**
    * **A first file that never arrives** (a server that is down): the page opens
-   * itself again as often as `WAITS_S` says and stops; not once with no connection and no
+   * itself again as often as `WAITS_S` says and puts up the card; not once with no connection and no
    * worker, nor where the browser refuses it anywhere to count.
    */
   const opensAgainOnlySoOften = async (): Promise<void> => {
@@ -1060,7 +1088,10 @@ async function runEngine(
     // ---- 5. A download that does not finish in time: bounded, then it asks.
     if (phases.has(5)) {
       await drawn();
-      deploy(true, '5. deploy, download stalls');
+      const to = deploy(true, '5. deploy, download stalls');
+      const later = fs.readdirSync(path.join(to.dir, 'assets')).filter((name) => name.endsWith('.js') && name !== to.entry && !fs.existsSync(path.join(current.dir, 'assets', name)));
+      assert(later.length > 20, `5. the new build has only ${later.length} scripts of its own, so files coming together were not exercised`);
+      server.holdToo = `/assets/${later[0]}`;
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
       const waitingFor = await until(GATE_UP_WITHIN_MS, (r) => r.gate !== 'down');
@@ -1069,9 +1100,23 @@ async function runEngine(
         waitingFor.gate === 'getting',
         `5. the gate is "${waitingFor.gate}" one reload after a deploy; expected it up and on its way`,
       );
+      // Two files are held, and neither may hold up the others: they come several at a time, and the bar shows it.
+      const barAt = (): Promise<number> => page.evaluate(() => Number(document.querySelector<HTMLElement>('.update-gate-bar:not([hidden])')?.getAttribute('aria-valuenow') ?? -1));
+      let bar = await barAt();
+      while (bar < 90 && Date.now() < reloadedAt + FETCH_NEW_BUILD_WITHIN_MS / 2) {
+        await page.waitForTimeout(100);
+        bar = await barAt();
+      }
+      trace.push(`>>> 5. two files held, and the bar is at ${bar}%`);
+      assert(bar >= 90 && bar < 100, `5. with two files held the bar on the gate is at ${bar}% (-1: there is none): one slow file holds up all the others`);
+      // One of the two comes late: the wait starts again from there.
+      await page.waitForTimeout(Math.max(0, reloadedAt + FETCH_NEW_BUILD_WITHIN_MS / 2 - Date.now()));
+      server.releaseToo();
+      const movedAt = Date.now();
       const giveUpBound = FETCH_NEW_BUILD_WITHIN_MS + 15_000;
       const gaveUp = await until(giveUpBound, (r) => r.gate === 'down');
       const stoodDownAfter = Date.now() - reloadedAt;
+      const stillFor = Date.now() - movedAt;
       // The build she has must then actually start, not sit behind a dead gate.
       const booted = await bootedSinceLastNavigation();
       line('5. gave up waiting', gaveUp, `after ${stoodDownAfter} ms; park booted=${since(seen.boots, reloadedAt)}`);
@@ -1080,6 +1125,7 @@ async function runEngine(
         `5. the download never finished and the gate did not stand down within ${giveUpBound / 1000}s ` +
           `(${JSON.stringify(gaveUp)}) — a slow network must fall back to the build she has, not hang`,
       );
+      assert(stillFor >= FETCH_NEW_BUILD_WITHIN_MS, `5. the gate gave up ${(stillFor / 1000).toFixed(1)}s after a file of the new build arrived; it waits as long as they keep coming`);
       assert(booted && since(seen.boots, reloadedAt) === 1, '5. the gate stood down but the park she has did not boot');
 
       // Now she is playing the build she had, and the download finally lands.
@@ -1178,6 +1224,64 @@ async function runEngine(
       );
       current = to;
     }
+
+    // ---- 8. A release while she is in the park, on a ride, and indoors.
+    if (phases.has(8)) {
+      if (server.hold !== null) server.release();
+      // A small window: with no graphics card in here, every point of a park is drawn on the processor.
+      await page.setViewportSize({ width: 320, height: 240 });
+      const inSpace = (indoors: boolean) => (): Promise<boolean> =>
+        page.evaluate((want) => {
+          const space = (JSON.parse(localStorage.getItem('lgp:save') ?? '{}') as { place?: { space?: string } }).place?.space;
+          return !!document.querySelector('.hud-bar') && space !== undefined && (space !== 'garden') === want;
+        }, indoors);
+      const places = [
+        { what: 'in the park', link: '/spawn?pos=0,30&', there: inSpace(false) },
+        { what: 'on a ride', link: '/rail-race?', there: () => page.evaluate(() => !!document.querySelector('.racehud[data-shown="true"]')) },
+        { what: 'indoors', link: '/hotel?', there: inSpace(true) },
+      ];
+      /** Whether a key she presses gets as far as the game. */
+      const keyReachesTheGame = async (): Promise<boolean> => {
+        await page.evaluate(() => {
+          document.documentElement.dataset.key = '';
+          window.addEventListener('keydown', () => (document.documentElement.dataset.key = 'heard'), { once: true });
+        });
+        await page.keyboard.press('Shift');
+        return page.evaluate(() => document.documentElement.dataset.key === 'heard');
+      };
+      for (const { what, link, there } of places) {
+        await page.goto(`${ORIGIN}${link}seed=${SUPPORTED_PARK_SEEDS[0]}`, { waitUntil: 'commit' });
+        // Through any navigation: the place before left a build waiting, and this load takes it first.
+        const deadline = Date.now() + OPEN_WITHIN_MS;
+        while (!(await there().catch(() => false)) && Date.now() < deadline) await page.waitForTimeout(250);
+        assert(await there(), `8. ${what}: she never got there, so a release while she is there was not exercised`);
+        current = (await read(page)).entry === a.entry ? a : b;
+        assert(await keyReachesTheGame(), `8. ${what}: with no card up, a key she presses does not reach the game`);
+        const playingAt = Date.now();
+        const to = deploy(false, `8. deploy, ${what}`);
+        await poll();
+        const asked = await until(60_000, (r) => r.gate !== 'down');
+        await page.waitForTimeout(2_000);
+        const onTop = await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.update-gate'));
+        const leaked = await keyReachesTheGame();
+        line(`8. ${what}`, asked, `seen=${onTop} navigations=${since(seen.navigations, playingAt)}`);
+        assert(
+          asked.gate === 'asking' && onTop && since(seen.navigations, playingAt) === 0,
+          `8. a release came while she was ${what}: the gate is "${asked.gate}", seen ${onTop}, ${since(seen.navigations, playingAt)} navigation(s). ` +
+            `She must be asked where she can see it, and not be moved. A key reaches the game: ${leaked}`,
+        );
+        assert(!leaked, `8. ${what}: the card is up and the game behind it still hears her keys`);
+        if (what === 'indoors') {
+          await page.click('.update-gate-go');
+          const taken = await until(ADOPT_TIMEOUT_MS, (r) => r.entry === to.entry);
+          assert(taken.entry === to.entry, `8. ${what}: she pressed "Take me there!" and is still on ${taken.entry}`);
+          current = to;
+        } else {
+          await page.evaluate(() => document.querySelector('.update-gate')?.remove());
+          assert(await keyReachesTheGame(), `8. ${what}: the card cannot be seen, and it still takes every key she presses`);
+        }
+      }
+    }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
     trace.push(`>>> failed with these asked for and not answered: ${seen.unanswered().join(', ') || 'none'}`);
@@ -1252,6 +1356,7 @@ async function main(): Promise<void> {
     4: 'a reload that landed mid-download reached the new build too',
     5: `a stalled download fell back to the build she had after ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s, then asked`,
     7: 'a host half way through a release left her game as it was, and offered the new build once it was whole',
+    8: 'a release was offered in the open park, on a ride and indoors, on a card she can see, and an unseen one takes no keys',
     6: `a link her build could not answer waited past ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s for the new build, kept the link, and opened her game with no picker or creator`,
   };
   process.stdout.write(

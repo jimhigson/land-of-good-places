@@ -52,6 +52,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/joinedWalls.test.ts',
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
+    // Her smooth shapes for a close-up, in everything she can wear: a second or two.
+    'test/closeUp.test.ts',
     // The wind, an hour of it, and balloons out in it: a second.
     'test/wind.test.ts',
     // Every food eaten through, on its own.
@@ -88,6 +90,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/selfie/selfie.test.ts',
     // Her arm and the phone in her hand, both arms, standing and in the wheelchair, on a slope: milliseconds.
     'test/selfie/phoneArm.test.ts',
+    // The ways a selfie's camera can come in: milliseconds.
+    'test/selfie/clearSwing.test.ts',
+    // The black bands of a selfie on an upright phone, and how long her arm looks all the way in: under a second.
+    'test/selfie/bands.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
     // The sauces' keys, claimed and given back: milliseconds.
@@ -97,9 +103,12 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/parade/herWay.test.ts',
     // A pet with nothing to do stands still, whatever the frame rate: a second or so.
     'test/parade/petsStandStill.test.ts',
+    'test/parade/offTheStage.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
+    // A second finger steers while the first holds the jetpack's button: milliseconds.
+    'test/input/steer-while-holding.test.ts',
     'test/adaptiveResolution.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.

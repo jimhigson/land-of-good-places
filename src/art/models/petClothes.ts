@@ -1,24 +1,9 @@
-import {
-  BackSide,
-  Box3,
-  BufferGeometry,
-  ConeGeometry,
-  CylinderGeometry,
-  Group,
-  type Material,
-  Matrix4,
-  Mesh,
-  type Object3D,
-  SphereGeometry,
-  TorusGeometry,
-  Vector3,
-} from 'three';
+import { BackSide, Box3, type BufferGeometry, Group, type Material, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { isChristmas } from '../../core/season';
-import { petClothesLive } from '../../state/petClothesPreview';
 import { ART } from '../style/artPalette';
 import type { PetGarmentSlot, PetOutfit } from '../../state/types';
-import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
+import { disposeTree } from '../style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../style/asset';
 import { chunkPart } from '../../world/lazyChunks';
 import type * as PetClothesKitModule from './petClothesKit';
@@ -37,8 +22,8 @@ import { createSantaHat } from './santaHat';
  *    "where suitable" is a fact about the animal: a snake has nothing to put a
  *    shoe on, and a ball has no waist for a dress.
  * 2. **Where on a pet each garment goes** ({@link PetFit}) — the attach points.
- * 3. **What each garment looks like** ({@link PET_GARMENTS}), and how an
- *    authored mesh replaces the stand-in ({@link registerGarmentMesh}).
+ * 3. **What garments there are** ({@link PET_GARMENTS}), and where their
+ *    meshes are handed in ({@link registerGarmentMesh}).
  *
  * ## The contract with the Artist (branch `art/pet-meshes`)
  *
@@ -62,8 +47,8 @@ import { createSantaHat } from './santaHat';
  * garment authored once per plan can be scaled to each pet's sizer, or a hat
  * to the head under it; `side` is which foot a shoe is for. The Artist's
  * garments register themselves from a lazy chunk of their own
- * ({@link PET_CLOTHES}, `petClothesKit.ts`). Unregistered pairs draw the
- * stand-in — which is why the whole feature stays behind `petClothesLive()`.
+ * ({@link PET_CLOTHES}, `petClothesKit.ts`). A garment with no mesh for a body
+ * is not drawn on it.
  */
 
 /**
@@ -110,8 +95,19 @@ export function petBodyShape(itemId: string): PetBodyShape | null {
 }
 
 /**
- * What a garment *is*, whoever draws it: the name the Artist's file gives its
- * nodes (`petClothesKit.ts`), and how a stand-in is roughed out ({@link buildStandIn}).
+ * **What does not fit one pet whose body it otherwise suits**: a rabbit's ears
+ * stand too close together for a top hat, which they cut through.
+ */
+const DOES_NOT_FIT: Readonly<Record<string, readonly string[]>> = { bunny: ['petHat.top'] };
+
+/** May this pet wear this garment? By catalogue id, as {@link petBodyShape}. */
+function fits(itemId: string, garmentId: string): boolean {
+  return !DOES_NOT_FIT[itemId.slice(itemId.lastIndexOf('.') + 1)]?.includes(garmentId);
+}
+
+/**
+ * What a garment *is*: the name the Artist's file gives its nodes
+ * (`petClothesKit.ts`).
  */
 export type GarmentStyle =
   | 'bobbleHat'
@@ -173,13 +169,12 @@ const PET_SANTA_HAT: PetGarment = {
 const PET_SANTA_SIZE = 0.72;
 
 /**
- * **What a pet is drawn wearing**, given what it chose: its choice while the
- * pets' clothes are on ({@link petClothesLive}), and in December a Santa hat
- * wherever that leaves it bare-headed. Every place that dresses a pet asks this.
+ * **What a pet is drawn wearing**, given what it chose: its choice, and in
+ * December a Santa hat wherever that leaves it bare-headed. Every place that
+ * dresses a pet asks this.
  */
 export function outfitToDraw(chosen: PetOutfit | undefined): PetOutfit | undefined {
-  const own = petClothesLive() ? chosen : undefined;
-  return isChristmas() && !own?.hat ? { ...own, hat: PET_SANTA_HAT.id } : own;
+  return isChristmas() && !chosen?.hat ? { ...chosen, hat: PET_SANTA_HAT.id } : chosen;
 }
 
 /** Whether `outfit` has anything on it that comes in the lazy chunk ({@link PET_CLOTHES}). */
@@ -192,7 +187,16 @@ export function needsPetClothes(outfit: PetOutfit): boolean {
  * wild one, somebody else's on the wheel). Call it on the model as built.
  */
 export function dressForSeason(itemId: string, handle: AssetHandle): void {
-  const outfit = outfitToDraw(undefined);
+  dressAsChosen(itemId, handle, undefined);
+}
+
+/**
+ * Dresses a model of one of her pets, as built and before anything poses or
+ * scales it, in what that pet `chose`: for a body made for one scene, whose own
+ * clearing-up takes the clothes with it.
+ */
+export function dressAsChosen(itemId: string, handle: AssetHandle, chosen: PetOutfit | undefined): void {
+  const outfit = outfitToDraw(chosen);
   const fit = outfit ? measurePetFit(itemId, handle) : null;
   if (fit && outfit) wearOutfit(fit, outfit);
 }
@@ -218,14 +222,15 @@ export const DRESS_CHANCE = 0.35;
  * goes back to the wardrobe comes out visibly changed.
  */
 export function chooseOutfit(
-  shape: PetBodyShape,
+  itemId: string,
   current: PetOutfit | undefined,
   random: () => number = Math.random,
 ): PetOutfit {
-  const suits = SHAPE_SLOTS[shape];
+  const shape = petBodyShape(itemId);
+  const suits = shape ? SHAPE_SLOTS[shape] : [];
   const outfit: PetOutfit = {};
   const pick = (slot: PetGarmentSlot): string | undefined => {
-    const all = garmentsIn(slot);
+    const all = garmentsIn(slot).filter((garment) => fits(itemId, garment.id));
     const fresh = all.filter((garment) => garment.id !== current?.[slot]);
     const pool = fresh.length > 0 ? fresh : all;
     return pool[Math.floor(random() * pool.length)]?.id;
@@ -263,17 +268,16 @@ interface Attach {
  * as built (unposed, at full size) and reused for every outfit it ever wears.
  */
 export interface PetFit {
+  readonly itemId: string;
   readonly shape: PetBodyShape;
   readonly hat: Attach;
   /** The collar: a jacket's or a dress's top. */
   readonly torso: Attach;
   readonly feet: readonly [Attach, Attach];
-  /** The skull, across — every stand-in is sized from it. */
+  /** What grows on the crown, where a hat goes: Trilla's curl, Keeb-Kerb's sprout. */
+  readonly tuft: Object3D | null;
+  /** The skull, across — every hat is sized from it. */
   readonly headWidth: number;
-  /** From the collar down to the floor. */
-  readonly torsoDrop: number;
-  /** The waist's half-width at the collar. */
-  readonly torsoRadius: number;
 }
 
 const _box = new Box3();
@@ -377,13 +381,13 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
   ];
 
   return {
+    itemId,
     shape,
     hat,
     torso,
     feet,
+    tuft: root.getObjectByName('pet.puff-curl') ?? root.getObjectByName('keebKerb-sprout') ?? null,
     headWidth,
-    torsoDrop: collarY,
-    torsoRadius: headWidth * 0.36,
   };
 }
 
@@ -400,8 +404,7 @@ const authored = new Map<string, GarmentBuild>();
 /**
  * **Where the Artist's garments drop in.** `build` returns one garment for one
  * body plan, in the frame described at the top of this file. Registered once,
- * at load, by whatever module reads the authored file — and from then on every
- * pet of that plan wears it in place of the stand-in.
+ * at load, by whatever module reads the authored file.
  */
 export function registerGarmentMesh(garmentId: string, shape: PetBodyShape, build: GarmentBuild): void {
   authored.set(`${garmentId}|${shape}`, build);
@@ -420,15 +423,22 @@ for (const shape of Object.keys(SHAPE_SLOTS) as PetBodyShape[]) {
  * **The Artist's clothes, a chunk of their own** — outside the boot set, since
  * no pet starts with anything on. Importing it registers every garment it has
  * ({@link registerGarmentMesh}), so whatever loads it, everything dressed
- * afterwards wears the real thing. `main.ts` fetches it with the game while
- * the clothes are on (`petClothesLive`); a parade member that is handed an
- * outfit before it is here waits for it ({@link loadPetClothes}).
+ * afterwards wears it. `main.ts` fetches it with the game for a save with a
+ * pet that has chosen something ({@link ownsPetClothes}), and the hotel's rooms
+ * bring it with them, since the pets' wardrobe hangs it on its rail. A parade
+ * member that is handed an outfit before it is here waits for it
+ * ({@link loadPetClothes}).
  */
 export const PET_CLOTHES = chunkPart<typeof PetClothesKitModule>(
   "the pets' clothes",
   'src/art/models/petClothesKit.ts',
   () => import('./petClothesKit'),
 );
+
+/** Whether anybody she owns has something on that comes in {@link PET_CLOTHES}. */
+export function ownsPetClothes(inventory: readonly { readonly outfit?: PetOutfit }[]): boolean {
+  return inventory.some((item) => item.outfit !== undefined && needsPetClothes(item.outfit));
+}
 
 /** Fetches {@link PET_CLOTHES} once; resolves when its garments are registered. */
 export function loadPetClothes(): Promise<void> {
@@ -446,13 +456,15 @@ export interface WornOutfit {
  * garment rides its own part — the hat the head, the jacket the body, a shoe
  * its leg — so it turns, bobs and walks with the animal and needs no updating.
  * Ids this file does not know (a garment since retired) are skipped, and so is
- * any slot this body plan does not suit, whatever the save says.
+ * any slot this body plan does not suit, whatever the save says, and anything
+ * whose mesh is not here (the clothes' chunk did not load).
  */
 export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
   const worn: Object3D[] = [];
   const suits = SHAPE_SLOTS[fit.shape];
-  const put = (attach: Attach, garment: PetGarment, side: -1 | 1, build: () => Object3D): void => {
-    const object = authored.get(`${garment.id}|${fit.shape}`)?.(fit, side) ?? build();
+  const put = (attach: Attach, garment: PetGarment, side: -1 | 1): void => {
+    const object = authored.get(`${garment.id}|${fit.shape}`)?.(fit, side);
+    if (!object) return;
     object.name = `petGarment:${garment.id}`;
     object.matrixAutoUpdate = true;
     attach.local.decompose(object.position, object.quaternion, object.scale);
@@ -462,18 +474,23 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 
   for (const slot of suits) {
     const id = outfit[slot];
-    const garment = id ? petGarment(id) : null;
+    const garment = id && fits(fit.itemId, id) ? petGarment(id) : null;
     if (!garment) continue;
     if (slot === 'shoes') {
-      put(fit.feet[0], garment, -1, () => buildStandIn(garment, fit, -1));
-      put(fit.feet[1], garment, 1, () => buildStandIn(garment, fit, 1));
+      put(fit.feet[0], garment, -1);
+      put(fit.feet[1], garment, 1);
     } else {
-      put(slot === 'hat' ? fit.hat : fit.torso, garment, 1, () => buildStandIn(garment, fit, 1));
+      put(slot === 'hat' ? fit.hat : fit.torso, garment, 1);
     }
   }
 
+  // It would come through the hat: tucked up inside it.
+  const tuft = worn.some((object) => object.parent === fit.hat.parent) ? fit.tuft : null;
+  if (tuft) tuft.visible = false;
+
   return {
     remove(): void {
+      if (tuft) tuft.visible = true;
       for (const object of worn) {
         object.removeFromParent();
         // Leaves what is shared alone: an authored garment's geometry is every
@@ -489,8 +506,8 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 /**
  * **One garment on its own**, the way it hangs in the pets' wardrobe — the
  * critter's own (the body most of her pets have), at a kitten's size, so the
- * rail shows exactly what a pet comes away wearing. An authored critter mesh,
- * once registered ({@link PET_CLOTHES}), is what hangs here too. Its origin is
+ * rail shows exactly what a pet comes away wearing. `null` until its mesh is
+ * registered ({@link PET_CLOTHES}). Its origin is
  * the attach point: a hat's band, a coat's collar, a shoe's foot — not its sole,
  * which an authored shoe carries a little under it. `side` is which foot a shoe
  * is for (−1 the left, mirrored), so a pair on the rail is a pair.
@@ -498,8 +515,9 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 export function displayGarment(id: string, side: -1 | 1 = 1): Object3D | null {
   const garment = petGarment(id);
   if (!garment) return null;
-  const real = authored.get(`${garment.id}|critter`);
-  const built = real ? real(displayFit(), side) : buildStandIn(garment, DISPLAY_FIT, side);
+  const fit = displayFit();
+  const built = fit && authored.get(`${garment.id}|critter`)?.(fit, side);
+  if (!built) return null;
   built.name = `petGarment:${garment.id}`;
   return built;
 }
@@ -511,132 +529,7 @@ let measuredKitten: PetFit | null = null;
  * is built in the critter's own metres and scaled by the pet it goes on, so
  * the rail asks a real pet rather than a rounded one.
  */
-function displayFit(): PetFit {
-  measuredKitten ??= measurePetFit('pet.kitten', createPet('kitten')) ?? DISPLAY_FIT;
+function displayFit(): PetFit | null {
+  measuredKitten ??= measurePetFit('pet.kitten', createPet('kitten'));
   return measuredKitten;
-}
-
-/** A critter's measurements, for {@link displayGarment}'s stand-ins — the kitten's, rounded. */
-const DISPLAY_FIT: PetFit = {
-  shape: 'critter',
-  hat: { parent: new Group(), local: new Matrix4() },
-  torso: { parent: new Group(), local: new Matrix4() },
-  feet: [
-    { parent: new Group(), local: new Matrix4() },
-    { parent: new Group(), local: new Matrix4() },
-  ],
-  headWidth: 0.8,
-  torsoDrop: 0.48,
-  torsoRadius: 0.29,
-};
-
-/**
- * **A stand-in** — the garment roughed out from primitives at the pet's
- * measured size, so the wardrobe can be built, saved and seen working before
- * the Artist's real ones exist. Never shown to a player (`petClothesLive`).
- * Built in the pet's own metres, its origin at the attach point.
- */
-function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D {
-  const group = new Group();
-  const main = toonMaterial(garment.colour);
-  const trim = toonMaterial(garment.trim);
-  const add = (geometry: BufferGeometry, material: Material, outline = false): Mesh => {
-    const mesh = solid(new Mesh(geometry, material));
-    if (outline) addOutline(mesh, 0.012);
-    group.add(mesh);
-    return mesh;
-  };
-  const head = fit.headWidth;
-  const waist = fit.torsoRadius;
-  const drop = fit.torsoDrop;
-
-  switch (garment.style) {
-    case 'bobbleHat': {
-      const cap = add(new SphereGeometry(head * 0.3, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
-      cap.scale.set(1, 0.85, 1);
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.3, head * 0.05, 6, 20), trim).rotation.x = Math.PI / 2;
-      add(new SphereGeometry(head * 0.08, 12, 8), trim).position.y = head * 0.28;
-      break;
-    }
-    case 'topHat': {
-      add(new CylinderGeometry(head * 0.38, head * 0.38, head * 0.04, 16), main, true).position.y = head * 0.02;
-      add(new CylinderGeometry(head * 0.2, head * 0.22, head * 0.36, 16), main, true).position.y = head * 0.2;
-      add(new CylinderGeometry(head * 0.225, head * 0.225, head * 0.07, 16), trim).position.y = head * 0.08;
-      break;
-    }
-    case 'sunHat': {
-      add(new CylinderGeometry(head * 0.55, head * 0.58, head * 0.03, 16), main, true).position.y = head * 0.015;
-      const crown = add(new SphereGeometry(head * 0.26, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
-      crown.scale.set(1, 0.8, 1);
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.26, head * 0.035, 6, 20), trim).rotation.x = Math.PI / 2;
-      break;
-    }
-    case 'partyHat': {
-      add(new ConeGeometry(head * 0.2, head * 0.5, 16), main, true).position.y = head * 0.25;
-      add(new SphereGeometry(head * 0.06, 12, 8), trim).position.y = head * 0.52;
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(head * 0.19, head * 0.03, 6, 18), trim).rotation.x = Math.PI / 2;
-      break;
-    }
-    case 'raincoat':
-    case 'puffer':
-    case 'cardigan': {
-      // A short coat from the collar down two thirds of the way to the floor.
-      const length = drop * 0.72;
-      const flare = garment.style === 'puffer' ? 1.18 : 1.08;
-      const coat = add(new CylinderGeometry(waist, waist * flare, length, 16, 1, true), main, true);
-      coat.position.y = -length / 2;
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(waist * 1.02, waist * 0.12, 6, 22), trim).rotation.x = Math.PI / 2;
-      if (garment.style === 'puffer') {
-        for (const at of [0.33, 0.66]) {
-          const band = add(new TorusGeometry(waist * (1 + (flare - 1) * at) * 1.01, waist * 0.07, 6, 22), main);
-          // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-          band.rotation.x = Math.PI / 2;
-          band.position.y = -length * at;
-        }
-      } else {
-        for (const at of [0.3, 0.62]) {
-          const button = add(new SphereGeometry(waist * 0.09, 10, 6), trim);
-          button.position.set(0, -length * at, waist * (1 + (flare - 1) * at) * 1.02);
-        }
-      }
-      break;
-    }
-    case 'partyDress':
-    case 'sunDress': {
-      // From the collar to just off the floor, flaring out.
-      const length = drop * 0.94;
-      const hem = garment.style === 'partyDress' ? 1.75 : 1.5;
-      const skirt = add(new CylinderGeometry(waist * 0.98, waist * hem, length, 16, 1, true), main, true);
-      skirt.position.y = -length / 2;
-      const frill = add(new TorusGeometry(waist * hem, waist * 0.1, 6, 26), trim);
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      frill.rotation.x = Math.PI / 2;
-      frill.position.y = -length;
-      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-      add(new TorusGeometry(waist * 1.0, waist * 0.08, 6, 22), trim).rotation.x = Math.PI / 2;
-      break;
-    }
-    case 'wellies':
-    case 'trainers':
-    case 'slippers': {
-      const size = head * 0.15;
-      const shoe = add(new SphereGeometry(size, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
-      shoe.scale.set(0.8, garment.style === 'wellies' ? 1.4 : 0.75, 1.2);
-      if (garment.style === 'wellies') {
-        // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
-        add(new TorusGeometry(size * 0.75, size * 0.12, 6, 14), trim).rotation.x = Math.PI / 2;
-        group.children.at(-1)!.position.y = size * 1.3;
-      } else {
-        const toe = add(new SphereGeometry(size * 0.35, 10, 6), trim);
-        toe.position.set(0, size * 0.25, size * 0.9);
-      }
-      group.rotation.y = side * 0.12;
-      break;
-    }
-  }
-  return group;
 }
