@@ -17,7 +17,7 @@ import { LEASH_HEIGHT, PARK_EDGE_SOLID, openParkEdge } from '../parkEdgeLeash';
 import { placedEntry } from '../parkLayout';
 import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { CART_WIDTH_AT_PARK_SCALE } from './dimensions';
-import { RailRaceRoute } from './route';
+import { RING_PATH, RailRaceRoute } from './route';
 import {
   STATION_BRIDGE_WIDTH,
   STATION_CART_GAP,
@@ -246,9 +246,9 @@ export function railRaceStationSiteRefusal(plotX: number, plotZ: number): string
 /** {@link railRaceStationPier} for a station on a plot at (plotX, plotZ) — where its platform meets the ring included, which the arch's search asks (`procgen/world/railRace/plan.ts`). */
 export function railRaceStationSitePier(plotX: number, plotZ: number): StationPier {
   // The walk-past ring at its own scale (`railRace/plan.ts`'s `railRacePlanFrom`),
-  // risen to this station, with no arch: nothing the pier asks of it, where a
-  // lane runs and how high, reads where the arch stands.
-  const ring = new RailRaceRoute(1, { at: 0, decidedBy: [] }, { x: plotX, z: plotZ });
+  // risen to this station, with the arch at it: the lanes swap places by how
+  // far on from the arch they are, and the platform is always near the arch.
+  const ring = new RailRaceRoute(1, { at: RING_PATH.distanceNear(plotX, plotZ), decidedBy: [] }, { x: plotX, z: plotZ });
   return railRaceStationPier(ring, railRaceStationPlacementAt(plotX, plotZ));
 }
 

@@ -407,8 +407,8 @@ export class RailRaceRoute {
       const foot = planetRadiusAt(station.x, terrainHeight(station.x, station.z), station.z) - GROUND_SPHERE_RADIUS;
       const along = RING_PATH.distanceNear(station.x, station.z);
       const beside = Math.round((along / RING_PATH.length) * BASE_SAMPLES) % BASE_SAMPLES;
-      // The innermost lane is the one at the platform, on its own hump or in its own dip.
-      const level = foot + RAIL_RACE_STATION_DECK.top - undulation(0, this.phaseAt(along));
+      // The innermost lane is the one at the platform, on its own hump or in its own dip or swap.
+      const level = foot + RAIL_RACE_STATION_DECK.top - this.aboveBaseAt(0, along);
       proud[beside] = Math.max(proud[beside] as number, level - BASE_HEIGHT);
     }
     // The ring rides over the hills as a railway over a valley: never nearer
@@ -553,8 +553,13 @@ export class RailRaceRoute {
 
   /** Height of a lane's rail head, in **chart** metres — see {@link lean}. */
   heightAt(lane: number, distance: number): number {
+    return this.baseAt(distance) + this.aboveBaseAt(lane, distance);
+  }
+
+  /** How far over that level a lane's rail is there: its humps, or where a swap has taken it. */
+  private aboveBaseAt(lane: number, distance: number): number {
     const swap = this.laneStateAt(lane, distance);
-    return this.baseAt(distance) + undulation(lane, this.phaseAt(distance)) * (1 - swap.weight) + swap.level * swap.weight;
+    return undulation(lane, this.phaseAt(distance)) * (1 - swap.weight) + swap.level * swap.weight;
   }
 
   /** Where in a lane swap `lane` is here (`laneSwaps.ts`). The one object it fills is reused by the next call. */
