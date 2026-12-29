@@ -57,7 +57,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   const pie = bakePie(room);
   for (const thing of pie.things) during(AT.pie, AT.lost, thing, KEEB_KERB_SIZE);
   const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1.17, 0.12), 1.35);
-  const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.9);
+  const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.8);
   const pillow = during(AT.asleep, Infinity, put('cushiona', 0, 0, 0), 1.7);
   const blanket = during(AT.blanket, Infinity, put('blanket', 0, 0, 0));
   // Its star to the front, its toys in it.
@@ -198,7 +198,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     pie.pose(at >= AT.pie + POPS, figure.root);
     if (teddy.visible) {
       // In his arms.
-      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.75);
+      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.78);
       teddy.position.x += 0.25;
       teddy.rotation.y = -NAP_ROUND + 0.2;
     }
