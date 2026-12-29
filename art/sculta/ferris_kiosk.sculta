@@ -19,7 +19,7 @@
 
 T = 0.1                  # wall thickness
 R = W / 2
-SEGS = 20                # a multiple of four, so it measures W across both ways
+SEGS = 16                # a multiple of four, so it measures W across both ways
 
 # --- the booth ---------------------------------------------------------------------
 # Its floor, at the pier's height. Sunk 15 cm, so the grass never shows under it.

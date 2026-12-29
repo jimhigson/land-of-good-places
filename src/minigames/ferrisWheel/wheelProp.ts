@@ -1,4 +1,4 @@
-import { CylinderGeometry, Group, Mesh, Quaternion, Vector3, type Object3D } from 'three';
+import { CylinderGeometry, Group, Mesh, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { clamp01 } from '../../core/mathUtils';
 import { BALL_LEAST, sphere } from '../../core/detail';
@@ -11,7 +11,7 @@ import { PLANET_RADIUS } from '../../world/geo';
 import type { AnchorDefinition } from '../../world/anchors';
 import type { Physics } from '../../physics/Physics';
 import { CAR_PIVOT_Y, type CarKind } from './carPlan';
-import { launchPad, pier } from './launchPad';
+import { launchPad } from './launchPad';
 import { joined, painted, stood } from './paintedShape';
 import { AXLE_HALF, WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
 import {
@@ -21,13 +21,7 @@ import {
   FERRIS_DECK_WIDTH as DECK_WIDTH,
   FERRIS_DECK_X,
   FERRIS_DECK_MOUTH_X,
-  FERRIS_GATE_X,
-  FERRIS_GATE_POST_R,
-  FERRIS_KIOSK_WIDTH,
-  ferrisGatePostSpot,
-  ferrisKioskSide,
-  ferrisKioskSpot,
-  ferrisPierOutline,
+  FERRIS_PIER_X,
   FERRIS_FOOT_PAD_RADIUS,
   FERRIS_FOOT_SPREAD_X,
   FERRIS_FOOT_SPREAD_Z,
@@ -42,8 +36,8 @@ import { createParkTurn } from './parkTurn';
  * `world/ferrisWheel/FerrisWheelRide.ts`.
  *
  * What goes round is `spaceWheel.ts`, which the ride draws too. This is what
- * holds it up: four legs on landing pads, a bar across each pair, the launch
- * pad she gets on from, and the pier from it out to the gate (`kioskProp.ts`).
+ * holds it up: four legs on landing pads, a bar across each pair, and the launch
+ * pad she gets on from. The pier from it, and the gate, are `kioskProp.ts`'s.
  *
  * The wheel is a disc in local XY with its axle down local Z, and the whole root
  * is turned by `ferrisWheelYaw` (`wheelPlan.ts`), which aims the launch pad at
@@ -70,9 +64,14 @@ const DECK_RAIL_TUBE = 0.12;
 const DECK_RAIL_LENGTH = 3.1;
 const DECK_RAIL_Y = 1.05;
 /** Where along the deck its railing posts stand, either side of its middle. */
-const DECK_RAIL_POST_X = 1.45;
-/** Where on the pier each arrow to the cars begins, in the wheel's own `X`. */
-const PIER_ARROWS = [-7.1, -5.9, -4.95] as const;
+export const DECK_RAIL_POST_X = 1.45;
+
+/** A rail between two spots over the deck's foot, plan `(x, z)`, at the railings' height. */
+export function ferrisRail(from: readonly [number, number], to: readonly [number, number]): BufferGeometry {
+  const [dx, dz] = [to[0] - from[0], to[1] - from[1]];
+  return new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, Math.hypot(dx, dz), 8) // flat-ok: in the deck's own frame
+    .applyMatrix4(stood([(from[0] + to[0]) / 2, DECK_RAIL_Y, (from[1] + to[1]) / 2], [0, -Math.atan2(dz, dx), Math.PI / 2]));
+}
 
 /**
  * How high the lowest car's floor is over the plot's ground: where the ride
@@ -128,8 +127,6 @@ export function createFerrisWheelProp(
   root.rotation.y = wheelYaw;
   /** Plot-local (x, z) to world (x, z), through the wheel's own yaw. */
   const toWorld = (lx: number, lz: number): [number, number] => wheelToWorld(anchor.position, wheelYaw, lx, lz);
-  // The side the booth's end of the gate is on (`wheelPlan.ts`).
-  const kioskSide = ferrisKioskSide(anchor.position, anchor.entrance);
 
   const cream = toonMaterial(PALETTE.buildingWall);
   const orbit = toonMaterial(PALETTE.trampolinePad);
@@ -214,29 +211,11 @@ export function createFerrisWheelProp(
   // What she steps up onto, as drawn (#891).
   physics.solid(platform, 'box', 'ferris deck');
 
-  // --- the pier, out to the gate ---------------------------------------------------
-  // As high as the pad, so she steps up once and walks on to the target, the
-  // way the arrows point. It lies in the wheel's own frame; the deck's group is
-  // only moved along `X` and up.
-  const inDeck = ([x, z]: readonly [number, number]): readonly [number, number] => [x - FERRIS_DECK_X, z];
-  const outline = ferrisPierOutline(kioskSide).map(inDeck);
-  const walk = solid(new Mesh(pier(outline, DECK_HEIGHT, PIER_ARROWS.map((x) => inDeck([x, 0]))), paint));
-  walk.name = 'ferris-pier';
-  deck.add(walk);
-  physics.solid(walk, 'hull', 'ferris deck');
-
   const lampShapes = [];
-  /** A rail between two spots on the deck, at the railings' height. */
-  const railing = (from: readonly [number, number], to: readonly [number, number]): Mesh => {
-    const [dx, dz] = [to[0] - from[0], to[1] - from[1]];
-    const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, Math.hypot(dx, dz), 8), pink)); // flat-ok: in the deck's own frame
-    rail.rotation.set(0, -Math.atan2(dz, dx), Math.PI / 2, 'YXZ');
-    rail.position.set((from[0] + to[0]) / 2, DECK_RAIL_Y, (from[1] + to[1]) / 2);
-    deck.add(rail);
-    return rail;
-  };
   for (const sz of [-1, 1] as const) {
-    const parts: Mesh[] = [railing([-DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z], [DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z])];
+    const rail = solid(new Mesh(ferrisRail([-DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z], [DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z]), pink));
+    deck.add(rail);
+    const parts: Mesh[] = [rail];
     for (const sx of [-1, 1] as const) {
       const postMesh = solid(new Mesh(new CylinderGeometry(0.13, 0.15, 0.76, 8), cream));
       postMesh.position.set(sx * DECK_RAIL_POST_X, DECK_HEIGHT + 0.36, sz * DECK_RAIL_Z);
@@ -246,12 +225,6 @@ export function createFerrisWheelProp(
     }
     // A railing is its rail and its posts: one box, along the deck's edge (#891).
     physics.solid(parts, 'box', 'ferris deck rail');
-    // And on along the pier, into the booth's wall on its side and the small
-    // rocket on the other, so that the way in is the one under the name.
-    const [to, wall] = sz === kioskSide ? [inDeck(ferrisKioskSpot(kioskSide)), FERRIS_KIOSK_WIDTH / 2] : [inDeck(ferrisGatePostSpot(kioskSide)), FERRIS_GATE_POST_R];
-    const from = [-DECK_RAIL_POST_X, sz * DECK_RAIL_Z] as const;
-    const reach = 1 - (wall - 0.05) / Math.hypot(to[0] - from[0], to[1] - from[1]); // flat-ok: in the deck's own frame
-    physics.solid(railing(from, [from[0] + (to[0] - from[0]) * reach, from[1] + (to[1] - from[1]) * reach]), 'hull', 'ferris deck rail');
   }
   const padLamps = new Mesh(joined(lampShapes), toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }));
   padLamps.name = 'ferris-deck-lamps';
@@ -270,7 +243,7 @@ export function createFerrisWheelProp(
   {
     // And the pier with it, from the gate to the deck: the way up to the cars,
     // not a way through.
-    const [gx, gz] = toWorld(FERRIS_GATE_X + 0.9, 0);
+    const [gx, gz] = toWorld(FERRIS_PIER_X + 1.8, 0);
     const [mx, mz] = toWorld(FERRIS_DECK_MOUTH_X - 1.2, 0);
     closeTheRoute(physics, { x: gx, z: gz }, { x: mx, z: mz }, 1.2, null, 'ferris pier (closed to routes)', 0);
     const [ax, az] = toWorld(FERRIS_DECK_X, -DECK_LENGTH / 2);

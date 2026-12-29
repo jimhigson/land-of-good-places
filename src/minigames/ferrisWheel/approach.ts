@@ -1,13 +1,13 @@
 import { solidInFrame } from '../../world/terrain';
-import { FERRIS_KIOSK_STAND, FERRIS_GATE_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
+import { FERRIS_KIOSK_STAND, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
 
 /**
  * **The paving runs right up to the ride.** Jim, 17 Dec 2026: *"the path needs
  * to go right up to it, not stop a few meters before"*. The wheel's plot
  * doormat stands outside its 11 m footprint, and every plot's spur stops there.
  *
- * So the wheel's paving carries on past the doormat, straight along its axis to
- * the gate (`wheelPlan.ts`), in two parts:
+ * So the wheel's paving carries on past the doormat to the pier the gate
+ * stands on (`wheelPlan.ts`), in two parts:
  *
  * - **the approach** (`procgen/world/paths.ts`): a path-graph edge of its own,
  *   from the wheel's doormat to abreast of the booth's serving spot — the two
@@ -15,8 +15,7 @@ import { FERRIS_KIOSK_STAND, FERRIS_GATE_X, ferrisKioskSide, ferrisKioskSpot, fe
  *   buys her ticket and gets off (`exit.ts`) on this one ribbon;
  * - **the apron** (`world/pathGraph.ts`): the last stretch, drawn on straight
  *   to the pier and in under its foot, the way a door's apron runs in under its
- *   door (`doorAprons`): the pier's end is cut on the slant and the ribbon's is
- *   square, and there is no lawn between.
+ *   door (`doorAprons`), and no lawn shows between.
  *
  * In world (x, z). The one owner of where the wheel's paving goes.
  */
@@ -52,11 +51,19 @@ export function ferrisGroundPoint(
   return [drawn.x, drawn.z];
 }
 
+/** How far in under the pier's end the paving runs, so that no lawn shows between. */
+const UNDER_THE_PIER = 0.5;
+/** Where the paving meets the pier, across it: clear of the booth's plinth, by its kerb and all. */
+const PIER_Z = 0.75;
+
 export function ferrisApproach(centre: readonly [number, number], entrance: readonly [number, number]): FerrisApproach {
-  const at = (x: number): readonly [number, number] => ferrisGroundPoint(centre, entrance, x, 0);
+  const side = ferrisKioskSide(centre, entrance);
+  const at = (x: number, z: number): readonly [number, number] => ferrisGroundPoint(centre, entrance, x, -side * z);
   // Abreast of where she is served.
-  const stop = at(ferrisKioskSpot(ferrisKioskSide(centre, entrance))[0] - FERRIS_KIOSK_STAND * Math.cos(FERRIS_GATE_TURN));
-  // The slant of the pier's end takes the ribbon's nearer corner this much further in than its middle.
-  const slant = (FERRIS_APPROACH_WIDTH / 2) * Math.tan(FERRIS_GATE_TURN);
-  return { route: [stop], apron: [stop, at(FERRIS_GATE_X + slant)], front: at(FERRIS_GATE_X - slant - 0.5) };
+  const stopX = ferrisKioskSpot(side)[0] - FERRIS_KIOSK_STAND * Math.cos(FERRIS_GATE_TURN);
+  const stop = at(stopX, 0);
+  // On from there, at the slant that meets the pier at `PIER_Z`.
+  const slant = PIER_Z / (FERRIS_PIER_X - stopX);
+  const end = FERRIS_PIER_X + UNDER_THE_PIER;
+  return { route: [stop], apron: [stop, at(end, (end - stopX) * slant)], front: at(FERRIS_PIER_X - UNDER_THE_PIER, PIER_Z - UNDER_THE_PIER * slant) };
 }

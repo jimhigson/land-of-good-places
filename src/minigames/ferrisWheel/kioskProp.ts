@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3 } from 'three';
+import { Group, Mesh, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createKeeper } from '../../art/models/keeper';
@@ -9,19 +9,33 @@ import type { StallProp } from '../types';
 import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
 import { ticketBoothModel } from '../../world/ticketBooth/model';
 import {
+  FERRIS_DECK_HEIGHT,
+  FERRIS_DECK_RAIL_Z,
+  FERRIS_DECK_X,
   FERRIS_GATE_BEAM_Y,
   FERRIS_GATE_CLEAR,
+  FERRIS_GATE_POST_R,
   FERRIS_KIOSK_DEPTH,
   FERRIS_KIOSK_LEDGE,
   FERRIS_KIOSK_SILL,
   FERRIS_KIOSK_WIDTH,
+  ferrisGateFacing,
+  ferrisGatePostSpot,
   ferrisKioskSide,
+  ferrisKioskSpot,
+  ferrisPierOutline,
+  ferrisWheelYaw,
 } from './wheelPlan';
-import { ferrisDeckBase } from './wheelProp';
+import { DECK_RAIL_POST_X, ferrisDeckBase, ferrisRail } from './wheelProp';
+import { pier } from './launchPad';
+import { PALETTE } from '../../core/palette';
+import { disposeTree, solid as castsShadow, toonMaterial } from '../../art/style/materials';
 import { FERRIS_KIOSK_MODEL } from './kioskModel';
 
 /** The name board: as wide as the way in, and no higher than leaves the cars room over it (`check:ferris-cars`). */
-const SIGN_SCALE = 0.85;
+const SIGN_SCALE = 0.8;
+/** Where on the pier each arrow to the cars begins, in the wheel's own `X`. */
+const PIER_ARROWS = [-7.7, -6.4, -5.1] as const;
 
 /**
  * **The Space Ferris Wheel's gate, as its stall's booth**: the rocket with
@@ -69,6 +83,29 @@ export function createFerrisKioskProp(): StallProp {
   sign.root.scale.setScalar(SIGN_SCALE);
   raised.add(sign.root);
 
+  // The pier and its railings, in the wheel's own frame, which is this one
+  // turned and moved: `pad` undoes that.
+  const pad = new Group();
+  const yaw = ferrisWheelYaw(wheel.position, wheel.entrance);
+  const side = mirrored ? 1 : -1;
+  const booth = ferrisKioskSpot(side);
+  pad.rotation.y = yaw - ferrisGateFacing(wheel.position, wheel.entrance);
+  pad.position.set(-booth[0], 0, -booth[1]).applyAxisAngle(INDOOR_UP, pad.rotation.y);
+  raised.add(pad);
+  const pierMesh = castsShadow(new Mesh(pier(ferrisPierOutline(side), FERRIS_DECK_HEIGHT, PIER_ARROWS.map((x) => [x, 0])), toonMaterial(0xffffff, { vertexColors: true })));
+  pierMesh.name = 'ferris-pier';
+  // On from the launch pad's railings, into the booth's wall on its side and the
+  // small rocket on the other, so that the way in is the one under the name.
+  const pink = toonMaterial(PALETTE.slideRail);
+  const rails = ([[side, booth, FERRIS_KIOSK_WIDTH / 2], [-side, ferrisGatePostSpot(side), FERRIS_GATE_POST_R]] as const).map(([z, to, wall]) => {
+    const from = [FERRIS_DECK_X - DECK_RAIL_POST_X, z * FERRIS_DECK_RAIL_Z] as const;
+    const reach = 1 - (wall - 0.05) / Math.hypot(to[0] - from[0], to[1] - from[1]); // flat-ok: in the deck's own frame
+    const rail = castsShadow(new Mesh(ferrisRail(from, [from[0] + (to[0] - from[0]) * reach, from[1] + (to[1] - from[1]) * reach]), pink));
+    rail.name = 'ferris-pier-rail';
+    return rail;
+  });
+  pad.add(pierMesh, ...rails);
+
   const keeperFace = new KeeperFace({ ...keeper, front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
   let previous = 0;
   return {
@@ -79,6 +116,9 @@ export function createFerrisKioskProp(): StallProp {
       physics.ownedBy('booth', () => [
         ...kiosk.solids.map(({ mesh, as }) => physics.solid(mesh, as, 'ferris kiosk')),
         physics.solid(sign.board, 'hull', 'ferris wheel sign'),
+        // What she steps up onto (it is no higher than a step), as drawn.
+        physics.solid(pierMesh, 'hull', 'ferris deck'),
+        ...rails.map((rail) => physics.solid(rail, 'hull', 'ferris deck rail')),
       ]),
     // **In the wheel's own frame, not leant onto its own patch.** The wheel's
     // plot leans once, at its middle (`AnchorPlots`), and the wheel with it;
@@ -112,6 +152,7 @@ export function createFerrisKioskProp(): StallProp {
     },
     dispose(): void {
       kiosk.dispose();
+      for (const part of [pad, sign.root]) disposeTree(part);
       keeper.dispose?.();
     },
   };
