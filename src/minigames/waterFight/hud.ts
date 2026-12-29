@@ -43,7 +43,8 @@ body[data-waterfight='true'] .mg-hold { display: none; }
 
 /* An upright phone has the points and the best beside the ✕, so the points sit closer. */
 @media (orientation: portrait) {
-  .wf-row .wf-score { min-width: 0; padding-inline: 0.625rem; }
+  .wf-row { gap: 0.25rem; }
+  .wf-row .wf-score { min-width: 0; padding-inline: 0.375rem; }
   .wf-row .wf-label { letter-spacing: normal; }
 }
 
