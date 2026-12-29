@@ -28,6 +28,8 @@ class SaveFlags {
   private keebKerbReachedValue = 0;
   private readonly reptileBabiesFoundValue = new Set<number>();
   private longBookValue: SavedLongBook = { v: 1, done: [] };
+  private keebStoriesValue: readonly string[] = [];
+  private keebStoriesBegunValue: readonly string[] = [];
   private changes = 0;
 
   /**
@@ -52,6 +54,8 @@ class SaveFlags {
     this.reptileBabiesFoundValue.clear();
     for (const index of flags.reptileBabiesFound ?? []) this.reptileBabiesFoundValue.add(index);
     this.longBookValue = flags.longBook ?? { v: 1, done: [] };
+    this.keebStoriesValue = flags.keebStories ?? [];
+    this.keebStoriesBegunValue = flags.keebStoriesBegun ?? [];
     this.changes += 1;
   }
 
@@ -74,6 +78,8 @@ class SaveFlags {
       keebKerbReached?: number;
       reptileBabiesFound?: number[];
       longBook?: SavedLongBook;
+      keebStories?: readonly string[];
+      keebStoriesBegun?: readonly string[];
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -91,6 +97,8 @@ class SaveFlags {
     // Omitted when none are found, for the same reason.
     if (this.reptileBabiesFoundValue.size > 0) flags.reptileBabiesFound = [...this.reptileBabiesFoundValue].sort((a, b) => a - b);
     if (this.longBookValue.at || this.longBookValue.done.length > 0) flags.longBook = this.longBookValue;
+    if (this.keebStoriesValue.length > 0) flags.keebStories = this.keebStoriesValue;
+    if (this.keebStoriesBegunValue.length > 0) flags.keebStoriesBegun = this.keebStoriesBegunValue;
     return flags;
   }
 
@@ -108,6 +116,28 @@ class SaveFlags {
   markReptileBabyFound(index: number): void {
     if (this.reptileBabiesFoundValue.has(index)) return;
     this.reptileBabiesFoundValue.add(index);
+    this.changes += 1;
+  }
+
+  /** The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last. Replaced whole, never changed in place. */
+  get keebStories(): readonly string[] {
+    return this.keebStoriesValue;
+  }
+
+  markKeebStorySeen(name: string): void {
+    if (this.keebStoriesValue.at(-1) === name) return;
+    this.keebStoriesValue = [...this.keebStoriesValue.filter((seen) => seen !== name), name];
+    this.changes += 1;
+  }
+
+  /** The stories that have begun for her there, seen out or not, the latest last. Those an older save says she saw began before any it does not know of. */
+  get keebStoriesBegun(): readonly string[] {
+    return [...this.keebStoriesValue.filter((seen) => !this.keebStoriesBegunValue.includes(seen)), ...this.keebStoriesBegunValue];
+  }
+
+  markKeebStoryBegun(name: string): void {
+    if (this.keebStoriesBegunValue.at(-1) === name) return;
+    this.keebStoriesBegunValue = [...this.keebStoriesBegun.filter((begun) => begun !== name), name];
     this.changes += 1;
   }
 
