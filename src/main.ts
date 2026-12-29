@@ -829,7 +829,7 @@ interface DebugSpawnParams {
  *   on something.
  * - **`timeOfDay`** is `HH:MM`, the hour it opens at. Optional.
  * - **`meet`** is a child of the crowd by name, put in front of her and facing
- *   her: `/spawn?pos=0,14&facing=180&meet=eli` (`Game.meetChild`). Optional.
+ *   her: `/spawn?pos=-2,9&facing=180&timeOfDay=12:00&meet=eli` (`Game.meetChild`). Optional.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by

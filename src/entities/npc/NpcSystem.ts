@@ -226,7 +226,7 @@ const EVERY_FRAME_NEAR_PLAYER = CHAT_GIVEUP_RADIUS + 2;
 
 /** `/spawn?meet=`: how far in front of her the child is put, metres, and how long they wait there. */
 const MEET_DISTANCE = 2.6;
-const MEET_SECONDS = 20;
+const MEET_SECONDS = 30;
 
 /** How far behind its child a pet trails, in metres. */
 const PET_TRAIL = 1.15;
@@ -1094,7 +1094,7 @@ export class NpcSystem implements GameSystem {
     if (!child) return false;
     const back = facing + Math.PI;
     child.stepThroughDoor(at.x + Math.sin(facing) * MEET_DISTANCE, at.y, at.z + Math.cos(facing) * MEET_DISTANCE, back);
-    this.wanderDrivers[index]?.waitHere(MEET_SECONDS, back);
+    this.wanderDrivers[index]?.waitHere(MEET_SECONDS);
     return true;
   }
 

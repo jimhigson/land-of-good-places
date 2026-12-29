@@ -830,7 +830,7 @@ const CHECKS: DeepLinkCheck[] = [
   })),
   {
     // Eli, who is always in the park, put in front of her and facing her, and nobody else of that name.
-    path: '/spawn?pos=0,14&facing=180&meet=eli',
+    path: '/spawn?pos=-2,9&facing=180&timeOfDay=12:00&meet=eli',
     freezeBeforeAssert: true,
     primerPath: '/spawn?pos=0,0',
     assert: async (page) => {
