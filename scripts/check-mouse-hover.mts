@@ -315,6 +315,17 @@ async function sauceButtons(browser: Browser): Promise<void> {
   for (const [width, height] of [[390, 844], [360, 740], [844, 390], [1280, 800]] as const) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(3000);
+    // The counter is looked at afresh on the new screen, and the buttons with it: from when they have come to rest.
+    await page.evaluate(() => {
+      (window as unknown as { rest: object }).rest = { at: '', frames: 0 };
+    });
+    await page.waitForFunction(() => {
+      const { rest } = window as unknown as { rest: { at: string; frames: number } };
+      const at = [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')].map((chip) => Math.round(chip.getBoundingClientRect().left)).join();
+      rest.frames = at !== '' && at === rest.at ? rest.frames + 1 : 0;
+      rest.at = at;
+      return rest.frames >= 60;
+    }, null, { timeout: BOOT_TIMEOUT_MS, polling: 'raf' });
     const places = new Map<string, string[]>();
     for (const wanted of [0, 1, 2, 1, 0]) {
       const now = await page.evaluate(async (nth) => {
