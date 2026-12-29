@@ -2016,6 +2016,9 @@ planet, crescent moon; the numbers they share are `carPlan.ts`), `spaceWheel.ts`
 children and pets in them, from the crowd's own models). The wheel in the park
 and the one round her in the ride are this one model at one size, and
 `carSwing.ts` swings both. Her own car is the same kind built for her seat:
-glass from her feet up, thin bars, no ring or crescent before the window, and
-flames under the rocket. `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
+glass from her feet up, thin bars, no ring or crescent before the window. The
+boosters every car flies on and the bench inside are modelled in Sculta
+(`art/sculta/ferris_car_parts.sculta`); the fire is particles
+(`boosterFire.ts`). The planets and the Earth of the show are painted textures on
+round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
 colours, and a ringed planet on its roof.

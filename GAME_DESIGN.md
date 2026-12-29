@@ -622,20 +622,33 @@ gesture is the least discoverable kind for a six-year-old.
 *Check whether the same hold-still-to-leave gesture exists on other rides; if
 it does, the X button should be the single way out of all of them.*
 
-### The space ferris wheel — the pet's seat (27 July 2026 — queued)
+### The space ferris wheel — remade (28 December 2026)
 
-In the ferris wheel car, **the pet sits on its own chair, lower than the
-player's**, so its head does not block the view. **Restructure the car** to
-fit properly rather than nudging the pet down into the floor. All pets are
-size-normalised, so build the chair to fit the pet, never the reverse — and
-an empty chair should still look deliberate. *The ferris wheel's look-around
-directions are confirmed CORRECT; do not disturb them.*
+Jim: *"remodel the ferris wheel around a space theme - cars styled as rockets,
+flying saucers, etc, also make them not overlap the circular stricture, and hang
+down with realistic physics … when in a car it should still have a transparent
+bottom and large windows"*.
 
-*Built: `minigames/ferrisWheel/`. The player has a raised window seat at the
-back (cushion 0.80, eye 1.80); the pet who rides with her has one low chair in
-front, to one side (cushion 0.16), there whether or not a pet is. Balloons are tied to the
-chair rather than sat on it. `scripts/checkGondolaSightline.mjs` proves every
-rider's head clears the eye line, in every kind of car.*
+- **Eight cars of four kinds** — rocket, flying saucer, ringed planet, moon —
+  and she chooses hers. They hang from their bars and swing by real physics.
+- **The cars fly.** Near the top hers lets go of the wheel and goes up to space
+  by itself, on boosters with fire of particles; part of the way she sees it from
+  outside. *"The other cars should also fly up as they get to the top while
+  riding the ride"*: so they do, one after another, and each comes back to its
+  own bar. Only during the ride; the wheel in the park stays a wheel.
+- **Dust** goes past her as she flies, to give *"a sense of speed and movement"*.
+- **The sights are large.** Space RiPika, the alien, the nebula of sweets and the
+  turtles come one by one up to her front window, *"large enough to see clearly
+  and take up a lot of the screen"*, and no words cover them.
+- **The pet sits beside her, on one bench.** *"the pet should be sat beside you on
+  the bench, not on a funny square platform"* — this takes the place of the low
+  chair of 27 July 2026. She sees it with a small turn of the head. The rest of
+  her pets ride in her backpack.
+- *The look-around directions are confirmed CORRECT; do not disturb them.*
+
+*Built: `minigames/ferrisWheel/` and `world/ferrisWheel/`; held by
+`check:ferris-cars`, `check:ferris-sights`, `check:gondola-sightline` and
+`check:ferris-choice`.*
 
 ### The ginormous slide
 
