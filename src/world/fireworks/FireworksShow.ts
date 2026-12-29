@@ -1,3 +1,4 @@
+import { windAt, type Wind } from '../wind';
 import { Color, Group, MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { createPicnicPiece } from '../../art/models/picnicArea';
 import { clamp01, smoothstep } from '../../core/mathUtils';
@@ -78,6 +79,8 @@ function theShow(): typeof import('./show') {
   return show;
 }
 
+const _unturn = new Matrix4();
+
 type Phase = 'idle' | 'starting' | 'on' | 'leaving';
 
 export class FireworksShow implements GameSystem {
@@ -114,6 +117,9 @@ export class FireworksShow implements GameSystem {
   private nextBurst = 0;
   private readonly look: ShowLook = { time: 0, fogNear: FOG_NEAR, fogFar: FOG_FAR, dark: 0, fill: 0, glow: 0, glowColour: new Color(0xffffff), from: new Vector3() };
   private nightFrom = 0;
+  private elapsed = 0;
+  private readonly air: Wind = { x: 0, z: 0 };
+  private readonly blows = new Vector3();
   private readonly frame: Matrix4;
   /** The middle of the park, in the area's own frame: what the drones fly over. */
   private readonly park: Vector3;
@@ -282,6 +288,10 @@ export class FireworksShow implements GameSystem {
     player.setRidePose(herSeat.x, herSeat.y, herSeat.z, herSeat.facing);
     player.ridePosture = 'gazing';
     this.pets?.sendPetsToTable(petPlaces.map((place) => ({ ...place, bowl: false })));
+    // The breeze and whatever gust is up, for all of the show: the sparks' way is worked out from their first moment.
+    windAt(this.area.site.x, this.area.site.z, this.elapsed, this.air);
+    this.blows.set(this.air.x, 0, this.air.z).transformDirection(_unturn.copy(this.frame).invert()).multiplyScalar(Math.hypot(this.air.x, this.air.z));
+    this.sparks.blow(this.blows);
     this.clock = 0;
     this.shot = -1;
     this.nextUp = 0;
@@ -310,6 +320,7 @@ export class FireworksShow implements GameSystem {
   }
 
   update(context: FrameContext): void {
+    this.elapsed = context.elapsed;
     if (this.phase === 'on') {
       this.play(context.dt);
       if (this.clock >= theShow().SHOW_SECONDS) this.letHerGo();

@@ -10,11 +10,13 @@
  * 1. **The button** (`ui/ScreenControls.ts`) says "End show" over the fireworks,
  *    seen and spoken alike, and "End ride" over a ride, before and after.
  * 2. **Each picture**, on a phone upright and sideways and on a wide screen, is
- *    lit for three seconds of its own shot; and all that time every spark of it
+ *    to be read for a second and a half of its own shot, its sparks near their places,
+ *    and on them at its best moment; and all that time every spark of it
  *    is in the frame and clear of the button, it is square to the camera, its
  *    right is the screen's right, and nothing in the park stands before it.
  * 3. **It has the sky to itself**: no other shell bursts while it hangs.
- * 4. **Asked for less motion**, the train stands still.
+ * 4. **It falls**: every spark bends down at every moment, and none stands still. And so
+ *    it does, only slower, for a child who has asked for less motion.
  * 5. **The shader**, for the fireworks and for the ferris wheel's fire, declares all it uses.
  *
  * Control first: the same measures, with the camera turned about, moved to the
@@ -29,11 +31,16 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layo
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { drawPicture } from '../src/world/fireworks/pictures.ts';
 import { buildSparkMesh } from '../src/art/effects/flyingSparks.ts';
-import { buildSparks } from '../src/world/fireworks/sparks.ts';
+import { buildSparks, FORMED } from '../src/world/fireworks/sparks.ts';
 import { PICTURES, pictureShotAt, SET_PIECES, SHELLS, SHOTS } from '../src/world/fireworks/programme.ts';
 
 /** How long a picture must be there to be seen, seconds. */
-const SEEN_FOR = 3;
+const SEEN_FOR = 1.5;
+/** How far a spark may be from its place in the drawing for the picture to be read; and at its best moment. Metres, of a picture some forty across. */
+const OFF = 0.75;
+const OFF_AT_BEST = 0.1;
+/** Less than this from one frame to the next, metres, is standing still. */
+const STILL = 0.002;
 /** Sparks this close to the edge, as a share of half the screen, are as good as out of it. */
 const EDGE = 0.97;
 /** How square to the camera: the cosine of the furthest it may be turned. */
@@ -103,35 +110,59 @@ physics.step(1 / 60);
 const mesh = show.stage.getObjectByName('fireworks:sparks') as Mesh;
 mesh.updateMatrixWorld(true);
 const column = (name: string): InstancedBufferAttribute => mesh.geometry.getAttribute(name) as InstancedBufferAttribute;
-const [origin, velocity, life, hang] = [column('aOrigin'), column('aVelocity'), column('aLife'), column('aHang')];
+const [origin, velocity, life, piece] = [column('aOrigin'), column('aVelocity'), column('aLife'), column('aPiece')];
 const uniforms = (mesh.material as unknown as { uniforms: Record<string, { value: Vector3 }> }).uniforms;
+
+/** Where spark `i` is `t` seconds after it lit, in the area's own frame, as `flyingSparks.ts` flies it: the middle of its wheel, if it is on one. */
+function flown(i: number, t: number, into = new Vector3()): Vector3 {
+  const k = life.getZ(i);
+  const e = (1 - Math.exp(-k * t)) / k;
+  into.fromBufferAttribute(origin, i).addScaledVector(_v.fromBufferAttribute(velocity, i), e);
+  into.y -= (life.getW(i) * (t - e)) / k;
+  return into.addScaledVector(uniforms['uWind']!.value, (t - e) * piece.getW(i));
+}
 
 /** What of the park has nothing solid to it, but would be seen: treetops. */
 const leaves = world.scenery.foliageOccluders.map(({ x, z, centreY, radius }) => new Sphere(new Vector3(x, centreY, z), radius));
 
+const _v = new Vector3();
 interface Seen { readonly at: Vector3; readonly drawn: { readonly x: number; readonly y: number } }
 
-/** Where every spark of the picture that opens at `at` is, `t` seconds later, as `flyingSparks.ts` flies it. */
+/** Every spark of the picture that opens at `at`, `t` seconds later. `dark`: how many are not alight. */
 function sparksAt(kind: (typeof PICTURES)[number], at: number, t: number): { sparks: Seen[]; dark: number } {
   const points = drawPicture(kind).points;
   const sparks: Seen[] = [];
   let dark = 0;
-  let next = 0;
   for (let i = 0; i < life.count; i += 1) {
-    if (hang.getX(i) === 0 || Math.abs(life.getX(i) - at) > 1e-3) continue;
-    const drawn = points[next];
-    next += 1;
+    if (piece.getX(i) === 0 || Math.abs(life.getX(i) - at) > 1e-3) continue;
+    const drawn = points[sparks.length];
     if (!drawn) break;
-    // Alight from the moment it has flown out until it lets go (`burnt` in the shader).
-    if (t < 0.7 || t > hang.getX(i)) dark += 1;
-    const k = life.getZ(i);
-    const e = (1 - Math.exp(-k * t)) / k;
-    const place = new Vector3().fromBufferAttribute(origin, i).addScaledVector(new Vector3().fromBufferAttribute(velocity, i), e);
-    place.addScaledVector(uniforms['uRight']!.value, hang.getY(i) * t);
-    sparks.push({ at: place.applyMatrix4(mesh.matrixWorld), drawn });
+    // As the shader has it: nearly full by here, and going out from there.
+    if (t < 0.55 || t > piece.getX(i) + 0.2) dark += 1;
+    sparks.push({ at: flown(i, t).applyMatrix4(mesh.matrixWorld), drawn });
   }
-  if (next !== points.length) fail(`${kind}: ${next} sparks fly for a drawing of ${points.length}`);
+  if (sparks.length !== points.length) fail(`${kind}: ${sparks.length} sparks fly for a drawing of ${points.length}`);
   return { sparks, dark };
+}
+
+/** How far the sparks are from the drawing, metres, wherever it has got to and however big it has grown: the ones furthest out but for one in twenty. */
+function offDrawing(sparks: readonly Seen[], size: number): { off: number; grown: number } {
+  const mean = (of: (spark: Seen) => number): number => sparks.reduce((sum, spark) => sum + of(spark), 0) / sparks.length;
+  const middle = sparks.reduce((sum, { at }) => sum.add(at), new Vector3()).divideScalar(sparks.length);
+  const [mx, my] = [mean(({ drawn }) => drawn.x), mean(({ drawn }) => drawn.y)];
+  // Least squares on both at once: a drawing may slope, as the train does.
+  const sums = planeOf(sparks);
+  const [xx, yy, xy] = [mean(({ drawn }) => (drawn.x - mx) ** 2), mean(({ drawn }) => (drawn.y - my) ** 2), mean(({ drawn }) => (drawn.x - mx) * (drawn.y - my))].map((one) => one * sparks.length) as [number, number, number];
+  const whole = xx * yy - xy * xy;
+  const right = sums.right.clone().multiplyScalar(yy / whole).addScaledVector(sums.up, -xy / whole);
+  const up = sums.up.clone().multiplyScalar(xx / whole).addScaledVector(sums.right, -xy / whole);
+  const grown = (right.length() + up.length()) / 2;
+  right.normalize();
+  up.normalize();
+  const off = sparks
+    .map(({ at, drawn }) => at.clone().sub(middle).addScaledVector(right, (mx - drawn.x) * grown).addScaledVector(up, (my - drawn.y) * grown).length())
+    .sort((a, b) => a - b);
+  return { off: off[Math.floor(off.length * 0.95)]!, grown: grown / size };
 }
 
 /** What is wrong with the picture as `eye` has it, or nothing. */
@@ -216,29 +247,37 @@ for (const kind of PICTURES) {
   const shotEnds = shotAt + SHOTS[piece.shot]!.seconds;
   const drawing = drawPicture(kind);
   let clearFor = Infinity;
+  let grew = '';
   for (const screen of SCREENS) {
     show.resize(screen.width, screen.height);
     let clear = 0;
-    const step = 0.1;
+    const step = 0.05;
     for (let t = 0; piece.at + t < shotEnds; t += step) {
       show.skipTo(piece.at + t);
       const { sparks, dark } = sparksAt(kind, piece.at, t);
       if (sparks.length === 0) break;
-      if (dark > 0) continue;
-      clear += step;
-      for (const wrong of wrongWith(sparks, show.camera, screen)) fail(`${kind}, ${screen.name}: ${wrong}`);
+      const best = Math.abs(t - FORMED) < step / 2;
+      if (dark > sparks.length * 0.05 && !best) continue;
+      const wrong = wrongWith(sparks, show.camera, screen);
+      const { off, grown } = offDrawing(sparks, piece.size);
+      if (off > OFF) wrong.push(`its sparks are ${off.toFixed(2)} m from their places`);
+      if (wrong.length === 0) clear += step;
+      if (!best) continue;
+      for (const why of wrong) fail(`${kind}, ${screen.name}, at its best moment: ${why}`);
+      if (off > OFF_AT_BEST || Math.abs(grown - 1) > 0.05) fail(`${kind}: at its best moment its sparks are ${off.toFixed(2)} m from their places and it is ${grown.toFixed(2)} of its size`);
+      grew = `${off.toFixed(2)} m off`;
     }
     clearFor = Math.min(clearFor, clear);
-    if (!(clear >= SEEN_FOR)) fail(`${kind}, ${screen.name}: whole for ${clear.toFixed(1)} s of its shot, not ${SEEN_FOR}`);
+    if (!(clear >= SEEN_FOR)) fail(`${kind}, ${screen.name}: to be read for ${clear.toFixed(2)} s, not ${SEEN_FOR}`);
   }
-  const beside = SHELLS.filter((shell) => shell.kind !== kind && shell.at > piece.at - 1 && shell.at < piece.at + 0.7 + SEEN_FOR);
+  const beside = SHELLS.filter((shell) => shell.kind !== kind && shell.at > piece.at - 1 && shell.at < piece.at + 3.5);
   if (beside.length > 0) fail(`${kind}: ${beside.length} other shells burst beside it`);
 
   // The control: the same measures of a camera that has it wrong.
   const screen = SCREENS[1];
   show.resize(screen.width, screen.height);
-  show.skipTo(piece.at + 2);
-  const { sparks } = sparksAt(kind, piece.at, 2);
+  show.skipTo(piece.at + FORMED);
+  const { sparks } = sparksAt(kind, piece.at, FORMED);
   const middle = sparks.reduce((sum, { at }) => sum.add(at), new Vector3()).divideScalar(Math.max(1, sparks.length));
   const from = show.camera.position.clone();
   const tryFrom = (what: string, put: (eye: PerspectiveCamera) => void, finds: string): void => {
@@ -250,18 +289,68 @@ for (const kind of PICTURES) {
   tryFrom('from behind', (eye) => (eye.position.copy(middle).multiplyScalar(2).sub(from), eye.lookAt(middle)), 'back to front');
   tryFrom('from the side', (eye) => (eye.position.copy(middle).addScaledVector(uniforms['uRight']!.value.clone().transformDirection(mesh.matrixWorld), 70), eye.lookAt(middle)), 'degrees from the camera');
   tryFrom('too close', (eye) => eye.position.lerp(middle, 0.7), 'out of the frame');
-  say(`${kind}: ${drawing.points.length} points, opens ${piece.at.toFixed(1)} s in, whole for ${clearFor.toFixed(1)} s`);
+  say(`${kind}: ${drawing.points.length} points, opens ${piece.at.toFixed(1)} s in, to be read for ${clearFor.toFixed(2)} s, ${grew} at its best`);
 }
 
-// Asked for less motion: the train stands still, its wheels still round.
+/**
+ * **Everything in the pictures falls, always** (Jim, 29 Dec 2026: *"never not
+ * under gravity"*): each spark's way bends down between any two frames of its
+ * life, and none is where it was for two frames running. A wheel's middle is
+ * held to it; its rim goes round, on its own jets.
+ */
+function falls(what: string, sparks: { readonly count: number; readonly bornAt: (i: number) => number; readonly lasts: (i: number) => number; readonly at: (i: number, t: number, into: Vector3) => Vector3 }): void {
+  const frame = 1 / 60;
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  for (const { kind, at } of SET_PIECES) {
+    let seen = 0;
+    let unbent = 0;
+    let still = 0;
+    for (let i = 0; i < sparks.count; i += 1) {
+      const since = sparks.bornAt(i) - at;
+      if (since < -1e-3 || since > 3) continue;
+      seen += 1;
+      let bends = true;
+      let moves = true;
+      sparks.at(i, 0, a);
+      sparks.at(i, frame, b);
+      for (let t = 2 * frame; t < sparks.lasts(i); t += frame) {
+        sparks.at(i, t, c);
+        if (c.y - 2 * b.y + a.y > -1e-6) bends = false;
+        if (c.distanceTo(b) < STILL && b.distanceTo(a) < STILL) moves = false;
+        a.copy(b);
+        b.copy(c);
+      }
+      if (!bends) unbent += 1;
+      if (!moves) still += 1;
+    }
+    if (seen < 100) fail(`the ${kind}${what}: only ${seen} sparks to look at`);
+    if (unbent > 0) fail(`the ${kind}${what}: ${unbent} of its ${seen} sparks are not falling all the time`);
+    if (still > 0) fail(`the ${kind}${what}: ${still} of its ${seen} sparks stand still in the air`);
+  }
+}
+/** The pictures' sparks, their wheels' and their funnel's are the ones the wind has: other shells' are not looked at. */
+falls('', { count: life.count, bornAt: (i) => (piece.getW(i) > 0 ? life.getX(i) : -1), lasts: (i) => life.getY(i), at: flown });
+
+// Asked for less motion: the same, slower. The wheels are held as they are.
 {
   const calm = buildSparks(SHELLS, true).mesh;
-  const held = calm.geometry.getAttribute('aHang') as InstancedBufferAttribute;
   const { uRight, uUp, uTurn } = (calm.material as unknown as { uniforms: Record<string, { value: Vector3 & number }> }).uniforms;
-  let going = 0;
-  for (let i = 0; i < held.count; i += 1) if (held.getY(i) !== 0) going += 1;
-  if (going > 0 || uTurn!.value !== 0) fail(`with less motion asked for, ${going} sparks of the pictures still travel`);
-  if (Math.abs(uRight!.value.length() - 1) > 1e-6 || Math.abs(uUp!.value.length() - 1) > 1e-6) fail("with less motion asked for, the train's wheels are not held as it is");
+  const [from, thrown, lives, pieces] = ['aOrigin', 'aVelocity', 'aLife', 'aPiece'].map((name) => calm.geometry.getAttribute(name) as InstancedBufferAttribute) as [InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute, InstancedBufferAttribute];
+  falls(', gently', {
+    count: lives.count,
+    bornAt: (i) => (pieces.getW(i) > 0 ? lives.getX(i) : -1),
+    lasts: (i) => lives.getY(i),
+    at: (i, t, into) => {
+      const k = lives.getZ(i);
+      const e = (1 - Math.exp(-k * t)) / k;
+      into.fromBufferAttribute(from, i).addScaledVector(_v.fromBufferAttribute(thrown, i), e);
+      into.y -= (lives.getW(i) * (t - e)) / k;
+      return into.addScaledVector(uniforms['uWind']!.value, (t - e) * pieces.getW(i));
+    },
+  });
+  const turns = uniforms['uTurn']!.value as unknown as number;
+  if (!(uTurn!.value > 0 && uTurn!.value < turns / 2)) fail(`with less motion asked for, the train's wheels come to ${uTurn!.value} radians a second, against ${turns}`);
+  if (Math.abs(uRight!.value.length() - 1) > 1e-6 || Math.abs(uUp!.value.length() - 1) > 1e-6) fail("with less motion asked for, the train's wheels are not held as they are");
 }
 
 // The wheel's rocket fire is the same shader, with its own parts: whatever either uses, it must declare, or nothing of it is drawn.

@@ -21,13 +21,11 @@ export interface PicturePoint {
   readonly dot?: number;
   /** On a turning wheel: its place off the wheel's middle, which is then `x`, `y`. */
   readonly spoke?: readonly [number, number];
-  /** Of a picture that goes along, a part that stays. */
-  readonly still?: boolean;
 }
 
 export interface Drawing {
   readonly points: readonly PicturePoint[];
-  /** Its wheels' radius, or 0 for a picture that stays where it is. */
+  /** Its wheels' radius, or 0 for a picture with none. */
   readonly wheel: number;
   /** Where its smoke comes from. */
   readonly funnel?: readonly [number, number];
@@ -263,9 +261,9 @@ function train(): Drawing {
     for (const eye of [0, 0.16]) pen.dot(child + eye, y + 0.02, WHITE, { dot: 0.8 });
     wheel((left + right) / 2 + side * 0.68, mint);
   }
-  // The rail it runs on stays where it is, so it is seen to go.
+  // The rail it runs on.
   const rail = up(CAR_FLOOR_Y) - 0.28 - wheelR - 0.12;
-  pen.line([[left - 0.5, rail], [2.8, rail]], 0xb9a2ff, 0.3, { dot: 0.7, still: true });
+  pen.line([[left - 0.5, rail], [2.8, rail]], 0xb9a2ff, 0.3, { dot: 0.7 });
   return pen.done(wheelR, [1.26, up(tip) + 0.2]);
 }
 

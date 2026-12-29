@@ -49,7 +49,7 @@ export function isPicture(kind: BurstKind): kind is PictureKind {
   return (PICTURES as readonly string[]).includes(kind);
 }
 
-/** A picture's shot: its rocket climbs, it opens, hangs, and falls (`sparks.ts`'s `HANG_SECONDS`). */
+/** A picture's shot: its rocket climbs, it opens, rises, sinks and falls away (`sparks.ts`'s `FORMED`). */
 const picture = (kind: PictureKind, take: number, size: number, colour: number): Shot => ({
   kind: 'shoulder',
   take,
@@ -64,14 +64,14 @@ export const SHOTS: readonly Shot[] = [
   { kind: 'shoulder', take: 0, seconds: 6, moods: ['gazing', 'gazing', 'pointing'], jumping: 0 },
   { kind: 'reaction', take: 0, seconds: 4, moods: ['gasping', 'pointing', 'gazing'], jumping: 0 },
   { kind: 'drone', take: 0, seconds: 7.5, moods: ['gazing', 'pointing'], jumping: 0 },
-  picture('keeb', 3, 20, 0xff8fbf),
+  picture('keeb', 3, 17, 0xff8fbf),
   { kind: 'reaction', take: 1, seconds: 4, moods: ['pointing', 'gasping', 'clapping'], jumping: 0.15 },
   { kind: 'shoulder', take: 1, seconds: 7, moods: ['gazing', 'pointing', 'clapping'], jumping: 0, piece: { kind: 'heart', after: 1.2, size: 17, colour: 0xff7ab8 } },
   { kind: 'drone', take: 1, seconds: 7.5, moods: ['pointing', 'cheering'], jumping: 0.2 },
-  picture('ripika', 3, 20, 0xffd63f),
+  picture('ripika', 3, 17, 0xffd63f),
   { kind: 'reaction', take: 2, seconds: 4, moods: ['clapping', 'cheering', 'clapping'], jumping: 0.6 },
   { kind: 'shoulder', take: 2, seconds: 6, moods: ['pointing', 'cheering', 'gazing'], jumping: 0.15, piece: { kind: 'star', after: 1.1, size: 18, colour: 0xffd45e } },
-  picture('train', 4, 22, 0xef5a52),
+  picture('train', 4, 20, 0xef5a52),
   // The finale.
   { kind: 'drone', take: 2, seconds: 5.5, moods: ['cheering', 'clapping'], jumping: 0.5 },
   { kind: 'shoulder', take: 0, seconds: 5, moods: ['cheering', 'pointing', 'clapping'], jumping: 0.3 },

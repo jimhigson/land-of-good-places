@@ -1,8 +1,8 @@
 import { Color, Vector3 } from 'three';
-import { buildSparkMesh, type Plane, type Spark, type Sparks } from '../../art/effects/flyingSparks';
+import { buildSparkMesh, type Plane, type Spark, type Sparks, spunBy } from '../../art/effects/flyingSparks';
 import { Rng } from '../../core/mathUtils';
-import { type PictureKind, SET_PIECES, SHOTS, type Shell } from './programme';
-import { drawPicture } from './pictures';
+import { type BurstKind, isPicture, SET_PIECES, SHOTS, type Shell } from './programme';
+import { type Drawing, drawPicture } from './pictures';
 import { frameShot } from './shots';
 
 export type { Sparks } from '../../art/effects/flyingSparks';
@@ -46,15 +46,47 @@ function star(t: number): [number, number] {
   return [ax + (bx - ax) * f, ay + (by - ay) * f];
 }
 
-/** How long a picture is in the sky before it lets go and falls, seconds: a second to fly out, three to be seen. */
-export const HANG_SECONDS = 4;
-/** The train's way across the sky, metres a second. */
-const CHUG = 1.7;
+/**
+ * **A picture is thrown, not hung** (Jim, 29 Dec 2026: *"they should be like
+ * real falling objects that don't hover in air before falling, ie never not
+ * under gravity"*). Every spark of it leaves one point, and the air and its
+ * weight have it from then to its last moment. Its throw is worked out
+ * backwards ({@link throwTo}), so that they all reach their places together
+ * {@link FORMED} seconds on, just over the top of the flight; and as they are
+ * all nearly as heavy as each other the picture is there to be read a while
+ * before and after, opening, rising, sinking and spreading.
+ */
+/** Seconds from the burst to the picture's best moment. */
+export const FORMED = 1.4;
+/** Seconds from the burst until it begins to go out. */
+const SHINES = 2.3;
+/** The air's hold on a picture's sparks, a second; and their weight, metres a second a second, for her and for her who has asked for less motion. */
+const HOLD = 1;
+const WEIGHT = 8;
+const WEIGHT_CALM = 4;
+/** When the middle of a picture is at the top of its flight, seconds from the burst. */
+const TOP_AT = 1.15;
+/** How fast the train is thrown along the way it is going, metres a second. */
+const CHUG = 5;
+/** How fast its wheels come to spin, radians a second. */
+const SPIN = 11;
+/** Jets on a wheel's rim, and seconds between two sparks of one. */
+const JETS = 3;
+const JET_EVERY = 0.1;
 /** Seconds between two puffs of its funnel. */
-const PUFF_EVERY = 0.34;
+const PUFF_EVERY = 0.24;
+
+/** How far a throw of 1 has gone in `t`, against air of `drag`; and how far a weight of 1 has pulled it down. */
+const gone = (drag: number, t: number): number => (1 - Math.exp(-drag * t)) / drag;
+const fallen = (drag: number, t: number): number => (t - gone(drag, t)) / drag;
+
+/** The throw that has a spark `to` metres from the burst {@link FORMED} seconds on. */
+function throwTo(to: Vector3, drag: number, gravity: number): Vector3 {
+  return to.setY(to.y + gravity * fallen(drag, FORMED)).divideScalar(gone(drag, FORMED));
+}
 
 /** The way a picture is held: square to the camera of its own shot, never mirrored. */
-export function facingOf(kind: PictureKind, burst: Vector3): { readonly right: Vector3; readonly up: Vector3 } {
+export function facingOf(kind: BurstKind, burst: Vector3): { readonly right: Vector3; readonly up: Vector3 } {
   const piece = SET_PIECES.find((one) => one.kind === kind);
   if (!piece) throw new Error(`fireworks: the ${kind} is in no shot`);
   const eye = new Vector3();
@@ -64,50 +96,112 @@ export function facingOf(kind: PictureKind, burst: Vector3): { readonly right: V
   return { right, up: back.cross(right) };
 }
 
-/** A picture: every spark flies out to its own place in the drawing, hangs, and falls. How it is held, if it has wheels. */
-function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | null {
-  const burst = new Vector3(shell.x, shell.y, shell.z);
-  const { right, up } = facingOf(kind, burst);
-  const drawing = drawPicture(kind);
-  const drift = drawing.wheel > 0 && !calm ? CHUG : 0;
-  // Half its journey before the middle, half after.
-  const start = (x: number, rides: boolean): number => x * shell.size - (rides ? (drift * HANG_SECONDS) / 2 : 0);
-  const drag = 4.5;
+/** The upward throw of a picture's middle: the rocket's own speed, and enough that no spark of it is thrown down faster than it would fall. */
+function liftOf(lowest: number, weight: number): number {
+  return Math.max((weight / HOLD) * (Math.exp(HOLD * TOP_AT) - 1), (1.2 * lowest) / gone(HOLD, FORMED) - (0.8 * weight) / HOLD);
+}
+
+/** A picture, formed round `shell`'s own place. Returns where its rocket has to burst, and how its wheels are held. */
+function pictureOf(kind: BurstKind, drawing: Drawing, shell: Shell, rng: Rng, calm: boolean, out: Spark[]): { readonly burst: Vector3; readonly plane: Plane } {
+  const middle = new Vector3(shell.x, shell.y, shell.z);
+  const { right, up } = facingOf(kind, middle);
+  const place = (x: number, y: number): Vector3 => new Vector3().addScaledVector(right, x * shell.size).addScaledVector(up, y * shell.size);
+  const weight = calm ? WEIGHT_CALM : WEIGHT;
+  const turn = calm ? SPIN / 4 : SPIN;
+  const lift = liftOf(Math.max(...drawing.points.map((p) => -place(p.x, p.y).y)), weight);
+  const from = new Vector3(0, fallen(HOLD, FORMED) * weight - lift * gone(HOLD, FORMED), 0);
+  if (drawing.wheel > 0) from.addScaledVector(right, -(calm ? CHUG / 2 : CHUG) * gone(HOLD, FORMED));
+  const burst = middle.clone().add(from);
+  const throwing = (x: number, y: number, drag: number, gravity: number): Vector3 => throwTo(place(x, y).sub(from), drag, gravity);
   const gold = new Color(0xffb45a);
-  const place = (x: number, y: number): Vector3 => new Vector3().addScaledVector(right, x).addScaledVector(up, y);
+  const wheels = new Map<string, readonly [number, number]>();
   for (const point of drawing.points) {
+    // A wheel keeps its shape: all of it is as heavy as the next. Of the rest, no two quite are.
+    const drag = HOLD * (point.spoke ? 1 : rng.range(0.92, 1.08));
+    const gravity = weight * (point.spoke ? 1 : rng.range(0.86, 1.14));
+    if (point.spoke) wheels.set(`${point.x},${point.y}`, [point.x, point.y]);
     const colour = new Color(point.colour);
-    const rides = point.still !== true;
     out.push({
       origin: burst,
-      velocity: place(start(point.x, rides), point.y * shell.size).multiplyScalar(drag),
+      velocity: throwing(point.x, point.y, drag, gravity),
       birth: shell.at,
-      life: HANG_SECONDS + rng.range(1.1, 1.7),
+      life: SHINES + rng.range(0.9, 1.8),
       drag,
-      gravity: rng.range(14, 34),
+      gravity,
       colour,
       second: gold,
-      width: (point.dot ?? 1) * 0.62,
-      tail: 0.09,
+      width: (point.dot ?? 1) * 0.6,
+      tail: 0.12,
       twinkle: calm ? 0 : rng.range(0.1, 1),
-      hang: { seconds: HANG_SECONDS + rng.range(-0.25, 0.25), drift: rides ? drift : 0, spoke: point.spoke ? [point.spoke[0] * shell.size, point.spoke[1] * shell.size] : [0, 0] },
+      wind: 1,
+      piece: { shines: SHINES + rng.range(-0.25, 0.25), spoke: point.spoke ? [(point.spoke[0] * shell.size) / gone(HOLD, FORMED), (point.spoke[1] * shell.size) / gone(HOLD, FORMED)] : [0, 0] },
     });
   }
-  const { funnel } = drawing;
-  if (funnel) {
-    for (let t = 0.8; t < HANG_SECONDS; t += PUFF_EVERY) {
-      const from = burst.clone().add(place(start(funnel[0], true) + drift * t, funnel[1] * shell.size));
-      for (let i = 0; i < 8; i += 1) {
-        const velocity = place(rng.range(-9, -1), rng.range(4, 11));
-        out.push({ origin: from, velocity, birth: shell.at + t + rng.range(0, 0.1), life: rng.range(1.1, 1.8), drag: 1.7, gravity: 0.6, colour: new Color(0xffc98a), second: gold, width: 0.8, tail: 0, twinkle: 0 });
+  /** Where a part of the picture is `t` seconds on, and how fast it goes. */
+  const flying = (thrown: Vector3, t: number): { at: Vector3; velocity: Vector3 } => {
+    const at = burst.clone().addScaledVector(thrown, gone(HOLD, t));
+    at.y -= weight * fallen(HOLD, t);
+    const velocity = thrown.clone().multiplyScalar(Math.exp(-HOLD * t));
+    velocity.y -= weight * gone(HOLD, t);
+    return { at, velocity };
+  };
+  // **The wheels turn by their own jets**: sparks thrown off the rim, back against the way it goes round.
+  for (const [x, y] of wheels.values()) {
+    const thrown = throwing(x, y, HOLD, weight);
+    const rim = (drawing.wheel * shell.size) / gone(HOLD, FORMED);
+    for (let t = 0.45; t < SHINES + 0.4; t += calm ? JET_EVERY * 2 : JET_EVERY) {
+      const hub = flying(thrown, t);
+      for (let jet = 0; jet < JETS; jet += 1) {
+        const a = (jet / JETS) * Math.PI * 2 - spunBy(turn, t);
+        const outward = new Vector3().addScaledVector(right, Math.cos(a)).addScaledVector(up, Math.sin(a));
+        const back = new Vector3().addScaledVector(right, -Math.sin(a)).addScaledVector(up, Math.cos(a));
+        const push = 0.35 + 0.65 * Math.min(1, t / 1.6);
+        out.push({
+          origin: hub.at.clone().addScaledVector(outward, rim * gone(HOLD, t)),
+          velocity: hub.velocity.clone().addScaledVector(outward, 4.5 * push).addScaledVector(back, rng.range(3, 6) * push),
+          birth: shell.at + t,
+          life: rng.range(0.45, 0.85),
+          drag: 0.5,
+          gravity: 11,
+          colour: new Color(0xffd98a),
+          second: gold,
+          width: 0.26,
+          tail: 0.1,
+          twinkle: 0,
+          wind: 1,
+        });
       }
     }
   }
-  return drawing.wheel > 0 ? { right, up, turn: drift / (drawing.wheel * shell.size) } : null;
+  const { funnel } = drawing;
+  if (funnel) {
+    const thrown = throwing(funnel[0], funnel[1], HOLD, weight);
+    for (let t = 0.5; t < SHINES + 0.3; t += PUFF_EVERY) {
+      const { at } = flying(thrown, t);
+      for (let i = 0; i < 7; i += 1) {
+        const velocity = new Vector3(0, rng.range(4, 10), 0).addScaledVector(right, rng.range(-4, 3));
+        out.push({ origin: at, velocity, birth: shell.at + t + rng.range(0, 0.1), life: rng.range(1.0, 1.7), drag: 1.7, gravity: 0.6, colour: new Color(0xffc98a), second: gold, width: 0.8, tail: 0, twinkle: 0, wind: 2 });
+      }
+    }
+  }
+  return { burst, plane: { right, up, turn } };
+}
+
+/** The heart and the star, as pictures. */
+function outlined(outline: (t: number) => [number, number], colour: number): Drawing {
+  const points = Array.from({ length: 120 }, (_, i) => outline(i / 120)).map(([x, y]) => ({ x, y, colour }));
+  return { points, wheel: 0 };
+}
+
+function drawingOf(shell: Shell): Drawing | null {
+  if (isPicture(shell.kind)) return drawPicture(shell.kind);
+  return shell.kind === 'heart' ? outlined(heart, shell.colour) : shell.kind === 'star' ? outlined(star, shell.colour) : null;
 }
 
 function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | null {
-  const burst = new Vector3(shell.x, shell.y, shell.z);
+  const drawing = drawingOf(shell);
+  const picture = drawing && pictureOf(shell.kind, drawing, shell, rng, calm, out);
+  const burst = picture?.burst ?? new Vector3(shell.x, shell.y, shell.z);
   const colour = new Color(shell.colour);
   const second = new Color(shell.second);
   const gold = new Color(0xffc878);
@@ -145,11 +239,9 @@ function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | 
   };
   const flying = (reach: number, k: number): number => reach * k;
 
+  if (picture) return drawing.wheel > 0 ? picture.plane : null;
+
   switch (shell.kind) {
-    case 'keeb':
-    case 'ripika':
-    case 'train':
-      return pictureOf(shell.kind, shell, rng, calm, out);
     case 'peony':
       for (let i = 0; i < 150; i += 1) spark(onBall(rng, new Vector3()).multiplyScalar(flying(shell.size, 1.7) * rng.range(0.9, 1.04)));
       break;
@@ -167,18 +259,6 @@ function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | 
         spark(v, { width: 0.36 });
       }
       for (let i = 0; i < 40; i += 1) spark(onBall(rng, new Vector3()).multiplyScalar(flying(shell.size, 1.7) * 0.4), { colour: second });
-      break;
-    }
-    case 'heart':
-    case 'star': {
-      const outline = shell.kind === 'heart' ? heart : star;
-      const count = 120;
-      for (let i = 0; i < count; i += 1) {
-        const [x, y] = outline(i / count);
-        // Barely falling, and every spark as long-lived as the next, so the shape hangs there to be seen.
-        // Seen from the benches, right is the area's own left: the shapes are both the same either way.
-        spark(new Vector3(x, y, rng.range(-0.04, 0.04)).multiplyScalar(flying(shell.size, 1.9)), { life: rng.range(2.9, 3.3), drag: 1.9, gravity: 1.4, second: colour, width: 0.42, tail: 0.1 });
-      }
       break;
     }
     case 'willow':
@@ -215,7 +295,7 @@ function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | 
   return null;
 }
 
-/** `calm`: she has asked for less motion, so the pictures hang still. */
+/** `calm`: she has asked for less motion, so the pictures fly slower and their wheels turn slower. */
 export function buildSparks(shells: readonly Shell[], calm = false): Sparks {
   const rng = new Rng(0x5baa);
   const sparks: Spark[] = [];
