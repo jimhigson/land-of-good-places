@@ -63,8 +63,10 @@ import {
   type InventoryItem,
   type PetOutfit,
   type ShoeKind,
+  type FootballKit,
   type ShirtKind,
   type BottomKind,
+  FOOTBALL_KITS,
   SHIRT_KINDS,
   BOTTOM_KINDS,
 } from './types';
@@ -247,6 +249,7 @@ export interface SavedPlayer {
   readonly outfitArmsColour?: number;
   /** These three are absent on every save from before the printed shirts and skirts: she wears neither. */
   readonly shirtKind?: ShirtKind;
+  readonly footballKit?: FootballKit;
   readonly bottomKind?: BottomKind;
   readonly skirtColour?: number;
   readonly eyeColour?: number;
@@ -601,7 +604,9 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'hairStyle', readMember(value['hairStyle'], HAIR_STYLES));
   put(player, 'outfitColour', readColour(value['outfitColour']));
   put(player, 'outfitArmsColour', readColour(value['outfitArmsColour']));
-  put(player, 'shirtKind', readMember(value['shirtKind'], SHIRT_KINDS));
+  // `arsenal` is what the football shirt was called in its first previews.
+  put(player, 'shirtKind', value['shirtKind'] === 'arsenal' ? 'football' : readMember(value['shirtKind'], SHIRT_KINDS));
+  put(player, 'footballKit', readMember(value['footballKit'], FOOTBALL_KITS));
   put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
   put(player, 'skirtColour', readColour(value['skirtColour']));
   put(player, 'eyeColour', readColour(value['eyeColour']));

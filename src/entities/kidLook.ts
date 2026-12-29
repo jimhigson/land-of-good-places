@@ -1,5 +1,5 @@
 import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
-import { FOOTBALL } from '../art/models/shirts';
+import { isFootball } from '../art/models/shirts';
 import type { FacePaintDesign } from '../art/style/faces';
 import type { BackpackKind, GameState, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, PlayerState, ShoeKind } from '../state';
 import { dressKid, isFacePaintDesign } from './kidDressing';
@@ -63,12 +63,13 @@ export function kidLookKey(look: KidLook): string {
 }
 
 /** Her shirt and skirt in a word or two. Her name only when it is printed. */
-export const clothesKey = ({ shirt, name, skirt }: KidClothes): string =>
-  `${shirt}${FOOTBALL[shirt] ? `(${name})` : ''}/${skirt ?? '-'}`;
+export const clothesKey = ({ shirt, kit, name, skirt }: KidClothes): string =>
+  `${shirt}${shirt === 'football' ? `-${kit ?? ''}` : ''}${isFootball(shirt) ? `(${name})` : ''}/${skirt ?? '-'}`;
 
 /** What she has on, from her place in the store: her shirt, her name for its back, and her skirt. */
-export const clothesOf = (player: Pick<PlayerState, 'name' | 'shirtKind' | 'bottomKind' | 'skirtColour'>): KidClothes => ({
+export const clothesOf = (player: Pick<PlayerState, 'name' | 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour'>): KidClothes => ({
   shirt: player.shirtKind,
+  kit: player.footballKit,
   name: player.name,
   skirt: player.bottomKind === 'skirt' ? player.skirtColour : null,
 });

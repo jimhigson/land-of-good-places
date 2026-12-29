@@ -34,6 +34,12 @@ describe('shirts and skirts in the save', () => {
     const player = await load({ name: 'Wren', outfitColour: 0xff8844, outfitArmsColour: 0x112233 });
     expect(player).toMatchObject({ shirtKind: 'plain', bottomKind: 'plain', outfitColour: 0xff8844, outfitArmsColour: 0x112233 });
   });
+  it('keep the kit', async () => {
+    expect(await load({ name: 'Wren', shirtKind: 'football', footballKit: 'greenWhiteHoops' })).toMatchObject({ shirtKind: 'football', footballKit: 'greenWhiteHoops' });
+  });
+  it('open the first previews’ football shirt in red and white', async () => {
+    expect(await load({ name: 'Wren', shirtKind: 'arsenal' })).toMatchObject({ shirtKind: 'football', footballKit: 'redWhite' });
+  });
   it('are neither where the save says something unknown', async () => {
     const player = await load({ name: 'Wren', shirtKind: 'nonsense', bottomKind: 7 });
     expect(player).toMatchObject({ shirtKind: 'plain', bottomKind: 'plain' });
