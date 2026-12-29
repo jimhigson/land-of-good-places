@@ -450,6 +450,8 @@ const since = (times: readonly number[], from: number): number => times.filter((
 
 /** How long the page waits before each time it opens itself again: `index.html` says, and is asked. */
 const WAITS_S = /var WAITS_S = \[([\d, ]+)\]/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))?.[1]?.split(',').map(Number) ?? [];
+/** And how long before the next, once the card is up. */
+const LATER_S = Number(/var LATER_S = (\d+)/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))?.[1]);
 /** How long a park may take to be open on a runner with no graphics card. */
 const OPEN_WITHIN_MS = 240_000;
 
@@ -465,12 +467,13 @@ const OPEN_WITHIN_MS = 240_000;
  * - the park file of another build on the first opening: the same;
  * - wrong as she sets off with somebody she has just made: she is not asked to
  *   make her again;
- * - wrong every time: it stops after `WAITS_S`, and today's card is up;
+ * - wrong for longer than `WAITS_S`: the card is up and says it goes on trying,
+ *   and once the host is right the park opens, with nobody pressing;
  * - wrong while the worker is storing the game: nothing wrong may be kept;
  * - kept by an older worker already: thrown out, and the park opens.
  */
 async function filesAnsweredWithThePage(engine: string, server: Server, a: Build, b: Build, buildRoot: string, say: (line: string) => void): Promise<void> {
-  assert(WAITS_S.length > 0, 'index.html no longer says how long it waits before it opens the page again');
+  assert(WAITS_S.length > 0 && LATER_S > Math.max(...WAITS_S), 'index.html no longer says how long it waits before it opens the page again');
   const url = `${ORIGIN}/spawn?pos=0,30&seed=${SUPPORTED_PARK_SEEDS[0]}`;
   const visit = async (what: string, run: (page: Page, opened: () => number) => Promise<void>): Promise<void> => {
     const context = await launch(engine, fs.mkdtempSync(path.join(buildRoot, `profile-${engine}-`)));
@@ -560,12 +563,17 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     assert(end === 'Zed', `1. she made Zed, a file did not come, and the page opened itself again: ${end}`);
   });
   const file = wrong["the models' script"];
-  await visit("the models' script answered with the page every time", async (page, opened) => {
+  await visit("the models' script answered with the page for longer than it waits", async (page, opened) => {
     server.pageInstead = (asked) => asked === file;
     await page.goto(url, { waitUntil: 'commit' });
     const end = await settled(page);
     await page.waitForTimeout(3000);
     assert(end === 'card' && opened() === 1 + WAITS_S.length, `1. a file wrong every time: opened ${opened()} time(s), not ${1 + WAITS_S.length}, and she has ${end}, not the card`);
+    assert(/by itself/.test(await page.locator('#boot-splash').innerText()), '1. the card does not say that it goes on trying');
+    server.pageInstead = null;
+    const until = Date.now() + LATER_S * 1000 + OPEN_WITHIN_MS;
+    while ((opened() === 1 + WAITS_S.length || (await settled(page)) !== 'open') && Date.now() < until) await page.waitForTimeout(250);
+    assert((await settled(page)) === 'open', '1. every file is right again, and she is still at the card: it stopped trying');
   });
   await visit('the page given for a script while the worker stores the game', async (page, opened) => {
     const kept = (): Promise<{ all: number; pages: string[]; has: boolean }> =>
@@ -778,7 +786,7 @@ async function runEngine(
 
   /**
    * **A first file that never arrives** (a server that is down): the page opens
-   * itself again as often as `WAITS_S` says and stops; not once with no connection and no
+   * itself again as often as `WAITS_S` says and puts up the card; not once with no connection and no
    * worker, nor where the browser refuses it anywhere to count.
    */
   const opensAgainOnlySoOften = async (): Promise<void> => {

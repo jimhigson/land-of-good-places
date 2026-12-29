@@ -21,7 +21,10 @@
          (Chromium dropped two of the first ones as a new build was being
          fetched) and 29 Dec (just after a release, the host answered a script's
          name with this page: `not_found_handling` in wrangler.jsonc).
-         WAITS_S is how many times in a row at most, and how long before each.
+         WAITS_S is how long it waits before each time, behind the splash. After
+         those there is a card, and it goes on by itself, every LATER_S and
+         then every MOST_S: for some minutes after a release the host can answer
+         from both builds, and the page and its files must come from one.
          Not at all with no connection and no worker to answer, when it would
          only open the browser's own error page. Said here because the first
          script's own files can be the ones missing; `ui/bootFailure.ts` asks for
@@ -31,7 +34,10 @@
       (function () {
         var KEY = 'lgp-opened-again';
         var WAITS_S = [1, 3, 8, 15];
+        var LATER_S = 30;
+        var MOST_S = 60;
         var opening = false;
+        var quietly = true;
         function reload() {
           location.reload();
         }
@@ -55,24 +61,24 @@
           });
         }
         window.lgpOpenAgain = function () {
-          if (opening) return true;
+          if (opening) return quietly;
           if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return false;
           var times;
           try {
             times = Number(sessionStorage.getItem(KEY) || 0);
-            if (times >= WAITS_S.length) {
-              sessionStorage.removeItem(KEY);
-              return false;
-            }
             sessionStorage.setItem(KEY, String(times + 1));
           } catch (_) {
             return false;
           }
           opening = true;
+          var after = WAITS_S[times] || Math.min(MOST_S, LATER_S * (times - WAITS_S.length + 1));
           setTimeout(function () {
             dropWrongAnswers().then(reload, reload);
-          }, WAITS_S[times] * 1000);
-          return true;
+          }, after * 1000);
+          var hint = document.querySelector('#boot-splash .boot-hint');
+          if (hint) hint.textContent = 'some of it is still on its way…';
+          quietly = times < WAITS_S.length;
+          return quietly;
         };
         // The card for a park that will not open, here for when none of the
         // game is running to show it. `ui/bootFailure.ts` puts up the same one.
@@ -116,7 +122,7 @@
         <h1>Oh no!</h1>
         <p class="boot-sub">The park could not open.</p>
         <button type="button" class="shop-buy park-unavailable-go boot-again"><span>Try again</span></button>
-        <p class="boot-hint">It tries again by itself when the internet is back.</p>
+        <p class="boot-hint">It tries again by itself.</p>
       </div>
     </template>
     <script type="module" src="/src/bootstrap.ts"></script>
