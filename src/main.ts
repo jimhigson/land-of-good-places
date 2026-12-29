@@ -505,7 +505,8 @@ type DeepLink =
    * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
    * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
    * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
-   * counters that have pets.
+   * counters that have pets. More wild pets after a comma
+   * (`?ask=bunny,kitten,puff,ripika`) stand round the two of them.
    */
   | { readonly kind: 'invite'; readonly ask: string }
   /** `/statue?timeOfDay=HH:MM` — before one of the statue's spotlights, wherever this park has them; at ten at night unless said. */
@@ -1396,6 +1397,26 @@ function grantDebugBalloons(search: string): void {
   });
 }
 
+/** `?jetpack=1` — a jet pack on her back, on any deep link. Never saved, as `?pets=` is not. */
+function grantDebugJetpack(search: string): void {
+  if (new URLSearchParams(search).get('jetpack') !== '1') return;
+  const item = DEX_ITEMS.find((one) => one.kind === 'jetpack');
+  if (!item) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => {
+    gameStore.buy({
+      id: item.id,
+      kind: item.kind,
+      displayName: item.displayName,
+      icon: item.icon,
+      category: item.category,
+      shopId: item.shopId,
+      price: 0,
+      carryable: item.carryable,
+    });
+  });
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1543,6 +1564,7 @@ function launchGame(
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
+  grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
