@@ -60,6 +60,20 @@
             }));
           });
         }
+        // Safari keeps a wrong answer in its memory and gives it a script again
+        // on every opening, without asking the host. A request of another kind
+        // for the same name puts it out. A second at most: this is on the way.
+        function askAnew() {
+          return Promise.race([
+            Promise.all(performance.getEntriesByType('resource').map(function (had) {
+              if (!/\/assets\/[^?]+\.(js|css)$/.test(had.name)) return;
+              return fetch(had.name, { cache: 'no-cache' }).catch(function () {});
+            })),
+            new Promise(function (done) {
+              setTimeout(done, 1000);
+            }),
+          ]);
+        }
         window.lgpOpenAgain = function () {
           if (opening) return quietly;
           if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return false;
@@ -73,7 +87,7 @@
           opening = true;
           var after = WAITS_S[times] || Math.min(MOST_S, LATER_S * (times - WAITS_S.length + 1));
           setTimeout(function () {
-            dropWrongAnswers().then(reload, reload);
+            dropWrongAnswers().then(askAnew).then(reload, reload);
           }, after * 1000);
           var hint = document.querySelector('#boot-splash .boot-hint');
           if (hint) hint.textContent = 'some of it is still on its way…';
