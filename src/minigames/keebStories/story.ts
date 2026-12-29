@@ -38,8 +38,6 @@ export interface StoryStage {
  */
 export interface Story {
   readonly name: StoryName;
-  /** What the ✕ says it leaves. */
-  readonly leave: string;
   /** When each beat starts, seconds, the first at 0. */
   readonly beats: readonly number[];
   readonly end: number;

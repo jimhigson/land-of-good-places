@@ -13,7 +13,6 @@ let visits = 0;
  */
 export const DINNER: Story = {
   name: 'dinner',
-  leave: 'Leave dinner',
   beats: [0, AT.eyeing, AT.breathe, AT.burp, AT.plate, AT.hidden],
   end: AT.end,
   lines: LINES,

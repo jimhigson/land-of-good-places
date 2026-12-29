@@ -7,8 +7,8 @@
  *
  * The show is played in a headless park and its own camera and sparks are read:
  *
- * 1. **The button** (`ui/ScreenControls.ts`) says "End show" over the fireworks,
- *    seen and spoken alike, and "End ride" over a ride, before and after.
+ * 1. **The button** (`ui/ScreenControls.ts`) is the park's round ✕ and
+ *    nothing else, spoken as "Leave", with no finger or mouse needed for it to show.
  * 2. **Each picture**, on a phone upright and sideways and on a wide screen, is
  *    lit for three seconds of its own shot; and all that time every spark of it
  *    is in the frame and clear of the button, it is square to the camera, its
@@ -38,8 +38,8 @@ const SEEN_FOR = 3;
 const EDGE = 0.97;
 /** How square to the camera: the cosine of the furthest it may be turned. */
 const SQUARE = 0.97;
-/** The End show button's corner, CSS px off the top right, with a little room round it. */
-const BUTTON = { width: 200, height: 106 };
+/** The ✕'s corner, CSS px off the top right, with a little room round it. */
+const BUTTON = { width: 110, height: 110 };
 const SCREENS = [
   { name: 'phone, upright', width: 390, height: 844 },
   { name: 'phone, sideways', width: 844, height: 390 },
@@ -64,29 +64,18 @@ if (!show) {
 
 {
   const container = document.createElement('div');
-  const controls = new ScreenControls(container as never, { mouseInUse: true } as never);
-  const button = (container as unknown as Stub).children.find((child) => child.className.includes('ride-end'));
-  const says = (): string => {
-    if (!button || button.hidden) return 'nothing';
-    const seen = button.children.find((child) => child.className === 'screen-label')?.textContent ?? '';
-    return seen === button.attributes['aria-label'] ? seen : `${seen}, spoken as ${button.attributes['aria-label']}`;
-  };
-  const expect = (when: string, words: string): void => {
-    if (says() !== words) fail(`${when} the button says ${says()}, not ${words}`);
-  };
-  const ride = world.balloon;
-  if (!ride) fail(`park ${PARK_SEED} has no balloon to try the button on`);
-  expect('off every ride', 'nothing');
-  controls.setRideEnd(ride, false);
-  expect('on the balloon', 'End ride');
-  controls.setRideEnd(show, false);
-  expect('at the fireworks', 'End show');
-  controls.setRideEnd(null, false);
-  expect('after them', 'nothing');
-  controls.setRideEnd(ride, false);
-  expect('on the balloon again', 'End ride');
-  controls.setRideEnd(null, true);
-  expect('in a game behind the curtain', 'End ride');
+  const controls = new ScreenControls(container as never, { mouseInUse: false } as never);
+  const button = (container as unknown as Stub).children.find((child) => child.className.split(' ').includes('leave-x'));
+  if (!button) fail('there is no ✕ to leave by');
+  const words = (from: Stub): string => from.textContent + from.children.map(words).join('');
+  for (const [what, on] of [['nothing', false], ['the balloon', true], ['nothing again', false], ['the fireworks', true]] as const) {
+    controls.setLeave(on);
+    if (button?.hidden === on) fail(`over ${what} the ✕ is ${on ? 'not ' : ''}there`);
+    if (!on || !button) continue;
+    if (words(button) !== '✕') fail(`over ${what} the button to leave says "${words(button)}", not just ✕`);
+    if (button.attributes['aria-label'] !== 'Leave') fail(`over ${what} the ✕ is spoken as "${button.attributes['aria-label']}", not "Leave"`);
+    if (!button.className.split(' ').includes('shop-close')) fail(`over ${what} the ✕ is not the round one the rest of the park has`);
+  }
 }
 
 // ------------------------------------------------------------------ the show

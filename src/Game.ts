@@ -2575,7 +2575,7 @@ export class Game {
     }
     const ride = leave ? this.endableRide() : null;
     if (ride) {
-      // "Let me off", as the touch screen's end-ride button says too. Jim, 17
+      // "Let me off", as the ✕ on the screen says too. Jim, 17
       // Dec 2026: "I hit Esc while on the cruiser and the game froze up - it
       // should end the ride", and for the train "the same ... (train goes
       // instantly to the next station)".
@@ -2603,13 +2603,13 @@ export class Game {
   }
 
   /**
-   * The ride she is on that Escape, Start, B, Backspace or the touch End ride
-   * button ends, or `null`: the Sky Cruiser (back to its station), the balloon,
+   * The ride she is on that Escape, Start, B, Backspace or the ✕
+   * on the screen ends, or `null`: the Sky Cruiser (back to its station), the balloon,
    * the fireworks, the Ferris Wheel and the park
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
-  private endableRide(): { endRide(): void; readonly endLabel?: string } | null {
+  private endableRide(): { endRide(): void } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
@@ -3890,9 +3890,8 @@ export class Game {
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
-    const ride = this.endableRide();
-    const onRide = ride !== null;
-    this.screenControls.setRideEnd(ride, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    const onRide = this.endableRide() !== null;
+    this.screenControls.setLeave(onRide || (this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack)); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);

@@ -25,15 +25,9 @@ const STYLES = /* css */ `
   pointer-events: none;
 }
 .kd-say[data-shown='false'] { visibility: hidden; }
-.kd-leave {
-  position: absolute;
-  top: calc(1rem + env(safe-area-inset-top));
-  right: calc(1rem + env(safe-area-inset-right));
-  pointer-events: auto;
-}
 `;
 
-/** Pixels kept clear at the sides and under it, and at the top where the way out is. */
+/** Pixels kept clear at the sides and under it, and at the top where the ✕ is (`ui/ScreenControls.ts`). */
 const EDGE = 12;
 const TOP = 84;
 
@@ -49,23 +43,6 @@ function ensureStyles(): void {
     style.textContent = STYLES;
     document.head.append(style);
   }
-}
-
-/** The ✕ that ends a story early: `.shop-close`, the park's own. It goes when the overlay is cleared. */
-export function addWayOut(container: HTMLElement, label: string, leave: () => void): void {
-  ensureStyles();
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'shop-close kd-leave';
-  button.setAttribute('aria-label', label);
-  button.textContent = '✕';
-  // The layer under it takes hold of every press, and a press it holds is no click of this button's.
-  button.addEventListener('pointerdown', (event) => event.stopPropagation());
-  button.addEventListener('click', () => {
-    button.blur();
-    leave();
-  });
-  container.append(button);
 }
 
 export function createSayBubble(container: HTMLElement): SayBubble {

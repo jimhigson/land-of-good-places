@@ -7,7 +7,7 @@ import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
 import { sawStory, type Showing } from './names';
 import { PET_SPOTS } from './room';
-import { addWayOut, createSayBubble } from './say';
+import { createSayBubble } from './say';
 import { STORIES } from './stories';
 
 /**
@@ -51,7 +51,6 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     init(given) {
       context = given;
       say = createSayBubble(given.overlay);
-      addWayOut(given.overlay, story.leave, given.leave);
     },
     update({ dt, elapsed }: MiniGameFrame) {
       const at = Math.min(elapsed, story.end + 3);

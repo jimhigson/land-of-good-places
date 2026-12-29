@@ -31,7 +31,7 @@ import type { WatchingCrowd } from './WatchingCrowd';
  * shuts; when it opens she is on the front bench among a crowd of children
  * with her pets in front of her, evening is falling, and `programme.ts` plays
  * through one camera that cuts from shot to shot (`shots.ts`). At the end, or
- * whenever she asks (Escape, B, the End show button), the iris shuts again and
+ * whenever she asks (Escape, B, the ✕), the iris shuts again and
  * she is standing beside her bench in the park as it was: its own time of day,
  * its own children, its own camera.
  */
@@ -82,8 +82,6 @@ type Phase = 'idle' | 'starting' | 'on' | 'leaving';
 
 export class FireworksShow implements GameSystem {
   readonly name = 'fireworks';
-  /** What the button that lets her go says (`ScreenControls.setRideEnd`): this is watched, not ridden. */
-  readonly endLabel = 'End show';
   readonly group = new Group();
   /** The children and the sparks: nothing until the first show, and drawn only during one. */
   readonly stage = new Group();
@@ -241,7 +239,7 @@ export class FireworksShow implements GameSystem {
     return true;
   }
 
-  /** "Let me go": Escape, B or the End show button, read as one press by `Game`. */
+  /** "Let me go": Escape, B or the ✕, read as one press by `Game`. */
   endRide(): void {
     if (this.isRiding) this.letHerGo();
   }

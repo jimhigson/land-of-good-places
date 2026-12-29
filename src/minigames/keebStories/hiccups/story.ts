@@ -5,7 +5,6 @@ import { stageHiccups } from './stage';
 
 export const HICCUPS: Story = {
   name: 'hiccups',
-  leave: 'Leave the story',
   beats: [0, AT.table, AT.outside, AT.stop, AT.boo, AT.quiet],
   end: AT.end,
   lines: LINES,

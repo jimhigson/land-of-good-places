@@ -903,7 +903,7 @@ export class FerrisWheelRide implements GameSystem {
     return this.riding;
   }
 
-  /** Escape, B, Backspace, the End ride button (`Game.endableRide`). */
+  /** Escape, B, Backspace, the ✕ (`Game.endableRide`). */
   endRide(): void {
     this.leave();
   }

@@ -2715,7 +2715,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 // (`PlatformWait` — no chip to press), and she is let go between platforms —
 // `Player.letGo`, what "Next day" does — and then taken again and ended
 // between platforms the way a child ends it: Escape, Start, B or the touch
-// End ride button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
+// ✕ button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
 // train into the next station at once and sets her down on its platform —
 // or, the train ahead in the way of the jump, sets her down there anyway and
 // lets the train run on in its own time.
@@ -2738,7 +2738,7 @@ if (inPart('rides')) {
     player.letGo();
     judge('the train (let go between platforms)', startedAt, 'the train', 'Player.letGo', 0);
   }
-  const ended = 'the train (ended between platforms: Escape, Start, B or End ride)';
+  const ended = 'the train (ended between platforms: Escape, Start, B or the ✕)';
   const train = boardAtPlatform() ? world.train.ridden : null;
   if (!train) {
     fail(`${ended}: no train took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s, so ending it between platforms asserts nothing`);
@@ -3131,7 +3131,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/world/balloon/ParachuteJump.ts: player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });':
     "the parachute's landing, through the put-down rule like every other: driven by check:parachute on three parks, which asserts the rule leaves her on her landing spot and every spot is walkable ground inside the park",
   'src/Game.ts: ride.endRide();':
-    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
+    "Escape, Start, B or the ✕ on the screen on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
 /**
  * **Which part drives each place this check drives** ({@link PARTS}): the part
