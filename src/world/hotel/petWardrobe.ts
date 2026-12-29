@@ -43,6 +43,8 @@ const NEXT_BARE_SECONDS = 1.5;
 /** …and once they all have something on: min + random range. */
 const BETWEEN_MIN = 12;
 const BETWEEN_RANGE = 18;
+/** How long before a pet that did not get there tries again. */
+const TRY_AGAIN_SECONDS = 5;
 /** How long before the same pet goes again: min + random range. */
 const AGAIN_MIN = 70;
 const AGAIN_RANGE = 60;
@@ -135,25 +137,33 @@ export class PetWardrobeErrands {
   }
 
   /** Whose turn it is: one with nothing on before one dressed already, then whoever has waited longest. */
-  private nextUp(parade: PetWardrobeParade): { readonly pet: { readonly uid: string; readonly itemId: string }; readonly bare: boolean } | null {
-    const { inventory } = gameStore.get();
+  private nextUp(parade: PetWardrobeParade): { readonly pet: { readonly uid: string; readonly itemId: string } } | null {
     let best: { pet: { readonly uid: string; readonly itemId: string }; bare: boolean; turn: number } | null = null;
     for (const pet of parade.petsInLine()) {
       if ((this.again.get(pet.uid) ?? 0) > 0 || petBodyShape(pet.itemId) === null) continue;
-      const bare = !inventory.find((item) => item.uid === pet.uid)?.outfit;
+      const bare = this.isBare(pet.uid);
       const turn = this.turn.get(pet.uid) ?? 0;
       if (!best || (bare !== best.bare ? bare : turn < best.turn)) best = { pet, bare, turn };
     }
     return best;
   }
 
+  private isBare(uid: string): boolean {
+    return !gameStore.get().inventory.find((item) => item.uid === uid)?.outfit;
+  }
+
+  /** Is any pet with her still to choose its first clothes? */
+  private anyBare(parade: PetWardrobeParade): boolean {
+    return parade.petsInLine().some((pet) => petBodyShape(pet.itemId) !== null && this.isBare(pet.uid));
+  }
+
   private finish(parade: PetWardrobeParade, chose: boolean): void {
     const errand = this.errand;
     if (!errand) return;
     parade.callPetBack(errand.uid);
-    this.again.set(errand.uid, chose ? AGAIN_MIN + Math.random() * AGAIN_RANGE : BETWEEN_MIN);
+    this.again.set(errand.uid, chose ? AGAIN_MIN + Math.random() * AGAIN_RANGE : TRY_AGAIN_SECONDS);
     this.turn.set(errand.uid, (this.turns += 1));
-    this.nextIn = this.nextUp(parade)?.bare ? NEXT_BARE_SECONDS : BETWEEN_MIN + Math.random() * BETWEEN_RANGE;
+    this.nextIn = this.anyBare(parade) ? NEXT_BARE_SECONDS : BETWEEN_MIN + Math.random() * BETWEEN_RANGE;
     this.errand = null;
   }
 }

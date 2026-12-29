@@ -363,6 +363,8 @@ const BROWSE_HEAD_LIFT = -0.22;
 const BROWSE_NOD = 0.08;
 
 const TABLE_ARRIVE_RADIUS = 0.55;
+/** …and to a place it only {@link PetTablePlace.browse}s at: beside it will do, with another of her pets stood there. */
+export const BROWSE_ARRIVE_RADIUS = 1.1;
 
 /**
  * How far a pet's head dips into its bowl, in radians, and how much it chews.
@@ -2227,7 +2229,7 @@ export class ParadeMember {
     const place = this.table;
     const arrived =
       place !== null &&
-      Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
+      Math.hypot(this.position.x - place.x, this.position.z - place.z) <= (place.browse ? BROWSE_ARRIVE_RADIUS : TABLE_ARRIVE_RADIUS);
     this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {

@@ -21,7 +21,7 @@ import type { PetOutfit } from '../../state/types';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
 import { PlayerTrail } from './trail';
-import { ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
+import { BROWSE_ARRIVE_RADIUS, ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
 import { HerWay } from './herWay';
 import { BushPlay, type BushesNear } from './bushPlay';
 import type { Interest } from './interests';
@@ -849,6 +849,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   sendPetToPlace(uid: string, place: PetTablePlace): boolean {
     const member = this.members.find((candidate) => candidate.uid === uid);
     if (!member) return false;
+    member.replan = false;
     member.goToTable(place);
     return member.tablePlace === place;
   }
@@ -1214,8 +1215,19 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
       else if (place) {
-        if (place.routed) this.routeTo(member, member.target.set(place.x, place.y, place.z), dt);
+        // In her backpack it walks nowhere: it pops out at the place itself, never at a waypoint on the way.
+        if (place.routed && !member.waiting) this.routeTo(member, member.target.set(place.x, place.y, place.z), dt);
         else member.target.set(place.x, place.y, place.z);
+        // Held up on its way to the wardrobe by another of her pets, stood
+        // still in a gap between the beds: over them, to it (29 Dec 2026,
+        // RiPika stood there bare while everybody else had been).
+        if (place.browse && member.replan) {
+          member.replan = false;
+          this.routes.get(member.uid)?.clear();
+          const from = member.root.position;
+          const spot = member.waiting || member.eatingAtTable ? null : member.walker?.putDownIfRoom(place.x, place.y, place.z, BROWSE_ARRIVE_RADIUS - 0.1);
+          if (spot) member.jumpTo(spot, HOP_HOME_HIGH, 0.45 + from.distanceTo(spot) * 0.05);
+        }
         // **In her backpack, sent to a place: out at its place.** A teleport
         // forms her line up behind her, and a pet with no room there waits in
         // her backpack to pop out where its place in the line is walked out —
@@ -1223,6 +1235,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         // link (20 Dec 2026): her pet never came out to its row. So its place
         // is where it pops out, the moment there is room there.
         if (member.waiting) {
+          this.routes.get(member.uid)?.clear();
           member.placeWalkedOut = true;
           member.popBehind.x = her.x;
           member.popBehind.z = her.z;
