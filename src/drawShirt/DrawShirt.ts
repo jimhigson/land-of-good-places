@@ -234,6 +234,7 @@ export class DrawShirt {
       isOpen: () => !this.closed,
       back: () => (this.glass.hidden ? this.finish() : this.lookAtHer(false)),
       start: () => this.stage,
+      eager: true,
       second: () => this.undo(),
     });
   }
