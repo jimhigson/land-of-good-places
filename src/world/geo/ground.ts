@@ -45,12 +45,12 @@ const _dir = /* @__PURE__ */ new Vector3();
  * everywhere a test happens to sample and neutral exactly where the park ends
  * is the shape of a bug that ships.
  */
-export function groundRadiusToward(direction: Readonly<Vector3>): number {
+export function groundRadiusToward(direction: Readonly<Vector3>, ground: (x: number, z: number) => number = terrainHeight): number {
   let r = PLANET_RADIUS;
   for (let step = 0; step < 4; step += 1) {
     const x = direction.x * r;
     const z = direction.z * r;
-    const h = terrainHeight(x, z) + PLANET_RADIUS;
+    const h = ground(x, z) + PLANET_RADIUS;
     r = Math.hypot(x, h, z);
   }
   return r;
@@ -145,16 +145,16 @@ export function setAltitude(g: Geo, metres: number): Geo {
  * reaches (`|x, z|` past the planet). That is not reachable ground; it must not
  * be a `NaN` propagating into a vertex buffer.
  */
-export function worldYAtAltitude(x: number, z: number, metres: number): number {
-  let y = terrainHeight(x, z) + metres;
+export function worldYAtAltitude(x: number, z: number, metres: number, ground: (x: number, z: number) => number = terrainHeight): number {
+  let y = ground(x, z) + metres;
   for (let step = 0; step < 3; step += 1) {
     const cy = y + PLANET_RADIUS;
     const len = Math.hypot(x, cy, z);
     if (len === 0) return y;
     _dir.set(x / len, cy / len, z / len);
-    const wanted = groundRadiusToward(_dir) + metres;
+    const wanted = groundRadiusToward(_dir, ground) + metres;
     const above = wanted * wanted - x * x - z * z;
-    if (above <= 0) return terrainHeight(x, z) + metres;
+    if (above <= 0) return ground(x, z) + metres;
     y = Math.sqrt(above) - PLANET_RADIUS;
   }
   return y;

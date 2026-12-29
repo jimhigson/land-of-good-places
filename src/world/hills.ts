@@ -738,6 +738,31 @@ export function latticeHeight(x: number, z: number): number {
   return between((lattice ??= bake(laidPads, [], () => true)), x, z);
 }
 
+/**
+ * **The ground without its creases**, world `y`: the drawn ground is flat
+ * triangles, and what is bent to it in small pieces — a bridge's masonry —
+ * would have a piece spanning a crease turned over. This rounds each crease off
+ * over a cell of the lattice, and is within a centimetre or two of what is drawn.
+ */
+export function smoothGroundHeight(x: number, z: number): number {
+  const reach = LATTICE_REACH - 2 * LATTICE_PITCH;
+  if (!(Math.abs(x) < reach && Math.abs(z) < reach)) return latticeHeight(x, z);
+  const values = (lattice ??= bake(laidPads, [], () => true));
+  const u = x / LATTICE_PITCH + LATTICE_HALF;
+  const v = z / LATTICE_PITCH + LATTICE_HALF;
+  const c = Math.round(u);
+  const r = Math.round(v);
+  const du = u - c;
+  const dv = v - r;
+  let sum = 0;
+  for (let j = -1; j <= 1; j += 1) {
+    const say = j === 0 ? 0.75 - dv * dv : 0.5 * (0.5 + j * dv) * (0.5 + j * dv);
+    const row = (r + j) * ACROSS + c;
+    sum += say * (0.5 * (0.5 - du) * (0.5 - du) * (values[row - 1] as number) + (0.75 - du * du) * (values[row] as number) + 0.5 * (0.5 + du) * (0.5 + du) * (values[row + 1] as number));
+  }
+  return sum;
+}
+
 /** The pads as laid, for a measure to print. */
 export function laidGroundPads(): readonly { readonly id: string; readonly level: number; readonly bank: number }[] {
   return laidPads;
