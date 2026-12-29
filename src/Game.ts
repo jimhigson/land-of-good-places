@@ -1,4 +1,4 @@
-import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { Color, Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { OverlayPause } from './core/overlayPause';
 import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
@@ -1533,7 +1533,7 @@ export class Game {
       // time the map opens or shuts beside her (16 Dec 2026) or the phone
       // turns. Not while a cover is held over a view still warming: none of
       // the canvas shows then, and the hold owns which frames draw.
-      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.draw(this.noteView());
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.drawBetweenBands(this.noteView());
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
@@ -2476,6 +2476,7 @@ export class Game {
           player: this.player,
           companions: () => this.parade.companions,
           others: () => this.world.npcs.all.map((child) => child.position),
+          airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,
           ui: this.selfieHost,
@@ -3844,6 +3845,9 @@ export class Game {
     if (this.selfie) {
       this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
+      // The park's own clock is stopped, and what comes between this camera and her still fades.
+      this.foliageFade.closeUp = this.selfie?.face ?? null;
+      this.foliageFade.update({ ...this.frameContext, dt: tick.dt });
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
     // And after everything that poses her: the strings end in her hand as drawn.
@@ -4612,7 +4616,23 @@ export class Game {
     // collects exactly the crowd the draw would draw (`noteView`).
     const camera = parkDrawn ? this.noteView() : (this.cameraOverride ?? this.camera.camera);
     // A curtain game that hides the park is the view behind its own cover.
-    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.draw(camera));
+    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
+  }
+
+  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
+  private drawBetweenBands(camera: Camera): void {
+    const { renderer, width, height } = this.engine;
+    const between = this.selfie?.between;
+    const across = Math.round(width * (between?.wide ?? 1));
+    const tall = Math.round(height * (between?.tall ?? 1));
+    if (across >= width && tall >= height) return this.draw(camera);
+    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
+    renderer.setScissorTest(true);
+    try {
+      this.draw(camera);
+    } finally {
+      renderer.setScissorTest(false);
+    }
   }
 
   /**
@@ -4701,7 +4721,10 @@ export class Game {
         this.world.water.beforeScreen(renderer, this.engine.scene, camera);
         if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (inked) renderer.clear(true, true, true);
+        if (inked) {
+          if (renderer.getScissorTest()) clearBlack(renderer);
+          renderer.clear(true, true, true);
+        }
         this.sky.render(renderer);
         renderer.clearDepth();
       };
@@ -4739,6 +4762,17 @@ export class Game {
     // on a cleared depth buffer, in front of its own dim vignette.
     this.bookReader.render(renderer);
   }
+}
+
+/** All of the screen black, whatever part of it is being drawn on. */
+function clearBlack(renderer: WebGLRenderer): void {
+  const colour = renderer.getClearColor(new Color());
+  const alpha = renderer.getClearAlpha();
+  renderer.setScissorTest(false);
+  renderer.setClearColor(0x000000, 1);
+  renderer.clear(true, false, false);
+  renderer.setClearColor(colour, alpha);
+  renderer.setScissorTest(true);
 }
 
 /**

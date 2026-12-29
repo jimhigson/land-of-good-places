@@ -157,9 +157,20 @@ export class InkPass {
     const target = this.sized(_size.x, _size.y);
     renderer.getClearColor(_clear);
     const alpha = renderer.getClearAlpha();
+    target.scissorTest = false;
     renderer.setRenderTarget(target);
     renderer.setClearColor(0, 0);
     renderer.clear(true, true, false);
+    // Only part of the screen is being drawn on: only that part of this, and as much round it as a line looks across.
+    const part = !before && renderer.getScissorTest();
+    if (part) {
+      renderer.getScissor(target.scissor).multiplyScalar(renderer.getPixelRatio());
+      const { x, y, z, w } = target.scissor;
+      const [left, foot] = [Math.max(0, Math.floor(x) - LINE_LOOKS), Math.max(0, Math.floor(y) - LINE_LOOKS)];
+      target.scissor.set(left, foot, Math.ceil(x + z) + LINE_LOOKS - left, Math.ceil(y + w) + LINE_LOOKS - foot);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+    }
     const list = renderer.renderLists.get(scene, 0).opaque;
     let drawn = 0;
     for (const item of list) {
@@ -398,6 +409,9 @@ function inkMaterial(): ShaderMaterial {
 
 const kindOf = (object: Object3D): Kind =>
   (object as SkinnedMesh).isSkinnedMesh ? Kind.Skinned : (object as BatchedMesh).isBatchedMesh ? Kind.Batched : (object as InstancedMesh).isInstancedMesh ? Kind.Instanced : Kind.Plain;
+
+/** Furthest a line looks for the edge it is on, screen pixels, and a little over: `inkLook.ts`'s heaviest line on the tallest screen, four times its half. */
+const LINE_LOOKS = 24;
 
 /** One for the screen and one for each picture drawn into a target, so that a telly's never resizes the screen's. */
 const passes = new WeakMap<WebGLRenderer | WebGLRenderTarget, InkPass>();
