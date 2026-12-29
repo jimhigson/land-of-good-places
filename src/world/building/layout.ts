@@ -1540,19 +1540,20 @@ interface MarketRow {
  *
  * The front row stands half a pitch along from the back one, so from the aisle
  * you look through a gap and see another stall. South of it the front door, the
- * roundel and its planters have the floor. Its fourth goes on eastwards, away
- * from the lift: a pitch west it would stand beside the doors ({@link LIFT_FRONT}).
+ * roundel and its planters have the floor. The two rows together are in the
+ * middle of the room: the front one's west end is as far from the side wall as
+ * the lift's front needs ({@link LIFT_FRONT}), and there is room to walk round
+ * both ends.
  */
 const MARKET_ROWS: readonly MarketRow[] = [
-  { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1, 2] },
+  { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.75, -0.75, 0.25, 1.25] },
+  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1.25, -0.25, 0.75, 1.75] },
 ];
 
 /**
  * Centre of the stall in column `col` of rank `row`, floor-local.
  *
- * Every rank is centred on the market's own mid-line, so a short rank sits
- * symmetrically against a long one instead of trailing off one end.
+ * The two ranks are centred on the market's own mid-line together.
  */
 export function marketCell(row: number, col: number): [number, number] {
   const rank = MARKET_ROWS[row];
