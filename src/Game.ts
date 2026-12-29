@@ -2609,7 +2609,7 @@ export class Game {
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
-  private endableRide(): { endRide(): void } | null {
+  private endableRide(): { endRide(): void; readonly endLabel?: string } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
@@ -3890,8 +3890,9 @@ export class Game {
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
-    const onRide = this.endableRide() !== null;
-    this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    const ride = this.endableRide();
+    const onRide = ride !== null;
+    this.screenControls.setRideEnd(ride, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);

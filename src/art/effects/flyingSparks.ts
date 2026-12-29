@@ -38,6 +38,24 @@ export interface Spark {
   /** Seconds of its own past the streak trails back over. */
   readonly tail: number;
   readonly twinkle: number;
+  /** One of a picture: it flies to its place, hangs there, and only then falls. */
+  readonly hang?: Hang;
+}
+
+export interface Hang {
+  /** Seconds after it lights that it lets go. */
+  readonly seconds: number;
+  /** Metres a second the whole picture goes along {@link Plane.right}. */
+  readonly drift: number;
+  /** Where it is on a wheel that turns, off the wheel's middle, metres right and up; the middle is where it flies to. */
+  readonly spoke: readonly [number, number];
+}
+
+/** The way a picture that moves is held: its right and up, and how fast its wheels turn, radians a second. */
+export interface Plane {
+  readonly right: Vector3;
+  readonly up: Vector3;
+  readonly turn: number;
 }
 
 /**
@@ -59,6 +77,11 @@ const VERTEX = /* glsl */ `
     uniform float uMany;
     uniform vec3 uWind;
     varying float vSolid;
+  #else
+    uniform vec3 uRight;
+    uniform vec3 uUp;
+    uniform float uTurn;
+    attribute vec4 aHang; // seconds, drift, spoke
   #endif
   attribute vec3 aOrigin;
   attribute vec3 aVelocity;
@@ -73,8 +96,16 @@ const VERTEX = /* glsl */ `
   vec3 whereAt(float t) {
     float k = aLife.z;
     float e = (1.0 - exp(-k * t)) / k;
-    vec3 at = aOrigin + aVelocity * e - vec3(0.0, aLife.w * (t - e) / k, 0.0);
-    #ifdef PERIOD
+    vec3 at = aOrigin + aVelocity * e;
+    #ifndef PERIOD
+      // One of a picture falls only once it has let go.
+      float falling = max(0.0, t - aHang.x);
+      at.y -= aLife.w * (falling - (1.0 - exp(-k * falling)) / k) / k;
+      float a = -uTurn * t;
+      vec2 spoke = vec2(aHang.z * cos(a) - aHang.w * sin(a), aHang.z * sin(a) + aHang.w * cos(a)) * e * k;
+      at += uRight * (aHang.y * t + spoke.x) + uUp * spoke.y;
+    #else
+      at.y -= aLife.w * (t - e) / k;
       // It leaves with the booster, and the air slows it: only then is it left behind.
       at += uWind * (t - e);
     #endif
@@ -97,6 +128,10 @@ const VERTEX = /* glsl */ `
     }
     vRound = step(aLook.y, 0.0);
     float burnt = age / aLife.y;
+    #ifndef PERIOD
+      // One that hangs is alight in a moment, and stays so until it lets go.
+      if (aHang.x > 0.0) burnt = age < aHang.x ? 0.45 * smoothstep(0.0, 0.9, age) : mix(0.45, 1.0, (age - aHang.x) / (aLife.y - aHang.x));
+    #endif
     vec4 head = modelViewMatrix * vec4(whereAt(age), 1.0);
     vec4 tail = modelViewMatrix * vec4(whereAt(max(0.0, age - aLook.y)), 1.0);
     #ifdef PERIOD
@@ -109,6 +144,10 @@ const VERTEX = /* glsl */ `
     float reach = length(along);
     along = reach > 0.001 ? along / reach : vec3(0.0, 1.0, 0.0);
     vec3 across = cross(along, normalize(head.xyz));
+    #ifndef PERIOD
+      // Still, it is a round dot.
+      if (aHang.x > 0.0) vRound = 1.0 - smoothstep(0.2, 1.0, reach / width);
+    #endif
     float turned = length(across);
     across = turned > 0.05 ? across / turned : vec3(1.0, 0.0, 0.0);
     vec3 upright = cross(normalize(head.xyz), across);
@@ -126,7 +165,8 @@ const VERTEX = /* glsl */ `
     // Dimmest where they are all still on top of one another.
     float bright = mix(0.05, 1.0, smoothstep(0.0, 0.3, burnt)) * (1.0 - smoothstep(0.45, 1.0, burnt));
     float glitter = 0.5 + 0.5 * sin(uTime * 26.0 + aLook.z * 40.0);
-    bright *= mix(1.0, glitter, step(0.001, aLook.z) * smoothstep(0.35, 0.6, burnt));
+    if (aHang.x > 0.0) glitter = 1.0 - 0.3 * (0.5 + 0.5 * sin(uTime * 7.0 + aLook.z * 40.0));
+    bright *= mix(1.0, glitter, step(0.001, aLook.z) * smoothstep(0.35, 0.6, aHang.x > 0.0 ? 1.0 : burnt));
     vColour = colour * bright;
     gl_Position = projectionMatrix * vec4(at, 1.0);
   }
@@ -172,8 +212,8 @@ export interface Sparks {
   dispose(): void;
 }
 
-/** `sparks`, in one draw. `fire`: they burn on ({@link Burning}). */
-export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Burning): Sparks {
+/** `sparks`, in one draw. `fire`: they burn on ({@link Burning}). `plane`: how its moving picture is held. */
+export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Burning, plane?: Plane): Sparks {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
@@ -188,10 +228,11 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   geometry.setAttribute('aLook', column(3, (s, v, i) => v.set([s.width, s.tail, s.twinkle], i)));
   geometry.setAttribute('aColour', column(3, (s, v, i) => s.colour.toArray(v, i)));
   geometry.setAttribute('aSecond', column(3, (s, v, i) => s.second.toArray(v, i)));
+  if (!fire) geometry.setAttribute('aHang', column(4, ({ hang }, v, i) => hang && v.set([hang.seconds, hang.drift, ...hang.spoke], i)));
   geometry.instanceCount = sparks.length;
   geometry.boundingSphere = new Sphere(new Vector3(), 500);
 
-  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() } };
+  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3(1, 0, 0) }, uUp: { value: plane?.up ?? new Vector3(0, 1, 0) }, uTurn: { value: plane?.turn ?? 0 } };
   const material = notToon('spark', new ShaderMaterial({
     uniforms,
     vertexShader: VERTEX,

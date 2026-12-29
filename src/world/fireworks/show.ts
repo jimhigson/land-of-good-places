@@ -4,7 +4,7 @@
  * children watching. The picnic area stays in the boot; this is fetched as she
  * comes near it (`FireworksShow.ts`).
  */
-export { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
+export { isPicture, LAST_BURST_AT, pictureShotAt, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
 export { frameShot } from './shots';
 export { FireworksSounds } from './sounds';
 export { buildSparks, CLIMB_SECONDS } from './sparks';

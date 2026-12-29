@@ -60,6 +60,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/parachute': 'hotAirBalloonJump',
   // The fireworks (issue #1043): straight into the show, and stood in the
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
+  // `?show=keeb` (or `ripika`, `train`) starts it just before that picture in the sky.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
   // The rollercoaster (#1073): stood on its platform and straight into the train.

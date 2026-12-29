@@ -1,7 +1,9 @@
 import { Color, Vector3 } from 'three';
-import { buildSparkMesh, type Spark, type Sparks } from '../../art/effects/flyingSparks';
+import { buildSparkMesh, type Plane, type Spark, type Sparks } from '../../art/effects/flyingSparks';
 import { Rng } from '../../core/mathUtils';
-import type { Shell } from './programme';
+import { type PictureKind, SET_PIECES, SHOTS, type Shell } from './programme';
+import { drawPicture } from './pictures';
+import { frameShot } from './shots';
 
 export type { Sparks } from '../../art/effects/flyingSparks';
 
@@ -44,7 +46,67 @@ function star(t: number): [number, number] {
   return [ax + (bx - ax) * f, ay + (by - ay) * f];
 }
 
-function sparksOf(shell: Shell, rng: Rng, out: Spark[]): void {
+/** How long a picture is in the sky before it lets go and falls, seconds: a second to fly out, three to be seen. */
+export const HANG_SECONDS = 4;
+/** The train's way across the sky, metres a second. */
+const CHUG = 1.7;
+/** Seconds between two puffs of its funnel. */
+const PUFF_EVERY = 0.34;
+
+/** The way a picture is held: square to the camera of its own shot, never mirrored. */
+export function facingOf(kind: PictureKind, burst: Vector3): { readonly right: Vector3; readonly up: Vector3 } {
+  const piece = SET_PIECES.find((one) => one.kind === kind);
+  if (!piece) throw new Error(`fireworks: the ${kind} is in no shot`);
+  const eye = new Vector3();
+  frameShot(SHOTS[piece.shot]!, 0.5, eye, new Vector3(), new Vector3());
+  const back = eye.sub(burst).normalize();
+  const right = new Vector3(0, 1, 0).cross(back).normalize();
+  return { right, up: back.cross(right) };
+}
+
+/** A picture: every spark flies out to its own place in the drawing, hangs, and falls. */
+function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane {
+  const burst = new Vector3(shell.x, shell.y, shell.z);
+  const { right, up } = facingOf(kind, burst);
+  const drawing = drawPicture(kind);
+  const drift = drawing.wheel > 0 && !calm ? CHUG : 0;
+  // Half its journey before the middle, half after.
+  const start = (x: number, rides: boolean): number => x * shell.size - (rides ? (drift * HANG_SECONDS) / 2 : 0);
+  const drag = 4.5;
+  const gold = new Color(0xffb45a);
+  const place = (x: number, y: number): Vector3 => new Vector3().addScaledVector(right, x).addScaledVector(up, y);
+  for (const point of drawing.points) {
+    const colour = new Color(point.colour);
+    const rides = point.still !== true;
+    out.push({
+      origin: burst,
+      velocity: place(start(point.x, rides), point.y * shell.size).multiplyScalar(drag),
+      birth: shell.at,
+      life: HANG_SECONDS + rng.range(1.1, 1.7),
+      drag,
+      gravity: rng.range(14, 34),
+      colour,
+      second: gold,
+      width: (point.dot ?? 1) * 0.62,
+      tail: 0.09,
+      twinkle: calm ? 0 : rng.range(0.1, 1),
+      hang: { seconds: HANG_SECONDS + rng.range(-0.25, 0.25), drift: rides ? drift : 0, spoke: point.spoke ? [point.spoke[0] * shell.size, point.spoke[1] * shell.size] : [0, 0] },
+    });
+  }
+  const { funnel } = drawing;
+  if (funnel) {
+    for (let t = 0.8; t < HANG_SECONDS; t += PUFF_EVERY) {
+      const from = burst.clone().add(place(start(funnel[0], true) + drift * t, funnel[1] * shell.size));
+      for (let i = 0; i < 9; i += 1) {
+        const velocity = place(rng.range(-4.5, -0.5), rng.range(3, 7.5));
+        out.push({ origin: from, velocity, birth: shell.at + t + rng.range(0, 0.1), life: rng.range(0.9, 1.5), drag: 1.6, gravity: 1, colour: new Color(0xfff0d8), second: gold, width: 0.5, tail: 0.05, twinkle: 0 });
+      }
+    }
+  }
+  return { right, up, turn: drawing.wheel > 0 ? drift / (drawing.wheel * shell.size) : 0 };
+}
+
+function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | null {
   const burst = new Vector3(shell.x, shell.y, shell.z);
   const colour = new Color(shell.colour);
   const second = new Color(shell.second);
@@ -84,6 +146,10 @@ function sparksOf(shell: Shell, rng: Rng, out: Spark[]): void {
   const flying = (reach: number, k: number): number => reach * k;
 
   switch (shell.kind) {
+    case 'keeb':
+    case 'ripika':
+    case 'train':
+      return pictureOf(shell.kind, shell, rng, calm, out);
     case 'peony':
       for (let i = 0; i < 150; i += 1) spark(onBall(rng, new Vector3()).multiplyScalar(flying(shell.size, 1.7) * rng.range(0.9, 1.04)));
       break;
@@ -146,11 +212,17 @@ function sparksOf(shell: Shell, rng: Rng, out: Spark[]): void {
       }
       break;
   }
+  return null;
 }
 
-export function buildSparks(shells: readonly Shell[]): Sparks {
+/** `calm`: she has asked for less motion, so the pictures hang still. */
+export function buildSparks(shells: readonly Shell[], calm = false): Sparks {
   const rng = new Rng(0x5baa);
   const sparks: Spark[] = [];
-  for (const shell of shells) sparksOf(shell, rng, sparks);
-  return buildSparkMesh(sparks, 'fireworks:sparks');
+  let moving: Plane | undefined;
+  for (const shell of shells) {
+    const plane = sparksOf(shell, rng, calm, sparks);
+    if (plane && plane.turn > 0) moving = plane;
+  }
+  return buildSparkMesh(sparks, 'fireworks:sparks', undefined, moving);
 }
