@@ -6,7 +6,7 @@ import { saveFlags } from '../../state/flags';
  * his house in the park asks it (`stalls.ts`) and the stories themselves are
  * fetched behind the curtain.
  */
-export const STORY_NAMES = ['dinner', 'tidy', 'cake'] as const;
+export const STORY_NAMES = ['dinner', 'tidy', 'cake', 'hide'] as const;
 export type StoryName = (typeof STORY_NAMES)[number];
 
 export function isStoryName(name: string | null): name is StoryName {
@@ -23,6 +23,7 @@ export const INVITES: Readonly<Record<StoryName, readonly string[]>> = {
   dinner: ['Come in for dinner!', 'Dinner is ready!', 'I made lots of food!'],
   tidy: ['Come in and help me!', 'My room is a mess!'],
   cake: ['I made a big cake!', 'Can you guard my cake?'],
+  hide: ['Come in and play!', 'I am good at hiding!'],
 };
 
 let asked: StoryName | null = null;

@@ -33,6 +33,10 @@ export interface HerPose {
   readonly hide?: number;
   /** 0 to 1: her hand nearer to us pointing ahead. */
   readonly point?: number;
+  /** 0 to 1: sat down on the floor, if she is on her feet. */
+  readonly sit?: number;
+  /** Her head, leant over to her left, radians. */
+  readonly tilt?: number;
   readonly face: Expression;
 }
 
@@ -51,7 +55,7 @@ const STRIDE = 1.1;
 /** What her two arms do, each as [forward from hanging (negative), in towards the middle]. */
 const HOLD = [-1.3, 0.3] as const;
 const CHEER = [-2.7, -0.35] as const;
-const HIDE = [-2.35, 0.62] as const;
+const HIDE = [-2.05, 0.42] as const;
 
 export function createHer(kid: KidHandle, room: Room, seat: 'chair' | 'afoot'): Her {
   room.scene.add(kid.root);
@@ -70,7 +74,7 @@ export function createHer(kid: KidHandle, room: Room, seat: 'chair' | 'afoot'): 
     top,
     crown: (into) => kid.head.localToWorld(into.set(0, top + 0.12, 0)),
     pose(at, dt, how) {
-      const { lift = 0, walking = 0, walked = 0, hold = 0, cheer = 0, hide = 0, point = 0 } = how;
+      const { lift = 0, walking = 0, walked = 0, hold = 0, cheer = 0, hide = 0, point = 0, sit = 0 } = how;
       const { limbs, head, body, root } = kid;
       root.position.set(how.x, floor + lift, how.z);
       root.rotation.set(0, how.yaw, 0);
@@ -88,9 +92,12 @@ export function createHer(kid: KidHandle, room: Room, seat: 'chair' | 'afoot'): 
         limbs.leftArm.rotation.set(0, 0, 0);
         limbs.rightArm.rotation.set(0, 0, 0);
         kid.setWalkPhase(phase % 1, walking);
+        limbs.leftLeg.rotation.x = MathUtils.lerp(limbs.leftLeg.rotation.x, -1.45, sit);
+        limbs.rightLeg.rotation.x = MathUtils.lerp(limbs.rightLeg.rotation.x, -1.45, sit);
+        root.position.y -= sit * (hips - 0.13);
       }
       body.rotation.x = (how.lean ?? 0) + breath;
-      head.rotation.set(how.nod ?? 0, how.turn ?? 0, 0);
+      head.rotation.set(how.nod ?? 0, how.turn ?? 0, -(how.tilt ?? 0));
       const wave = Math.sin(at * 11) * 0.22;
       for (const [arm, sign] of [[limbs.leftArm, 1], [limbs.rightArm, -1]] as const) {
         const to = ([forward, inward]: readonly [number, number], amount: number, more = 0): void => {
